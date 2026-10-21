@@ -4,8 +4,8 @@ use std::fmt;
 use std::path::PathBuf;
 
 use concierge_core::{
-    Automation, AutomationId, FolderMode, MachineId, ProjectId, Run, RunCause, RunId, RunOutcome, Schedule,
-    Slug, TaskDefinition, TaskId, Trigger, TriggerKind, WebhookSecret,
+    Automation, AutomationId, FolderMode, MachineId, ProjectId, Run, RunCause, RunId, RunOutcome,
+    Schedule, Slug, TaskDefinition, TaskId, Trigger, TriggerKind, WebhookSecret,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

@@ -257,6 +257,7 @@ mod tests {
             id: project_id(n),
             name: name.to_owned(),
             folders: Vec::new(),
+            read_only: Vec::new(),
             conflicts: Vec::new(),
             places: Vec::new(),
         }
@@ -284,6 +285,7 @@ mod tests {
             pinned: None,
             project: project.map(project_id),
             folders: Vec::new(),
+            read_only: Vec::new(),
             access: AccessLevel::FullAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Ask,

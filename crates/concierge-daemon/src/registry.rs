@@ -9,7 +9,8 @@ use std::time::Duration;
 use concierge_claude::CliBackend;
 use concierge_codex::CodexBackend;
 use concierge_core::{
-    AccessLevel, ApprovalMode, Grant, Harness, MachineId, ProjectId, RunId, SessionId, Task, TaskId,
+    AccessLevel, ApprovalMode, Folder, FolderMode, Grant, Harness, MachineId, ProjectId, RunId,
+    SessionId, Task, TaskId,
 };
 use concierge_event::{Event, Recorded, TaskEvent};
 use concierge_harness::Session as _;
@@ -461,12 +462,17 @@ impl Registry {
     /// `None` are the default Grants its level permits; `Some`, even an
     /// empty list, are exactly those. A default level this machine can't
     /// sandbox fails like an explicit one: it is never widened.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is one field of the request to create a Task"
+    )]
     pub(crate) async fn create(
         &self,
         access: Option<AccessLevel>,
         approval_mode: Option<ApprovalMode>,
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
+        read_only: Vec<PathBuf>,
         grants: Option<Vec<Grant>>,
         harness: Option<Harness>,
     ) -> Result<TaskInfo, Failure> {
@@ -492,12 +498,20 @@ impl Registry {
         .with_harness(harness)
         .with_model(model)
         .with_thinking_level(thinking_level);
-        if let Some(project) = project {
-            self.project(project).await?;
-            task = task.in_project(project);
+        let project = match project {
+            Some(project) => Some(self.project(project).await?),
+            None => None,
+        };
+        if let Some(project) = &project {
+            task = task.in_project(project.id());
         }
         for path in folders {
             task = task.with_folder(folder::resolve(&path).await?);
+        }
+        for marked in
+            folder::marked_for_task(task.own_folders(), project.as_ref(), &read_only).await?
+        {
+            task = task.with_folder_mode(marked, FolderMode::ReadOnly);
         }
         // A plain Chat takes the `claude` started for it, with the ids and
         // the Scratch it was started with (ADR 0023). Only a Claude Code
@@ -597,6 +611,7 @@ impl Registry {
             place,
             project: task.project(),
             folders: record::folder_paths(task.own_folders()),
+            read_only: record::folder_paths(task.read_only_marks()),
             places: files::task_places_now(&self.shared, &task),
             access: task.access().level(),
             grants: record::grant_list(task.access().grants()),
@@ -734,6 +749,19 @@ impl Registry {
     pub(crate) async fn project_changed(&self, project: ProjectId) {
         for handle in self.tasks.lock().await.values() {
             handle.project_changed(project);
+        }
+    }
+
+    /// Tells every running Task that `project` made its `folder` `mode`
+    /// (ADR 0092).
+    pub(crate) async fn project_folder_mode_changed(
+        &self,
+        project: ProjectId,
+        folder: &Folder,
+        mode: FolderMode,
+    ) {
+        for handle in self.tasks.lock().await.values() {
+            handle.project_folder_mode_changed(project, folder.clone(), mode);
         }
     }
 

@@ -519,6 +519,7 @@ async fn a_deleted_project_lets_its_tasks_go_and_takes_its_directory() {
             prompt: "Sort the receipts".to_owned(),
             project: Some(project.id),
             folders: Vec::new(),
+            read_only: Vec::new(),
             access: AccessLevel::FullAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,

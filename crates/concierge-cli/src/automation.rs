@@ -106,6 +106,11 @@ pub(crate) struct Fields {
     /// the Folders named replace the Automation's own Folders.
     #[arg(long = "folder", value_name = "DIR", value_parser = absolute)]
     folders: Vec<PathBuf>,
+    /// Make a Folder Read only for each Run's Task: one given with
+    /// --folder, or one of its Project's. Repeat it for more. On `edit`
+    /// the Folders named replace the Automation's Read only Folders.
+    #[arg(long = "read-only", value_name = "DIR", value_parser = absolute)]
+    read_only: Vec<PathBuf>,
     /// Each Run's Access level. Folder access when making one, unless named.
     #[arg(long, value_enum)]
     access: Option<Level>,
@@ -524,6 +529,11 @@ async fn new_spec(
                 .to_owned(),
         )
     })?;
+    // With a Project, a read-only Folder may be one of its; the daemon knows
+    // which.
+    if fields.project.is_none() {
+        crate::project::check_among(&fields.read_only, &fields.folders)?;
+    }
     let project = match &fields.project {
         Some(project) => Some(project.resolve(client).await?),
         None => None,
@@ -533,6 +543,7 @@ async fn new_spec(
         prompt,
         project,
         folders: fields.folders,
+        read_only: fields.read_only,
         access: fields
             .access
             .map_or(NEW_AUTOMATION_ACCESS_LEVEL, AccessLevel::from),
@@ -557,6 +568,19 @@ fn edited_spec(
         (None, true) => None,
         (None, false) => current.project,
     };
+    let read_only = if !fields.read_only.is_empty() {
+        fields.read_only
+    } else if removals.no_folders || !fields.folders.is_empty() {
+        // Folders that are gone take their marks with them; a Project
+        // Folder's mark stays.
+        current
+            .read_only
+            .into_iter()
+            .filter(|path| !current.folders.contains(path))
+            .collect()
+    } else {
+        current.read_only
+    };
     let folders = if removals.no_folders {
         Vec::new()
     } else if fields.folders.is_empty() {
@@ -577,6 +601,7 @@ fn edited_spec(
         prompt: fields.prompt.unwrap_or(current.prompt),
         project,
         folders,
+        read_only,
         access: fields.access.map_or(current.access, AccessLevel::from),
         grants,
         approval_mode,
@@ -640,6 +665,13 @@ pub(crate) fn automation_table(automations: &[AutomationInfo], now: u64) -> Stri
             render::visible(&trigger_summary(&automation.spec.trigger)),
             armed_word(automation),
         );
+        for folder in &automation.spec.read_only {
+            let _infallible = writeln!(
+                table,
+                "    Read only: {}",
+                render::visible(&folder.display().to_string())
+            );
+        }
         if let Some(home) = &automation.home {
             let _infallible = writeln!(table, "    Home: {}", render::visible(home));
         }

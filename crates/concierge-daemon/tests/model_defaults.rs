@@ -264,6 +264,7 @@ async fn an_automations_run_starts_on_claude_codes_model_and_level_whatever_the_
             prompt: "Sort the new receipts".to_owned(),
             project: None,
             folders: Vec::new(),
+            read_only: Vec::new(),
             access: AccessLevel::FullAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Ask,

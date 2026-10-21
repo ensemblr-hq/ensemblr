@@ -29,6 +29,7 @@ fn project(places: Vec<FolderPlace>) -> ProjectInfo {
         id: PROJECT.parse().unwrap(),
         name: "Taxes".to_owned(),
         folders: places.iter().map(|place| place.folder.clone()).collect(),
+        read_only: Vec::new(),
         places,
         conflicts: Vec::new(),
     }
@@ -125,6 +126,7 @@ fn the_folders_of_the_task_and_its_project_with_no_path_here_are_unmapped(cx: &m
         TaskInfo {
             project: Some(id),
             folders: vec!["/home/ada/Scans".into(), "/home/ada/Inbox".into()],
+            read_only: Vec::new(),
             places: vec![
                 place("/home/ada/Scans", None, None),
                 place("/home/ada/Inbox", Some("/Users/ada/Inbox"), None),
@@ -160,6 +162,7 @@ fn the_folders_of_the_task_and_its_project_with_no_path_here_are_unmapped(cx: &m
         TaskInfo {
             places: vec![place("/home/ada/Scans", Some("/Users/ada/Scans"), None)],
             folders: vec!["/home/ada/Scans".into()],
+            read_only: Vec::new(),
             ..info(TaskStatus::Idle)
         },
         cx,
@@ -446,6 +449,7 @@ fn a_task_with_no_places_from_the_daemon_has_nothing_unmapped(cx: &mut TestAppCo
         &model,
         TaskInfo {
             folders: vec!["/home/ada/Scans".into()],
+            read_only: Vec::new(),
             access: AccessLevel::FolderAccess,
             ..info(TaskStatus::Idle)
         },
@@ -568,6 +572,7 @@ fn the_outputs_are_read_again_when_a_task_changes_its_places_and_not_otherwise(
         &model,
         TaskInfo {
             folders: vec!["/home/ada/Scans".into()],
+            read_only: Vec::new(),
             places: vec![place("/home/ada/Scans", Some("/Users/ada/Scans"), None)],
             ..info(TaskStatus::Idle)
         },

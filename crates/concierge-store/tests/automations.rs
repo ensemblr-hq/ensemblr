@@ -17,8 +17,8 @@ use std::os::unix::ffi::OsStrExt;
 
 use common::{name, store, task, task_id};
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, Automation, AutomationId, Folder, MachineId, Run, RunCause,
-    RunId, RunOutcome, TaskDefinition, Trigger, TriggerKind, WebhookSecret,
+    Access, AccessLevel, ApprovalMode, Automation, AutomationId, Folder, FolderMode, MachineId,
+    Run, RunCause, RunId, RunOutcome, TaskDefinition, Trigger, TriggerKind, WebhookSecret,
 };
 use concierge_event::{AutomationEvent, Clock, Event, TaskEvent};
 use concierge_store::{Store, StoreError};
@@ -509,6 +509,7 @@ fn meta_is_not_set_when_an_event_in_the_same_append_fails() {
                 Event::Task(TaskEvent::FolderAttached {
                     task: task_id(1),
                     folder: unwritable,
+                    mode: FolderMode::ReadAndWrite,
                 }),
             ],
             &[("schedule.last", "2026-10-08T09:00")],

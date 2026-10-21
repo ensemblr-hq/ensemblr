@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use concierge_core::Folder;
+use concierge_core::{Folder, Project};
 use concierge_protocol::{Failure, FailureKind};
 use tokio::time::timeout;
 
@@ -71,6 +71,49 @@ pub(crate) fn find<'a>(attached: &'a [Folder], candidates: &[PathBuf]) -> Option
     attached
         .iter()
         .find(|folder| candidates.iter().any(|path| folder.path() == path))
+}
+
+/// The Folder among `attached` that `path` names. A path that names none
+/// is refused, saying it isn't one of `whose` Folders.
+pub(crate) async fn named(
+    attached: &[Folder],
+    path: &Path,
+    whose: &str,
+) -> Result<Folder, Failure> {
+    find(attached, &candidates(path).await)
+        .cloned()
+        .ok_or_else(|| invalid(format!("{} isn't one of {whose} Folders.", path.display())))
+}
+
+/// The Folders among `attached` that `paths` name: those a new Task,
+/// Project or Automation starts with read only (ADR 0092). A path that
+/// names none is refused, as in [`named`].
+pub(crate) async fn marked(
+    attached: &[Folder],
+    paths: &[PathBuf],
+    whose: &str,
+) -> Result<Vec<Folder>, Failure> {
+    let mut marked = Vec::with_capacity(paths.len());
+    for path in paths {
+        marked.push(named(attached, path, whose).await?);
+    }
+    Ok(marked)
+}
+
+/// The Folders among a new Task's `own` and its `project`'s that `paths`
+/// name, which it starts with read only (ADR 0092). An Automation's Runs
+/// start the same way.
+pub(crate) async fn marked_for_task(
+    own: &[Folder],
+    project: Option<&Project>,
+    paths: &[PathBuf],
+) -> Result<Vec<Folder>, Failure> {
+    let reachable: Vec<Folder> = own
+        .iter()
+        .chain(project.map_or(&[][..], Project::folders))
+        .cloned()
+        .collect();
+    marked(&reachable, paths, "the Task's or its Project's").await
 }
 
 fn invalid(message: String) -> Failure {

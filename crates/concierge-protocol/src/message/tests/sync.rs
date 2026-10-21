@@ -257,7 +257,13 @@ fn a_folder_is_attached_read_and_write_unless_the_request_says_otherwise() {
     }))
     .unwrap();
 
-    assert!(matches!(older, Request::AttachFolder { read_only: false, .. }));
+    assert!(matches!(
+        older,
+        Request::AttachFolder {
+            read_only: false,
+            ..
+        }
+    ));
     assert_eq!(
         round_trip(&Request::SetFolderMode {
             target: FolderTarget::Task { id: task() },

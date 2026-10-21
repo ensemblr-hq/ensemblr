@@ -771,7 +771,23 @@ fn notice_text(kind: EntryKind, harness: Harness) -> Option<String> {
             switched_on,
             switched_off,
         } => grants_changed_notice(&switched_on, &switched_off),
-        EntryKind::FolderAttached { path } => format!("Attached the Folder {}.", path.display()),
+        EntryKind::FolderAttached {
+            path,
+            read_only: false,
+        } => format!("Attached the Folder {}.", path.display()),
+        EntryKind::FolderAttached {
+            path,
+            read_only: true,
+        } => format!("Attached the Folder {}, read only.", path.display()),
+        EntryKind::FolderModeChanged { path, read_only } => format!(
+            "Made the Folder {} {}.",
+            path.display(),
+            if read_only {
+                "read only"
+            } else {
+                "read and write"
+            }
+        ),
         EntryKind::FolderDetached { path } => format!("Detached the Folder {}.", path.display()),
         EntryKind::Archived => "Archived.".to_owned(),
         EntryKind::Unarchived => "Brought back from the archive.".to_owned(),

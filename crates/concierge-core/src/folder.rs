@@ -177,7 +177,7 @@ mod tests {
             mode_in(&marks, &Folder::new("/home/ada/Bank").unwrap()),
             FolderMode::ReadAndWrite
         );
-        assert!(marked(marks, taxes, FolderMode::ReadAndWrite).is_empty());
+        assert_eq!(marked(marks, taxes, FolderMode::ReadAndWrite), []);
     }
 
     #[test]

@@ -6,7 +6,7 @@
 //! Task to the next. It points at `concierge --help` rather than copying
 //! it, so it can't drift from the terminal client.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use concierge_core::{
     AccessLevel, ApprovalMode, Automation, Grant, Harness, Project, Run, RunCause, Task, Trigger,
@@ -24,6 +24,9 @@ pub(crate) struct Surroundings<'a> {
     pub(crate) run: Option<&'a RunOrigin>,
     /// The Memory of the Task's Project, when it is in one (ADR 0090).
     pub(crate) memory: Option<Memory<'a>>,
+    /// The Folders the Task reaches but only reads, at the paths its
+    /// `claude` gets them with `--add-dir` (ADR 0092).
+    pub(crate) read_only: &'a [PathBuf],
 }
 
 /// A Project's Memory, as a Task is told of it.
@@ -60,7 +63,7 @@ pub(crate) fn system_prompt(
     });
     paragraphs.push(SCRATCH.to_owned());
     paragraphs.push(skills(client.as_deref()));
-    paragraphs.push(values(task, project, scratch, surroundings.run));
+    paragraphs.push(values(task, project, scratch, surroundings));
     // Claude Code loads the Memory itself, through `autoMemoryDirectory`.
     if task.harness() != Harness::ClaudeCode
         && let Some(memory) = surroundings.memory
@@ -153,7 +156,7 @@ fn values(
     task: &Task,
     project: Option<&Project>,
     scratch: &Path,
-    run: Option<&RunOrigin>,
+    surroundings: Surroundings<'_>,
 ) -> String {
     let level = task.access().level();
     let mode = task.approval_mode();
@@ -176,10 +179,28 @@ fn values(
         format!("- Grants: {grants}"),
         format!("- Scratch: {}", scratch.display()),
     ];
-    if let Some(run) = run {
+    if !surroundings.read_only.is_empty() {
+        lines.push(read_only(surroundings.read_only));
+    }
+    if let Some(run) = surroundings.run {
         lines.push(format!("- Run: {}", describe_run(run)));
     }
     lines.join("\n")
+}
+
+/// The line that names the Folders the Task only reads, `folders`, and
+/// says where its files go instead (ADR 0092).
+fn read_only(folders: &[PathBuf]) -> String {
+    let folders: Vec<String> = folders
+        .iter()
+        .map(|folder| quoted(&folder.display().to_string()))
+        .collect();
+    format!(
+        "- Read-only Folders: {}. You can read them, but every write to them fails, through \
+         your file tools and from a shell, so put new files in the Scratch or in a Folder you \
+         can write.",
+        folders.join(", ")
+    )
 }
 
 /// What `level` lets the Task reach.

@@ -20,7 +20,9 @@ mod common;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use common::{Rng, TestClock, deliver, folder, name, project_id, store, store_at, task_id};
+use common::{
+    Rng, TestClock, deliver, folder, folder_mode, name, project_id, store, store_at, task_id,
+};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, MachineId, Output, OutputChange,
     Project, ProjectId, Run, RunCause, RunId, RunOutcome, SessionId, Task, TaskDefinition, Trigger,
@@ -80,7 +82,7 @@ fn rank(rng: &mut Rng) -> i64 {
 
 fn project_event(rng: &mut Rng) -> ProjectEvent {
     let project = project_id(id(rng));
-    match rng.below(9) {
+    match rng.below(10) {
         0 => {
             let created = Project::new(project, name(&text(rng)));
             ProjectEvent::Created(
@@ -96,6 +98,12 @@ fn project_event(rng: &mut Rng) -> ProjectEvent {
         2 => ProjectEvent::FolderAttached {
             project,
             folder: folder(path(rng)),
+            mode: folder_mode(rng),
+        },
+        7 => ProjectEvent::FolderModeChanged {
+            project,
+            folder: folder(path(rng)),
+            mode: folder_mode(rng),
         },
         3 => ProjectEvent::FolderDetached {
             project,
@@ -117,7 +125,7 @@ fn project_event(rng: &mut Rng) -> ProjectEvent {
 fn task_event(rng: &mut Rng) -> TaskEvent {
     let n = id(rng);
     let task = task_id(n);
-    match rng.below(14) {
+    match rng.below(15) {
         0 | 1 => {
             let created = Task::new(
                 task,
@@ -138,6 +146,12 @@ fn task_event(rng: &mut Rng) -> TaskEvent {
         3 => TaskEvent::FolderAttached {
             task,
             folder: folder(path(rng)),
+            mode: folder_mode(rng),
+        },
+        13 => TaskEvent::FolderModeChanged {
+            task,
+            folder: folder(path(rng)),
+            mode: folder_mode(rng),
         },
         4 => TaskEvent::FolderDetached {
             task,

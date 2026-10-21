@@ -6,10 +6,11 @@ use std::future::Future;
 use std::path::PathBuf;
 
 use concierge_client::{Client, ClientError, FolderTarget, ProjectInfo, TaskInfo};
-use concierge_core::{Name, ProjectId};
+use concierge_core::{FolderMode, Name, ProjectId};
 use gpui::Context;
 
 use super::AppState;
+use crate::model::folder_mode::switch_failure;
 use crate::model::projects::screen::ProjectTab;
 use crate::model::projects::{DropPlace, drop_place};
 use crate::model::selection::Selection;
@@ -180,8 +181,13 @@ impl AppState {
         );
     }
 
-    /// Asks for a Folder, then attaches it to `project`.
-    pub(crate) fn attach_project_folder(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
+    /// Asks for a Folder, then attaches it to `project` as `mode` says.
+    pub(crate) fn attach_project_folder(
+        &mut self,
+        project: ProjectId,
+        mode: FolderMode,
+        cx: &mut Context<'_, Self>,
+    ) {
         if self.client.is_none() || self.refuse_new_work(cx) {
             return;
         }
@@ -189,7 +195,7 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             let chosen = chosen.await;
             let _gone = this.update(cx, |this, cx| match chosen {
-                Ok(Some(folder)) => this.attach_chosen_folder(project, folder, cx),
+                Ok(Some(folder)) => this.attach_chosen_folder(project, folder, mode, cx),
                 Ok(None) => {}
                 Err(error) => this.report(error, cx),
             });
@@ -202,6 +208,7 @@ impl AppState {
         &mut self,
         project: ProjectId,
         folder: PathBuf,
+        mode: FolderMode,
         cx: &mut Context<'_, Self>,
     ) {
         // A session may have started while the chooser was open.
@@ -210,8 +217,35 @@ impl AppState {
         }
         self.request(
             "Couldn't attach the Folder",
-            move |client| async move { client.attach_project_folder(project, folder).await },
+            move |client| async move {
+                client
+                    .attach_project_folder_as(project, folder, mode)
+                    .await
+            },
             |this, _attached, cx| this.load_projects(cx),
+            |_| {},
+            cx,
+        );
+    }
+
+    /// Makes `folder` of `project` read only or read and write for every
+    /// Task in it. Not to Read and write while a Computer use session runs:
+    /// that widens what the Tasks can do.
+    pub(crate) fn set_project_folder_mode(
+        &mut self,
+        project: ProjectId,
+        folder: PathBuf,
+        mode: FolderMode,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !mode.is_read_only() && self.refuse_new_work(cx) {
+            return;
+        }
+        let target = FolderTarget::Project { id: project };
+        self.request(
+            switch_failure(mode),
+            move |client| async move { client.set_folder_mode(target, folder, mode).await },
+            |this, (), cx| this.load_projects(cx),
             |_| {},
             cx,
         );

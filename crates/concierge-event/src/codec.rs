@@ -9,8 +9,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, Folder, FolderMode, Grant, Harness, Model, Name, OutputChange, Project,
-    ProjectId, SessionId, Task, TaskId, ThinkingLevel,
+    Access, AccessLevel, ApprovalMode, Folder, FolderMode, Grant, Harness, Model, Name,
+    OutputChange, Project, ProjectId, SessionId, Task, TaskId, ThinkingLevel,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

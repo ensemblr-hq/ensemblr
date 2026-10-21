@@ -5,6 +5,10 @@
 //! [`Reach`], an empty network namespace that reaches out only through the
 //! daemon's proxy, and its own process, IPC and host-name namespaces. It
 //! needs unprivileged user namespaces (ADR 0016).
+//!
+//! At Full access a Task with read-only Folders runs in `bwrap` too, with
+//! the whole file system bound as it is and only those Folders read-only
+//! ([`full_arguments`], ADR 0092).
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
@@ -80,11 +84,6 @@ pub(crate) async fn start_proxy(
     .await
 }
 
-/// The Claude Code settings as the sandbox shows them.
-pub(crate) fn settings(session: &Path) -> PathBuf {
-    inside(session, SETTINGS)
-}
-
 /// The file `name` in the session directory as the sandbox shows it: the
 /// whole directory is bound read-only at [`SESSION`].
 pub(crate) fn inside(_session: &Path, name: &str) -> PathBuf {
@@ -103,7 +102,18 @@ pub(crate) fn entry(
     sandbox::Entry {
         arguments: arguments(reach, overlays, init, session.directory, working_directory),
         directories: Vec::new(),
-        proxy: format!("127.0.0.1:{PROXY_PORT}"),
+        proxy: Some(format!("127.0.0.1:{PROXY_PORT}")),
+        environment: Vec::new(),
+    }
+}
+
+/// What starts a `claude` at Full access for a Task with read-only Folders
+/// ([`full_arguments`]): no proxy, and nothing for the environment.
+pub(crate) fn full_entry(reach: &Reach, working_directory: &Path) -> sandbox::Entry {
+    sandbox::Entry {
+        arguments: full_arguments(reach, working_directory),
+        directories: Vec::new(),
+        proxy: None,
         environment: Vec::new(),
     }
 }
@@ -155,9 +165,18 @@ pub(crate) enum Mount {
 
 /// What the sandbox mounts for `reach`, in order: a directory before what
 /// goes in it. Without `overlays`, a cache is an empty directory instead.
+///
+/// The read-only Folders [`Reach::read_only`] names are walked as the
+/// writable directories they were and bound read-only over them later, so
+/// the home directory or Folder around one isn't split into a tmpfs that
+/// would lose the new files made in it (ADR 0018, ADR 0092).
 pub(crate) fn mounts(reach: &Reach, overlays: bool) -> Vec<Mount> {
+    let mut shown = reach.shown().clone();
+    for folder in reach.read_only() {
+        shown.set(folder.clone(), Show::Write);
+    }
     let mut mounts = Vec::new();
-    reach.shown().walk(|node| match node {
+    shown.walk(|node| match node {
         // `bwrap` starts from an empty root of its own.
         Node::Mixed { path } if path != Path::new("/") => mounts.push(Mount::Empty(path)),
         Node::Uniform {
@@ -187,8 +206,9 @@ fn mount(path: PathBuf, show: Show, kind: Entry, overlays: bool) -> Option<Mount
     }
 }
 
-/// The directories to bind over themselves, writable, before the protected
-/// entries go read-only over them: every directory from the nearest one
+/// The directories to bind over themselves, writable, before the read-only
+/// Folders and the protected entries go read-only over them: every
+/// directory from the nearest one
 /// the sandbox made down to each entry's parent. A mount point can't be
 /// renamed, so a sandbox can't move a protected entry's directory, or one
 /// above it, aside and make another with its own entry in it. In path
@@ -244,11 +264,21 @@ pub(crate) fn arguments(
             }
         }
     }
-    for path in pins(&mounts, reach.protected()) {
+    // Read-only Folders, then protected entries, all read-only.
+    let bound: Vec<PathBuf> = reach
+        .read_only()
+        .iter()
+        .chain(reach.protected())
+        .cloned()
+        .collect();
+    // A bind moves with its directory, so a read-only Folder needs no pins
+    // to stay read-only; they keep it at its path, as Seatbelt does, so no
+    // sandbox can move it aside and leave a writable one in its place.
+    for path in pins(&mounts, &bound) {
         push_path(&mut arguments, "--bind", &[&path, &path]);
     }
     // Over the writable binds they sit in, so those stay whole.
-    for path in reach.protected() {
+    for path in &bound {
         push_path(&mut arguments, "--ro-bind", &[path, path]);
     }
     push_path(&mut arguments, "--ro-bind", &[init, Path::new(INIT)]);
@@ -263,6 +293,40 @@ pub(crate) fn arguments(
     arguments.push(INIT.into());
     arguments.push(Path::new(SESSION).join(PROXY_SOCKET).into());
     arguments.push(init_ports(reach.ports()).into());
+    arguments
+}
+
+/// `bwrap`'s arguments at Full access for a Task with read-only Folders,
+/// which runs in `working_directory` (ADR 0092). `claude` and its arguments
+/// go after them, with no init: Full access acts as the user, so the
+/// sandbox shows the whole file system as it is, writable, devices
+/// included, shares the machine's network, processes and IPC, and filters
+/// nothing. Only each of [`Reach::read_only`] is bound read-only over it;
+/// `bwrap` makes the mounts under a read-only bind read-only too. Every
+/// directory above one is bound over itself first, so none can be moved
+/// and leave a writable directory at the Folder's path. The session
+/// directory is where it is.
+///
+/// What Full access loses in here: it runs in a user namespace of its
+/// own, so setuid programs such as `sudo` don't work, and files of other
+/// users show as owned by `nobody`. What it keeps is what makes this no
+/// boundary against a Task that means to write the Folders: the session
+/// bus, the daemon's socket and every other program outside the sandbox
+/// the user's processes reach, any of which can write them for it. It
+/// stops the writes Claude and its tools would make by accident.
+pub(crate) fn full_arguments(reach: &Reach, working_directory: &Path) -> Vec<OsString> {
+    let mut arguments = Vec::new();
+    push(&mut arguments, &["--unshare-user", "--dev-bind", "/", "/"]);
+    // As below Full access: no directory above a Folder can be moved.
+    for path in pins(&[], reach.read_only()) {
+        push_path(&mut arguments, "--bind", &[&path, &path]);
+    }
+    for path in reach.read_only() {
+        push_path(&mut arguments, "--ro-bind", &[path, path]);
+    }
+    arguments.push("--die-with-parent".into());
+    push_path(&mut arguments, "--chdir", &[working_directory]);
+    arguments.push("--".into());
     arguments
 }
 
@@ -374,11 +438,121 @@ pub(crate) fn fix(found: bool, failure: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::ffi::OsString;
+    use std::fs;
+    use std::path::{Path, PathBuf};
 
-    use super::{Mount, init_ports, mount, pins};
-    use crate::reach::Show;
+    use concierge_core::{AccessLevel, Harness};
+
+    use super::{Mount, arguments, full_arguments, init_ports, mount, mounts, pins};
+    use crate::config::Config;
+    use crate::places::Places;
+    use crate::reach::{Reach, Show};
     use crate::tree::Entry;
+
+    /// A home directory with a writable Folder, `work`, and a read-only
+    /// Folder inside it, `work/ref`.
+    fn world() -> (tempfile::TempDir, PathBuf) {
+        let root = tempfile::tempdir().unwrap();
+        let home = fs::canonicalize(root.path()).unwrap().join("home");
+        for directory in ["work/ref", "scratch"] {
+            fs::create_dir_all(home.join(directory)).unwrap();
+        }
+        (root, home)
+    }
+
+    fn places(home: &Path) -> Places {
+        Places {
+            home: home.to_owned(),
+            harness: Harness::ClaudeCode,
+            codex_home: None,
+            codex_state: None,
+            pi_home: None,
+            pi_session: None,
+            pi_extension: None,
+            memory: None,
+            skills: None,
+            scratch: home.join("scratch"),
+            project: None,
+            folders: vec![home.join("work"), home.join("work/ref")],
+            read_only: vec![home.join("work/ref")],
+            private: Vec::new(),
+            programs: Vec::new(),
+            working_directory: home.join("work"),
+            session: None,
+            earlier: Vec::new(),
+        }
+    }
+
+    fn words(words: &[&str]) -> Vec<OsString> {
+        words.iter().map(OsString::from).collect()
+    }
+
+    /// Where `needle`, a run of arguments, starts in `arguments`.
+    fn position(arguments: &[OsString], needle: &[OsString]) -> usize {
+        arguments
+            .windows(needle.len())
+            .position(|window| window == needle)
+            .unwrap_or_else(|| panic!("no {needle:?} in {arguments:?}"))
+    }
+
+    #[test]
+    fn full_access_binds_everything_as_it_is_and_only_read_only_folders_read_only() {
+        let (_root, home) = world();
+        let reach =
+            Reach::new(AccessLevel::FullAccess, &places(&home), &Config::default()).unwrap();
+        let text = |relative: &str| home.join(relative).display().to_string();
+        let ancestors: Vec<String> = home
+            .join("work")
+            .ancestors()
+            .filter(|path| *path != Path::new("/"))
+            .map(|path| path.display().to_string())
+            .collect();
+
+        let found = full_arguments(&reach, &home.join("work"));
+
+        let mut expected = words(&["--unshare-user", "--dev-bind", "/", "/"]);
+        for directory in ancestors.iter().rev() {
+            expected.extend(words(&["--bind", directory, directory]));
+        }
+        expected.extend(words(&["--ro-bind", &text("work/ref"), &text("work/ref")]));
+        expected.extend(words(&[
+            "--die-with-parent",
+            "--chdir",
+            &text("work"),
+            "--",
+        ]));
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn a_read_only_folder_is_bound_over_the_writable_folder_around_it_which_stays_whole() {
+        let (_root, home) = world();
+        let reach = Reach::new(
+            AccessLevel::FolderAccess,
+            &places(&home),
+            &Config::default(),
+        )
+        .unwrap();
+        let work = home.join("work");
+        let folder = home.join("work/ref");
+
+        let mounts = mounts(&reach, false);
+        let found = arguments(&reach, false, Path::new("/init"), Path::new("/s"), &work);
+
+        assert!(mounts.contains(&Mount::Bind {
+            path: work.clone(),
+            writable: true
+        }));
+        assert!(!mounts.contains(&Mount::Empty(work.clone())), "{mounts:?}");
+        let text = |path: &Path| path.display().to_string();
+        let writable = position(&found, &words(&["--bind", &text(&work), &text(&work)]));
+        let read_only = position(
+            &found,
+            &words(&["--ro-bind", &text(&folder), &text(&folder)]),
+        );
+        assert!(writable < read_only, "{found:?}");
+    }
 
     #[test]
     fn the_init_gets_the_proxys_port_then_the_forwarded_ones() {

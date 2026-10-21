@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::pin::{Pin, pin};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use concierge_core::TaskId;
+use concierge_core::{FolderMode, TaskId};
 use concierge_protocol::frame::{FrameError, read_message, write_message};
 use concierge_protocol::handshake::{HANDSHAKE_TIMEOUT, Hello, HelloReply};
 use concierge_protocol::{
@@ -371,8 +371,9 @@ impl Client {
             | Request::SetTyping { .. }) => self.act_in_order(command).await,
             // A Project's Tasks hear that its Folders changed before any later
             // request on this connection reaches them.
-            change
-            @ (Request::AttachProjectFolder { .. } | Request::DetachProjectFolder { .. }) => {
+            change @ (Request::AttachProjectFolder { .. }
+            | Request::DetachProjectFolder { .. }
+            | Request::SetFolderMode { .. }) => {
                 let answered = answer_project(&self.registry, change).await;
                 Ok(Box::pin(ready(answered)))
             }
@@ -575,7 +576,12 @@ async fn act(registry: &Registry, task: TaskId, request: Request) -> Result<Answ
             let pending = handle.set_access_level(access);
             return Ok(remembering(registry, pending, Choice::Access(access)));
         }
-        Request::AttachFolder { path, .. } => handle.attach_folder(folder::resolve(&path).await?),
+        Request::AttachFolder {
+            path, read_only, ..
+        } => handle.attach_folder(
+            folder::resolve(&path).await?,
+            FolderMode::read_only_if(read_only),
+        ),
         Request::DetachFolder { path, .. } => handle.detach_folder(folder::candidates(&path).await),
         other => direct(registry, &handle, other).await?,
     };

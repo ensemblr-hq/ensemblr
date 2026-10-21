@@ -4,7 +4,9 @@ use concierge_client::{
     Author, Entry, EntryId, EntryKind, PermissionPrompt, Resolution, TaskInfo, TaskState,
     TaskStatus, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, Grant, MachineId, OutputChange, TaskId};
+use concierge_core::{
+    AccessLevel, ApprovalMode, FolderMode, Grant, MachineId, OutputChange, TaskId,
+};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::json;
 use tokio::runtime::Runtime;
@@ -27,6 +29,7 @@ pub(super) fn info(status: TaskStatus) -> TaskInfo {
         pinned: None,
         project: None,
         folders: Vec::new(),
+        read_only: Vec::new(),
         access: AccessLevel::FullAccess,
         grants: Vec::new(),
         approval_mode: ApprovalMode::Ask,
@@ -365,7 +368,9 @@ fn a_task_deleted_while_open_is_marked_deleted(cx: &mut TestAppContext) {
 fn a_cancelled_folder_chooser_attaches_nothing_and_says_nothing(cx: &mut TestAppContext) {
     let (model, _runtime) = attached(cx);
 
-    model.update(cx, TaskModel::choose_and_attach);
+    model.update(cx, |model, cx| {
+        model.choose_and_attach(FolderMode::ReadAndWrite, cx);
+    });
     cx.run_until_parked();
     assert!(cx.did_prompt_for_paths());
     cx.simulate_path_prompt_response(|options| {
@@ -381,7 +386,9 @@ fn a_cancelled_folder_chooser_attaches_nothing_and_says_nothing(cx: &mut TestApp
 fn attaching_a_folder_without_the_daemon_opens_no_chooser_and_says_so(cx: &mut TestAppContext) {
     let (model, _runtime) = attached(cx);
 
-    model.update(cx, TaskModel::attach_folder);
+    model.update(cx, |model, cx| {
+        model.attach_folder(FolderMode::ReadAndWrite, cx);
+    });
     cx.run_until_parked();
 
     assert!(!cx.did_prompt_for_paths());
@@ -394,7 +401,9 @@ fn attaching_a_folder_without_the_daemon_opens_no_chooser_and_says_so(cx: &mut T
 fn a_folder_chosen_after_the_daemon_went_away_says_so(cx: &mut TestAppContext) {
     let (model, _runtime) = attached(cx);
 
-    model.update(cx, TaskModel::choose_and_attach);
+    model.update(cx, |model, cx| {
+        model.choose_and_attach(FolderMode::ReadAndWrite, cx);
+    });
     cx.run_until_parked();
     cx.simulate_path_prompt_response(|_| Some(vec!["/home/me/Invoices".into()]));
     cx.run_until_parked();
@@ -597,7 +606,11 @@ fn the_task_using_the_computer_can_still_answer_its_own_requests(cx: &mut TestAp
     });
 }
 
-fn start_session(model: &Entity<TaskModel>, task: Option<TaskId>, cx: &mut TestAppContext) {
+pub(super) fn start_session(
+    model: &Entity<TaskModel>,
+    task: Option<TaskId>,
+    cx: &mut TestAppContext,
+) {
     let app = model.read_with(cx, |model, _| model.app().clone());
     app.update(cx, |app, cx| app.set_computer_use_session(task, cx));
 }
@@ -666,7 +679,9 @@ fn while_any_task_uses_the_computer_no_folder_is_attached_to_this_one(cx: &mut T
         let (model, _runtime) = connected(&fake, cx);
         start_session(&model, Some(session), cx);
 
-        model.update(cx, TaskModel::attach_folder);
+        model.update(cx, |model, cx| {
+            model.attach_folder(FolderMode::ReadAndWrite, cx);
+        });
         cx.run_until_parked();
 
         model.read_with(cx, |model, _| assert_eq!(model.error(), Some(HELD_BACK)));

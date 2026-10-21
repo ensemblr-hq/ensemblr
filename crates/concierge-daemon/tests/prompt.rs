@@ -146,6 +146,7 @@ async fn a_run_is_told_its_automation_and_what_started_it() {
             prompt: "Summarise my inbox".to_owned(),
             project: None,
             folders: Vec::new(),
+            read_only: Vec::new(),
             access: AccessLevel::FullAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,

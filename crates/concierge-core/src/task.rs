@@ -689,7 +689,10 @@ mod tests {
             task.folder_mode(&folder("/home/ada/Taxes"), Some(&project)),
             FolderMode::ReadOnly
         );
-        assert_eq!(project.folder_mode(&folder("/home/ada/Taxes")), FolderMode::ReadAndWrite);
+        assert_eq!(
+            project.folder_mode(&folder("/home/ada/Taxes")),
+            FolderMode::ReadAndWrite
+        );
     }
 
     #[test]

@@ -14,6 +14,7 @@ pub(crate) mod computer_use;
 pub(crate) mod conflicts;
 pub(crate) mod connectors;
 mod file_menu;
+mod folder_mode;
 mod folders;
 mod harness_mark;
 pub(crate) mod main_window;

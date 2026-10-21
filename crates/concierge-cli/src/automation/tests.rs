@@ -23,6 +23,7 @@ fn info(id: &str, name: &str) -> AutomationInfo {
             prompt: "Say hello".to_owned(),
             project: None,
             folders: Vec::new(),
+            read_only: Vec::new(),
             access: AccessLevel::FullAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,
@@ -405,4 +406,71 @@ fn an_automation_whose_home_is_another_machine_says_so_under_its_line() {
     let table = automation_table(&[elsewhere], 0);
 
     assert!(table.contains("\n    Home: desktop\n"), "{table}");
+}
+
+#[test]
+fn read_only_folders_on_an_edit_replace_the_marks_and_survive_an_edit_that_names_none() {
+    let marked = |current_marks: Vec<PathBuf>, fields: Fields, removals: &Removals| {
+        let mut current = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts").spec;
+        current.folders = vec!["/home/me/Receipts".into()];
+        current.read_only = current_marks;
+        edited_spec(current, fields, None, TriggerArguments::default(), removals)
+    };
+    let receipts = vec![PathBuf::from("/home/me/Receipts")];
+
+    let kept = marked(receipts.clone(), Fields::default(), &Removals::default());
+    let replaced = marked(
+        receipts.clone(),
+        Fields {
+            read_only: vec!["/home/me/Project".into()],
+            ..Fields::default()
+        },
+        &Removals::default(),
+    );
+    let new_folders = marked(
+        receipts.clone(),
+        Fields {
+            folders: vec!["/home/me/Taxes".into()],
+            ..Fields::default()
+        },
+        &Removals::default(),
+    );
+    let none = marked(
+        receipts.clone(),
+        Fields::default(),
+        &Removals {
+            no_folders: true,
+            ..Removals::default()
+        },
+    );
+
+    assert_eq!(kept.read_only, receipts);
+    assert_eq!(replaced.read_only, [PathBuf::from("/home/me/Project")]);
+    assert_eq!(new_folders.read_only, Vec::<PathBuf>::new());
+    assert_eq!(none.read_only, Vec::<PathBuf>::new());
+}
+
+#[test]
+fn read_only_is_parsed_as_a_list_of_absolute_folders() {
+    let Ok(Wrapper {
+        command: super::AutomationCommand::Create { fields, .. },
+    }) = parsed(&["create", "--read-only", "/a", "--read-only", "/b"])
+    else {
+        panic!("--read-only must parse on create");
+    };
+
+    assert_eq!(fields.read_only, [PathBuf::from("/a"), PathBuf::from("/b")]);
+}
+
+#[test]
+fn the_table_lists_an_automations_read_only_folders() {
+    let mut automation = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts");
+    automation.spec.read_only = vec!["/home/me/Receipts".into()];
+
+    let table = automation_table(&[automation], 0);
+
+    assert!(
+        table.contains("\n    Read only: /home/me/Receipts\n"),
+        "{table}"
+    );
 }

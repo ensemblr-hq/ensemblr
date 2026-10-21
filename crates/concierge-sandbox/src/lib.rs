@@ -24,6 +24,11 @@
 //! A Connector's program on this computer runs outside the sandbox instead:
 //! [`HostedPrograms`] starts it on the host, and `claude` reaches it through
 //! a forwarded port and the init's `--pipe` mode (ADR 0056).
+//!
+//! A read-only Folder is read-only in both layers at every level that
+//! reaches Folders. Full access, which otherwise runs without a sandbox,
+//! gets one whenever a Task has a read-only Folder: it keeps everything as
+//! it is but those Folders, with no proxy and no init (ADR 0092).
 
 mod config;
 mod lists;
@@ -38,11 +43,13 @@ mod settings_file;
 mod tree;
 
 #[cfg(target_os = "linux")]
-#[path = "linux.rs"]
-mod platform;
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as platform;
 #[cfg(target_os = "macos")]
-#[path = "macos.rs"]
-mod platform;
+mod macos;
+#[cfg(target_os = "macos")]
+use macos as platform;
 
 pub use config::{Config, ConfigError, ServerException};
 pub use lists::ATTACHMENTS;

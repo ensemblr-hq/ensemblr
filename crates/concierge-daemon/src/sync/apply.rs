@@ -29,11 +29,20 @@ pub(super) async fn ingested(registry: &Arc<Registry>, ingested: Ingested) {
 
     let mut touched: BTreeMap<TaskId, Touch> = BTreeMap::new();
     let mut projects: BTreeSet<ProjectId> = BTreeSet::new();
+    let mut modes = Vec::new();
     for recorded in ingested.recorded {
         if let Event::Project(event) = &recorded.event
             && let Some(project) = project_of(event)
         {
             projects.insert(project);
+        }
+        if let Event::Project(ProjectEvent::FolderModeChanged {
+            project,
+            folder,
+            mode,
+        }) = &recorded.event
+        {
+            modes.push((*project, folder.clone(), *mode));
         }
         // What `Files` events carry travels as files; the Task's actor
         // has nothing to fold from them.
@@ -56,6 +65,13 @@ pub(super) async fn ingested(registry: &Arc<Registry>, ingested: Ingested) {
     if ingested.projects_changed {
         for project in projects {
             registry.project_changed(project).await;
+        }
+        // Another Machine made a Project's Folder read only, or read and
+        // write again: its Tasks here stop or wait as for a change here.
+        for (project, folder, mode) in modes {
+            registry
+                .project_folder_mode_changed(project, &folder, mode)
+                .await;
         }
         shared.publish_projects();
     }
@@ -86,6 +102,7 @@ fn project_of(event: &ProjectEvent) -> Option<ProjectId> {
         ProjectEvent::Created(project) => Some(project.id()),
         ProjectEvent::Renamed { project, .. }
         | ProjectEvent::FolderAttached { project, .. }
+        | ProjectEvent::FolderModeChanged { project, .. }
         | ProjectEvent::FolderDetached { project, .. }
         | ProjectEvent::Placed { project, .. }
         | ProjectEvent::Deleted { project }

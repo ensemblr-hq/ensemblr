@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use concierge_core::{
     Access, AccountId, ApprovalMode, AskReason, Automation, AutomationId, ConnectorChoices,
-    EmailAddress, Folder, FolderMode, Harness, MachineId, Model, Name, Output, Project, ProjectId, Run, RunId,
-    RunOutcome, SessionId, Skill, SkillName, Task, TaskId, ThinkingLevel,
+    EmailAddress, Folder, FolderMode, Harness, MachineId, Model, Name, Output, Project, ProjectId,
+    Run, RunId, RunOutcome, SessionId, Skill, SkillName, Task, TaskId, ThinkingLevel,
 };
 
 use crate::blob::{BlobHash, BlobRef};

@@ -32,6 +32,7 @@ fn receipts(name: &str, prompt: &str) -> AutomationInfo {
             prompt: prompt.to_owned(),
             project: None,
             folders: Vec::new(),
+            read_only: Vec::new(),
             access: AccessLevel::FolderAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,

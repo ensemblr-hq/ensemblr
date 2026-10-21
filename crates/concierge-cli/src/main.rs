@@ -71,7 +71,7 @@ enum Command {
     Chat {
         /// Continue this Task instead of starting a new one: its id, or the
         /// start of it.
-        #[arg(long, value_name = "TASK", conflicts_with_all = ["project", "folders"])]
+        #[arg(long, value_name = "TASK", conflicts_with_all = ["project", "folders", "read_only"])]
         task: Option<TaskRef>,
         /// Start the new Task in this Project: its name, its id, or the
         /// start of its id.
@@ -80,6 +80,10 @@ enum Command {
         /// Attach a Folder to the new Task. Repeat it for more.
         #[arg(long = "folder", value_name = "DIR", value_parser = project::absolute)]
         folders: Vec<PathBuf>,
+        /// Make a Folder Read only for the new Task: one given with
+        /// --folder, or one of its Project's. Repeat it for more.
+        #[arg(long = "read-only", value_name = "DIR", value_parser = project::absolute)]
+        read_only: Vec<PathBuf>,
         /// The new Task's Access level. Without it, the default for new
         /// Tasks (`concierge defaults`): the level you set, or last switched
         /// a Task to, or Full access if neither.
@@ -278,7 +282,8 @@ enum Command {
         #[command(subcommand)]
         command: ProjectCommand,
     },
-    /// Attach or detach a Task's own Folders.
+    /// Attach or detach a Task's own Folders, or switch a Folder between
+    /// Read and write and Read only.
     Folder {
         #[command(subcommand)]
         command: FolderCommand,
@@ -492,6 +497,7 @@ async fn followed(client: &Client, command: Command) -> Result<ExitCode, CliErro
             task,
             project,
             folders,
+            read_only,
             access,
             harness,
             grants,
@@ -511,6 +517,7 @@ async fn followed(client: &Client, command: Command) -> Result<ExitCode, CliErro
             let new = NewTask {
                 project,
                 folders,
+                read_only,
                 access: access.map(AccessLevel::from),
                 harness: harness.map(Harness::from),
                 grants: named_grants(grants, no_grants),
@@ -723,6 +730,7 @@ pub(crate) async fn attach_task(
 struct NewTask {
     project: Option<ProjectRef>,
     folders: Vec<PathBuf>,
+    read_only: Vec<PathBuf>,
     access: Option<AccessLevel>,
     harness: Option<Harness>,
     grants: Option<Vec<Grant>>,
@@ -739,17 +747,23 @@ async fn chat(
     let task = if let Some(task) = task {
         task.resolve(client).await?
     } else {
+        // With a Project, a read-only Folder may be one of its; the daemon
+        // knows which.
+        if new.project.is_none() {
+            project::check_among(&new.read_only, &new.folders)?;
+        }
         let project = match &new.project {
             Some(project) => Some(project.resolve(client).await?),
             None => None,
         };
         let task = client
-            .create_task_on(
+            .create_task_reading(
                 new.harness,
                 new.access,
                 new.approval_mode,
                 project,
                 new.folders,
+                new.read_only,
                 new.grants,
             )
             .await?;

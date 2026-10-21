@@ -14,8 +14,8 @@ mod common;
 
 use common::{folder, name, project, project_id, store_at, task, task_id};
 use concierge_core::{
-    Access, AccessLevel, AccountId, ApprovalMode, AskReason, EmailAddress, Grant, Harness,
-    SessionId, Task, TaskId,
+    Access, AccessLevel, AccountId, ApprovalMode, AskReason, EmailAddress, FolderMode, Grant,
+    Harness, SessionId, Task, TaskId,
 };
 use concierge_event::{
     Author, Event, EventId, Hlc, PermissionOutcome, ProjectEvent, Replicated, TaskActivity,
@@ -250,6 +250,7 @@ fn attached(task: TaskId, path: &str) -> Event {
     Event::Task(TaskEvent::FolderAttached {
         task,
         folder: folder(path),
+        mode: FolderMode::ReadAndWrite,
     })
 }
 

@@ -19,6 +19,11 @@ use crate::state::task::retrying;
 
 /// What holding the registration reports.
 #[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "feeds are read one at a time, so boxing the update would only add an allocation \
+              to every change"
+)]
 pub(crate) enum HostFeed {
     /// Registered, starting from what the daemon already has. Comes first,
     /// and again after a reconnect.

@@ -421,6 +421,14 @@ width plus its submenus', which puts the switch exactly where a submenu
 stops fitting. Once a submenu opens on the left, the arrows swap: the left
 arrow opens it.
 
+`DropdownMenu` (`dropdown_menu`, `dropdown_menu_with_anchor`) is implemented
+for `Button` only, because it needs `Selectable` and a `div` doesn't have
+it. Any element takes `ContextMenuExt::context_menu`, but that opens on a
+right click only. A chip that drops a menu on a left click has to hold a
+`Button` for it. A Folder chip's leading icon is a ghost `xsmall` button
+for that reason (`mode_button` in
+`crates/concierge-app/src/ui/folder_mode.rs`).
+
 The macOS menu bar (`cx.set_menus`) hands a picked item's action to
 `App::dispatch_action`, which dispatches it inside the active window. GPUI
 holds that window while a global `cx.on_action` listener runs, and

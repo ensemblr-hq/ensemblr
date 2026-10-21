@@ -398,7 +398,9 @@ impl<'a> Follow<'a> {
                 self.end_line();
                 eprintln!("  {}", project::output_line(path, *change));
             }
-            EntryKind::FolderAttached { .. } | EntryKind::FolderDetached { .. } => {
+            EntryKind::FolderAttached { .. }
+            | EntryKind::FolderModeChanged { .. }
+            | EntryKind::FolderDetached { .. } => {
                 self.show_folder(kind);
             }
             EntryKind::Questions {
@@ -417,7 +419,16 @@ impl<'a> Follow<'a> {
 
     fn show_folder(&mut self, kind: &EntryKind) {
         let (verb, path) = match kind {
-            EntryKind::FolderAttached { path } => ("attached", path),
+            EntryKind::FolderAttached {
+                path,
+                read_only: true,
+            } => ("attached, Read only:", path),
+            EntryKind::FolderAttached { path, .. } => ("attached", path),
+            EntryKind::FolderModeChanged {
+                path,
+                read_only: true,
+            } => ("now Read only:", path),
+            EntryKind::FolderModeChanged { path, .. } => ("now Read and write:", path),
             EntryKind::FolderDetached { path } => ("detached", path),
             _ => return,
         };

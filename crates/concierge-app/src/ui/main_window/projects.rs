@@ -4,7 +4,7 @@
 //! Project opens its screen (`ui::project_view`).
 
 use concierge_client::ProjectInfo;
-use concierge_core::{Name, ProjectId, TaskId};
+use concierge_core::{FolderMode, Name, ProjectId, TaskId};
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -27,6 +27,7 @@ use crate::model::selection::Selection;
 use crate::state::app::AppState;
 use crate::ui::conflicts::conflict_badge;
 use crate::ui::connectors::{CONNECTORS_GLYPH, open_project_connectors};
+use crate::ui::folder_mode::READ_ONLY_GLYPH;
 use crate::ui::parts::brand;
 
 /// What the hover group of a Project row is called, so its actions show
@@ -499,7 +500,7 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, cx: &App) -> PopupMenu 
                 });
             });
     let instructions = target.app.clone();
-    let folder = target.app.clone();
+    let (folder, read_only_folder) = (target.app.clone(), target.app.clone());
     let (connectors_app, connectors_name) = (target.app.clone(), target.name.clone());
     let connectors = PopupMenuItem::new("Connectors…")
         .icon(CONNECTORS_GLYPH)
@@ -543,7 +544,19 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, cx: &App) -> PopupMenu 
                 .icon(Lucide::FolderPlus)
                 .disabled(held_back)
                 .on_click(move |_, _, cx| {
-                    folder.update(cx, |app, cx| app.attach_project_folder(project, cx));
+                    folder.update(cx, |app, cx| {
+                        app.attach_project_folder(project, FolderMode::ReadAndWrite, cx);
+                    });
+                }),
+        )
+        .item(
+            PopupMenuItem::new("Attach Folder read only")
+                .icon(READ_ONLY_GLYPH)
+                .disabled(held_back)
+                .on_click(move |_, _, cx| {
+                    read_only_folder.update(cx, |app, cx| {
+                        app.attach_project_folder(project, FolderMode::ReadOnly, cx);
+                    });
                 }),
         )
         .when(held_back, |menu| {
@@ -553,12 +566,19 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, cx: &App) -> PopupMenu 
         .item(delete)
 }
 
-/// The Project's name, then the Folders every Task in it gets.
+/// The Project's name, then the Folders every Task in it gets, each
+/// read-only one said to be.
 fn project_tooltip(project: &ProjectInfo) -> SharedString {
     let folders: Vec<String> = project
         .folders
         .iter()
-        .map(|folder| folder.display().to_string())
+        .map(|folder| {
+            if project.read_only.contains(folder) {
+                format!("{} · {}", folder.display(), FolderMode::ReadOnly)
+            } else {
+                folder.display().to_string()
+            }
+        })
         .collect();
     if folders.is_empty() {
         format!("{}\nNo Folders yet", project.name).into()
@@ -615,192 +635,4 @@ fn start_menu(
 }
 
 #[cfg(test)]
-mod tests {
-    use concierge_client::ProjectInfo;
-    use concierge_core::ProjectId;
-    use gpui::{AppContext as _, Entity, TestAppContext};
-
-    use super::MainWindow;
-    use crate::model::selection::Selection;
-    use crate::runtime::{self, Io};
-    use crate::state::app::AppState;
-
-    const PROJECT: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000bb";
-
-    fn window<'a>(
-        app: &Entity<AppState>,
-        cx: &'a mut TestAppContext,
-    ) -> (Entity<MainWindow>, &'a mut gpui::VisualTestContext) {
-        cx.update(gpui_component::init);
-        let mut main: Option<Entity<MainWindow>> = None;
-        let (_root, cx) = cx.add_window_view(|window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            gpui::base::Root::new(view, window, cx)
-        });
-        (main.unwrap(), cx)
-    }
-
-    #[gpui::test]
-    fn a_blank_project_name_sends_nothing_and_keeps_the_box_open(cx: &mut TestAppContext) {
-        let runtime = runtime::start().unwrap();
-        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-        let (main, cx) = window(&app, cx);
-
-        main.update_in(cx, MainWindow::start_naming);
-        let input = main.read_with(cx, |main, _| main.naming.as_ref().unwrap().input.clone());
-        input.update_in(cx, |input, window, cx| input.set_value("   ", window, cx));
-        main.update(cx, MainWindow::finish_naming);
-
-        assert!(main.read_with(cx, |main, _| main.naming.is_some()));
-        assert_eq!(
-            app.read_with(cx, |app, _| app.error().map(str::to_owned)),
-            None
-        );
-
-        input.update_in(cx, |input, window, cx| input.set_value("Taxes", window, cx));
-        main.update(cx, MainWindow::finish_naming);
-
-        // The name went to the daemon, which isn't there.
-        assert!(main.read_with(cx, |main, _| main.naming.is_none()));
-        assert_eq!(
-            app.read_with(cx, |app, _| app.error().map(str::to_owned)),
-            Some("Concierge isn't connected to its daemon.".to_owned())
-        );
-    }
-
-    #[gpui::test]
-    fn a_project_opens_on_its_screen_and_its_screen_goes_when_it_does(cx: &mut TestAppContext) {
-        let runtime = runtime::start().unwrap();
-        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-        let id: ProjectId = PROJECT.parse().unwrap();
-        let taxes = ProjectInfo {
-            id,
-            name: "Taxes".to_owned(),
-            folders: Vec::new(),
-            places: Vec::new(),
-            conflicts: Vec::new(),
-        };
-        app.update(cx, |app, cx| app.projects_loaded(vec![taxes], cx));
-        let (main, cx) = window(&app, cx);
-
-        app.update(cx, |app, cx| app.select_project(id, cx));
-        cx.run_until_parked();
-        let shown = main.read_with(cx, |main, cx| {
-            main.project_view().map(|view| view.read(cx).project(cx))
-        });
-        assert_eq!(shown, Some(id));
-
-        // Deleted by another client: the next list doesn't have it.
-        app.update(cx, |app, cx| app.projects_loaded(Vec::new(), cx));
-        cx.run_until_parked();
-        assert!(main.read_with(cx, |main, _| main.project_view().is_none()));
-        assert_eq!(app.read_with(cx, |app, _| app.selection()), None);
-    }
-
-    // The row's `on_click` calls `AppState::select_project` and the fold
-    // button's calls `AppState::toggle_project`; these call them as the
-    // handlers do, because gpui's test windows don't lay the sidebar out
-    // where a simulated click could find the row.
-    #[gpui::test]
-    fn a_click_on_a_projects_row_opens_its_screen_and_doesnt_fold_it(cx: &mut TestAppContext) {
-        let runtime = runtime::start().unwrap();
-        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-        let id: ProjectId = PROJECT.parse().unwrap();
-        let (_main, cx) = window(&app, cx);
-
-        app.update(cx, |app, cx| app.select_project(id, cx));
-
-        assert_eq!(
-            app.read_with(cx, |app, _| app.selection()),
-            Some(Selection::Project(id))
-        );
-        assert!(!app.read_with(cx, |app, _| app.layout().project_collapsed(id)));
-    }
-
-    #[gpui::test]
-    fn the_fold_button_folds_a_project_and_brings_it_back_without_opening_it(
-        cx: &mut TestAppContext,
-    ) {
-        let runtime = runtime::start().unwrap();
-        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-        let id: ProjectId = PROJECT.parse().unwrap();
-        let (_main, cx) = window(&app, cx);
-
-        app.update(cx, |app, cx| app.toggle_project(id, cx));
-        assert!(app.read_with(cx, |app, _| app.layout().project_collapsed(id)));
-        assert_eq!(app.read_with(cx, |app, _| app.selection()), None);
-
-        app.update(cx, |app, cx| app.toggle_project(id, cx));
-        assert!(!app.read_with(cx, |app, _| app.layout().project_collapsed(id)));
-        assert_eq!(app.read_with(cx, |app, _| app.selection()), None);
-    }
-
-    #[gpui::test]
-    fn a_new_automation_started_from_a_project_runs_in_it_and_isnt_an_edit(
-        cx: &mut TestAppContext,
-    ) {
-        let runtime = runtime::start().unwrap();
-        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-        let id: ProjectId = PROJECT.parse().unwrap();
-        let (main, cx) = window(&app, cx);
-
-        app.update(cx, |app, cx| app.start_new_automation_in(Some(id), cx));
-        cx.run_until_parked();
-
-        let model = main.read_with(cx, |main, cx| {
-            main.automation_view().unwrap().read(cx).model().clone()
-        });
-        model.read_with(cx, |model, _| {
-            assert_eq!(model.draft().project, Some(id));
-            assert!(!model.has_unsaved_changes());
-        });
-    }
-
-    #[gpui::test]
-    fn a_blank_or_unchanged_project_name_sends_nothing_and_a_new_one_goes_out(
-        cx: &mut TestAppContext,
-    ) {
-        let runtime = runtime::start().unwrap();
-        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-        let id: ProjectId = PROJECT.parse().unwrap();
-        app.update(cx, |app, cx| {
-            app.projects_loaded(
-                vec![ProjectInfo {
-                    id,
-                    name: "Taxes".to_owned(),
-                    folders: Vec::new(),
-                    conflicts: Vec::new(),
-                    places: Vec::new(),
-                }],
-                cx,
-            );
-        });
-        let (main, cx) = window(&app, cx);
-        let rename = |value: &'static str, cx: &mut gpui::VisualTestContext| {
-            main.update_in(cx, |main, window, cx| {
-                main.start_renaming_project(id, window, cx);
-            });
-            let input = main.read_with(cx, |main, _| {
-                main.renaming_project.as_ref().unwrap().input.clone()
-            });
-            input.update_in(cx, |input, window, cx| input.set_value(value, window, cx));
-            main.update(cx, MainWindow::finish_renaming_project);
-            assert!(main.read_with(cx, |main, _| main.renaming_project.is_none()));
-        };
-
-        rename("   ", cx);
-        rename(" Taxes ", cx);
-        assert_eq!(
-            app.read_with(cx, |app, _| app.error().map(str::to_owned)),
-            None
-        );
-
-        // The new name went to the daemon, which isn't there.
-        rename("Taxes 2026", cx);
-        assert_eq!(
-            app.read_with(cx, |app, _| app.error().map(str::to_owned)),
-            Some("Concierge isn't connected to its daemon.".to_owned())
-        );
-    }
-}
+mod tests;

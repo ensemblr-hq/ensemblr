@@ -155,6 +155,7 @@ impl World {
             scratch: self.scratch.clone(),
             project: Some(self.project.clone()),
             folders: vec![self.home.join("Taxes"), self.home.join("Worktree")],
+            read_only: Vec::new(),
             private: vec![self.data.clone(), self.socket.parent().unwrap().to_owned()],
             programs: vec![tests],
             working_directory: self.scratch.clone(),

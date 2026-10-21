@@ -15,7 +15,7 @@ mod common;
 use std::path::PathBuf;
 
 use common::{deliver, folder, project, project_id, store_at, task, task_id};
-use concierge_core::{MachineId, Output, OutputChange, SessionId};
+use concierge_core::{FolderMode, MachineId, Output, OutputChange, SessionId};
 use concierge_event::{
     BlobHash, BlobRef, Event, EventId, FileContent, FilesEvent, Hlc, ProjectEvent, ProjectFile,
     ProjectFileRoot, Replicated, ScratchFile, TaskActivity, TaskEvent,
@@ -202,11 +202,13 @@ fn folders_come_in_the_order_they_were_attached() {
         Event::Project(ProjectEvent::FolderAttached {
             project: project_id(1),
             folder: folder("/home/ann/m"),
+            mode: FolderMode::ReadAndWrite,
         }),
         // Attached already: it keeps its place.
         Event::Project(ProjectEvent::FolderAttached {
             project: project_id(1),
             folder: folder("/home/ann/z"),
+            mode: FolderMode::ReadAndWrite,
         }),
     ])
     .unwrap();
@@ -259,6 +261,7 @@ fn a_task_keeps_the_folders_it_attached_itself() {
         Event::Task(TaskEvent::FolderAttached {
             task: task_id(1),
             folder: folder("/home/ann/later"),
+            mode: FolderMode::ReadAndWrite,
         }),
     ])
     .unwrap();

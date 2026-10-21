@@ -136,8 +136,7 @@ impl Client {
         name: impl Into<String>,
         folders: Vec<PathBuf>,
     ) -> Result<ProjectInfo, ClientError> {
-        self.create_project_reading(name, folders, Vec::new())
-            .await
+        self.create_project_reading(name, folders, Vec::new()).await
     }
 
     /// Makes a Project like [`Client::create_project`], with `read_only`,

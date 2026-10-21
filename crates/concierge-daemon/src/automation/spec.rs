@@ -4,7 +4,8 @@
 use std::fmt::Write as _;
 
 use concierge_core::{
-    Automation, AutomationId, MachineId, Name, Schedule, TaskDefinition, Trigger, WebhookSecret,
+    Automation, AutomationId, FolderMode, MachineId, Name, Schedule, TaskDefinition, Trigger,
+    WebhookSecret,
 };
 use concierge_protocol::{
     AutomationInfo, AutomationSpec, Failure, FailureKind, TriggerSpec, WebhookInfo,
@@ -16,6 +17,33 @@ use crate::folder;
 use crate::grants;
 use crate::registry::Registry;
 use crate::task::record::folder_paths;
+
+/// The Trigger `spec` describes. A webhook keeps the secret `previous` had,
+/// and otherwise gets a new one.
+async fn build_trigger(
+    spec: TriggerSpec,
+    previous: Option<&Automation>,
+) -> Result<Trigger, Failure> {
+    Ok(match spec {
+        TriggerSpec::Schedule { cron } => {
+            let cron = cron.trim().to_owned();
+            parse_cron(&cron)
+                .map_err(|error| invalid(format!("{cron:?} isn't a cron expression: {error}.")))?;
+            Trigger::Schedule(Schedule::new(cron))
+        }
+        TriggerSpec::WatchedFolder { path } => {
+            Trigger::WatchedFolder(folder::resolve(&path).await?)
+        }
+        TriggerSpec::LocalWebhook => {
+            Trigger::LocalWebhook(match previous.map(Automation::trigger) {
+                Some(Trigger::LocalWebhook(secret)) => secret.clone(),
+                _ => new_secret()?,
+            })
+        }
+        TriggerSpec::LoginOrWake => Trigger::LoginOrWake,
+        TriggerSpec::TerminalCommand => Trigger::TerminalCommand,
+    })
+}
 
 /// How many random bytes a webhook secret is made of. Hex-encoded, they
 /// are twice as many characters.
@@ -38,33 +66,22 @@ impl Registry {
         let access = grants::access_with(spec.access, &spec.grants)?;
         let mut definition = TaskDefinition::new(spec.prompt, access, spec.approval_mode)
             .map_err(|error| invalid(error.to_string()))?;
-        if let Some(project) = spec.project {
-            self.project(project).await?;
-            definition = definition.in_project(project);
+        let project = match spec.project {
+            Some(project) => Some(self.project(project).await?),
+            None => None,
+        };
+        if let Some(project) = &project {
+            definition = definition.in_project(project.id());
         }
         for path in &spec.folders {
             definition = definition.with_folder(folder::resolve(path).await?);
         }
-        let trigger = match spec.trigger {
-            TriggerSpec::Schedule { cron } => {
-                let cron = cron.trim().to_owned();
-                parse_cron(&cron).map_err(|error| {
-                    invalid(format!("{cron:?} isn't a cron expression: {error}."))
-                })?;
-                Trigger::Schedule(Schedule::new(cron))
-            }
-            TriggerSpec::WatchedFolder { path } => {
-                Trigger::WatchedFolder(folder::resolve(&path).await?)
-            }
-            TriggerSpec::LocalWebhook => {
-                Trigger::LocalWebhook(match previous.map(Automation::trigger) {
-                    Some(Trigger::LocalWebhook(secret)) => secret.clone(),
-                    _ => new_secret()?,
-                })
-            }
-            TriggerSpec::LoginOrWake => Trigger::LoginOrWake,
-            TriggerSpec::TerminalCommand => Trigger::TerminalCommand,
-        };
+        for marked in
+            folder::marked_for_task(definition.folders(), project.as_ref(), &spec.read_only).await?
+        {
+            definition = definition.with_folder_mode(marked, FolderMode::ReadOnly);
+        }
+        let trigger = build_trigger(spec.trigger, previous).await?;
         let enabled = previous.is_none_or(Automation::enabled);
         Ok(Automation::new(id, name, definition, trigger, home).with_enabled(enabled))
     }
@@ -128,6 +145,7 @@ fn spec_of(automation: &Automation) -> AutomationSpec {
         prompt: definition.prompt().to_owned(),
         project: definition.project(),
         folders: folder_paths(definition.folders()),
+        read_only: folder_paths(definition.read_only_marks()),
         access: definition.access().level(),
         grants: definition.access().grants().iter().collect(),
         approval_mode: definition.approval_mode(),

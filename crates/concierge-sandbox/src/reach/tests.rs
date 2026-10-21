@@ -66,6 +66,7 @@ impl Fixture {
             scratch: self.home.join("scratch"),
             project: Some(self.project.clone()),
             folders,
+            read_only: Vec::new(),
             private: Vec::new(),
             programs: Vec::new(),
             working_directory: self.project.clone(),
@@ -836,3 +837,4 @@ fn a_task_in_no_project_sees_no_memory() {
 }
 
 mod pi;
+mod read_only;

@@ -1,6 +1,7 @@
 //! Answers to the requests about Projects, and to the ones that place a
 //! Task or a Project in its list.
 
+use concierge_core::FolderMode;
 use concierge_protocol::{Failure, Request, Response};
 
 use super::misrouted;
@@ -33,15 +34,47 @@ pub(super) async fn answer_project(
             registry.delete_project(project).await?;
             return Ok(Response::Done);
         }
-        Request::CreateProject { name, folders } => registry.create_project(name, folders).await?,
         Request::RenameProject { project, name } => registry.rename_project(project, name).await?,
-        Request::AttachProjectFolder { project, path } => {
-            registry.attach_project_folder(project, &path).await?
+        folders @ (Request::CreateProject { .. }
+        | Request::AttachProjectFolder { .. }
+        | Request::SetFolderMode { .. }
+        | Request::DetachProjectFolder { .. }) => return answer_folders(registry, folders).await,
+        order => return answer_order(registry, order).await,
+    };
+    Ok(Response::Project { project })
+}
+
+/// Answers a request that makes a Project with its Folders, or changes a
+/// Folder of a Project or a Task: attaching, detaching, or its mode.
+async fn answer_folders(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    let project = match request {
+        Request::CreateProject {
+            name,
+            folders,
+            read_only,
+        } => registry.create_project(name, folders, &read_only).await?,
+        Request::AttachProjectFolder {
+            project,
+            path,
+            read_only,
+        } => {
+            registry
+                .attach_project_folder(project, &path, FolderMode::read_only_if(read_only))
+                .await?
+        }
+        Request::SetFolderMode {
+            target,
+            folder,
+            read_only,
+        } => {
+            let mode = FolderMode::read_only_if(read_only);
+            registry.set_folder_mode(target, &folder, mode).await?;
+            return Ok(Response::Done);
         }
         Request::DetachProjectFolder { project, path } => {
             registry.detach_project_folder(project, &path).await?
         }
-        order => return answer_order(registry, order).await,
+        other => return Err(misrouted(&other)),
     };
     Ok(Response::Project { project })
 }

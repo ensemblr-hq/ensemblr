@@ -18,7 +18,12 @@
 //!
 //! What a Linux mount point keeps in place, a rule keeps here: no directory
 //! above a path a rule decides can be renamed or removed, so the path keeps
-//! the rule that holds it.
+//! the rule that holds it. A read-only Folder is one of those paths: its
+//! rule denies writes under it, even inside a writable directory.
+//!
+//! At Full access a Task with read-only Folders runs under a profile too,
+//! one that allows everything but writing them ([`full_profile`],
+//! ADR 0092).
 //!
 //! Claude Code keeps its login in the keychain, and on Linux the sandbox
 //! reads and writes it where it lies, in `~/.claude`. So here the sandbox
@@ -203,12 +208,6 @@ pub(crate) async fn start_proxy(
     .await
 }
 
-/// The Claude Code settings, where they are: the sandbox reads them in
-/// place.
-pub(crate) fn settings(session: &Path) -> PathBuf {
-    inside(session, SETTINGS)
-}
-
 /// The file `name` in the session directory, where the sandbox reads it in
 /// place.
 pub(crate) fn inside(session: &Path, name: &str) -> PathBuf {
@@ -240,7 +239,7 @@ pub(crate) fn entry(
     sandbox::Entry {
         arguments: vec!["-p".into(), profile.into(), "--".into()],
         directories: vec![TEMPORARY],
-        proxy: format!("127.0.0.1:{port}"),
+        proxy: Some(format!("127.0.0.1:{port}")),
         environment: [
             ("TMPDIR", OsString::from(&temporary)),
             ("CLAUDE_CODE_TMPDIR", OsString::from(&temporary)),
@@ -249,6 +248,45 @@ pub(crate) fn entry(
         .chain(codex_roots(reach))
         .collect(),
     }
+}
+
+/// What starts a `claude` at Full access for a Task with read-only Folders
+/// ([`full_profile`]): no proxy, and nothing for the environment.
+pub(crate) fn full_entry(reach: &Reach, _working_directory: &Path) -> sandbox::Entry {
+    sandbox::Entry {
+        arguments: vec!["-p".into(), full_profile(reach).into(), "--".into()],
+        directories: Vec::new(),
+        proxy: None,
+        environment: Vec::new(),
+    }
+}
+
+/// The profile at Full access for a Task with read-only Folders
+/// (ADR 0092): everything allowed, as without a sandbox, but writing under
+/// each of [`Reach::read_only`]. No directory above one can be removed or
+/// made again, or renaming a parent would move the Folder out from under
+/// its rule, as with protected entries below Full access.
+///
+/// What Full access loses in here is little: it keeps the machine's
+/// network, processes and services, which is also why this is no boundary
+/// against a Task that means to write the Folders: any program outside the
+/// sandbox it can ask, through `launchd` or an app, can write them for it.
+/// It stops the writes Claude and its tools would make by accident.
+pub(crate) fn full_profile(reach: &Reach) -> String {
+    let mut profile = String::from("(version 1)\n(allow default)\n");
+    for path in reach.read_only() {
+        rule(&mut profile, "deny", "file-write*", "subpath", path);
+    }
+    for directory in &ancestors(reach.read_only()) {
+        rule(
+            &mut profile,
+            "deny",
+            "file-write-unlink file-write-create",
+            "literal",
+            directory,
+        );
+    }
+    profile
 }
 
 /// The system's certificates as a file, which every sandbox reads under
@@ -528,278 +566,4 @@ pub(crate) fn fix(found: bool, failure: Option<&str>) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fs;
-    use std::path::{Path, PathBuf};
-
-    use concierge_core::{AccessLevel, Harness};
-
-    use super::{CERTIFICATES, ancestors, codex_roots, profile, quote, regex_escape};
-    use crate::config::{Config, ServerException};
-    use crate::places::Places;
-    use crate::reach::Reach;
-
-    fn places(home: &Path) -> Places {
-        Places {
-            home: home.to_owned(),
-            harness: Harness::ClaudeCode,
-            codex_home: None,
-            codex_state: None,
-            pi_home: None,
-            pi_session: None,
-            pi_extension: None,
-            memory: None,
-            skills: None,
-            scratch: home.join("data/scratch/me"),
-            project: None,
-            folders: vec![home.join("Taxes")],
-            private: vec![home.join("data")],
-            programs: Vec::new(),
-            working_directory: home.join("data/scratch/me"),
-            session: None,
-            earlier: Vec::new(),
-        }
-    }
-
-    fn world() -> (tempfile::TempDir, PathBuf) {
-        let root = tempfile::tempdir().unwrap();
-        let home = fs::canonicalize(root.path()).unwrap().join("home");
-        for directory in [".ssh", "Taxes/.git/hooks", "data/scratch/me", ".claude"] {
-            fs::create_dir_all(home.join(directory)).unwrap();
-        }
-        (root, home)
-    }
-
-    /// The line holding `needle`, by its position in the profile.
-    fn line_of(profile: &str, needle: &str) -> usize {
-        profile
-            .lines()
-            .position(|line| line.contains(needle))
-            .unwrap_or_else(|| panic!("no line with {needle} in\n{profile}"))
-    }
-
-    #[test]
-    fn a_profile_denies_everything_first_then_allows_in_path_order() {
-        let (_root, home) = world();
-        let reach =
-            Reach::new(AccessLevel::HomeAccess, &places(&home), &Config::default()).unwrap();
-
-        let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
-
-        assert!(profile.starts_with("(version 1)\n(deny default)\n"));
-        let home_text = home.display().to_string();
-        let writes_home = line_of(
-            &profile,
-            &format!("(allow file-read* file-write* (subpath \"{home_text}\"))"),
-        );
-        let hides_keys = line_of(
-            &profile,
-            &format!("(deny file-read* file-write* (subpath \"{home_text}/.ssh\"))"),
-        );
-        assert!(writes_home < hides_keys, "{profile}");
-    }
-
-    #[test]
-    fn the_sandbox_connects_only_to_its_proxy_and_the_forwarded_ports() {
-        let (_root, home) = world();
-        let config = Config {
-            allow: Vec::new(),
-            servers: vec![ServerException {
-                name: "mail".to_owned(),
-                read: Vec::new(),
-                write: Vec::new(),
-                hosts: Vec::new(),
-                ports: vec![2587],
-            }],
-        };
-        let reach = Reach::new(AccessLevel::Sandboxed, &places(&home), &config).unwrap();
-
-        let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
-        let outbound: Vec<&str> = profile
-            .lines()
-            .filter(|line| line.contains("network-outbound"))
-            .collect();
-
-        assert_eq!(
-            outbound,
-            [
-                "(allow network-outbound (remote ip \"localhost:4000\"))",
-                "(allow network-outbound (remote ip \"localhost:2587\"))",
-            ]
-        );
-        assert!(!profile.contains("unix-socket"));
-        assert!(!profile.contains("AF_UNIX"));
-        assert!(!profile.contains("trustd"), "an allowlist keeps trustd out");
-    }
-
-    #[test]
-    fn only_an_open_network_reaches_the_trust_service() {
-        let (_root, home) = world();
-        let reach =
-            Reach::new(AccessLevel::HomeAccess, &places(&home), &Config::default()).unwrap();
-
-        let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
-
-        assert!(profile.contains("com.apple.trustd.agent"));
-    }
-
-    #[test]
-    fn behind_an_allowlist_codex_trusts_the_systems_certificate_file_it_can_read() {
-        let (_root, home) = world();
-        let places = Places {
-            harness: Harness::Codex,
-            ..places(&home)
-        };
-        let sandboxed = Reach::new(AccessLevel::Sandboxed, &places, &Config::default()).unwrap();
-        let open = Reach::new(AccessLevel::HomeAccess, &places, &Config::default()).unwrap();
-
-        let (name, file) = codex_roots(&sandboxed).expect("a certificate file");
-
-        assert_eq!(name, "CODEX_CA_CERTIFICATE");
-        assert_eq!(file, CERTIFICATES);
-        // Seatbelt decides by the path without links: `/private/etc`.
-        assert!(sandboxed.shows(&fs::canonicalize(CERTIFICATES).unwrap()));
-        assert_eq!(codex_roots(&open), None, "trustd is reachable there");
-    }
-
-    #[test]
-    fn a_claude_code_task_behind_an_allowlist_gets_no_codex_certificate_file() {
-        let (_root, home) = world();
-        for level in [AccessLevel::Sandboxed, AccessLevel::FolderAccess] {
-            let reach = Reach::new(level, &places(&home), &Config::default()).unwrap();
-
-            assert_eq!(codex_roots(&reach), None, "{level}");
-        }
-    }
-
-    #[test]
-    fn protected_entries_and_every_directory_above_them_stay_in_place() {
-        let (_root, home) = world();
-        fs::write(home.join("Taxes/.git/config"), "").unwrap();
-        let reach = Reach::new(
-            AccessLevel::FolderAccess,
-            &places(&home),
-            &Config::default(),
-        )
-        .unwrap();
-
-        let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
-
-        let git = home.join("Taxes/.git");
-        let config = git.join("config").display().to_string();
-        let denied = line_of(
-            &profile,
-            &format!("(deny file-write* (subpath \"{config}\"))"),
-        );
-        let taxes = home.join("Taxes").display().to_string();
-        let writable = line_of(
-            &profile,
-            &format!("(allow file-read* file-write* (subpath \"{taxes}\"))"),
-        );
-        assert!(writable < denied, "{profile}");
-        for directory in [&git, &home.join("Taxes"), &home] {
-            assert!(
-                profile.contains(&format!(
-                    "(deny file-write-unlink file-write-create (literal \"{}\"))",
-                    directory.display()
-                )),
-                "{}",
-                directory.display()
-            );
-        }
-    }
-
-    #[test]
-    fn the_session_gives_its_settings_to_read_and_its_temporary_directory_to_write() {
-        let (_root, home) = world();
-        let reach = Reach::new(AccessLevel::Sandboxed, &places(&home), &Config::default()).unwrap();
-        let session = home.join("data/sandbox/1");
-
-        let profile = profile(&reach, &session, 4000, Path::new("/init"));
-
-        let private = line_of(
-            &profile,
-            &format!(
-                "(deny file-read* file-write* (subpath \"{}\"))",
-                home.join("data").display()
-            ),
-        );
-        let settings = line_of(
-            &profile,
-            &format!(
-                "(allow file-read* (literal \"{}\"))",
-                session.join("settings.json").display()
-            ),
-        );
-        let servers = line_of(
-            &profile,
-            &format!(
-                "(allow file-read* (literal \"{}\"))",
-                session.join("mcp.json").display()
-            ),
-        );
-        let temporary = line_of(
-            &profile,
-            &format!(
-                "(allow file-read* file-write* (subpath \"{}\"))",
-                session.join("tmp").display()
-            ),
-        );
-        assert!(
-            private < settings && private < servers && private < temporary,
-            "{profile}"
-        );
-    }
-
-    #[test]
-    fn every_directory_above_is_named_once_root_included() {
-        let found = ancestors(&[PathBuf::from("/a/b/c"), PathBuf::from("/a/d")]);
-
-        assert_eq!(
-            found.into_iter().collect::<Vec<_>>(),
-            ["/", "/a", "/a/b"].map(PathBuf::from)
-        );
-    }
-
-    #[test]
-    fn quotes_and_backslashes_in_a_path_are_escaped() {
-        assert_eq!(quote(r#"/a "b"\c"#), r#""/a \"b\"\\c""#);
-        assert_eq!(quote("/new\nline"), r#""/new\nline""#);
-    }
-
-    #[test]
-    fn a_regular_expression_matches_a_path_only_as_written() {
-        assert_eq!(
-            regex_escape("/Users/a.b/My (Stuff)+"),
-            r"/Users/a\.b/My \(Stuff\)\+"
-        );
-    }
-
-    #[test]
-    fn the_login_keychain_is_reached_and_the_rest_of_the_keychains_are_not() {
-        let (_root, home) = world();
-        fs::create_dir_all(home.join("Library/Keychains")).unwrap();
-        let reach = Reach::new(AccessLevel::Sandboxed, &places(&home), &Config::default()).unwrap();
-
-        let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
-
-        let keychains = home.join("Library/Keychains");
-        let hidden = line_of(
-            &profile,
-            &format!(
-                "(deny file-read* file-write* (subpath \"{}\"))",
-                keychains.display()
-            ),
-        );
-        let login = line_of(&profile, r#"/login\.keychain-db"))"#);
-        assert!(hidden < login, "{profile}");
-        assert!(
-            profile
-                .lines()
-                .nth(login)
-                .unwrap()
-                .starts_with("(allow file-read* file-write* (regex #\"^"),
-            "{profile}"
-        );
-    }
-}
+mod tests;

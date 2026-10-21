@@ -97,9 +97,10 @@ impl Broker {
             }
             Request::AttachFolder { .. }
             | Request::AttachProjectFolder { .. }
-            | Request::MapFolder { .. } => {
-                Err(Failure::new(FailureKind::InvalidRequest, NO_WIDENING))
-            }
+            | Request::MapFolder { .. }
+            | Request::SetFolderMode {
+                read_only: false, ..
+            } => Err(Failure::new(FailureKind::InvalidRequest, NO_WIDENING)),
             Request::SetNewTaskDefaults { .. } => {
                 Err(Failure::new(FailureKind::InvalidRequest, NO_NEW_DEFAULTS))
             }
@@ -145,6 +146,9 @@ impl Broker {
             | Request::DeleteTask { .. }
             | Request::DetachFolder { .. }
             | Request::DetachProjectFolder { .. }
+            | Request::SetFolderMode {
+                read_only: true, ..
+            }
             | Request::DeleteProject { .. }
             | Request::SetAutomationEnabled { enabled: false, .. }
             | Request::DeleteAutomation { .. }

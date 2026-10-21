@@ -656,6 +656,7 @@ impl Actor {
             | Command::SetGrant { .. }
             | Command::SetConnectors { .. }
             | Command::AttachFolder { .. }
+            | Command::SetFolderMode { .. }
             | Command::DetachFolder { .. }) => self.change_setting(setting).await,
             filing @ (Command::File { .. }
             | Command::Archive { .. }
@@ -666,6 +667,14 @@ impl Actor {
                 let _gone = reply.send(self.computer_use_stopped(notice).await);
             }
             Command::ProjectChanged { project } => self.project_changed(project),
+            Command::ProjectFolderModeChanged {
+                project,
+                folder,
+                mode,
+            } => {
+                self.project_folder_mode_changed(project, &folder, mode)
+                    .await;
+            }
             Command::MapFolder {
                 candidates,
                 path,
@@ -732,8 +741,19 @@ impl Actor {
             } => {
                 let _gone = reply.send(self.set_connectors(replace, &changes).await);
             }
-            Command::AttachFolder { folder, reply } => {
-                let _gone = reply.send(self.attach_folder(folder).await);
+            Command::AttachFolder {
+                folder,
+                mode,
+                reply,
+            } => {
+                let _gone = reply.send(self.attach_folder(folder, mode).await);
+            }
+            Command::SetFolderMode {
+                candidates,
+                mode,
+                reply,
+            } => {
+                let _gone = reply.send(self.set_folder_mode(&candidates, mode).await);
             }
             Command::DetachFolder { candidates, reply } => {
                 let _gone = reply.send(self.detach_folder(&candidates).await);

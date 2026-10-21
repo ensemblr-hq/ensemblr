@@ -32,8 +32,8 @@ mod probes;
 mod world;
 
 use probes::{
-    append, greets, hard_link, link, pair, pid_one, pipes_through, serves_itself, signal, swap,
-    through_proxy,
+    append, greets, hard_link, link, move_and_write, pair, pid_one, pipes_through, serves_itself,
+    signal, swap, through_proxy,
 };
 use world::{World, lines, transcript, write_file};
 
@@ -69,6 +69,9 @@ fn probe() {
             let path = Path::new(target);
             fs::create_dir_all(path.parent().unwrap()).is_ok() && append(path)
         }
+        "remove" => fs::remove_file(target).is_ok(),
+        "rename" => fs::rename(target, format!("{target}.moved")).is_ok(),
+        "move" => move_and_write(target),
         "swap" => swap(target),
         "link" => link(target),
         "hardlink" => hard_link(target),
@@ -108,6 +111,7 @@ macro_rules! world {
 }
 
 mod pi;
+mod read_only;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ssh_keys_are_out_of_reach_below_full_access() {

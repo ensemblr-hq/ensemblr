@@ -1,16 +1,19 @@
 //! What a Task's `claude` starts with: where it runs, which Folders it gets,
 //! what it's told about Concierge, the Task and its Scratch, which
-//! Connectors it gets and, below Full access, the sandbox it runs in
-//! (ADR 0004, ADR 0006, ADR 0014, ADR 0036, ADR 0056).
+//! Connectors it gets and the sandbox it runs in: below Full access, and at
+//! Full access when it only reads a Folder (ADR 0004, ADR 0006, ADR 0014,
+//! ADR 0036, ADR 0056, ADR 0092).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use concierge_computer_use::SERVER_NAME;
-use concierge_core::{AccessLevel, ConnectorName, Grant, Harness, Project, Task, WorkingDirectory};
+use concierge_core::{
+    AccessLevel, ConnectorName, Folder, Grant, Harness, Project, Task, WorkingDirectory,
+};
 use concierge_harness::{PermissionMode, SpawnSettings};
 use concierge_protocol::ModelOption;
-use concierge_sandbox::HostedPrograms;
+use concierge_sandbox::{HostedPrograms, Unavailable};
 use concierge_store::Reader;
 use serde_json::{Map, Value};
 
@@ -26,9 +29,9 @@ use crate::task::sandbox::{self, Sandboxed};
 #[derive(Debug)]
 pub(crate) struct Launch {
     pub(crate) settings: SpawnSettings,
-    /// The sandbox it runs in below Full access, with the Programs on this
-    /// computer the daemon runs for it. It has to live as long as the
-    /// `claude` in it.
+    /// The sandbox it runs in below Full access, or at Full access with a
+    /// Folder it only reads, with the Programs on this computer the daemon
+    /// runs for it. It has to live as long as the `claude` in it.
     pub(crate) sandbox: Option<Sandboxed>,
     /// The token of its Computer use server, while the Task holds the
     /// Grant. It has to live as long as the `claude` it was given to.
@@ -40,8 +43,8 @@ pub(crate) struct Launch {
 }
 
 /// Reads what the Task needs from the store, makes its Scratch and its
-/// Project's directory if they aren't there, prepares its sandbox below
-/// Full access, and returns what its `claude` starts with. The error is a
+/// Project's directory if they aren't there, prepares its sandbox when it
+/// runs in one, and returns what its `claude` starts with. The error is a
 /// message for the user.
 pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, String> {
     let project = read_project(shared, task).await?;
@@ -67,18 +70,48 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         terminal_client: shared.terminal_client.as_deref(),
         run: run.as_ref(),
         memory: told_memory(memory.as_deref(), index.as_deref()),
+        // `settings` names them.
+        read_only: &[],
     };
     let settings = settings(task, project.as_ref(), &places, surroundings, &folders)?;
-    let mut settings = fitted(settings, task, &shared.offered_by(task.harness()).models());
+    let settings = fitted(settings, task, &shared.offered_by(task.harness()).models());
     check_folders(&settings).await?;
-    let plan = connectors::for_launch(shared, task, &settings.working_directory).await?;
+    let read_only = read_only_here(task, project.as_ref(), &folders)?;
     let level = task.access().level();
+    let sandboxed = runs_sandboxed(level, &read_only, shared.sandboxing.sandbox.as_ref().err())?;
+    let plan = connectors::for_launch(shared, task, &settings.working_directory).await?;
     if task.harness() == Harness::Pi {
-        prepare_pi(shared, task, level).await?;
+        prepare_pi(shared, task, sandboxed).await?;
     }
-    if level == AccessLevel::FullAccess {
+    if !sandboxed {
         return unsandboxed(shared, task, settings, &plan, memory.as_deref());
     }
+    let reachable = reachable(
+        shared,
+        task,
+        &settings,
+        scratch,
+        project_directory,
+        memory,
+        read_only,
+    );
+    if level == AccessLevel::FullAccess {
+        return guarded(shared, task, settings, &plan, reachable).await;
+    }
+    contained(shared, task, settings, plan, reachable).await
+}
+
+/// What `task` below Full access starts with: the `claude` that
+/// `settings` describe, in the sandbox of its level that shows what
+/// `reachable` holds, with its Programs on this computer run on the host
+/// as `plan` gives them. The error is a message for the user.
+async fn contained(
+    shared: &Shared,
+    task: &Task,
+    mut settings: SpawnSettings,
+    plan: Plan,
+    mut reachable: concierge_sandbox::Places,
+) -> Result<Launch, String> {
     // Bubblewrap shows only what exists.
     if settings.state_directory.is_some() {
         shared
@@ -89,12 +122,11 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     }
     // A Scratch holds nothing of the user's configuration: what loads
     // there is what loads in the home directory.
-    let probed = if settings.working_directory == scratch {
+    let probed = if settings.working_directory == reachable.scratch {
         shared.layout.home().to_owned()
     } else {
         settings.working_directory.clone()
     };
-    let mut reachable = reachable(shared, task, &settings, scratch, project_directory, memory);
     reachable.earlier = other_projects(shared, task).await?;
     let Hosting {
         plan,
@@ -104,7 +136,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     } = host_programs(shared, plan, &settings).await;
     let prepared = sandbox::enter(
         shared,
-        level,
+        task.access().level(),
         task.access().grants(),
         reachable,
         &plan,
@@ -128,16 +160,16 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
 }
 
 /// Writes Concierge's Pi extension afresh if it changed, right before each
-/// Pi starts, since it is the Task's approval gate, and below Full access
-/// makes the Task's session directory, which a sandbox shows only once it
-/// is there (ADR 0089).
-async fn prepare_pi(shared: &Shared, task: &Task, level: AccessLevel) -> Result<(), String> {
+/// Pi starts, since it is the Task's approval gate, and when it is
+/// `sandboxed` makes the Task's session directory, which a sandbox shows
+/// only once it is there (ADR 0089).
+async fn prepare_pi(shared: &Shared, task: &Task, sandboxed: bool) -> Result<(), String> {
     shared
         .layout
         .prepare_pi_extension()
         .await
         .map_err(|error| format!("Couldn't write Concierge's Pi extension: {error}"))?;
-    if level != AccessLevel::FullAccess {
+    if sandboxed {
         let directory = concierge_pi::session_directory(&files::pi_home(shared), task.session());
         tokio::fs::create_dir_all(&directory)
             .await
@@ -248,17 +280,11 @@ fn unsandboxed(
     memory: Option<&Path>,
 ) -> Result<Launch, String> {
     let mut settings = with_connectors(settings, plan, memory);
-    let (computer_use, notices) =
-        match computer_use::attach(&shared.computer_use, task, &mut settings)? {
-            Attachment::None => (None, Vec::new()),
-            Attachment::Attached(registration) => (Some(registration), Vec::new()),
-            Attachment::Missing(notice) => (None, vec![notice]),
-        };
-    let overridden = computer_use
-        .as_ref()
-        .and_then(|_| ConnectorName::new(SERVER_NAME).ok())
-        .into_iter()
-        .collect();
+    let ComputerUse {
+        registration: computer_use,
+        notices,
+        overridden,
+    } = attach_computer_use(shared, task, &mut settings)?;
     let connectors = Launched::new(plan, settings.working_directory.clone(), overridden);
     Ok(Launch {
         settings,
@@ -267,6 +293,112 @@ fn unsandboxed(
         notices,
         connectors,
     })
+}
+
+/// What `task` at Full access with a Folder it only reads starts with:
+/// what [`unsandboxed`] gives it, in a sandbox that lets everything
+/// through but the Folders `places` names read only, so a shell can't
+/// write them either (ADR 0092). What `plan` leaves out and the Project's
+/// Memory go in the sandbox's settings file, under its rules, rather than
+/// inline. Its Programs on this computer start inside the sandbox, which
+/// keeps them from nothing else. The error is a message for the user.
+async fn guarded(
+    shared: &Shared,
+    task: &Task,
+    mut settings: SpawnSettings,
+    plan: &Plan,
+    places: concierge_sandbox::Places,
+) -> Result<Launch, String> {
+    let ComputerUse {
+        registration: computer_use,
+        notices,
+        overridden,
+    } = attach_computer_use(shared, task, &mut settings)?;
+    let prepared = sandbox::enter(
+        shared,
+        AccessLevel::FullAccess,
+        task.access().grants(),
+        places,
+        plan,
+        None,
+        &mut settings,
+    )
+    .await?;
+    let connectors = Launched::new(plan, settings.working_directory.clone(), overridden);
+    Ok(Launch {
+        settings,
+        sandbox: Some(Sandboxed {
+            prepared,
+            programs: None,
+        }),
+        computer_use,
+        notices,
+        connectors,
+    })
+}
+
+/// A Task's Computer use server, as its `claude` starts with it.
+struct ComputerUse {
+    /// Its token, while the Task holds the Grant at Full access.
+    registration: Option<Registration>,
+    /// What the Task's history should say about it.
+    notices: Vec<String>,
+    /// The Connector Concierge's server takes the place of.
+    overridden: Vec<ConnectorName>,
+}
+
+/// Gives the `claude` that `settings` describe `task`'s Computer use
+/// server while it holds the Grant at Full access (ADR 0022). The error
+/// is a message for the user.
+fn attach_computer_use(
+    shared: &Shared,
+    task: &Task,
+    settings: &mut SpawnSettings,
+) -> Result<ComputerUse, String> {
+    let (computer_use, notices) = match computer_use::attach(&shared.computer_use, task, settings)?
+    {
+        Attachment::None => (None, Vec::new()),
+        Attachment::Attached(registration) => (Some(registration), Vec::new()),
+        Attachment::Missing(notice) => (None, vec![notice]),
+    };
+    let overridden = computer_use
+        .as_ref()
+        .and_then(|_| ConnectorName::new(SERVER_NAME).ok())
+        .into_iter()
+        .collect();
+    Ok(ComputerUse {
+        registration: computer_use,
+        notices,
+        overridden,
+    })
+}
+
+/// Whether a Task at `level` that only reads the Folders `read_only` runs
+/// in a sandbox. Below Full access it always does; at Full access only
+/// with such a Folder, since nothing else would stop a shell writing it
+/// (ADR 0092). `unavailable` says why this machine has no sandbox, if it
+/// has none: a Task that needs one then doesn't start, rather than run
+/// with its read-only Folders writable. The error is a message for the
+/// user.
+fn runs_sandboxed(
+    level: AccessLevel,
+    read_only: &[PathBuf],
+    unavailable: Option<&Unavailable>,
+) -> Result<bool, String> {
+    if level != AccessLevel::FullAccess {
+        return Ok(true);
+    }
+    if read_only.is_empty() {
+        return Ok(false);
+    }
+    match unavailable {
+        None => Ok(true),
+        Some(unavailable) => Err(format!(
+            "This Task only reads some of its Folders, and keeping them read only at Full \
+             access needs the sandbox, which can't start on this machine: {}. {}",
+            unavailable.reason, unavailable.fix
+        )),
+    }
 }
 
 /// `settings` at Full access with what `plan` leaves out or asks first
@@ -322,9 +454,10 @@ async fn run_origin(shared: &Shared, task: &Task) -> Option<RunOrigin> {
     })
 }
 
-/// What `task` reaches below Full access, as its sandbox shows it, for
-/// the `claude` that `settings` describe: the one description both its
-/// sandbox and the files "@" lists come from (ADR 0026).
+/// What `task` reaches, as its sandbox shows it, for the `claude` that
+/// `settings` describe, which only reads the Folders at `read_only`: the
+/// one description both its sandbox and the files "@" lists come from
+/// (ADR 0026).
 fn reachable(
     shared: &Shared,
     task: &Task,
@@ -332,6 +465,7 @@ fn reachable(
     scratch: PathBuf,
     project_directory: Option<PathBuf>,
     memory: Option<PathBuf>,
+    read_only: Vec<PathBuf>,
 ) -> concierge_sandbox::Places {
     concierge_sandbox::Places {
         home: shared.layout.home().to_owned(),
@@ -358,6 +492,7 @@ fn reachable(
             .filter(|directory| **directory != scratch)
             .cloned()
             .collect(),
+        read_only,
         private: vec![
             shared.layout.data().to_owned(),
             shared.sandboxing.socket_directory.clone(),
@@ -412,6 +547,7 @@ pub(crate) async fn reachable_places(
     };
     // What `claude` is told changes nothing it reaches.
     let settings = settings(task, project, &places, Surroundings::default(), &folders)?;
+    let read_only = read_only_here(task, project, &folders)?;
     Ok(reachable(
         shared,
         task,
@@ -419,6 +555,7 @@ pub(crate) async fn reachable_places(
         scratch,
         project_directory,
         memory,
+        read_only,
     ))
 }
 
@@ -498,7 +635,8 @@ struct Places<'a> {
 /// - Every Folder it reaches, its Project's and its own, comes in with
 ///   `--add-dir` at the path this Machine has it (`mapped`; ADR 0076), and
 ///   so does its Scratch when it runs somewhere else. A Folder this Machine
-///   hasn't mapped is left out.
+///   hasn't mapped is left out. The prompt names those it only reads
+///   (ADR 0092).
 /// - An appended system prompt says it runs in Concierge, what the Task is
 ///   and may do, and names the Scratch, so the files Claude makes land
 ///   where the daemon looks for Outputs. `surroundings` adds the terminal
@@ -520,17 +658,18 @@ fn settings(
             .project
             .ok_or("The Task's Project has no directory.")?,
     };
-    let folders = task.folders(project).map_err(|error| error.to_string())?;
-    // A Task at Sandboxed keeps its Folders but can't reach them.
-    let reached = task.access().level().reaches_folders();
-    let mut additional_directories: Vec<PathBuf> = folders
-        .iter()
-        .filter(|_| reached)
-        .filter_map(|folder| mapped.here(folder).map(Path::to_owned))
+    let mut additional_directories: Vec<PathBuf> = reached(task, project, mapped)?
+        .into_iter()
+        .map(|(_, here)| here.to_owned())
         .collect();
     if working_directory != places.scratch {
         additional_directories.push(places.scratch.to_owned());
     }
+    let read_only = read_only_here(task, project, mapped)?;
+    let surroundings = Surroundings {
+        read_only: &read_only,
+        ..surroundings
+    };
     Ok(SpawnSettings {
         additional_directories,
         append_system_prompt: Some(prompt::system_prompt(
@@ -557,6 +696,40 @@ fn settings(
         skills: places.skills.map(Path::to_owned),
         ..SpawnSettings::new(working_directory)
     })
+}
+
+/// The Folders `task`, in `project` if it is in one, reaches, each with
+/// the path this Machine has it at. A Task at Sandboxed keeps its Folders
+/// but reaches none, and one this Machine hasn't mapped is left out. The
+/// error is a message for the user.
+fn reached<'a>(
+    task: &'a Task,
+    project: Option<&'a Project>,
+    mapped: &'a FolderMap,
+) -> Result<Vec<(&'a Folder, &'a Path)>, String> {
+    let folders = task.folders(project).map_err(|error| error.to_string())?;
+    if !task.access().level().reaches_folders() {
+        return Ok(Vec::new());
+    }
+    Ok(folders
+        .into_iter()
+        .filter_map(|folder| mapped.here(folder).map(|here| (folder, here)))
+        .collect())
+}
+
+/// Where this Machine has the Folders `task` reaches but only reads: those
+/// its Project or the Task itself keeps read only, the stricter winning
+/// (ADR 0092). The error is a message for the user.
+fn read_only_here(
+    task: &Task,
+    project: Option<&Project>,
+    mapped: &FolderMap,
+) -> Result<Vec<PathBuf>, String> {
+    Ok(reached(task, project, mapped)?
+        .into_iter()
+        .filter(|(folder, _)| task.folder_mode(folder, project).is_read_only())
+        .map(|(_, here)| here.to_owned())
+        .collect())
 }
 
 /// `settings` with the Task's thinking level fitted to the model it runs
@@ -606,8 +779,7 @@ pub(crate) fn plain_chat_settings(
     };
     let surroundings = Surroundings {
         terminal_client,
-        run: None,
-        memory: None,
+        ..Surroundings::default()
     };
     // A plain Chat has no Folders to map.
     settings(task, None, &places, surroundings, &FolderMap::default())

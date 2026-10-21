@@ -157,6 +157,7 @@ fn the_composer_warns_about_a_folder_with_no_path_here_before_anything_is_sent(
     let (_view, model, cx, _kept) = task_view(cx);
     let task = TaskInfo {
         folders: vec!["/home/ada/Receipts".into(), "/home/ada/Done".into()],
+        read_only: Vec::new(),
         places: vec![
             place("/home/ada/Receipts", None),
             place("/home/ada/Done", Some("/Users/ada/Done")),
@@ -171,6 +172,7 @@ fn the_composer_warns_about_a_folder_with_no_path_here_before_anything_is_sent(
     // Once the Folder is mapped the warning goes.
     let mapped = TaskInfo {
         folders: vec!["/home/ada/Receipts".into()],
+        read_only: Vec::new(),
         places: vec![place("/home/ada/Receipts", Some("/Users/ada/Receipts"))],
         ..info(TaskStatus::Idle)
     };
@@ -236,6 +238,7 @@ fn a_project_with_conflict_copies_shows_a_badge_by_its_tasks_title(cx: &mut Test
         id,
         name: "Taxes".to_owned(),
         folders: Vec::new(),
+        read_only: Vec::new(),
         places: Vec::new(),
         conflicts,
     };

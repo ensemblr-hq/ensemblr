@@ -29,6 +29,7 @@ fn info(grants: &[Grant]) -> TaskInfo {
         pinned: None,
         project: None,
         folders: Vec::new(),
+        read_only: Vec::new(),
         access: AccessLevel::FullAccess,
         grants: grants.to_vec(),
         approval_mode: ApprovalMode::Ask,

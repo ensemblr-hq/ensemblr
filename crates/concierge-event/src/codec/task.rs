@@ -4,9 +4,8 @@
 use super::{
     Corrupt, StoredAccess, StoredActivity, StoredAnsweredQuestion, StoredApprovalMode,
     StoredAskReason, StoredAuthor, StoredConnectorChoices, StoredFolderMode, StoredNoticeRemedy,
-    StoredOutputChange,
-    StoredPermissionOutcome, StoredTask, StoredTaskEvent, corrupt, to_folder, to_harness,
-    to_mapped_path, to_model, to_name, to_thinking_level,
+    StoredOutputChange, StoredPermissionOutcome, StoredTask, StoredTaskEvent, corrupt, to_folder,
+    to_harness, to_mapped_path, to_model, to_name, to_thinking_level,
 };
 use crate::event::{Author, TaskActivity, TaskEvent};
 use concierge_core::{AccountId, EmailAddress, Output, ProjectId, SessionId, TaskId};
@@ -36,25 +35,10 @@ impl StoredTaskEvent {
                 task: id,
                 project: project.map(ProjectId::uuid),
             },
-            TaskEvent::FolderAttached { folder, mode, .. } => Self::FolderAttached {
-                task: id,
-                folder: folder.path().to_owned(),
-                mode: StoredFolderMode::from_mode(*mode),
-            },
-            TaskEvent::FolderModeChanged { folder, mode, .. } => Self::FolderModeChanged {
-                task: id,
-                folder: folder.path().to_owned(),
-                mode: StoredFolderMode::from_mode(*mode),
-            },
-            TaskEvent::FolderDetached { folder, .. } => Self::FolderDetached {
-                task: id,
-                folder: folder.path().to_owned(),
-            },
-            TaskEvent::FolderMapped { folder, path, .. } => Self::FolderMapped {
-                task: id,
-                folder: folder.path().to_owned(),
-                path: path.as_ref().map(|path| path.path().to_owned()),
-            },
+            TaskEvent::FolderAttached { .. }
+            | TaskEvent::FolderModeChanged { .. }
+            | TaskEvent::FolderDetached { .. }
+            | TaskEvent::FolderMapped { .. } => Self::from_folder_event(event, id),
             TaskEvent::AccessChanged { access, .. } => Self::AccessChanged {
                 task: id,
                 access: StoredAccess::from_access(*access),
@@ -97,6 +81,33 @@ impl StoredTaskEvent {
             | TaskEvent::CollaboratorRemoved { account, email, .. } => {
                 Self::from_sharing_event(event, id, *account, email)
             }
+        }
+    }
+
+    /// A change to the Folders of the Task `task`, as `event` says.
+    fn from_folder_event(event: &TaskEvent, task: Uuid) -> Self {
+        match event {
+            TaskEvent::FolderAttached { folder, mode, .. } => Self::FolderAttached {
+                task,
+                folder: folder.path().to_owned(),
+                mode: StoredFolderMode::from_mode(*mode),
+            },
+            TaskEvent::FolderModeChanged { folder, mode, .. } => Self::FolderModeChanged {
+                task,
+                folder: folder.path().to_owned(),
+                mode: StoredFolderMode::from_mode(*mode),
+            },
+            TaskEvent::FolderMapped { folder, path, .. } => Self::FolderMapped {
+                task,
+                folder: folder.path().to_owned(),
+                path: path.as_ref().map(|path| path.path().to_owned()),
+            },
+            TaskEvent::FolderDetached { folder, .. } => Self::FolderDetached {
+                task,
+                folder: folder.path().to_owned(),
+            },
+            // Only the Folder events above come here.
+            _ => Self::Unknown,
         }
     }
 

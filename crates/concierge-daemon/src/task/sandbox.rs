@@ -6,6 +6,10 @@
 //! and reaches the network through a proxy the daemon runs for it. The MCP
 //! servers and hooks it starts share the sandbox. Claude Code's login state
 //! is shown to `claude` where it lies; the daemon never opens it.
+//!
+//! At Full access a Task that only reads a Folder runs in a sandbox too,
+//! with no proxy, that lets everything through but those Folders
+//! (ADR 0092).
 
 use std::env;
 use std::io::ErrorKind;
@@ -47,7 +51,7 @@ impl Sandboxing {
     }
 }
 
-/// A Task's `claude` below Full access: the sandbox it runs in, and the
+/// A Task's `claude` in a sandbox: the sandbox it runs in, and the
 /// Programs on this computer the daemon runs on the host for it. Both have
 /// to live as long as that `claude`.
 #[derive(Debug)]
@@ -109,7 +113,7 @@ pub(crate) async fn enter(
         .await
         .map_err(|error| format!("Couldn't prepare the Task's Scratch: {error}."))?;
     let reach = Reach::new(level, &places, &config)
-        .ok_or_else(|| format!("{level} has no sandbox."))?
+        .ok_or_else(|| format!("{level} has no sandbox for this Task."))?
         .with_grants(grants)
         .with_connectors(connectors.hosts.clone(), connectors.ports.clone());
     let session = sandboxing

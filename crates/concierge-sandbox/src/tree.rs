@@ -86,6 +86,13 @@ impl<T: Copy + PartialEq> Rules<T> {
         self.by_path.contains_key(path)
     }
 
+    /// Whether a rule names a path under `path`, whatever it decides.
+    pub(crate) fn has_under(&self, path: &Path) -> bool {
+        self.by_path
+            .keys()
+            .any(|rule| rule != path && rule.starts_with(path))
+    }
+
     /// Each rule, a directory's before the rules under it. Where several
     /// hold a path, the last of them is the deepest and decides it.
     #[cfg_attr(

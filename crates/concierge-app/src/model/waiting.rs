@@ -21,6 +21,7 @@ pub(crate) fn waiting_line<'a>(
             WaitingChange::AccessLevel { level } => format!("switches to {level}"),
             WaitingChange::Grant { grant } => format!("switches on {grant}"),
             WaitingChange::Connectors => "takes its new Connector settings".to_owned(),
+            WaitingChange::Writable => "makes a Folder read and write".to_owned(),
         })
         .collect();
     let (last, rest) = phrases.split_last()?;
@@ -101,6 +102,14 @@ mod tests {
                 "Moves into Taxes, switches to Full access, switches on Browser control \
                  and takes its new Connector settings when this turn ends."
             )
+        );
+    }
+
+    #[test]
+    fn a_folder_made_read_and_write_waits_for_the_turn() {
+        assert_eq!(
+            waiting_line(&[WaitingChange::Writable], named).as_deref(),
+            Some("Makes a Folder read and write when this turn ends.")
         );
     }
 }

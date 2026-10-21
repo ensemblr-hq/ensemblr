@@ -2,8 +2,7 @@
 
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, AutomationId, Folder, FolderMode, Grant, Harness, ProjectId,
-    SessionId,
-    Skill, SkillName, Task, TaskId,
+    SessionId, Skill, SkillName, Task, TaskId,
 };
 use uuid::Uuid;
 
@@ -723,7 +722,10 @@ fn a_task_and_a_project_keep_their_read_only_folders() {
 
 #[test]
 fn a_task_recorded_before_folders_could_be_read_only_reads_every_folder_as_writable() {
-    let json = to_json(&StoredEvent::from_event(&Event::Task(TaskEvent::Created(task())))).unwrap();
+    let json = to_json(&StoredEvent::from_event(&Event::Task(TaskEvent::Created(
+        task(),
+    ))))
+    .unwrap();
 
     assert!(!json.contains("read_only"));
     let Some(Event::Task(TaskEvent::Created(read))) =

@@ -8,10 +8,11 @@ use std::path::{Path, PathBuf};
 
 use concierge_client::{AutomationInfo, AutomationSpec, RunCause, RunInfo, RunState, TriggerSpec};
 use concierge_core::{
-    AccessLevel, ApprovalMode, AutomationId, Grant, InvalidSchedule, NEW_AUTOMATION_ACCESS_LEVEL,
-    ProjectId, Schedule, Slug, TaskId,
+    AccessLevel, ApprovalMode, AutomationId, FolderMode, Grant, InvalidSchedule,
+    NEW_AUTOMATION_ACCESS_LEVEL, ProjectId, Schedule, Slug, TaskId,
 };
 
+use crate::model::folder_mode::marked;
 use crate::model::tasks::TaskList;
 
 pub(crate) mod form;
@@ -160,6 +161,9 @@ pub(crate) struct AutomationDraft {
     pub(crate) prompt: String,
     pub(crate) project: Option<ProjectId>,
     pub(crate) folders: Vec<PathBuf>,
+    /// Those of `folders`, or of the Project's, each Run only reads
+    /// (ADR 0092).
+    pub(crate) read_only: Vec<PathBuf>,
     pub(crate) access: AccessLevel,
     pub(crate) approval_mode: ApprovalMode,
     /// Switched in the editor; the daemon refuses one the Access level
@@ -180,6 +184,7 @@ impl Default for AutomationDraft {
             prompt: String::new(),
             project: None,
             folders: Vec::new(),
+            read_only: Vec::new(),
             access: NEW_AUTOMATION_ACCESS_LEVEL,
             approval_mode: NEW_APPROVAL_MODE,
             grants: Vec::new(),
@@ -206,6 +211,7 @@ impl AutomationDraft {
             prompt: spec.prompt.clone(),
             project: spec.project,
             folders: spec.folders.clone(),
+            read_only: spec.read_only.clone(),
             access: spec.access,
             approval_mode: spec.approval_mode,
             grants: spec.grants.clone(),
@@ -228,6 +234,7 @@ impl AutomationDraft {
             prompt: pick(&self.prompt, &baseline.prompt, &known.prompt),
             project: pick(&self.project, &baseline.project, &known.project),
             folders: pick(&self.folders, &baseline.folders, &known.folders),
+            read_only: pick(&self.read_only, &baseline.read_only, &known.read_only),
             access: pick(&self.access, &baseline.access, &known.access),
             approval_mode: pick(
                 &self.approval_mode,
@@ -255,6 +262,7 @@ impl AutomationDraft {
             prompt: self.prompt.clone(),
             project: self.project,
             folders: self.folders.clone(),
+            read_only: self.read_only.clone(),
             access: self.access,
             grants: self.grants.clone(),
             approval_mode: self.approval_mode,
@@ -300,16 +308,36 @@ impl AutomationDraft {
         })
     }
 
-    /// Adds `folder` unless the draft has it.
-    pub(crate) fn add_folder(&mut self, folder: PathBuf) {
+    /// Adds `folder` unless the draft has it, read only or read and write
+    /// as `mode` says.
+    pub(crate) fn add_folder(&mut self, folder: PathBuf, mode: FolderMode) {
+        self.set_folder_mode(&folder, mode);
         if !self.folders.contains(&folder) {
             self.folders.push(folder);
         }
     }
 
-    /// Drops `folder`.
+    /// Drops `folder`, and whether each Run only reads it.
     pub(crate) fn remove_folder(&mut self, folder: &Path) {
         self.folders.retain(|known| known != folder);
+        self.set_folder_mode(folder, FolderMode::ReadAndWrite);
+    }
+
+    /// Moves each Run into `project`, or into no Project. Marks on the old
+    /// Project's Folders go: the daemon takes marks only on the draft's own
+    /// Folders and its Project's.
+    pub(crate) fn set_project(&mut self, project: Option<ProjectId>) {
+        if project != self.project {
+            let own = &self.folders;
+            self.read_only.retain(|marked| own.contains(marked));
+        }
+        self.project = project;
+    }
+
+    /// Makes `folder`, one of the draft's or its Project's, read only or
+    /// read and write for each Run.
+    pub(crate) fn set_folder_mode(&mut self, folder: &Path, mode: FolderMode) {
+        self.read_only = marked(&self.read_only, folder, mode);
     }
 
     /// Changes the Access level, dropping the Grants it doesn't permit, as

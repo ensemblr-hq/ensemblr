@@ -86,6 +86,7 @@ fn project_of(event: &StoredProjectEvent) -> Option<Uuid> {
         StoredProjectEvent::Created { project } => Some(project.id),
         StoredProjectEvent::Renamed { project, .. }
         | StoredProjectEvent::FolderAttached { project, .. }
+        | StoredProjectEvent::FolderModeChanged { project, .. }
         | StoredProjectEvent::FolderDetached { project, .. }
         | StoredProjectEvent::Placed { project, .. }
         | StoredProjectEvent::Deleted { project }
@@ -104,6 +105,7 @@ fn task_of(event: &StoredTaskEvent) -> Option<Uuid> {
         | StoredTaskEvent::Placed { task, .. }
         | StoredTaskEvent::Moved { task, .. }
         | StoredTaskEvent::FolderAttached { task, .. }
+        | StoredTaskEvent::FolderModeChanged { task, .. }
         | StoredTaskEvent::FolderDetached { task, .. }
         | StoredTaskEvent::FolderMapped { task, .. }
         | StoredTaskEvent::AccessChanged { task, .. }
