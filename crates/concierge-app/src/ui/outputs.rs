@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+use concierge_core::Harness;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -19,6 +20,7 @@ use gpui_component::tag::Tag;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
+use crate::model::harness::work_files_tooltip;
 use crate::model::outputs::{OutputList, PanelRow, work_files_heading};
 use crate::state::app::AppState;
 use crate::ui::file_menu::{FileTarget, MenuHost, file_element};
@@ -127,6 +129,7 @@ pub(crate) fn panel_row(
     work_open: bool,
     view: WeakEntity<TaskView>,
     app: &Entity<AppState>,
+    harness: Harness,
     cx: &App,
 ) -> AnyElement {
     let machine = |path: &PathBuf| list.elsewhere.get(path).map(String::as_str);
@@ -135,7 +138,9 @@ pub(crate) fn panel_row(
             || div().into_any_element(),
             |path| file_row(("output", index).into(), path, machine(path), app, cx),
         ),
-        PanelRow::WorkFiles => work_files_toggle(list.work_files.len(), work_open, view, cx),
+        PanelRow::WorkFiles => {
+            work_files_toggle(list.work_files.len(), work_open, view, harness, cx)
+        }
         PanelRow::WorkFile(index) => list.work_files.get(index).map_or_else(
             || div().into_any_element(),
             |path| {
@@ -158,7 +163,13 @@ pub(crate) fn panel_row(
 /// The heading of the `count` Work files, which opens them under it or,
 /// when `open`, folds them. It sits at the bottom of its row, close to the
 /// files it opens.
-fn work_files_toggle(count: usize, open: bool, view: WeakEntity<TaskView>, cx: &App) -> AnyElement {
+fn work_files_toggle(
+    count: usize,
+    open: bool,
+    view: WeakEntity<TaskView>,
+    harness: Harness,
+    cx: &App,
+) -> AnyElement {
     let chevron = if open {
         IconName::ChevronDown
     } else {
@@ -179,9 +190,8 @@ fn work_files_toggle(count: usize, open: bool, view: WeakEntity<TaskView>, cx: &
                 .text_xs()
                 .text_color(cx.theme().muted_foreground)
                 .hover(|style| style.bg(cx.theme().muted))
-                .tooltip(|window, cx| {
-                    Tooltip::new("Files Claude kept for itself, such as snapshots and logs")
-                        .build(window, cx)
+                .tooltip(move |window, cx| {
+                    Tooltip::new(work_files_tooltip(harness)).build(window, cx)
                 })
                 .on_click(move |_, _, cx| {
                     let _gone = view.update(cx, TaskView::toggle_work_files);

@@ -10,7 +10,7 @@ use gpui_component::{Disableable as _, IconName, h_flex, v_flex};
 
 use super::MainWindow;
 use crate::model::grants::HELD_BACK;
-use crate::model::harness::pick_detail;
+use crate::model::harness::{pick_detail, welcome_question};
 use crate::model::status::Connection;
 use crate::state::app::AppState;
 use crate::ui::parts::{brand_mark, muted};
@@ -40,7 +40,7 @@ impl MainWindow {
                         div()
                             .text_xl()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("What should Claude work on?"),
+                            .child(welcome_question(app.new_task_harness().chosen())),
                     )
                     .child(
                         div()
@@ -53,6 +53,9 @@ impl MainWindow {
                             )),
                     ),
             )
+            // Before the buttons, so the keyboard reaches the choice of
+            // Harness before it reaches what starts a Task on it.
+            .children(self.harness_picker(blocked, cx))
             .child(
                 h_flex()
                     .gap_2()
@@ -80,7 +83,6 @@ impl MainWindow {
                             })),
                     ),
             )
-            .children(self.harness_picker(blocked, cx))
     }
 
     /// "Runs on" and a picker of the installed Harnesses, for the next new

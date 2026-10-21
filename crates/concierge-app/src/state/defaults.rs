@@ -218,6 +218,9 @@ impl DefaultsModel {
             self.stored = Some(defaults.clone());
             self.models.clone_from(models);
             self.installed_harnesses.clone_from(installed_harnesses);
+            let (installed, default) = (installed_harnesses.clone(), defaults.harness);
+            self.app
+                .update(cx, |app, cx| app.take_in_harnesses(installed, default, cx));
         }
         if let Err(error) = &saved {
             if let ClientError::Daemon(failure) = error

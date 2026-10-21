@@ -354,9 +354,7 @@ fn a_refusal_of_the_last_save_shows_and_the_stored_defaults_come_back(cx: &mut T
 }
 
 #[gpui::test]
-fn the_installed_harnesses_come_with_the_defaults_and_a_pick_saves_without_asking(
-    cx: &mut TestAppContext,
-) {
+fn a_saved_default_harness_reaches_the_new_task_picker(cx: &mut TestAppContext) {
     let fake = FakeDaemon::start(|request| match request["type"].as_str() {
         Some("new_task_defaults") => json!({"ok": {
             "type": "new_task_defaults",
@@ -372,7 +370,7 @@ fn the_installed_harnesses_come_with_the_defaults_and_a_pick_saves_without_askin
         }}),
         _ => refused("unsupported", "not in this test"),
     });
-    let (_app, model, _runtime) = loaded(&fake, cx);
+    let (app, model, _runtime) = loaded(&fake, cx);
 
     let asked = model.update(cx, |model, cx| {
         model.ask(DefaultsChange::Harness(Harness::Codex), cx)
@@ -387,4 +385,7 @@ fn the_installed_harnesses_come_with_the_defaults_and_a_pick_saves_without_askin
     let sent = fake.requests("set_new_task_defaults");
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["defaults"]["harness"], json!("codex"));
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.new_task_harness().chosen(), Some(Harness::Codex));
+    });
 }

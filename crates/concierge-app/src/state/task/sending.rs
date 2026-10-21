@@ -87,7 +87,8 @@ impl TaskModel {
     }
 
     fn resend_with(&mut self, id: u64, without_unmapped: bool, cx: &mut Context<'_, Self>) -> bool {
-        if self.sending || self.refuse_held_back(self.outside_session(cx), cx) {
+        if self.sending || !self.can_write() || self.refuse_held_back(self.outside_session(cx), cx)
+        {
             return false;
         }
         let Some(pending) = self.timeline.resend(id) else {

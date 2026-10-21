@@ -28,6 +28,12 @@ impl NewTaskHarness {
         }
     }
 
+    /// Forgets the pick once a Task has started on it: it was for that
+    /// one Task, and a Task started elsewhere takes the default.
+    pub(crate) fn forget_pick(&mut self) {
+        self.picked = None;
+    }
+
     /// Picks `harness` for the next new Task. Ignored for one that isn't
     /// installed.
     pub(crate) fn pick(&mut self, harness: Harness) {
@@ -80,6 +86,51 @@ pub(crate) fn default_name(harness: Harness) -> String {
     format!("{harness}'s default")
 }
 
+/// The composer's placeholder: "Ask Codex anything…".
+pub(crate) fn ask_anything(harness: Harness) -> String {
+    format!("Ask {} anything…", harness.agent())
+}
+
+/// The question card's note field: "Add a note for Codex".
+pub(crate) fn note_placeholder(harness: Harness) -> String {
+    format!("Add a note for {}", harness.agent())
+}
+
+/// The welcome line, for the Harness a new Task would start on, Claude
+/// until the daemon has said.
+pub(crate) fn welcome_question(harness: Option<Harness>) -> String {
+    format!(
+        "What should {} work on?",
+        harness.unwrap_or(Harness::ClaudeCode).agent()
+    )
+}
+
+/// The Connectors button's tooltip: "2 Connectors this Task's Codex can use".
+pub(crate) fn connectors_tooltip(count: &str, harness: Harness) -> String {
+    format!("{count} this Task's {} can use", harness.agent())
+}
+
+/// The Outputs panel's Work files heading tooltip.
+pub(crate) fn work_files_tooltip(harness: Harness) -> String {
+    format!(
+        "Files {} kept for itself, such as snapshots and logs",
+        harness.agent()
+    )
+}
+
+/// The tooltip of "Send without it" in the Composer's strip.
+pub(crate) fn wont_reach_folder(harness: Harness) -> String {
+    format!("{} won't reach the Folder in this message", harness.agent())
+}
+
+/// The tooltip of "Send without it" under a message the daemon refused.
+pub(crate) fn wont_reach_unmapped(harness: Harness) -> String {
+    format!(
+        "{} won't reach the Folders this Machine hasn't mapped",
+        harness.agent()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,6 +170,15 @@ mod tests {
     }
 
     #[test]
+    fn a_forgotten_pick_leaves_the_default_for_the_next_task() {
+        let mut harness = both();
+        harness.set(Harness::ALL.to_vec(), Some(Harness::Codex));
+        harness.pick(Harness::ClaudeCode);
+        harness.forget_pick();
+        assert_eq!(harness.chosen(), Some(Harness::Codex));
+    }
+
+    #[test]
     fn a_harness_that_isnt_installed_is_not_offered_or_picked_or_started_on() {
         let mut harness = NewTaskHarness::default();
         harness.set(vec![Harness::ClaudeCode], Some(Harness::Codex));
@@ -130,6 +190,42 @@ mod tests {
     #[test]
     fn nothing_is_chosen_before_the_daemon_says_what_is_installed() {
         assert_eq!(NewTaskHarness::default().chosen(), None);
+    }
+
+    #[test]
+    fn a_task_view_names_the_agent_of_the_tasks_harness() {
+        assert_eq!(ask_anything(Harness::ClaudeCode), "Ask Claude anything…");
+        assert_eq!(ask_anything(Harness::Codex), "Ask Codex anything…");
+        assert_eq!(note_placeholder(Harness::Codex), "Add a note for Codex");
+        assert_eq!(welcome_question(None), "What should Claude work on?");
+        assert_eq!(
+            welcome_question(Some(Harness::Codex)),
+            "What should Codex work on?"
+        );
+        assert_eq!(
+            connectors_tooltip("2 Connectors", Harness::ClaudeCode),
+            "2 Connectors this Task's Claude can use"
+        );
+        assert_eq!(
+            connectors_tooltip("2 Connectors", Harness::Codex),
+            "2 Connectors this Task's Codex can use"
+        );
+        assert_eq!(
+            work_files_tooltip(Harness::ClaudeCode),
+            "Files Claude kept for itself, such as snapshots and logs"
+        );
+        assert_eq!(
+            work_files_tooltip(Harness::Codex),
+            "Files Codex kept for itself, such as snapshots and logs"
+        );
+        assert_eq!(
+            wont_reach_folder(Harness::Codex),
+            "Codex won't reach the Folder in this message"
+        );
+        assert_eq!(
+            wont_reach_unmapped(Harness::ClaudeCode),
+            "Claude won't reach the Folders this Machine hasn't mapped"
+        );
     }
 
     #[test]

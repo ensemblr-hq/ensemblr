@@ -5,7 +5,7 @@
 //! it would refuse and say why, and still show its refusal when it does.
 
 use concierge_client::{GrantAvailability, GrantStatus};
-use concierge_core::{AccessLevel, ApprovalMode, Grant};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness};
 
 /// Every Access level, least reach first.
 pub(crate) const LEVELS: [AccessLevel; 4] = [
@@ -16,12 +16,20 @@ pub(crate) const LEVELS: [AccessLevel; 4] = [
 ];
 
 /// What changing a Task's Access level does, for the picker's footer.
-pub(crate) const ACCESS_CHANGE_NOTE: &str =
-    "Changing it stops Claude in this Task; your next message starts it again at the new level.";
+pub(crate) fn access_change_note(harness: Harness) -> String {
+    format!(
+        "Changing it stops {} in this Task; your next message starts it again at the new level.",
+        harness.agent()
+    )
+}
 
 /// What switching a Task's Grant does, for the picker's footer.
-pub(crate) const GRANT_CHANGE_NOTE: &str =
-    "Switching one stops Claude in this Task; your next message starts it again with it.";
+pub(crate) fn grant_change_note(harness: Harness) -> String {
+    format!(
+        "Switching one stops {} in this Task; your next message starts it again with it.",
+        harness.agent()
+    )
+}
 
 /// Why something that widens a Task's reach can't be chosen while Claude
 /// uses the computer: its pointer could choose it.
@@ -84,6 +92,7 @@ pub(crate) fn grant_items(
     level: AccessLevel,
     on: &[Grant],
     statuses: &GrantStatuses,
+    harness: Harness,
 ) -> Vec<GrantItem> {
     Grant::ALL
         .into_iter()
@@ -97,7 +106,7 @@ pub(crate) fn grant_items(
                 grant,
                 on: held,
                 enabled: held || blocked.is_none(),
-                note: blocked.unwrap_or_else(|| describe_grant(grant).to_owned()),
+                note: blocked.unwrap_or_else(|| describe_grant(grant, harness)),
             }
         })
         .collect()
@@ -132,13 +141,14 @@ pub(crate) fn hold_back_grants(items: Vec<GrantItem>) -> Vec<GrantItem> {
         .collect()
 }
 
-/// What `grant` lets Claude do.
-pub(crate) const fn describe_grant(grant: Grant) -> &'static str {
+/// What `grant` lets the agent of `harness` do.
+pub(crate) fn describe_grant(grant: Grant, harness: Harness) -> String {
+    let agent = harness.agent();
     match grant {
-        Grant::BrowserControl => "Claude uses your real, logged-in browser.",
-        Grant::ComputerUse => {
-            "Claude sees the screen and drives the mouse and keyboard, after you allow it each turn."
-        }
+        Grant::BrowserControl => format!("{agent} uses your real, logged-in browser."),
+        Grant::ComputerUse => format!(
+            "{agent} sees the screen and drives the mouse and keyboard, after you allow it each turn."
+        ),
     }
 }
 
@@ -275,9 +285,12 @@ pub(crate) fn grants_row(on: &[Grant]) -> String {
 #[cfg(test)]
 mod tests {
     use concierge_client::{GrantAvailability, GrantStatus};
-    use concierge_core::{AccessLevel, ApprovalMode, Grant};
+    use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness};
 
-    use super::{GrantStatuses, access_items, grant_items, grants_label};
+    use super::{
+        GrantStatuses, access_change_note, access_items, describe_grant, grant_change_note,
+        grant_items, grants_label,
+    };
 
     fn available() -> GrantStatuses {
         GrantStatuses::new(
@@ -296,8 +309,33 @@ mod tests {
     }
 
     #[test]
+    fn what_a_task_says_its_reach_does_names_the_agent_of_its_harness() {
+        assert_eq!(
+            access_change_note(Harness::ClaudeCode),
+            "Changing it stops Claude in this Task; your next message starts it again at the new level."
+        );
+        assert_eq!(
+            grant_change_note(Harness::Codex),
+            "Switching one stops Codex in this Task; your next message starts it again with it."
+        );
+        assert_eq!(
+            describe_grant(Grant::BrowserControl, Harness::ClaudeCode),
+            "Claude uses your real, logged-in browser."
+        );
+        assert_eq!(
+            describe_grant(Grant::BrowserControl, Harness::Codex),
+            "Codex uses your real, logged-in browser."
+        );
+    }
+
+    #[test]
     fn a_grant_below_its_floor_is_greyed_out_and_names_the_level_it_needs() {
-        let items = grant_items(AccessLevel::HomeAccess, &[], &available());
+        let items = grant_items(
+            AccessLevel::HomeAccess,
+            &[],
+            &available(),
+            Harness::ClaudeCode,
+        );
 
         assert!(item(&items, Grant::BrowserControl).enabled);
         let computer_use = item(&items, Grant::ComputerUse);
@@ -314,7 +352,7 @@ mod tests {
             },
         }]);
 
-        let items = grant_items(AccessLevel::FullAccess, &[], &statuses);
+        let items = grant_items(AccessLevel::FullAccess, &[], &statuses, Harness::ClaudeCode);
 
         let computer_use = item(&items, Grant::ComputerUse);
         assert!(!computer_use.enabled);
@@ -331,6 +369,7 @@ mod tests {
             AccessLevel::Sandboxed,
             &[Grant::BrowserControl],
             &available(),
+            Harness::ClaudeCode,
         );
 
         let browser = item(&items, Grant::BrowserControl);
@@ -339,7 +378,12 @@ mod tests {
 
     #[test]
     fn before_the_daemon_answers_only_the_floor_greys_a_grant_out() {
-        let items = grant_items(AccessLevel::FullAccess, &[], &GrantStatuses::default());
+        let items = grant_items(
+            AccessLevel::FullAccess,
+            &[],
+            &GrantStatuses::default(),
+            Harness::ClaudeCode,
+        );
 
         assert!(items.iter().all(|item| item.enabled));
     }
@@ -442,6 +486,7 @@ mod tests {
             AccessLevel::FullAccess,
             &[Grant::BrowserControl],
             &available(),
+            Harness::ClaudeCode,
         ));
         assert!(item(&grants, Grant::BrowserControl).enabled);
         let computer_use = item(&grants, Grant::ComputerUse);

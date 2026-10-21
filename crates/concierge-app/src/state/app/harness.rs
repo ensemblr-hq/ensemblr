@@ -19,13 +19,24 @@ impl AppState {
             |this| this.loading_harnesses = None,
             |this, read, cx| {
                 if let Some(read) = read {
-                    this.new_task_harness
-                        .set(read.installed_harnesses, read.defaults.harness);
-                    cx.notify();
+                    this.take_in_harnesses(read.installed_harnesses, read.defaults.harness, cx);
                 }
             },
             cx,
         );
+    }
+
+    /// Takes in the installed Harnesses and the default, as the daemon
+    /// last said. Settings calls it after a save, so the welcome picker
+    /// follows a changed default without a focus event.
+    pub(crate) fn take_in_harnesses(
+        &mut self,
+        installed: Vec<Harness>,
+        default: Option<Harness>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.new_task_harness.set(installed, default);
+        cx.notify();
     }
 
     /// The Harness choice for the next new Task.

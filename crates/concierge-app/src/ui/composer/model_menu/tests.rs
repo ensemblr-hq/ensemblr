@@ -1,7 +1,7 @@
 //! The level submenu: the row picked is the model and level asked for.
 
 use concierge_client::{ClaudeOptions, ModelOption, TaskInfo, TaskState, TaskStatus};
-use concierge_core::{AccessLevel, ApprovalMode, TaskId, ThinkingLevel};
+use concierge_core::{AccessLevel, ApprovalMode, Harness, TaskId, ThinkingLevel};
 use gpui::{
     AppContext as _, Context, Entity, Focusable as _, IntoElement, Render, TestAppContext, Window,
 };
@@ -44,7 +44,7 @@ fn info() -> TaskInfo {
         approval_mode: ApprovalMode::Ask,
         model: None,
         thinking_level: None,
-        harness: concierge_core::Harness::ClaudeCode,
+        harness: Harness::ClaudeCode,
         harness_missing: false,
         status: TaskStatus::Idle,
         created: 0,
@@ -111,7 +111,7 @@ fn picking_a_level_row_asks_for_that_rows_model_and_level(cx: &mut TestAppContex
     let state = cx.new(|cx| ComposerState::new(task.clone(), cx));
     let (_host, cx) = cx.add_window_view(|window, cx| {
         let menu = PopupMenu::build(window, cx, |menu, _, _| {
-            level_menu(menu, &opus(), None, &state)
+            level_menu(menu, &opus(), Harness::ClaudeCode, None, &state)
         });
         let focus = menu.focus_handle(cx);
         window.focus(&focus, cx);

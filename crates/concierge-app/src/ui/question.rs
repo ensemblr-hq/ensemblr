@@ -13,6 +13,7 @@
 
 use std::time::Duration;
 
+use concierge_core::Harness;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _,
@@ -23,6 +24,7 @@ use gpui_component::input::{InputEvent, InputState};
 use gpui_component::scroll::Scrollbar;
 use gpui_component::v_flex;
 
+use crate::model::harness::note_placeholder;
 use crate::model::question::{QuestionForm, Step};
 use crate::state::task::TaskModel;
 use crate::ui::parts::attention_card;
@@ -111,6 +113,8 @@ pub(crate) struct QuestionCard {
     other: Entity<InputState>,
     /// The field for a note on the answer.
     notes: Entity<InputState>,
+    /// The Harness the note field's placeholder names.
+    harness: Harness,
     /// The Questions the card shows, by their request.
     request: Option<String>,
     /// The request and Question the fields hold the text of.
@@ -145,7 +149,8 @@ impl QuestionCard {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let other = cx.new(|cx| InputState::new(window, cx).placeholder("Something else…"));
-        let note = format!("Add a note for {}", model.read(cx).harness().agent());
+        let harness = model.read(cx).harness();
+        let note = note_placeholder(harness);
         let notes = cx.new(|cx| InputState::new(window, cx).placeholder(note));
         let subscriptions = vec![
             cx.observe_in(&model, window, |this, _, window, cx| {
@@ -169,6 +174,7 @@ impl QuestionCard {
             focus: cx.focus_handle(),
             other,
             notes,
+            harness,
             request: None,
             filled: None,
             was_on_other: false,
@@ -212,6 +218,13 @@ impl QuestionCard {
     /// keyboard, and "Other"'s field has it exactly while the keyboard is
     /// on "Other".
     fn follow(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let harness = self.model.read(cx).harness();
+        if self.harness != harness {
+            self.harness = harness;
+            self.notes.update(cx, |notes, cx| {
+                notes.set_placeholder(note_placeholder(harness), window, cx);
+            });
+        }
         let model = self.model.read(cx);
         let failed = model.answer_failed();
         let Some(form) = model.question_form() else {

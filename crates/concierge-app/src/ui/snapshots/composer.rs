@@ -13,7 +13,7 @@ use concierge_client::{
     FileMatch, FolderPlace, HeldMessage, ModelOption, Place, Sharing, TaskInfo, TaskState,
     TaskStatus,
 };
-use concierge_core::{AccountId, ThinkingLevel};
+use concierge_core::{AccountId, Harness, ThinkingLevel};
 use gpui::{
     AnyWindowHandle, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, Window, div, px, size,
@@ -435,7 +435,13 @@ fn menus_window(
             model_menu(menu, state, window, cx)
         });
         let levels = PopupMenu::build(window, cx, |menu, _, _| {
-            level_menu(menu, &opus, Some(Running(Some(LEVEL))), state)
+            level_menu(
+                menu,
+                &opus,
+                Harness::ClaudeCode,
+                Some(Running(Some(LEVEL))),
+                state,
+            )
         });
         let view = cx.new(|_| ModelMenus { models, levels });
         cx.new(|cx| gpui::base::Root::new(view, window, cx))
@@ -463,14 +469,14 @@ impl Render for ContextWindowPanels {
                     .id("room-left")
                     .popover_style(cx)
                     .p_3()
-                    .child(panel(ROOM_LEFT, cx)),
+                    .child(panel(ROOM_LEFT, Harness::ClaudeCode, cx)),
             )
             .child(
                 div()
                     .id("mostly-full")
                     .popover_style(cx)
                     .p_3()
-                    .child(panel(MOSTLY_FULL, cx)),
+                    .child(panel(MOSTLY_FULL, Harness::ClaudeCode, cx)),
             )
     }
 }

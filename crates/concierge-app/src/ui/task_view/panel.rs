@@ -37,13 +37,14 @@ impl TaskView {
             let Some(&row) = this.panel_rows.get(index) else {
                 return div().into_any_element();
             };
-            let app = this.model.read(cx).app();
+            let (app, harness) = (this.model.read(cx).app(), this.model.read(cx).harness());
             panel_row(
                 row,
                 &this.outputs,
                 this.work_files_open,
                 view.clone(),
                 app,
+                harness,
                 cx,
             )
         };

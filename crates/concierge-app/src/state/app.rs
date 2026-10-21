@@ -487,6 +487,7 @@ impl AppState {
             },
             |this, task, cx| {
                 let id = task.id;
+                this.new_task_harness.forget_pick();
                 this.tasks.changed(task);
                 this.select(Some(id), cx);
             },

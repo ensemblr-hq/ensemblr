@@ -9,7 +9,7 @@
 use std::collections::{HashMap, HashSet};
 
 use concierge_client::{ComputerUseState, ConsentRequest, Update};
-use concierge_core::TaskId;
+use concierge_core::{Harness, TaskId};
 
 /// What the overlay and the prompt say stops a session before the daemon
 /// has named the shortcut the desktop bound: on Linux the default it asks
@@ -34,6 +34,25 @@ pub(crate) enum HostRequest {
     OverlayShown { task: TaskId },
     /// The user pressed Stop on the overlay for `task`.
     Stop { task: TaskId },
+}
+
+/// The consent prompt's question.
+pub(crate) fn consent_question(harness: Harness) -> String {
+    format!("Let {} use your computer?", harness.agent())
+}
+
+/// What the consent prompt says about `title`, the Task asking.
+pub(crate) fn consent_body(title: &str, harness: Harness) -> String {
+    format!(
+        "“{title}” wants Computer use. Until this turn ends, {} sees your screen \
+         and moves the pointer, clicks and types in your apps.",
+        harness.agent()
+    )
+}
+
+/// What the overlay says about `title`, the Task using the computer.
+pub(crate) fn overlay_line(title: &str, harness: Harness) -> String {
+    format!("{} is using your computer for “{title}”", harness.agent())
 }
 
 /// The consent questions and overlays, as the daemon last described them.
@@ -219,9 +238,30 @@ impl ComputerUse {
 #[cfg(test)]
 mod tests {
     use concierge_client::{ComputerUseState, ConsentRequest, OverlayInfo, Update};
-    use concierge_core::TaskId;
+    use concierge_core::{Harness, TaskId};
 
-    use super::{ComputerUse, HostRequest};
+    use super::{ComputerUse, HostRequest, consent_body, consent_question, overlay_line};
+
+    #[test]
+    fn the_prompts_name_the_agent_of_the_tasks_harness() {
+        assert_eq!(
+            consent_question(Harness::ClaudeCode),
+            "Let Claude use your computer?"
+        );
+        assert_eq!(
+            consent_question(Harness::Codex),
+            "Let Codex use your computer?"
+        );
+        assert_eq!(
+            consent_body("Notes", Harness::Codex),
+            "“Notes” wants Computer use. Until this turn ends, Codex sees your screen \
+             and moves the pointer, clicks and types in your apps."
+        );
+        assert_eq!(
+            overlay_line("Notes", Harness::ClaudeCode),
+            "Claude is using your computer for “Notes”"
+        );
+    }
 
     fn task(n: u8) -> TaskId {
         format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02}")

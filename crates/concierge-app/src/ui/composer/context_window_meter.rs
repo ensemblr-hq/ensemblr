@@ -5,6 +5,7 @@
 //! percentage (ADR 0042). A Task with no reading yet shows no meter.
 
 use concierge_client::ContextWindowUsage;
+use concierge_core::Harness;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, App, Div, FontWeight, Hsla, ParentElement as _, SharedString, Styled as _, div, px,
@@ -14,7 +15,9 @@ use gpui_component::popover::Popover;
 use gpui_component::progress::{Progress, ProgressCircle};
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
-use crate::model::context_window::{fraction, is_mostly_full, percent, summary, tokens};
+use crate::model::context_window::{
+    fraction, is_mostly_full, nearly_full, percent, summary, tokens,
+};
 use crate::ui::parts::brand;
 
 /// How wide the ring is: a little under the toolbar's icons, so it reads as
@@ -28,11 +31,8 @@ const TRACK_OPACITY: f32 = 0.18;
 /// How wide the panel is.
 const PANEL_WIDTH: f32 = 248.;
 
-/// What the panel says once the window is mostly full.
-const NEARLY_FULL: &str = "Claude Code compacts the conversation when the window fills up.";
-
 /// The meter for `usage`: the ring, which opens the panel.
-pub(crate) fn meter(usage: ContextWindowUsage, cx: &App) -> Popover {
+pub(crate) fn meter(usage: ContextWindowUsage, harness: Harness, cx: &App) -> Popover {
     let label = summary(usage);
     Popover::new("context-window-meter")
         .anchor(Anchor::BottomRight)
@@ -44,7 +44,7 @@ pub(crate) fn meter(usage: ContextWindowUsage, cx: &App) -> Popover {
                 .tooltip(label.clone())
                 .child(ring(usage, label.into(), cx)),
         )
-        .content(move |_, _, cx| panel(usage, cx))
+        .content(move |_, _, cx| panel(usage, harness, cx))
 }
 
 /// The ring: a whole, muted track with the share used drawn over it, so it
@@ -80,7 +80,7 @@ fn track_color(cx: &App) -> Hsla {
 
 /// The details: "Context window", the tokens used of the window's, a bar
 /// and the share used.
-pub(crate) fn panel(usage: ContextWindowUsage, cx: &App) -> Div {
+pub(crate) fn panel(usage: ContextWindowUsage, harness: Harness, cx: &App) -> Div {
     let muted = cx.theme().muted_foreground;
     v_flex()
         .w(px(PANEL_WIDTH))
@@ -117,7 +117,12 @@ pub(crate) fn panel(usage: ContextWindowUsage, cx: &App) -> Div {
                 .child(format!("{}% used", percent(usage))),
         )
         .when(is_mostly_full(usage), |panel| {
-            panel.child(div().text_xs().text_color(muted).child(NEARLY_FULL))
+            panel.child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(nearly_full(harness)),
+            )
         })
 }
 

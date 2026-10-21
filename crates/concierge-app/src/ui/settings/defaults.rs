@@ -163,7 +163,12 @@ impl DefaultsPane {
         cx: &Context<'_, Self>,
     ) -> impl IntoElement {
         let statuses = self.model.read(cx).app().read(cx).grant_statuses();
-        let items = grant_items(defaults.access, &defaults.grants, statuses);
+        let items = grant_items(
+            defaults.access,
+            &defaults.grants,
+            statuses,
+            Harness::ClaudeCode,
+        );
         let rows = items
             .into_iter()
             .enumerate()

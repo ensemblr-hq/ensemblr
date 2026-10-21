@@ -13,6 +13,7 @@ use gpui_component::{
 
 use super::Composer;
 use crate::model::folders::{Unmapped, warning};
+use crate::model::harness::wont_reach_folder;
 use crate::state::task::TaskModel;
 
 /// What the strip says when the daemon refused a message for Folders it
@@ -52,7 +53,7 @@ pub(super) fn strip(
         } else {
             "Send without it"
         })
-        .tooltip("Claude won't reach the Folder in this message")
+        .tooltip(wont_reach_folder(task.read(cx).harness()))
         .disabled(blocked)
         .on_click(move |_, _, cx| {
             // The view is gone only when its window closed.
