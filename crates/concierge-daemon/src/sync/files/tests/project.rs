@@ -19,10 +19,7 @@ fn directory(machine: &Machine, project: &Project) -> PathBuf {
 }
 
 fn memory(machine: &Machine, project: &Project) -> PathBuf {
-    machine
-        .shared
-        .layout
-        .memory_directory(&directory(machine, project))
+    machine.shared.layout.memory_directory(project.id())
 }
 
 async fn pass(machine: &Machine, project: &Project) {

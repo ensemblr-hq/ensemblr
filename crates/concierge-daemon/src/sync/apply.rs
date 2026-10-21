@@ -65,6 +65,11 @@ pub(super) async fn ingested(registry: &Arc<Registry>, ingested: Ingested) {
         }
         shared.publish_automations();
     }
+    // Another Machine's Skills reach the next Task here (ADR 0090).
+    if ingested.skills_changed {
+        // Logged there; the next write or start tries again.
+        let _ = crate::skills::write_out(shared).await;
+    }
 }
 
 /// What a batch holds for one Task.

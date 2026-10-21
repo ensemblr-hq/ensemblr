@@ -97,6 +97,8 @@ async fn codex_app_server_lists_its_models_inside_a_sandboxed_codex_task() {
         pi_home: None,
         pi_session: None,
         pi_extension: None,
+        memory: None,
+        skills: None,
         scratch: scratch.clone(),
         project: None,
         folders: Vec::new(),

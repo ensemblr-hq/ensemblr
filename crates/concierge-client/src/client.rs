@@ -17,6 +17,7 @@ mod connectors;
 mod daemon;
 mod filing;
 mod history;
+mod memory;
 mod messages;
 mod network;
 mod projects;

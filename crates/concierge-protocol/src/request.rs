@@ -181,6 +181,72 @@ pub enum Request {
         #[serde(with = "wire::id")]
         project: ProjectId,
     },
+    /// What one file of a Project's Memory holds. Answered with
+    /// [`Response::MemoryText`](crate::Response::MemoryText).
+    ReadMemoryFile {
+        /// The Project.
+        #[serde(with = "wire::id")]
+        project: ProjectId,
+        /// The file's name, such as `MEMORY.md` or `tone.md`.
+        name: String,
+    },
+    /// Writes one file of a Project's Memory, making it if it isn't there.
+    /// It syncs like any change a Task makes there. Answered with
+    /// [`Response::Memory`](crate::Response::Memory).
+    WriteMemoryFile {
+        /// The Project.
+        #[serde(with = "wire::id")]
+        project: ProjectId,
+        /// The file's name.
+        name: String,
+        /// What it holds from now on.
+        text: String,
+    },
+    /// Deletes one file of a Project's Memory, and the lines of its index
+    /// that link to it. Answered with
+    /// [`Response::Memory`](crate::Response::Memory).
+    DeleteMemoryFile {
+        /// The Project.
+        #[serde(with = "wire::id")]
+        project: ProjectId,
+        /// The file's name.
+        name: String,
+    },
+    /// Concierge Skills and each installed Harness's own. Answered with
+    /// [`Response::Skills`](crate::Response::Skills).
+    ListSkills,
+    /// The whole `SKILL.md` of a Concierge Skill. Answered with
+    /// [`Response::SkillText`](crate::Response::SkillText).
+    ReadSkill {
+        /// The Skill's name.
+        name: String,
+    },
+    /// Keeps a Concierge Skill, named by the `name:` in its front matter:
+    /// a new one starts on. With `previous` naming another Skill, it
+    /// replaces that one, renamed. Answered with
+    /// [`Response::Skills`](crate::Response::Skills).
+    SaveSkill {
+        /// The Skill this edits, when it renames one; `None` saves under
+        /// the name `text` gives.
+        #[serde(default)]
+        previous: Option<String>,
+        /// The whole `SKILL.md`.
+        text: String,
+    },
+    /// Turns a Concierge Skill on or off for new Tasks. Answered with
+    /// [`Response::Skills`](crate::Response::Skills).
+    SetSkillEnabled {
+        /// The Skill's name.
+        name: String,
+        /// Whether new Tasks get it.
+        enabled: bool,
+    },
+    /// Deletes a Concierge Skill on every Machine. Answered with
+    /// [`Response::Skills`](crate::Response::Skills).
+    DeleteSkill {
+        /// The Skill's name.
+        name: String,
+    },
     /// The Outputs of every Task in a Project, archived ones included,
     /// each with its Task, the most recently changed first. Work files and
     /// files gone since are left out (ADR 0057). Answered with

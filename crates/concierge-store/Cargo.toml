@@ -12,6 +12,7 @@ concierge-core.workspace = true
 concierge-event.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
+sha2.workspace = true
 # The store makes up the Machine id the first time it opens a database.
 uuid = { workspace = true, features = ["serde", "v4"] }
 

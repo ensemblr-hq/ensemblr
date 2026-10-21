@@ -12,7 +12,7 @@ use concierge_harness::{PermissionMode, SpawnSettings};
 use concierge_protocol::ModelOption;
 use concierge_sandbox::HostedPrograms;
 use concierge_store::Reader;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::computer_use::launch::{self as computer_use, Attachment, Registration};
 use crate::connectors::{self, Launched, Plan};
@@ -52,20 +52,21 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         .prepare_scratch(task.id())
         .await
         .map_err(|error| format!("Couldn't make the Task's Scratch: {error}"))?;
-    let project_directory = match &project {
-        Some(project) => Some(prepare_project(shared, project).await?),
-        None => None,
-    };
+    let (project_directory, memory) = prepare_project_places(shared, project.as_ref()).await?;
+    let skills = crate::skills::prepared(shared).await;
     let codex_state = shared.layout.codex_state(task.id());
     let places = Places {
         home: shared.layout.home(),
         scratch: &scratch,
         project: project_directory.as_deref(),
         codex_state: Some(&codex_state),
+        skills: skills.as_deref(),
     };
+    let index = memory_index(task, memory.as_deref()).await;
     let surroundings = Surroundings {
         terminal_client: shared.terminal_client.as_deref(),
         run: run.as_ref(),
+        memory: told_memory(memory.as_deref(), index.as_deref()),
     };
     let settings = settings(task, project.as_ref(), &places, surroundings, &folders)?;
     let mut settings = fitted(settings, task, &shared.offered_by(task.harness()).models());
@@ -76,7 +77,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         prepare_pi(shared, task, level).await?;
     }
     if level == AccessLevel::FullAccess {
-        return unsandboxed(shared, task, settings, &plan);
+        return unsandboxed(shared, task, settings, &plan, memory.as_deref());
     }
     // Bubblewrap shows only what exists.
     if settings.state_directory.is_some() {
@@ -93,7 +94,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     } else {
         settings.working_directory.clone()
     };
-    let mut reachable = reachable(shared, task, &settings, scratch, project_directory);
+    let mut reachable = reachable(shared, task, &settings, scratch, project_directory, memory);
     reachable.earlier = other_projects(shared, task).await?;
     let Hosting {
         plan,
@@ -244,8 +245,9 @@ fn unsandboxed(
     task: &Task,
     settings: SpawnSettings,
     plan: &Plan,
+    memory: Option<&Path>,
 ) -> Result<Launch, String> {
-    let mut settings = with_connectors(settings, plan);
+    let mut settings = with_connectors(settings, plan, memory);
     let (computer_use, notices) =
         match computer_use::attach(&shared.computer_use, task, &mut settings)? {
             Attachment::None => (None, Vec::new()),
@@ -268,14 +270,36 @@ fn unsandboxed(
 }
 
 /// `settings` at Full access with what `plan` leaves out or asks first
-/// about, as Claude Code settings given inline: nothing else is layered
-/// over the user's own there.
-fn with_connectors(settings: SpawnSettings, plan: &Plan) -> SpawnSettings {
+/// about, and the Project's `memory`, as Claude Code settings given
+/// inline: nothing else is layered over the user's own there.
+fn with_connectors(settings: SpawnSettings, plan: &Plan, memory: Option<&Path>) -> SpawnSettings {
     SpawnSettings {
-        settings: plan.settings().map(|settings| settings.to_string()),
+        settings: layered_settings(plan, memory).map(|settings| settings.to_string()),
         ..settings
     }
 }
+
+/// The Claude Code settings Concierge layers over the user's own: what
+/// `plan` leaves out or asks first about, and the Project's `memory` as
+/// `autoMemoryDirectory`, so Claude Code's auto-memory is the Memory every
+/// Harness shares (ADR 0090). Flag settings outrank the user's and the
+/// Project's own; only a managed policy's choice wins over them.
+pub(crate) fn layered_settings(plan: &Plan, memory: Option<&Path>) -> Option<Value> {
+    let Some(memory) = memory else {
+        return plan.settings();
+    };
+    let mut layered = plan.settings().unwrap_or_else(|| Value::Object(Map::new()));
+    if let Some(object) = layered.as_object_mut() {
+        object.insert(
+            AUTO_MEMORY_DIRECTORY.to_owned(),
+            Value::String(memory.to_string_lossy().into_owned()),
+        );
+    }
+    Some(layered)
+}
+
+/// The Claude Code setting that says where its auto-memory is.
+const AUTO_MEMORY_DIRECTORY: &str = "autoMemoryDirectory";
 
 /// The Run `task` is and its Automation, or `None` when no Automation
 /// started it. A store that can't say is logged, and the Task starts
@@ -307,6 +331,7 @@ fn reachable(
     settings: &SpawnSettings,
     scratch: PathBuf,
     project_directory: Option<PathBuf>,
+    memory: Option<PathBuf>,
 ) -> concierge_sandbox::Places {
     concierge_sandbox::Places {
         home: shared.layout.home().to_owned(),
@@ -324,6 +349,8 @@ fn reachable(
         pi_session: (task.harness() == Harness::Pi)
             .then(|| concierge_pi::session_directory(&files::pi_home(shared), task.session())),
         pi_extension: (task.harness() == Harness::Pi).then(|| shared.layout.pi_extension()),
+        memory,
+        skills: settings.skills.clone(),
         project: project_directory,
         folders: settings
             .additional_directories
@@ -374,11 +401,14 @@ pub(crate) async fn reachable_places(
     let scratch = shared.layout.scratch(task.id());
     let project_directory = project.map(|project| shared.layout.project_directory(project));
     let codex_state = shared.layout.codex_state(task.id());
+    let memory = project.map(|project| shared.layout.memory_directory(project.id()));
+    let skills = shared.layout.skills();
     let places = Places {
         home: shared.layout.home(),
         scratch: &scratch,
         project: project_directory.as_deref(),
         codex_state: Some(&codex_state),
+        skills: Some(&skills),
     };
     // What `claude` is told changes nothing it reaches.
     let settings = settings(task, project, &places, Surroundings::default(), &folders)?;
@@ -388,6 +418,7 @@ pub(crate) async fn reachable_places(
         &settings,
         scratch,
         project_directory,
+        memory,
     ))
 }
 
@@ -410,7 +441,45 @@ async fn prepare_project(shared: &Shared, project: &Project) -> Result<PathBuf, 
     Ok(directory)
 }
 
-/// The directories a Task's working directory can be.
+/// The directory and the Memory of `project`, each made if it isn't
+/// there, or neither for a Task in no Project. The Memory comes with what
+/// Claude Code kept before (ADR 0090), and is made up front because a
+/// sandbox shows only what exists. The error is a message for the user.
+async fn prepare_project_places(
+    shared: &Shared,
+    project: Option<&Project>,
+) -> Result<(Option<PathBuf>, Option<PathBuf>), String> {
+    let Some(project) = project else {
+        return Ok((None, None));
+    };
+    let directory = prepare_project(shared, project).await?;
+    let memory = crate::memory::ensure(shared, project, true).await?;
+    Ok((Some(directory), Some(memory)))
+}
+
+/// What a Task is told of the Memory in `directory`, whose index starts
+/// with `index`.
+fn told_memory<'a>(
+    directory: Option<&'a Path>,
+    index: Option<&'a str>,
+) -> Option<prompt::Memory<'a>> {
+    directory.map(|directory| prompt::Memory { directory, index })
+}
+
+/// The start of the Memory's index in `memory`, for a Harness that doesn't
+/// load it itself: Codex and Pi. Claude Code reads it through
+/// `autoMemoryDirectory`.
+async fn memory_index(task: &Task, memory: Option<&Path>) -> Option<String> {
+    let memory = memory.filter(|_| task.harness() != Harness::ClaudeCode)?;
+    let memory = memory.to_owned();
+    tokio::task::spawn_blocking(move || crate::memory::index_for_prompt(&memory))
+        .await
+        .ok()
+        .flatten()
+}
+
+/// The directories a Task's working directory can be, and the Skills it
+/// reads beside them.
 #[derive(Debug, Clone, Copy)]
 struct Places<'a> {
     home: &'a Path,
@@ -419,6 +488,8 @@ struct Places<'a> {
     project: Option<&'a Path>,
     /// Where a Codex Task keeps its databases and logs below Full access.
     codex_state: Option<&'a Path>,
+    /// Concierge Skills, once the daemon has written them (ADR 0090).
+    skills: Option<&'a Path>,
 }
 
 /// What `task`'s `claude` starts with, once its places are known.
@@ -483,6 +554,7 @@ fn settings(
                 task.harness() == Harness::Codex && task.access().level() != AccessLevel::FullAccess
             })
             .map(Path::to_owned),
+        skills: places.skills.map(Path::to_owned),
         ..SpawnSettings::new(working_directory)
     })
 }
@@ -519,6 +591,7 @@ pub(crate) fn plain_chat_settings(
     home: &Path,
     scratch: &Path,
     terminal_client: Option<&Path>,
+    skills: Option<&Path>,
     connectors: &Plan,
 ) -> Option<SpawnSettings> {
     if !is_plain_chat(task) {
@@ -529,15 +602,17 @@ pub(crate) fn plain_chat_settings(
         scratch,
         project: None,
         codex_state: None,
+        skills,
     };
     let surroundings = Surroundings {
         terminal_client,
         run: None,
+        memory: None,
     };
     // A plain Chat has no Folders to map.
     settings(task, None, &places, surroundings, &FolderMap::default())
         .ok()
-        .map(|settings| with_connectors(settings, connectors))
+        .map(|settings| with_connectors(settings, connectors, None))
 }
 
 #[cfg(test)]

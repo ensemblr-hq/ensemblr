@@ -29,7 +29,7 @@ pub(crate) enum ProjectTab {
     Automations,
     /// Its Instructions.
     Instructions,
-    /// What Claude keeps across its Tasks.
+    /// What its Tasks remember, whichever agent ran them.
     Memory,
     /// What its Tasks get of each Connector.
     Connectors,
@@ -166,6 +166,31 @@ pub(crate) fn output_rows(outputs: &[ProjectOutput], tasks: &TaskList, now: u64)
             }
         })
         .collect()
+}
+
+/// What the Memory section says when nothing is remembered yet.
+pub(crate) const MEMORY_EMPTY: &str = "Nothing yet. Tasks in this Project save what they learn \
+    here as they work, and every agent reads it.";
+
+/// What the Memory section says under its title.
+pub(crate) const MEMORY_LINE: &str = "What Tasks in this Project remember, whichever agent ran \
+    them. Claude Code, Codex and Pi all read it and add to it.";
+
+/// Whether the file at `path` is the index of the Memory, which the agents
+/// keep: the screen offers no Delete for it.
+pub(crate) fn is_memory_index(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| name == MEMORY_INDEX)
+}
+
+/// The question before deleting the Memory file `name`: its title and what
+/// it takes with it.
+pub(crate) fn deleting_memory(name: &str) -> (String, String) {
+    (
+        format!("Delete “{name}” from the Memory?"),
+        "Tasks in this Project stop remembering it, whichever agent they run on, and its line \
+         in the index goes with it. This can't be undone."
+            .to_owned(),
+    )
 }
 
 /// What the Memory section calls the file at `path`: the index by that

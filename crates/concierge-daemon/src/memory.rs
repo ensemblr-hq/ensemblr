@@ -1,17 +1,24 @@
-//! A Project's Memory: the files Claude Code's auto-memory keeps for the
-//! Project's directory, in its entry under `~/.claude/projects` (ADR 0006).
-//! The daemon only lists them; Claude Code writes them.
+//! A Project's Memory: the Markdown files every Task in the Project reads
+//! and adds to, whichever Harness it runs on, in a directory the daemon
+//! keeps for it (ADR 0090). Claude Code writes there through
+//! `autoMemoryDirectory`; Codex and Pi are told where it is. The daemon
+//! lists the files, and reads, writes and deletes one for the user.
 
 use std::ffi::OsStr;
-use std::fs::{self, File, Metadata};
-use std::io::Read as _;
+use std::fs::{self, File, Metadata, OpenOptions};
+use std::io::{self, Read as _, Write as _};
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use concierge_protocol::{MemoryFile, ProjectMemory};
+use concierge_core::{
+    MEMORY_INDEX, MemoryFileName, Project, ProjectId, front_matter_value, index_without,
+};
+use concierge_protocol::{Failure, FailureKind, MemoryFile, ProjectMemory};
+use rustix::fs::{Mode, OFlags};
 
-/// The index Claude Code keeps beside the Memory's other files.
-const INDEX_NAME: &str = "MEMORY.md";
+use crate::layout::Layout;
+use crate::registry::{OUTPUTS_PATIENCE, Registry, Shared};
 
 /// How many files a listing carries.
 const MAX_FILES: usize = 200;
@@ -19,8 +26,17 @@ const MAX_FILES: usize = 200;
 /// How much of a file is read to find its front matter.
 const FRONT_MATTER_LIMIT: u64 = 4 * 1024;
 
+/// The most bytes of a Memory file the daemon reads or writes for the
+/// user. Memory files are short notes; the index Claude Code keeps is
+/// loaded whole into every Task.
+pub(crate) const MAX_TEXT: usize = 256 * 1024;
+
+/// How many lines of the index Codex and Pi are told, as Claude Code
+/// loads it.
+const INDEX_LINES: usize = 200;
+
 /// The Memory in `directory`. A directory that isn't there, or can't be
-/// read, holds nothing: Claude Code makes it when it first saves something.
+/// read, holds nothing: it is made before a Task first runs.
 pub(crate) fn read(directory: &Path) -> ProjectMemory {
     let mut found: Vec<(PathBuf, Metadata)> = fs::read_dir(directory)
         .into_iter()
@@ -32,15 +48,17 @@ pub(crate) fn read(directory: &Path) -> ProjectMemory {
                 && Path::new(&name)
                     .extension()
                     .is_some_and(|extension| extension.eq_ignore_ascii_case("md"));
-            // `metadata` follows links, so a link to a directory is skipped
-            // with the directories.
-            let metadata = entry.path().metadata().ok().filter(Metadata::is_file)?;
+            // Links are left out, as the sync leaves them out: a Task could
+            // point one at a file outside the Memory (ADR 0090).
+            let metadata = fs::symlink_metadata(entry.path())
+                .ok()
+                .filter(Metadata::is_file)?;
             is_memory.then(|| (entry.path(), metadata))
         })
         .collect();
     found.sort_by_cached_key(|(path, _)| {
         let name = path.file_name().map(OsStr::to_os_string);
-        (name.as_deref() != Some(INDEX_NAME.as_ref()), name)
+        (name.as_deref() != Some(MEMORY_INDEX.as_ref()), name)
     });
     // Only the files that stay are opened for their descriptions.
     found.truncate(MAX_FILES);
@@ -69,107 +87,382 @@ pub(crate) fn modified_millis(metadata: &Metadata) -> Option<u64> {
 /// `path`, if it has one.
 fn description_of(path: &Path) -> Option<String> {
     let mut bytes = Vec::new();
-    File::open(path)
+    open_plain(path)
         .ok()?
         .take(FRONT_MATTER_LIMIT)
         .read_to_end(&mut bytes)
         .ok()?;
-    description_in(&String::from_utf8_lossy(&bytes))
+    front_matter_value(&String::from_utf8_lossy(&bytes), "description")
 }
 
-/// The trimmed, unquoted value of `description:` in `text`'s front matter:
-/// a `---` line, `key: value` lines, then `---`. A value written as a block
-/// (`>`, `|-` and the like) has no text on its own line, so it has none.
-fn description_in(text: &str) -> Option<String> {
-    let mut lines = text.strip_prefix('\u{feff}').unwrap_or(text).lines();
-    if lines.next()?.trim_end() != "---" {
-        return None;
-    }
-    for line in lines {
-        if line.trim_end() == "---" {
-            return None;
+/// The meta key that says this Machine has looked for the Memory Claude
+/// Code kept for `project` before ADR 0090. It never syncs: each Machine
+/// imports its own once.
+fn imported_key(project: ProjectId) -> String {
+    format!("memory_imported:{project}")
+}
+
+/// `project`'s Memory directory, with the Memory Claude Code kept for it
+/// before ADR 0090 imported the first time this Machine looks, and made
+/// when `make` says so and it isn't there.
+///
+/// A directory that went missing later is left missing unless `make` is
+/// on: to a sync pass a missing Memory says nothing about its files, where
+/// an empty one says each was removed (ADR 0075). A Task's launch and a
+/// write make it, as Claude Code did on its first save.
+///
+/// # Errors
+///
+/// A message for the user when the store or the disk fails.
+pub(crate) async fn ensure(
+    shared: &Shared,
+    project: &Project,
+    make: bool,
+) -> Result<PathBuf, String> {
+    let key = imported_key(project.id());
+    let looked = shared
+        .store
+        .meta(&key)
+        .await
+        .map_err(|error| format!("Couldn't read whether the Memory was imported: {error}"))?;
+    let layout = shared.layout.clone();
+    let project = project.clone();
+    let first = looked.is_none();
+    let directory = tokio::task::spawn_blocking(move || -> io::Result<PathBuf> {
+        let directory = layout.memory_directory(project.id());
+        unlink_impostor(&directory)?;
+        if first {
+            import(&layout, &project)?;
         }
-        let Some(value) = line.strip_prefix("description:") else {
-            continue;
-        };
-        let value = unquoted(value.trim());
-        return (!value.is_empty() && !is_block_marker(value)).then(|| value.to_owned());
+        if make && fs::symlink_metadata(&directory).is_err() {
+            private_directory(&layout.memories())?;
+            private_directory(&directory)?;
+        }
+        Ok(directory)
+    })
+    .await
+    .map_err(|error| error.to_string())
+    .and_then(|made| made.map_err(|error| error.to_string()))
+    .map_err(|error| format!("Couldn't make the Project's Memory directory: {error}"))?;
+    if first {
+        shared
+            .store
+            .append_with_meta(Vec::new(), vec![(key, "1".to_owned())])
+            .await
+            .map_err(|error| format!("Couldn't note that the Memory was imported: {error}"))?;
     }
-    None
+    Ok(directory)
 }
 
-/// `value` without the quotes around it. A quote with no partner at the
-/// other end is dropped alone.
-fn unquoted(value: &str) -> &str {
-    let quotes = ['"', '\''];
-    quotes
-        .into_iter()
-        .find_map(|quote| value.strip_prefix(quote)?.strip_suffix(quote))
-        .or_else(|| value.strip_prefix(quotes))
-        .or_else(|| value.strip_suffix(quotes))
-        .unwrap_or(value)
-        .trim()
+/// Removes what isn't a directory where the Memory goes, such as a link a
+/// Task below Full access left there to point the next one elsewhere.
+/// The link itself goes, never what it points at.
+fn unlink_impostor(directory: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(directory) {
+        Ok(metadata) if !metadata.is_dir() => {
+            tracing::warn!(directory = %directory.display(), "removing what took the Memory's place");
+            fs::remove_file(directory)
+        }
+        _ => Ok(()),
+    }
 }
 
-/// Whether `value` is a YAML block scalar header: `>` or `|`, then an
-/// optional chomping sign and indentation digit.
-fn is_block_marker(value: &str) -> bool {
-    value
-        .strip_prefix(['>', '|'])
-        .is_some_and(|rest| rest.chars().all(|c| matches!(c, '+' | '-' | '0'..='9')))
+/// Copies the plain files of the Memory Claude Code kept for `project`
+/// into the daemon's Memory directory, when that isn't there yet. The
+/// files go to a staging directory that is renamed into place, so a sync
+/// pass sees all of them or none. Claude Code's directory is left as it
+/// was, and nothing is made when it has no Memory.
+fn import(layout: &Layout, project: &Project) -> io::Result<()> {
+    let directory = layout.memory_directory(project.id());
+    let old = layout.claude_memory_directory(&layout.project_directory(project));
+    let has_old = fs::metadata(&old).is_ok_and(|metadata| metadata.is_dir());
+    if !has_old || fs::symlink_metadata(&directory).is_ok() {
+        return Ok(());
+    }
+    let parent = layout.memories();
+    private_directory(&parent)?;
+    let staging = parent.join(format!(".import-{}", uuid::Uuid::new_v4().simple()));
+    private_directory(&staging)?;
+    let staged = copy_files(&old, &staging).and_then(|()| fs::rename(&staging, &directory));
+    if staged.is_err() {
+        // Nothing to do if it is already gone.
+        let _ = fs::remove_dir_all(&staging);
+    }
+    match staged {
+        // Another look made it meanwhile.
+        Err(_) if fs::symlink_metadata(&directory).is_ok_and(|m| m.is_dir()) => Ok(()),
+        other => other,
+    }
+}
+
+/// Copies the plain files at the top of `from` into `to`. A `from` that
+/// isn't there, or isn't a directory, has nothing to copy; links and
+/// directories in it are left behind.
+fn copy_files(from: &Path, to: &Path) -> io::Result<()> {
+    let Ok(entries) = fs::read_dir(from) else {
+        return Ok(());
+    };
+    for entry in entries.flatten() {
+        if entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            fs::copy(entry.path(), to.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Makes `directory`, private to the user, if it isn't there.
+fn private_directory(directory: &Path) -> io::Result<()> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(directory)
+}
+
+/// What the file `name` in `directory` holds, as UTF-8 with anything else
+/// replaced. A link or anything but a plain file is refused, so a Task
+/// can't point the user's reading elsewhere.
+fn read_file(directory: &Path, name: &MemoryFileName) -> io::Result<String> {
+    let file = open_plain(&directory.join(name.as_str()))?;
+    let mut bytes = Vec::new();
+    file.take(u64::try_from(MAX_TEXT).unwrap_or(u64::MAX) + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_TEXT {
+        return Err(too_long());
+    }
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Writes `text` to the file `name` in `directory`, which is made if it
+/// isn't there. The new text goes to a file of its own that is renamed
+/// into place, so a Task reading the Memory meanwhile never reads half of
+/// it. A link or anything but a plain file there is refused.
+fn write_file(directory: &Path, name: &MemoryFileName, text: &str) -> io::Result<()> {
+    if text.len() > MAX_TEXT {
+        return Err(too_long());
+    }
+    private_directory(directory)?;
+    let path = directory.join(name.as_str());
+    if let Ok(metadata) = fs::symlink_metadata(&path)
+        && !metadata.is_file()
+    {
+        return Err(not_plain());
+    }
+    // Staged beside the Memory, on the same file system, so a sync pass
+    // never takes the half-written file for one of its own.
+    let staging = directory.parent().unwrap_or(directory);
+    let temporary = staging.join(format!(".write-{}", uuid::Uuid::new_v4().simple()));
+    let written = (|| {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        fs::rename(&temporary, &path)
+    })();
+    if written.is_err() {
+        // Nothing to do if it isn't there.
+        let _ = fs::remove_file(&temporary);
+    }
+    written
+}
+
+/// Deletes the file `name` in `directory`, and the lines of the index that
+/// link to it. A link there is removed itself, never what it points at.
+fn delete_file(directory: &Path, name: &MemoryFileName) -> io::Result<()> {
+    let path = directory.join(name.as_str());
+    let metadata = fs::symlink_metadata(&path)?;
+    if metadata.is_dir() {
+        return Err(not_plain());
+    }
+    fs::remove_file(&path)?;
+    if name.is_index() {
+        return Ok(());
+    }
+    let index = MemoryFileName::new(MEMORY_INDEX).map_err(io::Error::other)?;
+    match read_file(directory, &index) {
+        Ok(text) => match index_without(&text, name) {
+            Some(kept) => write_file(directory, &index, &kept),
+            None => Ok(()),
+        },
+        // No index to tidy.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+/// The first [`INDEX_LINES`] lines of the index in `directory`, for a
+/// Harness that doesn't load it itself, or `None` when there is none yet.
+pub(crate) fn index_for_prompt(directory: &Path) -> Option<String> {
+    let index = MemoryFileName::new(MEMORY_INDEX).ok()?;
+    let text = match read_file(directory, &index) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
+        // Not empty: a Task told so might write a new index over it.
+        Err(_) => return Some(UNREADABLE_INDEX.to_owned()),
+    };
+    let lines: Vec<&str> = text.lines().take(INDEX_LINES).collect();
+    let kept = lines.join("\n");
+    (!kept.trim().is_empty()).then_some(kept)
+}
+
+/// What a Task is told of an index the daemon couldn't read.
+const UNREADABLE_INDEX: &str =
+    "(Concierge couldn't read it. Read `MEMORY.md` yourself before you change it.)";
+
+/// Opens the plain file at `path` for reading without following a link at
+/// its end.
+fn open_plain(path: &Path) -> io::Result<File> {
+    let file = rustix::fs::open(
+        path,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map(File::from)
+    .map_err(|error| {
+        // `O_NOFOLLOW` on a link fails with `ELOOP`.
+        if error == rustix::io::Errno::LOOP {
+            not_plain()
+        } else {
+            io::Error::from(error)
+        }
+    })?;
+    if file.metadata()?.is_file() {
+        Ok(file)
+    } else {
+        Err(not_plain())
+    }
+}
+
+fn not_plain() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "it isn't a plain file in the Memory",
+    )
+}
+
+fn too_long() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("a Memory file is at most {} KiB", MAX_TEXT / 1024),
+    )
+}
+
+impl Registry {
+    /// `project`'s Memory: what its Tasks have saved, whichever Harness
+    /// they ran on.
+    pub(crate) async fn project_memory(
+        &self,
+        project: ProjectId,
+    ) -> Result<ProjectMemory, Failure> {
+        let directory = self.memory_directory(project, false).await?;
+        on_disk("The Project's Memory didn't answer in time.", move || {
+            Ok(read(&directory))
+        })
+        .await
+    }
+
+    /// What the file `name` of `project`'s Memory holds.
+    pub(crate) async fn read_memory_file(
+        &self,
+        project: ProjectId,
+        name: String,
+    ) -> Result<String, Failure> {
+        let name = file_name(name)?;
+        let directory = self.memory_directory(project, false).await?;
+        on_disk("The Memory file didn't answer in time.", move || {
+            read_file(&directory, &name).map_err(|error| failed("read", &name, &error))
+        })
+        .await
+    }
+
+    /// Writes the file `name` of `project`'s Memory, and returns the
+    /// Memory as it is now. The next sync pass carries it to the other
+    /// Machines, as it does what a Task writes.
+    pub(crate) async fn write_memory_file(
+        &self,
+        project: ProjectId,
+        name: String,
+        text: String,
+    ) -> Result<ProjectMemory, Failure> {
+        let name = file_name(name)?;
+        let directory = self.memory_directory(project, true).await?;
+        on_disk("The Memory file didn't answer in time.", move || {
+            write_file(&directory, &name, &text).map_err(|error| failed("write", &name, &error))?;
+            Ok(read(&directory))
+        })
+        .await
+    }
+
+    /// Deletes the file `name` of `project`'s Memory, and the index lines
+    /// that link to it, and returns the Memory as it is now.
+    pub(crate) async fn delete_memory_file(
+        &self,
+        project: ProjectId,
+        name: String,
+    ) -> Result<ProjectMemory, Failure> {
+        let name = file_name(name)?;
+        let directory = self.memory_directory(project, false).await?;
+        on_disk("The Memory file didn't answer in time.", move || {
+            delete_file(&directory, &name).map_err(|error| failed("delete", &name, &error))?;
+            Ok(read(&directory))
+        })
+        .await
+    }
+
+    /// `project`'s Memory directory, with Claude Code's earlier Memory
+    /// imported the first time, and made when `make` says so.
+    async fn memory_directory(&self, project: ProjectId, make: bool) -> Result<PathBuf, Failure> {
+        let project = self.project(project).await?;
+        ensure(&self.shared, &project, make)
+            .await
+            .map_err(|error| Failure::new(FailureKind::Internal, error))
+    }
+}
+
+/// `name` as a Memory file's, or a failure for the user.
+fn file_name(name: String) -> Result<MemoryFileName, Failure> {
+    MemoryFileName::new(name)
+        .map_err(|error| Failure::new(FailureKind::InvalidRequest, error.to_string()))
+}
+
+/// The failure for a Memory file `name` that couldn't be `done` with.
+fn failed(done: &str, name: &MemoryFileName, error: &io::Error) -> Failure {
+    let kind = match error.kind() {
+        io::ErrorKind::NotFound | io::ErrorKind::InvalidInput => FailureKind::InvalidRequest,
+        _ => FailureKind::Internal,
+    };
+    let reason = if error.kind() == io::ErrorKind::NotFound {
+        "it isn't there".to_owned()
+    } else {
+        error.to_string()
+    };
+    Failure::new(
+        kind,
+        format!("Couldn't {done} the Memory file {name}: {reason}."),
+    )
+}
+
+/// Runs `work` off the async threads, failing with `late` when the disk
+/// doesn't answer in time.
+async fn on_disk<T: Send + 'static>(
+    late: &'static str,
+    work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
+) -> Result<T, Failure> {
+    match tokio::time::timeout(OUTPUTS_PATIENCE, tokio::task::spawn_blocking(work)).await {
+        Ok(Ok(done)) => done,
+        Ok(Err(error)) => Err(Failure::new(FailureKind::Internal, error.to_string())),
+        Err(_) => Err(Failure::new(FailureKind::Internal, late)),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_description_is_read_from_the_front_matter() {
-        let text = "---\nname: tone\ndescription: \"Keep replies short\"\n---\nBody\n";
-        assert_eq!(description_in(text).as_deref(), Some("Keep replies short"));
-        let single = "---\ndescription:   'Use metric'  \n---\n";
-        assert_eq!(description_in(single).as_deref(), Some("Use metric"));
-    }
-
-    #[test]
-    fn a_byte_order_mark_before_the_front_matter_is_skipped() {
-        let text = "\u{feff}---\ndescription: Keep replies short\n---\n";
-        assert_eq!(description_in(text).as_deref(), Some("Keep replies short"));
-    }
-
-    #[test]
-    fn a_quote_with_no_partner_is_dropped() {
-        let opening = "---\ndescription: \"Keep replies short\n---\n";
-        assert_eq!(
-            description_in(opening).as_deref(),
-            Some("Keep replies short")
-        );
-        let closing = "---\ndescription: Use metric'\n---\n";
-        assert_eq!(description_in(closing).as_deref(), Some("Use metric"));
-    }
-
-    #[test]
-    fn a_file_without_a_described_front_matter_has_no_description() {
-        for text in [
-            "",
-            "# Notes\ndescription: not front matter\n",
-            "---\nname: tone\n---\ndescription: after it\n",
-            "---\ndescription:   \n---\n",
-            "---\ndescription: \"\"\n---\n",
-            "---\ndescription: never closed",
-            "---\ndescription: >\n  folded text\n---\n",
-            "---\ndescription: |-\n  literal text\n---\n",
-            "---\ndescription: >2+\n  text\n---\n",
-            "---\ndescription: \"\n---\n",
-        ] {
-            let found = description_in(text);
-            // An unclosed block still counts for a description it did reach.
-            if text.ends_with("never closed") {
-                assert_eq!(found.as_deref(), Some("never closed"));
-            } else {
-                assert_eq!(found, None, "{text:?}");
-            }
-        }
+    fn name(name: &str) -> MemoryFileName {
+        MemoryFileName::new(name).unwrap()
     }
 
     #[test]
@@ -219,5 +512,189 @@ mod tests {
         }
 
         assert_eq!(read(directory.path()).files.len(), MAX_FILES);
+    }
+
+    #[test]
+    fn a_written_file_reads_back_and_a_new_directory_is_made() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("memory");
+
+        write_file(&directory, &name("tone.md"), "Keep it short.\n").unwrap();
+
+        assert_eq!(
+            read_file(&directory, &name("tone.md")).unwrap(),
+            "Keep it short.\n"
+        );
+        write_file(&directory, &name("tone.md"), "Shorter.").unwrap();
+        assert_eq!(read_file(&directory, &name("tone.md")).unwrap(), "Shorter.");
+        let leftovers: Vec<_> = fs::read_dir(&directory).unwrap().flatten().collect();
+        assert_eq!(leftovers.len(), 1, "no temporary file stays behind");
+    }
+
+    #[test]
+    fn a_link_in_the_memory_is_neither_read_nor_written_through() {
+        let root = tempfile::tempdir().unwrap();
+        let secret = root.path().join("secret.md");
+        fs::write(&secret, "private").unwrap();
+        let directory = root.path().join("memory");
+        fs::create_dir(&directory).unwrap();
+        std::os::unix::fs::symlink(&secret, directory.join("link.md")).unwrap();
+
+        assert!(read_file(&directory, &name("link.md")).is_err());
+        assert!(write_file(&directory, &name("link.md"), "changed").is_err());
+        assert_eq!(fs::read_to_string(&secret).unwrap(), "private");
+
+        delete_file(&directory, &name("link.md")).unwrap();
+        assert!(secret.exists(), "deleting a link leaves what it points at");
+    }
+
+    #[test]
+    fn a_link_in_the_memorys_place_is_removed_and_its_target_kept() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("elsewhere");
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join("keep.md"), "mine").unwrap();
+        let memory = root.path().join("memory");
+        std::os::unix::fs::symlink(&target, &memory).unwrap();
+
+        unlink_impostor(&memory).unwrap();
+
+        assert!(fs::symlink_metadata(&memory).is_err());
+        assert!(target.join("keep.md").exists());
+        fs::create_dir(&memory).unwrap();
+        unlink_impostor(&memory).unwrap();
+        assert!(memory.is_dir(), "a real directory stays");
+    }
+
+    #[test]
+    fn a_link_in_the_memory_is_left_out_of_the_listing() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = root.path().join("outside.md");
+        fs::write(&outside, "---\ndescription: Not the Memory's\n---\n").unwrap();
+        let memory = root.path().join("memory");
+        fs::create_dir(&memory).unwrap();
+        fs::write(memory.join("tone.md"), "short").unwrap();
+        std::os::unix::fs::symlink(&outside, memory.join("planted.md")).unwrap();
+
+        let names: Vec<_> = read(&memory)
+            .files
+            .iter()
+            .filter_map(|file| file.path.file_name()?.to_str().map(str::to_owned))
+            .collect();
+
+        assert_eq!(names, ["tone.md"]);
+    }
+
+    #[test]
+    fn deleting_a_file_drops_it_from_the_index() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("tone.md"), "short").unwrap();
+        fs::write(
+            directory.path().join("MEMORY.md"),
+            "- [Tone](tone.md)\n- [Units](units.md)\n",
+        )
+        .unwrap();
+
+        delete_file(directory.path(), &name("tone.md")).unwrap();
+
+        assert!(!directory.path().join("tone.md").exists());
+        assert_eq!(
+            fs::read_to_string(directory.path().join("MEMORY.md")).unwrap(),
+            "- [Units](units.md)\n"
+        );
+        assert_eq!(
+            delete_file(directory.path(), &name("tone.md"))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::NotFound
+        );
+    }
+
+    #[test]
+    fn a_file_over_the_limit_is_refused() {
+        let directory = tempfile::tempdir().unwrap();
+        let big = "x".repeat(MAX_TEXT + 1);
+        assert!(write_file(directory.path(), &name("big.md"), &big).is_err());
+        fs::write(directory.path().join("big.md"), &big).unwrap();
+        assert!(read_file(directory.path(), &name("big.md")).is_err());
+    }
+
+    fn layout_and_project(root: &Path) -> (Layout, Project) {
+        let (data, home) = (root.join("data"), root.join("home"));
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(&home).unwrap();
+        let project = Project::new(
+            ProjectId::from_uuid(uuid::Uuid::from_u128(7)),
+            concierge_core::Name::new("Taxes").unwrap(),
+        );
+        (Layout::new(data, home), project)
+    }
+
+    #[test]
+    fn claude_codes_earlier_memory_is_imported_whole() {
+        let root = tempfile::tempdir().unwrap();
+        let (layout, project) = layout_and_project(root.path());
+        let old = layout.claude_memory_directory(&layout.project_directory(&project));
+        fs::create_dir_all(old.join("nested")).unwrap();
+        fs::write(old.join("MEMORY.md"), "- [Tone](tone.md)\n").unwrap();
+        fs::write(old.join("tone.md"), "short").unwrap();
+
+        import(&layout, &project).unwrap();
+
+        let directory = layout.memory_directory(project.id());
+        assert_eq!(
+            fs::read_to_string(directory.join("tone.md")).unwrap(),
+            "short"
+        );
+        assert!(!directory.join("nested").exists(), "only plain files come");
+        assert!(old.join("tone.md").exists(), "Claude Code's copy stays");
+        let staging: Vec<_> = fs::read_dir(layout.memories())
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with('.'))
+            .collect();
+        assert!(staging.is_empty());
+    }
+
+    #[test]
+    fn an_import_leaves_a_memory_that_is_already_there_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let (layout, project) = layout_and_project(root.path());
+        let old = layout.claude_memory_directory(&layout.project_directory(&project));
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("tone.md"), "old").unwrap();
+        let directory = layout.memory_directory(project.id());
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join("tone.md"), "new").unwrap();
+
+        import(&layout, &project).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(directory.join("tone.md")).unwrap(),
+            "new"
+        );
+    }
+
+    #[test]
+    fn a_project_without_earlier_memory_imports_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let (layout, project) = layout_and_project(root.path());
+
+        import(&layout, &project).unwrap();
+
+        assert!(!layout.memory_directory(project.id()).exists());
+    }
+
+    #[test]
+    fn the_prompt_gets_the_start_of_the_index() {
+        let directory = tempfile::tempdir().unwrap();
+        assert_eq!(index_for_prompt(directory.path()), None);
+        let lines: Vec<String> = (0..INDEX_LINES + 10).map(|n| format!("- {n}")).collect();
+        fs::write(directory.path().join("MEMORY.md"), lines.join("\n")).unwrap();
+
+        let index = index_for_prompt(directory.path()).unwrap();
+
+        assert_eq!(index.lines().count(), INDEX_LINES);
+        assert!(index.ends_with(&format!("- {}", INDEX_LINES - 1)));
     }
 }

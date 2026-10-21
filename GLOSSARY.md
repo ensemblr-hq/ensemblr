@@ -27,12 +27,16 @@ A named group of Tasks that share Folders, Instructions and Memory. A Task in a 
 _Avoid_: Workspace, Space, Collection
 
 **Instructions**:
-Standing guidance Claude follows in every Task of a Project.
+Standing guidance every Task of a Project follows, whichever Harness it runs on: the Project's `CLAUDE.md`.
 _Avoid_: System prompt, Rules, Context
 
 **Memory**:
-What Claude has learned and keeps across the Tasks of a Project.
+What the Tasks of a Project have learned and keep for the next ones, whichever Harness wrote it: one Markdown file per thing remembered, and an index. Each Project has one, which the daemon keeps and every Harness reads and adds to. A Task outside a Project has none.
 _Avoid_: Knowledge, Notes, History
+
+**Skill**:
+Instructions for a kind of work that a Task loads when the work comes up, written as a `SKILL.md`. A Concierge Skill is one of Concierge's own: every new Task gets it, on every Harness, beside that Harness's own skills, and it reaches the Account's other Machines. The user adds, edits, turns on and off and deletes Concierge Skills in Settings. A Harness's own skills, such as those in `~/.claude/skills`, stay that Harness's.
+_Avoid_: Plugin, Recipe, Command, Tool
 
 **Scratch**:
 The private directory every Task gets for the files it makes. It isn't a Folder, because the user never granted it.

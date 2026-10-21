@@ -41,6 +41,17 @@ pub struct Places {
     /// [`Places::private`] directory, and never write it. Any other Task's
     /// ignores it.
     pub pi_extension: Option<PathBuf>,
+    /// The Memory of the Task's Project, the daemon's directory every
+    /// Harness reads and adds to (ADR 0090). A Task's sandbox can write
+    /// it, even inside a [`Places::private`] directory, and no other
+    /// Project's; the daemon makes it first, since a missing one isn't
+    /// shown. `None` for a Task in no Project.
+    pub memory: Option<PathBuf>,
+    /// Concierge Skills, the directory the daemon writes the enabled ones
+    /// to (ADR 0090). A Task's sandbox can read it, even inside a
+    /// [`Places::private`] directory, and never write it, so a Task can't
+    /// plant a Skill the next unsandboxed Task loads.
+    pub skills: Option<PathBuf>,
     /// The Task's Scratch. Every level can write it.
     pub scratch: PathBuf,
     /// The directory of the Task's Project, if it's in one. Every level can

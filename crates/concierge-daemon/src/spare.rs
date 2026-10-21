@@ -104,6 +104,9 @@ struct Reservation {
     settings: SpawnSettings,
     /// The `claude` binary it was started from.
     build: Option<Build>,
+    /// How many times the Concierge Skills had been written when it
+    /// started: it loaded them as they were then (ADR 0090).
+    skills: u64,
     /// When its `claude` was started, by the monotonic clock.
     since: Instant,
     /// The same moment by the wall clock, which keeps counting while the
@@ -137,6 +140,7 @@ enum Reason {
     ClaudeChanged,
     DefaultsChanged,
     ConnectorsChanged,
+    SkillsChanged,
 }
 
 impl fmt::Display for Reason {
@@ -150,6 +154,7 @@ impl fmt::Display for Reason {
                 "new Chats start in another Approval mode, on another model or at another thinking level now"
             }
             Self::ConnectorsChanged => "new Chats start with other Connectors now",
+            Self::SkillsChanged => "the Concierge Skills changed since it started",
         })
     }
 }
@@ -294,11 +299,13 @@ impl Inner {
         .with_model(request.model().cloned())
         .with_thinking_level(request.thinking_level());
         let connectors = connectors::for_plain_chat(&self.shared).await?;
+        let skills = crate::skills::prepared(&self.shared).await;
         let planned = launch::plain_chat_settings(
             &task,
             self.shared.layout.home(),
             &reservation.scratch,
             self.shared.terminal_client.as_deref(),
+            skills.as_deref(),
             &connectors,
         );
         if planned.as_ref() != Some(&reservation.settings) {
@@ -322,6 +329,9 @@ impl Inner {
         }
         if !self.spare.is_ready_for(&reservation.settings) {
             return Some(Reason::Exited);
+        }
+        if self.shared.skills.generation() != reservation.skills {
+            return Some(Reason::SkillsChanged);
         }
         let backend = self.shared.backend.as_ref()?;
         (backend.cli().build().await != reservation.build).then_some(Reason::ClaudeChanged)
@@ -414,11 +424,15 @@ impl Inner {
         )
         .with_model(start.model.clone())
         .with_thinking_level(start.thinking_level);
+        // Read once they are written: a later write makes the spare stale.
+        let skills = crate::skills::prepared(&self.shared).await;
+        let generation = self.shared.skills.generation();
         let Some(settings) = launch::plain_chat_settings(
             &candidate,
             self.shared.layout.home(),
             &scratch,
             self.shared.terminal_client.as_deref(),
+            skills.as_deref(),
             &connectors,
         ) else {
             self.remove_scratch(&scratch).await;
@@ -433,6 +447,7 @@ impl Inner {
             connectors,
             settings: settings.clone(),
             build,
+            skills: generation,
             since: Instant::now(),
             since_wall: self.shared.clock.now(),
         });

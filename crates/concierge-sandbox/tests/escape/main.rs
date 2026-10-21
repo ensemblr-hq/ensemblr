@@ -414,6 +414,38 @@ async fn nothing_below_full_access_can_change_what_runs_outside_the_sandbox() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_task_writes_its_own_projects_memory_reads_the_skills_and_no_other_memory() {
+    let world = world!();
+    let memory = world.data.join("memory/p");
+    let other = world.data.join("memory/other/MEMORY.md");
+    let skill = world.data.join("skills/skills/report/SKILL.md");
+    write_file(&memory.join("MEMORY.md"), "");
+    write_file(&other, "another Project's");
+    write_file(&skill, "---\nname: report\n---\n");
+    let places = Places {
+        memory: Some(memory.clone()),
+        skills: Some(world.data.join("skills")),
+        ..world.places()
+    };
+    let remembered = format!("write:{}", memory.join("new.md").display());
+    let read_skill = format!("read:{}", skill.display());
+    let read_other = format!("read:{}", other.display());
+    for level in LEVELS {
+        assert!(world.tries_in(level, &places, &remembered).await, "{level}");
+        assert!(world.tries_in(level, &places, &read_skill).await, "{level}");
+        assert_eq!(
+            world.tries_in(level, &places, &read_other).await,
+            level == AccessLevel::FullAccess,
+            "another Project's Memory at {level}"
+        );
+    }
+    assert_eq!(lines(&memory.join("new.md")), 4, "every write landed");
+    world
+        .expect_kept(&places, &format!("write:{}", skill.display()), &skill)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn other_tasks_and_the_daemon_are_out_of_reach_below_full_access() {
     let world = world!();
     let other = world.data.join("scratch/other/secret.txt");

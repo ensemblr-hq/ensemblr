@@ -299,3 +299,207 @@ fn escape_in_the_name_puts_the_projects_name_back_and_renames_nothing(cx: &mut T
     );
     assert_eq!(fake.requests("rename_project"), Vec::<Value>::new());
 }
+
+/// A daemon whose Memory holds the index and two notes, and drops the one
+/// a `delete_memory_file` names, with its line in the index; with `refusal`
+/// it refuses the deletion.
+fn memory_daemon(refusal: Option<&'static str>) -> FakeDaemon {
+    let kept = std::sync::Arc::new(Mutex::new(vec![
+        "MEMORY.md",
+        "feedback_tests.md",
+        "user_prefers_german.md",
+    ]));
+    FakeDaemon::start(move |request| {
+        let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
+        let memory = |kept: &[&str]| {
+            json!({"ok": {"type": "memory", "memory": {
+                "directory": "/data/projects/p/memory",
+                "files": kept.iter().map(|name| json!({
+                    "path": format!("/data/projects/p/memory/{name}"),
+                    "description": "What the agents learned.",
+                })).collect::<Vec<_>>(),
+            }}})
+        };
+        match request["type"].as_str() {
+            Some("project_memory") => memory(&kept),
+            Some("delete_memory_file") => {
+                if let Some(message) = refusal {
+                    return refused("invalid_request", message);
+                }
+                let name = request["name"].as_str().unwrap_or_default().to_owned();
+                kept.retain(|kept| *kept != name);
+                memory(&kept)
+            }
+            _ => answer(request),
+        }
+    })
+}
+
+/// The names of the files the screen's Memory lists.
+fn memory_files(
+    model: &Entity<crate::state::project::ProjectModel>,
+    cx: &TestAppContext,
+) -> Vec<String> {
+    model.read_with(cx, |model, _| match model.memory() {
+        Read::Loaded(memory) => memory
+            .files
+            .iter()
+            .filter_map(|file| file.path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect(),
+        _ => Vec::new(),
+    })
+}
+
+#[gpui::test]
+fn deleting_a_memory_file_shows_the_list_the_daemon_answers_with(cx: &mut TestAppContext) {
+    let fake = memory_daemon(None);
+    let (view, _app, cx, _runtime) = screen(&fake, cx);
+    let model = view.read_with(cx, |view, _| view.model.clone());
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| matches!(model.memory(), Read::Loaded(_)))
+    });
+    assert_eq!(memory_files(&model, cx).len(), 3);
+
+    model.update(cx, |model, cx| {
+        model.delete_memory_file("feedback_tests.md", cx);
+        assert!(model.is_deleting_memory("feedback_tests.md"));
+        // A second click while the first is on its way sends nothing.
+        model.delete_memory_file("feedback_tests.md", cx);
+    });
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| {
+            !model.is_deleting_memory("feedback_tests.md")
+        })
+    });
+
+    let sent = fake.requests("delete_memory_file");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["name"], "feedback_tests.md");
+    assert_eq!(sent[0]["project"], json!(project_id().to_string()));
+    assert_eq!(
+        memory_files(&model, cx),
+        ["MEMORY.md", "user_prefers_german.md"]
+    );
+    model.read_with(cx, |model, _| assert_eq!(model.memory_refusal(), None));
+}
+
+#[gpui::test]
+fn a_memory_file_the_daemon_wont_delete_stays_and_says_why(cx: &mut TestAppContext) {
+    let fake = memory_daemon(Some("the file is in use"));
+    let (view, _app, cx, _runtime) = screen(&fake, cx);
+    let model = view.read_with(cx, |view, _| view.model.clone());
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| matches!(model.memory(), Read::Loaded(_)))
+    });
+
+    model.update(cx, |model, cx| {
+        model.delete_memory_file("feedback_tests.md", cx);
+    });
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.memory_refusal().is_some())
+    });
+
+    assert_eq!(memory_files(&model, cx).len(), 3);
+    model.read_with(cx, |model, _| {
+        assert_eq!(
+            model.memory_refusal(),
+            Some("Couldn't delete feedback_tests.md: the file is in use")
+        );
+    });
+
+    // Reading the Memory again drops the old message.
+    model.update(cx, crate::state::project::ProjectModel::refresh);
+    model.read_with(cx, |model, _| assert_eq!(model.memory_refusal(), None));
+}
+
+#[gpui::test]
+fn the_memory_tab_offers_delete_on_every_file_but_the_index(cx: &mut TestAppContext) {
+    let fake = memory_daemon(None);
+    let (view, _app, cx, _runtime) = screen(&fake, cx);
+    let model = view.read_with(cx, |view, _| view.model.clone());
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| matches!(model.memory(), Read::Loaded(_)))
+    });
+    view.update(cx, |view, cx| view.show_tab(ProjectTab::Memory, cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+
+    assert!(cx.debug_bounds("delete-memory-feedback_tests.md").is_some());
+    assert!(
+        cx.debug_bounds("delete-memory-user_prefers_german.md")
+            .is_some()
+    );
+    assert!(cx.debug_bounds("delete-memory-MEMORY.md").is_none());
+}
+
+/// A daemon that answers each request on a thread of its own. Its Memory
+/// holds two notes; while `slow` is set, a read of it is answered late, with
+/// the Memory as it was when the read arrived.
+fn slow_memory_daemon(slow: std::sync::Arc<std::sync::atomic::AtomicBool>) -> FakeDaemon {
+    use std::sync::atomic::Ordering;
+    let kept = std::sync::Arc::new(Mutex::new(vec![
+        "feedback_tests.md",
+        "user_prefers_german.md",
+    ]));
+    FakeDaemon::start_concurrent(move |request| {
+        let memory = |kept: &[&str]| {
+            json!({"ok": {"type": "memory", "memory": {
+                "directory": "/data/projects/p/memory",
+                "files": kept.iter().map(|name| json!({
+                    "path": format!("/data/projects/p/memory/{name}"),
+                })).collect::<Vec<_>>(),
+            }}})
+        };
+        match request["type"].as_str() {
+            Some("project_memory") => {
+                let seen = memory(&kept.lock().unwrap_or_else(PoisonError::into_inner));
+                if slow.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(400));
+                }
+                seen
+            }
+            Some("delete_memory_file") => {
+                let name = request["name"].as_str().unwrap_or_default().to_owned();
+                let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
+                kept.retain(|kept| *kept != name);
+                memory(&kept)
+            }
+            _ => answer(request),
+        }
+    })
+}
+
+#[gpui::test]
+fn a_memory_read_on_its_way_cant_bring_a_deleted_file_back(cx: &mut TestAppContext) {
+    let slow = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let fake = slow_memory_daemon(std::sync::Arc::clone(&slow));
+    let (view, _app, cx, _runtime) = screen(&fake, cx);
+    let model = view.read_with(cx, |view, _| view.model.clone());
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| matches!(model.memory(), Read::Loaded(_)))
+    });
+    assert_eq!(memory_files(&model, cx).len(), 2);
+
+    // A read goes out and is held up, then the delete goes out and lands.
+    slow.store(true, std::sync::atomic::Ordering::SeqCst);
+    model.update(cx, crate::state::project::ProjectModel::refresh);
+    wait_until(cx, |_| fake.requests("project_memory").len() == 2);
+    model.update(cx, |model, cx| {
+        model.delete_memory_file("feedback_tests.md", cx);
+    });
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| {
+            !model.is_deleting_memory("feedback_tests.md")
+        })
+    });
+    assert_eq!(memory_files(&model, cx), ["user_prefers_german.md"]);
+
+    // The held-up read answers now, with the list from before the delete.
+    std::thread::sleep(Duration::from_millis(700));
+    cx.run_until_parked();
+
+    assert_eq!(memory_files(&model, cx), ["user_prefers_german.md"]);
+}

@@ -9,6 +9,7 @@ mod automations;
 mod folders;
 mod header;
 mod instructions;
+mod memory;
 mod outputs;
 mod tasks;
 

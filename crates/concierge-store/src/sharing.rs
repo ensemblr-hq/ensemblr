@@ -114,7 +114,10 @@ pub(crate) const fn belongs_to_the_task(event: &StoredEvent) -> bool {
             event,
             StoredFilesEvent::ScratchStored { .. } | StoredFilesEvent::SessionStored { .. }
         ),
-        StoredEvent::Project(_) | StoredEvent::Automation(_) | StoredEvent::Unknown => false,
+        StoredEvent::Project(_)
+        | StoredEvent::Automation(_)
+        | StoredEvent::Skill(_)
+        | StoredEvent::Unknown => false,
     }
 }
 

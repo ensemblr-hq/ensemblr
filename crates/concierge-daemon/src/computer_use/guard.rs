@@ -48,6 +48,12 @@ const NO_SIGN_IN: &str = "Computer use is running, so Claude Code can't be signe
 /// would get its Tasks once Machines sync (ADR 0065).
 const NO_ACCOUNT_SIGN_IN: &str = "Computer use is running, so this Machine can't be signed in \
     to an Account until it stops. Stop Computer use first.";
+/// Why a new, changed or enabled Skill, or a written Memory file, is
+/// refused while a session runs: every Task after it would load it, and
+/// Claude's pointer could make it in the Settings screen or another
+/// Project's Memory tab (ADR 0090).
+const NO_NEW_KNOWLEDGE: &str = "Computer use is running, so no Skill can be saved or turned \
+    on, and no Memory file written, until it stops. Stop Computer use first.";
 /// Why inviting a Collaborator is refused while a session runs.
 const NO_INVITING: &str = "Computer use is running, so no one can be invited into a Task until it \
     stops. Stop Computer use first.";
@@ -103,6 +109,11 @@ impl Broker {
             Request::SetConnectors { .. } => {
                 Err(Failure::new(FailureKind::InvalidRequest, NO_NEW_CONNECTORS))
             }
+            Request::SaveSkill { .. }
+            | Request::SetSkillEnabled { enabled: true, .. }
+            | Request::WriteMemoryFile { .. } => {
+                Err(Failure::new(FailureKind::InvalidRequest, NO_NEW_KNOWLEDGE))
+            }
             Request::TrashFiles { .. } => Err(Failure::new(FailureKind::InvalidRequest, NO_TRASH)),
             Request::DeleteTask { trash, .. } if !trash.is_empty() => {
                 Err(Failure::new(FailureKind::InvalidRequest, NO_TRASH))
@@ -137,6 +148,9 @@ impl Broker {
             | Request::DeleteProject { .. }
             | Request::SetAutomationEnabled { enabled: false, .. }
             | Request::DeleteAutomation { .. }
+            | Request::SetSkillEnabled { enabled: false, .. }
+            | Request::DeleteSkill { .. }
+            | Request::DeleteMemoryFile { .. }
             | Request::RotateWebhookSecret { .. }
             | Request::RestartWhenIdle { .. }
             | Request::CancelRestart
@@ -166,6 +180,9 @@ impl Broker {
             | Request::ProjectOutputs { .. }
             | Request::PreviewInstructions { .. }
             | Request::ProjectMemory { .. }
+            | Request::ReadMemoryFile { .. }
+            | Request::ListSkills
+            | Request::ReadSkill { .. }
             | Request::ListProjects
             | Request::ListAutomations
             | Request::AutomationRuns { .. }

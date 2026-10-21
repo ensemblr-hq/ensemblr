@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use concierge_core::{
     Access, Automation, AutomationId, MachineId, Name, Output, Project, ProjectId, Run, RunOutcome,
-    Task, TaskId,
+    Skill, SkillName, Task, TaskId,
 };
 use rusqlite::{Connection, Params, Row, params};
 use uuid::Uuid;
@@ -341,6 +341,48 @@ pub(crate) fn automation(
         "SELECT record FROM automations WHERE id = ?1",
         params![key(automation.uuid())],
         |row| Ok(record::<StoredAutomation>(row)?.to_automation()?),
+    )
+}
+
+/// A Concierge Skill as the store keeps it (ADR 0090).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkillEntry {
+    /// The Skill.
+    pub skill: Skill,
+    /// Whether new Tasks get it.
+    pub enabled: bool,
+}
+
+const SKILL_COLUMNS: &str = "SELECT text, enabled FROM skills";
+
+fn skill_entry(row: &Row<'_>) -> Result<SkillEntry, StoreError> {
+    let skill = Skill::parse(row.get::<_, String>(0)?).map_err(|error| StoreError::Corrupt {
+        reason: error.to_string(),
+    })?;
+    Ok(SkillEntry {
+        skill,
+        enabled: row.get(1)?,
+    })
+}
+
+pub(crate) fn skills(connection: &Connection) -> Result<Vec<SkillEntry>, StoreError> {
+    collect(
+        connection,
+        &format!("{SKILL_COLUMNS} ORDER BY name"),
+        [],
+        skill_entry,
+    )
+}
+
+pub(crate) fn skill(
+    connection: &Connection,
+    name: &SkillName,
+) -> Result<Option<SkillEntry>, StoreError> {
+    first(
+        connection,
+        &format!("{SKILL_COLUMNS} WHERE name = ?1"),
+        params![name.as_str()],
+        skill_entry,
     )
 }
 

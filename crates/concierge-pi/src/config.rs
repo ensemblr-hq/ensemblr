@@ -158,6 +158,11 @@ pub(crate) fn arguments(
     if let Some(effort) = settings.effort {
         arguments.extend(["--thinking".into(), effort.word().into()]);
     }
+    // Concierge Skills beside the user's own, which Pi still discovers
+    // (ADR 0090). Pi looks for a `SKILL.md` in each directory under it.
+    if let Some(root) = settings.skill_root() {
+        arguments.extend(["--skill".into(), root.into()]);
+    }
     arguments
 }
 
@@ -240,6 +245,7 @@ mod tests {
             append_system_prompt: Some("You run in Concierge.".to_owned()),
             model: Some("mistral/devstral-medium-latest".to_owned()),
             effort: Some(ThinkingLevel::High),
+            skills: Some("/data/skills".into()),
             ..SpawnSettings::new("/home/user")
         };
         let words = |opening| -> Vec<OsString> {
@@ -268,6 +274,8 @@ mod tests {
                 "mistral/devstral-medium-latest",
                 "--thinking",
                 "high",
+                "--skill",
+                "/data/skills/skills",
             ]
         );
         let resumed = words(Opening::Resume(Path::new(

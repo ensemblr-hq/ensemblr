@@ -21,6 +21,10 @@ use crate::sharing;
 /// in the log and counted in [`Ingested::added`], and is nowhere else.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one independent flag per kind of thing a batch can change"
+)]
 pub struct Ingested {
     /// How many events the log didn't hold before and does now, readable or
     /// not.
@@ -32,8 +36,8 @@ pub struct Ingested {
     /// events arrived in order isn't here. Send each of these whole again:
     /// what its subscribers have may no longer be what the log says.
     pub rebuilt_tasks: Vec<TaskId>,
-    /// How many things were rebuilt in all, Tasks, Projects, Automations and
-    /// Runs together: 0 when every event went on top of what was there.
+    /// How many things were rebuilt in all, Tasks, Projects, Automations, Skills
+    /// and Runs together: 0 when every event went on top of what was there.
     pub rebuilds: usize,
     /// Whether a Project, or one of its files, changed.
     pub projects_changed: bool,
@@ -41,6 +45,8 @@ pub struct Ingested {
     pub automations_changed: bool,
     /// Whether a Run started or ended.
     pub runs_changed: bool,
+    /// Whether a Concierge Skill changed.
+    pub skills_changed: bool,
 }
 
 /// An event another Account's Machine wrote in a Task shared with this
@@ -371,6 +377,7 @@ impl Batch {
             projects_changed: touched(|scope| matches!(scope, Scope::Project(_))),
             automations_changed: touched(|scope| matches!(scope, Scope::Automation(_))),
             runs_changed: touched(|scope| matches!(scope, Scope::Run(_))),
+            skills_changed: touched(|scope| matches!(scope, Scope::Skill(_))),
         }
     }
 }

@@ -77,6 +77,34 @@ fn every_request_survives_the_wire() {
         Request::OpenInstructions { project: project() },
         Request::PreviewInstructions { project: project() },
         Request::ProjectMemory { project: project() },
+        Request::ReadMemoryFile {
+            project: project(),
+            name: "tone.md".to_owned(),
+        },
+        Request::WriteMemoryFile {
+            project: project(),
+            name: "tone.md".to_owned(),
+            text: "Keep it short.".to_owned(),
+        },
+        Request::DeleteMemoryFile {
+            project: project(),
+            name: "tone.md".to_owned(),
+        },
+        Request::ListSkills,
+        Request::ReadSkill {
+            name: "weekly-report".to_owned(),
+        },
+        Request::SaveSkill {
+            previous: Some("old-report".to_owned()),
+            text: "---\nname: weekly-report\ndescription: d\n---\n".to_owned(),
+        },
+        Request::SetSkillEnabled {
+            name: "weekly-report".to_owned(),
+            enabled: false,
+        },
+        Request::DeleteSkill {
+            name: "weekly-report".to_owned(),
+        },
         Request::ProjectOutputs { project: project() },
         Request::SendMessage {
             task: task(),

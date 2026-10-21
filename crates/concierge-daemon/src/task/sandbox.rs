@@ -116,7 +116,8 @@ pub(crate) async fn enter(
         .socket_directory
         .join("sandbox")
         .join(Uuid::new_v4().simple().to_string());
-    let extra = connectors.settings().unwrap_or_else(|| json!({}));
+    let extra = super::launch::layered_settings(connectors, places.memory.as_deref())
+        .unwrap_or_else(|| json!({}));
     let prepared = sandbox
         .prepare_with(
             &reach,

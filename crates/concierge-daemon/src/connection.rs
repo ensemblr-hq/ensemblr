@@ -34,6 +34,7 @@ use projects::answer_project;
 mod answer;
 mod order;
 mod projects;
+mod skills;
 
 use answer::{answer, answer_computer_use};
 

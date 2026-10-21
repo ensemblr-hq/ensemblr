@@ -54,6 +54,12 @@ pub struct SpawnSettings {
     /// sandbox never writes the databases every other Codex reads
     /// (ADR 0087).
     pub state_directory: Option<PathBuf>,
+    /// Concierge Skills, which every Harness loads beside its own
+    /// (ADR 0090): a Claude Code plugin directory whose `skills` holds one
+    /// `<name>/SKILL.md` per enabled Skill. Claude Code takes the plugin
+    /// with `--plugin-dir`, Codex the `skills` directory as an extra root,
+    /// and Pi with `--skill`. `None` gives none.
+    pub skills: Option<PathBuf>,
 }
 
 impl SpawnSettings {
@@ -73,9 +79,23 @@ impl SpawnSettings {
             chrome: false,
             mcp_configs: Vec::new(),
             state_directory: None,
+            skills: None,
         }
     }
+
+    /// The directory of [`SpawnSettings::skills`] that holds one
+    /// `<name>/SKILL.md` per Skill, the root Codex and Pi load them from.
+    #[must_use]
+    pub fn skill_root(&self) -> Option<PathBuf> {
+        self.skills
+            .as_ref()
+            .map(|plugin| plugin.join(SKILLS_DIRECTORY))
+    }
 }
+
+/// The directory of a Claude Code plugin that holds its skills, which
+/// [`SpawnSettings::skill_root`] names.
+pub const SKILLS_DIRECTORY: &str = "skills";
 
 /// A program that starts `claude` for the daemon, such as an OS sandbox.
 ///

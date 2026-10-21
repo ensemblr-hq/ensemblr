@@ -20,6 +20,7 @@ mod connector;
 mod files;
 mod permission;
 mod question;
+mod skill;
 mod task;
 
 pub use automation::{StoredAutomation, StoredAutomationEvent, StoredRun, StoredRunOutcome};
@@ -30,6 +31,7 @@ pub use files::{
 };
 pub use permission::{StoredAskReason, StoredPermissionOutcome};
 pub use question::StoredAnsweredQuestion;
+pub use skill::StoredSkillEvent;
 
 use crate::event::{Event, NoticeRemedy, ProjectEvent};
 
@@ -57,6 +59,7 @@ pub enum StoredEvent {
     Task(StoredTaskEvent),
     Activity(StoredActivity),
     Automation(StoredAutomationEvent),
+    Skill(StoredSkillEvent),
     Files(StoredFilesEvent),
     /// A group this version doesn't know, written by a newer Concierge on
     /// another Machine. It stays in the log and changes nothing here
@@ -460,6 +463,7 @@ impl StoredEvent {
             Event::Task(event) => Self::Task(StoredTaskEvent::from_event(event)),
             Event::Activity(activity) => Self::Activity(StoredActivity::from_activity(activity)),
             Event::Automation(event) => Self::Automation(StoredAutomationEvent::from_event(event)),
+            Event::Skill(event) => Self::Skill(StoredSkillEvent::from_event(event)),
             Event::Files(event) => Self::Files(StoredFilesEvent::from_event(event)),
         }
     }
@@ -472,6 +476,7 @@ impl StoredEvent {
             Self::Task(event) => event.to_event()?.map(Event::Task),
             Self::Activity(activity) => activity.to_activity()?.map(Event::Activity),
             Self::Automation(event) => event.to_event()?.map(Event::Automation),
+            Self::Skill(event) => event.to_event()?.map(Event::Skill),
             Self::Files(event) => event.to_event()?.map(Event::Files),
             Self::Unknown => None,
         })

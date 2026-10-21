@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use concierge_core::{
     Access, Automation, AutomationId, ConnectorChoices, MachineId, Output, Project, ProjectId, Run,
-    TaskId,
+    SkillName, TaskId,
 };
 use concierge_event::Replicated;
 use rusqlite::{Connection, OpenFlags, OptionalExtension as _, params};
@@ -18,7 +18,8 @@ use crate::hashes::{self, KnownHash};
 use crate::places::{self, FolderPlace, Owner};
 use crate::projection::key;
 use crate::query::{
-    self, Cursor, DeletedTask, HistoryPage, RecordedOutput, RunSummary, SearchHit, TaskSummary,
+    self, Cursor, DeletedTask, HistoryPage, RecordedOutput, RunSummary, SearchHit, SkillEntry,
+    TaskSummary,
 };
 use crate::replication;
 use crate::sharing::{self, SharingAccount, TaskSharing};
@@ -213,6 +214,25 @@ impl Reader {
     /// [`StoreError::Database`] or [`StoreError::Corrupt`].
     pub fn automation(&self, automation: AutomationId) -> Result<Option<Automation>, StoreError> {
         query::automation(&self.connection, automation)
+    }
+
+    /// Every Concierge Skill, by name (ADR 0090).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn skills(&self) -> Result<Vec<SkillEntry>, StoreError> {
+        query::skills(&self.connection)
+    }
+
+    /// The Concierge Skill called `name`, or `None` if the store doesn't
+    /// know it or it was deleted.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn skill(&self, name: &SkillName) -> Result<Option<SkillEntry>, StoreError> {
+        query::skill(&self.connection, name)
     }
 
     /// The Run that the Task `task` is, or `None` when no Automation

@@ -1,7 +1,7 @@
 //! What an event is about, and how a late event rebuilds only that (ADR 0073).
 //!
 //! Every projection row follows from the events of one thing alone: a Task,
-//! a Project, an Automation or a Run. A [`Scope`] names that thing. An event
+//! a Project, an Automation, a Skill or a Run. A [`Scope`] names that thing. An event
 //! that sorts after everything already applied to its scope is folded on top
 //! as a local append is. One that sorts before something already applied
 //! can't be, so [`rebuild`] empties the scope's rows and folds its events
@@ -16,12 +16,13 @@
 //! of one scope read the same lists.
 
 use rusqlite::{Transaction, params};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use concierge_event::Hlc;
 use concierge_event::codec::{
     StoredActivity, StoredAutomationEvent, StoredEvent, StoredFilesEvent, StoredProjectEvent,
-    StoredTaskEvent,
+    StoredSkillEvent, StoredTaskEvent,
 };
 
 use crate::error::StoreError;
@@ -31,12 +32,14 @@ use crate::projection::{self, hlc, key, readable};
 /// The `kind` `event_scopes` files a Task's events under.
 pub(crate) const TASK_KIND: i64 = 3;
 
-/// The Task, Project, Automation or Run an event is about.
+/// The Task, Project, Automation, Skill or Run an event is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum Scope {
     Task(Uuid),
     Project(Uuid),
     Automation(Uuid),
+    /// A Skill, by [`skill_id`] of its name.
+    Skill(Uuid),
     Run(Uuid),
 }
 
@@ -58,6 +61,7 @@ impl Scope {
             Self::Automation(id) => (1, id),
             Self::Run(id) => (2, id),
             Self::Task(id) => (TASK_KIND, id),
+            Self::Skill(id) => (4, id),
         }
     }
 }
@@ -71,6 +75,7 @@ pub(crate) fn of(event: &StoredEvent) -> Option<Scope> {
         StoredEvent::Task(event) => task_of(event).map(Scope::Task),
         StoredEvent::Activity(activity) => activity_of(activity).map(Scope::Task),
         StoredEvent::Automation(event) => automation_of(event),
+        StoredEvent::Skill(event) => skill_of(event),
         StoredEvent::Files(event) => files_of(event),
         StoredEvent::Unknown => None,
     }
@@ -144,6 +149,23 @@ fn automation_of(event: &StoredAutomationEvent) -> Option<Scope> {
         StoredAutomationEvent::RunStarted { run } => Some(Scope::Run(run.id)),
         StoredAutomationEvent::RunEnded { run, .. } => Some(Scope::Run(*run)),
         StoredAutomationEvent::Unknown => None,
+    }
+}
+
+/// The id a Skill's name files its rows under: a Skill is named, not
+/// numbered, and its events scope and its `skills` row share this id.
+pub(crate) fn skill_id(name: &str) -> Uuid {
+    let digest: [u8; 32] = Sha256::digest(name.as_bytes()).into();
+    let (id, _) = digest.split_first_chunk::<16>().unwrap_or((&[0; 16], &[]));
+    Uuid::from_bytes(*id)
+}
+
+fn skill_of(event: &StoredSkillEvent) -> Option<Scope> {
+    match event {
+        StoredSkillEvent::Saved { name, .. }
+        | StoredSkillEvent::Enabled { name, .. }
+        | StoredSkillEvent::Deleted { name } => Some(Scope::Skill(skill_id(name))),
+        StoredSkillEvent::Unknown => None,
     }
 }
 
@@ -248,7 +270,11 @@ pub(crate) fn forget_search(
 
 fn scope_id(scope: Scope) -> Uuid {
     match scope {
-        Scope::Task(id) | Scope::Project(id) | Scope::Automation(id) | Scope::Run(id) => id,
+        Scope::Task(id)
+        | Scope::Project(id)
+        | Scope::Automation(id)
+        | Scope::Skill(id)
+        | Scope::Run(id) => id,
     }
 }
 
@@ -269,6 +295,7 @@ fn clear(transaction: &Transaction<'_>, scope: Scope) -> Result<(), StoreError> 
             "DELETE FROM project_files WHERE project = ?1",
         ],
         Scope::Automation(_) => &["DELETE FROM automations WHERE id = ?1"],
+        Scope::Skill(_) => &["DELETE FROM skills WHERE id = ?1"],
         Scope::Run(_) => &["DELETE FROM runs WHERE id = ?1"],
     };
     for statement in statements {
@@ -282,6 +309,6 @@ fn clear(transaction: &Transaction<'_>, scope: Scope) -> Result<(), StoreError> 
     match scope {
         Scope::Task(task) => crate::places::clear(transaction, Owner::Task(task)),
         Scope::Project(project) => crate::places::clear(transaction, Owner::Project(project)),
-        Scope::Automation(_) | Scope::Run(_) => Ok(()),
+        Scope::Automation(_) | Scope::Skill(_) | Scope::Run(_) => Ok(()),
     }
 }

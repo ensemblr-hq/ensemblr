@@ -23,6 +23,7 @@ use super::diagnostics::DiagnosticsPane;
 use super::general::GeneralPane;
 use super::hotkeys::HotkeysPane;
 use super::network::NetworkPane;
+use super::skills::SkillsPane;
 use super::storage::StoragePane;
 use crate::model::selection::SettingsSection;
 use crate::state::account::AccountModel;
@@ -30,8 +31,10 @@ use crate::state::app::AppState;
 use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::defaults::DefaultsModel;
 use crate::state::diagnostics::DiagnosticsModel;
+use crate::state::loading::Loading as _;
 use crate::state::network::NetworkModel;
 use crate::state::open_at_login::OpenAtLoginModel;
+use crate::state::skills::SkillsModel;
 use crate::state::storage::StorageModel;
 use crate::ui::parts::no_text_selection;
 use crate::ui::task_view::HEADER_HEIGHT;
@@ -51,6 +54,7 @@ pub(crate) struct SettingsView {
     defaults: Option<(Entity<DefaultsModel>, Entity<DefaultsPane>)>,
     account: Option<(Entity<AccountModel>, Entity<AccountPane>)>,
     connectors: Option<(Entity<ConnectorsModel>, Entity<ConnectorsPane>)>,
+    skills: Option<(Entity<SkillsModel>, Entity<SkillsPane>)>,
     network: Option<(Entity<NetworkModel>, Entity<NetworkPane>)>,
     storage: Option<(Entity<StorageModel>, Entity<StoragePane>)>,
     diagnostics: Option<(Entity<DiagnosticsModel>, Entity<DiagnosticsPane>)>,
@@ -77,6 +81,7 @@ impl SettingsView {
             defaults: None,
             account: None,
             connectors: None,
+            skills: None,
             network: None,
             storage: None,
             diagnostics: None,
@@ -113,6 +118,18 @@ impl SettingsView {
     #[cfg(test)]
     pub(crate) fn connectors_model(&self) -> Option<&Entity<ConnectorsModel>> {
         self.connectors.as_ref().map(|(model, _)| model)
+    }
+
+    /// The Skills model, once its pane was shown.
+    #[cfg(test)]
+    pub(crate) fn skills_model(&self) -> Option<&Entity<SkillsModel>> {
+        self.skills.as_ref().map(|(model, _)| model)
+    }
+
+    /// The Skills pane, once its section was shown.
+    #[cfg(test)]
+    pub(crate) fn skills_pane(&self) -> Option<&Entity<SkillsPane>> {
+        self.skills.as_ref().map(|(_, pane)| pane)
     }
 
     /// The Network model, once its pane was shown.
@@ -219,6 +236,7 @@ impl SettingsView {
                     |(_, pane)| pane.clone().into_any_element(),
                 )
             }
+            SettingsSection::Skills => self.skills(window, cx),
             SettingsSection::Network => self
                 .network
                 .get_or_insert_with(|| {
@@ -258,6 +276,29 @@ impl SettingsView {
                 .clone()
                 .into_any_element(),
         }
+    }
+
+    /// The Skills pane. Coming back to it reads the list again, and a
+    /// `SKILL.md` the user chose to add from an Output opens in the editor
+    /// as a new Skill, once no other draft is in it.
+    fn skills(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> AnyElement {
+        match &self.skills {
+            Some((model, _)) if self.shown != Some(SettingsSection::Skills) => {
+                model.update(cx, SkillsModel::load);
+            }
+            Some(_) => {}
+            None => {
+                let app = self.app.clone();
+                let model = cx.new(|cx| SkillsModel::new(app, cx));
+                let pane = cx.new(|cx| SkillsPane::new(model.clone(), window, cx));
+                self.skills = Some((model, pane));
+            }
+        }
+        if let Some((model, pane)) = &self.skills {
+            model.update(cx, SkillsModel::open_waiting_draft);
+            return pane.clone().into_any_element();
+        }
+        div().into_any_element()
     }
 
     /// The General pane. Coming back to it reads the system's list of what

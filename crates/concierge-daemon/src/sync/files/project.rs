@@ -204,6 +204,12 @@ async fn pass_once(
     memo: &mut Memo,
     dirty: bool,
 ) -> Result<Outcome, FilesError> {
+    // Claude Code's earlier Memory comes in before anything is compared,
+    // so its files are this Machine's edits rather than files to fill
+    // from the log (ADR 0090). A Memory gone since stays gone.
+    if let Err(error) = crate::memory::ensure(shared, project, false).await {
+        tracing::warn!(project = %project.id(), %error, "couldn't import the Project's earlier Memory");
+    }
     let places = Places::of(shared, project);
     let listing = {
         let places = places.clone();

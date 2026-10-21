@@ -183,6 +183,7 @@ impl Reach {
             (Harness::Pi, _, Some(extension)) => builder.show(extension, Show::Read),
             _ => {}
         }
+        builder.knowledge(places);
         builder.workspace(level, places);
         builder.exceptions(config);
         builder.protect(level, places);
@@ -599,6 +600,22 @@ impl Builder {
                     }
                 }
             }
+        }
+    }
+
+    /// The Task's own Project's Memory, writable, and Concierge Skills,
+    /// read-only, whatever the Harness (ADR 0090). Both are in the daemon's
+    /// data directory, which hides every other Project's Memory.
+    fn knowledge(&mut self, places: &Places) {
+        // Only the directory itself: a link a Task left in its place
+        // would hand the next Task wherever it points.
+        let unlinked = |path: &Path| fs::canonicalize(path).is_ok_and(|real| real == path);
+        if let Some(memory) = places.memory.as_deref().filter(|memory| unlinked(memory)) {
+            self.show(memory, Show::Write);
+            self.editable.set(memory, true);
+        }
+        if let Some(skills) = &places.skills {
+            self.show(skills, Show::Read);
         }
     }
 

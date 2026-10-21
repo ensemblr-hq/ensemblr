@@ -1,13 +1,13 @@
 use std::path::Path;
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, Automation, AutomationId, Folder, Grant, MachineId, Name,
-    Project, ProjectId, Run, RunCause, RunId, Schedule, SessionId, Task, TaskDefinition, TaskId,
-    Trigger, TriggerKind, WebhookSecret,
+    Access, AccessLevel, ApprovalMode, Automation, AutomationId, Folder, Grant, Harness, MachineId,
+    Name, Project, ProjectId, Run, RunCause, RunId, Schedule, SessionId, Task, TaskDefinition,
+    TaskId, Trigger, TriggerKind, WebhookSecret,
 };
 use uuid::Uuid;
 
-use super::{RunOrigin, Surroundings, shell_word, system_prompt};
+use super::{Memory, RunOrigin, Surroundings, shell_word, system_prompt};
 
 const LEVELS: [AccessLevel; 4] = [
     AccessLevel::Sandboxed,
@@ -72,6 +72,7 @@ fn client() -> Surroundings<'static> {
     Surroundings {
         terminal_client: Some(Path::new("concierge")),
         run: None,
+        memory: None,
     }
 }
 
@@ -117,6 +118,7 @@ fn below_full_access_the_terminal_client_is_never_offered() {
     let surroundings = Surroundings {
         terminal_client: Some(Path::new("/opt/concierge/bin/concierge")),
         run: None,
+        memory: None,
     };
     for level in BELOW_FULL {
         let prompt = system_prompt(&task(1, level), None, scratch(), surroundings);
@@ -254,8 +256,9 @@ fn never_ask_says_nothing_asks_deletes_go_ahead_and_outside_the_level_is_refused
 fn a_chat_at_full_access_stays_short() {
     let prompt = system_prompt(&task(1, AccessLevel::FullAccess), None, scratch(), client());
 
-    // About four characters to a token: some 300 tokens at most.
-    assert!(prompt.len() < 1300, "{} characters: {prompt}", prompt.len());
+    // About four characters to a token: some 360 tokens at most, the
+    // line on Concierge Skills (ADR 0090) included.
+    assert!(prompt.len() < 1450, "{} characters: {prompt}", prompt.len());
 }
 
 #[test]
@@ -362,4 +365,79 @@ fn a_client_path_a_shell_would_split_is_quoted() {
         "'/home/ada/My Apps/concierge'"
     );
     assert_eq!(shell_word(Path::new("/tmp/it's")), r"'/tmp/it'\''s'");
+}
+
+#[test]
+fn a_codex_or_pi_task_in_a_project_is_told_where_its_memory_is_and_what_it_holds() {
+    let directory = Path::new("/data/memory/p");
+    let surroundings = Surroundings {
+        memory: Some(Memory {
+            directory,
+            index: Some("- [Tone](tone.md) — keep replies short"),
+        }),
+        ..client()
+    };
+    for harness in [Harness::Codex, Harness::Pi] {
+        let task = task(1, AccessLevel::FolderAccess).with_harness(harness);
+
+        let prompt = system_prompt(&task, Some(&project()), Path::new("/s"), surroundings);
+
+        assert!(prompt.contains("/data/memory/p"), "{harness:?}: {prompt}");
+        assert!(prompt.contains("`MEMORY.md`"), "{harness:?}");
+        assert!(
+            prompt.ends_with("- [Tone](tone.md) — keep replies short"),
+            "{harness:?}"
+        );
+    }
+}
+
+#[test]
+fn claude_code_loads_the_memory_itself_and_is_not_told_of_it() {
+    let surroundings = Surroundings {
+        memory: Some(Memory {
+            directory: Path::new("/data/memory/p"),
+            index: None,
+        }),
+        ..client()
+    };
+    let task = task(1, AccessLevel::FullAccess);
+
+    let prompt = system_prompt(&task, Some(&project()), Path::new("/s"), surroundings);
+
+    assert!(!prompt.contains("/data/memory/p"), "{prompt}");
+}
+
+#[test]
+fn an_empty_memory_says_so() {
+    let surroundings = Surroundings {
+        memory: Some(Memory {
+            directory: Path::new("/data/memory/p"),
+            index: None,
+        }),
+        ..client()
+    };
+    let task = task(1, AccessLevel::HomeAccess).with_harness(Harness::Pi);
+
+    let prompt = system_prompt(&task, Some(&project()), Path::new("/s"), surroundings);
+
+    assert!(prompt.ends_with("`MEMORY.md` now:\n(empty)"), "{prompt}");
+}
+
+#[test]
+fn a_task_at_full_access_saves_skills_with_the_terminal_client_and_one_below_drafts_them() {
+    let full = system_prompt(
+        &task(1, AccessLevel::FullAccess),
+        None,
+        Path::new("/s"),
+        client(),
+    );
+    assert!(full.contains("`concierge skill save`"), "{full}");
+
+    for level in BELOW_FULL {
+        let prompt = system_prompt(&task(1, level), None, Path::new("/s"), client());
+
+        assert!(!prompt.contains("skill save"), "{level}");
+        assert!(prompt.contains("Add to Skills"), "{level}");
+        assert!(prompt.contains("can't change them"), "{level}");
+    }
 }

@@ -1,7 +1,7 @@
 //! The events of the replicated log, shared by the daemon's store and the
 //! Sync server (ADR 0011).
 //!
-//! An [`Event`] says what happened to a Project, a Task or an Automation.
+//! An [`Event`] says what happened to a Project, a Task, an Automation or a Skill.
 //! Each one is identified by the Machine that wrote it and a per-Machine
 //! sequence number ([`EventId`]) and stamped with a hybrid logical clock
 //! ([`Hlc`]), which a Machine reads from a [`Clock`].
@@ -32,6 +32,6 @@ pub use codec::{Corrupt, decode_event, encode_event};
 pub use event::{
     AnsweredQuestion, Author, AutomationEvent, Event, EventId, FileContent, FilesEvent,
     NoticeRemedy, PermissionOutcome, ProjectEvent, ProjectFile, ProjectFileRoot, Recorded,
-    Replicated, ScratchFile, TaskActivity, TaskEvent,
+    Replicated, ScratchFile, SkillEvent, TaskActivity, TaskEvent,
 };
 pub use hlc::{Clock, Hlc, SystemClock};

@@ -18,7 +18,8 @@ use concierge_core::Harness;
 use concierge_event::codec::{
     StoredActivity, StoredAnsweredQuestion, StoredAuthor, StoredAutomation, StoredAutomationEvent,
     StoredConnectorChoices, StoredEvent, StoredOutputChange, StoredProject, StoredProjectEvent,
-    StoredRun, StoredRunOutcome, StoredTask, StoredTaskEvent, attach, detach, from_json, to_json,
+    StoredRun, StoredRunOutcome, StoredSkillEvent, StoredTask, StoredTaskEvent, attach, detach,
+    from_json, to_json,
 };
 use concierge_event::{Event, Hlc};
 
@@ -33,7 +34,7 @@ use crate::sharing;
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 16;
+const FOLD_VERSION: i64 = 17;
 
 /// What the log's `payload` says, if this version can read it: the event as
 /// the projections fold it, and as the domain has it. That is not so for
@@ -75,6 +76,7 @@ pub(crate) fn rebuild(transaction: &Transaction<'_>) -> Result<(), StoreError> {
          DELETE FROM tasks;
          DELETE FROM deleted_tasks;
          DELETE FROM automations;
+         DELETE FROM skills;
          DELETE FROM runs;
          DELETE FROM outputs;
          DELETE FROM search;
@@ -149,6 +151,7 @@ pub(crate) fn apply(
             apply_activity(transaction, position, at, machine, activity)
         }
         StoredEvent::Automation(event) => apply_automation(transaction, at, machine, event),
+        StoredEvent::Skill(event) => apply_skill(transaction, event),
         StoredEvent::Files(_) => files::apply(transaction, at, machine, event),
         StoredEvent::Unknown => Ok(()),
     }
@@ -507,6 +510,32 @@ fn apply_automation(
         StoredAutomationEvent::RunEnded { run, outcome } => end_run(transaction, *run, *outcome),
         StoredAutomationEvent::Unknown => Ok(()),
     }
+}
+
+fn apply_skill(transaction: &Transaction<'_>, event: &StoredSkillEvent) -> Result<(), StoreError> {
+    match event {
+        // A new Skill starts turned on; a saved one keeps its flag.
+        StoredSkillEvent::Saved { name, text } => {
+            transaction
+                .prepare_cached(
+                    "INSERT INTO skills (id, name, text, enabled) VALUES (?1, ?2, ?3, 1)
+                     ON CONFLICT (id) DO UPDATE SET text = excluded.text",
+                )?
+                .execute(params![key(scope::skill_id(name)), name, text])?;
+        }
+        StoredSkillEvent::Enabled { name, enabled } => {
+            transaction
+                .prepare_cached("UPDATE skills SET enabled = ?2 WHERE id = ?1")?
+                .execute(params![key(scope::skill_id(name)), enabled])?;
+        }
+        StoredSkillEvent::Deleted { name } => {
+            transaction
+                .prepare_cached("DELETE FROM skills WHERE id = ?1")?
+                .execute(params![key(scope::skill_id(name))])?;
+        }
+        StoredSkillEvent::Unknown => {}
+    }
+    Ok(())
 }
 
 /// Keeps `choices` in the `connectors` column of the row of `table` with

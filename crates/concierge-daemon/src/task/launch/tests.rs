@@ -9,8 +9,8 @@ use concierge_core::{
 use uuid::Uuid;
 
 use super::{
-    FolderMap, Places, Plan, Surroundings, fitted, is_plain_chat, plain_chat_settings, settings,
-    with_connectors,
+    FolderMap, Places, Plan, Surroundings, fitted, is_plain_chat, layered_settings,
+    plain_chat_settings, settings, with_connectors,
 };
 use crate::sync::files::Placed;
 
@@ -20,6 +20,7 @@ fn places() -> Places<'static> {
         scratch: Path::new("/data/scratch/t"),
         project: None,
         codex_state: Some(Path::new("/data/codex/t")),
+        skills: Some(Path::new("/data/skills")),
     }
 }
 
@@ -146,6 +147,7 @@ fn a_plain_chats_settings_are_the_ones_its_launch_builds() {
     let surroundings = Surroundings {
         terminal_client: client,
         run: None,
+        memory: None,
     };
 
     let planned = plain_chat_settings(
@@ -153,6 +155,7 @@ fn a_plain_chats_settings_are_the_ones_its_launch_builds() {
         Path::new("/home/ada"),
         places().scratch,
         client,
+        places().skills,
         &Plan::default(),
     );
 
@@ -180,6 +183,7 @@ fn a_plain_chats_settings_are_the_ones_its_launch_builds() {
             places().home,
             places().scratch,
             client,
+            places().skills,
             &Plan::default()
         ),
         None
@@ -284,15 +288,15 @@ fn at_full_access_what_connectors_leave_out_is_given_inline() {
     )
     .unwrap();
 
-    let built = with_connectors(bare.clone(), &plan);
+    let built = with_connectors(bare.clone(), &plan, None);
 
     assert_eq!(
         built.settings.as_deref(),
         Some(r#"{"deniedMcpServers":[{"serverName":"linear"}]}"#)
     );
-    assert_eq!(with_connectors(bare, &Plan::default()).settings, None);
+    assert_eq!(with_connectors(bare, &Plan::default(), None).settings, None);
     assert_eq!(
-        plain_chat_settings(&task, places().home, places().scratch, None, &plan)
+        plain_chat_settings(&task, places().home, places().scratch, None, None, &plan)
             .and_then(|planned| planned.settings),
         built.settings
     );
@@ -310,6 +314,7 @@ fn a_plain_chat_starts_with_its_approval_mode_in_its_prompt() {
             places().home,
             places().scratch,
             None,
+            places().skills,
             &Plan::default(),
         )
         .and_then(|settings| settings.append_system_prompt)
@@ -505,4 +510,61 @@ fn a_codex_task_keeps_its_own_state_below_full_access_and_the_users_at_full_acce
         assert_eq!(built(&codex), expected.map(PathBuf::from), "{level}");
         assert_eq!(built(&claude), None, "Claude Code at {level}");
     }
+}
+
+#[test]
+fn a_task_in_a_project_points_claude_codes_auto_memory_at_the_projects_memory() {
+    let plan = Plan::default();
+    assert_eq!(layered_settings(&plan, None), plan.settings());
+
+    let layered = layered_settings(&plan, Some(Path::new("/data/memory/p"))).unwrap();
+
+    assert_eq!(layered["autoMemoryDirectory"], "/data/memory/p");
+    let built = with_connectors(
+        settings(
+            &task_at(AccessLevel::FullAccess),
+            None,
+            &places(),
+            Surroundings::default(),
+            &FolderMap::default(),
+        )
+        .unwrap(),
+        &plan,
+        Some(Path::new("/data/memory/p")),
+    );
+    assert!(
+        built
+            .settings
+            .as_deref()
+            .is_some_and(|json| json.contains("\"autoMemoryDirectory\":\"/data/memory/p\"")),
+        "{built:?}"
+    );
+}
+
+#[test]
+fn every_task_gets_concierge_skills_once_they_are_written() {
+    let task = task_at(AccessLevel::FolderAccess);
+    let built = settings(
+        &task,
+        None,
+        &places(),
+        Surroundings::default(),
+        &FolderMap::default(),
+    )
+    .unwrap();
+    assert_eq!(built.skills.as_deref(), Some(Path::new("/data/skills")));
+
+    let unwritten = Places {
+        skills: None,
+        ..places()
+    };
+    let built = settings(
+        &task,
+        None,
+        &unwritten,
+        Surroundings::default(),
+        &FolderMap::default(),
+    )
+    .unwrap();
+    assert_eq!(built.skills, None);
 }

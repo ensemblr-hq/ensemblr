@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use concierge_core::{
-    AccessLevel, ApprovalMode, Automation, Grant, Project, Run, RunCause, Task, Trigger,
+    AccessLevel, ApprovalMode, Automation, Grant, Harness, Project, Run, RunCause, Task, Trigger,
     TriggerKind,
 };
 
@@ -22,6 +22,17 @@ pub(crate) struct Surroundings<'a> {
     pub(crate) terminal_client: Option<&'a Path>,
     /// The Run the Task is, when an Automation started it.
     pub(crate) run: Option<&'a RunOrigin>,
+    /// The Memory of the Task's Project, when it is in one (ADR 0090).
+    pub(crate) memory: Option<Memory<'a>>,
+}
+
+/// A Project's Memory, as a Task is told of it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Memory<'a> {
+    /// The directory every Harness reads and adds to.
+    pub(crate) directory: &'a Path,
+    /// The start of its index, `MEMORY.md`, when there is one.
+    pub(crate) index: Option<&'a str>,
 }
 
 /// The Run a Task is and the Automation that started it.
@@ -41,14 +52,59 @@ pub(crate) fn system_prompt(
     surroundings: Surroundings<'_>,
 ) -> String {
     let level = task.access().level();
+    let client = usable_client(level, surroundings.terminal_client).map(shell_word);
     let mut paragraphs = vec![concierge(task.harness().agent())];
-    paragraphs.push(match usable_client(level, surroundings.terminal_client) {
-        Some(client) => terminal_client(&shell_word(client)),
+    paragraphs.push(match &client {
+        Some(client) => terminal_client(client),
         None => UNREACHABLE.to_owned(),
     });
     paragraphs.push(SCRATCH.to_owned());
+    paragraphs.push(skills(client.as_deref()));
     paragraphs.push(values(task, project, scratch, surroundings.run));
+    // Claude Code loads the Memory itself, through `autoMemoryDirectory`.
+    if task.harness() != Harness::ClaudeCode
+        && let Some(memory) = surroundings.memory
+    {
+        paragraphs.push(memory_paragraph(memory));
+    }
     paragraphs.join("\n\n")
+}
+
+/// What the Task is told about Concierge Skills, and how it makes one:
+/// with the terminal client run as `client`, whose `--help` gives the
+/// format, or, without one, by drafting it for the user to add (ADR 0090).
+fn skills(client: Option<&str>) -> String {
+    match client {
+        Some(client) => format!(
+            "Concierge Skills reach every Task, whichever agent runs it. Save one the user asks \
+             for with `{client} skill save`."
+        ),
+        None => "Concierge Skills reach every Task, whichever agent runs it, and this Task can't \
+             change them. For one the user asks for, write a `SKILL.md` in the Scratch that \
+             starts with front matter between two `---` lines holding `name:` (lowercase \
+             letters, digits and single hyphens) and `description:` (when to use it), then the \
+             instructions, and tell the user to open it from the Task's Outputs and choose Add \
+             to Skills."
+            .to_owned(),
+    }
+}
+
+/// What a Codex or Pi Task is told about its Project's `memory`, which
+/// Claude Code's auto-memory keeps in the same form.
+fn memory_paragraph(memory: Memory<'_>) -> String {
+    let index = memory.index.unwrap_or("(empty)");
+    format!(
+        "The Project's Memory, shared by every Task in it whichever agent runs it, is in {}. \
+         Read the files there that bear on the work. Save what a later Task should know, such \
+         as who the user is and how they like to work, decisions about the Project and where \
+         things are, as one Markdown file per memory. Each starts with front matter between \
+         two `---` lines holding `name:`, `description:` (one line a later Task decides \
+         relevance by) and `type:` (user, feedback, project or reference), and gets one line \
+         in `MEMORY.md`: `- [Title](file.md) — one-line hook`. Update or remove a memory that \
+         turns out wrong, and don't save what the Project's files or the conversation already \
+         show. `MEMORY.md` now:\n{index}",
+        memory.directory.display()
+    )
 }
 
 /// What Concierge is, in the terms the user sees, told to `agent`.

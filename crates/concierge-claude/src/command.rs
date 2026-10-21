@@ -98,6 +98,11 @@ pub(crate) fn arguments(
     for config in &settings.mcp_configs {
         arguments.push(flag("--mcp-config", config.as_ref()));
     }
+    // Concierge Skills, as a plugin of this session's only: the user's own
+    // skills and plugins load as they always do (ADR 0090).
+    if let Some(skills) = &settings.skills {
+        arguments.push(flag("--plugin-dir", skills.as_os_str()));
+    }
     // One of the two whenever `claude` has them, so the user's own Chrome
     // default never decides for a Task. This turns a capability on or off;
     // it doesn't narrow where Claude Code reads its settings (ADR 0001,
@@ -169,6 +174,7 @@ mod tests {
             chrome: true,
             mcp_configs: vec![r#"{"mcpServers":{}}"#.to_owned()],
             state_directory: Some("/home/user/state".into()),
+            skills: Some("/data/skills".into()),
         }
     }
 
@@ -268,6 +274,7 @@ mod tests {
                 "--add-dir=/home/user/a",
                 "--add-dir=/home/user/b",
                 r#"--mcp-config={"mcpServers":{}}"#,
+                "--plugin-dir=/data/skills",
                 "--chrome",
             ]
         );

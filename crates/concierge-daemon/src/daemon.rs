@@ -166,6 +166,13 @@ impl Daemon {
         let registry = Arc::new(Registry::new(shared).with_warm_spare(config.warm_spare));
         connectors::probe_after_start(&registry.shared);
         registry.shared.account.resume();
+        // What another Machine or a deletion changed while it was off reaches
+        // the Skills directory before the first Task (ADR 0090).
+        let skills_shared = Arc::clone(&registry.shared);
+        tokio::spawn(async move {
+            // Logged there; the first Task's launch tries again.
+            let _ = crate::skills::write_out(&skills_shared).await;
+        });
         let sync = crate::sync::spawn_engine(Arc::clone(&registry));
         let (shutdown, stopping) = watch::channel(false);
         let triggers = automation::spawn_engine(
