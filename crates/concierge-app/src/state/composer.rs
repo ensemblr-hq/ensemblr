@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use concierge_client::{CommandOption, FileMatch};
-use concierge_core::ThinkingLevel;
+use concierge_core::{Harness, ThinkingLevel};
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Task};
 
 use crate::model::attachments::Attachments;
@@ -523,6 +523,12 @@ impl ComposerState {
     /// Picks the model the Task runs on: `None` for Claude Code's default.
     pub(crate) fn set_model(&mut self, model: Option<String>, cx: &mut Context<'_, Self>) {
         self.task.update(cx, |task, cx| task.set_model(model, cx));
+    }
+
+    /// Moves the Task to `harness`, while it has had no message.
+    pub(crate) fn set_harness(&mut self, harness: Harness, cx: &mut Context<'_, Self>) {
+        self.task
+            .update(cx, |task, cx| task.set_harness(harness, cx));
     }
 
     /// Picks the model and the thinking level the Task runs at together:

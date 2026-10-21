@@ -34,6 +34,7 @@ pub(super) fn failed_task_info() -> TaskInfo {
         thinking_level: Some(concierge_core::ThinkingLevel::High),
         harness: concierge_core::Harness::Codex,
         harness_missing: true,
+        can_change_harness: true,
         status: TaskStatus::Failed {
             message: "claude exited".to_owned(),
         },
@@ -56,6 +57,17 @@ fn a_task_from_before_harnesses_runs_on_claude_code_and_is_not_missing_its_harne
 
     assert_eq!(read.harness, concierge_core::Harness::ClaudeCode);
     assert!(!read.harness_missing);
+}
+
+#[test]
+fn a_task_from_a_daemon_that_cant_change_its_harness_keeps_it() {
+    let mut json = serde_json::to_value(failed_task_info()).unwrap();
+    assert_eq!(json["can_change_harness"], true);
+    json.as_object_mut().unwrap().remove("can_change_harness");
+
+    let read: TaskInfo = serde_json::from_value(json).unwrap();
+
+    assert!(!read.can_change_harness);
 }
 
 #[test]

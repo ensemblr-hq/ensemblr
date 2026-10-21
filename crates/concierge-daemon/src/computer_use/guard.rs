@@ -152,6 +152,7 @@ impl Broker {
             | Request::Unarchive { .. }
             | Request::SetModel { .. }
             | Request::SetThinkingLevel { .. }
+            | Request::SetHarness { .. }
             | Request::CreateProject { .. }
             | Request::RenameProject { .. }
             | Request::PlaceProject { .. }

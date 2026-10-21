@@ -42,6 +42,7 @@ use crate::ui::parts::brand;
 use crate::ui::paste::PasteCatcher;
 
 pub(crate) mod context_window_meter;
+pub(crate) mod harness_menu;
 pub(crate) mod model_menu;
 mod popup;
 mod unmapped;
@@ -480,6 +481,7 @@ impl Composer {
                                 state.update(cx, ComposerState::choose_attachments);
                             }),
                     )
+                    .children(harness_menu::harness_picker(&self.task, &self.state, cx))
                     .child(self.model_picker(cx)),
             )
             .child(

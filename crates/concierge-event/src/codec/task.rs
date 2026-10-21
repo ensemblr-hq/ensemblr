@@ -4,8 +4,8 @@
 use super::{
     Corrupt, StoredAccess, StoredActivity, StoredAnsweredQuestion, StoredApprovalMode,
     StoredAskReason, StoredAuthor, StoredConnectorChoices, StoredNoticeRemedy, StoredOutputChange,
-    StoredPermissionOutcome, StoredTask, StoredTaskEvent, corrupt, to_folder, to_mapped_path,
-    to_model, to_name, to_thinking_level,
+    StoredPermissionOutcome, StoredTask, StoredTaskEvent, corrupt, to_folder, to_harness,
+    to_mapped_path, to_model, to_name, to_thinking_level,
 };
 use crate::event::{Author, TaskActivity, TaskEvent};
 use concierge_core::{AccountId, EmailAddress, Output, ProjectId, SessionId, TaskId};
@@ -64,6 +64,17 @@ impl StoredTaskEvent {
                 task: id,
                 level: level.map(|level| level.word().to_owned()),
             },
+            TaskEvent::HarnessChanged {
+                harness,
+                model,
+                level,
+                ..
+            } => Self::HarnessChanged {
+                task: id,
+                harness: harness.word().to_owned(),
+                model: model.as_ref().map(|model| model.as_str().to_owned()),
+                level: level.map(|level| level.word().to_owned()),
+            },
             TaskEvent::SessionStarted { session, .. } => Self::SessionStarted {
                 task: id,
                 session: session.uuid(),
@@ -118,8 +129,32 @@ impl StoredTaskEvent {
     pub(super) fn to_event(&self) -> Result<Option<TaskEvent>, Corrupt> {
         self.to_filing_event()
             .or_else(|| self.to_setting_event())
+            .or_else(|| self.to_harness_event())
             .or_else(|| self.to_sharing_event())
             .transpose()
+    }
+
+    /// A change of the Task's Harness before its first message (ADR 0088).
+    /// One naming a Harness this version doesn't know is corrupt, so it
+    /// changes nothing.
+    fn to_harness_event(&self) -> Option<Result<TaskEvent, Corrupt>> {
+        let Self::HarnessChanged {
+            task,
+            harness,
+            model,
+            level,
+        } = self
+        else {
+            return None;
+        };
+        Some(to_harness(Some(harness)).and_then(|harness| {
+            Ok(TaskEvent::HarnessChanged {
+                task: TaskId::from_uuid(*task),
+                harness,
+                model: to_model(model.as_deref())?,
+                level: to_thinking_level(level.as_deref())?,
+            })
+        }))
     }
 
     /// The events about who shares the Task (ADR 0086).
@@ -243,6 +278,7 @@ impl StoredTaskEvent {
             | Self::Unpinned { .. }
             | Self::Placed { .. }
             | Self::Moved { .. }
+            | Self::HarnessChanged { .. }
             | Self::Archived { .. }
             | Self::Unarchived { .. }
             | Self::Deleted { .. }

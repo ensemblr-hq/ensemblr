@@ -161,6 +161,7 @@ fn a_refused_message_is_not_sent_again_when_the_task_cant_be_written(cx: &mut Te
             TaskFeed::Update(Update::TaskChanged {
                 task: TaskInfo {
                     harness_missing: true,
+                    can_change_harness: false,
                     ..info(TaskStatus::Idle)
                 },
             }),

@@ -11,11 +11,11 @@ use concierge_codex::CodexBackend;
 use concierge_core::{
     AccessLevel, ApprovalMode, Grant, Harness, MachineId, ProjectId, RunId, SessionId, Task, TaskId,
 };
-use concierge_event::{Author, Event, Hlc, Recorded, TaskActivity, TaskEvent};
+use concierge_event::{Event, Recorded, TaskEvent};
 use concierge_protocol::{
-    EntryId, Failure, FailureKind, GrantStatus, OutputInfo, RequestId, TaskInfo, TaskStatus, Update,
+    Failure, FailureKind, GrantStatus, OutputInfo, RequestId, TaskInfo, TaskStatus, Update,
 };
-use concierge_store::{MAX_PAGE, Reader, StoreError, TaskSharing};
+use concierge_store::{Reader, StoreError, TaskSharing};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
@@ -42,7 +42,7 @@ use crate::sync::Hub;
 use crate::sync::files::{self, FileSync, FolderMap, Listing};
 use crate::sync::machine_name;
 use crate::task::outputs::Roots;
-use crate::task::{self, Initial, Sandboxing, TaskHandle, Warm, record};
+use crate::task::{self, Conversation, Initial, Sandboxing, TaskHandle, Warm, record};
 
 mod history;
 
@@ -460,13 +460,9 @@ impl Registry {
             remembered::for_new_task(&self.shared.store, access, approval_mode, grants).await?;
         let access = grants::access_with(access, &grants)?;
         self.shared.require_sandbox(access.level())?;
-        // The defaults name Claude Code's models; another Harness starts
-        // on its own default.
-        let (model, thinking_level) = if harness == Harness::ClaudeCode {
-            remembered::model::for_new_task(&self.shared.store, &self.shared.offered).await?
-        } else {
-            (None, None)
-        };
+        let (model, thinking_level) =
+            remembered::model::for_new_task_on(&self.shared.store, &self.shared.offered, harness)
+                .await?;
         let mut task = Task::new(
             TaskId::from_uuid(Uuid::now_v7()),
             SessionId::from_uuid(Uuid::new_v4()),
@@ -570,6 +566,9 @@ impl Registry {
             .filter_map(|recorded| recorded.event.place(recorded.at))
             .next_back()
             .unwrap_or_default();
+        let conversation_started = recorded
+            .iter()
+            .any(|recorded| record::starts_conversation(&recorded.event));
         let info = TaskInfo {
             id,
             title: None,
@@ -586,6 +585,7 @@ impl Registry {
             thinking_level: task.thinking_level(),
             harness: task.harness(),
             harness_missing: self.shared.lacks_harness(task.harness()),
+            can_change_harness: record::can_change_harness(conversation_started, false),
             status: TaskStatus::Idle,
             created: at,
             last_activity: at,
@@ -600,7 +600,11 @@ impl Registry {
             last_activity: at,
             last_entry: record::shown_id(created),
             last_at: recorded.last().map_or(created.at, |newest| newest.at),
-            resume: false,
+            conversation: if conversation_started {
+                Conversation::Started
+            } else {
+                Conversation::NotStarted
+            },
             run: beginning.run,
             warm,
             allowed_for_task: BTreeSet::new(),
@@ -766,11 +770,11 @@ pub(crate) fn load(reader: &Reader, task: TaskId) -> Result<Option<Initial>, Sto
     let Some(summary) = reader.task(task)? else {
         return Ok(None);
     };
-    let HistoryFacts {
+    let history::Facts {
         last_entry,
         last_at,
         resume,
-    } = history_facts(reader, task, summary.task.harness())?;
+    } = history::facts(reader, task, summary.task.harness())?;
     Ok(Some(Initial {
         title: summary.title.as_ref().map(ToString::to_string),
         archived: summary.archived,
@@ -781,7 +785,13 @@ pub(crate) fn load(reader: &Reader, task: TaskId) -> Result<Option<Initial>, Sto
         task: summary.task,
         last_entry,
         last_at,
-        resume,
+        conversation: if resume {
+            Conversation::Resumable
+        } else if summary.conversation_started {
+            Conversation::Started
+        } else {
+            Conversation::NotStarted
+        },
         run: None,
         warm: None,
         allowed_for_task: reader.allowed_for_task(task)?,
@@ -812,64 +822,6 @@ pub(crate) fn roots_of(
         project.as_ref(),
         &folders,
     )))
-}
-
-/// What a Task's actor starts with from its history.
-struct HistoryFacts {
-    /// The newest entry in it.
-    last_entry: Option<EntryId>,
-    /// The reading of the history's clock at its newest event.
-    last_at: Hlc,
-    /// Whether the Task's harness ever worked on it, which means its
-    /// session exists to resume.
-    resume: bool,
-}
-
-/// What `task`'s actor starts with from its history.
-fn history_facts(
-    reader: &Reader,
-    task: TaskId,
-    harness: Harness,
-) -> Result<HistoryFacts, StoreError> {
-    let mut facts = HistoryFacts {
-        last_entry: None,
-        last_at: Hlc::ZERO,
-        resume: false,
-    };
-    let mut before = None;
-    loop {
-        let page = reader.history(task, before, MAX_PAGE)?;
-        for recorded in &page.entries {
-            facts.last_at = facts.last_at.max(recorded.at);
-            if facts.last_entry.is_none() {
-                facts.last_entry = record::shown_id(recorded);
-            }
-            if counts_as_work(&recorded.event, harness) {
-                // The newest entry comes no later than the newest activity.
-                facts.resume = true;
-                return Ok(facts);
-            }
-        }
-        match page.older {
-            Some(older) => before = Some(older),
-            None => return Ok(facts),
-        }
-    }
-}
-
-/// Whether `event` says the Task's harness worked on it, so that its session
-/// exists to resume. Claude Code keeps its session from the first message
-/// written to it. Codex keeps a thread only once it takes a message, which
-/// the user's message alone doesn't show (ADR 0087).
-fn counts_as_work(event: &Event, harness: Harness) -> bool {
-    match event {
-        Event::Activity(TaskActivity::Message {
-            author: Author::User,
-            ..
-        }) => harness == Harness::ClaudeCode,
-        Event::Activity(_) => true,
-        _ => false,
-    }
 }
 
 pub(crate) fn unknown_task(task: TaskId) -> Failure {

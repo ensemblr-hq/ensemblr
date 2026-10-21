@@ -493,10 +493,36 @@ pub(crate) fn task_info(
         thinking_level: summary.task.thinking_level(),
         harness: summary.task.harness(),
         harness_missing,
+        can_change_harness: can_change_harness(
+            summary.conversation_started,
+            summary.shared_with_this_account,
+        ),
         status,
         created: summary.created.wall_millis(),
         last_activity: summary.last_activity.wall_millis(),
     }
+}
+
+/// Whether `event` starts its Task's conversation, which fixes its
+/// Harness (ADR 0088): a message from the user, or a session its Harness
+/// started.
+pub(crate) const fn starts_conversation(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Activity(TaskActivity::Message {
+            author: concierge_event::Author::User,
+            ..
+        }) | Event::Task(TaskEvent::SessionStarted { .. })
+    )
+}
+
+/// Whether a Task can still move to another Harness: its conversation
+/// hasn't started, and this Account started it (ADR 0088).
+pub(crate) const fn can_change_harness(
+    conversation_started: bool,
+    shared_with_this_account: bool,
+) -> bool {
+    !conversation_started && !shared_with_this_account
 }
 
 /// A store cursor as the opaque token clients pass back.

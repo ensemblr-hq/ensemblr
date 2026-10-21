@@ -55,7 +55,7 @@ A file named in a message with "@", picked from what the Task can reach: its Fol
 _Avoid_: Reference, Tag, Link
 
 **Harness**:
-The agent program a Task's turns run on: Claude Code or Codex. The user picks it when the Task starts, and it never changes after, because one program can't resume the other's session. Each turn runs on the sending Machine's own install of it, so a Machine without it can read the Task but not send in it.
+The agent program a Task's turns run on: Claude Code or Codex. A new Task starts on the one set in Settings, and the user can switch it until the first message. After that it never changes, because one program can't resume the other's session. Each turn runs on the sending Machine's own install of it, so a Machine without it can read the Task but not send in it.
 _Avoid_: Backend, Runtime, Provider
 
 **Model**:

@@ -172,6 +172,17 @@ pub enum StoredTaskEvent {
         #[serde(default)]
         level: Option<String>,
     },
+    HarnessChanged {
+        task: Uuid,
+        /// The Harness's word, as the Task's own record has it.
+        harness: String,
+        /// Absent for the Harness's default model.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        /// The thinking level's word, absent for the Harness's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        level: Option<String>,
+    },
     SessionStarted {
         task: Uuid,
         /// The Harness's session, in the field the Task's own record calls

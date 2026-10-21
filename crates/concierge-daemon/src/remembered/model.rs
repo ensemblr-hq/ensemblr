@@ -5,7 +5,7 @@
 //! longer offers is kept, so it applies again once it is offered, and new
 //! Tasks start on Claude Code's default meanwhile.
 
-use concierge_core::{Model, ThinkingLevel};
+use concierge_core::{Harness, Model, ThinkingLevel};
 use concierge_protocol::{Failure, ModelOption};
 
 use super::recall;
@@ -53,6 +53,21 @@ pub(super) fn meta(model: Option<&Model>, level: Option<ThinkingLevel>) -> [(Str
                 .to_owned(),
         ),
     ]
+}
+
+/// The model and thinking level a new Task on `harness` starts with: the
+/// defaults on Claude Code, whose models they name, and the Harness's own
+/// default on another (ADR 0087).
+pub(crate) async fn for_new_task_on(
+    store: &StoreHandle,
+    offered: &Offered,
+    harness: Harness,
+) -> Result<(Option<Model>, Option<ThinkingLevel>), Failure> {
+    if harness == Harness::ClaudeCode {
+        for_new_task(store, offered).await
+    } else {
+        Ok((None, None))
+    }
 }
 
 /// The model and thinking level a new Task starts with, from the stored

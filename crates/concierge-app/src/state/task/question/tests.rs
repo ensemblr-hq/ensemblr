@@ -91,6 +91,7 @@ fn waiting(
                         thinking_level: None,
                         harness: concierge_core::Harness::ClaudeCode,
                         harness_missing: false,
+                        can_change_harness: false,
                         status: TaskStatus::AwaitingAnswer,
                         created: 0,
                         last_activity: 0,

@@ -38,6 +38,7 @@ fn on(harness: Harness, missing: bool) -> TaskInfo {
     TaskInfo {
         harness,
         harness_missing: missing,
+        can_change_harness: false,
         ..info(TaskStatus::Idle)
     }
 }

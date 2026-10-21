@@ -36,7 +36,8 @@ const WAITING: Waiting = Waiting {
 };
 
 /// What the Harness row says under its label.
-const HARNESS_LINE: &str = "The agent a new Task runs on. A Task keeps its Harness.";
+const HARNESS_LINE: &str =
+    "The agent a new Task starts on. A Task can switch until its first message.";
 
 /// The pane.
 pub(crate) struct DefaultsPane {

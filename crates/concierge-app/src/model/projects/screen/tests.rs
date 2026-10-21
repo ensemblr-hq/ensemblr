@@ -38,6 +38,7 @@ fn task(n: u8, project: Option<u8>, last_activity: u64) -> TaskInfo {
         thinking_level: None,
         harness: concierge_core::Harness::ClaudeCode,
         harness_missing: false,
+        can_change_harness: false,
         status: TaskStatus::Idle,
         created: 0,
         last_activity,

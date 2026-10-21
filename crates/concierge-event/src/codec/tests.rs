@@ -409,6 +409,39 @@ fn a_session_started_is_written_in_the_task_group_and_survives_a_round_trip() {
 }
 
 #[test]
+fn a_harness_change_carries_the_model_it_starts_on_and_an_unknown_harness_is_corrupt() {
+    let task = TaskId::from_uuid(Uuid::from_u128(1));
+    let to_codex = Event::Task(TaskEvent::HarnessChanged {
+        task,
+        harness: Harness::Codex,
+        model: None,
+        level: None,
+    });
+    let to_claude = Event::Task(TaskEvent::HarnessChanged {
+        task,
+        harness: Harness::ClaudeCode,
+        model: Some(concierge_core::Model::new("opus").unwrap()),
+        level: Some(concierge_core::ThinkingLevel::High),
+    });
+
+    let written = to_json(&StoredEvent::from_event(&to_codex)).unwrap();
+
+    assert_eq!(
+        written,
+        r#"{"group":"task","kind":"harness_changed","task":"00000000-0000-0000-0000-000000000001","harness":"codex"}"#
+    );
+    assert_eq!(round_trip(&to_codex), Some(to_codex));
+    assert_eq!(round_trip(&to_claude), Some(to_claude));
+    let unknown = written.replace("codex", "pi");
+    assert!(
+        from_json::<StoredEvent>(&unknown)
+            .unwrap()
+            .to_event()
+            .is_err()
+    );
+}
+
+#[test]
 fn pinning_and_moving_are_written_down_as_the_log_keeps_them() {
     let task = TaskId::from_uuid(Uuid::from_u128(1));
     let project = ProjectId::from_uuid(Uuid::from_u128(2));

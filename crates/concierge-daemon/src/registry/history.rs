@@ -1,11 +1,13 @@
 //! Reading what Tasks said: a page of one Task's history, with who sent
-//! each message, and a search across them all.
+//! each message, a search across them all, and what a Task's actor starts
+//! with from its history.
 
-use concierge_core::TaskId;
+use concierge_core::{Harness, TaskId};
+use concierge_event::{Author, Event, Hlc, TaskActivity};
 use concierge_protocol::{
-    Failure, FailureKind, HistoryCursor, HistoryPage, SearchHit, SnippetPart,
+    EntryId, Failure, FailureKind, HistoryCursor, HistoryPage, SearchHit, SnippetPart,
 };
-use concierge_store::MAX_PAGE;
+use concierge_store::{MAX_PAGE, Reader, StoreError};
 
 use super::{Registry, internal, roots_of, unknown_task};
 use crate::task::record;
@@ -90,5 +92,59 @@ fn search_hit(hit: concierge_store::SearchHit) -> SearchHit {
                 concierge_store::SnippetPart::Match(text) => SnippetPart::Match(text),
             })
             .collect(),
+    }
+}
+
+/// What a Task's actor starts with from its history.
+pub(super) struct Facts {
+    /// The newest entry in it.
+    pub(super) last_entry: Option<EntryId>,
+    /// The reading of the history's clock at its newest event.
+    pub(super) last_at: Hlc,
+    /// Whether the Task's harness ever worked on it, which means its
+    /// session exists to resume.
+    pub(super) resume: bool,
+}
+
+/// What `task`'s actor starts with from its history.
+pub(super) fn facts(reader: &Reader, task: TaskId, harness: Harness) -> Result<Facts, StoreError> {
+    let mut facts = Facts {
+        last_entry: None,
+        last_at: Hlc::ZERO,
+        resume: false,
+    };
+    let mut before = None;
+    loop {
+        let page = reader.history(task, before, MAX_PAGE)?;
+        for recorded in &page.entries {
+            facts.last_at = facts.last_at.max(recorded.at);
+            if facts.last_entry.is_none() {
+                facts.last_entry = record::shown_id(recorded);
+            }
+            if counts_as_work(&recorded.event, harness) {
+                // The newest entry comes no later than the newest activity.
+                facts.resume = true;
+                return Ok(facts);
+            }
+        }
+        match page.older {
+            Some(older) => before = Some(older),
+            None => return Ok(facts),
+        }
+    }
+}
+
+/// Whether `event` says the Task's harness worked on it, so that its session
+/// exists to resume. Claude Code keeps its session from the first message
+/// written to it. Codex keeps a thread only once it takes a message, which
+/// the user's message alone doesn't show (ADR 0087).
+fn counts_as_work(event: &Event, harness: Harness) -> bool {
+    match event {
+        Event::Activity(TaskActivity::Message {
+            author: Author::User,
+            ..
+        }) => harness == Harness::ClaudeCode,
+        Event::Activity(_) => true,
+        _ => false,
     }
 }

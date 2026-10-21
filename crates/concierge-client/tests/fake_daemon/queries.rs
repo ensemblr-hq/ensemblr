@@ -6,7 +6,7 @@ use concierge_client::{
     ClaudeCheck, ClaudeStatus, Client, ClientError, EntryId, FileMatch, Place, SearchHit,
     SnippetPart,
 };
-use concierge_core::{MachineId, ThinkingLevel};
+use concierge_core::{Harness, MachineId, ThinkingLevel};
 use concierge_protocol::{Request, Response};
 
 #[tokio::test]
@@ -82,12 +82,12 @@ async fn find_files_returns_the_matches_the_daemon_answers_with() {
 }
 
 #[tokio::test]
-async fn a_model_thinking_level_and_attachments_reach_the_daemon_as_asked() {
+async fn a_harness_model_thinking_level_and_attachments_reach_the_daemon_as_asked() {
     let daemon = FakeDaemon::bind();
     let server = async {
         let mut peer = daemon.accept().await;
         let mut requests = Vec::new();
-        for _ in 0..3 {
+        for _ in 0..4 {
             let frame = peer.request().await;
             requests.push(frame.request);
             peer.respond(frame.id, Response::Done).await;
@@ -96,6 +96,7 @@ async fn a_model_thinking_level_and_attachments_reach_the_daemon_as_asked() {
     };
     let client = async {
         let client = Client::connect(&daemon.socket, "test").await.unwrap();
+        client.set_harness(task_id(), Harness::Codex).await.unwrap();
         client
             .set_model(task_id(), Some("opus".to_owned()))
             .await
@@ -115,6 +116,10 @@ async fn a_model_thinking_level_and_attachments_reach_the_daemon_as_asked() {
     assert_eq!(
         requests,
         [
+            Request::SetHarness {
+                task: task_id(),
+                harness: Harness::Codex,
+            },
             Request::SetModel {
                 task: task_id(),
                 model: Some("opus".to_owned()),

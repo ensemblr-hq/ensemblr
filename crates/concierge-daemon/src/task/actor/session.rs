@@ -11,7 +11,7 @@ use concierge_protocol::{TaskStatus, TurnOutcome};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout, timeout_at};
 
-use super::{Actor, McpStatus, Slot, Stale, Started, Starting, Turn, describe};
+use super::{Actor, Conversation, McpStatus, Slot, Stale, Started, Starting, Turn, describe};
 use crate::task::launch::{self, Launch};
 use crate::task::record;
 
@@ -35,7 +35,7 @@ impl Actor {
         let shared = Arc::clone(&self.shared);
         let task = self.task.clone();
         let session = self.task.session();
-        let (start, fallback) = if self.resume {
+        let (start, fallback) = if self.conversation == Conversation::Resumable {
             (SessionStart::Resume(session), SessionStart::New(session))
         } else {
             (SessionStart::New(session), SessionStart::Resume(session))
@@ -186,6 +186,7 @@ impl Actor {
         {
             tracing::error!(task = %task, %failure, "the Task's new session wasn't saved");
         }
+        self.conversation_reached(Conversation::Started);
     }
 
     /// Stops the running `claude` and nothing else: the turn, the messages
@@ -233,7 +234,7 @@ impl Actor {
                 // kept can't be resumed, and a Codex Task never falls back
                 // to a new one.
                 if self.task.harness() == Harness::ClaudeCode {
-                    self.resume = true;
+                    self.conversation_reached(Conversation::Resumable);
                 }
                 self.ask_for_title();
             }

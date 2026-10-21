@@ -25,6 +25,9 @@ const CHECK_WIDTH: f32 = 12.;
 /// The space between the check and an item's text.
 const CHECK_GAP: f32 = 8.;
 
+/// How wide an item's own icon is: a small icon.
+const ICON_WIDTH: f32 = 14.;
+
 /// How wide an item's text gets in a menu `width` wide: the menu less its
 /// check column and padding.
 fn text_width(width: f32) -> f32 {
@@ -42,8 +45,28 @@ pub(crate) fn choice(
     checked: bool,
     disabled: bool,
 ) -> PopupMenuItem {
+    choice_with_icon(width, None, title, detail, checked, disabled)
+}
+
+/// A [`choice`] whose title follows `icon`, such as a Harness's mark. The
+/// detail lines up under the title.
+pub(crate) fn choice_with_icon(
+    width: f32,
+    icon: Option<Icon>,
+    title: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
+    checked: bool,
+    disabled: bool,
+) -> PopupMenuItem {
     let (title, detail) = (title.into(), detail.into());
-    let text = text_width(width);
+    // The icon takes its own column, after the check's.
+    let icon_column = if icon.is_some() {
+        ICON_WIDTH + CHECK_GAP
+    } else {
+        0.
+    };
+    let indent = CHECK_WIDTH + CHECK_GAP + icon_column;
+    let text = text_width(width) - icon_column;
     PopupMenuItem::element(move |_, cx| {
         let check = if checked {
             Icon::new(IconName::Check)
@@ -56,17 +79,21 @@ pub(crate) fn choice(
             .py_0p5()
             .gap_0p5()
             .child(
-                h_flex().gap(px(CHECK_GAP)).child(check.xsmall()).child(
-                    div()
-                        .w(px(text))
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(title.clone()),
-                ),
+                h_flex()
+                    .gap(px(CHECK_GAP))
+                    .child(check.xsmall())
+                    .children(icon.clone().map(Icon::small))
+                    .child(
+                        div()
+                            .w(px(text))
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(title.clone()),
+                    ),
             )
             .child(
                 div()
-                    .ml(px(CHECK_WIDTH + CHECK_GAP))
+                    .ml(px(indent))
                     .w(px(text))
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)

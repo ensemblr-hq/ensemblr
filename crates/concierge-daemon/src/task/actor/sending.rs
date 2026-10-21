@@ -11,7 +11,7 @@ use concierge_protocol::{Failure, FailureKind};
 
 use super::filing::Titling;
 use super::held::unsent_notice;
-use super::{Actor, Slot};
+use super::{Actor, Conversation, Slot};
 use crate::admission::Admitted;
 use crate::files::mentioned;
 use crate::registry::Shared;
@@ -173,6 +173,7 @@ impl Actor {
             events.push(TaskEvent::Renamed { task, title }.into());
         }
         self.record(events).await?;
+        self.conversation_reached(Conversation::Started);
         if let Some(description) = description {
             self.titling = Titling::Wanted(description);
         }

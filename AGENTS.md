@@ -165,7 +165,8 @@ These come from the ADRs and are easy to break by accident:
   anything else that narrows where Claude Code reads settings (ADR 0001).
 - Only `concierge-codex` reads Codex's app-server messages; it turns them
   into `concierge-claude`'s `Event`s, so the daemon has one event model
-  (ADR 0087). A Task's Harness is fixed when it's created.
+  (ADR 0087). A Task's Harness can change only until its first message
+  (ADR 0088).
 - Never read, store or proxy Claude or Codex credentials (ADR 0001, 0087).
 - The UIs read Task history from the daemon's store, never from Claude Code's
   JSONL transcripts (ADR 0007).

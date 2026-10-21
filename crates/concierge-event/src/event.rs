@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use concierge_core::{
     Access, AccountId, ApprovalMode, AskReason, Automation, AutomationId, ConnectorChoices,
-    EmailAddress, Folder, MachineId, Model, Name, Output, Project, ProjectId, Run, RunId,
+    EmailAddress, Folder, Harness, MachineId, Model, Name, Output, Project, ProjectId, Run, RunId,
     RunOutcome, SessionId, Task, TaskId, ThinkingLevel,
 };
 
@@ -211,6 +211,23 @@ pub enum TaskEvent {
         /// The Task.
         task: TaskId,
         /// Its thinking level from now on, or `None` for Claude Code's
+        /// default.
+        level: Option<ThinkingLevel>,
+    },
+    /// The user picked another Harness for the Task before its first
+    /// message (ADR 0088). It runs on that Harness from now on, starting on
+    /// `model` and `level`, which replace what it had: each Harness offers
+    /// its own models. The fold ignores it once the Task's conversation has
+    /// started, so a change that crossed the first message on another
+    /// Machine changes nothing anywhere.
+    HarnessChanged {
+        /// The Task.
+        task: TaskId,
+        /// Its Harness from now on.
+        harness: Harness,
+        /// Its model from now on, or `None` for the Harness's default.
+        model: Option<Model>,
+        /// Its thinking level from now on, or `None` for the Harness's
         /// default.
         level: Option<ThinkingLevel>,
     },
@@ -653,6 +670,7 @@ impl TaskEvent {
             | Self::ApprovalModeChanged { task, .. }
             | Self::ModelChanged { task, .. }
             | Self::ThinkingLevelChanged { task, .. }
+            | Self::HarnessChanged { task, .. }
             | Self::SessionStarted { task, .. }
             | Self::ConnectorsChanged { task, .. }
             | Self::Archived { task }
