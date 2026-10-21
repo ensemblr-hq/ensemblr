@@ -77,7 +77,7 @@ impl AutomationTab {
     const fn fields(self) -> &'static [Field] {
         match self {
             Self::Prompt => &[Field::Prompt],
-            Self::Settings => &[Field::Schedule, Field::WatchedFolder],
+            Self::Settings => &[Field::Schedule, Field::WatchedFolder, Field::Machines],
             Self::Connectors | Self::Runs => &[],
         }
     }

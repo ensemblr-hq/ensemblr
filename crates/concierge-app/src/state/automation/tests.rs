@@ -5,7 +5,7 @@ use concierge_client::{
     TriggerSpec,
 };
 use concierge_core::{
-    AccessLevel, ApprovalMode, AutomationId, ConnectorSetting, MachineId, ProjectId, TaskId,
+    AccessLevel, ApprovalMode, AutomationId, ConnectorSetting, ProjectId, TaskId,
 };
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::json;
@@ -51,17 +51,16 @@ fn receipts() -> AutomationInfo {
             trigger: TriggerSpec::Schedule {
                 cron: "0 9 * * MON".to_owned(),
             },
+            machines: None,
         },
-        home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa"
-            .parse::<MachineId>()
-            .unwrap(),
+        machine_names: Vec::new(),
+        runs_here: true,
         enabled: true,
         armed: true,
         problem: None,
         next_run: Some(1),
         last_run: None,
         webhook: None,
-        home: None,
     }
 }
 

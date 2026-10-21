@@ -120,9 +120,78 @@ pub struct Automation {
     slug: Slug,
     definition: TaskDefinition,
     trigger: Trigger,
-    home_machine: MachineId,
+    machines: RunMachines,
     enabled: bool,
 }
+
+/// An Automation's Run machines: the Machines where its Runs happen. Each
+/// one fires the Trigger on its own, so a schedule on two Machines starts
+/// two Runs (ADR 0092).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct RunMachines {
+    /// The Machines picked, in the order they were picked, never empty; or
+    /// `None` for every Machine of the Account.
+    only: Option<Vec<MachineId>>,
+}
+
+impl RunMachines {
+    /// Every Machine of the Account, those that sign in later too.
+    pub const EVERY: Self = Self { only: None };
+
+    /// Just `machine`.
+    #[must_use]
+    pub fn one(machine: MachineId) -> Self {
+        Self {
+            only: Some(vec![machine]),
+        }
+    }
+
+    /// Only `machines`, each once, in the order given.
+    ///
+    /// # Errors
+    ///
+    /// [`NoRunMachines`] when there are none.
+    pub fn only(machines: impl IntoIterator<Item = MachineId>) -> Result<Self, NoRunMachines> {
+        let picked = machines
+            .into_iter()
+            .fold(Vec::new(), |mut picked, machine| {
+                if !picked.contains(&machine) {
+                    picked.push(machine);
+                }
+                picked
+            });
+        if picked.is_empty() {
+            return Err(NoRunMachines);
+        }
+        Ok(Self { only: Some(picked) })
+    }
+
+    /// The Machines picked, or `None` for every Machine.
+    #[must_use]
+    pub fn chosen(&self) -> Option<&[MachineId]> {
+        self.only.as_deref()
+    }
+
+    /// Whether `machine` is one of them.
+    #[must_use]
+    pub fn includes(&self, machine: MachineId) -> bool {
+        self.only
+            .as_ref()
+            .is_none_or(|picked| picked.contains(&machine))
+    }
+}
+
+/// A pick of Run machines with no Machine in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoRunMachines;
+
+impl fmt::Display for NoRunMachines {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("an Automation runs on at least one Machine")
+    }
+}
+
+impl Error for NoRunMachines {}
 
 /// What starts a Run of an Automation.
 ///
@@ -288,7 +357,7 @@ pub enum RunCause {
 impl Run {
     /// A Run as it was recorded, for rebuilding one from history or from
     /// another Machine. A new Run starts with [`Automation::fire`] or
-    /// [`Automation::run_now`], which check the Home machine.
+    /// [`Automation::run_now`], which check the Run machines.
     #[must_use]
     pub const fn new(id: RunId, automation: AutomationId, task: TaskId, cause: RunCause) -> Self {
         Self {
@@ -336,15 +405,15 @@ pub struct RunIds {
 }
 
 impl Automation {
-    /// An Automation whose Runs happen on `home_machine`. It starts
-    /// turned on, with the slug its name makes.
+    /// An Automation whose Runs happen on `machines`. It starts turned on,
+    /// with the slug its name makes.
     #[must_use]
     pub fn new(
         id: AutomationId,
         name: Name,
         definition: TaskDefinition,
         trigger: Trigger,
-        home_machine: MachineId,
+        machines: RunMachines,
     ) -> Self {
         Self {
             id,
@@ -352,7 +421,7 @@ impl Automation {
             name,
             definition,
             trigger,
-            home_machine,
+            machines,
             enabled: true,
         }
     }
@@ -409,25 +478,31 @@ impl Automation {
         &self.trigger
     }
 
-    /// The one Machine where this Automation's Runs happen.
+    /// The Machines where this Automation's Runs happen.
     #[must_use]
-    pub const fn home_machine(&self) -> MachineId {
-        self.home_machine
+    pub const fn machines(&self) -> &RunMachines {
+        &self.machines
     }
 
-    /// Whether Runs of this Automation happen on `machine`. Only the Home
-    /// machine watches for the Trigger, so a schedule never fires twice.
+    /// This Automation with its Runs happening on `machines` instead.
+    #[must_use]
+    pub fn with_machines(self, machines: RunMachines) -> Self {
+        Self { machines, ..self }
+    }
+
+    /// Whether Runs of this Automation happen on `machine`. Only its Run
+    /// machines watch for the Trigger.
     #[must_use]
     pub fn runs_on(&self, machine: MachineId) -> bool {
-        machine == self.home_machine
+        self.machines.includes(machine)
     }
 
     /// Starts the Run that the Trigger firing on `machine` asks for.
     ///
     /// # Errors
     ///
-    /// [`NotHomeMachine`] when `machine` isn't the Home machine.
-    pub fn fire(&self, machine: MachineId, ids: RunIds) -> Result<(Run, Task), NotHomeMachine> {
+    /// [`NotARunMachine`] when `machine` isn't one of its Run machines.
+    pub fn fire(&self, machine: MachineId, ids: RunIds) -> Result<(Run, Task), NotARunMachine> {
         self.start(machine, RunCause::Trigger(self.trigger.kind()), ids)
     }
 
@@ -435,9 +510,9 @@ impl Automation {
     ///
     /// # Errors
     ///
-    /// [`NotHomeMachine`] when `machine` isn't the Home machine. Another
-    /// Machine asks the Home machine to run it now instead.
-    pub fn run_now(&self, machine: MachineId, ids: RunIds) -> Result<(Run, Task), NotHomeMachine> {
+    /// [`NotARunMachine`] when `machine` isn't one of its Run machines.
+    /// Another Machine asks the Run machines to run it now instead.
+    pub fn run_now(&self, machine: MachineId, ids: RunIds) -> Result<(Run, Task), NotARunMachine> {
         self.start(machine, RunCause::RunNow, ids)
     }
 
@@ -446,10 +521,10 @@ impl Automation {
         machine: MachineId,
         cause: RunCause,
         ids: RunIds,
-    ) -> Result<(Run, Task), NotHomeMachine> {
+    ) -> Result<(Run, Task), NotARunMachine> {
         if !self.runs_on(machine) {
-            return Err(NotHomeMachine {
-                home_machine: self.home_machine,
+            return Err(NotARunMachine {
+                machines: self.machines.clone(),
             });
         }
         let run = Run::new(ids.run, self.id, ids.task, cause);
@@ -469,33 +544,29 @@ impl fmt::Display for BlankPrompt {
 
 impl Error for BlankPrompt {}
 
-/// A Run that was refused because it would have started away from the
-/// Automation's Home machine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NotHomeMachine {
-    /// The Machine where the Run has to happen.
-    pub home_machine: MachineId,
+/// A Run that was refused because it would have started on a Machine that
+/// isn't one of the Automation's Run machines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotARunMachine {
+    /// The Machines where the Run can happen.
+    pub machines: RunMachines,
 }
 
-impl fmt::Display for NotHomeMachine {
+impl fmt::Display for NotARunMachine {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "this Automation runs only on its Home machine, {}",
-            self.home_machine
-        )
+        f.write_str("this Automation doesn't run on this Machine")
     }
 }
 
-impl Error for NotHomeMachine {}
+impl Error for NotARunMachine {}
 
 #[cfg(test)]
 mod tests {
     use uuid::Uuid;
 
     use super::{
-        Automation, BlankPrompt, InvalidWebhookSecret, NotHomeMachine, RunCause, RunIds, Schedule,
-        TaskDefinition, Trigger, TriggerKind, WebhookSecret,
+        Automation, BlankPrompt, InvalidWebhookSecret, NoRunMachines, NotARunMachine, RunCause,
+        RunIds, RunMachines, Schedule, TaskDefinition, Trigger, TriggerKind, WebhookSecret,
     };
     use crate::access::{Access, AccessLevel, Grant};
     use crate::approval::ApprovalMode;
@@ -505,6 +576,7 @@ mod tests {
 
     const HOME: MachineId = MachineId::from_uuid(Uuid::from_u128(100));
     const LAPTOP: MachineId = MachineId::from_uuid(Uuid::from_u128(101));
+    const STUDIO: MachineId = MachineId::from_uuid(Uuid::from_u128(102));
 
     fn ids() -> RunIds {
         RunIds {
@@ -534,7 +606,7 @@ mod tests {
             Name::new("Receipts").unwrap(),
             definition(),
             trigger,
-            HOME,
+            RunMachines::one(HOME),
         )
     }
 
@@ -583,15 +655,50 @@ mod tests {
     }
 
     #[test]
-    fn runs_happen_only_on_the_home_machine() {
+    fn runs_happen_only_on_the_run_machines() {
         let automation = automation(Trigger::TerminalCommand);
 
         assert!(automation.runs_on(HOME));
         assert!(!automation.runs_on(LAPTOP));
         assert_eq!(
             automation.fire(LAPTOP, ids()),
-            Err(NotHomeMachine { home_machine: HOME })
+            Err(NotARunMachine {
+                machines: RunMachines::one(HOME)
+            })
         );
+    }
+
+    #[test]
+    fn an_automation_on_every_machine_runs_on_any_of_them() {
+        let automation = automation(Trigger::LoginOrWake).with_machines(RunMachines::EVERY);
+
+        for machine in [HOME, LAPTOP, STUDIO] {
+            assert!(automation.runs_on(machine), "{machine}");
+            assert!(automation.fire(machine, ids()).is_ok(), "{machine}");
+        }
+        assert_eq!(automation.machines().chosen(), None);
+    }
+
+    #[test]
+    fn an_automation_on_some_machines_runs_on_each_of_them_and_no_other() {
+        let machines = RunMachines::only([LAPTOP, STUDIO]).unwrap();
+        let automation = automation(Trigger::LoginOrWake).with_machines(machines);
+
+        assert!(automation.run_now(LAPTOP, ids()).is_ok());
+        assert!(automation.run_now(STUDIO, ids()).is_ok());
+        assert!(automation.run_now(HOME, ids()).is_err());
+    }
+
+    #[test]
+    fn picked_run_machines_keep_their_order_and_drop_repeats() {
+        let machines = RunMachines::only([STUDIO, HOME, STUDIO]).unwrap();
+
+        assert_eq!(machines.chosen(), Some(&[STUDIO, HOME][..]));
+    }
+
+    #[test]
+    fn an_automation_runs_on_at_least_one_machine() {
+        assert_eq!(RunMachines::only([]), Err(NoRunMachines));
     }
 
     #[test]
@@ -607,12 +714,12 @@ mod tests {
     }
 
     #[test]
-    fn run_now_on_another_machine_points_at_the_home_machine() {
+    fn run_now_on_another_machine_points_at_the_run_machines() {
         let automation = automation(Trigger::TerminalCommand);
 
         let refused = automation.run_now(LAPTOP, ids()).unwrap_err();
 
-        assert_eq!(refused.home_machine, HOME);
+        assert_eq!(refused.machines, RunMachines::one(HOME));
     }
 
     #[test]

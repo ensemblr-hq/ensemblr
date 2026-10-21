@@ -268,6 +268,7 @@ async fn an_automations_run_starts_on_claude_codes_model_and_level_whatever_the_
             grants: Vec::new(),
             approval_mode: ApprovalMode::Ask,
             trigger: TriggerSpec::LoginOrWake,
+            machines: None,
         })
         .await
         .unwrap();

@@ -4,6 +4,7 @@
 //! and Delete.
 
 use chrono::{Local, Utc};
+use concierge_client::{list_names, run_machines_note};
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -20,7 +21,7 @@ use gpui_component::{
 use super::standing::Standing;
 use super::{AutomationView, FIELD_INSET, INSET, field_error, save_keys};
 use crate::model::automations::form::Field;
-use crate::model::automations::header::{home_note, run_now_tooltip, trigger_line};
+use crate::model::automations::header::{run_now_tooltip, trigger_line};
 use crate::model::automations::{DELETION_NOTE, deletion_question, relative, terminal_command};
 use crate::model::grants::HELD_BACK;
 use crate::state::automation::{AutomationModel, Pending};
@@ -96,8 +97,8 @@ impl AutomationView {
             .field_error(Field::Name)
             .map(|error| error.to_string());
         let standing = info.map(|info| Standing::of(info.enabled, info.armed).tag());
-        // Runs happen only on its Home machine (ADR 0078).
-        let home = info.and_then(|info| info.home.as_deref()).map(home_note);
+        // Where its Runs happen, unless on this Machine alone (ADR 0092).
+        let machines = info.and_then(run_machines_note);
         let unsaved = model.id().is_some() && model.is_dirty();
         let theme = cx.theme();
         h_flex()
@@ -121,7 +122,7 @@ impl AutomationView {
                 div().flex_grow_1().min_w_0().truncate().child(line),
             )
             .children(last.map(|last| div().flex_none().child(format!("· {last}"))))
-            .children(home.map(|home| div().flex_none().child(format!("· {home}"))))
+            .children(machines.map(|note| div().flex_none().child(format!("· {note}"))))
             .child(div().flex_1())
             .when(unsaved, |row| {
                 row.child(div().flex_none().child(muted("Unsaved changes", cx)))
@@ -163,10 +164,11 @@ impl AutomationView {
         let connected = self.app.read(cx).client().is_some();
         let pending = model.pending();
         let run = self.model.clone();
-        let home = model
+        let elsewhere = model
             .id()
             .and_then(|id| self.app.read(cx).automations().get(id))
-            .and_then(|info| info.home.clone());
+            .filter(|info| !info.runs_here)
+            .map(|info| list_names(&info.machine_names));
         Button::new("run-now")
             .small()
             .outline()
@@ -175,7 +177,7 @@ impl AutomationView {
             .tooltip(if held_back {
                 HELD_BACK.to_owned()
             } else {
-                run_now_tooltip(model.is_dirty(), home.as_deref())
+                run_now_tooltip(model.is_dirty(), elsewhere.as_deref())
             })
             .loading(pending == Some(Pending::Starting))
             .disabled(model.id().is_none() || !connected || pending.is_some() || held_back)

@@ -1,8 +1,8 @@
 //! How events read and write as JSON, and what old or newer records read as.
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, AutomationId, Folder, Grant, Harness, ProjectId, SessionId,
-    Skill, SkillName, Task, TaskId,
+    Access, AccessLevel, ApprovalMode, Automation, AutomationId, Folder, Grant, Harness, MachineId,
+    ProjectId, RunMachines, SessionId, Skill, SkillName, Task, TaskId,
 };
 use uuid::Uuid;
 
@@ -132,6 +132,70 @@ fn an_automation_saved_before_it_could_be_turned_off_reads_as_turned_on() {
     };
     assert!(automation.enabled());
     assert_eq!(automation.slug().as_str(), "a");
+}
+
+/// The saved Automation in `json`, a `saved` event.
+fn saved_automation(json: &str) -> Automation {
+    let Some(Event::Automation(AutomationEvent::Saved(automation))) =
+        from_json::<StoredEvent>(json).unwrap().to_event().unwrap()
+    else {
+        panic!("not a saved Automation");
+    };
+    automation
+}
+
+/// A `saved` event for an Automation on Machine 2, with `machines` after
+/// its `home_machine`.
+fn saved_with_machines(machines: &str) -> String {
+    format!(
+        r#"{{"group":"automation","kind":"saved","automation":{{"id":"00000000-0000-0000-0000-000000000001","name":"A","prompt":"p","project":null,"folders":[],"access":{{"level":"sandboxed","browser_control":false,"computer_use":false}},"approval_mode":"ask","trigger":{{"kind":"terminal_command"}},"home_machine":"00000000-0000-0000-0000-000000000002"{machines}}}}}"#
+    )
+}
+
+const MACHINE_2: MachineId = MachineId::from_uuid(Uuid::from_u128(2));
+const MACHINE_3: MachineId = MachineId::from_uuid(Uuid::from_u128(3));
+
+#[test]
+fn an_automation_saved_before_run_machines_runs_on_its_home_machine_alone() {
+    let automation = saved_automation(&saved_with_machines(""));
+
+    assert_eq!(automation.machines(), &RunMachines::one(MACHINE_2));
+}
+
+#[test]
+fn run_machines_a_newer_concierge_wrote_read_as_the_home_machine() {
+    let automation = saved_automation(&saved_with_machines(r#","machines":{"kind":"nearest"}"#));
+
+    assert_eq!(automation.machines(), &RunMachines::one(MACHINE_2));
+}
+
+#[test]
+fn an_empty_pick_of_run_machines_is_corrupt() {
+    let json = saved_with_machines(r#","machines":{"kind":"only","machines":[]}"#);
+
+    assert!(from_json::<StoredEvent>(&json).unwrap().to_event().is_err());
+}
+
+#[test]
+fn run_machines_survive_a_round_trip_and_older_readers_get_the_first_as_home() {
+    let base = saved_automation(&saved_with_machines(""));
+    for (machines, home) in [
+        (RunMachines::EVERY, Uuid::nil()),
+        (
+            RunMachines::only([MACHINE_3, MACHINE_2]).unwrap(),
+            MACHINE_3.uuid(),
+        ),
+    ] {
+        let event = Event::Automation(AutomationEvent::Saved(base.clone().with_machines(machines)));
+
+        let json = to_json(&StoredEvent::from_event(&event)).unwrap();
+
+        assert!(
+            json.contains(&format!(r#""home_machine":"{home}""#)),
+            "{json}"
+        );
+        assert_eq!(round_trip(&event), Some(event));
+    }
 }
 
 #[test]

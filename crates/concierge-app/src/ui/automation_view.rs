@@ -10,6 +10,7 @@
 mod connectors;
 mod header;
 mod history;
+mod machines;
 mod prompt;
 mod reach;
 mod standing;
@@ -341,12 +342,16 @@ impl AutomationView {
             AutomationTab::Prompt => self.prompt_tab(editable, cx),
             AutomationTab::Settings => self.column(
                 "automation-settings",
-                vec![
-                    self.trigger_section(&draft, editable, cx),
-                    self.where_section(&draft, editable, cx).into_any_element(),
-                    self.access_section(&draft, editable, cx).into_any_element(),
-                    self.grants_section(&draft, editable, cx).into_any_element(),
-                ],
+                [
+                    Some(self.trigger_section(&draft, editable, cx)),
+                    self.machines_section(&draft, editable, cx),
+                    Some(self.where_section(&draft, editable, cx).into_any_element()),
+                    Some(self.access_section(&draft, editable, cx).into_any_element()),
+                    Some(self.grants_section(&draft, editable, cx).into_any_element()),
+                ]
+                .into_iter()
+                .flatten()
+                .collect(),
                 cx,
             ),
             AutomationTab::Connectors => self.column(

@@ -9,8 +9,8 @@ use concierge_client::{
 use concierge_core::{AccessLevel, ApprovalMode, Grant, ProjectId};
 
 use super::{
-    AutomationInfo, AutomationRef, Fields, Removals, TriggerArguments, asked_home,
-    automation_table, edited_spec, run_table, until, webhook_lines,
+    AutomationInfo, AutomationRef, Fields, Removals, TriggerArguments, automation_table,
+    edited_spec, run_table, until, webhook_lines,
 };
 use crate::{CliError, Level};
 
@@ -29,9 +29,10 @@ fn info(id: &str, name: &str) -> AutomationInfo {
             trigger: TriggerSpec::Schedule {
                 cron: "0 9 * * MON".to_owned(),
             },
+            machines: None,
         },
-        home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa".parse().unwrap(),
-        home: None,
+        machine_names: Vec::new(),
+        runs_here: true,
         enabled: true,
         armed: false,
         problem: None,
@@ -393,16 +394,39 @@ fn connector_repeats_and_all_connectors_conflicts_with_it_on_edit() {
 }
 
 #[test]
-fn run_now_from_another_machine_says_which_machine_was_asked() {
-    assert_eq!(asked_home("desktop"), "Asked desktop to run it.");
+fn machine_repeats_and_every_machine_conflicts_with_it() {
+    let made = parsed(&[
+        "create",
+        "--name",
+        "Tidy",
+        "--prompt",
+        "Go",
+        "--login",
+        "--machine",
+        "desktop",
+        "--machine",
+        "laptop",
+    ])
+    .unwrap();
+    let super::AutomationCommand::Create { fields, .. } = made.command else {
+        panic!("not a create");
+    };
+
+    assert_eq!(fields.machines, ["desktop", "laptop"]);
+    assert!(parsed(&["edit", "tidy", "--every-machine"]).is_ok());
+    assert!(parsed(&["edit", "tidy", "--every-machine", "--machine", "desktop"]).is_err());
 }
 
 #[test]
-fn an_automation_whose_home_is_another_machine_says_so_under_its_line() {
+fn an_automation_that_runs_elsewhere_names_its_machines_under_its_line() {
     let mut elsewhere = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts");
-    elsewhere.home = Some("desktop".to_owned());
+    elsewhere.machine_names = vec!["desktop".to_owned(), "studio".to_owned()];
+    elsewhere.runs_here = false;
 
     let table = automation_table(&[elsewhere], 0);
 
-    assert!(table.contains("\n    Home: desktop\n"), "{table}");
+    assert!(
+        table.contains("\n    Runs on desktop and studio\n"),
+        "{table}"
+    );
 }

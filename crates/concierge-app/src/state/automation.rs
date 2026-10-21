@@ -6,12 +6,13 @@ mod prompt_file;
 
 pub(crate) use prompt_file::directory as prompts_directory;
 
-use concierge_client::{ConnectorScope, RunNow};
-use concierge_core::{ApprovalMode, AutomationId, ProjectId, TaskId};
+use concierge_client::{AccountMachine, AccountStatus, ConnectorScope, RunNow, run_now_asked};
+use concierge_core::{ApprovalMode, AutomationId, MachineId, ProjectId, TaskId};
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Task};
 
 use crate::model::approval::{NeverAskQuestion, ask_before};
 use crate::model::automations::form::{Field, Shown, field_error, refusal};
+use crate::model::automations::machines::this_machine;
 use crate::model::automations::tabs::{AutomationTab, Mark, mark};
 use crate::model::automations::{AutomationDraft, DraftError};
 use crate::state::app::AppState;
@@ -34,11 +35,11 @@ const SAVED: &str = "Saved.";
 const STARTED: &str = "Started a Run. It shows under Runs.";
 
 /// What the editor says once "Run now" was answered: a Run started here, or
-/// the request sent to the Home machine (ADR 0078).
+/// the requests sent to the Run machines (ADR 0078, 0092).
 fn run_now_note(run: &RunNow) -> String {
     match run {
         RunNow::Started(_) => STARTED.to_owned(),
-        RunNow::Requested { home } => format!("Asked {home} to run it."),
+        RunNow::Requested { machines } => run_now_asked(machines),
     }
 }
 const ROTATED: &str = "Made a new secret. The old one no longer works.";
@@ -68,6 +69,9 @@ pub(crate) struct AutomationModel {
     connector_choices: bool,
     /// The prompt's file while the user's editor has it.
     prompt_file: Option<prompt_file::PromptFile>,
+    /// The Account's Machines, to pick where Runs happen. Empty until read,
+    /// and while this Machine isn't signed in to an Account.
+    machines: Vec<AccountMachine>,
     /// Keeps the form in step with what the daemon says about the
     /// Automation, and its tabs' dots with the Connectors.
     _following: [Subscription; 2],
@@ -119,7 +123,7 @@ impl AutomationModel {
             |automation| Target::Scope(ConnectorScope::Automation { automation }),
         );
         let connectors = cx.new(|cx| ConnectorsModel::new(app.clone(), target, cx));
-        Self {
+        let this = Self {
             _following: [
                 cx.observe(&app, |this, _, cx| this.follow_daemon(cx)),
                 cx.observe(&connectors, |this, connectors, cx| {
@@ -142,7 +146,65 @@ impl AutomationModel {
             connectors,
             connector_choices: false,
             prompt_file: None,
-        }
+            machines: Vec::new(),
+        };
+        this.read_machines(cx);
+        this
+    }
+
+    /// Reads which Machines the Account has, for the switches that pick
+    /// where Runs happen. A Machine that isn't signed in has none to pick
+    /// from, so the switches stay hidden; so do they when the read fails, and
+    /// the Automation keeps the Machines it has.
+    fn read_machines(&self, cx: &mut Context<'_, Self>) {
+        let app = self.app.read(cx);
+        let Some(client) = app.client().cloned() else {
+            return;
+        };
+        let read = app.io().run(async move { client.account().await });
+        cx.spawn(async move |this, cx| {
+            let status = match read.await {
+                Some(Ok(status)) => status,
+                Some(Err(error)) => {
+                    tracing::warn!(%error, "couldn't read the Account's Machines for an Automation");
+                    return;
+                }
+                None => return,
+            };
+            let AccountStatus::SignedIn(account) = status else {
+                return;
+            };
+            let _gone = this.update(cx, |this, cx| {
+                this.machines = account.machines;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The Account's Machines, as last read.
+    pub(crate) fn account_machines(&self) -> &[AccountMachine] {
+        &self.machines
+    }
+
+    /// Runs the Automation on every Machine or, switched off, on this one
+    /// alone.
+    pub(crate) fn switch_every_machine(&mut self, on: bool, cx: &mut Context<'_, Self>) {
+        let this = this_machine(&self.machines);
+        self.edit(|draft| draft.set_every_machine(on, this), cx);
+    }
+
+    /// Switches `machine` on or off among the Machines that run it. A form
+    /// left with none says so at once.
+    pub(crate) fn switch_machine(
+        &mut self,
+        machine: MachineId,
+        on: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let this = this_machine(&self.machines);
+        self.edit(|draft| draft.set_machine(machine, on, this), cx);
+        self.leave(Field::Machines, cx);
     }
 
     /// Takes in a change to the Automation the daemon reported, such as a

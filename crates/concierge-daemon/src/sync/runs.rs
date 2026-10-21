@@ -1,7 +1,8 @@
-//! "Run now" on a Machine that isn't an Automation's Home machine, and the
-//! Home machine starting the Run (ADR 0078).
+//! "Run now" on a Machine that isn't one of an Automation's Run machines,
+//! and a Run machine starting the Run (ADR 0078, 0092).
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use concierge_core::{Automation, RunCause};
 use concierge_protocol::{Failure, FailureKind};
@@ -12,41 +13,64 @@ use super::hub::Delivery;
 use crate::account::explain;
 use crate::registry::{Registry, Shared};
 
-/// Asks the Home machine of `automation` to start a Run, through the Sync
-/// server. Returns the name of the Home machine.
+/// How long a run request waits for this Machine's log to catch up with the
+/// server: on the asking Machine, so the Automation as saved there reaches
+/// the server before the request; on a Run machine that can't place the
+/// request, so an edit that made it one comes down first. Past it, the
+/// request goes on without.
+const CATCH_UP_PATIENCE: Duration = Duration::from_secs(10);
+
+/// Asks each Run machine of `automation` to start a Run, through the Sync
+/// server. Returns the names of the Machines the server took a request
+/// for; one it refused, such as a Machine signed out since, is left out.
 ///
 /// # Errors
 ///
 /// [`FailureKind::SyncServer`] when this Machine isn't signed in to an
-/// Account or the server can't be reached or refuses, saying which.
-pub(crate) async fn request(shared: &Shared, automation: &Automation) -> Result<String, Failure> {
-    let home = super::machine_name(shared, automation.home_machine());
+/// Account, or the server took no request, saying why.
+pub(crate) async fn request(
+    shared: &Shared,
+    automation: &Automation,
+) -> Result<Vec<String>, Failure> {
     let Some(session) = super::session(shared).await else {
         return Err(Failure::new(
             FailureKind::SyncServer,
             format!(
-                "“{}” runs on {home}, not on this Machine. Sign in to the Account to ask {home} \
-                 to run it.",
+                "“{}” doesn't run on this Machine. Sign in to the Account to ask the Machines it \
+                 runs on to run it.",
                 automation.name()
             ),
         ));
     };
-    let request = RunRequest {
-        automation: automation.id(),
-        home: automation.home_machine(),
-    };
-    session
-        .client
-        .request_run(&session.token, &request)
-        .await
-        .map_err(|error| {
-            Failure::new(
-                FailureKind::SyncServer,
-                explain(&error, session.client.address()),
-            )
-        })?;
-    tracing::info!(automation = %automation.id(), %home, "asked the Home machine to run an Automation");
-    Ok(home)
+    // An Automation saved here a moment ago has to reach the server before
+    // the Run machines hear of the request, or they couldn't place it.
+    shared.sync.catch_up(CATCH_UP_PATIENCE).await;
+    let mut asked = Vec::new();
+    let mut refused = None;
+    for &machine in automation.machines().chosen().unwrap_or_default() {
+        let name = super::machine_name(shared, machine);
+        let request = RunRequest {
+            automation: automation.id(),
+            home: machine,
+        };
+        match session.client.request_run(&session.token, &request).await {
+            Ok(_) => {
+                tracing::info!(automation = %automation.id(), machine = %name, "asked a Run machine to run an Automation");
+                asked.push(name);
+            }
+            Err(error) => {
+                tracing::warn!(automation = %automation.id(), machine = %name, %error, "couldn't ask a Run machine to run an Automation");
+                refused.get_or_insert(error);
+            }
+        }
+    }
+    match refused {
+        Some(error) if asked.is_empty() => Err(Failure::new(
+            FailureKind::SyncServer,
+            explain(&error, session.client.address()),
+        )),
+        _ => Ok(asked),
+    }
 }
 
 /// Starts a Run for each run request the server holds for this Machine.
@@ -95,13 +119,21 @@ pub(super) async fn start_requested(
 }
 
 /// Starts the Run `request` asks for. Returns whether the request is settled:
-/// the Run started, or the request can never start one.
+/// the Run started, or the request can never start one. A request for an
+/// Automation this Machine doesn't have, or doesn't run, is tried once more
+/// after the log catches up: the asking Machine may have made it, or picked
+/// this Machine for it, in events that haven't come down yet.
 async fn start(registry: &Arc<Registry>, request: RunRequestInfo) -> bool {
     let asked_by = request.requested_by.name;
-    match registry
-        .start_run(request.automation, RunCause::RunNow, Vec::new())
-        .await
-    {
+    let start = || registry.start_run(request.automation, RunCause::RunNow, Vec::new());
+    let first = start().await;
+    let started = if first.as_ref().is_err_and(is_permanent) {
+        registry.shared.sync.catch_up(CATCH_UP_PATIENCE).await;
+        start().await
+    } else {
+        first
+    };
+    match started {
         Ok(_) => {
             tracing::info!(automation = %request.automation, %asked_by, "started a Run another Machine asked for");
             true

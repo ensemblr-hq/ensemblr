@@ -6,19 +6,14 @@ use chrono::{DateTime, TimeZone, Utc};
 use super::form::{TURNED_OFF, schedule_line};
 use super::{AutomationDraft, TriggerKind, file_name};
 
-/// What the header says about the Machine its Runs happen on, when that
-/// isn't this one (ADR 0078).
-pub(crate) fn home_note(home: &str) -> String {
-    format!("Home: {home}")
-}
-
-/// What "Run now" says it does. From a Machine that isn't the Automation's
-/// Home machine it asks that Machine to start the Run, which the daemon
-/// sends through the Sync server.
-pub(crate) fn run_now_tooltip(dirty: bool, home: Option<&str>) -> String {
-    match (home, dirty) {
-        (Some(home), _) => format!(
-            "Asks {home}, where this Automation runs, to start a Run of the saved Automation"
+/// What "Run now" says it does. From a Machine that isn't one of the
+/// Automation's Run machines it asks `elsewhere`, the Machines that are, to
+/// start the Run, which the daemon sends through the Sync server (ADR 0078,
+/// 0092).
+pub(crate) fn run_now_tooltip(dirty: bool, elsewhere: Option<&str>) -> String {
+    match (elsewhere, dirty) {
+        (Some(machines), _) => format!(
+            "Asks {machines}, where this Automation runs, to start a Run of the saved Automation"
         ),
         (None, true) => {
             "Starts a Run of the saved Automation, without your unsaved changes".to_owned()
@@ -65,7 +60,7 @@ pub(crate) fn trigger_line<Tz: TimeZone>(
 mod tests {
     use chrono::{DateTime, FixedOffset, TimeZone as _, Utc};
 
-    use super::{home_note, run_now_tooltip, trigger_line};
+    use super::{run_now_tooltip, trigger_line};
     use crate::model::automations::{AutomationDraft, TriggerKind};
 
     fn zurich() -> FixedOffset {
@@ -144,11 +139,11 @@ mod tests {
     }
 
     #[test]
-    fn an_automation_on_another_machine_says_where_its_runs_happen_and_run_now_asks_it() {
-        assert_eq!(home_note("desktop"), "Home: desktop");
+    fn run_now_on_a_machine_that_isnt_a_run_machine_asks_the_ones_that_are() {
         assert_eq!(
-            run_now_tooltip(false, Some("desktop")),
-            "Asks desktop, where this Automation runs, to start a Run of the saved Automation"
+            run_now_tooltip(false, Some("desktop and laptop")),
+            "Asks desktop and laptop, where this Automation runs, to start a Run of the saved \
+             Automation"
         );
         assert_eq!(
             run_now_tooltip(true, None),

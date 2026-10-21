@@ -157,15 +157,16 @@ fn automation(n: u8, name: &str, trigger: TriggerSpec) -> AutomationInfo {
             grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,
             trigger,
+            machines: None,
         },
-        home_machine: MACHINE.parse::<MachineId>().unwrap(),
+        machine_names: Vec::new(),
+        runs_here: true,
         enabled: true,
         armed: true,
         problem: None,
         next_run: None,
         last_run: None,
         webhook: None,
-        home: None,
     }
 }
 

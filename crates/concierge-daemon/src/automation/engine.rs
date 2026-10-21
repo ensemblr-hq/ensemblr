@@ -1,7 +1,7 @@
 //! The trigger engine: one actor that owns every Trigger source and starts
 //! a Run when one fires (ADR 0021).
 //!
-//! It reads every Automation whose Home machine is this one, and again each
+//! It reads every Automation that runs on this Machine, and again each
 //! time one is saved or deleted. Then it waits on all of its sources at
 //! once: the wall clock for schedules, inotify for watched Folders, the
 //! webhook server, logind for wake, and the daemon's shutdown. Login is

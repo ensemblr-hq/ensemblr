@@ -260,8 +260,9 @@ pub enum Request {
     /// them, then the rest by name. Answered with
     /// [`Response::Automations`](crate::Response::Automations).
     ListAutomations,
-    /// Makes an Automation, with its Home machine this Machine and, for a
-    /// webhook Trigger, a secret of the daemon's making. Answered with
+    /// Makes an Automation, running on this Machine unless the spec says
+    /// otherwise and, for a webhook Trigger, with a secret of the daemon's
+    /// making. Answered with
     /// [`Response::Automation`](crate::Response::Automation).
     CreateAutomation {
         /// What the user chose.

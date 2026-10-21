@@ -4,8 +4,8 @@ use std::fmt;
 use std::path::PathBuf;
 
 use concierge_core::{
-    Automation, AutomationId, MachineId, ProjectId, Run, RunCause, RunId, RunOutcome, Schedule,
-    Slug, TaskDefinition, TaskId, Trigger, TriggerKind, WebhookSecret,
+    Automation, AutomationId, MachineId, ProjectId, Run, RunCause, RunId, RunMachines, RunOutcome,
+    Schedule, Slug, TaskDefinition, TaskId, Trigger, TriggerKind, WebhookSecret,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -59,7 +59,14 @@ pub struct StoredAutomation {
     access: StoredAccess,
     approval_mode: StoredApprovalMode,
     trigger: StoredTrigger,
+    /// The first Run machine, or the nil id for every Machine. Still
+    /// written so a Concierge from before Run machines reads the event, and
+    /// runs the Automation there alone (ADR 0092).
     home_machine: Uuid,
+    /// Absent in an Automation saved before it had Run machines, which runs
+    /// on `home_machine` alone.
+    #[serde(default)]
+    machines: Option<StoredRunMachines>,
     /// Absent in an Automation saved before it could be turned off.
     #[serde(default = "turned_on")]
     enabled: bool,
@@ -73,6 +80,20 @@ impl StoredAutomation {
     pub fn name(&self) -> &str {
         &self.name
     }
+}
+
+/// Where an Automation's Runs happen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum StoredRunMachines {
+    Every,
+    Only {
+        machines: Vec<Uuid>,
+    },
+    /// A choice a newer Concierge wrote. The Automation runs on its
+    /// `home_machine`, as that Concierge meant older ones to.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,7 +236,12 @@ impl StoredAutomation {
             access: StoredAccess::from_access(definition.access()),
             approval_mode: StoredApprovalMode::from_mode(definition.approval_mode()),
             trigger: StoredTrigger::from_trigger(automation.trigger()),
-            home_machine: automation.home_machine().uuid(),
+            home_machine: automation
+                .machines()
+                .chosen()
+                .and_then(<[MachineId]>::first)
+                .map_or(Uuid::nil(), |machine| machine.uuid()),
+            machines: Some(StoredRunMachines::from_machines(automation.machines())),
             enabled: automation.enabled(),
         }
     }
@@ -239,13 +265,39 @@ impl StoredAutomation {
             to_name(&self.name)?,
             definition,
             self.trigger.to_trigger()?,
-            MachineId::from_uuid(self.home_machine),
+            self.run_machines()?,
         )
         .with_enabled(self.enabled);
         Ok(match &self.slug {
             Some(slug) => automation.with_slug(Slug::new(slug.as_str()).map_err(corrupt)?),
             None => automation,
         })
+    }
+}
+
+impl StoredAutomation {
+    fn run_machines(&self) -> Result<RunMachines, Corrupt> {
+        Ok(match &self.machines {
+            None | Some(StoredRunMachines::Unknown) => {
+                RunMachines::one(MachineId::from_uuid(self.home_machine))
+            }
+            Some(StoredRunMachines::Every) => RunMachines::EVERY,
+            Some(StoredRunMachines::Only { machines }) => {
+                RunMachines::only(machines.iter().copied().map(MachineId::from_uuid))
+                    .map_err(corrupt)?
+            }
+        })
+    }
+}
+
+impl StoredRunMachines {
+    fn from_machines(machines: &RunMachines) -> Self {
+        match machines.chosen() {
+            None => Self::Every,
+            Some(chosen) => Self::Only {
+                machines: chosen.iter().map(|machine| machine.uuid()).collect(),
+            },
+        }
     }
 }
 

@@ -18,7 +18,7 @@ use std::os::unix::ffi::OsStrExt;
 use common::{name, store, task, task_id};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, Folder, MachineId, Run, RunCause,
-    RunId, RunOutcome, TaskDefinition, Trigger, TriggerKind, WebhookSecret,
+    RunId, RunMachines, RunOutcome, TaskDefinition, Trigger, TriggerKind, WebhookSecret,
 };
 use concierge_event::{AutomationEvent, Clock, Event, TaskEvent};
 use concierge_store::{Store, StoreError};
@@ -38,7 +38,7 @@ fn automation(n: u128, home: MachineId, trigger: Trigger) -> Automation {
         name("Inbox digest"),
         definition,
         trigger,
-        home,
+        RunMachines::one(home),
     )
 }
 
