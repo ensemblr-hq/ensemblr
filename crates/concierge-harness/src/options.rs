@@ -44,6 +44,38 @@ pub struct ModelOption {
 const EFFORT_LEVELS_KEY: &str = "supportedEffortLevels";
 /// Where Claude Code says whether a model takes an effort level at all.
 const SUPPORTS_EFFORT_KEY: &str = "supportsEffort";
+/// Where Claude Code says which model an alias stands for.
+const RESOLVED_MODEL_KEY: &str = "resolvedModel";
+/// Where Codex marks the model a thread that names none starts on.
+const IS_DEFAULT_KEY: &str = "isDefault";
+/// The value Claude Code lists for its own pick.
+const DEFAULT_VALUE: &str = "default";
+
+/// The value of the model a session that names none runs on: the one
+/// marked `isDefault`, else the first other model that stands for the same
+/// model as Claude Code's `default`. `None` when the list says neither.
+#[must_use]
+pub fn default_model(models: &[ModelOption]) -> Option<&str> {
+    if let Some(marked) = models
+        .iter()
+        .find(|model| model.extra.get(IS_DEFAULT_KEY) == Some(&Value::Bool(true)))
+    {
+        return Some(&marked.value);
+    }
+    let target = models
+        .iter()
+        .find(|model| model.value == DEFAULT_VALUE)
+        .and_then(resolved_model)?;
+    models
+        .iter()
+        .find(|model| model.value != DEFAULT_VALUE && resolved_model(model) == Some(target))
+        .map(|model| model.value.as_str())
+}
+
+/// The model `model` stands for, when Claude Code says.
+fn resolved_model(model: &ModelOption) -> Option<&str> {
+    model.extra.get(RESOLVED_MODEL_KEY).and_then(Value::as_str)
+}
 
 impl ModelOption {
     /// The thinking levels the model offers, the quickest first: none when
@@ -93,4 +125,54 @@ pub struct SlashCommand {
 /// A text field that may be `null`, which reads as empty.
 fn text<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     Option::<String>::deserialize(deserializer).map(Option::unwrap_or_default)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{ModelOption, default_model};
+
+    fn listed(value: &str, extra: &serde_json::Value) -> ModelOption {
+        ModelOption {
+            value: value.to_owned(),
+            display_name: String::new(),
+            description: String::new(),
+            extra: extra.as_object().cloned().unwrap_or_default(),
+        }
+    }
+
+    #[test]
+    fn claude_codes_default_is_the_model_it_resolves_to() {
+        let models = [
+            listed("default", &json!({"resolvedModel": "claude-opus-5-5"})),
+            listed("fable", &json!({"resolvedModel": "claude-fable-5-1"})),
+            listed("opus", &json!({"resolvedModel": "claude-opus-5-5"})),
+        ];
+        assert_eq!(default_model(&models), Some("opus"));
+    }
+
+    #[test]
+    fn a_model_marked_as_the_default_is_the_default() {
+        let models = [
+            listed("gpt-6-luna", &json!({"isDefault": false})),
+            listed("gpt-6.1-sol", &json!({"isDefault": true})),
+        ];
+        assert_eq!(default_model(&models), Some("gpt-6.1-sol"));
+    }
+
+    #[test]
+    fn no_default_when_the_list_doesnt_say() {
+        let unresolved = [
+            listed("default", &json!({})),
+            listed("opus", &json!({"resolvedModel": "claude-opus-5-5"})),
+        ];
+        assert_eq!(default_model(&unresolved), None);
+        let unlisted = [
+            listed("default", &json!({"resolvedModel": "claude-opus-4-1"})),
+            listed("opus", &json!({"resolvedModel": "claude-opus-5-5"})),
+        ];
+        assert_eq!(default_model(&unlisted), None);
+        assert_eq!(default_model(&[]), None);
+    }
 }

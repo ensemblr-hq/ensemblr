@@ -268,6 +268,7 @@ mod tests {
             display_name: display_name.to_owned(),
             description: String::new(),
             thinking_levels: None,
+            is_default: false,
         }
     }
 

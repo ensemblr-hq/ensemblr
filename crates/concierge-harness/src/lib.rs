@@ -65,7 +65,7 @@ pub use locate::{Located, find_quickly, locate_program};
 pub use mcp::{
     McpServerConfig, McpServerState, McpServerStatus, McpTool, mcp_servers, mcp_tool_prefix,
 };
-pub use options::{ModelOption, SessionOptions, SlashCommand};
+pub use options::{ModelOption, SessionOptions, SlashCommand, default_model};
 pub use permission::{PermissionDecision, PermissionRequest, PermissionRequestId};
 pub use probe::{LoginStatus, ask, check_version, probe};
 pub use process::{HarnessProcess, Lines};

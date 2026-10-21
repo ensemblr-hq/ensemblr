@@ -28,6 +28,7 @@ fn opus() -> ModelOption {
             ThinkingLevel::High,
             ThinkingLevel::Max,
         ]),
+        is_default: false,
     }
 }
 

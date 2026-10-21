@@ -170,6 +170,7 @@ mod tests {
             display_name: String::new(),
             description: String::new(),
             thinking_levels: None,
+            is_default: false,
         }
     }
 

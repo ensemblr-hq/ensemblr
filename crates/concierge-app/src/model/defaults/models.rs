@@ -266,6 +266,7 @@ mod tests {
             display_name: display_name.to_owned(),
             description: description.to_owned(),
             thinking_levels: None,
+            is_default: false,
         })
         .collect()
     }

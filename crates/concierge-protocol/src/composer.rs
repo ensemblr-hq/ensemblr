@@ -40,6 +40,12 @@ pub struct ModelOption {
     /// when Claude Code didn't say.
     #[serde(default, with = "crate::wire::optional_thinking_levels")]
     pub thinking_levels: Option<Vec<ThinkingLevel>>,
+    /// Whether a Task that names no model runs on this one: the model
+    /// Claude Code's `default` stands for, or the one Codex marks as its
+    /// default. Never `default` itself, and false on every model when the
+    /// Harness didn't say.
+    #[serde(default)]
+    pub is_default: bool,
 }
 
 /// A slash command or skill the user can run by typing `/` and its name.
@@ -123,6 +129,7 @@ mod tests {
                 display_name: "Opus 5.5".to_owned(),
                 description: "For complex work".to_owned(),
                 thinking_levels: Some(vec![ThinkingLevel::High, ThinkingLevel::Max]),
+                is_default: true,
             }],
             commands: vec![CommandOption {
                 name: "compact".to_owned(),
@@ -171,6 +178,15 @@ mod tests {
         );
         assert_eq!(none.thinking_levels, Some(Vec::new()));
         assert_eq!(older.thinking_levels, None);
+    }
+
+    #[test]
+    fn a_model_says_whether_it_is_the_default_and_older_ones_read_as_not() {
+        let written = round_trip(&options());
+        let older: ModelOption = serde_json::from_value(json!({"value": "opus"})).unwrap();
+
+        assert_eq!(written["models"][0]["is_default"], true);
+        assert!(!older.is_default);
     }
 
     #[test]
