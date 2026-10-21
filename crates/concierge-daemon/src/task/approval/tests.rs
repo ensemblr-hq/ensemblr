@@ -277,6 +277,19 @@ fn an_mcp_tool_named_for_deleting_is_a_permanent_delete() {
 }
 
 #[test]
+fn an_mcp_call_codex_couldnt_name_counts_as_a_permanent_delete() {
+    assert_eq!(
+        kind_of("mcp__drive__unknown_tool"),
+        ActionKind::PermanentDelete
+    );
+    // Only Codex's name for it, not a tool that merely mentions it.
+    assert_eq!(
+        kind_of("mcp__drive__unknown_tool_list"),
+        ActionKind::OutboundAction
+    );
+}
+
+#[test]
 fn an_allowed_mcp_tool_is_an_outbound_action() {
     let task = Task::new();
     let scratch = task.scratch();

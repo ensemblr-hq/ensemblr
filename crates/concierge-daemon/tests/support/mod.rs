@@ -223,6 +223,7 @@ fn write_fake_codex(directory: &Path) {
         ("FAKE_CODEX_STDIN", path("codex-stdin")),
         ("FAKE_CODEX_THREADS", path("codex-threads")),
         ("FAKE_CODEX_LOGGED_OUT", path("codex-logged-out")),
+        ("FAKE_CODEX_DIES", path("codex-dies")),
         ("HOME", path("home")),
     ] {
         writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();

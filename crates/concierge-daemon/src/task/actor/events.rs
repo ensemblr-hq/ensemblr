@@ -93,6 +93,8 @@ impl Actor {
             if message.parent_tool_use_id.is_none() {
                 self.turn.replayed(&text_of(&message));
                 self.turn.started = true;
+                // Taken, so the next start resumes the session.
+                self.resume = true;
                 self.settle_status();
             }
             return;

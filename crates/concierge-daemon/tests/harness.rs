@@ -282,6 +282,28 @@ async fn a_codex_task_that_codex_isnt_signed_in_for_says_how_to_sign_in() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_codex_that_dies_before_taking_the_first_message_leaves_the_task_a_new_thread() {
+    let harness = with_codex();
+    let client = harness.client().await;
+    let task = codex_task(&client).await;
+    // The first Codex starts a thread, then dies before it takes the
+    // message, so it never keeps that thread.
+    std::fs::write(harness.directory.path().join("codex-dies"), "").unwrap();
+
+    let outcome = turn(&client, task.id, "hello").await;
+
+    // The message goes to a new thread rather than failing on a resume of
+    // the one Codex never kept.
+    assert!(
+        !harness.directory.path().join("codex-dies").exists(),
+        "the first Codex didn't die"
+    );
+    assert_eq!(outcome, TurnOutcome::Completed);
+    assert_eq!(harness.codex_threads().len(), 1);
+    assert_eq!(replies(&client, task.id).await, ["hi"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_codex_task_whose_thread_cant_be_resumed_fails_instead_of_starting_another() {
     let mut harness = with_codex();
     let client = harness.client().await;

@@ -228,7 +228,13 @@ impl Actor {
         }
         match session.send_user_message(text).await {
             Ok(()) => {
-                self.resume = true;
+                // Codex keeps a thread only once it takes a message, which
+                // its replay says (`Actor::on_user`); a thread it never
+                // kept can't be resumed, and a Codex Task never falls back
+                // to a new one.
+                if self.task.harness() == Harness::ClaudeCode {
+                    self.resume = true;
+                }
                 self.ask_for_title();
             }
             // The process is gone; its exit arrives as the end of its

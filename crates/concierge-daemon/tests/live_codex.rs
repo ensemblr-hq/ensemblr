@@ -237,11 +237,9 @@ async fn a_codex_task_at_full_access_answers_and_resumes_its_thread_after_a_rest
     assert_eq!(stored_session(&live.data(), task), thread);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_sandboxed_codex_task_answers() {
-    let Some(codex) = codex().await else {
-        return;
-    };
+/// The sandbox this machine runs Tasks below Full access in, or `None`,
+/// with the reason printed, when it has none.
+async fn sandbox() -> Option<Sandbox> {
     let init = env::current_exe()
         .unwrap()
         .parent()
@@ -250,15 +248,25 @@ async fn a_sandboxed_codex_task_answers() {
         .filter(|init| init.is_file());
     let Some(init) = init else {
         eprintln!("skipping: build concierge-sandbox-init first");
-        return;
+        return None;
     };
     let path = env::var_os("PATH").unwrap_or_default();
-    let sandbox = match Sandbox::probe(candidates(&[path.as_os_str()]), init).await {
-        Ok(sandbox) => sandbox,
+    match Sandbox::probe(candidates(&[path.as_os_str()]), init).await {
+        Ok(sandbox) => Some(sandbox),
         Err(unavailable) => {
             eprintln!("skipping: {unavailable}");
-            return;
+            None
         }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandboxed_codex_task_answers() {
+    let Some(codex) = codex().await else {
+        return;
+    };
+    let Some(sandbox) = sandbox().await else {
+        return;
     };
     let mut live = Live::start(codex, Some(sandbox));
     let client = live.client().await;
@@ -273,4 +281,39 @@ async fn a_sandboxed_codex_task_answers() {
         said.first().is_some_and(|reply| reply.contains("hi")),
         "{said:?}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_thread_started_at_full_access_goes_on_in_the_sandbox() {
+    let Some(codex) = codex().await else {
+        return;
+    };
+    let Some(sandbox) = sandbox().await else {
+        return;
+    };
+    let mut live = Live::start(codex.clone(), Some(sandbox));
+    let client = live.client().await;
+    let task = codex_task(&client, AccessLevel::FullAccess).await;
+
+    let first = turn(&client, task, "Reply with the single word: hi").await;
+    // Sandboxed, Codex keeps the Task's databases in a directory of its
+    // own, which has never heard of the thread: it has to find the rollout.
+    client
+        .set_access_level(task, AccessLevel::Sandboxed)
+        .await
+        .unwrap();
+    let second = turn(&client, task, "Reply with the single word: again").await;
+    let said = replies(&client, task).await;
+    live.stop().await;
+    let thread = stored_session(&live.data(), task);
+
+    assert_eq!(first, TurnOutcome::Completed);
+    // A Codex Task never falls back to a new thread, so a completed turn
+    // is one that resumed it.
+    assert_eq!(second, TurnOutcome::Completed, "{said:?}");
+    assert!(
+        said.first().is_some_and(|reply| reply.contains("again")),
+        "{said:?}"
+    );
+    assert!(has_rollout(&codex, &thread), "no rollout for {thread}");
 }

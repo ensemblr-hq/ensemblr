@@ -13,7 +13,10 @@
 #                  file that lists every thread it made
 #   thread/resume  the thread asked for if FAKE_CODEX_THREADS lists it;
 #                  an error, like Codex's for a missing rollout, if not
-#   turn/start     the turn, then its notifications and its end
+#   turn/start     the turn, then its notifications and its end; but while
+#                  the file FAKE_CODEX_DIES names exists, it removes that
+#                  file, forgets the thread, as Codex does a thread it
+#                  never wrote down, and exits before taking the message
 #   anything else  an empty result
 #
 # The daemon writes requests as `{"id":N,"method":"...",...}`, keys in
@@ -77,6 +80,12 @@ while IFS= read -r line; do
 		fi
 		;;
 	turn/start)
+		if [ -n "$FAKE_CODEX_DIES" ] && [ -e "$FAKE_CODEX_DIES" ]; then
+			rm -f "$FAKE_CODEX_DIES"
+			grep -vx "$thread" "$threads" >"$threads.kept" || true
+			mv "$threads.kept" "$threads"
+			exit 1
+		fi
 		turns=$((turns + 1))
 		turn="turn-$turns"
 		answer "$id" "{\"turn\":{\"id\":\"$turn\",\"status\":\"inProgress\"}}"

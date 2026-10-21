@@ -143,7 +143,9 @@ pub(crate) fn action(tool: &str, kind: ActionKind, level: AccessLevel) -> Action
 /// Claude Code's own tools are sorted by what they do. Anything else, an
 /// MCP tool or a tool this list doesn't know yet, counts as an outbound
 /// action, so Ask mode asks about it. An MCP tool named for deleting counts
-/// as a permanent delete; a false alarm only costs a question.
+/// as a permanent delete; a false alarm only costs a question. So does an
+/// MCP call Codex asked about without saying which tool it is
+/// ([`UNKNOWN_MCP_TOOL`]): it could be any of its server's.
 fn kind_of(tool: &str) -> ActionKind {
     match tool {
         // Reading files and the web, planning and delegating change nothing
@@ -153,10 +155,18 @@ fn kind_of(tool: &str) -> ActionKind {
         | "TodoWrite" | "Task" | "Agent" | "ExitPlanMode" => ActionKind::Read,
         "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => ActionKind::Write,
         "Bash" | "BashOutput" | "KillBash" | "KillShell" => ActionKind::ShellCommand,
-        mcp if mcp.starts_with("mcp__") && sounds_deleting(mcp) => ActionKind::PermanentDelete,
+        mcp if mcp.starts_with("mcp__")
+            && (sounds_deleting(mcp) || mcp.ends_with(UNKNOWN_MCP_TOOL)) =>
+        {
+            ActionKind::PermanentDelete
+        }
         _ => ActionKind::OutboundAction,
     }
 }
+
+/// How `concierge-codex` ends the name of an MCP call it can't tie to one
+/// tool: `mcp__<server>__unknown_tool`.
+const UNKNOWN_MCP_TOOL: &str = "__unknown_tool";
 
 /// Whether a tool's name has a deleting word in it, as a whole word:
 /// `drop_table` and `deleteFile` do, `dropbox` and `dropdown` don't.

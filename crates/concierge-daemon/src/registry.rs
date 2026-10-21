@@ -11,7 +11,7 @@ use concierge_codex::CodexBackend;
 use concierge_core::{
     AccessLevel, ApprovalMode, Grant, Harness, MachineId, ProjectId, RunId, SessionId, Task, TaskId,
 };
-use concierge_event::{Event, Hlc, Recorded, TaskEvent};
+use concierge_event::{Author, Event, Hlc, Recorded, TaskActivity, TaskEvent};
 use concierge_protocol::{
     EntryId, Failure, FailureKind, GrantStatus, OutputInfo, RequestId, TaskInfo, TaskStatus, Update,
 };
@@ -770,7 +770,7 @@ pub(crate) fn load(reader: &Reader, task: TaskId) -> Result<Option<Initial>, Sto
         last_entry,
         last_at,
         resume,
-    } = history_facts(reader, task)?;
+    } = history_facts(reader, task, summary.task.harness())?;
     Ok(Some(Initial {
         title: summary.title.as_ref().map(ToString::to_string),
         archived: summary.archived,
@@ -820,13 +820,17 @@ struct HistoryFacts {
     last_entry: Option<EntryId>,
     /// The reading of the history's clock at its newest event.
     last_at: Hlc,
-    /// Whether Claude ever worked on the Task, which means its Claude Code
+    /// Whether the Task's harness ever worked on it, which means its
     /// session exists to resume.
     resume: bool,
 }
 
 /// What `task`'s actor starts with from its history.
-fn history_facts(reader: &Reader, task: TaskId) -> Result<HistoryFacts, StoreError> {
+fn history_facts(
+    reader: &Reader,
+    task: TaskId,
+    harness: Harness,
+) -> Result<HistoryFacts, StoreError> {
     let mut facts = HistoryFacts {
         last_entry: None,
         last_at: Hlc::ZERO,
@@ -840,7 +844,7 @@ fn history_facts(reader: &Reader, task: TaskId) -> Result<HistoryFacts, StoreErr
             if facts.last_entry.is_none() {
                 facts.last_entry = record::shown_id(recorded);
             }
-            if matches!(recorded.event, Event::Activity(_)) {
+            if counts_as_work(&recorded.event, harness) {
                 // The newest entry comes no later than the newest activity.
                 facts.resume = true;
                 return Ok(facts);
@@ -850,6 +854,21 @@ fn history_facts(reader: &Reader, task: TaskId) -> Result<HistoryFacts, StoreErr
             Some(older) => before = Some(older),
             None => return Ok(facts),
         }
+    }
+}
+
+/// Whether `event` says the Task's harness worked on it, so that its session
+/// exists to resume. Claude Code keeps its session from the first message
+/// written to it. Codex keeps a thread only once it takes a message, which
+/// the user's message alone doesn't show (ADR 0087).
+fn counts_as_work(event: &Event, harness: Harness) -> bool {
+    match event {
+        Event::Activity(TaskActivity::Message {
+            author: Author::User,
+            ..
+        }) => harness == Harness::ClaudeCode,
+        Event::Activity(_) => true,
+        _ => false,
     }
 }
 
