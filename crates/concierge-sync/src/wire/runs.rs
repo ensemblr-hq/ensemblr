@@ -11,7 +11,7 @@ use super::MachineRef;
 
 /// Run requests: `POST` a [`RunRequest`], answered with [`RunRequested`];
 /// `GET` answers [`RunRequests`], the ones waiting for the asking Machine as
-/// Home machine; `DELETE` on `/v1/runs/{id}` acknowledges one, answered
+/// a Run machine; `DELETE` on `/v1/runs/{id}` acknowledges one, answered
 /// `204 No Content`.
 pub const RUNS_PATH: &str = "/v1/runs";
 
@@ -54,13 +54,15 @@ impl FromStr for RunRequestId {
     }
 }
 
-/// Asks an Automation's Home machine to start a Run now.
+/// Asks one of an Automation's Run machines to start a Run now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunRequest {
     /// The Automation.
     #[serde(with = "super::id")]
     pub automation: AutomationId,
-    /// Its Home machine.
+    /// The Run machine asked. The field keeps the name it had when an
+    /// Automation had one Home machine, so servers and daemons of either
+    /// age read it.
     #[serde(with = "super::id")]
     pub home: MachineId,
 }
@@ -80,10 +82,10 @@ pub struct RunRequests {
     pub requests: Vec<RunRequestInfo>,
 }
 
-/// A request to start a Run, as its Home machine reads it.
+/// A request to start a Run, as the Run machine asked reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunRequestInfo {
-    /// The request's id, which the Home machine acknowledges.
+    /// The request's id, which the Run machine acknowledges.
     #[serde(with = "super::id")]
     pub id: RunRequestId,
     /// The Automation to run.

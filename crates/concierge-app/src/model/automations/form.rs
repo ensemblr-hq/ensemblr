@@ -16,6 +16,7 @@ pub(crate) enum Field {
     Prompt,
     Schedule,
     WatchedFolder,
+    Machines,
 }
 
 impl Field {
@@ -26,6 +27,7 @@ impl Field {
             Self::Prompt => "Prompt",
             Self::Schedule => "Schedule",
             Self::WatchedFolder => "Watched Folder",
+            Self::Machines => "Machines",
         }
     }
 }

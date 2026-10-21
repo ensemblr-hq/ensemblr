@@ -55,6 +55,7 @@ fn spec(name: &str, trigger: TriggerSpec) -> AutomationSpec {
         grants: Vec::new(),
         approval_mode: ApprovalMode::Auto,
         trigger,
+        machines: None,
     }
 }
 
@@ -125,7 +126,8 @@ async fn an_automation_survives_editing_and_a_daemon_restart_until_it_is_deleted
     assert_eq!(listed[0].id, made.id);
     assert_eq!(listed[0].spec.prompt, "Sort and total the receipts");
     assert_eq!(listed[0].spec.name, "Receipts");
-    assert_eq!(listed[0].home_machine, made.home_machine);
+    assert_eq!(listed[0].spec.machines, made.spec.machines);
+    assert!(listed[0].runs_here);
     assert!(listed[0].next_run.is_some());
     client.delete_automation(made.id).await.unwrap();
     assert_eq!(client.list_automations().await.unwrap(), []);

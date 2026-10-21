@@ -31,7 +31,7 @@
 //! | Slug | [`Slug`], picked by [`Slug::for_name`] |
 //! | Trigger | [`Trigger`]; a schedule is [`Schedule`], read by [`Schedule::parse`] |
 //! | Run | [`Run`], identified by [`RunId`] |
-//! | Home machine | [`Automation::home_machine`], [`Automation::runs_on`] |
+//! | Run machines | [`RunMachines`], [`Automation::machines`], [`Automation::runs_on`] |
 //! | Machine | [`Machine`], identified by [`MachineId`] |
 //! | Account | known by an [`EmailAddress`], identified by [`AccountId`], proven with a [`SignInCode`] |
 //! | A Task's model | [`Model`], [`Task::model`] |
@@ -66,9 +66,9 @@ pub use access::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
 pub use account::{EmailAddress, InvalidEmailAddress, InvalidSignInCode, SignInCode};
 pub use approval::{Action, ActionKind, ApprovalMode, AskReason, Decision, Reach};
 pub use automation::{
-    Automation, BlankPrompt, InvalidWebhookSecret, NEW_AUTOMATION_ACCESS_LEVEL, NotHomeMachine,
-    Run, RunCause, RunIds, RunOutcome, Schedule, TaskDefinition, Trigger, TriggerKind,
-    WebhookSecret,
+    Automation, BlankPrompt, InvalidWebhookSecret, NEW_AUTOMATION_ACCESS_LEVEL, NoRunMachines,
+    NotARunMachine, Run, RunCause, RunIds, RunMachines, RunOutcome, Schedule, TaskDefinition,
+    Trigger, TriggerKind, WebhookSecret,
 };
 pub use connector::{
     ConnectorAddress, ConnectorChange, ConnectorChoices, ConnectorKind, ConnectorName,

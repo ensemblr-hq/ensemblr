@@ -1,4 +1,4 @@
-//! Run requests waiting for their Home machine (ADR 0078).
+//! Run requests waiting for the Run machine they ask (ADR 0078, 0092).
 
 use concierge_core::{AccountId, AutomationId, MachineId};
 use concierge_sync::wire::{MachineRef, RunRequestId, RunRequestInfo};

@@ -2,7 +2,7 @@
 //! sync through one Sync server on loopback (ADR 0073, 0077, 0078): what
 //! one writes reaches the other, each continues the other's Tasks, a
 //! message written while the other runs a turn waits, and "Run now" goes to
-//! the Home machine.
+//! the Automation's Run machines (ADR 0092).
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -21,12 +21,15 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use chrono::TimeDelta;
 use concierge_client::{
-    AccountStatus, AutomationSpec, Client, Entry, EntryKind, HeldMessage, RunCause, SendOutcome,
-    SignedInAccount, TaskEvent, TaskListEvent, TaskStatus, TaskSubscription, TriggerSpec,
-    TurnOutcome, Update,
+    AccountStatus, AutomationInfo, AutomationSpec, Client, Entry, EntryKind, HeldMessage, RunCause,
+    RunMachinesSpec, SendOutcome, SignedInAccount, TaskEvent, TaskListEvent, TaskStatus,
+    TaskSubscription, TriggerSpec, TurnOutcome, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, EmailAddress, MachineId, SignInCode, TaskId};
+use concierge_core::{
+    AccessLevel, ApprovalMode, AutomationId, EmailAddress, MachineId, SignInCode, TaskId,
+};
 use concierge_sync::client::{ServerAddress, SyncClient};
 use concierge_sync::wire::{MachineToken, PullRequest, SignInRequest};
 use support::server::{Network, OffsetClock, Server, open};
@@ -93,6 +96,7 @@ struct Pair {
     ac: Client,
     bc: Client,
     a_id: MachineId,
+    b_id: MachineId,
 }
 
 impl Pair {
@@ -119,7 +123,7 @@ impl Pair {
         let ac = a.client().await;
         let bc = b.client().await;
         let a_id = this(&server.sign_in(&ac, ADA).await);
-        server.sign_in(&bc, ADA).await;
+        let b_id = this(&server.sign_in(&bc, ADA).await);
         Self {
             server,
             a,
@@ -127,6 +131,7 @@ impl Pair {
             ac,
             bc,
             a_id,
+            b_id,
         }
     }
 }
@@ -293,6 +298,7 @@ fn spec(name: &str) -> AutomationSpec {
         grants: Vec::new(),
         approval_mode: ApprovalMode::Auto,
         trigger: TriggerSpec::LoginOrWake,
+        machines: None,
     }
 }
 
@@ -964,29 +970,40 @@ async fn a_stop_while_a_turn_is_prepared_is_answered_at_once_and_drops_the_messa
     assert_eq!(harness.started(), Vec::<u32>::new());
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn run_now_on_a_machine_that_isnt_the_home_machine_starts_the_run_on_the_home_machine() {
-    let pair = Pair::start(&quick(), &quick()).await;
-    let automation = pair.ac.create_automation(spec("Receipts")).await.unwrap();
-    assert_eq!(automation.home, None);
-
-    let on_b = until("the Automation on B", || async {
+/// The Automation `id` as B lists it, once it has come down.
+async fn on_b(pair: &Pair, id: AutomationId) -> AutomationInfo {
+    until("the Automation on B", || async {
         pair.bc
             .list_automations()
             .await
             .unwrap()
             .into_iter()
-            .find(|known| known.id == automation.id)
+            .find(|known| known.id == id)
     })
-    .await;
-    assert_eq!(on_b.home_machine, pair.a_id);
-    assert!(on_b.home.is_some(), "B names the Home machine");
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn run_now_on_a_machine_that_isnt_a_run_machine_starts_the_run_on_the_run_machine() {
+    let pair = Pair::start(&quick(), &quick()).await;
+    let automation = pair.ac.create_automation(spec("Receipts")).await.unwrap();
+    assert!(automation.runs_here);
+    assert_eq!(
+        automation.spec.machines,
+        Some(RunMachinesSpec::Only {
+            machines: vec![pair.a_id]
+        })
+    );
+
+    let on_b = on_b(&pair, automation.id).await;
+    assert!(!on_b.runs_here);
+    assert_eq!(on_b.machine_names.len(), 1, "B names the Run machine");
 
     let answer = pair.bc.run_automation_now(automation.id).await.unwrap();
-    let concierge_client::RunNow::Requested { home } = answer else {
-        panic!("B isn't the Home machine, so it only asks: {answer:?}");
+    let concierge_client::RunNow::Requested { machines } = answer else {
+        panic!("B isn't a Run machine, so it only asks: {answer:?}");
     };
-    assert_eq!(Some(home), on_b.home);
+    assert_eq!(machines, on_b.machine_names);
 
     // A starts the Run, as it would for its own "Run now".
     let run = until("the Run on A", || async {
@@ -1015,25 +1032,18 @@ async fn run_now_on_a_machine_that_isnt_the_home_machine_starts_the_run_on_the_h
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn editing_an_automation_on_another_machine_keeps_its_home_machine() {
+async fn editing_an_automation_on_another_machine_keeps_its_run_machines() {
     let pair = Pair::start(&quick(), &quick()).await;
     let automation = pair.ac.create_automation(spec("Receipts")).await.unwrap();
-    until("the Automation on B", || async {
-        pair.bc
-            .list_automations()
-            .await
-            .unwrap()
-            .into_iter()
-            .find(|known| known.id == automation.id)
-    })
-    .await;
+    on_b(&pair, automation.id).await;
 
     let edited = pair
         .bc
         .update_automation(automation.id, spec("Receipts and invoices"))
         .await
         .unwrap();
-    assert_eq!(edited.home_machine, pair.a_id);
+    assert_eq!(edited.spec.machines, automation.spec.machines);
+    assert!(!edited.runs_here);
 
     let on_a = until("the edit on A", || async {
         pair.ac
@@ -1044,8 +1054,143 @@ async fn editing_an_automation_on_another_machine_keeps_its_home_machine() {
             .find(|known| known.id == automation.id && known.spec.name == "Receipts and invoices")
     })
     .await;
-    assert_eq!(on_a.home_machine, pair.a_id);
-    assert_eq!(on_a.home, None);
+    assert!(on_a.runs_here);
+    assert_eq!(on_a.spec.machines, automation.spec.machines);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_automation_on_every_machine_runs_now_where_it_is_asked() {
+    let pair = Pair::start(&quick(), &quick()).await;
+    let every = AutomationSpec {
+        machines: Some(RunMachinesSpec::Every),
+        ..spec("Tidy up")
+    };
+    let automation = pair.ac.create_automation(every).await.unwrap();
+    assert!(on_b(&pair, automation.id).await.runs_here);
+
+    let answer = pair.bc.run_automation_now(automation.id).await.unwrap();
+
+    assert!(
+        matches!(answer, concierge_client::RunNow::Started(_)),
+        "B is a Run machine, so the Run starts there: {answer:?}"
+    );
+    until("B's claude", || async {
+        (pair.b.started().len() == 1).then_some(())
+    })
+    .await;
+    assert_eq!(pair.a.started(), Vec::<u32>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn run_now_right_after_picking_another_machine_starts_the_run_there() {
+    let pair = Pair::start(&quick(), &quick()).await;
+    let automation = pair.ac.create_automation(spec("Receipts")).await.unwrap();
+    on_b(&pair, automation.id).await;
+    let on_b_only = AutomationSpec {
+        machines: Some(RunMachinesSpec::Only {
+            machines: vec![pair.b_id],
+        }),
+        ..spec("Receipts")
+    };
+
+    // Asked before B could have heard of the edit: B catches up first.
+    let picked = pair
+        .ac
+        .update_automation(automation.id, on_b_only)
+        .await
+        .unwrap();
+    assert!(!picked.runs_here);
+    let answer = pair.ac.run_automation_now(automation.id).await.unwrap();
+
+    assert!(
+        matches!(answer, concierge_client::RunNow::Requested { .. }),
+        "A isn't a Run machine any more: {answer:?}"
+    );
+    until("B's claude", || async {
+        (pair.b.started().len() == 1).then_some(())
+    })
+    .await;
+    assert_eq!(pair.a.started(), Vec::<u32>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn run_now_right_after_making_an_automation_for_another_machine_starts_it_there() {
+    let pair = Pair::start(&quick(), &quick()).await;
+    let on_b_only = AutomationSpec {
+        machines: Some(RunMachinesSpec::Only {
+            machines: vec![pair.b_id],
+        }),
+        ..spec("Receipts")
+    };
+
+    // Asked as soon as B signed in, before B could have heard of the
+    // Automation: B takes the request in, catches up, then starts it.
+    let automation = pair.ac.create_automation(on_b_only).await.unwrap();
+    assert!(!automation.runs_here);
+    let answer = pair.ac.run_automation_now(automation.id).await.unwrap();
+
+    assert!(
+        matches!(answer, concierge_client::RunNow::Requested { .. }),
+        "A isn't a Run machine: {answer:?}"
+    );
+    until("B's claude", || async {
+        (pair.b.started().len() == 1).then_some(())
+    })
+    .await;
+    assert_eq!(pair.a.started(), Vec::<u32>::new());
+}
+
+/// The Automation `id` as B lists it, once `wanted` holds for it.
+async fn on_b_once(
+    pair: &Pair,
+    id: AutomationId,
+    wanted: impl Fn(&AutomationInfo) -> bool,
+) -> AutomationInfo {
+    until("the Automation on B", || async {
+        pair.bc
+            .list_automations()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|known| known.id == id && wanted(known))
+    })
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_schedule_turned_back_on_from_another_machine_catches_nothing_up() {
+    let pair = Pair::start(&quick(), &quick()).await;
+    let every_minute_on_b = AutomationSpec {
+        trigger: TriggerSpec::Schedule {
+            cron: "* * * * *".to_owned(),
+        },
+        machines: Some(RunMachinesSpec::Only {
+            machines: vec![pair.b_id],
+        }),
+        ..spec("Tidy up")
+    };
+    let automation = pair.ac.create_automation(every_minute_on_b).await.unwrap();
+    on_b_once(&pair, automation.id, |known| known.armed).await;
+
+    pair.ac
+        .set_automation_enabled(automation.id, false)
+        .await
+        .unwrap();
+    on_b_once(&pair, automation.id, |known| !known.enabled).await;
+    pair.b.clock.advance(TimeDelta::minutes(10));
+    pair.ac
+        .set_automation_enabled(automation.id, true)
+        .await
+        .unwrap();
+    on_b_once(&pair, automation.id, |known| known.enabled && known.armed).await;
+    // Long enough for B's engine to look at the clock many times over.
+    sleep(Duration::from_secs(1)).await;
+
+    assert_eq!(
+        pair.bc.automation_runs(automation.id, 10).await.unwrap(),
+        Vec::new()
+    );
+    assert_eq!(pair.b.started(), Vec::<u32>::new());
 }
 
 /// A Task A made a note in, which has come down to B's Scratch.

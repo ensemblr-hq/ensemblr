@@ -323,6 +323,7 @@ fn automation(name: &str, trigger: TriggerSpec) -> AutomationSpec {
         grants: Vec::new(),
         approval_mode: ApprovalMode::Auto,
         trigger,
+        machines: None,
     }
 }
 

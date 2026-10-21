@@ -4,7 +4,7 @@ use concierge_client::TaskListEvent;
 use concierge_client::{
     AutomationInfo, AutomationSpec, RunCause, RunInfo, RunState, TaskStatus, TriggerSpec,
 };
-use concierge_core::{AccessLevel, ApprovalMode, AutomationId, MachineId, ProjectId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, AutomationId, ProjectId, TaskId};
 use gpui::{AppContext as _, Entity, Task, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
@@ -42,17 +42,16 @@ fn receipts() -> AutomationInfo {
             grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,
             trigger: TriggerSpec::LoginOrWake,
+            machines: None,
         },
-        home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa"
-            .parse::<MachineId>()
-            .unwrap(),
+        machine_names: Vec::new(),
+        runs_here: true,
         enabled: true,
         armed: true,
         problem: None,
         next_run: None,
         last_run: None,
         webhook: None,
-        home: None,
     }
 }
 

@@ -1,4 +1,4 @@
-//! Runs a Machine asks an Automation's Home machine to start (ADR 0078).
+//! Runs a Machine asks an Automation's Run machines to start (ADR 0078, 0092).
 
 use super::{Method, SyncClient, SyncError, encode};
 use crate::wire::{
@@ -6,14 +6,14 @@ use crate::wire::{
 };
 
 impl SyncClient {
-    /// Asks `request.home`, an Automation's Home machine, to start a Run
-    /// now. The server keeps the request until the Home machine
+    /// Asks `request.home`, one of an Automation's Run machines, to start a
+    /// Run now. The server keeps the request until that Machine
     /// acknowledges it.
     ///
     /// # Errors
     ///
     /// A [`SyncError`]; [`NotFound`](crate::wire::ErrorKind::NotFound) when
-    /// the Home machine isn't signed in to the Account.
+    /// that Machine isn't signed in to the Account.
     pub async fn request_run(
         &self,
         token: &MachineToken,
@@ -23,7 +23,7 @@ impl SyncClient {
             .await
     }
 
-    /// The requests waiting for this Machine as Home machine, the oldest
+    /// The requests waiting for this Machine as a Run machine, the oldest
     /// first.
     ///
     /// # Errors

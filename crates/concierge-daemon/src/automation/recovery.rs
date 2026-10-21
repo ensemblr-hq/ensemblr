@@ -35,7 +35,7 @@ pub(crate) fn recover_runs(store: &mut Store) -> Result<(), StoreError> {
 mod tests {
     use concierge_core::{
         Access, AccessLevel, ApprovalMode, Automation, AutomationId, Name, RunId, RunIds,
-        SessionId, TaskDefinition, TaskId, Trigger,
+        RunMachines, SessionId, TaskDefinition, TaskId, Trigger,
     };
     use concierge_event::{Event, TaskEvent};
     use uuid::Uuid;
@@ -86,7 +86,7 @@ mod tests {
             Name::new("Hello").unwrap(),
             definition,
             Trigger::LoginOrWake,
-            store.machine(),
+            RunMachines::one(store.machine()),
         );
         let orphan = start_run(&mut store, &automation, 10);
         let done = start_run(&mut store, &automation, 11);

@@ -14,7 +14,7 @@
 //! a `blobs` directory beside the database, held to the config's `[limits]`
 //! (ADR 0074). The lease on each Task's turn, which a sweep ends when its
 //! Machine stops answering (ADR 0077). And the requests to run an Automation
-//! on its Home machine (ADR 0078). The config's `[published]` is read and
+//! on one of its Run machines (ADR 0078, 0092). The config's `[published]` is read and
 //! checked, but nothing uses it until Published copies arrive (phase 20).
 //!
 //! [`start`] runs the server in the calling process, which is how the

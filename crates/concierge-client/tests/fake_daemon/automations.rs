@@ -1,7 +1,7 @@
 //! Automations: creating, running, listing runs, turning off and placing
 //! them, and "Run now" from another Machine.
 
-use super::{FakeDaemon, MACHINE, task_id, within};
+use super::{FakeDaemon, task_id, within};
 use concierge_client::{
     AutomationInfo, AutomationSpec, Client, ClientError, RunCause, RunInfo, RunNow, RunState,
     TaskStatus, TriggerSpec,
@@ -22,6 +22,7 @@ fn spec() -> AutomationSpec {
         grants: Vec::new(),
         approval_mode: ApprovalMode::Auto,
         trigger: TriggerSpec::TerminalCommand,
+        machines: None,
     }
 }
 
@@ -30,8 +31,8 @@ fn automation_info() -> AutomationInfo {
         id: AUTOMATION.parse().unwrap(),
         slug: "receipts".to_owned(),
         spec: spec(),
-        home_machine: MACHINE.parse().unwrap(),
-        home: None,
+        machine_names: vec!["desktop".to_owned()],
+        runs_here: true,
         enabled: true,
         armed: true,
         problem: None,
@@ -251,15 +252,15 @@ async fn deleting_an_automation_against_the_wrong_kind_of_answer_is_unexpected()
 }
 
 #[tokio::test]
-async fn run_now_from_another_machine_says_which_machine_was_asked() {
+async fn run_now_from_another_machine_says_which_machines_were_asked() {
     let daemon = FakeDaemon::bind();
     let automation: AutomationId = AUTOMATION.parse().unwrap();
     let server = async {
         let mut peer = daemon.accept().await;
         let frame = peer.request().await;
         assert_eq!(frame.request, Request::RunAutomationNow { automation });
-        let home = "desktop".to_owned();
-        peer.respond(frame.id, Response::RunRequested { home })
+        let machines = vec!["desktop".to_owned(), "studio".to_owned()];
+        peer.respond(frame.id, Response::RunRequested { machines })
             .await;
         peer
     };
@@ -273,7 +274,7 @@ async fn run_now_from_another_machine_says_which_machine_was_asked() {
     assert_eq!(
         now.unwrap(),
         RunNow::Requested {
-            home: "desktop".to_owned()
+            machines: vec!["desktop".to_owned(), "studio".to_owned()]
         }
     );
 }

@@ -10,8 +10,8 @@
 //!   Folders this Machine has (ADR 0076).
 //! - A turn holds a lease on the server while it runs, and a message
 //!   written while another Machine holds it waits here (ADR 0077).
-//! - "Run now" on a Machine that isn't an Automation's Home machine asks the
-//!   Home machine through the server (ADR 0078).
+//! - "Run now" on a Machine that isn't one of an Automation's Run machines
+//!   asks each of them through the server (ADR 0078, 0092).
 //!
 //! A Machine that isn't signed in syncs nothing and works as it always has.
 //!

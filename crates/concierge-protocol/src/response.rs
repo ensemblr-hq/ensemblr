@@ -181,13 +181,13 @@ pub enum Response {
         /// The Run.
         run: RunInfo,
     },
-    /// "Run now" from a Machine that isn't the Automation's Home machine
-    /// (ADR 0078): the daemon sent the request through the Sync server, and
-    /// the Home machine starts the Run when it hears it. There is no Run to
-    /// show yet; it arrives with the Automation's Runs.
+    /// "Run now" from a Machine that isn't one of the Automation's Run
+    /// machines (ADR 0078, 0092): the daemon sent a request to each of them
+    /// through the Sync server, and each starts a Run when it hears it.
+    /// There is no Run to show yet; they arrive with the Automation's Runs.
     RunRequested {
-        /// The name of the Home machine.
-        home: String,
+        /// The names of the Machines asked.
+        machines: Vec<String>,
     },
     /// Files a Task reaches, the best matches first.
     Files {

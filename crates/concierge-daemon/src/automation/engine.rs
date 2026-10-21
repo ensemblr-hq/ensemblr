@@ -1,7 +1,7 @@
 //! The trigger engine: one actor that owns every Trigger source and starts
 //! a Run when one fires (ADR 0021).
 //!
-//! It reads every Automation whose Home machine is this one, and again each
+//! It reads every Automation that runs on this Machine, and again each
 //! time one is saved or deleted. Then it waits on all of its sources at
 //! once: the wall clock for schedules, inotify for watched Folders, the
 //! webhook server, logind for wake, and the daemon's shutdown. Login is
@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Local, TimeDelta, Utc};
-use concierge_core::{AutomationId, ParsedSchedule, RunCause, Trigger, TriggerKind};
+use concierge_core::{Automation, AutomationId, ParsedSchedule, RunCause, Trigger, TriggerKind};
 use concierge_protocol::FailureKind;
 use concierge_store::Reader;
 use subtle::ConstantTimeEq as _;
@@ -101,6 +101,8 @@ struct Scheduled {
     cron: Result<ParsedSchedule, String>,
     /// When the schedule was last checked: it fires for what matched after.
     checked: DateTime<Utc>,
+    /// The cron expression as the Automation writes it.
+    written: String,
 }
 
 /// What the engine waits on besides itself.
@@ -162,6 +164,7 @@ pub(crate) fn spawn(
         next_tick: Instant::now() + triggers.tick,
         kinds: HashMap::new(),
         schedules: HashMap::new(),
+        loaded: false,
         login_or_wake: Vec::new(),
         watching,
         fires: JoinSet::new(),
@@ -215,6 +218,8 @@ struct Engine {
     /// The Trigger kind of every Automation the engine follows.
     kinds: HashMap<AutomationId, TriggerKind>,
     schedules: HashMap<AutomationId, Scheduled>,
+    /// Whether the Automations were read once since the daemon started.
+    loaded: bool,
     login_or_wake: Vec<AutomationId>,
     watching: Watching,
     /// The Runs being started.
@@ -368,9 +373,24 @@ impl Engine {
             kinds.insert(id, automation.trigger().kind());
             match automation.trigger() {
                 Trigger::Schedule(cron) => {
-                    let checked = self.checkpoint(id, now, saved == Some(id)).await;
-                    let cron = schedule::parse_cron(cron.cron());
-                    schedules.insert(id, Scheduled { cron, checked });
+                    let written = cron.cron().to_owned();
+                    let known = self.schedules.get(&id);
+                    let checked =
+                        if taken_up_elsewhere(known, &written, self.loaded, saved == Some(id)) {
+                            self.write(vec![checkpoint(id, now)]).await;
+                            now
+                        } else {
+                            self.checkpoint(id, now, saved == Some(id)).await
+                        };
+                    let cron = schedule::parse_cron(&written);
+                    schedules.insert(
+                        id,
+                        Scheduled {
+                            cron,
+                            checked,
+                            written,
+                        },
+                    );
                 }
                 Trigger::WatchedFolder(folder) => {
                     folders.insert(id, folder.path().to_owned());
@@ -379,8 +399,14 @@ impl Engine {
                 Trigger::LocalWebhook(_) | Trigger::TerminalCommand => {}
             }
         }
+        let dropped = unfollowed(self.loaded, &self.schedules, &schedules, &automations);
+        if !dropped.is_empty() {
+            self.write(dropped.into_iter().map(forget_checkpoint).collect())
+                .await;
+        }
         self.kinds = kinds;
         self.schedules = schedules;
+        self.loaded = true;
         self.login_or_wake = login_or_wake;
         let settling = self.watching.set(folders);
         self.plan();
@@ -678,6 +704,7 @@ impl Engine {
                 Some(Scheduled {
                     cron: Ok(cron),
                     checked,
+                    ..
                 }) => TriggerState {
                     armed: true,
                     problem: self.trust.is_unsynced().then(|| {
@@ -823,6 +850,44 @@ async fn called(registry: &Registry, automation: AutomationId, token: Option<Str
     start(registry, automation, TriggerKind::LocalWebhook, Vec::new()).await
 }
 
+/// The schedules whose checkpoints this Machine forgets: the ones it stops
+/// following now, and on the first read since the daemon started, every
+/// Automation it doesn't follow. A schedule it follows again, because it is
+/// turned on or this Machine is picked again, then counts from then, even
+/// when the change came in while the daemon was stopped (ADR 0034, 0092).
+fn unfollowed(
+    loaded: bool,
+    before: &HashMap<AutomationId, Scheduled>,
+    after: &HashMap<AutomationId, Scheduled>,
+    automations: &[Automation],
+) -> Vec<AutomationId> {
+    let candidates: Vec<AutomationId> = if loaded {
+        before.keys().copied().collect()
+    } else {
+        automations.iter().map(Automation::id).collect()
+    };
+    candidates
+        .into_iter()
+        .filter(|id| !after.contains_key(id))
+        .collect()
+}
+
+/// Whether another Machine's change just gave this one a schedule, as
+/// `written`, to follow: turned it on, picked this Machine for it, or
+/// rewrote it. `known` is how this Machine followed it until now. Like a
+/// save here, that counts the schedule from now, so it doesn't catch up on
+/// what it matched meanwhile (ADR 0034, 0092). Not on the first read since
+/// the daemon started, which catches up on what was missed while it was
+/// stopped, and not for a save here, which wrote its own checkpoint.
+fn taken_up_elsewhere(
+    known: Option<&Scheduled>,
+    written: &str,
+    loaded: bool,
+    saved_here: bool,
+) -> bool {
+    loaded && !saved_here && known.is_none_or(|known| known.written != written)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -835,6 +900,52 @@ mod tests {
         assert!(is_newer_checkpoint(&key, "200", Some("100")));
         assert!(!is_newer_checkpoint(&key, "100", Some("200")));
         assert!(!is_newer_checkpoint(&key, "200", Some("200")));
+    }
+
+    #[test]
+    fn a_schedule_another_machine_hands_this_one_counts_from_now() {
+        let followed = Scheduled {
+            cron: Err(String::new()),
+            checked: Utc::now(),
+            written: "0 9 * * *".to_owned(),
+        };
+
+        // Turned on, or this Machine picked, elsewhere.
+        assert!(taken_up_elsewhere(None, "0 9 * * *", true, false));
+        // Rewritten elsewhere.
+        assert!(taken_up_elsewhere(
+            Some(&followed),
+            "0 10 * * *",
+            true,
+            false
+        ));
+        // Unchanged, saved here, or read as the daemon starts.
+        assert!(!taken_up_elsewhere(
+            Some(&followed),
+            "0 9 * * *",
+            true,
+            false
+        ));
+        assert!(!taken_up_elsewhere(None, "0 9 * * *", true, true));
+        assert!(!taken_up_elsewhere(None, "0 9 * * *", false, false));
+    }
+
+    #[test]
+    fn a_schedule_no_longer_followed_forgets_its_checkpoint() {
+        let scheduled = || Scheduled {
+            cron: Err(String::new()),
+            checked: Utc::now(),
+            written: "0 9 * * *".to_owned(),
+        };
+        let (kept, dropped) = (
+            AutomationId::from_uuid(uuid::Uuid::from_u128(1)),
+            AutomationId::from_uuid(uuid::Uuid::from_u128(2)),
+        );
+        let before = HashMap::from([(kept, scheduled()), (dropped, scheduled())]);
+        let after = HashMap::from([(kept, scheduled())]);
+
+        assert_eq!(unfollowed(true, &before, &after, &[]), [dropped]);
+        assert_eq!(unfollowed(true, &after, &after, &[]), []);
     }
 
     #[test]

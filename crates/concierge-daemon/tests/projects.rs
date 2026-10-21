@@ -523,6 +523,7 @@ async fn a_deleted_project_lets_its_tasks_go_and_takes_its_directory() {
             grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,
             trigger: TriggerSpec::TerminalCommand,
+            machines: None,
         })
         .await
         .unwrap();

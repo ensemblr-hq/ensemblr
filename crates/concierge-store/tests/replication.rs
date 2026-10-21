@@ -15,7 +15,7 @@ mod common;
 use common::{deliver, name, project, project_id, store_at, task, task_id};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, MachineId, Run, RunCause, RunId,
-    RunOutcome, TaskDefinition, Trigger, TriggerKind,
+    RunMachines, RunOutcome, TaskDefinition, Trigger, TriggerKind,
 };
 use concierge_event::{
     Author, AutomationEvent, Event, EventId, Hlc, ProjectEvent, Replicated, TaskActivity, TaskEvent,
@@ -57,7 +57,7 @@ fn automation(home: MachineId) -> Automation {
         name("Inbox digest"),
         definition,
         Trigger::LoginOrWake,
-        home,
+        RunMachines::one(home),
     )
 }
 

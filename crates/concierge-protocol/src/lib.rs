@@ -49,8 +49,8 @@ mod wire;
 
 pub use account::{AccountMachine, AccountStatus, PendingSignIn, SignedInAccount, SyncStatus};
 pub use automation::{
-    AutomationInfo, AutomationSpec, RunCause, RunInfo, RunOutcome, RunState, TriggerSpec,
-    WebhookInfo,
+    AutomationInfo, AutomationSpec, RunCause, RunInfo, RunMachinesSpec, RunOutcome, RunState,
+    TriggerSpec, WebhookInfo,
 };
 pub use claude::{
     AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, SignInMethod, SignInProgress,

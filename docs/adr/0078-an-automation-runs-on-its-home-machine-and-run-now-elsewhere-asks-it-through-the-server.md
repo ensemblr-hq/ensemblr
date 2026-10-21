@@ -1,5 +1,7 @@
 # An Automation runs on its Home machine, and "Run now" elsewhere asks it through the server
 
+Partly superseded by ADR 0092. An Automation now runs on every Machine of the Account or on the Machines the user picked, each firing its Trigger, instead of on one Home machine. "Run now" on another Machine still goes through `/v1/runs`, now to each of those Machines. The text below is kept as the record of the earlier decision.
+
 Automations sync with everything else (ADR 0065), so every Machine of an Account knows every Automation. Each must still start a Run only once: a schedule firing on two Machines would do the work twice, and a watched Folder is a path on one Machine (ADR 0076). ADR 0065 decided that Automations keep a Home machine, and that "Run now" from another Machine goes through the server, with the Home machine starting the Run when it next hears from the server.
 
 ## Decision

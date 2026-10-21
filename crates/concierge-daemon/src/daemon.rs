@@ -173,14 +173,16 @@ impl Daemon {
             // Logged there; the first Task's launch tries again.
             let _ = crate::skills::write_out(&skills_shared).await;
         });
-        let sync = crate::sync::spawn_engine(Arc::clone(&registry));
         let (shutdown, stopping) = watch::channel(false);
+        // Before the sync engine, which waits for the trigger engine's first
+        // read of the Automations (ADR 0092).
         let triggers = automation::spawn_engine(
             Arc::clone(&registry),
             config.triggers,
             webhook,
             stopping.clone(),
         );
+        let sync = crate::sync::spawn_engine(Arc::clone(&registry));
         let computer_use = tokio::spawn(computer_use::listener::accept(
             computer_use_listener,
             Arc::clone(&registry),

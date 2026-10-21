@@ -6,8 +6,8 @@
 //! [`Registry::trigger_automation`].
 
 use concierge_core::{
-    Automation, AutomationId, NotHomeMachine, RunCause, RunId, RunIds, RunOutcome, SessionId,
-    TaskId, TriggerKind,
+    Automation, AutomationId, Run, RunCause, RunId, RunIds, RunOutcome, SessionId, TaskId,
+    TriggerKind,
 };
 use concierge_event::AutomationEvent;
 use concierge_protocol::{Failure, FailureKind, RunInfo};
@@ -51,7 +51,7 @@ impl Registry {
     /// [`FailureKind::UnknownAutomation`] for an Automation that isn't
     /// there, [`FailureKind::InvalidRequest`] for a Trigger of an Automation
     /// turned off, a Trigger kind the Automation no longer has or an
-    /// Automation whose Home machine is another, and the store's or the
+    /// Automation that doesn't run on this Machine, and the store's or the
     /// Task's failure otherwise.
     pub(crate) async fn start_run(
         &self,
@@ -185,17 +185,19 @@ impl Registry {
         }
     }
 
-    /// The Task of the Automation's newest Run if it is still at work.
+    /// The Task of the newest Run of the Automation that this Machine
+    /// started, if it is still at work. Another Run machine's Runs don't
+    /// hold this one's Trigger: each fires on its own (ADR 0092).
     async fn running_task(&self, automation: AutomationId) -> Result<Option<TaskId>, Failure> {
+        let machine = self.shared.store.machine();
         let newest = self
             .shared
             .store
-            .read(move |reader| reader.run_history(automation, 1))
+            .read(move |reader| reader.newest_run_on(automation, machine))
             .await
             .map_err(|error| internal(&error))?;
         Ok(newest
-            .first()
-            .map(|summary| summary.run.task())
+            .map(Run::task)
             .filter(|task| self.shared.status(*task).is_busy()))
     }
 
@@ -217,7 +219,12 @@ impl Registry {
             RunCause::RunNow => automation.run_now(machine, ids),
             RunCause::Trigger(_) => automation.fire(machine, ids),
         };
-        let (run, task) = started.map_err(|error| not_home(&error))?;
+        let (run, task) = started.map_err(|_| {
+            invalid(format!(
+                "“{}” doesn't run on this Machine.",
+                automation.name()
+            ))
+        })?;
         let beginning = Beginning {
             events: vec![AutomationEvent::RunStarted(run).into()],
             meta,
@@ -272,10 +279,6 @@ impl Registry {
             .pop()
             .ok_or_else(|| Failure::new(FailureKind::Internal, "The new Run went missing."))
     }
-}
-
-fn not_home(error: &NotHomeMachine) -> Failure {
-    invalid(error.to_string())
 }
 
 /// What a kind of Trigger is called in a sentence.
@@ -350,6 +353,7 @@ mod tests {
             grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,
             trigger,
+            machines: None,
         };
         registry.create_automation(spec, None).await.unwrap().id
     }
@@ -443,7 +447,7 @@ mod tests {
         work_on(registry, &first, TaskStatus::Working);
 
         let RunNow::Started(now) = registry.run_automation_now(id).await.unwrap() else {
-            panic!("this Machine is the Home machine, so the Run starts here");
+            panic!("this Machine is its Run machine, so the Run starts here");
         };
         work_on(registry, &now, TaskStatus::Working);
         let typed = registry.trigger_automation(id).await.unwrap();

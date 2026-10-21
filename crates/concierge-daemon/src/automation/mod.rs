@@ -23,7 +23,9 @@ mod state;
 mod watch;
 mod webhook;
 
-use concierge_core::{Automation, AutomationId, ConnectorChoices, Slug, TaskId, Trigger};
+use concierge_core::{
+    Automation, AutomationId, ConnectorChoices, RunMachines, Slug, TaskId, Trigger,
+};
 use concierge_event::{AutomationEvent, Event};
 use concierge_protocol::{
     AutomationInfo, AutomationSpec, ConnectorChangeSpec, Failure, FailureKind, RunInfo,
@@ -46,11 +48,11 @@ use crate::registry::{Registry, internal};
 pub(crate) enum RunNow {
     /// The Run started here.
     Started(RunInfo),
-    /// This Machine isn't the Automation's Home machine, which was asked to
-    /// start the Run.
+    /// This Machine isn't one of the Automation's Run machines, so each of
+    /// them was asked to start a Run.
     Requested {
-        /// The name of the Home machine.
-        home: String,
+        /// The names of the Machines asked.
+        machines: Vec<String>,
     },
 }
 
@@ -94,7 +96,8 @@ impl Registry {
             .ok_or_else(|| unknown_automation(automation))
     }
 
-    /// Makes an Automation, with this Machine as its Home machine, saying
+    /// Makes an Automation, running on this Machine unless `spec` picks its
+    /// Run machines, saying
     /// what `connectors` say about Connectors, made to choices that say
     /// nothing, when given (ADR 0056). Both are written at once, before the
     /// trigger engine hears of it.
@@ -106,7 +109,12 @@ impl Registry {
         let choices = connectors.map(connectors::choices_of).transpose()?;
         let id = AutomationId::from_uuid(Uuid::now_v7());
         let automation = self
-            .build_automation(id, self.shared.store.machine(), spec, None)
+            .build_automation(
+                id,
+                RunMachines::one(self.shared.store.machine()),
+                spec,
+                None,
+            )
             .await?;
         let _changing = self.automations.lock().await;
         let automation = self.with_free_slug(automation, None).await?;
@@ -115,8 +123,9 @@ impl Registry {
         Ok(self.automation_info(&automation, None))
     }
 
-    /// Replaces what the user edits in `automation`. Its Home machine, its
-    /// Runs and, unless the Trigger changed kind, its webhook secret stay.
+    /// Replaces what the user edits in `automation`. Its Runs, its Run
+    /// machines unless `spec` picks others and, unless the Trigger changed
+    /// kind, its webhook secret stay.
     /// With `connectors`, what it says about Connectors is replaced too, in
     /// the same write; without, it stays (ADR 0056).
     pub(crate) async fn update_automation(
@@ -129,7 +138,7 @@ impl Registry {
         let _changing = self.automations.lock().await;
         let current = self.automation(automation).await?;
         let updated = self
-            .build_automation(automation, current.home_machine(), spec, Some(&current))
+            .build_automation(automation, current.machines().clone(), spec, Some(&current))
             .await?;
         let updated = self.with_free_slug(updated, Some(&current)).await?;
         self.save_automation(&updated, choices).await?;
@@ -194,7 +203,7 @@ impl Registry {
             current.name().clone(),
             current.definition().clone(),
             Trigger::LocalWebhook(new_secret()?),
-            current.home_machine(),
+            current.machines().clone(),
         )
         .with_slug(current.slug().clone())
         .with_enabled(current.enabled());
@@ -232,17 +241,17 @@ impl Registry {
         Ok(infos.pop())
     }
 
-    /// Starts a Run of `automation` by hand. On a Machine that isn't its Home
-    /// machine, it asks the Home machine through the Sync server instead
-    /// (ADR 0078).
+    /// Starts a Run of `automation` by hand. On a Machine that isn't one of
+    /// its Run machines, it asks each of them through the Sync server
+    /// instead (ADR 0078, 0092).
     pub(crate) async fn run_automation_now(
         &self,
         automation: AutomationId,
     ) -> Result<RunNow, Failure> {
         let found = self.automation(automation).await?;
-        if found.home_machine() != self.shared.store.machine() {
-            let home = crate::sync::request_run(&self.shared, &found).await?;
-            return Ok(RunNow::Requested { home });
+        if !found.runs_on(self.shared.store.machine()) {
+            let machines = crate::sync::request_run(&self.shared, &found).await?;
+            return Ok(RunNow::Requested { machines });
         }
         self.run_now(automation).await.map(RunNow::Started)
     }
