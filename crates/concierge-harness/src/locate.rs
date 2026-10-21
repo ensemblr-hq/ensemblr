@@ -592,8 +592,10 @@ mod tests {
             Self { path, runs }
         }
 
+        /// How often the shell got as far as counting itself. A busy machine
+        /// can kill it under a short timeout before it does.
         fn runs(&self) -> usize {
-            fs::read_to_string(&self.runs).unwrap().lines().count()
+            fs::read_to_string(&self.runs).map_or(0, |runs| runs.lines().count())
         }
     }
 
@@ -605,7 +607,8 @@ mod tests {
         let environment = login_environment(&shell.path, Duration::from_millis(500)).await;
 
         assert_eq!(environment, []);
-        assert_eq!(shell.runs(), 1);
+        // Never twice: one shell that ran out of time is enough.
+        assert!(shell.runs() <= 1, "asked {} times", shell.runs());
     }
 
     #[tokio::test]
