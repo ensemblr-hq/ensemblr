@@ -6,7 +6,9 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use concierge_client::{AutomationInfo, AutomationSpec, RunCause, RunInfo, RunState, TriggerSpec};
+use concierge_client::{
+    AutomationInfo, AutomationSpec, RunCause, RunInfo, RunMachinesSpec, RunState, TriggerSpec,
+};
 use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, FolderMode, Grant, InvalidSchedule,
     NEW_AUTOMATION_ACCESS_LEVEL, ProjectId, Schedule, Slug, TaskId,
@@ -17,6 +19,7 @@ use crate::model::tasks::TaskList;
 
 pub(crate) mod form;
 pub(crate) mod header;
+pub(crate) mod machines;
 pub(crate) mod prompt_file;
 pub(crate) mod tabs;
 
@@ -122,6 +125,8 @@ pub(crate) enum DraftError {
     BadSchedule(InvalidSchedule),
     NoWatchedFolder,
     RelativeWatchedFolder,
+    /// Every Machine was switched off.
+    NoMachines,
 }
 
 impl DraftError {
@@ -132,6 +137,7 @@ impl DraftError {
             Self::BlankPrompt => Field::Prompt,
             Self::BlankSchedule | Self::BadSchedule(_) => Field::Schedule,
             Self::NoWatchedFolder | Self::RelativeWatchedFolder => Field::WatchedFolder,
+            Self::NoMachines => Field::Machines,
         }
     }
 }
@@ -149,6 +155,7 @@ impl fmt::Display for DraftError {
             Self::RelativeWatchedFolder => {
                 f.write_str("The watched Folder needs a full path, starting with /.")
             }
+            Self::NoMachines => f.write_str("Pick at least one Machine to run it on."),
         }
     }
 }
@@ -175,6 +182,9 @@ pub(crate) struct AutomationDraft {
     pub(crate) schedule: String,
     /// The watched Folder, kept the same way.
     pub(crate) watched: Option<PathBuf>,
+    /// Where its Runs happen. `None` until the form says, so a new
+    /// Automation runs on this Machine alone (ADR 0092).
+    pub(crate) machines: Option<RunMachinesSpec>,
 }
 
 impl Default for AutomationDraft {
@@ -191,6 +201,7 @@ impl Default for AutomationDraft {
             trigger: TriggerKind::Schedule,
             schedule: String::new(),
             watched: None,
+            machines: None,
         }
     }
 }
@@ -218,6 +229,7 @@ impl AutomationDraft {
             trigger: TriggerKind::of(&spec.trigger),
             schedule,
             watched,
+            machines: spec.machines.clone(),
         }
     }
 
@@ -245,6 +257,7 @@ impl AutomationDraft {
             trigger: pick(&self.trigger, &baseline.trigger, &known.trigger),
             schedule: pick(&self.schedule, &baseline.schedule, &known.schedule),
             watched: pick(&self.watched, &baseline.watched, &known.watched),
+            machines: pick(&self.machines, &baseline.machines, &known.machines),
         }
     }
 
@@ -267,6 +280,7 @@ impl AutomationDraft {
             grants: self.grants.clone(),
             approval_mode: self.approval_mode,
             trigger: self.trigger_spec()?,
+            machines: self.machines.clone(),
         })
     }
 
@@ -279,7 +293,15 @@ impl AutomationDraft {
             .is_empty()
             .then_some(DraftError::BlankPrompt);
         let trigger = self.trigger_spec().err();
-        [name, prompt, trigger].into_iter().flatten().collect()
+        let machines = matches!(
+            &self.machines,
+            Some(RunMachinesSpec::Only { machines }) if machines.is_empty()
+        )
+        .then_some(DraftError::NoMachines);
+        [name, prompt, trigger, machines]
+            .into_iter()
+            .flatten()
+            .collect()
     }
 
     fn trigger_spec(&self) -> Result<TriggerSpec, DraftError> {

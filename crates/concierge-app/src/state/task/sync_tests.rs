@@ -607,7 +607,12 @@ fn the_outputs_are_read_again_when_the_tasks_project_is_mapped_or_a_turn_finishe
         },
         cx,
     );
-    wait_until(cx, |_| !fake.requests("outputs").is_empty());
+    // Every read asked for so far has gone out and been answered, so the
+    // count below can't grow from one still on its way.
+    let settled = |cx: &mut TestAppContext| {
+        model.read_with(cx, |model, _| model.outputs_read == Refresh::Idle)
+    };
+    wait_until(cx, |cx| !fake.requests("outputs").is_empty() && settled(cx));
     cx.run_until_parked();
     let before = fake.requests("outputs").len();
 
@@ -622,7 +627,9 @@ fn the_outputs_are_read_again_when_the_tasks_project_is_mapped_or_a_turn_finishe
             cx,
         );
     });
-    wait_until(cx, |_| fake.requests("outputs").len() > before);
+    wait_until(cx, |cx| {
+        fake.requests("outputs").len() > before && settled(cx)
+    });
     cx.run_until_parked();
     let before = fake.requests("outputs").len();
 

@@ -3,9 +3,7 @@ use std::path::Path;
 use concierge_client::{
     AutomationInfo, AutomationSpec, ProjectOutput, TaskInfo, TaskStatus, TriggerSpec,
 };
-use concierge_core::{
-    AccessLevel, ApprovalMode, AutomationId, MachineId, OutputChange, ProjectId, TaskId,
-};
+use concierge_core::{AccessLevel, ApprovalMode, AutomationId, OutputChange, ProjectId, TaskId};
 
 use super::*;
 
@@ -90,11 +88,10 @@ fn automation(n: u8, project: Option<u8>) -> AutomationInfo {
             trigger: TriggerSpec::Schedule {
                 cron: "0 9 * * *".to_owned(),
             },
+            machines: None,
         },
-        home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa"
-            .parse::<MachineId>()
-            .unwrap(),
-        home: None,
+        machine_names: Vec::new(),
+        runs_here: true,
         enabled: true,
         armed: true,
         problem: None,

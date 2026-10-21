@@ -20,8 +20,8 @@ use std::path::PathBuf;
 use common::{Rng, TestClock, folder, folder_mode, name, project_id, task_id};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, Grant, MachineId, Model, Output,
-    OutputChange, Project, ProjectId, Run, RunCause, RunId, RunOutcome, SessionId, Task,
-    TaskDefinition, ThinkingLevel, Trigger, TriggerKind, WebhookSecret,
+    OutputChange, Project, ProjectId, Run, RunCause, RunId, RunMachines, RunOutcome, SessionId,
+    Task, TaskDefinition, ThinkingLevel, Trigger, TriggerKind, WebhookSecret,
 };
 use concierge_event::{
     Author, AutomationEvent, Event, ProjectEvent, Recorded, TaskActivity, TaskEvent,
@@ -278,7 +278,7 @@ fn automation_event(rng: &mut Rng) -> AutomationEvent {
                     name(label(rng)),
                     definition,
                     trigger,
-                    MachineId::from_uuid(Uuid::from_u128(0x500)),
+                    RunMachines::one(MachineId::from_uuid(Uuid::from_u128(0x500))),
                 )
                 .with_enabled(rng.chance()),
             )

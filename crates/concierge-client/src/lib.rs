@@ -21,6 +21,7 @@ mod client;
 mod computer_use;
 mod connection;
 mod error;
+mod machines;
 pub mod report;
 mod size;
 mod subscription;
@@ -37,15 +38,16 @@ pub use concierge_protocol::{
     NamedConnectorSetting, NetworkSettings, NewTaskDefaults, NoticeRemedy, OutputInfo, OverlayInfo,
     PROTOCOL_VERSION, PendingSignIn, PermissionAnswer, PermissionPrompt, Place, ProjectInfo,
     ProjectMemory, ProjectOutput, Question, QuestionAnswer, QuestionOption, QuestionPrompt,
-    QuestionReply, QuestionResolution, RECOMMENDED, Resolution, RunCause, RunInfo, RunOutcome,
-    RunState, SearchHit, ServerException, ServerHosts, Sharing, SignInMethod, SignInProgress,
-    SignedInAccount, SkillsList, SnippetPart, SocketPathError, StorageItem, StorageItemKind,
-    StorageKind, StorageReport, StorageTotals, StorageUsage, Support, SyncStatus, TaskDirectories,
-    TaskInfo, TaskState, TaskStatus, TaskStorage, TrashOutcome, TrashRefusal, TriggerSpec,
-    TurnOutcome, Update, WaitingChange, WebhookInfo, default_socket_path, plain_label,
+    QuestionReply, QuestionResolution, RECOMMENDED, Resolution, RunCause, RunInfo, RunMachinesSpec,
+    RunOutcome, RunState, SearchHit, ServerException, ServerHosts, Sharing, SignInMethod,
+    SignInProgress, SignedInAccount, SkillsList, SnippetPart, SocketPathError, StorageItem,
+    StorageItemKind, StorageKind, StorageReport, StorageTotals, StorageUsage, Support, SyncStatus,
+    TaskDirectories, TaskInfo, TaskState, TaskStatus, TaskStorage, TrashOutcome, TrashRefusal,
+    TriggerSpec, TurnOutcome, Update, WaitingChange, WebhookInfo, default_socket_path, plain_label,
     turn_failed_notice,
 };
 pub use error::ClientError;
+pub use machines::{list_names, run_machines_note, run_now_asked};
 pub use size::readable_size;
 pub use subscription::{
     ComputerUseEvent, ComputerUseSubscription, TaskEvent, TaskListEvent, TaskListSubscription,

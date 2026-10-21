@@ -198,9 +198,9 @@ _Avoid_: Handle, Short name, Command name
 A Task that an Automation started, because its Trigger fired or because someone chose "Run now". Its prompt comes from the Automation, not from the user. The Run stays in the Automation's history after its Task is deleted, without its conversation.
 _Avoid_: Execution, Job, Instance
 
-**Home machine**:
-The one Machine where an Automation's Runs happen. Other Machines show the Automation and can ask its Home machine to run it now.
-_Avoid_: Owner, Host, Leader
+**Run machines**:
+The Machines where an Automation's Runs happen: every Machine of the Account, or the ones the user picked. Each fires the Trigger on its own. Other Machines show the Automation and can ask its Run machines to run it now.
+_Avoid_: Home machine, Owner, Host, Leader, Runner
 
 ### Machines
 

@@ -8,7 +8,8 @@ use std::str::FromStr;
 
 use clap::{Args, Subcommand, ValueEnum};
 use concierge_client::{
-    AutomationInfo, AutomationSpec, Client, RunCause, RunInfo, RunNow, TriggerSpec,
+    AutomationInfo, AutomationSpec, Client, RunCause, RunInfo, RunMachinesSpec, RunNow,
+    TriggerSpec, run_machines_note, run_now_asked,
 };
 use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL, ProjectId,
@@ -144,6 +145,21 @@ pub(crate) struct Fields {
     /// of another Machine. Without it, such a name is refused as a typo.
     #[arg(long, requires = "connectors")]
     unseen: bool,
+    /// Run it on this Machine of the Account: its name, its id, or the
+    /// start of its id, as `concierge account` shows. Repeat it for more;
+    /// each one fires the Trigger on its own. A new Automation runs on this
+    /// Machine alone unless named; on `edit` the Machines named replace its
+    /// own.
+    #[arg(
+        long = "machine",
+        value_name = "MACHINE",
+        conflicts_with = "every_machine"
+    )]
+    machines: Vec<String>,
+    /// Run it on every Machine of the Account, those that sign in later too.
+    /// Each one fires the Trigger on its own.
+    #[arg(long)]
+    every_machine: bool,
 }
 
 impl Fields {
@@ -328,8 +344,8 @@ pub(crate) async fn automation(
             let id = automation.resolve(client).await?;
             return match client.run_automation_now(id).await? {
                 RunNow::Started(run) => started(client, run, follow).await,
-                RunNow::Requested { home } => {
-                    out(&format!("{}\n", asked_home(&home)));
+                RunNow::Requested { machines } => {
+                    out(&format!("{}\n", run_now_asked(&machines)));
                     Ok(ExitCode::SUCCESS)
                 }
             };
@@ -358,7 +374,11 @@ async fn create(
     let connectors = std::mem::take(&mut fields.connectors);
     // Looked up first, so a name that's wrong leaves no Automation behind.
     let names = limit_names(client, &connectors, fields.unseen).await?;
-    let spec = new_spec(client, fields, trigger).await?;
+    let machines = picked_machines(client, &fields).await?;
+    let spec = AutomationSpec {
+        machines,
+        ..new_spec(client, fields, trigger).await?
+    };
     // The limit is saved with the Automation, in one write, so no Run ever
     // starts without it.
     let made = match &names {
@@ -394,7 +414,12 @@ async fn edit(
         Some(project) => Some(project.resolve(client).await?),
         None => None,
     };
+    let machines = picked_machines(client, &fields).await?;
     let spec = edited_spec(current, fields, project, trigger, removals);
+    let spec = AutomationSpec {
+        machines: machines.or(spec.machines),
+        ..spec
+    };
     // What it says about Connectors changes in the same write as the rest.
     let changes = match &names {
         Some(names) => Some(limit_to(names)),
@@ -493,12 +518,6 @@ pub(crate) async fn run_from_terminal(
 
 /// Says which Task the Run is, and follows it if asked to. Without
 /// `follow`, stdout holds just the Task's id.
-/// What "run now" says when the request went to the Home machine, which
-/// starts the Run when it hears it (ADR 0078).
-fn asked_home(home: &str) -> String {
-    format!("Asked {home} to run it.")
-}
-
 async fn started(client: &Client, run: RunInfo, follow: bool) -> Result<ExitCode, CliError> {
     if follow {
         eprintln!("Task {}", run.task);
@@ -550,7 +569,29 @@ async fn new_spec(
         grants: fields.grants.into_iter().map(Grant::from).collect(),
         approval_mode,
         trigger,
+        machines: None,
     })
+}
+
+/// The Run machines `fields` pick, looked up among the Account's, or
+/// `None` when they pick none.
+async fn picked_machines(
+    client: &Client,
+    fields: &Fields,
+) -> Result<Option<RunMachinesSpec>, CliError> {
+    if fields.every_machine {
+        return Ok(Some(RunMachinesSpec::Every));
+    }
+    if fields.machines.is_empty() {
+        return Ok(None);
+    }
+    let account = client.account().await?;
+    let machines = fields
+        .machines
+        .iter()
+        .map(|wanted| crate::account::find_machine(&account, wanted))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Some(RunMachinesSpec::Only { machines }))
 }
 
 /// `current` with what the flags name replaced. `project` is the one
@@ -606,6 +647,7 @@ fn edited_spec(
         grants,
         approval_mode,
         trigger: trigger.named().unwrap_or(current.trigger),
+        machines: current.machines,
     }
 }
 
@@ -672,8 +714,8 @@ pub(crate) fn automation_table(automations: &[AutomationInfo], now: u64) -> Stri
                 render::visible(&folder.display().to_string())
             );
         }
-        if let Some(home) = &automation.home {
-            let _infallible = writeln!(table, "    Home: {}", render::visible(home));
+        if let Some(machines) = run_machines_note(automation) {
+            let _infallible = writeln!(table, "    {}", render::visible(&machines));
         }
         if let Some(problem) = &automation.problem {
             let _infallible = writeln!(table, "    ! {}", render::visible(problem));

@@ -20,7 +20,7 @@ Every attached Folder was writable: Folder access and the levels above it read a
 
 **Read only takes effect at once, and read and write waits for the turn.** Making a Folder read only narrows what the Task can do (ADR 0083): a turn in progress stops, and the history says why and offers Continue. Making it read and write again widens it: the turn finishes first, and the header says so through `WaitingChange::Writable`. A change on a Project does the same for each of its Tasks.
 
-**The UIs show it.** Attaching a Folder offers both settings. A Folder chip shows a lock when the Folder is read only for the Task, and its menu switches between the two; "Read and write" is unavailable for a Folder the Project keeps read only. The Project's settings show the mode of each of its Folders. The CLI's `folder`, `project` and `automation` commands take and show it. The daemon and its clients move to protocol version 35.
+**The UIs show it.** Attaching a Folder offers both settings. A Folder chip shows a lock when the Folder is read only for the Task, and its menu switches between the two; "Read and write" is unavailable for a Folder the Project keeps read only. The Project's settings show the mode of each of its Folders. The CLI's `folder`, `project` and `automation` commands take and show it. The daemon and its clients move to protocol version 36.
 
 ## Considered options
 

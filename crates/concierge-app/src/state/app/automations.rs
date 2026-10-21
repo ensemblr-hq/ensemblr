@@ -428,7 +428,7 @@ impl AppState {
             "Couldn't start a Run",
             move |client| async move { client.run_automation_now(automation).await },
             move |this, run, cx| {
-                // Asked of the Home machine: its Run arrives in the log.
+                // Asked of the Run machines: their Runs arrive in the log.
                 if matches!(run, RunNow::Started(_)) {
                     this.load_runs(automation, cx);
                     // The last Run changed.

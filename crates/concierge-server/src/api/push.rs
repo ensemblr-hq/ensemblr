@@ -7,6 +7,8 @@
 //! two pings in a row unanswered is closed, and so is one that sends a
 //! message over 4 KiB.
 
+use std::sync::Arc;
+
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::extract::ws::{
@@ -16,6 +18,7 @@ use axum::extract::ws::{
 use axum::response::{IntoResponse, Response};
 use concierge_core::MachineId;
 use concierge_sync::wire::Push;
+use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::{Instant, MissedTickBehavior, interval_at};
 
 use super::extract::Authenticated;
@@ -35,12 +38,20 @@ pub(super) async fn push(
     };
     let machine = signed_in.owner.machine;
     let token_hash = signed_in.token_hash;
+    // Joined before the answer goes out, so a Machine that sees the socket
+    // open, then asks for the run requests waiting for it, misses none made
+    // in between: each is either waiting or pushed (ADR 0078, 0092). An
+    // upgrade that fails leaves again.
+    let hub = Arc::clone(&state.0.hub);
+    let joined = hub.join(machine);
+    let id = joined.0;
     // Events, blobs and the rest go up over HTTP (ADR 0073, 0074); a
     // Machine sends nothing up this socket but pongs.
     upgrade
         .max_message_size(MAX_MESSAGE)
         .max_frame_size(MAX_MESSAGE)
-        .on_upgrade(move |socket| run(socket, state, machine, token_hash))
+        .on_failed_upgrade(move |_| hub.leave(machine, id))
+        .on_upgrade(move |socket| run(socket, state, machine, token_hash, joined))
 }
 
 /// The largest message a Machine may send. It sends nothing but pongs, even
@@ -62,10 +73,17 @@ enum End {
     Gone,
 }
 
-/// Serves one socket until it ends.
-async fn run(mut socket: WebSocket, state: AppState, machine: MachineId, token_hash: Hash) {
-    let hub = std::sync::Arc::clone(&state.0.hub);
-    let (id, mut commands) = hub.join(machine);
+/// Serves one socket until it ends. `joined` is its place in the hub, which
+/// it leaves at the end.
+async fn run(
+    mut socket: WebSocket,
+    state: AppState,
+    machine: MachineId,
+    token_hash: Hash,
+    joined: (u64, UnboundedReceiver<Command>),
+) {
+    let hub = Arc::clone(&state.0.hub);
+    let (id, mut commands) = joined;
     let mut stopping = hub.stopping();
     // `wait_for`'s guard isn't `Send`; drop it before the loop holds it.
     let stopped = async move {

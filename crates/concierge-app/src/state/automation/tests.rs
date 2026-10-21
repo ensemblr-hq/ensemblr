@@ -1,11 +1,11 @@
 use std::sync::{Arc, Mutex};
 
 use concierge_client::{
-    AutomationInfo, AutomationSpec, ConnectorScope, TaskInfo, TaskListEvent, TaskStatus,
-    TriggerSpec,
+    AutomationInfo, AutomationSpec, ConnectorScope, RunMachinesSpec, TaskInfo, TaskListEvent,
+    TaskStatus, TriggerSpec,
 };
 use concierge_core::{
-    AccessLevel, ApprovalMode, AutomationId, ConnectorSetting, MachineId, ProjectId, TaskId,
+    AccessLevel, ApprovalMode, AutomationId, ConnectorSetting, ProjectId, TaskId,
 };
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::json;
@@ -52,17 +52,16 @@ fn receipts() -> AutomationInfo {
             trigger: TriggerSpec::Schedule {
                 cron: "0 9 * * MON".to_owned(),
             },
+            machines: None,
         },
-        home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa"
-            .parse::<MachineId>()
-            .unwrap(),
+        machine_names: Vec::new(),
+        runs_here: true,
         enabled: true,
         armed: true,
         problem: None,
         next_run: Some(1),
         last_run: None,
         webhook: None,
-        home: None,
     }
 }
 
@@ -912,5 +911,62 @@ fn leaving_never_ask_in_the_form_needs_no_question(cx: &mut TestAppContext) {
     assert_eq!(asked, None);
     editor.read_with(cx, |editor, _| {
         assert_eq!(editor.draft().approval_mode, ApprovalMode::Auto);
+    });
+}
+
+#[gpui::test]
+fn the_editor_offers_the_accounts_machines_and_a_switch_picks_one(cx: &mut TestAppContext) {
+    let desktop = "0190f0e2-6c1e-7b1a-9f00-0000000000d1";
+    let laptop = "0190f0e2-6c1e-7b1a-9f00-0000000000d2";
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("account") => json!({"ok": {"type": "account", "status": {
+            "state": "signed_in",
+            "server": "https://sync.example.com",
+            "email": "ada@example.com",
+            "machines": [
+                {"id": desktop, "name": "desktop", "this": true, "signed_in": 1, "last_seen": 2},
+                {"id": laptop, "name": "laptop", "this": false, "signed_in": 1, "last_seen": 2},
+            ],
+        }}}),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (app, runtime) = app(cx);
+    let client = fake.client(&runtime, cx);
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Connected {
+                client,
+                tasks: Vec::new(),
+            },
+            cx,
+        );
+    });
+
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
+    wait_until(cx, |cx| {
+        editor.read_with(cx, |editor, _| editor.account_machines().len() == 2)
+    });
+    editor.update(cx, |editor, cx| {
+        editor.switch_machine(laptop.parse().unwrap(), true, cx);
+    });
+
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(
+            editor.draft().machines,
+            Some(RunMachinesSpec::Only {
+                machines: vec![desktop.parse().unwrap(), laptop.parse().unwrap()],
+            })
+        );
+    });
+    editor.update(cx, |editor, cx| {
+        editor.switch_machine(desktop.parse().unwrap(), false, cx);
+        editor.switch_machine(laptop.parse().unwrap(), false, cx);
+    });
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(
+            editor.field_error(Field::Machines),
+            Some(DraftError::NoMachines),
+            "switching the last Machine off says so at once"
+        );
     });
 }

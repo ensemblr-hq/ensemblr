@@ -25,8 +25,8 @@ use common::{
 };
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, MachineId, Output, OutputChange,
-    Project, ProjectId, Run, RunCause, RunId, RunOutcome, SessionId, Task, TaskDefinition, Trigger,
-    TriggerKind,
+    Project, ProjectId, Run, RunCause, RunId, RunMachines, RunOutcome, SessionId, Task,
+    TaskDefinition, Trigger, TriggerKind,
 };
 use concierge_event::{
     Author, AutomationEvent, BlobHash, BlobRef, Event, EventId, FileContent, FilesEvent, Hlc,
@@ -234,7 +234,7 @@ fn automation_event(rng: &mut Rng) -> AutomationEvent {
                 name(&text(rng)),
                 definition,
                 Trigger::TerminalCommand,
-                MachineId::from_uuid(Uuid::from_u128(0x500)),
+                RunMachines::one(MachineId::from_uuid(Uuid::from_u128(0x500))),
             ))
         }
         2 => AutomationEvent::Deleted {

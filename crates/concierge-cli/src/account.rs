@@ -142,7 +142,7 @@ fn code_sent(pending: &PendingSignIn) -> String {
 
 /// The Machine `wanted` names among the Account's: an id, the start of
 /// one, or an exact name.
-fn find_machine(status: &AccountStatus, wanted: &str) -> Result<MachineId, CliError> {
+pub(crate) fn find_machine(status: &AccountStatus, wanted: &str) -> Result<MachineId, CliError> {
     let AccountStatus::SignedIn(account) = status else {
         return Err(CliError::Usage(
             "this Machine isn't signed in to an Account".to_owned(),

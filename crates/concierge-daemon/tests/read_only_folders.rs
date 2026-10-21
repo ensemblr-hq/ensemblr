@@ -437,6 +437,7 @@ async fn an_automation_keeps_its_read_only_folders_and_its_runs_get_them() {
         grants: Vec::new(),
         approval_mode: ApprovalMode::Auto,
         trigger: TriggerSpec::TerminalCommand,
+        machines: None,
     };
 
     let automation = client.create_automation(spec).await.unwrap();

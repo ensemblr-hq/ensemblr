@@ -15,7 +15,7 @@ mod common;
 use common::{project, project_id, store, task, task_id};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, ConnectorChange, ConnectorChoices,
-    ConnectorName, ConnectorSetting, Name, TaskDefinition, Trigger,
+    ConnectorName, ConnectorSetting, Name, RunMachines, TaskDefinition, Trigger,
 };
 use concierge_event::{AutomationEvent, Event, ProjectEvent, TaskEvent};
 use concierge_store::{CatalogEntry, CatalogStatus, CatalogTransport, Store};
@@ -44,7 +44,7 @@ fn automation(home: concierge_core::MachineId) -> Automation {
         Name::new("Triage").unwrap(),
         definition,
         Trigger::LoginOrWake,
-        home,
+        RunMachines::one(home),
     )
 }
 

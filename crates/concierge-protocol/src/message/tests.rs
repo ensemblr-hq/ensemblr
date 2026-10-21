@@ -52,6 +52,7 @@ fn spec() -> AutomationSpec {
         grants: Vec::new(),
         approval_mode: ApprovalMode::Auto,
         trigger: TriggerSpec::TerminalCommand,
+        machines: None,
     }
 }
 
@@ -173,13 +174,13 @@ fn a_restart_request_waits_unless_it_says_now() {
 }
 
 #[test]
-fn a_run_requested_from_another_machine_names_the_home_machine() {
+fn a_run_requested_from_another_machine_names_the_machines_asked() {
     let requested = Response::RunRequested {
-        home: "desktop".to_owned(),
+        machines: vec!["desktop".to_owned(), "studio".to_owned()],
     };
 
     assert_eq!(
         round_trip(&requested),
-        json!({"type": "run_requested", "home": "desktop"})
+        json!({"type": "run_requested", "machines": ["desktop", "studio"]})
     );
 }

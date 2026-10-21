@@ -153,6 +153,7 @@ async fn a_run_is_told_its_automation_and_what_started_it() {
             trigger: TriggerSpec::Schedule {
                 cron: "0 9 * * 1-5".to_owned(),
             },
+            machines: None,
         })
         .await
         .unwrap();

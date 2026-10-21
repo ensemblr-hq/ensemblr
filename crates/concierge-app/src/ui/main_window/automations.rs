@@ -528,7 +528,7 @@ mod tests {
     use concierge_client::{
         AutomationInfo, AutomationSpec, TaskInfo, TaskListEvent, TaskStatus, TriggerSpec,
     };
-    use concierge_core::{AccessLevel, ApprovalMode, AutomationId, MachineId, TaskId};
+    use concierge_core::{AccessLevel, ApprovalMode, AutomationId, TaskId};
     use gpui::{AppContext as _, Entity, TestAppContext};
 
     use crate::runtime::{self, Io};
@@ -557,17 +557,16 @@ mod tests {
                 grants: Vec::new(),
                 approval_mode: ApprovalMode::Ask,
                 trigger: TriggerSpec::TerminalCommand,
+                machines: None,
             },
-            home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa"
-                .parse::<MachineId>()
-                .unwrap(),
+            machine_names: Vec::new(),
+            runs_here: true,
             enabled: true,
             armed: true,
             problem: None,
             next_run: None,
             last_run: None,
             webhook: None,
-            home: None,
         }
     }
 

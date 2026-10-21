@@ -1,5 +1,5 @@
 use concierge_client::{AutomationInfo, AutomationSpec, TriggerSpec};
-use concierge_core::{AccessLevel, ApprovalMode, AutomationId, MachineId};
+use concierge_core::{AccessLevel, ApprovalMode, AutomationId};
 use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use serde_json::json;
 use tokio::runtime::Runtime;
@@ -39,17 +39,16 @@ fn receipts(name: &str, prompt: &str) -> AutomationInfo {
             trigger: TriggerSpec::Schedule {
                 cron: "0 9 * * MON".to_owned(),
             },
+            machines: None,
         },
-        home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa"
-            .parse::<MachineId>()
-            .unwrap(),
+        machine_names: Vec::new(),
+        runs_here: true,
         enabled: true,
         armed: true,
         problem: None,
         next_run: None,
         last_run: None,
         webhook: None,
-        home: None,
     }
 }
 

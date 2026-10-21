@@ -221,6 +221,7 @@ async fn every_scope_says_something(client: &Client) -> (ProjectId, TaskId, Auto
             grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,
             trigger: TriggerSpec::TerminalCommand,
+            machines: None,
         })
         .await
         .unwrap()
@@ -701,6 +702,7 @@ async fn a_projects_own_connector_shows_only_where_its_tasks_run() {
         grants: Vec::new(),
         approval_mode: ApprovalMode::Auto,
         trigger: TriggerSpec::TerminalCommand,
+        machines: None,
     };
     let in_project = client
         .create_automation(spec(Some(project)))
@@ -1075,6 +1077,7 @@ fn triage(project: Option<ProjectId>) -> AutomationSpec {
         grants: Vec::new(),
         approval_mode: ApprovalMode::Auto,
         trigger: TriggerSpec::TerminalCommand,
+        machines: None,
     }
 }
 

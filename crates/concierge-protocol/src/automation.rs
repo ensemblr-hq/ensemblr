@@ -3,7 +3,8 @@
 use std::path::PathBuf;
 
 use concierge_core::{
-    AccessLevel, ApprovalMode, AutomationId, Grant, MachineId, ProjectId, RunId, TaskId,
+    AccessLevel, ApprovalMode, AutomationId, Grant, MachineId, NoRunMachines, ProjectId, RunId,
+    RunMachines, TaskId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -31,6 +32,45 @@ pub enum TriggerSpec {
     LoginOrWake,
     /// `concierge run <automation>` in a terminal.
     TerminalCommand,
+}
+
+/// Where an Automation's Runs happen: its Run machines (ADR 0092).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum RunMachinesSpec {
+    /// Every Machine of the Account, those that sign in later too.
+    Every,
+    /// Only these Machines, in the order picked.
+    Only {
+        /// The Machines. At least one.
+        #[serde(with = "wire::ids")]
+        machines: Vec<MachineId>,
+    },
+}
+
+impl RunMachinesSpec {
+    /// What `machines` are, as a client sees them.
+    #[must_use]
+    pub fn of(machines: &RunMachines) -> Self {
+        match machines.chosen() {
+            None => Self::Every,
+            Some(chosen) => Self::Only {
+                machines: chosen.to_vec(),
+            },
+        }
+    }
+
+    /// The Run machines this says.
+    ///
+    /// # Errors
+    ///
+    /// [`NoRunMachines`] for [`RunMachinesSpec::Only`] with no Machine.
+    pub fn to_run_machines(&self) -> Result<RunMachines, NoRunMachines> {
+        match self {
+            Self::Every => Ok(RunMachines::EVERY),
+            Self::Only { machines } => RunMachines::only(machines.iter().copied()),
+        }
+    }
 }
 
 /// What a client sends to make an Automation or to replace one: everything
@@ -64,6 +104,11 @@ pub struct AutomationSpec {
     pub approval_mode: ApprovalMode,
     /// What starts a Run.
     pub trigger: TriggerSpec,
+    /// Where its Runs happen. `None` makes a new Automation run on this
+    /// Machine alone and leaves an edited one's as they were. The daemon's
+    /// answers always say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machines: Option<RunMachinesSpec>,
 }
 
 /// Where a webhook Automation listens, and the secret that opens it.
@@ -99,12 +144,13 @@ pub struct AutomationInfo {
     /// What the user edits.
     #[serde(flatten)]
     pub spec: AutomationSpec,
-    /// The one Machine where its Runs happen.
-    #[serde(with = "wire::id")]
-    pub home_machine: MachineId,
-    /// The name of its Home machine, or `None` when this Machine is it.
+    /// What the Account's Machines call its Run machines, in the order
+    /// picked. Empty when it runs on every Machine.
     #[serde(default)]
-    pub home: Option<String>,
+    pub machine_names: Vec<String>,
+    /// Whether this Machine is one of its Run machines, so "Run now"
+    /// starts the Run here.
+    pub runs_here: bool,
     /// Whether it is turned on. A turned-off Automation's Trigger starts no
     /// Runs, so it is never armed; "Run now" still starts one. Turned on and
     /// off with its own request, never by saving the spec, so a Save from
@@ -274,6 +320,7 @@ mod tests {
             grants: vec![Grant::BrowserControl],
             approval_mode: ApprovalMode::Auto,
             trigger,
+            machines: None,
         }
     }
 
@@ -354,8 +401,8 @@ mod tests {
             id: AUTOMATION.parse().unwrap(),
             slug: "receipts".to_owned(),
             spec: spec(TriggerSpec::LocalWebhook),
-            home_machine: MACHINE.parse().unwrap(),
-            home: None,
+            machine_names: Vec::new(),
+            runs_here: true,
             enabled: true,
             armed: true,
             problem: None,
@@ -372,7 +419,7 @@ mod tests {
         assert_eq!(json["id"], json!(AUTOMATION));
         assert_eq!(json["slug"], json!("receipts"));
         assert_eq!(json["name"], json!("Receipts"));
-        assert_eq!(json["home_machine"], json!(MACHINE));
+        assert_eq!(json["runs_here"], json!(true));
         assert_eq!(json["last_run"], json!(1_700_000_000_000_u64));
         assert_eq!(
             json["webhook"]["url"],
@@ -381,13 +428,17 @@ mod tests {
     }
 
     #[test]
-    fn an_info_names_its_home_machine_and_reads_without_one() {
+    fn an_info_names_its_run_machines_beside_their_ids() {
+        let mut picked = spec(TriggerSpec::TerminalCommand);
+        picked.machines = Some(RunMachinesSpec::Only {
+            machines: vec![MACHINE.parse().unwrap()],
+        });
         let info = AutomationInfo {
             id: AUTOMATION.parse().unwrap(),
             slug: "receipts".to_owned(),
-            spec: spec(TriggerSpec::TerminalCommand),
-            home_machine: MACHINE.parse().unwrap(),
-            home: Some("laptop".to_owned()),
+            spec: picked,
+            machine_names: vec!["laptop".to_owned()],
+            runs_here: false,
             enabled: true,
             armed: false,
             problem: None,
@@ -396,12 +447,41 @@ mod tests {
             webhook: None,
         };
 
-        let mut json = round_trip(&info);
-        assert_eq!(json["home"], json!("laptop"));
-        json.as_object_mut().unwrap().remove("home");
-        let before: AutomationInfo = serde_json::from_value(json).unwrap();
+        let json = round_trip(&info);
 
-        assert_eq!(before.home, None);
+        assert_eq!(
+            json["machines"],
+            json!({"type": "only", "machines": [MACHINE]})
+        );
+        assert_eq!(json["machine_names"], json!(["laptop"]));
+    }
+
+    #[test]
+    fn a_spec_without_run_machines_leaves_them_to_the_daemon() {
+        let json = round_trip(&spec(TriggerSpec::LoginOrWake));
+
+        assert!(json.get("machines").is_none(), "{json}");
+        let every = round_trip(&RunMachinesSpec::Every);
+        assert_eq!(every, json!({"type": "every"}));
+    }
+
+    #[test]
+    fn run_machines_cross_to_the_domain_and_back() {
+        let machine: MachineId = MACHINE.parse().unwrap();
+        for spec in [
+            RunMachinesSpec::Every,
+            RunMachinesSpec::Only {
+                machines: vec![machine],
+            },
+        ] {
+            let machines = spec.to_run_machines().unwrap();
+
+            assert_eq!(RunMachinesSpec::of(&machines), spec);
+        }
+        let none = RunMachinesSpec::Only {
+            machines: Vec::new(),
+        };
+        assert!(none.to_run_machines().is_err());
     }
 
     #[test]

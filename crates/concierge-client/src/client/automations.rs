@@ -8,18 +8,18 @@ use concierge_protocol::{
 use super::Client;
 use crate::error::ClientError;
 
-/// What "run now" did (ADR 0078).
+/// What "run now" did (ADR 0078, 0092).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunNow {
-    /// The Run started on this Machine, which is the Automation's Home
-    /// machine.
+    /// The Run started on this Machine, one of the Automation's Run
+    /// machines.
     Started(RunInfo),
-    /// This Machine isn't the Home machine: the request went to it through
-    /// the Sync server, and it starts the Run when it hears it. The Run
-    /// shows among the Automation's Runs once it has.
+    /// This Machine isn't one of the Run machines: a request went to each
+    /// of them through the Sync server, and each starts a Run when it hears
+    /// it. The Runs show among the Automation's Runs once they have.
     Requested {
-        /// The name of the Home machine.
-        home: String,
+        /// The names of the Machines asked.
+        machines: Vec<String>,
     },
 }
 
@@ -48,8 +48,9 @@ impl Client {
         }
     }
 
-    /// Makes an Automation. Its Home machine is the daemon's Machine, and a
-    /// webhook Trigger gets a secret the daemon makes up.
+    /// Makes an Automation. It runs on the daemon's Machine unless the spec
+    /// picks its Run machines, and a webhook Trigger gets a secret the
+    /// daemon makes up.
     ///
     /// # Errors
     ///
@@ -227,9 +228,9 @@ impl Client {
     }
 
     /// "Run now": starts a Run of `automation`, whatever its Trigger is.
-    /// On its Home machine the Run's Task has the prompt when this returns;
-    /// from another Machine the request goes to the Home machine through the
-    /// Sync server, and this says so with [`RunNow::Requested`].
+    /// On one of its Run machines the Run's Task has the prompt when this
+    /// returns; from another Machine the request goes to each Run machine
+    /// through the Sync server, and this says so with [`RunNow::Requested`].
     ///
     /// # Errors
     ///
@@ -244,7 +245,7 @@ impl Client {
             .await?
         {
             Response::Run { run } => Ok(RunNow::Started(run)),
-            Response::RunRequested { home } => Ok(RunNow::Requested { home }),
+            Response::RunRequested { machines } => Ok(RunNow::Requested { machines }),
             _ => Err(ClientError::Unexpected),
         }
     }

@@ -2,13 +2,14 @@
 //! an Automation made back into what clients see.
 
 use std::fmt::Write as _;
+use std::path::Path;
 
 use concierge_core::{
-    Automation, AutomationId, FolderMode, MachineId, Name, Schedule, TaskDefinition, Trigger,
-    WebhookSecret,
+    Automation, AutomationId, Folder, FolderMode, Name, RunMachines, Schedule, TaskDefinition,
+    Trigger, WebhookSecret,
 };
 use concierge_protocol::{
-    AutomationInfo, AutomationSpec, Failure, FailureKind, TriggerSpec, WebhookInfo,
+    AutomationInfo, AutomationSpec, Failure, FailureKind, RunMachinesSpec, TriggerSpec, WebhookInfo,
 };
 
 use super::schedule::parse_cron;
@@ -18,49 +19,24 @@ use crate::grants;
 use crate::registry::Registry;
 use crate::task::record::folder_paths;
 
-/// The Trigger `spec` describes. A webhook keeps the secret `previous` had,
-/// and otherwise gets a new one.
-async fn build_trigger(
-    spec: TriggerSpec,
-    previous: Option<&Automation>,
-) -> Result<Trigger, Failure> {
-    Ok(match spec {
-        TriggerSpec::Schedule { cron } => {
-            let cron = cron.trim().to_owned();
-            parse_cron(&cron)
-                .map_err(|error| invalid(format!("{cron:?} isn't a cron expression: {error}.")))?;
-            Trigger::Schedule(Schedule::new(cron))
-        }
-        TriggerSpec::WatchedFolder { path } => {
-            Trigger::WatchedFolder(folder::resolve(&path).await?)
-        }
-        TriggerSpec::LocalWebhook => {
-            Trigger::LocalWebhook(match previous.map(Automation::trigger) {
-                Some(Trigger::LocalWebhook(secret)) => secret.clone(),
-                _ => new_secret()?,
-            })
-        }
-        TriggerSpec::LoginOrWake => Trigger::LoginOrWake,
-        TriggerSpec::TerminalCommand => Trigger::TerminalCommand,
-    })
-}
-
 /// How many random bytes a webhook secret is made of. Hex-encoded, they
 /// are twice as many characters.
 const SECRET_BYTES: usize = 32;
 
 impl Registry {
-    /// The Automation `id` that `spec` describes, with its Home machine
-    /// `home`. It stays turned on or off as `previous` was, and a new one
-    /// starts turned on. A webhook Trigger keeps the secret `previous` had,
-    /// and otherwise gets a new one.
+    /// The Automation `id` that `spec` describes, running on the Run
+    /// machines the spec picks, or on `machines` when it picks none. It
+    /// stays turned on or off as `previous` was, and a new one starts turned
+    /// on. A webhook Trigger keeps the secret `previous` had, and otherwise
+    /// gets a new one.
     pub(super) async fn build_automation(
         &self,
         id: AutomationId,
-        home: MachineId,
+        machines: RunMachines,
         spec: AutomationSpec,
         previous: Option<&Automation>,
     ) -> Result<Automation, Failure> {
+        let machines = run_machines(spec.machines.as_ref(), machines)?;
         let name =
             Name::new(spec.name).map_err(|_| invalid("An Automation needs a name.".to_owned()))?;
         let access = grants::access_with(spec.access, &spec.grants)?;
@@ -73,8 +49,9 @@ impl Registry {
         if let Some(project) = &project {
             definition = definition.in_project(project.id());
         }
+        let known = previous.map_or(&[][..], |previous| previous.definition().folders());
         for path in &spec.folders {
-            definition = definition.with_folder(folder::resolve(path).await?);
+            definition = definition.with_folder(folder_at(path, known).await?);
         }
         for marked in
             folder::marked_for_task(definition.folders(), project.as_ref(), &spec.read_only).await?
@@ -83,13 +60,7 @@ impl Registry {
         }
         let trigger = build_trigger(spec.trigger, previous).await?;
         let enabled = previous.is_none_or(Automation::enabled);
-        Ok(Automation::new(id, name, definition, trigger, home).with_enabled(enabled))
-    }
-
-    /// The name of `automation`'s Home machine, when it isn't this one.
-    fn home_name(&self, automation: &Automation) -> Option<String> {
-        let home = automation.home_machine();
-        (home != self.shared.store.machine()).then(|| crate::sync::machine_name(&self.shared, home))
+        Ok(Automation::new(id, name, definition, trigger, machines).with_enabled(enabled))
     }
 
     /// `automation` as a client sees it. `last_run` is when its latest Run
@@ -115,8 +86,14 @@ impl Registry {
             id: automation.id(),
             slug: automation.slug().to_string(),
             spec: spec_of(automation),
-            home_machine: automation.home_machine(),
-            home: self.home_name(automation),
+            machine_names: automation
+                .machines()
+                .chosen()
+                .unwrap_or_default()
+                .iter()
+                .map(|machine| crate::sync::machine_name(&self.shared, *machine))
+                .collect(),
+            runs_here: automation.runs_on(self.shared.store.machine()),
             enabled: automation.enabled(),
             armed: state.armed,
             problem: state.problem,
@@ -135,6 +112,60 @@ impl Registry {
             },
         }
     }
+}
+
+/// The Run machines `picked` says, or `otherwise` when it says none.
+fn run_machines(
+    picked: Option<&RunMachinesSpec>,
+    otherwise: RunMachines,
+) -> Result<RunMachines, Failure> {
+    picked.map_or(Ok(otherwise), |picked| {
+        picked.to_run_machines().map_err(|_| {
+            invalid("Pick at least one Machine for the Automation to run on.".to_owned())
+        })
+    })
+}
+
+/// The Folder at `path`: one of `known`, the Folders the Automation has
+/// already, as it is, or else the directory there on this Machine. So an
+/// edit on a Run machine without that path keeps the Folders it didn't
+/// touch (ADR 0092).
+async fn folder_at(path: &Path, known: &[Folder]) -> Result<Folder, Failure> {
+    match known.iter().find(|folder| folder.path() == path) {
+        Some(folder) => Ok(folder.clone()),
+        None => folder::resolve(path).await,
+    }
+}
+
+/// The Trigger `spec` describes. A webhook keeps the secret `previous` had,
+/// and otherwise gets a new one.
+async fn build_trigger(
+    spec: TriggerSpec,
+    previous: Option<&Automation>,
+) -> Result<Trigger, Failure> {
+    Ok(match spec {
+        TriggerSpec::Schedule { cron } => {
+            let cron = cron.trim().to_owned();
+            parse_cron(&cron)
+                .map_err(|error| invalid(format!("{cron:?} isn't a cron expression: {error}.")))?;
+            Trigger::Schedule(Schedule::new(cron))
+        }
+        TriggerSpec::WatchedFolder { path } => {
+            let known = match previous.map(Automation::trigger) {
+                Some(Trigger::WatchedFolder(folder)) => std::slice::from_ref(folder),
+                _ => &[],
+            };
+            Trigger::WatchedFolder(folder_at(&path, known).await?)
+        }
+        TriggerSpec::LocalWebhook => {
+            Trigger::LocalWebhook(match previous.map(Automation::trigger) {
+                Some(Trigger::LocalWebhook(secret)) => secret.clone(),
+                _ => new_secret()?,
+            })
+        }
+        TriggerSpec::LoginOrWake => Trigger::LoginOrWake,
+        TriggerSpec::TerminalCommand => Trigger::TerminalCommand,
+    })
 }
 
 /// What a client edits in `automation`.
@@ -160,6 +191,7 @@ fn spec_of(automation: &Automation) -> AutomationSpec {
             Trigger::LoginOrWake => TriggerSpec::LoginOrWake,
             Trigger::TerminalCommand => TriggerSpec::TerminalCommand,
         },
+        machines: Some(RunMachinesSpec::of(automation.machines())),
     }
 }
 

@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, Folder, Grant, Harness, MachineId,
-    Name, Project, ProjectId, Run, RunCause, RunId, Schedule, SessionId, Task, TaskDefinition,
-    TaskId, Trigger, TriggerKind, WebhookSecret,
+    Name, Project, ProjectId, Run, RunCause, RunId, RunMachines, Schedule, SessionId, Task,
+    TaskDefinition, TaskId, Trigger, TriggerKind, WebhookSecret,
 };
 use uuid::Uuid;
 
@@ -52,7 +52,7 @@ fn automation(trigger: Trigger) -> Automation {
         Name::new("Inbox digest").unwrap(),
         definition,
         trigger,
-        MachineId::from_uuid(Uuid::from_u128(0x400)),
+        RunMachines::one(MachineId::from_uuid(Uuid::from_u128(0x400))),
     )
 }
 

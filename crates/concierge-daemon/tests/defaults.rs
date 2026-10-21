@@ -441,6 +441,7 @@ async fn an_automations_run_keeps_its_own_settings_whatever_the_defaults() {
             grants: Vec::new(),
             approval_mode: ApprovalMode::Ask,
             trigger: TriggerSpec::LoginOrWake,
+            machines: None,
         })
         .await
         .unwrap();

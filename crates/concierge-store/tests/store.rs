@@ -17,8 +17,8 @@ use std::os::unix::ffi::OsStrExt;
 use common::{TestClock, folder, name, project, project_id, store, task, task_id};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, Folder, FolderMode, Grant,
-    MachineId, Output, OutputChange, Project, Run, RunCause, RunId, TaskDefinition, Trigger,
-    TriggerKind,
+    MachineId, Output, OutputChange, Project, Run, RunCause, RunId, RunMachines, TaskDefinition,
+    Trigger, TriggerKind,
 };
 use concierge_event::{
     AnsweredQuestion, Author, AutomationEvent, Event, Hlc, ProjectEvent, Recorded, TaskActivity,
@@ -50,7 +50,7 @@ fn automation(n: u128, home: MachineId) -> Automation {
         name("Inbox digest"),
         definition,
         Trigger::LoginOrWake,
-        home,
+        RunMachines::one(home),
     )
 }
 
@@ -1092,7 +1092,7 @@ fn named_automation(n: u128, called: &str, home: MachineId) -> Automation {
         name(called),
         definition,
         Trigger::LoginOrWake,
-        home,
+        RunMachines::one(home),
     )
 }
 

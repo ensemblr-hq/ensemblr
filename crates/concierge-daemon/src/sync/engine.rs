@@ -46,6 +46,12 @@ pub(crate) fn spawn(registry: Arc<Registry>) -> JoinHandle<()> {
             tracing::error!("the sync engine was started twice");
             return;
         };
+        // The trigger engine reads the Automations as this Machine left them
+        // before anything comes down, so what another Machine changed
+        // meanwhile reaches it as a change: a schedule turned on or rewritten
+        // there counts from then (ADR 0092). Answered once that read is done,
+        // and at once without a trigger engine.
+        registry.shared.triggers.reload(None).await;
         Engine::new(registry, signals, requests).run().await;
     })
 }

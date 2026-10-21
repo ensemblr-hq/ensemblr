@@ -307,7 +307,7 @@ async fn answer_run(registry: &Registry, request: Request) -> Result<Response, F
         Request::RunAutomationNow { automation } => {
             match registry.run_automation_now(automation).await? {
                 RunNow::Started(run) => Response::Run { run },
-                RunNow::Requested { home } => Response::RunRequested { home },
+                RunNow::Requested { machines } => Response::RunRequested { machines },
             }
         }
         Request::TriggerAutomation { automation } => Response::Run {
