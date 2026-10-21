@@ -377,6 +377,8 @@ impl Actor {
             approval_mode: self.task.approval_mode(),
             model: self.task.model().map(ToString::to_string),
             thinking_level: self.task.thinking_level(),
+            harness: self.task.harness(),
+            harness_missing: self.shared.lacks_harness(self.task.harness()),
             status: self.status.clone(),
             created: self.created,
             last_activity: self.last_activity,

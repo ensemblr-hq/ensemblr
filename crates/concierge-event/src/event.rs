@@ -214,6 +214,14 @@ pub enum TaskEvent {
         /// default.
         level: Option<ThinkingLevel>,
     },
+    /// The Task's Harness started a new session for it: Codex picked the
+    /// thread the Task's turns run in (ADR 0087). Not activity.
+    SessionStarted {
+        /// The Task.
+        task: TaskId,
+        /// The Harness's session, which the Task resumes from now on.
+        session: SessionId,
+    },
     /// What the Task says about Connectors changed (ADR 0056). It runs
     /// with them from its next `claude` on.
     ConnectorsChanged {
@@ -601,6 +609,7 @@ impl Event {
                     | TaskEvent::Placed { .. }
                     | TaskEvent::Moved { .. }
                     | TaskEvent::FolderMapped { .. }
+                    | TaskEvent::SessionStarted { .. }
                     | TaskEvent::Archived { .. }
                     | TaskEvent::Unarchived { .. }
                     | TaskEvent::Deleted { .. }
@@ -644,6 +653,7 @@ impl TaskEvent {
             | Self::ApprovalModeChanged { task, .. }
             | Self::ModelChanged { task, .. }
             | Self::ThinkingLevelChanged { task, .. }
+            | Self::SessionStarted { task, .. }
             | Self::ConnectorsChanged { task, .. }
             | Self::Archived { task }
             | Self::Unarchived { task }

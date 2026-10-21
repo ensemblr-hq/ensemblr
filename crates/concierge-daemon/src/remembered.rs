@@ -11,7 +11,7 @@
 //! changes leave them alone. Grants, the model and the thinking level never
 //! follow a Task: they change only when the user sets the defaults.
 
-use concierge_core::{AccessLevel, ApprovalMode, Grant};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness};
 use concierge_protocol::{Failure, NewTaskDefaults};
 
 use crate::grants;
@@ -31,6 +31,9 @@ const GRANTS_KEY: &str = "new_task_grants";
 /// The meta key of whether switching a Task's level or mode sets the
 /// default too: `true` or `false`.
 const FOLLOW_LAST_KEY: &str = "new_task_follow_last";
+
+/// The meta key of the default Harness: its word, empty for Claude Code.
+const HARNESS_KEY: &str = "new_task_harness";
 
 /// The Access level a new Task starts with when none is stored.
 const DEFAULT_ACCESS: AccessLevel = AccessLevel::FullAccess;
@@ -118,6 +121,18 @@ pub(crate) async fn for_new_task(
     Ok((access, approval_mode, grants))
 }
 
+/// The Harness a new Task runs on: `requested` where given, the stored
+/// default where not, and Claude Code where nothing is stored either.
+pub(crate) async fn harness_for_new_task(
+    store: &StoreHandle,
+    requested: Option<Harness>,
+) -> Result<Harness, Failure> {
+    Ok(match requested {
+        Some(harness) => harness,
+        None => stored_harness(store).await?.unwrap_or_default(),
+    })
+}
+
 /// The Access level and Approval mode a new Task starts with: `access` and
 /// `approval_mode` where given, the stored defaults where not, and Full
 /// access and Ask where nothing is stored either.
@@ -151,6 +166,7 @@ pub(crate) async fn read(store: &StoreHandle) -> Result<NewTaskDefaults, Failure
             .await?
             .map(|model| model.as_str().to_owned()),
         thinking_level: model::stored_level(store).await?,
+        harness: stored_harness(store).await?,
     })
 }
 
@@ -197,7 +213,7 @@ pub(crate) async fn set(
 }
 
 /// The meta pairs that store the defaults that aren't about the model: the
-/// Access level, Approval mode, Grants and the follow switch.
+/// Access level, Approval mode, Grants, the follow switch and the Harness.
 fn meta(defaults: &NewTaskDefaults) -> Vec<(String, String)> {
     vec![
         (
@@ -212,6 +228,14 @@ fn meta(defaults: &NewTaskDefaults) -> Vec<(String, String)> {
         (
             FOLLOW_LAST_KEY.to_owned(),
             defaults.follow_last_choice.to_string(),
+        ),
+        (
+            HARNESS_KEY.to_owned(),
+            defaults
+                .harness
+                .map(Harness::word)
+                .unwrap_or_default()
+                .to_owned(),
         ),
     ]
 }
@@ -248,6 +272,14 @@ async fn stored_grants(store: &StoreHandle) -> Result<Vec<Grant>, Failure> {
     Ok(recall(store, GRANTS_KEY, parse_grants)
         .await?
         .unwrap_or_default())
+}
+
+/// The stored default Harness, `None` for Claude Code or a word this
+/// version doesn't know.
+async fn stored_harness(store: &StoreHandle) -> Result<Option<Harness>, Failure> {
+    Ok(recall(store, HARNESS_KEY, parse_harness)
+        .await?
+        .and_then(|Chosen(harness)| harness))
 }
 
 async fn follows_last_choice(store: &StoreHandle) -> Result<bool, Failure> {
@@ -342,6 +374,19 @@ fn parse_grants(words: &str) -> Option<Vec<Grant>> {
     Some(in_order(&grants))
 }
 
+/// A stored Harness that is readable: `None` inside for Claude Code, which
+/// an empty value stores.
+#[derive(Debug, PartialEq, Eq)]
+struct Chosen(Option<Harness>);
+
+/// A stored Harness, or `None` for a word this version doesn't know.
+fn parse_harness(word: &str) -> Option<Chosen> {
+    if word.is_empty() {
+        return Some(Chosen(None));
+    }
+    Harness::from_word(word).map(|harness| Chosen(Some(harness)))
+}
+
 fn parse_flag(word: &str) -> Option<bool> {
     match word {
         "true" => Some(true),
@@ -355,9 +400,19 @@ mod tests {
     use concierge_core::{AccessLevel, ApprovalMode, Grant};
 
     use super::{
-        grants_words, in_order, level_word, mode_word, parse_flag, parse_grants, parse_level,
-        parse_mode, permitted,
+        Chosen, grants_words, in_order, level_word, mode_word, parse_flag, parse_grants,
+        parse_harness, parse_level, parse_mode, permitted,
     };
+
+    #[test]
+    fn a_stored_harness_reads_back_and_the_empty_value_is_claude_code() {
+        assert_eq!(
+            parse_harness("codex"),
+            Some(Chosen(Some(concierge_core::Harness::Codex)))
+        );
+        assert_eq!(parse_harness(""), Some(Chosen(None)));
+        assert_eq!(parse_harness("pi"), None);
+    }
 
     #[test]
     fn every_access_level_reads_back_as_written() {

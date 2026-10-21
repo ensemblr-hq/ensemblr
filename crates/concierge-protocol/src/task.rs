@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 
 use concierge_core::{
-    AccessLevel, AccountId, ApprovalMode, AskReason, Grant, MachineId, OutputChange, ProjectId,
-    TaskId, ThinkingLevel,
+    AccessLevel, AccountId, ApprovalMode, AskReason, Grant, Harness, MachineId, OutputChange,
+    ProjectId, TaskId, ThinkingLevel,
 };
 use serde::{Deserialize, Serialize};
 
@@ -61,6 +61,16 @@ pub struct TaskInfo {
     /// How long Claude thinks in it, or `None` for Claude Code's default.
     #[serde(default, with = "wire::optional_thinking_level")]
     pub thinking_level: Option<ThinkingLevel>,
+    /// The Harness it runs on (ADR 0087). Claude Code when absent, as in a
+    /// Task listed by a daemon from before Harnesses.
+    #[serde(default, with = "wire::harness")]
+    pub harness: Harness,
+    /// Whether this Machine has no install of the Task's Harness. The Task
+    /// is read-only here until it is installed: a message to it is refused.
+    /// Never set for Claude Code, whose absence has its own setup flow
+    /// (ADR 0050).
+    #[serde(default)]
+    pub harness_missing: bool,
     /// What it's doing now.
     pub status: TaskStatus,
     /// When it started, in milliseconds since the Unix epoch.

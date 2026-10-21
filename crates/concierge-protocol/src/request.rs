@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use concierge_core::{
-    AccessLevel, AccountId, ApprovalMode, AutomationId, Grant, MachineId, ProjectId, TaskId,
-    ThinkingLevel,
+    AccessLevel, AccountId, ApprovalMode, AutomationId, Grant, Harness, MachineId, ProjectId,
+    TaskId, ThinkingLevel,
 };
 use serde::{Deserialize, Serialize};
 
@@ -58,6 +58,11 @@ pub enum Request {
         /// an empty list starts it with none.
         #[serde(default, with = "wire::optional_grants")]
         grants: Option<Vec<Grant>>,
+        /// The Harness the Task runs on (ADR 0087). When absent, the one
+        /// the user last picked for a new Task on this Machine, or Claude
+        /// Code if they never have. It stays for the Task's whole life.
+        #[serde(default, with = "wire::optional_harness")]
+        harness: Option<Harness>,
     },
     /// Attaches a Folder to a Task. Its `claude` picks the Folder up from
     /// the next message on.

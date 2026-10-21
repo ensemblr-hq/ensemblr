@@ -249,6 +249,8 @@ mod tests {
             approval_mode: ApprovalMode::Ask,
             model: None,
             thinking_level: None,
+            harness: concierge_core::Harness::ClaudeCode,
+            harness_missing: false,
             status,
             created: 0,
             last_activity: u64::from(n),

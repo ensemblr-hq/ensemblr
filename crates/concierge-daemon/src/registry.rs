@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use concierge_claude::{CliBackend, Session as _};
 use concierge_core::{
-    AccessLevel, ApprovalMode, Grant, MachineId, ProjectId, RunId, SessionId, Task, TaskId,
+    AccessLevel, ApprovalMode, Grant, Harness, MachineId, ProjectId, RunId, SessionId, Task, TaskId,
 };
 use concierge_event::{Event, Hlc, Recorded, TaskEvent};
 use concierge_protocol::{
@@ -292,6 +292,33 @@ impl Shared {
         }
     }
 
+    /// Whether this Machine has an install of `harness` to run a Task's
+    /// turns on (ADR 0087).
+    pub(crate) fn has_harness(&self, harness: Harness) -> bool {
+        match harness {
+            Harness::ClaudeCode => self.backend.is_some(),
+            // shortcut: no Codex backend is wired in yet, so no Machine has
+            // Codex; the Codex backend replaces this with a check for its
+            // `codex` and returns it from `installed_harnesses`.
+            Harness::Codex => false,
+        }
+    }
+
+    /// Whether a Task on `harness` is read-only here for want of it. Claude
+    /// Code is never: a Machine without `claude` takes the message and the
+    /// Task fails with the setup flow's answer (ADR 0050).
+    pub(crate) fn lacks_harness(&self, harness: Harness) -> bool {
+        harness != Harness::ClaudeCode && !self.has_harness(harness)
+    }
+
+    /// The Harnesses installed on this Machine, Claude Code first.
+    pub(crate) fn installed_harnesses(&self) -> Vec<Harness> {
+        Harness::ALL
+            .into_iter()
+            .filter(|harness| self.has_harness(*harness))
+            .collect()
+    }
+
     /// How many Tasks are working or waiting for the user's answer: what a
     /// restart that waits waits for.
     pub(crate) fn busy_tasks(&self) -> usize {
@@ -404,7 +431,13 @@ impl Registry {
         let infos = summaries
             .iter()
             .filter(|summary| archived || !summary.archived)
-            .map(|summary| record::task_info(summary, self.shared.status(summary.task.id())))
+            .map(|summary| {
+                record::task_info(
+                    summary,
+                    self.shared.status(summary.task.id()),
+                    self.shared.lacks_harness(summary.task.harness()),
+                )
+            })
             .collect();
         Ok(files::with_task_places(&self.shared, infos).await)
     }
@@ -413,7 +446,9 @@ impl Registry {
     /// `folders` attached. An Access level or Approval mode left `None` is
     /// the default for new Tasks: what the user set in Settings, or last
     /// chose (ADR 0032, ADR 0040). The model and thinking level are always
-    /// the defaults, fitted to what the latest `claude` offers. Grants left
+    /// the defaults, fitted to what the latest `claude` offers, and only on
+    /// Claude Code: they name its models. `harness` left `None` is the
+    /// default for new Tasks (ADR 0087). Grants left
     /// `None` are the default Grants its level permits; `Some`, even an
     /// empty list, are exactly those. A default level this machine can't
     /// sandbox fails like an explicit one: it is never widened.
@@ -424,19 +459,27 @@ impl Registry {
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
         grants: Option<Vec<Grant>>,
+        harness: Option<Harness>,
     ) -> Result<TaskInfo, Failure> {
+        let harness = remembered::harness_for_new_task(&self.shared.store, harness).await?;
         let (access, approval_mode, grants) =
             remembered::for_new_task(&self.shared.store, access, approval_mode, grants).await?;
         let access = grants::access_with(access, &grants)?;
         self.shared.require_sandbox(access.level())?;
-        let (model, thinking_level) =
-            remembered::model::for_new_task(&self.shared.store, &self.shared.offered).await?;
+        // The defaults name Claude Code's models; another Harness starts
+        // on its own default.
+        let (model, thinking_level) = if harness == Harness::ClaudeCode {
+            remembered::model::for_new_task(&self.shared.store, &self.shared.offered).await?
+        } else {
+            (None, None)
+        };
         let mut task = Task::new(
             TaskId::from_uuid(Uuid::now_v7()),
             SessionId::from_uuid(Uuid::new_v4()),
             access,
             approval_mode,
         )
+        .with_harness(harness)
         .with_model(model)
         .with_thinking_level(thinking_level);
         if let Some(project) = project {
@@ -447,8 +490,13 @@ impl Registry {
             task = task.with_folder(folder::resolve(&path).await?);
         }
         // A plain Chat takes the `claude` started for it, with the ids and
-        // the Scratch it was started with (ADR 0023).
-        let adoption = self.reserve.adopt(&task).await;
+        // the Scratch it was started with (ADR 0023). Only a Claude Code
+        // Task: the spare is a `claude`.
+        let adoption = if harness == Harness::ClaudeCode {
+            self.reserve.adopt(&task).await
+        } else {
+            None
+        };
         let Some(Adoption {
             task: reserved,
             scratch,
@@ -542,6 +590,8 @@ impl Registry {
             approval_mode: task.approval_mode(),
             model: task.model().map(ToString::to_string),
             thinking_level: task.thinking_level(),
+            harness: task.harness(),
+            harness_missing: self.shared.lacks_harness(task.harness()),
             status: TaskStatus::Idle,
             created: at,
             last_activity: at,

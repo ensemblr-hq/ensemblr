@@ -34,6 +34,8 @@ fn info(grants: &[Grant]) -> TaskInfo {
         approval_mode: ApprovalMode::Ask,
         model: None,
         thinking_level: None,
+        harness: concierge_core::Harness::ClaudeCode,
+        harness_missing: false,
         status: TaskStatus::Idle,
         created: 0,
         last_activity: 0,

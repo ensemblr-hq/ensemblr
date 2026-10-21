@@ -256,6 +256,7 @@ mod tests {
             follow_last_choice: true,
             model: None,
             thinking_level: None,
+            harness: None,
         }
     }
 

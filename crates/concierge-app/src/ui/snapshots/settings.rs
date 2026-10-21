@@ -153,6 +153,7 @@ fn defaults() -> NewTaskDefaults {
         follow_last_choice: true,
         model: Some("opus".to_owned()),
         thinking_level: Some(ThinkingLevel::High),
+        harness: None,
     }
 }
 

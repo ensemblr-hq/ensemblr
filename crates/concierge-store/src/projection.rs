@@ -248,6 +248,12 @@ fn apply_task(
         | StoredTaskEvent::ModelChanged { .. }
         | StoredTaskEvent::ThinkingLevelChanged { .. }
         | StoredTaskEvent::ConnectorsChanged { .. } => apply_task_setting(transaction, at, event),
+        StoredTaskEvent::SessionStarted { task, session } => {
+            rewrite_task(transaction, *task, |stored| StoredTask {
+                claude_session: *session,
+                ..stored
+            })
+        }
         StoredTaskEvent::Archived { task } => set_archived(transaction, *task, true),
         StoredTaskEvent::Unarchived { task } => set_archived(transaction, *task, false),
         StoredTaskEvent::Deleted { task } => delete_task(transaction, *task, at),

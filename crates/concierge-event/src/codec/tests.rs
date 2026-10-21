@@ -1,8 +1,8 @@
 //! How events read and write as JSON, and what old or newer records read as.
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, AutomationId, Folder, Grant, ProjectId, SessionId, Task,
-    TaskId,
+    Access, AccessLevel, ApprovalMode, AutomationId, Folder, Grant, Harness, ProjectId, SessionId,
+    Task, TaskId,
 };
 use uuid::Uuid;
 
@@ -353,6 +353,58 @@ fn a_task_created_with_a_model_and_a_thinking_level_keeps_both() {
     let written = serde_json::to_value(StoredEvent::from_event(&event)).unwrap();
 
     assert_eq!(written["task"]["thinking_level"], "low");
+    assert_eq!(round_trip(&event), Some(event));
+}
+
+#[test]
+fn a_codex_task_is_written_with_its_harness_and_a_claude_code_task_without() {
+    let codex = Event::Task(TaskEvent::Created(task().with_harness(Harness::Codex)));
+    let claude = Event::Task(TaskEvent::Created(task()));
+
+    let written = serde_json::to_value(StoredEvent::from_event(&codex)).unwrap();
+    let default = serde_json::to_value(StoredEvent::from_event(&claude)).unwrap();
+
+    assert_eq!(written["task"]["harness"], "codex");
+    assert!(default["task"].get("harness").is_none());
+    assert_eq!(round_trip(&codex), Some(codex));
+    assert_eq!(round_trip(&claude), Some(claude));
+}
+
+#[test]
+fn a_task_recorded_before_harnesses_runs_on_claude_code_and_an_unknown_harness_is_corrupt() {
+    let old = r#"{"group":"task","kind":"created","task":{"id":"00000000-0000-0000-0000-000000000001","claude_session":"00000000-0000-0000-0000-000000000002","project":null,"folders":[],"access":{"level":"sandboxed","browser_control":false,"computer_use":false},"approval_mode":"auto"}}"#;
+    let unknown = old.replace(
+        r#""approval_mode":"auto""#,
+        r#""approval_mode":"auto","harness":"pi""#,
+    );
+
+    let Some(Event::Task(TaskEvent::Created(task))) =
+        from_json::<StoredEvent>(old).unwrap().to_event().unwrap()
+    else {
+        panic!("a created Task reads back as a created Task");
+    };
+
+    assert_eq!(task.harness(), Harness::ClaudeCode);
+    assert!(
+        from_json::<StoredEvent>(&unknown)
+            .unwrap()
+            .to_event()
+            .is_err()
+    );
+}
+
+#[test]
+fn a_session_started_is_written_in_the_task_group_and_survives_a_round_trip() {
+    let event = Event::Task(TaskEvent::SessionStarted {
+        task: TaskId::from_uuid(Uuid::from_u128(1)),
+        session: SessionId::from_uuid(Uuid::from_u128(9)),
+    });
+
+    let written = serde_json::to_value(StoredEvent::from_event(&event)).unwrap();
+
+    assert_eq!(written["group"], "task");
+    assert_eq!(written["kind"], "session_started");
+    assert_eq!(written["session"], "00000000-0000-0000-0000-000000000009");
     assert_eq!(round_trip(&event), Some(event));
 }
 

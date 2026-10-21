@@ -471,7 +471,12 @@ pub(crate) fn folder_paths(folders: &[Folder]) -> Vec<PathBuf> {
 }
 
 /// A Task from the store, with its live status, as clients see it.
-pub(crate) fn task_info(summary: &TaskSummary, status: TaskStatus) -> TaskInfo {
+/// `harness_missing` is whether this Machine lacks the Task's Harness.
+pub(crate) fn task_info(
+    summary: &TaskSummary,
+    status: TaskStatus,
+    harness_missing: bool,
+) -> TaskInfo {
     TaskInfo {
         id: summary.task.id(),
         title: summary.title.as_ref().map(ToString::to_string),
@@ -486,6 +491,8 @@ pub(crate) fn task_info(summary: &TaskSummary, status: TaskStatus) -> TaskInfo {
         approval_mode: summary.task.approval_mode(),
         model: summary.task.model().map(ToString::to_string),
         thinking_level: summary.task.thinking_level(),
+        harness: summary.task.harness(),
+        harness_missing,
         status,
         created: summary.created.wall_millis(),
         last_activity: summary.last_activity.wall_millis(),

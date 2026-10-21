@@ -24,10 +24,11 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
             project,
             folders,
             grants,
+            harness,
         } => Response::Task {
             task: Box::new(
                 registry
-                    .create(access, approval_mode, project, folders, grants)
+                    .create(access, approval_mode, project, folders, grants, harness)
                     .await?,
             ),
         },
@@ -154,6 +155,7 @@ async fn answer_settings(registry: &Registry, request: Request) -> Result<Respon
         Request::SetNewTaskDefaults { defaults } => Response::NewTaskDefaults {
             defaults: remembered::set(&registry.shared, defaults).await?,
             models: registry.shared.offered.models(),
+            installed_harnesses: registry.shared.installed_harnesses(),
         },
         Request::Diagnostics => Response::Diagnostics {
             diagnostics: Box::new(diagnostics::gather(registry).await),
@@ -162,6 +164,7 @@ async fn answer_settings(registry: &Registry, request: Request) -> Result<Respon
         _ => Response::NewTaskDefaults {
             defaults: remembered::read(&registry.shared.store).await?,
             models: registry.shared.offered.models(),
+            installed_harnesses: registry.shared.installed_harnesses(),
         },
     })
 }

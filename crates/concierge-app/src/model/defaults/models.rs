@@ -231,6 +231,7 @@ mod tests {
             follow_last_choice: true,
             model: model.map(str::to_owned),
             thinking_level: None,
+            harness: None,
         }
     }
 

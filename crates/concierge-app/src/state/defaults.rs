@@ -92,7 +92,9 @@ impl DefaultsModel {
             let _gone = this.update(cx, |this, cx| {
                 this.loading = None;
                 match read {
-                    Ok(DefaultsWithModels { defaults, models }) => {
+                    Ok(DefaultsWithModels {
+                        defaults, models, ..
+                    }) => {
                         this.stored = Some(defaults);
                         this.models = models;
                         this.load_failed = None;
@@ -195,7 +197,10 @@ impl DefaultsModel {
         cx: &mut Context<'_, Self>,
     ) {
         self.in_flight = false;
-        if let Ok(DefaultsWithModels { defaults, models }) = &saved {
+        if let Ok(DefaultsWithModels {
+            defaults, models, ..
+        }) = &saved
+        {
             self.stored = Some(defaults.clone());
             self.models.clone_from(models);
         }

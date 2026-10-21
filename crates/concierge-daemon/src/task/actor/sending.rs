@@ -125,6 +125,7 @@ impl Actor {
             ));
         }
         self.refuse_removed()?;
+        self.refuse_missing_harness()?;
         message.text = message.text.trim().to_owned();
         if message.text.is_empty() && message.attachments.is_empty() {
             return Err(Failure::new(

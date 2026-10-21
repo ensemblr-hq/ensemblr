@@ -15,8 +15,9 @@ mod common;
 use std::path::PathBuf;
 
 use common::{store, task, task_id};
-use concierge_core::{Model, ThinkingLevel};
+use concierge_core::{Harness, Model, SessionId, ThinkingLevel};
 use concierge_event::{Author, Event, TaskActivity, TaskEvent};
+use uuid::Uuid;
 
 fn opus() -> Model {
     Model::new("opus").unwrap()
@@ -99,6 +100,51 @@ fn a_task_keeps_its_thinking_level_through_a_rebuild_and_clears_it_back_to_the_d
 
     assert_eq!(before, (Some(ThinkingLevel::Max), None));
     assert_eq!(after, before);
+}
+
+#[test]
+fn a_codex_task_keeps_its_harness_and_the_session_codex_started_for_it_through_a_rebuild() {
+    let (_directory, mut store, _) = store();
+    let thread = SessionId::from_uuid(Uuid::from_u128(0xC0DE));
+    store
+        .append_all([
+            Event::Task(TaskEvent::Created(task(1).with_harness(Harness::Codex))),
+            Event::Task(TaskEvent::SessionStarted {
+                task: task_id(1),
+                session: thread,
+            }),
+        ])
+        .unwrap();
+
+    let read = |store: &concierge_store::Store| {
+        let summary = store.reader().unwrap().task(task_id(1)).unwrap().unwrap();
+        (summary.task.harness(), summary.task.session())
+    };
+    let before = read(&store);
+    store.rebuild_projections().unwrap();
+    let after = read(&store);
+
+    assert_eq!(before, (Harness::Codex, thread));
+    assert_eq!(after, before);
+}
+
+#[test]
+fn a_session_starting_is_not_activity_in_its_task() {
+    let (_directory, mut store, _) = store();
+    store
+        .append_all([Event::Task(TaskEvent::Created(task(1)))])
+        .unwrap();
+    let before = store.reader().unwrap().task(task_id(1)).unwrap().unwrap();
+
+    store
+        .append_all([Event::Task(TaskEvent::SessionStarted {
+            task: task_id(1),
+            session: SessionId::from_uuid(Uuid::from_u128(0xC0DE)),
+        })])
+        .unwrap();
+    let after = store.reader().unwrap().task(task_id(1)).unwrap().unwrap();
+
+    assert_eq!(after.last_activity, before.last_activity);
 }
 
 #[test]

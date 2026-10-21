@@ -67,6 +67,7 @@ fn a_task_created_without_a_project_or_folders_gets_neither() {
             project: None,
             folders: Vec::new(),
             grants: None,
+            harness: None,
         }
     );
 }
@@ -80,6 +81,7 @@ fn a_task_created_without_an_access_level_or_approval_mode_leaves_both_to_the_da
         project: None,
         folders: Vec::new(),
         grants: None,
+        harness: None,
     };
 
     assert_eq!(request, unnamed);
@@ -96,6 +98,7 @@ fn a_task_created_with_an_access_level_and_approval_mode_keeps_both() {
         project: None,
         folders: Vec::new(),
         grants: None,
+        harness: None,
     });
 
     assert_eq!(json["access"], json!("home_access"));
@@ -110,6 +113,7 @@ fn a_tasks_access_level_is_written_as_a_word() {
         project: None,
         folders: Vec::new(),
         grants: None,
+        harness: None,
     };
 
     let json = round_trip(&request);
@@ -125,6 +129,7 @@ fn a_tasks_project_is_its_id_or_null() {
         project: Some(project()),
         folders: Vec::new(),
         grants: None,
+        harness: None,
     });
     let alone = round_trip(&Request::CreateTask {
         access: Some(AccessLevel::FullAccess),
@@ -132,6 +137,7 @@ fn a_tasks_project_is_its_id_or_null() {
         project: None,
         folders: Vec::new(),
         grants: None,
+        harness: None,
     });
 
     assert_eq!(in_project["project"], json!(PROJECT));

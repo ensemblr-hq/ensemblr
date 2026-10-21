@@ -422,6 +422,92 @@ pub(crate) mod optional_thinking_level {
     }
 }
 
+/// A [`Harness`](concierge_core::Harness) as its word: `claude-code` or
+/// `codex`.
+pub(crate) mod harness {
+    use concierge_core::Harness;
+    use serde::de::Error;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `with` hands the value over by reference"
+    )]
+    pub(crate) fn serialize<S: Serializer>(
+        harness: &Harness,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        harness.word().serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Harness, D::Error> {
+        let word = String::deserialize(deserializer)?;
+        Harness::from_word(&word)
+            .ok_or_else(|| D::Error::custom(format!("{word:?} isn't a harness")))
+    }
+}
+
+/// An optional [`Harness`](concierge_core::Harness) as its word, or `null`
+/// for the default.
+pub(crate) mod optional_harness {
+    use concierge_core::Harness;
+    use serde::de::Error;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[expect(
+        clippy::ref_option,
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `with` hands the value over by reference"
+    )]
+    pub(crate) fn serialize<S: Serializer>(
+        harness: &Option<Harness>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        harness.map(Harness::word).serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<Harness>, D::Error> {
+        Option::<String>::deserialize(deserializer)?
+            .map(|word| {
+                Harness::from_word(&word)
+                    .ok_or_else(|| D::Error::custom(format!("{word:?} isn't a harness")))
+            })
+            .transpose()
+    }
+}
+
+/// A list of [`Harness`](concierge_core::Harness)es as their words. A word
+/// this version doesn't know is left out, so a newer Harness never spoils
+/// the rest.
+pub(crate) mod harnesses {
+    use concierge_core::Harness;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub(crate) fn serialize<S: Serializer>(
+        harnesses: &[Harness],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        harnesses
+            .iter()
+            .map(|harness| harness.word())
+            .collect::<Vec<_>>()
+            .serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<Harness>, D::Error> {
+        Ok(Vec::<String>::deserialize(deserializer)?
+            .iter()
+            .filter_map(|word| Harness::from_word(word))
+            .collect())
+    }
+}
+
 /// An optional list of [`ThinkingLevel`](concierge_core::ThinkingLevel)s
 /// as Claude Code's words, or `null`. Absent and `null` are both `None`;
 /// `[]` is an empty list. A word this version doesn't know is left out, so

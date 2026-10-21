@@ -531,6 +531,8 @@ mod tests {
             approval_mode: concierge_core::ApprovalMode::Ask,
             model: None,
             thinking_level: None,
+            harness: concierge_core::Harness::ClaudeCode,
+            harness_missing: false,
             status: concierge_client::TaskStatus::Idle,
             created: 0,
             last_activity: 0,

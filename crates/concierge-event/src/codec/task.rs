@@ -8,7 +8,7 @@ use super::{
     to_model, to_name, to_thinking_level,
 };
 use crate::event::{Author, TaskActivity, TaskEvent};
-use concierge_core::{AccountId, EmailAddress, Output, ProjectId, TaskId};
+use concierge_core::{AccountId, EmailAddress, Output, ProjectId, SessionId, TaskId};
 use uuid::Uuid;
 
 impl StoredTaskEvent {
@@ -63,6 +63,10 @@ impl StoredTaskEvent {
             TaskEvent::ThinkingLevelChanged { level, .. } => Self::ThinkingLevelChanged {
                 task: id,
                 level: level.map(|level| level.word().to_owned()),
+            },
+            TaskEvent::SessionStarted { session, .. } => Self::SessionStarted {
+                task: id,
+                session: session.uuid(),
             },
             TaskEvent::ConnectorsChanged { choices, .. } => Self::ConnectorsChanged {
                 task: id,
@@ -216,6 +220,10 @@ impl StoredTaskEvent {
                     task: task(id),
                     level,
                 }),
+            Self::SessionStarted { task: id, session } => Ok(TaskEvent::SessionStarted {
+                task: task(id),
+                session: SessionId::from_uuid(*session),
+            }),
             Self::ConnectorsChanged { task: id, choices } => Ok(TaskEvent::ConnectorsChanged {
                 task: task(id),
                 choices: choices.to_choices(),

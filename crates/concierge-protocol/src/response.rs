@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use concierge_core::Harness;
 use serde::{Deserialize, Serialize};
 
 use crate::account::AccountStatus;
@@ -20,6 +21,7 @@ use crate::project::{
 use crate::search::SearchHit;
 use crate::storage::{StorageReport, TaskStorage, TrashOutcome};
 use crate::task::{HistoryPage, TaskInfo, TaskState};
+use crate::wire;
 
 /// A successful answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,6 +85,11 @@ pub enum Response {
         /// model is gone. Empty until a `claude` has started.
         #[serde(default)]
         models: Vec<ModelOption>,
+        /// The Harnesses installed on this Machine, so a picker can
+        /// disable the others (ADR 0087). Empty from a daemon from before
+        /// Harnesses, which only has Claude Code.
+        #[serde(default, with = "wire::harnesses")]
+        installed_harnesses: Vec<Harness>,
     },
     /// What the daemon knows about itself and this machine.
     Diagnostics {

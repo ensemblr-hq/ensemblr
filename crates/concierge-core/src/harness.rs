@@ -10,10 +10,10 @@ use std::fmt;
 /// without it can read the Task but not send in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Harness {
-    /// Anthropic's Claude Code, the `claude` CLI (ADR 0001).
+    /// Claude Code, the `claude` CLI (ADR 0001).
     #[default]
     ClaudeCode,
-    /// OpenAI's Codex, through the `codex` CLI's app-server (ADR 0087).
+    /// Codex, through the `codex` CLI's app-server (ADR 0087).
     Codex,
 }
 

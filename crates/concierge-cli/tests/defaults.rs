@@ -31,6 +31,7 @@ fn defaults(
         follow_last_choice,
         model: None,
         thinking_level: None,
+        harness: None,
     }
 }
 
