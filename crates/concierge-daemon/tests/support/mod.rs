@@ -203,13 +203,16 @@ pub(crate) struct Fake<'a> {
 
 /// The stand-in for bubblewrap: writes its arguments to the file that
 /// replaces `{{arguments}}`, one per line, then skips them, the `--`, and
-/// the init program with its two arguments, and runs the rest. On macOS it
-/// stands in for `sandbox-exec`, whose `--` comes right before `claude`.
+/// the init program with its two arguments where there is one, and runs the
+/// rest. Full access has no init: `claude` comes right after the `--`
+/// (ADR 0093). On macOS it stands in for `sandbox-exec`, whose `--` comes
+/// right before `claude`.
 #[cfg(target_os = "linux")]
 const FAKE_BWRAP: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > '{{arguments}}'
 while [ "$1" != -- ]; do shift; done
-shift 4
+shift
+if [ "$1" = /run/concierge/init ]; then shift 3; fi
 exec "$@"
 "#;
 #[cfg(target_os = "macos")]
