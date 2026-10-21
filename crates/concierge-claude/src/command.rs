@@ -167,6 +167,7 @@ mod tests {
             wrapper: None,
             chrome: true,
             mcp_configs: vec![r#"{"mcpServers":{}}"#.to_owned()],
+            state_directory: Some("/home/user/state".into()),
         }
     }
 

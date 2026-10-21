@@ -48,6 +48,12 @@ pub struct SpawnSettings {
     /// replace them: Computer use attaches its server this way while the
     /// Task holds the Grant (ADR 0022).
     pub mcp_configs: Vec<String>,
+    /// Where the harness keeps its own databases and logs for this Task
+    /// instead of the user's. `None` uses the user's. `claude` keeps none;
+    /// Codex below Full access gets a directory of the Task's own, so a
+    /// sandbox never writes the databases every other Codex reads
+    /// (ADR 0087).
+    pub state_directory: Option<PathBuf>,
 }
 
 impl SpawnSettings {
@@ -66,6 +72,7 @@ impl SpawnSettings {
             wrapper: None,
             chrome: false,
             mcp_configs: Vec::new(),
+            state_directory: None,
         }
     }
 }
