@@ -64,6 +64,11 @@ pub(crate) const ALREADY_STARTING: &str = "Concierge is already starting a Task.
 
 /// What following the Task list reports.
 #[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "feeds are read one at a time, so boxing the event would only add an allocation \
+              to every change"
+)]
 pub(crate) enum ListFeed {
     /// The daemon answered and the Task list subscription is open.
     Connected {

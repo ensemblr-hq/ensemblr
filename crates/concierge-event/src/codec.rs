@@ -186,6 +186,16 @@ pub enum StoredTaskEvent {
     Deleted {
         task: Uuid,
     },
+    CollaboratorInvited {
+        task: Uuid,
+        account: Uuid,
+        email: String,
+    },
+    CollaboratorRemoved {
+        task: Uuid,
+        account: Uuid,
+        email: String,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -612,7 +622,7 @@ impl StoredProject {
 }
 
 impl StoredTask {
-    fn from_task(task: &Task) -> Self {
+    pub fn from_task(task: &Task) -> Self {
         Self {
             id: task.id().uuid(),
             claude_session: task.claude_session().uuid(),

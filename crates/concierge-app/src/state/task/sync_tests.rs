@@ -92,6 +92,7 @@ fn a_task_at_work_on_another_machine_says_so_and_is_not_on_a_turn_here(cx: &mut 
             TaskFeed::Update(Update::Status {
                 status: TaskStatus::Elsewhere {
                     machine: "desktop".to_owned(),
+                    by: None,
                 },
             }),
             cx,

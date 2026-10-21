@@ -48,6 +48,9 @@ const NO_SIGN_IN: &str = "Computer use is running, so Claude Code can't be signe
 /// would get its Tasks once Machines sync (ADR 0065).
 const NO_ACCOUNT_SIGN_IN: &str = "Computer use is running, so this Machine can't be signed in \
     to an Account until it stops. Stop Computer use first.";
+/// Why inviting a Collaborator is refused while a session runs.
+const NO_INVITING: &str = "Computer use is running, so no one can be invited into a Task until it \
+    stops. Stop Computer use first.";
 /// Why work outside the session's Task is refused while a session runs.
 const NO_OTHER_WORK: &str = "Computer use is running, so no work can start or change outside \
     its Task until it stops: no message to another Task, no new Task, and no Automation run, \
@@ -111,6 +114,10 @@ impl Broker {
                 FailureKind::InvalidRequest,
                 NO_ACCOUNT_SIGN_IN,
             )),
+            // Claude's pointer could share a Task with another Account.
+            Request::InviteCollaborator { .. } => {
+                Err(Failure::new(FailureKind::InvalidRequest, NO_INVITING))
+            }
             // The Task refuses these itself when they widen or answer for
             // another Task.
             Request::SetAccessLevel { .. }
@@ -135,7 +142,8 @@ impl Broker {
             | Request::CancelRestart
             | Request::CancelSignIn
             | Request::SignOutAccount { .. }
-            | Request::SignOutMachine { .. } => Ok(()),
+            | Request::SignOutMachine { .. }
+            | Request::RemoveCollaborator { .. } => Ok(()),
             // Filing and naming change no work: a Task that isn't sent a
             // message doesn't start one, whatever its model.
             Request::RenameTask { .. }
@@ -149,7 +157,8 @@ impl Broker {
             | Request::PlaceProject { .. }
             | Request::PlaceAutomation { .. }
             | Request::OpenInstructions { .. }
-            | Request::TaskDirectories { .. } => Ok(()),
+            | Request::TaskDirectories { .. }
+            | Request::SetTyping { .. } => Ok(()),
             // Reading, subscribing and hosting the overlay.
             Request::ListTasks { .. }
             | Request::Outputs { .. }

@@ -94,7 +94,7 @@ impl Client {
             })
             .await?
         {
-            Response::Task { task } => Ok(task),
+            Response::Task { task } => Ok(*task),
             _ => Err(ClientError::Unexpected),
         }
     }

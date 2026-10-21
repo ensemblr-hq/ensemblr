@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use concierge_core::TaskId;
 use concierge_event::BlobHash;
 use concierge_sync::client::SyncError;
 use concierge_sync::wire::{BlobList, ErrorKind};
@@ -155,5 +156,20 @@ pub(super) async fn fetch(
     server
         .client
         .get_blob(&server.token, hash, destination)
+        .await
+}
+
+/// Downloads the blob `hash` of a file in `task` to `destination`, as
+/// [`fetch`] does. A Task another Account shares with this one has blobs
+/// that Account holds, which the server hands out for the Task (ADR 0066).
+pub(super) async fn fetch_for_task(
+    server: &ServerSession,
+    hash: &BlobHash,
+    task: TaskId,
+    destination: &Path,
+) -> Result<(), SyncError> {
+    server
+        .client
+        .get_task_blob(&server.token, hash, task, destination)
         .await
 }

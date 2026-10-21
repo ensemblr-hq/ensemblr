@@ -12,6 +12,7 @@ mod error;
 mod events;
 mod push;
 mod runs;
+mod sharing;
 #[cfg(test)]
 mod tests;
 mod turns;

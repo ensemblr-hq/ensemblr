@@ -3,6 +3,7 @@
 
 mod blobs;
 mod cli;
+mod collaborators;
 mod events;
 mod machines;
 mod rate_limits;

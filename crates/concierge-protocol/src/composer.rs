@@ -281,12 +281,14 @@ mod tests {
             text: "File these".to_owned(),
             attachments: vec!["/scratch/attachments/a.pdf".into()],
             mentions: Vec::new(),
+            sender: None,
         });
         let without = round_trip(&EntryKind::Message {
             author: Author::Claude,
             text: "Done".to_owned(),
             attachments: Vec::new(),
             mentions: Vec::new(),
+            sender: None,
         });
 
         assert_eq!(with["attachments"], json!(["/scratch/attachments/a.pdf"]));
@@ -300,6 +302,7 @@ mod tests {
             text: "Read @notes.md".to_owned(),
             attachments: Vec::new(),
             mentions: vec!["/scratch/notes.md".into()],
+            sender: None,
         };
         let with = round_trip(&message);
         let old: EntryKind = serde_json::from_value(

@@ -47,10 +47,12 @@ impl TaskModel {
         cx: &mut Context<'_, Self>,
     ) -> bool {
         if !can_send(&text, attachments.len(), self.sending)
+            || !self.can_write()
             || self.refuse_held_back(self.outside_session(cx), cx)
         {
             return false;
         }
+        self.stop_typing(cx);
         let id = self.timeline.post(&text, attachments.clone(), now_ms());
         if refused == Refused::StaysInHistory {
             cx.emit(Sent);

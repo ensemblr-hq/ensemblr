@@ -34,6 +34,7 @@ pub(crate) mod selection;
 pub(crate) mod service;
 pub(crate) mod setup;
 pub(crate) mod share;
+pub(crate) mod sharing;
 pub(crate) mod shortcuts;
 pub(crate) mod skew;
 pub(crate) mod status;

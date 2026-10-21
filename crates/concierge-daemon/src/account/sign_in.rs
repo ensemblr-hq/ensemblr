@@ -15,7 +15,7 @@ use concierge_sync::wire::{ErrorKind, MAX_MACHINE_NAME, SignInRequest};
 
 use super::saved::{self, Saved};
 use super::words::{code_stopped, invalid, sync_failure};
-use super::{Asking, Inner, Session, State, expire, refuse_signed_in};
+use super::{Asking, Inner, Me, Session, State, expire, lock, refuse_signed_in};
 
 /// What a Machine whose host has no name is called.
 const UNNAMED: &str = "Unnamed Machine";
@@ -106,6 +106,7 @@ impl Inner {
         // both say signed in under this token, and only one sign-in for
         // this Machine can succeed at a time.
         let mut state = self.state.lock().await;
+        *lock(&self.me) = Me::of(&saved);
         *state = State::SignedIn(Session {
             id: asking.id,
             client,

@@ -181,7 +181,12 @@ impl ComposerState {
 
     /// Takes in the text and the cursor after the user changed either.
     pub(crate) fn edited(&mut self, text: &str, cursor: usize, cx: &mut Context<'_, Self>) {
+        let typed = self.text != text;
         if took_edit(&mut self.text, &mut self.cursor, text, cursor) {
+            if typed {
+                let empty = self.text.trim().is_empty();
+                self.task.update(cx, |task, cx| task.composing(empty, cx));
+            }
             self.update_popup(cx);
             self.save(cx);
         }
@@ -540,7 +545,8 @@ impl ComposerState {
             &self.text,
             self.attachments.files().len(),
             task.is_sending(),
-        ) && !task.outside_session(cx)
+        ) && task.can_write()
+            && !task.outside_session(cx)
     }
 
     pub(crate) fn attachments(&self) -> &[PathBuf] {

@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use concierge_core::{ProjectId, TaskId};
+use concierge_core::{MachineId, ProjectId, TaskId};
 use concierge_event::{Event, ProjectEvent, Recorded, TaskEvent};
 use concierge_store::{Ingested, Reader};
 
@@ -119,6 +119,21 @@ impl Registry {
     async fn forget_deleted(&self, task: TaskId) {
         storage::trash_deleted_task(self, task, Vec::new()).await;
         files::forget_task(&self.shared, task).await;
+    }
+
+    /// Tells `task`'s actor that someone in another Account, at `email` on
+    /// `machine`, types in it, or stopped. A Task without an actor has
+    /// nobody watching it, and nothing keeps it.
+    pub(crate) async fn typing(
+        &self,
+        task: TaskId,
+        email: String,
+        machine: MachineId,
+        typing: bool,
+    ) {
+        if let Some(handle) = self.running(task).await {
+            handle.typing(email, machine, typing);
+        }
     }
 
     /// Tells `task`'s actor, or the Task list when it has none, that the

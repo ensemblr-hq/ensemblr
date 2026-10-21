@@ -54,6 +54,11 @@ pub(super) struct Standing {
     /// The highest sequence number of this Machine's own events the server
     /// holds, as the last answer said.
     pub(super) held: u64,
+    /// How far this Machine stored the events other Accounts share with it
+    /// (ADR 0066): the `shared_through` of the last pull whose shared
+    /// events it stored, for the next pull to tell the server. Kept in
+    /// memory only; a daemon that restarts is sent them again.
+    pub(super) shared_applied: Option<u64>,
     /// When the last round that went through ended, in milliseconds since
     /// the Unix epoch.
     pub(super) last_synced: Option<i64>,
@@ -362,6 +367,7 @@ mod tests {
                 Holder {
                     machine: MachineId::from_uuid(Uuid::from_u128(3)),
                     name: "laptop".to_owned(),
+                    email: None,
                 },
             )
         });

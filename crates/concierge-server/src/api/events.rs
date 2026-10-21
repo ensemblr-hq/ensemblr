@@ -36,10 +36,42 @@ pub(super) async fn store_events(
         .store(move |store| store.store_events(account, machine, &events, now))
         .await?;
     match stored {
-        Stored::Held { held, added } => {
+        Stored::Held {
+            held,
+            added,
+            tasks,
+            changed,
+        } => {
             tracing::debug!(%machine, count, added, held, "events stored");
             if added > 0 {
-                state.notify_others(account, machine, Push::Events).await;
+                let recipients = state
+                    .store(move |store| {
+                        let mut machines: std::collections::HashSet<_> = store
+                            .other_machines(account, machine)?
+                            .into_iter()
+                            .collect();
+                        for task in tasks {
+                            machines.extend(store.task_machines(task, machine)?);
+                        }
+                        for target in changed {
+                            if target != account {
+                                machines.extend(
+                                    store
+                                        .machines_of(target)?
+                                        .into_iter()
+                                        .map(|machine| machine.id),
+                                );
+                            }
+                        }
+                        Ok(machines.into_iter().collect::<Vec<_>>())
+                    })
+                    .await;
+                match recipients {
+                    Ok(machines) => state.0.hub.push(&machines, &Push::Events),
+                    Err(error) => {
+                        tracing::warn!(?error, "couldn't notify shared Task Accounts");
+                    }
+                }
             }
             Ok(Json(EventsStored { held }))
         }
@@ -135,9 +167,17 @@ pub(super) async fn pull_events(
         let entry = holds.entry(held.machine).or_default();
         *entry = (*entry).max(held.sequence);
     }
+    let applied = request.shared_applied;
     let pulled = state
         .store(move |store| {
-            store.pull_events(account, machine, &holds, MAX_PULL_EVENTS, PULL_BYTES)
+            store.pull_events(
+                account,
+                machine,
+                &holds,
+                applied,
+                MAX_PULL_EVENTS,
+                PULL_BYTES,
+            )
         })
         .await?;
     tracing::debug!(
@@ -150,5 +190,7 @@ pub(super) async fn pull_events(
         events: pulled.events,
         more: pulled.more,
         yours: pulled.yours,
+        shared: pulled.shared,
+        shared_through: pulled.shared_through,
     }))
 }

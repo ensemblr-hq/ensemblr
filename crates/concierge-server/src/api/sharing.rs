@@ -1,0 +1,70 @@
+//! Discover an Account to invite and relay ephemeral typing to a shared Task.
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use concierge_core::TaskId;
+use concierge_sync::wire::{AccountInfo, ErrorKind, FindAccount, Push, Typing};
+
+use super::extract::{Authenticated, ClientIp, JsonBody};
+use super::{ApiError, AppState};
+use crate::rate::{Rule, ip_key};
+
+pub(super) async fn find_account(
+    State(state): State<AppState>,
+    signed_in: Authenticated,
+    ClientIp(ip): ClientIp,
+    JsonBody(request): JsonBody<FindAccount>,
+) -> Result<Json<AccountInfo>, ApiError> {
+    let email = request.email;
+    // A code request tells whether an address has an Account too (ADR 0070),
+    // so finding one shares its window per IP. Not its window per address:
+    // looking someone up mustn't use up the codes they sign in with.
+    let ip = ip_key(ip);
+    state
+        .0
+        .limits
+        .admit(&[(Rule::CodesPerIp, ip.as_str())], state.now())
+        .map_err(ApiError::rate_limited)?;
+    if email == signed_in.owner.account.email {
+        return Err(ApiError::invalid("That is this Account's own address."));
+    }
+    let found = state.store(move |store| store.find_account(&email)).await?;
+    found.map(Json).ok_or_else(|| {
+        ApiError::new(
+            ErrorKind::NotFound,
+            "No Account on this server has that address.",
+        )
+    })
+}
+
+pub(super) async fn typing(
+    State(state): State<AppState>,
+    signed_in: Authenticated,
+    Path(task): Path<String>,
+    JsonBody(body): JsonBody<Typing>,
+) -> Result<StatusCode, ApiError> {
+    let task: TaskId = task
+        .parse()
+        .map_err(|_| ApiError::invalid("that isn't a Task id"))?;
+    let account = signed_in.owner.account.id;
+    let others = state
+        .store(move |store| store.other_task_machines(task, account))
+        .await?
+        .ok_or_else(|| {
+            ApiError::new(
+                ErrorKind::NotFound,
+                "this Task isn't shared with this Account",
+            )
+        })?;
+    state.0.hub.push(
+        &others,
+        &Push::Typing {
+            task,
+            email: signed_in.owner.account.email,
+            machine: signed_in.owner.machine,
+            typing: body.typing,
+        },
+    );
+    Ok(StatusCode::NO_CONTENT)
+}

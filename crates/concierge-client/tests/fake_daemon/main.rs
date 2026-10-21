@@ -138,6 +138,8 @@ fn task_state(title: &str) -> TaskState {
         subagents: Vec::new(),
         held: Vec::new(),
         waiting: Vec::new(),
+        sharing: concierge_client::Sharing::default(),
+        typing: Vec::new(),
     }
 }
 

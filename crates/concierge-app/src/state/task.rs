@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use concierge_client::{
     ClaudeOptions, Client, ClientError, ContextWindowUsage, Entry, EntryKind, FailureKind,
-    PermissionAnswer, TaskEvent, TaskInfo, TaskState, Update, WaitingChange,
+    PermissionAnswer, Sharing, TaskEvent, TaskInfo, TaskState, Update, WaitingChange,
 };
 use concierge_core::{AccessLevel, Grant, TaskId};
 use gpui::{App, Context, Entity, EventEmitter, Subscription, Task};
@@ -17,9 +17,11 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::latency;
 use crate::model::grants::HELD_BACK;
 use crate::model::question::QuestionForm;
+use crate::model::sharing::TypingThrottle;
 use crate::model::timeline::{Timeline, is_on_a_turn};
 use crate::state::app::{AppState, NOT_CONNECTED};
 use refresh::{ProjectPlaces, Refresh};
+pub(crate) use sharing::Invited;
 
 /// The first pause before asking the daemon again after a transient
 /// failure. It doubles up to [`RETRY_MAX`].
@@ -28,6 +30,11 @@ const RETRY_MAX: Duration = Duration::from_secs(2);
 
 /// What following a Task reports.
 #[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "feeds are read one at a time, so boxing the update would only add an allocation \
+              to every change"
+)]
 pub(crate) enum TaskFeed {
     /// The Task's history so far and the state its updates start from.
     /// Comes first, and again after a reconnect.
@@ -83,6 +90,17 @@ pub(crate) struct TaskModel {
     /// The changes that widen what the Task can do and wait for the turn at
     /// work to end.
     waiting: Vec<WaitingChange>,
+    /// Who shares the Task with whom.
+    sharing: Sharing,
+    /// The email addresses of the people in other Accounts typing in the
+    /// Task now.
+    typing: Vec<String>,
+    /// When the daemon is told the user types (see [`TaskModel::composing`]).
+    typing_throttle: TypingThrottle,
+    /// Why the last invitation or removal failed, until the next one.
+    sharing_error: Option<String>,
+    /// Whether an invitation or a removal is on its way.
+    inviting: bool,
     /// The Task's files that are only on another Machine, by path, with its
     /// name (ADR 0076): they have no preview here.
     elsewhere_files: HashMap<PathBuf, String>,
@@ -179,6 +197,11 @@ impl TaskModel {
             options: ClaudeOptions::default(),
             context_window: None,
             waiting: Vec::new(),
+            sharing: Sharing::default(),
+            typing: Vec::new(),
+            typing_throttle: TypingThrottle::default(),
+            sharing_error: None,
+            inviting: false,
             elsewhere_files: HashMap::new(),
             elsewhere_reads: 0,
             outputs_read: Refresh::Idle,
@@ -255,6 +278,8 @@ impl TaskModel {
         self.options = state.options.clone();
         self.context_window = state.context_window;
         self.waiting.clone_from(&state.waiting);
+        self.sharing.clone_from(&state.sharing);
+        self.typing.clone_from(&state.typing);
         self.info = Some(state.task);
         self.attached = true;
         self.rebuilds += 1;
@@ -322,6 +347,8 @@ impl TaskModel {
                 self.context_window = *context_window;
             }
             Update::WaitingChanged { changes } => self.waiting.clone_from(changes),
+            Update::SharingChanged { sharing } => self.sharing.clone_from(sharing),
+            Update::TypingChanged { typing } => self.typing.clone_from(typing),
             _ => {}
         }
     }
@@ -674,6 +701,7 @@ mod question;
 mod refresh;
 mod sending;
 mod settings;
+mod sharing;
 #[cfg(test)]
 mod sync_tests;
 #[cfg(test)]

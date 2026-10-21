@@ -15,8 +15,12 @@ use concierge_protocol::{Failure, FailureKind};
 use super::{Actor, Slot};
 use crate::folder;
 
+/// What only the Account that started a shared Task does to it.
+const CHANGE_FOLDERS: &str = "change its Folders";
+
 impl Actor {
     pub(super) async fn attach_folder(&mut self, folder: Folder) -> Result<(), Failure> {
+        self.refuse_not_owner(CHANGE_FOLDERS)?;
         if self.task.own_folders().contains(&folder) {
             return Ok(());
         }
@@ -35,6 +39,7 @@ impl Actor {
     }
 
     pub(super) async fn detach_folder(&mut self, candidates: &[PathBuf]) -> Result<(), Failure> {
+        self.refuse_not_owner(CHANGE_FOLDERS)?;
         let folder = folder::find(self.task.own_folders(), candidates)
             .cloned()
             .ok_or_else(|| {

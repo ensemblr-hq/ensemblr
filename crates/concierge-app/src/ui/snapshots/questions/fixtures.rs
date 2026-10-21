@@ -192,6 +192,7 @@ fn message(sequence: u64, author: Author, text: &str) -> Entry {
             text: text.to_owned(),
             attachments: Vec::new(),
             mentions: Vec::new(),
+            sender: None,
         },
     )
 }

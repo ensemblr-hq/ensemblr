@@ -33,6 +33,7 @@ fn conversation() -> Vec<Entry> {
                 text: ASKED.to_owned(),
                 attachments: Vec::new(),
                 mentions: Vec::new(),
+                sender: None,
             },
         ),
         entry(
@@ -42,6 +43,7 @@ fn conversation() -> Vec<Entry> {
                 text: ANSWERED.to_owned(),
                 attachments: Vec::new(),
                 mentions: Vec::new(),
+                sender: None,
             },
         ),
     ]
@@ -99,6 +101,7 @@ fn a_short_message_keeps_a_small_bubble(cx: &mut TestAppContext) {
         text: "Hi".to_owned(),
         attachments: Vec::new(),
         mentions: Vec::new(),
+        sender: None,
     };
     attach(&model, history, TaskStatus::Idle, cx);
     draw(cx);

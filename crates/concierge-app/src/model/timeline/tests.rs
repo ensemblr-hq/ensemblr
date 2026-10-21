@@ -32,6 +32,7 @@ fn message(sequence: u64, author: Author, text: &str) -> Entry {
             text: text.to_owned(),
             attachments: Vec::new(),
             mentions: Vec::new(),
+            sender: None,
         },
     )
 }
@@ -65,6 +66,8 @@ fn state(partial: Option<&str>, prompts: Vec<PermissionPrompt>) -> TaskState {
         subagents: Vec::new(),
         held: Vec::new(),
         waiting: Vec::new(),
+        sharing: concierge_client::Sharing::default(),
+        typing: Vec::new(),
     }
 }
 
@@ -673,6 +676,7 @@ fn the_state_a_subscription_starts_from_says_whose_turn_it_is_and_what_waits() {
     let mut started = state(None, vec![]);
     started.task.status = TaskStatus::Elsewhere {
         machine: "desktop".to_owned(),
+        by: None,
     };
     started.held = vec![HeldMessage {
         text: "Waiting".to_owned(),

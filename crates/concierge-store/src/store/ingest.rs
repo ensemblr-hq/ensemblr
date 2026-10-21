@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use concierge_core::{MachineId, TaskId};
+use concierge_core::{AccountId, EmailAddress, MachineId, TaskId};
 use concierge_event::{Event, EventId, Hlc, Recorded, Replicated};
 use rusqlite::{OptionalExtension as _, Transaction, params};
 
@@ -12,6 +12,7 @@ use super::Store;
 use crate::error::StoreError;
 use crate::projection::{self, key};
 use crate::scope::{self, Entry, Scope};
+use crate::sharing;
 
 /// What a batch of other Machines' events changed, for the daemon to tell
 /// the UIs about as if it had happened here.
@@ -40,6 +41,43 @@ pub struct Ingested {
     pub automations_changed: bool,
     /// Whether a Run started or ended.
     pub runs_changed: bool,
+}
+
+/// An event another Account's Machine wrote in a Task shared with this
+/// Account, with that Account (ADR 0086).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SharedEvent {
+    /// The event.
+    pub event: Replicated,
+    /// The Account its Machine is signed in to.
+    pub account: AccountId,
+    /// That Account's email address.
+    pub email: EmailAddress,
+}
+
+impl SharedEvent {
+    /// `event`, written by a Machine of `account`, whose address is `email`.
+    #[must_use]
+    pub const fn new(event: Replicated, account: AccountId, email: EmailAddress) -> Self {
+        Self {
+            event,
+            account,
+            email,
+        }
+    }
+}
+
+/// Where a batch's events come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Source {
+    /// The Account's other Machines: each Machine's events follow on from
+    /// the ones held of it.
+    Account,
+    /// Another Account's Machines, in a Task this Account shares: each
+    /// Machine's events have gaps, since it wrote others this Account
+    /// doesn't share.
+    Shared,
 }
 
 /// An event the log didn't hold, which this batch added.
@@ -100,8 +138,54 @@ impl Store {
         let transaction = self.connection.transaction()?;
         for event in events {
             if event.id.machine != own {
-                batch.take(&transaction, &event, &mut last, now)?;
+                batch.take(&transaction, &event, Source::Account, &mut last, now)?;
             }
+        }
+        for scope in &batch.late {
+            scope::rebuild(&transaction, *scope)?;
+        }
+        transaction.commit()?;
+
+        self.last = last;
+        Ok(batch.finish())
+    }
+
+    /// Takes in `events` that other Accounts' Machines wrote in Tasks
+    /// shared with this Account (ADR 0086), in one transaction, as
+    /// [`Store::ingest`] does with two differences:
+    ///
+    /// - Each Machine's events come with gaps, since it wrote others this
+    ///   Account doesn't share, so none is refused for not following on.
+    ///   [`Store::holds`] still names those Machines, but the server keeps
+    ///   its own cursors for them.
+    /// - Each event's Machine is recorded as its Account's first, so the
+    ///   fold tells it from this Account's own and takes only what belongs
+    ///   to the Task itself. An event about anything but the Task the server
+    ///   passed it for is left out of the log altogether.
+    ///
+    /// [`Ingested::recorded`] holds only the events the fold took.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::ingest`], without [`StoreError::EventOutOfSequence`].
+    pub fn ingest_shared(&mut self, events: Vec<SharedEvent>) -> Result<Ingested, StoreError> {
+        let now = self.clock.now_millis();
+        let own = self.machine;
+        let mut last = self.last;
+        let mut batch = Batch::default();
+
+        let transaction = self.connection.transaction()?;
+        for shared in events {
+            if shared.event.id.machine == own {
+                continue;
+            }
+            sharing::record_machine(
+                &transaction,
+                shared.event.id.machine,
+                shared.account,
+                &shared.email,
+            )?;
+            batch.take(&transaction, &shared.event, Source::Shared, &mut last, now)?;
         }
         for scope in &batch.late {
             scope::rebuild(&transaction, *scope)?;
@@ -120,34 +204,25 @@ impl Batch {
         &mut self,
         transaction: &Transaction<'_>,
         event: &Replicated,
+        source: Source,
         last: &mut Hlc,
         now: u64,
     ) -> Result<(), StoreError> {
         let id = event.id;
-        let held: Option<String> = transaction
-            .prepare_cached("SELECT payload FROM events WHERE machine = ?1 AND sequence = ?2")?
-            .query_row(
-                params![
-                    key(id.machine.uuid()),
-                    crate::query::sequence_to_sql(id.sequence)
-                ],
-                |row| row.get(0),
-            )
-            .optional()?;
-        match held {
-            Some(payload) if payload == event.payload => return Ok(()),
-            Some(_) => return Err(StoreError::ConflictingEvent { id }),
-            None => {}
-        }
-        let expected = self
-            .top(transaction, id.machine)?
-            .checked_add(1)
-            .ok_or(StoreError::SequenceExhausted)?;
-        if id.sequence != expected {
-            return Err(StoreError::EventOutOfSequence { id, expected });
+        if !self.is_new(transaction, event, source)? {
+            return Ok(());
         }
 
         let readable = projection::readable(&event.payload);
+        // Another Account reaches only the Task it shares: an event it says
+        // is in one Task and that is about another, or about no Task, isn't
+        // taken in.
+        if source == Source::Shared
+            && let Some((_, decoded)) = &readable
+            && (decoded.task().is_none() || decoded.task() != event.task)
+        {
+            return Ok(());
+        }
         // What this version can read says which Task the event is about. The
         // Task the sender gave counts only for an event this version can't
         // read, which changes nothing.
@@ -178,8 +253,11 @@ impl Batch {
         };
         let decoded = match readable {
             Some((stored, decoded)) => {
+                // Asked before the fold: a Task's start is taken only while
+                // the Task is new here.
+                let admitted = sharing::admits(transaction, entry.machine, &stored)?;
                 self.fold(transaction, entry, &stored)?;
-                Some(decoded)
+                admitted.then_some(decoded)
             }
             None => None,
         };
@@ -189,6 +267,43 @@ impl Batch {
             event: decoded,
         });
         Ok(())
+    }
+
+    /// Whether the log lacks `event`: `false` when it holds the very same
+    /// event, an error when it holds another under its number, or when one
+    /// of the Account's own Machines skips a number.
+    fn is_new(
+        &mut self,
+        transaction: &Transaction<'_>,
+        event: &Replicated,
+        source: Source,
+    ) -> Result<bool, StoreError> {
+        let id = event.id;
+        let held: Option<String> = transaction
+            .prepare_cached("SELECT payload FROM events WHERE machine = ?1 AND sequence = ?2")?
+            .query_row(
+                params![
+                    key(id.machine.uuid()),
+                    crate::query::sequence_to_sql(id.sequence)
+                ],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match held {
+            Some(payload) if payload == event.payload => return Ok(false),
+            Some(_) => return Err(StoreError::ConflictingEvent { id }),
+            None => {}
+        }
+        if source == Source::Account {
+            let expected = self
+                .top(transaction, id.machine)?
+                .checked_add(1)
+                .ok_or(StoreError::SequenceExhausted)?;
+            if id.sequence != expected {
+                return Err(StoreError::EventOutOfSequence { id, expected });
+            }
+        }
+        Ok(true)
     }
 
     /// Folds the new event at `entry` on top, or marks its scope for a

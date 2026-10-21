@@ -1,15 +1,16 @@
 //! The Account's replicated log: events in, events out (ADR 0073).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use concierge_core::{AccountId, MachineId};
-use concierge_sync::wire::WireEvent;
+use concierge_core::{AccountId, EmailAddress, MachineId, TaskId};
+use concierge_event::{Event, TaskEvent, decode_event};
+use concierge_sync::wire::{SharedEvent, WireEvent};
 use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior, params};
 
-use super::{Store, StoreError, parse_id};
+use super::{Store, StoreError, parse_email, parse_id};
 
 /// What storing a batch came to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Stored {
     /// The batch is held, and nothing in it is missing.
     Held {
@@ -17,6 +18,10 @@ pub(crate) enum Stored {
         held: u64,
         /// How many events were new.
         added: u64,
+        /// Shared Tasks touched by newly stored events, including membership changes.
+        tasks: Vec<TaskId>,
+        /// Newly invited or removed Accounts, notified even if no longer live.
+        changed: Vec<AccountId>,
     },
     /// The server holds an event with that id and other contents.
     Conflict {
@@ -37,6 +42,8 @@ pub(crate) enum Stored {
 pub(crate) struct Pulled {
     pub(crate) events: Vec<WireEvent>,
     pub(crate) more: bool,
+    pub(crate) shared: Vec<SharedEvent>,
+    pub(crate) shared_through: Option<u64>,
     /// How far the server holds the asking Machine's own events.
     pub(crate) yours: u64,
 }
@@ -76,19 +83,30 @@ impl Store {
         account: AccountId,
         asker: MachineId,
         holds: &HashMap<MachineId, u64>,
+        shared_applied: Option<u64>,
         max_events: usize,
         max_bytes: usize,
     ) -> Result<Pulled, StoreError> {
-        let connection = self.lock();
+        let mut connection = self.lock();
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let account = account.to_string();
         let asker_text = asker.to_string();
-        let others = other_machines_with_events(&connection, &account, &asker_text)?;
+        if let Some(applied) = shared_applied {
+            transaction.execute(
+                "INSERT INTO share_cursors(machine, task, position)
+                 SELECT ?1, task, ?3 FROM shared_tasks WHERE owner = ?2 AND since <= ?3
+                 UNION ALL SELECT ?1, task, ?3 FROM collaborators WHERE account = ?2 AND invited <= ?3
+                 ON CONFLICT(machine, task) DO UPDATE SET position = max(position, excluded.position)",
+                params![asker_text, account, i64::try_from(applied).unwrap_or(i64::MAX)],
+            )?;
+        }
+        let others = other_machines_with_events(&transaction, &account, &asker_text)?;
         let mut rows: Vec<Row> = Vec::new();
         let mut cut_short = false;
         for machine in others {
             let held = holds.get(&machine).copied().unwrap_or(0);
             let run = read_run(
-                &connection,
+                &transaction,
                 &account,
                 machine,
                 held,
@@ -100,11 +118,29 @@ impl Store {
         rows.sort_by_key(|row| row.position);
         let taken = fit(&rows, max_events, max_bytes);
         let more = cut_short || taken < rows.len();
+        let own_bytes: usize = rows
+            .iter()
+            .take(taken)
+            .map(|row| row.event.payload.len())
+            .sum();
         rows.truncate(taken);
+        let shared = read_shared(
+            &transaction,
+            &account,
+            &asker_text,
+            max_events.saturating_sub(taken),
+            max_bytes.saturating_sub(own_bytes),
+            taken == 0,
+        )?;
+        let more = more || shared.more;
+        let yours = highest(&transaction, &account, &asker_text)?;
+        transaction.commit()?;
         Ok(Pulled {
             events: rows.into_iter().map(|row| row.event).collect(),
             more,
-            yours: highest(&connection, &account, &asker_text)?,
+            yours,
+            shared: shared.events,
+            shared_through: shared.through,
         })
     }
 }
@@ -225,6 +261,8 @@ fn append(
     let held = highest(transaction, &account, &machine)?;
     let mut next = held + 1;
     let mut added = 0;
+    let mut tasks = HashSet::new();
+    let mut changed = HashSet::new();
     for event in events {
         if event.sequence <= held {
             let sequence = i64::try_from(event.sequence).unwrap_or(i64::MAX);
@@ -245,10 +283,12 @@ fn append(
                 });
             }
         } else if event.sequence == next {
+            let position = next_position(transaction)?;
             transaction.execute(
-                "INSERT INTO events (account, machine, sequence, hlc, task, payload, received)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO events (position, account, machine, sequence, hlc, task, payload, received)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
+                    position,
                     account,
                     machine,
                     i64::try_from(event.sequence).unwrap_or(i64::MAX),
@@ -258,6 +298,19 @@ fn append(
                     now
                 ],
             )?;
+            if let Some(task) = event.task {
+                apply_membership(
+                    transaction,
+                    &account,
+                    task,
+                    &event.payload,
+                    position,
+                    &mut changed,
+                )?;
+                if is_shared(transaction, task)? {
+                    tasks.insert(task);
+                }
+            }
             next += 1;
             added += 1;
         } else {
@@ -281,5 +334,377 @@ fn append(
     Ok(Stored::Held {
         held: next - 1,
         added,
+        tasks: tasks.into_iter().collect(),
+        changed: changed.into_iter().collect(),
     })
+}
+
+/// The position of the next event, which no event has had: deleting an
+/// Account's events must not hand theirs to newer ones behind a cursor.
+fn next_position(transaction: &Transaction<'_>) -> Result<i64, StoreError> {
+    Ok(transaction.query_row(
+        "INSERT INTO event_counter (id, value) VALUES (1, 1)
+         ON CONFLICT (id) DO UPDATE SET value = value + 1
+         RETURNING value",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
+/// The position of the newest event the server has taken, or 0.
+fn last_position(connection: &rusqlite::Connection) -> Result<u64, StoreError> {
+    let last: Option<i64> = connection
+        .query_row("SELECT value FROM event_counter WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    Ok(last.map_or(0, |last| u64::try_from(last).unwrap_or(0)))
+}
+
+fn is_shared(connection: &rusqlite::Connection, task: TaskId) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM shared_tasks WHERE task = ?1)",
+        [task.to_string()],
+        |row| row.get(0),
+    )?)
+}
+
+/// A change to who shares a Task: an invitation (`invited`) or a removal.
+struct Membership {
+    invited: bool,
+    target: AccountId,
+    email: EmailAddress,
+}
+
+/// The membership change `payload` makes in `task`, if it is one. Decode
+/// only membership events. An invalid or inapplicable one remains in the log.
+fn membership(payload: &str, task: TaskId) -> Option<Membership> {
+    let Ok(Some(Event::Task(decoded))) = decode_event(payload) else {
+        return None;
+    };
+    let (invited, named, target, email) = match decoded {
+        TaskEvent::CollaboratorInvited {
+            task,
+            account,
+            email,
+        } => (true, task, account, email),
+        TaskEvent::CollaboratorRemoved {
+            task,
+            account,
+            email,
+        } => (false, task, account, email),
+        _ => return None,
+    };
+    (named == task).then_some(Membership {
+        invited,
+        target,
+        email,
+    })
+}
+
+fn apply_membership(
+    transaction: &Transaction<'_>,
+    sender: &str,
+    task: TaskId,
+    payload: &str,
+    position: i64,
+    changed: &mut HashSet<AccountId>,
+) -> Result<(), StoreError> {
+    let Some(change) = membership(payload, task) else {
+        return Ok(());
+    };
+    if change.target.to_string() == sender
+        || !may_change_membership(transaction, sender, task, change.invited)?
+        || !is_account(transaction, change.target, &change.email)?
+    {
+        return Ok(());
+    }
+    let applied = if change.invited {
+        invite(transaction, sender, task, change.target, position)?;
+        true
+    } else {
+        transaction.execute(
+            "UPDATE collaborators SET removed = ?3 WHERE task = ?1 AND account = ?2 AND removed IS NULL",
+            params![task.to_string(), change.target.to_string(), position],
+        )? > 0
+    };
+    if applied {
+        changed.insert(change.target);
+    }
+    Ok(())
+}
+
+/// Whether `sender` may invite (`invited`) or remove someone in `task`:
+/// the Account the server knows as its starter, or, for the first
+/// invitation, the one that holds the Task's start.
+fn may_change_membership(
+    transaction: &Transaction<'_>,
+    sender: &str,
+    task: TaskId,
+    invited: bool,
+) -> Result<bool, StoreError> {
+    let owner: Option<String> = transaction
+        .query_row(
+            "SELECT owner FROM shared_tasks WHERE task = ?1",
+            [task.to_string()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match owner {
+        Some(owner) => Ok(owner == sender),
+        None if invited => started(transaction, sender, task),
+        None => Ok(false),
+    }
+}
+
+/// Whether `account` holds the `Created` event of `task`.
+fn started(transaction: &Transaction<'_>, account: &str, task: TaskId) -> Result<bool, StoreError> {
+    let mut statement =
+        transaction.prepare("SELECT payload FROM events WHERE account = ?1 AND task = ?2")?;
+    let payloads = statement
+        .query_map(params![account, task.to_string()], |row| {
+            row.get::<_, String>(0)
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(payloads.iter().any(|payload| {
+        matches!(decode_event(payload),
+            Ok(Some(Event::Task(TaskEvent::Created(created)))) if created.id() == task)
+    }))
+}
+
+/// Whether `id` is an Account with the address `email`. Check both: a
+/// forged address must not invite another Account.
+fn is_account(
+    transaction: &Transaction<'_>,
+    id: AccountId,
+    email: &EmailAddress,
+) -> Result<bool, StoreError> {
+    Ok(transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM accounts WHERE id = ?1 AND email = ?2)",
+        params![id.to_string(), email.as_str()],
+        |row| row.get(0),
+    )?)
+}
+
+/// Shares `task`, which `owner` started, with `target` from `position`.
+/// Inviting a removed Collaborator again moves their Machines' cursors
+/// back to the removal, so what they missed while removed reaches them.
+fn invite(
+    transaction: &Transaction<'_>,
+    owner: &str,
+    task: TaskId,
+    target: AccountId,
+    position: i64,
+) -> Result<(), StoreError> {
+    let (task, target) = (task.to_string(), target.to_string());
+    transaction.execute(
+        "INSERT OR IGNORE INTO shared_tasks(task, owner, since) VALUES (?1, ?2, ?3)",
+        params![task, owner, position],
+    )?;
+    let removed: Option<i64> = transaction
+        .query_row(
+            "SELECT removed FROM collaborators WHERE task = ?1 AND account = ?2",
+            [&task, &target],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
+    if let Some(removed) = removed {
+        transaction.execute(
+            "UPDATE share_cursors SET position = min(position, ?3)
+             WHERE task = ?1 AND machine IN (SELECT id FROM machines WHERE account = ?2)",
+            params![task, target, removed],
+        )?;
+    }
+    transaction.execute(
+        "INSERT INTO collaborators(task, account, invited, removed) VALUES (?1, ?2, ?3, NULL)
+         ON CONFLICT(task, account) DO UPDATE SET invited = excluded.invited, removed = NULL",
+        params![task, target, position],
+    )?;
+    Ok(())
+}
+
+struct SharedPull {
+    events: Vec<SharedEvent>,
+    through: Option<u64>,
+    more: bool,
+}
+
+/// A shared event with the position the server took it in.
+type SharedRow = (i64, SharedEvent);
+
+/// The events of other Accounts in the Tasks `account` shares, past
+/// `machine`'s cursor in each, in the order the server took them.
+fn read_shared(
+    connection: &rusqlite::Connection,
+    account: &str,
+    machine: &str,
+    max_events: usize,
+    max_bytes: usize,
+    allow_oversize: bool,
+) -> Result<SharedPull, StoreError> {
+    let visible = visible_tasks(connection, account)?;
+    if visible.is_empty() {
+        return Ok(SharedPull {
+            events: Vec::new(),
+            through: None,
+            more: false,
+        });
+    }
+    // Fetch each Task's prefix in server-position order. The union is sorted
+    // before fitting, so no Task can silently leap over an unsent event.
+    let mut rows = Vec::new();
+    let mut first_unfetched: Option<i64> = None;
+    for (task, removed) in visible {
+        let prefix = read_task_prefix(
+            connection,
+            (&task, removed),
+            (account, machine),
+            (max_events, max_bytes),
+        )?;
+        rows.extend(prefix.rows);
+        if let Some(position) = prefix.unfetched {
+            first_unfetched = Some(first_unfetched.map_or(position, |first| first.min(position)));
+        }
+    }
+    rows.sort_by_key(|(position, _)| *position);
+    if let Some(first) = first_unfetched {
+        rows.retain(|(position, _)| *position < first);
+    }
+    let (events, last) = take_page(&rows, max_events, max_bytes, allow_oversize);
+    let more = first_unfetched.is_some() || events.len() < rows.len();
+    let through = if more {
+        last
+    } else {
+        Some(last_position(connection)?)
+    };
+    Ok(SharedPull {
+        events,
+        through,
+        more,
+    })
+}
+
+/// The Tasks `account` shares or shared, each with the position it was
+/// removed at, if it was.
+fn visible_tasks(
+    connection: &rusqlite::Connection,
+    account: &str,
+) -> Result<Vec<(String, Option<i64>)>, StoreError> {
+    let mut tasks = connection.prepare(
+        "SELECT task, NULL FROM shared_tasks WHERE owner = ?1
+         UNION ALL SELECT task, removed FROM collaborators WHERE account = ?1",
+    )?;
+    Ok(tasks
+        .query_map([account], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?)
+}
+
+/// The first of one Task's shared events past the asker's cursor.
+struct TaskPrefix {
+    rows: Vec<SharedRow>,
+    /// The first event left out, if the prefix was cut short.
+    unfetched: Option<i64>,
+}
+
+/// Each event of a shared Task that reaches the other Accounts in it:
+/// one from the Account that started it, or from a Collaborator up to
+/// their removal. Only the Account that started the Task starts it,
+/// invites and removes: a Collaborator's `created`, `collaborator_invited`
+/// or `collaborator_removed` would start it over on the others' Machines.
+const SHARED_EVENTS: &str = "
+    SELECT e.position, e.account, a.email, e.machine, e.sequence, e.hlc, e.task, e.payload
+    FROM events e JOIN accounts a ON a.id = e.account
+    WHERE e.task = ?1 AND e.account <> ?2 AND e.position > ?3
+      AND (?4 IS NULL OR e.position <= ?4)
+      AND (e.account = (SELECT owner FROM shared_tasks WHERE task = ?1)
+           OR (EXISTS (SELECT 1 FROM collaborators c WHERE c.task = ?1
+                  AND c.account = e.account AND (c.removed IS NULL OR e.position <= c.removed))
+               AND NOT CASE WHEN json_valid(e.payload)
+                   THEN json_extract(e.payload, '$.group') = 'task'
+                        AND json_extract(e.payload, '$.kind')
+                            IN ('created', 'collaborator_invited', 'collaborator_removed')
+                   ELSE 0 END))
+    ORDER BY e.position LIMIT ?5";
+
+/// `task`'s events for `asker.1`, a Machine of `asker.0`, past its cursor
+/// and up to `removed`: at most `limit.0` events and about `limit.1` bytes.
+fn read_task_prefix(
+    connection: &rusqlite::Connection,
+    (task, removed): (&str, Option<i64>),
+    (account, machine): (&str, &str),
+    (max_events, max_bytes): (usize, usize),
+) -> Result<TaskPrefix, StoreError> {
+    let cursor: i64 = connection
+        .query_row(
+            "SELECT position FROM share_cursors WHERE machine = ?1 AND task = ?2",
+            params![machine, task],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or(0);
+    let mut statement = connection.prepare_cached(SHARED_EVENTS)?;
+    let limit = i64::try_from(max_events.saturating_add(1)).unwrap_or(i64::MAX);
+    let mut found = statement.query(params![task, account, cursor, removed, limit])?;
+    let (mut rows, mut bytes) = (Vec::new(), 0);
+    while let Some(row) = found.next()? {
+        if rows.len() >= max_events || (bytes >= max_bytes && bytes > 0) {
+            return Ok(TaskPrefix {
+                rows,
+                unfetched: Some(row.get(0)?),
+            });
+        }
+        let shared = shared_row(row)?;
+        bytes += shared.1.event.payload.len();
+        rows.push(shared);
+    }
+    Ok(TaskPrefix {
+        rows,
+        unfetched: None,
+    })
+}
+
+fn shared_row(row: &rusqlite::Row<'_>) -> Result<SharedRow, StoreError> {
+    let sender: String = row.get(1)?;
+    let email: String = row.get(2)?;
+    let writer: String = row.get(3)?;
+    let task: String = row.get(6)?;
+    Ok((
+        row.get(0)?,
+        SharedEvent {
+            account: parse_id(&sender)?,
+            email: parse_email(&email)?,
+            event: WireEvent {
+                machine: parse_id(&writer)?,
+                sequence: u64::try_from(row.get::<_, i64>(4)?).unwrap_or(0),
+                hlc: row.get(5)?,
+                task: Some(parse_id(&task)?),
+                payload: row.get(7)?,
+            },
+        },
+    ))
+}
+
+/// The first of `rows` an answer takes: at most `max_events` and about
+/// `max_bytes` of payload, and one larger than that alone if
+/// `allow_oversize`. With the position of the last one taken.
+fn take_page(
+    rows: &[SharedRow],
+    max_events: usize,
+    max_bytes: usize,
+    allow_oversize: bool,
+) -> (Vec<SharedEvent>, Option<u64>) {
+    let (mut events, mut bytes, mut last) = (Vec::new(), 0, None);
+    for (position, event) in rows {
+        let size = event.event.payload.len();
+        if events.len() >= max_events
+            || (bytes + size > max_bytes && !(allow_oversize && bytes == 0))
+        {
+            break;
+        }
+        bytes += size;
+        events.push(event.clone());
+        last = Some(u64::try_from(*position).unwrap_or(0));
+    }
+    (events, last)
 }

@@ -108,7 +108,9 @@ fn task_of(event: &StoredTaskEvent) -> Option<Uuid> {
         | StoredTaskEvent::ConnectorsChanged { task, .. }
         | StoredTaskEvent::Archived { task }
         | StoredTaskEvent::Unarchived { task }
-        | StoredTaskEvent::Deleted { task } => Some(*task),
+        | StoredTaskEvent::Deleted { task }
+        | StoredTaskEvent::CollaboratorInvited { task, .. }
+        | StoredTaskEvent::CollaboratorRemoved { task, .. } => Some(*task),
         StoredTaskEvent::Unknown => None,
     }
 }
@@ -258,6 +260,7 @@ fn clear(transaction: &Transaction<'_>, scope: Scope) -> Result<(), StoreError> 
             "DELETE FROM outputs WHERE task = ?1",
             "DELETE FROM scratch_files WHERE task = ?1",
             "DELETE FROM session_parts WHERE task = ?1",
+            "DELETE FROM collaborators WHERE task = ?1",
         ],
         Scope::Project(_) => &[
             "DELETE FROM projects WHERE id = ?1",

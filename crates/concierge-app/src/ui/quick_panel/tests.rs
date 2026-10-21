@@ -78,6 +78,8 @@ fn asking_chat(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<Tas
                     subagents: Vec::new(),
                     held: Vec::new(),
                     waiting: Vec::new(),
+                    sharing: concierge_client::Sharing::default(),
+                    typing: Vec::new(),
                 }),
             },
             cx,

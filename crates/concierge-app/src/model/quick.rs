@@ -167,6 +167,7 @@ mod tests {
                 text: text.to_owned(),
                 attachments: Vec::new(),
                 mentions: Vec::new(),
+                sender: None,
             },
         )
     }
@@ -202,6 +203,8 @@ mod tests {
             subagents: Vec::new(),
             held: Vec::new(),
             waiting: Vec::new(),
+            sharing: concierge_client::Sharing::default(),
+            typing: Vec::new(),
         }
     }
 

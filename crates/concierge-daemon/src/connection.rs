@@ -363,7 +363,10 @@ impl Client {
             | Request::Unarchive { .. }
             | Request::DeleteTask { .. }
             | Request::AttachFolder { .. }
-            | Request::DetachFolder { .. }) => self.act_in_order(command).await,
+            | Request::DetachFolder { .. }
+            | Request::InviteCollaborator { .. }
+            | Request::RemoveCollaborator { .. }
+            | Request::SetTyping { .. }) => self.act_in_order(command).await,
             // A Project's Tasks hear that its Folders changed before any later
             // request on this connection reaches them.
             change
@@ -532,7 +535,10 @@ fn task_of(request: &Request) -> Result<TaskId, Failure> {
         | Request::Unarchive { task }
         | Request::DeleteTask { task, .. }
         | Request::AttachFolder { task, .. }
-        | Request::DetachFolder { task, .. } => Ok(*task),
+        | Request::DetachFolder { task, .. }
+        | Request::InviteCollaborator { task, .. }
+        | Request::RemoveCollaborator { task, .. }
+        | Request::SetTyping { task, .. } => Ok(*task),
         other => Err(misrouted(other)),
     }
 }
@@ -596,6 +602,9 @@ async fn direct(
         Request::SetGrant { grant, enabled, .. } => handle.set_grant(grant, enabled),
         Request::Archive { .. } => handle.archive(),
         Request::Unarchive { .. } => handle.unarchive(),
+        Request::InviteCollaborator { email, .. } => handle.invite_collaborator(email),
+        Request::RemoveCollaborator { account, .. } => handle.remove_collaborator(account),
+        Request::SetTyping { typing, .. } => handle.set_typing(typing),
         filing => file(registry, handle, filing).await?,
     })
 }

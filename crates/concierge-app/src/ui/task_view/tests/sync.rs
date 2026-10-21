@@ -50,6 +50,8 @@ fn attach_task(
                     subagents: Vec::new(),
                     held: held.to_vec(),
                     waiting: Vec::new(),
+                    sharing: concierge_client::Sharing::default(),
+                    typing: Vec::new(),
                 }),
             },
             cx,
@@ -60,6 +62,7 @@ fn attach_task(
 fn elsewhere() -> TaskStatus {
     TaskStatus::Elsewhere {
         machine: "desktop".to_owned(),
+        by: None,
     }
 }
 
@@ -78,7 +81,7 @@ fn a_task_at_work_on_another_machine_says_so_in_the_header_and_under_the_history
     assert!(
         shown(&view, cx)
             .iter()
-            .any(|row| matches!(row, Row::Elsewhere { machine } if machine == "desktop"))
+            .any(|row| matches!(row, Row::Elsewhere { machine, .. } if machine == "desktop"))
     );
 
     model.update(cx, |model, cx| {

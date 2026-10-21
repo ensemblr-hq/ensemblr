@@ -25,9 +25,11 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
             folders,
             grants,
         } => Response::Task {
-            task: registry
-                .create(access, approval_mode, project, folders, grants)
-                .await?,
+            task: Box::new(
+                registry
+                    .create(access, approval_mode, project, folders, grants)
+                    .await?,
+            ),
         },
         contents @ (Request::History { .. }
         | Request::Outputs { .. }

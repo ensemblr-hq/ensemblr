@@ -22,13 +22,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use concierge_core::{
-    AccessLevel, ApprovalMode, ConnectorChange, Folder, Grant, Model, Name, ProjectId, TaskId,
-    ThinkingLevel,
+    AccessLevel, AccountId, ApprovalMode, ConnectorChange, Folder, Grant, MachineId, Model, Name,
+    ProjectId, TaskId, ThinkingLevel,
 };
 use concierge_event::Recorded;
 use concierge_protocol::{
     Failure, FailureKind, PermissionAnswer, QuestionAnswer, RequestId, TaskState,
 };
+use concierge_sync::wire::AccountInfo;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::connection::{ConnectionId, Subscriber};
@@ -159,6 +160,34 @@ enum Command {
     Leased {
         epoch: u64,
         claim: Claim,
+    },
+    /// Invites the Account with the address `email` into the Task
+    /// (ADR 0066).
+    InviteCollaborator {
+        email: String,
+        reply: Reply<()>,
+    },
+    /// What the Sync server said of the address an invitation names.
+    Found {
+        found: Result<AccountInfo, Failure>,
+        reply: Reply<()>,
+    },
+    /// Removes the Collaborator `account` from the Task.
+    RemoveCollaborator {
+        account: AccountId,
+        reply: Reply<()>,
+    },
+    /// The user types in the Task, or stopped.
+    SetTyping {
+        typing: bool,
+        reply: Reply<()>,
+    },
+    /// Someone in another Account, at `email` on `machine`, types in the
+    /// Task, or stopped.
+    Typing {
+        email: String,
+        machine: MachineId,
+        typing: bool,
     },
     Subscribe {
         subscriber: Subscriber,
@@ -413,6 +442,32 @@ impl TaskHandle {
     pub(crate) fn turns_changed(&self) {
         // An actor that has ended starts afresh next time anyway.
         let _ended = self.commands.send(Command::TurnsChanged);
+    }
+
+    /// Invites the Account with the address `email` into the Task.
+    pub(crate) fn invite_collaborator(&self, email: String) -> Pending<()> {
+        self.enqueue(|reply| Command::InviteCollaborator { email, reply })
+    }
+
+    /// Removes the Collaborator `account` from the Task.
+    pub(crate) fn remove_collaborator(&self, account: AccountId) -> Pending<()> {
+        self.enqueue(|reply| Command::RemoveCollaborator { account, reply })
+    }
+
+    /// Says whether the user types in the Task.
+    pub(crate) fn set_typing(&self, typing: bool) -> Pending<()> {
+        self.enqueue(|reply| Command::SetTyping { typing, reply })
+    }
+
+    /// Tells the Task that someone in another Account, at `email` on
+    /// `machine`, types in it, or stopped.
+    pub(crate) fn typing(&self, email: String, machine: MachineId, typing: bool) {
+        // An actor that has ended has nobody to show it to.
+        let _ended = self.commands.send(Command::Typing {
+            email,
+            machine,
+            typing,
+        });
     }
 
     /// Adds a subscriber; the answer is the state it starts from.

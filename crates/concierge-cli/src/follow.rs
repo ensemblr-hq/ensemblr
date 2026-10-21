@@ -224,9 +224,9 @@ impl<'a> Follow<'a> {
             }
             Update::Status { status } => {
                 self.failure_said = None;
-                if let TaskStatus::Elsewhere { machine } = &status {
+                if let TaskStatus::Elsewhere { machine, by } = &status {
                     self.end_line();
-                    eprintln!("{}", at_work_note(machine));
+                    eprintln!("{}", at_work_note(machine, by.as_deref()));
                 }
             }
             // Computer use reaches only an overlay host's subscription.
@@ -240,6 +240,9 @@ impl<'a> Follow<'a> {
             // The CLI lists Projects and Automations when asked.
             | Update::HeldChanged { .. }
             | Update::WaitingChanged { .. }
+            // Who shares the Task and who types in it are for a window.
+            | Update::SharingChanged { .. }
+            | Update::TypingChanged { .. }
             | Update::ProjectsChanged
             | Update::AutomationsChanged => {}
         }
@@ -299,10 +302,11 @@ impl<'a> Follow<'a> {
         match &entry.kind {
             EntryKind::Message {
                 author: Author::User,
+                sender,
                 text,
                 attachments,
                 ..
-            } => self.show_user_message(text, attachments),
+            } => self.show_user_message(sender.as_deref(), text, attachments),
             EntryKind::Message {
                 author: Author::Claude,
                 text,
@@ -337,9 +341,13 @@ impl<'a> Follow<'a> {
         }
     }
 
-    fn show_user_message(&mut self, text: &str, attachments: &[PathBuf]) {
-        if self.quote_user {
+    /// A user's message, with who sent it when another Account did.
+    fn show_user_message(&mut self, sender: Option<&str>, text: &str, attachments: &[PathBuf]) {
+        if self.quote_user || sender.is_some() {
             self.end_line();
+            if let Some(sender) = sender {
+                out(&format!("{}:\n", render::visible(sender)));
+            }
             out(&format!("{}\n\n", render::user_message(text, attachments)));
         }
     }
@@ -584,17 +592,17 @@ impl Follow<'_> {
 }
 
 /// What following says when another Machine runs a turn in the Task.
-fn at_work_note(machine: &str) -> String {
-    format!("(at work on {})", render::visible(machine))
+fn at_work_note(machine: &str, by: Option<&str>) -> String {
+    format!("({})", render::at_work(machine, by))
 }
 
 /// What following says as it starts on a Task another Machine is at work
 /// on: whose turn it is, and each message written here that waits for it.
 fn elsewhere_notes(status: &TaskStatus, held: &[HeldMessage]) -> Vec<String> {
-    let TaskStatus::Elsewhere { machine } = status else {
+    let TaskStatus::Elsewhere { machine, by } = status else {
         return Vec::new();
     };
-    std::iter::once(at_work_note(machine))
+    std::iter::once(at_work_note(machine, by.as_deref()))
         .chain(held.iter().map(|held| {
             format!(
                 "(waits for {} to finish: {}{})",
@@ -758,6 +766,7 @@ mod tests {
     fn a_task_at_work_elsewhere_says_whose_turn_it_is_and_what_waits_for_it() {
         let status = TaskStatus::Elsewhere {
             machine: "desktop".to_owned(),
+            by: None,
         };
 
         assert_eq!(
@@ -775,6 +784,19 @@ mod tests {
                 "(waits for desktop to finish: More [1 file])",
                 "(waits for desktop to finish:  [2 files])",
             ]
+        );
+    }
+
+    #[test]
+    fn a_collaborators_turn_says_whose_it_is() {
+        let status = TaskStatus::Elsewhere {
+            machine: "Bo's laptop".to_owned(),
+            by: Some("bo@example.com".to_owned()),
+        };
+
+        assert_eq!(
+            elsewhere_notes(&status, &[]),
+            ["(working on bo@example.com's message on Bo's laptop)"]
         );
     }
 

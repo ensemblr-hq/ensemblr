@@ -120,6 +120,7 @@ fn a_prompt_that_ended_is_one_quiet_line_in_the_history(cx: &mut TestAppContext)
                     text: "Clean up".to_owned(),
                     attachments: Vec::new(),
                     mentions: Vec::new(),
+                    sender: None,
                 },
             ),
             entry(

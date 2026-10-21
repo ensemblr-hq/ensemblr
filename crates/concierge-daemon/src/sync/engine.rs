@@ -173,8 +173,16 @@ impl Engine {
     async fn signal(&mut self, signal: Signal) {
         match signal {
             Signal::SignedIn => {
+                let shared = &self.registry.shared;
+                shared.account.remember_last(&shared.store).await;
                 // Before the first round of the session, which would read it.
                 round::clear_diverged(&self.registry).await;
+                // What another sign-in stored of shared events says nothing
+                // of this one's.
+                self.registry
+                    .shared
+                    .sync
+                    .set_standing(|standing| *standing = Standing::default());
                 self.signed_in = true;
                 self.wanted = true;
                 self.retry_at = None;
@@ -245,6 +253,23 @@ impl Engine {
                         return;
                     };
                     runs::start_requested(&registry, &client, &token, request).await;
+                });
+            }
+            Push::Typing {
+                task,
+                email,
+                machine,
+                typing,
+            } => {
+                let mine = shared.account.me().is_some_and(|me| me.email == email);
+                if machine == shared.store.machine() || mine {
+                    return;
+                }
+                let registry = Arc::clone(&self.registry);
+                self.jobs.spawn(async move {
+                    registry
+                        .typing(task, email.as_str().to_owned(), machine, typing)
+                        .await;
                 });
             }
             // Signed out is the push task's to handle; anything newer than

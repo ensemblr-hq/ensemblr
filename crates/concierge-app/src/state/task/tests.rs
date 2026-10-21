@@ -52,6 +52,7 @@ pub(super) fn message(sequence: u64, author: Author, text: &str) -> Entry {
             text: text.to_owned(),
             attachments: Vec::new(),
             mentions: Vec::new(),
+            sender: None,
         },
         subagent: None,
     }
@@ -95,6 +96,8 @@ pub(super) fn attached(cx: &mut TestAppContext) -> (Entity<TaskModel>, Runtime) 
                     subagents: Vec::new(),
                     held: Vec::new(),
                     waiting: Vec::new(),
+                    sharing: concierge_client::Sharing::default(),
+                    typing: Vec::new(),
                 }),
             },
             cx,
@@ -143,6 +146,7 @@ fn claudes_answer_streams_in_then_settles_into_a_message(cx: &mut TestAppContext
                 text: "Sure, here they are.".to_owned(),
                 attachments: Vec::new(),
                 mentions: Vec::new(),
+                sender: None,
             })
         );
         assert_eq!(
@@ -232,6 +236,8 @@ fn reading_the_history_again_is_counted_so_the_view_lays_it_out_afresh(cx: &mut 
                     subagents: Vec::new(),
                     held: Vec::new(),
                     waiting: Vec::new(),
+                    sharing: concierge_client::Sharing::default(),
+                    typing: Vec::new(),
                 }),
             },
             cx,
@@ -464,6 +470,8 @@ pub(super) fn connected(
                     subagents: Vec::new(),
                     held: Vec::new(),
                     waiting: Vec::new(),
+                    sharing: concierge_client::Sharing::default(),
+                    typing: Vec::new(),
                 }),
             },
             cx,
@@ -769,3 +777,4 @@ fn the_context_window_reading_follows_each_answer_and_drops_after_a_compaction(
 
 mod approval;
 mod sending;
+mod sharing;

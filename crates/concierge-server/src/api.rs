@@ -6,6 +6,7 @@ mod events;
 mod extract;
 mod push;
 mod runs;
+mod sharing;
 mod sign_in;
 mod turns;
 
@@ -22,8 +23,8 @@ use axum::routing::{delete, get, post};
 use concierge_core::{AccountId, MachineId};
 use concierge_sync::wire::{
     ACCOUNT_PATH, API_VERSION, BLOBS_PATH, CODES_PATH, EVENTS_PATH, ErrorBody, ErrorKind,
-    MACHINES_PATH, MAX_EVENTS_BODY, MISSING_BLOBS_PATH, PULL_PATH, PUSH_PATH, Push, RUNS_PATH,
-    SERVER_PATH, SIGN_IN_PATH, ServerInfo, TURNS_PATH,
+    FIND_ACCOUNT_PATH, MACHINES_PATH, MAX_EVENTS_BODY, MISSING_BLOBS_PATH, PULL_PATH, PUSH_PATH,
+    Push, RUNS_PATH, SERVER_PATH, SIGN_IN_PATH, ServerInfo, TURNS_PATH, TYPING_PATH,
 };
 
 use crate::blobs::BlobFiles;
@@ -85,6 +86,26 @@ impl AppState {
         }
     }
 
+    /// Tells the Accounts that share the Task of a turn `account` runs in
+    /// it, if `account` is one of them, else only the Account's other
+    /// Machines.
+    async fn notify_turn(
+        &self,
+        account: AccountId,
+        task: concierge_core::TaskId,
+        except: MachineId,
+        message: Push,
+    ) {
+        match self
+            .store(move |store| store.turn_machines(task, account, except))
+            .await
+        {
+            Ok(Some(machines)) => self.0.hub.push(&machines, &message),
+            Ok(None) => self.notify_others(account, except, message).await,
+            Err(error) => tracing::warn!(%task, ?error, "couldn't notify the turn's Accounts"),
+        }
+    }
+
     /// Runs `work` on the database off the async threads.
     async fn store<T, F>(&self, work: F) -> Result<T, ApiError>
     where
@@ -106,6 +127,8 @@ pub(crate) fn router(state: AppState) -> Router {
         .route(CODES_PATH, post(sign_in::request_code))
         .route(SIGN_IN_PATH, post(sign_in::sign_in))
         .route(ACCOUNT_PATH, get(account::account))
+        .route(FIND_ACCOUNT_PATH, post(sharing::find_account))
+        .route(&format!("{TYPING_PATH}/{{task}}"), post(sharing::typing))
         .route(
             &format!("{MACHINES_PATH}/{{machine}}"),
             delete(account::sign_out_machine),

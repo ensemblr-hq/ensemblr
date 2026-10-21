@@ -44,8 +44,11 @@ pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
     };
     match status {
         TaskStatus::Idle => None,
-        TaskStatus::Elsewhere { machine } => {
-            let said = SharedString::from(crate::ui::task_view::elsewhere_label(machine));
+        TaskStatus::Elsewhere { machine, by } => {
+            let said = SharedString::from(crate::ui::task_view::elsewhere_label(
+                machine,
+                by.as_deref(),
+            ));
             Some(
                 div()
                     .id("elsewhere")

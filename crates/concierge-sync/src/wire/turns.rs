@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use concierge_core::{MachineId, TaskId};
+use concierge_core::{EmailAddress, MachineId, TaskId};
 use serde::{Deserialize, Serialize};
 
 /// The turns running now: `GET` answers [`Turns`]. `POST`, `PUT` and
@@ -40,7 +40,8 @@ pub struct TurnRelease {
     pub lease: u64,
 }
 
-/// The turns the Account has running.
+/// The turns the Account has running, and those in the Tasks it shares
+/// with other Accounts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Turns {
     /// One per Task that has a turn running.
@@ -60,6 +61,15 @@ pub struct TurnInfo {
     pub machine_name: String,
     /// When the turn started, in milliseconds since the Unix epoch.
     pub since: i64,
+    /// The Account the Machine is signed in to, for a turn in a Task shared
+    /// between Accounts (ADR 0086): whose turn it is. A server from before
+    /// Collaborators leaves it out.
+    #[serde(
+        default,
+        with = "super::opt_email",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub email: Option<EmailAddress>,
 }
 
 /// A Machine, by id and name.

@@ -178,13 +178,26 @@ pub(crate) fn grant_table(statuses: &[GrantStatus]) -> String {
     table
 }
 
+/// Where another Machine runs a Task's turn, and for whom when it is
+/// another Account's turn (ADR 0086).
+pub(crate) fn at_work(machine: &str, by: Option<&str>) -> String {
+    match by {
+        Some(by) => format!(
+            "working on {}'s message on {}",
+            visible(by),
+            visible(machine)
+        ),
+        None => format!("at work on {}", visible(machine)),
+    }
+}
+
 fn status_word(status: &TaskStatus) -> String {
     match status {
         TaskStatus::Idle => "idle".to_owned(),
         TaskStatus::Working => "working".to_owned(),
         TaskStatus::AwaitingApproval => "needs approval".to_owned(),
         TaskStatus::AwaitingAnswer => "needs an answer".to_owned(),
-        TaskStatus::Elsewhere { machine } => format!("at work on {}", visible(machine)),
+        TaskStatus::Elsewhere { machine, by } => at_work(machine, by.as_deref()),
         TaskStatus::Failed { .. } => "failed".to_owned(),
     }
 }
@@ -680,6 +693,7 @@ mod tests {
     fn a_task_at_work_on_another_machine_names_it() {
         let status = TaskStatus::Elsewhere {
             machine: "desktop".to_owned(),
+            by: None,
         };
 
         assert_eq!(status_word(&status), "at work on desktop");

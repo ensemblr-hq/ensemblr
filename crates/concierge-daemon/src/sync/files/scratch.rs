@@ -385,7 +385,7 @@ async fn bring_down(
                     tracing::info!(path = %entry.path.display(), "left a Scratch file out: another file here has the same name in other letters");
                     continue;
                 }
-                match fetch_file(server, scratch, &entry.path, &blob).await {
+                match fetch_file(server, task, scratch, &entry.path, &blob).await {
                     Ok(known) => {
                         placed.add(&entry.path);
                         fetched.push(known);
@@ -414,6 +414,7 @@ async fn bring_down(
 /// Fetches `blob` into the Scratch at `relative`, and reads what it made.
 pub(super) async fn fetch_file(
     server: &ServerSession,
+    task: TaskId,
     scratch: &Path,
     relative: &Path,
     blob: &BlobRef,
@@ -422,7 +423,7 @@ pub(super) async fn fetch_file(
         let (scratch, relative) = (scratch.to_owned(), relative.to_owned());
         disk::blocking(move || disk::place_inside(&scratch, &relative)).await??
     };
-    blobs::fetch(server, &blob.hash, &destination).await?;
+    blobs::fetch_for_task(server, &blob.hash, task, &destination).await?;
     let stamp = {
         let looked = destination.clone();
         disk::blocking(move || fs::symlink_metadata(&looked).map(|metadata| Stamp::of(&metadata)))

@@ -12,10 +12,9 @@ use concierge_core::{
 };
 use concierge_event::{Event, Hlc, Recorded, TaskEvent};
 use concierge_protocol::{
-    EntryId, Failure, FailureKind, GrantStatus, HistoryCursor, HistoryPage, OutputInfo, RequestId,
-    SearchHit, SnippetPart, TaskInfo, TaskStatus, Update,
+    EntryId, Failure, FailureKind, GrantStatus, OutputInfo, RequestId, TaskInfo, TaskStatus, Update,
 };
-use concierge_store::{MAX_PAGE, Reader, StoreError};
+use concierge_store::{MAX_PAGE, Reader, StoreError, TaskSharing};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
@@ -43,6 +42,8 @@ use crate::sync::files::{self, FileSync, FolderMap, Listing};
 use crate::sync::machine_name;
 use crate::task::outputs::Roots;
 use crate::task::{self, Initial, Sandboxing, TaskHandle, Warm, record};
+
+mod history;
 
 /// What every Task's actor shares.
 pub(crate) struct Shared {
@@ -304,12 +305,22 @@ impl Shared {
     /// Machine runs a turn in it, that (ADR 0077), or else nothing.
     pub(crate) fn status(&self, task: TaskId) -> TaskStatus {
         let known = lock(&self.statuses).get(&task).cloned();
-        known.unwrap_or_else(|| {
-            self.sync
-                .remote_turn(task)
-                .map_or(TaskStatus::Idle, |machine| TaskStatus::Elsewhere {
-                    machine,
-                })
+        known.unwrap_or_else(|| self.elsewhere(task).unwrap_or(TaskStatus::Idle))
+    }
+
+    /// `task` at work on another Machine, when one runs a turn in it: that
+    /// Machine's name and, when it is another Account's, that Account's
+    /// address (ADR 0066).
+    pub(crate) fn elsewhere(&self, task: TaskId) -> Option<TaskStatus> {
+        let holder = self.sync.with_turns(|turns| turns.holder(task).cloned())?;
+        let me = self.account.me().map(|me| me.email);
+        let by = holder
+            .email
+            .filter(|email| Some(email) != me.as_ref())
+            .map(|email| email.as_str().to_owned());
+        Some(TaskStatus::Elsewhere {
+            machine: holder.name,
+            by,
         })
     }
 }
@@ -549,6 +560,8 @@ impl Registry {
             run: beginning.run,
             warm,
             allowed_for_task: BTreeSet::new(),
+            sharing: TaskSharing::default(),
+            senders: record::Senders::default(),
         };
         let handle = task::spawn(Arc::clone(&self.shared), initial);
         tasks.insert(id, handle.clone());
@@ -656,64 +669,6 @@ impl Registry {
         }
     }
 
-    /// A page of `task`'s history, newest first.
-    pub(crate) async fn history(
-        &self,
-        task: TaskId,
-        before: Option<HistoryCursor>,
-        limit: u32,
-    ) -> Result<HistoryPage, Failure> {
-        let before = match before {
-            Some(token) => Some(record::parse_cursor(&token).ok_or_else(|| {
-                Failure::new(
-                    FailureKind::InvalidRequest,
-                    "That history cursor didn't come from this daemon.",
-                )
-            })?),
-            None => None,
-        };
-        let limit = usize::try_from(limit).unwrap_or(MAX_PAGE).min(MAX_PAGE);
-        let layout = self.shared.layout.clone();
-        let this = self.shared.store.machine();
-        let (page, accesses, roots) = self
-            .shared
-            .store
-            .read(move |reader| {
-                let Some(roots) = roots_of(reader, &layout, this, task)? else {
-                    return Ok(None);
-                };
-                let page = reader.history(task, before, limit)?;
-                let changes = record::access::changes(&page.entries);
-                let accesses = record::access::accesses_before(reader, task, &changes)?;
-                Ok(Some((page, accesses, roots)))
-            })
-            .await
-            .map_err(|error| internal(&error))?
-            .ok_or_else(|| unknown_task(task))?;
-        Ok(record::page(&page, &accesses, record::PAGE_BUDGET, &roots))
-    }
-
-    /// The best matches for `query` across every Task's history. A query
-    /// with no searchable words matches nothing.
-    pub(crate) async fn search(
-        &self,
-        query: String,
-        limit: u32,
-    ) -> Result<Vec<SearchHit>, Failure> {
-        let limit = usize::try_from(limit).unwrap_or(MAX_PAGE).min(MAX_PAGE);
-        // The store returns at least one hit whatever it is asked for.
-        if limit == 0 {
-            return Ok(Vec::new());
-        }
-        let hits = self
-            .shared
-            .store
-            .read(move |reader| reader.search(&query, limit))
-            .await
-            .map_err(|error| internal(&error))?;
-        Ok(hits.into_iter().map(search_hit).collect())
-    }
-
     /// Whether each Grant can work on this machine. It never fails: what
     /// can't be found out is reported as unavailable.
     pub(crate) async fn check_grants(&self) -> Vec<GrantStatus> {
@@ -786,6 +741,8 @@ pub(crate) fn load(reader: &Reader, task: TaskId) -> Result<Option<Initial>, Sto
         run: None,
         warm: None,
         allowed_for_task: reader.allowed_for_task(task)?,
+        sharing: reader.sharing(task)?,
+        senders: record::Senders::of(reader.other_accounts_machines()?),
     }))
 }
 
@@ -849,22 +806,6 @@ fn history_facts(reader: &Reader, task: TaskId) -> Result<HistoryFacts, StoreErr
             Some(older) => before = Some(older),
             None => return Ok(facts),
         }
-    }
-}
-
-fn search_hit(hit: concierge_store::SearchHit) -> SearchHit {
-    SearchHit {
-        task: hit.task,
-        entry: record::entry_id(hit.event),
-        at: hit.at.wall_millis(),
-        snippet: hit
-            .snippet
-            .into_iter()
-            .map(|part| match part {
-                concierge_store::SnippetPart::Text(text) => SnippetPart::Text(text),
-                concierge_store::SnippetPart::Match(text) => SnippetPart::Match(text),
-            })
-            .collect(),
     }
 }
 

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use concierge_core::{MachineId, TaskId};
+use concierge_core::{EmailAddress, MachineId, TaskId};
 use concierge_sync::client::SyncClient;
 use concierge_sync::wire::{MachineToken, TurnClaim, TurnInfo};
 use tokio::task::JoinHandle;
@@ -33,6 +33,9 @@ pub(crate) struct Holder {
     pub(crate) machine: MachineId,
     /// What the Account calls it.
     pub(crate) name: String,
+    /// The Account it is signed in to, when the server says: in a Task
+    /// shared between Accounts, whose turn it is (ADR 0066).
+    pub(crate) email: Option<EmailAddress>,
 }
 
 impl From<&TurnInfo> for Holder {
@@ -40,6 +43,7 @@ impl From<&TurnInfo> for Holder {
         Self {
             machine: turn.machine,
             name: turn.machine_name.clone(),
+            email: turn.email.clone(),
         }
     }
 }
@@ -341,6 +345,7 @@ mod tests {
         Holder {
             machine: MachineId::from_uuid(Uuid::from_u128(n)),
             name: name.to_owned(),
+            email: None,
         }
     }
 

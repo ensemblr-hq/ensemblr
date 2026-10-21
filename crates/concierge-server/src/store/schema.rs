@@ -117,6 +117,38 @@ const MIGRATIONS: &[&str] = &[
     ) STRICT;
     CREATE INDEX run_requests_by_home ON run_requests (home, requested_at);
 ",
+    // Phase 21: shared Tasks and per-receiving-Machine acknowledgements.
+    "
+    CREATE TABLE shared_tasks (
+        task TEXT PRIMARY KEY,
+        owner TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        since INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE collaborators (
+        task TEXT NOT NULL REFERENCES shared_tasks(task) ON DELETE CASCADE,
+        account TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        invited INTEGER NOT NULL,
+        removed INTEGER,
+        PRIMARY KEY (task, account)
+    ) STRICT;
+    CREATE INDEX collaborators_by_account ON collaborators(account, task);
+    CREATE INDEX events_shared_by_task ON events(task, position) WHERE task IS NOT NULL;
+    CREATE TABLE share_cursors (
+        machine TEXT NOT NULL,
+        task TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        PRIMARY KEY (machine, task)
+    ) STRICT;
+    ALTER TABLE turns ADD COLUMN holder_account TEXT;
+    -- The last event position given out. `events.position` alone would
+    -- reuse the newest positions once an Account's events are deleted,
+    -- behind cursors that have passed them.
+    CREATE TABLE event_counter (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        value INTEGER NOT NULL
+    ) STRICT;
+    INSERT INTO event_counter (id, value) SELECT 1, coalesce(max(position), 0) FROM events;
+    ",
 ];
 
 /// The schema version this build writes.
@@ -201,6 +233,10 @@ mod tests {
             "turns",
             "lease_counter",
             "run_requests",
+            "shared_tasks",
+            "collaborators",
+            "share_cursors",
+            "event_counter",
         ] {
             let found: i64 = connection
                 .query_row(

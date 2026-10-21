@@ -504,7 +504,7 @@ pub(super) async fn prepare(
     let mut downloads = Vec::new();
     for part in log.parts.iter().skip(first) {
         let destination = staged.add(disk::temporary_in(&directory));
-        blobs::fetch(server, &part.hash, &destination).await?;
+        blobs::fetch_for_task(server, &part.hash, id, &destination).await?;
         downloads.push(destination);
     }
     let entry = path

@@ -19,7 +19,7 @@ use concierge_protocol::{Failure, WaitingChange};
 use super::{Actor, Slot, describe};
 use crate::projects::unknown_project;
 use crate::registry::internal;
-use crate::task::{Filing, record};
+use crate::task::{Command, Filing, record};
 
 /// Where the Task stands with the title Claude Code makes for it.
 #[derive(Default)]
@@ -60,6 +60,26 @@ pub(super) async fn next_title(titling: &mut Titling) -> Result<Option<String>, 
 }
 
 impl Actor {
+    /// Carries out a command about where the Task is filed and whether it
+    /// is kept.
+    pub(super) async fn handle_filing(&mut self, command: Command) {
+        // A client that hung up before its answer doesn't need it.
+        match command {
+            Command::File { change, reply } => {
+                let _gone = reply.send(self.file(change).await);
+            }
+            Command::Archive { reply } => {
+                let _gone = reply.send(self.archive().await);
+            }
+            Command::Unarchive { reply } => {
+                let _gone = reply.send(self.unarchive().await);
+            }
+            other => {
+                tracing::error!(task = %self.task.id(), command = ?other, "not a command about filing; ignored");
+            }
+        }
+    }
+
     /// Files the Task as `change` says.
     pub(super) async fn file(&mut self, change: Filing) -> Result<(), Failure> {
         match change {
@@ -179,6 +199,7 @@ impl Actor {
         }
         // A Project's Folders widen what the Task reaches.
         if project.is_some() {
+            self.refuse_shared_into_project()?;
             self.shared.computer_use.refuse_widening()?;
         }
         let widens = self.task.project().is_none();

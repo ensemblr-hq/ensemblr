@@ -179,6 +179,7 @@ fn history(files: &[PathBuf], working: bool) -> Vec<Entry> {
         text: text.to_owned(),
         attachments,
         mentions: Vec::new(),
+        sender: None,
     };
     let calls = |call: &str, tool: &str, input: String| EntryKind::ToolCall {
         call: call.to_owned(),
@@ -229,6 +230,7 @@ fn history(files: &[PathBuf], working: bool) -> Vec<Entry> {
                 text: "Here's the whiteboard from Monday. Chart revenue and costs like it and @margin.png, and write up March.".to_owned(),
                 attachments: vec![files[0].clone()],
                 mentions: vec![files[3].clone()],
+                sender: None,
             },
         ),
         entry(
@@ -297,6 +299,28 @@ fn task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) -> Entity<TaskMo
     })
 }
 
+/// The state the Task is attached with: the sample Task with `status`, and
+/// nothing else going on.
+fn state_with(status: TaskStatus) -> TaskState {
+    TaskState {
+        task: concierge_client::TaskInfo {
+            status,
+            ..tasks().remove(0)
+        },
+        last_entry: None,
+        partial: None,
+        prompts: Vec::new(),
+        questions: Vec::new(),
+        options: ClaudeOptions::default(),
+        context_window: None,
+        subagents: Vec::new(),
+        held: Vec::new(),
+        waiting: Vec::new(),
+        sharing: concierge_client::Sharing::default(),
+        typing: Vec::new(),
+    }
+}
+
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     let models = tempfile::tempdir().unwrap();
@@ -342,21 +366,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             model.receive(
                 TaskFeed::Attached {
                     history: entries,
-                    state: Box::new(TaskState {
-                        task: concierge_client::TaskInfo {
-                            status: status.clone(),
-                            ..tasks().remove(0)
-                        },
-                        last_entry: None,
-                        partial: None,
-                        prompts: Vec::new(),
-                        questions: Vec::new(),
-                        options: ClaudeOptions::default(),
-                        context_window: None,
-                        subagents: Vec::new(),
-                        held: Vec::new(),
-                        waiting: Vec::new(),
-                    }),
+                    state: Box::new(state_with(status.clone())),
                 },
                 cx,
             );

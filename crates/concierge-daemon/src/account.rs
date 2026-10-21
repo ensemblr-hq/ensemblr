@@ -11,6 +11,7 @@
 //! one it started from before it applies the answer, so a slow server
 //! stalls neither Settings nor a sign-out.
 
+mod last;
 mod push;
 mod saved;
 mod sign_in;
@@ -23,7 +24,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use concierge_core::{EmailAddress, MachineId};
+use concierge_core::{AccountId, EmailAddress, MachineId};
 use concierge_protocol::{AccountStatus, Failure, FailureKind, Request, Response, SyncStatus};
 use concierge_sync::client::{ServerAddress, SyncClient, SyncError};
 use concierge_sync::wire::{AccountState, ErrorKind, MachineInfo, MachineToken, Push};
@@ -82,6 +83,28 @@ struct Inner {
     /// What the Account's Machines are called, as the server last said, for
     /// the places that name a Machine without waiting on a request.
     names: Mutex<HashMap<MachineId, String>>,
+    /// The signed-in Account, kept beside `state` so it can be read without
+    /// waiting on it.
+    me: Mutex<Option<Me>>,
+}
+
+/// This Machine's own Account, by id and address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Me {
+    /// The Account.
+    pub(crate) account: AccountId,
+    /// The address it is known by.
+    pub(crate) email: EmailAddress,
+}
+
+impl Me {
+    /// The Account `saved` holds, if both its id and its address read.
+    fn of(saved: &Saved) -> Option<Self> {
+        Some(Self {
+            account: saved.account.parse().ok()?,
+            email: EmailAddress::parse(&saved.email).ok()?,
+        })
+    }
 }
 
 /// Where this Machine stands.
@@ -154,6 +177,10 @@ impl Account {
                 State::SignedOut { notice: None }
             }
         };
+        let me = match &state {
+            State::SignedIn(session) => Me::of(&session.saved),
+            _ => None,
+        };
         let (signals, received) = mpsc::unbounded_channel();
         Self {
             inner: Arc::new(Inner {
@@ -166,6 +193,7 @@ impl Account {
                 stopped: AtomicBool::new(false),
                 signals,
                 names: Mutex::default(),
+                me: Mutex::new(me),
             }),
             signals: Mutex::new(Some(received)),
         }
@@ -182,6 +210,11 @@ impl Account {
     pub(crate) async fn session(&self) -> Option<(SyncClient, MachineToken)> {
         let state = self.inner.state.lock().await;
         asking(&state).map(|asking| (asking.client, asking.token))
+    }
+
+    /// The Account this Machine is signed in to, or `None` when it isn't.
+    pub(crate) fn me(&self) -> Option<Me> {
+        lock(&self.inner.me).clone()
     }
 
     /// What the Account's Machines call `machine`, as the server last said;
@@ -444,6 +477,7 @@ impl Inner {
         }
         *state = State::SignedOut { notice };
         lock(&self.names).clear();
+        *lock(&self.me) = None;
         self.stop_push();
         self.signal(Signal::SignedOut);
     }
