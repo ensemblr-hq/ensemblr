@@ -42,12 +42,14 @@ fn options() -> ClaudeOptions {
                 display_name: "Default".to_owned(),
                 description: "Claude Code's pick".to_owned(),
                 thinking_levels: None,
+                is_default: false,
             },
             ModelOption {
                 value: "opus".to_owned(),
                 display_name: "Opus".to_owned(),
                 description: "The most capable".to_owned(),
                 thinking_levels: None,
+                is_default: false,
             },
         ],
         commands: ["compact", "context", "cost", "doctor"]

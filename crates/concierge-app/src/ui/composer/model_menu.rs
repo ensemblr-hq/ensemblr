@@ -1,19 +1,26 @@
-//! The model picker's menu: the models Claude offers, each with a submenu
-//! of the thinking levels it offers, which the right arrow opens too. A
-//! model without levels is picked as it is.
+//! The model picker and its menu: the models Claude offers, each with a
+//! submenu of the thinking levels it offers, which the right arrow opens
+//! too. A model without levels is picked as it is.
 
 use concierge_client::ModelOption;
 use concierge_core::{Harness, ThinkingLevel};
-use gpui::{Context, Entity, ParentElement as _, SharedString, Styled as _, Window, div, px};
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Icon, IconName};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    App, Context, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div,
+    px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _};
 
 use crate::model::composer::{
-    is_current_model, model_choice, offered_levels, shown_level, shown_name,
+    is_current_model, model_choice, offered_levels, picker_label, shown_level, shown_name,
 };
 use crate::model::defaults::models::THINKING_ROWS;
 use crate::state::composer::ComposerState;
+use crate::state::task::TaskModel;
 use crate::ui::access::{MENU_WIDTH, choice};
+use crate::ui::harness_mark::harness_mark;
 
 /// How wide the list of models is: their names, with each one's details
 /// in its submenu.
@@ -35,6 +42,39 @@ struct Current {
     model: Option<String>,
     /// The Task's thinking level, `None` for its Harness's default.
     level: Option<ThinkingLevel>,
+}
+
+/// The model and thinking level `task` runs on, after its Harness's mark
+/// when `mark`, and the menu that changes them.
+pub(crate) fn model_picker(
+    task: &Entity<TaskModel>,
+    state: &Entity<ComposerState>,
+    mark: bool,
+    cx: &App,
+) -> impl IntoElement {
+    let task = task.read(cx);
+    let models = &task.options().models;
+    let current = task.info().and_then(|info| info.model.as_deref());
+    let level = task.info().and_then(|info| info.thinking_level);
+    let empty = models.is_empty();
+    let state = state.clone();
+    Button::new("model")
+        .small()
+        .ghost()
+        .when(mark, |button| button.icon(harness_mark(task.harness())))
+        .label(picker_label(models, current, level))
+        .dropdown_caret(true)
+        .loading(task.is_changing_model())
+        .disabled(empty)
+        .tooltip(if empty {
+            format!(
+                "The models show up once {} has started",
+                task.harness().agent()
+            )
+        } else {
+            "The model and thinking level this Task runs on, from its next message".to_owned()
+        })
+        .dropdown_menu(move |menu, window, cx| model_menu(menu, &state, window, cx))
 }
 
 /// The models Claude offers, the current one checked.

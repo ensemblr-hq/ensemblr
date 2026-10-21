@@ -129,6 +129,7 @@ mod tests {
                 display_name: "Opus 5.5".to_owned(),
                 description: String::new(),
                 thinking_levels: Some(vec![ThinkingLevel::Low, ThinkingLevel::Max]),
+                is_default: false,
             }],
             installed_harnesses: vec![Harness::ClaudeCode],
         };

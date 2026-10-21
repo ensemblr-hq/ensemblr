@@ -8,13 +8,17 @@
 //! never panics on an offset that isn't on a character boundary.
 
 use concierge_client::{CommandOption, ModelOption, Place};
-use concierge_core::ThinkingLevel;
+use concierge_core::{Harness, ThinkingLevel};
+
+use crate::model::harness::ask_anything;
+use crate::model::shortcuts::SendKey;
 
 /// The value Claude Code lists for its own pick of model.
 const DEFAULT_MODEL: &str = "default";
 
-/// What the model picker says when the Task runs on Claude Code's default.
-pub(crate) const DEFAULT_MODEL_LABEL: &str = "Default";
+/// What the model picker says for a model or thinking level left to the
+/// Harness when it can't name it.
+pub(crate) const DEFAULT_LABEL: &str = "Default";
 
 /// What opened the popup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,17 +148,26 @@ fn subsequence_span(name: &str, query: &str) -> Option<usize> {
     wanted.peek().is_none().then_some(0)
 }
 
+/// The listed model the Task runs on: `current`, or the one its Harness
+/// runs a Task that names none on. `None` when the list doesn't have it.
+fn running_model<'a>(models: &'a [ModelOption], current: Option<&str>) -> Option<&'a ModelOption> {
+    match current.filter(|value| *value != DEFAULT_MODEL) {
+        Some(current) => models.iter().find(|model| model.value == current),
+        None => models.iter().find(|model| model.is_default),
+    }
+}
+
 /// What the model picker says for `current`: its display name, the value
-/// itself when Claude Code doesn't list it, and [`DEFAULT_MODEL_LABEL`]
-/// when the Task runs on Claude Code's default.
+/// itself when the Harness doesn't list it. On the Harness's default, the
+/// name of the model that is, or [`DEFAULT_LABEL`] when it didn't say.
 pub(crate) fn model_label(models: &[ModelOption], current: Option<&str>) -> String {
-    let Some(current) = current.filter(|value| *value != DEFAULT_MODEL) else {
-        return DEFAULT_MODEL_LABEL.to_owned();
-    };
-    models
-        .iter()
-        .find(|model| model.value == current)
-        .map_or_else(|| current.to_owned(), |model| shown_name(model).to_owned())
+    if let Some(model) = running_model(models, current) {
+        return shown_name(model).to_owned();
+    }
+    current
+        .filter(|value| *value != DEFAULT_MODEL)
+        .unwrap_or(DEFAULT_LABEL)
+        .to_owned()
 }
 
 /// The name to show for `model`.
@@ -175,18 +188,24 @@ pub(crate) fn is_current_model(model: &ModelOption, current: Option<&str>) -> bo
 }
 
 /// What the model picker says: the model, then the thinking level the Task
-/// runs at on it after a dot, as in "Opus 5.5 · High". A Task on Claude
-/// Code's default level, or on a model without levels, shows the model
-/// alone.
+/// runs at on it after a dot, as in "Opus 5.5 · High", or "Opus 5.5 ·
+/// Default" on the Harness's default level. A model without levels, or one
+/// the picker can't name, shows alone.
 pub(crate) fn picker_label(
     models: &[ModelOption],
     current: Option<&str>,
     level: Option<ThinkingLevel>,
 ) -> String {
     let model = model_label(models, current);
-    match shown_level(models, current, level) {
-        Some(level) => format!("{model} · {level}"),
-        None => model,
+    if let Some(level) = shown_level(models, current, level) {
+        return format!("{model} · {level}");
+    }
+    let default_level = level.is_none()
+        && running_model(models, current).is_some_and(|model| !offered_levels(model).is_empty());
+    if default_level {
+        format!("{model} · {DEFAULT_LABEL}")
+    } else {
+        model
     }
 }
 
@@ -223,6 +242,16 @@ pub(crate) fn offered_levels(model: &ModelOption) -> &[ThinkingLevel] {
 /// default.
 pub(crate) fn model_choice(model: &ModelOption) -> Option<String> {
     (model.value != DEFAULT_MODEL).then(|| model.value.clone())
+}
+
+/// What the empty field says: who to ask on its first line, and how on
+/// its second, where the field has room while nothing is typed.
+pub(crate) fn placeholder(harness: Harness, send_key: SendKey) -> String {
+    format!(
+        "{}\n{} · / for commands · @ for files",
+        ask_anything(harness),
+        send_key.hint()
+    )
 }
 
 /// Whether Send goes out: something to send, and nothing on its way.
@@ -289,6 +318,7 @@ mod tests {
             display_name: display_name.to_owned(),
             description: String::new(),
             thinking_levels: None,
+            is_default: false,
         }
     }
 
@@ -451,6 +481,21 @@ mod tests {
         assert_eq!(model_label(&[], Some("opus")), "opus");
     }
 
+    #[test]
+    fn on_the_default_the_label_names_the_model_the_harness_picks() {
+        let models = [
+            model("default", "Default (recommended)"),
+            ModelOption {
+                is_default: true,
+                ..model("opus", "Opus 5.5")
+            },
+        ];
+        assert_eq!(model_label(&models, None), "Opus 5.5");
+        assert_eq!(model_label(&models, Some("default")), "Opus 5.5");
+        // Codex lists no `default` of its own.
+        assert_eq!(model_label(&models[1..], None), "Opus 5.5");
+    }
+
     fn with_levels(
         value: &str,
         display_name: &str,
@@ -484,16 +529,39 @@ mod tests {
             picker_label(&models, Some("opus"), Some(Xhigh)),
             "Opus 5.5 · Extra high"
         );
-        assert_eq!(picker_label(&models, Some("opus"), None), "Opus 5.5");
+        assert_eq!(
+            picker_label(&models, Some("opus"), None),
+            "Opus 5.5 · Default"
+        );
         // A level the model doesn't offer shows as the closest it does.
         assert_eq!(picker_label(&models, None, Some(Max)), "Default · High");
+        // A model the picker can't name says "Default" once, not twice.
+        assert_eq!(picker_label(&models, None, None), "Default");
         assert_eq!(picker_label(&models, Some("plain"), Some(Max)), "Plain 1");
+        assert_eq!(picker_label(&models, Some("plain"), None), "Plain 1");
+        assert_eq!(picker_label(&models, Some("older"), None), "Older 2");
         // Claude Code didn't say what the model offers: the level as set.
         assert_eq!(
             picker_label(&models, Some("older"), Some(Max)),
             "Older 2 · Max"
         );
         assert_eq!(picker_label(&[], Some("opus"), Some(Low)), "opus · Low");
+    }
+
+    #[test]
+    fn on_the_defaults_the_picker_names_the_model_and_says_default_for_the_level() {
+        use ThinkingLevel::{High, Low, Medium, Xhigh};
+        let models = [
+            with_levels("default", "Default (recommended)", Some(&[Low, High])),
+            ModelOption {
+                is_default: true,
+                ..with_levels("opus", "Opus 5.5", Some(&[Low, Medium, High]))
+            },
+        ];
+        assert_eq!(picker_label(&models, None, None), "Opus 5.5 · Default");
+        assert_eq!(picker_label(&models, None, Some(High)), "Opus 5.5 · High");
+        // The level fits the levels of Claude Code's `default`.
+        assert_eq!(picker_label(&models, None, Some(Xhigh)), "Opus 5.5 · High");
     }
 
     #[test]
@@ -519,6 +587,14 @@ mod tests {
         assert!(is_current_model(&opus, Some("opus")));
         assert_eq!(model_choice(&default), None);
         assert_eq!(model_choice(&opus), Some("opus".to_owned()));
+    }
+
+    #[test]
+    fn the_empty_field_says_who_to_ask_and_how() {
+        assert_eq!(
+            placeholder(Harness::Codex, SendKey::Enter),
+            "Ask Codex anything…\nEnter to send · / for commands · @ for files"
+        );
     }
 
     #[test]

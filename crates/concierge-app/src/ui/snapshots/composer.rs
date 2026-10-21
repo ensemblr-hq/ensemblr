@@ -111,12 +111,14 @@ fn options() -> ClaudeOptions {
                 display_name: "Default (recommended)".to_owned(),
                 description: "Opus 5.5 · Best for everyday, complex tasks".to_owned(),
                 thinking_levels: Some(ThinkingLevel::ALL.to_vec()),
+                is_default: false,
             },
             ModelOption {
                 value: "opus".to_owned(),
                 display_name: "Opus 5.5".to_owned(),
                 description: "For complex work and everyday tasks".to_owned(),
                 thinking_levels: Some(ThinkingLevel::ALL.to_vec()),
+                is_default: true,
             },
             ModelOption {
                 value: "sonnet".to_owned(),
@@ -127,12 +129,14 @@ fn options() -> ClaudeOptions {
                     ThinkingLevel::Medium,
                     ThinkingLevel::High,
                 ]),
+                is_default: false,
             },
             ModelOption {
                 value: "haiku".to_owned(),
                 display_name: "Haiku 4.5".to_owned(),
                 description: "Fastest for quick answers".to_owned(),
                 thinking_levels: None,
+                is_default: false,
             },
         ],
         commands: vec![

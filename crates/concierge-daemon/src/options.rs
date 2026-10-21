@@ -6,7 +6,7 @@
 //! handshake usually supplies before the first message.
 
 use concierge_core::Model;
-use concierge_harness::{ModelOption as SessionModel, SessionOptions};
+use concierge_harness::{ModelOption as SessionModel, SessionOptions, default_model};
 use concierge_protocol::{ClaudeOptions, CommandOption, Failure, FailureKind, ModelOption};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -220,8 +220,10 @@ pub(crate) fn chosen_model(model: Option<String>) -> Result<Option<Model>, Failu
 }
 
 /// What a session offers, as clients see it: Claude Code's own pick and
-/// the newest model of each family, not every older version it lists.
+/// the newest model of each family, not every older version it lists, the
+/// one a Task that names none runs on marked.
 pub(crate) fn from_session(options: &SessionOptions) -> ClaudeOptions {
+    let default = default_model(&options.models);
     ClaudeOptions {
         models: newest_of_each_family(&options.models)
             .into_iter()
@@ -230,6 +232,7 @@ pub(crate) fn from_session(options: &SessionOptions) -> ClaudeOptions {
                 display_name: model.display_name.clone(),
                 description: model.description.clone(),
                 thinking_levels: model.thinking_levels(),
+                is_default: default == Some(model.value.as_str()),
             })
             .collect(),
         commands: options
@@ -407,6 +410,41 @@ mod tests {
         let shown: Vec<String> = offered.models().into_iter().map(|m| m.value).collect();
         assert_eq!(shown, ["default", "opus"]);
         assert_eq!(offered.values(), ["default", "opus", "claude-opus-4-6"]);
+    }
+
+    #[test]
+    fn the_model_claude_codes_default_stands_for_is_marked() {
+        let resolving = |value: &str, name: &str, resolved: &str| SessionModel {
+            extra: serde_json::json!({"resolvedModel": resolved})
+                .as_object()
+                .cloned()
+                .unwrap(),
+            ..listed(value, name)
+        };
+        let session = SessionOptions {
+            models: vec![
+                resolving("default", "Default (recommended)", "claude-opus-5-5"),
+                resolving("opus", "Opus 5.5", "claude-opus-5-5"),
+                resolving("claude-opus-5-5", "Opus 5.5", "claude-opus-5-5"),
+                resolving("fable", "Fable 5.1", "claude-fable-5-1"),
+            ],
+            commands: Vec::new(),
+        };
+
+        let marked: Vec<(String, bool)> = from_session(&session)
+            .models
+            .into_iter()
+            .map(|model| (model.value, model.is_default))
+            .collect();
+
+        assert_eq!(
+            marked,
+            [
+                ("default".to_owned(), false),
+                ("opus".to_owned(), true),
+                ("fable".to_owned(), false),
+            ]
+        );
     }
 
     #[test]

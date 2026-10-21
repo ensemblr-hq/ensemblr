@@ -1,7 +1,8 @@
 //! The composer under a Task's history: the Attachments, the text field
 //! with its "/" and "@" popup, dictation's status, and the row of buttons
 //! under them (attach, model, context window meter, microphone, Stop,
-//! Send).
+//! Send). How to send, and what "/" and "@" do, is the empty field's
+//! second line.
 //!
 //! What the composer decides lives in `state::composer` and
 //! `state::dictation`; this view renders them, hands them the text field's
@@ -23,15 +24,13 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{
     Enter, Escape, IndentInline, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState,
 };
-use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
-use crate::model::composer::{Edit, picker_label, position_of, spaced_insert};
+use crate::model::composer::{Edit, placeholder, position_of, spaced_insert};
 use crate::model::draft::appended;
 use crate::model::grants::HELD_BACK;
-use crate::model::harness::ask_anything;
 use crate::state::app::{DraftReturned, DraftWaiting};
 use crate::state::composer::{ComposerState, Popup};
 use crate::state::dictation::{self, Dictated, DictationModel};
@@ -48,15 +47,12 @@ mod popup;
 mod unmapped;
 mod voice;
 
-/// The muted hint in the button row, after the send key.
-const HINT: &str = "/ for commands · @ for files";
-
 /// The text field's height.
 const FIELD_HEIGHT: f32 = 56.;
 
-/// The least the hint under the field keeps, cut short, before the buttons
-/// after it drop to a line of their own.
-const HINT_ROOM: f32 = 96.;
+/// The least the note in the button row keeps, cut short, before the
+/// buttons after it drop to a line of their own.
+const NOTE_ROOM: f32 = 96.;
 
 /// The composer of one Task.
 pub(crate) struct Composer {
@@ -83,10 +79,10 @@ impl Composer {
         // Every Enter the composer doesn't take adds a new line: which one
         // sends is the user's choice, decided in `on_enter`.
         let harness = task.read(cx).harness();
-        let placeholder = ask_anything(harness);
+        let empty_text = placeholder(harness, send_key(cx));
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder(placeholder)
+                .placeholder(empty_text)
                 .submit_on_enter(false)
         });
         let state = cx.new(|cx| ComposerState::new(task.clone(), cx));
@@ -106,9 +102,13 @@ impl Composer {
                     .update(cx, |input, cx| input.set_value("", window, cx));
             }),
         ];
-        // The hint follows the send key the moment it changes.
+        // The placeholder and Send's tooltip follow the send key the
+        // moment it changes.
         if let Some(shortcuts) = shortcuts::shortcuts(cx) {
-            subscriptions.push(cx.observe(&shortcuts, |_, _, cx| cx.notify()));
+            subscriptions.push(cx.observe_in(&shortcuts, window, |this, _, window, cx| {
+                this.refresh_placeholder(window, cx);
+                cx.notify();
+            }));
         }
         if let Some(dictation) = &dictation {
             // A recording outlives no composer: switching Task closes this
@@ -177,10 +177,16 @@ impl Composer {
     ) {
         if self.harness != harness {
             self.harness = harness;
-            self.input.update(cx, |input, cx| {
-                input.set_placeholder(ask_anything(harness), window, cx);
-            });
+            self.refresh_placeholder(window, cx);
         }
+    }
+
+    /// Puts the placeholder for the Task's Harness and the send key now in
+    /// the field.
+    fn refresh_placeholder(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let text = placeholder(self.harness, send_key(cx));
+        self.input
+            .update(cx, |input, cx| input.set_placeholder(text, window, cx));
     }
 
     /// Puts the draft the composer left when last open back in the field,
@@ -448,8 +454,9 @@ impl Composer {
             .child(self.buttons(cx))
     }
 
-    /// Attach, the model, the hint, the context window meter, the
-    /// microphone, Stop and Send.
+    /// Attach, the Harness and the model, why some choices wait while
+    /// Claude uses the computer, the context window meter, the microphone,
+    /// Stop and Send.
     fn buttons(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let task = self.task.read(cx);
         let working = task
@@ -461,8 +468,14 @@ impl Composer {
         let state = self.state.clone();
         let stopping = self.task.clone();
         let view = cx.entity().downgrade();
+        let key = send_key(cx);
+        let harness_picker = harness_menu::harness_picker(&self.task, &self.state, cx);
+        // The Harness picker shows its mark; the model picker shows it once
+        // the Harness is settled.
+        let model_picker =
+            model_menu::model_picker(&self.task, &self.state, harness_picker.is_none(), cx);
         // Wraps: in a narrow composer the right-hand group drops under the
-        // hint rather than run past the edge.
+        // left one rather than run past the edge.
         h_flex()
             .flex_wrap()
             .gap_x_1()
@@ -481,24 +494,22 @@ impl Composer {
                                 state.update(cx, ComposerState::choose_attachments);
                             }),
                     )
-                    .children(harness_menu::harness_picker(&self.task, &self.state, cx))
-                    .child(self.model_picker(cx)),
+                    .children(harness_picker)
+                    .child(model_picker),
             )
-            .child(
-                div()
-                    .flex_grow_1()
-                    .flex_basis(px(HINT_ROOM))
-                    .min_w_0()
-                    .truncate()
-                    .pl_1()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground.opacity(0.8))
-                    .child(if held_back {
-                        HELD_BACK.to_owned()
-                    } else {
-                        format!("{} · {HINT}", send_key(cx).hint())
-                    }),
-            )
+            .when(held_back, |row| {
+                row.child(
+                    div()
+                        .flex_grow_1()
+                        .flex_basis(px(NOTE_ROOM))
+                        .min_w_0()
+                        .truncate()
+                        .pl_1()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground.opacity(0.8))
+                        .child(HELD_BACK),
+                )
+            })
             .child(
                 h_flex()
                     .flex_none()
@@ -531,6 +542,7 @@ impl Composer {
                             .primary()
                             .icon(IconName::ArrowUp)
                             .label("Send")
+                            .tooltip(format!("{}. {}", key.hint(), key.detail()))
                             .loading(sending)
                             .disabled(!can_send && !sending)
                             .on_click(move |_, _, cx| {
@@ -539,33 +551,6 @@ impl Composer {
                             }),
                     ),
             )
-    }
-
-    /// The model and thinking level the Task runs on, and the menu that
-    /// changes them.
-    fn model_picker(&self, cx: &App) -> impl IntoElement {
-        let task = self.task.read(cx);
-        let models = &task.options().models;
-        let current = task.info().and_then(|info| info.model.as_deref());
-        let level = task.info().and_then(|info| info.thinking_level);
-        let empty = models.is_empty();
-        let state = self.state.clone();
-        Button::new("model")
-            .small()
-            .ghost()
-            .label(picker_label(models, current, level))
-            .dropdown_caret(true)
-            .loading(task.is_changing_model())
-            .disabled(empty)
-            .tooltip(if empty {
-                format!(
-                    "The models show up once {} has started",
-                    task.harness().agent()
-                )
-            } else {
-                "The model and thinking level this Task runs on, from its next message".to_owned()
-            })
-            .dropdown_menu(move |menu, window, cx| model_menu::model_menu(menu, &state, window, cx))
     }
 }
 
