@@ -1,7 +1,9 @@
 //! A Task's Claude Code transcript as the Sync server holds it (ADR 0074).
 //!
 //! The transcript is `<session>.jsonl` in the entry of the directory
-//! `claude` ran in under `~/.claude/projects`. When a turn ends, what was
+//! `claude` ran in under `~/.claude/projects`. A Codex Task's is the rollout
+//! Codex keeps for its thread, `rollout-<time>-<thread>.jsonl` in a date
+//! directory under `$CODEX_HOME/sessions` (ADR 0087). When a turn ends, what was
 //! appended to it goes up as the next part; when a turn starts here, the
 //! parts since the last part 0 are put together and written where this
 //! Machine's `claude` looks for them. The bytes are never rewritten.
@@ -12,13 +14,15 @@
 //!
 //! The entry `claude` keeps the file in is a directory it can write in, so
 //! the file is opened without following a link and an entry that is a link
-//! is refused.
+//! is refused. A link anywhere from `sessions` down to a rollout's directory
+//! is refused the same way.
 
 use std::fs::{self, File};
 use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use concierge_core::{Task, TaskId};
+use chrono::DateTime;
+use concierge_core::{Harness, SessionId, Task, TaskId};
 use concierge_event::{BlobHash, BlobHasher, BlobRef, Event, FilesEvent};
 use concierge_store::SessionParts;
 use serde::{Deserialize, Serialize};
@@ -26,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use super::blobs::{self, Outgoing, Sent};
 use super::disk;
 use super::error::FilesError;
+use crate::layout::Layout;
 use crate::registry::Shared;
 use crate::sync::ServerSession;
 
@@ -53,14 +58,134 @@ fn meta_key(task: TaskId) -> String {
     format!("{META_PREFIX}{task}")
 }
 
-/// Where `task`'s transcript is on this Machine: in the entry of the
-/// directory its `claude` runs in.
+/// Where Codex keeps its rollouts, below its home directory.
+const SESSIONS: &str = "sessions";
+
+/// Where the file of a transcript is on this Machine, and the outermost
+/// directory in which a link is refused.
+#[derive(Debug, Clone)]
+struct Place {
+    path: PathBuf,
+    root: PathBuf,
+}
+
+/// Where `task`'s transcript is on this Machine: for Claude Code, in the
+/// entry of the directory its `claude` runs in; for Codex, its thread's
+/// rollout.
+#[cfg(test)]
 pub(super) fn transcript_path(shared: &Shared, task: &Task) -> PathBuf {
-    let directory = shared.layout.working_directory(task);
+    place_in(&shared.layout, &codex_home(shared), task).path
+}
+
+/// [`transcript_path`] with the directory a link is refused from. Looks in
+/// the directory for a Codex rollout, so it runs off the async threads.
+async fn locate(shared: &Shared, task: &Task) -> Result<Place, FilesError> {
+    let (layout, codex, task) = (shared.layout.clone(), codex_home(shared), task.clone());
+    disk::blocking(move || place_in(&layout, &codex, &task)).await
+}
+
+fn place_in(layout: &Layout, codex_home: &Path, task: &Task) -> Place {
+    match task.harness() {
+        Harness::ClaudeCode => {
+            let entry = layout.claude_entry(&layout.working_directory(task));
+            Place {
+                path: entry.join(format!("{}.jsonl", task.session())),
+                root: entry,
+            }
+        }
+        Harness::Codex => {
+            let sessions = codex_home.join(SESSIONS);
+            Place {
+                path: rollout_path(&sessions, task.session()),
+                root: sessions,
+            }
+        }
+    }
+}
+
+/// Codex's home directory: the `CODEX_HOME` the sandbox is given, or
+/// `~/.codex`.
+fn codex_home(shared: &Shared) -> PathBuf {
     shared
-        .layout
-        .claude_entry(&directory)
-        .join(format!("{}.jsonl", task.session()))
+        .codex
+        .as_ref()
+        .and_then(|backend| backend.codex().home_directory())
+        .map_or_else(|| shared.layout.home().join(".codex"), PathBuf::from)
+}
+
+/// The rollout of `session` under `sessions`: the one that is there, found
+/// by the thread id its name ends with, else where one is put back.
+fn rollout_path(sessions: &Path, session: SessionId) -> PathBuf {
+    find_rollout(sessions, &session.to_string())
+        .unwrap_or_else(|| restored_rollout(sessions, session))
+}
+
+/// The rollout in `sessions/<year>/<month>/<day>` whose name ends with
+/// `-<thread>.jsonl`. Links aren't looked through.
+fn find_rollout(sessions: &Path, thread: &str) -> Option<PathBuf> {
+    let suffix = format!("-{thread}.jsonl");
+    let directories = |parent: &Path| -> Vec<PathBuf> {
+        fs::read_dir(parent)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .map(|entry| entry.path())
+            .collect()
+    };
+    directories(sessions)
+        .iter()
+        .flat_map(|year| directories(year))
+        .flat_map(|month| directories(&month))
+        .find_map(|day| {
+            fs::read_dir(day)
+                .ok()?
+                .flatten()
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+                .find(|entry| {
+                    let name = entry.file_name();
+                    let name = name.to_string_lossy();
+                    name.starts_with("rollout-") && name.ends_with(&suffix)
+                })
+                .map(|entry| entry.path())
+        })
+}
+
+/// Where a rollout of `session` that isn't on this Machine is put: Codex
+/// finds a rollout by the thread id its name ends with, wherever it is
+/// under `sessions`, so the date is the one Codex gave it when its id (a
+/// `UUIDv7`) was made, or a fixed one when the id has no time.
+fn restored_rollout(sessions: &Path, session: SessionId) -> PathBuf {
+    let uuid = session.uuid();
+    let made = uuid
+        .get_timestamp()
+        .filter(|_| uuid.get_version_num() == 7)
+        .and_then(|timestamp| {
+            let (seconds, _) = timestamp.to_unix();
+            DateTime::from_timestamp(i64::try_from(seconds).ok()?, 0)
+        })
+        .unwrap_or(DateTime::UNIX_EPOCH);
+    sessions
+        .join(made.format("%Y/%m/%d").to_string())
+        .join(format!(
+            "rollout-{}-{session}.jsonl",
+            made.format("%Y-%m-%dT%H-%M-%S")
+        ))
+}
+
+/// Fails when `root`, or a directory between it and `entry`, is a link.
+fn refuse_links(root: &Path, entry: &Path) -> io::Result<()> {
+    disk::refuse_link(root)?;
+    let mut at = root.to_owned();
+    for part in entry
+        .strip_prefix(root)
+        .unwrap_or(Path::new(""))
+        .components()
+    {
+        at.push(part);
+        disk::refuse_link(&at)?;
+    }
+    Ok(())
 }
 
 /// What this Machine says its file is made of, if it says.
@@ -271,7 +396,13 @@ pub(super) async fn upload(
 ) -> Result<(), FilesError> {
     let id = task.id();
     let session = task.session().to_string();
-    let path = transcript_path(shared, task);
+    let Place { path, root } = locate(shared, task).await?;
+    if task.harness() == Harness::Codex {
+        let entry = path.parent().map_or_else(|| root.clone(), Path::to_owned);
+        disk::blocking(move || refuse_links(&root, &entry))
+            .await?
+            .map_err(|error| FilesError::disk("read", &path, error))?;
+    }
     let held = read_held(shared, id).await?;
     let log: Option<SessionParts> = shared
         .store
@@ -468,7 +599,7 @@ pub(super) async fn prepare(
         tracing::warn!(task = %id, "the transcript the log has isn't of the Task's session; leaving it");
         return Ok(());
     }
-    let path = transcript_path(shared, task);
+    let Place { path, root } = locate(shared, task).await?;
     let log_hashes = hashes_of(&log.parts);
     let held = read_held(shared, id).await?;
     let asked = held.as_ref().map(|held| (held.bytes, held.hash.clone()));
@@ -515,7 +646,7 @@ pub(super) async fn prepare(
         disk::blocking(move || {
             write_transcript(
                 &target,
-                &entry,
+                (&root, &entry),
                 &downloads,
                 matches!(fill, ToFill::Append { .. }),
             )
@@ -546,15 +677,19 @@ struct Written {
 
 /// Writes `parts`, in order, into the transcript at `path`: after what is
 /// there when `append`, and as the whole of it, through a temporary file
-/// in `entry` that is renamed into place, when not. Blocks.
+/// in `entry` that is renamed into place, when not. `places` are `root`,
+/// where a link is refused from, and `entry`, the directory of the file.
+/// Blocks.
 fn write_transcript(
     path: &Path,
-    entry: &Path,
+    places: (&Path, &Path),
     parts: &[PathBuf],
     append: bool,
 ) -> io::Result<Written> {
+    let (root, entry) = places;
+    refuse_links(root, entry)?;
     disk::private_directory(entry)?;
-    disk::refuse_link(entry)?;
+    refuse_links(root, entry)?;
     if append {
         append_parts(path, parts)
     } else {
@@ -836,14 +971,19 @@ mod tests {
         fs::write(&first, "one\n").unwrap();
         fs::write(&second, "two\n").unwrap();
 
-        let whole =
-            write_transcript(&path, &entry, &[first.clone(), second.clone()], false).unwrap();
+        let whole = write_transcript(
+            &path,
+            (&entry, &entry),
+            &[first.clone(), second.clone()],
+            false,
+        )
+        .unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "one\ntwo\n");
         assert_eq!(whole.bytes, 8);
         assert_eq!(whole.hash, BlobHash::of(b"one\ntwo\n"));
 
         fs::write(&first, "three\n").unwrap();
-        let appended = write_transcript(&path, &entry, &[first], true).unwrap();
+        let appended = write_transcript(&path, (&entry, &entry), &[first], true).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "one\ntwo\nthree\n");
         assert_eq!(appended.hash, BlobHash::of(b"one\ntwo\nthree\n"));
         assert_eq!(
@@ -892,7 +1032,7 @@ mod tests {
         let part = directory.path().join("part");
         fs::write(&part, "one\n").unwrap();
 
-        let refused = write_transcript(&entry.join("s.jsonl"), &entry, &[part], false);
+        let refused = write_transcript(&entry.join("s.jsonl"), (&entry, &entry), &[part], false);
 
         assert!(refused.is_err());
         assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
@@ -910,7 +1050,7 @@ mod tests {
         let part = directory.path().join("part");
         fs::write(&part, "one\n").unwrap();
 
-        let appended = write_transcript(&path, &entry, &[part], true);
+        let appended = write_transcript(&path, (&entry, &entry), &[part], true);
 
         assert!(appended.is_err());
         assert!(inspect(&path, None).is_err());

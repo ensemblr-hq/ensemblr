@@ -6,9 +6,11 @@ use std::io::Write as _;
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 
-use concierge_core::Task;
+use concierge_core::{Harness, SessionId, Task};
 use concierge_event::BlobHash;
 use concierge_store::{Reader, SessionParts};
+
+use uuid::{NoContext, Timestamp, Uuid};
 
 use super::support::{Machine, Server, chat, write};
 use crate::sync::files::transcript::{prepare, transcript_path, upload};
@@ -317,4 +319,195 @@ async fn bytes_appended_while_the_log_gained_a_part_dont_start_the_transcript_ov
         fs::read_to_string(path(&studio, &task)).unwrap(),
         "one\nfrom the laptop\n"
     );
+}
+
+/// 2023-11-14T22:13:20Z, when the thread below was made.
+const THREAD_MADE: u64 = 1_700_000_000;
+
+/// A Codex Task whose thread id is a new `UUIDv7` made at [`THREAD_MADE`].
+fn codex(n: u128) -> Task {
+    let thread = Uuid::new_v7(Timestamp::from_unix(NoContext, THREAD_MADE, 0));
+    chat(n)
+        .with_harness(Harness::Codex)
+        .with_session(SessionId::from_uuid(thread))
+}
+
+fn sessions(machine: &Machine) -> PathBuf {
+    machine.shared.layout.home().join(".codex").join("sessions")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_rollout_goes_up_where_codex_put_it_and_comes_down_into_a_fresh_codex_home() {
+    let server = Server::start().await;
+    let (laptop, studio) = (
+        Machine::start(&server, "Laptop").await,
+        Machine::start(&server, "Studio").await,
+    );
+    let task = codex(20);
+    let thread = task.session().to_string();
+    laptop.make(&task, None).await;
+    // Codex files it by the local date it was made on, which isn't the UTC
+    // date the thread's id gives.
+    let made = sessions(&laptop)
+        .join("2023/11/15")
+        .join(format!("rollout-2023-11-15T00-13-20-{thread}.jsonl"));
+    write(&made, "{\"a\":1}\n{\"b\":2}\n");
+    assert_eq!(path(&laptop, &task), made);
+
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    append(&made, "{\"c\":3}\n");
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    studio.take_from(&laptop).await;
+    assert!(!sessions(&studio).exists());
+    prepare(&studio.shared, &studio.server, &task)
+        .await
+        .unwrap();
+
+    let held = parts(&studio, &task).await.unwrap();
+    assert_eq!(sizes(&held), [16, 8]);
+    let restored = path(&studio, &task);
+    assert_eq!(
+        restored,
+        sessions(&studio)
+            .join("2023/11/14")
+            .join(format!("rollout-2023-11-14T22-13-20-{thread}.jsonl"))
+    );
+    assert_eq!(
+        fs::read_to_string(&restored).unwrap(),
+        "{\"a\":1}\n{\"b\":2}\n{\"c\":3}\n"
+    );
+    // Once it is there, that is the rollout: the Studio's turn appends to it.
+    append(&restored, "{\"d\":4}\n");
+    upload(&studio.shared, &studio.server, &task).await.unwrap();
+    assert_eq!(sizes(&parts(&studio, &task).await.unwrap()), [16, 8, 8]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_thread_without_a_time_in_its_id_is_restored_under_a_fixed_date() {
+    let server = Server::start().await;
+    let (laptop, studio) = (
+        Machine::start(&server, "Laptop").await,
+        Machine::start(&server, "Studio").await,
+    );
+    let task = chat(21).with_harness(Harness::Codex);
+    let thread = task.session().to_string();
+    laptop.make(&task, None).await;
+    write(
+        &sessions(&laptop).join(format!(
+            "2026/01/02/rollout-2026-01-02T03-04-05-{thread}.jsonl"
+        )),
+        "one\n",
+    );
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    studio.take_from(&laptop).await;
+
+    prepare(&studio.shared, &studio.server, &task)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        path(&studio, &task),
+        sessions(&studio)
+            .join("1970/01/01")
+            .join(format!("rollout-1970-01-01T00-00-00-{thread}.jsonl"))
+    );
+    assert_eq!(fs::read_to_string(path(&studio, &task)).unwrap(), "one\n");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_task_with_no_rollout_yet_sends_nothing_and_writes_nothing() {
+    let server = Server::start().await;
+    let laptop = Machine::start(&server, "Laptop").await;
+    // Before `session_started`, the Task's session is an id the daemon made.
+    let task = chat(22).with_harness(Harness::Codex);
+    laptop.make(&task, None).await;
+    // Another thread's rollout is not this Task's.
+    write(
+        &sessions(&laptop).join(format!(
+            "2026/01/02/rollout-2026-01-02T03-04-05-{}.jsonl",
+            Uuid::from_u128(99)
+        )),
+        "someone else's\n",
+    );
+
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    prepare(&laptop.shared, &laptop.server, &task)
+        .await
+        .unwrap();
+
+    assert!(parts(&laptop, &task).await.is_none());
+    assert!(!path(&laptop, &task).exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claude_code_tasks_transcript_is_still_in_its_entry_whatever_codex_has() {
+    let server = Server::start().await;
+    let laptop = Machine::start(&server, "Laptop").await;
+    let task = chat(23);
+    let entry = laptop
+        .shared
+        .layout
+        .claude_entry(&laptop.shared.layout.working_directory(&task));
+
+    assert_eq!(
+        path(&laptop, &task),
+        entry.join(format!("{}.jsonl", task.session()))
+    );
+    write(
+        &sessions(&laptop).join(format!("2026/01/02/rollout-x-{}.jsonl", task.session())),
+        "not a transcript\n",
+    );
+    assert_eq!(
+        path(&laptop, &task),
+        entry.join(format!("{}.jsonl", task.session()))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_in_the_way_to_a_codex_rollout_is_refused() {
+    let server = Server::start().await;
+    let (laptop, studio) = (
+        Machine::start(&server, "Laptop").await,
+        Machine::start(&server, "Studio").await,
+    );
+    let task = codex(24);
+    let thread = task.session().to_string();
+    laptop.make(&task, None).await;
+    write(
+        &sessions(&laptop).join(format!(
+            "2023/11/14/rollout-2023-11-14T22-13-20-{thread}.jsonl"
+        )),
+        "one\n",
+    );
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    studio.take_from(&laptop).await;
+
+    // The Studio's `sessions/2023` points out of Codex's home.
+    let outside = tempfile::tempdir().unwrap();
+    fs::create_dir_all(sessions(&studio)).unwrap();
+    std::os::unix::fs::symlink(outside.path(), sessions(&studio).join("2023")).unwrap();
+    assert!(
+        prepare(&studio.shared, &studio.server, &task)
+            .await
+            .is_err()
+    );
+    assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+
+    // A rollout that is itself a link isn't read, so nothing goes up.
+    let target = outside.path().join("target");
+    fs::write(&target, "precious\n").unwrap();
+    let other = codex(25);
+    let link = sessions(&laptop).join(format!(
+        "2023/11/14/rollout-2023-11-14T22-13-20-{}.jsonl",
+        other.session()
+    ));
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    laptop.make(&other, None).await;
+    assert!(
+        upload(&laptop.shared, &laptop.server, &other)
+            .await
+            .is_err()
+    );
+    assert!(parts(&laptop, &other).await.is_none());
+    assert_eq!(fs::read_to_string(&target).unwrap(), "precious\n");
 }
