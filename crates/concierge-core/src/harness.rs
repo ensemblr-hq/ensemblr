@@ -45,6 +45,16 @@ impl Harness {
         }
     }
 
+    /// Who the user talks to in a Task on this harness, as the UIs and the
+    /// history name it: `Claude` or `Codex`.
+    #[must_use]
+    pub const fn agent(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "Claude",
+            Self::Codex => "Codex",
+        }
+    }
+
     /// Whether the harness can stop one Subagent while the turn goes on.
     /// Codex's app-server can't: only stopping the turn stops them.
     #[must_use]
@@ -85,6 +95,12 @@ mod tests {
         let shown: Vec<String> = Harness::ALL.iter().map(ToString::to_string).collect();
 
         assert_eq!(shown, ["Claude Code", "Codex"]);
+    }
+
+    #[test]
+    fn the_agent_is_named_after_its_harness() {
+        assert_eq!(Harness::ClaudeCode.agent(), "Claude");
+        assert_eq!(Harness::Codex.agent(), "Codex");
     }
 
     #[test]
