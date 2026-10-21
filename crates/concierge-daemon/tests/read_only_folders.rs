@@ -536,6 +536,38 @@ async fn attaching_a_folder_its_project_keeps_read_only_as_the_tasks_own_cannot_
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn attaching_again_a_folder_the_project_keeps_read_only_cannot_make_it_writable() {
+    let harness = harness("");
+    let client = harness.client().await;
+    let photos = directory(&harness, "Photos");
+    let project = client
+        .create_project_reading("Album", vec![photos.clone()], vec![photos.clone()])
+        .await
+        .unwrap();
+    let task = client
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            Some(project.id),
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+    client
+        .attach_folder_as(task.id, &photos, FolderMode::ReadOnly)
+        .await
+        .unwrap();
+
+    let refused = client.attach_folder(task.id, &photos).await.unwrap_err();
+
+    assert!(
+        refused_as(&refused, FailureKind::InvalidRequest),
+        "{refused:?}"
+    );
+    assert_eq!(task_info(&client, task.id).await.read_only, [photos]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn attaching_a_project_folder_the_task_keeps_read_only_as_writable_waits_for_the_turn() {
     let gate = Gate::new();
     let harness = harness(&format!("{HANDSHAKE}<\n{BEGIN}{}{END}", gate.wait()));

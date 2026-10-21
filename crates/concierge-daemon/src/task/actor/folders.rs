@@ -40,6 +40,8 @@ impl Actor {
         self.refuse_not_owner(CHANGE_FOLDERS)?;
         let project = self.project().await?;
         if self.task.own_folders().contains(&folder) {
+            let path = folder.path().display().to_string();
+            refuse_writing(project.as_ref(), &folder, mode, &path)?;
             return self
                 .change_folder_mode(folder, mode, project.as_ref())
                 .await;
