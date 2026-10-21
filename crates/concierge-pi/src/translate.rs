@@ -357,6 +357,9 @@ impl Translator {
             &self.commands,
         )));
         if mem::take(&mut self.interrupt_wanted) {
+            // As in `PiSession::interrupt`: abort keeps Pi's own queue.
+            let (_, clear) = self.command("clear_queue", json!({}));
+            out.push(Output::Send(clear));
             let (_, abort) = self.command("abort", json!({}));
             out.push(Output::Send(abort));
         }

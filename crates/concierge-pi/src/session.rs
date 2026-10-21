@@ -470,10 +470,16 @@ impl Session for PiSession {
     /// Aborts the run, and waits until Pi has wound it down.
     async fn interrupt(&mut self) -> Result<(), SessionError> {
         match self.translator.interrupt() {
-            Some((id, message)) => self
-                .send_request(id, &message, REQUEST_TIMEOUT)?
-                .await
-                .map(drop),
+            Some((id, message)) => {
+                // Pi's abort keeps its own follow-up queue. Concierge holds
+                // waiting messages itself, so one Pi queued in a race goes
+                // with the turn instead of turning up in a later run.
+                let (_, clear) = self.translator.command("clear_queue", json!({}));
+                self.send_value(&clear)?;
+                self.send_request(id, &message, REQUEST_TIMEOUT)?
+                    .await
+                    .map(drop)
+            }
             None => Ok(()),
         }
     }

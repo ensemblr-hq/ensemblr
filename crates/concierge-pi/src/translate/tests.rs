@@ -725,7 +725,14 @@ fn an_interrupt_before_pi_starts_the_run_aborts_it_when_it_does() {
         &[started(), json!({"type": "agent_start"})],
     );
 
-    assert_eq!(run.sent, [json!({"id": "2", "type": "abort"})]);
+    // Pi's own queue goes first: abort keeps it.
+    assert_eq!(
+        run.sent,
+        [
+            json!({"id": "2", "type": "clear_queue"}),
+            json!({"id": "3", "type": "abort"}),
+        ]
+    );
 }
 
 #[test]
