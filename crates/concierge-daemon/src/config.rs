@@ -8,6 +8,7 @@ use std::time::Duration;
 use concierge_claude::Cli;
 use concierge_codex::Codex;
 use concierge_computer_use::{Backend, KillSwitch};
+use concierge_pi::Pi;
 use concierge_protocol::LogSink;
 use concierge_sandbox::{Sandbox, Unavailable};
 use tokio::sync::broadcast;
@@ -36,6 +37,10 @@ pub struct Config {
     /// Tasks are then read-only here (ADR 0087). [`Config::new`] starts
     /// without one; [`Config::with_codex`] sets it.
     pub codex: Option<Codex>,
+    /// The user's `pi`, or `None` when it couldn't be found. Pi Tasks are
+    /// then read-only here (ADR 0089). [`Config::new`] starts without one;
+    /// [`Config::with_pi`] sets it.
+    pub pi: Option<Pi>,
     /// How the daemon looks for `claude` again when it started without
     /// one. Finding it restarts the daemon (ADR 0050).
     pub claude_search: ClaudeSearch,
@@ -271,6 +276,7 @@ impl Config {
             home: home.into(),
             cli,
             codex: None,
+            pi: None,
             claude_search: ClaudeSearch::default(),
             notifier: Arc::new(SilentNotifier),
             sandbox: Err(Unavailable {
@@ -296,6 +302,15 @@ impl Config {
     pub fn with_codex(self, codex: Codex) -> Self {
         Self {
             codex: Some(codex),
+            ..self
+        }
+    }
+
+    /// This configuration running Pi Tasks on `pi` (ADR 0089).
+    #[must_use]
+    pub fn with_pi(self, pi: Pi) -> Self {
+        Self {
+            pi: Some(pi),
             ..self
         }
     }
@@ -430,6 +445,7 @@ impl fmt::Debug for Config {
             .field("home", &self.home)
             .field("cli", &self.cli)
             .field("codex", &self.codex)
+            .field("pi", &self.pi)
             .field("sandbox", &self.sandbox)
             .field("sandbox_settings", &self.sandbox_settings)
             .field("webhook_port", &self.webhook_port)

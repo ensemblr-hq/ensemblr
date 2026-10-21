@@ -229,10 +229,10 @@ impl Actor {
         }
         match session.send_user_message(text).await {
             Ok(()) => {
-                // Codex keeps a thread only once it takes a message, which
-                // its replay says (`Actor::on_user`); a thread it never
-                // kept can't be resumed, and a Codex Task never falls back
-                // to a new one.
+                // Codex keeps a thread, and Pi writes its session file,
+                // only once it takes a message, which its replay says
+                // (`Actor::on_user`); one never kept can't be resumed, and
+                // a Codex or Pi Task never falls back to a new one.
                 if self.task.harness() == Harness::ClaudeCode {
                     self.conversation_reached(Conversation::Resumable);
                 }

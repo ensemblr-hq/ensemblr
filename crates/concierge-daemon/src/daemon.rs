@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use concierge_claude::{Cli, CliBackend};
 use concierge_codex::CodexBackend;
+use concierge_pi::PiBackend;
 use concierge_store::StoreError;
 use tokio::net::UnixListener;
 use tokio::sync::watch;
@@ -137,6 +138,10 @@ impl Daemon {
         let codex = config
             .codex
             .map(|codex| CodexBackend::new(codex).with_ledger(Arc::clone(&ledger) as _));
+        let pi = config.pi.map(|pi| {
+            let pi_home = pi.home_directory(layout.home());
+            PiBackend::new(pi, layout.pi_extension(), pi_home).with_ledger(Arc::clone(&ledger) as _)
+        });
         let shared = Shared::new(
             store,
             config
@@ -150,6 +155,7 @@ impl Daemon {
             Arc::clone(&config.triggers.clock),
         )
         .with_codex(codex)
+        .with_pi(pi)
         .with_computer_use(broker)
         .with_terminal_client(config.terminal_client)
         .with_claude_search(config.claude_search)

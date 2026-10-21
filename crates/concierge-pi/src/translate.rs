@@ -26,6 +26,8 @@
 
 mod asks;
 mod build;
+mod calls;
+mod messages;
 #[cfg(test)]
 mod tests;
 mod tools;
@@ -34,27 +36,14 @@ use std::collections::HashMap;
 use std::mem;
 
 use concierge_harness::{
-    ContentBlock, Delta, Event, Message, PermissionDecision, PermissionRequestId, SessionError,
-    StreamEvent,
+    PermissionDecision, PermissionRequestId, RequestIds, SessionError, Turns, collect, try_collect,
 };
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
+pub(crate) use concierge_harness::Output;
 pub(crate) use tools::Paths;
 
 use crate::wire::{self, Incoming};
-
-/// What a translated record comes to.
-#[derive(Debug, Clone, PartialEq)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "an output lives only until the session hands it on, and most are events"
-)]
-pub(crate) enum Output {
-    /// An event for whoever drives the session.
-    Event(Event),
-    /// A line to write to Pi.
-    Send(Value),
-}
 
 /// Pi's protocol state for one session, and what it says as events.
 #[derive(Debug)]
@@ -69,8 +58,8 @@ pub(crate) struct Translator {
     windows: HashMap<String, u64>,
     /// The slash commands each turn's [`Event::Init`] names.
     commands: Vec<String>,
-    /// The id of the next command this side sends.
-    next_id: u64,
+    /// The ids of the commands this side sends.
+    ids: RequestIds,
     turn: Turn,
     /// Messages sent while a turn runs, for the next turn.
     waiting: Vec<String>,
@@ -132,7 +121,7 @@ impl Translator {
             model: String::new(),
             windows: HashMap::new(),
             commands: Vec::new(),
-            next_id: 1,
+            ids: RequestIds::new(),
             turn: Turn::Idle,
             waiting: Vec::new(),
             interrupt_wanted: false,
@@ -165,22 +154,9 @@ impl Translator {
 
     /// A command for Pi under a fresh id.
     pub(crate) fn command(&mut self, kind: &str, fields: Value) -> (String, Value) {
-        let id = self.next_id.to_string();
-        self.next_id += 1;
+        let id = self.ids.issue().to_string();
         let command = wire::command(&id, kind, fields);
         (id, command)
-    }
-
-    /// The user sent `text`: it starts a turn, or waits for the one that
-    /// runs.
-    pub(crate) fn user_message(&mut self, text: &str) -> Vec<Output> {
-        let mut out = Vec::new();
-        if matches!(self.turn, Turn::Idle) {
-            self.start_turn(text.to_owned(), &mut out);
-        } else {
-            self.waiting.push(text.to_owned());
-        }
-        out
     }
 
     /// The `abort` that stops the run, if one runs. A turn Pi hasn't
@@ -234,17 +210,13 @@ impl Translator {
         id: &PermissionRequestId,
         decision: &PermissionDecision,
     ) -> Result<Vec<Output>, SessionError> {
-        let mut out = Vec::new();
-        self.answer_ask(id, decision, &mut out)?;
-        Ok(out)
+        try_collect(|out| self.answer_ask(id, decision, out))
     }
 
     /// Pi's output ended: the calls still open fail, so the history keeps
     /// what Pi said last.
     pub(crate) fn ended(&mut self) -> Vec<Output> {
-        let mut out = Vec::new();
-        self.close_open("Pi stopped before this call finished.", &mut out);
-        out
+        collect(|out| self.close_open("Pi stopped before this call finished.", out))
     }
 
     fn event(&mut self, kind: &str, record: &Value, out: &mut Vec<Output>) {
@@ -282,20 +254,6 @@ impl Translator {
                 "a Pi extension failed",
             ),
             _ => tracing::trace!(kind, "a pi event with no event"),
-        }
-    }
-
-    fn start_turn(&mut self, text: String, out: &mut Vec<Output>) {
-        let (request, command) = self.command("prompt", json!({"message": text}));
-        self.turn = Turn::Starting { request, text };
-        out.push(Output::Send(command));
-    }
-
-    /// Starts a turn on every message that waited, one per line.
-    fn start_waiting(&mut self, out: &mut Vec<Output>) {
-        if !self.waiting.is_empty() {
-            let text = mem::take(&mut self.waiting).join("\n");
-            self.start_turn(text, out);
         }
     }
 
@@ -395,226 +353,6 @@ impl Translator {
         }
     }
 
-    fn message_started(&mut self, record: &Value, out: &mut Vec<Output>) {
-        let message = record.get("message").unwrap_or(&Value::Null);
-        if text(message.get("role")) != "assistant" || matches!(self.turn, Turn::Idle) {
-            return;
-        }
-        self.messages += 1;
-        self.writing = format!("pi-{}-{}", self.session, self.messages);
-        let start = StreamEvent::MessageStart {
-            message: Message {
-                id: self.writing.clone(),
-                model: self.model.clone(),
-                content: Vec::new(),
-                stop_reason: None,
-                extra: Map::new(),
-            },
-            extra: Map::new(),
-        };
-        out.push(Output::Event(build::partial(&self.session, start)));
-    }
-
-    /// More of the answer being written. Only text streams: the daemon
-    /// shows nothing else while it's written.
-    fn message_update(&self, record: &Value, out: &mut Vec<Output>) {
-        let update = record.get("assistantMessageEvent").unwrap_or(&Value::Null);
-        let index = update
-            .get("contentIndex")
-            .and_then(Value::as_u64)
-            .and_then(|index| usize::try_from(index).ok())
-            .unwrap_or(0);
-        let event = match text(update.get("type")) {
-            "text_start" => StreamEvent::ContentBlockStart {
-                index,
-                content_block: ContentBlock::text(""),
-                extra: Map::new(),
-            },
-            "text_delta" => {
-                let delta = text(update.get("delta"));
-                if delta.is_empty() {
-                    return;
-                }
-                StreamEvent::ContentBlockDelta {
-                    index,
-                    delta: Delta::Text {
-                        text: delta.to_owned(),
-                        extra: Map::new(),
-                    },
-                    extra: Map::new(),
-                }
-            }
-            _ => return,
-        };
-        out.push(Output::Event(build::partial(&self.session, event)));
-    }
-
-    fn message_ended(&mut self, record: &Value, out: &mut Vec<Output>) {
-        let message = record.get("message").unwrap_or(&Value::Null);
-        self.run.time(message);
-        match text(message.get("role")) {
-            "user" => self.replay(out),
-            "assistant" => self.answered(message, out),
-            // Tool results come with `tool_execution_end`; system,
-            // custom, bash and summary messages aren't the conversation's.
-            _ => {}
-        }
-    }
-
-    /// A complete assistant message: its text, thinking and tool calls.
-    fn answered(&mut self, message: &Value, out: &mut Vec<Output>) {
-        let provider = text(message.get("provider"));
-        let model = text(message.get("model"));
-        if !provider.is_empty() && !model.is_empty() {
-            self.model = format!("{provider}/{model}");
-        }
-        let mut content = Vec::new();
-        let mut said = Vec::new();
-        let mut calls = Vec::new();
-        for block in message
-            .get("content")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            match text(block.get("type")) {
-                "text" => {
-                    let written = text(block.get("text"));
-                    if !written.trim().is_empty() {
-                        said.push(written.to_owned());
-                        content.push(ContentBlock::text(written));
-                    }
-                }
-                "thinking" => {
-                    let thought = text(block.get("thinking"));
-                    let redacted = block.get("redacted").and_then(Value::as_bool) == Some(true);
-                    if !redacted && !thought.trim().is_empty() {
-                        content.push(ContentBlock::Thinking {
-                            thinking: thought.to_owned(),
-                            extra: Map::new(),
-                        });
-                    }
-                }
-                "toolCall" => {
-                    let call = text(block.get("id")).to_owned();
-                    let input = block.get("arguments").cloned().unwrap_or(json!({}));
-                    let (tool, input) =
-                        tools::translate(text(block.get("name")), &input, &self.paths);
-                    calls.push(call.clone());
-                    content.push(ContentBlock::ToolUse {
-                        id: call,
-                        name: tool,
-                        input,
-                        extra: Map::new(),
-                    });
-                }
-                _ => {}
-            }
-        }
-        if !said.is_empty() {
-            self.run.text = Some(said.join("\n\n"));
-        }
-        if text(message.get("stopReason")) == "error" {
-            let error = text(message.get("errorMessage"));
-            self.run.error = Some(if error.is_empty() {
-                "The model's request failed.".to_owned()
-            } else {
-                error.to_owned()
-            });
-            self.signed_out(error, out);
-        } else {
-            // A retry that went through clears the failure before it.
-            self.run.error = None;
-        }
-        if content.is_empty() {
-            return;
-        }
-        for call in calls {
-            if !self.is_open(&call) {
-                self.open.push(Open { call });
-            }
-        }
-        let usage = message.get("usage").and_then(build::usage);
-        let answer = build::assistant(&self.session, &self.writing, &self.model, content, usage);
-        out.push(Output::Event(Event::Assistant(answer)));
-    }
-
-    /// The message that says a provider rejected Pi's credentials, when
-    /// `error` says so.
-    fn signed_out(&self, error: &str, out: &mut Vec<Output>) {
-        if !rejected_credentials(error) {
-            return;
-        }
-        let provider = self
-            .model
-            .split_once('/')
-            .map_or("its provider", |(provider, _)| provider);
-        out.push(Output::Event(build::not_signed_in(
-            &self.session,
-            &self.model,
-            &format!("Pi couldn't sign in to {provider}: {error}"),
-        )));
-    }
-
-    fn is_open(&self, call: &str) -> bool {
-        self.open.iter().any(|open| open.call == call)
-    }
-
-    /// Starts the call `call` of Pi's tool `name`, unless it started
-    /// already with its assistant message.
-    fn call(&mut self, call: &str, name: &str, input: &Value, out: &mut Vec<Output>) {
-        if call.is_empty() || self.is_open(call) {
-            return;
-        }
-        let (tool, input) = tools::translate(name, input, &self.paths);
-        self.open.push(Open {
-            call: call.to_owned(),
-        });
-        out.push(Output::Event(build::tool_use(
-            &self.session,
-            &self.model,
-            call,
-            &tool,
-            input,
-        )));
-    }
-
-    fn tool_ended(&mut self, record: &Value, out: &mut Vec<Output>) {
-        let call = text(record.get("toolCallId"));
-        // A dialog still open for it was dismissed when the tool ended.
-        self.withdraw(Some(call), out);
-        let failed = record.get("isError").and_then(Value::as_bool) == Some(true);
-        let content = result_text(record.pointer("/result/content"));
-        self.finish(call, content.into(), failed, out);
-    }
-
-    /// The result of the open call `call`. A call that isn't open was
-    /// never handed on, so its result isn't either.
-    fn finish(&mut self, call: &str, content: Value, failed: bool, out: &mut Vec<Output>) {
-        let Some(index) = self.open.iter().position(|open| open.call == call) else {
-            return;
-        };
-        self.open.remove(index);
-        out.push(Output::Event(build::tool_result(
-            &self.session,
-            call,
-            content,
-            failed,
-        )));
-    }
-
-    /// Fails every call still open, with `why`.
-    fn close_open(&mut self, why: &str, out: &mut Vec<Output>) {
-        for open in mem::take(&mut self.open) {
-            out.push(Output::Event(build::tool_result(
-                &self.session,
-                &open.call,
-                why.into(),
-                true,
-            )));
-        }
-    }
-
     /// Pi won't go on by itself: the turn ends.
     fn settled(&mut self, aborted: bool, out: &mut Vec<Output>) {
         match &self.turn {
@@ -644,6 +382,22 @@ impl Translator {
     }
 }
 
+impl Turns for Translator {
+    fn is_idle(&self) -> bool {
+        matches!(self.turn, Turn::Idle)
+    }
+
+    fn waiting(&mut self) -> &mut Vec<String> {
+        &mut self.waiting
+    }
+
+    fn start_turn(&mut self, text: String, out: &mut Vec<Output>) {
+        let (request, command) = self.command("prompt", json!({"message": text}));
+        self.turn = Turn::Starting { request, text };
+        out.push(Output::Send(command));
+    }
+}
+
 impl Run {
     /// Notes when `message` started and ended.
     fn time(&mut self, message: &Value) {
@@ -665,30 +419,6 @@ impl Run {
             _ => 0,
         }
     }
-}
-
-/// Whether an error says the provider rejected Pi's credentials, or Pi
-/// has none for it.
-fn rejected_credentials(error: &str) -> bool {
-    let error = error.to_lowercase();
-    ["401", "unauthorized", "api key", "api_key"]
-        .iter()
-        .any(|sign| error.contains(sign))
-}
-
-/// A tool result's text blocks, joined; an image is only noted.
-fn result_text(content: Option<&Value>) -> String {
-    let parts: Vec<String> = content
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|block| match text(block.get("type")) {
-            "text" => Some(text(block.get("text")).to_owned()),
-            "image" => Some(format!("[an image, {}]", text(block.get("mimeType")))),
-            _ => None,
-        })
-        .collect();
-    parts.join("\n")
 }
 
 /// The string at `value`, or empty.

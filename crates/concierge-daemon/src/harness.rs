@@ -2,8 +2,8 @@
 //!
 //! [`Backend`] and [`Session`] return `impl Future`, so they can't be used
 //! as `dyn`. The Task actor holds a [`HarnessSession`] instead, an enum over
-//! Claude Code's and Codex's sessions that implements [`Session`] by
-//! handing every call to the one it holds. Both send the same
+//! Claude Code's, Codex's and Pi's sessions that implements [`Session`] by
+//! handing every call to the one it holds. All send the same
 //! [`Event`](concierge_harness::Event)s, so nothing else in the actor knows
 //! which runs.
 //!
@@ -19,6 +19,7 @@ use concierge_harness::{
     PermissionRequestId, Session, SessionError, SessionOptions, SessionStart, SpawnSettings,
     StartError,
 };
+use concierge_pi::{PiBackend, PiSession, session_not_found};
 
 use crate::describe::describe;
 use crate::options::Offered;
@@ -40,7 +41,7 @@ impl Shared {
         match harness {
             Harness::ClaudeCode => self.backend.clone().map(HarnessBackend::ClaudeCode),
             Harness::Codex => self.codex.clone().map(HarnessBackend::Codex),
-            Harness::Pi => None,
+            Harness::Pi => self.pi.clone().map(HarnessBackend::Pi),
         }
     }
 
@@ -50,7 +51,7 @@ impl Shared {
         match harness {
             Harness::ClaudeCode => self.backend.is_some(),
             Harness::Codex => self.codex.is_some(),
-            Harness::Pi => false,
+            Harness::Pi => self.pi.is_some(),
         }
     }
 
@@ -77,15 +78,18 @@ pub(crate) enum HarnessBackend {
     ClaudeCode(CliBackend),
     /// The user's `codex app-server`.
     Codex(CodexBackend),
+    /// The user's `pi --mode rpc`.
+    Pi(PiBackend),
 }
 
 impl HarnessBackend {
     /// Starts a session as `start`, and as `fallback` if that exits
     /// straight away: a session the daemon thought was new can already
     /// exist, and one it thought existed can be gone, for example when the
-    /// program died before it wrote anything down. Codex never falls back
-    /// from a resume: its thread is the Task's conversation, and a second
-    /// one would leave the Task on a thread no other Machine has.
+    /// program died before it wrote anything down. Codex and Pi never fall
+    /// back from a resume: their thread or session file is the Task's
+    /// conversation, and a second one would leave the Task on one no other
+    /// Machine has.
     ///
     /// # Errors
     ///
@@ -101,13 +105,21 @@ impl HarnessBackend {
                 .await
                 .map(HarnessSession::ClaudeCode),
             Self::Codex(backend) if matches!(start, SessionStart::Resume(_)) => {
-                resume_only(backend, settings, start)
+                resume_only(backend, settings, start, Harness::Codex, thread_not_found)
                     .await
                     .map(HarnessSession::Codex)
             }
             Self::Codex(backend) => start_either(backend, settings, start, fallback)
                 .await
                 .map(HarnessSession::Codex),
+            Self::Pi(backend) if matches!(start, SessionStart::Resume(_)) => {
+                resume_only(backend, settings, start, Harness::Pi, session_not_found)
+                    .await
+                    .map(HarnessSession::Pi)
+            }
+            Self::Pi(backend) => start_either(backend, settings, start, fallback)
+                .await
+                .map(HarnessSession::Pi),
         };
         started.map_err(|failed| match failed {
             Failed::NotLoggedIn => self.not_signed_in(),
@@ -123,6 +135,10 @@ impl HarnessBackend {
             Self::Codex(_) => {
                 "Codex isn't signed in. Run `codex login`, then send your message again.".to_owned()
             }
+            Self::Pi(_) => "Pi has no model set up besides Anthropic's. Add a provider in Pi, \
+                            for example an API key such as `MISTRAL_API_KEY` or `/login` in \
+                            `pi`, then send your message again."
+                .to_owned(),
         }
     }
 }
@@ -157,29 +173,31 @@ async fn start_either<B: Backend>(
     }
 }
 
-/// Resumes the session `start` names and nothing else: a failure fails the
-/// start, so a thread that is missing or wasn't restored here never moves
-/// the Task to a new one.
+/// Resumes the session `start` names on `harness` and nothing else: a
+/// failure fails the start, so a conversation that is missing or wasn't
+/// restored here, as `not_found` tells, never moves the Task to a new one.
 async fn resume_only<B: Backend>(
     backend: &B,
     settings: &SpawnSettings,
     start: SessionStart,
+    harness: Harness,
+    not_found: fn(&StartError) -> bool,
 ) -> Result<B::Session, Failed> {
     match backend.start(settings, start).await {
         Ok(session) => Ok(session),
         Err(StartError::NotLoggedIn) => Err(Failed::NotLoggedIn),
-        Err(error) if thread_not_found(&error) => Err(Failed::Other(
-            "Codex couldn't find this Task's conversation on this computer. It may not have synced here yet; send again in a moment."
-                .to_owned(),
-        )),
+        Err(error) if not_found(&error) => Err(Failed::Other(format!(
+            "{harness} couldn't find this Task's conversation on this computer. It may not have \
+             synced here yet; send again in a moment."
+        ))),
         Err(error) => Err(Failed::Other(format!(
-            "Codex couldn't resume this Task's conversation: {}",
+            "{harness} couldn't resume this Task's conversation: {}",
             describe(&error)
         ))),
     }
 }
 
-/// A running session on either Harness.
+/// A running session on any Harness.
 #[derive(Debug)]
 #[expect(
     clippy::large_enum_variant,
@@ -190,6 +208,8 @@ pub(crate) enum HarnessSession {
     ClaudeCode(CliSession),
     /// A `codex app-server`.
     Codex(CodexSession),
+    /// A `pi --mode rpc`.
+    Pi(PiSession),
 }
 
 impl From<CliSession> for HarnessSession {
@@ -204,6 +224,7 @@ macro_rules! either {
         match $session {
             HarnessSession::ClaudeCode($inner) => $body,
             HarnessSession::Codex($inner) => $body,
+            HarnessSession::Pi($inner) => $body,
         }
     };
 }

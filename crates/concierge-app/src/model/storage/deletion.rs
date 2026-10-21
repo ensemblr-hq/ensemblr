@@ -21,6 +21,8 @@ pub(crate) struct Deletion {
     /// The bytes its Codex rollout and state directory take, when there
     /// are any.
     pub(crate) codex: Option<u64>,
+    /// The bytes its Pi session directory takes, when it has one.
+    pub(crate) pi: Option<u64>,
     /// The files it created outside its Scratch that are still there and
     /// may go to the trash, by path. Files it changed, such as a
     /// `~/.bashrc` Claude edited, are never offered: they were the user's
@@ -42,6 +44,7 @@ impl Deletion {
             scratch: added(|item| matches!(item.kind, StorageItemKind::Scratch { .. })),
             session: added(|item| matches!(item.kind, StorageItemKind::ClaudeCode)),
             codex: added(|item| matches!(item.kind, StorageItemKind::Codex)),
+            pi: added(|item| matches!(item.kind, StorageItemKind::Pi)),
             elsewhere: there()
                 .filter(|item| {
                     item.removable
@@ -79,6 +82,9 @@ pub(crate) fn description(deletion: Option<&Deletion>, note: Option<&str>) -> St
                 deletion
                     .codex
                     .map(|bytes| format!("its Codex session ({})", size(bytes))),
+                deletion
+                    .pi
+                    .map(|bytes| format!("its Pi session ({})", size(bytes))),
             ]
             .into_iter()
             .flatten()
@@ -243,6 +249,26 @@ mod tests {
             description(Some(&deletion), None),
             "Its conversation goes, and its Scratch (2.1 KB) and its Codex session \
              (50 KB) move to the trash."
+        );
+    }
+
+    #[test]
+    fn a_pi_tasks_session_directory_is_named_as_its_pi_session() {
+        let deletion = Deletion::of(&task(vec![
+            item(
+                "/s",
+                StorageItemKind::Scratch { attachments: 0 },
+                true,
+                2_100,
+            ),
+            item("/concierge-1", StorageItemKind::Pi, true, 12_000),
+        ]));
+
+        assert_eq!(deletion.session, None);
+        assert_eq!(
+            description(Some(&deletion), None),
+            "Its conversation goes, and its Scratch (2.1 KB) and its Pi session \
+             (12 KB) move to the trash."
         );
     }
 

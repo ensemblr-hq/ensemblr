@@ -1,6 +1,9 @@
 //! Asking a Harness's CLI about itself: its version, whether the user is
 //! signed in.
 
+use std::ffi::OsString;
+use std::future::Future;
+use std::ops::RangeInclusive;
 use std::path::Path;
 use std::process::{Output, Stdio};
 use std::time::Duration;
@@ -9,6 +12,7 @@ use tokio::process::Command;
 use tokio::time;
 
 use crate::error::CliError;
+use crate::version::CliVersion;
 
 /// How long a Harness's CLI gets to answer a question about itself, such as
 /// `claude --version` or `claude auth status`.
@@ -49,6 +53,47 @@ pub async fn probe(mut command: Command, program: &Path) -> Result<Output, CliEr
             after: PROBE_TIMEOUT,
         }),
     }
+}
+
+/// Runs `program` with `arguments` and the login shell's `environment`, as
+/// [`probe`] runs a command.
+///
+/// # Errors
+///
+/// The same as [`probe`].
+pub async fn ask(
+    program: &Path,
+    environment: &[(OsString, OsString)],
+    arguments: &[&str],
+) -> Result<Output, CliError> {
+    let mut command = Command::new(program);
+    command
+        .envs(environment.iter().map(|(name, value)| (name, value)))
+        .args(arguments);
+    probe(command, program).await
+}
+
+/// The version `version` resolves to, with a warning in the log when it's
+/// outside `tested`. `harness` names the Harness in the warning.
+///
+/// # Errors
+///
+/// What `version` returns.
+pub async fn check_version(
+    version: impl Future<Output = Result<CliVersion, CliError>>,
+    tested: &RangeInclusive<CliVersion>,
+    harness: &str,
+) -> Result<CliVersion, CliError> {
+    let version = version.await?;
+    if !tested.contains(&version) {
+        tracing::warn!(
+            %version,
+            tested_from = %tested.start(),
+            tested_to = %tested.end(),
+            "this {harness} version hasn't been tested with Concierge",
+        );
+    }
+    Ok(version)
 }
 
 impl CliError {

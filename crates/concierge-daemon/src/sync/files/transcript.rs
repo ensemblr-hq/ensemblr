@@ -3,7 +3,9 @@
 //! The transcript is `<session>.jsonl` in the entry of the directory
 //! `claude` ran in under `~/.claude/projects`. A Codex Task's is the rollout
 //! Codex keeps for its thread, `rollout-<time>-<thread>.jsonl` in a date
-//! directory under `$CODEX_HOME/sessions` (ADR 0087). When a turn ends, what was
+//! directory under `$CODEX_HOME/sessions` (ADR 0087). A Pi Task's is its
+//! session file, `<time>_<session>.jsonl` in the session's own directory
+//! under Pi's `sessions` (ADR 0089). When a turn ends, what was
 //! appended to it goes up as the next part; when a turn starts here, the
 //! parts since the last part 0 are put together and written where this
 //! Machine's `claude` looks for them. The bytes are never rewritten.
@@ -14,11 +16,11 @@
 //!
 //! The entry `claude` keeps the file in is a directory it can write in, so
 //! the file is opened without following a link and an entry that is a link
-//! is refused. A link anywhere from `sessions` down to a rollout's directory
-//! is refused the same way.
+//! is refused. A link anywhere from `sessions` down to a rollout's or a Pi
+//! session's directory is refused the same way.
 
 use std::fs::{self, File};
-use std::io::{self, Seek, SeekFrom, Write};
+use std::io::{self, BufRead as _, BufReader, Read as _, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use chrono::DateTime;
@@ -76,20 +78,26 @@ pub(crate) fn codex_sessions(codex_home: &Path) -> PathBuf {
 
 /// Where `task`'s transcript is on this Machine: for Claude Code, in the
 /// entry of the directory its `claude` runs in; for Codex, its thread's
-/// rollout.
+/// rollout; for Pi, its session's file.
 #[cfg(test)]
 pub(super) fn transcript_path(shared: &Shared, task: &Task) -> PathBuf {
-    place_in(&shared.layout, &codex_home(shared), task).path
+    place_in(&shared.layout, &codex_home(shared), &pi_home(shared), task).path
 }
 
 /// [`transcript_path`] with the directory a link is refused from. Looks in
-/// the directory for a Codex rollout, so it runs off the async threads.
+/// the directory for a Codex rollout or a Pi session, so it runs off the
+/// async threads.
 async fn locate(shared: &Shared, task: &Task) -> Result<Place, FilesError> {
-    let (layout, codex, task) = (shared.layout.clone(), codex_home(shared), task.clone());
-    disk::blocking(move || place_in(&layout, &codex, &task)).await
+    let (layout, codex, pi, task) = (
+        shared.layout.clone(),
+        codex_home(shared),
+        pi_home(shared),
+        task.clone(),
+    );
+    disk::blocking(move || place_in(&layout, &codex, &pi, &task)).await
 }
 
-fn place_in(layout: &Layout, codex_home: &Path, task: &Task) -> Place {
+fn place_in(layout: &Layout, codex_home: &Path, pi_home: &Path, task: &Task) -> Place {
     match task.harness() {
         Harness::ClaudeCode => {
             let entry = layout.claude_entry(&layout.working_directory(task));
@@ -106,13 +114,11 @@ fn place_in(layout: &Layout, codex_home: &Path, task: &Task) -> Place {
             }
         }
         Harness::Pi => {
-            let directory = layout
-                .home()
-                .join(".pi/agent/sessions")
-                .join(format!("concierge-{}", task.session()));
+            let directory = concierge_pi::session_directory(pi_home, task.session());
             Place {
-                path: directory.join("session.jsonl"),
-                root: directory,
+                path: find_pi_session(&directory, task.session())
+                    .unwrap_or_else(|| directory.join(pi_file_name(None, task.session()))),
+                root: pi_home.join(SESSIONS),
             }
         }
     }
@@ -126,6 +132,60 @@ pub(crate) fn codex_home(shared: &Shared) -> PathBuf {
         .as_ref()
         .and_then(|backend| backend.codex().home_directory())
         .map_or_else(|| shared.layout.home().join(".codex"), PathBuf::from)
+}
+
+/// Pi's home directory: the one the daemon's `pi` keeps its sessions in,
+/// or `~/.pi/agent` on a Machine without `pi` (ADR 0089).
+pub(crate) fn pi_home(shared: &Shared) -> PathBuf {
+    shared.pi.as_ref().map_or_else(
+        || shared.layout.home().join(".pi/agent"),
+        |backend| backend.pi_home().to_owned(),
+    )
+}
+
+/// The file Pi keeps `session` in, in its own `directory`: the newest
+/// `<time>_<session>.jsonl` there, as `concierge_pi::session_file` finds it.
+/// Links aren't looked through.
+fn find_pi_session(directory: &Path, session: SessionId) -> Option<PathBuf> {
+    let suffix = format!("_{session}.jsonl");
+    fs::read_dir(directory)
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(&suffix))
+        .map(|entry| entry.path())
+        // The time leads the name, so the newest sorts last.
+        .max()
+}
+
+/// The name Pi gives the file of `session`, `<time>_<session>.jsonl` with
+/// the `:` and `.` of the time as `-`, from the time in the session's
+/// header, the first line of `first_part`. Pi opens a session by its path,
+/// so a Machine that puts one back keeps the name it had where it was made.
+/// Without a header the time is the Unix epoch.
+fn pi_file_name(first_part: Option<&Path>, session: SessionId) -> String {
+    let time = first_part
+        .and_then(pi_header_time)
+        .unwrap_or_else(|| "1970-01-01T00:00:00.000Z".to_owned());
+    format!("{}_{session}.jsonl", time.replace([':', '.'], "-"))
+}
+
+/// The `timestamp` of the Pi session header at the start of `path`, when it
+/// holds nothing that could leave a file name. Blocks.
+fn pi_header_time(path: &Path) -> Option<String> {
+    let mut line = String::new();
+    let file = File::open(path).ok()?;
+    BufReader::new(file.take(CHUNK as u64))
+        .read_line(&mut line)
+        .ok()?;
+    let header: serde_json::Value = serde_json::from_str(&line).ok()?;
+    let time = header.get("timestamp")?.as_str()?;
+    let safe = !time.is_empty()
+        && time.len() <= 64
+        && time.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, ':' | '.' | '-' | '+')
+        });
+    safe.then(|| time.to_owned())
 }
 
 /// The rollout of `session` under `sessions`: the one that is there, found
@@ -412,7 +472,7 @@ pub(super) async fn upload(
     let id = task.id();
     let session = task.session().to_string();
     let Place { path, root } = locate(shared, task).await?;
-    if task.harness() == Harness::Codex {
+    if task.harness() != Harness::ClaudeCode {
         let entry = path.parent().map_or_else(|| root.clone(), Path::to_owned);
         disk::blocking(move || refuse_links(&root, &entry))
             .await?
@@ -656,6 +716,7 @@ pub(super) async fn prepare(
     let entry = path
         .parent()
         .map_or_else(|| shared.layout.claude_projects(), Path::to_owned);
+    let path = put_back_at(task, path, &entry, inspected.is_some(), downloads.first()).await?;
     let written = {
         let (target, entry) = (path.clone(), entry.clone());
         disk::blocking(move || {
@@ -681,6 +742,25 @@ pub(super) async fn prepare(
         .append_with_meta(Vec::new(), vec![(meta_key(id), saved)])
         .await?;
     Ok(())
+}
+
+/// Where the transcript at `path` in `entry` is written: there, unless it is
+/// a Pi session this Machine doesn't have (`found` is false), which is put
+/// back under the name it was made with, from the header in the `first`
+/// part.
+async fn put_back_at(
+    task: &Task,
+    path: PathBuf,
+    entry: &Path,
+    found: bool,
+    first: Option<&PathBuf>,
+) -> Result<PathBuf, FilesError> {
+    if found || task.harness() != Harness::Pi {
+        return Ok(path);
+    }
+    let (first, session) = (first.cloned(), task.session());
+    let name = disk::blocking(move || pi_file_name(first.as_deref(), session)).await?;
+    Ok(entry.join(name))
 }
 
 /// What a transcript file is after it was written.

@@ -215,6 +215,7 @@ pub(super) fn report(now: u64) -> StorageReport {
             outputs_elsewhere: 267_700,
             claude_sessions: 3_344_000,
             codex_sessions: 0,
+            pi_sessions: 0,
             speech_models: 78_000_000,
             database: 18_350_080,
         },

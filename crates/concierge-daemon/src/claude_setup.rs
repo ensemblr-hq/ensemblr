@@ -12,6 +12,7 @@
 //! Code keeps what the sign-in gives it, and the daemon only waits for it to
 //! end (ADR 0001).
 
+use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt as _;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -21,6 +22,8 @@ use concierge_claude::{
     SignInMethod as CliSignInMethod, is_outdated,
 };
 use concierge_codex::Codex;
+use concierge_core::Harness;
+use concierge_pi::Pi;
 use concierge_protocol::{
     AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, Failure, FailureKind, SignInMethod,
     SignInProgress,
@@ -55,9 +58,10 @@ pub(crate) struct ClaudeSetup {
     /// searching, so checks that come together search once.
     found: Mutex<Found>,
     sign_in: Mutex<SignInState>,
-    /// When the login shell was last asked for a `codex` the daemon
-    /// started without. Held while asking, so one search runs at a time.
-    codex_asked: Mutex<Option<Instant>>,
+    /// When the login shell was last asked for each optional Harness
+    /// (`codex`, `pi`) the daemon started without. Held while asking, so
+    /// one search runs at a time.
+    harness_asked: Mutex<HashMap<Harness, Instant>>,
 }
 
 /// The `claude` found since the daemon started without one, and when the
@@ -111,32 +115,44 @@ impl ClaudeSetup {
         found.cli.clone()
     }
 
-    /// Looks for a `codex` the daemon started without, as it looks for
-    /// `claude` from the login shell, and whether it found one. Codex is
-    /// optional, so this runs only when something wants it: at most once
-    /// per [`LOGIN_SHELL_EVERY`], and never when the daemon doesn't search
-    /// the login shell, as in tests (ADR 0087).
-    async fn find_codex(&self) -> bool {
-        if self.search != ClaudeSearch::LoginShell {
+    /// Looks for an optional Harness's program (`codex`, `pi`) the daemon
+    /// started without, as it looks for `claude` from the login shell, and
+    /// whether it found one. It is optional, so this runs only when
+    /// something wants it: at most once per [`LOGIN_SHELL_EVERY`] for each,
+    /// and never when the daemon doesn't search the login shell, as in
+    /// tests (ADR 0087, ADR 0089).
+    async fn find_harness(&self, harness: Harness) -> bool {
+        if self.search != ClaudeSearch::LoginShell || harness == Harness::ClaudeCode {
             return false;
         }
-        let Ok(mut asked) = self.codex_asked.try_lock() else {
+        let Ok(mut asked) = self.harness_asked.try_lock() else {
             return false;
         };
-        if asked.is_some_and(|at| at.elapsed() < LOGIN_SHELL_EVERY) {
+        if asked
+            .get(&harness)
+            .is_some_and(|at| at.elapsed() < LOGIN_SHELL_EVERY)
+        {
             return false;
         }
-        *asked = Some(Instant::now());
-        match Codex::locate().await {
-            Ok(codex) => {
+        asked.insert(harness, Instant::now());
+        let located = match harness {
+            Harness::Codex => Codex::locate()
+                .await
+                .map(|codex| codex.program().to_owned()),
+            Harness::Pi => Pi::locate().await.map(|pi| pi.program().to_owned()),
+            Harness::ClaudeCode => return false,
+        };
+        match located {
+            Ok(program) => {
                 tracing::info!(
-                    program = %codex.program().display(),
-                    "found codex; the daemon restarts to use it once no Task is busy"
+                    program = %program.display(),
+                    %harness,
+                    "found the harness; the daemon restarts to use it once no Task is busy"
                 );
                 true
             }
             Err(error) => {
-                tracing::debug!(%error, "still no codex");
+                tracing::debug!(%error, %harness, "still not installed");
                 false
             }
         }
@@ -176,17 +192,34 @@ impl ClaudeSetup {
 }
 
 impl Shared {
-    /// Looks for `codex` in the background when the daemon started without
-    /// one, and restarts once no Task is busy if it finds one, the way a
-    /// late `claude` is taken in (ADR 0050, ADR 0087).
-    pub(crate) fn look_for_codex(self: &Arc<Self>) {
-        if self.codex.is_some() {
+    /// Looks for `harness` in the background when the daemon started
+    /// without it, and restarts once no Task is busy if it finds it, the
+    /// way a late `claude` is taken in (ADR 0050, ADR 0087, ADR 0089).
+    pub(crate) fn look_for(self: &Arc<Self>, harness: Harness) {
+        self.look_for_each(vec![harness]);
+    }
+
+    /// [`Shared::look_for`] every optional Harness this Machine lacks, one
+    /// after the other.
+    pub(crate) fn look_for_missing(self: &Arc<Self>) {
+        self.look_for_each(Harness::ALL.to_vec());
+    }
+
+    fn look_for_each(self: &Arc<Self>, harnesses: Vec<Harness>) {
+        let missing: Vec<Harness> = harnesses
+            .into_iter()
+            .filter(|harness| *harness != Harness::ClaudeCode && !self.has_harness(*harness))
+            .collect();
+        if missing.is_empty() {
             return;
         }
         let shared = Arc::clone(self);
         tokio::spawn(async move {
-            if shared.claude_setup.find_codex().await {
-                shared.restart.request(false);
+            for harness in missing {
+                if shared.claude_setup.find_harness(harness).await {
+                    shared.restart.request(false);
+                    return;
+                }
             }
         });
     }
@@ -199,8 +232,8 @@ impl Registry {
     pub(crate) async fn check_claude(&self) -> ClaudeCheck {
         let setup = &self.shared.claude_setup;
         // Diagnostics and the setup screen check from time to time, so a
-        // Codex installed since the daemon started is found too.
-        self.shared.look_for_codex();
+        // Codex or Pi installed since the daemon started is found too.
+        self.shared.look_for_missing();
         let (cli, restarting) = match &self.shared.backend {
             Some(backend) => (Some(backend.cli().clone()), false),
             None => match setup.find().await {

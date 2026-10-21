@@ -7,6 +7,8 @@
 //! `headers` are never read, because they hold the bearer tokens it signs
 //! in with.
 
+use serde_json::{Map, Value};
+
 /// One MCP server, as Claude Code reports it in its answer to
 /// `mcp_status`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -137,6 +139,48 @@ pub fn mcp_tool_prefix(server: &str) -> String {
         }
     }
     format!("mcp__{}__", collapsed.trim_matches('_'))
+}
+
+/// The MCP servers of `configs`, each Claude Code's `--mcp-config`: the
+/// JSON `{"mcpServers": {...}}` itself, or the path of a file holding it.
+/// `convert` turns each server into `harness`'s own shape, or `None` when
+/// it can't take it. One it can't take, or a file that can't be read, is
+/// left out with a warning.
+pub async fn mcp_servers(
+    configs: &[String],
+    harness: &str,
+    convert: impl Fn(&Value) -> Option<Value>,
+) -> Map<String, Value> {
+    let mut servers = Map::new();
+    for config in configs {
+        let text = if config.trim_start().starts_with('{') {
+            config.clone()
+        } else {
+            match tokio::fs::read_to_string(config).await {
+                Ok(text) => text,
+                Err(error) => {
+                    tracing::warn!(%error, path = config, "couldn't read an MCP configuration");
+                    continue;
+                }
+            }
+        };
+        let Ok(parsed) = serde_json::from_str::<Value>(&text) else {
+            tracing::warn!("an MCP configuration isn't JSON; leaving it out");
+            continue;
+        };
+        let listed = parsed.get("mcpServers").and_then(Value::as_object);
+        for (name, server) in listed.into_iter().flatten() {
+            if let Some(server) = convert(server) {
+                servers.insert(name.clone(), server);
+            } else {
+                tracing::warn!(
+                    name,
+                    "{harness} can't reach this MCP server; leaving it out"
+                );
+            }
+        }
+    }
+    servers
 }
 
 #[cfg(test)]

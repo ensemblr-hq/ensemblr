@@ -6,7 +6,7 @@ use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-use concierge_harness::{CliError, CliVersion, LocateError, Located, LoginStatus, Wrapper};
+use concierge_harness::{CliError, CliVersion, LocateError, Located, LoginStatus, Wrapper, ask};
 use tokio::process::Command;
 
 /// The binary's name.
@@ -117,7 +117,7 @@ impl Codex {
     /// A [`CliError`] when the binary can't be run, takes too long, or
     /// prints something that isn't a version.
     pub async fn version(&self) -> Result<CliVersion, CliError> {
-        let output = self.probe(&["--version"]).await?;
+        let output = ask(&self.program, &self.environment, &["--version"]).await?;
         parse_version(&String::from_utf8_lossy(&output.stdout))
             .ok_or_else(|| self.unexpected(&output))
     }
@@ -129,15 +129,7 @@ impl Codex {
     ///
     /// The same as [`Codex::version`].
     pub async fn check_version(&self) -> Result<CliVersion, CliError> {
-        let version = self.version().await?;
-        if !TESTED_VERSIONS.contains(&version) {
-            tracing::warn!(
-                %version,
-                tested_from = %TESTED_VERSIONS.start(),
-                "this Codex version hasn't been tested with Concierge",
-            );
-        }
-        Ok(version)
+        concierge_harness::check_version(self.version(), &TESTED_VERSIONS, "Codex").await
     }
 
     /// Whether the user is signed in to Codex, from `codex login status`,
@@ -149,18 +141,12 @@ impl Codex {
     /// A [`CliError`] when the binary can't be run, takes too long, or
     /// exits any other way.
     pub async fn login_status(&self) -> Result<LoginStatus, CliError> {
-        let output = self.probe(&["login", "status"]).await?;
+        let output = ask(&self.program, &self.environment, &["login", "status"]).await?;
         match output.status.code() {
             Some(0) => Ok(LoginStatus::LoggedIn),
             Some(1) => Ok(LoginStatus::LoggedOut),
             _ => Err(self.unexpected(&output)),
         }
-    }
-
-    async fn probe(&self, arguments: &[&str]) -> Result<Output, CliError> {
-        let mut command = self.command_through(None);
-        command.args(arguments);
-        concierge_harness::probe(command, &self.program).await
     }
 
     fn unexpected(&self, output: &Output) -> CliError {

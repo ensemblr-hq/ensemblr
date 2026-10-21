@@ -2,10 +2,11 @@
 //! said instead.
 
 use concierge_harness::{
-    AssistantError, AssistantMessage, ContentBlock, Event, Init, Message, PartialMessage,
-    ResultSubtype, StreamEvent, SystemMessage, TurnResult, UserContent, UserMessage,
+    AssistantMessage, ContentBlock, Event, Init, Message, SystemMessage, UserContent, UserMessage,
 };
 use serde_json::{Map, Value, json};
+
+pub(super) use concierge_harness::build::{Ending, not_signed_in, partial, replay, result};
 
 /// An assistant message of `content` by `model`. `usage` is Claude Code's
 /// shape of the request's token counts, where the daemon's context meter
@@ -82,23 +83,6 @@ pub(super) fn tool_result(session: &str, call: &str, content: Value, is_error: b
     })
 }
 
-/// The replay that says Pi took `text`, as `--replay-user-messages` makes
-/// Claude Code say it.
-pub(super) fn replay(session: &str, text: &str) -> Event {
-    let mut extra = Map::new();
-    extra.insert("isReplay".to_owned(), Value::Bool(true));
-    Event::User(UserMessage {
-        message: UserContent {
-            content: vec![ContentBlock::text(text)],
-            extra: Map::new(),
-        },
-        parent_tool_use_id: None,
-        session_id: session.to_owned(),
-        tool_use_result: None,
-        extra,
-    })
-}
-
 /// The start of a turn on `model`, offering `commands`. Pi has no way to
 /// say which MCP servers it started.
 pub(super) fn init(session: &str, cwd: &str, model: &str, commands: &[String]) -> Event {
@@ -115,24 +99,6 @@ pub(super) fn init(session: &str, cwd: &str, model: &str, commands: &[String]) -
     })
 }
 
-/// A piece of the answer still being written.
-pub(super) fn partial(session: &str, event: StreamEvent) -> Event {
-    Event::Partial(PartialMessage {
-        event,
-        parent_tool_use_id: None,
-        session_id: session.to_owned(),
-        extra: Map::new(),
-    })
-}
-
-/// The message that says a provider rejected Pi's credentials, the way
-/// Claude Code says it isn't signed in.
-pub(super) fn not_signed_in(session: &str, model: &str, text: &str) -> Event {
-    let mut message = assistant(session, "", model, vec![ContentBlock::text(text)], None);
-    message.error = Some(AssistantError::AuthenticationFailed);
-    Event::Assistant(message)
-}
-
 /// The end of a compaction, with what it left as Claude Code reports it.
 pub(super) fn compact_boundary(before: Option<u64>, after: Option<u64>) -> Event {
     let mut metadata = Map::new();
@@ -146,50 +112,6 @@ pub(super) fn compact_boundary(before: Option<u64>, after: Option<u64>) -> Event
     extra.insert("compact_metadata".to_owned(), Value::Object(metadata));
     Event::System(SystemMessage {
         subtype: "compact_boundary".to_owned(),
-        extra,
-    })
-}
-
-/// How a turn ended.
-pub(super) struct Ending<'a> {
-    /// Whether it finished, as opposed to failing or being interrupted.
-    pub(super) completed: bool,
-    /// What went wrong, for a turn that failed.
-    pub(super) error: Option<String>,
-    /// Its final answer.
-    pub(super) text: Option<String>,
-    /// How long it took.
-    pub(super) duration_ms: u64,
-    /// The model it ran on.
-    pub(super) model: &'a str,
-    /// That model's context window, when Pi said it.
-    pub(super) window: Option<u64>,
-}
-
-/// The end of a turn.
-pub(super) fn result(session: &str, ending: Ending<'_>) -> Event {
-    let mut extra = Map::new();
-    if let Some(window) = ending.window {
-        extra.insert(
-            "modelUsage".to_owned(),
-            json!({ending.model: {"contextWindow": window}}),
-        );
-    }
-    Event::Result(TurnResult {
-        subtype: if ending.completed {
-            ResultSubtype::Success
-        } else {
-            ResultSubtype::ErrorDuringExecution
-        },
-        is_error: !ending.completed,
-        result: ending.text,
-        session_id: session.to_owned(),
-        num_turns: 1,
-        duration_ms: ending.duration_ms,
-        total_cost_usd: 0.0,
-        stop_reason: None,
-        errors: ending.error.into_iter().collect(),
-        local_command: None,
         extra,
     })
 }

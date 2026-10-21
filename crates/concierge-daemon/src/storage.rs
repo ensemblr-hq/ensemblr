@@ -82,8 +82,8 @@ pub(crate) async fn trash(
 }
 
 /// Moves what goes with the deleted Task `task` to the trash: its Scratch
-/// and its Claude Code or Codex files, and those of `outputs` that are files it
-/// created outside the Scratch. A file it only changed was the user's
+/// and its Claude Code, Codex or Pi files, and those of `outputs` that are
+/// files it created outside the Scratch. A file it only changed was the user's
 /// before, so it never goes this way. What can't be moved stays, listed in
 /// Storage.
 pub(crate) async fn trash_deleted_task(registry: &Registry, task: TaskId, outputs: Vec<PathBuf>) {
@@ -144,6 +144,7 @@ async fn inventory(registry: &Registry, only: Option<TaskId>) -> Result<Inventor
         .map_err(|error| internal(&error))?;
     inventory.reserved = registry.reserved_tasks();
     inventory.codex_home = files::codex_home(&registry.shared);
+    inventory.pi_home = files::pi_home(&registry.shared);
     Ok(inventory)
 }
 

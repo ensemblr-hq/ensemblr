@@ -186,9 +186,13 @@ test-live-codex:
     CONCIERGE_LIVE_CODEX=1 cargo nextest run -p concierge-codex --locked --test live --no-capture
 
 # Uses the real API on your account, so `check` and CI never run it.
-# Smoke-test concierge-pi against the installed pi and its providers.
+# Smoke-test concierge-pi against the installed pi and its providers, then a
+# Sandboxed Pi Task through the daemon. CONCIERGE_LIVE_PI_MODEL picks the
+# model as <provider>/<id>.
 test-live-pi:
     CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-pi --locked --test live --no-capture
+    cargo build -p concierge-sandbox --locked --bin concierge-sandbox-init
+    CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-daemon --locked --test live_pi --no-capture
 
 # Needs a microphone and downloads the speech model, so `check` and CI never
 # run it. Record five seconds of speech and transcribe it with whisper.cpp.

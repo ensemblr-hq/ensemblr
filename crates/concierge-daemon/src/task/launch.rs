@@ -18,7 +18,7 @@ use crate::computer_use::launch::{self as computer_use, Attachment, Registration
 use crate::connectors::{self, Launched, Plan};
 use crate::registry::Shared;
 use crate::remembered::model::fit_level;
-use crate::sync::files::FolderMap;
+use crate::sync::files::{self, FolderMap};
 use crate::task::prompt::{self, RunOrigin, Surroundings};
 use crate::task::sandbox::{self, Sandboxed};
 
@@ -72,6 +72,9 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     check_folders(&settings).await?;
     let plan = connectors::for_launch(shared, task, &settings.working_directory).await?;
     let level = task.access().level();
+    if task.harness() == Harness::Pi {
+        prepare_pi(shared, task, level).await?;
+    }
     if level == AccessLevel::FullAccess {
         return unsandboxed(shared, task, settings, &plan);
     }
@@ -121,6 +124,25 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         notices: Vec::new(),
         connectors,
     })
+}
+
+/// Writes Concierge's Pi extension afresh if it changed, right before each
+/// Pi starts, since it is the Task's approval gate, and below Full access
+/// makes the Task's session directory, which a sandbox shows only once it
+/// is there (ADR 0089).
+async fn prepare_pi(shared: &Shared, task: &Task, level: AccessLevel) -> Result<(), String> {
+    shared
+        .layout
+        .prepare_pi_extension()
+        .await
+        .map_err(|error| format!("Couldn't write Concierge's Pi extension: {error}"))?;
+    if level != AccessLevel::FullAccess {
+        let directory = concierge_pi::session_directory(&files::pi_home(shared), task.session());
+        tokio::fs::create_dir_all(&directory)
+            .await
+            .map_err(|error| format!("Couldn't make the directory for Pi's session: {error}"))?;
+    }
+    Ok(())
 }
 
 /// The Programs on this computer the daemon runs on the host for one
@@ -295,9 +317,13 @@ fn reachable(
             .and_then(|backend| backend.codex().home_directory())
             .map(PathBuf::from),
         codex_state: settings.state_directory.clone(),
-        pi_home: None,
-        pi_session: None,
-        pi_extension: None,
+        pi_home: shared
+            .pi
+            .as_ref()
+            .map(|backend| backend.pi_home().to_owned()),
+        pi_session: (task.harness() == Harness::Pi)
+            .then(|| concierge_pi::session_directory(&files::pi_home(shared), task.session())),
+        pi_extension: (task.harness() == Harness::Pi).then(|| shared.layout.pi_extension()),
         project: project_directory,
         folders: settings
             .additional_directories

@@ -24,6 +24,7 @@ use concierge_daemon::{
     Clock, ComputerUseSetup, Config, Daemon, LoginSource, Notice, Notifier, PowerEvent,
     PowerSource, Triggers, WarmSpareSetup,
 };
+use concierge_pi::Pi;
 use concierge_sandbox::Sandbox;
 use serde_json::Value;
 use tempfile::TempDir;
@@ -40,6 +41,10 @@ const FAKE_CLAUDE: &str = concat!(
 /// Just enough of `codex app-server` for a Codex Task's turns; the file
 /// says what it answers.
 const FAKE_CODEX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/fake-codex");
+
+/// Just enough of `pi --mode rpc` for a Pi Task's turns; the file says
+/// what it answers.
+const FAKE_PI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/fake-pi");
 
 /// Long enough for a slow machine, short enough that a hang fails the test.
 pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
@@ -192,6 +197,8 @@ pub(crate) struct Fake<'a> {
     pub(crate) held_retry: Option<Duration>,
     /// The daemon has a fake `codex` too, so Codex Tasks run.
     pub(crate) codex: bool,
+    /// The daemon has a fake `pi` too, so Pi Tasks run.
+    pub(crate) pi: bool,
 }
 
 /// The stand-in for bubblewrap: writes its arguments to the file that
@@ -233,6 +240,38 @@ fn write_fake_codex(directory: &Path) {
     fs::set_permissions(path("codex-program"), fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+/// Writes the fake `codex` and `pi` in `directory`, each when `fake` asks
+/// for it.
+fn write_other_harnesses(directory: &Path, fake: &Fake<'_>) {
+    if fake.codex {
+        write_fake_codex(directory);
+    }
+    if fake.pi {
+        write_fake_pi(directory);
+    }
+}
+
+/// Writes `pi-program` in `directory`: the fake `pi` with its files there.
+/// Not `pi`, which is where the daemon writes Concierge's Pi extension in
+/// the data directory.
+fn write_fake_pi(directory: &Path) {
+    let path = |name: &str| directory.join(name).display().to_string();
+    let mut wrapper = String::from("#!/bin/sh\n");
+    for (name, value) in [
+        ("FAKE_PI_ARGS", path("pi-args")),
+        ("FAKE_PI_STDIN", path("pi-stdin")),
+        ("FAKE_PI_ASK", path("pi-ask")),
+        ("FAKE_PI_DECISIONS", path("pi-decisions")),
+        ("FAKE_PI_NO_MODELS", path("pi-no-models")),
+        ("HOME", path("home")),
+    ] {
+        writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
+    }
+    writeln!(wrapper, "exec /bin/sh '{FAKE_PI}' \"$@\"").unwrap();
+    fs::write(path("pi-program"), wrapper).unwrap();
+    fs::set_permissions(path("pi-program"), fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 /// A fake `claude` with its own scenario, a home directory, and a daemon
 /// that runs it.
 #[expect(
@@ -263,6 +302,9 @@ pub(crate) struct Harness {
     /// Whether the daemon has the fake `codex`; change it before
     /// [`Harness::restart`] for a Machine with or without Codex.
     pub(crate) codex: bool,
+    /// Whether the daemon has the fake `pi`; change it before
+    /// [`Harness::restart`] for a Machine with or without Pi.
+    pub(crate) pi: bool,
     daemon: Option<Daemon>,
 }
 
@@ -362,9 +404,7 @@ impl Harness {
         fs::write(path("claude"), wrapper).unwrap();
         fs::set_permissions(path("claude"), fs::Permissions::from_mode(0o755)).unwrap();
 
-        if fake.codex {
-            write_fake_codex(directory.path());
-        }
+        write_other_harnesses(directory.path(), fake);
         if fake.sandbox {
             let script = FAKE_BWRAP.replace("{{arguments}}", &path("bwrap-arguments"));
             fs::write(path("bwrap"), script).unwrap();
@@ -385,6 +425,7 @@ impl Harness {
             turn_renewal: fake.turn_renewal,
             held_retry: fake.held_retry,
             codex: fake.codex,
+            pi: fake.pi,
             daemon: None,
         };
         harness.restart();
@@ -433,6 +474,11 @@ impl Harness {
         };
         let config = if self.codex {
             config.with_codex(Codex::at(self.directory.path().join("codex-program")))
+        } else {
+            config
+        };
+        let config = if self.pi {
+            config.with_pi(Pi::at(self.directory.path().join("pi-program")))
         } else {
             config
         };
@@ -619,6 +665,35 @@ impl Harness {
             .unwrap_or_default()
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    /// The arguments of every `pi --mode rpc` the daemon started, one start
+    /// a line, oldest first.
+    pub(crate) fn pi_starts(&self) -> Vec<String> {
+        fs::read_to_string(self.directory.path().join("pi-args"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Every line the daemon wrote to every fake `pi`, as JSON.
+    pub(crate) fn pi_stdin(&self) -> Vec<Value> {
+        fs::read_to_string(self.directory.path().join("pi-stdin"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    /// How the fake `pi` was told to go on with each command it asked
+    /// about: `allow` or `deny`, oldest first.
+    pub(crate) fn pi_decisions(&self) -> Vec<String> {
+        fs::read_to_string(self.directory.path().join("pi-decisions"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
             .collect()
     }
 

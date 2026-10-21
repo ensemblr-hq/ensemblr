@@ -28,8 +28,13 @@
 //!   shell would, [`probe`] asks it about itself ([`CliVersion`],
 //!   [`LoginStatus`]), and [`CliError`] and [`LocateError`] say why that
 //!   failed.
+//! - What a translator hands on and keeps in step: [`Output`], the events
+//!   and protocol lines it makes ([`deliver`] hands them on), [`Turns`],
+//!   which holds the messages sent while a turn runs, and [`RequestIds`].
+//!   The [`build`] module makes the events they all make the same way.
 
 mod backend;
+pub mod build;
 mod context_window;
 mod error;
 mod event;
@@ -42,6 +47,7 @@ mod probe;
 mod process;
 mod question;
 mod settings;
+mod translate;
 mod version;
 
 pub use backend::{Backend, Exit, PendingMcpStatus, PendingTitle, Session};
@@ -55,13 +61,16 @@ pub use event::{
 };
 pub use ledger::{GroupLedger, Registration};
 pub use locate::{Located, find_quickly, locate_program};
-pub use mcp::{McpServerConfig, McpServerState, McpServerStatus, McpTool, mcp_tool_prefix};
+pub use mcp::{
+    McpServerConfig, McpServerState, McpServerStatus, McpTool, mcp_servers, mcp_tool_prefix,
+};
 pub use options::{ModelOption, SessionOptions, SlashCommand};
 pub use permission::{PermissionDecision, PermissionRequest, PermissionRequestId};
-pub use probe::{LoginStatus, probe};
+pub use probe::{LoginStatus, ask, check_version, probe};
 pub use process::{HarnessProcess, Lines};
 pub use question::{
     Answers, DECLINED, Question, QuestionOption, QuestionRequest, Reply, ReplyError,
 };
 pub use settings::{PermissionMode, SessionStart, SpawnSettings, Wrapper};
+pub use translate::{Outbox, Output, RequestIds, Turns, collect, deliver, try_collect};
 pub use version::{CliVersion, ParseVersionError};

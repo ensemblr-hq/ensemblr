@@ -136,8 +136,9 @@ pub(super) fn facts(reader: &Reader, task: TaskId, harness: Harness) -> Result<F
 
 /// Whether `event` says the Task's harness worked on it, so that its session
 /// exists to resume. Claude Code keeps its session from the first message
-/// written to it. Codex keeps a thread only once it takes a message, which
-/// the user's message alone doesn't show (ADR 0087).
+/// written to it. Codex keeps a thread, and Pi writes its session file, only
+/// once it takes a message, which the user's message alone doesn't show
+/// (ADR 0087, ADR 0089).
 fn counts_as_work(event: &Event, harness: Harness) -> bool {
     match event {
         Event::Activity(TaskActivity::Message {

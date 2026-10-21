@@ -33,12 +33,12 @@ impl Paths {
     /// `path` made absolute, as Pi's tools resolve it.
     fn absolute(&self, path: &str) -> String {
         let path = path.strip_prefix('@').unwrap_or(path);
-        let resolved = match (path, &self.home) {
-            ("~", Some(home)) => home.clone(),
-            (path, Some(home)) if path.starts_with("~/") => home.join(&path[2..]),
-            (path, _) if Path::new(path).is_absolute() => PathBuf::from(path),
-            (path, _) if path.starts_with('~') => PathBuf::from(path),
-            (path, _) => self.working_directory.join(path),
+        let resolved = match (path, &self.home, path.strip_prefix("~/")) {
+            ("~", Some(home), _) => home.clone(),
+            (_, Some(home), Some(rest)) => home.join(rest),
+            (path, ..) if Path::new(path).is_absolute() => PathBuf::from(path),
+            (path, ..) if path.starts_with('~') => PathBuf::from(path),
+            (path, ..) => self.working_directory.join(path),
         };
         resolved.to_string_lossy().into_owned()
     }

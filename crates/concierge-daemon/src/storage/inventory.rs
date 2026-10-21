@@ -40,6 +40,8 @@ pub(crate) struct Inventory {
     pub(crate) reserved: Vec<TaskId>,
     /// Codex's home directory, where the rollouts of its Tasks are.
     pub(crate) codex_home: PathBuf,
+    /// Pi's home directory, where the sessions of its Tasks are.
+    pub(crate) pi_home: PathBuf,
 }
 
 impl Inventory {
@@ -86,6 +88,7 @@ impl Inventory {
             projects: reader.every_project()?,
             reserved: Vec::new(),
             codex_home: PathBuf::new(),
+            pi_home: PathBuf::new(),
         })
     }
 

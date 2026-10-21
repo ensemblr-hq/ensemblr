@@ -103,44 +103,9 @@ pub(crate) fn arguments(
     arguments
 }
 
-/// The MCP servers of `configs`, each Claude Code's `--mcp-config`: the
-/// JSON `{"mcpServers": {...}}` itself, or the path of a file holding it.
-/// Pi takes a program's `command`, `args`, `env` and `cwd`, and an HTTP
-/// server's `url` and `headers`. One it can't take, or a file that can't
-/// be read, is left out with a warning.
-pub(crate) async fn mcp_servers(configs: &[String]) -> Map<String, Value> {
-    let mut servers = Map::new();
-    for config in configs {
-        let text = if config.trim_start().starts_with('{') {
-            config.clone()
-        } else {
-            match tokio::fs::read_to_string(config).await {
-                Ok(text) => text,
-                Err(error) => {
-                    tracing::warn!(%error, path = config, "couldn't read an MCP configuration");
-                    continue;
-                }
-            }
-        };
-        let Ok(parsed) = serde_json::from_str::<Value>(&text) else {
-            tracing::warn!("an MCP configuration isn't JSON; leaving it out");
-            continue;
-        };
-        let listed = parsed.get("mcpServers").and_then(Value::as_object);
-        for (name, server) in listed.into_iter().flatten() {
-            if let Some(server) = pi_server(server) {
-                servers.insert(name.clone(), server);
-            } else {
-                tracing::warn!(name, "Pi can't reach this MCP server; leaving it out");
-            }
-        }
-    }
-    servers
-}
-
 /// One server of a `--mcp-config` as Pi's `mcp.json` takes it: a program,
 /// or a server reached over streamable HTTP. Pi rejects SSE.
-fn pi_server(server: &Value) -> Option<Value> {
+pub(crate) fn pi_server(server: &Value) -> Option<Value> {
     let kind = server.get("type").and_then(Value::as_str);
     let fields: &[&str] = match kind {
         None | Some("stdio") if server.get("command").is_some() => {
@@ -171,7 +136,7 @@ mod tests {
     use concierge_harness::SpawnSettings;
     use serde_json::json;
 
-    use super::{Opening, arguments, mcp_servers, session_directory, session_file};
+    use super::{Opening, arguments, pi_server, session_directory, session_file};
 
     fn id() -> SessionId {
         "28a5b85d-1e6e-45f4-a642-61ac2d4563c8".parse().unwrap()
@@ -194,7 +159,7 @@ mod tests {
             "/nowhere/mcp.json".to_owned(),
         ];
 
-        let servers = mcp_servers(&configs).await;
+        let servers = concierge_harness::mcp_servers(&configs, "Pi", pi_server).await;
 
         assert_eq!(
             serde_json::Value::Object(servers),

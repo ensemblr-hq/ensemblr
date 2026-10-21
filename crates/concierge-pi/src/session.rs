@@ -14,9 +14,9 @@ use std::time::Duration;
 
 use concierge_core::{Model, SessionId, ThinkingLevel};
 use concierge_harness::{
-    Backend, Event, Exit, GroupLedger, HarnessProcess, PendingMcpStatus, PendingTitle,
+    Backend, Event, Exit, GroupLedger, HarnessProcess, Outbox, PendingMcpStatus, PendingTitle,
     PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions,
-    SessionStart, SpawnSettings, StartError,
+    SessionStart, SpawnSettings, StartError, Turns,
 };
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
@@ -27,7 +27,7 @@ use tokio::time;
 use crate::config::{self, Opening};
 use crate::options;
 use crate::pi::Pi;
-use crate::translate::{Output, Paths, Translator};
+use crate::translate::{Paths, Translator};
 use crate::wire::Incoming;
 use pipes::{Waiting, lock};
 
@@ -79,6 +79,18 @@ impl PiBackend {
     #[must_use]
     pub const fn pi(&self) -> &Pi {
         &self.pi
+    }
+
+    /// Pi's home, where its sessions are.
+    #[must_use]
+    pub fn pi_home(&self) -> &std::path::Path {
+        &self.pi_home
+    }
+
+    /// Where Concierge's extension is loaded from.
+    #[must_use]
+    pub fn extension(&self) -> &std::path::Path {
+        &self.extension
     }
 }
 
@@ -184,7 +196,8 @@ async fn spawn(
     };
     let mut environment: Vec<(OsString, OsString)> =
         vec![("PI_SKIP_VERSION_CHECK".into(), "1".into())];
-    let servers = config::mcp_servers(&settings.mcp_configs).await;
+    let servers =
+        concierge_harness::mcp_servers(&settings.mcp_configs, "Pi", config::pi_server).await;
     if !servers.is_empty() {
         environment.push((
             config::MCP_SERVERS_VARIABLE.into(),
@@ -334,31 +347,6 @@ impl PiSession {
         }
     }
 
-    /// Queues `message` for stdin.
-    fn send_value(&self, message: &Value) -> Result<(), SessionError> {
-        if lock(&self.waiting).is_none() {
-            return Err(SessionError::Exited);
-        }
-        self.process.send(message.to_string())
-    }
-
-    /// Hands on what the translator made: events to the next
-    /// [`Session::next_event`], lines to Pi.
-    fn deliver(&mut self, outputs: Vec<Output>) -> Result<(), SessionError> {
-        let mut sent = Ok(());
-        for output in outputs {
-            match output {
-                Output::Event(event) => self.ready.push_back(event),
-                Output::Send(message) => {
-                    if let Err(error) = self.send_value(&message) {
-                        sent = Err(error);
-                    }
-                }
-            }
-        }
-        sent
-    }
-
     /// Sends a command and returns the wait for its answer, up to
     /// `timeout`. The wait doesn't borrow the session.
     fn request(
@@ -415,6 +403,19 @@ impl PiSession {
         self.request("set_model", fields, REQUEST_TIMEOUT)?.await?;
         self.translator.set_model(checked.as_str().to_owned());
         Ok(())
+    }
+}
+
+impl Outbox for PiSession {
+    fn ready(&mut self) -> &mut VecDeque<Event> {
+        &mut self.ready
+    }
+
+    fn send_value(&self, message: &Value) -> Result<(), SessionError> {
+        if lock(&self.waiting).is_none() {
+            return Err(SessionError::Exited);
+        }
+        self.process.send(message.to_string())
     }
 }
 

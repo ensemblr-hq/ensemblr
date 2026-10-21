@@ -1283,6 +1283,7 @@ dependencies = [
  "concierge-core",
  "concierge-event",
  "concierge-harness",
+ "concierge-pi",
  "concierge-protocol",
  "concierge-sandbox",
  "concierge-server",

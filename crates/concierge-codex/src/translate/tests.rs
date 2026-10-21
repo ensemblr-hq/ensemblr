@@ -2,6 +2,7 @@
 //! against the event order the daemon's Task actor relies on.
 
 use concierge_core::ThinkingLevel;
+use concierge_harness::Turns;
 use concierge_harness::{
     ContentBlock, Delta, Event, PermissionDecision, Reply, StreamEvent, UserMessage,
 };

@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use concierge_harness::Turns;
 use concierge_harness::{
     ContentBlock, Delta, Event, PermissionDecision, PermissionRequestId, Reply, StreamEvent,
     UserMessage,

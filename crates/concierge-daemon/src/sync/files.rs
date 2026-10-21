@@ -50,7 +50,7 @@ pub(crate) use outputs::Listing;
 pub(crate) use places::Placed;
 pub(crate) use places::{FolderMap, project_places, task_places_now, with_task_places};
 pub(crate) use project::conflicts;
-pub(crate) use transcript::{codex_home, codex_sessions, find_rollout};
+pub(crate) use transcript::{codex_home, codex_sessions, find_rollout, pi_home};
 
 /// What the sentence says when a turn starts without the Task's files from
 /// the Sync server, because it couldn't be used (ADR 0074, 0077).

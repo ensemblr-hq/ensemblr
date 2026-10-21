@@ -16,7 +16,7 @@ use tokio::process::Command;
 
 use crate::auth::{AuthStatus, parse_auth_status};
 use crate::sign_in::{SignIn, SignInMethod};
-use crate::version::{TESTED_VERSIONS, is_tested};
+use crate::version::TESTED_VERSIONS;
 
 /// The binary's name.
 const PROGRAM: &str = "claude";
@@ -170,16 +170,7 @@ impl Cli {
     ///
     /// The same as [`Cli::version`].
     pub async fn check_version(&self) -> Result<CliVersion, CliError> {
-        let version = self.version().await?;
-        if !is_tested(version) {
-            tracing::warn!(
-                %version,
-                tested_from = %TESTED_VERSIONS.start(),
-                tested_to = %TESTED_VERSIONS.end(),
-                "this Claude Code version hasn't been tested with Concierge",
-            );
-        }
-        Ok(version)
+        concierge_harness::check_version(self.version(), &TESTED_VERSIONS, "Claude Code").await
     }
 
     /// Whether the user is logged in, from `claude auth status --json`.

@@ -13,6 +13,7 @@ use concierge_core::{
 };
 use concierge_event::{Event, Recorded, TaskEvent};
 use concierge_harness::Session as _;
+use concierge_pi::PiBackend;
 use concierge_protocol::{
     Failure, FailureKind, GrantStatus, OutputInfo, RequestId, TaskInfo, TaskStatus, Update,
 };
@@ -55,6 +56,9 @@ pub(crate) struct Shared {
     /// Runs `codex app-server`, or `None` when the daemon found no `codex`
     /// (ADR 0087).
     pub(crate) codex: Option<CodexBackend>,
+    /// Runs `pi --mode rpc`, or `None` when the daemon found no `pi`
+    /// (ADR 0089).
+    pub(crate) pi: Option<PiBackend>,
     /// Looking for a `claude` the daemon started without, and the sign-in
     /// it started (ADR 0050).
     pub(crate) claude_setup: ClaudeSetup,
@@ -143,6 +147,7 @@ impl Shared {
             store,
             backend,
             codex: None,
+            pi: None,
             claude_setup: ClaudeSetup::default(),
             layout,
             notifier,
@@ -214,6 +219,12 @@ impl Shared {
     #[must_use]
     pub(crate) fn with_codex(self, codex: Option<CodexBackend>) -> Self {
         Self { codex, ..self }
+    }
+
+    /// This running Pi Tasks on `pi`, when there is one.
+    #[must_use]
+    pub(crate) fn with_pi(self, pi: Option<PiBackend>) -> Self {
+        Self { pi, ..self }
     }
 
     /// This with a `claude` it started without looked for as `search` says.

@@ -54,6 +54,7 @@ use concierge_daemon::{
     ClaudeSearch, ComputerUseSetup, Config, Daemon, DesktopNotifier, RESTART_EXIT_STATUS,
     StartError, WarmSpareSetup,
 };
+use concierge_pi::Pi;
 use concierge_protocol::{LogSink, SocketPathError, default_socket_path};
 use concierge_sandbox::{Sandbox, Unavailable, candidates};
 use tokio::signal::unix::{SignalKind, signal};
@@ -134,12 +135,8 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
     let settings = config_directory(&home).join("sandbox.json");
     // macOS's Trash is `~/.Trash`, which the daemon finds itself.
     let trash = cfg!(target_os = "linux").then(|| data_home(&home).join("Trash"));
-    let codex = find_codex().await;
-    let config = Config::new(socket, data, home, cli.clone());
-    let config = match codex.clone() {
-        Some(codex) => config.with_codex(codex),
-        None => config,
-    };
+    let others = OtherHarnesses::find().await;
+    let config = others.configure(Config::new(socket, data, home, cli.clone()));
     let config = match trash {
         Some(trash) => config.with_trash(trash),
         None => config,
@@ -175,9 +172,7 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
     if let Some(cli) = cli {
         tokio::spawn(async move { check_claude(&cli).await });
     }
-    if let Some(codex) = codex {
-        tokio::spawn(async move { check_codex(&codex).await });
-    }
+    others.check();
     let status = tokio::select! {
         _ = terminate.recv() => ExitCode::SUCCESS,
         _ = interrupt.recv() => ExitCode::SUCCESS,
@@ -217,6 +212,44 @@ async fn check_claude(cli: &Cli) {
     }
 }
 
+/// The optional Harnesses' programs found on this Machine (ADR 0087,
+/// ADR 0089).
+struct OtherHarnesses {
+    codex: Option<Codex>,
+    pi: Option<Pi>,
+}
+
+impl OtherHarnesses {
+    async fn find() -> Self {
+        Self {
+            codex: find_codex().await,
+            pi: find_pi().await,
+        }
+    }
+
+    /// `config` running Codex and Pi Tasks on what was found.
+    fn configure(&self, config: Config) -> Config {
+        let config = match self.codex.clone() {
+            Some(codex) => config.with_codex(codex),
+            None => config,
+        };
+        match self.pi.clone() {
+            Some(pi) => config.with_pi(pi),
+            None => config,
+        }
+    }
+
+    /// Logs the versions in the background.
+    fn check(self) {
+        if let Some(codex) = self.codex {
+            tokio::spawn(async move { check_codex(&codex).await });
+        }
+        if let Some(pi) = self.pi {
+            tokio::spawn(async move { check_pi(&pi).await });
+        }
+    }
+}
+
 /// Logs the version of the user's `codex`, or why it couldn't be read.
 async fn check_codex(codex: &Codex) {
     match codex.check_version().await {
@@ -236,6 +269,31 @@ async fn find_codex() -> Option<Codex> {
         Ok(codex) => Some(codex),
         Err(error) => {
             tracing::info!(error = %describe(&error), "no codex; Codex Tasks are read-only here");
+            None
+        }
+    }
+}
+
+/// Logs the version of the user's `pi`, or why it couldn't be read, with a
+/// warning when it is outside the versions Concierge was tested with.
+async fn check_pi(pi: &Pi) {
+    match pi.check_version().await {
+        Ok(version) => {
+            tracing::info!(program = %pi.program().display(), %version, "found pi");
+        }
+        Err(error) => {
+            tracing::warn!(error = %describe(&error), "couldn't read pi's version");
+        }
+    }
+}
+
+/// The user's `pi`, or `None` when it isn't installed: Pi is optional, so
+/// its absence is only noted (ADR 0089).
+async fn find_pi() -> Option<Pi> {
+    match Pi::locate().await {
+        Ok(pi) => Some(pi),
+        Err(error) => {
+            tracing::info!(error = %describe(&error), "no pi; Pi Tasks are read-only here");
             None
         }
     }

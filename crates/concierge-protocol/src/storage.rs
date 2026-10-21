@@ -88,6 +88,9 @@ pub struct StorageTotals {
     /// directory.
     #[serde(default)]
     pub codex_sessions: u64,
+    /// Pi's session files for Tasks: each one's session directory.
+    #[serde(default)]
+    pub pi_sessions: u64,
     /// The speech models dictation downloaded.
     pub speech_models: u64,
     /// The history database with its journals.
@@ -103,6 +106,7 @@ impl StorageTotals {
             .saturating_add(self.outputs_elsewhere)
             .saturating_add(self.claude_sessions)
             .saturating_add(self.codex_sessions)
+            .saturating_add(self.pi_sessions)
             .saturating_add(self.speech_models)
             .saturating_add(self.database)
     }
@@ -201,6 +205,9 @@ pub enum StorageItemKind {
     /// `sessions` directory, and the state directory of its own databases
     /// and logs.
     Codex,
+    /// A Pi Task's session directory under Pi's `sessions` (ADR 0089),
+    /// which holds its session file.
+    Pi,
     /// The folder of speech models dictation downloaded (ADR 0027). It
     /// downloads one again the next time it is used.
     SpeechModel,
@@ -282,6 +289,20 @@ mod tests {
     }
 
     #[test]
+    fn a_pi_item_is_tagged_pi_and_a_total_without_pi_reads_as_zero() {
+        assert_eq!(
+            serde_json::to_value(StorageItemKind::Pi).unwrap(),
+            json!({"type": "pi"})
+        );
+        let totals: StorageTotals = serde_json::from_value(json!({
+            "scratch": 0, "attachments": 0, "outputs_elsewhere": 0,
+            "claude_sessions": 0, "speech_models": 0, "database": 0,
+        }))
+        .unwrap();
+        assert_eq!(totals.pi_sessions, 0);
+    }
+
+    #[test]
     fn the_totals_add_up_every_kind() {
         let totals = StorageTotals {
             scratch: 1,
@@ -289,11 +310,12 @@ mod tests {
             outputs_elsewhere: 4,
             claude_sessions: 8,
             codex_sessions: 64,
+            pi_sessions: 128,
             speech_models: 16,
             database: 32,
         };
 
-        assert_eq!(totals.sum(), 127);
+        assert_eq!(totals.sum(), 255);
     }
 
     #[test]
