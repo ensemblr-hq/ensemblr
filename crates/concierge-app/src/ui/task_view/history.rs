@@ -221,7 +221,9 @@ fn item_row(view: &Entity<TaskView>, item: usize, answer: bool, cx: &mut App) ->
         Some(Item::CommandOutput { command, text }) => {
             command_output(view, item, command.as_deref(), &text, cx)
         }
-        Some(Item::Questions(asked)) => answered_questions(&asked, cx),
+        Some(Item::Questions(asked)) => {
+            answered_questions(&asked, this.model.read(cx).harness().agent(), cx)
+        }
         Some(Item::Permission(line)) => permission_line(item, &line, cx),
         Some(Item::Tool(_) | Item::Output { .. }) | None => div().into_any_element(),
     }

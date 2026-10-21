@@ -27,9 +27,10 @@ use concierge_client::{
     PermissionPrompt, QuestionPrompt, TaskState, TaskStatus, TurnOutcome, Update,
     turn_failed_notice,
 };
-use concierge_core::OutputChange;
+use concierge_core::{Harness, OutputChange};
 
 use crate::model::grants::grants_changed_notice;
+use crate::model::harness::default_name;
 use crate::model::permission::PermissionLine;
 
 /// One row of the Task view.
@@ -236,6 +237,9 @@ impl PendingMessage {
 /// A Task's history as it is on screen.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Timeline {
+    /// The Harness the Task runs on, which names its default model in the
+    /// notices. Claude Code until a read of the Task says otherwise.
+    harness: Harness,
     items: Vec<Item>,
     /// When each item last changed, in milliseconds since the Unix epoch:
     /// a tool call when its result came. One per item.
@@ -307,6 +311,7 @@ impl Timeline {
             pending: mem::take(&mut self.pending),
             next_pending: self.next_pending,
             revision: self.revision + 1,
+            harness: state.task.harness,
             ..Self::default()
         };
         for entry in history {
@@ -625,7 +630,7 @@ impl Timeline {
         {
             let line = PermissionLine::new(why, trigger.as_deref(), deleter.as_deref(), resolution);
             self.push(Item::Permission(line), at);
-        } else if let Some(text) = notice_text(kind) {
+        } else if let Some(text) = notice_text(kind, self.harness) {
             self.notice(text, at);
         }
     }
@@ -748,20 +753,17 @@ impl Timeline {
 
 /// The line the history shows for a change to the Task, such as its model
 /// or Access level; `None` for an entry that isn't one, or shows nothing.
-fn notice_text(kind: EntryKind) -> Option<String> {
+fn notice_text(kind: EntryKind, harness: Harness) -> Option<String> {
     let text = match kind {
         EntryKind::ApprovalModeChanged { approval_mode } => {
             format!("Approval mode changed to {approval_mode}.")
         }
         EntryKind::ModelChanged { model } => {
-            let model = model.as_deref().unwrap_or("Claude Code's default");
+            let model = model.unwrap_or_else(|| default_name(harness));
             format!("Model changed to {model}.")
         }
         EntryKind::ThinkingLevelChanged { level } => {
-            let level = level.map_or_else(
-                || "Claude Code's default".to_owned(),
-                |level| level.to_string(),
-            );
+            let level = level.map_or_else(|| default_name(harness), |level| level.to_string());
             format!("Thinking level changed to {level}.")
         }
         EntryKind::AccessChanged { access, .. } => format!("Access level changed to {access}."),

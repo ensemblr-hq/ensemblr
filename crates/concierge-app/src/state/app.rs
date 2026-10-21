@@ -8,6 +8,7 @@ mod detached;
 mod drafts;
 mod filing;
 mod grants;
+mod harness;
 mod hotkey;
 mod layout;
 mod projects;
@@ -36,6 +37,7 @@ use crate::layout::{Layout, LayoutFile};
 use crate::model::automations::AutomationList;
 use crate::model::draft::Drafts;
 use crate::model::grants::GrantStatuses;
+use crate::model::harness::NewTaskHarness;
 use crate::model::projects::ProjectList;
 use crate::model::projects::screen::ProjectTab;
 use crate::model::selection::{Selection, SettingsSection, Switch};
@@ -215,6 +217,9 @@ pub(crate) struct AppState {
     restarting: Option<Task<()>>,
     checking_grants: Option<Task<()>>,
     loading_projects: Option<Task<()>>,
+    /// Which Harnesses new Tasks can run on here, and which they start on.
+    new_task_harness: NewTaskHarness,
+    loading_harnesses: Option<Task<()>>,
     loading_automations: Option<Task<()>>,
     loading_runs: Option<Task<()>>,
     /// The Task list changed while the Runs were being read, so they are
@@ -295,6 +300,8 @@ impl AppState {
             restarting: None,
             checking_grants: None,
             loading_projects: None,
+            new_task_harness: NewTaskHarness::default(),
+            loading_harnesses: None,
             loading_automations: None,
             loading_runs: None,
             runs_stale: false,
@@ -339,6 +346,7 @@ impl AppState {
                 self.recheck_claude(cx);
                 self.check_grants(cx);
                 self.load_projects(cx);
+                self.load_harnesses(cx);
                 self.load_automations(cx);
                 self.place_shares(cx);
                 self.refresh_open_runs(cx);
@@ -392,6 +400,7 @@ impl AppState {
                 self.recheck_claude(cx);
                 self.check_grants(cx);
                 self.load_projects(cx);
+                self.load_harnesses(cx);
                 self.load_automations(cx);
                 self.place_shares(cx);
                 // The Runs shown may have missed some while it was away.
@@ -468,9 +477,14 @@ impl AppState {
             return;
         }
         self.creating = true;
+        let harness = self.new_task_harness.chosen();
         self.request(
             failure,
-            move |client| async move { client.create_task_with_defaults(project, folders).await },
+            move |client| async move {
+                client
+                    .create_task_on(harness, None, None, project, folders, None)
+                    .await
+            },
             |this, task, cx| {
                 let id = task.id;
                 this.tasks.changed(task);

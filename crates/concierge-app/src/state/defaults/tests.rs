@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
@@ -351,4 +351,40 @@ fn a_refusal_of_the_last_save_shows_and_the_stored_defaults_come_back(cx: &mut T
         assert_eq!(model.refusal(), Some("Couldn't change the defaults: nope"));
         assert!(model.shown().unwrap().follow_last_choice);
     });
+}
+
+#[gpui::test]
+fn the_installed_harnesses_come_with_the_defaults_and_a_pick_saves_without_asking(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("new_task_defaults") => json!({"ok": {
+            "type": "new_task_defaults",
+            "defaults": stored(),
+            "models": [],
+            "installed_harnesses": ["claude-code", "codex"],
+        }}),
+        Some("set_new_task_defaults") => json!({"ok": {
+            "type": "new_task_defaults",
+            "defaults": request["defaults"],
+            "models": [],
+            "installed_harnesses": ["claude-code", "codex"],
+        }}),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    let asked = model.update(cx, |model, cx| {
+        model.ask(DefaultsChange::Harness(Harness::Codex), cx)
+    });
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+
+    assert_eq!(asked, None);
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.installed_harnesses(), Harness::ALL);
+        assert_eq!(model.shown().unwrap().harness, Some(Harness::Codex));
+    });
+    let sent = fake.requests("set_new_task_defaults");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["defaults"]["harness"], json!("codex"));
 }

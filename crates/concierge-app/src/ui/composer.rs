@@ -77,9 +77,10 @@ impl Composer {
     ) -> Self {
         // Every Enter the composer doesn't take adds a new line: which one
         // sends is the user's choice, decided in `on_enter`.
+        let placeholder = format!("Ask {} anything…", task.read(cx).harness().agent());
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder("Ask Claude anything…")
+                .placeholder(placeholder)
                 .submit_on_enter(false)
         });
         let state = cx.new(|cx| ComposerState::new(task.clone(), cx));
@@ -530,9 +531,12 @@ impl Composer {
             .loading(task.is_changing_model())
             .disabled(empty)
             .tooltip(if empty {
-                "The models show up once Claude has started"
+                format!(
+                    "The models show up once {} has started",
+                    task.harness().agent()
+                )
             } else {
-                "The model and thinking level this Task runs on, from its next message"
+                "The model and thinking level this Task runs on, from its next message".to_owned()
             })
             .dropdown_menu(move |menu, window, cx| model_menu::model_menu(menu, &state, window, cx))
     }

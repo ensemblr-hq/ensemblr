@@ -41,6 +41,7 @@ type Hint = (String, String);
 /// The footer under the open Question or the review.
 pub(super) fn footer(
     form: &QuestionForm,
+    agent: &str,
     look: Look,
     sending: bool,
     cx: &mut Context<'_, QuestionCard>,
@@ -102,7 +103,7 @@ pub(super) fn footer(
                         .label("Decline")
                         .when(look.armed, ButtonVariants::danger)
                         .disabled(sending)
-                        .tooltip("Tell Claude you'd rather not answer")
+                        .tooltip(format!("Tell {agent} you'd rather not answer"))
                         .on_click(cx.listener(|card, _: &ClickEvent, _, cx| {
                             card.armed = None;
                             card.model.update(cx, TaskModel::decline_questions);

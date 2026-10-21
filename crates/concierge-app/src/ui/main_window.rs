@@ -178,6 +178,7 @@ impl MainWindow {
                 if window.is_window_active() {
                     this.app.update(cx, |app, cx| {
                         app.load_projects(cx);
+                        app.load_harnesses(cx);
                         app.load_automations(cx);
                         app.check_grants(cx);
                         app.check_claude_on_return(cx);

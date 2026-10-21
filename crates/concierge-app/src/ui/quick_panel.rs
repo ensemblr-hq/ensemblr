@@ -320,6 +320,11 @@ impl QuickPanel {
         let state = self.state.read(cx);
         let answer = state.answer();
         let thinking = state.phase() == Phase::Asking && state.error(cx).is_none();
+        // The chat is made on the daemon's default Harness, so it names its
+        // agent once it exists.
+        let agent = state
+            .chat()
+            .map_or("Claude", |chat| chat.read(cx).harness().agent());
         let content = v_flex()
             .relative()
             .gap_2()
@@ -346,7 +351,7 @@ impl QuickPanel {
                         .gap_2()
                         .child(Spinner::new().xsmall().color(cx.theme().muted_foreground))
                         .when(answer.text.is_empty(), |row| {
-                            row.child(muted("Claude is thinking…", cx))
+                            row.child(muted(format!("{agent} is thinking…"), cx))
                         }),
                 )
             })
@@ -366,9 +371,9 @@ impl QuickPanel {
                         .rounded_lg()
                         .bg(cx.theme().warning.opacity(0.12))
                         .child(Icon::new(IconName::TriangleAlert).text_color(cx.theme().warning))
-                        .child(div().flex_1().text_sm().child(
-                            "Claude needs permission to go on. Answer it in the Main window.",
-                        ))
+                        .child(div().flex_1().text_sm().child(format!(
+                            "{agent} needs permission to go on. Answer it in the Main window."
+                        )))
                         .child(pop_out_button("quick-pop-out-permission", cx)),
                 )
             })

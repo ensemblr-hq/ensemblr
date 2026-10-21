@@ -31,6 +31,7 @@ use gpui_component::message_scroller::MessageScrollerState;
 use gpui_component::spinner::Spinner;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
+use crate::model::harness::missing_line;
 use crate::model::outputs::{self, OutputList, PanelRow};
 use crate::model::rows::{Fold, Row, changed, rows};
 use crate::model::sharing::{removed_line, typing_line};
@@ -465,10 +466,11 @@ impl TaskView {
     /// the composer.
     fn footer(&self, prompts: &[PermissionPrompt], cx: &Context<'_, Self>) -> impl IntoElement {
         let model = self.model.read(cx);
-        // Why Claude stopped, then whatever request of the user's failed.
+        // Why the agent stopped, then whatever request of the user's failed.
         let stopped = match model.info().map(|info| &info.status) {
             Some(TaskStatus::Failed { message }) => Some(format!(
-                "Claude stopped: {}. Your next message starts it again.",
+                "{} stopped: {}. Your next message starts it again.",
+                model.harness().agent(),
                 message.trim_end_matches('.')
             )),
             _ => None,
@@ -521,14 +523,20 @@ impl TaskView {
     }
 
     /// The line above the composer: that the starter removed this Account
-    /// from the Task, which takes no more of its messages, or who is typing
-    /// in it.
+    /// from the Task, which takes no more of its messages, that this
+    /// computer lacks the Harness the Task runs on, or who is typing in it.
     fn sharing_line(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
         let model = self.model.read(cx);
         let sharing = model.sharing();
         let (id, text, color) = if sharing.removed {
             let owner = sharing.owner.as_deref().unwrap_or("The owner");
             ("task-removed", removed_line(owner), cx.theme().danger)
+        } else if model.harness_missing() {
+            (
+                "task-harness-missing",
+                missing_line(model.harness()),
+                cx.theme().danger,
+            )
         } else {
             let line = typing_line(model.typing())?;
             ("task-typing", line, cx.theme().muted_foreground)
@@ -554,6 +562,7 @@ impl Render for TaskView {
             return self.deleted_screen(cx).into_any_element();
         }
         let info = model.info().cloned();
+        let agent = model.harness().agent();
         let attached = model.is_attached();
         let empty = self.shown.is_empty();
         let prompts = model.timeline().prompts().to_vec();
@@ -585,9 +594,9 @@ impl Render for TaskView {
                                         .text_sm()
                                         .text_center()
                                         .text_color(cx.theme().muted_foreground)
-                                        .child(
-                                            "Say what you need. Claude starts with your first message.",
-                                        ),
+                                        .child(format!(
+                                            "Say what you need. {agent} starts with your first message."
+                                        )),
                                 )
                                 .into_any_element(),
                         )

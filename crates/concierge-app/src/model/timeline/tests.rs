@@ -787,3 +787,51 @@ fn a_prompt_that_ended_is_not_a_notice() {
             .all(|item| !matches!(item, Item::Notice { .. }))
     );
 }
+
+/// The text of the notices in `timeline`.
+fn notices(timeline: &Timeline) -> Vec<&str> {
+    timeline
+        .items()
+        .iter()
+        .filter_map(|item| match item {
+            Item::Notice { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn model_back_to_default() -> Vec<Entry> {
+    vec![
+        entry(1, EntryKind::ModelChanged { model: None }),
+        entry(2, EntryKind::ThinkingLevelChanged { level: None }),
+    ]
+}
+
+#[test]
+fn a_claude_code_task_names_claude_codes_default_model() {
+    let timeline = Timeline::new(model_back_to_default(), &state(None, vec![]));
+
+    assert_eq!(
+        notices(&timeline),
+        [
+            "Model changed to Claude Code's default.",
+            "Thinking level changed to Claude Code's default."
+        ]
+    );
+}
+
+#[test]
+fn a_codex_task_names_codexs_default_model() {
+    let mut codex = state(None, vec![]);
+    codex.task.harness = concierge_core::Harness::Codex;
+
+    let timeline = Timeline::new(model_back_to_default(), &codex);
+
+    assert_eq!(
+        notices(&timeline),
+        [
+            "Model changed to Codex's default.",
+            "Thinking level changed to Codex's default."
+        ]
+    );
+}

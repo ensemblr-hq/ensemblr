@@ -145,7 +145,8 @@ impl QuestionCard {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let other = cx.new(|cx| InputState::new(window, cx).placeholder("Something else…"));
-        let notes = cx.new(|cx| InputState::new(window, cx).placeholder("Add a note for Claude"));
+        let note = format!("Add a note for {}", model.read(cx).harness().agent());
+        let notes = cx.new(|cx| InputState::new(window, cx).placeholder(note));
         let subscriptions = vec![
             cx.observe_in(&model, window, |this, _, window, cx| {
                 this.follow(window, cx);
@@ -323,6 +324,7 @@ impl Render for QuestionCard {
         let Some(form) = self.model.read(cx).question_form().cloned() else {
             return div().into_any_element();
         };
+        let agent = self.model.read(cx).harness().agent();
         let sending = self.model.read(cx).is_sending_answers();
         let failed = self.model.read(cx).answer_failed();
         let look = self.look(window, cx);
@@ -385,13 +387,13 @@ impl Render for QuestionCard {
             .min_h_0()
             .when_some(most, gpui::Styled::max_h)
             .child(measure)
-            .child(div().flex_none().child(frame::header(&form, cx)))
+            .child(div().flex_none().child(frame::header(&form, agent, cx)))
             .child(middle)
             .children(failed.then(|| div().flex_none().child(frame::failure(cx))))
             .child(
                 div()
                     .flex_none()
-                    .child(footer::footer(&form, look, sending, cx)),
+                    .child(footer::footer(&form, agent, look, sending, cx)),
             )
             .into_any_element()
     }
