@@ -287,6 +287,37 @@ const MIGRATIONS: &[&str] = &[
         enabled INTEGER NOT NULL
     ) STRICT;
     ",
+    // 14: removing a Task for good (ADR 0079, 0095). The one update an event
+    // may have is the rewrite of the payload of a Task's event to that Task's
+    // tombstone, `{"group":"tombstone","task":"<id>"}`, which
+    // `concierge_event::tombstone` writes. Any other update, and every
+    // delete, still aborts.
+    r#"
+    DROP TRIGGER events_are_never_updated;
+    CREATE TRIGGER events_are_never_updated BEFORE UPDATE ON events
+    WHEN NOT (
+        OLD.task IS NOT NULL
+        AND NEW.position IS OLD.position
+        AND NEW.machine IS OLD.machine
+        AND NEW.sequence IS OLD.sequence
+        AND NEW.hlc IS OLD.hlc
+        AND NEW.task IS OLD.task
+        AND NEW.payload = '{"group":"tombstone","task":"'
+            || substr(lower(hex(OLD.task)), 1, 8) || '-'
+            || substr(lower(hex(OLD.task)), 9, 4) || '-'
+            || substr(lower(hex(OLD.task)), 13, 4) || '-'
+            || substr(lower(hex(OLD.task)), 17, 4) || '-'
+            || substr(lower(hex(OLD.task)), 21, 12) || '"}'
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'events are append-only');
+    END;
+    "#,
+    // 15: the Account that started a deleted Task another Account shared
+    // with this one, NULL for one this Account started, so Storage offers
+    // "Remove from the server" for the Tasks it may (ADR 0095). Filled in
+    // when the projections rebuild.
+    "ALTER TABLE deleted_tasks ADD COLUMN owner BLOB;",
 ];
 
 /// The schema version this build writes.

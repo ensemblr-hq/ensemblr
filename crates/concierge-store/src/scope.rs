@@ -77,7 +77,7 @@ pub(crate) fn of(event: &StoredEvent) -> Option<Scope> {
         StoredEvent::Automation(event) => automation_of(event),
         StoredEvent::Skill(event) => skill_of(event),
         StoredEvent::Files(event) => files_of(event),
-        StoredEvent::Unknown => None,
+        StoredEvent::Tombstone { .. } | StoredEvent::Unknown => None,
     }
 }
 

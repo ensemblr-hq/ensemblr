@@ -63,6 +63,8 @@ pub struct DeletedTask {
     pub last_activity: Hlc,
     /// When it was deleted.
     pub deleted: Hlc,
+    /// Whether another Account started it and shared it with this one.
+    pub shared_with_this_account: bool,
 }
 
 /// An Output with the Machine that recorded it last, which is where the
@@ -250,7 +252,7 @@ pub(crate) fn task(
 pub(crate) fn deleted_tasks(connection: &Connection) -> Result<Vec<DeletedTask>, StoreError> {
     collect(
         connection,
-        "SELECT record, title, created, last_activity, deleted FROM deleted_tasks
+        "SELECT record, title, created, last_activity, deleted, owner IS NOT NULL FROM deleted_tasks
          ORDER BY deleted DESC, id",
         [],
         |row| {
@@ -261,6 +263,7 @@ pub(crate) fn deleted_tasks(connection: &Connection) -> Result<Vec<DeletedTask>,
                 created: hlc(row.get(2)?)?,
                 last_activity: hlc(row.get(3)?)?,
                 deleted: hlc(row.get(4)?)?,
+                shared_with_this_account: row.get(5)?,
             })
         },
     )

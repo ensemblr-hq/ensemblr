@@ -59,7 +59,7 @@ enum Command {
     /// Lists and signs out Machines.
     #[command(subcommand)]
     Machines(MachinesCommand),
-    /// Removes a Published copy.
+    /// Removes a Published copy and the files nothing else names.
     Unpublish {
         /// The Published copy's id.
         id: String,

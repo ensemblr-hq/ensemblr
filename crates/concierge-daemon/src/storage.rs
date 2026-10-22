@@ -30,7 +30,7 @@ use tokio::task::spawn_blocking;
 use crate::describe::describe;
 use crate::layout::Layout;
 use crate::registry::{Registry, internal, unknown_task};
-use crate::sync::files;
+use crate::sync::{self, files};
 use inventory::Inventory;
 use scan::Scan;
 
@@ -38,7 +38,42 @@ use scan::Scan;
 pub(crate) async fn report(registry: &Registry) -> Result<StorageReport, Failure> {
     let inventory = inventory(registry, None).await?;
     let layout = registry.shared.layout.clone();
-    blocking(move || scan::everything(&inventory, &layout).listed()).await
+    let mut report = blocking(move || scan::everything(&inventory, &layout).listed()).await?;
+    mark_server(registry, &mut report).await;
+    Ok(report)
+}
+
+/// Says which Sync server this Machine is signed in to, and which deleted
+/// Tasks Storage offers to remove from it: those this Account started, since
+/// only the Account that started a Task may remove it (ADR 0095).
+async fn mark_server(registry: &Registry, report: &mut StorageReport) {
+    report.sync_server = sync::server_address(&registry.shared).await;
+    if report.sync_server.is_none() {
+        return;
+    }
+    let started_here: HashSet<TaskId> = match registry
+        .shared
+        .store
+        .read(|reader| {
+            Ok(reader
+                .deleted_tasks()?
+                .into_iter()
+                .filter(|gone| !gone.shared_with_this_account)
+                .map(|gone| gone.task.id())
+                .collect())
+        })
+        .await
+    {
+        Ok(started_here) => started_here,
+        Err(error) => {
+            // Storage still lists the files; it just offers no removal.
+            tracing::warn!(%error, "couldn't tell which deleted Tasks this Account started");
+            return;
+        }
+    };
+    for task in &mut report.tasks {
+        task.removable_from_server = task.deleted.is_some() && started_here.contains(&task.id);
+    }
 }
 
 /// `task`'s files on disk, live or deleted.
@@ -63,7 +98,7 @@ pub(crate) async fn trash(
     let _one_at_a_time = registry.shared.storage.lock().await;
     let inventory = inventory(registry, None).await?;
     let layout = registry.shared.layout.clone();
-    blocking(move || {
+    let mut outcome = blocking(move || {
         let before = scan::everything(&inventory, &layout);
         let moved = move_all(&before, &paths, &layout);
         let after = scan::everything(&inventory, &layout);
@@ -78,7 +113,9 @@ pub(crate) async fn trash(
             ..moved
         }
     })
-    .await
+    .await?;
+    mark_server(registry, &mut outcome.report).await;
+    Ok(outcome)
 }
 
 /// Moves what goes with the deleted Task `task` to the trash: its Scratch

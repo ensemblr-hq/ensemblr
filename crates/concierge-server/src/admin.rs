@@ -1,5 +1,5 @@
 //! What the server's CLI does on its host: list and remove Accounts and
-//! Machines, and unpublish Published copies. It opens the database
+//! Machines, and unpublish Published copies with their files. It opens the database
 //! directly, so it works whether the server runs or not.
 
 use std::path::Path;
@@ -98,12 +98,18 @@ impl Admin {
         self.store.remove_machine(machine)
     }
 
-    /// Removes the Published copy `id`. Says whether there was one.
+    /// Removes the Published copy `id`, and the files of the blobs nothing
+    /// else names. Says whether there was one.
     ///
     /// # Errors
     ///
-    /// [`StoreError`] when the database can't be written.
+    /// [`StoreError`] when the database can't be written. A file that
+    /// can't be removed is logged, not an error.
     pub fn unpublish(&self, id: &str) -> Result<bool, StoreError> {
-        self.store.unpublish(id)
+        let Some(freed) = self.store.unpublish(None, id)? else {
+            return Ok(false);
+        };
+        self.store.remove_freed_files(&self.blobs, &freed);
+        Ok(true)
     }
 }

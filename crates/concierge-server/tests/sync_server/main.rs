@@ -4,9 +4,12 @@
 mod blobs;
 mod cli;
 mod collaborators;
+mod copy_support;
 mod events;
 mod machines;
+mod published;
 mod rate_limits;
+mod removal;
 mod runs;
 mod sign_in;
 mod support;

@@ -208,6 +208,34 @@ pub(crate) fn title(task: &TaskStorage) -> &str {
         .unwrap_or(UNTITLED)
 }
 
+/// The question before a deleted Task goes from the Sync server for good
+/// (ADR 0079): its title, and what follows.
+pub(crate) fn remove_from_server_question(task: &TaskStorage, server: &str) -> (String, String) {
+    (
+        format!("Remove \"{}\" from the server?", title_or_untitled(task)),
+        format!(
+            "Its history, files and Published copies are deleted from {server} for good, and every \
+             Machine that has it, yours and those of anyone it was shared with, drops its own \
+             copy the next time it syncs. A Machine that \
+             hasn't synced since keeps its copy until it does. This can't be undone."
+        ),
+    )
+}
+
+/// Whether `task`'s row offers "Remove from the server": the daemon says
+/// so only for a deleted Task this Account started, while signed in.
+pub(crate) const fn offers_removal(task: &TaskStorage) -> bool {
+    task.removable_from_server
+}
+
+/// A Task's title, or "Untitled Task" where it has none, for a question.
+fn title_or_untitled(task: &TaskStorage) -> &str {
+    task.title
+        .as_deref()
+        .filter(|title| !title.trim().is_empty())
+        .unwrap_or("Untitled Task")
+}
+
 /// What the line under a Task's title says: its Project, and when it was
 /// deleted or last active, next to `now`.
 pub(crate) fn task_facts(task: &TaskStorage, now: u64) -> Vec<String> {

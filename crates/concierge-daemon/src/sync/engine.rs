@@ -24,6 +24,7 @@ use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep_until};
 
 use super::backoff::Backoff;
 use super::hub::{Request, Standing};
+use super::removal;
 use super::round::{self, Outcome, Trouble};
 use super::runs;
 use super::turns::{Holder, RemoteTurns};
@@ -183,6 +184,7 @@ impl Engine {
                 shared.account.remember_last(&shared.store).await;
                 // Before the first round of the session, which would read it.
                 round::clear_diverged(&self.registry).await;
+                removal::forget_cursor(&self.registry).await;
                 // What another sign-in stored of shared events says nothing
                 // of this one's.
                 self.registry
@@ -197,6 +199,7 @@ impl Engine {
             Signal::SignedOut => {
                 self.signed_out();
                 round::clear_diverged(&self.registry).await;
+                removal::forget_cursor(&self.registry).await;
             }
             Signal::SocketOpened => {
                 self.wanted = true;

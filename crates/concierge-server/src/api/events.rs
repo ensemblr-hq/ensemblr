@@ -41,8 +41,18 @@ pub(super) async fn store_events(
             added,
             tasks,
             changed,
+            freed,
         } => {
             tracing::debug!(%machine, count, added, held, "events stored");
+            if !freed.is_empty() {
+                let files = state.0.blobs.clone();
+                state
+                    .store(move |store| {
+                        store.remove_freed_files(&files, &freed);
+                        Ok(())
+                    })
+                    .await?;
+            }
             if added > 0 {
                 let recipients = state
                     .store(move |store| {
@@ -168,6 +178,7 @@ pub(super) async fn pull_events(
         *entry = (*entry).max(held.sequence);
     }
     let applied = request.shared_applied;
+    let removed_after = request.removed_after.unwrap_or(0);
     let pulled = state
         .store(move |store| {
             store.pull_events(
@@ -179,6 +190,9 @@ pub(super) async fn pull_events(
                 PULL_BYTES,
             )
         })
+        .await?;
+    let (removed, removed_through) = state
+        .store(move |store| store.removals_after(account, removed_after))
         .await?;
     tracing::debug!(
         %machine,
@@ -192,5 +206,7 @@ pub(super) async fn pull_events(
         yours: pulled.yours,
         shared: pulled.shared,
         shared_through: pulled.shared_through,
+        removed,
+        removed_through,
     }))
 }

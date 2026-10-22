@@ -182,6 +182,7 @@ mod tests {
             deleted: None,
             size: 0,
             items,
+            removable_from_server: false,
         }
     }
 

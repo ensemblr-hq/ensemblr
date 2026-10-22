@@ -1,12 +1,14 @@
 //! The Account's replicated log: events in, events out (ADR 0073).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use concierge_core::{AccountId, EmailAddress, MachineId, TaskId};
-use concierge_event::{Event, TaskEvent, decode_event};
+use concierge_event::{Event, TaskEvent, decode_event, tombstone, tombstoned};
 use concierge_sync::wire::{SharedEvent, WireEvent};
 use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior, params};
 
+use super::published::{Freed, drop_unnamed_blobs};
+use super::removal::files_hashes;
 use super::{Store, StoreError, parse_email, parse_id};
 
 /// What storing a batch came to.
@@ -22,6 +24,9 @@ pub(crate) enum Stored {
         tasks: Vec<TaskId>,
         /// Newly invited or removed Accounts, notified even if no longer live.
         changed: Vec<AccountId>,
+        /// Blobs whose rows went because their event came as a tombstone,
+        /// and whose files should follow.
+        freed: Freed,
     },
     /// The server holds an event with that id and other contents.
     Conflict {
@@ -250,6 +255,95 @@ fn highest(
 /// with.
 type Held = (i64, Option<String>, String);
 
+/// What a batch's new events touched beyond the log.
+#[derive(Default)]
+struct Touched {
+    /// Shared Tasks they belong to.
+    tasks: HashSet<TaskId>,
+    /// Accounts whose membership they changed.
+    changed: HashSet<AccountId>,
+    /// Blobs the `files` events stored as tombstones named. They go once the
+    /// whole batch is in, for a later event of it may name them too.
+    candidates: BTreeSet<String>,
+}
+
+/// Whether `event`, which the server holds a sequence number of already, is
+/// what it holds there: the same contents, or the tombstone its Task was
+/// rewritten to, with the same clock reading and Task (ADR 0095).
+fn is_same_as_held(
+    transaction: &Transaction<'_>,
+    (account, machine): (&str, &str),
+    event: &WireEvent,
+) -> Result<bool, StoreError> {
+    let sequence = i64::try_from(event.sequence).unwrap_or(i64::MAX);
+    let stored: Option<Held> = transaction
+        .query_row(
+            "SELECT hlc, task, payload FROM events
+             WHERE account = ?1 AND machine = ?2 AND sequence = ?3",
+            params![account, machine, sequence],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let task = event.task.map(|task| task.to_string());
+    Ok(stored.is_some_and(|stored| {
+        let tombstoned_here =
+            tombstoned(&stored.2).is_some() && stored.0 == event.hlc && stored.1 == task;
+        tombstoned_here || stored == (event.hlc, task, event.payload.clone())
+    }))
+}
+
+/// Stores `event`, the next of the Machine's. A Task removed from the
+/// server for good gets a tombstone in the payload's place, so nothing of it
+/// comes back and the Machine's numbers stay unbroken.
+fn insert_event(
+    transaction: &Transaction<'_>,
+    (account, machine): (&str, &str),
+    event: &WireEvent,
+    now: i64,
+    touched: &mut Touched,
+) -> Result<(), StoreError> {
+    let position = next_position(transaction)?;
+    // The Task the payload says it belongs to counts as well as the one the
+    // Machine wrote beside it, so a removed Task can't be named around.
+    let decoded = decode_event(&event.payload).ok().flatten();
+    let named = decoded.as_ref().and_then(Event::task);
+    let removed = removed_among(transaction, [event.task, named])?;
+    let payload = removed.map_or_else(|| event.payload.clone(), tombstone);
+    transaction.execute(
+        "INSERT INTO events (position, account, machine, sequence, hlc, task, payload, received)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            position,
+            account,
+            machine,
+            i64::try_from(event.sequence).unwrap_or(i64::MAX),
+            event.hlc,
+            event.task.map(|task| task.to_string()),
+            payload,
+            now
+        ],
+    )?;
+    if removed.is_some() {
+        // The bytes of a file the tombstone replaces must not outlive it.
+        touched
+            .candidates
+            .extend(decoded.as_ref().map(files_hashes).unwrap_or_default());
+    } else if let Some(task) = event.task {
+        apply_membership(
+            transaction,
+            account,
+            task,
+            &event.payload,
+            position,
+            &mut touched.changed,
+        )?;
+        if is_shared(transaction, task)? {
+            touched.tasks.insert(task);
+        }
+    }
+    Ok(())
+}
+
 fn append(
     transaction: &Transaction<'_>,
     account: AccountId,
@@ -261,56 +355,16 @@ fn append(
     let held = highest(transaction, &account, &machine)?;
     let mut next = held + 1;
     let mut added = 0;
-    let mut tasks = HashSet::new();
-    let mut changed = HashSet::new();
+    let mut touched = Touched::default();
     for event in events {
         if event.sequence <= held {
-            let sequence = i64::try_from(event.sequence).unwrap_or(i64::MAX);
-            let stored: Option<Held> = transaction
-                .query_row(
-                    "SELECT hlc, task, payload FROM events
-                     WHERE account = ?1 AND machine = ?2 AND sequence = ?3",
-                    params![account, machine, sequence],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-                )
-                .optional()?;
-            let task = event.task.map(|task| task.to_string());
-            let same =
-                stored.is_some_and(|stored| stored == (event.hlc, task, event.payload.clone()));
-            if !same {
+            if !is_same_as_held(transaction, (&account, &machine), event)? {
                 return Ok(Stored::Conflict {
                     sequence: event.sequence,
                 });
             }
         } else if event.sequence == next {
-            let position = next_position(transaction)?;
-            transaction.execute(
-                "INSERT INTO events (position, account, machine, sequence, hlc, task, payload, received)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![
-                    position,
-                    account,
-                    machine,
-                    i64::try_from(event.sequence).unwrap_or(i64::MAX),
-                    event.hlc,
-                    event.task.map(|task| task.to_string()),
-                    event.payload,
-                    now
-                ],
-            )?;
-            if let Some(task) = event.task {
-                apply_membership(
-                    transaction,
-                    &account,
-                    task,
-                    &event.payload,
-                    position,
-                    &mut changed,
-                )?;
-                if is_shared(transaction, task)? {
-                    tasks.insert(task);
-                }
-            }
+            insert_event(transaction, (&account, &machine), event, now, &mut touched)?;
             next += 1;
             added += 1;
         } else {
@@ -320,6 +374,7 @@ fn append(
             });
         }
     }
+    let freed = drop_unnamed_blobs(transaction, &account, touched.candidates)?;
     if added > 0 {
         transaction.execute(
             "INSERT INTO event_heads (account, machine, sequence) VALUES (?1, ?2, ?3)
@@ -334,8 +389,9 @@ fn append(
     Ok(Stored::Held {
         held: next - 1,
         added,
-        tasks: tasks.into_iter().collect(),
-        changed: changed.into_iter().collect(),
+        tasks: touched.tasks.into_iter().collect(),
+        changed: touched.changed.into_iter().collect(),
+        freed,
     })
 }
 
@@ -359,6 +415,28 @@ fn last_position(connection: &rusqlite::Connection) -> Result<u64, StoreError> {
         })
         .optional()?;
     Ok(last.map_or(0, |last| u64::try_from(last).unwrap_or(0)))
+}
+
+/// The first of `tasks` that was removed from the server for good.
+fn removed_among(
+    connection: &rusqlite::Connection,
+    tasks: [Option<TaskId>; 2],
+) -> Result<Option<TaskId>, StoreError> {
+    for task in tasks.into_iter().flatten() {
+        if is_removed(connection, task)? {
+            return Ok(Some(task));
+        }
+    }
+    Ok(None)
+}
+
+/// Whether `task` was removed from the server for good.
+fn is_removed(connection: &rusqlite::Connection, task: TaskId) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM removed_tasks WHERE task = ?1)",
+        [task.to_string()],
+        |row| row.get(0),
+    )?)
 }
 
 fn is_shared(connection: &rusqlite::Connection, task: TaskId) -> Result<bool, StoreError> {
@@ -458,7 +536,11 @@ fn may_change_membership(
 }
 
 /// Whether `account` holds the `Created` event of `task`.
-fn started(transaction: &Transaction<'_>, account: &str, task: TaskId) -> Result<bool, StoreError> {
+pub(super) fn started(
+    transaction: &Transaction<'_>,
+    account: &str,
+    task: TaskId,
+) -> Result<bool, StoreError> {
     let mut statement =
         transaction.prepare("SELECT payload FROM events WHERE account = ?1 AND task = ?2")?;
     let payloads = statement

@@ -1,6 +1,6 @@
 //! The Task view's header: the title and status, the buttons and pickers
-//! beside them (Folders, Access, Connectors, Collaborators and the Outputs
-//! toggle), the line about changes that wait for the turn at work, and the
+//! beside them (Folders, Access, Connectors, Collaborators, Publish and the
+//! Outputs toggle), the line about changes that wait for the turn at work, and the
 //! strip of Folders.
 
 use concierge_client::TaskInfo;
@@ -21,6 +21,7 @@ use crate::ui::connectors::connectors_popover;
 use crate::ui::folders::{attach_button, folder_strip, places_button};
 use crate::ui::outputs::{Outputs, outputs_toggle};
 use crate::ui::parts::no_text_selection;
+use crate::ui::publishing::publish_button;
 
 impl TaskView {
     pub(super) fn header(
@@ -119,6 +120,7 @@ impl TaskView {
                             }))
                             .children(self.connectors_button(cx))
                             .children(info.map(|info| self.collaborators_button(info, cx)))
+                            .children(info.map(|_| self.publish_button(cx)))
                             .children(
                                 outputs.map(|outputs| outputs_toggle(cx.entity().downgrade(), outputs)),
                             ),
@@ -158,6 +160,34 @@ impl TaskView {
             },
             cx,
         )
+    }
+
+    /// The Publish button: it opens the panel that publishes the Task and
+    /// lists its Published copies.
+    fn publish_button(&self, cx: &Context<'_, Self>) -> AnyElement {
+        let view = cx.entity().downgrade();
+        publish_button(
+            &self.model,
+            self.publish_open,
+            move |open, _, cx| {
+                let open = *open;
+                let _gone = view.update(cx, |view, cx| view.set_publish_open(open, cx));
+            },
+            cx,
+        )
+    }
+
+    /// Opens or closes the header's Publish panel, reading the copies
+    /// afresh as it opens.
+    pub(crate) fn set_publish_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
+        if self.publish_open != open {
+            self.publish_open = open;
+            if open {
+                self.model
+                    .update(cx, crate::state::task::TaskModel::refresh_publishing);
+            }
+            cx.notify();
+        }
     }
 
     /// Opens or closes the header's Collaborators panel.

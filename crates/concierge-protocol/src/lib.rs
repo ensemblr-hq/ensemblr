@@ -37,6 +37,7 @@ pub mod handshake;
 mod message;
 mod network;
 mod project;
+mod published;
 mod question;
 mod request;
 mod response;
@@ -71,6 +72,7 @@ pub use project::{
     FolderPlace, FolderTarget, InstructionsPreview, MemoryFile, OutputInfo, ProjectInfo,
     ProjectMemory, ProjectOutput, TaskDirectories,
 };
+pub use published::PublishedCopy;
 pub use question::{
     AnsweredQuestion, Question, QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply,
     QuestionResolution, RECOMMENDED, plain_label,

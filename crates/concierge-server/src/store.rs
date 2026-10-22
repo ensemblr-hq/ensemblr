@@ -7,6 +7,8 @@
 
 mod blobs;
 mod events;
+mod published;
+mod removal;
 mod runs;
 mod schema;
 mod sharing;
@@ -14,6 +16,8 @@ mod turns;
 
 pub(crate) use blobs::Recorded;
 pub(crate) use events::Stored;
+pub(crate) use published::{NewCopy, Publishing, StoredCopy, WebSignIn};
+pub(crate) use removal::Removal;
 pub(crate) use turns::{Claimed, Ended, Lease, Renewed};
 
 use std::fs;
@@ -267,10 +271,11 @@ impl Store {
     pub(crate) fn sign_in(&self, attempt: &SignIn<'_>) -> Result<SignInOutcome, StoreError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let outcome = match spend_code(&transaction, attempt)? {
-            Some(refused) => refused,
-            None => sign_machine_in(&transaction, attempt)?,
-        };
+        let outcome =
+            match spend_code(&transaction, attempt.email, &attempt.code_hash, attempt.now)? {
+                Some(refused) => refused,
+                None => sign_machine_in(&transaction, attempt)?,
+            };
         transaction.commit()?;
         Ok(outcome)
     }
@@ -472,23 +477,17 @@ impl Store {
             .execute("DELETE FROM machines WHERE id = ?1", [machine.to_string()])?
             > 0)
     }
-
-    /// Removes the Published copy `id`. Says whether there was one.
-    pub(crate) fn unpublish(&self, id: &str) -> Result<bool, StoreError> {
-        Ok(self
-            .lock()
-            .execute("DELETE FROM published_copies WHERE id = ?1", [id])?
-            > 0)
-    }
 }
 
 /// Spends one try of the code waiting for the sign-in's address: `None`
 /// when it is right, the refusal otherwise. Five wrong tries burn it.
 fn spend_code(
     transaction: &Transaction<'_>,
-    attempt: &SignIn<'_>,
+    email: &EmailAddress,
+    code_hash: &Hash,
+    now: i64,
 ) -> Result<Option<SignInOutcome>, StoreError> {
-    let email = attempt.email.as_str();
+    let email = email.as_str();
     let code: Option<(Vec<u8>, i64, i64)> = transaction
         .query_row(
             "SELECT code_hash, expires, attempts FROM codes WHERE email = ?1",
@@ -499,8 +498,8 @@ fn spend_code(
     let Some((stored, expires, attempts)) = code else {
         return Ok(Some(SignInOutcome::NoCode));
     };
-    let used_up = expires <= attempt.now || attempts >= MAX_CODE_ATTEMPTS;
-    if !used_up && hashes_match(&stored, &attempt.code_hash) {
+    let used_up = expires <= now || attempts >= MAX_CODE_ATTEMPTS;
+    if !used_up && hashes_match(&stored, code_hash) {
         return Ok(None);
     }
     if used_up || attempts + 1 >= MAX_CODE_ATTEMPTS {

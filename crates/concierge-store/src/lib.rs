@@ -36,6 +36,7 @@ mod projection;
 mod query;
 mod reader;
 mod record;
+mod removal;
 mod replication;
 mod schema;
 mod scope;

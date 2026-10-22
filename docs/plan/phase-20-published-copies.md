@@ -3,7 +3,7 @@
 - Linear: [THE-285](https://linear.app/theswisscheese/issue/THE-285)
 - Milestone: M7 Sharing
 - Depends on: [phase 19](phase-19-sync-through-the-server.md)
-- ADRs: 0031, 0053, 0057, 0061, 0065, 0079
+- ADRs: 0031, 0053, 0057, 0061, 0065, 0079, 0095
 - Crates: `concierge-server`, `concierge-sync`, `concierge-daemon`,
   `concierge-app`
 
