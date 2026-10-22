@@ -262,6 +262,16 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE accounts ADD COLUMN wrapped_key TEXT;
     ALTER TABLE accounts ADD COLUMN public_key TEXT;
     ",
+    // ADR 0098: a Published copy is rendered and encrypted on the Machine.
+    // The server keeps the ciphertext and never a title. The copies a
+    // server holds are plaintext from before, so they go. Nothing has
+    // shipped, so their blobs are left as they are.
+    "
+    DELETE FROM published_copies;
+    ALTER TABLE published_copies DROP COLUMN title;
+    ALTER TABLE published_copies DROP COLUMN document;
+    ALTER TABLE published_copies ADD COLUMN document BLOB NOT NULL DEFAULT x'';
+    ",
 ];
 
 /// The schema version this build writes.

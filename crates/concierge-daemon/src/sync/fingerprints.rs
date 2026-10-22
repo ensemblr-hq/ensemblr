@@ -3,13 +3,18 @@
 //!
 //! A Collaborator's key is the one its invitation pinned, so every Machine
 //! of the Account that started the Task shows the same one. Any other
-//! Account's is pinned here the first time it is looked up. Either way, a
+//! Account's is pinned here the first time it is looked up, or the first
+//! time it seals this Account a Task key ([`sender_keys`]). Either way, a
 //! key the server hands out later that differs shows as changed.
+
+use std::collections::HashMap;
 
 use concierge_core::{AccountId, EmailAddress, TaskId};
 use concierge_crypto::PublicKey;
 use concierge_protocol::{CollaboratorKey, Failure, FailureKind};
 use concierge_store::Thing;
+use concierge_sync::client::SyncClient;
+use concierge_sync::wire::{MachineToken, SharedEvent};
 
 use super::{ServerSession, session_for};
 use crate::registry::{Shared, internal};
@@ -103,6 +108,60 @@ pub(crate) async fn collaborator_keys(
         });
     }
     Ok(keys)
+}
+
+/// The public keys of the Accounts in `shared` that seal Task keys to
+/// `account`, which those keys open only as theirs (ADR 0098): the one this
+/// Machine pinned for each, or else the one the server hands out now,
+/// pinned from here on. An Account whose key can't be had is left out, and
+/// the keys it sealed wait for a later pull.
+pub(super) async fn sender_keys(
+    shared: &Shared,
+    client: &SyncClient,
+    token: &MachineToken,
+    account: AccountId,
+    events: &[SharedEvent],
+) -> HashMap<AccountId, PublicKey> {
+    let mut senders: Vec<AccountId> = events
+        .iter()
+        .filter(|event| {
+            event
+                .event
+                .sealed
+                .iter()
+                .any(|sealed| sealed.account == account)
+        })
+        .map(|event| event.account)
+        .collect();
+    senders.sort_unstable();
+    senders.dedup();
+    let mut keys = HashMap::new();
+    for sender in senders {
+        let name = super::account_key(PINNED_KEY, sender);
+        let mut pinned = shared.store.meta(&name).await.ok().flatten();
+        if pinned.is_none() {
+            let current = match client.account_by_id(token, sender).await {
+                Ok(found) => found.public_key,
+                Err(error) => {
+                    tracing::debug!(%sender, %error, "couldn't ask the server for an Account's key");
+                    None
+                }
+            };
+            pinned = pin(shared, sender, current.as_deref()).await;
+        }
+        match pinned.as_deref().map(PublicKey::from_base64) {
+            Some(Ok(key)) => {
+                keys.insert(sender, key);
+            }
+            Some(Err(error)) => {
+                tracing::warn!(%sender, %error, "the key pinned for an Account doesn't read");
+            }
+            None => {
+                tracing::info!(%sender, "no key for the Account that sealed this one a Task key yet");
+            }
+        }
+    }
+    keys
 }
 
 /// The key the server hands out for `email` now, if it answers.

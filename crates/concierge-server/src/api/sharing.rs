@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use concierge_core::TaskId;
+use concierge_core::{AccountId, TaskId};
 use concierge_sync::wire::{AccountInfo, ErrorKind, FindAccount, Push, Typing};
 
 use super::extract::{Authenticated, ClientIp, JsonBody};
@@ -36,6 +36,32 @@ pub(super) async fn find_account(
             "No Account on this server has that address.",
         )
     })
+}
+
+/// `GET /v1/accounts/{id}/key`: the Account with that id and its public
+/// key, which a Machine checks a sealed Task key's sender against
+/// (ADR 0098). It shares the window of [`find_account`].
+pub(super) async fn account_key(
+    State(state): State<AppState>,
+    _signed_in: Authenticated,
+    ClientIp(ip): ClientIp,
+    Path(id): Path<String>,
+) -> Result<Json<AccountInfo>, ApiError> {
+    let not_found = || {
+        ApiError::new(
+            ErrorKind::NotFound,
+            "No Account on this server has that id.",
+        )
+    };
+    let id: AccountId = id.parse().map_err(|_| not_found())?;
+    let ip = ip_key(ip);
+    state
+        .0
+        .limits
+        .admit(&[(Rule::CodesPerIp, ip.as_str())], state.now())
+        .map_err(ApiError::rate_limited)?;
+    let found = state.store(move |store| store.account_by_id(id)).await?;
+    found.map(Json).ok_or_else(not_found)
 }
 
 pub(super) async fn typing(

@@ -13,7 +13,6 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension as _, params};
 
 use crate::catalog::{self, CatalogEntry};
 use crate::error::StoreError;
-use crate::files::{self, ProjectFileEntry, ScratchEntry, SessionParts};
 use crate::hashes::{self, KnownHash};
 use crate::places::{self, FolderPlace, Owner};
 use crate::projection::key;
@@ -25,6 +24,7 @@ use crate::replication;
 use crate::sharing::{self, SharingAccount, TaskSharing};
 use crate::store::RESERVED_META;
 
+mod files;
 mod streams;
 mod wire;
 
@@ -362,36 +362,6 @@ impl Reader {
         machine: MachineId,
     ) -> Result<Vec<FolderPlace>, StoreError> {
         places::of(&self.connection, Owner::Task(task.uuid()), machine)
-    }
-
-    /// The files of `task`'s Scratch the log has said something about, by
-    /// path, removed ones included (ADR 0074).
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
-    pub fn scratch_files(&self, task: TaskId) -> Result<Vec<ScratchEntry>, StoreError> {
-        files::scratch_files(&self.connection, task)
-    }
-
-    /// The parts of `task`'s Claude Code transcript, in order, or `None`
-    /// when the log has none (ADR 0074).
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
-    pub fn session_parts(&self, task: TaskId) -> Result<Option<SessionParts>, StoreError> {
-        files::session_parts(&self.connection, task)
-    }
-
-    /// The files of `project`'s Instructions and Memory the log has said
-    /// something about, by root and path, removed ones included (ADR 0075).
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
-    pub fn project_files(&self, project: ProjectId) -> Result<Vec<ProjectFileEntry>, StoreError> {
-        files::project_files(&self.connection, project)
     }
 
     /// The highest sequence number held of each Machine's events; see

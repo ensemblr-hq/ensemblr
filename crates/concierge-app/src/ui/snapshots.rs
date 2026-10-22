@@ -4,7 +4,8 @@
 //! Computer use's consent prompt and overlay, Settings on each of its
 //! sections, the Connectors a Task, a Project and an Automation get, the
 //! open Task in narrow windows, the sidebar grouped by Account with its
-//! dialogs, and the Setup screen in their main states to PNG files,
+//! dialogs, a shared Task's Collaborators with their key fingerprints, and
+//! the Setup screen in their main states to PNG files,
 //! offscreen on the GPU, for a person to look at. Ignored by default because
 //! it needs a GPU; `just ui-snapshots` runs it and writes
 //! `target/ui-snapshots/`.
@@ -35,6 +36,7 @@ use crate::ui::parts::now_ms;
 mod accounts;
 mod approval;
 mod automation;
+mod collaborators;
 mod composer;
 mod connectors;
 mod files;

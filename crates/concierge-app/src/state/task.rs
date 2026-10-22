@@ -101,6 +101,9 @@ pub(crate) struct TaskModel {
     sharing_error: Option<String>,
     /// Whether an invitation or a removal is on its way.
     inviting: bool,
+    /// The fingerprints of the Accounts in the Task, read when its
+    /// Collaborators panel opens (ADR 0098).
+    collaborator_keys: Vec<concierge_client::CollaboratorKey>,
     /// The Task's Published copies and what the Publish panel waits on.
     publishing: publishing::Publishing,
     /// The Task's files that are only on another Machine, by path, with its
@@ -209,6 +212,7 @@ impl TaskModel {
             typing_throttle: TypingThrottle::default(),
             sharing_error: None,
             inviting: false,
+            collaborator_keys: Vec::new(),
             publishing: publishing::Publishing::default(),
             elsewhere_files: HashMap::new(),
             elsewhere_reads: 0,
@@ -357,7 +361,11 @@ impl TaskModel {
                 self.context_window = *context_window;
             }
             Update::WaitingChanged { changes } => self.waiting.clone_from(changes),
-            Update::SharingChanged { sharing } => self.sharing.clone_from(sharing),
+            Update::SharingChanged { sharing } => {
+                self.sharing.clone_from(sharing);
+                // Someone joined or left: their fingerprints come with them.
+                self.refresh_collaborator_keys(cx);
+            }
             Update::TypingChanged { typing } => self.typing.clone_from(typing),
             _ => {}
         }

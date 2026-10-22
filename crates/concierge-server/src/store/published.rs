@@ -21,12 +21,10 @@ pub(crate) struct NewCopy {
     pub(crate) id: String,
     pub(crate) account: AccountId,
     pub(crate) task: TaskId,
-    pub(crate) title: Option<String>,
-    /// The document, as JSON.
-    pub(crate) document: String,
-    /// The blob each of the copy's files names, by the file's place, and the
-    /// file's path for the refusal that names it.
-    pub(crate) blobs: Vec<(u32, BlobHash, String)>,
+    /// The encrypted page, which the server can't read.
+    pub(crate) document: Vec<u8>,
+    /// The blob of each of the copy's files that has bytes, by its number.
+    pub(crate) blobs: Vec<(u32, BlobHash)>,
     pub(crate) now: i64,
 }
 
@@ -37,8 +35,10 @@ pub(crate) enum Publishing {
     Made,
     /// The Task was removed from the server for good.
     TaskRemoved,
-    /// The Account holds no blob for the file at this path.
-    MissingBlob(String),
+    /// A copy with this id is already kept.
+    Taken,
+    /// The Account holds no blob for the file with this number.
+    MissingBlob(u32),
     /// The document would take the Account over its limit.
     Full,
 }
@@ -50,14 +50,16 @@ pub(crate) struct PublishedCopyRow {
     pub(crate) published: i64,
 }
 
-/// A copy as its page reads it.
+/// A copy as the server's CLI lists it: no title, which the server can't
+/// read anyway.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StoredCopy {
-    pub(crate) account: AccountId,
-    pub(crate) published: i64,
-    pub(crate) document: String,
-    /// The blob of each file that has one, by the file's place.
-    pub(crate) blobs: Vec<(u32, BlobHash)>,
+pub struct CopySummary {
+    /// The copy's id.
+    pub id: String,
+    /// The address of the Account that published it.
+    pub email: String,
+    /// When it was published, in milliseconds since the Unix epoch.
+    pub published: i64,
 }
 
 /// What a visitor's sign-in found.
@@ -74,8 +76,9 @@ pub(crate) enum WebSignIn {
 }
 
 impl Store {
-    /// Keeps `copy` unless the Task is removed, a file's blob isn't held,
-    /// or the document would take the Account past `limit` bytes.
+    /// Keeps `copy` unless the Task is removed, its id is taken, a file's
+    /// blob isn't held, or the document would take the Account past `limit`
+    /// bytes.
     pub(crate) fn publish(&self, copy: &NewCopy, limit: u64) -> Result<Publishing, StoreError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -87,14 +90,21 @@ impl Store {
         )? {
             return Ok(Publishing::TaskRemoved);
         }
-        for (_, hash, path) in &copy.blobs {
+        if transaction.query_row(
+            "SELECT EXISTS (SELECT 1 FROM published_copies WHERE id = ?1)",
+            [&copy.id],
+            |row| row.get::<_, bool>(0),
+        )? {
+            return Ok(Publishing::Taken);
+        }
+        for (number, hash) in &copy.blobs {
             let held = transaction.query_row(
                 "SELECT EXISTS (SELECT 1 FROM blobs WHERE account = ?1 AND hash = ?2)",
                 [&account, &hash.to_string()],
                 |row| row.get::<_, bool>(0),
             )?;
             if !held {
-                return Ok(Publishing::MissingBlob(path.clone()));
+                return Ok(Publishing::MissingBlob(*number));
             }
         }
         let size = u64::try_from(copy.document.len()).unwrap_or(u64::MAX);
@@ -102,11 +112,11 @@ impl Store {
             return Ok(Publishing::Full);
         }
         transaction.execute(
-            "INSERT INTO published_copies (id, account, task, published, document, title)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![copy.id, account, task, copy.now, copy.document, copy.title],
+            "INSERT INTO published_copies (id, account, task, published, document)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![copy.id, account, task, copy.now, copy.document],
         )?;
-        for (number, hash, _) in &copy.blobs {
+        for (number, hash) in &copy.blobs {
             transaction.execute(
                 "INSERT INTO published_files (copy, number, hash) VALUES (?1, ?2, ?3)",
                 params![copy.id, number, hash.to_string()],
@@ -168,36 +178,66 @@ impl Store {
         Ok(Some(freed))
     }
 
-    /// The copy `id`, for its page.
-    pub(crate) fn copy_by_id(&self, id: &str) -> Result<Option<StoredCopy>, StoreError> {
-        let connection = self.lock();
-        let found: Option<(String, i64, String)> = connection
+    /// Whether a copy `id` is kept.
+    pub(crate) fn copy_exists(&self, id: &str) -> Result<bool, StoreError> {
+        Ok(self.lock().query_row(
+            "SELECT EXISTS (SELECT 1 FROM published_copies WHERE id = ?1)",
+            [id],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// The encrypted page of the copy `id`.
+    pub(crate) fn copy_document(&self, id: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        Ok(self
+            .lock()
             .query_row(
-                "SELECT account, published, document FROM published_copies WHERE id = ?1",
+                "SELECT document FROM published_copies WHERE id = ?1",
                 [id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// The Account and the blob of file `number` of the copy `id`.
+    pub(crate) fn copy_file(
+        &self,
+        id: &str,
+        number: u32,
+    ) -> Result<Option<(AccountId, BlobHash)>, StoreError> {
+        let found: Option<(String, String)> = self
+            .lock()
+            .query_row(
+                "SELECT c.account, f.hash FROM published_files f
+                 JOIN published_copies c ON c.id = f.copy
+                 WHERE f.copy = ?1 AND f.number = ?2",
+                params![id, number],
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        let Some((account, published, document)) = found else {
-            return Ok(None);
-        };
-        let mut statement = connection
-            .prepare("SELECT number, hash FROM published_files WHERE copy = ?1 ORDER BY number")?;
+        found
+            .map(|(account, hash)| Ok((parse_id(&account)?, parse_id(&hash)?)))
+            .transpose()
+    }
+
+    /// Every copy, newest first, for the server's CLI.
+    pub(crate) fn all_copies(&self) -> Result<Vec<CopySummary>, StoreError> {
+        let connection = self.lock();
+        let mut statement = connection.prepare(
+            "SELECT c.id, a.email, c.published FROM published_copies c
+             JOIN accounts a ON a.id = c.account
+             ORDER BY c.published DESC, c.rowid DESC",
+        )?;
         let rows = statement
-            .query_map([id], |row| {
-                Ok((row.get::<_, u32>(0)?, row.get::<_, String>(1)?))
+            .query_map([], |row| {
+                Ok(CopySummary {
+                    id: row.get(0)?,
+                    email: row.get(1)?,
+                    published: row.get(2)?,
+                })
             })?
             .collect::<Result<Vec<_>, _>>()?;
-        let blobs = rows
-            .into_iter()
-            .map(|(number, hash)| Ok((number, parse_id::<BlobHash>(&hash)?)))
-            .collect::<Result<Vec<_>, StoreError>>()?;
-        Ok(Some(StoredCopy {
-            account: parse_id(&account)?,
-            published,
-            document,
-            blobs,
-        }))
+        Ok(rows)
     }
 
     /// Removes the files of `freed` that are still unclaimed. The lock is

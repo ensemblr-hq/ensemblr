@@ -405,6 +405,7 @@ mod tests {
                     content: FileContent::Stored(BlobRef {
                         hash: hash(log),
                         size: log.len() as u64,
+                        seal: None,
                     }),
                     base: made_from.map(hash),
                     machine: OTHER,

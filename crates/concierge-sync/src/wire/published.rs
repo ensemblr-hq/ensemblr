@@ -1,16 +1,19 @@
 //! Published copies, and removing a Task from the server for good
 //! (ADR 0079, 0095).
 //!
-//! The daemon builds a copy from the Task's history and posts it as a
-//! [`PublishedCopy`], after uploading the files it names as blobs. The
-//! server keeps the document and renders it as one HTML page at
-//! [`published_page_path`] each time it is opened.
+//! The daemon builds a copy from the Task's history as a [`PublishedCopy`],
+//! renders its page, and encrypts the page and each file under the copy's
+//! key (ADR 0098). It uploads the files as blobs and posts a
+//! [`PublishedUpload`]. The server keeps the ciphertext and serves it under
+//! [`published_page_path`] with a fixed page that decrypts it in the
+//! browser; the key travels after the address's `#`, which a browser never
+//! sends.
 
 use concierge_core::TaskId;
 use concierge_event::BlobHash;
 use serde::{Deserialize, Serialize};
 
-/// Published copies: `POST` a [`PublishedCopy`], answered with the new
+/// Published copies: `POST` a [`PublishedUpload`], answered with the new
 /// copy's [`PublishedCopyInfo`]; `GET` with `?task=` answers
 /// [`PublishedCopies`], the asking Account's copies of that Task, newest
 /// first, as [`published_list_path`] builds it; `DELETE
@@ -31,8 +34,16 @@ pub const TASKS_PATH: &str = "/v1/tasks";
 /// Where a Published copy's page is on the server, before its id.
 pub const PUBLISHED_PAGE_PREFIX: &str = "/p/";
 
-/// The most bytes the server reads from the body of one [`PublishedCopy`].
-pub const MAX_PUBLISHED_BODY: usize = 32 * 1024 * 1024;
+/// The most bytes one copy's encrypted page may hold.
+pub const MAX_PUBLISHED_DOCUMENT: usize = 32 * 1024 * 1024;
+
+/// The most bytes the server reads from the body of one [`PublishedUpload`]:
+/// the page in base64, and room for its list of files.
+pub const MAX_PUBLISHED_BODY: usize = MAX_PUBLISHED_DOCUMENT / 3 * 4 + 4 * 1024 * 1024;
+
+/// How long a copy's id is: 32 random bytes in URL-safe base64 without
+/// padding.
+pub const PUBLISHED_ID_LENGTH: usize = 43;
 
 /// The longest text one entry of a copy keeps, in bytes. The daemon cuts a
 /// longer one at a character boundary and says so in the text.
@@ -62,8 +73,40 @@ pub fn task_path(task: TaskId) -> String {
     format!("{TASKS_PATH}/{task}")
 }
 
+/// A copy as the Machine sends it: everything in it is encrypted under the
+/// copy's key, which the server never sees.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublishedUpload {
+    /// The copy's id, which the Machine chose and derived the copy's key
+    /// from: [`PUBLISHED_ID_LENGTH`] characters of URL-safe base64. The
+    /// server refuses one it already holds.
+    pub id: String,
+    /// The Task.
+    #[serde(with = "super::id")]
+    pub task: TaskId,
+    /// The encrypted page in standard base64: a 12-byte nonce, then
+    /// AES-256-GCM ciphertext and tag, with no associated data. At most
+    /// [`MAX_PUBLISHED_DOCUMENT`] bytes before base64.
+    pub document: String,
+    /// The files that have bytes, each by its number on the page and the
+    /// blob of its encrypted bytes, which the Machine uploaded first.
+    #[serde(default)]
+    pub files: Vec<PublishedUploadFile>,
+}
+
+/// One file of a [`PublishedUpload`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublishedUploadFile {
+    /// Its number on the page: `GET /p/{id}/files/{number}` serves it.
+    pub number: u32,
+    /// The blob that holds its encrypted bytes, named by their SHA-256.
+    #[serde(with = "super::id")]
+    pub blob: BlobHash,
+}
+
 /// A Task as it stood when the user published it: what a reader of its page
-/// sees, and nothing else.
+/// sees, and nothing else. The Machine renders the page from it; it never
+/// reaches the server.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PublishedCopy {
     /// The Task.
@@ -189,9 +232,9 @@ pub struct PublishedFile {
     pub path: String,
     /// How many bytes it holds.
     pub size: u64,
-    /// The blob that holds its bytes, which the daemon uploaded before it
-    /// published the copy. `None` for a file over the server's limit on one
-    /// file, which the page lists without its bytes.
+    /// The blob that holds its encrypted bytes, which the daemon uploaded
+    /// before it published the copy. `None` for a file over the server's
+    /// limit on one file, which the page lists without its bytes.
     #[serde(
         default,
         with = "super::opt_id",
@@ -205,9 +248,10 @@ pub struct PublishedFile {
 pub struct PublishedCopyInfo {
     /// Its id, which its address carries: 43 characters of URL-safe base64.
     pub id: String,
-    /// Its whole address, when the server's config says where people reach
-    /// it. `None` otherwise: the daemon puts [`published_page_path`] after
-    /// the address it signed in at.
+    /// Its address without the key, when the server's config says where
+    /// people reach it. `None` otherwise: the daemon puts
+    /// [`published_page_path`] after the address it signed in at. Either
+    /// way the daemon adds `#` and the copy's key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     /// When it was published, in milliseconds since the Unix epoch.
@@ -227,8 +271,8 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        PublishedCopy, PublishedEntry, PublishedEntryKind, PublishedFile, published_page_path,
-        task_path,
+        PublishedCopy, PublishedEntry, PublishedEntryKind, PublishedFile, PublishedUpload,
+        PublishedUploadFile, published_page_path, task_path,
     };
 
     const TASK: &str = "00000000-0000-0000-0000-000000000001";
@@ -285,6 +329,37 @@ mod tests {
         assert_eq!(
             serde_json::from_value::<PublishedCopy>(written).unwrap(),
             copy
+        );
+    }
+
+    #[test]
+    fn an_upload_carries_the_id_the_ciphertext_and_the_blobs_by_number() {
+        let upload = PublishedUpload {
+            id: "a".repeat(43),
+            task: TASK.parse().unwrap(),
+            document: "AAEC".to_owned(),
+            files: vec![PublishedUploadFile {
+                number: 2,
+                blob: BlobHash::of(b"abc"),
+            }],
+        };
+        let written = serde_json::to_value(&upload).unwrap();
+
+        assert_eq!(
+            written,
+            json!({
+                "id": "a".repeat(43),
+                "task": TASK,
+                "document": "AAEC",
+                "files": [{
+                    "number": 2,
+                    "blob": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                }],
+            })
+        );
+        assert_eq!(
+            serde_json::from_value::<PublishedUpload>(written).unwrap(),
+            upload
         );
     }
 

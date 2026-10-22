@@ -163,6 +163,11 @@ impl Server {
     pub(crate) fn database(&self) -> std::path::PathBuf {
         self.directory.path().join("server.db")
     }
+
+    /// The directory the server keeps blobs in, beside its database.
+    pub(crate) fn blobs(&self) -> std::path::PathBuf {
+        self.directory.path().join("blobs")
+    }
 }
 
 /// Accounts anyone can sign up for.

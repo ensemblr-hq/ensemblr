@@ -3,22 +3,52 @@
 //! the pane opens, when the daemon comes back and after every request, and
 //! runs the user's requests one at a time. The daemon decides what each one
 //! comes to; the model only checks what is typed before it goes out, and
-//! says what the daemon refused.
+//! says what the daemon refused. With the status it reads each Account's
+//! keys (ADR 0098): whether it is locked, its fingerprint, and a Recovery
+//! key waiting to be shown once.
 
+mod default;
+mod keys;
+
+use std::collections::BTreeMap;
 use std::future::Future;
 
-use concierge_client::{AccountsStatus, Client, ClientError, NewTaskDefaults};
-use concierge_core::{AccountChoice, AccountId, MachineId};
+use concierge_client::{AccountKeyStatus, AccountsStatus, Client, ClientError};
+use concierge_core::{AccountId, MachineId};
 use gpui::{Context, Entity, Subscription, Task};
 
 use crate::model::account::{
-    Action, Failed, check_code, check_email, check_server, failure_kind, failure_message,
+    Action, Failed, asks_for_key, check_code, check_email, check_server, failure_kind,
+    failure_message,
 };
 use crate::state::app::{AppState, NOT_CONNECTED};
 use crate::state::loading::Loading;
 
+/// What the daemon answered a request with.
+enum Answer {
+    /// The Accounts, and their keys when they could be read after.
+    Accounts {
+        status: AccountsStatus,
+        keys: Option<Vec<AccountKeyStatus>>,
+    },
+    /// The keys alone, after a request about them.
+    Keys(Vec<AccountKeyStatus>),
+}
+
 /// What the daemon answers each request with.
-type Reply = Result<AccountsStatus, ClientError>;
+type Reply = Result<Answer, ClientError>;
+
+/// The keys of this Machine's Accounts, or `None` when the daemon can't
+/// say, as one from before end-to-end encryption can't.
+async fn read_keys(client: &Client) -> Option<Vec<AccountKeyStatus>> {
+    match client.account_keys().await {
+        Ok(keys) => Some(keys),
+        Err(error) => {
+            tracing::debug!(%error, "couldn't read the Accounts' keys");
+            None
+        }
+    }
+}
 
 /// The status, what is typed, and what became of the last request.
 pub(crate) struct AccountModel {
@@ -33,6 +63,16 @@ pub(crate) struct AccountModel {
     email: String,
     /// What is typed in the code field.
     code: String,
+    /// What the daemon said last about each Account's keys.
+    keys: Vec<AccountKeyStatus>,
+    /// What is typed in the Recovery key field of the code step.
+    recovery_key: String,
+    /// What is typed in each Account's field that unlocks it.
+    unlock_drafts: BTreeMap<AccountId, String>,
+    /// Whether the user ticked that they kept the Recovery key shown.
+    key_kept: bool,
+    /// The Account whose Recovery key shown replaced an old one.
+    replaced: Option<AccountId>,
     /// The request on its way to the daemon, if one is.
     busy: Option<Action>,
     /// Why the last request failed.
@@ -64,6 +104,11 @@ impl AccountModel {
             server: String::new(),
             email: String::new(),
             code: String::new(),
+            keys: Vec::new(),
+            recovery_key: String::new(),
+            unlock_drafts: BTreeMap::new(),
+            key_kept: false,
+            replaced: None,
             busy: None,
             failure: None,
             generation: 0,
@@ -83,9 +128,9 @@ impl AccountModel {
         self.read(false, cx);
     }
 
-    /// Reads the status again after a request failed, to see what it left.
-    /// The failure stays.
-    fn read_after_failure(&mut self, cx: &mut Context<'_, Self>) {
+    /// Reads the status again, to see what a request left. A failure
+    /// stays.
+    fn read_again(&mut self, cx: &mut Context<'_, Self>) {
         self.read(true, cx);
     }
 
@@ -96,7 +141,11 @@ impl AccountModel {
             return;
         };
         let epoch = self.epoch;
-        let read = app.io().run(async move { client.accounts().await });
+        let read = app.io().run(async move {
+            let status = client.accounts().await?;
+            let keys = read_keys(&client).await;
+            Ok::<_, ClientError>((status, keys))
+        });
         self.loading = Some(cx.spawn(async move |this, cx| {
             let Some(read) = read.await else {
                 return;
@@ -108,8 +157,11 @@ impl AccountModel {
                     return;
                 }
                 match read {
-                    Ok(status) => {
+                    Ok((status, keys)) => {
                         this.take(status, cx);
+                        if let Some(keys) = keys {
+                            this.take_keys(keys);
+                        }
                         this.load_failed = None;
                         if !keep_failure {
                             this.failure = None;
@@ -132,6 +184,7 @@ impl AccountModel {
     fn take(&mut self, status: AccountsStatus, cx: &mut Context<'_, Self>) {
         if status.signing_in.is_none() {
             self.code.clear();
+            self.recovery_key.clear();
         }
         let accounts = status.accounts.clone();
         self.app
@@ -239,9 +292,11 @@ impl AccountModel {
         );
     }
 
-    /// Signs in with the code typed, unless it isn't six digits. When the
-    /// daemon refuses it, the status is read again: a code that was tried
-    /// too often or ran out is gone, and the pane goes back to the start.
+    /// Signs in with the code typed, unless it isn't six digits, and with
+    /// the Recovery key typed when the Account exists already: without one
+    /// the Machine signs in but syncs nothing until it is unlocked. When the
+    /// daemon refuses, the status is read again: a code that was tried too
+    /// often or ran out is gone, and the pane goes back to the start.
     pub(crate) fn sign_in(&mut self, cx: &mut Context<'_, Self>) {
         if self.busy.is_some() {
             return;
@@ -250,11 +305,25 @@ impl AccountModel {
             Ok(code) => code.as_str().to_owned(),
             Err(message) => return self.refuse(Action::SignIn, message, cx),
         };
-        self.begin(
-            Action::SignIn,
-            move |client| async move { client.sign_in_account(code).await },
-            cx,
-        );
+        let key = self.recovery_key.trim().to_owned();
+        let asked = self
+            .status
+            .as_ref()
+            .and_then(|status| status.signing_in.as_ref())
+            .is_some_and(asks_for_key);
+        if asked && !key.is_empty() {
+            self.begin(
+                Action::SignIn,
+                move |client| async move { client.sign_in_account_with_key(code, key).await },
+                cx,
+            );
+        } else {
+            self.begin(
+                Action::SignIn,
+                move |client| async move { client.sign_in_account(code).await },
+                cx,
+            );
+        }
     }
 
     /// Forgets the code that waits, so another server or address can be
@@ -320,60 +389,6 @@ impl AccountModel {
         );
     }
 
-    /// Makes `account` the Default Account: new Chats and Tasks outside a
-    /// Project start there (ADR 0097). The other defaults stay as the daemon
-    /// has them; what it stores is what the rest of the app shows.
-    pub(crate) fn set_default_account(
-        &mut self,
-        account: AccountChoice,
-        cx: &mut Context<'_, Self>,
-    ) {
-        if self.busy.is_some() {
-            return;
-        }
-        let app = self.app.read(cx);
-        let Some(client) = app.client().cloned() else {
-            return self.refuse(Action::SetDefaultAccount, NOT_CONNECTED.to_owned(), cx);
-        };
-        let saved = app.io().run(async move {
-            let current = client.new_task_defaults().await?.defaults;
-            client
-                .set_new_task_defaults(NewTaskDefaults {
-                    account: Some(account),
-                    ..current
-                })
-                .await
-        });
-        self.busy = Some(Action::SetDefaultAccount);
-        self.failure = None;
-        self.requests.retain(|task| !task.is_ready());
-        self.requests.push(cx.spawn(async move |this, cx| {
-            let saved = saved.await;
-            let _gone = this.update(cx, |this, cx| {
-                this.busy = None;
-                match saved {
-                    Some(Ok(saved)) => {
-                        let account = saved.defaults.account;
-                        this.app
-                            .update(cx, |app, cx| app.take_in_default_account(account, cx));
-                    }
-                    Some(Err(error)) => {
-                        tracing::warn!(%error, "couldn't change the Default Account");
-                        this.failure = Some(Failed {
-                            action: Action::SetDefaultAccount,
-                            message: failure_message(&error),
-                            kind: failure_kind(&error),
-                        });
-                    }
-                    // The runtime stopped with the app.
-                    None => {}
-                }
-                cx.notify();
-            });
-        }));
-        cx.notify();
-    }
-
     /// Says `message` went wrong with `action` without asking the daemon.
     fn refuse(&mut self, action: Action, message: String, cx: &mut Context<'_, Self>) {
         // Nothing the daemon said, so a read on its way still counts.
@@ -385,8 +400,46 @@ impl AccountModel {
         cx.notify();
     }
 
-    /// Sends the request `send` makes, unless one is on its way already.
+    /// Sends the request `send` makes, which the daemon answers with the
+    /// Accounts, and reads their keys after it.
     fn begin<F, Fut>(&mut self, action: Action, send: F, cx: &mut Context<'_, Self>)
+    where
+        F: FnOnce(Client) -> Fut,
+        Fut: Future<Output = Result<AccountsStatus, ClientError>> + Send + 'static,
+    {
+        self.request(
+            action,
+            |client| {
+                let request = send(client.clone());
+                async move {
+                    let status = request.await?;
+                    let keys = read_keys(&client).await;
+                    Ok(Answer::Accounts { status, keys })
+                }
+            },
+            cx,
+        );
+    }
+
+    /// Sends the request `send` makes, which the daemon answers with the
+    /// keys.
+    fn begin_keys<F, Fut>(&mut self, action: Action, send: F, cx: &mut Context<'_, Self>)
+    where
+        F: FnOnce(Client) -> Fut,
+        Fut: Future<Output = Result<Vec<AccountKeyStatus>, ClientError>> + Send + 'static,
+    {
+        self.request(
+            action,
+            |client| {
+                let request = send(client);
+                async move { request.await.map(Answer::Keys) }
+            },
+            cx,
+        );
+    }
+
+    /// Sends the request `send` makes, unless one is on its way already.
+    fn request<F, Fut>(&mut self, action: Action, send: F, cx: &mut Context<'_, Self>)
     where
         F: FnOnce(Client) -> Fut,
         Fut: Future<Output = Reply> + Send + 'static,
@@ -420,11 +473,22 @@ impl AccountModel {
     fn finished(&mut self, action: Action, reply: Reply, cx: &mut Context<'_, Self>) {
         self.busy = None;
         match reply {
-            Ok(status) => {
+            Ok(Answer::Accounts { status, keys }) => {
                 self.failure = None;
                 // A new code is on its way, or the old one is spent.
                 self.code.clear();
                 self.take(status, cx);
+                if let Some(keys) = keys {
+                    self.take_keys(keys);
+                }
+            }
+            Ok(Answer::Keys(keys)) => {
+                self.failure = None;
+                self.epoch += 1;
+                self.take_keys(keys);
+                self.keys_answered(action);
+                // Unlocking changes how the Account syncs, too.
+                self.read_again(cx);
             }
             Err(error) => {
                 tracing::warn!(%error, ?action, "the Account request failed");
@@ -437,7 +501,7 @@ impl AccountModel {
                 // refusal can't clear it when it lands.
                 self.epoch += 1;
                 if action == Action::SignIn {
-                    self.read_after_failure(cx);
+                    self.read_again(cx);
                 }
             }
         }

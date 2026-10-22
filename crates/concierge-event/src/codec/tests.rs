@@ -7,7 +7,7 @@ use concierge_core::{
 use uuid::Uuid;
 
 use super::{StoredEvent, from_json, to_json};
-use crate::blob::{BlobHash, BlobRef};
+use crate::blob::{BlobHash, BlobRef, BlobSeal};
 use crate::event::{
     AutomationEvent, Event, FileContent, FilesEvent, NoticeRemedy, ProjectEvent, ProjectFile,
     ProjectFileRoot, ScratchFile, SkillEvent, TaskActivity, TaskEvent,
@@ -677,6 +677,7 @@ fn abc() -> BlobRef {
     BlobRef {
         hash: BlobHash::of(b"abc"),
         size: 3,
+        seal: None,
     }
 }
 
@@ -867,6 +868,59 @@ fn a_stored_session_part_names_its_blob() {
             r#"{{"group":"files","kind":"session_stored","task":"{TASK_JSON}","session":"00000000-0000-0000-0000-000000000002","part":4,"blob":{{"hash":"{ABC}","size":3}}}}"#
         ),
     );
+}
+
+#[test]
+fn an_encrypted_blob_carries_its_name_and_key_and_an_older_one_reads_without() {
+    let sealed = BlobRef {
+        seal: Some(BlobSeal {
+            name: BlobHash::from_bytes([0xab; 32]),
+            key: [7; 32],
+        }),
+        ..abc()
+    };
+    let name = "ab".repeat(32);
+    let key = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=";
+    let task = TaskId::from_uuid(Uuid::from_u128(1));
+    pins(
+        &Event::Files(FilesEvent::SessionStored {
+            task,
+            session: SessionId::from_uuid(Uuid::from_u128(2)),
+            part: 0,
+            blob: sealed,
+        }),
+        &format!(
+            r#"{{"group":"files","kind":"session_stored","task":"{TASK_JSON}","session":"00000000-0000-0000-0000-000000000002","part":0,"blob":{{"hash":"{ABC}","size":3,"name":"{name}","key":"{key}"}}}}"#
+        ),
+    );
+    pins(
+        &Event::Files(FilesEvent::ScratchStored {
+            task,
+            files: vec![ScratchFile {
+                path: "a.txt".into(),
+                content: FileContent::Stored(sealed),
+            }],
+        }),
+        &format!(
+            r#"{{"group":"files","kind":"scratch_stored","task":"{TASK_JSON}","files":[{{"path":"a.txt","content":{{"state":"stored","hash":"{ABC}","size":3,"name":"{name}","key":"{key}"}}}}]}}"#
+        ),
+    );
+
+    // A name without its key is as good as none: the file is left out.
+    let half: StoredEvent = from_json(&format!(
+        r#"{{"group":"files","kind":"session_stored","task":"{TASK_JSON}","session":"{TASK_JSON}","part":0,"blob":{{"hash":"{ABC}","size":3,"name":"{name}"}}}}"#
+    ))
+    .unwrap();
+    assert!(matches!(
+        half.to_event().unwrap(),
+        Some(Event::Files(FilesEvent::SessionStored { blob, .. })) if blob.seal.is_none()
+    ));
+    let bad_key: StoredEvent = from_json(&format!(
+        r#"{{"group":"files","kind":"session_stored","task":"{TASK_JSON}","session":"{TASK_JSON}","part":0,"blob":{{"hash":"{ABC}","size":3,"name":"{name}","key":"AAAA"}}}}"#
+    ))
+    .unwrap();
+    assert!(bad_key.to_event().is_err());
+    assert!(!format!("{:?}", sealed.seal.unwrap()).contains("key"));
 }
 
 #[test]

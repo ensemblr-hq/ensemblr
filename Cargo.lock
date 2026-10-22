@@ -1368,6 +1368,7 @@ dependencies = [
  "concierge-harness",
  "concierge-pi",
  "concierge-protocol",
+ "concierge-published",
  "concierge-sandbox",
  "concierge-server",
  "concierge-store",
@@ -1412,6 +1413,7 @@ dependencies = [
 name = "concierge-event"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "concierge-core",
  "serde",
  "serde_json",
@@ -1502,7 +1504,6 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.3",
  "lettre",
- "percent-encoding",
  "rusqlite",
  "serde",
  "serde_json",

@@ -2,13 +2,15 @@
 //! forgets an Account its server can't be told about: either needs a new
 //! code to sign in again, so they are asked first. Cancel, Escape or
 //! clicking away signs nothing out. Signing this Machine out has a dialog of
-//! its own (`ui::placement`).
+//! its own (`ui::placement`). A new Recovery key is asked about too, because
+//! the old one stops working.
 
 use concierge_core::{AccountId, MachineId};
 use gpui::{App, Entity, Window};
 use gpui_component::WindowExt as _;
 use gpui_component::button::ButtonVariant;
 
+use crate::model::keys::{NEW_KEY_NOTE, NEW_KEY_TITLE};
 use crate::state::account::AccountModel;
 
 /// Asks before signing the Machine `name` out of the Account.
@@ -32,6 +34,31 @@ pub(super) fn sign_out_machine(
             .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
                 model.update(cx, |model, cx| model.sign_out_machine(account, machine, cx));
+                true
+            })
+    });
+}
+
+/// Asks before a new Recovery key replaces the one `email`'s Account has:
+/// the old one stops working.
+pub(super) fn new_recovery_key(
+    account: AccountId,
+    email: &str,
+    model: Entity<AccountModel>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let description = format!("For {email}. {NEW_KEY_NOTE}");
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        let model = model.clone();
+        alert
+            .confirm()
+            .title(NEW_KEY_TITLE)
+            .description(description.clone())
+            .ok_text("Make a new key")
+            .ok_variant(ButtonVariant::Danger)
+            .on_ok(move |_, _, cx| {
+                model.update(cx, |model, cx| model.new_recovery_key(account, cx));
                 true
             })
     });

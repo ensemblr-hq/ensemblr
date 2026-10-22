@@ -12,7 +12,7 @@ use concierge_client::{AccountEntry, ReachWarning};
 use concierge_core::{AccountChoice, AccountId};
 
 /// What the line under This Machine only says in a picker.
-pub(crate) const THIS_MACHINE_DETAIL: &str = "Stays on this computer. No Sync server gets it.";
+pub(crate) const THIS_MACHINE_DETAIL: &str = "Stays on this Machine. No Sync server gets it.";
 
 /// What a group, a picker or a mark calls a thing whose Account this
 /// Machine has left, until the daemon stops listing it.
@@ -257,7 +257,8 @@ pub(crate) fn leaving_line(leaving: &Leaving, last: bool) -> String {
     let kept = if last {
         ""
     } else {
-        " The Sync server keeps them, and signing in again brings them back."
+        " The Sync server keeps them, and signing in again with the Recovery key brings them \
+         back."
     };
     format!(
         "{} leave this Machine.{kept}{projects_note}",

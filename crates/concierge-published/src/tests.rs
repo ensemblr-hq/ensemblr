@@ -2,7 +2,7 @@ use concierge_sync::wire::{
     PublishedCopy, PublishedEntry, PublishedEntryKind as Kind, PublishedFile, PublishedQuestion,
 };
 
-use super::{CopyPage, Preview, copy_page};
+use super::{CopyPage, Preview, body, reader_document};
 
 fn entry(at: u64, kind: Kind) -> PublishedEntry {
     PublishedEntry {
@@ -53,9 +53,11 @@ fn copy(entries: Vec<PublishedEntry>) -> PublishedCopy {
         files: vec![],
     }
 }
+fn held() -> concierge_event::BlobHash {
+    concierge_event::BlobHash::of(b"sealed")
+}
 fn page(copy: &PublishedCopy, previews: &[Preview]) -> String {
-    copy_page(&CopyPage {
-        id: "test",
+    body(&CopyPage {
         published: 1_792_672_300_000,
         copy,
         previews,
@@ -87,7 +89,7 @@ fn document_and_visitor_content_is_escaped_in_every_context() {
     document.files.push(PublishedFile {
         path: "<path>.txt".into(),
         size: 2,
-        blob: None,
+        blob: Some(held()),
     });
     let html = page(&document, &[Preview::Text("<lines>".into())]);
     for escaped in [
@@ -337,9 +339,8 @@ fn a_missing_blob_is_listed_without_a_broken_link() {
         blob: Some(concierge_event::BlobHash::of(b"missing")),
     });
     let html = page(&doc, &[Preview::Missing]);
-    assert!(html.contains("Not on the server, so it can't be shown or downloaded."));
-    assert!(!html.contains("/p/test/files/0\""));
-    assert!(!html.contains("?download"));
+    assert!(html.contains("The copy doesn't include this file."));
+    assert!(!html.contains("data-file"));
 }
 
 #[test]
@@ -386,7 +387,7 @@ fn repeated_outputs_keep_first_touch_order_and_any_created_mark() {
         doc.files.push(PublishedFile {
             path: path.into(),
             size: 1,
-            blob: None,
+            blob: Some(held()),
         });
     }
     let html = page(&doc, &[Preview::Other, Preview::Other]);
@@ -394,6 +395,7 @@ fn repeated_outputs_keep_first_touch_order_and_any_created_mark() {
     assert!(html.find("second.txt</strong>").unwrap() < html.find("first.txt</strong>").unwrap());
     assert!(html.contains("second.txt</strong></a><small>TXT · 1 B · created"));
     assert!(html.contains("first.txt</strong></a><small>TXT · 1 B</small>"));
+    assert!(html.contains("<a data-file=1 data-download><strong>second.txt"));
 }
 
 #[test]
@@ -441,7 +443,7 @@ fn outputs_collect_once_at_turn_end_and_show_every_preview() {
         doc.files.push(PublishedFile {
             path: path.into(),
             size,
-            blob: None,
+            blob: Some(held()),
         });
     }
     let html = page(
@@ -456,11 +458,18 @@ fn outputs_collect_once_at_turn_end_and_show_every_preview() {
     assert!(html.find("Answer").unwrap() < html.find("<section class=outputs>").unwrap());
     assert_eq!(html.matches("<article class=file>").count(), 4);
     assert_eq!(html.matches("a.png</strong>").count(), 1);
-    assert!(html.contains("<img src=\"/p/test/files/0\""));
-    assert!(html.contains("<summary>First lines</summary><pre>first lines</pre>"));
+    assert!(html.contains("<a data-file=0><img data-file=0 alt=\"a.png\"></a>"));
+    assert!(html.contains("<a data-file=1><strong>b.txt</strong></a>"));
+    assert!(html.contains("<pre class=lines>first lines</pre>"));
     assert!(html.contains("PDF · 12 KB"));
-    assert!(html.contains("Not on the server, so it can't be shown or downloaded."));
-    assert_eq!(html.matches("?download").count(), 3);
+    assert!(html.contains("<a data-file=2 data-download><strong>c.pdf"));
+    assert!(html.contains("The copy doesn't include this file."));
+    assert!(!html.contains("data-file=3"));
+    assert_eq!(html.matches("data-download>Download").count(), 3);
+    assert!(
+        !html.contains("src="),
+        "the reader page loads every file itself"
+    );
 }
 
 #[test]
@@ -468,4 +477,73 @@ fn working_copy_says_its_snapshot_was_in_progress() {
     let mut doc = copy(vec![]);
     doc.working = true;
     assert!(page(&doc, &[]).contains("Claude was still working when this copy was published."));
+}
+
+#[test]
+fn the_reader_document_names_the_title_and_the_files_that_have_bytes() {
+    let mut doc = copy(vec![user(0, "hi")]);
+    doc.title = Some("Trip <plan>".into());
+    for (path, blob) in [
+        ("pics/a.PNG", Some(held())),
+        ("notes.md", Some(held())),
+        ("huge.bin", None),
+        ("gone.svg", Some(held())),
+    ] {
+        doc.files.push(PublishedFile {
+            path: path.into(),
+            size: 3,
+            blob,
+        });
+    }
+    let previews = [
+        Preview::Picture,
+        Preview::Text("x".into()),
+        Preview::Missing,
+        Preview::Missing,
+    ];
+
+    let document: serde_json::Value = serde_json::from_str(&reader_document(&CopyPage {
+        published: 0,
+        copy: &doc,
+        previews: &previews,
+    }))
+    .unwrap();
+
+    assert_eq!(document["version"], 1);
+    assert_eq!(document["title"], "Trip <plan>");
+    assert!(
+        document["body"]
+            .as_str()
+            .unwrap()
+            .starts_with("<header><h1>Trip &lt;plan&gt;</h1>")
+    );
+    assert_eq!(
+        document["files"],
+        serde_json::json!([
+            { "number": 0, "name": "a.PNG", "type": "image/png", "size": 3 },
+            { "number": 1, "name": "notes.md", "type": "text/plain", "size": 3 },
+        ])
+    );
+}
+
+#[test]
+fn a_file_is_typed_by_its_extension_and_previewed_from_its_bytes() {
+    use super::{media_type, preview};
+
+    assert_eq!(media_type("a/b.JPG"), "image/jpeg");
+    assert_eq!(media_type("logo.svg"), "image/svg+xml");
+    assert_eq!(media_type("plan.md"), "text/plain");
+    assert_eq!(media_type("report.pdf"), "application/octet-stream");
+    assert_eq!(media_type("dir.png/readme"), "application/octet-stream");
+    assert_eq!(preview("a.svg", b"<svg/>"), Preview::Picture);
+    assert_eq!(preview("a.pdf", b"%PDF"), Preview::Other);
+    assert_eq!(
+        preview("a.txt", b"1\n2\n3\n4\n5\n6\n7\n"),
+        Preview::Text("1\n2\n3\n4\n5\n6".into())
+    );
+    assert_eq!(preview("a.txt", &[0xff, 0xfe]), Preview::Other);
+    // A character cut by the preview's limit still previews.
+    let mut long = vec![b'a'; 4095];
+    long.extend("é".as_bytes());
+    assert!(matches!(preview("a.txt", &long), Preview::Text(_)));
 }

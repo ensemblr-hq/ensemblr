@@ -415,6 +415,7 @@ fn task_blob_requires_membership_and_a_matching_file_event() {
                         content: FileContent::Stored(BlobRef {
                             hash,
                             size: bytes.len() as u64,
+                            seal: None,
                         }),
                     }],
                 }),
@@ -488,6 +489,7 @@ fn a_removed_collaborators_files_stay_readable_to_the_task_and_they_lose_the_tas
                     content: FileContent::Stored(BlobRef {
                         hash,
                         size: bytes.len() as u64,
+                        seal: None,
                     }),
                 }],
             }),
@@ -557,6 +559,7 @@ fn scratch_file(
             content: FileContent::Stored(BlobRef {
                 hash,
                 size: bytes.len() as u64,
+                seal: None,
             }),
         }],
     });

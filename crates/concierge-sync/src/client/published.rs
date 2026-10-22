@@ -5,27 +5,29 @@ use concierge_core::TaskId;
 
 use super::{EVENTS_LIMIT, Method, SyncClient, SyncError, encode};
 use crate::wire::{
-    MachineToken, PUBLISHED_PATH, PublishedCopies, PublishedCopy, PublishedCopyInfo,
+    MachineToken, PUBLISHED_PATH, PublishedCopies, PublishedCopyInfo, PublishedUpload,
     published_copy_path, published_list_path, task_path,
 };
 
 impl SyncClient {
     /// Publishes `copy`, whose files the server already holds as blobs.
-    /// Each call makes a new copy at a new address.
+    /// Each copy has its own id, so its own address.
     ///
     /// # Errors
     ///
     /// A [`SyncError`], after [`EVENTS_TIMEOUT`](super::EVENTS_TIMEOUT) at
-    /// most: a copy is megabytes of JSON. A refusal's
+    /// most: a copy is megabytes of base64. A refusal's
     /// [`kind`](SyncError::kind) says why:
     /// [`NotAllowed`](crate::wire::ErrorKind::NotAllowed) when the server
-    /// turns publishing off or the Task was removed from it, and
+    /// turns publishing off or the Task was removed from it,
+    /// [`InvalidRequest`](crate::wire::ErrorKind::InvalidRequest) when the
+    /// id is taken or malformed or a file's blob isn't held, and
     /// [`AccountFull`](crate::wire::ErrorKind::AccountFull) when the copy
     /// would take the Account over its limit.
     pub async fn publish(
         &self,
         token: &MachineToken,
-        copy: &PublishedCopy,
+        copy: &PublishedUpload,
     ) -> Result<PublishedCopyInfo, SyncError> {
         self.json_within(
             EVENTS_LIMIT,

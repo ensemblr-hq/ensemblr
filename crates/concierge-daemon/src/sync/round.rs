@@ -16,7 +16,7 @@ use concierge_sync::wire::{
 use super::envelope::Keyring;
 use super::hub::Lane;
 use super::inbound::{self, Keys};
-use super::{ServerSession, account_key, apply, files, removal};
+use super::{ServerSession, account_key, apply, files, fingerprints, removal};
 use crate::account::{Account, LOCKED, explain};
 use crate::registry::Registry;
 use crate::store::StoreFailure;
@@ -268,8 +268,16 @@ async fn open_and_take_in(
     let (registry, account) = (round.registry, round.account);
     let store = &registry.shared.store;
     let keys = Arc::clone(&round.keys);
+    let senders = fingerprints::sender_keys(
+        &registry.shared,
+        &round.client,
+        &round.token,
+        account,
+        &shared,
+    )
+    .await;
     let opened = store
-        .read(move |reader| inbound::open_page(reader, account, &keys, own, shared))
+        .read(move |reader| inbound::open_page(reader, account, &keys, senders, own, shared))
         .await
         .map_err(local_failure)?
         .map_err(bad_event)?;

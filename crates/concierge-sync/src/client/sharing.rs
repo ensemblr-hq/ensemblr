@@ -1,11 +1,30 @@
 //! Tasks shared between Accounts (ADR 0086).
 
-use concierge_core::{EmailAddress, TaskId};
+use concierge_core::{AccountId, EmailAddress, TaskId};
 
 use super::{Method, SyncClient, SyncError, encode};
-use crate::wire::{AccountInfo, FIND_ACCOUNT_PATH, FindAccount, MachineToken, Typing, typing_path};
+use crate::wire::{
+    AccountInfo, FIND_ACCOUNT_PATH, FindAccount, MachineToken, Typing, account_key_path,
+    typing_path,
+};
 
 impl SyncClient {
+    /// The Account on this server with the id `account`, with its public
+    /// key.
+    ///
+    /// # Errors
+    ///
+    /// A [`SyncError`]; [`NotFound`](crate::wire::ErrorKind::NotFound) when
+    /// no Account has that id.
+    pub async fn account_by_id(
+        &self,
+        token: &MachineToken,
+        account: AccountId,
+    ) -> Result<AccountInfo, SyncError> {
+        self.json(Method::Get, &account_key_path(account), Some(token), None)
+            .await
+    }
+
     /// The Account on this server with the email address `email`.
     ///
     /// # Errors

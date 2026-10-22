@@ -474,6 +474,29 @@ const MIGRATIONS: &[&str] = &[
         UNIQUE (account, machine, sequence)
     ) STRICT;
     ",
+    // 18: encrypted blobs (ADR 0098). `name` is the hash of the encrypted
+    // bytes the server keeps and `key` the blob's own key, both NULL for a
+    // file an event names without them, which is left out. `project_blobs`
+    // keeps every version of a Project's files the log stored, so a merge
+    // finds the blob of the version it starts from. All of it rebuilds from
+    // the log.
+    r"
+    ALTER TABLE scratch_files ADD COLUMN name BLOB;
+    ALTER TABLE scratch_files ADD COLUMN key BLOB;
+    ALTER TABLE session_parts ADD COLUMN name BLOB;
+    ALTER TABLE session_parts ADD COLUMN key BLOB;
+    ALTER TABLE project_files ADD COLUMN name BLOB;
+    ALTER TABLE project_files ADD COLUMN key BLOB;
+
+    CREATE TABLE project_blobs (
+        project BLOB NOT NULL,
+        hash BLOB NOT NULL,
+        size INTEGER NOT NULL,
+        name BLOB NOT NULL,
+        key BLOB NOT NULL,
+        PRIMARY KEY (project, hash)
+    ) STRICT, WITHOUT ROWID;
+    ",
 ];
 
 /// The schema version this build writes.

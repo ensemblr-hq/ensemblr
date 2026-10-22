@@ -18,7 +18,7 @@ use concierge_store::KnownHash;
 use super::scan::{Found, Key, Places};
 use super::{SENT_HERE, State, base_key};
 use crate::registry::Shared;
-use crate::sync::files::blobs::{self, Outgoing, Sent};
+use crate::sync::files::blobs::{self, Outgoing, Sealed};
 use crate::sync::files::disk::{self, Stamp};
 use crate::sync::files::error::FilesError;
 use crate::sync::files::merge::{self, Here, Log, Merged, Step, Versions, Winner};
@@ -173,6 +173,25 @@ impl<'a> Pass<'a> {
         self.shared.files.file_limit(self.server).await
     }
 
+    /// Sends `outgoing` encrypted, and says what the log records of it, or
+    /// `None` when it is left for the next pass.
+    async fn send_file(&self, outgoing: Outgoing) -> Result<Option<FileContent>, FilesError> {
+        let (hash, size) = (outgoing.hash, outgoing.size);
+        let limit = self.limit().await;
+        let data = self.shared.layout.data();
+        Ok(
+            match blobs::send_sealed_one(self.server, limit, data, outgoing).await? {
+                Sealed::Stored(seal) => Some(FileContent::Stored(BlobRef {
+                    hash,
+                    size,
+                    seal: Some(seal),
+                })),
+                Sealed::TooLarge => Some(FileContent::TooLarge { size }),
+                Sealed::Left => None,
+            },
+        )
+    }
+
     /// Whether the file at `key` is still as the pass found it, or is still
     /// not there when it wasn't. A file that isn't is left for the next
     /// pass.
@@ -268,16 +287,8 @@ impl<'a> Pass<'a> {
             size: found.stamp.size,
             path: self.places.path(key),
         };
-        let limit = self.limit().await;
-        let content = match blobs::send_one(self.server, limit, outgoing).await? {
-            Sent::Stored => FileContent::Stored(BlobRef {
-                hash: here.hash,
-                size: found.stamp.size,
-            }),
-            Sent::TooLarge => FileContent::TooLarge {
-                size: found.stamp.size,
-            },
-            Sent::Left => return Ok(()),
+        let Some(content) = self.send_file(outgoing).await? else {
+            return Ok(());
         };
         self.record(key, content, versions.base);
         self.agree(key, Some(here.hash), true);
@@ -299,7 +310,9 @@ impl<'a> Pass<'a> {
             }));
     }
 
-    /// Downloads the blob `hash` to a file that goes when the pass does.
+    /// Downloads the version of a file that held `hash`, decrypted, to a
+    /// file that goes when the pass does. The blob and its key are those of
+    /// the Project's event that stored that version.
     async fn stage(&mut self, hash: &BlobHash) -> Result<PathBuf, FilesError> {
         let directory = if let Some(directory) = &self.staging {
             directory.clone()
@@ -311,7 +324,18 @@ impl<'a> Pass<'a> {
         };
         let path = disk::temporary_in(&directory);
         self.staged.0.push(path.clone());
-        blobs::fetch(self.server, hash, &path).await?;
+        let (project, wanted) = (self.project, *hash);
+        let blob = self
+            .shared
+            .store
+            .read(move |reader| reader.project_blob(project, &wanted))
+            .await?
+            .ok_or_else(|| {
+                FilesError::Unreadable(format!(
+                    "no event of the Project gives the key to the version {hash} of a file"
+                ))
+            })?;
+        blobs::fetch_sealed(self.server, &blob, None, &path).await?;
         Ok(path)
     }
 
@@ -394,14 +418,8 @@ impl<'a> Pass<'a> {
             size: stamp.size,
             path: path.to_owned(),
         };
-        let limit = self.limit().await;
-        let content = match blobs::send_one(self.server, limit, outgoing).await? {
-            Sent::Stored => FileContent::Stored(BlobRef {
-                hash,
-                size: stamp.size,
-            }),
-            Sent::TooLarge => FileContent::TooLarge { size: stamp.size },
-            Sent::Left => return Ok(()),
+        let Some(content) = self.send_file(outgoing).await? else {
+            return Ok(());
         };
         // Made from the log's version, which it supersedes.
         self.record(key, content, Some(logged));
@@ -464,16 +482,8 @@ impl<'a> Pass<'a> {
                     size: found.stamp.size,
                     path: path.clone(),
                 };
-                let limit = self.limit().await;
-                let content = match blobs::send_one(self.server, limit, outgoing).await? {
-                    Sent::Stored => FileContent::Stored(BlobRef {
-                        hash: here.hash,
-                        size: found.stamp.size,
-                    }),
-                    Sent::TooLarge => FileContent::TooLarge {
-                        size: found.stamp.size,
-                    },
-                    Sent::Left => return Ok(()),
+                let Some(content) = self.send_file(outgoing).await? else {
+                    return Ok(());
                 };
                 // Made from the log's version, which it supersedes.
                 self.record(key, content, Some(logged));

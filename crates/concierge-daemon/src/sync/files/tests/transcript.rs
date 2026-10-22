@@ -242,7 +242,8 @@ async fn the_part_a_machine_appended_while_another_did_the_same_is_dropped_and_t
 #[tokio::test(flavor = "multi_thread")]
 async fn a_transcript_larger_than_the_servers_limit_goes_up_in_parts_cut_at_line_breaks() {
     // The server keeps no file larger than 16 bytes: two lines of eight.
-    let server = Server::start_limited(Some(16)).await;
+    // 16 bytes of transcript in a blob, and the 16 encryption adds.
+    let server = Server::start_limited(Some(32)).await;
     let (laptop, studio) = (
         Machine::start(&server, "Laptop").await,
         Machine::start(&server, "Studio").await,

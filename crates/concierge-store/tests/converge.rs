@@ -267,6 +267,7 @@ fn blob(rng: &mut Rng) -> BlobRef {
     BlobRef {
         hash: BlobHash::of(bytes.as_bytes()),
         size: u64::try_from(bytes.len()).unwrap(),
+        seal: None,
     }
 }
 

@@ -9,40 +9,43 @@
 //! from a daemon that doesn't know them yet; Account signed out after
 //! another Machine signed this one out, with a server that refused the
 //! address, with a code on its way, signed in to two Machines, and when the server
-//! couldn't be told this Machine signs out; Accounts with two Accounts and
-//! the Default Account, at full width and at the Main window's least width,
-//! and asking before this Machine, the last of an Account's, signs out of it.
+//! couldn't be told this Machine signs out; Accounts with two Accounts, each
+//! with its key's fingerprint, and the Default Account, at full width and at
+//! the Main window's least width, and asking before this Machine, the last
+//! of an Account's, signs out of it; the code step of an Account that exists
+//! with its Recovery key typed; a new Account's Recovery key shown once, at
+//! full width and at the least width, and a new Recovery key that replaced
+//! the old one with its box ticked; and an Account this Machine has no key
+//! for after a wrong Recovery key at sign-in, with the refusal of another,
+//! at full width and at the least width.
+
+mod account;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use concierge_client::{
-    AccountEntry, AccountMachine, AccountsStatus, AuthMethod, ClaudeAccount, ClaudeCheck,
-    ClaudeStatus, ClientError, Diagnostics, Failure, FailureKind, GrantAvailability, GrantStatus,
-    LogSink, ModelOption, NetworkSettings, NewTaskDefaults, PendingSignIn, ServerException,
-    StorageKind, StorageUsage, Support, SyncStatus, TaskInfo, TaskListEvent, TaskStatus,
+    AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, ClientError, Diagnostics, Failure,
+    FailureKind, GrantAvailability, GrantStatus, LogSink, ModelOption, NetworkSettings,
+    NewTaskDefaults, ServerException, StorageKind, StorageUsage, Support,
 };
-use concierge_core::{
-    AccessLevel, AccountChoice, AccountId, ApprovalMode, Grant, MachineId, ThinkingLevel,
-};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
 use gpui::{AppContext as _, Entity, px, size};
 use gpui_component::{Theme, ThemeMode};
 
 use super::{connectors, headless_app, storage, task_id};
-use crate::model::account::Action;
 use crate::model::defaults::{DefaultsChange, confirmation};
 use crate::model::network::HostList;
 use crate::model::selection::SettingsSection;
 use crate::model::status::{Hotkey, Tray, Trigger};
-use crate::state::account::AccountModel;
-use crate::state::app::{AppState, ListFeed};
+use crate::state::app::AppState;
 use crate::state::connectors::ConnectorsModel;
 use crate::state::shortcuts;
 use crate::state::storage::StorageModel;
 use crate::ui::main_window::{MainWindow, key_binding};
 use crate::ui::parts::now_ms;
-use crate::ui::placement::open_sign_out;
 use crate::ui::settings::{SettingsView, ask_cleanup, confirm_change};
+use account::{open_signing_out, show_account};
 
 /// What the window shows.
 #[derive(Clone, Copy)]
@@ -77,6 +80,20 @@ enum Scene {
     /// The same, asking before this Machine signs out of the Account it is
     /// the last Machine of.
     AccountSigningOut,
+    /// The code step of an Account that exists, with its Recovery key
+    /// typed.
+    AccountSignInWithKey,
+    /// A new Account's Recovery key, shown once.
+    AccountRecoveryKey,
+    /// The same at the Main window's least width.
+    AccountRecoveryKeyNarrow,
+    /// A new Recovery key that replaced the old one, its box ticked.
+    AccountNewRecoveryKey,
+    /// Two Accounts, the work one without its key after a wrong Recovery
+    /// key at sign-in, and another refused on its card.
+    AccountLocked,
+    /// The same at the Main window's least width.
+    AccountLockedNarrow,
     /// Connectors, with a program's tools showing.
     Connectors,
     /// Connectors from a Task's notice about one that didn't start.
@@ -118,7 +135,13 @@ impl Scene {
             | Self::AccountSigningOut
             | Self::AccountSignOutFailed
             | Self::AccountSigningIn
-            | Self::AccountWaiting => SettingsSection::Account,
+            | Self::AccountWaiting
+            | Self::AccountSignInWithKey
+            | Self::AccountRecoveryKey
+            | Self::AccountRecoveryKeyNarrow
+            | Self::AccountNewRecoveryKey
+            | Self::AccountLocked
+            | Self::AccountLockedNarrow => SettingsSection::Account,
             Self::Connectors | Self::ConnectorsPointed | Self::ConnectorsUnsupported => {
                 SettingsSection::Connectors
             }
@@ -139,7 +162,9 @@ impl Scene {
     /// scene, else a usual one.
     const fn width(self) -> f32 {
         match self {
-            Self::AccountsNarrow => 760.,
+            Self::AccountsNarrow | Self::AccountRecoveryKeyNarrow | Self::AccountLockedNarrow => {
+                760.
+            }
             _ => 1280.,
         }
     }
@@ -154,10 +179,15 @@ impl Scene {
             Self::Account | Self::AccountRefused => 560.,
             Self::AccountCodeSent | Self::AccountSigningIn => 520.,
             Self::AccountWaiting | Self::General => 400.,
-            Self::AccountSignedIn => 640.,
-            Self::AccountSignOutFailed => 700.,
-            Self::AccountsSeveral | Self::AccountSigningOut => 900.,
-            Self::AccountsNarrow => 1000.,
+            Self::AccountSignedIn => 800.,
+            Self::AccountSignOutFailed => 880.,
+            Self::AccountsSeveral | Self::AccountSigningOut => 1160.,
+            Self::AccountsNarrow => 1480.,
+            Self::AccountSignInWithKey => 600.,
+            Self::AccountRecoveryKey | Self::AccountNewRecoveryKey => 820.,
+            Self::AccountRecoveryKeyNarrow => 1080.,
+            Self::AccountLocked => 1260.,
+            Self::AccountLockedNarrow => 1640.,
             Self::Network => 1560.,
             Self::NetworkReadOnly => 1240.,
             Self::NetworkInvalid | Self::StorageEmpty => 760.,
@@ -361,127 +391,6 @@ fn diagnostics() -> Diagnostics {
     }
 }
 
-fn machine_id(n: u8) -> MachineId {
-    format!("0190f0e2-6c1e-7b1a-9f00-00000000000{n}")
-        .parse()
-        .unwrap()
-}
-
-/// What the daemon would have said about the Account for `scene`.
-fn account_id() -> AccountId {
-    "0190f0e2-6c1e-7b1a-9f00-0000000000a1".parse().unwrap()
-}
-
-fn account(scene: Scene) -> AccountsStatus {
-    let server = "https://sync.example.com".to_owned();
-    let email = "ada@example.com".to_owned();
-    let now = i64::try_from(now_ms()).unwrap_or(i64::MAX);
-    let hour = i64::try_from(HOUR).unwrap_or(i64::MAX);
-    match scene {
-        Scene::AccountCodeSent | Scene::AccountSigningIn => AccountsStatus {
-            signing_in: Some(PendingSignIn {
-                server,
-                email,
-                new_account: true,
-                expires_at: now + 10 * 60 * 1000,
-            }),
-            ..AccountsStatus::default()
-        },
-        Scene::AccountSignedIn | Scene::AccountSignOutFailed => AccountsStatus {
-            accounts: vec![AccountEntry {
-                account: account_id(),
-                server,
-                email,
-                machines: vec![
-                    AccountMachine {
-                        id: machine_id(1),
-                        name: "ada-laptop".to_owned(),
-                        this: true,
-                        signed_in: now - 48 * hour,
-                        last_seen: now,
-                    },
-                    AccountMachine {
-                        id: machine_id(2),
-                        name: "ada-desktop".to_owned(),
-                        this: false,
-                        signed_in: now - 72 * hour,
-                        last_seen: now - 3 * hour,
-                    },
-                ],
-                problem: Some(
-                    "sync.example.com didn't answer. The Machines below are from the last time it \
-                 did."
-                        .to_owned(),
-                ),
-                sync: None,
-            }],
-            ..AccountsStatus::default()
-        },
-        Scene::AccountsSeveral | Scene::AccountsNarrow | Scene::AccountSigningOut => {
-            AccountsStatus {
-                accounts: several_accounts(now, hour),
-                ..AccountsStatus::default()
-            }
-        }
-        _ => AccountsStatus {
-            notice: matches!(scene, Scene::Account)
-                .then(|| "ada-desktop signed this Machine out of its Account.".to_owned()),
-            ..AccountsStatus::default()
-        },
-    }
-}
-
-/// A personal Account that syncs, with two Machines, and a work Account
-/// whose only Machine is this one.
-fn several_accounts(now: i64, hour: i64) -> Vec<AccountEntry> {
-    let laptop = |signed_in: i64| AccountMachine {
-        id: machine_id(1),
-        name: "ada-laptop".to_owned(),
-        this: true,
-        signed_in,
-        last_seen: now,
-    };
-    vec![
-        AccountEntry {
-            account: account_id(),
-            server: "https://sync.home.example".to_owned(),
-            email: "ada@home.example".to_owned(),
-            machines: vec![
-                laptop(now - 48 * hour),
-                AccountMachine {
-                    id: machine_id(2),
-                    name: "ada-desktop".to_owned(),
-                    this: false,
-                    signed_in: now - 72 * hour,
-                    last_seen: now - 3 * hour,
-                },
-            ],
-            problem: None,
-            sync: Some(SyncStatus {
-                last_synced: Some(now - 2 * 60 * 1000),
-                problem: None,
-                unsent: 3,
-            }),
-        },
-        AccountEntry {
-            account: work_account_id(),
-            server: "https://sync.lovelace-labs.example".to_owned(),
-            email: "ada.lovelace@lovelace-labs.example".to_owned(),
-            machines: vec![laptop(now - hour)],
-            problem: None,
-            sync: Some(SyncStatus {
-                last_synced: Some(now - 30 * 1000),
-                problem: None,
-                unsent: 0,
-            }),
-        },
-    ]
-}
-
-fn work_account_id() -> AccountId {
-    "0190f0e2-6c1e-7b1a-9f00-0000000000a2".parse().unwrap()
-}
-
 /// Opens the dialog `scene` asks a question in, if it does.
 fn open_dialogs(
     scene: Scene,
@@ -509,76 +418,6 @@ fn open_dialogs(
         })
         .unwrap();
     }
-}
-
-/// Puts two Tasks and a Project in the work Account and asks before this
-/// Machine, its last, signs out of it.
-fn open_signing_out(
-    cx: &mut gpui::HeadlessAppContext,
-    app: &Entity<AppState>,
-    settings: &Entity<SettingsView>,
-    window: gpui::AnyWindowHandle,
-) {
-    let model = cx.update(|cx| settings.read(cx).account_model().cloned().unwrap());
-    let entry = several_accounts(
-        i64::try_from(now_ms()).unwrap_or(i64::MAX),
-        i64::try_from(HOUR).unwrap_or(i64::MAX),
-    )
-    .remove(1);
-    let work = AccountChoice::Account(work_account_id());
-    cx.update(|cx| {
-        app.update(cx, |app, cx| {
-            for (n, title) in [(7, "Quarterly report"), (8, "Hiring plan")] {
-                let task = TaskInfo {
-                    account: work,
-                    ..super::task(n, title, TaskStatus::Idle, now_ms())
-                };
-                app.receive(ListFeed::Event(TaskListEvent::Changed(task)), cx);
-            }
-            let mut projects = super::projects();
-            if let Some(project) = projects.first_mut() {
-                project.account = work;
-            }
-            app.projects_loaded(projects, cx);
-        });
-    });
-    let opened = app.clone();
-    cx.update_window(window, |_, window, cx| {
-        open_sign_out(opened, model, &entry, window, cx);
-    })
-    .unwrap();
-}
-
-/// Gives the Account model what the daemon would have said for `scene`.
-fn show_account(scene: Scene, model: &Entity<AccountModel>, cx: &mut gpui::App) {
-    if matches!(scene, Scene::AccountWaiting) {
-        return;
-    }
-    model.update(cx, |model, cx| {
-        model.loaded(account(scene), cx);
-        if matches!(scene, Scene::AccountSigningIn) {
-            model.set_code("428913".to_owned(), cx);
-            model.sending(Action::SignIn, cx);
-        }
-        if matches!(scene, Scene::AccountSignOutFailed) {
-            model.failed(
-                Action::SignOutThisMachine(account_id()),
-                "sync.example.com didn't answer, so it wasn't told this Machine signs out.",
-                Some(FailureKind::SyncServer),
-                cx,
-            );
-        }
-        if matches!(scene, Scene::AccountRefused) {
-            model.set_server("https://sync.example.com".to_owned(), cx);
-            model.set_email("ada@example.org".to_owned(), cx);
-            model.failed(
-                Action::SendCode,
-                "sync.example.com doesn't accept sign-ups from example.org.",
-                None,
-                cx,
-            );
-        }
-    });
 }
 
 /// Gives the Storage model what the daemon would have said for `scene`.
@@ -747,6 +586,27 @@ fn render_settings() {
             "settings-screen-account-signing-in",
         ),
         (Scene::AccountWaiting, "settings-screen-account-waiting"),
+        (
+            Scene::AccountSignInWithKey,
+            "settings-screen-account-sign-in-with-key",
+        ),
+        (
+            Scene::AccountRecoveryKey,
+            "settings-screen-account-recovery-key",
+        ),
+        (
+            Scene::AccountRecoveryKeyNarrow,
+            "settings-screen-account-recovery-key-narrow",
+        ),
+        (
+            Scene::AccountNewRecoveryKey,
+            "settings-screen-account-new-recovery-key",
+        ),
+        (Scene::AccountLocked, "settings-screen-account-locked"),
+        (
+            Scene::AccountLockedNarrow,
+            "settings-screen-account-locked-narrow",
+        ),
         (
             Scene::AccountSignOutFailed,
             "settings-screen-account-sign-out-failed",

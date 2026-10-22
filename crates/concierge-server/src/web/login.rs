@@ -1,6 +1,9 @@
 //! The sign-in in front of a Published copy that only this server's
 //! Accounts may open (ADR 0095): the emailed code, traded for a session.
+//! Both forms post to the copy's own address, `POST /p/{id}`, so the key
+//! after its `#` stays in the browser (ADR 0098).
 
+use std::net::IpAddr;
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -40,14 +43,12 @@ async fn needs_sign_in(state: &AppState, id: &str) -> Result<bool, ApiError> {
         return Ok(false);
     }
     let lookup = id.to_owned();
-    Ok(state
-        .store(move |store| store.copy_by_id(&lookup))
-        .await?
-        .is_some())
+    state.store(move |store| store.copy_exists(&lookup)).await
 }
 
-/// `POST /p/{id}/code`: mails a code, if the address has an Account.
-pub(super) async fn request_code(
+/// `POST /p/{id}`: the code form when it holds a code, else the address
+/// form.
+pub(super) async fn form(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
     Path(id): Path<String>,
@@ -56,16 +57,25 @@ pub(super) async fn request_code(
     if !needs_sign_in(&state, &id).await? {
         return Ok(not_found());
     }
-    let typed = field(&form, "email");
+    if form_urlencoded::parse(&form).any(|(key, _)| key == "code") {
+        sign_in(&state, ip, &id, &form).await
+    } else {
+        request_code(&state, ip, &form).await
+    }
+}
+
+/// Mails a code, if the address has an Account.
+async fn request_code(state: &AppState, ip: IpAddr, form: &Bytes) -> Result<Response, WebError> {
+    let typed = field(form, "email");
     let Ok(email) = EmailAddress::parse(&typed) else {
         let notice = "That doesn't look like an email address.";
-        return Ok(html(StatusCode::OK, &sign_in_page(&id, Some(notice))));
+        return Ok(html(StatusCode::OK, &sign_in_page(Some(notice))));
     };
-    match send_code(&state, ip, &email, true).await {
-        Ok(_) => Ok(html(StatusCode::OK, &code_page(&id, email.as_str(), None))),
+    match send_code(state, ip, &email, true).await {
+        Ok(_) => Ok(html(StatusCode::OK, &code_page(email.as_str(), None))),
         Err(error) => {
             let notice = notice_for(&error);
-            Ok(html(StatusCode::OK, &sign_in_page(&id, Some(&notice))))
+            Ok(html(StatusCode::OK, &sign_in_page(Some(&notice))))
         }
     }
 }
@@ -84,21 +94,18 @@ fn notice_for(error: &ApiError) -> String {
     }
 }
 
-/// `POST /p/{id}/sign-in`: trades the code for a session, as a Machine's
-/// sign-in checks it, and sends the visitor on to the copy.
-pub(super) async fn sign_in(
-    State(state): State<AppState>,
-    ClientIp(ip): ClientIp,
-    Path(id): Path<String>,
-    form: Bytes,
+/// Trades the code for a session, as a Machine's sign-in checks it, and
+/// sends the visitor on to the copy.
+async fn sign_in(
+    state: &AppState,
+    ip: IpAddr,
+    id: &str,
+    form: &Bytes,
 ) -> Result<Response, WebError> {
-    if !needs_sign_in(&state, &id).await? {
-        return Ok(not_found());
-    }
-    let typed = field(&form, "email");
+    let typed = field(form, "email");
     let Ok(email) = EmailAddress::parse(&typed) else {
         let notice = "That doesn't look like an email address.";
-        return Ok(html(StatusCode::OK, &sign_in_page(&id, Some(notice))));
+        return Ok(html(StatusCode::OK, &sign_in_page(Some(notice))));
     };
     let now = state.now();
     let ip = ip_key(ip);
@@ -113,14 +120,14 @@ pub(super) async fn sign_in(
         let notice = format!("Too many tries. Wait {wait} seconds and try again.");
         return Ok(html(
             StatusCode::OK,
-            &code_page(&id, email.as_str(), Some(&notice)),
+            &code_page(email.as_str(), Some(&notice)),
         ));
     }
-    let Ok(code) = SignInCode::parse(&field(&form, "code")) else {
+    let Ok(code) = SignInCode::parse(&field(form, "code")) else {
         let notice = "That isn't the code we sent.";
         return Ok(html(
             StatusCode::OK,
-            &code_page(&id, email.as_str(), Some(notice)),
+            &code_page(email.as_str(), Some(notice)),
         ));
     };
     let hash = code_hash(&state.0.code_key, &email, &code);
@@ -132,19 +139,16 @@ pub(super) async fn sign_in(
         .store(move |store| store.web_sign_in((&lookup, &hash), (&session, now, expires)))
         .await?;
     Ok(match outcome {
-        WebSignIn::SignedIn => signed_in(&state, &id, &token),
+        WebSignIn::SignedIn => signed_in(state, id, &token),
         WebSignIn::WrongCode => {
             let notice = "That isn't the code we sent.";
-            html(
-                StatusCode::OK,
-                &code_page(&id, email.as_str(), Some(notice)),
-            )
+            html(StatusCode::OK, &code_page(email.as_str(), Some(notice)))
         }
         WebSignIn::NoCode => {
             let notice = "That code has expired or was used up. Ask for a new one.";
-            html(StatusCode::OK, &sign_in_page(&id, Some(notice)))
+            html(StatusCode::OK, &sign_in_page(Some(notice)))
         }
-        WebSignIn::NoAccount => html(StatusCode::OK, &sign_in_page(&id, Some(ONLY_ACCOUNTS))),
+        WebSignIn::NoAccount => html(StatusCode::OK, &sign_in_page(Some(ONLY_ACCOUNTS))),
     })
 }
 

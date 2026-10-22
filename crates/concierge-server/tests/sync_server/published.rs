@@ -1,22 +1,55 @@
-//! Published copies: published, opened in a browser, listed and
-//! unpublished (ADR 0095).
+//! Published copies: published as ciphertext, served with the reader's
+//! shell, listed and unpublished (ADR 0095, 0098).
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "an unexpected answer should fail a test"
+)]
 
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use concierge_event::BlobHash;
 use concierge_server::{ByteSize, PublishedAudience};
-use concierge_sync::wire::{ErrorKind, PublishedEntryKind};
+use concierge_sync::wire::{ErrorKind, PublishedUploadFile};
+use sha2::{Digest as _, Sha256};
 
 use crate::copy_support::{
-    ADA, BOB, copy_of, file, on_disk, publish, push, scratch_stored, task, upload,
+    ADA, BOB, copy_of, file, new_id, on_disk, publish, push, scratch_stored, sealed_page, task,
+    upload,
 };
-use crate::support::{TestServer, machine};
+use crate::support::{TestServer, Web, machine};
 
-const NOTES: &[u8] = b"# Notes\nline two\n";
+const NOTES: &[u8] = b"sealed notes";
 const DATA: &[u8] = &[0, 159, 146, 150, 1, 2];
 
+/// Checks the headers every answer of encrypted bytes carries.
+fn assert_ciphertext(answer: &Web) {
+    assert_eq!(answer.status, 200);
+    assert_eq!(
+        answer.header("content-type"),
+        Some("application/octet-stream")
+    );
+    assert_eq!(answer.header("x-content-type-options"), Some("nosniff"));
+    assert_eq!(answer.header("cache-control"), Some("no-store"));
+    assert_eq!(answer.header("referrer-policy"), Some("no-referrer"));
+    assert_eq!(
+        answer.header("cross-origin-resource-policy"),
+        Some("same-origin")
+    );
+    assert_eq!(answer.header("content-disposition"), None);
+}
+
+/// The script the shell inlines.
+fn inlined_script(page: &str) -> &str {
+    let start = page.find("<script>").unwrap() + "<script>".len();
+    let end = page.find("</script>").unwrap();
+    &page[start..end]
+}
+
 #[test]
-fn a_published_copy_opens_with_no_cookie_and_its_files_download() {
+fn a_copy_opens_as_the_readers_shell_and_serves_its_ciphertext() {
     let server = TestServer::start();
     let ada = server.machine_token(ADA, machine(1));
     let notes = upload(&server, &ada, NOTES);
@@ -26,14 +59,14 @@ fn a_published_copy_opens_with_no_cookie_and_its_files_download() {
         "Plan my trip",
         vec![
             file("report/notes.md", NOTES, Some(notes)),
-            file("data.bin", DATA, Some(data)),
             file("huge.bin", DATA, None),
+            file("data.bin", DATA, Some(data)),
         ],
     );
 
     let info = publish(&server, &ada, &copy);
 
-    assert_eq!(info.id.len(), 43);
+    assert_eq!(info.id, copy.id);
     assert_eq!(
         info.url.as_deref(),
         Some(format!("https://sync.example.com/p/{}", info.id).as_str())
@@ -44,73 +77,40 @@ fn a_published_copy_opens_with_no_cookie_and_its_files_download() {
         page.header("content-type"),
         Some("text/html; charset=utf-8")
     );
-    assert!(page.header("content-security-policy").is_some());
     assert_eq!(page.header("x-content-type-options"), Some("nosniff"));
     assert_eq!(page.header("referrer-policy"), Some("no-referrer"));
     assert_eq!(page.header("cache-control"), Some("no-store"));
     assert_eq!(page.header("x-robots-tag"), Some("noindex, nofollow"));
-    assert!(page.text().contains("Plan my trip"), "{}", page.text());
+    let text = page.text();
+    let hash = STANDARD.encode(Sha256::digest(inlined_script(&text).as_bytes()));
+    assert_eq!(
+        page.header("content-security-policy"),
+        Some(
+            format!(
+                "default-src 'none'; script-src 'sha256-{hash}'; connect-src 'self'; \
+                 img-src 'self' blob:; style-src 'unsafe-inline'; base-uri 'none'; \
+                 form-action 'self'; frame-ancestors 'none'"
+            )
+            .as_str()
+        )
+    );
+    assert_eq!(text.matches("<script>").count(), 1);
+    assert!(!text.contains("<!--reader-script-->"));
+    assert!(!text.contains("Plan my trip"), "the server can't read it");
 
-    let text = server.web_get(&format!("/p/{}/files/0", info.id), None);
-    assert_eq!(text.status, 200);
-    assert_eq!(text.body, NOTES);
-    assert_eq!(
-        text.header("content-type"),
-        Some("text/plain; charset=utf-8")
-    );
-    assert_eq!(text.header("content-disposition"), None);
-    assert_eq!(text.header("x-content-type-options"), Some("nosniff"));
-    let saved = server.web_get(&format!("/p/{}/files/0?download", info.id), None);
-    assert_eq!(saved.body, NOTES);
-    assert_eq!(
-        saved.header("content-disposition"),
-        Some("attachment; filename*=UTF-8''notes.md")
-    );
-    let binary = server.web_get(&format!("/p/{}/files/1", info.id), None);
-    assert_eq!(binary.body, DATA);
-    assert_eq!(
-        binary.header("content-type"),
-        Some("application/octet-stream")
-    );
-    assert!(
-        binary
-            .header("content-disposition")
-            .unwrap()
-            .starts_with("attachment")
-    );
-    for missing in ["2", "9", "x"] {
+    let document = server.web_get(&format!("/p/{}/document", info.id), None);
+    assert_ciphertext(&document);
+    assert_eq!(document.body, sealed_page("Plan my trip"));
+    let first = server.web_get(&format!("/p/{}/files/0", info.id), None);
+    assert_ciphertext(&first);
+    assert_eq!(first.body, NOTES);
+    let third = server.web_get(&format!("/p/{}/files/2", info.id), None);
+    assert_eq!(third.body, DATA);
+    for missing in ["1", "3", "x"] {
         let answer = server.web_get(&format!("/p/{}/files/{missing}", info.id), None);
         assert_eq!(answer.status, 404, "file {missing}");
     }
-}
-
-#[test]
-fn an_svg_is_sandboxed_and_a_picture_is_inline() {
-    let server = TestServer::start();
-    let ada = server.machine_token(ADA, machine(1));
-    let svg = b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>";
-    let png = [137, 80, 78, 71];
-    let copy = copy_of(
-        task(1),
-        "Draw",
-        vec![
-            file("logo.svg", svg, Some(upload(&server, &ada, svg))),
-            file("dot.PNG", &png, Some(upload(&server, &ada, &png))),
-        ],
-    );
-    let info = publish(&server, &ada, &copy);
-
-    let drawn = server.web_get(&format!("/p/{}/files/0", info.id), None);
-    assert_eq!(drawn.header("content-type"), Some("image/svg+xml"));
-    assert!(
-        drawn
-            .header("content-security-policy")
-            .unwrap()
-            .starts_with("sandbox;")
-    );
-    let picture = server.web_get(&format!("/p/{}/files/1", info.id), None);
-    assert_eq!(picture.header("content-type"), Some("image/png"));
-    assert_eq!(picture.header("content-disposition"), None);
+    assert_eq!(server.web_get("/p/no-such-copy/document", None).status, 404);
 }
 
 #[test]
@@ -124,27 +124,22 @@ fn unpublishing_removes_the_page_and_files_unless_an_event_names_them() {
         &ada,
         vec![scratch_stored(&server, (1, 1), task(1), kept)],
     );
-    let copy = copy_of(
-        task(1),
-        "Hello",
+    let files = || {
         vec![
             file("notes.md", NOTES, Some(kept)),
             file("data.bin", DATA, Some(lonely)),
-        ],
-    );
-    let info = publish(&server, &ada, &copy);
-    let other = publish(&server, &ada, &copy);
+        ]
+    };
+    let info = publish(&server, &ada, &copy_of(task(1), "Hello", files()));
+    let other = publish(&server, &ada, &copy_of(task(1), "Hello", files()));
 
     server
         .run(server.client().unpublish(&ada, &info.id))
         .unwrap();
-    assert_eq!(server.web_get(&format!("/p/{}", info.id), None).status, 404);
-    assert_eq!(
-        server
-            .web_get(&format!("/p/{}/files/0", info.id), None)
-            .status,
-        404
-    );
+    for path in ["", "/document", "/files/0"] {
+        let answer = server.web_get(&format!("/p/{}{path}", info.id), None);
+        assert_eq!(answer.status, 404, "{path}");
+    }
     assert!(
         on_disk(&server, &kept) && on_disk(&server, &lonely),
         "the other copy names both"
@@ -170,17 +165,16 @@ fn copies_are_listed_newest_first_and_only_their_account_unpublishes_them() {
     let server = TestServer::start();
     let ada = server.machine_token(ADA, machine(1));
     let bob = server.machine_token(BOB, machine(2));
-    let copy = copy_of(task(1), "Hello", Vec::new());
-    let first = publish(&server, &ada, &copy);
+    let first = publish(&server, &ada, &copy_of(task(1), "Hello", Vec::new()));
     server.clock.advance(Duration::from_secs(60));
-    let second = publish(&server, &ada, &copy);
+    let second = publish(&server, &ada, &copy_of(task(1), "Hello", Vec::new()));
 
     let listed = server
         .run(server.client().published_copies(&ada, task(1)))
         .unwrap();
     let ids: Vec<_> = listed.copies.iter().map(|copy| copy.id.as_str()).collect();
     assert_eq!(ids, [second.id.as_str(), first.id.as_str()]);
-    assert_ne!(first.id, second.id);
+    assert!(listed.copies[0].published > listed.copies[1].published);
     let others = server
         .run(server.client().published_copies(&bob, task(1)))
         .unwrap();
@@ -196,18 +190,6 @@ fn copies_are_listed_newest_first_and_only_their_account_unpublishes_them() {
 }
 
 #[test]
-fn html_in_a_message_never_reaches_the_page_as_markup() {
-    let server = TestServer::start();
-    let ada = server.machine_token(ADA, machine(1));
-    let copy = copy_of(task(1), "<script>alert(1)</script>", Vec::new());
-    let info = publish(&server, &ada, &copy);
-
-    let page = server.web_get(&format!("/p/{}", info.id), None).text();
-
-    assert!(!page.contains("<script"), "{page}");
-}
-
-#[test]
 fn a_server_without_an_address_answers_the_id_alone() {
     let server = TestServer::start_with(|config| config.address = None);
     let ada = server.machine_token(ADA, machine(1));
@@ -216,38 +198,51 @@ fn a_server_without_an_address_answers_the_id_alone() {
 }
 
 #[test]
-fn a_copy_that_names_a_missing_file_or_blob_is_refused() {
+fn a_taken_or_malformed_id_a_bad_page_or_a_missing_blob_is_refused() {
     let server = TestServer::start();
     let ada = server.machine_token(ADA, machine(1));
-    let ghost = BlobHash::of(b"never uploaded");
-    let missing = copy_of(task(1), "Hi", vec![file("ghost.md", b"x", Some(ghost))]);
-    let refused = server
-        .run(server.client().publish(&ada, &missing))
-        .unwrap_err();
-    assert_eq!(refused.kind(), Some(ErrorKind::InvalidRequest));
-    assert!(refused.to_string().contains("ghost.md"), "{refused}");
+    let refuse = |copy: &concierge_sync::wire::PublishedUpload, says: &str| {
+        let refused = server.run(server.client().publish(&ada, copy)).unwrap_err();
+        assert_eq!(refused.kind(), Some(ErrorKind::InvalidRequest), "{says}");
+        assert!(refused.to_string().contains(says), "{refused}");
+    };
+    let made = copy_of(task(1), "Hi", Vec::new());
+    publish(&server, &ada, &made);
 
-    let mut stray = copy_of(task(1), "Hi", Vec::new());
-    stray.entries.push(concierge_sync::wire::PublishedEntry {
-        at: 2,
-        subagent: None,
-        kind: PublishedEntryKind::Output {
-            file: 3,
-            created: false,
-        },
+    refuse(&made, "already has this id");
+    for id in ["short", &"+".repeat(43), &"A".repeat(44)] {
+        let mut odd = copy_of(task(1), "Hi", Vec::new());
+        odd.id = id.to_owned();
+        refuse(&odd, "32 random bytes");
+    }
+    let mut garbled = copy_of(task(1), "Hi", Vec::new());
+    garbled.document = "not base64!".to_owned();
+    refuse(&garbled, "isn't base64");
+    let mut tiny = copy_of(task(1), "Hi", Vec::new());
+    tiny.document = STANDARD.encode(b"too short");
+    refuse(&tiny, "an encrypted page holds");
+    let mut ghost = copy_of(task(1), "Hi", Vec::new());
+    ghost.files.push(PublishedUploadFile {
+        number: 4,
+        blob: BlobHash::of(b"never uploaded"),
     });
-    let refused = server
-        .run(server.client().publish(&ada, &stray))
-        .unwrap_err();
-    assert_eq!(refused.kind(), Some(ErrorKind::InvalidRequest));
+    refuse(&ghost, "file 4 names a blob");
+    let mine = upload(&server, &ada, NOTES);
+    let mut twice = copy_of(task(1), "Hi", Vec::new());
+    for _ in 0..2 {
+        twice.files.push(PublishedUploadFile {
+            number: 0,
+            blob: mine,
+        });
+    }
+    refuse(&twice, "lists file 0 twice");
     // Another Account's blob isn't this Account's to publish.
     let bob = server.machine_token(BOB, machine(2));
-    let theirs = upload(&server, &bob, NOTES);
-    let borrowed = copy_of(task(1), "Hi", vec![file("n.md", NOTES, Some(theirs))]);
-    let refused = server
-        .run(server.client().publish(&ada, &borrowed))
-        .unwrap_err();
-    assert_eq!(refused.kind(), Some(ErrorKind::InvalidRequest));
+    let theirs = upload(&server, &bob, DATA);
+    refuse(
+        &copy_of(task(1), "Hi", vec![file("n.md", DATA, Some(theirs))]),
+        "file 0 names a blob",
+    );
 }
 
 #[test]
@@ -267,10 +262,15 @@ fn a_document_counts_against_the_accounts_limit() {
 }
 
 #[test]
-fn with_nobody_allowed_publishing_is_refused_and_no_page_opens() {
+fn with_nobody_allowed_publishing_is_refused_and_nothing_of_a_copy_is_served() {
     let mut server = TestServer::start();
     let ada = server.machine_token(ADA, machine(1));
-    let info = publish(&server, &ada, &copy_of(task(1), "Hi", Vec::new()));
+    let notes = upload(&server, &ada, NOTES);
+    let info = publish(
+        &server,
+        &ada,
+        &copy_of(task(1), "Hi", vec![file("n.md", NOTES, Some(notes))]),
+    );
     server.restart_with(|config| config.published.open_to = PublishedAudience::Nobody);
 
     let refused = server
@@ -282,11 +282,14 @@ fn with_nobody_allowed_publishing_is_refused_and_no_page_opens() {
         .unwrap_err();
     assert_eq!(refused.kind(), Some(ErrorKind::NotAllowed));
     assert!(refused.to_string().contains("turned off"), "{refused}");
-    assert_eq!(server.web_get(&format!("/p/{}", info.id), None).status, 404);
+    for path in ["", "/document", "/files/0"] {
+        let answer = server.web_get(&format!("/p/{}{path}", info.id), None);
+        assert_eq!(answer.status, 404, "{path}");
+    }
 }
 
 #[test]
-fn with_accounts_only_a_visitor_signs_in_with_an_emailed_code() {
+fn with_accounts_only_a_visitor_signs_in_on_the_copys_own_address() {
     let server = TestServer::start_with(|config| {
         config.published.open_to = PublishedAudience::Accounts;
     });
@@ -305,14 +308,16 @@ fn with_accounts_only_a_visitor_signs_in_with_an_emailed_code() {
 
     let asked = server.web_get(&page_path, None);
     assert_eq!(asked.status, 200);
-    assert!(!asked.text().contains("Plan my trip"));
-    assert_eq!(
-        server.web_get(&format!("{page_path}/files/0"), None).status,
-        403
-    );
+    assert!(asked.text().contains("Sign in"), "{}", asked.text());
+    assert!(!asked.text().contains("<script"));
+    assert!(!asked.text().contains("action="), "the form keeps the #key");
+    for path in ["/document", "/files/0"] {
+        let answer = server.web_get(&format!("{page_path}{path}"), None);
+        assert_eq!(answer.status, 403, "{path}");
+    }
 
     // Nobody signs up here: a stranger gets no code.
-    let stranger = server.web_post(&format!("{page_path}/code"), "email=eve%40example.com");
+    let stranger = server.web_post(&page_path, "email=eve%40example.com");
     assert_eq!(stranger.status, 200);
     assert!(stranger.text().contains("Only people with an Account"));
     assert!(
@@ -321,18 +326,16 @@ fn with_accounts_only_a_visitor_signs_in_with_an_emailed_code() {
             .last_code(&crate::support::address("eve@example.com"))
             .is_none()
     );
-    let asked_for = server.web_post(&format!("{page_path}/code"), "email=ada%40example.com");
+    let asked_for = server.web_post(&page_path, "email=ada%40example.com");
     assert_eq!(asked_for.status, 200);
+    assert!(asked_for.text().contains("Enter the code"));
     let code = server.code_for(ADA);
 
-    let wrong = server.web_post(
-        &format!("{page_path}/sign-in"),
-        "email=ada%40example.com&code=000000",
-    );
+    let wrong = server.web_post(&page_path, "email=ada%40example.com&code=000000");
     assert_eq!(wrong.status, 200);
     assert_eq!(wrong.header("set-cookie"), None);
     let form = format!("email=ada%40example.com&code={code}");
-    let signed_in = server.web_post(&format!("{page_path}/sign-in"), &form);
+    let signed_in = server.web_post(&page_path, &form);
     assert_eq!(signed_in.status, 303);
     assert_eq!(signed_in.header("location"), Some(page_path.as_str()));
     let cookie = signed_in.header("set-cookie").unwrap().to_owned();
@@ -350,31 +353,37 @@ fn with_accounts_only_a_visitor_signs_in_with_an_emailed_code() {
 
     let opened = server.web_get(&page_path, Some(&token));
     assert_eq!(opened.status, 200);
-    assert!(opened.text().contains("Plan my trip"), "{}", opened.text());
+    assert!(opened.text().contains("<script>"), "the reader's shell");
+    let document = server.web_get(&format!("{page_path}/document"), Some(&token));
+    assert_eq!(document.body, sealed_page("Plan my trip"));
     let file = server.web_get(&format!("{page_path}/files/0"), Some(&token));
     assert_eq!(file.body, NOTES);
-    let burned = server.web_post(&format!("{page_path}/sign-in"), &form);
+    let burned = server.web_post(&page_path, &form);
     assert_eq!(burned.header("set-cookie"), None, "a code works once");
 
     server.clock.advance(Duration::from_hours(31 * 24));
-    let later = server.web_get(&page_path, Some(&token));
-    assert!(!later.text().contains("Plan my trip"));
+    let later = server.web_get(&format!("{page_path}/document"), Some(&token));
+    assert_eq!(later.status, 403);
 }
 
 #[test]
-fn the_sign_in_forms_answer_nothing_when_the_server_isnt_asking_for_one() {
+fn the_sign_in_form_answers_nothing_when_the_server_isnt_asking_for_one() {
     let server = TestServer::start();
     let ada = server.machine_token(ADA, machine(1));
     let info = publish(&server, &ada, &copy_of(task(1), "Hi", Vec::new()));
 
-    let answer = server.web_post(&format!("/p/{}/code", info.id), "email=ada%40example.com");
+    let answer = server.web_post(&format!("/p/{}", info.id), "email=ada%40example.com");
 
     assert_eq!(answer.status, 404);
     assert_eq!(server.web_get("/p/no-such-copy", None).status, 404);
+    assert_eq!(
+        server.web_get(&format!("/p/{}", new_id()), None).status,
+        404
+    );
 }
 
 #[test]
-fn the_cli_unpublishes_a_copy_and_removes_its_files() {
+fn the_cli_lists_copies_without_titles_and_unpublishes_one_with_its_files() {
     let server = TestServer::start();
     let ada = server.machine_token(ADA, machine(1));
     let notes = upload(&server, &ada, NOTES);
@@ -383,6 +392,17 @@ fn the_cli_unpublishes_a_copy_and_removes_its_files() {
         &ada,
         &copy_of(task(1), "Hi", vec![file("notes.md", NOTES, Some(notes))]),
     );
+
+    let listed = server.cli(&["published", "list"]);
+    assert!(
+        listed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&listed.stderr)
+    );
+    let table = String::from_utf8_lossy(&listed.stdout).into_owned();
+    assert!(table.starts_with("COPY"), "{table}");
+    assert!(table.contains(&info.id) && table.contains(ADA), "{table}");
+    assert!(!table.to_lowercase().contains("title"), "{table}");
 
     let output = server.cli(&["unpublish", &info.id]);
 
@@ -393,4 +413,9 @@ fn the_cli_unpublishes_a_copy_and_removes_its_files() {
     );
     assert_eq!(server.web_get(&format!("/p/{}", info.id), None).status, 404);
     assert!(!on_disk(&server, &notes));
+    let empty = server.cli(&["published", "list"]);
+    assert_eq!(
+        String::from_utf8_lossy(&empty.stdout).trim(),
+        "No Published copies."
+    );
 }

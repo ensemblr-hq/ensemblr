@@ -1,6 +1,7 @@
 //! Published copies of a Task, and removing a deleted Task from the Sync
-//! server for good (ADR 0079, 0095), through daemons signed in to a Sync
-//! server on loopback.
+//! server for good (ADR 0079, 0095, 0098), through daemons signed in to a
+//! Sync server on loopback. A copy is opened the way the reader page opens
+//! it: its ciphertext fetched and decrypted with the key after the `#`.
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -20,6 +21,7 @@ use std::time::Duration;
 
 use concierge_client::{Client, Entry, EntryKind};
 use concierge_core::{ApprovalMode, EmailAddress, MachineId, SignInCode, TaskId};
+use concierge_crypto::PublishedKey;
 use concierge_event::tombstone;
 use concierge_sync::client::{ServerAddress, SyncClient};
 use concierge_sync::wire::{MachineToken, PullRequest, SignInRequest, WireEvent};
@@ -97,8 +99,10 @@ async fn history(client: &Client, task: TaskId) -> Option<Vec<Entry>> {
     Some(entries)
 }
 
-/// The answer to `GET url` with no cookies: its status and its body.
+/// The answer to `GET url` with no cookies: its status and its body. What
+/// follows a `#` stays here, as a browser keeps it.
 async fn get(url: &str) -> (u16, Vec<u8>) {
+    let url = url.split('#').next().unwrap_or(url);
     let rest = url.strip_prefix("http://").expect("an http address");
     let (host, path) = rest.split_once('/').expect("a path");
     let mut stream = TcpStream::connect(host).await.unwrap();
@@ -230,6 +234,63 @@ async fn task_with_a_note(a: &Harness, ac: &Client) -> TaskId {
     task
 }
 
+/// A copy's address split at its `#`: the page and the key.
+fn split_address(url: &str) -> (&str, PublishedKey) {
+    let (page, key) = url.split_once('#').expect("a key after the #");
+    (page, PublishedKey::from_base64url(key).unwrap())
+}
+
+/// The copy at `url` as the reader page opens it: its document, fetched
+/// and decrypted. `None` when the server doesn't send it.
+async fn read_copy(url: &str) -> Option<serde_json::Value> {
+    let (page, key) = split_address(url);
+    let (status, sealed) = get(&format!("{page}/document")).await;
+    if status != 200 {
+        return None;
+    }
+    Some(serde_json::from_slice(&key.open(&sealed).unwrap()).unwrap())
+}
+
+/// The page's body of the copy at `url`.
+async fn body_of(url: &str) -> String {
+    let document = read_copy(url).await.expect("the copy opens");
+    document["body"].as_str().unwrap().to_owned()
+}
+
+/// File `number` of the copy at `url`, fetched and decrypted.
+async fn file_of(url: &str, number: u64) -> (u16, Vec<u8>) {
+    let (page, key) = split_address(url);
+    let (status, sealed) = get(&format!("{page}/files/{number}")).await;
+    if status != 200 {
+        return (status, sealed);
+    }
+    (status, key.open(&sealed).unwrap())
+}
+
+/// Every file below `directory`, with its bytes.
+fn files_below(directory: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .flat_map(|entry| {
+            let path = entry.path();
+            if path.is_dir() {
+                files_below(&path)
+            } else {
+                vec![(path.clone(), fs::read(&path).unwrap())]
+            }
+        })
+        .collect()
+}
+
+fn holds(bytes: &[u8], text: &str) -> bool {
+    bytes
+        .windows(text.len())
+        .any(|window| window == text.as_bytes())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_published_task_opens_at_its_address_with_its_files_and_a_later_turn_does_not_change_it()
 {
@@ -242,21 +303,88 @@ async fn a_published_task_opens_at_its_address_with_its_files_and_a_later_turn_d
 
     assert_eq!(copies.len(), 1);
     let url = &copies[0].url;
-    assert_eq!(*url, format!("{}/p/{}", server.address(), copies[0].id));
+    let (page, key) = split_address(url);
+    assert_eq!(page, format!("{}/p/{}", server.address(), copies[0].id));
+    assert_eq!(key.to_base64url().len(), 43);
     assert_eq!(ac.published_copies(task).await.unwrap(), copies);
-    let (status, file) = get(&format!("{url}/files/0")).await;
+    let (status, shell) = get(page).await;
+    let shell = String::from_utf8(shell).unwrap();
+    assert_eq!(status, 200, "{shell}");
+    assert!(shell.contains("<script>"), "{shell}");
+    assert!(!shell.contains("make a note"), "{shell}");
+    let document = read_copy(url).await.unwrap();
+    assert_eq!(document["version"], 1);
+    assert_eq!(
+        document["files"],
+        serde_json::json!([{ "number": 0, "name": "note.txt", "type": "text/plain", "size": 17 }])
+    );
+    let body = document["body"].as_str().unwrap();
+    assert!(body.contains("make a note"), "{body}");
+    assert!(
+        body.contains("<pre class=lines>remember the milk</pre>"),
+        "{body}"
+    );
+    assert!(body.contains("<a data-file=0>"), "{body}");
+    let (status, file) = file_of(url, 0).await;
     assert_eq!((status, file.as_slice()), (200, &b"remember the milk"[..]));
-    let (status, page) = get(url).await;
-    let page = String::from_utf8(page).unwrap();
-    assert_eq!(status, 200, "{page}");
-    assert!(page.contains("make a note"), "{page}");
 
     // A turn sent after publishing reaches no copy.
     say(&ac, task, "a later question").await;
-    let (_, page) = get(url).await;
-    let page = String::from_utf8(page).unwrap();
-    assert!(page.contains("make a note"), "{page}");
-    assert!(!page.contains("a later question"), "{page}");
+    let body = body_of(url).await;
+    assert!(body.contains("make a note"), "{body}");
+    assert!(!body.contains("a later question"), "{body}");
+    // A wrong key opens nothing.
+    let (_, sealed) = get(&format!("{page}/document")).await;
+    assert!(PublishedKey::from_bytes([9; 32]).open(&sealed).is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_server_holds_none_of_a_published_copys_plaintext() {
+    let server = Server::start(open()).await;
+    let (a, ac) = machine(&quick(), Some(&server)).await;
+    let task = task_with_a_note(&a, &ac).await;
+
+    let copies = ac.publish(task).await.unwrap();
+
+    assert!(body_of(&copies[0].url).await.contains("make a note"));
+    let database = server.database();
+    let connection =
+        Connection::open_with_flags(&database, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let document: Vec<u8> = connection
+        .query_row("SELECT document FROM published_copies", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    let named: Vec<String> = connection
+        .prepare("SELECT hash FROM published_files")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(named.len(), 1);
+    let blobs = files_below(&database.with_file_name("blobs"));
+    let copy_blobs: Vec<_> = blobs
+        .iter()
+        .filter(|(path, _)| named.iter().any(|hash| path.ends_with(hash)))
+        .collect();
+    assert_eq!(copy_blobs.len(), 1, "{blobs:?}");
+    let mut database_files = files_below(database.parent().unwrap());
+    database_files.retain(|(path, _)| {
+        path.file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("server.db"))
+    });
+    for text in ["make a note", "Hello", "remember the milk", "note.txt"] {
+        assert!(!holds(&document, text), "the document holds {text}");
+        for (path, bytes) in &copy_blobs {
+            assert!(!holds(bytes, text), "{} holds {text}", path.display());
+        }
+        for (path, bytes) in &database_files {
+            if text != "remember the milk" {
+                assert!(!holds(bytes, text), "{} holds {text}", path.display());
+            }
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -271,20 +399,25 @@ async fn publishing_again_makes_a_new_copy_and_unpublishing_removes_each_with_it
 
     assert_eq!(both.len(), 2);
     assert_ne!(both[0].id, first[0].id, "a new address");
+    assert_ne!(
+        split_address(&both[0].url).1,
+        split_address(&first[0].url).1,
+        "a new key"
+    );
     assert_eq!(both[1], first[0], "the old copy stays, listed after");
-    let (_, old) = get(&first[0].url).await;
-    let (_, new) = get(&both[0].url).await;
-    assert!(!String::from_utf8(old).unwrap().contains("a later question"));
-    assert!(String::from_utf8(new).unwrap().contains("a later question"));
+    assert!(!body_of(&first[0].url).await.contains("a later question"));
+    assert!(body_of(&both[0].url).await.contains("a later question"));
 
     let left = ac.unpublish(task, both[0].id.clone()).await.unwrap();
     assert_eq!(left, first);
-    assert_eq!(get(&both[0].url).await.0, 404);
-    assert_eq!(get(&format!("{}/files/0", both[0].url)).await.0, 404);
-    assert_eq!(get(&first[0].url).await.0, 200);
+    let (page, _) = split_address(&both[0].url);
+    assert_eq!(get(page).await.0, 404);
+    assert!(read_copy(&both[0].url).await.is_none());
+    assert_eq!(file_of(&both[0].url, 0).await.0, 404);
+    assert!(read_copy(&first[0].url).await.is_some());
     let none = ac.unpublish(task, first[0].id.clone()).await.unwrap();
     assert_eq!(none, []);
-    assert_eq!(get(&first[0].url).await.0, 404);
+    assert!(read_copy(&first[0].url).await.is_none());
     assert_eq!(ac.published_copies(task).await.unwrap(), []);
 }
 

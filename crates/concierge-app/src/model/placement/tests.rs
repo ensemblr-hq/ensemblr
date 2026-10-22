@@ -165,7 +165,8 @@ fn signing_out_says_what_leaves_and_whether_the_server_keeps_it() {
     assert_eq!(
         leaving_line(&leaving, false),
         "1 Project, 3 Tasks and 1 Skill leave this Machine. The Sync server keeps them, and \
-         signing in again brings them back. A Project's Tasks, Memory and Automations go with it."
+         signing in again with the Recovery key brings them back. A Project's Tasks, Memory and \
+         Automations go with it."
     );
     assert_eq!(
         leaving_line(&leaving, true),

@@ -1,12 +1,14 @@
 //! Opening a page, and the events waiting for their keys (ADR 0098).
 
+use std::collections::HashMap;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use concierge_core::{
     Access, AccessLevel, AccountChoice, AccountId, ApprovalMode, EmailAddress, MachineId,
     SessionId, Task, TaskId,
 };
-use concierge_crypto::{AccountKey, account_events_key, seal_task_key, task_key};
+use concierge_crypto::{AccountKey, PublicKey, account_events_key, seal_task_key, task_key};
 use concierge_event::{Author, Event, Hlc, TaskActivity, TaskEvent, encode_event};
 use concierge_store::{SealedKey, Store};
 use concierge_sync::wire::{SharedEvent as WireShared, WireEvent};
@@ -72,7 +74,14 @@ fn adas_task() -> (TempDir, Vec<WireEvent>) {
         .unwrap();
     let bo_public = keys(2).public();
     let task = task_id().uuid();
-    let sealed = seal_task_key(&bo_public, task, 0, &task_key(ada.key(), task, 0)).unwrap();
+    let sealed = seal_task_key(
+        ada.pair(),
+        &bo_public,
+        task,
+        0,
+        &task_key(ada.key(), task, 0),
+    )
+    .unwrap();
     store
         .append_sealed(
             Event::Task(TaskEvent::CollaboratorInvited {
@@ -102,6 +111,11 @@ fn adas_task() -> (TempDir, Vec<WireEvent>) {
     (directory, wires)
 }
 
+/// What Bo's Machine pinned for Ada's Account.
+fn trusting_ada() -> HashMap<AccountId, PublicKey> {
+    HashMap::from([(account(ADA), keys(1).public())])
+}
+
 fn from_ada(wire: &WireEvent) -> WireShared {
     WireShared {
         event: wire.clone(),
@@ -124,6 +138,7 @@ fn a_tasks_first_events_wait_for_an_invitation_on_a_later_page_and_open_with_it(
         &bo.reader().unwrap(),
         account(BO),
         &bo_keys,
+        trusting_ada(),
         Vec::new(),
         first,
     )
@@ -141,6 +156,7 @@ fn a_tasks_first_events_wait_for_an_invitation_on_a_later_page_and_open_with_it(
         &bo.reader().unwrap(),
         account(BO),
         &bo_keys,
+        trusting_ada(),
         Vec::new(),
         second,
     )
@@ -170,6 +186,7 @@ fn a_tasks_first_events_wait_for_an_invitation_on_a_later_page_and_open_with_it(
         &bo.reader().unwrap(),
         account(BO),
         &bo_keys,
+        trusting_ada(),
         Vec::new(),
         again,
     )
@@ -230,6 +247,7 @@ fn an_own_machines_later_events_wait_behind_one_that_cant_open_yet() {
         &bo.reader().unwrap(),
         account(BO),
         &bo_keys,
+        HashMap::new(),
         own,
         Vec::new(),
     )

@@ -22,7 +22,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use concierge_core::{AccountId, MachineId, TaskId};
 use concierge_crypto::{
-    CryptoError, EventKey, SealedKey, account_events_key, open_task_key, project_key, task_key,
+    CryptoError, EventKey, PublicKey, SealedKey, account_events_key, open_task_key, project_key,
+    task_key,
 };
 use concierge_event::{
     BlobHash, Event, EventId, FileContent, FilesEvent, Hlc, Replicated, TaskEvent, decode_event,
@@ -61,6 +62,8 @@ pub(super) struct Keyring<'a> {
     account: AccountId,
     keys: &'a AccountKeys,
     opened: HashMap<(TaskId, u32), EventKey>,
+    /// The public keys of the Accounts that seal this one Task keys.
+    senders: HashMap<AccountId, PublicKey>,
 }
 
 impl<'a> Keyring<'a> {
@@ -70,7 +73,17 @@ impl<'a> Keyring<'a> {
             account,
             keys,
             opened: HashMap::new(),
+            senders: HashMap::new(),
         }
+    }
+
+    /// Opens Task keys sealed to this Account only as sealed by the Account
+    /// `senders` gives each key of ([`fingerprints::sender_keys`]).
+    ///
+    /// [`fingerprints::sender_keys`]: super::fingerprints::sender_keys
+    pub(super) fn trusting(mut self, senders: HashMap<AccountId, PublicKey>) -> Self {
+        self.senders = senders;
+        self
     }
 
     /// The key `name` names for an event of `task`, or `None` for a name
@@ -109,21 +122,22 @@ impl<'a> Keyring<'a> {
         ))
     }
 
-    /// The Task keys `envelopes` carry sealed to this Account, opened. A
-    /// key counts only if the event that carries it opens with it, or with
-    /// a key this Account already has: the envelope is authenticated, so a
-    /// server can't hand a key on with another event. They are used from
-    /// now on, and returned for the store to keep.
+    /// The Task keys `envelopes` carry sealed to this Account, each with
+    /// the Account whose Machine wrote it, opened. A key counts only if it
+    /// opens as sealed by that Account's key, and the event that carries it
+    /// opens with it, or with a key this Account already has: the envelope
+    /// is authenticated, so a server can't hand a key on with another event.
+    /// They are used from now on, and returned for the store to keep.
     pub(super) fn open_sealed<'w>(
         &mut self,
-        envelopes: impl IntoIterator<Item = &'w WireEvent>,
+        envelopes: impl IntoIterator<Item = (&'w WireEvent, AccountId)>,
     ) -> Result<Vec<TaskKey>, StoreError> {
         let mut kept = Vec::new();
-        for envelope in envelopes {
+        for (envelope, sender) in envelopes {
             let Some(task) = envelope.task.filter(|_| !envelope.tombstone) else {
                 continue;
             };
-            let candidates = self.unseal(envelope, task);
+            let candidates = self.unseal(envelope, task, sender);
             if candidates.is_empty() {
                 continue;
             }
@@ -147,15 +161,32 @@ impl<'a> Keyring<'a> {
         Ok(kept)
     }
 
-    /// The keys of `task` that `envelope` seals to this Account.
-    fn unseal(&self, envelope: &WireEvent, task: TaskId) -> Vec<(u32, EventKey)> {
-        envelope
+    /// The keys of `task` that `envelope` seals to this Account, as sealed
+    /// by `sender`. None when this Machine has no key for `sender`.
+    fn unseal(
+        &self,
+        envelope: &WireEvent,
+        task: TaskId,
+        sender: AccountId,
+    ) -> Vec<(u32, EventKey)> {
+        let mine = envelope
             .sealed
             .iter()
-            .filter(|sealed| sealed.account == self.account)
-            .filter_map(|sealed| {
+            .filter(|sealed| sealed.account == self.account);
+        let public = if sender == self.account {
+            Some(self.keys.public())
+        } else {
+            self.senders.get(&sender).copied()
+        };
+        let Some(public) = public else {
+            if mine.clone().next().is_some() {
+                tracing::warn!(%task, %sender, "left out Task keys sealed by an Account whose key this Machine doesn't have");
+            }
+            return Vec::new();
+        };
+        mine.filter_map(|sealed| {
                 let opened = SealedKey::from_base64(&sealed.key).and_then(|key| {
-                    open_task_key(self.keys.pair(), task.uuid(), sealed.epoch, &key)
+                    open_task_key(self.keys.pair(), &public, task.uuid(), sealed.epoch, &key)
                 });
                 match opened {
                     Ok(key) => Some((sealed.epoch, key)),
@@ -326,18 +357,23 @@ fn facts_of(payload: &str) -> Facts {
     }
 }
 
-/// The blobs a `files` event names: a Scratch's files and the parts of a
-/// transcript.
+/// The blobs a `files` event names, by the names the server keeps them
+/// under (ADR 0098): a Scratch's files, the parts of a transcript and a
+/// Project's file. A file with no encrypted blob names none.
 fn blobs_of(event: &FilesEvent) -> Vec<BlobHash> {
+    let name = |content: &FileContent| match content {
+        FileContent::Stored(blob) => blob.seal.map(|seal| seal.name),
+        _ => None,
+    };
     match event {
         FilesEvent::ScratchStored { files, .. } => files
             .iter()
-            .filter_map(|file| match &file.content {
-                FileContent::Stored(blob) => Some(blob.hash),
-                _ => None,
-            })
+            .filter_map(|file| name(&file.content))
             .collect(),
-        FilesEvent::SessionStored { blob, .. } => vec![blob.hash],
+        FilesEvent::SessionStored { blob, .. } => {
+            blob.seal.map(|seal| seal.name).into_iter().collect()
+        }
+        FilesEvent::ProjectFileStored { content, .. } => name(content).into_iter().collect(),
         _ => Vec::new(),
     }
 }

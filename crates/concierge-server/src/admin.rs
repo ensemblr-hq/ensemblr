@@ -1,5 +1,5 @@
 //! What the server's CLI does on its host: list and remove Accounts and
-//! Machines, and unpublish Published copies with their files. It opens the database
+//! Machines, and list and unpublish Published copies with their files. It opens the database
 //! directly, so it works whether the server runs or not.
 
 use std::path::Path;
@@ -8,7 +8,9 @@ use concierge_core::{EmailAddress, MachineId};
 
 use crate::blobs::BlobFiles;
 use crate::clock::{Clock as _, SystemClock};
-use crate::store::{AccountSummary, MachineSummary, RemovedAccount, SignedOut, Store, StoreError};
+use crate::store::{
+    AccountSummary, CopySummary, MachineSummary, RemovedAccount, SignedOut, Store, StoreError,
+};
 
 /// A Machine the CLI signed out.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,6 +111,16 @@ impl Admin {
                 }))
             }
         }
+    }
+
+    /// Every Published copy, newest first: its id, its Account and when it
+    /// was published. Its title is encrypted, so the server can't say it.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the database can't be read.
+    pub fn copies(&self) -> Result<Vec<CopySummary>, StoreError> {
+        self.store.all_copies()
     }
 
     /// Removes the Published copy `id`, and the files of the blobs nothing

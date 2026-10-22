@@ -18,6 +18,16 @@ secret_key! {
 const NONCE: [u8; NONCE_LEN] = [0; NONCE_LEN];
 
 impl BlobKey {
+    /// How many bytes sealing adds to a blob: the authentication tag.
+    pub const OVERHEAD: u64 = 16;
+
+    /// The key's 32 bytes, which the event that names the blob carries
+    /// (ADR 0098).
+    #[must_use]
+    pub fn to_bytes(&self) -> [u8; 32] {
+        *self.as_bytes()
+    }
+
     /// Seals a blob. The same key and plaintext always give the same bytes.
     ///
     /// # Errors
@@ -52,6 +62,17 @@ mod tests {
         assert_eq!(key().open(&sealed).unwrap(), b"a picture");
         let empty = key().seal(b"").unwrap();
         assert_eq!(key().open(&empty).unwrap(), Vec::<u8>::new());
+    }
+
+    #[test]
+    fn sealing_adds_the_overhead_and_nothing_else() {
+        for plaintext in [&b""[..], b"a", b"a picture"] {
+            let sealed = key().seal(plaintext).unwrap();
+            assert_eq!(
+                sealed.len() as u64,
+                plaintext.len() as u64 + BlobKey::OVERHEAD
+            );
+        }
     }
 
     #[test]

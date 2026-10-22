@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use concierge_core::{ProjectId, TaskId};
-use concierge_event::{BlobHash, FileContent};
+use concierge_event::{BlobHash, BlobRef, FileContent};
 use concierge_store::{Reader, StoreError, Thing};
 use concierge_sync::client::SyncError;
 use concierge_sync::wire::{BlobList, ErrorKind};
@@ -76,31 +76,38 @@ async fn copy_one(
     target.client.put_blob(&target.token, hash, path).await
 }
 
-/// The blobs the files of `tasks` and `projects` name now: each Task's
-/// Scratch and transcript, each Project's Instructions and Memory and the
-/// versions a merge of them starts from.
+/// The names of the blobs the files of `tasks` and `projects` name now
+/// (ADR 0098): each Task's Scratch and transcript, each Project's
+/// Instructions and Memory and the versions a merge of them starts from.
+/// They stay encrypted with the first Account's keys, which the moved
+/// events carry.
 fn hashes_of(
     reader: &Reader,
     tasks: &[TaskId],
     projects: &[ProjectId],
 ) -> Result<BTreeSet<BlobHash>, StoreError> {
     let mut hashes = BTreeSet::new();
+    let mut add = |blob: Option<BlobRef>| {
+        hashes.extend(blob.and_then(|blob| blob.seal).map(|seal| seal.name));
+    };
     for &task in tasks {
         for entry in reader.scratch_files(task)? {
             if let FileContent::Stored(blob) = entry.content {
-                hashes.insert(blob.hash);
+                add(Some(blob));
             }
         }
         if let Some(session) = reader.session_parts(task)? {
-            hashes.extend(session.parts.iter().map(|part| part.hash));
+            session.parts.into_iter().for_each(|part| add(Some(part)));
         }
     }
     for &project in projects {
         for entry in reader.project_files(project)? {
             if let FileContent::Stored(blob) = entry.content {
-                hashes.insert(blob.hash);
+                add(Some(blob));
             }
-            hashes.extend(entry.base);
+            if let Some(base) = entry.base {
+                add(reader.project_blob(project, &base)?);
+            }
         }
     }
     Ok(hashes)

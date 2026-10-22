@@ -235,7 +235,8 @@ async fn a_file_changed_here_is_recorded_before_another_machines_version_comes_d
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_over_the_servers_limit_stays_where_it_is_and_the_log_says_so() {
-    let server = Server::start_limited(Some(16)).await;
+    // 16 bytes of a file in a blob, and the 16 encryption adds.
+    let server = Server::start_limited(Some(32)).await;
     let (laptop, studio) = (
         Machine::start(&server, "Laptop").await,
         Machine::start(&server, "Studio").await,
@@ -349,6 +350,10 @@ async fn a_file_the_server_doesnt_hold_is_left_out_and_the_others_come_down() {
     let never_sent = concierge_event::BlobRef {
         hash: concierge_event::BlobHash::of(b"never sent"),
         size: 10,
+        seal: Some(concierge_event::BlobSeal {
+            name: concierge_event::BlobHash::of(b"never sent, sealed"),
+            key: [1; 32],
+        }),
     };
     laptop
         .append(vec![stored(

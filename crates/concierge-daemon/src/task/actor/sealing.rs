@@ -119,7 +119,7 @@ impl Actor {
     ) -> Result<SealedKey, Failure> {
         let task = self.task.id().uuid();
         let key = task_key(keys.key(), task, epoch);
-        let sealed = seal_task_key(public, task, epoch, &key).map_err(|error| {
+        let sealed = seal_task_key(keys.pair(), public, task, epoch, &key).map_err(|error| {
             Failure::new(
                 FailureKind::Internal,
                 format!("Couldn't seal the Task's key: {error}."),

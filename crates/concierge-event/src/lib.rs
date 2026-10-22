@@ -27,7 +27,7 @@ pub mod codec;
 mod event;
 mod hlc;
 
-pub use blob::{BlobHash, BlobHasher, BlobRef, InvalidBlobHash};
+pub use blob::{BlobHash, BlobHasher, BlobRef, BlobSeal, InvalidBlobHash};
 pub use codec::{
     BARE_TOMBSTONE, Corrupt, decode_event, encode_event, is_tombstone, tombstone, tombstone_of,
     tombstoned,

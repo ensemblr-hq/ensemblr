@@ -296,6 +296,7 @@ fn clear(transaction: &Transaction<'_>, scope: Scope) -> Result<(), StoreError> 
         Scope::Project(_) => &[
             "DELETE FROM projects WHERE id = ?1",
             "DELETE FROM project_files WHERE project = ?1",
+            "DELETE FROM project_blobs WHERE project = ?1",
         ],
         Scope::Automation(_) => &["DELETE FROM automations WHERE id = ?1"],
         Scope::Skill(_) => &["DELETE FROM skills WHERE id = ?1"],

@@ -1,6 +1,13 @@
-//! The page of a Published copy (ADR 0095, 0098): the HTML a reader sees,
-//! rendered from the copy's document. The daemon renders it before it
-//! encrypts the copy; the Sync server only serves it.
+//! The page of a Published copy (ADR 0095, 0098): the document a reader's
+//! browser decrypts, rendered on the Machine from the copy the daemon built.
+//!
+//! [`reader_document`] is the JSON the Sync server's reader page expects:
+//! `{"version":1,"title","body","files"}`. `body` is an HTML fragment with
+//! the title header and the Task's turns, folded as ADR 0095 describes.
+//! Files are named by number: `<img data-file=n>` shows one, `<a
+//! data-file=n>` opens it and `<a data-file=n data-download>` downloads it.
+//! Everything from the Task is escaped, and Markdown links go only to
+//! `http`, `https` and `mailto`.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -15,68 +22,69 @@ mod markdown;
 #[cfg(test)]
 mod tests;
 
+pub use files::{media_type, preview};
 pub use markdown::escape;
 
+/// The version of the document [`reader_document`] writes, which the
+/// reader page checks.
+const VERSION: u32 = 1;
+
+/// What a copy's page is rendered from.
 #[derive(Debug)]
 pub struct CopyPage<'a> {
-    pub id: &'a str,
+    /// When it was published, in milliseconds since the Unix epoch.
     pub published: i64,
+    /// The copy.
     pub copy: &'a PublishedCopy,
+    /// What the page shows of each of `copy.files`, by the same place.
     pub previews: &'a [Preview],
 }
 
+/// What the page shows of a file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Preview {
+    /// A picture the browser draws inline.
     Picture,
+    /// Text, with its first lines shown on the page.
     Text(String),
+    /// Anything else, which downloads.
     Other,
+    /// A file whose bytes aren't in the copy.
     Missing,
 }
 
-const STYLE: &str = r"<style>
-:root{color-scheme:light dark;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#fafaf9;color:#252523}
-body{max-width:760px;margin:0 auto;padding:2.5rem 1.25rem 5rem;line-height:1.65}
-h1,h2,h3{line-height:1.25}h1{font-size:2rem}h2{font-size:1.15rem}h3{font-size:1rem}
-header{border-bottom:1px solid #d6d6d2;margin-bottom:2rem;padding-bottom:1rem}
-small,.quiet{display:block;color:#646861;font-size:.88rem}.turn{margin:2rem 0;padding-bottom:1rem;border-bottom:1px solid #deded9}
-.user{white-space:pre-wrap;background:#efefec;padding:.8rem 1rem;border-radius:10px}
-.prose{overflow-wrap:anywhere}.prose table{border-collapse:collapse;display:block;overflow-x:auto;max-width:100%}
-th,td{border:1px solid #bdbdb8;padding:.35rem .65rem;text-align:left}
-a{color:#245c9a}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#efefec;padding:.8rem;border-radius:6px;max-height:30rem;overflow:auto}
-code{overflow-wrap:anywhere}details{margin:.6rem 0}summary{cursor:pointer}details.work,details.tool,.agent,.file,.questions{border:1px solid #d6d6d2;border-radius:8px;padding:.55rem .85rem}
-.tool{margin-left:.5rem}.agent-group{border-left:3px solid #a7a7a2;padding-left:.7rem;margin:1rem 0}
-.agent{margin:.5rem 0}.agent-steps{padding-left:1rem;border-left:1px solid #d6d6d2}
-.failure{color:#a22222}.outputs{margin-top:1.5rem}.file{display:inline-flex;vertical-align:top;flex-direction:column;gap:.35rem;margin:.4rem .4rem .4rem 0;max-width:240px;min-width:170px;overflow-wrap:anywhere}
-.file img{max-width:100%;max-height:180px;object-fit:contain}label{display:block;margin-top:1rem;font-weight:600}input{box-sizing:border-box;width:100%;padding:.65rem;font:inherit;border:1px solid #999;border-radius:5px}
-button{margin-top:1.25rem;padding:.6rem 1rem;font:inherit;cursor:pointer}.auth{max-width:420px;margin:10vh auto;border:1px solid #d6d6d2;border-radius:12px;padding:1.5rem}
-@media(prefers-color-scheme:dark){:root{background:#1c1e1e;color:#e7e9e5}.quiet,small{color:#adb1a9}header,.turn{border-color:#454944}.user,pre{background:#292d2b}.work,.tool,.agent,.file,.questions,.auth{border-color:#454944!important}a{color:#9ac6ff}.failure{color:#ff9999}th,td{border-color:#555}}
-</style>";
-
-/// The page up to the opening `<body>`, with the shared style.
+/// The document the reader page decrypts, as JSON: the title, the body
+/// fragment, and the files that have bytes, each with its number, name,
+/// type and size.
 #[must_use]
-pub fn document_start(title: &str) -> String {
-    format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{} · Concierge</title>{STYLE}</head><body>",
-        escape(title)
-    )
+pub fn reader_document(page: &CopyPage<'_>) -> String {
+    serde_json::json!({
+        "version": VERSION,
+        "title": title(page.copy),
+        "body": body(page),
+        "files": files::manifest(page),
+    })
+    .to_string()
 }
 
-#[must_use]
-pub fn copy_page(page: &CopyPage<'_>) -> String {
-    let title = page
-        .copy
-        .title
+fn title(copy: &PublishedCopy) -> &str {
+    copy.title
         .as_deref()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or("Untitled Task");
-    let mut html = document_start(title);
+        .unwrap_or("Untitled Task")
+}
+
+/// The page's body: the title header, then each turn.
+fn body(page: &CopyPage<'_>) -> String {
+    let title = title(page.copy);
+    let mut html = String::new();
     let date = DateTime::<Utc>::from_timestamp_millis(page.published).map_or_else(
         || "unknown date".to_owned(),
         |date| date.format("%-d %B %Y, %H:%M UTC").to_string(),
     );
     let _ = write!(
         html,
-        "<header><h1>{}</h1><p>Published {}</p><p class=quiet>Read-only copy from Concierge.</p></header><main>",
+        "<header><h1>{}</h1><p>Published {}</p><p class=quiet>Read-only copy from Concierge.</p></header>",
         escape(title),
         escape(&date)
     );
@@ -94,7 +102,6 @@ pub fn copy_page(page: &CopyPage<'_>) -> String {
     if page.copy.working {
         html.push_str("<p class=quiet>Claude was still working when this copy was published.</p>");
     }
-    html.push_str("</main></body></html>");
     html
 }
 

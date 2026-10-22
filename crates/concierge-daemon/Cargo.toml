@@ -22,6 +22,8 @@ concierge-harness.workspace = true
 # Runs Pi Tasks through the user's `pi --mode rpc` (ADR 0089).
 concierge-pi.workspace = true
 concierge-protocol.workspace = true
+# Renders a Published copy's page before it is encrypted (ADR 0098).
+concierge-published.workspace = true
 concierge-sandbox.workspace = true
 concierge-event.workspace = true
 concierge-store.workspace = true

@@ -30,6 +30,10 @@ pub(crate) enum FilesError {
     /// A file the log names can't safely be put on this computer.
     #[error("{0}")]
     Unsafe(String),
+    /// A file the log names can't be decrypted: its event carries no key,
+    /// or the blob doesn't open to the bytes the event says (ADR 0098).
+    #[error("{0}")]
+    Unreadable(String),
     /// What a pass remembers couldn't be written down as JSON.
     #[error("couldn't write down what was synced: {0}")]
     Encode(#[from] serde_json::Error),
@@ -52,7 +56,7 @@ impl FilesError {
     /// reached or a store that can't be read, stops the pass.
     pub(super) fn is_about_one_file(&self) -> bool {
         match self {
-            Self::Unsafe(_) | Self::Disk { .. } => true,
+            Self::Unsafe(_) | Self::Unreadable(_) | Self::Disk { .. } => true,
             Self::Server(error) => {
                 matches!(error, SyncError::Local { .. })
                     || error.kind() == Some(ErrorKind::NotFound)

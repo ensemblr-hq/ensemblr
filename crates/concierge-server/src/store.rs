@@ -18,7 +18,8 @@ mod turns;
 pub(crate) use blobs::Recorded;
 pub(crate) use deletion::SignedOut;
 pub(crate) use events::{Stored, is_payload};
-pub(crate) use published::{NewCopy, Publishing, StoredCopy, WebSignIn};
+pub use published::CopySummary;
+pub(crate) use published::{NewCopy, Publishing, WebSignIn};
 pub(crate) use removal::{Removal, ScopesRemoval};
 pub(crate) use turns::{Claimed, Ended, Lease, Renewed};
 

@@ -24,10 +24,11 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use concierge_core::{AccountId, MachineId};
 use concierge_sync::wire::{
-    ACCOUNT_KEY_PATH, ACCOUNT_PATH, API_VERSION, BLOBS_PATH, CODES_PATH, EVENTS_PATH, ErrorBody,
-    ErrorKind, FIND_ACCOUNT_PATH, MACHINES_PATH, MAX_EVENTS_BODY, MAX_PUBLISHED_BODY,
-    MISSING_BLOBS_PATH, PUBLISHED_PATH, PULL_PATH, PUSH_PATH, Push, REMOVALS_PATH, RUNS_PATH,
-    SERVER_PATH, SIGN_IN_PATH, ServerInfo, TASKS_PATH, TURNS_PATH, TYPING_PATH,
+    ACCOUNT_KEY_PATH, ACCOUNT_PATH, ACCOUNTS_PATH, API_VERSION, BLOBS_PATH, CODES_PATH,
+    EVENTS_PATH, ErrorBody, ErrorKind, FIND_ACCOUNT_PATH, MACHINES_PATH, MAX_EVENTS_BODY,
+    MAX_PUBLISHED_BODY, MISSING_BLOBS_PATH, PUBLISHED_PATH, PULL_PATH, PUSH_PATH, Push,
+    REMOVALS_PATH, RUNS_PATH, SERVER_PATH, SIGN_IN_PATH, ServerInfo, TASKS_PATH, TURNS_PATH,
+    TYPING_PATH,
 };
 
 use crate::blobs::BlobFiles;
@@ -132,6 +133,10 @@ pub(crate) fn router(state: AppState) -> Router {
         .route(ACCOUNT_PATH, get(account::account))
         .route(ACCOUNT_KEY_PATH, put(account::replace_key))
         .route(FIND_ACCOUNT_PATH, post(sharing::find_account))
+        .route(
+            &format!("{ACCOUNTS_PATH}/{{id}}/key"),
+            get(sharing::account_key),
+        )
         .route(&format!("{TYPING_PATH}/{{task}}"), post(sharing::typing))
         .route(
             &format!("{MACHINES_PATH}/{{machine}}"),

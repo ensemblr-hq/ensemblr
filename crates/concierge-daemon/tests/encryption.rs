@@ -1,8 +1,11 @@
 //! What a Machine sends a Sync server is encrypted (ADR 0098): the server's
-//! database holds no Task text, Project name or Skill text; a second
-//! Machine reads the Account only with its Recovery key; a new Recovery key
-//! replaces the old one; a removed Collaborator gets no key to what follows;
-//! and both sides of a shared Task see the same fingerprints.
+//! database holds no Task text, Project name or Skill text, and neither it
+//! nor the blob directory holds a Scratch file, a transcript or a Project's
+//! Instructions and Memory, which another Machine and a Collaborator still
+//! decrypt; a second Machine reads the Account only with its Recovery key;
+//! a new Recovery key replaces the old one; a removed Collaborator gets no
+//! key to what follows; both sides of a shared Task see the same
+//! fingerprints; and a starter's key the server swaps shows as changed.
 #![expect(
     clippy::unwrap_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
@@ -14,8 +17,10 @@
 )]
 mod support;
 
+use std::fmt::Write as _;
+use std::fs;
 use std::future::Future;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use concierge_client::{AccountEntry, Client, ClientError, Entry, EntryKind, FailureKind};
@@ -177,8 +182,247 @@ async fn the_server_holds_no_task_text_project_name_or_skill_text() {
     for secret in [TASK_TEXT, PROJECT_NAME, SKILL_TEXT, "Folds receipts"] {
         assert!(!held.contains(secret), "the server holds \"{secret}\"");
     }
-    // Blobs are still sent as they are; encrypting them is the next step
-    // (ADR 0098), and its test checks the blob directory too.
+}
+
+/// What starts a turn of the `claude` that plays files: the init line.
+const INIT: &str =
+    "> {\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{session_id}}\"}\n";
+
+/// What ends it.
+const RESULT: &str = "> {\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"session_id\":\"{{session_id}}\"}\n";
+
+/// The shell that finds this `claude`'s transcript, in `$t`.
+const FIND_TRANSCRIPT: &str = "t=\"$HOME/.claude/projects/$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')/$(sed -n 's/^--session-id=//p;s/^--resume=//p' \"$FAKE_CLAUDE_ARGS\").jsonl\"";
+
+/// A turn that answers at once, with nothing written.
+fn plain() -> String {
+    format!(
+        "{HANDSHAKE}<\n{INIT}> {{\"type\":\"assistant\",\"message\":{{\"id\":\"m1\",\"content\":[{{\"type\":\"text\",\"text\":\"Hello\"}}]}},\"session_id\":\"{{{{session_id}}}}\",\"parent_tool_use_id\":null}}\n{RESULT}"
+    )
+}
+
+/// A turn that copies the transcript it finds when it starts to `seen`,
+/// writes `files` into `scratch` and appends `marker` to the transcript, as
+/// Claude Code would.
+fn turn(scratch: &Path, files: &[(&str, &str)], marker: &str, seen: &Path) -> String {
+    let mut steps = format!("{HANDSHAKE}<\n{INIT}");
+    writeln!(
+        steps,
+        "run {FIND_TRANSCRIPT}; cat \"$t\" > '{}' 2>/dev/null; mkdir -p \"$(dirname \"$t\")\"; echo '{{\"turn\":\"{marker}\"}}' >> \"$t\"",
+        seen.display()
+    )
+    .unwrap();
+    for (name, text) in files {
+        let path = scratch.join(name);
+        writeln!(
+            steps,
+            "run mkdir -p '{}' && printf '%s' '{text}' > '{}'",
+            path.parent().unwrap().display(),
+            path.display()
+        )
+        .unwrap();
+    }
+    steps.push_str(RESULT);
+    steps
+}
+
+/// The text of the file at `path`, once it is `text`.
+async fn file_with(what: &str, path: PathBuf, text: &str) {
+    until(what, || async {
+        (fs::read_to_string(&path).ok()? == text).then_some(())
+    })
+    .await;
+}
+
+/// The bytes of every file under `directory`, as text.
+fn every_file_in(directory: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let Ok(entries) = fs::read_dir(directory) else {
+        return found;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(every_file_in(&path));
+        } else {
+            found.push(String::from_utf8_lossy(&fs::read(&path).unwrap()).into_owned());
+        }
+    }
+    found
+}
+
+const SCRATCH_TEXT: &str = "the receipts total 4711";
+const TRANSCRIPT_MARKER: &str = "claude-was-told-the-pin";
+const MEMORY_TEXT: &str = "Ada files her taxes in April";
+const INSTRUCTIONS_TEXT: &str = "Always answer in haiku";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_server_holds_no_scratch_transcript_or_project_file_and_another_machine_decrypts_them()
+{
+    let server = Server::start(open()).await;
+    let (a, b) = (Harness::start(&plain()), Harness::start(&plain()));
+    let (ac, bc) = (a.client().await, b.client().await);
+    server.sign_in(&ac, ADA).await;
+    let project = ac
+        .create_project(PROJECT_NAME, Vec::new())
+        .await
+        .unwrap()
+        .id;
+    fs::write(
+        a.project_directory(project).join("CLAUDE.md"),
+        INSTRUCTIONS_TEXT,
+    )
+    .unwrap();
+    let a_memory = a.data().join("memory").join(project.to_string());
+    fs::create_dir_all(&a_memory).unwrap();
+    fs::write(a_memory.join("facts.md"), MEMORY_TEXT).unwrap();
+    let task = ac
+        .create_task_with(ApprovalMode::Auto, Some(project), Vec::new())
+        .await
+        .unwrap()
+        .id;
+    a.play(&turn(
+        &a.scratch(task),
+        &[("totals.md", SCRATCH_TEXT)],
+        TRANSCRIPT_MARKER,
+        &a.home().join("seen"),
+    ));
+    say(&ac, task, TASK_TEXT).await;
+    synced(&ac).await;
+
+    // Ada's second Machine decrypts all of it: the Scratch and the Project's
+    // files as they arrive, the transcript when it continues the Task.
+    server.sign_in(&bc, ADA).await;
+    file_with(
+        "the Scratch file on B",
+        b.scratch(task).join("totals.md"),
+        SCRATCH_TEXT,
+    )
+    .await;
+    file_with(
+        "the Instructions on B",
+        b.project_directory(project).join("CLAUDE.md"),
+        INSTRUCTIONS_TEXT,
+    )
+    .await;
+    file_with(
+        "the Memory on B",
+        b.data()
+            .join("memory")
+            .join(project.to_string())
+            .join("facts.md"),
+        MEMORY_TEXT,
+    )
+    .await;
+    let b_seen = b.home().join("seen");
+    b.play(&turn(&b.scratch(task), &[], "b1", &b_seen));
+    say(&bc, task, "and from B").await;
+    let seen = fs::read_to_string(&b_seen).unwrap();
+    assert!(seen.contains(TRANSCRIPT_MARKER), "{seen:?}");
+
+    let blobs = every_file_in(&server.blobs());
+    assert!(blobs.len() >= 4, "{} blobs", blobs.len());
+    let held = everything_in(&server.database());
+    for secret in [
+        SCRATCH_TEXT,
+        TRANSCRIPT_MARKER,
+        MEMORY_TEXT,
+        INSTRUCTIONS_TEXT,
+        PROJECT_NAME,
+        TASK_TEXT,
+        "totals.md",
+        "facts.md",
+    ] {
+        assert!(!held.contains(secret), "the database holds \"{secret}\"");
+        assert!(
+            blobs.iter().all(|blob| !blob.contains(secret)),
+            "a blob holds \"{secret}\""
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_collaborator_fetches_and_decrypts_a_shared_tasks_scratch() {
+    let server = Server::start(open()).await;
+    let (ada, bo) = (Harness::start(&plain()), daemon());
+    let (ac, bc) = (ada.client().await, bo.client().await);
+    server.sign_in(&ac, ADA).await;
+    server.sign_in(&bc, BO).await;
+    let task = ac.create_task(ApprovalMode::Auto).await.unwrap().id;
+    ada.play(&turn(
+        &ada.scratch(task),
+        &[("shared/plan.md", SCRATCH_TEXT)],
+        "a1",
+        &ada.home().join("seen"),
+    ));
+    say(&ac, task, "the plan is in the Scratch").await;
+    ac.invite_collaborator(task, BO.to_owned()).await.unwrap();
+
+    // Ada's Account encrypted the blob; Bo's Machine fetches it through the
+    // Task and opens it with the key Ada's event carries.
+    file_with(
+        "Ada's Scratch file on Bo's Machine",
+        bo.scratch(task).join("shared/plan.md"),
+        SCRATCH_TEXT,
+    )
+    .await;
+    assert!(
+        every_file_in(&server.blobs())
+            .iter()
+            .all(|blob| !blob.contains(SCRATCH_TEXT))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_starters_key_the_server_swaps_after_the_invitation_shows_as_changed() {
+    let three = Three::start().await;
+    let task = three
+        .ada
+        .create_task_with(ApprovalMode::Auto, None, Vec::new())
+        .await
+        .unwrap()
+        .id;
+    say(&three.ada, task, "before Bo came").await;
+    three
+        .ada
+        .invite_collaborator(task, BO.to_owned())
+        .await
+        .unwrap();
+    until("Ada's message at Bo's", || async {
+        messages(&three.bo, task)
+            .await
+            .contains(&"before Bo came".to_owned())
+            .then_some(())
+    })
+    .await;
+    let ada = Three::account(&three.ada).await;
+    let starter = |keys: &[concierge_client::CollaboratorKey]| {
+        keys.iter().find(|key| key.account == ada).unwrap().clone()
+    };
+    let before = starter(&three.bo.collaborator_keys(task).await.unwrap());
+    assert!(!before.changed, "{before:?}");
+
+    // The server hands out another key for Ada from now on, as one that
+    // wanted to pass off its own invitations as hers would.
+    let other = concierge_crypto::CollaboratorKeyPair::of(
+        &concierge_crypto::AccountKey::from_bytes([0xEE; 32]),
+    )
+    .public()
+    .to_base64();
+    rusqlite::Connection::open(three.server.database())
+        .unwrap()
+        .execute(
+            "UPDATE accounts SET public_key = ?1 WHERE email = ?2",
+            [other.as_str(), ADA],
+        )
+        .unwrap();
+
+    let after = starter(&three.bo.collaborator_keys(task).await.unwrap());
+    assert!(after.changed, "{after:?}");
+    assert_eq!(
+        after.fingerprint, before.fingerprint,
+        "the pinned key shows"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -98,6 +98,19 @@ impl CollaboratorKeyPair {
     pub fn public(&self) -> PublicKey {
         self.public
     }
+
+    /// The pair as HPKE's sender keys.
+    fn hpke(&self) -> Result<(<Hpke as Kem>::PrivateKey, <Hpke as Kem>::PublicKey), CryptoError> {
+        let malformed = || CryptoError::Malformed {
+            what: "CollaboratorKeyPair",
+        };
+        let secret = Zeroizing::new(self.secret.to_bytes());
+        let private =
+            <Hpke as Kem>::PrivateKey::from_bytes(secret.as_slice()).map_err(|_| malformed())?;
+        let public = <Hpke as Kem>::PublicKey::from_bytes(self.public.as_bytes())
+            .map_err(|_| malformed())?;
+        Ok((private, public))
+    }
 }
 
 impl fmt::Debug for CollaboratorKeyPair {
@@ -185,14 +198,17 @@ fn info(task: Uuid, epoch: u32) -> Vec<u8> {
     .concat()
 }
 
-/// Seals a Task key so only `recipient`'s Account can open it (HPKE base
-/// mode: X25519-HKDF-SHA256, HKDF-SHA256, AES-256-GCM).
+/// Seals a Task key so only `recipient`'s Account can open it, and only
+/// believing it came from `sender`'s (HPKE auth mode: X25519-HKDF-SHA256,
+/// HKDF-SHA256, AES-256-GCM). Without the sender's key in it, a server could
+/// seal a key of its own and pass it off as any Account's invitation.
 ///
 /// # Errors
 ///
 /// [`CryptoError::Malformed`] when `recipient` is not a usable public key;
 /// [`CryptoError::Randomness`] when the operating system has no random bytes.
 pub fn seal_task_key(
+    sender: &CollaboratorKeyPair,
     recipient: &PublicKey,
     task: Uuid,
     epoch: u32,
@@ -205,7 +221,7 @@ pub fn seal_task_key(
         <Hpke as Kem>::PublicKey::from_bytes(recipient.as_bytes()).map_err(|_| malformed())?;
     let mut rng = SystemRng::default();
     let sealed = hpke::single_shot_seal::<AesGcm256, HkdfSha256, Hpke, _>(
-        &OpModeS::Base,
+        &OpModeS::Auth(sender.hpke()?),
         &public,
         &info(task, epoch),
         key.as_bytes(),
@@ -221,14 +237,17 @@ pub fn seal_task_key(
     ))
 }
 
-/// Opens a Task key sealed to this Account's key pair.
+/// Opens a Task key sealed to this Account's key pair by the Account whose
+/// public key is `sender`.
 ///
 /// # Errors
 ///
-/// [`CryptoError::Unreadable`] when it was sealed to another key pair, for
-/// another Task or epoch, or was changed.
+/// [`CryptoError::Unreadable`] when it was sealed to another key pair, by
+/// another sender, for another Task or epoch, or was changed;
+/// [`CryptoError::Malformed`] when `sender` isn't a usable public key.
 pub fn open_task_key(
     pair: &CollaboratorKeyPair,
+    sender: &PublicKey,
     task: Uuid,
     epoch: u32,
     sealed: &SealedKey,
@@ -242,8 +261,13 @@ pub fn open_task_key(
     let secret = Zeroizing::new(pair.secret.to_bytes());
     let private =
         <Hpke as Kem>::PrivateKey::from_bytes(secret.as_slice()).map_err(|_| malformed())?;
+    let sender = <Hpke as Kem>::PublicKey::from_bytes(sender.as_bytes()).map_err(|_| {
+        CryptoError::Malformed {
+            what: "sender public key",
+        }
+    })?;
     let plain = hpke::single_shot_open::<AesGcm256, HkdfSha256, Hpke>(
-        &OpModeR::Base,
+        &OpModeR::Auth(sender),
         &private,
         &encapped,
         &info(task, epoch),
@@ -319,38 +343,72 @@ mod tests {
     #[test]
     fn a_collaborator_opens_the_task_key_sealed_to_them() {
         let key = task_key(&AccountKey::from_bytes([9; 32]), TASK, 3);
-        let sealed = seal_task_key(&pair(1).public(), TASK, 3, &key).unwrap();
-        assert_eq!(open_task_key(&pair(1), TASK, 3, &sealed).unwrap(), key);
+        let sealed = seal_task_key(&pair(9), &pair(1).public(), TASK, 3, &key).unwrap();
+        assert_eq!(
+            open_task_key(&pair(1), &pair(9).public(), TASK, 3, &sealed).unwrap(),
+            key
+        );
     }
 
     #[test]
     fn sealing_twice_gives_different_bytes() {
         let key = EventKey::from_bytes([4; 32]);
-        let first = seal_task_key(&pair(1).public(), TASK, 0, &key).unwrap();
-        let second = seal_task_key(&pair(1).public(), TASK, 0, &key).unwrap();
+        let first = seal_task_key(&pair(9), &pair(1).public(), TASK, 0, &key).unwrap();
+        let second = seal_task_key(&pair(9), &pair(1).public(), TASK, 0, &key).unwrap();
         assert_ne!(first, second);
     }
 
     #[test]
     fn nobody_else_opens_it() {
         let key = EventKey::from_bytes([4; 32]);
-        let sealed = seal_task_key(&pair(1).public(), TASK, 0, &key).unwrap();
+        let sealed = seal_task_key(&pair(9), &pair(1).public(), TASK, 0, &key).unwrap();
         assert_eq!(
-            open_task_key(&pair(2), TASK, 0, &sealed),
+            open_task_key(&pair(2), &pair(9).public(), TASK, 0, &sealed),
             Err(CryptoError::Unreadable)
+        );
+    }
+
+    #[test]
+    fn a_key_sealed_by_another_sender_is_refused() {
+        // What a server would forge: a key of its own, sealed to Bo with a
+        // key pair it holds, passed off as Ada's (pair 9).
+        let key = EventKey::from_bytes([4; 32]);
+        let forged = seal_task_key(&pair(7), &pair(1).public(), TASK, 0, &key).unwrap();
+        assert_eq!(
+            open_task_key(&pair(1), &pair(9).public(), TASK, 0, &forged),
+            Err(CryptoError::Unreadable)
+        );
+        assert_eq!(
+            open_task_key(&pair(1), &pair(7).public(), TASK, 0, &forged).unwrap(),
+            key
+        );
+    }
+
+    #[test]
+    fn a_low_order_sender_key_is_refused() {
+        let key = EventKey::from_bytes([4; 32]);
+        let sealed = seal_task_key(&pair(9), &pair(1).public(), TASK, 0, &key).unwrap();
+        assert!(
+            open_task_key(&pair(1), &PublicKey::from_bytes([0; 32]), TASK, 0, &sealed).is_err()
         );
     }
 
     #[test]
     fn another_task_or_epoch_does_not_open_it() {
         let key = EventKey::from_bytes([4; 32]);
-        let sealed = seal_task_key(&pair(1).public(), TASK, 0, &key).unwrap();
+        let sealed = seal_task_key(&pair(9), &pair(1).public(), TASK, 0, &key).unwrap();
         assert_eq!(
-            open_task_key(&pair(1), Uuid::from_u128(0xBB), 0, &sealed),
+            open_task_key(
+                &pair(1),
+                &pair(9).public(),
+                Uuid::from_u128(0xBB),
+                0,
+                &sealed
+            ),
             Err(CryptoError::Unreadable)
         );
         assert_eq!(
-            open_task_key(&pair(1), TASK, 1, &sealed),
+            open_task_key(&pair(1), &pair(9).public(), TASK, 1, &sealed),
             Err(CryptoError::Unreadable)
         );
     }
@@ -358,18 +416,20 @@ mod tests {
     #[test]
     fn a_changed_sealed_key_does_not_open() {
         let key = EventKey::from_bytes([4; 32]);
-        let sealed = seal_task_key(&pair(1).public(), TASK, 0, &key).unwrap();
+        let sealed = seal_task_key(&pair(9), &pair(1).public(), TASK, 0, &key).unwrap();
         for index in 0..sealed.0.len() {
             let mut bytes = sealed.0.clone();
             bytes[index] ^= 1;
-            assert!(open_task_key(&pair(1), TASK, 0, &SealedKey(bytes)).is_err());
+            assert!(
+                open_task_key(&pair(1), &pair(9).public(), TASK, 0, &SealedKey(bytes)).is_err()
+            );
         }
     }
 
     #[test]
     fn a_sealed_key_round_trips_through_base64() {
         let key = EventKey::from_bytes([4; 32]);
-        let sealed = seal_task_key(&pair(1).public(), TASK, 0, &key).unwrap();
+        let sealed = seal_task_key(&pair(9), &pair(1).public(), TASK, 0, &key).unwrap();
         assert_eq!(sealed.0.len(), SealedKey::LEN);
         assert_eq!(SealedKey::from_base64(&sealed.to_base64()).unwrap(), sealed);
         assert!(SealedKey::from_base64("AAAA").is_err());
@@ -378,7 +438,7 @@ mod tests {
     #[test]
     fn a_low_order_public_key_is_refused() {
         let key = EventKey::from_bytes([4; 32]);
-        let result = seal_task_key(&PublicKey::from_bytes([0; 32]), TASK, 0, &key);
+        let result = seal_task_key(&pair(9), &PublicKey::from_bytes([0; 32]), TASK, 0, &key);
         assert!(matches!(result, Err(CryptoError::Malformed { .. })));
     }
 }

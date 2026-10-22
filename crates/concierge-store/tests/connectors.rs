@@ -161,6 +161,7 @@ fn a_database_from_before_connectors_takes_them_on_and_rebuilds() {
              DROP TABLE scratch_files;
              DROP TABLE session_parts;
              DROP TABLE project_files;
+             DROP TABLE project_blobs;
              DROP TABLE file_hashes;
              DROP TABLE machine_accounts;
              DROP TABLE collaborators;

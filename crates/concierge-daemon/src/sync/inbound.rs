@@ -13,10 +13,11 @@
 //! (`shared_applied`): the server moves its cursors for every shared Task at
 //! once, so holding that back would bring the same page again and again.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use concierge_core::{AccountId, MachineId};
+use concierge_crypto::PublicKey;
 use concierge_event::Replicated;
 use concierge_store::{PendingEvent, Reader, SharedEvent, StoreError, TaskKey};
 use concierge_sync::wire::{SharedEvent as WireShared, WireEvent};
@@ -50,6 +51,7 @@ pub(super) fn open_page(
     reader: &Reader,
     account: AccountId,
     keys: &AccountKeys,
+    senders: HashMap<AccountId, PublicKey>,
     own: Vec<WireEvent>,
     shared: Vec<WireShared>,
 ) -> Result<Result<Opened, Unreadable>, StoreError> {
@@ -58,9 +60,13 @@ pub(super) fn open_page(
             return Ok(Err(unreadable));
         }
     }
-    let mut keyring = Keyring::new(reader, account, keys);
+    let mut keyring = Keyring::new(reader, account, keys).trusting(senders);
+    let sealers = own
+        .iter()
+        .map(|wire| (wire, account))
+        .chain(shared.iter().map(|shared| (&shared.event, shared.account)));
     let mut opened = Opened {
-        keys: keyring.open_sealed(own.iter().chain(shared.iter().map(|shared| &shared.event)))?,
+        keys: keyring.open_sealed(sealers)?,
         ..Opened::default()
     };
     let (waited_own, waited_shared) = waited(reader, account)?;

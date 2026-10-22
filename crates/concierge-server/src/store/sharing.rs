@@ -5,7 +5,7 @@ use concierge_event::BlobHash;
 use concierge_sync::wire::AccountInfo;
 use rusqlite::{Connection, OptionalExtension as _, params};
 
-use super::{Store, StoreError, parse_id};
+use super::{Store, StoreError, parse_email, parse_id};
 
 /// The live Accounts of a shared Task, including its owner.
 pub(super) fn task_accounts(
@@ -65,19 +65,28 @@ impl Store {
         &self,
         email: &EmailAddress,
     ) -> Result<Option<AccountInfo>, StoreError> {
+        self.account_where("email", email.as_str())
+    }
+
+    pub(crate) fn account_by_id(&self, id: AccountId) -> Result<Option<AccountInfo>, StoreError> {
+        self.account_where("id", &id.to_string())
+    }
+
+    /// The Account whose `column`, `email` or `id`, is `value`.
+    fn account_where(&self, column: &str, value: &str) -> Result<Option<AccountInfo>, StoreError> {
         let connection = self.lock();
-        let found: Option<(String, Option<String>)> = connection
+        let found: Option<(String, String, Option<String>)> = connection
             .query_row(
-                "SELECT id, public_key FROM accounts WHERE email = ?1",
-                [email.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                &format!("SELECT id, email, public_key FROM accounts WHERE {column} = ?1"),
+                [value],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
         found
-            .map(|(id, public_key)| {
+            .map(|(id, email, public_key)| {
                 Ok(AccountInfo {
                     id: parse_id(&id)?,
-                    email: email.clone(),
+                    email: parse_email(&email)?,
                     public_key,
                 })
             })

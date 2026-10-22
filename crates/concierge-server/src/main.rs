@@ -4,7 +4,8 @@
 //! `concierge-server serve` runs the server until SIGTERM or SIGINT. The
 //! other commands open its database directly, so they work while it runs:
 //! `accounts list`, `accounts remove ADDRESS`, `machines list [--account
-//! ADDRESS]`, `machines remove MACHINE_ID` and `unpublish ID`.
+//! ADDRESS]`, `machines remove MACHINE_ID`, `published list` and
+//! `unpublish ID`.
 //!
 //! The config file is the one `--config` names, else the one in
 //! `CONCIERGE_SERVER_CONFIG`, else `/etc/concierge-server/config.toml`.
@@ -61,6 +62,9 @@ enum Command {
     /// Lists and signs out Machines.
     #[command(subcommand)]
     Machines(MachinesCommand),
+    /// Lists Published copies.
+    #[command(subcommand)]
+    Published(PublishedCommand),
     /// Removes a Published copy and the files nothing else names.
     Unpublish {
         /// The Published copy's id.
@@ -78,6 +82,12 @@ enum AccountsCommand {
         /// The Account's email address.
         address: String,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum PublishedCommand {
+    /// Lists every Published copy by id, Account and when it was published.
+    List,
 }
 
 #[derive(Debug, Subcommand)]
@@ -118,6 +128,7 @@ fn run(cli: Cli) -> Result<(), String> {
         Command::Serve => serve(config),
         Command::Accounts(command) => accounts(&open(&config)?, command),
         Command::Machines(command) => machines(&open(&config)?, command),
+        Command::Published(PublishedCommand::List) => published(&open(&config)?),
         Command::Unpublish { id } => {
             if open(&config)?
                 .unpublish(&id)
@@ -214,6 +225,20 @@ fn accounts(admin: &Admin, command: AccountsCommand) -> Result<(), String> {
             }
         }
     }
+}
+
+fn published(admin: &Admin) -> Result<(), String> {
+    let copies = admin.copies().map_err(|error| error.to_string())?;
+    if copies.is_empty() {
+        println!("No Published copies.");
+        return Ok(());
+    }
+    let rows = copies
+        .into_iter()
+        .map(|copy| vec![copy.id, copy.email, time(copy.published)])
+        .collect();
+    print_table(&["COPY", "ACCOUNT", "PUBLISHED"], rows);
+    Ok(())
 }
 
 fn machines(admin: &Admin, command: MachinesCommand) -> Result<(), String> {

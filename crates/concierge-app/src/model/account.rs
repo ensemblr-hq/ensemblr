@@ -51,6 +51,12 @@ pub(crate) const DEFAULT_ACCOUNT_LINE: &str = "Where new Chats and Tasks outside
 /// What the pane says while the Account lists no Machines.
 pub(crate) const NO_MACHINES: &str = "No Machines listed yet.";
 
+/// Whether the code step asks for the Recovery key: signing in to an
+/// Account that exists already, which a Machine can't read without it.
+pub(crate) const fn asks_for_key(pending: &PendingSignIn) -> bool {
+    !pending.new_account
+}
+
 /// What the user was doing when a request ran or failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -70,6 +76,12 @@ pub(crate) enum Action {
     ForgetAccount(AccountId),
     /// Changing the Default Account.
     SetDefaultAccount,
+    /// Unlocking an Account with its Recovery key.
+    Unlock(AccountId),
+    /// Saying the Recovery key shown for an Account was kept.
+    KeyKept(AccountId),
+    /// Making a new Recovery key for an Account.
+    NewRecoveryKey(AccountId),
 }
 
 /// A request that failed, and where the pane says so.

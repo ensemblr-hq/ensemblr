@@ -183,3 +183,108 @@ fn changing_the_default_account_without_a_daemon_says_so_by_its_row(cx: &mut Tes
         assert_eq!(model.busy(), None);
     });
 }
+
+const KEY: &str = "ABCD-EFGH-JKMN-PQRS-TVWX-YZ23-4567-89AB";
+
+fn signed_in_entry() -> AccountEntry {
+    AccountEntry {
+        account: "0190f0e2-6c1e-7b1a-9f00-0000000000a1".parse().unwrap(),
+        server: "https://sync.example.com".to_owned(),
+        email: "ada@example.com".to_owned(),
+        machines: vec![machine(1, true)],
+        problem: None,
+        sync: None,
+    }
+}
+
+fn key_status(locked: bool, recovery_key: Option<&str>) -> concierge_client::AccountKeyStatus {
+    concierge_client::AccountKeyStatus {
+        account: signed_in_entry().account,
+        fingerprint: if locked {
+            String::new()
+        } else {
+            "3f9a 1c07 b2e4 88d1 0a5e 77c2 e910 4b6d".to_owned()
+        },
+        locked,
+        recovery_key: recovery_key.map(str::to_owned),
+    }
+}
+
+#[gpui::test]
+fn a_recovery_key_waiting_takes_the_pane_until_it_is_kept(cx: &mut TestAppContext) {
+    let status = AccountsStatus {
+        accounts: vec![signed_in_entry()],
+        ..AccountsStatus::default()
+    };
+    let (model, _pane, window, _runtime) = pane(status, cx);
+    model.update(window, |model, cx| {
+        model.keys_loaded(vec![key_status(false, Some(KEY))], cx);
+    });
+    draw(window);
+
+    assert!(window.debug_bounds("recovery-key-screen").is_some());
+    assert!(window.debug_bounds("recovery-key").is_some());
+    model.read_with(window, |model, _| assert!(!model.can_finish_key()));
+
+    model.update(window, |model, cx| {
+        model.keys_loaded(vec![key_status(false, None)], cx);
+    });
+    draw(window);
+    assert!(window.debug_bounds("recovery-key-screen").is_none());
+}
+
+#[gpui::test]
+fn the_code_step_of_an_account_that_exists_asks_for_its_recovery_key(cx: &mut TestAppContext) {
+    let status = AccountsStatus {
+        signing_in: Some(PendingSignIn {
+            server: "https://sync.example.com".to_owned(),
+            email: "ada@example.com".to_owned(),
+            new_account: false,
+            expires_at: 0,
+        }),
+        ..AccountsStatus::default()
+    };
+    let (model, pane, window, _runtime) = pane(status, cx);
+
+    window.update(|window, cx| {
+        let field = pane.read(cx).recovery_key.read(cx).focus_handle(cx);
+        window.focus(&field, cx);
+    });
+    draw(window);
+    window.simulate_input(KEY);
+
+    model.read_with(window, |model, _| assert_eq!(model.recovery_key(), KEY));
+}
+
+#[gpui::test]
+fn an_account_without_its_key_gets_a_field_that_unlocks_it(cx: &mut TestAppContext) {
+    let status = AccountsStatus {
+        accounts: vec![signed_in_entry()],
+        ..AccountsStatus::default()
+    };
+    let (model, pane, window, _runtime) = pane(status, cx);
+    let account = signed_in_entry().account;
+    model.update(window, |model, cx| {
+        model.keys_loaded(vec![key_status(true, None)], cx);
+    });
+    draw(window);
+
+    window.update(|window, cx| {
+        let (field, _) = &pane.read(cx).unlock[&account];
+        let handle = field.read(cx).focus_handle(cx);
+        window.focus(&handle, cx);
+    });
+    draw(window);
+    window.simulate_input("WXYZ");
+    model.read_with(window, |model, _| {
+        assert_eq!(model.unlock_draft(account), "WXYZ");
+        assert!(model.can_unlock(account));
+    });
+
+    // Unlocked, the field goes and the fingerprint shows instead.
+    model.update(window, |model, cx| {
+        model.keys_loaded(vec![key_status(false, None)], cx);
+    });
+    draw(window);
+    pane.read_with(window, |pane, _| assert!(pane.unlock.is_empty()));
+}
