@@ -54,6 +54,12 @@ enum StoredTransport {
         #[serde(default)]
         url: Option<String>,
     },
+    CodexApp {
+        #[serde(default)]
+        ids: Vec<String>,
+        #[serde(default)]
+        tool_prefixes: Vec<String>,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -86,6 +92,10 @@ impl StoredCatalogEntry {
                 CatalogTransport::ClaudeAi { url } => {
                     StoredTransport::ClaudeAi { url: url.clone() }
                 }
+                CatalogTransport::CodexApp { ids, tool_prefixes } => StoredTransport::CodexApp {
+                    ids: ids.clone(),
+                    tool_prefixes: tool_prefixes.clone(),
+                },
                 CatalogTransport::Unknown => StoredTransport::Unknown,
             },
             status: entry.status.word().to_owned(),
@@ -127,6 +137,10 @@ impl StoredCatalogEntry {
                 StoredTransport::ClaudeAi { url } => {
                     CatalogTransport::ClaudeAi { url: url.clone() }
                 }
+                StoredTransport::CodexApp { ids, tool_prefixes } => CatalogTransport::CodexApp {
+                    ids: ids.clone(),
+                    tool_prefixes: tool_prefixes.clone(),
+                },
                 StoredTransport::Unknown => CatalogTransport::Unknown,
             },
             status: CatalogStatus::from_word(&self.status).unwrap_or(CatalogStatus::Failed),

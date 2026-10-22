@@ -21,7 +21,7 @@ pub(crate) const SETTINGS: [ConnectorSetting; 3] = [
 /// The line at the top of Settings' section.
 pub(crate) const INTRO: &str = "Every MCP server Claude Code loads is a Connector: claude.ai's \
      connectors, your own servers and your plugins', a Project's `.mcp.json`, and Computer use. \
-     An allowed Connector works at every Access level.";
+     So is each of your Codex apps. An allowed Connector works at every Access level.";
 
 /// What the three settings do, under the defaults' title.
 pub(crate) const DEFAULTS_LINE: &str = "Allowed lets Claude use it under the Task's Approval \
@@ -38,6 +38,10 @@ pub(crate) const PROGRAM_WARNING: &str = "Runs on this computer with your permis
 
 /// What a Connector that needs signing in says.
 pub(crate) const SIGN_IN: &str = "Sign in to it with `/mcp` in Claude Code.";
+
+/// What a Codex app that needs signing in says: Codex reaches every app
+/// through the account it is signed in to.
+pub(crate) const CODEX_SIGN_IN: &str = "Sign in to Codex with `codex login`.";
 
 /// What a daemon that doesn't know Connectors yet comes to.
 pub(crate) const UNSUPPORTED: &str = "The Concierge daemon running now doesn't know Connectors \
@@ -116,6 +120,7 @@ pub(crate) fn origin(name: &str) -> Option<String> {
     match parsed.origin() {
         ConnectorOrigin::Plugin(plugin) => Some(format!("{plugin} plugin")),
         ConnectorOrigin::ClaudeAi => Some("claude.ai".to_owned()),
+        ConnectorOrigin::Codex => Some("Codex".to_owned()),
         ConnectorOrigin::Configured => None,
     }
 }
@@ -123,9 +128,14 @@ pub(crate) fn origin(name: &str) -> Option<String> {
 /// Whether it worked the last time a `claude` loaded it, as a dot's tone,
 /// a word and the reason.
 pub(crate) fn status(info: &ConnectorInfo) -> Status {
+    let codex = ConnectorName::new(info.name.as_str())
+        .is_ok_and(|name| name.origin() == ConnectorOrigin::Codex);
     let (tone, word, reason) = match info.status {
         ConnectorStatus::Connected => (Tone::Good, "Connected", None),
-        ConnectorStatus::NeedsSignIn => (Tone::Warning, "Needs sign-in", Some(SIGN_IN.to_owned())),
+        ConnectorStatus::NeedsSignIn => {
+            let how = if codex { CODEX_SIGN_IN } else { SIGN_IN };
+            (Tone::Warning, "Needs sign-in", Some(how.to_owned()))
+        }
         ConnectorStatus::Failed => (
             Tone::Warning,
             "Didn't start",

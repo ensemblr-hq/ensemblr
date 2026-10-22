@@ -132,7 +132,7 @@ fn flag(name: &str, value: &OsStr) -> OsString {
 mod tests {
     use std::ffi::OsString;
 
-    use concierge_core::{SessionId, ThinkingLevel};
+    use concierge_core::{ConnectorSetting, SessionId, ThinkingLevel};
     use concierge_harness::{PermissionMode, SessionStart, SpawnSettings};
     use uuid::Uuid;
 
@@ -175,6 +175,8 @@ mod tests {
             mcp_configs: vec![r#"{"mcpServers":{}}"#.to_owned()],
             state_directory: Some("/home/user/state".into()),
             skills: Some("/data/skills".into()),
+            // Only Codex reads it.
+            codex_apps: vec![("connector_76".to_owned(), ConnectorSetting::Off)],
         }
     }
 

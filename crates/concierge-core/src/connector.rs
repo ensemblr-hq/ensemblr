@@ -23,6 +23,10 @@ const PLUGIN_PREFIX: &str = "plugin:";
 /// The prefix Claude Code gives a connector claude.ai provides.
 const CLAUDE_AI_PREFIX: &str = "claude.ai ";
 
+/// The prefix Concierge gives an app of the user's Codex account, which
+/// Codex reaches through its `codex_apps` server (ADR 0096).
+pub const CODEX_APP_PREFIX: &str = "Codex ";
+
 /// What a Connector gets when nothing says otherwise: Allowed, which is
 /// what every Task got before Connectors existed.
 pub const DEFAULT_CONNECTOR_SETTING: ConnectorSetting = ConnectorSetting::Allowed;
@@ -63,8 +67,8 @@ impl ConnectorName {
     }
 
     /// The name without where it comes from, for a list: `mailspring` for
-    /// `plugin:hm:mailspring`, `Slack` for `claude.ai Slack`, and the name
-    /// itself for any other.
+    /// `plugin:hm:mailspring`, `Slack` for `claude.ai Slack`, `GitHub` for
+    /// `Codex GitHub`, and the name itself for any other.
     #[must_use]
     pub fn title(&self) -> &str {
         let title = match self.origin() {
@@ -74,6 +78,7 @@ impl ConnectorName {
                 .and_then(|rest| rest.strip_prefix(plugin))
                 .and_then(|rest| rest.strip_prefix(':')),
             ConnectorOrigin::ClaudeAi => self.0.strip_prefix(CLAUDE_AI_PREFIX),
+            ConnectorOrigin::Codex => self.0.strip_prefix(CODEX_APP_PREFIX),
             ConnectorOrigin::Configured => None,
         };
         title.unwrap_or(&self.0)
@@ -89,9 +94,17 @@ impl ConnectorName {
         {
             return ConnectorOrigin::Plugin(plugin);
         }
-        match self.0.strip_prefix(CLAUDE_AI_PREFIX) {
-            Some(rest) if !rest.trim().is_empty() => ConnectorOrigin::ClaudeAi,
-            _ => ConnectorOrigin::Configured,
+        let named = |prefix| {
+            self.0
+                .strip_prefix(prefix)
+                .is_some_and(|rest: &str| !rest.trim().is_empty())
+        };
+        if named(CLAUDE_AI_PREFIX) {
+            ConnectorOrigin::ClaudeAi
+        } else if named(CODEX_APP_PREFIX) {
+            ConnectorOrigin::Codex
+        } else {
+            ConnectorOrigin::Configured
         }
     }
 }
@@ -126,6 +139,8 @@ pub enum ConnectorOrigin<'a> {
     Plugin(&'a str),
     /// claude.ai provides it for the signed-in account.
     ClaudeAi,
+    /// It is an app of the user's Codex account, which only Codex reaches.
+    Codex,
     /// The user configured it: in Claude Code's settings, a Project's
     /// `.mcp.json`, or Concierge for Computer use.
     Configured,
@@ -516,14 +531,26 @@ mod tests {
     }
 
     #[test]
-    fn the_title_leaves_out_the_plugin_and_claude_ai() {
+    fn the_title_leaves_out_the_plugin_claude_ai_and_codex() {
         let plugin = name("plugin:hm:mailspring");
         assert_eq!(plugin.title(), "mailspring");
         assert_eq!(plugin.origin(), ConnectorOrigin::Plugin("hm"));
         let claude_ai = name("claude.ai Google Calendar");
         assert_eq!(claude_ai.title(), "Google Calendar");
         assert_eq!(claude_ai.origin(), ConnectorOrigin::ClaudeAi);
-        for configured in ["linear", "plugin:", "plugin:x", "plugin::y", "claude.ai "] {
+        let codex = name("Codex Google Drive");
+        assert_eq!(codex.title(), "Google Drive");
+        assert_eq!(codex.origin(), ConnectorOrigin::Codex);
+        for configured in [
+            "linear",
+            "plugin:",
+            "plugin:x",
+            "plugin::y",
+            "claude.ai ",
+            "Codex",
+            "Codex  ",
+            "codex GitHub",
+        ] {
             let configured = name(configured);
             assert_eq!(configured.title(), configured.as_str());
             assert_eq!(configured.origin(), ConnectorOrigin::Configured);

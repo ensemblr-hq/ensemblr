@@ -115,6 +115,15 @@ pub enum CatalogTransport {
         /// The URL claude.ai reaches it at, when Claude Code said.
         url: Option<String>,
     },
+    /// An app of the user's Codex account, reached through Codex's own
+    /// `codex_apps` server (ADR 0096). Only a Codex Task gets it.
+    CodexApp {
+        /// The ids Codex knows the app by, one for each app of its name.
+        ids: Vec<String>,
+        /// The prefixes of the names a Codex session gives the calls to
+        /// its tools.
+        tool_prefixes: Vec<String>,
+    },
     /// A transport Concierge doesn't know, or one never reported.
     Unknown,
 }
@@ -366,6 +375,29 @@ mod tests {
 
         store.rebuild_projections().unwrap();
         assert_eq!(reader.catalog().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_codex_app_keeps_its_ids_and_the_prefixes_of_its_calls() {
+        let directory = TempDir::new().unwrap();
+        let mut store = Store::open(directory.path().join("c.db")).unwrap();
+        let app = CatalogEntry {
+            scope: None,
+            source: Some("codex".to_owned()),
+            ..entry(
+                "Codex GitHub",
+                CatalogTransport::CodexApp {
+                    ids: vec!["connector_76".to_owned()],
+                    tool_prefixes: vec!["mcp__codex_apps__github.".to_owned()],
+                },
+            )
+        };
+
+        store
+            .update_catalog(std::slice::from_ref(&app), &[])
+            .unwrap();
+
+        assert_eq!(store.reader().unwrap().catalog().unwrap(), vec![app]);
     }
 
     #[test]

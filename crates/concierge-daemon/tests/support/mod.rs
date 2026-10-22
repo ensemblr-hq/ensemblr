@@ -200,6 +200,8 @@ pub(crate) struct Fake<'a> {
     pub(crate) held_retry: Option<Duration>,
     /// The daemon has a fake `codex` too, so Codex Tasks run.
     pub(crate) codex: bool,
+    /// The fake `codex` lists GitHub and Linear as apps of its account.
+    pub(crate) codex_apps: bool,
     /// The daemon has a fake `pi` too, so Pi Tasks run.
     pub(crate) pi: bool,
 }
@@ -229,7 +231,7 @@ exec "$@"
 /// Writes `codex-program` in `directory`: the fake `codex` with its files
 /// there. Not `codex`, which is where a Task's Codex state goes in the data
 /// directory.
-fn write_fake_codex(directory: &Path) {
+fn write_fake_codex(directory: &Path, apps: bool) {
     let path = |name: &str| directory.join(name).display().to_string();
     let mut wrapper = String::from("#!/bin/sh\n");
     for (name, value) in [
@@ -237,9 +239,13 @@ fn write_fake_codex(directory: &Path) {
         ("FAKE_CODEX_THREADS", path("codex-threads")),
         ("FAKE_CODEX_LOGGED_OUT", path("codex-logged-out")),
         ("FAKE_CODEX_DIES", path("codex-dies")),
+        ("FAKE_CODEX_APPS", path("codex-apps")),
         ("HOME", path("home")),
     ] {
         writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
+    }
+    if apps {
+        fs::write(path("codex-apps"), "").unwrap();
     }
     writeln!(wrapper, "exec /bin/sh '{FAKE_CODEX}' \"$@\"").unwrap();
     fs::write(path("codex-program"), wrapper).unwrap();
@@ -250,7 +256,7 @@ fn write_fake_codex(directory: &Path) {
 /// for it.
 fn write_other_harnesses(directory: &Path, fake: &Fake<'_>) {
     if fake.codex {
-        write_fake_codex(directory);
+        write_fake_codex(directory, fake.codex_apps);
     }
     if fake.pi {
         write_fake_pi(directory);

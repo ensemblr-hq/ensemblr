@@ -12,12 +12,19 @@
 //!
 //! A server Claude Code won't load, one the user turned off in Claude Code
 //! or a project's server waiting for their approval, opens nothing.
+//!
+//! The apps of the user's Codex account apply to a Codex Task alone (ADR
+//! 0096). Its plan gives each app's ids the app's effective setting, which
+//! `concierge-codex` turns into the thread's `apps` configuration; Codex
+//! reaches them through `chatgpt.com`, which every level reaches already,
+//! so none is let through the sandbox.
 
 use std::path::Path;
 
 use concierge_computer_use::SERVER_NAME;
 use concierge_core::{
-    AccessLevel, ConnectorAddress, ConnectorChoices, ConnectorName, ConnectorSetting, HostPattern,
+    AccessLevel, ConnectorAddress, ConnectorChoices, ConnectorName, ConnectorSetting, Harness,
+    HostPattern,
 };
 use concierge_harness::mcp_tool_prefix;
 use concierge_store::{CatalogEntry, CatalogStatus, CatalogTransport};
@@ -36,6 +43,8 @@ const POLICY_BLOCKED: &str = "POLICY_BLOCKED";
 /// What a Task's `claude` starts with for its Connectors.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Plan {
+    /// The Harness it is for.
+    pub(crate) harness: Harness,
     /// Every Connector it decides about, in name order: those the catalog
     /// has where it runs, and those a layer names. A server it reports
     /// that isn't one of them is new to it.
@@ -53,6 +62,11 @@ pub(crate) struct Plan {
     /// Below Full access, the allowed Programs on this computer it gets,
     /// which the daemon runs on the host for it.
     pub(crate) programs: Vec<Program>,
+    /// For a Codex Task, the setting each id of each Codex app gets.
+    pub(crate) codex_apps: Vec<(String, ConnectorSetting)>,
+    /// For a Codex Task, the prefixes of the calls to each Codex app's
+    /// tools, with the app's Connector: one Connector may have several.
+    pub(crate) app_prefixes: Vec<(String, ConnectorName)>,
 }
 
 /// A Program on this computer, as the catalog has it.
@@ -69,16 +83,21 @@ pub(crate) struct Program {
 }
 
 impl Plan {
-    /// The plan for a Task at `level` running in `working_directory` whose
-    /// layers, the most specific first, are `layers`, with the Connectors
-    /// `catalog` holds that apply there.
+    /// The plan for a Task on `harness` at `level` running in
+    /// `working_directory` whose layers, the most specific first, are
+    /// `layers`, with the Connectors `catalog` holds that apply there. Codex
+    /// apps apply to a Codex Task alone.
     pub(crate) fn new(
         catalog: &[CatalogEntry],
         layers: &[&ConnectorChoices],
         level: AccessLevel,
         working_directory: &Path,
+        harness: Harness,
     ) -> Self {
-        let applying = applies::in_directory(catalog, working_directory);
+        let applying: Vec<&CatalogEntry> = applies::in_directory(catalog, working_directory)
+            .into_iter()
+            .filter(|entry| harness == Harness::Codex || !is_codex_app(entry))
+            .collect();
         let mut names: Vec<ConnectorName> =
             applying.iter().map(|entry| entry.name.clone()).collect();
         names.extend(
@@ -89,9 +108,22 @@ impl Plan {
         names.sort();
         names.dedup();
         let mut plan = Self {
+            harness,
             decided: names.clone(),
             ..Self::default()
         };
+        for entry in &applying {
+            if let CatalogTransport::CodexApp { ids, tool_prefixes } = &entry.transport {
+                let setting = ConnectorChoices::effective(layers, &entry.name);
+                plan.codex_apps
+                    .extend(ids.iter().map(|id| (id.clone(), setting)));
+                plan.app_prefixes.extend(
+                    tool_prefixes
+                        .iter()
+                        .map(|prefix| (prefix.clone(), entry.name.clone())),
+                );
+            }
+        }
         for name in names {
             let setting = ConnectorChoices::effective(layers, &name);
             match setting {
@@ -151,8 +183,11 @@ impl Plan {
             }
             // A claude.ai connector goes through Anthropic's API, which every
             // level reaches.
+            // A Codex app goes through `chatgpt.com`, which every level
+            // reaches.
             CatalogTransport::Program { .. }
             | CatalogTransport::ClaudeAi { .. }
+            | CatalogTransport::CodexApp { .. }
             | CatalogTransport::Unknown => {}
         }
     }
@@ -184,13 +219,42 @@ impl Plan {
         Some(Value::Object(settings))
     }
 
-    /// The prefixes of the tools of the Ask first Connectors.
-    pub(crate) fn ask_prefixes(&self) -> Vec<String> {
+    /// The prefixes of the tools of the Ask first Connectors, each with its
+    /// Connector.
+    pub(crate) fn ask_prefixes(&self) -> Vec<(String, ConnectorName)> {
         self.ask_first
             .iter()
-            .map(|name| mcp_tool_prefix(name.as_str()))
+            .flat_map(|name| {
+                tool_prefixes(&self.app_prefixes, name)
+                    .into_iter()
+                    .map(|prefix| (prefix, name.clone()))
+            })
             .collect()
     }
+}
+
+/// The prefixes of the calls to the Connector `name`'s tools: those
+/// `app_prefixes` gives a Codex app, and the one Claude Code gives any
+/// other.
+pub(crate) fn tool_prefixes(
+    app_prefixes: &[(String, ConnectorName)],
+    name: &ConnectorName,
+) -> Vec<String> {
+    let apps: Vec<String> = app_prefixes
+        .iter()
+        .filter(|(_, app)| app == name)
+        .map(|(prefix, _)| prefix.clone())
+        .collect();
+    if apps.is_empty() {
+        vec![mcp_tool_prefix(name.as_str())]
+    } else {
+        apps
+    }
+}
+
+/// Whether `entry` is an app of the user's Codex account.
+fn is_codex_app(entry: &CatalogEntry) -> bool {
+    matches!(entry.transport, CatalogTransport::CodexApp { .. })
 }
 
 /// Whether Claude Code would load the server `entry` describes for a
@@ -226,7 +290,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use concierge_core::{
-        AccessLevel, ConnectorChange, ConnectorChoices, ConnectorName, ConnectorSetting,
+        AccessLevel, ConnectorChange, ConnectorChoices, ConnectorName, ConnectorSetting, Harness,
     };
     use concierge_store::{CatalogEntry, CatalogStatus, CatalogTransport};
     use serde_json::json;
@@ -293,7 +357,13 @@ mod tests {
 
     #[test]
     fn with_nothing_said_every_connector_is_allowed_and_nothing_is_added() {
-        let plan = Plan::new(&catalog(), &[], AccessLevel::FullAccess, Path::new("/work"));
+        let plan = Plan::new(
+            &catalog(),
+            &[],
+            AccessLevel::FullAccess,
+            Path::new("/work"),
+            Harness::ClaudeCode,
+        );
 
         assert_eq!(plan.decided.len(), 4);
         assert_eq!(
@@ -320,6 +390,7 @@ mod tests {
             &[&task, &defaults],
             AccessLevel::FullAccess,
             Path::new("/work"),
+            Harness::ClaudeCode,
         );
 
         assert_eq!(
@@ -329,7 +400,10 @@ mod tests {
                 "permissions": {"ask": ["mcp__claude_ai_Slack"]},
             }))
         );
-        assert_eq!(plan.ask_prefixes(), ["mcp__claude_ai_Slack__"]);
+        assert_eq!(
+            plan.ask_prefixes(),
+            [("mcp__claude_ai_Slack__".to_owned(), name("claude.ai Slack"))]
+        );
         assert!(plan.hosts.is_empty() && plan.ports.is_empty() && plan.programs.is_empty());
     }
 
@@ -347,6 +421,7 @@ mod tests {
             &[&automation, &project],
             AccessLevel::FullAccess,
             Path::new("/work"),
+            Harness::ClaudeCode,
         );
 
         assert_eq!(plan.denied, [name("added-later")]);
@@ -354,7 +429,13 @@ mod tests {
 
     #[test]
     fn below_full_access_what_loads_is_let_through_the_sandbox() {
-        let plan = Plan::new(&catalog(), &[], AccessLevel::Sandboxed, Path::new("/work"));
+        let plan = Plan::new(
+            &catalog(),
+            &[],
+            AccessLevel::Sandboxed,
+            Path::new("/work"),
+            Harness::ClaudeCode,
+        );
 
         assert_eq!(
             plan.hosts,
@@ -382,6 +463,7 @@ mod tests {
             &[&everything_off],
             AccessLevel::FolderAccess,
             Path::new("/work"),
+            Harness::ClaudeCode,
         );
 
         assert_eq!(plan.denied.len(), 4);
@@ -410,7 +492,14 @@ mod tests {
         ];
 
         assert_eq!(
-            Plan::new(&catalog, &[], AccessLevel::HomeAccess, Path::new("/work")).programs,
+            Plan::new(
+                &catalog,
+                &[],
+                AccessLevel::HomeAccess,
+                Path::new("/work"),
+                Harness::ClaudeCode
+            )
+            .programs,
             Vec::new()
         );
     }
@@ -439,6 +528,7 @@ mod tests {
             &[&defaults],
             AccessLevel::Sandboxed,
             Path::new("/work"),
+            Harness::ClaudeCode,
         );
 
         assert_eq!(plan.programs, Vec::new());
@@ -466,6 +556,7 @@ mod tests {
                 &[],
                 AccessLevel::FolderAccess,
                 Path::new(directory),
+                Harness::ClaudeCode,
             )
         };
 
@@ -481,6 +572,7 @@ mod tests {
             &[&off],
             AccessLevel::FolderAccess,
             Path::new("/work/taxes"),
+            Harness::ClaudeCode,
         );
         assert_eq!(denied.denied, [name("ledger")]);
     }
@@ -512,6 +604,7 @@ mod tests {
             &[],
             AccessLevel::FolderAccess,
             Path::new("/work"),
+            Harness::ClaudeCode,
         );
 
         assert!(
@@ -532,7 +625,14 @@ mod tests {
         };
         let catalog = [disabled];
         let plan_in = |directory: &str| {
-            Plan::new(&catalog, &[], AccessLevel::HomeAccess, Path::new(directory)).programs
+            Plan::new(
+                &catalog,
+                &[],
+                AccessLevel::HomeAccess,
+                Path::new(directory),
+                Harness::ClaudeCode,
+            )
+            .programs
         };
 
         assert_eq!(plan_in("/work/taxes"), Vec::new());
@@ -549,8 +649,92 @@ mod tests {
         };
         let catalog = [blocked];
         for directory in ["/home/ada", "/work/mail"] {
-            let plan = Plan::new(&catalog, &[], AccessLevel::HomeAccess, Path::new(directory));
+            let plan = Plan::new(
+                &catalog,
+                &[],
+                AccessLevel::HomeAccess,
+                Path::new(directory),
+                Harness::ClaudeCode,
+            );
             assert_eq!(plan.programs, Vec::new(), "{directory}");
+        }
+    }
+
+    fn app(text: &str, ids: &[&str]) -> CatalogEntry {
+        CatalogEntry {
+            scope: None,
+            source: Some("codex".to_owned()),
+            ..entry(
+                &format!("Codex {text}"),
+                CatalogTransport::CodexApp {
+                    ids: ids.iter().map(|id| (*id).to_owned()).collect(),
+                    tool_prefixes: vec![format!("mcp__codex_apps__{}.", text.to_lowercase())],
+                },
+            )
+        }
+    }
+
+    #[test]
+    fn a_codex_tasks_plan_gives_each_app_id_its_effective_setting() {
+        let mut catalog = catalog();
+        catalog.push(app("GitHub", &["connector_1", "connector_2"]));
+        catalog.push(app("Linear", &["connector_3"]));
+        catalog.push(app("Figma", &["connector_4"]));
+        let defaults = set(
+            ConnectorChoices::new(),
+            "Codex GitHub",
+            ConnectorSetting::AskFirst,
+        );
+        let task = set(
+            ConnectorChoices::new(),
+            "Codex Linear",
+            ConnectorSetting::Off,
+        );
+
+        let plan = Plan::new(
+            &catalog,
+            &[&task, &defaults],
+            AccessLevel::Sandboxed,
+            Path::new("/work"),
+            Harness::Codex,
+        );
+
+        assert_eq!(
+            plan.codex_apps,
+            [
+                ("connector_4".to_owned(), ConnectorSetting::Allowed),
+                ("connector_1".to_owned(), ConnectorSetting::AskFirst),
+                ("connector_2".to_owned(), ConnectorSetting::AskFirst),
+                ("connector_3".to_owned(), ConnectorSetting::Off),
+            ]
+        );
+        assert_eq!(plan.denied, [name("Codex Linear")]);
+        assert_eq!(
+            plan.ask_prefixes(),
+            [("mcp__codex_apps__github.".to_owned(), name("Codex GitHub"))]
+        );
+        // What else it gets is what it got before.
+        assert_eq!(plan.decided.len(), 7);
+        assert_eq!(plan.ports, [2587]);
+    }
+
+    #[test]
+    fn a_claude_code_tasks_plan_has_no_codex_app_in_what_applies() {
+        let mut catalog = catalog();
+        catalog.push(app("GitHub", &["connector_1"]));
+
+        for harness in [Harness::ClaudeCode, Harness::Pi] {
+            let plan = Plan::new(
+                &catalog,
+                &[],
+                AccessLevel::FullAccess,
+                Path::new("/work"),
+                harness,
+            );
+
+            assert_eq!(plan.decided.len(), 4, "{harness:?}");
+            assert!(!plan.decided.contains(&name("Codex GitHub")));
+            assert!(plan.codex_apps.is_empty() && plan.app_prefixes.is_empty());
         }
     }
 }

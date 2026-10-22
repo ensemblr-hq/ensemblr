@@ -13,9 +13,9 @@ use std::time::Duration;
 
 use concierge_core::{Model, SessionId, ThinkingLevel};
 use concierge_harness::{
-    Backend, Event, Exit, GroupLedger, HarnessProcess, Outbox, PendingMcpStatus, PendingTitle,
-    PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions,
-    SessionStart, SpawnSettings, StartError, Turns,
+    Backend, Event, Exit, GroupLedger, HarnessProcess, McpServerStatus, Outbox, PendingMcpStatus,
+    PendingTitle, PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError,
+    SessionOptions, SessionStart, SpawnSettings, StartError, Turns,
 };
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
@@ -97,6 +97,60 @@ impl CodexBackend {
         }
         Ok(options)
     }
+
+    /// The MCP servers `codex app-server` would load in `directory`, read
+    /// without starting a thread, the apps of the user's Codex account
+    /// among them as [`options::mcp_status`] reports them (ADR 0096). It
+    /// sends no message, so it costs no API usage, and Codex's history
+    /// gains nothing.
+    ///
+    /// # Errors
+    ///
+    /// The [`StartError`]s of [`Backend::start`] before the thread,
+    /// [`StartError::NotLoggedIn`] included, and
+    /// [`StartError::Handshake`] when Codex doesn't list its servers.
+    pub async fn mcp_servers(&self, directory: &Path) -> Result<Vec<McpServerStatus>, StartError> {
+        let settings = SpawnSettings::new(directory);
+        let start = SessionStart::new_session();
+        let mut session = spawn(&self.codex, self.ledger.clone(), &settings, start).await?;
+        match handshake(&mut session).await {
+            Ok(()) => {}
+            // Dropping the session kills the process.
+            Err(Step::Failed(error)) => return Err(error),
+            Err(Step::Exited(why)) => return Err(exited(session, why).await),
+        }
+        let listed = list_mcp_servers(&mut session).await;
+        if let Err(error) = session.stop().await {
+            tracing::debug!(%error, "the probe's codex didn't stop cleanly");
+        }
+        listed.map_err(StartError::Handshake)
+    }
+}
+
+/// How many pages of `mcpServerStatus/list` a probe reads at most.
+const MAX_STATUS_PAGES: usize = 20;
+
+/// Every page of `mcpServerStatus/list` with no thread, as servers.
+async fn list_mcp_servers(
+    session: &mut CodexSession,
+) -> Result<Vec<McpServerStatus>, SessionError> {
+    let mut servers = Vec::new();
+    let mut cursor: Option<String> = None;
+    for _ in 0..MAX_STATUS_PAGES {
+        let params = json!({"detail": "toolsAndAuthOnly", "cursor": cursor.take()});
+        let answer = session
+            .call("mcpServerStatus/list", params, THREAD_TIMEOUT)
+            .await?;
+        servers.extend(options::mcp_status(&answer));
+        cursor = answer
+            .get("nextCursor")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        if cursor.is_none() {
+            break;
+        }
+    }
+    Ok(servers)
 }
 
 impl Backend for CodexBackend {
@@ -741,5 +795,37 @@ done
         let stdin = fs::read_to_string(directory.path().join("stdin")).unwrap();
         assert!(stdin.contains("model/list"), "{stdin}");
         assert!(!stdin.contains("thread/"), "{stdin}");
+    }
+
+    #[tokio::test]
+    async fn the_probe_lists_every_page_of_mcp_servers_without_starting_a_thread() {
+        let directory = tempfile::tempdir().unwrap();
+        let program = directory.path().join("codex");
+        let script = r#"#!/bin/sh
+while IFS= read -r line; do
+	printf '%s\n' "$line" >>"$(dirname "$0")/stdin"
+	id=$(printf '%s' "$line" | sed -n 's/^{"id":\([0-9][0-9]*\),"method":.*/\1/p')
+	[ -n "$id" ] || continue
+	method=$(printf '%s' "$line" | sed -n 's/^{"id":[0-9]*,"method":"\([^"]*\)".*/\1/p')
+	case "$method:$line" in
+	account/read:*) result='{"account":{"type":"chatgpt"}}' ;;
+	mcpServerStatus/list:*'"cursor":"'*) result='{"data":[{"name":"echo","runtimeStatus":null,"tools":{}}],"nextCursor":null}' ;;
+	mcpServerStatus/list:*) result='{"data":[{"name":"codex_apps","runtimeStatus":null,"tools":{"github.get_issue":{"name":"github.get_issue","_meta":{"connector_id":"connector_76","connector_name":"GitHub"}}}}],"nextCursor":"2"}' ;;
+	*) result='{}' ;;
+	esac
+	printf '{"id":%s,"result":%s}\n' "$id" "$result"
+done
+"#;
+        fs::write(&program, script).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let backend = CodexBackend::new(Codex::at(program));
+
+        let servers = backend.mcp_servers(directory.path()).await.unwrap();
+
+        let names: Vec<&str> = servers.iter().map(|server| server.name.as_str()).collect();
+        assert_eq!(names, ["Codex GitHub", "echo"]);
+        let stdin = fs::read_to_string(directory.path().join("stdin")).unwrap();
+        assert!(!stdin.contains("thread/"), "{stdin}");
+        assert!(!stdin.contains("threadId"), "{stdin}");
     }
 }

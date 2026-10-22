@@ -137,7 +137,7 @@ The Grant that lets Claude see the screen and drive the mouse and keyboard. It n
 _Avoid_: Desktop control, Screen control, Remote desktop
 
 **Connector**:
-An MCP server Claude Code would load in a Task: one claude.ai provides, one a plugin ships, one from the user's own settings or a Project's `.mcp.json`, or Concierge's own for Computer use. Each has one setting, Allowed, Ask first or Off. There is a default for all Tasks, and a Project, an Automation or a single Task can override it. An allowed Connector works at every Access level.
+An MCP server Claude Code would load in a Task: one claude.ai provides, one a plugin ships, one from the user's own settings or a Project's `.mcp.json`, or Concierge's own for Computer use. Each app of the user's Codex account is one too, named `Codex <app>`, which only a Codex Task gets. Each has one setting, Allowed, Ask first or Off. There is a default for all Tasks, and a Project, an Automation or a single Task can override it. An allowed Connector works at every Access level.
 _Avoid_: MCP server (in the UI), Integration, Plugin, Extension, Tool
 
 **Allowed**:

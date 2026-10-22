@@ -5,8 +5,8 @@ use concierge_client::{
 use concierge_core::{ConnectorKind, ConnectorSetting};
 
 use super::{
-    ConnectorRow, all_said, allowed_count, change_subject, count_label, followed, is_unsupported,
-    origin, own, title, tool_hints, unsaid, warns, with_change,
+    CODEX_SIGN_IN, ConnectorRow, all_said, allowed_count, change_subject, count_label, followed,
+    is_unsupported, origin, own, title, tool_hints, unsaid, warns, with_change,
 };
 use crate::model::diagnostics::status::Tone;
 
@@ -69,10 +69,29 @@ fn task_report() -> ConnectorsReport {
 fn a_row_names_the_connector_without_where_it_comes_from_and_says_that_quieter() {
     assert_eq!(title("plugin:hm:mailspring"), "mailspring");
     assert_eq!(title("claude.ai Slack"), "Slack");
+    assert_eq!(title("Codex GitHub"), "GitHub");
     assert_eq!(title("linear"), "linear");
     assert_eq!(origin("plugin:hm:mailspring").as_deref(), Some("hm plugin"));
     assert_eq!(origin("claude.ai Slack").as_deref(), Some("claude.ai"));
+    assert_eq!(origin("Codex GitHub").as_deref(), Some("Codex"));
     assert_eq!(origin("linear"), None);
+}
+
+#[test]
+fn a_codex_app_that_needs_signing_in_says_to_sign_in_to_codex() {
+    let signed_out = ConnectorInfo {
+        status: ConnectorStatus::NeedsSignIn,
+        ..info(
+            "Codex GitHub",
+            ConnectorKind::OnlineService,
+            ConnectorSetting::Allowed,
+        )
+    };
+
+    let status = ConnectorRow::of(&signed_out).status;
+
+    assert_eq!(status.word, "Needs sign-in");
+    assert_eq!(status.reason.as_deref(), Some(CODEX_SIGN_IN));
 }
 
 #[test]

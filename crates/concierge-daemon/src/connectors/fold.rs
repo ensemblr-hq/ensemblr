@@ -1,23 +1,33 @@
-//! Folding what a `claude` says about its MCP servers into the catalog.
+//! Folding what a `claude` or a `codex` says about its MCP servers into the
+//! catalog.
 //!
 //! Each `claude` sees the servers its own configuration gives it: the
 //! user's and the plugins' everywhere, a directory's own where it runs, and
 //! none of those its Task turned off. So a report adds and updates the
 //! servers it names, a directory's own under that directory, and forgets a
 //! server it leaves out only when that `claude` would have loaded it.
+//!
+//! A `codex` adds only the apps of the user's Codex account (ADR 0096),
+//! which no `claude` loads: its other servers come from Codex's own
+//! configuration, not Claude Code's. So a Codex report adds, updates and
+//! forgets Codex apps alone, and a Claude Code report never forgets one.
+//! A Codex report that couldn't list the apps forgets none.
 
 use std::path::PathBuf;
 
 use concierge_computer_use::SERVER_NAME;
-use concierge_core::ConnectorName;
+use concierge_core::{ConnectorName, Harness};
 use concierge_harness::{McpServerConfig, McpServerState, McpServerStatus, McpTool};
 use concierge_store::{CatalogEntry, CatalogKey, CatalogStatus, CatalogTool, CatalogTransport};
 
 use super::applies::{self, same_directory};
 
-/// The `claude` a report comes from, as far as the fold needs it.
+/// The `claude` or `codex` a report comes from, as far as the fold needs
+/// it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Reporter {
+    /// Which Harness it is: a Codex report speaks only for Codex apps.
+    pub(crate) harness: Harness,
     /// Where it ran.
     pub(crate) working_directory: PathBuf,
     /// The servers it was told to leave out, which it doesn't report.
@@ -57,7 +67,16 @@ pub(crate) fn fold(
 ) -> Folded {
     let mut save = Vec::new();
     let mut listed = Listed::default();
+    let mut apps_unlisted = false;
     for server in report {
+        if is_codex_app(&server.config) != (reporter.harness == Harness::Codex) {
+            continue;
+        }
+        // Codex couldn't list its apps: any of them may still be there.
+        if matches!(&server.config, McpServerConfig::CodexApp { ids, .. } if ids.is_empty()) {
+            apps_unlisted = true;
+            continue;
+        }
         let Ok(name) = ConnectorName::new(server.name.as_str()) else {
             continue;
         };
@@ -99,6 +118,7 @@ pub(crate) fn fold(
             .iter()
             .filter(|entry| !listed.lists(entry))
             .filter(|entry| would_load(entry, reporter))
+            .filter(|entry| !(apps_unlisted && is_codex_entry(entry)))
             .map(CatalogEntry::key)
             .collect()
     } else {
@@ -208,10 +228,15 @@ fn same_but_seen(earlier: &CatalogEntry, entry: &CatalogEntry) -> bool {
 /// Whether the `claude` `reporter` describes would have loaded `entry` had
 /// it still been configured: one of the user's, a plugin's or claude.ai's
 /// anywhere, a directory's own where it ran, and never one it was told to
-/// leave out or one Concierge defined for it.
+/// leave out or one Concierge defined for it. A `codex` would have loaded
+/// every Codex app and nothing else; a `claude`, no Codex app.
 fn would_load(entry: &CatalogEntry, reporter: &Reporter) -> bool {
     if reporter.denied.contains(&entry.name) || reporter.overridden.contains(&entry.name) {
         return false;
+    }
+    let codex = reporter.harness == Harness::Codex;
+    if codex || is_codex_entry(entry) {
+        return codex && is_codex_entry(entry);
     }
     let (scope, source) = (entry.scope.as_deref(), entry.source.as_deref());
     if is_global(scope, source) {
@@ -222,6 +247,16 @@ fn would_load(entry: &CatalogEntry, reporter: &Reporter) -> bool {
             .directory
             .as_deref()
             .is_some_and(|directory| same_directory(directory, &reporter.working_directory))
+}
+
+/// Whether `config` is an app of the user's Codex account.
+fn is_codex_app(config: &McpServerConfig) -> bool {
+    matches!(config, McpServerConfig::CodexApp { .. })
+}
+
+/// Whether `entry` is an app of the user's Codex account.
+fn is_codex_entry(entry: &CatalogEntry) -> bool {
+    matches!(entry.transport, CatalogTransport::CodexApp { .. })
 }
 
 /// Whether a server comes from configuration every `claude` reads,
@@ -258,6 +293,10 @@ fn transport(name: &ConnectorName, config: &McpServerConfig) -> CatalogTransport
         McpServerConfig::Sse { url } => CatalogTransport::Sse { url: url.clone() },
         McpServerConfig::WebSocket { url } => CatalogTransport::WebSocket { url: url.clone() },
         McpServerConfig::ClaudeAiProxy { url } => CatalogTransport::ClaudeAi { url: url.clone() },
+        McpServerConfig::CodexApp { ids, tool_prefixes } => CatalogTransport::CodexApp {
+            ids: ids.clone(),
+            tool_prefixes: tool_prefixes.clone(),
+        },
         McpServerConfig::Other { .. } => CatalogTransport::Unknown,
     }
 }
@@ -295,7 +334,7 @@ fn tool(tool: &McpTool) -> CatalogTool {
 mod tests {
     use std::path::PathBuf;
 
-    use concierge_core::ConnectorName;
+    use concierge_core::{ConnectorName, Harness};
     use concierge_harness::{McpServerConfig, McpServerState, McpServerStatus, McpTool};
     use concierge_store::{CatalogEntry, CatalogKey, CatalogStatus, CatalogTransport};
 
@@ -649,5 +688,100 @@ mod tests {
                     if command == "concierge-computer-use-mcp" && env.is_empty()
             ));
         }
+    }
+
+    fn app(text: &str, id: &str) -> McpServerStatus {
+        McpServerStatus {
+            scope: None,
+            ..server(
+                &format!("Codex {text}"),
+                "codex",
+                McpServerConfig::CodexApp {
+                    ids: vec![id.to_owned()],
+                    tool_prefixes: vec![format!("mcp__codex_apps__{}.", text.to_lowercase())],
+                },
+            )
+        }
+    }
+
+    fn codex(directory: &str) -> Reporter {
+        Reporter {
+            harness: Harness::Codex,
+            ..reporter(directory)
+        }
+    }
+
+    #[test]
+    fn a_codex_report_saves_its_apps_and_forgets_none_of_claude_codes_servers() {
+        let existing = catalog(
+            &[server("linear", "user", http("https://a/"))],
+            &reporter("/home/ada"),
+        );
+        let report = [
+            app("GitHub", "connector_1"),
+            // Codex's own configuration, not Claude Code's: not folded.
+            server("rea", "user", http("https://b/")),
+        ];
+
+        let folded = fold(&existing, &report, &codex("/home/ada"), 2);
+
+        assert_eq!(folded.remove, Vec::new());
+        assert_eq!(folded.save.len(), 1);
+        let saved = &folded.save[0];
+        assert_eq!(saved.key(), key("Codex GitHub", None));
+        assert_eq!(
+            saved.transport,
+            CatalogTransport::CodexApp {
+                ids: vec!["connector_1".to_owned()],
+                tool_prefixes: vec!["mcp__codex_apps__github.".to_owned()],
+            }
+        );
+    }
+
+    #[test]
+    fn a_claude_code_report_forgets_no_codex_app() {
+        let existing = catalog(&[app("GitHub", "connector_1")], &codex("/home/ada"));
+        assert_eq!(existing.len(), 1);
+
+        assert!(fold(&existing, &[], &reporter("/home/ada"), 2).is_empty());
+    }
+
+    #[test]
+    fn a_codex_report_missing_an_app_forgets_it_unless_it_was_denied() {
+        let from = codex("/work");
+        let existing = catalog(
+            &[app("GitHub", "connector_1"), app("Linear", "connector_2")],
+            &from,
+        );
+
+        let folded = fold(&existing, &[app("Linear", "connector_2")], &from, 2);
+        assert_eq!(folded.remove, vec![key("Codex GitHub", None)]);
+
+        let denied = Reporter {
+            denied: vec![name("Codex GitHub")],
+            ..from
+        };
+        assert!(fold(&existing, &[app("Linear", "connector_2")], &denied, 2).is_empty());
+    }
+
+    #[test]
+    fn a_codex_report_that_couldnt_list_its_apps_forgets_none() {
+        let from = codex("/work");
+        let existing = catalog(&[app("GitHub", "connector_1")], &from);
+        let unlisted = McpServerStatus {
+            name: "codex_apps".to_owned(),
+            state: McpServerState::NeedsAuth,
+            tools: Vec::new(),
+            ..app("Apps", "x")
+        };
+        let unlisted = McpServerStatus {
+            config: McpServerConfig::CodexApp {
+                ids: Vec::new(),
+                tool_prefixes: Vec::new(),
+            },
+            ..unlisted
+        };
+
+        assert!(fold(&existing, &[unlisted], &from, 2).is_empty());
     }
 }

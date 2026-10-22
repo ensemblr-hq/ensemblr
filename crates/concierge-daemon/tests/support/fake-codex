@@ -17,6 +17,9 @@
 #                  the file FAKE_CODEX_DIES names exists, it removes that
 #                  file, forgets the thread, as Codex does a thread it
 #                  never wrote down, and exits before taking the message
+#   mcpServerStatus/list   no servers, unless the file FAKE_CODEX_APPS
+#                  exists: then `codex_apps` with the tools of the apps
+#                  GitHub (connector_76) and Linear (connector_77)
 #   anything else  an empty result
 #
 # The daemon writes requests as `{"id":N,"method":"...",...}`, keys in
@@ -63,6 +66,13 @@ while IFS= read -r line; do
 		;;
 	model/list)
 		answer "$id" '{"data":[]}'
+		;;
+	mcpServerStatus/list)
+		if [ -n "$FAKE_CODEX_APPS" ] && [ -e "$FAKE_CODEX_APPS" ]; then
+			answer "$id" '{"data":[{"name":"codex_apps","runtimeStatus":null,"tools":{"github.get_issue":{"name":"github.get_issue","_meta":{"connector_id":"connector_76","connector_name":"GitHub"}},"github.list_pulls":{"name":"github.list_pulls","_meta":{"connector_id":"connector_76","connector_name":"GitHub"}},"linear.list_issues":{"name":"linear.list_issues","_meta":{"connector_id":"connector_77","connector_name":"Linear"}}}}],"nextCursor":null}'
+		else
+			answer "$id" '{"data":[],"nextCursor":null}'
+		fi
 		;;
 	thread/start)
 		count=$(grep -c . "$threads" 2>/dev/null || true)
