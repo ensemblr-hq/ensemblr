@@ -173,7 +173,7 @@ impl AutomationView {
             .disabled(!editable)
             .dropdown_menu(move |menu, _, _| {
                 let none = model.clone();
-                let menu = menu.item(
+                let menu = menu.scrollable(true).item(
                     PopupMenuItem::new("No Project")
                         .checked(current.is_none())
                         .on_click(move |_, _, cx| {

@@ -1,14 +1,16 @@
-//! The level submenu: the row picked is the model and level asked for.
+//! The model menu: a long list of models stays inside the window, and the
+//! level submenu's row picked is the model and level asked for.
 
 use concierge_client::{ClaudeOptions, ModelOption, TaskInfo, TaskState, TaskStatus};
 use concierge_core::{AccessLevel, ApprovalMode, Harness, TaskId, ThinkingLevel};
 use gpui::{
-    AppContext as _, Context, Entity, Focusable as _, IntoElement, Render, TestAppContext, Window,
+    AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Styled as _, TestAppContext, Window, div, px, size,
 };
 use gpui_component::menu::PopupMenu;
 use serde_json::json;
 
-use super::level_menu;
+use super::{level_menu, model_menu};
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
 use crate::state::composer::ComposerState;
@@ -28,6 +30,18 @@ fn opus() -> ModelOption {
             ThinkingLevel::High,
             ThinkingLevel::Max,
         ]),
+        is_default: false,
+        default_level: None,
+    }
+}
+
+/// One of the many models a Harness such as Pi offers, without levels.
+fn numbered(index: usize) -> ModelOption {
+    ModelOption {
+        value: format!("model-{index}"),
+        display_name: format!("Model {index}"),
+        description: String::new(),
+        thinking_levels: None,
         is_default: false,
         default_level: None,
     }
@@ -58,18 +72,12 @@ fn info() -> TaskInfo {
     }
 }
 
-/// Shows the menu as a window's whole content, so keys reach it.
-struct Host(Entity<PopupMenu>);
-
-impl Render for Host {
-    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
-        self.0.clone()
-    }
-}
-
-#[gpui::test]
-fn picking_a_level_row_asks_for_that_rows_model_and_level(cx: &mut TestAppContext) {
-    cx.update(gpui_component::init);
+/// A Composer over a Task attached with `models`, the daemon answering
+/// model and level changes, and what keeps the daemon running.
+fn composer(
+    models: Vec<ModelOption>,
+    cx: &mut TestAppContext,
+) -> (FakeDaemon, Entity<ComposerState>, tokio::runtime::Runtime) {
     let fake = FakeDaemon::start(|request| match request["type"].as_str() {
         Some("set_model" | "set_thinking_level") => done(),
         _ => refused("unsupported", "not in this test"),
@@ -98,7 +106,7 @@ fn picking_a_level_row_asks_for_that_rows_model_and_level(cx: &mut TestAppContex
                     prompts: Vec::new(),
                     questions: Vec::new(),
                     options: ClaudeOptions {
-                        models: vec![opus()],
+                        models,
                         commands: Vec::new(),
                     },
                     context_window: None,
@@ -112,7 +120,51 @@ fn picking_a_level_row_asks_for_that_rows_model_and_level(cx: &mut TestAppContex
             cx,
         );
     });
-    let state = cx.new(|cx| ComposerState::new(task.clone(), cx));
+    let state = cx.new(|cx| ComposerState::new(task, cx));
+    (fake, state, runtime)
+}
+
+/// Shows the menu at the window's top left, focused so keys reach it.
+struct Host(Entity<PopupMenu>);
+
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+        div().size_full().flex().items_start().child(
+            div()
+                .debug_selector(|| "model-menu".to_owned())
+                .child(self.0.clone()),
+        )
+    }
+}
+
+#[gpui::test]
+fn a_list_of_models_taller_than_the_window_scrolls_inside_it(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let models: Vec<ModelOption> = (1..=60).map(numbered).collect();
+    let (_fake, state, _runtime) = composer(models, cx);
+    let (_host, cx) = cx.add_window_view(|window, cx| {
+        let menu = PopupMenu::build(window, cx, |menu, window, cx| {
+            model_menu(menu, &state, window, cx)
+        });
+        Host(menu)
+    });
+    cx.simulate_resize(size(px(800.), px(600.)));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+
+    let menu = cx.debug_bounds("model-menu").unwrap();
+
+    // Sixty rows run far past the window; the menu stops at half of it.
+    assert!(menu.size.height <= px(300.), "{menu:?}");
+}
+
+#[gpui::test]
+fn picking_a_level_row_asks_for_that_rows_model_and_level(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let (fake, state, _runtime) = composer(vec![opus()], cx);
+    let task = state.read_with(cx, |state, _| state.task().clone());
     let (_host, cx) = cx.add_window_view(|window, cx| {
         let menu = PopupMenu::build(window, cx, |menu, _, _| {
             level_menu(menu, &opus(), Harness::ClaudeCode, None, &state)

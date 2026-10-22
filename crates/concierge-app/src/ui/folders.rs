@@ -128,7 +128,7 @@ pub(crate) fn places_menu(
     };
     let menu = own
         .into_iter()
-        .fold(menu, |menu, place| menu.item(item(place)));
+        .fold(menu.scrollable(true), |menu, place| menu.item(item(place)));
     if folders.is_empty() {
         return menu;
     }

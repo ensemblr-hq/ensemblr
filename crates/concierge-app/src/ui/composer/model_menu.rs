@@ -94,8 +94,11 @@ pub(crate) fn model_menu(
     // The level each row is checked at: the Task's, as it runs on the
     // current model.
     let running = shown_level(&models, current.model.as_deref(), current.level);
+    // Pi offers dozens of models: past half the window, the list scrolls.
     models.into_iter().fold(
-        menu.min_w(px(MODELS_WIDTH)).max_w(px(MODELS_WIDTH)),
+        menu.min_w(px(MODELS_WIDTH))
+            .max_w(px(MODELS_WIDTH))
+            .scrollable(true),
         |menu, model| {
             let checked = is_current_model(&model, current.model.as_deref());
             if offered_levels(&model).is_empty() {
