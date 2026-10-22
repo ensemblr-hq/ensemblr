@@ -7,7 +7,7 @@ use concierge_client::{
     ClientError, ConnectorChangeSpec, ConnectorInfo, ConnectorStatus, ConnectorTool,
     ConnectorsReport, FailureKind, NamedConnectorSetting,
 };
-use concierge_core::{ConnectorKind, ConnectorName, ConnectorOrigin, ConnectorSetting};
+use concierge_core::{ConnectorKind, ConnectorName, ConnectorOrigin, ConnectorSetting, Harness};
 
 use crate::model::diagnostics::status::{Status, Tone, sentence};
 
@@ -29,8 +29,8 @@ pub(crate) const DEFAULTS_LINE: &str = "Allowed lets Claude use it under the Tas
      Automation or a Task can choose otherwise.";
 
 /// What shows before any `claude` has reported its servers.
-pub(crate) const EMPTY: &str =
-    "Concierge lists the MCP servers Claude Code loads once a Task has started.";
+pub(crate) const EMPTY: &str = "Concierge lists the MCP servers Claude Code loads once a Task \
+     has started, and the apps of your Codex account once Codex reports them.";
 
 /// What a Program on this computer that isn't Off says.
 pub(crate) const PROGRAM_WARNING: &str = "Runs on this computer with your permissions. Tasks at \
@@ -51,8 +51,12 @@ pub(crate) const UNSUPPORTED: &str = "The Concierge daemon running now doesn't k
 pub(crate) const OTHERS: &str = "Other Connectors";
 
 /// What the Task's popover says about a change.
-pub(crate) const TASK_NOTE: &str = "Changing one stops Claude in this Task; your next message \
-     starts it again with it.";
+pub(crate) fn task_note(harness: Harness) -> String {
+    format!(
+        "Changing one stops {} in this Task; your next message starts it again with it.",
+        harness.agent()
+    )
+}
 
 /// What the Automation editor's section says.
 pub(crate) const AUTOMATION_LINE: &str = "What each Run gets. Turn Other Connectors off to limit \
@@ -145,7 +149,15 @@ pub(crate) fn status(info: &ConnectorInfo) -> Status {
                 .map(sentence),
         ),
         ConnectorStatus::Starting => (Tone::Muted, "Starting", None),
-        ConnectorStatus::Disabled => (Tone::Muted, "Turned off in Claude Code", None),
+        ConnectorStatus::Disabled => (
+            Tone::Muted,
+            if codex {
+                "Turned off in Codex"
+            } else {
+                "Turned off in Claude Code"
+            },
+            None,
+        ),
     };
     Status {
         tone,

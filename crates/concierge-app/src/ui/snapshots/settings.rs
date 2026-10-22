@@ -16,11 +16,11 @@ use std::path::{Path, PathBuf};
 
 use concierge_client::{
     AccountMachine, AccountStatus, AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus,
-    ClientError, Diagnostics, Failure, FailureKind, GrantAvailability, GrantStatus, LogSink,
-    ModelOption, NetworkSettings, NewTaskDefaults, PendingSignIn, ServerException, SignedInAccount,
-    StorageKind, StorageUsage, Support,
+    ClientError, Diagnostics, Failure, FailureKind, GrantAvailability, GrantStatus, HarnessCheck,
+    HarnessStatus, LogSink, ModelOption, NetworkSettings, NewTaskDefaults, PendingSignIn,
+    ServerException, SignedInAccount, StorageKind, StorageUsage, Support,
 };
-use concierge_core::{AccessLevel, ApprovalMode, Grant, MachineId, ThinkingLevel};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, MachineId, ThinkingLevel};
 use gpui::{AppContext as _, Entity, px, size};
 use gpui_component::{Theme, ThemeMode};
 
@@ -294,6 +294,24 @@ fn diagnostics() -> Diagnostics {
             sign_in: None,
             restarting: false,
         },
+        harnesses: vec![
+            HarnessCheck {
+                harness: Harness::Codex,
+                status: HarnessStatus::Ready,
+                program: Some(PathBuf::from("/home/me/.nix-profile/bin/codex")),
+                version: Some("0.163.0".to_owned()),
+                oldest_supported: "0.163.0".to_owned(),
+                outdated: false,
+            },
+            HarnessCheck {
+                harness: Harness::Pi,
+                status: HarnessStatus::Missing,
+                program: None,
+                version: None,
+                oldest_supported: "1.3.0".to_owned(),
+                outdated: false,
+            },
+        ],
         path: Some(
             "/home/me/.local/bin:/home/me/.nix-profile/bin:/run/current-system/sw/bin:/usr/bin"
                 .to_owned(),

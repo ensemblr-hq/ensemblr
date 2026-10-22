@@ -164,12 +164,9 @@ impl DefaultsPane {
         cx: &Context<'_, Self>,
     ) -> impl IntoElement {
         let statuses = self.model.read(cx).app().read(cx).grant_statuses();
-        let items = grant_items(
-            defaults.access,
-            &defaults.grants,
-            statuses,
-            Harness::ClaudeCode,
-        );
+        let installed = self.model.read(cx).installed_harnesses().to_vec();
+        let harness = chosen_among(defaults.harness, &installed).unwrap_or(Harness::ClaudeCode);
+        let items = grant_items(defaults.access, &defaults.grants, statuses, harness);
         let rows = items
             .into_iter()
             .enumerate()
@@ -265,7 +262,10 @@ impl DefaultsPane {
             .child(group(rows, cx));
         section(
             "Model and thinking level",
-            Some("What a new Task runs on, and how long Claude thinks before it answers."),
+            Some(
+                "What a new Claude Code Task runs on, and how long it thinks before it answers. \
+                 Codex and Pi Tasks start on their own defaults.",
+            ),
             body,
             cx,
         )

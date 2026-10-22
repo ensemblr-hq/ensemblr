@@ -2,22 +2,32 @@
 //! for [`Diagnostics`]: Settings' Diagnostics section and bug reports
 //! (ADR 0040).
 //!
-//! The probes of `claude` and the walks of the data directory run at the
-//! same time, the walks off the async threads. Nothing here reads an
-//! environment value except the `PATH` the daemon hands `claude`.
+//! The probes of `claude`, `codex` and `pi` and the walks of the data
+//! directory run at the same time, the walks off the async threads.
+//! Nothing here reads an environment value except the `PATH` the daemon
+//! hands `claude`.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use concierge_core::Harness;
+use concierge_harness::{CliVersion, LoginStatus};
 use concierge_protocol::{
-    ClaudeAccount, ClaudeCheck, Diagnostics, LogSink, StorageKind, StorageUsage, Support,
+    ClaudeAccount, ClaudeCheck, Diagnostics, HarnessCheck, HarnessStatus, LogSink, StorageKind,
+    StorageUsage, Support,
 };
 use tokio::task::spawn_blocking;
 
 use crate::layout::Layout;
-use crate::registry::{Registry, Shared};
+use crate::registry::{Registry, Shared, explain};
 use crate::storage::measure::{measure, measure_database};
+
+/// Why Pi doesn't count as signed in yet. Pi has no one sign-in: it counts
+/// once a provider other than Anthropic offers it a model (ADR 0089), and
+/// the daemon lists Pi's models when it starts and when a Pi Task runs.
+const NO_PI_MODELS: &str = "Pi hasn't listed a model besides Anthropic's. Add a provider in Pi, \
+                            for example with /login in pi, then restart the daemon";
 
 /// How long the walk of one place may take before that place's size is left
 /// out. A Projects directory on a slow or network disk can be very large.
@@ -62,8 +72,10 @@ impl Default for Process {
 /// It never fails: what can't be found out is reported as such.
 pub(crate) async fn gather(registry: &Registry) -> Diagnostics {
     let shared = &registry.shared;
-    let (claude, grants, storage) = tokio::join!(
+    let (claude, codex, pi, grants, storage) = tokio::join!(
         registry.check_claude(),
+        check_codex(shared),
+        check_pi(shared),
         registry.check_grants(),
         storage(&shared.layout, MEASURE_LIMIT),
     );
@@ -74,6 +86,7 @@ pub(crate) async fn gather(registry: &Registry) -> Diagnostics {
         socket: shared.process.socket.clone(),
         log: shared.process.log.clone(),
         claude: for_report(claude),
+        harnesses: vec![codex, pi],
         path: shared
             .backend
             .as_ref()
@@ -100,6 +113,81 @@ fn for_report(check: ClaudeCheck) -> ClaudeCheck {
             ..account
         }),
         ..check
+    }
+}
+
+/// The user's `codex`: its version, and whether `codex login status` says
+/// it is signed in. Codex checks its own credentials (ADR 0087).
+async fn check_codex(shared: &Shared) -> HarnessCheck {
+    let oldest = concierge_codex::OLDEST_SUPPORTED;
+    let Some(backend) = &shared.codex else {
+        return missing(Harness::Codex, oldest);
+    };
+    let codex = backend.codex();
+    let (version, login) = tokio::join!(codex.version(), codex.login_status());
+    let status = match login {
+        Ok(LoginStatus::LoggedIn) => HarnessStatus::Ready,
+        Ok(LoginStatus::LoggedOut) => HarnessStatus::LoggedOut,
+        Err(error) => HarnessStatus::Unknown {
+            message: explain(&error),
+        },
+    };
+    let version = version
+        .inspect_err(|error| tracing::debug!(%error, "couldn't read the version of codex"))
+        .ok();
+    found(Harness::Codex, codex.program(), version, oldest, status)
+}
+
+/// The user's `pi`: its version, and whether it offers a model Concierge
+/// can use, which is what signed in means for Pi (ADR 0089).
+async fn check_pi(shared: &Shared) -> HarnessCheck {
+    let oldest = concierge_pi::OLDEST_SUPPORTED;
+    let Some(backend) = &shared.pi else {
+        return missing(Harness::Pi, oldest);
+    };
+    let pi = backend.pi();
+    let version = pi
+        .version()
+        .await
+        .inspect_err(|error| tracing::debug!(%error, "couldn't read the version of pi"))
+        .ok();
+    let status = if shared.pi_offered.models().is_empty() {
+        HarnessStatus::Unknown {
+            message: NO_PI_MODELS.to_owned(),
+        }
+    } else {
+        HarnessStatus::Ready
+    };
+    found(Harness::Pi, pi.program(), version, oldest, status)
+}
+
+/// `harness`, which this Machine doesn't have.
+fn missing(harness: Harness, oldest: CliVersion) -> HarnessCheck {
+    HarnessCheck {
+        harness,
+        status: HarnessStatus::Missing,
+        program: None,
+        version: None,
+        oldest_supported: oldest.to_string(),
+        outdated: false,
+    }
+}
+
+/// `harness` at `program`, which said `version` and `status`.
+fn found(
+    harness: Harness,
+    program: &Path,
+    version: Option<CliVersion>,
+    oldest: CliVersion,
+    status: HarnessStatus,
+) -> HarnessCheck {
+    HarnessCheck {
+        harness,
+        status,
+        program: Some(program.to_path_buf()),
+        version: version.map(|version| version.to_string()),
+        oldest_supported: oldest.to_string(),
+        outdated: version.is_some_and(|version| version < oldest),
     }
 }
 

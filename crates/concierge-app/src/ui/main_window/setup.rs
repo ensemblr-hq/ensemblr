@@ -59,8 +59,9 @@ impl MainWindow {
                                             .child("Set up Claude Code"),
                                     )
                                     .child(div().text_center().child(muted(
-                                        "Concierge works through Claude Code. It needs Claude \
-                                         Code installed on this computer and signed in.",
+                                        "Concierge needs Claude Code installed on this computer \
+                                         and signed in. Codex and Pi are optional: Concierge \
+                                         uses them once it finds them.",
                                         cx,
                                     ))),
                             ),
