@@ -3,6 +3,7 @@
 //! Automation editor builds its form from the same section, group, row,
 //! note and alert, so the two read alike.
 
+use concierge_core::Harness;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
@@ -15,6 +16,7 @@ use crate::model::diagnostics::status::{Status, Tone};
 use crate::model::status::Connection;
 use crate::state::app::NOT_CONNECTED;
 use crate::state::loading::Loading;
+use crate::ui::harness_mark::harness_mark;
 use crate::ui::parts::muted;
 
 /// A key cap's height.
@@ -42,17 +44,31 @@ pub(crate) fn section(
     body: impl IntoElement,
     cx: &App,
 ) -> Div {
+    headed(div().child(title), line, body, cx)
+}
+
+/// One Harness's section: its mark before its name, as Skills shows a
+/// Harness, then an optional line, over `body`.
+pub(crate) fn harness_section(
+    harness: Harness,
+    line: Option<&'static str>,
+    body: impl IntoElement,
+    cx: &App,
+) -> Div {
+    let title = h_flex()
+        .gap_1p5()
+        .child(harness_mark(harness).small())
+        .child(harness.to_string());
+    headed(title, line, body, cx)
+}
+
+fn headed(title: Div, line: Option<&'static str>, body: impl IntoElement, cx: &App) -> Div {
     v_flex()
         .gap_3()
         .child(
             v_flex()
                 .gap_0p5()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
-                )
+                .child(title.text_sm().font_weight(FontWeight::SEMIBOLD))
                 .children(line.map(|line| note(line, cx))),
         )
         .child(body)

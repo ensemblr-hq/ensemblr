@@ -63,7 +63,9 @@ pub use connector::{
     ConnectorsReport, NamedConnectorSetting,
 };
 pub use defaults::NewTaskDefaults;
-pub use diagnostics::{Diagnostics, LogSink, StorageKind, StorageUsage, Support};
+pub use diagnostics::{
+    Diagnostics, HarnessCheck, HarnessStatus, LogSink, StorageKind, StorageUsage, Support,
+};
 pub use grant::{GrantAvailability, GrantStatus};
 pub use handshake::PROTOCOL_VERSION;
 pub use message::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame, Update};

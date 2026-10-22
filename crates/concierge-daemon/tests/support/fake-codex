@@ -3,7 +3,8 @@
 # `codex app-server` for a Task to start a thread, run a turn that answers
 # with FAKE_CODEX_REPLY ("hi" by default), and resume the thread later.
 #
-# `--version` says codex-cli 0.163.0 and `login status` exits 0. Under
+# `--version` says codex-cli 0.163.0 and `login status` exits 0, or 1
+# while the file FAKE_CODEX_LOGGED_OUT names exists. Under
 # `app-server` it reads JSON-RPC lines from stdin, appends each to
 # FAKE_CODEX_STDIN, and answers the requests the daemon sends:
 #
@@ -31,6 +32,7 @@ case "$1" in
 	exit 0
 	;;
 login)
+	[ -e "$FAKE_CODEX_LOGGED_OUT" ] && exit 1
 	exit 0
 	;;
 app-server) ;;

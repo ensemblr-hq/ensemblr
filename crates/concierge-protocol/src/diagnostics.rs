@@ -6,13 +6,15 @@
 
 use std::path::PathBuf;
 
+use concierge_core::Harness;
 use serde::{Deserialize, Serialize};
 
 use crate::claude::ClaudeCheck;
 use crate::grant::GrantStatus;
+use crate::wire;
 
-/// The daemon, the user's `claude` and what this machine supports, as the
-/// daemon found them when asked.
+/// The daemon, the user's `claude`, `codex` and `pi`, and what this machine
+/// supports, as the daemon found them when asked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Diagnostics {
     /// The daemon's version (`0.1.0`).
@@ -29,6 +31,9 @@ pub struct Diagnostics {
     /// it, without the account's email and organization: a report goes
     /// into bug reports.
     pub claude: ClaudeCheck,
+    /// Codex and Pi, the optional Harnesses, in that order, whether or not
+    /// this Machine has them (ADR 0087, ADR 0089).
+    pub harnesses: Vec<HarnessCheck>,
     /// The `PATH` the daemon hands `claude`: the login shell's (ADR 0013),
     /// or `None` when it couldn't read one and `claude` gets the daemon's
     /// own.
@@ -41,6 +46,43 @@ pub struct Diagnostics {
     /// Where the history, the Projects and the Scratch live, and how much
     /// space each takes.
     pub storage: Vec<StorageUsage>,
+}
+
+/// What the daemon found out about the user's `codex` or `pi`, the way it
+/// checks `claude` for [`ClaudeCheck`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarnessCheck {
+    /// Codex or Pi.
+    #[serde(with = "wire::harness")]
+    pub harness: Harness,
+    /// Whether it can run Tasks here.
+    pub status: HarnessStatus,
+    /// The program the daemon runs, or `None` when it found none.
+    pub program: Option<PathBuf>,
+    /// What `--version` said, or `None` when it said nothing usable.
+    pub version: Option<String>,
+    /// The oldest version Concierge supports (`0.163.0` for Codex).
+    pub oldest_supported: String,
+    /// Whether `version` is older than `oldest_supported`.
+    pub outdated: bool,
+}
+
+/// Whether Codex or Pi can run Tasks on this Machine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum HarnessStatus {
+    /// Installed and signed in: `codex login status` says so, or Pi offers
+    /// models from at least one of its providers.
+    Ready,
+    /// Installed, but not signed in.
+    LoggedOut,
+    /// Not on this Machine. Both are optional.
+    Missing,
+    /// It didn't say.
+    Unknown {
+        /// Why, in words a person can act on.
+        message: String,
+    },
 }
 
 /// Whether something this machine needs is there.
@@ -106,10 +148,12 @@ pub enum LogSink {
 mod tests {
     use std::path::PathBuf;
 
-    use concierge_core::Grant;
+    use concierge_core::{Grant, Harness};
     use serde_json::json;
 
-    use super::{Diagnostics, LogSink, StorageKind, StorageUsage, Support};
+    use super::{
+        Diagnostics, HarnessCheck, HarnessStatus, LogSink, StorageKind, StorageUsage, Support,
+    };
     use crate::claude::{ClaudeCheck, ClaudeStatus};
     use crate::grant::{GrantAvailability, GrantStatus};
     use crate::message::{ClientFrame, RequestId};
@@ -135,6 +179,24 @@ mod tests {
                 sign_in: None,
                 restarting: false,
             },
+            harnesses: vec![
+                HarnessCheck {
+                    harness: Harness::Codex,
+                    status: HarnessStatus::LoggedOut,
+                    program: Some(PathBuf::from("/home/u/.local/bin/codex")),
+                    version: Some("0.163.0".to_owned()),
+                    oldest_supported: "0.163.0".to_owned(),
+                    outdated: false,
+                },
+                HarnessCheck {
+                    harness: Harness::Pi,
+                    status: HarnessStatus::Missing,
+                    program: None,
+                    version: None,
+                    oldest_supported: "1.3.0".to_owned(),
+                    outdated: false,
+                },
+            ],
             path: Some("/home/u/.local/bin:/usr/bin".to_owned()),
             sandbox: Support::Unavailable {
                 reason: "bwrap isn't installed".to_owned(),
@@ -167,6 +229,21 @@ mod tests {
             json!({"state": "unavailable", "reason": "bwrap isn't installed"})
         );
         assert_eq!(json["diagnostics"]["storage"][0]["kind"], json!("scratch"));
+        assert_eq!(
+            json["diagnostics"]["harnesses"][0],
+            json!({
+                "harness": "codex",
+                "status": {"state": "logged_out"},
+                "program": "/home/u/.local/bin/codex",
+                "version": "0.163.0",
+                "oldest_supported": "0.163.0",
+                "outdated": false,
+            })
+        );
+        assert_eq!(
+            json["diagnostics"]["harnesses"][1]["status"],
+            json!({"state": "missing"})
+        );
         let back: Response = serde_json::from_value(json).unwrap();
         assert_eq!(back, answer);
     }
