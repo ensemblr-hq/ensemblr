@@ -130,7 +130,10 @@ impl TaskModel {
             let _gone = this.update(cx, |this, cx| {
                 this.publishing.busy = false;
                 match finished {
-                    Some(Ok(copies)) => this.publishing.copies = copies,
+                    Some(Ok(copies)) => {
+                        this.publishing.copies = copies;
+                        this.publishing.error = None;
+                    }
                     Some(Err(error)) => this.publishing.error = Some(error.to_string()),
                     None => {}
                 }

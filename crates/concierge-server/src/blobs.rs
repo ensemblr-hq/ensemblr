@@ -90,16 +90,12 @@ impl BlobFiles {
             let Some(account) = name_of(&directory).and_then(|name| name.parse().ok()) else {
                 continue;
             };
-            for prefix in directories(&directory)? {
-                for entry in fs::read_dir(&prefix)? {
-                    let path = entry?.path();
-                    let hash = name_of(&path).and_then(|name| name.parse::<BlobHash>().ok());
-                    if let Some(hash) = hash.filter(|hash| !recorded(account, hash)) {
-                        fs::remove_file(&path)?;
-                        removed += 1;
-                        tracing::debug!(%account, %hash, "removed a blob file nothing records");
-                    }
-                }
+            let prefixes = directories(&directory).unwrap_or_else(|error| {
+                tracing::warn!(%error, path = %directory.display(), "couldn't read a blob directory");
+                Vec::new()
+            });
+            for prefix in prefixes {
+                removed += sweep_prefix(&prefix, account, &mut recorded);
                 // Not empty, or already gone: either way it stays.
                 let _ = fs::remove_dir(&prefix);
             }
@@ -149,6 +145,41 @@ fn directories(parent: &Path) -> io::Result<Vec<PathBuf>> {
         }
     }
     Ok(found)
+}
+
+/// Removes the files in `prefix` that `recorded` doesn't vouch for. One that
+/// can't be read or removed is logged and left, and the sweep goes on: the
+/// server must start, and the next start tries again.
+fn sweep_prefix(
+    prefix: &Path,
+    account: AccountId,
+    recorded: &mut impl FnMut(AccountId, &BlobHash) -> bool,
+) -> usize {
+    let entries = match fs::read_dir(prefix) {
+        Ok(entries) => entries,
+        Err(error) => {
+            tracing::warn!(%error, path = %prefix.display(), "couldn't read a blob directory");
+            return 0;
+        }
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let hash = name_of(&path).and_then(|name| name.parse::<BlobHash>().ok());
+        let Some(hash) = hash.filter(|hash| !recorded(account, hash)) else {
+            continue;
+        };
+        match fs::remove_file(&path) {
+            Ok(()) => {
+                removed += 1;
+                tracing::debug!(%account, %hash, "removed a blob file nothing records");
+            }
+            Err(error) => {
+                tracing::warn!(%error, path = %path.display(), "couldn't remove a blob file nothing records");
+            }
+        }
+    }
+    removed
 }
 
 /// The last part of `path` as text.
@@ -269,6 +300,32 @@ mod tests {
         assert!(files.path(account, &kept).exists());
         assert!(!files.path(account, &lost).exists());
         assert!(partial.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_the_sweep_cannot_remove_does_not_stop_it() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let files = BlobFiles::beside(&dir.path().join("concierge.db"));
+        let account = AccountId::from_uuid(Uuid::from_u128(1));
+        let (stuck, loose) = (BlobHash::of(b"stuck"), BlobHash::of(b"loose"));
+        assert_ne!(stuck.as_bytes()[0], loose.as_bytes()[0]);
+        for (hash, bytes) in [(stuck, &b"stuck"[..]), (loose, &b"loose"[..])] {
+            let path = files.path(account, &hash);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, bytes).unwrap();
+        }
+        // A directory nobody may write to keeps its file from being removed.
+        let locked = files.path(account, &stuck).parent().unwrap().to_owned();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
+
+        let swept = files.remove_unrecorded(|_, _| false);
+
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(swept.is_ok());
+        assert!(!files.path(account, &loose).exists());
     }
 
     #[test]

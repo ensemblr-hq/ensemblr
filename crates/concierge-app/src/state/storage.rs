@@ -173,10 +173,14 @@ impl StorageModel {
                 this.trashing = None;
                 match removed {
                     Some(Ok(Some(report))) => {
+                        this.refusal = None;
                         this.trash_reports += 1;
                         this.set_report(report);
                     }
-                    Some(Ok(None)) => this.load(cx),
+                    Some(Ok(None)) => {
+                        this.refusal = None;
+                        this.load(cx);
+                    }
                     Some(Err(error)) => {
                         tracing::warn!(%error, "couldn't remove a Task from the Sync server");
                         this.refusal = Some(format!("Couldn't remove it from the server: {error}"));

@@ -420,3 +420,24 @@ fn blob_files_nothing_records_are_swept_when_the_server_starts() {
     assert!(!on_disk(&server, &orphan));
     assert!(on_disk(&server, &recorded));
 }
+
+#[test]
+fn a_blob_a_removed_tasks_event_and_a_live_ones_both_name_stays_when_they_come_together() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let (gone, live) = (task(80), task(81));
+    remove(&server, &ada, gone).unwrap();
+    let shared_blob = upload(&server, &ada, b"named by both");
+
+    push(
+        &server,
+        &ada,
+        vec![
+            scratch_stored(&server, (1, 1), gone, shared_blob),
+            created(&server, 1, 2, live),
+            scratch_stored(&server, (1, 3), live, shared_blob),
+        ],
+    );
+
+    assert!(on_disk(&server, &shared_blob));
+}

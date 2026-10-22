@@ -133,6 +133,8 @@ fn a_request_while_another_runs_says_so_instead_of_vanishing(cx: &mut TestAppCon
     });
     settle(&model, cx);
     assert_eq!(fake.requests("unpublish"), Vec::<Value>::new());
+    // The first request went through, so the message about the second goes.
+    model.read_with(cx, |m, _| assert_eq!(m.publishing_error(), None));
 }
 
 #[gpui::test]

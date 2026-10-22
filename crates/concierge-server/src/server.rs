@@ -109,18 +109,15 @@ pub async fn start_with_clock(
         })?;
     // So did a file whose row went before its upload finished, or whose
     // removal failed.
-    let swept = blobs
-        .remove_unrecorded(|account, hash| {
-            store
-                .blob_size(account, hash)
-                .map_or(true, |size| size.is_some())
-        })
-        .map_err(|source| StoreError::Blobs {
-            path: blobs.root().to_owned(),
-            source,
-        })?;
-    if swept > 0 {
-        tracing::info!(swept, "removed blob files that nothing records");
+    // A sweep that fails is tried again at the next start.
+    match blobs.remove_unrecorded(|account, hash| {
+        store
+            .blob_size(account, hash)
+            .map_or(true, |size| size.is_some())
+    }) {
+        Ok(0) => {}
+        Ok(swept) => tracing::info!(swept, "removed blob files that nothing records"),
+        Err(error) => tracing::warn!(%error, "couldn't sweep the blob files nothing records"),
     }
     let state = AppState::new(Shared {
         blobs,

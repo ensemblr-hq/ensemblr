@@ -1,6 +1,6 @@
 //! The Account's replicated log: events in, events out (ADR 0073).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use concierge_core::{AccountId, EmailAddress, MachineId, TaskId};
 use concierge_event::{Event, TaskEvent, decode_event, tombstone, tombstoned};
@@ -262,8 +262,9 @@ struct Touched {
     tasks: HashSet<TaskId>,
     /// Accounts whose membership they changed.
     changed: HashSet<AccountId>,
-    /// Blobs of events that were stored as tombstones.
-    freed: Freed,
+    /// Blobs the `files` events stored as tombstones named. They go once the
+    /// whole batch is in, for a later event of it may name them too.
+    candidates: BTreeSet<String>,
 }
 
 /// Whether `event`, which the server holds a sequence number of already, is
@@ -324,10 +325,9 @@ fn insert_event(
     )?;
     if removed.is_some() {
         // The bytes of a file the tombstone replaces must not outlive it.
-        let hashes = decoded.as_ref().map(files_hashes).unwrap_or_default();
         touched
-            .freed
-            .extend(drop_unnamed_blobs(transaction, account, hashes)?);
+            .candidates
+            .extend(decoded.as_ref().map(files_hashes).unwrap_or_default());
     } else if let Some(task) = event.task {
         apply_membership(
             transaction,
@@ -374,6 +374,7 @@ fn append(
             });
         }
     }
+    let freed = drop_unnamed_blobs(transaction, &account, touched.candidates)?;
     if added > 0 {
         transaction.execute(
             "INSERT INTO event_heads (account, machine, sequence) VALUES (?1, ?2, ?3)
@@ -390,7 +391,7 @@ fn append(
         added,
         tasks: touched.tasks.into_iter().collect(),
         changed: touched.changed.into_iter().collect(),
-        freed: touched.freed,
+        freed,
     })
 }
 

@@ -394,4 +394,6 @@ fn a_removal_while_another_runs_says_so(cx: &mut TestAppContext) {
     });
     trashed_all(&model, cx);
     assert_eq!(fake.requests("remove_from_server").len(), 1);
+    // The first removal went through, so the message about the second goes.
+    model.read_with(cx, |model, _| assert_eq!(model.refusal(), None));
 }

@@ -120,9 +120,10 @@ fn local(error: impl std::fmt::Display) -> SyncError {
 /// file. Its bytes go into a new private file in `staging` unless it holds
 /// more than `limit`.
 fn read_one(root: &Path, path: String, limit: Option<u64>, staging: &Path) -> Option<Read> {
-    let mut file = open_below(root, &path).ok()?;
-    let metadata = file.metadata().ok()?;
+    let mut file = left_out(&path, open_below(root, &path))?;
+    let metadata = left_out(&path, file.metadata())?;
     if !metadata.is_file() {
+        tracing::debug!(%path, "a Published copy leaves out a Scratch file that is no file");
         return None;
     }
     let size = metadata.len();
@@ -133,12 +134,38 @@ fn read_one(root: &Path, path: String, limit: Option<u64>, staging: &Path) -> Op
             held: None,
         });
     }
-    let held = hold(&mut file, size, staging).ok()?;
+    let held = left_out(&path, hold(&mut file, size, staging))?;
     Some(Read {
         path,
         size: held.2,
         held: Some((held.0, held.1)),
     })
+}
+
+/// `read`'s answer, or `None` after saying why a Published copy leaves
+/// `path` out. A file that isn't there, or is a link, is expected and said
+/// quietly; anything else, such as a permission or disk error, is a warning.
+fn left_out<T>(path: &str, read: io::Result<T>) -> Option<T> {
+    match read {
+        Ok(found) => Some(found),
+        Err(error) if expected(&error) => {
+            tracing::debug!(%path, %error, "a Published copy leaves out a Scratch file that is gone or a link");
+            None
+        }
+        Err(error) => {
+            tracing::warn!(%path, %error, "a Published copy leaves out a Scratch file it couldn't read");
+            None
+        }
+    }
+}
+
+/// Whether `error` is what a file that is gone, or a link, gives.
+fn expected(error: &io::Error) -> bool {
+    let code = error.raw_os_error();
+    error.kind() == io::ErrorKind::NotFound
+        || code == Some(rustix::io::Errno::LOOP.raw_os_error())
+        || code == Some(rustix::io::Errno::NOTDIR.raw_os_error())
+        || error.kind() == io::ErrorKind::InvalidInput
 }
 
 /// Copies the first `size` bytes of `file` into a new private file in
@@ -292,5 +319,46 @@ mod tests {
         let (hash, place) = read.held.unwrap();
         assert_eq!(hash, concierge_event::BlobHash::of(b"first"));
         assert_eq!(std::fs::read(place).unwrap(), b"first");
+    }
+
+    #[test]
+    fn a_missing_file_and_a_link_are_expected_and_a_permission_or_disk_error_is_not() {
+        let error = |code| std::io::Error::from_raw_os_error(code);
+
+        assert!(super::expected(&error(
+            rustix::io::Errno::NOENT.raw_os_error()
+        )));
+        assert!(super::expected(&error(
+            rustix::io::Errno::LOOP.raw_os_error()
+        )));
+        assert!(super::expected(&error(
+            rustix::io::Errno::NOTDIR.raw_os_error()
+        )));
+        assert!(!super::expected(&error(
+            rustix::io::Errno::ACCESS.raw_os_error()
+        )));
+        assert!(!super::expected(&error(
+            rustix::io::Errno::IO.raw_os_error()
+        )));
+        assert!(!super::expected(&error(
+            rustix::io::Errno::NOSPC.raw_os_error()
+        )));
+    }
+
+    #[test]
+    fn a_file_that_cant_be_read_is_left_out_of_the_copy() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir().unwrap();
+        let path = directory.path().join("private.txt");
+        std::fs::write(&path, b"x").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+        let read = read(directory.path(), "private.txt", None, staging.path());
+
+        // Root reads it anyway, which leaves nothing to test.
+        if std::fs::read(&path).is_err() {
+            assert!(read.is_none());
+        }
     }
 }
