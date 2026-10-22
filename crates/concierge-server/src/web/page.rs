@@ -80,10 +80,14 @@ pub(crate) fn copy_page(page: &CopyPage<'_>) -> String {
     );
     let entries = &page.copy.entries;
     let context = Context::new(entries);
-    for turn in entries.chunk_by(|_, next| {
-        next.subagent.is_some() || !matches!(next.kind, PublishedEntryKind::UserMessage { .. })
-    }) {
-        render_turn(page, &context, turn, &mut html);
+    let mut turns = entries
+        .chunk_by(|_, next| {
+            next.subagent.is_some() || !matches!(next.kind, PublishedEntryKind::UserMessage { .. })
+        })
+        .peekable();
+    while let Some(turn) = turns.next() {
+        let finished = !page.copy.working || turns.peek().is_some();
+        render_turn(page, &context, turn, finished, &mut html);
     }
     if page.copy.working {
         html.push_str("<p class=quiet>Claude was still working when this copy was published.</p>");
@@ -96,6 +100,7 @@ fn render_turn(
     page: &CopyPage<'_>,
     context: &Context<'_>,
     turn: &[PublishedEntry],
+    finished: bool,
     html: &mut String,
 ) {
     if turn.is_empty() {
@@ -111,8 +116,13 @@ fn render_turn(
     } else {
         0
     };
-    let (calls, end) = fold_boundary(context, turn, start);
-    let (work, in_view) = render_steps(context, turn, start, end);
+    let (calls, end) = if finished {
+        fold_boundary(context, turn, start)
+    } else {
+        (Vec::new(), None)
+    };
+    let last_words = end.and_then(|last| last_words(turn, start, last));
+    let (work, in_view) = render_steps(context, turn, start, end, last_words, !finished);
     if let Some(last) = end {
         render_work(turn, &calls, last, &work, html);
     }
@@ -146,11 +156,26 @@ fn fold_boundary(
     (calls, end)
 }
 
+/// Claude's last message stays visible if no later message answered the call.
+fn last_words(turn: &[PublishedEntry], start: usize, end: usize) -> Option<usize> {
+    let messages = turn.iter().enumerate().skip(start).filter(|(_, entry)| {
+        entry.subagent.is_none() && matches!(entry.kind, PublishedEntryKind::ClaudeMessage { .. })
+    });
+    let (before, after): (Vec<_>, Vec<_>) = messages.partition(|(index, _)| *index <= end);
+    if after.is_empty() {
+        before.last().map(|(index, _)| *index)
+    } else {
+        None
+    }
+}
+
 fn render_steps(
     context: &Context<'_>,
     turn: &[PublishedEntry],
     start: usize,
     end: Option<usize>,
+    last_words: Option<usize>,
+    live: bool,
 ) -> (String, String) {
     let mut work = String::new();
     let mut in_view = String::new();
@@ -173,17 +198,16 @@ fn render_steps(
             if !previous_agent {
                 in_view.push_str("<div class=agent-group>");
             }
-            context.render_agent(entry, &mut in_view, &mut Vec::new());
+            context.render_agent(entry, &mut in_view, &mut Vec::new(), live);
         } else {
             if previous_agent {
                 in_view.push_str("</div>");
             }
-            let target = if end.is_some_and(|last| i <= last) {
-                &mut work
-            } else {
-                &mut in_view
-            };
-            context.render_entry(entry, target);
+            let visible = last_words == Some(i)
+                || matches!(entry.kind, PublishedEntryKind::Questions { .. })
+                || end.is_none_or(|last| i > last);
+            let target = if visible { &mut in_view } else { &mut work };
+            context.render_entry(entry, target, live);
         }
         previous_agent = agent;
     }
@@ -200,18 +224,19 @@ fn render_work(
     work: &str,
     html: &mut String,
 ) {
-    let seconds = turn.last().map_or(0, |entry| {
-        entry
-            .at
-            .saturating_sub(turn.first().map_or(entry.at, |first| first.at))
-            / 1000
-    });
+    let top_level = || turn.iter().filter(|entry| entry.subagent.is_none());
+    let began = top_level().next().map_or(0, |entry| entry.at);
+    let ended = top_level().map(|entry| entry.at).max().unwrap_or(began);
+    let elapsed_ms = ended.saturating_sub(began);
     let count = calls.len();
     let last_call = calls.last().copied().unwrap_or(last);
+    html.push_str("<details class=work><summary>");
+    if elapsed_ms >= 1_000 {
+        let _ = write!(html, "Worked for {} · ", duration(elapsed_ms / 1_000));
+    }
     let _ = write!(
         html,
-        "<details class=work><summary>Worked for {} · {count} tool call{}",
-        duration(seconds),
+        "{count} tool call{}",
         if count == 1 { "" } else { "s" }
     );
     if let Some(PublishedEntry {
@@ -236,7 +261,14 @@ fn render_work(
                     && matches!(entry.kind, PublishedEntryKind::ClaudeMessage { .. })
             });
             if !after {
-                let reason = short(output, 120);
+                let reason = short(
+                    output
+                        .lines()
+                        .map(str::trim)
+                        .find(|line| !line.is_empty())
+                        .unwrap_or(""),
+                    120,
+                );
                 let _ = write!(
                     html,
                     "<span class=failure> · {} failed: {}</span>",
@@ -296,7 +328,7 @@ impl<'a> Context<'a> {
         self.results.get(call).copied()
     }
 
-    fn render_entry(&self, entry: &PublishedEntry, html: &mut String) {
+    fn render_entry(&self, entry: &PublishedEntry, html: &mut String, live: bool) {
         match &entry.kind {
             PublishedEntryKind::UserMessage { .. } => render_message(entry, html),
             PublishedEntryKind::ClaudeMessage { text } => {
@@ -333,12 +365,12 @@ impl<'a> Context<'a> {
                 }
                 html.push_str("</div>");
             }
-            PublishedEntryKind::ToolCall { .. } => self.render_tool(entry, html),
+            PublishedEntryKind::ToolCall { .. } => self.render_tool(entry, html, live),
             _ => {} // Results are on their calls; Outputs move to the end; unknown kinds are omitted.
         }
     }
 
-    fn render_tool(&self, entry: &PublishedEntry, html: &mut String) {
+    fn render_tool(&self, entry: &PublishedEntry, html: &mut String, live: bool) {
         let PublishedEntryKind::ToolCall { call, tool, input } = &entry.kind else {
             return;
         };
@@ -367,6 +399,7 @@ impl<'a> Context<'a> {
         let mark = match result.map(|entry| &entry.kind) {
             Some(PublishedEntryKind::ToolResult { refused: true, .. }) => " ⊘ refused",
             Some(PublishedEntryKind::ToolResult { failed: true, .. }) => " ✕ failed",
+            None if live => " · running",
             None => " · stopped",
             _ => "",
         };
@@ -387,7 +420,13 @@ impl<'a> Context<'a> {
         html.push_str("</details>");
     }
 
-    fn render_agent(&self, entry: &PublishedEntry, html: &mut String, ancestors: &mut Vec<String>) {
+    fn render_agent(
+        &self,
+        entry: &PublishedEntry,
+        html: &mut String,
+        ancestors: &mut Vec<String>,
+        live: bool,
+    ) {
         let PublishedEntryKind::ToolCall { call, input, .. } = &entry.kind else {
             return;
         };
@@ -428,7 +467,7 @@ impl<'a> Context<'a> {
                 at.saturating_sub(entry.at) / 1000,
             ),
             _ => (
-                "stopped",
+                if live { "running" } else { "stopped" },
                 children
                     .last()
                     .map_or(0, |child| child.at.saturating_sub(entry.at) / 1000),
@@ -458,6 +497,30 @@ impl<'a> Context<'a> {
                 None
             }
         });
+        self.render_agent_steps(children, answer, html, ancestors, live);
+        if let Some(answer) = answer {
+            let _ = write!(html, "<div class=prose>{}</div>", markdown::render(answer));
+        }
+        html.push_str("</div></details>");
+        ancestors.pop();
+    }
+
+    fn render_agent_steps(
+        &self,
+        children: &[&PublishedEntry],
+        answer: Option<&str>,
+        html: &mut String,
+        ancestors: &mut Vec<String>,
+        live: bool,
+    ) {
+        let last_step = children.iter().rposition(|child| {
+            !matches!(
+                child.kind,
+                PublishedEntryKind::ToolResult { .. }
+                    | PublishedEntryKind::Output { .. }
+                    | PublishedEntryKind::Unknown
+            )
+        });
         for (index, child) in children.iter().enumerate() {
             if matches!(
                 child.kind,
@@ -467,21 +530,16 @@ impl<'a> Context<'a> {
             ) {
                 continue;
             }
-            if matches!(&child.kind, PublishedEntryKind::ClaudeMessage { text } if Some(text.as_str()) == answer && index == children.len() - 1)
+            if matches!(&child.kind, PublishedEntryKind::ClaudeMessage { text } if Some(text.trim()) == answer.map(str::trim) && Some(index) == last_step)
             {
                 continue;
             }
             if self.is_agent(child) {
-                self.render_agent(child, html, ancestors);
+                self.render_agent(child, html, ancestors, live);
             } else {
-                self.render_entry(child, html);
+                self.render_entry(child, html, live);
             }
         }
-        if let Some(answer) = answer {
-            let _ = write!(html, "<div class=prose>{}</div>", markdown::render(answer));
-        }
-        html.push_str("</div></details>");
-        ancestors.pop();
     }
 }
 

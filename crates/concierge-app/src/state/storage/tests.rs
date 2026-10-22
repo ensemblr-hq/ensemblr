@@ -377,3 +377,21 @@ fn a_refused_removal_says_why_and_keeps_the_report(cx: &mut TestAppContext) {
         assert!(model.report().is_some());
     });
 }
+
+#[gpui::test]
+fn a_removal_while_another_runs_says_so(cx: &mut TestAppContext) {
+    let fake = removing_daemon(crate::state::fake_daemon::done());
+    let (_app, model, _runtime) = loaded(&fake, cx);
+    let task = DELETED.parse().unwrap();
+
+    assert!(model.update(cx, |model, cx| model.remove_from_server(task, cx)));
+    assert!(!model.update(cx, |model, cx| model.remove_from_server(task, cx)));
+    model.read_with(cx, |model, _| {
+        assert_eq!(
+            model.refusal(),
+            Some(crate::model::publishing::STILL_RUNNING)
+        );
+    });
+    trashed_all(&model, cx);
+    assert_eq!(fake.requests("remove_from_server").len(), 1);
+}

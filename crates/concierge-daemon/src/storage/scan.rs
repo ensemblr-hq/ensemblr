@@ -200,6 +200,9 @@ fn task(
         deleted: known.deleted,
         size,
         items,
+        // The daemon's `storage::report` decides it, once it knows the
+        // Account (ADR 0095).
+        removable_from_server: false,
     }
 }
 

@@ -316,6 +316,76 @@ async fn storage_names_the_server_this_machine_is_signed_in_to() {
     );
 }
 
+/// A turn that edits `notes` through Claude's file tool.
+fn editing(notes: &Path) -> String {
+    format!(
+        "{HANDSHAKE}<\n{INIT}> {{\"type\":\"assistant\",\"message\":{{\"id\":\"m-1\",\"content\":[{{\"type\":\"tool_use\",\"id\":\"edit-1\",\"name\":\"Edit\",\"input\":{{\"file_path\":\"{}\"}}}}]}},\"session_id\":\"{{{{session_id}}}}\",\"parent_tool_use_id\":null}}\n> {{\"type\":\"user\",\"message\":{{\"role\":\"user\",\"content\":[{{\"type\":\"tool_result\",\"tool_use_id\":\"edit-1\",\"content\":\"done\",\"is_error\":false}}]}},\"session_id\":\"{{{{session_id}}}}\",\"parent_tool_use_id\":null}}\n{RESULT}",
+        notes.display()
+    )
+}
+
+/// A Task that edited a file in a Folder and was deleted, which leaves the
+/// file listed in Storage.
+async fn deleted_task_that_left_a_file(harness: &Harness, client: &Client) -> TaskId {
+    let folder = harness.folder("Notes");
+    let notes = folder.join("notes.md");
+    fs::write(&notes, "Groceries\n").unwrap();
+    harness.play(&editing(&notes));
+    let task = client
+        .create_task_with(ApprovalMode::Auto, None, vec![folder])
+        .await
+        .unwrap()
+        .id;
+    say(client, task, "add milk").await;
+    client.delete_task(task).await.unwrap();
+    task
+}
+
+/// Whether Storage offers "Remove from the server" for `task`.
+async fn offered(client: &Client, task: TaskId) -> bool {
+    let report = client.storage().await.unwrap();
+    report
+        .tasks
+        .iter()
+        .find(|stored| stored.id == task)
+        .unwrap_or_else(|| panic!("{task} isn't listed: {report:?}"))
+        .removable_from_server
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn storage_offers_removal_from_the_server_for_a_deleted_task_while_signed_in() {
+    let server = Server::start(open()).await;
+    let (a, ac) = machine(&quick(), Some(&server)).await;
+    let (b, bc) = machine(&quick(), None).await;
+
+    let signed_in = deleted_task_that_left_a_file(&a, &ac).await;
+    let signed_out = deleted_task_that_left_a_file(&b, &bc).await;
+
+    assert!(offered(&ac, signed_in).await);
+    assert!(!offered(&bc, signed_out).await, "not signed in");
+    // A Task that is still there isn't offered.
+    let live = ac.create_task(ApprovalMode::Auto).await.unwrap().id;
+    let report = ac.storage().await.unwrap();
+    assert!(
+        report
+            .tasks
+            .iter()
+            .filter(|stored| stored.id == live)
+            .all(|stored| !stored.removable_from_server)
+    );
+    // The report that comes back from moving files to the trash says it too.
+    let outcome = ac.trash_files(Vec::new()).await.unwrap();
+    assert!(
+        outcome
+            .report
+            .tasks
+            .iter()
+            .find(|stored| stored.id == signed_in)
+            .unwrap()
+            .removable_from_server
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn only_a_deleted_task_is_removed_from_the_server() {
     let server = Server::start(open()).await;

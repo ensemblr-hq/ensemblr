@@ -79,7 +79,7 @@ impl Store {
 /// already, else the one the server knows as the shared Task's starter,
 /// else the one that holds its `Created` event. A Task the server holds no
 /// event of may be removed by anyone, so the removal is recorded before the
-/// events arrive.
+/// events arrive, unless another Account has a Published copy of it.
 fn may_remove(
     transaction: &Transaction<'_>,
     account: AccountId,
@@ -112,7 +112,12 @@ fn may_remove(
         |row| row.get(0),
     )?;
     if !holds_any {
-        return Ok(true);
+        let another_copies: bool = transaction.query_row(
+            "SELECT EXISTS (SELECT 1 FROM published_copies WHERE task = ?1 AND account <> ?2)",
+            params![text, account.to_string()],
+            |row| row.get(0),
+        )?;
+        return Ok(!another_copies);
     }
     super::events::started(transaction, &account.to_string(), task)
 }
@@ -148,10 +153,17 @@ fn remove(
     transaction.execute("DELETE FROM shared_tasks WHERE task = ?1", [&text])?;
     transaction.execute("DELETE FROM share_cursors WHERE task = ?1", [&text])?;
     transaction.execute("DELETE FROM turns WHERE task = ?1", [&text])?;
-    for (account, copy) in published_hashes(transaction, &text)? {
-        hashes.entry(account).or_default().insert(copy);
+    // Only the Accounts the Task concerns lose their copies of it.
+    for account in &accounts {
+        hashes
+            .entry(account.clone())
+            .or_default()
+            .extend(published_hashes(transaction, account, &text)?);
+        transaction.execute(
+            "DELETE FROM published_copies WHERE task = ?1 AND account = ?2",
+            params![text, account],
+        )?;
     }
-    transaction.execute("DELETE FROM published_copies WHERE task = ?1", [&text])?;
     let mut freed = Vec::new();
     for (account, held) in hashes {
         freed.extend(drop_unnamed_blobs(transaction, &account, held)?);
@@ -202,33 +214,43 @@ fn named_hashes(
         .collect::<Result<Vec<_>, _>>()?;
     let mut hashes = BTreeSet::new();
     for payload in payloads {
-        match decode_event(&payload) {
-            Ok(Some(Event::Files(FilesEvent::ScratchStored { files, .. }))) => {
-                hashes.extend(files.iter().filter_map(|file| match &file.content {
-                    FileContent::Stored(blob) => Some(blob.hash.to_string()),
-                    _ => None,
-                }));
-            }
-            Ok(Some(Event::Files(FilesEvent::SessionStored { blob, .. }))) => {
-                hashes.insert(blob.hash.to_string());
-            }
-            _ => {}
+        if let Ok(Some(event)) = decode_event(&payload) {
+            hashes.extend(files_hashes(&event));
         }
     }
     Ok(hashes)
 }
 
-/// Each blob the Published copies of `task` name, with the Account that
-/// holds the copy.
+/// The blobs a `files` event names: a Scratch's files and the parts of a
+/// transcript.
+pub(super) fn files_hashes(event: &Event) -> BTreeSet<String> {
+    let mut hashes = BTreeSet::new();
+    match event {
+        Event::Files(FilesEvent::ScratchStored { files, .. }) => {
+            hashes.extend(files.iter().filter_map(|file| match &file.content {
+                FileContent::Stored(blob) => Some(blob.hash.to_string()),
+                _ => None,
+            }));
+        }
+        Event::Files(FilesEvent::SessionStored { blob, .. }) => {
+            hashes.insert(blob.hash.to_string());
+        }
+        _ => {}
+    }
+    hashes
+}
+
+/// Each blob the Published copies `account` made of `task` name.
 fn published_hashes(
     transaction: &Transaction<'_>,
+    account: &str,
     task: &str,
-) -> Result<Vec<(String, String)>, StoreError> {
+) -> Result<Vec<String>, StoreError> {
     let mut statement = transaction.prepare(
-        "SELECT c.account, f.hash FROM published_copies c
-         JOIN published_files f ON f.copy = c.id WHERE c.task = ?1",
+        "SELECT f.hash FROM published_copies c
+         JOIN published_files f ON f.copy = c.id WHERE c.task = ?1 AND c.account = ?2",
     )?;
     Ok(statement
-        .query_map([task], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .query_map([task, account], |row| row.get(0))?
         .collect::<Result<Vec<_>, _>>()?)
 }

@@ -215,16 +215,17 @@ pub(crate) fn remove_from_server_question(task: &TaskStorage, server: &str) -> (
         format!("Remove \"{}\" from the server?", title_or_untitled(task)),
         format!(
             "Its history, files and Published copies are deleted from {server} for good, and every \
-             Machine of your Account drops its own copy the next time it syncs. A Machine that \
+             Machine that has it, yours and those of anyone it was shared with, drops its own \
+             copy the next time it syncs. A Machine that \
              hasn't synced since keeps its copy until it does. This can't be undone."
         ),
     )
 }
 
-/// Whether `task`'s row offers "Remove from the server": it is deleted and
-/// this Machine is signed in to a server.
-pub(crate) const fn offers_removal(task: &TaskStorage, server: Option<&String>) -> bool {
-    task.deleted.is_some() && server.is_some()
+/// Whether `task`'s row offers "Remove from the server": the daemon says
+/// so only for a deleted Task this Account started, while signed in.
+pub(crate) const fn offers_removal(task: &TaskStorage) -> bool {
+    task.removable_from_server
 }
 
 /// A Task's title, or "Untitled Task" where it has none, for a question.

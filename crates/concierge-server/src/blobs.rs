@@ -76,6 +76,37 @@ impl BlobFiles {
         Ok(())
     }
 
+    /// Removes the blob files `recorded` doesn't vouch for, with the prefix
+    /// directories that empties, and says how many files went. Files of
+    /// uploads in progress, which are hidden, and anything not named like a
+    /// blob stay. A file whose upload finished after its row was deleted,
+    /// or whose removal failed, would otherwise stay for good.
+    pub(crate) fn remove_unrecorded(
+        &self,
+        mut recorded: impl FnMut(AccountId, &BlobHash) -> bool,
+    ) -> io::Result<usize> {
+        let mut removed = 0;
+        for directory in directories(&self.root)? {
+            let Some(account) = name_of(&directory).and_then(|name| name.parse().ok()) else {
+                continue;
+            };
+            for prefix in directories(&directory)? {
+                for entry in fs::read_dir(&prefix)? {
+                    let path = entry?.path();
+                    let hash = name_of(&path).and_then(|name| name.parse::<BlobHash>().ok());
+                    if let Some(hash) = hash.filter(|hash| !recorded(account, hash)) {
+                        fs::remove_file(&path)?;
+                        removed += 1;
+                        tracing::debug!(%account, %hash, "removed a blob file nothing records");
+                    }
+                }
+                // Not empty, or already gone: either way it stays.
+                let _ = fs::remove_dir(&prefix);
+            }
+        }
+        Ok(removed)
+    }
+
     /// The directory itself, for the error that names it.
     pub(crate) fn root(&self) -> &Path {
         &self.root
@@ -118,6 +149,11 @@ fn directories(parent: &Path) -> io::Result<Vec<PathBuf>> {
         }
     }
     Ok(found)
+}
+
+/// The last part of `path` as text.
+fn name_of(path: &Path) -> Option<&str> {
+    path.file_name().and_then(|name| name.to_str())
 }
 
 /// Whether `path` is named like the file of an upload in progress.
@@ -211,6 +247,42 @@ mod tests {
 
         assert!(blob.exists());
         assert!(!partial.exists());
+    }
+
+    #[test]
+    fn a_blob_file_with_no_record_goes_and_one_with_a_record_and_a_partial_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = BlobFiles::beside(&dir.path().join("concierge.db"));
+        let account = AccountId::from_uuid(Uuid::from_u128(1));
+        let (kept, lost) = (BlobHash::of(b"kept"), BlobHash::of(b"lost"));
+        for (hash, bytes) in [(kept, &b"kept"[..]), (lost, &b"lost"[..])] {
+            let path = files.path(account, &hash);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, bytes).unwrap();
+        }
+        let partial = files.path(account, &lost).with_file_name(".abc.def.part");
+        std::fs::write(&partial, b"in progress").unwrap();
+
+        let removed = files.remove_unrecorded(|_, hash| *hash == kept).unwrap();
+
+        assert_eq!(removed, 1);
+        assert!(files.path(account, &kept).exists());
+        assert!(!files.path(account, &lost).exists());
+        assert!(partial.exists());
+    }
+
+    #[test]
+    fn a_prefix_directory_the_sweep_empties_goes_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = BlobFiles::beside(&dir.path().join("concierge.db"));
+        let account = AccountId::from_uuid(Uuid::from_u128(1));
+        let path = files.path(account, &BlobHash::of(b"lost"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"lost").unwrap();
+
+        files.remove_unrecorded(|_, _| false).unwrap();
+
+        assert!(!path.parent().unwrap().exists());
     }
 
     #[test]

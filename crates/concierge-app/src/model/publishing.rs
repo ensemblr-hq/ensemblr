@@ -41,6 +41,16 @@ pub(crate) fn published_line(copy: &PublishedCopy, now: u64) -> String {
     format!("Published {}", relative(copy.published, now))
 }
 
+/// What the panel says when a request arrives while another still runs.
+pub(crate) const STILL_RUNNING: &str = "Wait for the request in progress to finish.";
+
+/// Whether `url` is an `http` or `https` address, the only kind the panel
+/// copies or opens.
+pub(crate) fn is_web_address(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.starts_with("https://") || lower.starts_with("http://")
+}
+
 /// The count on the Publish button: how many copies the Task has, or
 /// `None` for none.
 pub(crate) fn badge(copies: &[PublishedCopy]) -> Option<String> {
@@ -76,6 +86,15 @@ mod tests {
             published_line(&copy("a", 12 * hour - 10_000), 12 * hour),
             "Published just now"
         );
+    }
+
+    #[test]
+    fn only_http_and_https_addresses_are_web_addresses() {
+        assert!(is_web_address("https://sync.example.com/p/a"));
+        assert!(is_web_address("HTTP://localhost:8470/p/a"));
+        assert!(!is_web_address("file:///etc/passwd"));
+        assert!(!is_web_address("javascript:alert(1)"));
+        assert!(!is_web_address("sync.example.com/p/a"));
     }
 
     #[test]

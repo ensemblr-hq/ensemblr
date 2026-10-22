@@ -1,20 +1,23 @@
-use std::fmt::Write;
+use std::{collections::HashSet, fmt::Write};
 
 use concierge_sync::wire::{PublishedEntry, PublishedEntryKind};
 
 use super::{CopyPage, Preview, escape};
 
 pub(super) fn render(page: &CopyPage<'_>, entries: &[PublishedEntry], html: &mut String) {
-    let mut files: Vec<(usize, bool)> = Vec::new();
+    let mut files = Vec::new();
+    let mut seen = HashSet::new();
+    let mut created_files = HashSet::new();
     for entry in entries {
         if let PublishedEntryKind::Output { file, created } = entry.kind {
             let Ok(index) = usize::try_from(file) else {
                 continue;
             };
-            if let Some((_, previous)) = files.iter_mut().find(|(item, _)| *item == index) {
-                *previous |= created;
-            } else {
-                files.push((index, created));
+            if seen.insert(index) {
+                files.push(index);
+            }
+            if created {
+                created_files.insert(index);
             }
         }
     }
@@ -22,7 +25,7 @@ pub(super) fn render(page: &CopyPage<'_>, entries: &[PublishedEntry], html: &mut
         return;
     }
     html.push_str("<section class=outputs><h3>Outputs</h3>");
-    for (index, created) in files {
+    for index in files {
         let Some(file) = page.copy.files.get(index) else {
             continue;
         };
@@ -41,7 +44,11 @@ pub(super) fn render(page: &CopyPage<'_>, entries: &[PublishedEntry], html: &mut
             "{} · {}{}",
             escape(&kind),
             size,
-            if created { " · created" } else { "" }
+            if created_files.contains(&index) {
+                " · created"
+            } else {
+                ""
+            }
         );
         match preview {
             Preview::Picture => {
@@ -66,7 +73,7 @@ pub(super) fn render(page: &CopyPage<'_>, entries: &[PublishedEntry], html: &mut
             Preview::Missing => {
                 let _ = write!(
                     html,
-                    "<article class=file><strong>{path}</strong><small>{meta} · Over the server's limit; not published</small></article>"
+                    "<article class=file><strong>{path}</strong><small>{meta} · Not on the server, so it can't be shown or downloaded.</small></article>"
                 );
             }
         }

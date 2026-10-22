@@ -41,8 +41,18 @@ pub(super) async fn store_events(
             added,
             tasks,
             changed,
+            freed,
         } => {
             tracing::debug!(%machine, count, added, held, "events stored");
+            if !freed.is_empty() {
+                let files = state.0.blobs.clone();
+                state
+                    .store(move |store| {
+                        store.remove_freed_files(&files, &freed);
+                        Ok(())
+                    })
+                    .await?;
+            }
             if added > 0 {
                 let recipients = state
                     .store(move |store| {

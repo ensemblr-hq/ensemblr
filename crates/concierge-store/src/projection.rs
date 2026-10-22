@@ -34,7 +34,7 @@ use crate::sharing;
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 18;
+const FOLD_VERSION: i64 = 19;
 
 /// What the log's `payload` says, if this version can read it: the event as
 /// the projections fold it, and as the domain has it. That is not so for
@@ -621,8 +621,9 @@ fn set_place(transaction: &Transaction<'_>, task: Uuid, place: i64) -> Result<()
 fn delete_task(transaction: &Transaction<'_>, task: Uuid, at: Hlc) -> Result<(), StoreError> {
     let task = key(task);
     transaction.execute(
-        "INSERT OR REPLACE INTO deleted_tasks (id, title, created, last_activity, deleted, record)
-         SELECT id, title, created, last_activity, ?2, record FROM tasks WHERE id = ?1",
+        "INSERT OR REPLACE INTO deleted_tasks
+             (id, title, created, last_activity, deleted, record, owner)
+         SELECT id, title, created, last_activity, ?2, record, owner FROM tasks WHERE id = ?1",
         params![task, at.to_packed()],
     )?;
     scope::forget_search(transaction, task)?;

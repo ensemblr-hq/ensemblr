@@ -20,6 +20,10 @@ const CURSOR_KEY: &str = "sync-removed-through";
 const NOT_DELETED: &str =
     "Delete the Task first: only a deleted Task can be removed from the server.";
 
+/// Why a Task another Account started can't be removed from the server.
+const NOT_STARTED_HERE: &str =
+    "Only the Account that started this Task can remove it from the server.";
+
 /// Why a Machine that isn't signed in can't remove a Task from a server.
 const NOT_SIGNED_IN: &str =
     "Sign this Machine in to a Sync server in Settings to remove a Task from it.";
@@ -127,13 +131,16 @@ pub(crate) async fn remove_from_server(registry: &Registry, task: TaskId) -> Res
         .read(move |reader| {
             Ok(reader
                 .deleted_tasks()?
-                .iter()
-                .any(|gone| gone.task.id() == task))
+                .into_iter()
+                .find(|gone| gone.task.id() == task))
         })
         .await
         .map_err(|error| internal(&error))?;
-    if !deleted {
+    let Some(deleted) = deleted else {
         return Err(Failure::new(FailureKind::InvalidRequest, NOT_DELETED));
+    };
+    if deleted.shared_with_this_account {
+        return Err(Failure::new(FailureKind::InvalidRequest, NOT_STARTED_HERE));
     }
     let Some(server) = sync::session(&registry.shared).await else {
         return Err(Failure::new(FailureKind::SyncServer, NOT_SIGNED_IN));

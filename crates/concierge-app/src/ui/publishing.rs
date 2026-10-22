@@ -15,8 +15,8 @@ use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 
 use crate::model::publishing::{
-    NO_COPIES, NOTE, SIGN_IN_FIRST, TOOLTIP, UNPUBLISH_NOTE, UNPUBLISH_TITLE, badge, publish_label,
-    published_line,
+    NO_COPIES, NOTE, SIGN_IN_FIRST, TOOLTIP, UNPUBLISH_NOTE, UNPUBLISH_TITLE, badge,
+    is_web_address, publish_label, published_line,
 };
 use crate::state::task::TaskModel;
 use crate::ui::main_window::confirm::{Question, confirm};
@@ -37,14 +37,7 @@ pub(crate) fn publish_button(
         .small()
         .ghost()
         .icon(Lucide::Globe);
-    let task = model.read(cx);
-    if task.publishing_needs_sign_in() {
-        return div()
-            .debug_selector(|| "publish-off".to_owned())
-            .child(glyph.disabled(true).tooltip(SIGN_IN_FIRST))
-            .into_any_element();
-    }
-    let count = badge(task.published_copies());
+    let count = badge(model.read(cx).published_copies());
     let model = model.clone();
     let popover = Popover::new("task-publish")
         .anchor(Anchor::TopRight)
@@ -64,6 +57,7 @@ fn panel(model: &Entity<TaskModel>, cx: &App) -> gpui::Div {
     let theme = cx.theme();
     let task = model.read(cx);
     let (copies, busy) = (task.published_copies(), task.is_publishing());
+    let signed_out = task.publishing_needs_sign_in();
     let publish_model = model.clone();
     v_flex()
         .debug_selector(|| "publish-panel".to_owned())
@@ -82,6 +76,15 @@ fn panel(model: &Entity<TaskModel>, cx: &App) -> gpui::Div {
                 .text_color(theme.muted_foreground)
                 .child(NOTE),
         )
+        .when(signed_out, |panel| {
+            panel.child(
+                div()
+                    .debug_selector(|| "publish-sign-in".to_owned())
+                    .text_xs()
+                    .text_color(theme.warning)
+                    .child(SIGN_IN_FIRST),
+            )
+        })
         .child(
             h_flex().child(
                 Button::new("publish-now")
@@ -89,7 +92,7 @@ fn panel(model: &Entity<TaskModel>, cx: &App) -> gpui::Div {
                     .primary()
                     .label(publish_label(copies))
                     .loading(busy)
-                    .disabled(busy)
+                    .disabled(busy || signed_out)
                     .on_click(move |_, _, cx| {
                         publish_model.update(cx, TaskModel::publish);
                     }),
@@ -141,6 +144,7 @@ fn copy_row(
 ) -> AnyElement {
     let theme = cx.theme();
     let (copy_url, open_url) = (copy.url.clone(), copy.url.clone());
+    let web = is_web_address(&copy.url);
     let (model, id) = (model.clone(), copy.id.clone());
     v_flex()
         .debug_selector(move || format!("published-copy-{index}"))
@@ -165,24 +169,26 @@ fn copy_row(
         .child(
             h_flex()
                 .gap_1()
-                .child(
-                    Button::new(("published-copy-address", index))
-                        .xsmall()
-                        .ghost()
-                        .icon(Lucide::Copy)
-                        .label("Copy address")
-                        .on_click(move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(copy_url.clone()));
-                        }),
-                )
-                .child(
-                    Button::new(("published-copy-open", index))
-                        .xsmall()
-                        .ghost()
-                        .icon(Lucide::ExternalLink)
-                        .label("Open")
-                        .on_click(move |_, _, cx| cx.open_url(&open_url)),
-                )
+                .when(web, |row| {
+                    row.child(
+                        Button::new(("published-copy-address", index))
+                            .xsmall()
+                            .ghost()
+                            .icon(Lucide::Copy)
+                            .label("Copy address")
+                            .on_click(move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(copy_url.clone()));
+                            }),
+                    )
+                    .child(
+                        Button::new(("published-copy-open", index))
+                            .xsmall()
+                            .ghost()
+                            .icon(Lucide::ExternalLink)
+                            .label("Open")
+                            .on_click(move |_, _, cx| cx.open_url(&open_url)),
+                    )
+                })
                 .child(div().flex_1())
                 .child(
                     Button::new(("published-copy-unpublish", index))

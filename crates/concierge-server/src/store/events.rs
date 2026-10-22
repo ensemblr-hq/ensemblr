@@ -7,6 +7,8 @@ use concierge_event::{Event, TaskEvent, decode_event, tombstone, tombstoned};
 use concierge_sync::wire::{SharedEvent, WireEvent};
 use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior, params};
 
+use super::published::{Freed, drop_unnamed_blobs};
+use super::removal::files_hashes;
 use super::{Store, StoreError, parse_email, parse_id};
 
 /// What storing a batch came to.
@@ -22,6 +24,9 @@ pub(crate) enum Stored {
         tasks: Vec<TaskId>,
         /// Newly invited or removed Accounts, notified even if no longer live.
         changed: Vec<AccountId>,
+        /// Blobs whose rows went because their event came as a tombstone,
+        /// and whose files should follow.
+        freed: Freed,
     },
     /// The server holds an event with that id and other contents.
     Conflict {
@@ -257,11 +262,13 @@ struct Touched {
     tasks: HashSet<TaskId>,
     /// Accounts whose membership they changed.
     changed: HashSet<AccountId>,
+    /// Blobs of events that were stored as tombstones.
+    freed: Freed,
 }
 
 /// Whether `event`, which the server holds a sequence number of already, is
 /// what it holds there: the same contents, or the tombstone its Task was
-/// rewritten to with the same clock reading (ADR 0095).
+/// rewritten to, with the same clock reading and Task (ADR 0095).
 fn is_same_as_held(
     transaction: &Transaction<'_>,
     (account, machine): (&str, &str),
@@ -278,10 +285,8 @@ fn is_same_as_held(
         .optional()?;
     let task = event.task.map(|task| task.to_string());
     Ok(stored.is_some_and(|stored| {
-        let tombstoned_here = event.task.is_some()
-            && tombstoned(&stored.2) == event.task
-            && stored.0 == event.hlc
-            && stored.1 == task;
+        let tombstoned_here =
+            tombstoned(&stored.2).is_some() && stored.0 == event.hlc && stored.1 == task;
         tombstoned_here || stored == (event.hlc, task, event.payload.clone())
     }))
 }
@@ -297,14 +302,12 @@ fn insert_event(
     touched: &mut Touched,
 ) -> Result<(), StoreError> {
     let position = next_position(transaction)?;
-    let removed = match event.task {
-        Some(task) => is_removed(transaction, task)?,
-        None => false,
-    };
-    let payload = match event.task {
-        Some(task) if removed => tombstone(task),
-        _ => event.payload.clone(),
-    };
+    // The Task the payload says it belongs to counts as well as the one the
+    // Machine wrote beside it, so a removed Task can't be named around.
+    let decoded = decode_event(&event.payload).ok().flatten();
+    let named = decoded.as_ref().and_then(Event::task);
+    let removed = removed_among(transaction, [event.task, named])?;
+    let payload = removed.map_or_else(|| event.payload.clone(), tombstone);
     transaction.execute(
         "INSERT INTO events (position, account, machine, sequence, hlc, task, payload, received)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -319,7 +322,13 @@ fn insert_event(
             now
         ],
     )?;
-    if let Some(task) = event.task.filter(|_| !removed) {
+    if removed.is_some() {
+        // The bytes of a file the tombstone replaces must not outlive it.
+        let hashes = decoded.as_ref().map(files_hashes).unwrap_or_default();
+        touched
+            .freed
+            .extend(drop_unnamed_blobs(transaction, account, hashes)?);
+    } else if let Some(task) = event.task {
         apply_membership(
             transaction,
             account,
@@ -381,6 +390,7 @@ fn append(
         added,
         tasks: touched.tasks.into_iter().collect(),
         changed: touched.changed.into_iter().collect(),
+        freed: touched.freed,
     })
 }
 
@@ -404,6 +414,19 @@ fn last_position(connection: &rusqlite::Connection) -> Result<u64, StoreError> {
         })
         .optional()?;
     Ok(last.map_or(0, |last| u64::try_from(last).unwrap_or(0)))
+}
+
+/// The first of `tasks` that was removed from the server for good.
+fn removed_among(
+    connection: &rusqlite::Connection,
+    tasks: [Option<TaskId>; 2],
+) -> Result<Option<TaskId>, StoreError> {
+    for task in tasks.into_iter().flatten() {
+        if is_removed(connection, task)? {
+            return Ok(Some(task));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether `task` was removed from the server for good.

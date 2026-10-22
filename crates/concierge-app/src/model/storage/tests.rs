@@ -57,6 +57,7 @@ fn task(
         deleted: deleted.map(|hours| NOW - hours * HOUR),
         size,
         items: Vec::new(),
+        removable_from_server: false,
     }
 }
 
@@ -352,6 +353,9 @@ fn removing_from_the_server_asks_with_the_title_and_the_server() {
     assert!(text.starts_with(
         "Its history, files and Published copies are deleted from https://s.example for good,"
     ));
+    assert!(
+        text.contains("every Machine that has it, yours and those of anyone it was shared with,")
+    );
     assert!(text.ends_with("This can't be undone."));
 
     let mut untitled = task(2, 0, 2, Some(30), None);
@@ -363,11 +367,9 @@ fn removing_from_the_server_asks_with_the_title_and_the_server() {
 }
 
 #[test]
-fn only_a_deleted_task_with_a_server_offers_removal() {
-    let server = "https://s.example".to_owned();
-    let deleted = task(2, 0, 2, Some(30), None);
-    let live = task(1, 0, 1, None, None);
-    assert!(offers_removal(&deleted, Some(&server)));
-    assert!(!offers_removal(&deleted, None));
-    assert!(!offers_removal(&live, Some(&server)));
+fn only_a_task_the_daemon_marks_offers_removal() {
+    let mut deleted = task(2, 0, 2, Some(30), None);
+    assert!(!offers_removal(&deleted));
+    deleted.removable_from_server = true;
+    assert!(offers_removal(&deleted));
 }

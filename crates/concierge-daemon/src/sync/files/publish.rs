@@ -1,16 +1,25 @@
 //! Reading the Scratch files a Published copy shows, and putting their
 //! bytes on the Sync server as blobs (ADR 0074, 0095).
+//!
+//! The Scratch is Claude's: a running Harness can swap a directory in it for
+//! a link at any moment. So a file is opened by walking down from the
+//! Scratch one name at a time, each step relative to the directory just
+//! opened and refusing a link, and its bytes are read once from that handle
+//! into a private file in the staging directory. They are hashed on the way,
+//! and the upload sends that file, never the path in the Scratch again.
 
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Read as _};
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
-use concierge_event::{BlobHash, BlobHasher};
+use concierge_event::BlobHash;
 use concierge_sync::client::SyncError;
 use concierge_sync::wire::PublishedFile;
+use rustix::fs::{Mode, OFlags};
 
 use super::blobs::{self, Outgoing, Sent};
-use super::disk;
+use super::disk::{self, Hashing};
 use crate::registry::Shared;
 use crate::sync::ServerSession;
 
@@ -18,10 +27,11 @@ use crate::sync::ServerSession;
 struct Read {
     /// Its path in the Scratch, parts joined by `/`.
     path: String,
+    /// How many bytes the file held when it was opened.
     size: u64,
-    hash: BlobHash,
-    /// Where it is on this computer.
-    place: PathBuf,
+    /// The bytes held aside for the upload and their hash, or `None` for a
+    /// file over the server's limit on one file, which isn't copied.
+    held: Option<(BlobHash, PathBuf)>,
 }
 
 /// Reads each of `wanted` from `scratch` as it is now, and makes sure the
@@ -41,109 +51,192 @@ pub(crate) async fn stage(
     scratch: &Path,
     wanted: Vec<String>,
 ) -> Result<Vec<Option<PublishedFile>>, SyncError> {
-    let root = scratch.to_owned();
-    let read = tokio::task::spawn_blocking(move || {
-        wanted
-            .into_iter()
-            .map(|path| read_one(&root, path))
-            .collect::<Vec<_>>()
-    })
-    .await
-    .map_err(|error| SyncError::Local {
-        reason: error.to_string(),
-    })?;
     let limit = shared.files.file_limit(server).await;
-    let present: Vec<&Read> = read.iter().flatten().collect();
-    let outgoing: Vec<Outgoing> = present
-        .iter()
-        .map(|file| Outgoing {
-            hash: file.hash,
-            size: file.size,
-            path: file.place.clone(),
-        })
-        .collect();
-    let sent = blobs::send(server, limit, &outgoing).await?;
-    let mut sent = sent.into_iter();
-    Ok(read
-        .into_iter()
-        .map(|file| {
-            let file = file?;
-            let blob = match sent.next() {
-                Some(Sent::Stored) => Some(file.hash),
-                Some(Sent::TooLarge) | None => None,
-                Some(Sent::Left) => {
-                    tracing::warn!(path = %file.path, "the Sync server didn't take a file of a Published copy, so the copy lists it without its bytes");
-                    None
-                }
-            };
-            Some(PublishedFile {
-                path: file.path,
-                size: file.size,
-                blob,
-            })
-        })
-        .collect())
+    let data = shared.layout.data().to_owned();
+    let staging = disk::blocking(move || disk::staging(&data))
+        .await
+        .map_err(local)?
+        .map_err(local)?;
+    let mut found = Vec::with_capacity(wanted.len());
+    for path in wanted {
+        let (root, directory) = (scratch.to_owned(), staging.clone());
+        let read = tokio::task::spawn_blocking(move || read_one(&root, path, limit, &directory))
+            .await
+            .map_err(local)?;
+        found.push(match read {
+            Some(read) => Some(upload(server, limit, read).await?),
+            None => None,
+        });
+    }
+    Ok(found)
 }
 
-/// The file `path` below `root`, hashed, or `None` when it is gone, a link,
-/// or no file. A link anywhere on the way counts: the Scratch is Claude's,
-/// and a link in it could point at a file nobody meant to publish.
-fn read_one(root: &Path, path: String) -> Option<Read> {
-    let place = linkless(root, &path).ok()?;
-    let mut file = disk::open_nofollow(&place).ok()?;
+/// Puts the bytes `read` held aside on the server and says how it went. The
+/// bytes are deleted afterwards, whatever came of it.
+async fn upload(
+    server: &ServerSession,
+    limit: Option<u64>,
+    read: Read,
+) -> Result<PublishedFile, SyncError> {
+    let Read { path, size, held } = read;
+    let Some((hash, place)) = held else {
+        return Ok(PublishedFile {
+            path,
+            size,
+            blob: None,
+        });
+    };
+    let sent = blobs::send_one(
+        server,
+        limit,
+        Outgoing {
+            hash,
+            size,
+            path: place.clone(),
+        },
+    )
+    .await;
+    if let Err(error) = fs::remove_file(&place) {
+        tracing::debug!(path = %place.display(), %error, "couldn't remove a held-aside file of a Published copy");
+    }
+    let blob = match sent? {
+        Sent::Stored => Some(hash),
+        Sent::TooLarge => None,
+        Sent::Left => {
+            tracing::warn!(%path, "the Sync server didn't take a file of a Published copy, so the copy lists it without its bytes");
+            None
+        }
+    };
+    Ok(PublishedFile { path, size, blob })
+}
+
+fn local(error: impl std::fmt::Display) -> SyncError {
+    SyncError::Local {
+        reason: error.to_string(),
+    }
+}
+
+/// The file `path` below `root`, or `None` when it is gone, a link, or no
+/// file. Its bytes go into a new private file in `staging` unless it holds
+/// more than `limit`.
+fn read_one(root: &Path, path: String, limit: Option<u64>, staging: &Path) -> Option<Read> {
+    let mut file = open_below(root, &path).ok()?;
     let metadata = file.metadata().ok()?;
     if !metadata.is_file() {
         return None;
     }
-    let mut hasher = BlobHasher::new();
-    let size = disk::feed(&mut hasher, &mut file, metadata.len()).ok()?;
+    let size = metadata.len();
+    if limit.is_some_and(|limit| size > limit) {
+        return Some(Read {
+            path,
+            size,
+            held: None,
+        });
+    }
+    let held = hold(&mut file, size, staging).ok()?;
     Some(Read {
         path,
-        size,
-        hash: hasher.finish(),
-        place,
+        size: held.2,
+        held: Some((held.0, held.1)),
     })
 }
 
-/// `root` and `path` together, if no part of `path` is a link.
-fn linkless(root: &Path, path: &str) -> io::Result<PathBuf> {
-    let mut place = root.to_owned();
-    for part in path.split('/') {
+/// Copies the first `size` bytes of `file` into a new private file in
+/// `staging`, and returns their hash, where they are and how many came. A
+/// file that grew since it was opened is cut where it was.
+fn hold(file: &mut File, size: u64, staging: &Path) -> io::Result<(BlobHash, PathBuf, u64)> {
+    let place = disk::temporary_in(staging);
+    let copied = disk::create_private(&place).and_then(|held| {
+        let mut hashing = Hashing::new(held);
+        let copied = io::copy(&mut file.take(size), &mut hashing)?;
+        Ok((hashing.finish(), copied))
+    });
+    match copied {
+        Ok((hash, copied)) => Ok((hash, place, copied)),
+        Err(error) => {
+            // Nothing to do if it isn't there.
+            let _ = fs::remove_file(&place);
+            Err(error)
+        }
+    }
+}
+
+/// The file `path` below `root`, opened by walking down one name at a time
+/// from a handle on `root`. No name may be a link, so a directory swapped
+/// for one after this started leads nowhere. The file is opened without
+/// blocking, since a pipe in its place would otherwise hold this up.
+fn open_below(root: &Path, path: &str) -> io::Result<File> {
+    let mut directory: OwnedFd = rustix::fs::open(
+        root,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    let mut parts = path.split('/').peekable();
+    while let Some(part) = parts.next() {
         if part.is_empty() || part == "." || part == ".." {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "not a plain path",
             ));
         }
-        place.push(part);
-        if fs::symlink_metadata(&place)?.file_type().is_symlink() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "a link"));
+        let last = parts.peek().is_none();
+        let flags = if last {
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC
+        } else {
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
+        };
+        let opened = rustix::fs::openat(&directory, part, flags, Mode::empty())?;
+        if last {
+            return Ok(File::from(opened));
         }
+        directory = opened;
     }
-    Ok(place)
+    Err(io::Error::new(io::ErrorKind::InvalidInput, "no path"))
 }
 
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::symlink;
+    use std::path::Path;
 
     use super::read_one;
 
+    fn read(root: &Path, path: &str, limit: Option<u64>, staging: &Path) -> Option<super::Read> {
+        read_one(root, path.to_owned(), limit, staging)
+    }
+
     #[test]
-    fn a_plain_file_is_read_with_its_hash_and_size() {
+    fn a_plain_file_is_held_aside_with_its_hash_and_size() {
         let directory = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir().unwrap();
         std::fs::create_dir(directory.path().join("sub")).unwrap();
         std::fs::write(directory.path().join("sub/a.txt"), b"abc").unwrap();
 
-        let read = read_one(directory.path(), "sub/a.txt".to_owned()).unwrap();
+        let read = read(directory.path(), "sub/a.txt", None, staging.path()).unwrap();
 
         assert_eq!(read.size, 3);
-        assert_eq!(read.hash, concierge_event::BlobHash::of(b"abc"));
+        let (hash, place) = read.held.unwrap();
+        assert_eq!(hash, concierge_event::BlobHash::of(b"abc"));
+        assert_eq!(std::fs::read(place).unwrap(), b"abc");
+    }
+
+    #[test]
+    fn a_file_over_the_limit_is_listed_and_not_copied() {
+        let directory = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir().unwrap();
+        std::fs::write(directory.path().join("big.bin"), b"abcdef").unwrap();
+
+        let read = read(directory.path(), "big.bin", Some(5), staging.path()).unwrap();
+
+        assert_eq!(read.size, 6);
+        assert!(read.held.is_none());
+        assert_eq!(std::fs::read_dir(staging.path()).unwrap().count(), 0);
     }
 
     #[test]
     fn a_link_a_directory_and_a_missing_file_are_not_read() {
         let directory = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         std::fs::write(outside.path().join("secret.txt"), b"secret").unwrap();
         symlink(
@@ -162,9 +255,42 @@ mod tests {
             "../x",
         ] {
             assert!(
-                read_one(directory.path(), path.to_owned()).is_none(),
+                read(directory.path(), path, None, staging.path()).is_none(),
                 "{path} was read"
             );
         }
+        assert_eq!(std::fs::read_dir(staging.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_parent_directory_swapped_for_a_link_publishes_nothing_from_outside() {
+        let directory = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::create_dir(directory.path().join("notes")).unwrap();
+        std::fs::write(directory.path().join("notes/a.txt"), b"mine").unwrap();
+        std::fs::write(outside.path().join("a.txt"), b"not mine").unwrap();
+        // What the Harness does between a check and the open.
+        std::fs::remove_dir_all(directory.path().join("notes")).unwrap();
+        symlink(outside.path(), directory.path().join("notes")).unwrap();
+
+        let read = read(directory.path(), "notes/a.txt", None, staging.path());
+
+        assert!(read.is_none());
+        assert_eq!(std::fs::read_dir(staging.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn the_bytes_held_aside_are_the_ones_read_even_if_the_file_is_replaced_after() {
+        let directory = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir().unwrap();
+        std::fs::write(directory.path().join("a.txt"), b"first").unwrap();
+
+        let read = read(directory.path(), "a.txt", None, staging.path()).unwrap();
+        std::fs::write(directory.path().join("a.txt"), b"second!").unwrap();
+
+        let (hash, place) = read.held.unwrap();
+        assert_eq!(hash, concierge_event::BlobHash::of(b"first"));
+        assert_eq!(std::fs::read(place).unwrap(), b"first");
     }
 }

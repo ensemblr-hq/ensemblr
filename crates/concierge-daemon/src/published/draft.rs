@@ -40,6 +40,16 @@ pub(super) fn draft(history: &[Entry], scratch: &Path) -> Draft {
         .flatten()
         .map(std::path::PathBuf::as_path)
         .collect();
+    // The calls that asked Questions: the Questions stand in for them.
+    let asked: HashSet<&str> = history
+        .iter()
+        .filter_map(|entry| match &entry.kind {
+            EntryKind::Questions {
+                call: Some(call), ..
+            } => Some(call.as_str()),
+            _ => None,
+        })
+        .collect();
     let mut created: HashMap<String, bool> = HashMap::new();
     for entry in history {
         if let Some((path, change)) = scratch_output(entry, scratch, &attached) {
@@ -50,6 +60,14 @@ pub(super) fn draft(history: &[Entry], scratch: &Path) -> Draft {
     let mut wanted: Vec<String> = Vec::new();
     let mut entries = Vec::new();
     for entry in history {
+        let stood_in_for = matches!(
+            &entry.kind,
+            EntryKind::ToolCall { call, .. } | EntryKind::ToolResult { call, .. }
+                if asked.contains(call.as_str())
+        );
+        if stood_in_for {
+            continue;
+        }
         let kind = if let Some((path, _)) = scratch_output(entry, scratch, &attached) {
             if wanted.contains(&path) {
                 continue;
@@ -490,6 +508,58 @@ mod tests {
         };
         assert!(!declined);
         assert_eq!(questions[0].answer.as_deref(), Some("PDF"));
+    }
+
+    #[test]
+    fn the_call_that_asked_questions_and_its_result_stand_in_the_questions() {
+        let history = [
+            entry(
+                1,
+                EntryKind::ToolCall {
+                    call: "q1".to_owned(),
+                    tool: "AskUserQuestion".to_owned(),
+                    input: "{}".to_owned(),
+                },
+            ),
+            entry(
+                2,
+                EntryKind::ToolCall {
+                    call: "other".to_owned(),
+                    tool: "Bash".to_owned(),
+                    input: "{}".to_owned(),
+                },
+            ),
+            entry(
+                3,
+                EntryKind::Questions {
+                    call: Some("q1".to_owned()),
+                    questions: Vec::new(),
+                    declined: false,
+                },
+            ),
+            entry(
+                4,
+                EntryKind::ToolResult {
+                    call: "q1".to_owned(),
+                    output: "answered".to_owned(),
+                    failed: false,
+                    refused: false,
+                },
+            ),
+        ];
+
+        let drafted = draft(&history, Path::new(SCRATCH));
+
+        let calls: Vec<&str> = drafted
+            .entries
+            .iter()
+            .map(|entry| match &entry.kind {
+                PublishedEntryKind::ToolCall { call, .. } => call.as_str(),
+                PublishedEntryKind::Questions { .. } => "questions",
+                other => panic!("unexpected {other:?}"),
+            })
+            .collect();
+        assert_eq!(calls, ["other", "questions"]);
     }
 
     #[test]

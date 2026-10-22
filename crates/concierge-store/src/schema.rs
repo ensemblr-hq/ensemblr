@@ -313,6 +313,11 @@ const MIGRATIONS: &[&str] = &[
         SELECT RAISE(ABORT, 'events are append-only');
     END;
     "#,
+    // 15: the Account that started a deleted Task another Account shared
+    // with this one, NULL for one this Account started, so Storage offers
+    // "Remove from the server" for the Tasks it may (ADR 0095). Filled in
+    // when the projections rebuild.
+    "ALTER TABLE deleted_tasks ADD COLUMN owner BLOB;",
 ];
 
 /// The schema version this build writes.

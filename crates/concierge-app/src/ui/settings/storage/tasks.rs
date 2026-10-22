@@ -225,7 +225,7 @@ fn removal_button(
     cx: &App,
 ) -> Option<AnyElement> {
     let server = model.read(cx).report()?.sync_server.clone();
-    if !offers_removal(task, server.as_ref()) {
+    if !offers_removal(task) {
         return None;
     }
     let server = server?;

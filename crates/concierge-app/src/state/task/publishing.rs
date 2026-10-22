@@ -9,6 +9,7 @@ use concierge_client::{AccountStatus, ClientError, PublishedCopy};
 use gpui::Context;
 
 use super::TaskModel;
+use crate::model::publishing::STILL_RUNNING;
 use crate::state::app::NOT_CONNECTED;
 
 /// What the Publish panel shows and waits on.
@@ -71,6 +72,7 @@ impl TaskModel {
                 match read {
                     Ok((signed_in, copies)) => {
                         this.publishing.signed_in = Some(signed_in);
+                        this.publishing.error = None;
                         // An answer to a request in flight is newer.
                         if !this.publishing.busy {
                             this.publishing.copies = copies;
@@ -111,6 +113,8 @@ impl TaskModel {
         F: Future<Output = Result<Vec<PublishedCopy>, ClientError>> + Send + 'static,
     {
         if self.publishing.busy {
+            self.publishing.error = Some(STILL_RUNNING.to_owned());
+            cx.notify();
             return;
         }
         let Some(client) = self.app.read(cx).client().cloned() else {

@@ -149,6 +149,8 @@ impl StorageModel {
     /// locks while it runs. Whether the request went out.
     pub(crate) fn remove_from_server(&mut self, task: TaskId, cx: &mut Context<'_, Self>) -> bool {
         if self.trashing.is_some() {
+            self.refusal = Some(crate::model::publishing::STILL_RUNNING.to_owned());
+            cx.notify();
             return false;
         }
         let app = self.app.read(cx);

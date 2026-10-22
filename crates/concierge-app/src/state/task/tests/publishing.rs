@@ -117,3 +117,34 @@ fn a_machine_that_is_not_signed_in_cant_publish(cx: &mut TestAppContext) {
     assert_eq!(ids(&model, cx), Vec::<String>::new());
     assert_eq!(fake.requests("published_copies"), Vec::<Value>::new());
 }
+
+#[gpui::test]
+fn a_request_while_another_runs_says_so_instead_of_vanishing(cx: &mut TestAppContext) {
+    let fake = daemon(true);
+    let (model, _runtime) = connected(&fake, cx);
+
+    model.update(cx, TaskModel::publish);
+    model.update(cx, |m, cx| m.unpublish("old".to_owned(), cx));
+    model.read_with(cx, |m, _| {
+        assert_eq!(
+            m.publishing_error(),
+            Some(crate::model::publishing::STILL_RUNNING)
+        );
+    });
+    settle(&model, cx);
+    assert_eq!(fake.requests("unpublish"), Vec::<Value>::new());
+}
+
+#[gpui::test]
+fn a_good_read_clears_an_error_an_earlier_request_left(cx: &mut TestAppContext) {
+    let fake = daemon(false);
+    let (model, _runtime) = connected(&fake, cx);
+    model.update(cx, TaskModel::publish);
+    settle(&model, cx);
+    model.read_with(cx, |m, _| assert!(m.publishing_error().is_some()));
+
+    model.update(cx, TaskModel::refresh_publishing);
+    wait_until(cx, |cx| {
+        model.read_with(cx, |m, _| m.publishing_error().is_none())
+    });
+}

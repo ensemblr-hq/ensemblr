@@ -303,3 +303,120 @@ fn a_removed_tasks_blob_that_another_task_names_stays() {
     remove(&server, &ada, kept).unwrap();
     assert!(!on_disk(&server, &shared_blob));
 }
+
+#[test]
+fn a_task_only_another_accounts_copy_names_cannot_be_removed_by_a_stranger() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let bob = server.machine_token(BOB, machine(2));
+    let id = task(50);
+    let info = publish(&server, &ada, &copy_of(id, "Mine", Vec::new()));
+
+    assert_eq!(remove(&server, &bob, id), Err(ErrorKind::NotAllowed));
+    assert_eq!(server.web_get(&format!("/p/{}", info.id), None).status, 200);
+    // The Account that made the copy can remove its own, and the id is then
+    // closed to publishing.
+    remove(&server, &ada, id).unwrap();
+    assert_eq!(server.web_get(&format!("/p/{}", info.id), None).status, 404);
+}
+
+#[test]
+fn a_removal_deletes_the_copies_of_the_accounts_it_concerns_and_no_others() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let bob = server.machine_token(BOB, machine(2));
+    let id = task(51);
+    let strangers = publish(&server, &bob, &copy_of(id, "Bob's own", Vec::new()));
+    let hers = publish(&server, &ada, &copy_of(id, "Ada's", Vec::new()));
+    push(&server, &ada, vec![created(&server, 1, 1, id)]);
+
+    remove(&server, &ada, id).unwrap();
+
+    assert_eq!(server.web_get(&format!("/p/{}", hers.id), None).status, 404);
+    assert_eq!(
+        server.web_get(&format!("/p/{}", strangers.id), None).status,
+        200
+    );
+}
+
+#[test]
+fn a_readable_event_of_a_removed_task_is_a_tombstone_whatever_task_it_claims() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let id = task(60);
+    remove(&server, &ada, id).unwrap();
+    let mut unlabelled = created(&server, 1, 1, id);
+    unlabelled.task = None;
+    let mut mislabelled = created(&server, 1, 2, id);
+    mislabelled.task = Some(task(61));
+    push(&server, &ada, vec![unlabelled, mislabelled]);
+
+    let fresh = server.machine_token(ADA, machine(2));
+    let pulled = pull(&server, &fresh, None, &[]);
+
+    assert_eq!(pulled.events.len(), 2);
+    assert!(
+        pulled
+            .events
+            .iter()
+            .all(|event| event.payload == tombstone(id))
+    );
+    // A Machine sending the same events again is no conflict.
+    let mut again = created(&server, 1, 1, id);
+    again.task = None;
+    again.hlc = pulled.events[0].hlc;
+    push(&server, &ada, vec![again]);
+}
+
+#[test]
+fn a_file_uploaded_after_the_removal_does_not_outlive_its_tombstoned_event() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let (gone, other) = (task(70), task(71));
+    let named_elsewhere = upload(&server, &ada, b"named by another task");
+    push(
+        &server,
+        &ada,
+        vec![
+            created(&server, 1, 1, other),
+            scratch_stored(&server, (1, 2), other, named_elsewhere),
+        ],
+    );
+    remove(&server, &ada, gone).unwrap();
+    let late = upload(&server, &ada, b"uploaded too late");
+    assert!(on_disk(&server, &late));
+
+    push(
+        &server,
+        &ada,
+        vec![
+            scratch_stored(&server, (1, 3), gone, late),
+            scratch_stored(&server, (1, 4), gone, named_elsewhere),
+        ],
+    );
+
+    assert!(!on_disk(&server, &late));
+    assert!(on_disk(&server, &named_elsewhere));
+}
+
+#[test]
+fn blob_files_nothing_records_are_swept_when_the_server_starts() {
+    let mut server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let recorded = upload(&server, &ada, b"recorded");
+    let orphan = concierge_event::BlobHash::of(b"orphan");
+    let account = account_of(&server, &ada);
+    let [first, ..] = orphan.as_bytes();
+    let directory = server
+        .blobs_dir()
+        .join(account.to_string())
+        .join(format!("{first:02x}"));
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join(orphan.to_string()), b"orphan").unwrap();
+    assert!(on_disk(&server, &orphan));
+
+    server.restart_with(|_| {});
+
+    assert!(!on_disk(&server, &orphan));
+    assert!(on_disk(&server, &recorded));
+}

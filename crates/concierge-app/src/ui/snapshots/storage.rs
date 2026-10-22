@@ -100,6 +100,7 @@ fn task(
             .map(|item| item.size)
             .sum(),
         items,
+        removable_from_server: false,
     }
 }
 

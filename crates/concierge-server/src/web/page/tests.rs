@@ -1,5 +1,5 @@
 use concierge_sync::wire::{
-    PublishedCopy, PublishedEntry, PublishedEntryKind as Kind, PublishedFile,
+    PublishedCopy, PublishedEntry, PublishedEntryKind as Kind, PublishedFile, PublishedQuestion,
 };
 
 use super::{CopyPage, Preview, code_page, copy_page, message_page, sign_in_page};
@@ -203,6 +203,201 @@ fn nested_and_stopped_subagents_keep_their_steps() {
 }
 
 #[test]
+fn last_words_before_the_final_call_stay_visible() {
+    let doc = copy(vec![
+        user(1000, "go"),
+        note(1200, "Early note"),
+        call(1400, "a", "Read", "{}"),
+        result(1500, "a", "ok", false, false),
+        note(1700, "Last words"),
+        call(1800, "b", "Bash", "{}"),
+        result(1900, "b", "ok", false, false),
+    ]);
+    let html = page(&doc, &[]);
+    let fold_end = html.find("</details></details>").unwrap();
+    assert!(html.find("Early note").unwrap() < fold_end);
+    assert!(html.find("Last words").unwrap() > fold_end);
+}
+
+#[test]
+fn answered_questions_stay_visible_when_calls_fold() {
+    let doc = copy(vec![
+        user(1000, "go"),
+        entry(
+            1100,
+            Kind::Questions {
+                questions: vec![PublishedQuestion {
+                    header: "Format".into(),
+                    question: "Which?".into(),
+                    answer: Some("PDF".into()),
+                    notes: Some("Please".into()),
+                }],
+                declined: false,
+            },
+        ),
+        call(1200, "a", "Write", "{}"),
+        result(1300, "a", "done", false, false),
+    ]);
+    let html = page(&doc, &[]);
+    assert!(html.find("class=questions").unwrap() > html.find("class=work").unwrap());
+    assert!(html.contains("Answer: PDF"));
+    assert!(html.contains("Note: Please"));
+}
+
+#[test]
+fn working_last_turn_does_not_fold_and_unfinished_calls_are_running() {
+    let mut doc = copy(vec![
+        user(1000, "first"),
+        call(1100, "a", "Read", "{}"),
+        result(1200, "a", "done", false, false),
+        user(2000, "second"),
+        call(2100, "b", "Bash", "{}"),
+        call(2200, "agent", "Agent", "{\"description\":\"Research\"}"),
+    ]);
+    doc.working = true;
+    let html = page(&doc, &[]);
+    assert_eq!(html.matches("class=work").count(), 1);
+    assert!(html.contains("Bash · {}<span class=quiet> · running</span>"));
+    assert!(html.contains("Research · Agent · <span class=quiet>running</span>"));
+    assert!(!html.contains(" · stopped"));
+}
+
+#[test]
+fn a_subagents_last_message_repeating_its_answer_is_shown_once() {
+    let mut step = call(1200, "step", "Read", "{}");
+    step.subagent = Some("agent".into());
+    let mut words = note(1300, "  Unique answer  \n");
+    words.subagent = Some("agent".into());
+    let mut tool_result = result(1400, "step", "ok", false, false);
+    tool_result.subagent = Some("agent".into());
+    let doc = copy(vec![
+        user(1000, "go"),
+        call(1100, "agent", "Agent", "{}"),
+        step,
+        words,
+        tool_result,
+        result(1500, "agent", "Unique answer", false, false),
+    ]);
+    assert_eq!(page(&doc, &[]).matches("Unique answer").count(), 1);
+}
+
+#[test]
+fn subagent_steps_do_not_lengthen_the_work_row() {
+    let mut child = note(90_000, "Still investigating");
+    child.subagent = Some("agent".into());
+    let doc = copy(vec![
+        user(1000, "go"),
+        call(1500, "a", "Read", "{}"),
+        result(1800, "a", "ok", false, false),
+        call(2000, "agent", "Agent", "{}"),
+        child,
+    ]);
+    let html = page(&doc, &[]);
+    assert!(html.contains("Worked for 1s · 1 tool call"));
+    assert!(!html.contains("Worked for 1m"));
+}
+
+#[test]
+fn subsecond_work_row_only_counts_tool_calls() {
+    let doc = copy(vec![
+        user(1000, "go"),
+        call(1200, "a", "Read", "{}"),
+        result(1500, "a", "ok", false, false),
+    ]);
+    let html = page(&doc, &[]);
+    assert!(html.contains("<details class=work><summary>1 tool call</summary>"));
+    assert!(!html.contains("Worked for"));
+}
+
+#[test]
+fn failure_reason_uses_the_first_nonempty_trimmed_line() {
+    let doc = copy(vec![
+        user(1000, "go"),
+        call(1500, "a", "Bash", "{}"),
+        result(2000, "a", " \n\n  Something broke  \nmore", true, false),
+    ]);
+    let html = page(&doc, &[]);
+    assert!(html.contains("Bash failed: Something broke</span>"));
+}
+
+#[test]
+fn a_missing_blob_is_listed_without_a_broken_link() {
+    let mut doc = copy(vec![
+        user(0, "go"),
+        entry(
+            1,
+            Kind::Output {
+                file: 0,
+                created: true,
+            },
+        ),
+    ]);
+    doc.files.push(PublishedFile {
+        path: "gone.txt".into(),
+        size: 8,
+        blob: Some(concierge_event::BlobHash::of(b"missing")),
+    });
+    let html = page(&doc, &[Preview::Missing]);
+    assert!(html.contains("Not on the server, so it can't be shown or downloaded."));
+    assert!(!html.contains("/p/test/files/0\""));
+    assert!(!html.contains("?download"));
+}
+
+#[test]
+fn repeated_outputs_keep_first_touch_order_and_any_created_mark() {
+    let mut doc = copy(vec![
+        user(0, "go"),
+        entry(
+            1,
+            Kind::Output {
+                file: 1,
+                created: false,
+            },
+        ),
+        entry(
+            2,
+            Kind::Output {
+                file: 0,
+                created: false,
+            },
+        ),
+        entry(
+            3,
+            Kind::Output {
+                file: 1,
+                created: true,
+            },
+        ),
+        entry(
+            4,
+            Kind::Output {
+                file: 0,
+                created: false,
+            },
+        ),
+        entry(
+            5,
+            Kind::Output {
+                file: 1,
+                created: false,
+            },
+        ),
+    ]);
+    for path in ["first.txt", "second.txt"] {
+        doc.files.push(PublishedFile {
+            path: path.into(),
+            size: 1,
+            blob: None,
+        });
+    }
+    let html = page(&doc, &[Preview::Other, Preview::Other]);
+    assert_eq!(html.matches("<article class=file>").count(), 2);
+    assert!(html.find("second.txt</strong>").unwrap() < html.find("first.txt</strong>").unwrap());
+    assert!(html.contains("second.txt</strong></a><small>TXT · 1 B · created"));
+    assert!(html.contains("first.txt</strong></a><small>TXT · 1 B</small>"));
+}
+
+#[test]
 fn outputs_collect_once_at_turn_end_and_show_every_preview() {
     let mut doc = copy(vec![
         user(0, "hi"),
@@ -265,7 +460,7 @@ fn outputs_collect_once_at_turn_end_and_show_every_preview() {
     assert!(html.contains("<img src=\"/p/test/files/0\""));
     assert!(html.contains("<summary>First lines</summary><pre>first lines</pre>"));
     assert!(html.contains("PDF · 12 KB"));
-    assert!(html.contains("Over the server's limit; not published"));
+    assert!(html.contains("Not on the server, so it can't be shown or downloaded."));
     assert_eq!(html.matches("?download").count(), 3);
 }
 
