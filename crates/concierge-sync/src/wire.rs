@@ -26,6 +26,10 @@
 //! | `DELETE` [`RUNS_PATH`]`/{id}` | | `204 No Content` |
 //! | `POST` [`FIND_ACCOUNT_PATH`] | [`FindAccount`] | [`AccountInfo`] |
 //! | `POST` [`TYPING_PATH`]`/{task}` | [`Typing`] | `204 No Content` |
+//! | `POST` [`PUBLISHED_PATH`] | [`PublishedCopy`] | [`PublishedCopyInfo`] |
+//! | `GET` [`PUBLISHED_PATH`]`?task=` | | [`PublishedCopies`] |
+//! | `DELETE` [`PUBLISHED_PATH`]`/{id}` | | `204 No Content` |
+//! | `DELETE` [`TASKS_PATH`]`/{task}` | | `204 No Content` |
 //! | `GET` [`PUSH_PATH`], a WebSocket | | [`Push`] messages |
 //!
 //! Every request after the first three needs `Authorization: Bearer <token>`, with the
@@ -47,6 +51,7 @@ use serde::{Deserialize, Serialize};
 
 mod blobs;
 mod events;
+mod published;
 mod runs;
 mod sharing;
 mod turns;
@@ -55,6 +60,12 @@ pub use blobs::{BLOBS_PATH, BlobList, MISSING_BLOBS_PATH, blob_path, task_blob_p
 pub use events::{
     EVENTS_PATH, EventBatch, EventsStored, Held, MAX_CLOCK_AHEAD, MAX_EVENTS_BODY, MAX_PULL_EVENTS,
     NegativeHlc, PULL_PATH, PullRequest, Pulled, SharedEvent, WireEvent,
+};
+pub use published::{
+    MAX_PUBLISHED_BODY, MAX_PUBLISHED_TEXT, PUBLISHED_PAGE_PREFIX, PUBLISHED_PATH, PublishedCopies,
+    PublishedCopy, PublishedCopyInfo, PublishedEntry, PublishedEntryKind, PublishedFile,
+    PublishedQuestion, TASKS_PATH, published_copy_path, published_list_path, published_page_path,
+    task_path,
 };
 pub use runs::{
     RUNS_PATH, RunRequest, RunRequestId, RunRequestInfo, RunRequested, RunRequests,
@@ -310,6 +321,10 @@ pub enum ErrorKind {
     TooLarge,
     /// `507`: storing it would take the Account over its limit.
     AccountFull,
+    /// `403`: the server doesn't allow it: its config turns publishing
+    /// off, the Task was removed from it for good, or only the Account that
+    /// started the Task may do this (ADR 0094).
+    NotAllowed,
     /// `500`: something went wrong on the server.
     Internal,
     /// A kind a newer server sends that this crate doesn't know.
@@ -324,7 +339,7 @@ impl ErrorKind {
         match self {
             Self::InvalidRequest | Self::WrongCode | Self::CodeExpired | Self::ClockAhead => 400,
             Self::SignedOut => 401,
-            Self::DomainNotAllowed | Self::SignUpsClosed => 403,
+            Self::DomainNotAllowed | Self::SignUpsClosed | Self::NotAllowed => 403,
             Self::NotFound => 404,
             Self::MachineSignedIn | Self::EventGap | Self::EventConflict => 409,
             Self::TooLarge => 413,
@@ -745,6 +760,7 @@ mod tests {
                     sequence: 12,
                 }],
                 shared_applied: None,
+                removed_after: None,
             },
             &json!({ "holds": [{ "machine": MACHINE, "sequence": 12 }] }),
         );
@@ -755,6 +771,8 @@ mod tests {
                 yours: 9,
                 shared: Vec::new(),
                 shared_through: None,
+                removed: Vec::new(),
+                removed_through: None,
             },
             &json!({ "events": [], "more": true, "yours": 9 }),
         );
@@ -774,6 +792,7 @@ mod tests {
             &PullRequest {
                 holds: Vec::new(),
                 shared_applied: Some(812),
+                removed_after: None,
             },
             &json!({ "holds": [], "shared_applied": 812 }),
         );
@@ -788,6 +807,8 @@ mod tests {
                     email: EmailAddress::parse("bo@example.com").unwrap(),
                 }],
                 shared_through: Some(900),
+                removed: Vec::new(),
+                removed_through: None,
             },
             &json!({
                 "events": [],

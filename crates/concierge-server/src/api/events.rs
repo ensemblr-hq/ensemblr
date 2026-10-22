@@ -192,5 +192,7 @@ pub(super) async fn pull_events(
         yours: pulled.yours,
         shared: pulled.shared,
         shared_through: pulled.shared_through,
+        removed: Vec::new(),
+        removed_through: None,
     }))
 }

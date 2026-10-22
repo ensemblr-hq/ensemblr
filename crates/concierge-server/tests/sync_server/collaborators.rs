@@ -114,6 +114,7 @@ fn pull(server: &TestServer, token: &MachineToken, applied: Option<u64>) -> Pull
             &PullRequest {
                 holds: Vec::<Held>::new(),
                 shared_applied: applied,
+                removed_after: None,
             },
         ))
         .unwrap()

@@ -97,6 +97,7 @@ pub(crate) fn everything(inventory: &Inventory, layout: &Layout) -> Scan {
             hidden_deleted_tasks: 0,
             orphans,
             speech_model,
+            sync_server: None,
         },
         removable,
     }
@@ -116,6 +117,7 @@ pub(crate) fn one(inventory: &Inventory, layout: &Layout, id: TaskId) -> Option<
             hidden_deleted_tasks: 0,
             orphans: Vec::new(),
             speech_model: None,
+            sync_server: None,
         },
         removable,
     })

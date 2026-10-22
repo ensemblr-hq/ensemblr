@@ -189,6 +189,8 @@ async fn pull(
                 .map(|(machine, sequence)| Held { machine, sequence })
                 .collect(),
             shared_applied: shared.sync.standing().shared_applied,
+            // Phase 20's daemon half reads it from the store's meta.
+            removed_after: None,
         };
         let pulled = client
             .pull(token, &request)

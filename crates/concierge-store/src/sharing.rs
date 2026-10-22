@@ -118,6 +118,7 @@ pub(crate) const fn belongs_to_the_task(event: &StoredEvent) -> bool {
         StoredEvent::Project(_)
         | StoredEvent::Automation(_)
         | StoredEvent::Skill(_)
+        | StoredEvent::Tombstone { .. }
         | StoredEvent::Unknown => false,
     }
 }

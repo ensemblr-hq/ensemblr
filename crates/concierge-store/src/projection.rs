@@ -153,7 +153,7 @@ pub(crate) fn apply(
         StoredEvent::Automation(event) => apply_automation(transaction, at, machine, event),
         StoredEvent::Skill(event) => apply_skill(transaction, event),
         StoredEvent::Files(_) => files::apply(transaction, at, machine, event),
-        StoredEvent::Unknown => Ok(()),
+        StoredEvent::Tombstone { .. } | StoredEvent::Unknown => Ok(()),
     }
 }
 

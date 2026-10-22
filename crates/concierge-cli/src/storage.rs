@@ -348,6 +348,7 @@ mod tests {
                 false,
             )],
             speech_model: None,
+            sync_server: None,
         }
     }
 

@@ -1078,3 +1078,29 @@ fn a_collaborator_with_an_address_that_is_not_one_is_corrupt() {
 
     assert!(back.to_event().is_err());
 }
+
+#[test]
+fn a_tombstone_names_its_task_and_nothing_else_and_changes_nothing() {
+    let task = TaskId::from_uuid(Uuid::from_u128(1));
+    let payload = super::tombstone(task);
+
+    assert_eq!(
+        payload,
+        format!(r#"{{"group":"tombstone","task":"{TASK_JSON}"}}"#)
+    );
+    assert_eq!(
+        to_json(&StoredEvent::Tombstone { task: task.uuid() }).unwrap(),
+        payload
+    );
+    assert_eq!(super::tombstoned(&payload), Some(task));
+    assert_eq!(super::decode_event(&payload).unwrap(), None);
+}
+
+#[test]
+fn only_a_tombstone_reads_as_one() {
+    let renamed =
+        format!(r#"{{"group":"task","kind":"renamed","task":"{TASK_JSON}","title":"x"}}"#);
+
+    assert_eq!(super::tombstoned(&renamed), None);
+    assert_eq!(super::tombstoned("not json"), None);
+}

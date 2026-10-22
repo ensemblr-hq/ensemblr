@@ -223,6 +223,7 @@ pub(super) fn report(now: u64) -> StorageReport {
         hidden_deleted_tasks: 41,
         orphans: vec![orphan],
         speech_model: Some(speech),
+        sync_server: None,
     }
 }
 
@@ -237,6 +238,7 @@ pub(super) fn empty_report() -> StorageReport {
         hidden_deleted_tasks: 0,
         orphans: Vec::new(),
         speech_model: None,
+        sync_server: None,
     }
 }
 

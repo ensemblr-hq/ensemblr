@@ -57,6 +57,12 @@ const NO_NEW_KNOWLEDGE: &str = "Computer use is running, so no Skill can be save
 /// Why inviting a Collaborator is refused while a session runs.
 const NO_INVITING: &str = "Computer use is running, so no one can be invited into a Task until it \
     stops. Stop Computer use first.";
+/// Why publishing a Task is refused while a session runs.
+const NO_PUBLISHING: &str = "Computer use is running, so no Task can be published until it \
+    stops. Stop Computer use first.";
+/// Why removing a Task from the Sync server is refused while a session runs.
+const NO_REMOVING: &str = "Computer use is running, so no Task can be removed from the Sync \
+    server until it stops. Stop Computer use first.";
 /// Why work outside the session's Task is refused while a session runs.
 const NO_OTHER_WORK: &str = "Computer use is running, so no work can start or change outside \
     its Task until it stops: no message to another Task, no new Task, and no Automation run, \
@@ -129,6 +135,14 @@ impl Broker {
             // Claude's pointer could share a Task with another Account.
             Request::InviteCollaborator { .. } => {
                 Err(Failure::new(FailureKind::InvalidRequest, NO_INVITING))
+            }
+            // It could put a Task where anyone with the address reads it,
+            // or take one off the server for good (ADR 0094).
+            Request::Publish { .. } => {
+                Err(Failure::new(FailureKind::InvalidRequest, NO_PUBLISHING))
+            }
+            Request::RemoveFromServer { .. } => {
+                Err(Failure::new(FailureKind::InvalidRequest, NO_REMOVING))
             }
             // The Task refuses these itself when they widen or answer for
             // another Task.
@@ -205,6 +219,8 @@ impl Broker {
             | Request::Connectors { .. }
             | Request::Storage
             | Request::TaskStorage { .. }
+            | Request::PublishedCopies { .. }
+            | Request::Unpublish { .. }
             | Request::RestartStatus
             | Request::SubscribeComputerUse
             | Request::AnswerComputerUseConsent { .. }

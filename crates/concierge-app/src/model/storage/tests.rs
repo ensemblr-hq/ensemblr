@@ -34,6 +34,7 @@ fn report(hidden: u64) -> StorageReport {
         hidden_deleted_tasks: hidden,
         orphans: Vec::new(),
         speech_model: None,
+        sync_server: None,
     }
 }
 

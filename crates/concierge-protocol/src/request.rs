@@ -634,6 +634,49 @@ pub enum Request {
         #[serde(with = "wire::id")]
         account: AccountId,
     },
+    /// Publishes a Task on this Machine's Sync server (ADR 0094): a new
+    /// Published copy of its history as it stands now and of its Outputs
+    /// in the Scratch, at a new address. Answered with
+    /// [`Response::PublishedCopies`](crate::Response::PublishedCopies), the
+    /// Task's copies afterwards, the new one first; or a failure saying
+    /// why: not signed in, the server can't be reached, it turns
+    /// publishing off, or the copy is too large.
+    Publish {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
+    /// This Account's Published copies of a Task, newest first. Answered
+    /// with [`Response::PublishedCopies`](crate::Response::PublishedCopies),
+    /// empty on a Machine that isn't signed in.
+    PublishedCopies {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
+    /// Removes one of a Task's Published copies, and its files, from the
+    /// server. Answered with
+    /// [`Response::PublishedCopies`](crate::Response::PublishedCopies), the
+    /// copies left.
+    Unpublish {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The copy's id.
+        id: String,
+    },
+    /// Removes a deleted Task from this Machine's Sync server for good
+    /// (ADR 0079, 0094): its events there become tombstones, its blobs and
+    /// Published copies go, and every Machine of the Account drops its own
+    /// copy when it next syncs. This Machine drops its own at once.
+    /// Answered with [`Response::Done`](crate::Response::Done), or a
+    /// failure: the Task isn't deleted, this Machine isn't signed in, the
+    /// server can't be reached, or another Account started the Task.
+    RemoveFromServer {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
     /// Says whether the user is typing a message in a Task, for the people
     /// in the other Accounts that share it. A client sends `true` while the
     /// text changes, at most every few seconds, and `false` once the

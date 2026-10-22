@@ -35,6 +35,7 @@ mod secret;
 mod server;
 mod store;
 mod uploads;
+mod web;
 
 pub use admin::Admin;
 pub use clock::{Clock, ManualClock, SystemClock};

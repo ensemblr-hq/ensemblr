@@ -21,6 +21,7 @@ mod memory;
 mod messages;
 mod network;
 mod projects;
+mod published;
 mod sharing;
 mod storage;
 

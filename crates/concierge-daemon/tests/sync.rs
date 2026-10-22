@@ -179,6 +179,7 @@ impl Probe {
                 &PullRequest {
                     holds: Vec::new(),
                     shared_applied: None,
+                    removed_after: None,
                 },
             )
             .await

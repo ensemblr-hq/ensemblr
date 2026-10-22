@@ -128,6 +128,11 @@ pub struct PullRequest {
     /// does, is sent those events again, which it already holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_applied: Option<u64>,
+    /// The [`Pulled::removed_through`] of the last answer whose
+    /// [`Pulled::removed`] this Machine applied, or `None` for none yet:
+    /// the server lists only the removals after it (ADR 0094).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed_after: Option<u64>,
 }
 
 /// Events the asking Machine lacks.
@@ -154,6 +159,45 @@ pub struct Pulled {
     /// this Account.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_through: Option<u64>,
+    /// The Tasks removed from the server for good since
+    /// [`PullRequest::removed_after`], in the order they were removed
+    /// (ADR 0079, 0094). Apply them after [`Pulled::events`] and
+    /// [`Pulled::shared`]: tombstone each one's events here and delete its
+    /// files.
+    #[serde(default, with = "removed_tasks", skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<TaskId>,
+    /// The number of the last removal in [`Pulled::removed`], to send back
+    /// as [`PullRequest::removed_after`] once they are applied. `None` when
+    /// the answer lists none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed_through: Option<u64>,
+}
+
+/// A list of [`TaskId`]s as their hyphenated text.
+mod removed_tasks {
+    use concierge_core::TaskId;
+    use serde::ser::SerializeSeq;
+    use serde::{Deserialize, Deserializer, Serializer, de};
+
+    pub(super) fn serialize<S: Serializer>(
+        tasks: &[TaskId],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let mut seq = serializer.serialize_seq(Some(tasks.len()))?;
+        for task in tasks {
+            seq.serialize_element(&task.to_string())?;
+        }
+        seq.end()
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<TaskId>, D::Error> {
+        Vec::<String>::deserialize(deserializer)?
+            .iter()
+            .map(|task| task.parse().map_err(de::Error::custom))
+            .collect()
+    }
 }
 
 /// An event another Account's Machine wrote in a Task this Account shares,
