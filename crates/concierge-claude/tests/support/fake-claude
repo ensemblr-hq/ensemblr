@@ -33,7 +33,8 @@
 # the title in FAKE_CLAUDE_TITLE, or turned down like a claude that has no
 # such request when that is unset. An `mcp_status` request is answered the
 # same way: with the JSON object in FAKE_CLAUDE_MCP_STATUS as the answer, or
-# turned down when that is unset.
+# turned down when that is unset. So is a `get_settings` request: with the
+# JSON object in FAKE_CLAUDE_SETTINGS, or turned down when that is unset.
 
 set -u
 
@@ -87,6 +88,7 @@ read_line() {
 		case "$line" in
 		*'"subtype":"generate_session_title"'*) answer_title ;;
 		*'"subtype":"mcp_status"'*) answer_mcp_status ;;
+		*'"subtype":"get_settings"'*) answer_settings ;;
 		*) break ;;
 		esac
 	done
@@ -111,6 +113,16 @@ answer_mcp_status() {
 			"$request_id" "$FAKE_CLAUDE_MCP_STATUS"
 	else
 		printf '{"type":"control_response","response":{"subtype":"error","request_id":"%s","error":"Unsupported control request subtype: mcp_status"}}\n' \
+			"$request_id"
+	fi
+}
+
+answer_settings() {
+	if [ -n "${FAKE_CLAUDE_SETTINGS:-}" ]; then
+		printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":%s}}\n' \
+			"$request_id" "$FAKE_CLAUDE_SETTINGS"
+	else
+		printf '{"type":"control_response","response":{"subtype":"error","request_id":"%s","error":"Unsupported control request subtype: get_settings"}}\n' \
 			"$request_id"
 	fi
 }

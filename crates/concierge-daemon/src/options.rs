@@ -5,7 +5,7 @@
 //! then it shows the latest any `claude` reported, which the warm spare's
 //! handshake usually supplies before the first message.
 
-use concierge_core::Model;
+use concierge_core::{Model, ThinkingLevel};
 use concierge_harness::{ModelOption as SessionModel, SessionOptions, default_model};
 use concierge_protocol::{ClaudeOptions, CommandOption, Failure, FailureKind, ModelOption};
 use serde::{Deserialize, Serialize};
@@ -107,9 +107,11 @@ impl Offered {
         }
     }
 
-    /// Records what a `claude` reported. Watchers hear only of a change.
+    /// Records what a `claude` reported, with what earlier reports said of
+    /// the Harness's defaults where this one doesn't (see
+    /// [`with_defaults`]). Watchers hear only of a change.
     pub(crate) fn report(&self, session: &SessionOptions) {
-        let options = from_session(session);
+        let options = with_defaults(from_session(session), &self.models());
         let values: Vec<String> = session
             .models
             .iter()
@@ -207,6 +209,9 @@ fn to_json(value: &Cached) -> String {
 /// picking no model.
 const DEFAULT_MODEL: &str = "default";
 
+/// What the "Default" row [`with_defaults`] adds is called.
+const DEFAULT_ROW_NAME: &str = "Default";
+
 /// The model a client picked, as the Task keeps it: `None`, and Claude
 /// Code's `default`, leave the pick to Claude Code.
 pub(crate) fn chosen_model(model: Option<String>) -> Result<Option<Model>, Failure> {
@@ -221,7 +226,8 @@ pub(crate) fn chosen_model(model: Option<String>) -> Result<Option<Model>, Failu
 
 /// What a session offers, as clients see it: Claude Code's own pick and
 /// the newest model of each family, not every older version it lists, the
-/// one a Task that names none runs on marked.
+/// one a Task that names none runs on marked, and each model's default
+/// thinking level where the Harness said it.
 pub(crate) fn from_session(options: &SessionOptions) -> ClaudeOptions {
     let default = default_model(&options.models);
     ClaudeOptions {
@@ -233,6 +239,7 @@ pub(crate) fn from_session(options: &SessionOptions) -> ClaudeOptions {
                 description: model.description.clone(),
                 thinking_levels: model.thinking_levels(),
                 is_default: default == Some(model.value.as_str()),
+                default_level: model.default_level(),
             })
             .collect(),
         commands: options
@@ -245,6 +252,79 @@ pub(crate) fn from_session(options: &SessionOptions) -> ClaudeOptions {
                 terminal_only: command.terminal_only,
             })
             .collect(),
+    }
+}
+
+/// What the composer shows for a session's `options`: what the Harness said
+/// before, in `earlier`, about which model a Task that names none runs on
+/// and at which level it runs each model, where `options` doesn't say. A
+/// session the Task pinned to a model or level can't tell (ADR 0094). Then a
+/// "Default" row first, for a Harness that marks its default model but,
+/// unlike Claude Code, lists no `default` of its own: picking it is picking
+/// no model.
+pub(crate) fn with_defaults(options: ClaudeOptions, earlier: &[ModelOption]) -> ClaudeOptions {
+    let said_before = |value: &str| earlier.iter().find(|model| model.value == value);
+    let marked_now = options.models.iter().any(|model| model.is_default);
+    let models: Vec<ModelOption> = options
+        .models
+        .into_iter()
+        .map(|model| {
+            let before = said_before(&model.value);
+            let is_default = model.is_default
+                || (!marked_now
+                    && model.value != DEFAULT_MODEL
+                    && before.is_some_and(|before| before.is_default));
+            // A level said before counts only while the model still offers it.
+            let offered = |level: &ThinkingLevel| {
+                model
+                    .thinking_levels
+                    .as_ref()
+                    .is_none_or(|levels| levels.contains(level))
+            };
+            let default_level = model.default_level.or_else(|| {
+                before
+                    .and_then(|before| before.default_level)
+                    .filter(offered)
+            });
+            ModelOption {
+                is_default,
+                default_level,
+                ..model
+            }
+        })
+        .collect();
+    let lists_its_own = models.iter().any(|model| model.value == DEFAULT_MODEL);
+    let default_row = models
+        .iter()
+        .find(|model| model.is_default)
+        .filter(|_| !lists_its_own)
+        .map(default_row);
+    ClaudeOptions {
+        models: default_row.into_iter().chain(models).collect(),
+        ..options
+    }
+}
+
+/// The "Default" row that stands for `model`, the Harness's default: its
+/// levels and its default level, and its name before its description.
+fn default_row(model: &ModelOption) -> ModelOption {
+    let name = if model.display_name.is_empty() {
+        &model.value
+    } else {
+        &model.display_name
+    };
+    let description = if model.description.is_empty() {
+        name.clone()
+    } else {
+        format!("{name} · {}", model.description)
+    };
+    ModelOption {
+        value: DEFAULT_MODEL.to_owned(),
+        display_name: DEFAULT_ROW_NAME.to_owned(),
+        description,
+        thinking_levels: model.thinking_levels.clone(),
+        is_default: false,
+        default_level: model.default_level,
     }
 }
 
@@ -310,11 +390,14 @@ fn family_and_version(name: &str) -> Option<(String, Vec<u32>)> {
 
 #[cfg(test)]
 mod tests {
+    use concierge_core::ThinkingLevel;
     use concierge_harness::{ModelOption as SessionModel, SessionOptions};
-    use concierge_protocol::FailureKind;
-    use serde_json::Map;
+    use concierge_protocol::{ClaudeOptions, FailureKind};
+    use serde_json::{Map, json};
 
-    use super::{CACHE_KEY, Offered, chosen_model, from_session, newest_of_each_family};
+    use super::{
+        CACHE_KEY, Offered, chosen_model, from_session, newest_of_each_family, with_defaults,
+    };
     use crate::store::StoreHandle;
 
     fn listed(value: &str, display_name: &str) -> SessionModel {
@@ -444,6 +527,186 @@ mod tests {
                 ("opus".to_owned(), true),
                 ("fable".to_owned(), false),
             ]
+        );
+    }
+
+    fn with_extra(value: &str, name: &str, extra: &serde_json::Value) -> SessionModel {
+        SessionModel {
+            description: format!("About {name}"),
+            extra: extra.as_object().cloned().unwrap(),
+            ..listed(value, name)
+        }
+    }
+
+    fn summary(options: &ClaudeOptions) -> Vec<(String, bool, Option<ThinkingLevel>)> {
+        options
+            .models
+            .iter()
+            .map(|model| (model.value.clone(), model.is_default, model.default_level))
+            .collect()
+    }
+
+    /// What Codex's `model/list` says, as `concierge-codex` hands it over.
+    fn codex() -> SessionOptions {
+        SessionOptions {
+            models: vec![
+                with_extra(
+                    "gpt-6.1-sol",
+                    "GPT-6.1-Sol",
+                    &json!({"isDefault": true, "defaultReasoningEffort": "medium",
+                            "supportedEffortLevels": ["low", "medium", "high"]}),
+                ),
+                with_extra(
+                    "gpt-6-luna",
+                    "GPT-6-Luna",
+                    &json!({"defaultReasoningEffort": "low",
+                            "supportedEffortLevels": ["low", "medium"]}),
+                ),
+            ],
+            commands: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_harness_without_a_default_of_its_own_gets_a_row_for_the_one_it_marks() {
+        let shown = with_defaults(from_session(&codex()), &[]);
+
+        assert_eq!(
+            summary(&shown),
+            [
+                ("default".to_owned(), false, Some(ThinkingLevel::Medium)),
+                ("gpt-6.1-sol".to_owned(), true, Some(ThinkingLevel::Medium)),
+                ("gpt-6-luna".to_owned(), false, Some(ThinkingLevel::Low)),
+            ]
+        );
+        let row = &shown.models[0];
+        assert_eq!(row.display_name, "Default");
+        assert_eq!(row.description, "GPT-6.1-Sol · About GPT-6.1-Sol");
+        assert_eq!(row.thinking_levels, shown.models[1].thinking_levels);
+        // Picking it is picking no model.
+        assert_eq!(chosen_model(Some(row.value.clone())).unwrap(), None);
+    }
+
+    #[test]
+    fn a_harness_that_marks_no_default_gets_no_default_row() {
+        let session = session_with(&[("openai/gpt-5.5", "GPT-5.5")]);
+
+        let shown = with_defaults(from_session(&session), &[]);
+
+        assert_eq!(
+            summary(&shown),
+            [("openai/gpt-5.5".to_owned(), false, None)]
+        );
+    }
+
+    #[test]
+    fn claude_codes_own_default_row_is_kept_and_none_is_added() {
+        let session = SessionOptions {
+            models: vec![
+                with_extra(
+                    "default",
+                    "Default (recommended)",
+                    &json!({"resolvedModel": "claude-opus-5-5", "defaultReasoningEffort": "xhigh"}),
+                ),
+                with_extra(
+                    "opus",
+                    "Opus 5.5",
+                    &json!({"resolvedModel": "claude-opus-5-5", "defaultReasoningEffort": "xhigh"}),
+                ),
+            ],
+            commands: Vec::new(),
+        };
+
+        let shown = with_defaults(from_session(&session), &[]);
+
+        assert_eq!(
+            summary(&shown),
+            [
+                ("default".to_owned(), false, Some(ThinkingLevel::Xhigh)),
+                ("opus".to_owned(), true, Some(ThinkingLevel::Xhigh)),
+            ]
+        );
+        assert_eq!(shown.models[0].display_name, "Default (recommended)");
+    }
+
+    /// A session the Task started on a model and level of its own: Pi then
+    /// can't say which model or level it would have picked.
+    #[test]
+    fn what_a_pinned_session_cant_say_comes_from_what_was_said_before() {
+        let offered = Offered::default();
+        offered.report(&SessionOptions {
+            models: vec![
+                with_extra(
+                    "openai/gpt-5.5",
+                    "GPT-5.5",
+                    &json!({"isDefault": true, "defaultReasoningEffort": "medium",
+                            "supportedEffortLevels": ["low", "medium", "high"]}),
+                ),
+                with_extra(
+                    "openai/gpt-4.1",
+                    "GPT-4.1",
+                    &json!({"defaultReasoningEffort": "high",
+                            "supportedEffortLevels": ["low", "high"]}),
+                ),
+            ],
+            commands: Vec::new(),
+        });
+
+        offered.report(&SessionOptions {
+            models: vec![
+                with_extra(
+                    "openai/gpt-5.5",
+                    "GPT-5.5",
+                    &json!({"supportedEffortLevels": ["low", "medium", "high"]}),
+                ),
+                // It no longer offers the level said before.
+                with_extra(
+                    "openai/gpt-4.1",
+                    "GPT-4.1",
+                    &json!({"supportedEffortLevels": ["low"]}),
+                ),
+            ],
+            commands: Vec::new(),
+        });
+
+        assert_eq!(
+            summary(&offered.watch().borrow()),
+            [
+                ("default".to_owned(), false, Some(ThinkingLevel::Medium)),
+                (
+                    "openai/gpt-5.5".to_owned(),
+                    true,
+                    Some(ThinkingLevel::Medium)
+                ),
+                ("openai/gpt-4.1".to_owned(), false, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_new_default_replaces_the_one_said_before() {
+        let offered = Offered::default();
+        offered.report(&codex());
+        let mut moved = codex();
+        for model in &mut moved.models {
+            model.extra.insert(
+                "isDefault".to_owned(),
+                serde_json::Value::Bool(model.value == "gpt-6-luna"),
+            );
+        }
+
+        offered.report(&moved);
+
+        let marked: Vec<String> = offered
+            .models()
+            .into_iter()
+            .filter(|model| model.is_default)
+            .map(|model| model.value)
+            .collect();
+        assert_eq!(marked, ["gpt-6-luna"]);
+        assert_eq!(
+            offered.models()[0].description,
+            "GPT-6-Luna · About GPT-6-Luna"
         );
     }
 

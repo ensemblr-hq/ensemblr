@@ -177,6 +177,7 @@ fn models() -> Vec<ModelOption> {
         description: description.to_owned(),
         thinking_levels: Some(ThinkingLevel::ALL.to_vec()),
         is_default: false,
+        default_level: None,
     })
     .collect()
 }

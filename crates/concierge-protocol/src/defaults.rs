@@ -130,6 +130,7 @@ mod tests {
                 description: String::new(),
                 thinking_levels: Some(vec![ThinkingLevel::Low, ThinkingLevel::Max]),
                 is_default: false,
+                default_level: None,
             }],
             installed_harnesses: vec![Harness::ClaudeCode],
         };

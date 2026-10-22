@@ -231,6 +231,7 @@ fn the_thinking_level_a_claude_gets_is_fitted_to_the_model_the_task_runs_on() {
         description: String::new(),
         thinking_levels: Some(levels.to_vec()),
         is_default: false,
+        default_level: None,
     };
     let shown = [
         listed("opus", &[ThinkingLevel::Low, ThinkingLevel::High]),

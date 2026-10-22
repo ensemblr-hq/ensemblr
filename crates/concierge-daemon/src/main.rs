@@ -161,7 +161,8 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
     };
     let config = config
         .with_warm_spare(warm_spare())
-        .with_catalog_probe(true);
+        .with_catalog_probe(true)
+        .with_model_probe(true);
     // Signals are set up before the socket, so nothing can start a Task
     // that a signal would then leave running.
     let mut terminate = signal(SignalKind::terminate()).map_err(MainError::Signals)?;

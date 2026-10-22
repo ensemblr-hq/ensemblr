@@ -70,6 +70,33 @@ impl CodexBackend {
     pub const fn codex(&self) -> &Codex {
         &self.codex
     }
+
+    /// What a Task's session would offer, read without starting one: the
+    /// models `codex app-server` lists in `directory`, with Codex's
+    /// `isDefault` and `defaultReasoningEffort` on them. The process it
+    /// starts says hello, checks the sign-in and lists the models; it
+    /// starts no thread. It keeps its state where Codex does by itself.
+    ///
+    /// # Errors
+    ///
+    /// The [`StartError`]s of [`Backend::start`] before the thread,
+    /// [`StartError::NotLoggedIn`] included.
+    pub async fn offered(&self, directory: &Path) -> Result<SessionOptions, StartError> {
+        let settings = SpawnSettings::new(directory);
+        let start = SessionStart::new_session();
+        let mut session = spawn(&self.codex, self.ledger.clone(), &settings, start).await?;
+        match handshake(&mut session).await {
+            Ok(()) => {}
+            // Dropping the session kills the process.
+            Err(Step::Failed(error)) => return Err(error),
+            Err(Step::Exited(why)) => return Err(exited(session, why).await),
+        }
+        let options = std::mem::take(&mut session.options);
+        if let Err(error) = session.stop().await {
+            tracing::debug!(%error, "the probe's codex didn't stop cleanly");
+        }
+        Ok(options)
+    }
 }
 
 impl Backend for CodexBackend {
@@ -612,12 +639,17 @@ impl Drop for Forget {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
-    use concierge_core::SessionId;
-    use concierge_harness::{SessionError, SessionStart, StartError};
+    use concierge_core::{SessionId, ThinkingLevel};
+    use concierge_harness::{SessionError, SessionStart, StartError, default_model};
 
-    use super::{Step, exited_with, state_arguments, thread_not_found, thread_refused};
+    use super::{
+        CodexBackend, Step, exited_with, state_arguments, thread_not_found, thread_refused,
+    };
+    use crate::codex::Codex;
 
     fn id() -> SessionId {
         "01a15d9d-9385-7c73-9d4b-e17628db38e0".parse().unwrap()
@@ -675,5 +707,39 @@ mod tests {
                 r#"log_dir="/tmp/state \"dir\"/log""#,
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn the_probe_lists_codexs_models_and_defaults_without_starting_a_thread() {
+        let directory = tempfile::tempdir().unwrap();
+        let program = directory.path().join("codex");
+        let script = r#"#!/bin/sh
+echo "$*" >>"$(dirname "$0")/args"
+while IFS= read -r line; do
+	printf '%s\n' "$line" >>"$(dirname "$0")/stdin"
+	id=$(printf '%s' "$line" | sed -n 's/^{"id":\([0-9][0-9]*\),"method":.*/\1/p')
+	[ -n "$id" ] || continue
+	method=$(printf '%s' "$line" | sed -n 's/^{"id":[0-9]*,"method":"\([^"]*\)".*/\1/p')
+	case "$method" in
+	account/read) result='{"account":{"type":"chatgpt"}}' ;;
+	model/list) result='{"data":[{"id":"gpt-sol","displayName":"Sol","isDefault":true,"defaultReasoningEffort":"high","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}]}]}' ;;
+	*) result='{}' ;;
+	esac
+	printf '{"id":%s,"result":%s}\n' "$id" "$result"
+done
+"#;
+        fs::write(&program, script).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let backend = CodexBackend::new(Codex::at(program));
+
+        let offered = backend.offered(directory.path()).await.unwrap();
+
+        assert_eq!(default_model(&offered.models), Some("gpt-sol"));
+        assert_eq!(offered.models[0].default_level(), Some(ThinkingLevel::High));
+        let args = fs::read_to_string(directory.path().join("args")).unwrap();
+        assert_eq!(args.trim(), "app-server");
+        let stdin = fs::read_to_string(directory.path().join("stdin")).unwrap();
+        assert!(stdin.contains("model/list"), "{stdin}");
+        assert!(!stdin.contains("thread/"), "{stdin}");
     }
 }

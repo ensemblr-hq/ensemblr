@@ -186,6 +186,9 @@ pub(crate) struct Fake<'a> {
     /// The daemon probes Claude Code's MCP servers for the catalog of
     /// Connectors: once it starts, and after a launch with hosted Programs.
     pub(crate) probe: bool,
+    /// The daemon lists the fake `codex`'s and `pi`'s models once it
+    /// starts.
+    pub(crate) model_probe: bool,
     /// It starts signed out: `auth status` says so until
     /// [`Harness::sign_in`].
     pub(crate) logged_out: bool,
@@ -300,6 +303,7 @@ pub(crate) struct Harness {
     computer_use: Option<ComputerUseSetup>,
     warm_spare: Option<WarmSpareSetup>,
     probe: bool,
+    model_probe: bool,
     turn_renewal: Option<Duration>,
     held_retry: Option<Duration>,
     /// Whether the daemon has the fake `codex`; change it before
@@ -425,6 +429,7 @@ impl Harness {
             computer_use: fake.computer_use.clone(),
             warm_spare: fake.warm_spare,
             probe: fake.probe,
+            model_probe: fake.model_probe,
             turn_renewal: fake.turn_renewal,
             held_retry: fake.held_retry,
             codex: fake.codex,
@@ -453,7 +458,8 @@ impl Harness {
             tick: self.tick,
         })
         .with_terminal_client(TERMINAL_CLIENT)
-        .with_catalog_probe(self.probe);
+        .with_catalog_probe(self.probe)
+        .with_model_probe(self.model_probe);
         let config = match self.turn_renewal {
             Some(every) => config.with_turn_renewal(every),
             None => config,

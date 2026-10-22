@@ -165,6 +165,7 @@ impl Daemon {
         .with_process(Process::begun(config.socket.clone(), config.log));
         let registry = Arc::new(Registry::new(shared).with_warm_spare(config.warm_spare));
         connectors::probe_after_start(&registry.shared);
+        crate::model_probe::probe_after_start(&registry.shared, config.model_probe);
         registry.shared.account.resume();
         // What another Machine or a deletion changed while it was off reaches
         // the Skills directory before the first Task (ADR 0090).

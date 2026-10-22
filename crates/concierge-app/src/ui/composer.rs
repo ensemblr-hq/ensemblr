@@ -79,7 +79,7 @@ impl Composer {
         // Every Enter the composer doesn't take adds a new line: which one
         // sends is the user's choice, decided in `on_enter`.
         let harness = task.read(cx).harness();
-        let empty_text = placeholder(harness, send_key(cx));
+        let empty_text = placeholder(harness);
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .placeholder(empty_text)
@@ -102,13 +102,9 @@ impl Composer {
                     .update(cx, |input, cx| input.set_value("", window, cx));
             }),
         ];
-        // The placeholder and Send's tooltip follow the send key the
-        // moment it changes.
+        // Send's tooltip follows the send key the moment it changes.
         if let Some(shortcuts) = shortcuts::shortcuts(cx) {
-            subscriptions.push(cx.observe_in(&shortcuts, window, |this, _, window, cx| {
-                this.refresh_placeholder(window, cx);
-                cx.notify();
-            }));
+            subscriptions.push(cx.observe(&shortcuts, |_, _, cx| cx.notify()));
         }
         if let Some(dictation) = &dictation {
             // A recording outlives no composer: switching Task closes this
@@ -181,10 +177,9 @@ impl Composer {
         }
     }
 
-    /// Puts the placeholder for the Task's Harness and the send key now in
-    /// the field.
+    /// Puts the placeholder for the Task's Harness in the field.
     fn refresh_placeholder(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let text = placeholder(self.harness, send_key(cx));
+        let text = placeholder(self.harness);
         self.input
             .update(cx, |input, cx| input.set_placeholder(text, window, cx));
     }
