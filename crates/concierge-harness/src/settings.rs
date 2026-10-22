@@ -61,7 +61,7 @@ pub struct SpawnSettings {
     /// and Pi with `--skill`. `None` gives none.
     pub skills: Option<PathBuf>,
     /// The setting each app of the user's Codex account gets, by the app's
-    /// id (ADR 0095). Only Codex reads it; an app it doesn't name keeps
+    /// id (ADR 0096). Only Codex reads it; an app it doesn't name keeps
     /// what Codex gives it.
     pub codex_apps: Vec<(String, ConnectorSetting)>,
 }

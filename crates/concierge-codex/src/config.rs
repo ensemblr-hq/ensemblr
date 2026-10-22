@@ -6,7 +6,7 @@
 //!
 //! - `apps`: what the Connector of each app of the user's Codex account
 //!   says, from [`SpawnSettings::codex_apps`]. Codex asks about every call
-//!   to an app's tools and an app that is Off is off (ADR 0095).
+//!   to an app's tools and an app that is Off is off (ADR 0096).
 //! - `features.default_mode_request_user_input` on, so Codex can ask the
 //!   user Questions (ADR 0038). Codex 0.163 has it under development and
 //!   off by default.

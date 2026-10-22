@@ -116,7 +116,7 @@ pub enum CatalogTransport {
         url: Option<String>,
     },
     /// An app of the user's Codex account, reached through Codex's own
-    /// `codex_apps` server (ADR 0095). Only a Codex Task gets it.
+    /// `codex_apps` server (ADR 0096). Only a Codex Task gets it.
     CodexApp {
         /// The ids Codex knows the app by, one for each app of its name.
         ids: Vec<String>,

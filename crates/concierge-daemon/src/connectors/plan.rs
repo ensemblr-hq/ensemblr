@@ -14,7 +14,7 @@
 //! or a project's server waiting for their approval, opens nothing.
 //!
 //! The apps of the user's Codex account apply to a Codex Task alone (ADR
-//! 0095). Its plan gives each app's ids the app's effective setting, which
+//! 0096). Its plan gives each app's ids the app's effective setting, which
 //! `concierge-codex` turns into the thread's `apps` configuration; Codex
 //! reaches them through `chatgpt.com`, which every level reaches already,
 //! so none is let through the sandbox.

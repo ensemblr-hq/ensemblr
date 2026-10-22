@@ -100,7 +100,7 @@ impl CodexBackend {
 
     /// The MCP servers `codex app-server` would load in `directory`, read
     /// without starting a thread, the apps of the user's Codex account
-    /// among them as [`options::mcp_status`] reports them (ADR 0095). It
+    /// among them as [`options::mcp_status`] reports them (ADR 0096). It
     /// sends no message, so it costs no API usage, and Codex's history
     /// gains nothing.
     ///

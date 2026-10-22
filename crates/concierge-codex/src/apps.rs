@@ -1,4 +1,4 @@
-//! The apps of the user's Codex account as Connectors (ADR 0095).
+//! The apps of the user's Codex account as Connectors (ADR 0096).
 //!
 //! Codex reaches every app the user connected to their account, such as
 //! GitHub, Linear or Gmail, through one MCP server of its own, `codex_apps`. Each

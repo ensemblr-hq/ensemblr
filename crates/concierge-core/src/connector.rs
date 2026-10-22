@@ -24,7 +24,7 @@ const PLUGIN_PREFIX: &str = "plugin:";
 const CLAUDE_AI_PREFIX: &str = "claude.ai ";
 
 /// The prefix Concierge gives an app of the user's Codex account, which
-/// Codex reaches through its `codex_apps` server (ADR 0095).
+/// Codex reaches through its `codex_apps` server (ADR 0096).
 pub const CODEX_APP_PREFIX: &str = "Codex ";
 
 /// What a Connector gets when nothing says otherwise: Allowed, which is

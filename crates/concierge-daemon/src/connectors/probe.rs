@@ -20,7 +20,7 @@
 //! Scratch would otherwise be a directory of its own. One probe runs at a
 //! time; a probe that fails is logged and forgotten.
 //!
-//! The Codex apps come from a `codex` probe (ADR 0095): once the daemon
+//! The Codex apps come from a `codex` probe (ADR 0096): once the daemon
 //! starts, it starts `codex app-server` in the home directory, with no
 //! thread, lists the apps of the user's Codex account and folds them in as
 //! that `codex`'s. It runs once, beside the `claude` probe and whatever

@@ -1,6 +1,6 @@
 //! Connectors on the daemon's side (ADR 0056): the catalog of every MCP
 //! server a `claude` on this Machine reported, and every app of the user's
-//! Codex account a `codex` did (ADR 0095), what the defaults, a Project, an
+//! Codex account a `codex` did (ADR 0096), what the defaults, a Project, an
 //! Automation or a Task say about each, and what a Task's `claude` or
 //! `codex` starts with because of it.
 //!
@@ -363,7 +363,7 @@ fn shown(reader: &Reader, layout: &Layout, scope: ConnectorScope) -> Result<Show
 }
 
 /// Whether `scope`'s Tasks can get the apps of the user's Codex account
-/// (ADR 0095): those of the defaults and of a Project, which may run on
+/// (ADR 0096): those of the defaults and of a Project, which may run on
 /// Codex, and a Codex Task. An Automation's Runs run on Claude Code.
 fn gets_codex_apps(reader: &Reader, scope: ConnectorScope) -> Result<bool, StoreError> {
     Ok(match scope {

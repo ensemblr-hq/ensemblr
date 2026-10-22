@@ -87,7 +87,7 @@ pub enum McpServerConfig {
         url: Option<String>,
     },
     /// An app of the user's Codex account, which Codex reaches through its
-    /// own `codex_apps` server (ADR 0095). With no `ids`, Codex couldn't
+    /// own `codex_apps` server (ADR 0096). With no `ids`, Codex couldn't
     /// list its apps: any of the account's apps may still be there.
     CodexApp {
         /// The ids Codex knows the app by, one for each app of its name.

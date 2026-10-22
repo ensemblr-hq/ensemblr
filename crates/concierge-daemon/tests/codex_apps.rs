@@ -1,4 +1,4 @@
-//! The apps of the user's Codex account as Connectors (ADR 0095), through
+//! The apps of the user's Codex account as Connectors (ADR 0096), through
 //! `concierge-client` with the fake `codex` in `support/fake-codex` listing
 //! GitHub and Linear as its apps.
 #![expect(

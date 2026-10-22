@@ -80,7 +80,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     let level = task.access().level();
     let sandboxed = runs_sandboxed(level, &read_only, shared.sandboxing.sandbox.as_ref().err())?;
     let plan = connectors::for_launch(shared, task, &settings.working_directory).await?;
-    // Only Codex reads it, and only a Codex Task's plan has any (ADR 0095).
+    // Only Codex reads it, and only a Codex Task's plan has any (ADR 0096).
     let settings = SpawnSettings {
         codex_apps: plan.codex_apps.clone(),
         ..settings

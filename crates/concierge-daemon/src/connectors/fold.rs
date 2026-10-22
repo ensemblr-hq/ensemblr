@@ -7,7 +7,7 @@
 //! servers it names, a directory's own under that directory, and forgets a
 //! server it leaves out only when that `claude` would have loaded it.
 //!
-//! A `codex` adds only the apps of the user's Codex account (ADR 0095),
+//! A `codex` adds only the apps of the user's Codex account (ADR 0096),
 //! which no `claude` loads: its other servers come from Codex's own
 //! configuration, not Claude Code's. So a Codex report adds, updates and
 //! forgets Codex apps alone, and a Claude Code report never forgets one.
