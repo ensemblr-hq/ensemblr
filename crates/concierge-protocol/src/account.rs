@@ -63,6 +63,14 @@ pub struct AccountEntry {
     /// daemon that doesn't sync yet.
     #[serde(default)]
     pub sync: Option<SyncStatus>,
+    /// Whether another of the Account's Machines, or the Sync server's
+    /// operator, signed this Machine out (ADR 0097). Its Tasks, Projects
+    /// and unsent changes stay here and don't sync until the user signs in
+    /// again, which picks up where the Machine left off, or removes the
+    /// Account from this Machine with
+    /// [`Request::SignOutAccount`](crate::Request::SignOutAccount).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub signed_out_elsewhere: bool,
 }
 
 /// How replicating the log through the Sync server is going (ADR 0065).

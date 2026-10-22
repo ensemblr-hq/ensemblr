@@ -18,6 +18,11 @@ use crate::ui::placement::open_sign_out;
 use crate::ui::settings::SettingsView;
 
 /// A Recovery key as the daemon shows one.
+/// What the daemon says once another Machine signed this one out.
+const SIGNED_OUT_ELSEWHERE: &str = "Another Machine of the Account, or the Sync server's \
+    operator, signed this Machine out of an Account. Its Tasks and Projects stay here, unsent \
+    changes included, but don't sync until you sign in again.";
+
 const RECOVERY_KEY: &str = "7QXM-K4RB-2WNJ-HT9C-PV3D-8GZE-LS5F-YA6U";
 
 /// The fingerprints of the two Accounts.
@@ -81,6 +86,19 @@ fn account(scene: Scene) -> AccountsStatus {
                 ..AccountsStatus::default()
             }
         }
+        Scene::AccountSignedOutElsewhere => {
+            let mut accounts = several_accounts(now, hour);
+            if let Some(work) = accounts.get_mut(1) {
+                work.machines = Vec::new();
+                work.sync = None;
+                work.signed_out_elsewhere = true;
+            }
+            AccountsStatus {
+                accounts,
+                notice: Some(SIGNED_OUT_ELSEWHERE.to_owned()),
+                ..AccountsStatus::default()
+            }
+        }
         Scene::AccountSignedIn | Scene::AccountSignOutFailed => AccountsStatus {
             accounts: vec![AccountEntry {
                 account: account_id(),
@@ -108,6 +126,7 @@ fn account(scene: Scene) -> AccountsStatus {
                         .to_owned(),
                 ),
                 sync: None,
+                signed_out_elsewhere: false,
             }],
             ..AccountsStatus::default()
         },
@@ -149,7 +168,7 @@ fn keys(scene: Scene) -> Vec<AccountKeyStatus> {
             key(home, HOME_FINGERPRINT, false, false),
             key(work, "", true, false),
         ],
-        Scene::AccountSignedIn | Scene::AccountSignOutFailed => {
+        Scene::AccountSignedIn | Scene::AccountSignOutFailed | Scene::AccountSignedOutElsewhere => {
             vec![key(home, HOME_FINGERPRINT, false, false)]
         }
         Scene::AccountsSeveral | Scene::AccountsNarrow | Scene::AccountSigningOut => vec![
@@ -191,6 +210,7 @@ fn several_accounts(now: i64, hour: i64) -> Vec<AccountEntry> {
                 problem: None,
                 unsent: 3,
             }),
+            signed_out_elsewhere: false,
         },
         AccountEntry {
             account: work_account_id(),
@@ -203,6 +223,7 @@ fn several_accounts(now: i64, hour: i64) -> Vec<AccountEntry> {
                 problem: None,
                 unsent: 0,
             }),
+            signed_out_elsewhere: false,
         },
     ]
 }
@@ -266,6 +287,16 @@ pub(super) fn show_account(scene: Scene, model: &Entity<AccountModel>, cx: &mut 
             model.failed(
                 Action::SignOutThisMachine(account_id()),
                 "sync.example.com didn't answer, so it wasn't told this Machine signs out.",
+                Some(FailureKind::SyncServer),
+                cx,
+            );
+        }
+        if matches!(scene, Scene::AccountSignedOutElsewhere) {
+            model.failed(
+                Action::SignOutThisMachine(work_account_id()),
+                "3 changes made on this Machine never reached sync.lovelace-labs.example, and \
+                 removing the Account here loses them for good. Sign in again to send them, or \
+                 remove it anyway.",
                 Some(FailureKind::SyncServer),
                 cx,
             );

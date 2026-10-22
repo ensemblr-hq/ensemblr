@@ -68,6 +68,7 @@ fn every_step_draws(cx: &mut TestAppContext) {
         machines: vec![machine(1, true), machine(2, false)],
         problem: Some("The server didn't answer.".to_owned()),
         sync: None,
+        signed_out_elsewhere: false,
     };
     let statuses = [
         AccountsStatus {
@@ -142,6 +143,7 @@ fn several_accounts_draw_as_cards_and_the_app_learns_them(cx: &mut TestAppContex
         machines,
         problem: None,
         sync: None,
+        signed_out_elsewhere: false,
     };
     let status = AccountsStatus {
         accounts: vec![
@@ -194,6 +196,7 @@ fn signed_in_entry() -> AccountEntry {
         machines: vec![machine(1, true)],
         problem: None,
         sync: None,
+        signed_out_elsewhere: false,
     }
 }
 
@@ -287,4 +290,41 @@ fn an_account_without_its_key_gets_a_field_that_unlocks_it(cx: &mut TestAppConte
     });
     draw(window);
     pane.read_with(window, |pane, _| assert!(pane.unlock.is_empty()));
+}
+
+#[gpui::test]
+fn an_account_signed_out_elsewhere_draws_its_card_and_signing_in_again_asks_for_a_code(
+    cx: &mut TestAppContext,
+) {
+    let entry = AccountEntry {
+        account: "0190f0e2-6c1e-7b1a-9f00-0000000000a1".parse().unwrap(),
+        server: "https://sync.example.com".to_owned(),
+        email: "ada@example.com".to_owned(),
+        machines: Vec::new(),
+        problem: None,
+        sync: None,
+        signed_out_elsewhere: true,
+    };
+    let (model, pane, window, _runtime) = pane(
+        AccountsStatus {
+            accounts: vec![entry.clone()],
+            ..AccountsStatus::default()
+        },
+        cx,
+    );
+
+    model.update(window, |model, cx| {
+        model.sign_in_again(entry.server.clone(), entry.email.clone(), cx);
+    });
+    draw(window);
+
+    // The code is asked for at the Account's own server and address; with
+    // no daemon to ask, the pane says so beside them.
+    pane.read_with(window, |pane, cx| {
+        assert_eq!(pane.server.read(cx).value(), "https://sync.example.com");
+        assert_eq!(pane.email.read(cx).value(), "ada@example.com");
+    });
+    model.read_with(window, |model, _| {
+        assert_eq!(model.failure().unwrap().action, Action::SendCode);
+    });
 }

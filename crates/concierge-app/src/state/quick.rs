@@ -719,6 +719,7 @@ mod tests {
                     machines: Vec::new(),
                     problem: None,
                     sync: None,
+                    signed_out_elsewhere: false,
                 }],
                 cx,
             );

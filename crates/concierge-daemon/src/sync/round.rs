@@ -44,6 +44,12 @@ const EVENT_CONFLICT: &str = "The Sync server holds other events under the numbe
 /// sets it compares counts, and a Machine that goes on writing passes them.
 pub(crate) const DIVERGED_KEY: &str = "sync-diverged";
 
+/// The meta key, one per Account, holding how much of the Account's stream
+/// its server held at the last answer. Unlike the lane's standing, it
+/// outlives the daemon, so a Machine signed out elsewhere can still count
+/// what never reached the server.
+pub(crate) const HELD_KEY: &str = "sync-held";
+
 /// Why a round stopped short.
 #[derive(Debug)]
 pub(super) enum Trouble {

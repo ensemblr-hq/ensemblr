@@ -175,10 +175,20 @@ pub(crate) fn new_account_line(pending: &PendingSignIn) -> Option<String> {
         .then(|| format!("Signing in makes a new Account on `{}`.", pending.server))
 }
 
+/// What the card of an Account this Machine was signed out of elsewhere
+/// says under its address (ADR 0097).
+pub(crate) const SIGNED_OUT_ELSEWHERE_LINE: &str = "Another Machine of the Account, or the Sync \
+    server's operator, signed this Machine out. Its Tasks and Projects stay here but don't sync \
+    until you sign in again.";
+
 /// The line under an Account's address: its server, then when it last
 /// synced and how much waits to be sent, when the daemon said. Why syncing
-/// is stuck shows apart, as a warning.
+/// is stuck shows apart, as a warning. An Account this Machine was signed
+/// out of elsewhere says so instead.
 pub(crate) fn card_line(account: &AccountEntry, now: u64) -> String {
+    if account.signed_out_elsewhere {
+        return format!("{} · Signed out elsewhere", host(&account.server));
+    }
     let lines = sync_lines(account, now);
     [
         Some(host(&account.server).to_owned()),

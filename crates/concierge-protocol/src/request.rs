@@ -809,8 +809,8 @@ pub enum Request {
     /// it would refuse this Machine's next sign-in otherwise, unless
     /// `force` says to forget the Account here anyway. Fails with
     /// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest)
-    /// when this Machine isn't signed in to `account`. Answered with
-    /// [`Response::Accounts`](crate::Response::Accounts).
+    /// when this Machine isn't signed in to `account`; one signed out elsewhere is only removed
+    /// here. Answered with [`Response::Accounts`](crate::Response::Accounts).
     SignOutAccount {
         /// The Account.
         #[serde(with = "wire::id")]

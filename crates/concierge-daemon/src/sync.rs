@@ -47,8 +47,8 @@ pub(crate) use engine::spawn as spawn_engine;
 pub(crate) use fingerprints::collaborator_keys;
 pub(crate) use hub::Hub;
 pub(crate) use moves::{Moves, move_thing, spawn as spawn_moves};
-pub(crate) use removal::{CURSOR_KEY, refuse_unsent, remove_from_server};
-pub(crate) use round::DIVERGED_KEY;
+pub(crate) use removal::{CURSOR_KEY, refuse_unsent, remove_away, remove_from_server};
+pub(crate) use round::{DIVERGED_KEY, HELD_KEY};
 pub(crate) use runs::request as request_run;
 
 use std::sync::Arc;

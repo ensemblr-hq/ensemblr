@@ -64,6 +64,35 @@ pub(super) fn new_recovery_key(
     });
 }
 
+/// Asks before removing `email`'s Account, which another Machine signed
+/// this one out of, from this Machine with the changes its server never
+/// got.
+pub(super) fn remove_here(
+    account: AccountId,
+    email: &str,
+    model: Entity<AccountModel>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let title = format!("Remove {email} from this Machine?");
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        let model = model.clone();
+        alert
+            .confirm()
+            .title(title.clone())
+            .description(
+                "Its Tasks and Projects leave this Machine, and so do the changes that never \
+                 reached the Sync server. The server keeps what it already has.",
+            )
+            .ok_text("Remove")
+            .ok_variant(ButtonVariant::Danger)
+            .on_ok(move |_, _, cx| {
+                model.update(cx, |model, cx| model.forget_account(account, cx));
+                true
+            })
+    });
+}
+
 /// Asks before forgetting the Account on this Machine alone, when the
 /// server can't be told.
 pub(super) fn forget_here(

@@ -28,7 +28,7 @@ use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep_until};
 use super::backoff::Backoff;
 use super::hub::{Lane, Request, Standing};
 use super::removal;
-use super::round::{self, Outcome, Trouble};
+use super::round::{self, HELD_KEY, Outcome, Trouble};
 use super::runs;
 use super::turns::{Holder, RemoteTurns};
 use super::{ServerSession, account_key};
@@ -100,6 +100,8 @@ async fn reconcile(registry: &Arc<Registry>) {
             tracing::error!(%error, account = %id, "couldn't give an Account its stream");
         }
     }
+    // Signed out elsewhere: its stream stays for the next sign-in.
+    let away = shared.accounts.away_ids();
     let streams = match shared.store.read(concierge_store::Reader::streams).await {
         Ok(streams) => streams,
         Err(error) => {
@@ -111,7 +113,7 @@ async fn reconcile(registry: &Arc<Registry>) {
         let AccountChoice::Account(left) = choice else {
             continue;
         };
-        if accounts.iter().any(|account| account.id == left) {
+        if accounts.iter().any(|account| account.id == left) || away.contains(&left) {
             // A mark a sign-out never got to act on says nothing now.
             if is_leaving(registry, left).await {
                 forget_leaving(registry, left).await;
@@ -123,7 +125,7 @@ async fn reconcile(registry: &Arc<Registry>) {
             // Who asked for the sign-out, and what the server held, are
             // gone with the daemon that stopped; it was refused while
             // anything was unsent unless the user chose to lose it.
-            removal::leave_account(registry, left, None).await;
+            removal::leave_account(registry, left).await;
             forget_leaving(registry, left).await;
         } else {
             tracing::warn!(account = %left, "kept the events of an Account accounts.json doesn't list");
@@ -155,7 +157,7 @@ async fn is_leaving(registry: &Registry, account: AccountId) -> bool {
 }
 
 /// Clears the mark a sign-out of `account` left, once it is done.
-async fn forget_leaving(registry: &Registry, account: AccountId) {
+pub(super) async fn forget_leaving(registry: &Registry, account: AccountId) {
     let cleared = registry
         .shared
         .store
@@ -166,6 +168,22 @@ async fn forget_leaving(registry: &Registry, account: AccountId) {
         .await;
     if let Err(error) = cleared {
         tracing::warn!(%error, %account, "couldn't clear the mark of an Account this Machine left");
+    }
+}
+
+/// Keeps how much of `account`'s stream its server holds, so what never
+/// reached it can be counted after the Machine is signed out elsewhere.
+async fn remember_held(registry: &Registry, account: AccountId, held: u64) {
+    let kept = registry
+        .shared
+        .store
+        .append_with_meta(
+            Vec::new(),
+            vec![(account_key(HELD_KEY, account), held.to_string())],
+        )
+        .await;
+    if let Err(error) = kept {
+        tracing::warn!(%error, %account, "couldn't keep how much of the stream the server holds");
     }
 }
 
@@ -362,8 +380,10 @@ impl Engine {
 
     /// The Account signed out: what the round had ingested is told to the
     /// UIs by a task of its own, which ends with the batch; no other
-    /// Machine's turn holds a Task now; and what the Account holds here
-    /// goes.
+    /// Machine's turn holds a Task now; and, when the user signed out here,
+    /// what the Account holds here goes. Signed out elsewhere, by another
+    /// Machine or the server's operator, nothing goes: the Account waits to
+    /// be signed in again or removed (ADR 0097).
     async fn leave(&mut self) {
         self.signed_in = false;
         self.wanted = false;
@@ -373,13 +393,6 @@ impl Engine {
             running.task.abort();
         }
         self.waiting.clear();
-        // Signed out elsewhere: by another Machine, the operator, or a
-        // round the server answered as signed out. Nobody here chose to
-        // lose what the server never got.
-        let keep = (!self.account.is_leaving()).then(|| removal::KeepUnsent {
-            held: self.lane.standing().held,
-            server: self.account.client().address().to_string(),
-        });
         let tasks = self.lane.with_turns(RemoteTurns::clear);
         self.registry
             .shared
@@ -388,7 +401,11 @@ impl Engine {
         for task in tasks {
             self.registry.turns_changed(task).await;
         }
-        removal::leave_account(&self.registry, self.account.id, keep).await;
+        if !self.account.is_leaving() {
+            tracing::info!(account = %self.account.id, "stopped syncing an Account this Machine was signed out of elsewhere");
+            return;
+        }
+        removal::leave_account(&self.registry, self.account.id).await;
         forget_leaving(&self.registry, self.account.id).await;
     }
 
@@ -487,6 +504,7 @@ impl Engine {
             let before = self.lane.standing().held;
             self.lane.set_standing(|standing| standing.held = held);
             if held > before {
+                remember_held(&self.registry, self.account.id, held).await;
                 // A move waits for its new server to hold what moved.
                 self.registry.shared.moves.wake();
             }

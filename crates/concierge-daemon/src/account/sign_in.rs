@@ -9,12 +9,13 @@
 
 use std::sync::Arc;
 
-use concierge_core::{AccountChoice, AccountId, MachineId, SignInCode};
+use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId, SignInCode};
 use concierge_protocol::{Failure, FailureKind};
 use concierge_sync::client::SyncClient;
 use concierge_sync::wire::{ErrorKind, MAX_MACHINE_NAME, SignInRequest};
 use uuid::Uuid;
 
+use super::away::Reuse;
 use super::keys::{self, Made};
 use super::saved::{Saved, SecretText};
 use super::words::{code_stopped, invalid, sync_failure};
@@ -58,7 +59,19 @@ impl Inner {
             (pending.id, pending.client.clone(), request, made)
         };
         self.refuse_second(client.address())?;
-        let keys = Keys { made, recovery };
+        self.refuse_beside_away(client.address(), &request.email)?;
+        // A stream this Machine had of the Account goes on: what it wrote
+        // and the server never got goes up after the sign-in.
+        let mut request = request;
+        let reuse = self.reuse_for(client.address(), &request.email).await;
+        if let Some(reuse) = &reuse {
+            request.machine = reuse.stream;
+        }
+        let keys = Keys {
+            made,
+            recovery,
+            reuse,
+        };
         tokio::spawn(self.complete(pending, client, request, keys))
             .await
             .map_err(|error| {
@@ -85,16 +98,45 @@ impl Inner {
                         sign_in.notice = Some(code_stopped(&request.email));
                     }
                 }
+                if keys.reuse.is_some() && error.kind() == Some(ErrorKind::MachineSignedIn) {
+                    return Err(still_listed(client.address(), &request.email));
+                }
                 return Err(sync_failure(&error, client.address()));
             }
         };
+        if let Some(reuse) = &keys.reuse
+            && reuse.account != signed.account.id
+        {
+            // The Account this Machine was signed out of is gone, and the
+            // address belongs to a new one: its stream isn't this one's.
+            let _signed_out = client
+                .sign_out_machine(&signed.token, request.machine)
+                .await;
+            return Err(Failure::new(
+                FailureKind::SyncServer,
+                format!(
+                    "{} on {} is a different Account now: the one this Machine was signed out \
+                     of no longer exists. Remove that one from this Machine, then sign in.",
+                    request.email,
+                    client.address()
+                ),
+            ));
+        }
         // The code is used up, whatever comes of keeping the token.
         {
             let mut sign_in = self.sign_in.lock().await;
             let _used = take_pending(&mut sign_in, pending);
             sign_in.notice = None;
         }
-        let resolved = keys::resolve(&client, &signed, keys.made, keys.recovery).await;
+        let mut resolved = keys::resolve(&client, &signed, keys.made, keys.recovery).await;
+        // The Account key this Machine kept while it was signed out.
+        if resolved.key.is_none()
+            && let Some(kept) = keys.reuse.and_then(|reuse| reuse.key)
+            && let Ok(kept) = keys::is_known_by(kept, signed.public_key.as_deref())
+        {
+            resolved.key = Some(kept);
+            resolved.notice = None;
+        }
         let saved = Saved {
             server: client.address().to_string(),
             email: signed.account.email.to_string(),
@@ -107,6 +149,7 @@ impl Inner {
                 .map(|key| SecretText(keys::to_text(key))),
             wrapped_key: resolved.wrapped,
             public_key: resolved.public,
+            signed_out_elsewhere: false,
         };
         let account = Account::new(&self, saved).ok_or_else(|| {
             Failure::new(
@@ -142,27 +185,44 @@ impl Inner {
     /// `accounts.json`, undoing the stream when the save fails.
     async fn keep(&self, account: &Arc<Account>) -> Result<(), Failure> {
         let (id, stream) = (account.id, account.stream);
-        let listed = super::lock(&self.list).iter().any(|known| known.id == id);
-        if !listed {
-            self.retire_left_over(id, stream).await?;
+        // The stream this Machine had of the Account, taken up again.
+        let reused = self.store.stream_for(AccountChoice::Account(id)) == Some(stream);
+        if !reused {
+            let listed = super::lock(&self.list).iter().any(|known| known.id == id);
+            if !listed {
+                self.retire_left_over(id, stream).await?;
+            }
+            if let Err(error) = self
+                .store
+                .with(move |store| store.add_stream_as(stream, id))
+                .await
+            {
+                tracing::error!(%error, account = %id, "couldn't make the Account's stream");
+                return Err(Failure::new(
+                    FailureKind::Internal,
+                    format!("Couldn't keep the Account's events apart: {error}"),
+                ));
+            }
         }
-        if let Err(error) = self
-            .store
-            .with(move |store| store.add_stream_as(stream, id))
-            .await
-        {
-            tracing::error!(%error, account = %id, "couldn't make the Account's stream");
-            return Err(Failure::new(
-                FailureKind::Internal,
-                format!("Couldn't keep the Account's events apart: {error}"),
-            ));
-        }
+        let parked = self.unpark(id);
         self.add(Arc::clone(account));
         if self.save().await {
+            self.note_stream(account.client().address(), account.email(), stream)
+                .await;
             return Ok(());
         }
         super::lock(&self.list).retain(|known| !Arc::ptr_eq(known, account));
         account.retire();
+        if reused {
+            // Its things and unsent changes stay, as before the sign-in.
+            if let Some(parked) = parked {
+                super::lock(&self.away).push(parked);
+            }
+            return Err(Failure::new(
+                FailureKind::Internal,
+                format!("Couldn't save the Account in {}.", self.file.display()),
+            ));
+        }
         if let Err(error) = self.store.with(move |store| store.forget_account(id)).await {
             tracing::error!(%error, account = %id, "couldn't retire the stream of an Account that wasn't saved");
         }
@@ -219,6 +279,21 @@ const SIGNED_IN_AGAIN: &str = "This Machine kept what it held of this Account fr
 struct Keys {
     made: Option<Made>,
     recovery: Option<concierge_crypto::RecoveryKey>,
+    /// The stream this Machine had of the Account, taken up again.
+    reuse: Option<Reuse>,
+}
+
+/// Why a sign-in that takes a stream up again failed: the server still has
+/// this Machine signed in under it.
+fn still_listed(server: &concierge_sync::client::ServerAddress, email: &EmailAddress) -> Failure {
+    Failure::new(
+        FailureKind::SyncServer,
+        format!(
+            "{server} still lists this Machine as signed in to {email}, so it can't sign in again \
+             as the same Machine. Sign it out from another of the Account's Machines first, or \
+             remove the Account from this Machine."
+        ),
+    )
 }
 
 /// What the Account's other Machines call this one: the host name, cut to

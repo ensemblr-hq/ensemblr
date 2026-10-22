@@ -28,8 +28,9 @@ use tokio::time::{Instant, sleep};
 const ADA: &str = "ada@example.com";
 
 /// What signing a Machine out from elsewhere leaves.
-const SIGNED_OUT_ELSEWHERE: &str = "This Machine was signed out of an Account by another of \
-    the Account's Machines or by the Sync server's operator.";
+const SIGNED_OUT_ELSEWHERE: &str = "Another Machine of the Account, or the Sync server's \
+    operator, signed this Machine out of an Account. Its Tasks and Projects stay here, unsent \
+    changes included, but don't sync until you sign in again.";
 
 /// The message of a refusal from the daemon of `kind`.
 fn refused(error: ClientError, kind: FailureKind) -> String {
@@ -73,10 +74,28 @@ fn none(notice: Option<&str>) -> AccountsStatus {
     }
 }
 
-/// Waits until `data`'s `accounts.json` holds no Account.
-async fn until_none_saved(data: &std::path::Path, what: &str) {
+/// Waits until `client`'s one Account shows as signed out elsewhere, and
+/// says what Settings shows then. `accounts.json` keeps it, without a
+/// token.
+async fn until_signed_out_elsewhere(
+    client: &Client,
+    data: &std::path::Path,
+    what: &str,
+) -> AccountsStatus {
     let deadline = Instant::now() + PATIENCE;
-    while saved(data) > 0 {
+    loop {
+        let status = client.accounts().await.unwrap();
+        let text = fs::read_to_string(data.join("accounts.json")).unwrap_or_default();
+        let file: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+        if status
+            .accounts
+            .first()
+            .is_some_and(|account| account.signed_out_elsewhere)
+            && file["accounts"][0]["signed_out_elsewhere"] == true
+        {
+            assert_eq!(file["accounts"][0]["token"], "", "the token goes");
+            return status;
+        }
         assert!(Instant::now() < deadline, "{what}");
         sleep(Duration::from_millis(50)).await;
     }
@@ -329,17 +348,21 @@ async fn one_machine_signs_the_other_out_and_it_hears_so() {
     );
 
     // The push socket hears it, and forgets the token, before anything
-    // asks.
-    until_none_saved(&second.data(), "the push socket never heard").await;
-    assert_eq!(
-        second_client.accounts().await.unwrap(),
-        none(Some(SIGNED_OUT_ELSEWHERE))
-    );
+    // asks. The Account stays, signed out elsewhere.
+    let status = until_signed_out_elsewhere(
+        &second_client,
+        &second.data(),
+        "the push socket never heard",
+    )
+    .await;
+    assert_eq!(status.notice.as_deref(), Some(SIGNED_OUT_ELSEWHERE));
+    assert_eq!(status.accounts.len(), 1);
 
-    // Signing in again makes a new Machine of it, and signing out of its own
-    // accord works as before.
+    // Signing in again takes the same Machine up again, and signing out of
+    // its own accord works as before.
     let back = server.sign_in(&second_client, ADA).await;
-    assert_ne!(this(&back), second_id);
+    assert_eq!(this(&back), second_id);
+    assert!(!back.signed_out_elsewhere);
     let status = second_client.sign_out_account(back.account).await.unwrap();
     assert_eq!(status, none(None));
     assert_eq!(saved(&second.data()), 0);
@@ -392,9 +415,11 @@ async fn a_daemon_starting_with_a_revoked_token_signs_out_by_itself() {
     second.restart();
 
     // Nobody asks: the push socket finds out when it opens.
-    until_none_saved(&second.data(), "the revoked token was kept").await;
-    assert_eq!(
-        second.client().await.accounts().await.unwrap(),
-        none(Some(SIGNED_OUT_ELSEWHERE))
-    );
+    let status = until_signed_out_elsewhere(
+        &second.client().await,
+        &second.data(),
+        "the revoked token was kept",
+    )
+    .await;
+    assert_eq!(status.notice.as_deref(), Some(SIGNED_OUT_ELSEWHERE));
 }

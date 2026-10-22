@@ -14,7 +14,7 @@ use crate::account::explain;
 use crate::registry::{Registry, internal};
 use crate::storage;
 use crate::store::{StoreFailure, StoreHandle};
-use crate::sync::{self, DIVERGED_KEY, account_key, files};
+use crate::sync::{self, DIVERGED_KEY, HELD_KEY, account_key, files};
 
 /// The meta key, one per Account ([`account_key`]), that holds the number
 /// of the last removal this Machine applied: the server lists only the
@@ -267,34 +267,14 @@ async fn drop_files(registry: &Registry, task: TaskId) -> Result<(), Failure> {
     Ok(())
 }
 
-/// What a sign-out the user didn't ask for on this Machine keeps: another
-/// Machine or the server's operator signed it out, so nobody chose to lose
-/// what the server never got.
-pub(crate) struct KeepUnsent {
-    /// How much of the Account's stream its server holds, as far as this
-    /// Machine knows: never more than it does.
-    pub(crate) held: u64,
-    /// The server's address, for the notice.
-    pub(crate) server: String,
-}
-
-/// Drops everything of `account`, which this Machine signed out of, or
-/// was signed out of (ADR 0097): every Task of it is deleted here and its
-/// files go to the trash, as deleting it would, then the store deletes the
-/// Account's events and folds what is left. The server keeps its copy; the
-/// next sign-in brings it back. Doing it again changes nothing.
-///
-/// With `keep`, each thing with changes the server never got moves to This
-/// Machine only first, and a notice says so: nothing written here is lost.
-pub(crate) async fn leave_account(
-    registry: &Registry,
-    account: AccountId,
-    keep: Option<KeepUnsent>,
-) {
+/// Drops everything of `account`, which the user signed this Machine out
+/// of here, or removed from this Machine after another Machine signed it
+/// out (ADR 0097): every Task of it is deleted here and its files go to the
+/// trash, as deleting it would, then the store deletes the Account's events
+/// and folds what is left. The server keeps its copy; the next sign-in
+/// brings it back. Doing it again changes nothing.
+pub(crate) async fn leave_account(registry: &Registry, account: AccountId) {
     let shared = &registry.shared;
-    if let Some(keep) = keep {
-        keep_unsent(registry, account, keep).await;
-    }
     let choice = AccountChoice::Account(account);
     let tasks = shared
         .store
@@ -338,7 +318,7 @@ pub(crate) async fn leave_account(
             tracing::error!(%error, %account, "couldn't drop the events of an Account this Machine left");
         }
     }
-    let meta = [DIVERGED_KEY, CURSOR_KEY]
+    let meta = [DIVERGED_KEY, CURSOR_KEY, HELD_KEY]
         .into_iter()
         .map(|key| (account_key(key, account), String::new()))
         .collect();
@@ -352,87 +332,66 @@ pub(crate) async fn leave_account(
     let _ = crate::skills::write_out(shared).await;
 }
 
-/// Moves each thing of `account` with changes its server never got to This
-/// Machine only, and says so.
-async fn keep_unsent(registry: &Registry, account: AccountId, keep: KeepUnsent) {
-    let held = keep.held;
-    match registry
-        .shared
-        .store
-        .with(move |store| store.keep_unsent(account, held))
-        .await
-    {
-        Ok(kept) if kept.moved.is_empty() && kept.lost.is_empty() => {}
-        Ok(kept) => {
-            tracing::info!(%account, moved = kept.moved.len(), lost = kept.lost.len(), "kept what a server never got on This Machine only");
-            registry
-                .shared
+/// Removes `account`, which another Machine or the server's operator
+/// signed this Machine out of, from this Machine (ADR 0097). Without
+/// `force` it is refused while changes made here never reached the server,
+/// saying how many. Then the Account leaves `accounts.json` and everything
+/// of it goes, as a sign-out here does.
+///
+/// # Errors
+///
+/// A [`Failure`] that says how many changes would be lost, or that the
+/// store can't be read.
+pub(crate) async fn remove_away(
+    registry: &Registry,
+    account: AccountId,
+    force: bool,
+) -> Result<(), Failure> {
+    let shared = &registry.shared;
+    if !force {
+        let held = shared
+            .store
+            .meta(&account_key(HELD_KEY, account))
+            .await
+            .map_err(|error| internal(&error))?
+            .and_then(|held| held.parse::<u64>().ok());
+        let since = held.unwrap_or(0);
+        let unsent = shared
+            .store
+            .read(move |reader| reader.unsent(account, since))
+            .await
+            .map_err(|error| internal(&error))?;
+        if unsent > 0 {
+            let server = shared
                 .accounts
-                .add_note(kept_sentence(&kept.moved, &kept.lost, &keep.server))
-                .await;
-        }
-        Err(error) => {
-            tracing::error!(%error, %account, "couldn't keep what a server never got on This Machine only");
+                .away_server(account)
+                .unwrap_or_else(|| "the Sync server".to_owned());
+            return Err(Failure::new(
+                FailureKind::SyncServer,
+                away_sentence(unsent, held.is_some(), &server),
+            ));
         }
     }
+    if shared.accounts.remove_away(account).await {
+        leave_account(registry, account).await;
+        super::engine::forget_leaving(registry, account).await;
+    }
+    Ok(())
 }
 
-/// What the notice says of the things kept on This Machine only, and of
-/// those that couldn't be.
-fn kept_sentence(moved: &[Thing], lost: &[Thing], server: &str) -> String {
-    let they = |things: &[Thing]| {
-        if things.len() == 1 {
-            "it is"
-        } else {
-            "they are"
-        }
+/// Why removing an Account signed out elsewhere was refused: how many
+/// changes it would lose.
+fn away_sentence(unsent: u64, known: bool, server: &str) -> String {
+    let changes = if unsent == 1 { "change" } else { "changes" };
+    let (count, reached) = if known {
+        (unsent.to_string(), "never reached")
+    } else {
+        (format!("Up to {unsent}"), "may not have reached")
     };
-    let mut parts = Vec::new();
-    if !moved.is_empty() {
-        parts.push(format!(
-            "{} had changes that hadn't reached {server}, so {} kept on This Machine only.",
-            things(moved),
-            they(moved),
-        ));
-    }
-    if !lost.is_empty() {
-        parts.push(format!(
-            "{} couldn't be kept, because {} shared, so the changes {server} didn't get are lost.",
-            things(lost),
-            they(lost),
-        ));
-    }
-    parts.join(" ")
-}
-
-/// "2 Tasks and 1 Project", say.
-fn things(things: &[Thing]) -> String {
-    let count = |wanted: fn(&Thing) -> bool| things.iter().filter(|thing| wanted(thing)).count();
-    let kinds = [
-        (count(|thing| matches!(thing, Thing::Project(_))), "Project"),
-        (count(|thing| matches!(thing, Thing::Task(_))), "Task"),
-        (
-            count(|thing| matches!(thing, Thing::Automation(_))),
-            "Automation",
-        ),
-        (count(|thing| matches!(thing, Thing::Skill(_))), "Skill"),
-    ];
-    let named: Vec<String> = kinds
-        .into_iter()
-        .filter(|(count, _)| *count > 0)
-        .map(|(count, kind)| {
-            if count == 1 {
-                format!("1 {kind}")
-            } else {
-                format!("{count} {kind}s")
-            }
-        })
-        .collect();
-    match named.split_last() {
-        Some((last, [])) => last.clone(),
-        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
-        None => String::new(),
-    }
+    format!(
+        "{count} {changes} made on this Machine {reached} {server}, and removing the Account here \
+         loses them for good. Sign in again to send them, or remove it anyway."
+    )
 }
 
 /// Removes the deleted Task `task` from the Sync server for good, and then
@@ -474,25 +433,17 @@ pub(crate) async fn remove_from_server(registry: &Registry, task: TaskId) -> Res
 
 #[cfg(test)]
 mod tests {
-    use concierge_store::Thing;
-    use uuid::Uuid;
-
-    use super::{kept_sentence, unsent_sentence};
+    use super::{away_sentence, unsent_sentence};
 
     #[test]
-    fn a_sign_out_from_elsewhere_says_what_it_kept_and_what_it_couldnt() {
-        let task = |n: u128| Thing::Task(concierge_core::TaskId::from_uuid(Uuid::from_u128(n)));
-        let project = Thing::Project(concierge_core::ProjectId::from_uuid(Uuid::from_u128(9)));
-
+    fn removing_an_account_signed_out_elsewhere_says_what_it_would_lose() {
         assert_eq!(
-            kept_sentence(&[task(1), project, task(2)], &[], "sync.example.com"),
-            "1 Project and 2 Tasks had changes that hadn't reached sync.example.com, so they are \
-             kept on This Machine only."
+            away_sentence(2, true, "sync.example.com"),
+            "2 changes made on this Machine never reached sync.example.com, and removing the \
+             Account here loses them for good. Sign in again to send them, or remove it anyway."
         );
-        assert_eq!(
-            kept_sentence(&[], &[task(3)], "sync.example.com"),
-            "1 Task couldn't be kept, because it is shared, so the changes sync.example.com \
-             didn't get are lost."
+        assert!(
+            away_sentence(1, false, "s").starts_with("Up to 1 change made on this Machine may not")
         );
     }
 

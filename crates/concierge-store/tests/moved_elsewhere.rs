@@ -290,32 +290,6 @@ fn a_store_that_had_account_streams_never_hands_this_machine_only_to_one() {
 }
 
 #[test]
-fn a_sign_out_from_elsewhere_keeps_what_the_server_never_got_on_this_machine_only() {
-    let (_directory, mut store, _) = store();
-    store.add_stream(account(1)).unwrap();
-    store.append_in(in_account(1), [created(1)], &[]).unwrap();
-    store.append(said(1, "Sent")).unwrap();
-    store.append_in(in_account(1), [created(2)], &[]).unwrap();
-    store.append(said(2, "Sent too")).unwrap();
-    let held = store.last_sequence(stream(&store, in_account(1)));
-    store.append(said(1, "Never sent")).unwrap();
-
-    let kept = store.keep_unsent(account(1), held).unwrap();
-    let gone = store.forget_account(account(1)).unwrap();
-
-    assert_eq!(kept.moved, [Thing::Task(task_id(1))]);
-    assert_eq!(kept.lost, []);
-    assert_eq!(gone, [task_id(2)]);
-    assert_eq!(store.home(&Thing::Task(task_id(1))).unwrap(), Some(HERE));
-    assert_eq!(messages(&store, 1), ["Never sent", "Sent"]);
-    // Nothing to keep, nothing moves.
-    assert_eq!(
-        store.keep_unsent(account(1), 0).unwrap(),
-        concierge_store::Kept::default()
-    );
-}
-
-#[test]
 fn a_left_over_stream_retires_so_the_account_can_be_signed_in_to_again() {
     let (_directory, mut store, _) = store();
     store.add_stream(account(1)).unwrap();

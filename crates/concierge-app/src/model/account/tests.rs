@@ -114,6 +114,7 @@ fn the_card_line_names_the_server_and_how_syncing_goes() {
         machines: Vec::new(),
         problem: None,
         sync: None,
+        signed_out_elsewhere: false,
     };
     assert_eq!(card_line(&account, NOW), "sync.example.com");
     account.sync = Some(SyncStatus {
@@ -124,6 +125,20 @@ fn the_card_line_names_the_server_and_how_syncing_goes() {
     assert_eq!(
         card_line(&account, NOW),
         "sync.example.com · Last synced 5 min ago · 2 changes not sent yet"
+    );
+}
+
+#[test]
+fn an_account_signed_out_elsewhere_says_so_on_its_card() {
+    let mut account = synced(Some(SyncStatus {
+        last_synced: Some(1),
+        problem: None,
+        unsent: 4,
+    }));
+    account.signed_out_elsewhere = true;
+    assert_eq!(
+        card_line(&account, NOW),
+        "sync.example.com · Signed out elsewhere"
     );
 }
 
@@ -169,6 +184,7 @@ fn synced(sync: Option<SyncStatus>) -> AccountEntry {
         machines: Vec::new(),
         problem: None,
         sync,
+        signed_out_elsewhere: false,
     }
 }
 

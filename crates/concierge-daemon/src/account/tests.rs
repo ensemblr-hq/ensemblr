@@ -93,6 +93,7 @@ fn signed_in(server: &str) -> Saved {
         )),
         wrapped_key: None,
         public_key: None,
+        signed_out_elsewhere: false,
     }
 }
 

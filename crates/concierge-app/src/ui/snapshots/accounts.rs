@@ -58,6 +58,7 @@ pub(super) fn entries() -> Vec<AccountEntry> {
         machines: Vec::new(),
         problem: None,
         sync: None,
+        signed_out_elsewhere: false,
     };
     vec![
         entry(home(), "https://sync.home.example", "ada@home.example"),

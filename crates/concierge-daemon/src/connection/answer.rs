@@ -80,6 +80,14 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
 /// stream here, so it is refused while its server doesn't hold all of it,
 /// unless the user signs out on this Machine only (ADR 0097).
 async fn answer_account(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    // An Account another Machine signed this one out of is only removed
+    // from this Machine: its server no longer has the Machine.
+    if let Request::SignOutAccount { account, force } = request
+        && registry.shared.accounts.is_away(account)
+    {
+        sync::remove_away(registry, account, force).await?;
+        return account::answer(&registry.shared.accounts, Request::Accounts).await;
+    }
     if let Some(leaving) = leaving_unforced(registry, &request) {
         sync::refuse_unsent(registry, leaving).await?;
     }

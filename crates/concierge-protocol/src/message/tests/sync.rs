@@ -189,6 +189,7 @@ fn a_signed_in_account_reports_how_syncing_goes() {
             problem: Some("The server is down.".to_owned()),
             unsent: 3,
         }),
+        signed_out_elsewhere: false,
     };
 
     let json = round_trip(&status);

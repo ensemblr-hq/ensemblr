@@ -43,6 +43,7 @@ Supersedes ADR 0065's plaintext server. ADR 0065 let the Sync server read every 
 - ADR 0095's "a fix to the renderer reaches every copy already published" no longer holds: a copy keeps the page it was published with, and reading it needs JavaScript.
 - A key the server swaps during an invitation goes unnoticed unless the two people compare fingerprints.
 - The key id of a Project's events names the Project, so the server also sees which Automations belong to which Project.
+- Two Machines of the starting Account that remove different Collaborators at the same moment both move the Task to the same next epoch, and each seals it to the Collaborator the other removed. The server stops passing the Task to a removed Collaborator anyway (ADR 0086), so this matters only against a server that keeps passing it. Re-keying once more after such a crossing is left for later.
 - A shared Task's first events can reach a Collaborator before the invitation that carries their key. Their Machine keeps them aside, unread, until the key arrives.
 - An Account made before its Machines had keys, which only a development build can have, stays locked until its Machine signs out and in again.
 - The server's CLI lists Published copies by id and Account, without their titles.

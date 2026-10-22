@@ -154,20 +154,6 @@ impl Store {
         to: AccountChoice,
         note: impl FnOnce(&Moved) -> Vec<(String, String)>,
     ) -> Result<Moved, StoreError> {
-        self.shift(thing, to, note, true)
-    }
-
-    /// Moves `thing` to `to` as [`Store::move_to_noting`] does, and with
-    /// `removed` records it as removed from the Account it left: what the
-    /// daemon goes on to ask that server for. A thing kept on This Machine
-    /// only as its Account is left isn't removed from the server.
-    pub(super) fn shift(
-        &mut self,
-        thing: &Thing,
-        to: AccountChoice,
-        note: impl FnOnce(&Moved) -> Vec<(String, String)>,
-        removed: bool,
-    ) -> Result<Moved, StoreError> {
         let mut streams = self.streams.clone();
         let transaction = self.connection.transaction()?;
         let from = homes::of(&transaction, thing.scope())?
@@ -179,7 +165,7 @@ impl Store {
         let contents = contents(&transaction, thing)?;
         refuse(&transaction, &contents, to)?;
         carry(&transaction, &mut streams, &contents, from, stream)?;
-        if let (AccountChoice::Account(account), true) = (from, removed) {
+        if let AccountChoice::Account(account) = from {
             record_removals(&transaction, account, contents.things())?;
         }
         let moved = contents.moved(from, to);
@@ -458,7 +444,7 @@ fn automations_in_project(
 
 /// Where an Automation is filed now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Filed {
+enum Filed {
     /// The projections don't hold it, as for a deleted one.
     Gone,
     /// In no Project.
@@ -468,7 +454,7 @@ pub(super) enum Filed {
 }
 
 /// Where the Automation is filed now.
-pub(super) fn automation_project(
+fn automation_project(
     transaction: &Transaction<'_>,
     automation: Uuid,
 ) -> Result<Filed, StoreError> {

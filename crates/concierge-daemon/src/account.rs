@@ -15,6 +15,7 @@
 //! applies the answer, so a slow server stalls neither Settings nor a
 //! sign-out, nor the other Accounts.
 
+mod away;
 mod keys;
 mod last;
 mod migrate;
@@ -51,8 +52,9 @@ use concierge_store::Thing;
 use crate::store::StoreHandle;
 
 /// What a Machine signed out from elsewhere is told.
-pub(crate) const SIGNED_OUT_ELSEWHERE: &str = "This Machine was signed out of an Account by \
-    another of the Account's Machines or by the Sync server's operator.";
+pub(crate) const SIGNED_OUT_ELSEWHERE: &str = "Another Machine of the Account, or the Sync \
+    server's operator, signed this Machine out of an Account. Its Tasks and Projects stay here, \
+    unsent changes included, but don't sync until you sign in again.";
 
 /// The meta key, one per Account (`sync::account_key`), set while this
 /// Machine drops what an Account it signed out of holds here. Only an
@@ -126,6 +128,10 @@ struct Inner {
     /// The entries of `accounts.json` this daemon couldn't load, written
     /// back as they were each time the file is written, so none is lost.
     kept: Mutex<Vec<Saved>>,
+    /// The Accounts another Machine or the server's operator signed this
+    /// Machine out of, kept until the user signs in again or removes them
+    /// ([`away`]).
+    away: Mutex<Vec<Saved>>,
     /// Set when `accounts.json` couldn't be read nor moved aside: it is
     /// never written over then.
     frozen: AtomicBool,
@@ -201,6 +207,7 @@ impl Accounts {
             attempts: tokio::sync::Mutex::new(()),
             saving: tokio::sync::Mutex::new(()),
             kept: Mutex::new(broken),
+            away: Mutex::default(),
             frozen: AtomicBool::new(frozen),
             next_id: AtomicU64::new(1),
             stopped: AtomicBool::new(false),
@@ -208,6 +215,10 @@ impl Accounts {
             added_rx: Mutex::new(Some(added_rx)),
         });
         for saved in saved {
+            if saved.signed_out_elsewhere {
+                lock(&inner.away).push(saved);
+                continue;
+            }
             if let Some(account) = Account::new(&inner, saved.clone()) {
                 inner.add(account);
             } else {
@@ -227,15 +238,6 @@ impl Accounts {
     /// Leaves `notice` for Settings to show, unless another waits there.
     pub(crate) async fn note(&self, notice: String) {
         self.inner.sign_in.lock().await.notice.get_or_insert(notice);
-    }
-
-    /// Adds `notice` after the notice Settings shows, or shows it alone.
-    pub(crate) async fn add_note(&self, notice: String) {
-        let mut sign_in = self.inner.sign_in.lock().await;
-        sign_in.notice = Some(match sign_in.notice.take() {
-            Some(before) => format!("{before} {notice}"),
-            None => notice,
-        });
     }
 
     /// What the sync engines learn of each Account from: every one loaded
@@ -326,7 +328,12 @@ impl Accounts {
         let mut sign_in = self.inner.sign_in.lock().await;
         expire(&mut sign_in);
         AccountsStatus {
-            accounts: self.all().iter().map(|account| account.view()).collect(),
+            accounts: self
+                .all()
+                .iter()
+                .map(|account| account.view())
+                .chain(self.away_views())
+                .collect(),
             signing_in: sign_in
                 .pending
                 .as_ref()
@@ -351,6 +358,7 @@ impl Accounts {
         let address = ServerAddress::parse(server).map_err(|error| invalid(&error))?;
         let email = EmailAddress::parse(email).map_err(|error| invalid(&error))?;
         self.inner.refuse_second(&address)?;
+        self.inner.refuse_beside_away(&address, &email)?;
         let client = SyncClient::new(address);
         let fail =
             |error: concierge_sync::client::SyncError| sync_failure(&error, client.address());
@@ -621,15 +629,15 @@ impl Inner {
         }
     }
 
-    /// Forgets `account`, which the server says this Machine isn't signed in
-    /// to any more, with a notice saying so; unless the user is signing out
-    /// of it here, which says why itself.
+    /// Keeps `account`, which the server says this Machine isn't signed in
+    /// to any more, as signed out elsewhere, with a notice saying so
+    /// ([`away`]); unless the user is signing out of it here, which says
+    /// why itself.
     async fn forget_elsewhere(&self, account: &Arc<Account>) {
         if account.is_leaving() {
             return;
         }
-        self.forget(account, Some(SIGNED_OUT_ELSEWHERE.to_owned()))
-            .await;
+        self.park(account).await;
     }
 
     /// Forgets `account` here: takes it out of `accounts.json`, stops its
@@ -680,6 +688,7 @@ impl Inner {
             .iter()
             .map(|account| account.saved_now())
             .chain(lock(&self.kept).iter().cloned())
+            .chain(lock(&self.away).iter().cloned())
             .collect();
         let file = self.file.clone();
         let written = tokio::task::spawn_blocking(move || saved::write(&file, &accounts)).await;

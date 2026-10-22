@@ -52,6 +52,11 @@ pub(super) struct Saved {
     /// out, in standard base64.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) public_key: Option<String>,
+    /// Whether another Machine or the server's operator signed this Machine
+    /// out of the Account, which stays here without a token until the user
+    /// signs in again or removes it (ADR 0097).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) signed_out_elsewhere: bool,
 }
 
 /// Text that is a secret: written to `accounts.json`, never to a log.
@@ -122,6 +127,7 @@ impl Legacy {
             key: None,
             wrapped_key: None,
             public_key: None,
+            signed_out_elsewhere: false,
         }
     }
 }
@@ -252,6 +258,7 @@ mod tests {
             key: Some(SecretText("c2VjcmV0LWtleQ==".to_owned())),
             wrapped_key: Some("d3JhcHBlZA==".to_owned()),
             public_key: None,
+            signed_out_elsewhere: false,
         }
     }
 

@@ -303,6 +303,7 @@ impl Account {
                 .clone()
                 .or_else(|| self.keys().is_none().then(|| keys::LOCKED.to_owned())),
             sync: known.sync.clone(),
+            signed_out_elsewhere: false,
         }
     }
 

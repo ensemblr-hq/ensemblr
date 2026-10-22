@@ -292,6 +292,20 @@ impl AccountModel {
         );
     }
 
+    /// Has `server` mail a code to `email` again, for an Account this
+    /// Machine was signed out of elsewhere: the sign-in that follows takes
+    /// its things up where they stopped (ADR 0097).
+    pub(crate) fn sign_in_again(
+        &mut self,
+        server: String,
+        email: String,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.server = server;
+        self.email = email;
+        self.send_code(cx);
+    }
+
     /// Signs in with the code typed, unless it isn't six digits, and with
     /// the Recovery key typed when the Account exists already: without one
     /// the Machine signs in but syncs nothing until it is unlocked. When the

@@ -29,6 +29,7 @@ fn entry(account: &str, email: &str, machines: Vec<AccountMachine>) -> AccountEn
         machines,
         problem: None,
         sync: None,
+        signed_out_elsewhere: false,
     }
 }
 

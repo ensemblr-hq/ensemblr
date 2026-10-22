@@ -30,8 +30,8 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _,
 use super::parts::{Waiting, alert, group, note, note_with_code, row, section, waiting};
 use crate::model::account::{
     ACCOUNTS_LINE, Action, CODE_PLACEHOLDER, CODE_ROW_LINE, EMAIL_PLACEHOLDER, EMAIL_ROW_LINE,
-    Failed, SERVER_PLACEHOLDER, SERVER_ROW_LINE, SIGN_IN_LINE, SIGNED_OUT_LINE, asks_for_key,
-    card_line, code_sent_line, new_account_line, sync_lines,
+    Failed, SERVER_PLACEHOLDER, SERVER_ROW_LINE, SIGN_IN_LINE, SIGNED_OUT_ELSEWHERE_LINE,
+    SIGNED_OUT_LINE, asks_for_key, card_line, code_sent_line, new_account_line, sync_lines,
 };
 use crate::model::keys::{KEY_PLACEHOLDER, SIGN_IN_KEY_LINE};
 use crate::state::account::AccountModel;
@@ -372,6 +372,9 @@ impl AccountPane {
     /// goes, "Sign out…", and its Machines under it, each other one with its
     /// own "Sign out".
     fn account_card(&self, account: &AccountEntry, cx: &Context<'_, Self>) -> AnyElement {
+        if account.signed_out_elsewhere {
+            return self.signed_out_card(account, cx);
+        }
         let model = self.model.read(cx);
         let busy = model.busy().is_some();
         let id = account.account;
@@ -458,6 +461,100 @@ impl AccountPane {
         rows.extend(self.machines(id, &account.machines, busy, cx));
         rows.extend(self.key_rows(account, cx));
         group(rows, cx)
+            .text_color(cx.theme().foreground)
+            .into_any_element()
+    }
+}
+
+impl AccountPane {
+    /// The card of an Account another Machine or the server's operator
+    /// signed this Machine out of (ADR 0097): "Sign in again", which takes
+    /// its things up where they stopped, and "Remove from this Machine",
+    /// which the daemon refuses, saying what would be lost, while changes
+    /// never reached the server; "Remove anyway" then asks first.
+    fn signed_out_card(&self, account: &AccountEntry, cx: &Context<'_, Self>) -> AnyElement {
+        let model = self.model.read(cx);
+        let busy = model.busy().is_some();
+        let id = account.account;
+        let again = Button::new(SharedString::from(format!("sign-in-again-{id}")))
+            .small()
+            .primary()
+            .label("Sign in again")
+            .disabled(busy)
+            .on_click({
+                let (server, email) = (account.server.clone(), account.email.clone());
+                // The fields follow the model, so a refusal shows beside them.
+                cx.listener(move |this, _, _, cx| {
+                    this.adding = true;
+                    let (server, email) = (server.clone(), email.clone());
+                    this.model
+                        .update(cx, |model, cx| model.sign_in_again(server, email, cx));
+                })
+            });
+        let removing = matches!(
+            model.busy(),
+            Some(Action::SignOutThisMachine(busy_id) | Action::ForgetAccount(busy_id))
+                if busy_id == id
+        );
+        let remove = Button::new(SharedString::from(format!("remove-account-{id}")))
+            .small()
+            .outline()
+            .label(if removing {
+                "Removing…"
+            } else {
+                "Remove from this Machine"
+            })
+            .disabled(busy)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.model
+                    .update(cx, |model, cx| model.sign_out_this_machine(id, cx));
+            }));
+        let anyway = model
+            .failure()
+            .and_then(Failed::forgettable)
+            .filter(|forgettable| *forgettable == id)
+            .map(|id| {
+                let (model, email) = (self.model.clone(), account.email.clone());
+                h_flex().child(
+                    Button::new(SharedString::from(format!("remove-anyway-{id}")))
+                        .small()
+                        .outline()
+                        .label("Remove anyway")
+                        .disabled(busy)
+                        .on_click(move |_, window, cx| {
+                            confirm::remove_here(id, &email, model.clone(), window, cx);
+                        }),
+                )
+            });
+        let failure = self.failure(cx, |action| {
+            matches!(
+                action,
+                Action::SignOutThisMachine(failed) | Action::ForgetAccount(failed) if failed == id
+            )
+        });
+        let below = v_flex()
+            .gap_2()
+            .child(alert(
+                IconName::Info,
+                cx.theme().muted_foreground,
+                SIGNED_OUT_ELSEWHERE_LINE.to_owned(),
+                cx,
+            ))
+            .children(failure)
+            .children(anyway)
+            .into_any_element();
+        let header = row(
+            account.email.clone(),
+            Some(card_line(account, now_ms()).into()),
+            h_flex()
+                .gap_2()
+                .child(again)
+                .child(remove)
+                .into_any_element(),
+            Some(below),
+            cx,
+        );
+        group(vec![header], cx)
             .text_color(cx.theme().foreground)
             .into_any_element()
     }

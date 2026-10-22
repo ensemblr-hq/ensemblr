@@ -200,7 +200,7 @@ pub(super) async fn resolve(
 
 /// `key`, if it is the one whose public key the server hands out as the
 /// Account's, or the server hands out none.
-fn is_known_by(key: AccountKey, public: Option<&str>) -> Result<AccountKey, Failure> {
+pub(super) fn is_known_by(key: AccountKey, public: Option<&str>) -> Result<AccountKey, Failure> {
     let Some(public) = public else {
         return Ok(key);
     };

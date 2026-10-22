@@ -494,6 +494,7 @@ mod tests {
             machines,
             problem: None,
             sync: None,
+            signed_out_elsewhere: false,
         }
     }
 

@@ -395,6 +395,7 @@ fn the_accounts_survive_the_wire() {
             }],
             problem: Some("Couldn't reach https://sync.example.com.".to_owned()),
             sync: None,
+            signed_out_elsewhere: false,
         }],
         signing_in: Some(PendingSignIn {
             server: "https://work.example.com".to_owned(),

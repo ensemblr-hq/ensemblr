@@ -192,6 +192,7 @@ fn signed_in_to_two(app: &Entity<AppState>, cx: &mut TestAppContext) -> [Account
         machines: Vec::new(),
         problem: None,
         sync: None,
+        signed_out_elsewhere: false,
     };
     let home = "0190f0e2-6c1e-7b1a-9f00-0000000000a1";
     let work = "0190f0e2-6c1e-7b1a-9f00-0000000000a2";

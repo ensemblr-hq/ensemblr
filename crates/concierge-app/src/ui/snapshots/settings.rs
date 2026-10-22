@@ -94,6 +94,9 @@ enum Scene {
     AccountLocked,
     /// The same at the Main window's least width.
     AccountLockedNarrow,
+    /// Two Accounts, another Machine having signed this one out of the
+    /// work one, whose removal was refused for changes it would lose.
+    AccountSignedOutElsewhere,
     /// Connectors, with a program's tools showing.
     Connectors,
     /// Connectors from a Task's notice about one that didn't start.
@@ -141,7 +144,8 @@ impl Scene {
             | Self::AccountRecoveryKeyNarrow
             | Self::AccountNewRecoveryKey
             | Self::AccountLocked
-            | Self::AccountLockedNarrow => SettingsSection::Account,
+            | Self::AccountLockedNarrow
+            | Self::AccountSignedOutElsewhere => SettingsSection::Account,
             Self::Connectors | Self::ConnectorsPointed | Self::ConnectorsUnsupported => {
                 SettingsSection::Connectors
             }
@@ -187,6 +191,7 @@ impl Scene {
             Self::AccountRecoveryKey | Self::AccountNewRecoveryKey => 820.,
             Self::AccountRecoveryKeyNarrow => 1080.,
             Self::AccountLocked => 1260.,
+            Self::AccountSignedOutElsewhere => 1120.,
             Self::AccountLockedNarrow => 1640.,
             Self::Network => 1560.,
             Self::NetworkReadOnly => 1240.,
@@ -628,6 +633,10 @@ fn render_settings() {
         (
             Scene::AccountSignOutFailed,
             "settings-screen-account-sign-out-failed",
+        ),
+        (
+            Scene::AccountSignedOutElsewhere,
+            "settings-screen-account-signed-out-elsewhere",
         ),
         (Scene::Connectors, "settings-screen-connectors"),
         (
