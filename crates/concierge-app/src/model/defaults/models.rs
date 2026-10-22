@@ -174,16 +174,25 @@ pub(crate) struct LevelRow {
 }
 
 impl LevelRow {
-    /// The row's name and detail as `harness` words them: only the
-    /// default row names the Harness, since it is the Harness that decides.
-    pub(crate) fn texts_for(&self, harness: Harness) -> (String, String) {
-        if self.level.is_none() {
-            (
+    /// The row's name and detail as `harness` words them for a model it
+    /// runs at `default` when the Task leaves it the level: only the
+    /// default row names the Harness, since it is the Harness that decides,
+    /// and it names the level too when the Harness said it (ADR 0094).
+    pub(crate) fn texts_for(
+        &self,
+        harness: Harness,
+        default: Option<ThinkingLevel>,
+    ) -> (String, String) {
+        match (self.level, default) {
+            (Some(_), _) => (self.label.to_owned(), self.detail.to_owned()),
+            (None, Some(level)) => (
+                format!("{harness} default · {level}"),
+                format!("Follows {harness} if its pick changes."),
+            ),
+            (None, None) => (
                 format!("{harness} default"),
                 format!("{harness} decides how long to think."),
-            )
-        } else {
-            (self.label.to_owned(), self.detail.to_owned())
+            ),
         }
     }
 }
@@ -267,6 +276,7 @@ mod tests {
             description: description.to_owned(),
             thinking_levels: None,
             is_default: false,
+            default_level: None,
         })
         .collect()
     }
@@ -279,19 +289,39 @@ mod tests {
     fn the_default_thinking_row_names_the_tasks_harness() {
         let default = &THINKING_ROWS[0];
         assert_eq!(
-            default.texts_for(Harness::ClaudeCode),
+            default.texts_for(Harness::ClaudeCode, None),
             (CLAUDE_CODE_DEFAULT.to_owned(), default.detail.to_owned())
         );
         assert_eq!(
-            default.texts_for(Harness::Codex),
+            default.texts_for(Harness::Codex, None),
             (
                 "Codex default".to_owned(),
                 "Codex decides how long to think.".to_owned()
             )
         );
         assert_eq!(
-            THINKING_ROWS[1].texts_for(Harness::Codex).0,
-            THINKING_ROWS[1].label
+            THINKING_ROWS[1].texts_for(Harness::Codex, Some(ThinkingLevel::High)),
+            (
+                THINKING_ROWS[1].label.to_owned(),
+                THINKING_ROWS[1].detail.to_owned()
+            )
+        );
+    }
+
+    #[test]
+    fn the_default_thinking_row_names_the_level_the_harness_said() {
+        assert_eq!(
+            THINKING_ROWS[0].texts_for(Harness::ClaudeCode, Some(ThinkingLevel::Xhigh)),
+            (
+                "Claude Code default · Extra high".to_owned(),
+                "Follows Claude Code if its pick changes.".to_owned()
+            )
+        );
+        assert_eq!(
+            THINKING_ROWS[0]
+                .texts_for(Harness::Codex, Some(ThinkingLevel::Medium))
+                .0,
+            "Codex default · Medium"
         );
     }
 

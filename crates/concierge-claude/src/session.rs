@@ -34,6 +34,11 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long Claude Code gets to answer any other control request.
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long Claude Code gets to answer `get_settings` while the session
+/// starts. It answers at once; a `claude` that doesn't only costs the
+/// composer the name of its default effort, so the start waits no longer.
+const SETTINGS_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// How long Claude Code gets to title a session. It asks a model, so this
 /// is a round trip to the API.
 const TITLE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -149,6 +154,9 @@ async fn start_session(
     match handshake {
         Ok(answer) => {
             session.options = Tracker::from_handshake(&answer);
+            if settings.effort.is_none() {
+                session.learn_default_effort().await;
+            }
             Ok(session)
         }
         Err(SessionError::Exited) => match session.stop().await {
@@ -218,6 +226,20 @@ impl CliSession {
         timeout: Duration,
     ) -> Result<Value, SessionError> {
         self.send_control(request, timeout)?.await
+    }
+
+    /// Asks Claude Code which effort it sends with the session's model,
+    /// for a session left at its own effort, and marks the models that
+    /// stand for that model with it. Only `claude` knows: its default
+    /// comes from the user's settings, the account and the model. A
+    /// `claude` that can't say leaves the models as they are.
+    async fn learn_default_effort(&mut self) {
+        match self.control(Request::GetSettings, SETTINGS_TIMEOUT).await {
+            Ok(answer) => self.options.note_default_effort(&answer),
+            Err(error) => {
+                tracing::debug!(%error, "claude didn't say which effort it runs at");
+            }
+        }
     }
 
     /// Sends a control request and returns the wait for its answer, up to

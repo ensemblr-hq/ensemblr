@@ -168,7 +168,7 @@ pub(crate) fn level_menu(
             let picked = model_choice(model);
             let level = row.level;
             let state = state.clone();
-            let (label, detail) = row.texts_for(harness);
+            let (label, detail) = row.texts_for(harness, model.default_level);
             menu.item(choice(MENU_WIDTH, label, detail, checked, false).on_click(
                 move |_, _, cx| {
                     if !checked {

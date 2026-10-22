@@ -9,13 +9,20 @@
 //! Claude Code 2.1.292 (`tests/fixtures/session.jsonl`). Nothing here fails
 //! on a missing or unknown field: an entry without a name is skipped.
 
-use concierge_harness::{Event, Init, ModelOption, SessionOptions, SlashCommand};
+use concierge_core::ThinkingLevel;
+use concierge_harness::{
+    DEFAULT_EFFORT_KEY, Event, Init, ModelOption, SessionOptions, SlashCommand,
+};
 use serde::Deserialize;
 use serde_json::Value;
 
 /// Where the turn's [`Init`] names the commands whose UX is bound to the
 /// local terminal. Claude Code 2.1.296 sends it there and nowhere else.
 const TERMINAL_COMMANDS_KEY: &str = "terminal_slash_commands";
+
+/// Where the handshake names the model a listed alias stands for, which
+/// `get_settings`'s `applied` model names the same way.
+const RESOLVED_MODEL_KEY: &str = "resolvedModel";
 
 /// Follows what a session offers as Claude Code reports it.
 #[derive(Debug, Clone, Default)]
@@ -44,6 +51,34 @@ impl Tracker {
     /// What the session offers now.
     pub(crate) const fn options(&self) -> &SessionOptions {
         &self.current
+    }
+
+    /// Takes in the answer to `get_settings` from a session left at Claude
+    /// Code's own effort: its `applied` effort is then Claude Code's
+    /// default for the `applied` model, and each listed model that stands
+    /// for that model is marked with it under [`DEFAULT_EFFORT_KEY`]. An
+    /// answer without both, or with an effort this crate doesn't know,
+    /// marks nothing.
+    pub(crate) fn note_default_effort(&mut self, answer: &Value) {
+        let applied = |key| {
+            answer
+                .pointer(&format!("/applied/{key}"))
+                .and_then(Value::as_str)
+        };
+        let (Some(model), Some(effort)) = (applied("model"), applied("effort")) else {
+            return;
+        };
+        if ThinkingLevel::from_word(effort).is_none() {
+            return;
+        }
+        for listed in &mut self.models {
+            if listed.extra.get(RESOLVED_MODEL_KEY).and_then(Value::as_str) == Some(model) {
+                listed
+                    .extra
+                    .insert(DEFAULT_EFFORT_KEY.to_owned(), Value::from(effort));
+            }
+        }
+        *self = std::mem::take(self).settled();
     }
 
     /// Takes in what `event` says about the commands, if anything.
@@ -172,6 +207,55 @@ mod tests {
         assert_eq!(models[1].display_name, "Opus 5.5");
         assert_eq!(models[1].description, "For complex work and everyday tasks");
         assert_eq!(models[1].extra["resolvedModel"], "claude-opus-5-5");
+    }
+
+    /// Claude Code 2.1.304's answer to `get_settings` in a session on
+    /// Claude Code's own model and effort, where the user's settings pick
+    /// `xhigh` for Opus 5.5.
+    #[test]
+    fn the_applied_effort_is_the_default_of_every_model_that_stands_for_the_applied_one() {
+        let mut tracker = Tracker::from_handshake(&handshake());
+
+        tracker.note_default_effort(&json!({
+            "effective": {"modelSettings": {"claude-opus-5-5": {"effortLevel": "xhigh"}}},
+            "applied": {"model": "claude-opus-5-5", "effort": "xhigh", "advisor": null},
+        }));
+
+        let defaults: Vec<(&str, Option<ThinkingLevel>)> = tracker
+            .options()
+            .models
+            .iter()
+            .map(|model| (model.value.as_str(), model.default_level()))
+            .collect();
+        assert_eq!(
+            defaults,
+            [
+                ("default", Some(ThinkingLevel::Xhigh)),
+                ("opus", Some(ThinkingLevel::Xhigh)),
+                ("fable", None),
+            ]
+        );
+    }
+
+    #[test]
+    fn settings_without_a_known_applied_effort_mark_nothing() {
+        for answer in [
+            json!({"applied": {"model": "claude-opus-5-5", "effort": null}}),
+            json!({"applied": {"model": "claude-opus-5-5", "effort": "ultra"}}),
+            json!({"applied": {"effort": "high"}}),
+            json!({}),
+        ] {
+            let mut tracker = Tracker::from_handshake(&handshake());
+            tracker.note_default_effort(&answer);
+            assert!(
+                tracker
+                    .options()
+                    .models
+                    .iter()
+                    .all(|model| model.default_level().is_none()),
+                "{answer}"
+            );
+        }
     }
 
     #[test]

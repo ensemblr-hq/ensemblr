@@ -1,5 +1,7 @@
 # The model picker names the Harness's default model
 
+Partly superseded by ADR 0094. The picker now names the level the Harness runs a model at instead of "Default", Codex and Pi get a "Default" row of their own, and the placeholder is one line again: "Ask Claude anything. Type / for commands or @ for files." Marking the Harness's default model still stands. The text below is kept as the record of the earlier decision.
+
 A Task that names no model runs on its Harness's default, and the composer's model picker said only "Default". The user couldn't tell which model that was without opening the menu, and on Codex not even then. They asked for the Harness's mark, the model and the thinking level, with "Default" only for what is left to the Harness. A longer label also left less room for the hint in the button row ("Enter to send · / for commands · @ for files"), which was already cut short.
 
 ## Decision

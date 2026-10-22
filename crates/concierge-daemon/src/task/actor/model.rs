@@ -112,14 +112,16 @@ impl Actor {
         let Slot::Running(session) = &self.session else {
             return;
         };
-        let now = options::from_session(session.options());
+        let offered = self.shared.offered_by(self.task.harness());
+        // A session pinned to a model or level doesn't say the Harness's
+        // defaults; what others said fills them in (ADR 0094).
+        let now =
+            options::with_defaults(options::from_session(session.options()), &offered.models());
         if self.options.as_ref() == Some(&now) {
             return;
         }
         let seen = self.current_options();
-        self.shared
-            .offered_by(self.task.harness())
-            .report(session.options());
+        offered.report(session.options());
         self.options = Some(now.clone());
         if seen != now {
             self.broadcast(&Update::OptionsChanged { options: now });

@@ -44,6 +44,12 @@ enum Scene {
     /// The model picker's menu, and Opus's submenu of thinking levels
     /// beside it, as they drop down.
     ModelMenu,
+    /// The Task left on Claude Code's model and level: the picker names
+    /// the model and the level Claude Code runs it at.
+    Defaults,
+    /// The menus of [`Scene::Defaults`]: Claude Code's own pick checked,
+    /// and its default row naming the level beside it.
+    DefaultsMenu,
     /// A fifth of the context window used: the meter's ring in the
     /// muted colour.
     ContextWindow,
@@ -112,6 +118,7 @@ fn options() -> ClaudeOptions {
                 description: "Opus 5.5 · Best for everyday, complex tasks".to_owned(),
                 thinking_levels: Some(ThinkingLevel::ALL.to_vec()),
                 is_default: false,
+                default_level: Some(ThinkingLevel::High),
             },
             ModelOption {
                 value: "opus".to_owned(),
@@ -119,6 +126,7 @@ fn options() -> ClaudeOptions {
                 description: "For complex work and everyday tasks".to_owned(),
                 thinking_levels: Some(ThinkingLevel::ALL.to_vec()),
                 is_default: true,
+                default_level: Some(ThinkingLevel::High),
             },
             ModelOption {
                 value: "sonnet".to_owned(),
@@ -130,6 +138,7 @@ fn options() -> ClaudeOptions {
                     ThinkingLevel::High,
                 ]),
                 is_default: false,
+                default_level: None,
             },
             ModelOption {
                 value: "haiku".to_owned(),
@@ -137,6 +146,7 @@ fn options() -> ClaudeOptions {
                 description: "Fastest for quick answers".to_owned(),
                 thinking_levels: None,
                 is_default: false,
+                default_level: None,
             },
         ],
         commands: vec![
@@ -227,6 +237,10 @@ fn scene_task(scene: Scene) -> TaskInfo {
     if on_model {
         info.model = Some(MODEL.to_owned());
         info.thinking_level = Some(LEVEL);
+    }
+    if matches!(scene, Scene::Defaults | Scene::DefaultsMenu) {
+        info.model = None;
+        info.thinking_level = None;
     }
     info
 }
@@ -338,6 +352,8 @@ fn stage(
         }
         Scene::Model
         | Scene::ModelMenu
+        | Scene::Defaults
+        | Scene::DefaultsMenu
         | Scene::ContextWindow
         | Scene::ContextWindowFull
         | Scene::ContextWindowPanel
@@ -393,9 +409,9 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     });
     stage(scene, &mut cx, window.into(), &composer, &dictation);
     let shot: AnyWindowHandle = match scene {
-        Scene::ModelMenu => {
+        Scene::ModelMenu | Scene::DefaultsMenu => {
             let state = cx.update(|cx| composer.read(cx).state().clone());
-            menus_window(&mut cx, &state)
+            menus_window(&mut cx, &state, scene)
         }
         Scene::ContextWindowPanel => panels_window(&mut cx),
         _ => window.into(),
@@ -424,28 +440,28 @@ impl Render for ModelMenus {
     }
 }
 
-/// A window with the menus `state`'s model picker drops down.
+/// A window with the menus `state`'s model picker drops down, and the
+/// submenu of the model the Task runs on in `scene`.
 fn menus_window(
     cx: &mut gpui::HeadlessAppContext,
     state: &Entity<ComposerState>,
+    scene: Scene,
 ) -> AnyWindowHandle {
+    let (value, running) = match scene {
+        Scene::DefaultsMenu => ("default", Running(None)),
+        _ => (MODEL, Running(Some(LEVEL))),
+    };
     let opus = options()
         .models
         .into_iter()
-        .find(|model| model.value == MODEL)
+        .find(|model| model.value == value)
         .unwrap();
     cx.open_window(size(px(680.), px(460.)), |window, cx| {
         let models = PopupMenu::build(window, cx, |menu, window, cx| {
             model_menu(menu, state, window, cx)
         });
         let levels = PopupMenu::build(window, cx, |menu, _, _| {
-            level_menu(
-                menu,
-                &opus,
-                Harness::ClaudeCode,
-                Some(Running(Some(LEVEL))),
-                state,
-            )
+            level_menu(menu, &opus, Harness::ClaudeCode, Some(running), state)
         });
         let view = cx.new(|_| ModelMenus { models, levels });
         cx.new(|cx| gpui::base::Root::new(view, window, cx))
@@ -506,6 +522,8 @@ fn render_the_composer() {
         (Scene::Download, "composer-download"),
         (Scene::Model, "composer-model"),
         (Scene::ModelMenu, "composer-model-menu"),
+        (Scene::Defaults, "composer-defaults"),
+        (Scene::DefaultsMenu, "composer-defaults-menu"),
         (Scene::ContextWindow, "composer-context-window"),
         (Scene::ContextWindowFull, "composer-context-window-full"),
         (Scene::ContextWindowPanel, "composer-context-window-panel"),

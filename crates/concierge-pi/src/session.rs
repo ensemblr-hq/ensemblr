@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::future::{Future, ready};
 use std::io::{self, ErrorKind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -83,14 +83,43 @@ impl PiBackend {
 
     /// Pi's home, where its sessions are.
     #[must_use]
-    pub fn pi_home(&self) -> &std::path::Path {
+    pub fn pi_home(&self) -> &Path {
         &self.pi_home
     }
 
     /// Where Concierge's extension is loaded from.
     #[must_use]
-    pub fn extension(&self) -> &std::path::Path {
+    pub fn extension(&self) -> &Path {
         &self.extension
+    }
+
+    /// What a Task's session would offer, read without starting one: the
+    /// models Pi lists in `directory`, the one a session that names none
+    /// runs on marked `isDefault`, the thinking level it runs each at
+    /// under [`DEFAULT_EFFORT_KEY`](concierge_harness::DEFAULT_EFFORT_KEY),
+    /// and Pi's slash commands. The `pi` it starts takes no message and
+    /// keeps no session; it loads none of Concierge's extension and Skills,
+    /// and is never moved off its model.
+    ///
+    /// # Errors
+    ///
+    /// The [`StartError`]s of [`Backend::start`], [`StartError::NotLoggedIn`]
+    /// included.
+    pub async fn offered(&self, directory: &Path) -> Result<SessionOptions, StartError> {
+        let settings = SpawnSettings::new(directory);
+        let arguments = vec!["--mode".into(), "rpc".into(), "--no-session".into()];
+        let id = SessionStart::new_session().session_id();
+        let mut session = spawn(self, &settings, id, arguments).await?;
+        let offer = match read_offer(&mut session, &settings).await {
+            Ok(offer) => offer,
+            // Dropping the session kills the process.
+            Err(Step::Failed(error)) => return Err(error),
+            Err(Step::Exited) => return Err(exited(session).await),
+        };
+        if let Err(error) = session.stop().await {
+            tracing::debug!(%error, "the probe's pi didn't stop cleanly");
+        }
+        Ok(offer.options)
     }
 }
 
@@ -160,7 +189,7 @@ async fn start_session(
     let opening = file.as_deref().map_or(Opening::New(id), Opening::Resume);
     let arguments = config::arguments(&settings, &backend.extension, &sessions, opening);
     let mut session = spawn(&backend, &settings, id, arguments).await?;
-    match handshake(&mut session).await {
+    match handshake(&mut session, &settings).await {
         Ok(()) => Ok(session),
         // Dropping the session kills the process.
         Err(Step::Failed(error)) => Err(error),
@@ -234,9 +263,23 @@ async fn spawn(
     Ok(PiSession::attach(process, stdout, stdin, id, translator))
 }
 
-/// Reads the session's state, models and slash commands, and moves it off
-/// a model it can't run on.
-async fn handshake(session: &mut PiSession) -> Result<(), Step> {
+/// What a new process offers.
+struct Offer {
+    /// Its models, with Pi's defaults marked, and its slash commands.
+    options: SessionOptions,
+    /// Each model's context window, by its value.
+    windows: HashMap<String, u64>,
+    /// The model a session runs on: Pi's own, or the first model when Pi's
+    /// is Anthropic's or one it has no credentials for.
+    model: String,
+    /// Whether Pi has to be moved to `model` first.
+    moves: bool,
+}
+
+/// Reads the session's state, models and slash commands. The defaults are
+/// marked only where `settings` leave them to Pi: the model when they name
+/// none, the thinking level when they name none.
+async fn read_offer(session: &mut PiSession, settings: &SpawnSettings) -> Result<Offer, Step> {
     let state = session.request("get_state", json!({}), FIRST_ANSWER_TIMEOUT)?;
     let models = session.request("get_available_models", json!({}), FIRST_ANSWER_TIMEOUT)?;
     let commands = session.request("get_commands", json!({}), FIRST_ANSWER_TIMEOUT)?;
@@ -261,29 +304,49 @@ async fn handshake(session: &mut PiSession) -> Result<(), Step> {
     let current = current
         .and_then(options::value)
         .filter(|value| models.options.iter().any(|option| option.value == *value));
-    let model = if let Some(model) = current {
-        model
-    } else {
+    let moves = current.is_none();
+    let model = match current {
+        Some(model) => model,
         // Pi's default is Anthropic's, or none it has credentials for.
-        let first = models
+        None => models
             .options
             .first()
             .ok_or(Step::Failed(StartError::NotLoggedIn))?
             .value
-            .clone();
-        session.switch_model(&first).await?;
-        first
+            .clone(),
     };
-    let names = commands
+    let default = settings.model.is_none().then_some(model.as_str());
+    let thinking = state
+        .get("thinkingLevel")
+        .and_then(Value::as_str)
+        .filter(|_| settings.effort.is_none());
+    Ok(Offer {
+        options: SessionOptions {
+            models: options::with_defaults(models.options, default, thinking),
+            commands,
+        },
+        windows,
+        model,
+        moves,
+    })
+}
+
+/// Reads what the session offers, and moves it off a model it can't run
+/// on.
+async fn handshake(session: &mut PiSession, settings: &SpawnSettings) -> Result<(), Step> {
+    let offer = read_offer(session, settings).await?;
+    if offer.moves {
+        session.switch_model(&offer.model).await?;
+    }
+    let names = offer
+        .options
+        .commands
         .iter()
         .map(|command| command.name.clone())
         .collect();
-    session.options = SessionOptions {
-        models: models.options,
-        commands,
-    };
-    session.default_model = Some(model.clone());
-    session.translator.attach(model, windows, names);
+    session.options = offer.options;
+    session.default_model = Some(offer.model.clone());
+    session.translator.attach(offer.model, offer.windows, names);
     Ok(())
 }
 
@@ -594,14 +657,143 @@ impl Drop for Forget {
 
 #[cfg(test)]
 mod tests {
-    use concierge_core::SessionId;
-    use concierge_harness::{Backend, SessionStart, SpawnSettings, StartError};
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+
+    use concierge_core::{SessionId, ThinkingLevel};
+    use concierge_harness::{Backend, Session, SessionStart, SpawnSettings, StartError};
+    use serde_json::json;
 
     use super::{PiBackend, session_not_found};
     use crate::pi::Pi;
 
     fn id() -> SessionId {
         "28a5b85d-1e6e-45f4-a642-61ac2d4563c8".parse().unwrap()
+    }
+
+    /// A `pi` in `directory` that writes its arguments to `args` and its
+    /// commands to `stdin` there, and answers as Pi does on a Claude model
+    /// at `medium` with two other models listed.
+    fn fake_pi(directory: &Path) -> Pi {
+        let program = directory.join("pi");
+        let script = r#"#!/bin/sh
+echo "$*" >>"$(dirname "$0")/args"
+model='{"provider":"anthropic","id":"claude-x","name":"Claude X"}'
+luna='{"provider":"openai","id":"luna","name":"Luna","reasoning":true}'
+sol='{"provider":"openai","id":"sol","name":"Sol","reasoning":false}'
+while IFS= read -r line; do
+	printf '%s\n' "$line" >>"$(dirname "$0")/stdin"
+	id=$(printf '%s' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+	kind=$(printf '%s' "$line" | sed -n 's/.*"type":"\([^"]*\)".*/\1/p')
+	case "$kind" in
+	get_state) data="{\"model\":$model,\"thinkingLevel\":\"medium\"}" ;;
+	get_available_models) data="{\"models\":[$model,$luna,$sol]}" ;;
+	get_commands) data='{"commands":[]}' ;;
+	*) data='{}' ;;
+	esac
+	printf '{"id":"%s","type":"response","command":"%s","success":true,"data":%s}\n' "$id" "$kind" "$data"
+done
+"#;
+        fs::write(&program, script).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        Pi::at(program)
+    }
+
+    /// The `(value, isDefault, default level)` of each model offered.
+    fn defaults(
+        models: &[concierge_harness::ModelOption],
+    ) -> Vec<(&str, bool, Option<ThinkingLevel>)> {
+        models
+            .iter()
+            .map(|model| {
+                let marked = model.extra.get("isDefault") == Some(&json!(true));
+                (model.value.as_str(), marked, model.default_level())
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn the_probe_reads_pis_defaults_without_a_session_a_message_or_a_model_switch() {
+        let directory = tempfile::tempdir().unwrap();
+        let backend = PiBackend::new(
+            fake_pi(directory.path()),
+            "/nonexistent/concierge.ts".into(),
+            directory.path().join("pi-home"),
+        );
+
+        let offered = backend.offered(directory.path()).await.unwrap();
+
+        assert_eq!(
+            defaults(&offered.models),
+            [
+                ("openai/luna", true, Some(ThinkingLevel::Medium)),
+                ("openai/sol", false, None)
+            ]
+        );
+        let args = fs::read_to_string(directory.path().join("args")).unwrap();
+        assert_eq!(args.trim(), "--mode rpc --no-session");
+        let stdin = fs::read_to_string(directory.path().join("stdin")).unwrap();
+        assert!(
+            !stdin.contains("set_model") && !stdin.contains("prompt"),
+            "{stdin}"
+        );
+        assert!(!directory.path().join("pi-home").exists());
+    }
+
+    #[tokio::test]
+    async fn a_session_that_names_its_model_and_level_marks_no_default() {
+        let directory = tempfile::tempdir().unwrap();
+        let backend = PiBackend::new(
+            fake_pi(directory.path()),
+            "/nonexistent/concierge.ts".into(),
+            directory.path().join("pi-home"),
+        );
+        let settings = SpawnSettings {
+            model: Some("openai/sol".to_owned()),
+            effort: Some(ThinkingLevel::High),
+            ..SpawnSettings::new(directory.path())
+        };
+
+        let session = backend
+            .start(&settings, SessionStart::New(id()))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            defaults(&session.options().models),
+            [("openai/luna", false, None), ("openai/sol", false, None)]
+        );
+        session.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_session_that_names_neither_marks_the_model_pi_moved_it_to() {
+        let directory = tempfile::tempdir().unwrap();
+        let backend = PiBackend::new(
+            fake_pi(directory.path()),
+            "/nonexistent/concierge.ts".into(),
+            directory.path().join("pi-home"),
+        );
+
+        let session = backend
+            .start(
+                &SpawnSettings::new(directory.path()),
+                SessionStart::New(id()),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            defaults(&session.options().models),
+            [
+                ("openai/luna", true, Some(ThinkingLevel::Medium)),
+                ("openai/sol", false, None)
+            ]
+        );
+        let stdin = fs::read_to_string(directory.path().join("stdin")).unwrap();
+        assert!(stdin.contains("set_model"), "{stdin}");
+        session.stop().await.unwrap();
     }
 
     #[tokio::test]

@@ -48,6 +48,9 @@ const SUPPORTS_EFFORT_KEY: &str = "supportsEffort";
 const RESOLVED_MODEL_KEY: &str = "resolvedModel";
 /// Where Codex marks the model a thread that names none starts on.
 const IS_DEFAULT_KEY: &str = "isDefault";
+/// Where Codex names the effort it runs a model at when the thread names
+/// none. The other Harnesses' crates write the level they learn there too.
+pub const DEFAULT_EFFORT_KEY: &str = "defaultReasoningEffort";
 /// The value Claude Code lists for its own pick.
 const DEFAULT_VALUE: &str = "default";
 
@@ -101,6 +104,17 @@ impl ModelOption {
                 .filter(|level| listed.contains(level))
                 .collect(),
         )
+    }
+
+    /// The thinking level the Harness runs the model at when the session
+    /// names none, as its [`DEFAULT_EFFORT_KEY`] says. `None` when nothing
+    /// says, or it says a level this crate doesn't know.
+    #[must_use]
+    pub fn default_level(&self) -> Option<ThinkingLevel> {
+        self.extra
+            .get(DEFAULT_EFFORT_KEY)
+            .and_then(Value::as_str)
+            .and_then(ThinkingLevel::from_word)
     }
 }
 
@@ -174,5 +188,17 @@ mod tests {
         ];
         assert_eq!(default_model(&unlisted), None);
         assert_eq!(default_model(&[]), None);
+    }
+
+    #[test]
+    fn a_models_default_level_is_the_known_level_its_harness_names() {
+        use concierge_core::ThinkingLevel;
+        let named = listed("gpt-6-sol", &json!({"defaultReasoningEffort": "xhigh"}));
+        let unknown = listed("gpt-6-sol", &json!({"defaultReasoningEffort": "minimal"}));
+        let unsaid = listed("opus", &json!({}));
+
+        assert_eq!(named.default_level(), Some(ThinkingLevel::Xhigh));
+        assert_eq!(unknown.default_level(), None);
+        assert_eq!(unsaid.default_level(), None);
     }
 }

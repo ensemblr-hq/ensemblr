@@ -156,10 +156,12 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         deleted: Arc::default(),
     };
     let outputs = Outputs::new(shared.layout.scratch(initial.task.id()));
-    let own_options = initial
-        .warm
-        .as_ref()
-        .map(|warm| options::from_session(warm.session.options()));
+    let own_options = initial.warm.as_ref().map(|warm| {
+        options::with_defaults(
+            options::from_session(warm.session.options()),
+            &shared.offered_by(initial.task.harness()).models(),
+        )
+    });
     // A warm spare runs on what it was started with, which is what a new
     // Chat starts with (ADR 0040), not what its handshake would fit now.
     let (session, working_directory, unused_until, launched_model, effort, connectors) =

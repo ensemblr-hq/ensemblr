@@ -171,6 +171,7 @@ mod tests {
             description: String::new(),
             thinking_levels: None,
             is_default: false,
+            default_level: None,
         }
     }
 
