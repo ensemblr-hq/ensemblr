@@ -2,7 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use concierge_core::{AccountChoice, AutomationId, MachineId, ProjectId, SkillName, TaskId};
+use concierge_core::{
+    AccountChoice, AccountId, AutomationId, MachineId, ProjectId, SkillName, TaskId,
+};
 use concierge_event::codec::{StoredEvent, StoredProjectEvent, StoredTaskEvent};
 use rusqlite::{OptionalExtension as _, Transaction, params};
 use uuid::Uuid;
@@ -162,7 +164,7 @@ impl Store {
         let stream = streams.of(to).ok_or_else(|| not_signed_in(to))?;
         let contents = contents(&transaction, thing)?;
         refuse(&transaction, &contents, to)?;
-        carry(&transaction, &mut streams, &contents, stream)?;
+        carry(&transaction, &mut streams, &contents, from, stream)?;
         if let AccountChoice::Account(account) = from {
             record_removals(&transaction, account, contents.things())?;
         }
@@ -178,18 +180,25 @@ impl Store {
 
 /// Copies the live events of what `contents` carries into `stream`, but
 /// where other Machines have Folders, turns all of them into tombstones and
-/// folds it all again.
+/// folds it all again. A Skill takes only the events `from` wrote: another
+/// Account's Skill of the same name shares its scope here, and stays.
 fn carry(
     transaction: &Transaction<'_>,
     streams: &mut Streams,
     contents: &Contents,
+    from: AccountChoice,
     stream: MachineId,
 ) -> Result<(), StoreError> {
     let positions = positions(transaction, &contents.scopes)?;
-    let originals: Vec<Original> = copy::originals(transaction, &positions)?
-        .into_iter()
-        .filter(Original::is_live)
-        .collect();
+    let mut originals = Vec::new();
+    for original in copy::originals(transaction, &positions)? {
+        let theirs = !contents.skills.is_empty()
+            && homes::writer_account(transaction, original.machine.uuid())?
+                != from.account().map(AccountId::uuid);
+        if original.is_live() && !theirs {
+            originals.push(original);
+        }
+    }
     let mut carried = Vec::with_capacity(originals.len());
     for original in &originals {
         if !is_another_machines_place(transaction, original)? {
@@ -199,6 +208,44 @@ fn carry(
     copy::copy_into(transaction, streams, &carried, stream)?;
     copy::tombstone_all(transaction, &originals)?;
     copy::rebuild_all(transaction, &contents.scopes)
+}
+
+/// Copies into the stream of where each of `touched` lives now the events
+/// of it that came through `via` after this Machine moved it out of `via`,
+/// and turns them into tombstones here, as the move did with the ones
+/// before (ADR 0097). Until `via`'s server takes the removal, its other
+/// Machines can still write about the thing, and that would be lost with
+/// the removal. A Run's events are left: a Run isn't recorded as removed.
+pub(super) fn follow_moves(
+    transaction: &Transaction<'_>,
+    streams: &mut Streams,
+    via: AccountId,
+    touched: &BTreeSet<Scope>,
+) -> Result<(), StoreError> {
+    for scope in touched {
+        let Some(home) = homes::of(transaction, *scope)? else {
+            continue;
+        };
+        let Some(stream) = streams.of(home) else {
+            continue;
+        };
+        if home == AccountChoice::Account(via) || !was_removed(transaction, via, *scope)? {
+            continue;
+        }
+        let only = BTreeSet::from([*scope]);
+        let positions = super::scope_removal::positions_written_by(transaction, &only, via)?;
+        let late: Vec<Original> = copy::originals(transaction, &positions)?
+            .into_iter()
+            .filter(Original::is_live)
+            .collect();
+        if late.is_empty() {
+            continue;
+        }
+        copy::copy_into(transaction, streams, &late, stream)?;
+        copy::tombstone_all(transaction, &late)?;
+        copy::rebuild_all(transaction, &only)?;
+    }
+    Ok(())
 }
 
 /// Sets the meta `key` to `value`, or removes it for an empty value.

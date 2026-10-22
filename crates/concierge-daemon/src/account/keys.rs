@@ -43,6 +43,18 @@ const WRONG_KEY_AT_SIGN_IN: &str = "Signed in, but that Recovery key doesn't ope
 const UNLOCK_FIRST: &str =
     "Unlock the Account with its Recovery key first. Only then can this Machine make a new one.";
 
+/// What an Account key that isn't the one the server hands the public key
+/// of gets: another Machine made a second one, or the server swapped it.
+const NOT_THE_ACCOUNTS_KEY: &str = "That Recovery key opens a key, but not the one the Sync \
+    server knows this Account by, so this Machine stays locked. Compare the Account's \
+    fingerprint on its other Machines.";
+
+/// What a sign-in to an Account whose server holds its public key but no
+/// wrapped key gets: making a new key would split the Account in two.
+const NO_WRAPPED_KEY: &str = "Signed in, but the Sync server holds no key for this Account \
+    that a Recovery key opens, so this Machine syncs nothing. Make a new Recovery key on one of \
+    the Account's other Machines, then sign this one out and in again.";
+
 /// Why an Account with no wrapped key can't be unlocked.
 const NOTHING_TO_UNLOCK: &str = "The Sync server gave this Machine no key for this Account. Sign \
     the Machine out and in again.";
@@ -156,8 +168,14 @@ pub(super) async fn resolve(
             notice: None,
         },
         (Some(wrapped), _) => {
-            let opened = recovery.as_ref().map(|recovery| open(wrapped, recovery));
+            let opened = recovery.as_ref().map(|recovery| {
+                open(wrapped, recovery)
+                    .and_then(|key| is_known_by(key, signed.public_key.as_deref()))
+            });
             let notice = match &opened {
+                Some(Err(failure)) if failure.message == NOT_THE_ACCOUNTS_KEY => {
+                    Some(NOT_THE_ACCOUNTS_KEY.to_owned())
+                }
                 Some(Err(_)) => Some(WRONG_KEY_AT_SIGN_IN.to_owned()),
                 _ => None,
             };
@@ -169,7 +187,35 @@ pub(super) async fn resolve(
                 notice,
             }
         }
+        // Another Machine gave the Account its keys: a second key would
+        // leave the Account's Machines unable to read each other.
+        (None, None) if signed.public_key.is_some() => Resolved {
+            public: signed.public_key.clone(),
+            notice: Some(NO_WRAPPED_KEY.to_owned()),
+            ..Resolved::default()
+        },
         (None, made) => give_keys(client, &signed.token, made).await,
+    }
+}
+
+/// `key`, if it is the one whose public key the server hands out as the
+/// Account's, or the server hands out none.
+fn is_known_by(key: AccountKey, public: Option<&str>) -> Result<AccountKey, Failure> {
+    let Some(public) = public else {
+        return Ok(key);
+    };
+    let derived = CollaboratorKeyPair::of(&key).public().to_base64();
+    let known = PublicKey::from_base64(public).map(|known| known.to_base64());
+    if known.is_ok_and(|known| known == derived) {
+        Ok(key)
+    } else {
+        tracing::warn!(
+            "a Recovery key opened an Account key the server doesn't know the Account by"
+        );
+        Err(Failure::new(
+            FailureKind::InvalidRequest,
+            NOT_THE_ACCOUNTS_KEY,
+        ))
     }
 }
 
@@ -270,6 +316,7 @@ impl Accounts {
                 .wrapped_key()
                 .ok_or_else(|| Failure::new(FailureKind::InvalidRequest, NOTHING_TO_UNLOCK))?;
             let key = open(&wrapped, &recovery)?;
+            let key = is_known_by(key, account.public_key().as_deref())?;
             account.unlock(key);
             self.inner.save().await;
             tracing::info!(account = %account.id, "unlocked an Account");

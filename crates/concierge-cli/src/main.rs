@@ -25,6 +25,7 @@ mod project;
 mod questions;
 mod render;
 mod share;
+mod sign_out;
 mod skill;
 mod storage;
 mod task_ref;
@@ -332,6 +333,11 @@ enum Command {
         /// `this-machine`.
         #[arg(long, value_name = "ACCOUNT")]
         to: String,
+        /// Where a Skill lives now, when Skills of one name live in several
+        /// Accounts: an Account's email address or Sync server, or
+        /// `this-machine`.
+        #[arg(long, value_name = "ACCOUNT")]
+        from: Option<String>,
     },
     /// Start a Run of an Automation that starts from a terminal command.
     /// Prints the Run's Task id. Any other Automation is refused; `concierge
@@ -602,8 +608,13 @@ async fn manage(
         Command::Folder { command } => project::folder(client, command).await?,
         Command::Memory { command } => memory::memory(client, command).await?,
         Command::Skill { command } => skill::skill(client, command, account).await?,
-        Command::Move { kind, thing, to } => {
-            placement::move_thing(client, kind, &thing, &to).await?;
+        Command::Move {
+            kind,
+            thing,
+            to,
+            from,
+        } => {
+            placement::move_thing(client, kind, &thing, &to, from.as_deref()).await?;
         }
         Command::Grant { task, grant, state } => {
             switch_grant(client, &task, grant.into(), matches!(state, Switch::On)).await?;

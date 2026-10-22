@@ -63,7 +63,8 @@ mod turns;
 pub use aad::ENVELOPE_LABEL;
 pub use blobs::{BLOBS_PATH, BlobList, MISSING_BLOBS_PATH, blob_path, task_blob_path};
 pub use events::{
-    EVENTS_PATH, EventBatch, EventsStored, Held, MAX_CLOCK_AHEAD, MAX_EVENTS_BODY, MAX_PULL_EVENTS,
+    EVENTS_PATH, EventBatch, EventsStored, Held, MAX_BATCH_BLOBS, MAX_CLOCK_AHEAD, MAX_EVENT_BLOBS,
+    MAX_EVENTS_BODY, MAX_KEY_BYTES, MAX_PULL_EVENTS, MAX_SEALED_KEY_BYTES, MAX_SEALED_KEYS,
     PULL_PATH, PullRequest, Pulled, SealedKeyFor, SharedEvent, WireEvent,
 };
 pub use keys::{
@@ -357,6 +358,11 @@ pub enum ErrorKind {
     EventConflict,
     /// `413`: a blob is over the limit on one file.
     TooLarge,
+    /// `413`: an event's envelope is over a limit: its key, the keys it
+    /// seals or the blobs it names (`MAX_KEY_BYTES`, `MAX_SEALED_KEYS`,
+    /// `MAX_SEALED_KEY_BYTES`, `MAX_EVENT_BLOBS`, `MAX_BATCH_BLOBS`). The
+    /// message names the event.
+    EnvelopeTooLarge,
     /// `507`: storing it would take the Account over its limit.
     AccountFull,
     /// `403`: the server doesn't allow it: its config turns publishing
@@ -380,7 +386,7 @@ impl ErrorKind {
             Self::DomainNotAllowed | Self::SignUpsClosed | Self::NotAllowed => 403,
             Self::NotFound => 404,
             Self::MachineSignedIn | Self::EventGap | Self::EventConflict => 409,
-            Self::TooLarge => 413,
+            Self::TooLarge | Self::EnvelopeTooLarge => 413,
             Self::RateLimited => 429,
             Self::Internal | Self::Unknown => 500,
             Self::MailFailed => 502,

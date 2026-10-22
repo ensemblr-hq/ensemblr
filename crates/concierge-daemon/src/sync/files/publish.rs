@@ -76,7 +76,7 @@ pub(crate) async fn stage(
     server: &ServerSession,
     scratch: &Path,
     wanted: Vec<String>,
-    key: &PublishedKey,
+    (copy_id, key): (&str, &PublishedKey),
 ) -> Result<Vec<Option<Staged>>, SyncError> {
     let limit = shared
         .files
@@ -88,11 +88,16 @@ pub(crate) async fn stage(
         .await
         .map_err(local)?
         .map_err(local)?;
-    let mut found = Vec::with_capacity(wanted.len());
+    let mut found: Vec<Option<Staged>> = Vec::with_capacity(wanted.len());
     for path in wanted {
+        // A copy numbers the files it keeps in this order (`draft::finish`),
+        // so the next one's number is how many it has kept, and it is
+        // sealed for that place alone.
+        let number = u32::try_from(found.iter().flatten().count()).unwrap_or(u32::MAX);
         let (root, directory, key) = (scratch.to_owned(), staging.clone(), key.clone());
+        let id = copy_id.to_owned();
         let sealed = tokio::task::spawn_blocking(move || {
-            read_one(&root, path, limit).map(|read| seal(read, &key, &directory))
+            read_one(&root, path, limit).map(|read| seal(read, (&id, number, &key), &directory))
         })
         .await
         .map_err(local)?;
@@ -107,12 +112,12 @@ pub(crate) async fn stage(
 /// Seals the bytes `read` holds into a new private file in `staging`, with
 /// the page's preview of them. A file that can't be sealed or written is
 /// listed without its bytes.
-fn seal(read: Read, key: &PublishedKey, staging: &Path) -> Sealed {
+fn seal(read: Read, (copy_id, number, key): (&str, u32, &PublishedKey), staging: &Path) -> Sealed {
     let Read { path, size, bytes } = read;
     let held = bytes.and_then(|bytes| {
         let preview = concierge_published::preview(&path, &bytes);
         let sealed = key
-            .seal(&bytes)
+            .seal_file(copy_id, number, &bytes)
             .map_err(|error| io::Error::other(error.to_string()));
         match sealed.and_then(|sealed| hold(&sealed, staging)) {
             Ok((hash, place)) => Some((preview, hash, place)),
@@ -367,13 +372,16 @@ mod tests {
 
         let read = read(directory.path(), "a.txt", None).unwrap();
         std::fs::write(directory.path().join("a.txt"), b"second!").unwrap();
-        let sealed = seal(read, &key, staging.path());
+        let sealed = seal(read, ("copy", 0, &key), staging.path());
 
         let (preview, hash, place) = sealed.held.unwrap();
         let held = std::fs::read(place).unwrap();
         assert_eq!(preview, Preview::Text("first".to_owned()));
         assert_eq!(hash, BlobHash::of(&held));
-        assert_eq!(key.open(&held).unwrap(), b"first");
+        assert_eq!(key.open_file("copy", 0, &held).unwrap(), b"first");
+        // Sealed for its place in its copy and no other.
+        assert!(key.open_file("copy", 1, &held).is_err());
+        assert!(key.open_file("another", 0, &held).is_err());
         assert!(!held.windows(5).any(|window| window == b"first"));
     }
 
@@ -386,7 +394,11 @@ mod tests {
             bytes: None,
         };
 
-        let sealed = seal(read, &PublishedKey::from_bytes([7; 32]), staging.path());
+        let sealed = seal(
+            read,
+            ("copy", 0, &PublishedKey::from_bytes([7; 32])),
+            staging.path(),
+        );
 
         assert!(sealed.held.is_none());
         assert_eq!(std::fs::read_dir(staging.path()).unwrap().count(), 0);

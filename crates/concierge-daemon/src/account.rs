@@ -46,11 +46,34 @@ pub(crate) use state::Account;
 pub(crate) use words::explain;
 use words::{invalid, not_told, sync_failure};
 
+use concierge_store::Thing;
+
 use crate::store::StoreHandle;
 
 /// What a Machine signed out from elsewhere is told.
 pub(crate) const SIGNED_OUT_ELSEWHERE: &str = "This Machine was signed out of an Account by \
     another of the Account's Machines or by the Sync server's operator.";
+
+/// The meta key, one per Account (`sync::account_key`), set while this
+/// Machine drops what an Account it signed out of holds here. Only an
+/// Account marked so loses its stream when the daemon finds it missing
+/// from `accounts.json` (ADR 0097): one missing for any other reason, as a
+/// file that couldn't be read, keeps its events.
+pub(crate) const LEAVING_KEY: &str = "account-leaving";
+
+/// What a daemon whose `accounts.json` couldn't be read says.
+const UNREADABLE: &str = "Concierge couldn't read the Accounts this Machine is signed in to, so \
+    none of them syncs. Their Tasks and Projects stay on this Machine.";
+
+/// What a daemon that left Accounts in `accounts.json` out says.
+const LEFT_OUT: &str = "Concierge couldn't read some of the Accounts this Machine is signed in \
+    to, so they don't sync. Their Tasks and Projects stay on this Machine.";
+
+/// Why a locked Account that holds things here isn't signed out: nothing
+/// it holds reached its server, so signing out would delete it for good.
+const LOCKED_THINGS: &str = "This Account is locked on this Machine, so nothing it holds here \
+    reached its server, and signing out would delete it. Enter its Recovery key, or move its \
+    Tasks, Projects and Automations to another Account or to This Machine only first.";
 
 /// What a sign-out that was the Account's last Machine is told.
 const ACCOUNT_DELETED: &str = "Signed out. This was the Account's last Machine, so the Sync \
@@ -100,6 +123,12 @@ struct Inner {
     attempts: tokio::sync::Mutex<()>,
     /// Held while `accounts.json` is written, so two writes can't cross.
     saving: tokio::sync::Mutex<()>,
+    /// The entries of `accounts.json` this daemon couldn't load, written
+    /// back as they were each time the file is written, so none is lost.
+    kept: Mutex<Vec<Saved>>,
+    /// Set when `accounts.json` couldn't be read nor moved aside: it is
+    /// never written over then.
+    frozen: AtomicBool,
     /// The id the next code gets.
     next_id: AtomicU64,
     /// Set once the daemon stops: no push task starts after it.
@@ -143,10 +172,26 @@ impl Accounts {
     /// counts as none. Each one's push socket opens with
     /// [`Accounts::resume`].
     pub(crate) fn load(file: PathBuf, store: StoreHandle) -> Self {
-        let saved = saved::read(&file).unwrap_or_else(|error| {
-            tracing::warn!(%error, file = %file.display(), "couldn't read the signed-in Accounts");
-            Vec::new()
-        });
+        let (saved, broken, mut problem, frozen) = match saved::read_all(&file) {
+            Ok((valid, broken)) => {
+                let problem = (!broken.is_empty()).then(|| LEFT_OUT.to_owned());
+                (valid, broken, problem, false)
+            }
+            Err(error) => {
+                tracing::error!(%error, file = %file.display(), "couldn't read the signed-in Accounts");
+                let frozen = match saved::set_aside(&file) {
+                    Ok(aside) => {
+                        tracing::warn!(aside = %aside.display(), "set the unreadable Accounts file aside");
+                        false
+                    }
+                    Err(error) => {
+                        tracing::error!(%error, file = %file.display(), "couldn't set the unreadable Accounts file aside, so it is never written over");
+                        true
+                    }
+                };
+                (Vec::new(), Vec::new(), Some(UNREADABLE.to_owned()), frozen)
+            }
+        };
         let (added, added_rx) = mpsc::unbounded_channel();
         let inner = Arc::new(Inner {
             file,
@@ -155,19 +200,33 @@ impl Accounts {
             sign_in: tokio::sync::Mutex::default(),
             attempts: tokio::sync::Mutex::new(()),
             saving: tokio::sync::Mutex::new(()),
+            kept: Mutex::new(broken),
+            frozen: AtomicBool::new(frozen),
             next_id: AtomicU64::new(1),
             stopped: AtomicBool::new(false),
             added,
             added_rx: Mutex::new(Some(added_rx)),
         });
         for saved in saved {
-            if let Some(account) = Account::new(&inner, saved) {
+            if let Some(account) = Account::new(&inner, saved.clone()) {
                 inner.add(account);
             } else {
-                tracing::warn!("left out an Account that couldn't be read");
+                tracing::warn!(server = %saved.server, "left out an Account that couldn't be read");
+                lock(&inner.kept).push(saved);
+                problem.get_or_insert_with(|| LEFT_OUT.to_owned());
             }
         }
+        if let Some(problem) = problem
+            && let Ok(mut sign_in) = inner.sign_in.try_lock()
+        {
+            sign_in.notice = Some(problem);
+        }
         Self { inner }
+    }
+
+    /// Leaves `notice` for Settings to show, unless another waits there.
+    pub(crate) async fn note(&self, notice: String) {
+        self.inner.sign_in.lock().await.notice.get_or_insert(notice);
     }
 
     /// What the sync engines learn of each Account from: every one loaded
@@ -350,6 +409,9 @@ impl Accounts {
         force: bool,
     ) -> Result<AccountsStatus, Failure> {
         let account = self.signed_in(account)?;
+        if !force && account.keys().is_none() && self.holds_things(account.id).await? {
+            return Err(Failure::new(FailureKind::InvalidRequest, LOCKED_THINGS));
+        }
         account.set_leaving(true);
         let answer = account
             .client()
@@ -379,6 +441,42 @@ impl Accounts {
             self.inner.sign_in.lock().await.notice = notice;
         }
         Ok(self.view().await)
+    }
+
+    /// Whether a Task, Project or Automation lives in `account` here.
+    async fn holds_things(&self, account: AccountId) -> Result<bool, Failure> {
+        let choice = AccountChoice::Account(account);
+        let lives_there = move |reader: &concierge_store::Reader, thing: Thing| {
+            reader.home(&thing).map(|home| home == Some(choice))
+        };
+        self.inner
+            .store
+            .read(move |reader| {
+                for summary in reader.tasks()? {
+                    if lives_there(reader, Thing::Task(summary.task.id()))? {
+                        return Ok(true);
+                    }
+                }
+                for project in reader.projects()? {
+                    if lives_there(reader, Thing::Project(project.id()))? {
+                        return Ok(true);
+                    }
+                }
+                for automation in reader.automations()? {
+                    if lives_there(reader, Thing::Automation(automation.id()))? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            })
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, %account, "couldn't read what an Account holds here");
+                Failure::new(
+                    FailureKind::Internal,
+                    format!("Couldn't read what the Account holds here: {error}."),
+                )
+            })
     }
 
     /// Signs `machine` out of `account`; this Machine's own stream signs it
@@ -531,26 +629,48 @@ impl Inner {
     /// held it.
     async fn forget(&self, account: &Arc<Account>, notice: Option<String>) -> bool {
         let held = {
-            let mut list = lock(&self.list);
-            let before = list.len();
-            list.retain(|known| !Arc::ptr_eq(known, account));
-            list.len() != before
+            // Under the lock `view` reads the Accounts with: no client sees
+            // the Account gone without the notice that says why.
+            let mut sign_in = self.sign_in.lock().await;
+            let held = {
+                let mut list = lock(&self.list);
+                let before = list.len();
+                list.retain(|known| !Arc::ptr_eq(known, account));
+                list.len() != before
+            };
+            if held {
+                sign_in.notice = notice;
+            }
+            held
         };
         if !held {
             return false;
         }
+        // Before `accounts.json` drops it: a daemon that stops in between
+        // finishes the sign-out at its next start, and only then.
+        let leaving = vec![(
+            crate::sync::account_key(LEAVING_KEY, account.id),
+            "1".to_owned(),
+        )];
+        if let Err(error) = self.store.append_with_meta(Vec::new(), leaving).await {
+            tracing::warn!(%error, account = %account.id, "couldn't note that this Machine leaves an Account");
+        }
         account.retire();
         self.save().await;
-        self.sign_in.lock().await.notice = notice;
         true
     }
 
     /// Writes the signed-in Accounts to `accounts.json`, logging a failure.
     async fn save(&self) -> bool {
         let _saving = self.saving.lock().await;
+        if self.frozen.load(Ordering::SeqCst) {
+            tracing::error!(file = %self.file.display(), "didn't write the signed-in Accounts over a file that couldn't be read");
+            return false;
+        }
         let accounts: Vec<Saved> = lock(&self.list)
             .iter()
             .map(|account| account.saved_now())
+            .chain(lock(&self.kept).iter().cloned())
             .collect();
         let file = self.file.clone();
         let written = tokio::task::spawn_blocking(move || saved::write(&file, &accounts)).await;

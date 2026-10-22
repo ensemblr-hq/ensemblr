@@ -10,7 +10,8 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use tokio::fs::File;
 
-use super::{Access, WebError, access, secure};
+use super::{Access, WebError, access, secure, throttle};
+use crate::api::extract::ClientIp;
 use crate::api::{ApiError, AppState};
 
 /// No browser renders these bytes, and only this server's pages fetch them.
@@ -19,9 +20,13 @@ const BYTES_POLICY: &str = "default-src 'none'; sandbox";
 /// `GET /p/{id}/document`: the encrypted page.
 pub(super) async fn document(
     State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Response, WebError> {
+    if let Some(refused) = throttle(&state, ip) {
+        return Ok(refused);
+    }
     if let Some(refused) = refusal(access(&state, &headers, &id).await?) {
         return Ok(refused);
     }
@@ -38,9 +43,13 @@ pub(super) async fn document(
 /// `GET /p/{id}/files/{n}`: one of the copy's files, encrypted.
 pub(super) async fn file(
     State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
     headers: HeaderMap,
     Path((id, number)): Path<(String, String)>,
 ) -> Result<Response, WebError> {
+    if let Some(refused) = throttle(&state, ip) {
+        return Ok(refused);
+    }
     if let Some(refused) = refusal(access(&state, &headers, &id).await?) {
         return Ok(refused);
     }

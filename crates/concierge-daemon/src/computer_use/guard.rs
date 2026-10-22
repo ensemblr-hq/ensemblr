@@ -48,6 +48,12 @@ const NO_SIGN_IN: &str = "Computer use is running, so Claude Code can't be signe
 /// would get its Tasks once Machines sync (ADR 0065).
 const NO_ACCOUNT_SIGN_IN: &str = "Computer use is running, so this Machine can't be signed in \
     to an Account until it stops. Stop Computer use first.";
+/// Why signing this Machine, or another one, out of an Account is refused
+/// while a session runs: signing out drops the Account's things here, and
+/// signing out its last Machine deletes the Account on the server for good
+/// (ADR 0097, 0098).
+const NO_ACCOUNT_SIGN_OUT: &str = "Computer use is running, so no Machine can be signed out of \
+    an Account until it stops. Stop Computer use first.";
 /// Why anything about an Account's keys is refused while a session runs.
 const NO_ACCOUNT_KEYS: &str = "Computer use is running, so no Recovery key can be shown, made or \
     entered until it stops. Stop Computer use first.";
@@ -112,6 +118,7 @@ fn refusal(request: &Request, running: TaskId) -> Option<&'static str> {
         Request::SendAccountCode { .. }
         | Request::SignInAccount { .. }
         | Request::AccountKey(AccountKeyRequest::SignInAccountWithKey { .. }) => NO_ACCOUNT_SIGN_IN,
+        Request::SignOutAccount { .. } | Request::SignOutMachine { .. } => NO_ACCOUNT_SIGN_OUT,
         // Claude's pointer could read a Recovery key off the screen, or
         // replace the one the user wrote down (ADR 0098).
         Request::AccountKey(_) => NO_ACCOUNT_KEYS,
@@ -163,8 +170,6 @@ fn passes(request: &Request) -> bool {
             | Request::CancelRestart
             | Request::CancelSignIn
             | Request::CancelAccountSignIn
-            | Request::SignOutAccount { .. }
-            | Request::SignOutMachine { .. }
             | Request::RemoveCollaborator { .. }
     ) || files_and_reads(request)
 }

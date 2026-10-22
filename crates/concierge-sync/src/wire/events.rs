@@ -23,6 +23,23 @@ pub const MAX_EVENTS_BODY: usize = 32 * 1024 * 1024;
 /// The most events the server answers one [`PullRequest`] with.
 pub const MAX_PULL_EVENTS: usize = 1000;
 
+/// The most bytes of an event's [`WireEvent::key`].
+pub const MAX_KEY_BYTES: usize = 256;
+
+/// The most keys one event's [`WireEvent::sealed`] holds: one for each Account
+/// that stays in a Task, times the epochs an invitation brings.
+pub const MAX_SEALED_KEYS: usize = 256;
+
+/// The most bytes of one sealed key's text in [`WireEvent::sealed`]. A sealed
+/// key is 80 bytes, 108 characters of base64.
+pub const MAX_SEALED_KEY_BYTES: usize = 256;
+
+/// The most blobs one event names in [`WireEvent::blobs`].
+pub const MAX_EVENT_BLOBS: usize = 4096;
+
+/// The most blobs the events of one [`EventBatch`] name together.
+pub const MAX_BATCH_BLOBS: usize = 50_000;
+
 /// An event as the wire carries it: an envelope the server reads and a
 /// payload it can't (ADR 0098).
 ///

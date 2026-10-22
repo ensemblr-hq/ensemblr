@@ -3,9 +3,12 @@
 // The Machine encrypted the copy with AES-256-GCM. Its key is the 43
 // characters after the # in the address, which a browser never sends. This
 // script fetches the ciphertext from `<page path>/document` and `/files/<n>`,
-// decrypts it here and shows it. Nothing in the copy is run: its HTML goes in
-// through a <template>, scripts and event handlers are dropped, and only
-// pictures and plain text open in the browser; everything else downloads.
+// decrypts it here and shows it. Every part is sealed for its copy and its
+// place in it (the associated data names the copy's id, and the page or the
+// file's number), so the server can't swap files or move parts between
+// copies. Nothing in the copy is run: its HTML goes in through a <template>,
+// scripts, event handlers, styles and ids are dropped, and only pictures and
+// plain text open in the browser; everything else downloads.
 (function () {
   'use strict'
 
@@ -16,6 +19,17 @@
   const IN_IMG = [...PICTURES, 'image/svg+xml'] // SVG is safe in <img> only
   const DROPPED = 'script,style,link,meta,base,iframe,frame,object,embed,form,svg,math'
   const BLOB_LIFE = 60000
+  const AAD_LABEL = 'concierge published v1'
+  // The classes the copy's renderer writes, and the only ones a copy keeps:
+  // the page's own styles name others (`state`, `loading`, `notice`...), and a
+  // copy must not borrow the look of the server's messages.
+  const CLASSES = new Set([
+    'agent', 'agent-group', 'agent-steps', 'failure', 'file', 'lines', 'missing',
+    'outputs', 'prose', 'questions', 'quiet', 'tool', 'turn', 'user', 'work',
+  ])
+  const DATA = ['data-file', 'data-download']
+  // The rest of what a copy's HTML carries: what the renderer and the Markdown in a copy write.
+  const KEPT = ['alt', 'title', 'align', 'start', 'open', 'type', 'disabled', 'checked']
 
   const STATES = {
     loading: ['Opening this copy…', 'Your browser is decrypting it. The key never leaves this page.'],
@@ -43,9 +57,21 @@
   // The server serves the page at /p/<id> with no trailing slash, so a
   // relative URL would land beside it, not under it.
   const base = location.pathname.replace(/\/+$/, '')
+  const copyId = base.split('/').pop()
   let key = null
   let files = new Map()
   let noticeTimer = 0
+
+  // `concierge published v1` ‖ the copy's id ‖ `document`, or ‖ `file` ‖ the
+  // file's number as four bytes, big-endian.
+  function aadFor(part, number) {
+    const text = new TextEncoder().encode(AAD_LABEL + copyId + part)
+    if (number === undefined) return text
+    const bytes = new Uint8Array(text.length + 4)
+    bytes.set(text)
+    new DataView(bytes.buffer).setUint32(text.length, number)
+    return bytes
+  }
 
   function show(name) {
     const [heading, text, retry] = STATES[name] || STATES.broken
@@ -96,12 +122,13 @@
     throw new ReaderError('server')
   }
 
-  // 12-byte nonce, then ciphertext and a 16-byte tag, no additional data.
-  async function decrypt(bytes) {
+  // 12-byte nonce, then ciphertext and a 16-byte tag, with `aad` as the
+  // additional data.
+  async function decrypt(bytes, aad) {
     if (bytes.length < NONCE + TAG) throw new ReaderError('badkey')
     try {
       const iv = bytes.subarray(0, NONCE)
-      return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, bytes.subarray(NONCE)))
+      return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: aad }, key, bytes.subarray(NONCE)))
     } catch {
       throw new ReaderError('badkey')
     }
@@ -119,11 +146,25 @@
   }
 
   // Defence in depth. The page's policy already runs nothing from the copy.
+  // A copy keeps no `style` and no `id`, so it can't cover the page or take
+  // the look of a message of the server's, and only the classes its renderer
+  // writes and the two data attributes the reader uses.
   function clean(root) {
     root.querySelectorAll(DROPPED).forEach((node) => node.remove())
     for (const node of root.querySelectorAll('*')) {
       for (const { name } of [...node.attributes]) {
-        if (/^on/i.test(name) || ['src', 'srcset', 'poster', 'ping'].includes(name.toLowerCase())) node.removeAttribute(name)
+        const lower = name.toLowerCase()
+        if (lower === 'class') {
+          const kept = node.className.split(/\s+/).filter((c) => CLASSES.has(c))
+          if (kept.length) node.className = kept.join(' ')
+          else node.removeAttribute(name)
+        } else if (lower.startsWith('data-')) {
+          if (!DATA.includes(lower)) node.removeAttribute(name)
+        } else if (lower === 'href') {
+          // Handled below.
+        } else if (!KEPT.includes(lower)) {
+          node.removeAttribute(name)
+        }
       }
       const href = node.getAttribute('href')
       if (href !== null && !/^(https?:|mailto:)/i.test(href.trim())) node.removeAttribute('href')
@@ -155,7 +196,7 @@
   }
 
   async function fileBytes(file) {
-    return decrypt(await fetchBytes('/files/' + file.number))
+    return decrypt(await fetchBytes('/files/' + file.number), aadFor('file', file.number))
   }
 
   function leaveOut(img) {
@@ -226,7 +267,7 @@
   }
 
   function render(copy) {
-    files = new Map((Array.isArray(copy.files) ? copy.files : []).filter((f) => f && Number.isInteger(f.number)).map((f) => [f.number, f]))
+    files = new Map((Array.isArray(copy.files) ? copy.files : []).filter((f) => f && Number.isInteger(f.number) && f.number >= 0 && f.number < 2 ** 32).map((f) => [f.number, f]))
     document.title = (String(copy.title || '').trim() || 'Untitled Task') + ' · Concierge'
     const template = document.createElement('template')
     template.innerHTML = copy.body
@@ -242,7 +283,7 @@
     show('loading')
     try {
       key = await importKey()
-      render(parse(await decrypt(await fetchBytes('/document'))))
+      render(parse(await decrypt(await fetchBytes('/document'), aadFor('document'))))
     } catch (error) {
       show(error instanceof ReaderError ? error.state : 'broken')
     }

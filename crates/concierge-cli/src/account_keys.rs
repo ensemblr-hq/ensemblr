@@ -46,9 +46,23 @@ async fn read_key(prompt: &str) -> Result<Option<String>, CliError> {
         .filter(|line| !line.is_empty()))
 }
 
+/// What the command says in place of a Recovery key it won't print to
+/// anything but a terminal: a pipe or a file would keep it, or lose it.
+fn waits(email: &str) -> String {
+    format!(
+        "A Recovery key for {email} is waiting to be shown. Run `concierge account` in a \
+         terminal, or open Settings in Concierge, to see it once.\n"
+    )
+}
+
 /// Shows each Recovery key waiting to be shown, once, and tells the daemon
-/// it was.
-pub(crate) async fn show_new(client: &Client, accounts: &[AccountEntry]) -> Result<(), CliError> {
+/// it was. Only on a terminal: anywhere else the key stays waiting, because
+/// output that is piped or redirected can be lost or kept.
+pub(crate) async fn show_new(
+    client: &Client,
+    accounts: &[AccountEntry],
+    print_key: bool,
+) -> Result<(), CliError> {
     for keys in client.account_keys().await? {
         let Some(recovery_key) = &keys.recovery_key else {
             continue;
@@ -57,6 +71,10 @@ pub(crate) async fn show_new(client: &Client, accounts: &[AccountEntry]) -> Resu
             .iter()
             .find(|entry| entry.account == keys.account)
             .map_or("this Account", |entry| entry.email.as_str());
+        if !print_key && !std::io::stdout().is_terminal() {
+            eprint!("{}", waits(email));
+            continue;
+        }
         out(&recovery_key_text(email, recovery_key));
         client.recovery_key_seen(keys.account).await?;
     }
@@ -107,11 +125,16 @@ pub(crate) async fn unlock(
 pub(crate) async fn new_recovery_key(
     client: &Client,
     account: &AccountEntry,
+    print_key: bool,
 ) -> Result<(), CliError> {
     let keys = client.new_recovery_key(account.account).await?;
     if let Some(recovery_key) =
         status_of(&keys, account.account).and_then(|keys| keys.recovery_key.as_deref())
     {
+        if !print_key && !std::io::stdout().is_terminal() {
+            eprint!("{}", waits(&account.email));
+            return Ok(());
+        }
         out(&recovery_key_text(&account.email, recovery_key));
         out("The old Recovery key no longer works on a new Machine.");
         client.recovery_key_seen(account.account).await?;
@@ -125,7 +148,13 @@ fn status_of(keys: &[AccountKeyStatus], account: AccountId) -> Option<&AccountKe
 
 #[cfg(test)]
 mod tests {
-    use super::recovery_key_text;
+    use super::{recovery_key_text, waits};
+
+    #[test]
+    fn a_key_kept_from_a_pipe_says_where_to_see_it_and_not_what_it_is() {
+        let text = waits("ada@example.com");
+        assert!(text.contains("ada@example.com") && text.contains("terminal"));
+    }
 
     #[test]
     fn a_new_recovery_key_is_shown_with_why_it_matters() {

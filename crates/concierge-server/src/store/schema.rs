@@ -272,6 +272,25 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE published_copies DROP COLUMN document;
     ALTER TABLE published_copies ADD COLUMN document BLOB NOT NULL DEFAULT x'';
     ",
+    // A removal binds the Accounts it concerns and no others: a row for each,
+    // so an Account that never shared a Task can't close its id to the
+    // Accounts that did, or tombstone their events by claiming to have
+    // started it.
+    "
+    -- `remover` is 1 on the row of the Account that removed the Task, 0 on
+    -- those of the Accounts it concerned.
+    CREATE TABLE removed_task_accounts (
+        task TEXT NOT NULL,
+        account TEXT NOT NULL,
+        removed INTEGER NOT NULL,
+        remover INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (task, account)
+    ) STRICT;
+    INSERT INTO removed_task_accounts (task, account, removed, remover)
+        SELECT task, account, removed, 1 FROM removed_tasks;
+    DROP TABLE removed_tasks;
+    ALTER TABLE removed_task_accounts RENAME TO removed_tasks;
+    ",
 ];
 
 /// The schema version this build writes.

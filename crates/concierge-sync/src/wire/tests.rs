@@ -152,6 +152,7 @@ fn each_new_kind_has_its_status() {
     assert_eq!(ErrorKind::EventGap.status(), 409);
     assert_eq!(ErrorKind::EventConflict.status(), 409);
     assert_eq!(ErrorKind::TooLarge.status(), 413);
+    assert_eq!(ErrorKind::EnvelopeTooLarge.status(), 413);
     assert_eq!(ErrorKind::AccountFull.status(), 507);
 }
 

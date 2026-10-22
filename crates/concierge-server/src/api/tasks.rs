@@ -8,6 +8,7 @@ use concierge_sync::wire::{ErrorKind, MAX_REMOVED_SCOPES, Push, ScopeRemovals};
 
 use super::extract::{Authenticated, JsonBody};
 use super::{ApiError, AppState};
+use crate::rate::Rule;
 use crate::store::{Removal, ScopesRemoval};
 
 pub(super) async fn remove_task(
@@ -56,6 +57,14 @@ pub(super) async fn remove_scopes(
     }
     let account = signed_in.owner.account.id;
     let now = state.now();
+    // Each request holds the database for as long as its scopes take, so a
+    // Machine gets a few an hour: a move is rare, and the daemon asks again.
+    let machine = signed_in.owner.machine.to_string();
+    state
+        .0
+        .limits
+        .admit(&[(Rule::RemovalsPerMachine, machine.as_str())], now)
+        .map_err(ApiError::rate_limited)?;
     let files = state.0.blobs.clone();
     let removal = state
         .store(move |store| {

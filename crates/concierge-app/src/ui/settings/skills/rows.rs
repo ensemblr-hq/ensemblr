@@ -60,7 +60,10 @@ pub(super) fn concierge_row(
             .on_click(move |_, window, cx| {
                 open_move(
                     move_app.clone(),
-                    AccountThing::Skill { id: moved.clone() },
+                    AccountThing::Skill {
+                        id: moved.clone(),
+                        from,
+                    },
                     MovedKind::Skill,
                     &moved,
                     from,

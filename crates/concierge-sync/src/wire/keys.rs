@@ -19,7 +19,7 @@ pub const ACCOUNT_KEY_PATH: &str = "/v1/account/key";
 pub const REMOVALS_PATH: &str = "/v1/removals";
 
 /// The most scopes one [`ScopeRemovals`] names.
-pub const MAX_REMOVED_SCOPES: usize = 10_000;
+pub const MAX_REMOVED_SCOPES: usize = 1000;
 
 /// What the Machine that makes an Account sends the server to keep for it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

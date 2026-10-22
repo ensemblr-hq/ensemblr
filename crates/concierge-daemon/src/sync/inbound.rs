@@ -60,16 +60,20 @@ pub(super) fn open_page(
             return Ok(Err(unreadable));
         }
     }
+    let (waited_own, waited_shared) = waited(reader, account)?;
+    let senders = with_pinned(reader, account, senders, &waited_shared)?;
     let mut keyring = Keyring::new(reader, account, keys).trusting(senders);
-    let sealers = own
+    // Only another Account seals this one keys, so only its events carry
+    // them; those waiting count too, since an invitation that came before
+    // its Task's start waits for it (ADR 0098).
+    let sealers = waited_shared
         .iter()
-        .map(|wire| (wire, account))
-        .chain(shared.iter().map(|shared| (&shared.event, shared.account)));
+        .chain(&shared)
+        .map(|shared| (&shared.event, shared.account));
     let mut opened = Opened {
         keys: keyring.open_sealed(sealers)?,
         ..Opened::default()
     };
-    let (waited_own, waited_shared) = waited(reader, account)?;
     let waited_ids: HashSet<(MachineId, u64)> = waited_own
         .iter()
         .chain(waited_shared.iter().map(|shared| &shared.event))
@@ -159,6 +163,37 @@ fn open_shared(
         }
     }
     Ok(())
+}
+
+/// `senders`, with the key this Machine pinned for each other Account
+/// whose waiting event seals `account` a Task key and that `senders` lacks:
+/// the page that brought the event pinned it ([`fingerprints`]).
+///
+/// [`fingerprints`]: super::fingerprints
+fn with_pinned(
+    reader: &Reader,
+    account: AccountId,
+    mut senders: HashMap<AccountId, PublicKey>,
+    waited: &[WireShared],
+) -> Result<HashMap<AccountId, PublicKey>, StoreError> {
+    for shared in waited {
+        let seals_this = shared
+            .event
+            .sealed
+            .iter()
+            .any(|sealed| sealed.account == account);
+        if !seals_this || senders.contains_key(&shared.account) {
+            continue;
+        }
+        let name = super::account_key(super::fingerprints::PINNED_KEY, shared.account);
+        if let Some(public) = reader
+            .meta(&name)?
+            .and_then(|text| PublicKey::from_base64(&text).ok())
+        {
+            senders.insert(shared.account, public);
+        }
+    }
+    Ok(senders)
 }
 
 /// The events of `account` waiting for their keys, the Account's own and

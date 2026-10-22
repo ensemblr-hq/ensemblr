@@ -693,6 +693,7 @@ fn a_database_from_before_replication_takes_it_on_and_fills_it_from_the_log() {
              DROP TABLE streams;
              DROP TABLE sources;
              DROP TABLE homes;
+             DROP TABLE home_arrivals;
              DROP TABLE picks;
              DROP TABLE removals;
              DROP TABLE forgetting;

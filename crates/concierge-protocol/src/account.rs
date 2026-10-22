@@ -99,7 +99,7 @@ pub struct AccountMachine {
 }
 
 /// The keys of one Account this Machine is signed in to (ADR 0098).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountKeyStatus {
     /// The Account.
     #[serde(with = "wire::id")]
@@ -121,6 +121,23 @@ pub struct AccountKeyStatus {
     pub recovery_key: Option<String>,
 }
 
+/// What a log or an error shows in place of a Recovery key.
+const REDACTED: &str = "<redacted>";
+
+impl std::fmt::Debug for AccountKeyStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AccountKeyStatus")
+            .field("account", &self.account)
+            .field("fingerprint", &self.fingerprint)
+            .field("locked", &self.locked)
+            .field(
+                "recovery_key",
+                &self.recovery_key.as_ref().map(|_| REDACTED),
+            )
+            .finish()
+    }
+}
+
 /// One Account in a shared Task, by the fingerprint of its key (ADR 0098).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CollaboratorKey {
@@ -140,7 +157,7 @@ pub struct CollaboratorKey {
 
 /// A request about the keys of this Machine's Accounts (ADR 0098), sent as
 /// [`Request::AccountKey`](crate::Request::AccountKey).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum AccountKeyRequest {
     /// [`Request::SignInAccount`](crate::Request::SignInAccount) with the
@@ -200,6 +217,32 @@ pub enum AccountKeyRequest {
     },
 }
 
+impl std::fmt::Debug for AccountKeyRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::SignInAccountWithKey { code, .. } => f
+                .debug_struct("SignInAccountWithKey")
+                .field("code", code)
+                .field("recovery_key", &REDACTED)
+                .finish(),
+            Self::UnlockAccount { account, .. } => f
+                .debug_struct("UnlockAccount")
+                .field("account", account)
+                .field("recovery_key", &REDACTED)
+                .finish(),
+            Self::AccountKeys => f.write_str("AccountKeys"),
+            Self::RecoveryKeySeen { account } => f
+                .debug_struct("RecoveryKeySeen")
+                .field("account", account)
+                .finish(),
+            Self::NewRecoveryKey { account } => f
+                .debug_struct("NewRecoveryKey")
+                .field("account", account)
+                .finish(),
+        }
+    }
+}
+
 /// The shared Task of
 /// [`Request::CollaboratorKeys`](crate::Request::CollaboratorKeys).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,4 +250,52 @@ pub struct SharedTask {
     /// The Task.
     #[serde(with = "wire::id")]
     pub task: TaskId,
+}
+
+#[cfg(test)]
+mod redaction_tests {
+    use super::{AccountKeyRequest, AccountKeyStatus};
+
+    const KEY: &str = "ABCD-EFGH-JKLM-NPQR";
+
+    #[test]
+    fn a_recovery_key_never_shows_in_debug_output() {
+        let account = "0190f0e2-6c1e-7b1a-9f00-000000000001".parse().unwrap();
+        let shown = [
+            format!(
+                "{:?}",
+                AccountKeyRequest::SignInAccountWithKey {
+                    code: "123456".to_owned(),
+                    recovery_key: KEY.to_owned(),
+                }
+            ),
+            format!(
+                "{:?}",
+                AccountKeyRequest::UnlockAccount {
+                    account,
+                    recovery_key: KEY.to_owned(),
+                }
+            ),
+            format!(
+                "{:?}",
+                AccountKeyStatus {
+                    account,
+                    fingerprint: "3f9a".to_owned(),
+                    locked: false,
+                    recovery_key: Some(KEY.to_owned()),
+                }
+            ),
+            format!(
+                "{:#?}",
+                crate::Request::AccountKey(AccountKeyRequest::UnlockAccount {
+                    account,
+                    recovery_key: KEY.to_owned(),
+                })
+            ),
+        ];
+        for text in shown {
+            assert!(!text.contains(KEY), "{text}");
+            assert!(text.contains("redacted"), "{text}");
+        }
+    }
 }

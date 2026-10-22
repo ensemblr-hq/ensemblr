@@ -51,15 +51,22 @@ pub(crate) fn siv_open(
         .map_err(|_| CryptoError::Unreadable)
 }
 
-/// AES-256-GCM, with no associated data, for the Published copies a browser's
-/// `WebCrypto` opens.
+/// AES-256-GCM, for the Published copies a browser's `WebCrypto` opens. `aad`
+/// is its `additionalData`.
 pub(crate) fn gcm_seal(
     key: &[u8; 32],
     nonce: [u8; NONCE_LEN],
+    aad: &[u8],
     plaintext: &[u8],
 ) -> Result<Vec<u8>, CryptoError> {
     Aes256Gcm::new(&GenericArray::from(*key))
-        .encrypt(&GenericArray::from(nonce), plaintext)
+        .encrypt(
+            &GenericArray::from(nonce),
+            Payload {
+                msg: plaintext,
+                aad,
+            },
+        )
         .map_err(|_| CryptoError::Malformed {
             what: "plaintext (too long to seal)",
         })
@@ -68,10 +75,17 @@ pub(crate) fn gcm_seal(
 pub(crate) fn gcm_open(
     key: &[u8; 32],
     nonce: [u8; NONCE_LEN],
+    aad: &[u8],
     ciphertext: &[u8],
 ) -> Result<Vec<u8>, CryptoError> {
     Aes256Gcm::new(&GenericArray::from(*key))
-        .decrypt(&GenericArray::from(nonce), ciphertext)
+        .decrypt(
+            &GenericArray::from(nonce),
+            Payload {
+                msg: ciphertext,
+                aad,
+            },
+        )
         .map_err(|_| CryptoError::Unreadable)
 }
 

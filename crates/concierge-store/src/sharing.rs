@@ -310,11 +310,14 @@ pub(crate) fn remove(
     transaction: &Transaction<'_>,
     task: Uuid,
     account: Uuid,
-) -> Result<(), StoreError> {
-    transaction
-        .prepare_cached("UPDATE collaborators SET removed = 1 WHERE task = ?1 AND account = ?2")?
+) -> Result<bool, StoreError> {
+    let changed = transaction
+        .prepare_cached(
+            "UPDATE collaborators SET removed = 1
+             WHERE task = ?1 AND account = ?2 AND removed = 0",
+        )?
         .execute(params![key(task), key(account)])?;
-    Ok(())
+    Ok(changed > 0)
 }
 
 /// Who shares `task`, as the projections hold it.

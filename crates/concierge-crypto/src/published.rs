@@ -15,38 +15,115 @@ secret_key! {
     PublishedKey
 }
 
+/// What the associated data of every part of a copy starts with. A later
+/// layout gets another label.
+const AAD_LABEL: &[u8] = b"concierge published v1";
+
+/// Which part of a copy a ciphertext is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Document,
+    File(u32),
+}
+
+impl Part {
+    /// `label ‖ copy id ‖ "document"`, or `label ‖ copy id ‖ "file" ‖ number`
+    /// with the number as 4 bytes big-endian. The id is the 43 characters of
+    /// the copy's address, as text, so the browser has them from its path. A
+    /// part sealed for one copy, or as one file, opens as nothing else: the
+    /// server can't swap files, or move one copy's parts into another.
+    fn aad(self, copy_id: &str) -> Vec<u8> {
+        let mut aad = [AAD_LABEL, copy_id.as_bytes()].concat();
+        match self {
+            Self::Document => aad.extend_from_slice(b"document"),
+            Self::File(number) => {
+                aad.extend_from_slice(b"file");
+                aad.extend_from_slice(&number.to_be_bytes());
+            }
+        }
+        aad
+    }
+}
+
 impl PublishedKey {
-    /// Seals a copy as `nonce ‖ ciphertext ‖ tag`: a random 12-byte nonce,
-    /// then AES-256-GCM with no associated data. That is the layout
-    /// `WebCrypto`'s `AES-GCM` takes with `iv` = the first 12 bytes.
+    /// Seals the page of the copy `copy_id` as `nonce ‖ ciphertext ‖ tag`: a
+    /// random 12-byte nonce, then AES-256-GCM with the part and copy as its
+    /// associated data. That is the layout `WebCrypto`'s `AES-GCM` takes with
+    /// `iv` = the first 12 bytes.
     ///
     /// # Errors
     ///
     /// [`CryptoError::Randomness`] when the operating system has no random
     /// bytes; [`CryptoError::Malformed`] when `plaintext` is too long.
-    pub fn seal(&self, plaintext: &[u8]) -> Result<Vec<u8>, CryptoError> {
-        self.seal_with_nonce(random()?, plaintext)
+    pub fn seal_document(&self, copy_id: &str, plaintext: &[u8]) -> Result<Vec<u8>, CryptoError> {
+        self.seal_part(Part::Document, copy_id, plaintext)
+    }
+
+    /// Seals file `number` of the copy `copy_id`, as
+    /// [`seal_document`](Self::seal_document) does.
+    ///
+    /// # Errors
+    ///
+    /// As [`seal_document`](Self::seal_document).
+    pub fn seal_file(
+        &self,
+        copy_id: &str,
+        number: u32,
+        plaintext: &[u8],
+    ) -> Result<Vec<u8>, CryptoError> {
+        self.seal_part(Part::File(number), copy_id, plaintext)
+    }
+
+    fn seal_part(
+        &self,
+        part: Part,
+        copy_id: &str,
+        plaintext: &[u8],
+    ) -> Result<Vec<u8>, CryptoError> {
+        self.seal_with_nonce(random()?, &part.aad(copy_id), plaintext)
     }
 
     fn seal_with_nonce(
         &self,
         nonce: [u8; NONCE_LEN],
+        aad: &[u8],
         plaintext: &[u8],
     ) -> Result<Vec<u8>, CryptoError> {
-        let sealed = gcm_seal(self.as_bytes(), nonce, plaintext)?;
+        let sealed = gcm_seal(self.as_bytes(), nonce, aad, plaintext)?;
         Ok([nonce.as_slice(), &sealed].concat())
     }
 
-    /// Opens what [`seal`](Self::seal) wrote.
+    /// Opens the page of the copy `copy_id`, as sealed by
+    /// [`seal_document`](Self::seal_document).
     ///
     /// # Errors
     ///
     /// [`CryptoError::Malformed`] when `sealed` is too short to hold a nonce
-    /// and a tag; [`CryptoError::Unreadable`] when the key is another or the
-    /// bytes changed.
-    pub fn open(&self, sealed: &[u8]) -> Result<Vec<u8>, CryptoError> {
+    /// and a tag; [`CryptoError::Unreadable`] when the key or the copy is
+    /// another, it is a file, or the bytes changed.
+    pub fn open_document(&self, copy_id: &str, sealed: &[u8]) -> Result<Vec<u8>, CryptoError> {
+        self.open_part(Part::Document, copy_id, sealed)
+    }
+
+    /// Opens file `number` of the copy `copy_id`, as sealed by
+    /// [`seal_file`](Self::seal_file).
+    ///
+    /// # Errors
+    ///
+    /// As [`open_document`](Self::open_document); a file of another number
+    /// is `Unreadable`.
+    pub fn open_file(
+        &self,
+        copy_id: &str,
+        number: u32,
+        sealed: &[u8],
+    ) -> Result<Vec<u8>, CryptoError> {
+        self.open_part(Part::File(number), copy_id, sealed)
+    }
+
+    fn open_part(&self, part: Part, copy_id: &str, sealed: &[u8]) -> Result<Vec<u8>, CryptoError> {
         let (nonce, ciphertext) = split_nonce(sealed, "Published copy")?;
-        gcm_open(self.as_bytes(), nonce, ciphertext)
+        gcm_open(self.as_bytes(), nonce, &part.aad(copy_id), ciphertext)
     }
 
     /// The key for a link's fragment: URL-safe base64 with no padding, 43
@@ -83,45 +160,68 @@ mod tests {
     use super::*;
     use crate::test_util::hex;
 
+    const ID: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+
     fn key() -> PublishedKey {
         PublishedKey::from_bytes([0x33; 32])
     }
 
     #[test]
-    fn seal_then_open_gives_the_plaintext_back() {
-        let sealed = key().seal(b"# A page").unwrap();
-        assert_eq!(key().open(&sealed).unwrap(), b"# A page");
+    fn document_and_files_round_trip() {
+        let document = key().seal_document(ID, b"# A page").unwrap();
+        assert_eq!(key().open_document(ID, &document).unwrap(), b"# A page");
+        let file = key().seal_file(ID, 4, b"bytes").unwrap();
+        assert_eq!(key().open_file(ID, 4, &file).unwrap(), b"bytes");
     }
 
     #[test]
     fn layout_is_nonce_then_ciphertext_then_tag() {
-        let sealed = key().seal(b"12345").unwrap();
+        let sealed = key().seal_document(ID, b"12345").unwrap();
         assert_eq!(sealed.len(), 12 + 5 + 16);
     }
 
     #[test]
     fn every_seal_uses_a_new_nonce() {
-        assert_ne!(key().seal(b"same").unwrap(), key().seal(b"same").unwrap());
+        let first = key().seal_document(ID, b"same").unwrap();
+        assert_ne!(first, key().seal_document(ID, b"same").unwrap());
+    }
+
+    #[test]
+    fn a_part_opens_only_as_what_it_was_sealed_as() {
+        let file = key().seal_file(ID, 1, b"bytes").unwrap();
+        let unreadable = Err(CryptoError::Unreadable);
+        // Another file of the same copy, the page, another copy: all swaps
+        // the server could make.
+        assert_eq!(key().open_file(ID, 2, &file), unreadable);
+        assert_eq!(key().open_document(ID, &file), unreadable);
+        let other = "BAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+        assert_eq!(key().open_file(other, 1, &file), unreadable);
+        let document = key().seal_document(ID, b"page").unwrap();
+        assert_eq!(key().open_file(ID, 0, &document), unreadable);
+        assert_eq!(key().open_document(other, &document), unreadable);
     }
 
     #[test]
     fn another_key_a_changed_byte_or_a_short_input_fails() {
-        let sealed = key().seal(b"# A page").unwrap();
+        let sealed = key().seal_document(ID, b"# A page").unwrap();
         assert_eq!(
-            PublishedKey::from_bytes([0x34; 32]).open(&sealed),
+            PublishedKey::from_bytes([0x34; 32]).open_document(ID, &sealed),
             Err(CryptoError::Unreadable)
         );
         for index in 0..sealed.len() {
             let mut changed = sealed.clone();
             changed[index] ^= 1;
-            assert_eq!(key().open(&changed), Err(CryptoError::Unreadable));
+            assert_eq!(
+                key().open_document(ID, &changed),
+                Err(CryptoError::Unreadable)
+            );
         }
         assert!(matches!(
-            key().open(&sealed[..27]),
+            key().open_document(ID, &sealed[..27]),
             Err(CryptoError::Malformed { .. })
         ));
         assert!(matches!(
-            key().open(&[]),
+            key().open_document(ID, &[]),
             Err(CryptoError::Malformed { .. })
         ));
     }
@@ -142,12 +242,16 @@ mod tests {
         assert!(PublishedKey::from_base64url("+/+/").is_err());
     }
 
-    // The vector the Sync server's JavaScript is tested against: key
-    // `[0x33; 32]`, nonce `00 01 … 0b`, sealed by Python's `cryptography`
-    // AESGCM. `WebCrypto` opens it with `{ name: "AES-GCM", iv: nonce }`.
-    const VECTOR_NONCE: [u8; NONCE_LEN] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
-    const VECTOR_PLAINTEXT: &[u8] = b"# Hello from a Published copy\n";
-    const VECTOR_CIPHERTEXT: &str = "3b87465f870c61db7d7c9109640a92cca229a62df647ba47126e923881a4276cd658911b2b9043e66c3d27b7b470";
+    // The vectors the Sync server's JavaScript is tested against: key
+    // `[0x33; 32]`, the copy id above, sealed by Python's `cryptography`
+    // AESGCM with the associated data `concierge published v1` ‖ id ‖
+    // `document`, or ‖ `file` ‖ 3 as four bytes. `WebCrypto` opens them with
+    // `{ name: "AES-GCM", iv: nonce, additionalData }`.
+    const DOCUMENT_NONCE: [u8; NONCE_LEN] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    const DOCUMENT_PLAINTEXT: &[u8] = b"# Hello from a Published copy\n";
+    const DOCUMENT_CIPHERTEXT: &str = "3b87465f870c61db7d7c9109640a92cca229a62df647ba47126e923881a45661070417844a9f6a42794cbb293362";
+    const FILE_NONCE: [u8; NONCE_LEN] = [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23];
+    const FILE_CIPHERTEXT: &str = "f85a55431182ad84c77bb3c645a6aaa8fc85e04e0dd72ff17140";
 
     fn unhex(text: &str) -> Vec<u8> {
         (0..text.len() / 2)
@@ -156,12 +260,29 @@ mod tests {
     }
 
     #[test]
-    fn known_answer_opens_and_reseals_identically() {
-        let sealed = unhex(&format!("{}{}", hex(&VECTOR_NONCE), VECTOR_CIPHERTEXT));
-        assert_eq!(key().open(&sealed).unwrap(), VECTOR_PLAINTEXT);
+    fn known_answer_for_the_page_opens_and_reseals_identically() {
+        let sealed = unhex(&format!("{}{}", hex(&DOCUMENT_NONCE), DOCUMENT_CIPHERTEXT));
+        assert_eq!(
+            key().open_document(ID, &sealed).unwrap(),
+            DOCUMENT_PLAINTEXT
+        );
+        let aad = Part::Document.aad(ID);
         assert_eq!(
             key()
-                .seal_with_nonce(VECTOR_NONCE, VECTOR_PLAINTEXT)
+                .seal_with_nonce(DOCUMENT_NONCE, &aad, DOCUMENT_PLAINTEXT)
+                .unwrap(),
+            sealed
+        );
+    }
+
+    #[test]
+    fn known_answer_for_a_file_opens_and_reseals_identically() {
+        let sealed = unhex(&format!("{}{}", hex(&FILE_NONCE), FILE_CIPHERTEXT));
+        assert_eq!(key().open_file(ID, 3, &sealed).unwrap(), b"file bytes");
+        let aad = Part::File(3).aad(ID);
+        assert_eq!(
+            key()
+                .seal_with_nonce(FILE_NONCE, &aad, b"file bytes")
                 .unwrap(),
             sealed
         );

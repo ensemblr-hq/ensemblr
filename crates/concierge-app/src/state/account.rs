@@ -381,12 +381,16 @@ impl AccountModel {
     }
 
     /// Signs this Machine out of `account`.
-    pub(crate) fn sign_out_this_machine(&mut self, account: AccountId, cx: &mut Context<'_, Self>) {
+    pub(crate) fn sign_out_this_machine(
+        &mut self,
+        account: AccountId,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
         self.begin(
             Action::SignOutThisMachine(account),
             move |client| async move { client.sign_out_account(account).await },
             cx,
-        );
+        )
     }
 
     /// Says `message` went wrong with `action` without asking the daemon.
@@ -402,7 +406,7 @@ impl AccountModel {
 
     /// Sends the request `send` makes, which the daemon answers with the
     /// Accounts, and reads their keys after it.
-    fn begin<F, Fut>(&mut self, action: Action, send: F, cx: &mut Context<'_, Self>)
+    fn begin<F, Fut>(&mut self, action: Action, send: F, cx: &mut Context<'_, Self>) -> bool
     where
         F: FnOnce(Client) -> Fut,
         Fut: Future<Output = Result<AccountsStatus, ClientError>> + Send + 'static,
@@ -418,12 +422,12 @@ impl AccountModel {
                 }
             },
             cx,
-        );
+        )
     }
 
     /// Sends the request `send` makes, which the daemon answers with the
     /// keys.
-    fn begin_keys<F, Fut>(&mut self, action: Action, send: F, cx: &mut Context<'_, Self>)
+    fn begin_keys<F, Fut>(&mut self, action: Action, send: F, cx: &mut Context<'_, Self>) -> bool
     where
         F: FnOnce(Client) -> Fut,
         Fut: Future<Output = Result<Vec<AccountKeyStatus>, ClientError>> + Send + 'static,
@@ -435,21 +439,23 @@ impl AccountModel {
                 async move { request.await.map(Answer::Keys) }
             },
             cx,
-        );
+        )
     }
 
     /// Sends the request `send` makes, unless one is on its way already.
-    fn request<F, Fut>(&mut self, action: Action, send: F, cx: &mut Context<'_, Self>)
+    /// Whether it was sent.
+    fn request<F, Fut>(&mut self, action: Action, send: F, cx: &mut Context<'_, Self>) -> bool
     where
         F: FnOnce(Client) -> Fut,
         Fut: Future<Output = Reply> + Send + 'static,
     {
         if self.busy.is_some() {
-            return;
+            return false;
         }
         let app = self.app.read(cx);
         let Some(client) = app.client().cloned() else {
-            return self.refuse(action, NOT_CONNECTED.to_owned(), cx);
+            self.refuse(action, NOT_CONNECTED.to_owned(), cx);
+            return false;
         };
         let reply = app.io().run(send(client));
         self.busy = Some(action);
@@ -467,6 +473,7 @@ impl AccountModel {
             let _gone = this.update(cx, |this, cx| this.finished(action, reply, cx));
         }));
         cx.notify();
+        true
     }
 
     /// Takes in the daemon's answer to the request on its way.

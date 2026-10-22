@@ -88,8 +88,9 @@ impl<'a> Keyring<'a> {
 
     /// The key `name` names for an event of `task`, or `None` for a name
     /// this version doesn't know. A Task key this Account was given wins
-    /// over the one derived from its own key, which only a Task it started
-    /// uses.
+    /// over the one derived from its own key, except in a Task this Account
+    /// started: there the derived key is the only one, whatever another
+    /// Account sealed to it.
     fn key(&self, name: &str, task: Option<TaskId>) -> Result<Option<EventKey>, StoreError> {
         let account = self.keys.key();
         if name == ACCOUNT_KEY {
@@ -108,35 +109,100 @@ impl<'a> Keyring<'a> {
         ) else {
             return Ok(None);
         };
-        if let Some(key) = self.opened.get(&(task, epoch)) {
-            return Ok(Some(key.clone()));
+        let derived = || task_key(account, task.uuid(), epoch);
+        let held = match self.opened.get(&(task, epoch)) {
+            Some(key) => Some(key.clone()),
+            None => self
+                .reader
+                .task_keys(self.account, task)?
+                .into_iter()
+                .find(|held| held.epoch == epoch)
+                .and_then(|held| {
+                    EventKey::from_base64(&held.key)
+                        .inspect_err(|error| tracing::warn!(%task, epoch, %error, "a Task key the store keeps doesn't read"))
+                        .ok()
+                }),
+        };
+        let Some(held) = held else {
+            return Ok(Some(derived()));
+        };
+        if self.started_here(task)? {
+            tracing::warn!(%task, epoch, "ignored a Task key another Account sealed for a Task this Account started");
+            return Ok(Some(derived()));
         }
-        let held = self
-            .reader
-            .task_keys(self.account, task)?
-            .into_iter()
-            .find(|held| held.epoch == epoch)
-            .and_then(|held| EventKey::from_base64(&held.key).ok());
-        Ok(Some(
-            held.unwrap_or_else(|| task_key(account, task.uuid(), epoch)),
-        ))
+        Ok(Some(held))
+    }
+
+    /// Whether this Account started `task`: the log holds its start, and
+    /// no other Account is its owner.
+    fn started_here(&self, task: TaskId) -> Result<bool, StoreError> {
+        Ok(self.reader.sharing(task)?.owner.is_none() && self.reader.task(task)?.is_some())
+    }
+
+    /// The Account that started `task`, as the store knows it, or else as
+    /// an envelope in `started` says: the one whose Machine wrote the
+    /// event that starts it.
+    fn starter(
+        &self,
+        task: TaskId,
+        started: &HashMap<TaskId, AccountId>,
+    ) -> Result<Option<AccountId>, StoreError> {
+        if let Some(owner) = self.reader.sharing(task)?.owner {
+            return Ok(Some(owner.account));
+        }
+        if self.reader.task(task)?.is_some() {
+            return Ok(Some(self.account));
+        }
+        Ok(started.get(&task).copied())
     }
 
     /// The Task keys `envelopes` carry sealed to this Account, each with
-    /// the Account whose Machine wrote it, opened. A key counts only if it
-    /// opens as sealed by that Account's key, and the event that carries it
-    /// opens with it, or with a key this Account already has: the envelope
-    /// is authenticated, so a server can't hand a key on with another event.
-    /// They are used from now on, and returned for the store to keep.
+    /// the Account whose Machine wrote it, opened. A key counts only if an
+    /// invitation or a removal carries it, that Account started the Task,
+    /// it opens as sealed by that Account's key, and the event that carries
+    /// it opens with it, or with a key this Account already has: the
+    /// envelope is authenticated, so a server can't hand a key on with
+    /// another event, and a Collaborator can't hand out a key of its own.
+    /// The starter is the one the store knows, or else the Account whose
+    /// event among `envelopes` starts the Task. A Task this Account started
+    /// takes no key at all. They are used from now on, and returned for the
+    /// store to keep.
     pub(super) fn open_sealed<'w>(
         &mut self,
         envelopes: impl IntoIterator<Item = (&'w WireEvent, AccountId)>,
     ) -> Result<Vec<TaskKey>, StoreError> {
+        let envelopes: Vec<(&WireEvent, AccountId)> = envelopes.into_iter().collect();
+        let mut beginnings: HashMap<TaskId, AccountId> = HashMap::new();
+        for (envelope, sender) in &envelopes {
+            if let Some(task) = envelope
+                .task
+                .filter(|_| envelope.starts_task && !envelope.tombstone)
+            {
+                beginnings.entry(task).or_insert(*sender);
+            }
+        }
         let mut kept = Vec::new();
         for (envelope, sender) in envelopes {
             let Some(task) = envelope.task.filter(|_| !envelope.tombstone) else {
                 continue;
             };
+            let mine = envelope
+                .sealed
+                .iter()
+                .any(|sealed| sealed.account == self.account);
+            if !mine {
+                continue;
+            }
+            let carries = envelope.invites.is_some() || envelope.removes.is_some();
+            let starter = self.starter(task, &beginnings)?;
+            if starter.is_none() {
+                tracing::debug!(%task, "Task keys wait for the event that starts their Task");
+                continue;
+            }
+            if !carries || sender == self.account || starter != Some(sender) {
+                tracing::warn!(%task, %sender, "left out Task keys that aren't the starter's invitation or removal");
+                continue;
+            }
             let candidates = self.unseal(envelope, task, sender);
             if candidates.is_empty() {
                 continue;

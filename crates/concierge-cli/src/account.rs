@@ -40,6 +40,11 @@ pub(crate) enum AccountCommand {
         /// in locked, and `concierge account unlock` takes it later.
         #[arg(long, value_name = "KEY")]
         recovery_key: Option<String>,
+        /// Print the new Account's Recovery key even when the output isn't a
+        /// terminal. Without it, a pipe or a file never gets the key, and
+        /// the key waits to be shown on a terminal or in Settings.
+        #[arg(long)]
+        print_key: bool,
     },
     /// Unlock an Account this Machine signed in to without its Recovery
     /// key, so it starts syncing.
@@ -60,6 +65,9 @@ pub(crate) enum AccountCommand {
         /// start of either.
         #[arg(value_name = "ACCOUNT")]
         account: String,
+        /// Print the key even when the output isn't a terminal.
+        #[arg(long)]
+        print_key: bool,
     },
     /// Forget the sign-in code that is on its way.
     Cancel,
@@ -80,8 +88,12 @@ pub(crate) enum AccountCommand {
         /// Account's Machines or its operator signs it out.
         #[arg(long)]
         force: bool,
-        /// The Account: its email address or its Sync server's host, or the
-        /// start of either.
+        /// Don't ask before signing out, as a script must.
+        #[arg(long)]
+        yes: bool,
+        /// The Account: its email address or its Sync server's host, in
+        /// full. A start of either isn't enough, because this can't be
+        /// undone.
         #[arg(value_name = "ACCOUNT")]
         account: String,
     },
@@ -104,7 +116,14 @@ pub(crate) async fn account(
     command: Option<AccountCommand>,
 ) -> Result<(), CliError> {
     let status = match command {
-        None => client.accounts().await?,
+        None => {
+            let status = client.accounts().await?;
+            // A key waiting from a sign-in elsewhere shows here, on a terminal.
+            if std::io::stdout().is_terminal() {
+                account_keys::show_new(client, &status.accounts, false).await?;
+            }
+            status
+        }
         Some(AccountCommand::Default { account }) => {
             return crate::placement::default_account(client, account).await;
         }
@@ -125,30 +144,58 @@ async fn change(client: &Client, command: AccountCommand) -> Result<AccountsStat
             server,
             email,
             recovery_key,
+            print_key,
         } => {
             let status = sign_in(client, server, email, recovery_key).await?;
-            account_keys::show_new(client, &status.accounts).await?;
+            account_keys::show_new(client, &status.accounts, print_key).await?;
             status
         }
         AccountCommand::Cancel => client.cancel_account_sign_in().await?,
-        AccountCommand::SignOut { force, account } => {
-            let current = client.accounts().await?;
-            let account = find_account(&current, &account)?.account;
-            if force {
-                client.forget_account(account).await?
-            } else {
-                client.sign_out_account(account).await?
-            }
-        }
+        AccountCommand::SignOut {
+            force,
+            yes,
+            account,
+        } => sign_out(client, &account, force, yes).await?,
         AccountCommand::SignOutMachine { account, machine } => {
-            let current = client.accounts().await?;
-            let entry = find_account(&current, &account)?;
-            let machine = find_machine(&entry.machines, &machine)?;
-            client.sign_out_machine(entry.account, machine).await?
+            sign_out_machine(client, &account, &machine).await?
         }
         // `account` handles the others itself.
         _ => client.accounts().await?,
     })
+}
+
+/// Signs this Machine out of the Account `account` names exactly, once the
+/// user has seen what leaves the Machine and said yes.
+async fn sign_out(
+    client: &Client,
+    account: &str,
+    force: bool,
+    yes: bool,
+) -> Result<AccountsStatus, CliError> {
+    let current = client.accounts().await?;
+    let entry = crate::sign_out::find_exact(&current, account)?;
+    if !crate::sign_out::ask(client, entry, yes).await? {
+        eprintln!("Not signed out.");
+        return Ok(current);
+    }
+    let account = entry.account;
+    Ok(if force {
+        client.forget_account(account).await?
+    } else {
+        client.sign_out_account(account).await?
+    })
+}
+
+/// Signs another Machine out of an Account.
+async fn sign_out_machine(
+    client: &Client,
+    account: &str,
+    machine: &str,
+) -> Result<AccountsStatus, CliError> {
+    let current = client.accounts().await?;
+    let entry = find_account(&current, account)?;
+    let machine = find_machine(&entry.machines, machine)?;
+    Ok(client.sign_out_machine(entry.account, machine).await?)
 }
 
 /// Unlocks an Account, or makes it a new Recovery key (ADR 0098).
@@ -159,8 +206,9 @@ async fn keys(client: &Client, command: AccountCommand) -> Result<(), CliError> 
             account,
             recovery_key,
         } => account_keys::unlock(client, find_account(&current, &account)?, recovery_key).await,
-        AccountCommand::RecoveryKey { account } => {
-            account_keys::new_recovery_key(client, find_account(&current, &account)?).await
+        AccountCommand::RecoveryKey { account, print_key } => {
+            account_keys::new_recovery_key(client, find_account(&current, &account)?, print_key)
+                .await
         }
         // `account` sends only these here.
         _ => Ok(()),
@@ -212,7 +260,7 @@ pub(crate) fn find_account<'a>(
 }
 
 /// The host (and port) of a Sync server's address.
-fn server_host(server: &str) -> &str {
+pub(crate) fn server_host(server: &str) -> &str {
     let rest = server.split_once("://").map_or(server, |(_, rest)| rest);
     rest.split('/').next().unwrap_or(rest)
 }
@@ -221,7 +269,7 @@ fn listed(accounts: &[AccountEntry]) -> String {
     listed_refs(&accounts.iter().collect::<Vec<_>>())
 }
 
-fn listed_refs(accounts: &[&AccountEntry]) -> String {
+pub(crate) fn listed_refs(accounts: &[&AccountEntry]) -> String {
     accounts
         .iter()
         .map(|entry| format!("  {}  {}", entry.email, server_host(&entry.server)))

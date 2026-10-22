@@ -11,6 +11,7 @@ use concierge_sync::wire::{
 
 use super::extract::{Authenticated, JsonBody};
 use super::{ApiError, AppState};
+use crate::rate::Rule;
 use crate::store::SignedOut;
 
 /// `GET /v1/account`: the Account and every Machine signed in to it.
@@ -32,15 +33,26 @@ pub(super) async fn replace_key(
     signed_in: Authenticated,
     JsonBody(replacement): JsonBody<AccountKeyReplacement>,
 ) -> Result<StatusCode, ApiError> {
-    if !is_key_text(&replacement.wrapped_key) {
-        return Err(ApiError::invalid("the wrapped key isn't base64"));
+    let machine = signed_in.owner.machine.to_string();
+    state
+        .0
+        .limits
+        .admit(
+            &[(Rule::KeyChangesPerMachine, machine.as_str())],
+            state.now(),
+        )
+        .map_err(ApiError::rate_limited)?;
+    if !is_wrapped_key(&replacement.wrapped_key) {
+        return Err(ApiError::invalid(
+            "the wrapped key isn't base64 of 60 bytes",
+        ));
     }
     if replacement
         .public_key
         .as_deref()
-        .is_some_and(|public| !is_key_text(public))
+        .is_some_and(|public| !is_public_key(public))
     {
-        return Err(ApiError::invalid("the public key isn't base64"));
+        return Err(ApiError::invalid("the public key isn't base64 of 32 bytes"));
     }
     let account = signed_in.owner.account.id;
     state
@@ -56,14 +68,32 @@ pub(super) async fn replace_key(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Whether `text` is a base64 value the server can keep and hand out as it
-/// is: standard, padded and not empty.
+/// Whether `text` is standard, padded base64 of exactly `len` bytes: a
+/// value the server can keep and hand out as it is.
+fn is_key_of(text: &str, len: usize) -> bool {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD
+        .decode(text)
+        .is_ok_and(|bytes| bytes.len() == len)
+}
+
+/// Whether `text` is standard, padded base64 and not empty.
 pub(super) fn is_key_text(text: &str) -> bool {
     use base64::Engine as _;
     !text.is_empty()
         && base64::engine::general_purpose::STANDARD
             .decode(text)
             .is_ok()
+}
+
+/// A wrapped Account key: a nonce, the key and a tag, 60 bytes.
+pub(super) fn is_wrapped_key(text: &str) -> bool {
+    is_key_of(text, 12 + 32 + 16)
+}
+
+/// An X25519 public key: 32 bytes.
+pub(super) fn is_public_key(text: &str) -> bool {
+    is_key_of(text, 32)
 }
 
 /// `DELETE /v1/machines/{machine}`: signs one of the Account's Machines

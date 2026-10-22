@@ -129,6 +129,11 @@ impl Account {
         lock(&self.wrapped_key).clone()
     }
 
+    /// The Account's public key, as the server handed it out at sign-in.
+    pub(super) fn public_key(&self) -> Option<String> {
+        self.saved.public_key.clone()
+    }
+
     /// Takes the Account key the Recovery key opened.
     pub(super) fn unlock(&self, key: AccountKey) {
         *lock(&self.keys) = Some(Arc::new(AccountKeys::new(key)));

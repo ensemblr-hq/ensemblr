@@ -258,3 +258,50 @@ fn an_own_machines_later_events_wait_behind_one_that_cant_open_yet() {
     assert_eq!(opened.waiting.len(), 2);
     assert!(opened.waiting.iter().all(|event| event.own));
 }
+
+#[test]
+fn an_invitation_that_comes_before_its_tasks_start_waits_and_opens_with_it() {
+    let (_ada_dir, wires) = adas_task();
+    let (_bo_dir, mut bo) = store_of(BO);
+    let bo_keys = keys(2);
+    let (invitation, before) = wires.split_last().unwrap();
+
+    // Without the Task's start, nobody is known to have started it, so its
+    // keys wait.
+    let opened = open_page(
+        &bo.reader().unwrap(),
+        account(BO),
+        &bo_keys,
+        trusting_ada(),
+        Vec::new(),
+        vec![from_ada(invitation)],
+    )
+    .unwrap()
+    .unwrap();
+    assert!(matches!(opened.keys.as_slice(), []));
+    assert_eq!(opened.waiting.len(), 1);
+    bo.update_pending(account(BO), &opened.waiting, &opened.taken)
+        .unwrap();
+    // The page that brought the invitation pinned Ada's key.
+    let pinned = crate::sync::account_key(crate::sync::fingerprints::PINNED_KEY, account(ADA));
+    bo.append_with_meta(
+        [],
+        &[(pinned.as_str(), keys(1).public().to_base64().as_str())],
+    )
+    .unwrap();
+
+    // The start comes next, from a page that seals Bo nothing.
+    let opened = open_page(
+        &bo.reader().unwrap(),
+        account(BO),
+        &bo_keys,
+        HashMap::new(),
+        Vec::new(),
+        before.iter().map(from_ada).collect(),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(opened.keys.len(), 1);
+    assert_eq!(opened.shared.len(), wires.len());
+    assert!(matches!(opened.waiting.as_slice(), []));
+}

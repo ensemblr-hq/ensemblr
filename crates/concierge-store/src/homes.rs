@@ -40,8 +40,16 @@ pub(crate) fn writer_account(
 /// Notes where the thing `event` starts lives, when `event` is its first:
 /// the Account of `machine`, which wrote it. A Skill lives where it was
 /// saved last, as the one changed last is the one that loads (ADR 0090).
+///
+/// A thing another Machine moved arrives twice: its originals through the
+/// first Account, until that server removes them, and its copy through the
+/// second. Both start with the same event, so the thing lives in the
+/// Account whose first event of it reached this log last, at the highest
+/// `position`: the copy's. A later event of the first Account doesn't move
+/// it back, and neither does the order the fold meets them in.
 pub(crate) fn note(
     transaction: &Transaction<'_>,
+    position: i64,
     machine: Uuid,
     event: &StoredEvent,
 ) -> Result<(), StoreError> {
@@ -63,14 +71,30 @@ pub(crate) fn note(
     };
     let account = writer_account(transaction, machine)?;
     let (kind, id) = scope.indexed();
-    let insert = if latest {
-        "INSERT OR REPLACE INTO homes (kind, id, account) VALUES (?1, ?2, ?3)"
-    } else {
-        "INSERT OR IGNORE INTO homes (kind, id, account) VALUES (?1, ?2, ?3)"
-    };
+    if latest {
+        transaction
+            .prepare_cached("INSERT OR REPLACE INTO homes (kind, id, account) VALUES (?1, ?2, ?3)")?
+            .execute(params![kind, key(id), account.map(key)])?;
+        return Ok(());
+    }
+    // Each Account's first arrival of the thing; This Machine only is x''.
     transaction
-        .prepare_cached(insert)?
-        .execute(params![kind, key(id), account.map(key)])?;
+        .prepare_cached(
+            "INSERT INTO home_arrivals (kind, id, account, position)
+             VALUES (?1, ?2, coalesce(?3, x''), ?4)
+             ON CONFLICT (kind, id, account)
+             DO UPDATE SET position = min(position, excluded.position)",
+        )?
+        .execute(params![kind, key(id), account.map(key), position])?;
+    // An Account wins over This Machine only, then the latest arrival.
+    transaction
+        .prepare_cached(
+            "INSERT OR REPLACE INTO homes (kind, id, account)
+             SELECT kind, id, nullif(account, x'') FROM home_arrivals
+             WHERE kind = ?1 AND id = ?2
+             ORDER BY account <> x'' DESC, position DESC LIMIT 1",
+        )?
+        .execute(params![kind, key(id)])?;
     Ok(())
 }
 
@@ -95,6 +119,9 @@ pub(crate) fn clear(transaction: &Transaction<'_>, scope: Scope) -> Result<(), S
     let (kind, id) = scope.indexed();
     transaction
         .prepare_cached("DELETE FROM homes WHERE kind = ?1 AND id = ?2")?
+        .execute(params![kind, key(id)])?;
+    transaction
+        .prepare_cached("DELETE FROM home_arrivals WHERE kind = ?1 AND id = ?2")?
         .execute(params![kind, key(id)])?;
     if let Scope::Task(task) = scope {
         transaction

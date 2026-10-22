@@ -419,3 +419,21 @@ fn the_cli_lists_copies_without_titles_and_unpublishes_one_with_its_files() {
         "No Published copies."
     );
 }
+
+#[test]
+fn a_client_asking_for_pages_without_end_is_slowed_down() {
+    let server = TestServer::start();
+    for _ in 0..300 {
+        assert_eq!(server.web_get("/p/nothing-here", None).status, 404);
+    }
+    let slowed = server.web_get("/p/nothing-here", None);
+    assert_eq!(slowed.status, 429);
+    assert_eq!(slowed.header("retry-after"), Some("60"));
+    assert_eq!(
+        server.web_get("/p/nothing-here/document", None).status,
+        429,
+        "the window is one for the page, its ciphertext and its sign-in"
+    );
+    server.clock.advance(Duration::from_mins(1));
+    assert_eq!(server.web_get("/p/nothing-here", None).status, 404);
+}

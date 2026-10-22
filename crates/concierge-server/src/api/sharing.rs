@@ -40,7 +40,8 @@ pub(super) async fn find_account(
 
 /// `GET /v1/accounts/{id}/key`: the Account with that id and its public
 /// key, which a Machine checks a sealed Task key's sender against
-/// (ADR 0098). It shares the window of [`find_account`].
+/// (ADR 0098). It has its window per IP, so looking keys up can't use up
+/// the codes a network signs in with.
 pub(super) async fn account_key(
     State(state): State<AppState>,
     _signed_in: Authenticated,
@@ -58,7 +59,7 @@ pub(super) async fn account_key(
     state
         .0
         .limits
-        .admit(&[(Rule::CodesPerIp, ip.as_str())], state.now())
+        .admit(&[(Rule::KeyLookupsPerIp, ip.as_str())], state.now())
         .map_err(ApiError::rate_limited)?;
     let found = state.store(move |store| store.account_by_id(id)).await?;
     found.map(Json).ok_or_else(not_found)

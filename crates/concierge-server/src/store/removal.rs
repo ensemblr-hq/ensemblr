@@ -145,7 +145,7 @@ fn is_task(
     Ok(transaction.query_row(
         "SELECT EXISTS (SELECT 1 FROM events WHERE account = ?2 AND task = ?1)
              OR EXISTS (SELECT 1 FROM shared_tasks WHERE task = ?1)
-             OR EXISTS (SELECT 1 FROM removed_tasks WHERE task = ?1)",
+             OR EXISTS (SELECT 1 FROM removed_tasks WHERE task = ?1 AND account = ?2)",
         params![text, account.to_string()],
         |row| row.get(0),
     )?)
@@ -215,25 +215,27 @@ fn record_removal(
 }
 
 /// Whether `account` may remove `task`: the Account that removed it
-/// already, else the one the server knows as the shared Task's starter,
-/// else the one that holds its `Created` event. A Task the server holds no
-/// event of may be removed by anyone, so the removal is recorded before the
-/// events arrive, unless another Account has a Published copy of it.
+/// already, else the one the server knows as the shared Task's starter, else
+/// the one that holds its `Created` event. A Task the server holds no event
+/// of may be removed by anyone, so the removal is recorded before the events
+/// arrive, unless another Account has a Published copy of it. A removal
+/// reaches only `account`'s own events and those of the Accounts sharing the
+/// Task with it ([`concerned`]), so what an Account claims to have started
+/// never lets it touch another Account's.
 fn may_remove(
     transaction: &Transaction<'_>,
     account: AccountId,
     task: TaskId,
 ) -> Result<bool, StoreError> {
     let text = task.to_string();
-    let remover: Option<String> = transaction
-        .query_row(
-            "SELECT account FROM removed_tasks WHERE task = ?1",
-            [&text],
-            |row| row.get(0),
-        )
-        .optional()?;
-    if let Some(remover) = remover {
-        return Ok(remover == account.to_string());
+    let removed: bool = transaction.query_row(
+        "SELECT EXISTS (SELECT 1 FROM removed_tasks
+                        WHERE task = ?1 AND account = ?2 AND remover = 1)",
+        params![text, account.to_string()],
+        |row| row.get(0),
+    )?;
+    if removed {
+        return Ok(true);
     }
     let owner: Option<String> = transaction
         .query_row(
@@ -277,18 +279,40 @@ pub(super) fn remove(
         );
     }
     // A Task's scope is its id, so the events that name it as their scope
-    // go with the ones that name it as their Task.
-    tombstone_events(transaction, "task = ?1 OR scope = ?1", &[&text])?;
-    transaction.execute(
-        "INSERT OR IGNORE INTO removed_tasks (task, account, removed) VALUES (?1, ?2, ?3)",
-        params![text, remover.to_string(), now],
+    // go with the ones that name it as their Task. Only the concerned
+    // Accounts' events do.
+    let members = (2..accounts.len() + 2)
+        .map(|place| format!("?{place}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut values: Vec<&str> = vec![&text];
+    values.extend(accounts.iter().map(String::as_str));
+    tombstone_events(
+        transaction,
+        &format!("(task = ?1 OR scope = ?1) AND account IN ({members})"),
+        &values,
     )?;
     for account in &accounts {
+        transaction.execute(
+            "INSERT OR IGNORE INTO removed_tasks (task, account, removed, remover)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![text, account, now, *account == remover.to_string()],
+        )?;
         record_removal(transaction, account, &text)?;
     }
-    transaction.execute("DELETE FROM shared_tasks WHERE task = ?1", [&text])?;
-    transaction.execute("DELETE FROM share_cursors WHERE task = ?1", [&text])?;
-    transaction.execute("DELETE FROM turns WHERE task = ?1", [&text])?;
+    let shared = transaction.execute(
+        "DELETE FROM shared_tasks WHERE task = ?1 AND owner = ?2",
+        params![text, remover.to_string()],
+    )?;
+    if shared > 0 {
+        transaction.execute("DELETE FROM share_cursors WHERE task = ?1", [&text])?;
+    }
+    for account in &accounts {
+        transaction.execute(
+            "DELETE FROM turns WHERE task = ?1 AND account = ?2",
+            params![text, account],
+        )?;
+    }
     // Only the Accounts the Task concerns lose their copies of it.
     for account in &accounts {
         hashes
@@ -311,23 +335,28 @@ pub(super) fn remove(
     Ok(Removal::Removed { freed, accounts })
 }
 
-/// The Accounts that hear of the Task's removal: the one removing it, every
-/// Account holding events of it, its starter and every Collaborator, those
-/// removed from it too, for their Machines hold its events.
+/// The Accounts a removal of `task` by `remover` concerns, which hear of it
+/// and lose their events and copies of it: the remover, and, when the
+/// remover is the Account the server knows as the Task's starter, every
+/// Collaborator under its sharing rows, those removed from it too, for their
+/// Machines hold its events. An Account that only claims to have started a
+/// Task concerns itself alone.
 fn concerned(
     transaction: &Transaction<'_>,
     remover: AccountId,
     task: &str,
 ) -> Result<BTreeSet<String>, StoreError> {
+    let mut accounts = BTreeSet::from([remover.to_string()]);
     let mut statement = transaction.prepare(
-        "SELECT DISTINCT account FROM events WHERE task = ?1
-         UNION SELECT owner FROM shared_tasks WHERE task = ?1
-         UNION SELECT account FROM collaborators WHERE task = ?1",
+        "SELECT c.account FROM collaborators c JOIN shared_tasks s ON s.task = c.task
+         WHERE c.task = ?1 AND s.owner = ?2",
     )?;
-    let mut accounts = statement
-        .query_map([task], |row| row.get::<_, String>(0))?
-        .collect::<Result<BTreeSet<_>, _>>()?;
-    accounts.insert(remover.to_string());
+    let members = statement
+        .query_map(params![task, remover.to_string()], |row| {
+            row.get::<_, String>(0)
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    accounts.extend(members);
     Ok(accounts)
 }
 

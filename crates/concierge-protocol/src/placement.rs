@@ -55,10 +55,14 @@ pub enum AccountThing {
         #[serde(with = "wire::id")]
         id: AutomationId,
     },
-    /// A Concierge Skill.
+    /// A Concierge Skill. Two Accounts can each have a Skill of one name,
+    /// so it names the Account it lives in as well.
     Skill {
         /// Its name.
         id: String,
+        /// The Account the Skill lives in, or This Machine only.
+        #[serde(with = "wire::account_choice")]
+        from: AccountChoice,
     },
 }
 
@@ -159,9 +163,37 @@ mod tests {
         );
         let skill = AccountThing::Skill {
             id: "taxes".to_owned(),
+            from: AccountChoice::ThisMachineOnly,
         };
         let value = serde_json::to_value(&skill).unwrap();
-        assert_eq!(value, json!({"kind": "skill", "id": "taxes"}));
+        assert_eq!(
+            value,
+            json!({"kind": "skill", "id": "taxes", "from": "this-machine"})
+        );
+        assert_eq!(
+            serde_json::from_value::<AccountThing>(value).unwrap(),
+            skill
+        );
+    }
+
+    #[test]
+    fn two_skills_of_one_name_in_two_accounts_are_two_things() {
+        let named = |account: &str| AccountThing::Skill {
+            id: "taxes".to_owned(),
+            from: AccountChoice::Account(account.parse().unwrap()),
+        };
+        let (home, work) = (
+            named(ACCOUNT),
+            named("0190f0e2-6c1e-7b1a-9f00-000000000008"),
+        );
+        assert_ne!(home, work);
+        for thing in [&home, &work] {
+            let value = serde_json::to_value(thing).unwrap();
+            assert_eq!(
+                &serde_json::from_value::<AccountThing>(value).unwrap(),
+                thing
+            );
+        }
     }
 
     #[test]

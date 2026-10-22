@@ -136,7 +136,10 @@ fn on_its_last_machine_the_accounts_things_move_first_then_it_signs_out(cx: &mut
 
     let moved = fake.requests("move_to_account");
     assert_eq!(moved.len(), 1);
-    assert_eq!(moved[0]["thing"], json!({"kind": "skill", "id": "taxes"}));
+    assert_eq!(
+        moved[0]["thing"],
+        json!({"kind": "skill", "id": "taxes", "from": HOME})
+    );
     assert_eq!(moved[0]["account"], json!(WORK));
     assert_eq!(fake.requests("sign_out_account").len(), 1);
 }
@@ -195,13 +198,14 @@ fn signing_out_without_moving_sends_no_move(cx: &mut TestAppContext) {
 fn a_move_shows_the_daemons_refusal_and_finishes_once_it_moved(cx: &mut TestAppContext) {
     let fake = daemon(Some("taxes"));
     let (app, _accounts, _runtime) = connected(&fake, cx);
-    let skill = |name: &str| AccountThing::Skill {
+    let skill = |name: &str, from: AccountChoice| AccountThing::Skill {
         id: name.to_owned(),
+        from,
     };
     let refused = cx.new(|cx| {
         MoveModel::new(
             app.clone(),
-            skill("taxes"),
+            skill("taxes", AccountChoice::Account(home())),
             MovedKind::Skill,
             AccountChoice::Account(home()),
             cx,
@@ -222,7 +226,7 @@ fn a_move_shows_the_daemons_refusal_and_finishes_once_it_moved(cx: &mut TestAppC
     let moving = cx.new(|cx| {
         MoveModel::new(
             app,
-            skill("slides"),
+            skill("slides", AccountChoice::Account(WORK.parse().unwrap())),
             MovedKind::Skill,
             AccountChoice::Account(WORK.parse().unwrap()),
             cx,
@@ -235,4 +239,39 @@ fn a_move_shows_the_daemons_refusal_and_finishes_once_it_moved(cx: &mut TestAppC
     });
     moving.update(cx, MoveModel::confirm);
     wait_until(cx, |_| done.get());
+}
+
+#[gpui::test]
+fn unreadable_skills_stop_the_sign_out_instead_of_leaving_them_out(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request: &Value| match request["type"].as_str() {
+        Some("list_skills") => refused("internal", "the Skills are unreadable"),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (app, accounts, _runtime) = connected(&fake, cx);
+    let last = entry(HOME, "ada@home.example", vec![this_machine()]);
+    let model = cx.new(|cx| SignOutModel::new(app, accounts, &last, cx));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.leaving_line().is_some())
+    });
+
+    model.read_with(cx, |model, _| {
+        assert!(model.leaving().is_none(), "nothing was counted");
+        assert!(model.leaving_line().unwrap().contains("Couldn't read"));
+    });
+    model.update(cx, SignOutModel::confirm);
+    assert_eq!(fake.requests("sign_out_account").len(), 0);
+    assert_eq!(fake.requests("move_to_account").len(), 0);
+}
+
+#[gpui::test]
+fn a_busy_accounts_pane_is_said_not_silently_skipped(cx: &mut TestAppContext) {
+    let fake = daemon(None);
+    let (_app, accounts, _runtime) = connected(&fake, cx);
+    accounts.update(cx, |model, cx| {
+        model.set_default_account(AccountChoice::ThisMachineOnly, cx);
+        assert!(
+            !model.sign_out_this_machine(home(), cx),
+            "a request is on its way, so the sign-out was not sent"
+        );
+    });
 }

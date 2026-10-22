@@ -232,35 +232,56 @@ impl Store {
 
         let transaction = self.connection.transaction()?;
         for (event, author) in events {
-            let machine = event.id.machine;
-            let came_through = match streams::known(&transaction, machine)? {
-                Known::Live => continue,
-                Known::Retired(account) => Some(account),
-                Known::Source(account) => Some(Some(account)),
-                Known::Unknown => None,
-            };
-            if let (Some(via), Some(account)) = (via, came_through)
-                && account != Some(via.uuid())
-            {
-                batch.refused += 1;
+            if !admit(&transaction, via, &event, author.as_ref(), &mut batch)? {
                 continue;
-            }
-            if let Some(via) = via {
-                record_source(&transaction, machine, via)?;
-            }
-            if let Some((account, email)) = &author {
-                sharing::record_machine(&transaction, machine, *account, email)?;
             }
             batch.take(&transaction, &event, source, &mut last, now)?;
         }
         for scope in &batch.late {
             scope::rebuild(&transaction, *scope)?;
         }
+        let mut streams = self.streams.clone();
+        if let Some(via) = via {
+            super::moves::follow_moves(&transaction, &mut streams, via, &batch.touched)?;
+        }
         transaction.commit()?;
 
         self.last = last;
+        self.streams = streams;
         Ok(batch.finish())
     }
+}
+
+/// Whether `event` is taken in at all, noting where its Machine's events
+/// came from. A Machine of this Machine's own is skipped, and one that came
+/// through another Account than `via` is refused.
+fn admit(
+    transaction: &Transaction<'_>,
+    via: Option<AccountId>,
+    event: &Replicated,
+    author: Option<&(AccountId, EmailAddress)>,
+    batch: &mut Batch,
+) -> Result<bool, StoreError> {
+    let machine = event.id.machine;
+    let came_through = match streams::known(transaction, machine)? {
+        Known::Live => return Ok(false),
+        Known::Retired(account) => Some(account),
+        Known::Source(account) => Some(Some(account)),
+        Known::Unknown => None,
+    };
+    if let (Some(via), Some(account)) = (via, came_through)
+        && account != Some(via.uuid())
+    {
+        batch.refused += 1;
+        return Ok(false);
+    }
+    if let Some(via) = via {
+        record_source(transaction, machine, via)?;
+    }
+    if let Some((account, email)) = author {
+        sharing::record_machine(transaction, machine, *account, email)?;
+    }
+    Ok(true)
 }
 
 fn shared(events: Vec<SharedEvent>) -> Vec<(Replicated, Option<(AccountId, EmailAddress)>)> {

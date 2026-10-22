@@ -86,12 +86,38 @@ fn named(status: &AccountsStatus, account: AccountChoice) -> String {
     }
 }
 
+/// The Account the Skill called `name` lives in: `from` when given, else
+/// the only one that has a Skill of that name.
+async fn skill_home(
+    client: &Client,
+    name: &str,
+    from: Option<&str>,
+) -> Result<AccountChoice, CliError> {
+    let wanted = choice(client, from).await?;
+    let homes: Vec<AccountChoice> = client
+        .skills()
+        .await?
+        .concierge
+        .iter()
+        .filter(|skill| skill.name == name && wanted.is_none_or(|from| from == skill.account))
+        .map(|skill| skill.account)
+        .collect();
+    match homes.as_slice() {
+        [home] => Ok(*home),
+        [] => Err(CliError::Usage(format!("no Skill is called \"{name}\""))),
+        _ => Err(CliError::Usage(format!(
+            "Skills called \"{name}\" live in several Accounts; name where this one lives with --from"
+        ))),
+    }
+}
+
 /// Moves the `kind` `thing` names to the Account `to` names.
 pub(crate) async fn move_thing(
     client: &Client,
     kind: MovedKind,
     thing: &str,
     to: &str,
+    from: Option<&str>,
 ) -> Result<(), CliError> {
     let Some(to) = choice(client, Some(to)).await? else {
         return Err(CliError::Usage("name where it goes with --to".to_owned()));
@@ -113,6 +139,7 @@ pub(crate) async fn move_thing(
         },
         MovedKind::Skill => AccountThing::Skill {
             id: thing.to_owned(),
+            from: skill_home(client, thing, from).await?,
         },
     };
     client.move_to_account(moved, to).await?;

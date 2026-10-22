@@ -54,6 +54,9 @@ pub(super) async fn form(
     Path(id): Path<String>,
     form: Bytes,
 ) -> Result<Response, WebError> {
+    if let Some(refused) = super::throttle(&state, ip) {
+        return Ok(refused);
+    }
     if !needs_sign_in(&state, &id).await? {
         return Ok(not_found());
     }

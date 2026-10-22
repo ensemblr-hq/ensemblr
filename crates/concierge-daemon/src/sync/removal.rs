@@ -3,6 +3,8 @@
 //! server's answer to a pull said another Machine did. And dropping
 //! everything of an Account this Machine signed out of (ADR 0097).
 
+use std::time::Duration;
+
 use concierge_core::{AccountChoice, AccountId, TaskId};
 use concierge_protocol::{Failure, FailureKind};
 use concierge_store::Thing;
@@ -32,6 +34,77 @@ const NOT_STARTED_HERE: &str =
 /// Machine isn't signed in to, can't be removed from a server.
 const NOT_SIGNED_IN: &str =
     "Sign this Machine in to a Sync server in Settings to remove a Task from it.";
+
+/// How long a sign-out waits for a round that sends the Account's server
+/// what it doesn't hold yet.
+const SEND_BEFORE_LEAVING: Duration = Duration::from_secs(15);
+
+/// Refuses to sign this Machine out of `account` while its server doesn't
+/// hold all of the Account's stream. Signing out deletes the stream here
+/// (ADR 0097), so what wasn't sent would be lost for good. A round runs
+/// first to send it. A sign-out on this Machine only skips this check:
+/// the user chose to lose what wasn't sent.
+///
+/// A locked Account sends nothing until it is unlocked, and its sign-out
+/// answers for itself. A diverged one never sends again, and signing out is
+/// how it starts over, so waiting would change nothing.
+pub(crate) async fn refuse_unsent(registry: &Registry, account: AccountId) -> Result<(), Failure> {
+    let locked = registry
+        .shared
+        .accounts
+        .get(account)
+        .is_none_or(|known| known.keys().is_none());
+    let diverged = registry
+        .shared
+        .store
+        .meta(&account_key(DIVERGED_KEY, account))
+        .await
+        .map_err(|error| internal(&error))?
+        .is_some();
+    if locked || diverged {
+        return Ok(());
+    }
+    let hub = &registry.shared.sync;
+    hub.catch_up(account, SEND_BEFORE_LEAVING).await;
+    let standing = hub.lane(account).map(|lane| lane.standing());
+    let held = standing.map_or(0, |standing| standing.held);
+    // Without an answer from the server since the daemon started, `held`
+    // is a floor, not what the server holds.
+    let known = standing.is_some_and(|standing| standing.last_synced.is_some() || held > 0);
+    let unsent = registry
+        .shared
+        .store
+        .read(move |reader| reader.unsent(account, held))
+        .await
+        .map_err(|error| internal(&error))?;
+    if unsent == 0 {
+        return Ok(());
+    }
+    let server = registry.shared.accounts.get(account).map_or_else(
+        || "the Sync server".to_owned(),
+        |account| account.client().address().to_string(),
+    );
+    tracing::info!(%account, unsent, known, "refused a sign-out that would lose unsent changes");
+    Err(Failure::new(
+        FailureKind::SyncServer,
+        unsent_sentence(unsent, known, &server),
+    ))
+}
+
+/// Why a sign-out was refused: how many changes would be lost.
+fn unsent_sentence(unsent: u64, known: bool, server: &str) -> String {
+    let changes = if unsent == 1 { "change" } else { "changes" };
+    let (count, have) = match (known, unsent) {
+        (true, 1) => ("1".to_owned(), "hasn't"),
+        (true, _) => (unsent.to_string(), "haven't"),
+        (false, _) => (format!("Up to {unsent}"), "may not have"),
+    };
+    format!(
+        "{count} {changes} made on this Machine {have} reached {server} yet, and signing out \
+         would lose them for good. Wait until this Machine syncs, or sign out on this Machine \
+         only."
+    )
+}
 
 /// The number of the last removal from `account`'s server this Machine
 /// applied, if it applied any since it signed in.
@@ -275,4 +348,21 @@ pub(crate) async fn remove_from_server(registry: &Registry, task: TaskId) -> Res
             )
         })?;
     drop_task(registry, server.account, task).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unsent_sentence;
+
+    #[test]
+    fn a_refused_sign_out_says_how_many_changes_it_would_lose() {
+        assert_eq!(
+            unsent_sentence(3, true, "https://sync.example.com"),
+            "3 changes made on this Machine haven't reached https://sync.example.com yet, and \
+             signing out would lose them for good. Wait until this Machine syncs, or sign out on \
+             this Machine only."
+        );
+        assert!(unsent_sentence(1, true, "s").starts_with("1 change made on this Machine hasn't"));
+        assert!(unsent_sentence(5, false, "s").starts_with("Up to 5 changes"));
+    }
 }

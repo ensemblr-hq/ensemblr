@@ -953,14 +953,26 @@ async fn while_a_session_runs_this_machine_signs_in_to_no_account() {
     assert!(refusal(sent.unwrap_err()).contains("can't be signed in to an Account"));
     let signed_in = rig.client.sign_in_account("123456".to_owned()).await;
     assert!(refusal(signed_in.unwrap_err()).contains("can't be signed in to an Account"));
-    // Reading where it stands, giving up a code, and signing out always
-    // go through: signing out of an Account it isn't in is refused for that
-    // alone.
+    // Reading where it stands and giving up a code always go through.
     rig.client.accounts().await.unwrap();
     rig.client.cancel_account_sign_in().await.unwrap();
-    let unknown = concierge_core::AccountId::from_uuid(uuid::Uuid::from_u128(0xacc));
-    let signed_out = rig.client.sign_out_account(unknown).await;
-    assert!(refusal(signed_out.unwrap_err()).contains("isn't signed in to that Account"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn while_a_session_runs_no_machine_signs_out_of_an_account() {
+    let rig = rig(Options::default()).await;
+    let (_task, shim) = rig.granted().await;
+    let mut host = rig.client.subscribe_computer_use().await.unwrap();
+    let _shim = start_session(&rig, &mut host, shim).await;
+    // Signing out drops the Account's things here, and signing out its
+    // last Machine deletes it on the server (ADR 0097, 0098).
+    let account = concierge_core::AccountId::from_uuid(uuid::Uuid::from_u128(0xacc));
+    let machine = concierge_core::MachineId::from_uuid(uuid::Uuid::from_u128(0xd0));
+
+    let signed_out = rig.client.sign_out_account(account).await;
+    assert!(refusal(signed_out.unwrap_err()).contains("can be signed out of an Account"));
+    let other = rig.client.sign_out_machine(account, machine).await;
+    assert!(refusal(other.unwrap_err()).contains("can be signed out of an Account"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

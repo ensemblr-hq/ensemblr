@@ -84,7 +84,9 @@ impl Store {
     /// # Errors
     ///
     /// [`StoreError::Unwritable`] when `machine` isn't the stream of This
-    /// Machine only, or this Machine already has a stream of `account`, and
+    /// Machine only, this Machine already has a stream of `account`, or it
+    /// has had another stream and `machine` holds events, which live on This
+    /// Machine only, and
     /// [`StoreError::Database`] when SQLite fails. Nothing changes then.
     pub fn adopt_stream(
         &mut self,
@@ -97,6 +99,22 @@ impl Store {
             });
         }
         self.refuse_second_stream(account)?;
+        // A store from before streams has nothing but the stream it was
+        // seeded with. In any later one, what the stream of This Machine
+        // only holds lives there and must never reach a server.
+        let holds_this_machine_only: bool = self.connection.query_row(
+            "SELECT (SELECT count(*) FROM streams) > 1
+                AND EXISTS (SELECT 1 FROM events WHERE machine = ?1)",
+            params![key(machine.uuid())],
+            |row| row.get(0),
+        )?;
+        if holds_this_machine_only {
+            return Err(StoreError::Unwritable {
+                reason: "this Machine has had Account streams already, so its stream of This \
+                         Machine only stays its own"
+                    .to_owned(),
+            });
+        }
         let local = streams::fresh();
         let transaction = self.connection.transaction()?;
         transaction.execute(

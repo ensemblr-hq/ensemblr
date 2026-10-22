@@ -240,6 +240,12 @@ fn split_address(url: &str) -> (&str, PublishedKey) {
     (page, PublishedKey::from_base64url(key).unwrap())
 }
 
+/// The copy's id: the last part of its page's path, which is also what its
+/// parts are sealed for.
+fn id_of(page: &str) -> &str {
+    page.rsplit('/').next().unwrap_or(page)
+}
+
 /// The copy at `url` as the reader page opens it: its document, fetched
 /// and decrypted. `None` when the server doesn't send it.
 async fn read_copy(url: &str) -> Option<serde_json::Value> {
@@ -248,7 +254,7 @@ async fn read_copy(url: &str) -> Option<serde_json::Value> {
     if status != 200 {
         return None;
     }
-    Some(serde_json::from_slice(&key.open(&sealed).unwrap()).unwrap())
+    Some(serde_json::from_slice(&key.open_document(id_of(page), &sealed).unwrap()).unwrap())
 }
 
 /// The page's body of the copy at `url`.
@@ -264,7 +270,15 @@ async fn file_of(url: &str, number: u64) -> (u16, Vec<u8>) {
     if status != 200 {
         return (status, sealed);
     }
-    (status, key.open(&sealed).unwrap())
+    (
+        status,
+        key.open_file(id_of(page), number_u32(number), &sealed)
+            .unwrap(),
+    )
+}
+
+fn number_u32(number: u64) -> u32 {
+    u32::try_from(number).unwrap()
 }
 
 /// Every file below `directory`, with its bytes.
@@ -335,7 +349,11 @@ async fn a_published_task_opens_at_its_address_with_its_files_and_a_later_turn_d
     assert!(!body.contains("a later question"), "{body}");
     // A wrong key opens nothing.
     let (_, sealed) = get(&format!("{page}/document")).await;
-    assert!(PublishedKey::from_bytes([9; 32]).open(&sealed).is_err());
+    assert!(
+        PublishedKey::from_bytes([9; 32])
+            .open_document(id_of(page), &sealed)
+            .is_err()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

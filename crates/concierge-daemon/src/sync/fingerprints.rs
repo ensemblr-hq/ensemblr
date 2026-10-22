@@ -21,7 +21,7 @@ use crate::registry::{Shared, internal};
 
 /// The meta key, one per Account, of the public key this Machine pinned for
 /// an Account no invitation it holds pinned.
-const PINNED_KEY: &str = "pinned-key";
+pub(super) const PINNED_KEY: &str = "pinned-key";
 
 /// One Account in the Task, with the key its invitation pinned, if any.
 struct Member {

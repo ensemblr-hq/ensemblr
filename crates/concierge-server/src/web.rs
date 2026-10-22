@@ -22,8 +22,10 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use concierge_sync::wire::PUBLISHED_PAGE_PREFIX;
 
+use crate::api::extract::ClientIp;
 use crate::api::{ApiError, AppState};
 use crate::config::PublishedAudience;
+use crate::rate::{Rule, ip_key};
 use crate::secret::token_hash;
 
 /// The cookie a signed-in visitor carries.
@@ -65,6 +67,27 @@ impl IntoResponse for WebError {
             ),
         )
     }
+}
+
+/// Counts one request against `ip`'s window of reader requests, and answers
+/// `429` with how long to wait when it is full. Pages and ciphertext are
+/// served without a sign-in on some servers, and each request reaches the
+/// database, so a client can't ask without end.
+pub(super) fn throttle(state: &AppState, ip: std::net::IpAddr) -> Option<Response> {
+    let key = ip_key(ip);
+    let wait = state
+        .0
+        .limits
+        .admit(&[(Rule::ReadersPerIp, key.as_str())], state.now())
+        .err()?;
+    let mut response = html(
+        StatusCode::TOO_MANY_REQUESTS,
+        &page::message_page("Too many requests", "Wait a moment and try again."),
+    );
+    if let Ok(seconds) = HeaderValue::try_from(wait.to_string()) {
+        response.headers_mut().insert(header::RETRY_AFTER, seconds);
+    }
+    Some(response)
 }
 
 /// Adds the headers every answer of these pages carries.
@@ -167,9 +190,13 @@ fn session_token(headers: &HeaderMap) -> Option<&str> {
 /// `GET /p/{id}`: the reader's shell, or the sign-in in front of it.
 async fn show(
     State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Response, WebError> {
+    if let Some(refused) = throttle(&state, ip) {
+        return Ok(refused);
+    }
     Ok(match access(&state, &headers, &id).await? {
         Access::Missing => not_found(),
         Access::SignIn => html(StatusCode::OK, &page::sign_in_page(None)),

@@ -84,7 +84,7 @@ pub(crate) async fn publish(
     let scratch = shared.layout.scratch(task);
     let drafted = draft::draft(&history, &scratch);
     let wanted = drafted.wanted.clone();
-    let staged = files::stage(shared, &server, &scratch, wanted, &key)
+    let staged = files::stage(shared, &server, &scratch, wanted, (&id, &key))
         .await
         .map_err(|error| server_failure(&server, &error))?;
     let previews: Vec<Preview> = staged
@@ -149,12 +149,14 @@ fn seal(
         copy,
         previews,
     });
-    let sealed = key.seal(document.as_bytes()).map_err(|error| {
-        Failure::new(
-            FailureKind::Internal,
-            format!("Couldn't encrypt the copy: {error}."),
-        )
-    })?;
+    let sealed = key
+        .seal_document(id, document.as_bytes())
+        .map_err(|error| {
+            Failure::new(
+                FailureKind::Internal,
+                format!("Couldn't encrypt the copy: {error}."),
+            )
+        })?;
     if sealed.len() > MAX_PUBLISHED_DOCUMENT {
         return Err(Failure::new(FailureKind::InvalidRequest, TOO_LONG));
     }

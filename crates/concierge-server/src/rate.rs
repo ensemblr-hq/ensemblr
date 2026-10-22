@@ -32,14 +32,30 @@ pub(crate) enum Rule {
     SignInsPerAddress,
     /// Sign-ins tried from one IP: 30 per 15 minutes.
     SignInsPerIp,
+    /// Requests to remove things for good from one Machine: 60 per 15
+    /// minutes. Each takes the database's lock for as long as its scopes.
+    RemovalsPerMachine,
+    /// Replacements of the Account's wrapped key from one Machine: 10 per
+    /// 15 minutes.
+    KeyChangesPerMachine,
+    /// Lookups of an Account's public key by id from one IP: 60 per hour.
+    KeyLookupsPerIp,
+    /// Requests for a Published copy's page, ciphertext or sign-in from one
+    /// IP: 300 per minute, which a copy with many pictures stays under.
+    ReadersPerIp,
 }
 
 impl Rule {
     /// How long the window is, in milliseconds.
     const fn window(self) -> i64 {
         match self {
-            Self::CodesPerAddress | Self::SignInsPerAddress | Self::SignInsPerIp => 15 * MINUTE,
-            Self::CodesPerIp | Self::CodesOnServer => 60 * MINUTE,
+            Self::CodesPerAddress
+            | Self::SignInsPerAddress
+            | Self::SignInsPerIp
+            | Self::RemovalsPerMachine
+            | Self::KeyChangesPerMachine => 15 * MINUTE,
+            Self::CodesPerIp | Self::CodesOnServer | Self::KeyLookupsPerIp => 60 * MINUTE,
+            Self::ReadersPerIp => MINUTE,
         }
     }
 }
@@ -113,8 +129,10 @@ impl RateLimits {
             Rule::CodesPerAddress => 5,
             Rule::CodesPerIp => 20,
             Rule::CodesOnServer => self.max_codes_per_hour,
-            Rule::SignInsPerAddress => 10,
+            Rule::SignInsPerAddress | Rule::KeyChangesPerMachine => 10,
             Rule::SignInsPerIp => 30,
+            Rule::RemovalsPerMachine | Rule::KeyLookupsPerIp => 60,
+            Rule::ReadersPerIp => 300,
         }
     }
 
@@ -251,6 +269,41 @@ mod tests {
             limits.admit(&[(Rule::CodesPerIp, "192.0.2.1")], 0).unwrap();
         }
         assert!(limits.admit(&[(Rule::CodesPerIp, "192.0.2.1")], 0).is_err());
+    }
+
+    #[test]
+    fn removals_and_readers_have_their_own_windows() {
+        let limits = RateLimits::new(200);
+        for _ in 0..60 {
+            limits
+                .admit(&[(Rule::RemovalsPerMachine, "machine")], 0)
+                .unwrap();
+        }
+        assert!(
+            limits
+                .admit(&[(Rule::RemovalsPerMachine, "machine")], 0)
+                .is_err()
+        );
+        // Another Machine, and the Machine after the window.
+        limits
+            .admit(&[(Rule::RemovalsPerMachine, "other")], 0)
+            .unwrap();
+        limits
+            .admit(&[(Rule::RemovalsPerMachine, "machine")], 15 * MINUTE)
+            .unwrap();
+        // A reader's window is a minute.
+        for _ in 0..300 {
+            limits
+                .admit(&[(Rule::ReadersPerIp, "192.0.2.1")], 0)
+                .unwrap();
+        }
+        assert_eq!(
+            limits.admit(&[(Rule::ReadersPerIp, "192.0.2.1")], 0),
+            Err(60)
+        );
+        limits
+            .admit(&[(Rule::ReadersPerIp, "192.0.2.1")], MINUTE)
+            .unwrap();
     }
 
     #[test]

@@ -372,3 +372,70 @@ async fn a_shared_task_stays_in_its_account_until_its_collaborators_are_removed(
     let message = refusal(refused);
     assert!(message.contains("is shared"), "{message}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_server_keeps_what_moved_until_the_new_server_holds_it() {
+    let (a_server, mut b_server) = (Server::start(open()).await, Server::start(open()).await);
+    let (both, on_a) = (Harness::start(&quick()), Harness::start(&quick()));
+    let (bc, at_a) = (both.client().await, on_a.client().await);
+    a_server.sign_in(&bc, ADA).await;
+    let b = b_server.sign_in(&bc, ADA).await.account;
+    a_server.sign_in(&at_a, ADA).await;
+    // A Project with no files, so nothing about the move needs B's server
+    // but its events.
+    let project = bc.create_project("Taxes", Vec::new()).await.unwrap().id;
+    let listed = |client: Client| async move {
+        client
+            .list_projects()
+            .await
+            .unwrap()
+            .iter()
+            .any(|known| known.id == project)
+    };
+    until("the Project on A's other Machine", || async {
+        listed(at_a.clone()).await.then_some(())
+    })
+    .await;
+
+    b_server.stop().await;
+    bc.move_to_account(
+        AccountThing::Project { id: project },
+        AccountChoice::Account(b),
+    )
+    .await
+    .unwrap();
+    sleep(ROUNDS * 2).await;
+
+    assert!(
+        listed(at_a.clone()).await,
+        "the first server removes nothing while the new one holds none of it"
+    );
+    assert!(
+        listed(bc.clone()).await,
+        "the Machine that moved it keeps it"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_moves_into_an_account_that_is_locked_here() {
+    let (a_server, b_server) = (Server::start(open()).await, Server::start(open()).await);
+    let (both, on_b) = (Harness::start(&quick()), Harness::start(&quick()));
+    let (bc, at_b) = (both.client().await, on_b.client().await);
+    a_server.sign_in(&bc, ADA).await;
+    b_server.sign_in(&at_b, ADA).await;
+    let b = b_server.sign_in_locked(&bc, ADA).await.account;
+    let project = bc.create_project("Taxes", Vec::new()).await.unwrap().id;
+
+    let refused = bc
+        .move_to_account(
+            AccountThing::Project { id: project },
+            AccountChoice::Account(b),
+        )
+        .await
+        .unwrap_err();
+
+    let message = refusal(refused);
+    assert!(message.contains("locked on this Machine"), "{message}");
+    let projects = bc.list_projects().await.unwrap();
+    assert_ne!(projects[0].account, AccountChoice::Account(b));
+}

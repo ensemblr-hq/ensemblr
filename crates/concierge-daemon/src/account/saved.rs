@@ -129,16 +129,35 @@ impl Legacy {
 /// Reads `accounts.json`: empty when there is none. An entry this daemon
 /// can't use is left out, with a warning.
 pub(super) fn read(file: &Path) -> Result<Vec<Saved>, Unreadable> {
+    read_all(file).map(|(valid, _broken)| valid)
+}
+
+/// Reads `accounts.json` as [`read`] does, and also returns the entries it
+/// left out, so that writing the file again keeps them.
+pub(super) fn read_all(file: &Path) -> Result<(Vec<Saved>, Vec<Saved>), Unreadable> {
     let Some(text) = read_file(file)? else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     };
     let read: File = serde_json::from_slice(&text).map_err(|error| malformed(&error))?;
     let (valid, broken): (Vec<Saved>, Vec<Saved>) =
         read.accounts.into_iter().partition(Saved::valid);
-    for saved in broken {
+    for saved in &broken {
         tracing::warn!(server = %saved.server, "left out an Account whose server, id or stream isn't one");
     }
-    Ok(valid)
+    Ok((valid, broken))
+}
+
+/// Moves `file`, which couldn't be read, to a name of its own beside it,
+/// so nothing writes over it, and returns where it went.
+pub(super) fn set_aside(file: &Path) -> io::Result<PathBuf> {
+    let mut name = file.as_os_str().to_owned();
+    name.push(format!(
+        ".unreadable-{}",
+        chrono::Utc::now().timestamp_millis()
+    ));
+    let aside = PathBuf::from(name);
+    std::fs::rename(file, &aside)?;
+    Ok(aside)
 }
 
 /// Reads `account.json`, which a daemon from before several Accounts

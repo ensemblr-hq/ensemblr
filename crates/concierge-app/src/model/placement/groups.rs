@@ -100,7 +100,7 @@ pub(crate) enum TopLevel {
     Project(concierge_core::ProjectId),
     Task(concierge_core::TaskId),
     Automation(concierge_core::AutomationId),
-    Skill(String),
+    Skill(String, AccountChoice),
 }
 
 /// The things that live in `account`, top level only: its Projects, its
@@ -128,7 +128,7 @@ pub(crate) fn top_level<'a>(
     let skills = skills
         .into_iter()
         .filter(|skill| skill.account == account)
-        .map(|skill| TopLevel::Skill(skill.name.clone()));
+        .map(|skill| TopLevel::Skill(skill.name.clone(), skill.account));
     projects
         .chain(tasks)
         .chain(automations)
@@ -153,7 +153,7 @@ pub(crate) fn count(things: &[TopLevel]) -> Leaving {
                 automations: leaving.automations + 1,
                 ..leaving
             },
-            TopLevel::Skill(_) => Leaving {
+            TopLevel::Skill(..) => Leaving {
                 skills: leaving.skills + 1,
                 ..leaving
             },

@@ -18,21 +18,21 @@ use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
 
-use concierge_core::{AccountChoice, TaskId};
+use concierge_core::{AccountChoice, AccountId, TaskId};
 use concierge_protocol::SyncStatus;
 use concierge_sync::wire::Push;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{JoinError, JoinHandle, JoinSet};
 use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep_until};
 
-use super::ServerSession;
 use super::backoff::Backoff;
 use super::hub::{Lane, Request, Standing};
 use super::removal;
 use super::round::{self, Outcome, Trouble};
 use super::runs;
 use super::turns::{Holder, RemoteTurns};
-use crate::account::{Account, Signal};
+use super::{ServerSession, account_key};
+use crate::account::{Account, LEAVING_KEY, Signal};
 use crate::registry::Registry;
 
 /// How long after this Machine writes events a round sends them, so a burst
@@ -80,7 +80,9 @@ pub(crate) fn spawn(registry: Arc<Registry>) -> JoinHandle<()> {
 /// Settles the store's streams with `accounts.json` as the daemon starts:
 /// an Account whose stream is missing gets it, and the stream of an Account
 /// this Machine no longer holds, left by a sign-out cut short, is dropped
-/// as the sign-out would have.
+/// as the sign-out would have. A stream missing from `accounts.json`
+/// without a sign-out that marked it ([`LEAVING_KEY`]), as when the file
+/// couldn't be read, keeps its events, and Settings says so.
 async fn reconcile(registry: &Arc<Registry>) {
     let shared = &registry.shared;
     let accounts = shared.accounts.all();
@@ -106,12 +108,60 @@ async fn reconcile(registry: &Arc<Registry>) {
         }
     };
     for (_, choice) in streams {
-        if let AccountChoice::Account(left) = choice
-            && !accounts.iter().any(|account| account.id == left)
-        {
+        let AccountChoice::Account(left) = choice else {
+            continue;
+        };
+        if accounts.iter().any(|account| account.id == left) {
+            // A mark a sign-out never got to act on says nothing now.
+            if is_leaving(registry, left).await {
+                forget_leaving(registry, left).await;
+            }
+            continue;
+        }
+        if is_leaving(registry, left).await {
             tracing::info!(account = %left, "finishing a sign-out that was cut short");
             removal::leave_account(registry, left).await;
+            forget_leaving(registry, left).await;
+        } else {
+            tracing::warn!(account = %left, "kept the events of an Account accounts.json doesn't list");
+            shared.accounts.note(ORPHANED.to_owned()).await;
         }
+    }
+}
+
+/// What Settings says of an Account the store holds a stream of that
+/// `accounts.json` doesn't list.
+const ORPHANED: &str = "This Machine keeps the Tasks and Projects of an Account it no longer \
+    lists as signed in, so they don't sync. Nothing of them was deleted.";
+
+/// Whether a sign-out of `account` marked it as being left.
+async fn is_leaving(registry: &Registry, account: AccountId) -> bool {
+    match registry
+        .shared
+        .store
+        .meta(&account_key(LEAVING_KEY, account))
+        .await
+    {
+        Ok(value) => value.is_some_and(|value| !value.is_empty()),
+        Err(error) => {
+            tracing::warn!(%error, %account, "couldn't read whether an Account is being left");
+            false
+        }
+    }
+}
+
+/// Clears the mark a sign-out of `account` left, once it is done.
+async fn forget_leaving(registry: &Registry, account: AccountId) {
+    let cleared = registry
+        .shared
+        .store
+        .append_with_meta(
+            Vec::new(),
+            vec![(account_key(LEAVING_KEY, account), String::new())],
+        )
+        .await;
+    if let Err(error) = cleared {
+        tracing::warn!(%error, %account, "couldn't clear the mark of an Account this Machine left");
     }
 }
 
@@ -328,6 +378,7 @@ impl Engine {
             self.registry.turns_changed(task).await;
         }
         removal::leave_account(&self.registry, self.account.id).await;
+        forget_leaving(&self.registry, self.account.id).await;
     }
 
     fn pushed(&mut self, push: Push) {
@@ -422,7 +473,12 @@ impl Engine {
             return;
         }
         if let Some(held) = outcome.held {
+            let before = self.lane.standing().held;
             self.lane.set_standing(|standing| standing.held = held);
+            if held > before {
+                // A move waits for its new server to hold what moved.
+                self.registry.shared.moves.wake();
+            }
         }
         let problem = if let Some(Trouble::Problem(problem)) = outcome.trouble {
             let wait = self.backoff.next_wait();

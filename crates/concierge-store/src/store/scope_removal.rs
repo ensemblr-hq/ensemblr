@@ -116,7 +116,7 @@ fn runs_of(transaction: &Transaction<'_>, automation: Uuid) -> Result<Vec<Uuid>,
 /// The positions of the events of `scopes` that a Machine of `account`
 /// wrote: its streams here, live or retired, and the other Machines whose
 /// events came through it.
-fn positions_written_by(
+pub(super) fn positions_written_by(
     transaction: &Transaction<'_>,
     scopes: &BTreeSet<Scope>,
     account: AccountId,

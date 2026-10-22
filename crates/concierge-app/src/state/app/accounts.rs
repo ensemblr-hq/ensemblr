@@ -8,7 +8,7 @@ use concierge_client::{AccountEntry, AccountThing};
 use concierge_core::AccountChoice;
 use gpui::{Context, Task};
 
-use super::AppState;
+use super::{AppState, NOT_CONNECTED};
 use crate::model::account::failure_message;
 use crate::model::placement::{Accounts, KnownAccount};
 
@@ -75,7 +75,7 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) -> Task<Option<String>> {
         let Some(client) = self.client.clone() else {
-            return Task::ready(Some(super::NOT_CONNECTED.to_owned()));
+            return Task::ready(Some(NOT_CONNECTED.to_owned()));
         };
         let moved = self
             .io
@@ -84,8 +84,8 @@ impl AppState {
             let refusal = match moved.await {
                 Some(Ok(())) => None,
                 Some(Err(error)) => Some(failure_message(&error)),
-                // The runtime stopped with the app.
-                None => return None,
+                // The runtime stopped with the app: the move didn't finish.
+                None => return Some(NOT_CONNECTED.to_owned()),
             };
             let _gone = this.update(cx, |this, cx| {
                 if refusal.is_none() {

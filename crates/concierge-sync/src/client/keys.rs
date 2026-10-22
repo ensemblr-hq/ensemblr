@@ -5,7 +5,8 @@ use uuid::Uuid;
 
 use super::{Method, SyncClient, SyncError, encode};
 use crate::wire::{
-    ACCOUNT_KEY_PATH, AccountKeyReplacement, MachineToken, REMOVALS_PATH, ScopeRemovals,
+    ACCOUNT_KEY_PATH, AccountKeyReplacement, MAX_REMOVED_SCOPES, MachineToken, REMOVALS_PATH,
+    ScopeRemovals,
 };
 
 impl SyncClient {
@@ -38,7 +39,10 @@ impl SyncClient {
 
     /// Removes `scopes` from the server for good, for what moved to another
     /// Account that isn't a Task: the Account's events with those scopes
-    /// become tombstones.
+    /// become tombstones. The server takes
+    /// [`MAX_REMOVED_SCOPES`] in a request and throttles them, so a long list
+    /// goes in requests of that size, in order; it stops at the first one
+    /// that fails, and asking again repeats the rest harmlessly.
     ///
     /// # Errors
     ///
@@ -48,14 +52,18 @@ impl SyncClient {
         token: &MachineToken,
         scopes: Vec<Uuid>,
     ) -> Result<(), SyncError> {
-        let body = encode(&ScopeRemovals { scopes });
-        self.send(
-            Method::Post,
-            REMOVALS_PATH.to_owned(),
-            Some(token),
-            Some(body),
-        )
-        .await
-        .map(drop)
+        for chunk in scopes.chunks(MAX_REMOVED_SCOPES) {
+            let body = encode(&ScopeRemovals {
+                scopes: chunk.to_vec(),
+            });
+            self.send(
+                Method::Post,
+                REMOVALS_PATH.to_owned(),
+                Some(token),
+                Some(body),
+            )
+            .await?;
+        }
+        Ok(())
     }
 }

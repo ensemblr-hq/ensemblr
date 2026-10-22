@@ -441,3 +441,151 @@ fn a_blob_a_removed_tasks_event_and_a_live_ones_both_name_stays_when_they_come_t
 
     assert!(on_disk(&server, &shared_blob));
 }
+
+fn remove_scopes(
+    server: &TestServer,
+    token: &MachineToken,
+    scopes: Vec<uuid::Uuid>,
+) -> Result<(), ErrorKind> {
+    server
+        .run(server.client().remove_scopes(token, scopes))
+        .map_err(|error| error.kind().unwrap())
+}
+
+/// The events `token`'s Machine pulls from `writer`'s Machine, as
+/// `(sequence, is a tombstone)`.
+fn seen_from(server: &TestServer, token: &MachineToken, writer: u128) -> Vec<(u64, bool)> {
+    pull(server, token, None, &[])
+        .events
+        .iter()
+        .filter(|event| event.machine == machine(writer))
+        .map(|event| (event.sequence, event.tombstone && event.payload.is_empty()))
+        .collect()
+}
+
+#[test]
+fn an_account_that_claims_to_have_started_a_task_removes_only_its_own_events_of_it() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let ada_b = server.machine_token(ADA, machine(2));
+    let bob = server.machine_token(BOB, machine(3));
+    let bob_b = server.machine_token(BOB, machine(4));
+    let id = task(60);
+    push(
+        &server,
+        &ada,
+        vec![created(&server, 1, 1, id), renamed(&server, 1, 2, id)],
+    );
+    // Bob never shared the Task with Ada, but his own `Created` says he
+    // started it.
+    push(&server, &bob, vec![created(&server, 3, 1, id)]);
+
+    remove(&server, &bob, id).unwrap();
+
+    // Ada's events are untouched, she hears nothing, and her later events
+    // and copies of the Task are as live as before.
+    assert_eq!(seen_from(&server, &ada_b, 1), [(1, false), (2, false)]);
+    assert_none(&pull(&server, &ada_b, None, &[]).removed);
+    push(&server, &ada, vec![renamed(&server, 1, 3, id)]);
+    assert_eq!(
+        seen_from(&server, &ada_b, 1),
+        [(1, false), (2, false), (3, false)]
+    );
+    publish(&server, &ada, &copy_of(id, "Ada's", Vec::new()));
+    // The removal is Bob's: his event is a tombstone, and so is his next one.
+    push(&server, &bob, vec![renamed(&server, 3, 2, id)]);
+    assert_eq!(seen_from(&server, &bob_b, 3), [(1, true), (2, true)]);
+    let refused = server
+        .run(
+            server
+                .client()
+                .publish(&bob, &copy_of(id, "Bob's", Vec::new())),
+        )
+        .unwrap_err();
+    assert_eq!(refused.kind(), Some(ErrorKind::NotAllowed));
+    // Ada can still remove her own.
+    remove(&server, &ada, id).unwrap();
+    assert_eq!(
+        seen_from(&server, &ada_b, 1),
+        [(1, true), (2, true), (3, true)]
+    );
+}
+
+#[test]
+fn a_removal_of_a_shared_task_leaves_an_account_that_never_shared_it_alone() {
+    let Shared {
+        server,
+        ada,
+        ada_b,
+        bob,
+        id,
+        ..
+    } = shared();
+    let cy = server.machine_token("cy@example.com", machine(4));
+    let cy_b = server.machine_token("cy@example.com", machine(5));
+    push(&server, &cy, vec![created(&server, 4, 1, id)]);
+
+    remove(&server, &ada, id).unwrap();
+
+    assert!(
+        seen_from(&server, &ada_b, 1)
+            .iter()
+            .all(|(_, tombstone)| *tombstone)
+    );
+    assert_eq!(pull(&server, &bob, Some(0), &[]).removed, [id.uuid()]);
+    // Cy shares nothing with Ada: its event is live, nobody tells it of a
+    // removal, and its own pushes still come in as they are.
+    assert_eq!(seen_from(&server, &cy_b, 4), [(1, false)]);
+    assert_none(&pull(&server, &cy, Some(0), &[]).removed);
+    push(&server, &cy, vec![renamed(&server, 4, 2, id)]);
+    assert_eq!(seen_from(&server, &cy_b, 4), [(1, false), (2, false)]);
+}
+
+#[test]
+fn a_removal_made_before_a_tasks_events_arrive_binds_only_the_account_that_made_it() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let ada_b = server.machine_token(ADA, machine(2));
+    let bob = server.machine_token(BOB, machine(3));
+    let bob_b = server.machine_token(BOB, machine(4));
+    let id = task(61);
+
+    remove(&server, &bob, id).unwrap();
+    push(&server, &ada, vec![created(&server, 1, 1, id)]);
+    push(&server, &bob, vec![created(&server, 3, 1, id)]);
+
+    assert_eq!(seen_from(&server, &ada_b, 1), [(1, false)]);
+    assert_eq!(seen_from(&server, &bob_b, 3), [(1, true)]);
+    publish(&server, &ada, &copy_of(id, "Ada's", Vec::new()));
+    remove(&server, &ada, id).unwrap();
+}
+
+#[test]
+fn removals_by_scope_follow_the_same_rules_as_removing_a_task() {
+    let Shared {
+        server,
+        ada,
+        ada_b,
+        bob,
+        id,
+        ..
+    } = shared();
+    // The Collaborator did not start the Task: nothing is removed.
+    assert_eq!(
+        remove_scopes(&server, &bob, vec![id.uuid()]),
+        Err(ErrorKind::NotAllowed)
+    );
+    assert_eq!(seen_from(&server, &ada_b, 1)[0], (1, false));
+    assert_none(&pull(&server, &ada, Some(0), &[]).removed);
+    // Nor does an Account the Task isn't shared with.
+    let cy = server.machine_token("cy@example.com", machine(4));
+    assert_eq!(
+        remove_scopes(&server, &cy, vec![id.uuid()]),
+        Err(ErrorKind::NotAllowed)
+    );
+    assert_eq!(seen_from(&server, &ada_b, 1)[0], (1, false));
+    assert_none(&pull(&server, &ada, Some(0), &[]).removed);
+    // The Account that started it removes it, for its Collaborator too.
+    remove_scopes(&server, &ada, vec![id.uuid()]).unwrap();
+    assert_eq!(pull(&server, &bob, Some(0), &[]).removed, [id.uuid()]);
+}

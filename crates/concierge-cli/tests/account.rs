@@ -73,7 +73,7 @@ impl Server {
     /// Runs `concierge account sign-in` for `email`, typing the code on
     /// stdin once the server mails it.
     async fn sign_in(&self, harness: &Harness, email: &str) -> Output {
-        self.sign_in_with(harness, email, &[]).await
+        self.sign_in_with(harness, email, &["--print-key"]).await
     }
 
     /// [`Server::sign_in`], with `extra` after the email address.
@@ -136,7 +136,9 @@ async fn sign_in_reads_the_code_from_stdin_and_lists_this_machine() {
     let shown = text(&harness.concierge(&["account"]).await.stdout);
     assert!(shown.contains(&server.address()), "{shown}");
 
-    let signed_out = harness.concierge(&["account", "sign-out", ADA]).await;
+    let signed_out = harness
+        .concierge(&["account", "sign-out", "--yes", ADA])
+        .await;
     assert!(signed_out.status.success(), "{signed_out:?}");
     assert!(text(&signed_out.stdout).contains("isn't signed in to any Account"));
     harness.stop().await;
@@ -212,7 +214,9 @@ async fn sign_out_force_forgets_an_account_whose_server_is_gone() {
     assert!(server.sign_in(&harness, ADA).await.status.success());
     server.running.shutdown().await.unwrap();
 
-    let refused = harness.concierge(&["account", "sign-out", ADA]).await;
+    let refused = harness
+        .concierge(&["account", "sign-out", "--yes", ADA])
+        .await;
     assert!(!refused.status.success());
     assert!(
         text(&refused.stderr).contains("Couldn't reach"),
@@ -220,7 +224,7 @@ async fn sign_out_force_forgets_an_account_whose_server_is_gone() {
     );
 
     let forced = harness
-        .concierge(&["account", "sign-out", "--force", ADA])
+        .concierge(&["account", "sign-out", "--yes", "--force", ADA])
         .await;
     assert!(forced.status.success(), "{forced:?}");
     let stdout = text(&forced.stdout);
@@ -305,11 +309,46 @@ async fn a_new_recovery_key_is_shown_once() {
     let made = server.sign_in(&harness, ADA).await;
     let old = recovery_key_in(&text(&made.stdout));
 
-    let output = harness.concierge(&["account", "recovery-key", ADA]).await;
+    let output = harness
+        .concierge(&["account", "recovery-key", "--print-key", ADA])
+        .await;
 
     assert!(output.status.success(), "{output:?}");
     let new = recovery_key_in(&text(&output.stdout));
     assert_ne!(new, old);
     assert!(text(&output.stdout).contains("no longer works"));
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sign_out_without_yes_on_no_terminal_is_refused_and_signs_nothing_out() {
+    let server = Server::start().await;
+    let harness = Harness::start("");
+    let signed_in = server.sign_in(&harness, ADA).await;
+    assert!(signed_in.status.success(), "{signed_in:?}");
+
+    let refused = harness.concierge(&["account", "sign-out", ADA]).await;
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(text(&refused.stderr).contains("--yes"));
+    // A start of the address is no Account to sign out of, even with --yes.
+    let prefix = harness
+        .concierge(&["account", "sign-out", "--yes", "ada"])
+        .await;
+    assert!(!prefix.status.success(), "{prefix:?}");
+    let shown = text(&harness.concierge(&["account"]).await.stdout);
+    assert!(shown.contains(ADA), "{shown}");
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recovery_key_is_not_printed_to_a_pipe_unless_asked() {
+    let server = Server::start().await;
+    let harness = Harness::start("");
+
+    let made = server.sign_in_with(&harness, ADA, &[]).await;
+
+    assert!(made.status.success(), "{made:?}");
+    assert!(!text(&made.stdout).contains("Recovery key for"));
+    assert!(text(&made.stderr).contains("waiting to be shown"));
     harness.stop().await;
 }

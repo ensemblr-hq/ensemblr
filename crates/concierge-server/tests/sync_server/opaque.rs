@@ -25,6 +25,17 @@ use crate::support::{TestServer, address, assert_none, machine};
 
 const CY: &str = "cy@example.com";
 
+/// A wrapped Account key, as the Machine that made the Account sends it:
+/// base64 of 60 bytes.
+fn wrapped(n: u8) -> String {
+    STANDARD.encode([n; 60])
+}
+
+/// An Account's public key: base64 of 32 bytes.
+fn public(n: u8) -> String {
+    STANDARD.encode([n; 32])
+}
+
 /// Bytes that are no JSON and no text, as ciphertext is.
 fn noise(n: u8) -> Vec<u8> {
     (0..48u8).map(|i| i.wrapping_mul(37) ^ n ^ 0x80).collect()
@@ -399,29 +410,30 @@ fn an_account_keeps_the_keys_its_first_machine_made_and_hands_them_to_the_next()
 
     let first = sign_in(
         machine(1),
-        Some(json!({ "wrapped_key": "d3JhcHBlZA==", "public_key": "cHVibGlj" })),
+        Some(json!({ "wrapped_key": wrapped(1), "public_key": public(1) })),
     );
-    assert_eq!(first["wrapped_key"], "d3JhcHBlZA==");
-    assert_eq!(first["public_key"], "cHVibGlj");
+    assert_eq!(first["wrapped_key"], wrapped(1));
+    assert_eq!(first["public_key"], public(1));
     // The Account exists, so a second sign-in's keys are not kept.
     let second = sign_in(
         machine(2),
-        Some(json!({ "wrapped_key": "b3RoZXI=", "public_key": "b3RoZXI=" })),
+        Some(json!({ "wrapped_key": wrapped(2), "public_key": public(2) })),
     );
-    assert_eq!(second["wrapped_key"], "d3JhcHBlZA==");
-    assert_eq!(second["public_key"], "cHVibGlj");
+    assert_eq!(second["wrapped_key"], wrapped(1));
+    assert_eq!(second["public_key"], public(1));
     let token = MachineToken::new(second["token"].as_str().unwrap().to_owned());
     server
         .run(
             server
                 .client()
-                .replace_account_key(&token, "bmV3IGtleQ==", Some("b3RoZXI=")),
+                .replace_account_key(&token, &wrapped(3), Some(&public(2))),
         )
         .unwrap();
     let third = sign_in(machine(3), None);
-    assert_eq!(third["wrapped_key"], "bmV3IGtleQ==");
+    assert_eq!(third["wrapped_key"], wrapped(3));
     assert_eq!(
-        third["public_key"], "cHVibGlj",
+        third["public_key"],
+        public(1),
         "a public key handed out stays"
     );
     // An Account made without keys has none to hand out, until a Machine
@@ -441,13 +453,13 @@ fn an_account_keeps_the_keys_its_first_machine_made_and_hands_them_to_the_next()
         .run(
             server
                 .client()
-                .replace_account_key(&bob, "Ym9i", Some("Ym9iIHB1YmxpYw==")),
+                .replace_account_key(&bob, &wrapped(4), Some(&public(4))),
         )
         .unwrap();
     let found = server
         .run(server.client().find_account(&token, &address(BOB)))
         .unwrap();
-    assert_eq!(found.public_key.as_deref(), Some("Ym9iIHB1YmxpYw=="));
+    assert_eq!(found.public_key.as_deref(), Some(public(4).as_str()));
 }
 
 #[test]
@@ -459,7 +471,7 @@ fn finding_an_account_answers_its_public_key_and_a_wrapped_key_must_be_base64() 
         &json!({
             "email": ADA, "code": server.code_for(ADA),
             "machine": machine(1).to_string(), "machine_name": "m",
-            "new_account_keys": { "wrapped_key": "d3JhcHBlZA==", "public_key": "cHVibGlj" },
+            "new_account_keys": { "wrapped_key": wrapped(1), "public_key": public(1) },
         }),
     );
     let ada = MachineToken::new(answer.body["token"].as_str().unwrap().to_owned());
@@ -468,7 +480,7 @@ fn finding_an_account_answers_its_public_key_and_a_wrapped_key_must_be_base64() 
     let found = server
         .run(server.client().find_account(&bob, &address(ADA)))
         .unwrap();
-    assert_eq!(found.public_key.as_deref(), Some("cHVibGlj"));
+    assert_eq!(found.public_key.as_deref(), Some(public(1).as_str()));
     let keyless = server
         .run(server.client().find_account(&ada, &address(BOB)))
         .unwrap();
@@ -481,4 +493,121 @@ fn finding_an_account_answers_its_public_key_and_a_wrapped_key_must_be_base64() 
         )
         .unwrap_err();
     assert_eq!(refused.kind(), Some(ErrorKind::InvalidRequest));
+    // Base64 of the wrong size is as useless to a Machine as none: a junk
+    // public key could never be replaced.
+    for (wrapped_key, public_key) in [("d3JhcHBlZA==", None), (&wrapped(1)[..], Some("cHVibGlj"))] {
+        let refused = server
+            .run(
+                server
+                    .client()
+                    .replace_account_key(&ada, wrapped_key, public_key),
+            )
+            .unwrap_err();
+        assert_eq!(refused.kind(), Some(ErrorKind::InvalidRequest));
+    }
+    server.request_code(CY);
+    let junk = server.post(
+        "/v1/sign-in",
+        &json!({
+            "email": CY, "code": server.code_for(CY),
+            "machine": machine(5).to_string(), "machine_name": "m",
+            "new_account_keys": { "wrapped_key": wrapped(1), "public_key": "cHVibGlj" },
+        }),
+    );
+    assert_eq!(junk.status, 400, "{junk:?}");
+}
+
+#[test]
+fn an_envelope_over_a_limit_is_refused_with_its_own_kind_and_nothing_of_it_is_kept() {
+    use concierge_sync::wire::{
+        MAX_BATCH_BLOBS, MAX_EVENT_BLOBS, MAX_KEY_BYTES, MAX_SEALED_KEY_BYTES, MAX_SEALED_KEYS,
+        SealedKeyFor,
+    };
+
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let other = server.machine_token(ADA, machine(2));
+    let account = account_of(&server, &ada);
+    let sealed = |key: String| SealedKeyFor {
+        account,
+        epoch: 0,
+        key,
+    };
+    let blobs = |count: usize| -> Vec<BlobHash> {
+        (0..count).map(|n| BlobHash::of(&n.to_be_bytes())).collect()
+    };
+    let one = |change: &dyn Fn(&mut WireEvent)| {
+        let mut sent = event(&server, machine(1), 1, (None, None));
+        change(&mut sent);
+        try_push(&server, &ada, vec![sent])
+    };
+    let too_large = Err(ErrorKind::EnvelopeTooLarge);
+
+    assert_eq!(one(&|e| e.key = "k".repeat(MAX_KEY_BYTES + 1)), too_large);
+    assert_eq!(
+        one(&|e| e.sealed = vec![sealed(public(1)); MAX_SEALED_KEYS + 1]),
+        too_large
+    );
+    assert_eq!(
+        one(&|e| e.sealed = vec![sealed(STANDARD.encode(vec![1u8; MAX_SEALED_KEY_BYTES]))]),
+        too_large
+    );
+    assert_eq!(one(&|e| e.blobs = blobs(MAX_EVENT_BLOBS + 1)), too_large);
+    // A sealed key the server can't hand on as base64 is a bad request.
+    assert_eq!(
+        one(&|e| e.sealed = vec![sealed("not base64!".to_owned())]),
+        Err(ErrorKind::InvalidRequest)
+    );
+    // Many events that each stay in bounds still name too many blobs together.
+    let batch: Vec<_> = (1..=u64::try_from(MAX_BATCH_BLOBS / MAX_EVENT_BLOBS + 1).unwrap())
+        .map(|n| {
+            let mut sent = event(&server, machine(1), n, (None, None));
+            sent.blobs = blobs(MAX_EVENT_BLOBS);
+            sent
+        })
+        .collect();
+    assert_eq!(try_push(&server, &ada, batch), too_large);
+    assert_none(&pull(&server, &other, None).events);
+
+    // What is at the limits goes in.
+    assert_eq!(
+        one(&|e| {
+            e.key = "k".repeat(MAX_KEY_BYTES);
+            e.sealed = vec![sealed(public(1)); MAX_SEALED_KEYS];
+            e.blobs = blobs(MAX_EVENT_BLOBS);
+        }),
+        Ok(())
+    );
+}
+
+#[test]
+fn removals_take_a_thousand_scopes_a_request_and_a_few_requests_an_hour() {
+    use concierge_sync::wire::MAX_REMOVED_SCOPES;
+
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let bob = server.machine_token(BOB, machine(2));
+    let scopes =
+        |count: usize| -> Vec<Uuid> { (1..=u128::try_from(count).unwrap()).map(scope).collect() };
+
+    let over = server.post_as(
+        "/v1/removals",
+        ada.as_str(),
+        &json!({ "scopes": scopes(MAX_REMOVED_SCOPES + 1) }),
+    );
+    assert_eq!(over.status, 400, "{over:?}");
+    // The client splits a long list into requests the server takes: two.
+    remove_scopes(&server, &ada, scopes(MAX_REMOVED_SCOPES + 1));
+    // Sixty in a quarter of an hour, then the rest wait.
+    for _ in 0..58 {
+        remove_scopes(&server, &ada, scopes(1));
+    }
+    let slowed = server
+        .run(server.client().remove_scopes(&ada, scopes(1)))
+        .unwrap_err();
+    assert_eq!(slowed.kind(), Some(ErrorKind::RateLimited));
+    // The window is per Machine, and it passes.
+    remove_scopes(&server, &bob, scopes(1));
+    server.clock.advance(std::time::Duration::from_mins(15));
+    remove_scopes(&server, &ada, scopes(1));
 }

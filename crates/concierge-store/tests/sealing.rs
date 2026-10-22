@@ -141,6 +141,39 @@ fn each_event_names_the_key_of_its_task_project_or_account() {
 }
 
 #[test]
+fn removing_a_collaborator_twice_moves_the_key_on_once() {
+    let (_directory, mut store, _) = store();
+    store.add_stream(account(1)).unwrap();
+    store
+        .append_in(
+            in_account(1),
+            [Event::Task(TaskEvent::Created(task(1)))],
+            &[],
+        )
+        .unwrap();
+    let removed = Event::Task(TaskEvent::CollaboratorRemoved {
+        task: task_id(1),
+        account: account(2),
+        email: email("bo@example.com"),
+    });
+    store
+        .append(Event::Task(TaskEvent::CollaboratorInvited {
+            task: task_id(1),
+            account: account(2),
+            email: email("bo@example.com"),
+            public_key: None,
+        }))
+        .unwrap();
+    // Two Machines of the Account removing Bo at once both seal epoch 1.
+    store.append(removed.clone()).unwrap();
+    store.append(removed).unwrap();
+
+    assert_eq!(store.reader().unwrap().task_epoch(task_id(1)).unwrap(), 1);
+    store.rebuild_projections().unwrap();
+    assert_eq!(store.reader().unwrap().task_epoch(task_id(1)).unwrap(), 1);
+}
+
+#[test]
 fn a_removal_is_the_last_event_of_its_epoch_and_the_next_event_uses_the_next() {
     let (_directory, mut store, _) = store();
     store.add_stream(account(1)).unwrap();

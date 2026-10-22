@@ -367,8 +367,9 @@ fn is_same_as_held(
     Ok(stored == sent)
 }
 
-/// Whether the server removed what `event` is about for good: its Task or
-/// scope was removed by anyone, or its scope was removed from `account`.
+/// Whether the server removed what `event` is about from `account` for good:
+/// its Task, or its scope as a Task's id, was removed from `account`, or its
+/// scope was.
 fn is_removed_event(
     transaction: &Transaction<'_>,
     account: &str,
@@ -378,7 +379,7 @@ fn is_removed_event(
     // can't be named around.
     let tasks = [event.task, event.scope.map(TaskId::from_uuid)];
     for task in tasks.into_iter().flatten() {
-        if is_removed(transaction, task)? {
+        if is_removed(transaction, account, task)? {
             return Ok(true);
         }
     }
@@ -540,11 +541,16 @@ fn last_position(connection: &rusqlite::Connection) -> Result<u64, StoreError> {
     Ok(last.map_or(0, |last| u64::try_from(last).unwrap_or(0)))
 }
 
-/// Whether `task` was removed from the server for good.
-fn is_removed(connection: &rusqlite::Connection, task: TaskId) -> Result<bool, StoreError> {
+/// Whether `task` was removed from `account` for good: by it, or by the
+/// Account that started it while it shared the Task.
+fn is_removed(
+    connection: &rusqlite::Connection,
+    account: &str,
+    task: TaskId,
+) -> Result<bool, StoreError> {
     Ok(connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM removed_tasks WHERE task = ?1)",
-        [task.to_string()],
+        "SELECT EXISTS(SELECT 1 FROM removed_tasks WHERE task = ?1 AND account = ?2)",
+        params![task.to_string(), account],
         |row| row.get(0),
     )?)
 }

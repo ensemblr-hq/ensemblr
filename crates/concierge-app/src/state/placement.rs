@@ -25,9 +25,17 @@ fn thing_of(thing: &TopLevel) -> AccountThing {
         TopLevel::Project(id) => AccountThing::Project { id },
         TopLevel::Task(id) => AccountThing::Task { id },
         TopLevel::Automation(id) => AccountThing::Automation { id },
-        TopLevel::Skill(id) => AccountThing::Skill { id },
+        TopLevel::Skill(id, from) => AccountThing::Skill { id, from },
     }
 }
+
+/// What the dialog says when it can't count the Skills: it signs nothing out
+/// then, since the Skills would go unmentioned.
+const UNREADABLE: &str = "Couldn't read this Account's Skills, so what leaves this Machine \
+    can't be counted. Close this and try again.";
+
+/// What the dialog says when the Accounts pane was busy at the last step.
+const BUSY: &str = "Another request about the Accounts is running. Try again in a moment.";
 
 /// Signing this Machine out of one Account, as the dialog asks it.
 pub(crate) struct SignOutModel {
@@ -46,6 +54,9 @@ pub(crate) struct SignOutModel {
     moved: Option<usize>,
     /// What the daemon refused, in its words.
     refusal: Option<String>,
+    /// Whether the Skills couldn't be read, so what leaves can't be counted:
+    /// signing out then could delete Skills nobody was offered to move.
+    unreadable: bool,
     /// Reads the Skills, until they are in.
     reading: Option<Task<()>>,
     running: Option<Task<()>>,
@@ -82,7 +93,9 @@ impl SignOutModel {
                             Some(Ok(skills)) => skills.concierge,
                             Some(Err(error)) => {
                                 tracing::warn!(%error, "couldn't read the Skills");
-                                Vec::new()
+                                model.unreadable = true;
+                                cx.notify();
+                                return;
                             }
                             None => return,
                         };
@@ -101,6 +114,7 @@ impl SignOutModel {
             target,
             moved: None,
             refusal: None,
+            unreadable: false,
             reading: None,
             running: None,
         };
@@ -145,6 +159,9 @@ impl SignOutModel {
 
     /// What the dialog says leaves, once counted.
     pub(crate) fn leaving_line(&self) -> Option<String> {
+        if self.unreadable {
+            return Some(UNREADABLE.to_owned());
+        }
         self.leaving()
             .map(|leaving| leaving_line(&leaving, self.last))
     }
@@ -242,11 +259,18 @@ impl SignOutModel {
                 }
             }
             let _gone = this.update(cx, |this, cx| {
-                this.accounts
+                let sent = this
+                    .accounts
                     .update(cx, |model, cx| model.sign_out_this_machine(account, cx));
                 this.running = None;
                 this.moved = None;
-                cx.emit(Finished);
+                if sent {
+                    cx.emit(Finished);
+                } else {
+                    // What moved stays moved; signing out can be asked again.
+                    this.refusal = Some(BUSY.to_owned());
+                    cx.notify();
+                }
             });
         }));
         cx.notify();

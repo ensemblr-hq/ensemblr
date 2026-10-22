@@ -72,6 +72,21 @@ impl Reader {
         replication::last_sequence(&self.connection, machine)
     }
 
+    /// How many events of `account`'s live stream its Sync server doesn't
+    /// hold, when it holds them up to `held`: what signing out of the
+    /// Account would lose for good, since signing out deletes the stream
+    /// (ADR 0097). 0 when this Machine has no live stream of `account`.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] when SQLite fails.
+    pub fn unsent(&self, account: AccountId, held: u64) -> Result<u64, StoreError> {
+        let Some(stream) = self.stream_for(AccountChoice::Account(account))? else {
+            return Ok(0);
+        };
+        Ok(self.last_sequence(stream)?.saturating_sub(held))
+    }
+
     /// What this Machine holds of `account`'s Machines; see
     /// [`Store::holds_for`](crate::Store::holds_for).
     ///

@@ -317,3 +317,75 @@ async fn the_account_a_daemon_from_before_kept_moves_in_with_its_machine_id() {
     );
     drop(other);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_accounts_file_that_cant_be_read_is_set_aside_and_deletes_nothing() {
+    let server = Server::start(open()).await;
+    let mut harness = Harness::start("");
+    let client = harness.client().await;
+    server.sign_in(&client, ADA).await;
+    let project = client.create_project("Taxes", Vec::new()).await.unwrap().id;
+    harness.stop().await;
+    let file = harness.data().join("accounts.json");
+    fs::write(&file, "{ not what Concierge writes").unwrap();
+
+    harness.restart();
+    let client = harness.client().await;
+    // Long enough for the daemon to settle its streams with the file.
+    sleep(Duration::from_secs(2)).await;
+
+    assert_eq!(
+        project_name(&client, project).await.as_deref(),
+        Some("Taxes"),
+        "the Account's things stay on this Machine"
+    );
+    let status = client.accounts().await.unwrap();
+    assert!(status.accounts.is_empty(), "{status:?}");
+    assert!(
+        status
+            .notice
+            .as_deref()
+            .is_some_and(|notice| notice.contains("couldn't read")),
+        "{status:?}"
+    );
+    let aside: Vec<_> = fs::read_dir(harness.data())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("accounts.json.unreadable-"))
+        })
+        .collect();
+    assert_eq!(aside.len(), 1, "{aside:?}");
+    assert_eq!(
+        fs::read_to_string(&aside[0]).unwrap(),
+        "{ not what Concierge writes"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_locked_account_that_holds_things_here_isnt_signed_out() {
+    let server = Server::start(open()).await;
+    let (maker, locked) = (Harness::start(""), Harness::start(""));
+    let (mc, lc) = (maker.client().await, locked.client().await);
+    server.sign_in(&mc, ADA).await;
+    let account = server.sign_in_locked(&lc, ADA).await.account;
+    // The Default Account: the first one this Machine signed in to.
+    let project = lc.create_project("Taxes", Vec::new()).await.unwrap().id;
+
+    let refused = lc.sign_out_account(account).await.unwrap_err();
+
+    let ClientError::Daemon(failure) = refused else {
+        panic!("not a refusal: {refused:?}");
+    };
+    // Refused as locked, or for the changes that never reached the server,
+    // whichever check comes first.
+    assert!(
+        failure.message.contains("locked on this Machine")
+            || failure.message.contains("signing out would lose them"),
+        "{failure:?}"
+    );
+    assert_eq!(project_name(&lc, project).await.as_deref(), Some("Taxes"));
+    assert_eq!(lc.accounts().await.unwrap().accounts.len(), 1);
+}

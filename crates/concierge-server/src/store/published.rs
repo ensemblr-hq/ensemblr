@@ -84,8 +84,8 @@ impl Store {
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (account, task) = (copy.account.to_string(), copy.task.to_string());
         if transaction.query_row(
-            "SELECT EXISTS (SELECT 1 FROM removed_tasks WHERE task = ?1)",
-            [&task],
+            "SELECT EXISTS (SELECT 1 FROM removed_tasks WHERE task = ?1 AND account = ?2)",
+            [&task, &account],
             |row| row.get::<_, bool>(0),
         )? {
             return Ok(Publishing::TaskRemoved);

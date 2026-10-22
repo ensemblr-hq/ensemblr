@@ -497,6 +497,22 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (project, hash)
     ) STRICT, WITHOUT ROWID;
     ",
+    // 19: where a moved thing lives (ADR 0097). Another Machine's move
+    // brings a thing twice, its originals through one Account and its copy
+    // through another, both starting with the same event. `home_arrivals`
+    // keeps, for each thing and Account, the log position of the first of
+    // its starting events that came through it (`account` x'' for This
+    // Machine only), and `homes` names the Account that arrived last.
+    // Filled in when the projections rebuild.
+    r"
+    CREATE TABLE home_arrivals (
+        kind INTEGER NOT NULL,
+        id BLOB NOT NULL,
+        account BLOB NOT NULL,
+        position INTEGER NOT NULL,
+        PRIMARY KEY (kind, id, account)
+    ) STRICT, WITHOUT ROWID;
+    ",
 ];
 
 /// The schema version this build writes.

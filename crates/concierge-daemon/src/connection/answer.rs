@@ -52,7 +52,7 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
             return answer_connectors(&registry, connectors).await;
         }
         request if account::is_account(&request) => {
-            return account::answer(&registry.shared.accounts, request).await;
+            return answer_account(&registry, request).await;
         }
         restart @ (Request::RestartWhenIdle { .. }
         | Request::CancelRestart
@@ -74,6 +74,35 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
         | Request::DeleteSkill { .. }) => return answer_skills(&registry, skills).await,
         automation => return answer_automation(&registry, automation).await,
     })
+}
+
+/// Answers a request about the Accounts. Signing out deletes the Account's
+/// stream here, so it is refused while its server doesn't hold all of it,
+/// unless the user signs out on this Machine only (ADR 0097).
+async fn answer_account(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    if let Some(leaving) = leaving_unforced(registry, &request) {
+        sync::refuse_unsent(registry, leaving).await?;
+    }
+    account::answer(&registry.shared.accounts, request).await
+}
+
+/// The Account `request` signs this Machine out of without `force`, if it
+/// does: a sign-out, or signing out this Machine's own stream from the list
+/// of the Account's Machines.
+fn leaving_unforced(registry: &Registry, request: &Request) -> Option<concierge_core::AccountId> {
+    match request {
+        Request::SignOutAccount {
+            account,
+            force: false,
+        } => Some(*account),
+        Request::SignOutMachine { account, machine } => registry
+            .shared
+            .accounts
+            .get(*account)
+            .filter(|known| known.stream == *machine)
+            .map(|_| *account),
+        _ => None,
+    }
 }
 
 /// Answers a request for what Tasks hold: a Task's history, its outputs,

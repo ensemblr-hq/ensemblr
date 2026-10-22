@@ -132,6 +132,14 @@ pub(super) async fn sign_in(
         .map_err(|error| ApiError::internal(&error))?;
     let attempt_email = request.email.clone();
     let new_keys = request.new_account_keys;
+    if new_keys.as_ref().is_some_and(|keys| {
+        !super::account::is_wrapped_key(&keys.wrapped_key)
+            || !super::account::is_public_key(&keys.public_key)
+    }) {
+        return Err(ApiError::invalid(
+            "the new Account's keys are base64 of 60 and 32 bytes",
+        ));
+    }
     let attempt = (
         code_hash(&state.0.code_key, &request.email, &request.code),
         request.machine,
