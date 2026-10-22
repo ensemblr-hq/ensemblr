@@ -27,7 +27,7 @@ const PANEL_WIDTH: f32 = 320.;
 pub(crate) const INVITE_PLACEHOLDER: &str = "name@example.com";
 
 /// What the panel says to the Account that started the Task.
-const OWNER_NOTE: &str = "Invite people on your Sync server. Each of their messages runs on their own Machine, with their own Claude Code login.";
+const OWNER_NOTE: &str = "Invite people on your Sync server. Each of their messages runs on their own Machine, with their own install of Claude Code, Codex or Pi and its sign-in.";
 
 /// What the panel says where the Collaborators would be, with none yet.
 const NO_COLLABORATORS: &str = "Nobody else is in this Task yet.";

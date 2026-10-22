@@ -232,6 +232,7 @@ mod tests {
                 sign_in: None,
                 restarting: false,
             },
+            harnesses: Vec::new(),
             path: Some("/home/u/.local/bin:/usr/bin:/bin".to_owned()),
             sandbox: Support::Available { detail: None },
             grants: Vec::new(),
@@ -269,7 +270,7 @@ mod tests {
         assert!(!text.contains("[redacted]"), "{text}");
         assert!(text.contains("Display server: Wayland\n"));
         assert!(text.contains("\nDaemon\nVersion: 0.1.0\n"));
-        assert!(text.contains("PATH handed to claude: /home/u/.local/bin:/usr/bin:/bin\n"));
+        assert!(text.contains("Login shell PATH: /home/u/.local/bin:/usr/bin:/bin\n"));
     }
 
     #[test]

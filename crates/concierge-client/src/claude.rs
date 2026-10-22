@@ -39,12 +39,21 @@ pub fn signed_in_as(account: &ClaudeAccount) -> String {
 /// or "2.1.250, older than 2.1.290". `None` when it said none.
 #[must_use]
 pub fn version_text(check: &ClaudeCheck) -> Option<String> {
-    let version = check.version.as_deref()?;
-    Some(if check.outdated {
-        format!("{version}, older than {}", check.oldest_supported)
+    Some(versioned(
+        check.version.as_deref()?,
+        check.outdated,
+        &check.oldest_supported,
+    ))
+}
+
+/// `version`, followed by the oldest one Concierge supports when it is
+/// `outdated`. Every Harness's version reads this way.
+pub(crate) fn versioned(version: &str, outdated: bool, oldest_supported: &str) -> String {
+    if outdated {
+        format!("{version}, older than {oldest_supported}")
     } else {
         version.to_owned()
-    })
+    }
 }
 
 /// What a sign-in signs in to: "a Claude subscription", "the Anthropic

@@ -31,9 +31,9 @@ pub(crate) fn grant_change_note(harness: Harness) -> String {
     )
 }
 
-/// Why something that widens a Task's reach can't be chosen while Claude
+/// Why something that widens a Task's reach can't be chosen while a Task
 /// uses the computer: its pointer could choose it.
-pub(crate) const HELD_BACK: &str = "Not while Claude is using your computer.";
+pub(crate) const HELD_BACK: &str = "Not while a Task is using your computer.";
 
 /// Whether moving from `from` to `to` lets a Task do more without asking.
 pub(crate) const fn widens_approval(from: ApprovalMode, to: ApprovalMode) -> bool {

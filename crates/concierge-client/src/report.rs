@@ -16,11 +16,12 @@ mod units;
 use std::path::Path;
 
 use concierge_protocol::{
-    ClaudeCheck, ClaudeStatus, Diagnostics, GrantAvailability, GrantStatus, LogSink,
-    SignInProgress, StorageKind, StorageUsage, Support,
+    ClaudeCheck, ClaudeStatus, Diagnostics, GrantAvailability, GrantStatus, HarnessCheck,
+    HarnessStatus, LogSink, SignInProgress, StorageKind, StorageUsage, Support,
 };
 
 use crate::claude::{how_signed_in, sign_in_target, version_text};
+use crate::harness;
 
 pub use redact::redact;
 pub use units::{human_bytes, human_duration};
@@ -125,18 +126,23 @@ impl Section {
     }
 }
 
-/// The daemon's part of the report: "Daemon", "Claude Code", "Environment",
-/// "This machine" and "Storage". `now_ms` is the present, in milliseconds
-/// since the Unix epoch, from which the daemon's uptime is read.
+/// The daemon's part of the report: "Daemon", "Claude Code", "Codex", "Pi",
+/// "Environment", "This machine" and "Storage". `now_ms` is the present, in
+/// milliseconds since the Unix epoch, from which the daemon's uptime is
+/// read.
 #[must_use]
 pub fn daemon_sections(diagnostics: &Diagnostics, now_ms: u64) -> Vec<Section> {
-    vec![
+    let mut sections = vec![
         daemon_section(diagnostics, now_ms),
         claude_section(diagnostics),
+    ];
+    sections.extend(diagnostics.harnesses.iter().map(harness_section));
+    sections.extend([
         environment_section(diagnostics),
         machine_section(diagnostics),
         storage_section(diagnostics),
-    ]
+    ]);
+    sections
 }
 
 fn daemon_section(diagnostics: &Diagnostics, now_ms: u64) -> Section {
@@ -177,9 +183,38 @@ fn claude_section(diagnostics: &Diagnostics) -> Section {
     }
 }
 
+/// Codex or Pi: one line when this Machine doesn't have it, which is fine,
+/// as both are optional; otherwise the lines Claude Code gets.
+fn harness_section(check: &HarnessCheck) -> Section {
+    let section = Section::new(check.harness.to_string());
+    let Some(program) = check.program.as_deref() else {
+        return section.row("Program", "not installed (optional)");
+    };
+    section
+        .row("Program", path_text(program))
+        .row(
+            "Version",
+            harness::version_text(check).unwrap_or_else(|| "unknown".to_owned()),
+        )
+        .row("Signed in", harness_signed_in_text(check))
+}
+
+fn harness_signed_in_text(check: &HarnessCheck) -> String {
+    match &check.status {
+        HarnessStatus::Ready => "yes".to_owned(),
+        HarnessStatus::LoggedOut => {
+            format!("no ({})", harness::sign_in_step(check.harness))
+        }
+        HarnessStatus::Missing => {
+            format!("unknown ({} isn't installed)", check.harness.program())
+        }
+        HarnessStatus::Unknown { message } => format!("unknown ({message})"),
+    }
+}
+
 fn environment_section(diagnostics: &Diagnostics) -> Section {
     Section::new("Environment").row(
-        "PATH handed to claude",
+        "Login shell PATH",
         diagnostics
             .path
             .as_deref()
@@ -274,10 +309,11 @@ fn storage_text(usage: &StorageUsage) -> String {
 mod tests {
     use std::path::PathBuf;
 
-    use concierge_core::Grant;
+    use concierge_core::{Grant, Harness};
     use concierge_protocol::{
         AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, Diagnostics, GrantAvailability,
-        GrantStatus, LogSink, SignInMethod, SignInProgress, StorageKind, StorageUsage, Support,
+        GrantStatus, HarnessCheck, HarnessStatus, LogSink, SignInMethod, SignInProgress,
+        StorageKind, StorageUsage, Support,
     };
 
     use super::{Report, Section, daemon_sections};
@@ -308,6 +344,24 @@ mod tests {
                 sign_in: None,
                 restarting: false,
             },
+            harnesses: vec![
+                HarnessCheck {
+                    harness: Harness::Codex,
+                    status: HarnessStatus::Ready,
+                    program: Some(PathBuf::from("/home/u/.local/bin/codex")),
+                    version: Some("0.163.0".to_owned()),
+                    oldest_supported: "0.163.0".to_owned(),
+                    outdated: false,
+                },
+                HarnessCheck {
+                    harness: Harness::Pi,
+                    status: HarnessStatus::Missing,
+                    program: None,
+                    version: None,
+                    oldest_supported: "1.3.0".to_owned(),
+                    outdated: false,
+                },
+            ],
             path: Some("/home/u/.local/bin:/usr/bin".to_owned()),
             sandbox: Support::Available {
                 detail: Some("/usr/bin/bwrap".to_owned()),
@@ -359,6 +413,8 @@ mod tests {
             [
                 "Daemon",
                 "Claude Code",
+                "Codex",
+                "Pi",
                 "Environment",
                 "This machine",
                 "Storage"
@@ -459,6 +515,52 @@ mod tests {
         assert_eq!(
             row(&sections, "Claude Code", "Sign-in"),
             "failed: claude auth login exited with code 1."
+        );
+    }
+
+    #[test]
+    fn codex_and_pi_each_get_a_section_and_a_missing_one_says_it_is_optional() {
+        let mut diagnostics = diagnostics();
+        let sections = daemon_sections(&diagnostics, STARTED);
+        assert_eq!(
+            row(&sections, "Codex", "Program"),
+            "/home/u/.local/bin/codex"
+        );
+        assert_eq!(row(&sections, "Codex", "Version"), "0.163.0");
+        assert_eq!(row(&sections, "Codex", "Signed in"), "yes");
+        let pi = sections.iter().find(|s| s.title == "Pi").unwrap();
+        assert_eq!(pi.rows.len(), 1);
+        assert_eq!(row(&sections, "Pi", "Program"), "not installed (optional)");
+
+        diagnostics.harnesses[0].status = HarnessStatus::LoggedOut;
+        diagnostics.harnesses[0].version = Some("0.150.0".to_owned());
+        diagnostics.harnesses[0].outdated = true;
+        let sections = daemon_sections(&diagnostics, STARTED);
+        assert_eq!(
+            row(&sections, "Codex", "Signed in"),
+            "no (run codex login in a terminal)"
+        );
+        assert_eq!(
+            row(&sections, "Codex", "Version"),
+            "0.150.0, older than 0.163.0"
+        );
+    }
+
+    #[test]
+    fn pi_without_a_model_says_why_it_may_not_be_signed_in() {
+        let mut diagnostics = diagnostics();
+        diagnostics.harnesses[1] = HarnessCheck {
+            status: HarnessStatus::Unknown {
+                message: "Pi hasn't listed a model besides Anthropic's".to_owned(),
+            },
+            program: Some(PathBuf::from("/home/u/.local/bin/pi")),
+            version: Some("1.3.0".to_owned()),
+            ..diagnostics.harnesses[1].clone()
+        };
+        let sections = daemon_sections(&diagnostics, STARTED);
+        assert_eq!(
+            row(&sections, "Pi", "Signed in"),
+            "unknown (Pi hasn't listed a model besides Anthropic's)"
         );
     }
 

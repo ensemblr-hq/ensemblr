@@ -181,7 +181,7 @@ enum Command {
         #[arg(long)]
         yes: bool,
     },
-    /// Change a Task's Access level. Its claude starts again at the new
+    /// Change a Task's Access level. Its agent starts again at the new
     /// level with the next message, resuming where it left off.
     Access {
         /// The Task: its id, or the start of it.
@@ -189,7 +189,7 @@ enum Command {
         /// The Access level the Task gets.
         level: Level,
     },
-    /// Switch a Grant on or off for a Task. Its claude starts again with the
+    /// Switch a Grant on or off for a Task. Its agent starts again with the
     /// next message, resuming where it left off.
     Grant {
         /// The Task: its id, or the start of it.
@@ -218,13 +218,13 @@ enum Command {
         #[command(subcommand)]
         command: Option<NetworkCommand>,
     },
-    /// List every MCP server Claude Code loads, as Connectors, and what
+    /// List every MCP server Claude Code loads and each Codex app, as Connectors, and what
     /// Tasks may do with each at any Access level: Allowed, Ask first or
     /// Off. `connectors set` changes one, for every Task or, with
     /// `--project`, `--automation` or `--task`, for just those.
     Connectors(ConnectorsArgs),
     /// Show what Concierge and its Tasks keep on disk, deleted Tasks
-    /// included: Scratch, Outputs, Claude Code session files, attachments,
+    /// included: Scratch, Outputs, session files, attachments,
     /// the speech model and the database. `storage clean` moves deleted
     /// Tasks' files or the orphans to the trash.
     Storage {
@@ -250,7 +250,7 @@ enum Command {
         #[command(subcommand)]
         command: ComputerUseCommand,
     },
-    /// Archive a Task, stopping its `claude` if it runs.
+    /// Archive a Task, stopping its agent if it runs.
     Archive {
         /// The Task: its id, or the start of it.
         task: TaskRef,
@@ -260,7 +260,7 @@ enum Command {
         /// The Task: its id, or the start of it.
         task: TaskRef,
     },
-    /// Delete a Task, stopping its `claude` if it runs. Its history and
+    /// Delete a Task, stopping its agent if it runs. Its history and
     /// the files it made in its Scratch go with it.
     Delete {
         /// The Task: its id, or the start of it.

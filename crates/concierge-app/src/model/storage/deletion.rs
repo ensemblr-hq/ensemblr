@@ -67,7 +67,7 @@ impl Deletion {
 pub(crate) fn description(deletion: Option<&Deletion>, note: Option<&str>) -> String {
     let goes = deletion.map_or_else(
         || {
-            "Its conversation goes, and its Scratch and Claude Code session move to the trash. \
+            "Its conversation goes, and its Scratch and session files move to the trash. \
              Files it changed in your Folders stay."
                 .to_owned()
         },
