@@ -517,7 +517,7 @@ fn automation_menu(
 fn project_menu(menu: PopupMenu, target: &AutomationTarget, held_back: bool) -> PopupMenu {
     let automation = target.automation;
     let app = target.app.clone();
-    let mut menu = menu.item(
+    let mut menu = menu.scrollable(true).item(
         PopupMenuItem::new("No Project")
             .checked(target.project.is_none())
             .disabled(held_back)

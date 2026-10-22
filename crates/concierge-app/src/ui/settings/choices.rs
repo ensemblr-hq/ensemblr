@@ -245,8 +245,11 @@ pub(crate) fn picker_marked(
         .dropdown_caret(true)
         .disabled(disabled)
         .dropdown_menu(move |menu, _, _| {
+            // A list of models or Projects can outgrow the window.
             picks.iter().enumerate().fold(
-                menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH)),
+                menu.min_w(px(MENU_WIDTH))
+                    .max_w(px(MENU_WIDTH))
+                    .scrollable(true),
                 |menu, (index, pick)| {
                     let choose = choose.clone();
                     menu.item(

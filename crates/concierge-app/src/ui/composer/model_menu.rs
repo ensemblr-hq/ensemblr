@@ -6,8 +6,8 @@ use concierge_client::ModelOption;
 use concierge_core::{Harness, ThinkingLevel};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, Context, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div,
-    px,
+    App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -94,8 +94,11 @@ pub(crate) fn model_menu(
     // The level each row is checked at: the Task's, as it runs on the
     // current model.
     let running = shown_level(&models, current.model.as_deref(), current.level);
+    // Pi offers dozens of models: past half the window, the list scrolls.
     models.into_iter().fold(
-        menu.min_w(px(MODELS_WIDTH)).max_w(px(MODELS_WIDTH)),
+        menu.min_w(px(MODELS_WIDTH))
+            .max_w(px(MODELS_WIDTH))
+            .scrollable(true),
         |menu, model| {
             let checked = is_current_model(&model, current.model.as_deref());
             if offered_levels(&model).is_empty() {
@@ -123,11 +126,18 @@ pub(crate) fn model_menu(
 }
 
 /// A model without thinking levels: picking it keeps the Task's level,
-/// which its `claude` then starts without.
+/// which its `claude` then starts without. An element, not a plain item:
+/// once the menu scrolls, a plain item shrinks to its text and the
+/// submenu rows around it don't.
 fn model_item(model: &ModelOption, checked: bool, state: &Entity<ComposerState>) -> PopupMenuItem {
     let picked = model_choice(model);
     let state = state.clone();
-    let item = PopupMenuItem::new(shown_name(model).to_owned());
+    let name = SharedString::from(shown_name(model).to_owned());
+    let item = PopupMenuItem::element(move |_, _| {
+        div()
+            .debug_selector(|| format!("model-{name}"))
+            .child(name.clone())
+    });
     let item = if checked {
         item.checked(true)
     } else {

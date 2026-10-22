@@ -58,7 +58,9 @@ pub(crate) fn conflict_badge(
 /// name, with its path in a tooltip.
 fn copies_menu(menu: PopupMenu, copies: &[PathBuf], app: &Entity<AppState>) -> PopupMenu {
     copies.iter().enumerate().fold(
-        menu.item(PopupMenuItem::label(MESSAGE)).separator(),
+        menu.scrollable(true)
+            .item(PopupMenuItem::label(MESSAGE))
+            .separator(),
         |menu, (index, copy)| {
             let (app, path) = (app.clone(), copy.clone());
             let (name, full_path) = (copy_name(copy), copy.display().to_string());
