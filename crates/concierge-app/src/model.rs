@@ -28,6 +28,7 @@ pub(crate) mod outputs;
 pub(crate) mod permission;
 pub(crate) mod previews;
 pub(crate) mod projects;
+pub(crate) mod publishing;
 pub(crate) mod question;
 pub(crate) mod quick;
 pub(crate) mod rows;

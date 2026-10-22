@@ -101,6 +101,8 @@ pub(crate) struct TaskModel {
     sharing_error: Option<String>,
     /// Whether an invitation or a removal is on its way.
     inviting: bool,
+    /// The Task's Published copies and what the Publish panel waits on.
+    publishing: publishing::Publishing,
     /// The Task's files that are only on another Machine, by path, with its
     /// name (ADR 0076): they have no preview here.
     elsewhere_files: HashMap<PathBuf, String>,
@@ -204,6 +206,7 @@ impl TaskModel {
             typing_throttle: TypingThrottle::default(),
             sharing_error: None,
             inviting: false,
+            publishing: publishing::Publishing::default(),
             elsewhere_files: HashMap::new(),
             elsewhere_reads: 0,
             outputs_read: Refresh::Idle,
@@ -707,6 +710,7 @@ where
 #[cfg(test)]
 mod folder_tests;
 mod folders;
+mod publishing;
 mod question;
 mod refresh;
 mod sending;

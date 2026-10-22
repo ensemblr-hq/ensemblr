@@ -502,3 +502,36 @@ fn rebuilding_folds_another_accounts_events_the_same_way() {
         1
     );
 }
+
+#[test]
+fn a_deleted_task_remembers_whether_another_account_started_it() {
+    let (_ada_dir, mut ada, _) = store_at(1_000);
+    let (_bo_dir, mut bo, _) = store_at(1_000);
+    adas_shared_task(&mut ada);
+    bo.ingest_shared(shared_from(&ada, ADA, 0)).unwrap();
+    bo.append(Event::Task(TaskEvent::Created(task(2)))).unwrap();
+
+    for deleted in [1, 2] {
+        bo.append(Event::Task(TaskEvent::Deleted {
+            task: task_id(deleted),
+        }))
+        .unwrap();
+    }
+
+    let started_elsewhere = |store: &Store| {
+        let mut flags: Vec<(TaskId, bool)> = store
+            .reader()
+            .unwrap()
+            .deleted_tasks()
+            .unwrap()
+            .into_iter()
+            .map(|gone| (gone.task.id(), gone.shared_with_this_account))
+            .collect();
+        flags.sort_by_key(|(task, _)| *task);
+        flags
+    };
+    let expected = [(task_id(1), true), (task_id(2), false)];
+    assert_eq!(started_elsewhere(&bo), expected);
+    bo.rebuild_projections().unwrap();
+    assert_eq!(started_elsewhere(&bo), expected);
+}

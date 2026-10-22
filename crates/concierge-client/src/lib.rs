@@ -37,14 +37,14 @@ pub use concierge_protocol::{
     HeldMessage, HistoryCursor, HistoryPage, InstructionsPreview, LogSink, MemoryFile, ModelOption,
     NamedConnectorSetting, NetworkSettings, NewTaskDefaults, NoticeRemedy, OutputInfo, OverlayInfo,
     PROTOCOL_VERSION, PendingSignIn, PermissionAnswer, PermissionPrompt, Place, ProjectInfo,
-    ProjectMemory, ProjectOutput, Question, QuestionAnswer, QuestionOption, QuestionPrompt,
-    QuestionReply, QuestionResolution, RECOMMENDED, Resolution, RunCause, RunInfo, RunMachinesSpec,
-    RunOutcome, RunState, SearchHit, ServerException, ServerHosts, Sharing, SignInMethod,
-    SignInProgress, SignedInAccount, SkillsList, SnippetPart, SocketPathError, StorageItem,
-    StorageItemKind, StorageKind, StorageReport, StorageTotals, StorageUsage, Support, SyncStatus,
-    TaskDirectories, TaskInfo, TaskState, TaskStatus, TaskStorage, TrashOutcome, TrashRefusal,
-    TriggerSpec, TurnOutcome, Update, WaitingChange, WebhookInfo, default_socket_path, plain_label,
-    turn_failed_notice,
+    ProjectMemory, ProjectOutput, PublishedCopy, Question, QuestionAnswer, QuestionOption,
+    QuestionPrompt, QuestionReply, QuestionResolution, RECOMMENDED, Resolution, RunCause, RunInfo,
+    RunMachinesSpec, RunOutcome, RunState, SearchHit, ServerException, ServerHosts, Sharing,
+    SignInMethod, SignInProgress, SignedInAccount, SkillsList, SnippetPart, SocketPathError,
+    StorageItem, StorageItemKind, StorageKind, StorageReport, StorageTotals, StorageUsage, Support,
+    SyncStatus, TaskDirectories, TaskInfo, TaskState, TaskStatus, TaskStorage, TrashOutcome,
+    TrashRefusal, TriggerSpec, TurnOutcome, Update, WaitingChange, WebhookInfo,
+    default_socket_path, plain_label, turn_failed_notice,
 };
 pub use error::ClientError;
 pub use machines::{list_names, run_machines_note, run_now_asked};

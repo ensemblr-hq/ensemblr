@@ -65,6 +65,12 @@ pub enum StoredEvent {
     Automation(StoredAutomationEvent),
     Skill(StoredSkillEvent),
     Files(StoredFilesEvent),
+    /// What is left of an event of a Task removed from the Sync server for
+    /// good (ADR 0079, 0095): the Task, and nothing it said. It changes
+    /// nothing, and [`decode_event`] reads it as `None`.
+    Tombstone {
+        task: Uuid,
+    },
     /// A group this version doesn't know, written by a newer Concierge on
     /// another Machine. It stays in the log and changes nothing here
     /// (ADR 0011). Each group has its own `Unknown` for a new kind.
@@ -445,8 +451,26 @@ impl StoredEvent {
             Self::Automation(event) => event.to_event()?.map(Event::Automation),
             Self::Skill(event) => event.to_event()?.map(Event::Skill),
             Self::Files(event) => event.to_event()?.map(Event::Files),
-            Self::Unknown => None,
+            Self::Tombstone { .. } | Self::Unknown => None,
         })
+    }
+}
+
+/// The payload that replaces each event of `task` once the Task is removed
+/// from the Sync server for good (ADR 0079, 0095):
+/// `{"group":"tombstone","task":"<id>"}`, byte for byte, so the server, the
+/// store and the store's trigger all write and recognise the same text.
+#[must_use]
+pub fn tombstone(task: TaskId) -> String {
+    format!(r#"{{"group":"tombstone","task":"{task}"}}"#)
+}
+
+/// The Task `payload` is the tombstone of, if it is one.
+#[must_use]
+pub fn tombstoned(payload: &str) -> Option<TaskId> {
+    match from_json::<StoredEvent>(payload) {
+        Ok(StoredEvent::Tombstone { task }) => Some(TaskId::from_uuid(task)),
+        _ => None,
     }
 }
 

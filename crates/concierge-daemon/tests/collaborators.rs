@@ -385,3 +385,25 @@ async fn a_removed_collaborator_stays_removed_after_signing_out() {
         .unwrap_err();
     assert!(refusal(refused).contains("removed you"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_account_that_started_a_task_may_remove_it_from_the_server() {
+    let two = Two::start().await;
+    let task = two.ac.create_task(ApprovalMode::Auto).await.unwrap().id;
+    two.ac
+        .invite_collaborator(task, BO.to_owned())
+        .await
+        .unwrap();
+    listed(&two.bc, task).await;
+    two.bc.delete_task(task).await.unwrap();
+
+    let refused = refusal(two.bc.remove_from_server(task).await.unwrap_err());
+
+    assert_eq!(
+        refused,
+        "Only the Account that started this Task can remove it from the server."
+    );
+    // Ada's own copy is hers to remove.
+    two.ac.delete_task(task).await.unwrap();
+    two.ac.remove_from_server(task).await.unwrap();
+}

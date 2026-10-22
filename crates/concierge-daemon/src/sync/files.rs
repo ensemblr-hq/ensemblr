@@ -22,6 +22,7 @@ mod merge;
 mod outputs;
 mod places;
 mod project;
+mod publish;
 mod scratch;
 #[cfg(test)]
 mod tests;
@@ -50,6 +51,7 @@ pub(crate) use outputs::Listing;
 pub(crate) use places::Placed;
 pub(crate) use places::{FolderMap, project_places, task_places_now, with_task_places};
 pub(crate) use project::conflicts;
+pub(crate) use publish::stage;
 pub(crate) use transcript::{codex_home, codex_sessions, find_rollout, pi_home};
 
 /// What the sentence says when a turn starts without the Task's files from

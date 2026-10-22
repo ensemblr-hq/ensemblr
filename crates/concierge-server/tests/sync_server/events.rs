@@ -86,6 +86,7 @@ fn pull(server: &TestServer, token: &MachineToken, holds: &[(MachineId, u64)]) -
             &PullRequest {
                 holds,
                 shared_applied: None,
+                removed_after: None,
             },
         ))
         .unwrap()

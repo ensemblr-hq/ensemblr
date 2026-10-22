@@ -82,6 +82,8 @@ diffy = "0.5.2"
 # tree through `url`; `percent-encoding`, below, decodes the paths of the
 # `file://` URIs other apps share.
 form_urlencoded = "1.2.2"
+# Published copy pages use GFM Markdown. Already in the tree through gpui-component.
+markdown = { version = "1.0.0", default-features = false }
 # The operating system's randomness, for webhook secrets.
 getrandom = "0.4.3"
 # Reads the request head of a call to an Automation's local webhook (ADR 0021).

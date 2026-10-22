@@ -50,10 +50,11 @@ pub struct Config {
     pub accounts: AccountsConfig,
     /// How codes are mailed.
     pub mail: MailConfig,
-    /// Who can open Published copies. Nothing reads it before phase 20.
+    /// Who can open Published copies, and whether publishing is on (ADR
+    /// 0095).
     pub published: PublishedConfig,
-    /// The size limits on the blobs the server keeps (ADR 0074). Published
-    /// copies will count against them too (phase 20).
+    /// The size limits on the blobs the server keeps (ADR 0074). The
+    /// documents of Published copies count against the Account's total too.
     pub limits: LimitsConfig,
     /// How often each push socket is pinged and its token checked again,
     /// which is how a Machine signed out with the CLI hears of it. Not in
@@ -219,9 +220,9 @@ pub struct PublishedConfig {
 #[serde(rename_all = "lowercase")]
 pub enum PublishedAudience {
     /// Anyone with its address.
+    #[default]
     Anyone,
     /// Only people signed in to an Account on this server.
-    #[default]
     Accounts,
     /// Nobody: publishing is off.
     Nobody,
@@ -413,7 +414,7 @@ mod tests {
         );
         assert!(config.listen.ip().is_loopback());
         assert!(config.accounts.sign_ups);
-        assert_eq!(config.published.open_to, PublishedAudience::Accounts);
+        assert_eq!(config.published.open_to, PublishedAudience::Anyone);
         assert_eq!(config.limits.account, ByteSize::gibibytes(10));
     }
 

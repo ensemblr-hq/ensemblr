@@ -31,6 +31,11 @@ pub struct StorageReport {
     /// The speech model dictation downloaded, or `None` when there is none.
     #[serde(default)]
     pub speech_model: Option<StorageItem>,
+    /// The address of the Sync server this Machine is signed in to, or
+    /// `None` when it isn't. While it is signed in, a deleted Task offers
+    /// "Remove from the server" ([`Request::RemoveFromServer`](crate::Request::RemoveFromServer)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync_server: Option<String>,
 }
 
 impl StorageReport {
@@ -142,6 +147,13 @@ pub struct TaskStorage {
     /// then Claude Code's files. Work files in the Scratch aren't listed
     /// one by one; the Scratch's size counts them.
     pub items: Vec<StorageItem>,
+    /// Whether Storage offers "Remove from the server" for it
+    /// ([`Request::RemoveFromServer`](crate::Request::RemoveFromServer)): it
+    /// is deleted, this Machine is signed in to a Sync server, and this
+    /// Account started it, since only the Account that started a Task may
+    /// remove it (ADR 0095).
+    #[serde(default)]
+    pub removable_from_server: bool,
 }
 
 /// A file or folder Concierge knows a Task, or no Task, left on disk.
@@ -351,10 +363,12 @@ mod tests {
                         true,
                     ),
                 ],
+                removable_from_server: false,
             }],
             hidden_deleted_tasks: 0,
             orphans: vec![item("/o", StorageItemKind::ClaudeCode, false, true)],
             speech_model: None,
+            sync_server: None,
         };
 
         let paths: Vec<_> = report

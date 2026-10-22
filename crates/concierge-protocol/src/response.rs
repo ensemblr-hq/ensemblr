@@ -18,6 +18,7 @@ use crate::network::NetworkSettings;
 use crate::project::{
     InstructionsPreview, OutputInfo, ProjectInfo, ProjectMemory, ProjectOutput, TaskDirectories,
 };
+use crate::published::PublishedCopy;
 use crate::search::SearchHit;
 use crate::skill::SkillsList;
 use crate::storage::{StorageReport, TaskStorage, TrashOutcome};
@@ -117,6 +118,11 @@ pub enum Response {
     Storage {
         /// What the daemon measured. Boxed: it is among the largest answers.
         report: Box<StorageReport>,
+    },
+    /// A Task's Published copies, newest first (ADR 0095).
+    PublishedCopies {
+        /// The copies.
+        copies: Vec<PublishedCopy>,
     },
     /// One Task's files on disk.
     TaskStorage {

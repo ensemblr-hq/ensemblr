@@ -149,6 +149,48 @@ const MIGRATIONS: &[&str] = &[
     ) STRICT;
     INSERT INTO event_counter (id, value) SELECT 1, coalesce(max(position), 0) FROM events;
     ",
+    // Phase 20: Published copies and removing a Task from the server for
+    // good (ADR 0095).
+    "
+    -- The copy's JSON document, which the page is rendered from each time
+    -- it is opened.
+    ALTER TABLE published_copies ADD COLUMN document TEXT NOT NULL DEFAULT '';
+    ALTER TABLE published_copies ADD COLUMN title TEXT;
+    CREATE INDEX published_copies_by_task ON published_copies (account, task);
+
+    -- The blobs a copy names, by the place of each in its list of files.
+    CREATE TABLE published_files (
+        copy TEXT NOT NULL REFERENCES published_copies (id) ON DELETE CASCADE,
+        number INTEGER NOT NULL,
+        hash TEXT NOT NULL,
+        PRIMARY KEY (copy, number)
+    ) STRICT;
+    CREATE INDEX published_files_by_hash ON published_files (hash);
+
+    -- Tasks removed for good. Their later events are stored as tombstones.
+    CREATE TABLE removed_tasks (
+        task TEXT PRIMARY KEY,
+        account TEXT NOT NULL,
+        removed INTEGER NOT NULL
+    ) STRICT;
+
+    -- A removal as each Account concerned numbers it: `id` is what a pull
+    -- answers as `removed_through`.
+    CREATE TABLE task_removals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+        task TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX task_removals_by_account ON task_removals (account, id);
+
+    -- A visitor signed in to read Published copies. Only the token's hash.
+    CREATE TABLE web_sessions (
+        token_hash BLOB PRIMARY KEY,
+        account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+        created INTEGER NOT NULL,
+        expires INTEGER NOT NULL
+    ) STRICT;
+    ",
 ];
 
 /// The schema version this build writes.
@@ -237,6 +279,10 @@ mod tests {
             "collaborators",
             "share_cursors",
             "event_counter",
+            "published_files",
+            "removed_tasks",
+            "task_removals",
+            "web_sessions",
         ] {
             let found: i64 = connection
                 .query_row(

@@ -4,7 +4,7 @@
 
 use concierge_core::AccountId;
 use concierge_event::BlobHash;
-use rusqlite::{OptionalExtension as _, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior, params};
 
 use super::{Store, StoreError};
 
@@ -20,15 +20,24 @@ pub(crate) enum Recorded {
     },
 }
 
+/// What `account` holds against its limit: the sizes of its blobs and the
+/// lengths of the documents of its Published copies.
+pub(super) fn usage(connection: &Connection, account: &str) -> Result<u64, StoreError> {
+    let used: i64 = connection.query_row(
+        "SELECT (SELECT COALESCE(SUM(size), 0) FROM blobs WHERE account = ?1)
+              + (SELECT COALESCE(SUM(length(CAST(document AS BLOB))), 0)
+                 FROM published_copies WHERE account = ?1)",
+        [account],
+        |row| row.get(0),
+    )?;
+    Ok(u64::try_from(used).unwrap_or(0))
+}
+
 impl Store {
-    /// How many bytes of blobs `account` holds.
+    /// How many bytes `account` holds: its blobs and the documents of its
+    /// Published copies.
     pub(crate) fn blob_usage(&self, account: AccountId) -> Result<u64, StoreError> {
-        let used: i64 = self.lock().query_row(
-            "SELECT COALESCE(SUM(size), 0) FROM blobs WHERE account = ?1",
-            [account.to_string()],
-            |row| row.get(0),
-        )?;
-        Ok(u64::try_from(used).unwrap_or(0))
+        usage(&self.lock(), &account.to_string())
     }
 
     /// The size of the blob `account` holds under `hash`, if it holds it.
@@ -88,12 +97,7 @@ impl Store {
         )? {
             return Ok(Recorded::Held);
         }
-        let used: i64 = transaction.query_row(
-            "SELECT COALESCE(SUM(size), 0) FROM blobs WHERE account = ?1",
-            [&account],
-            |row| row.get(0),
-        )?;
-        let used = u64::try_from(used).unwrap_or(0);
+        let used = usage(&transaction, &account)?;
         if used.saturating_add(size) > limit {
             return Ok(Recorded::Full { used });
         }

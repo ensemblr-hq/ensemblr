@@ -340,6 +340,7 @@ mod tests {
                         false,
                     ),
                 ],
+                removable_from_server: false,
             }],
             hidden_deleted_tasks: 41,
             orphans: vec![item(
@@ -348,6 +349,7 @@ mod tests {
                 false,
             )],
             speech_model: None,
+            sync_server: None,
         }
     }
 

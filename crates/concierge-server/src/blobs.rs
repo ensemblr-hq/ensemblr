@@ -6,8 +6,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use axum::body::{Body, Bytes};
 use concierge_core::AccountId;
 use concierge_event::BlobHash;
+use tokio::fs::File;
+use tokio::io::AsyncReadExt as _;
 
 /// The name of the directory beside the database.
 const DIRECTORY: &str = "blobs";
@@ -39,6 +42,15 @@ impl BlobFiles {
             .join(hash.to_string())
     }
 
+    /// Removes the file of the blob `hash` of `account`. A file that isn't
+    /// there is nothing to remove.
+    pub(crate) fn remove(&self, account: AccountId, hash: &BlobHash) -> io::Result<()> {
+        match fs::remove_file(self.path(account, hash)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
     /// Removes every blob of `account` from disk. A directory that isn't
     /// there is nothing to remove.
     pub(crate) fn remove_account(&self, account: AccountId) -> io::Result<()> {
@@ -64,10 +76,58 @@ impl BlobFiles {
         Ok(())
     }
 
+    /// Removes the blob files `recorded` doesn't vouch for, with the prefix
+    /// directories that empties, and says how many files went. Files of
+    /// uploads in progress, which are hidden, and anything not named like a
+    /// blob stay. A file whose upload finished after its row was deleted,
+    /// or whose removal failed, would otherwise stay for good.
+    pub(crate) fn remove_unrecorded(
+        &self,
+        mut recorded: impl FnMut(AccountId, &BlobHash) -> bool,
+    ) -> io::Result<usize> {
+        let mut removed = 0;
+        for directory in directories(&self.root)? {
+            let Some(account) = name_of(&directory).and_then(|name| name.parse().ok()) else {
+                continue;
+            };
+            let prefixes = directories(&directory).unwrap_or_else(|error| {
+                tracing::warn!(%error, path = %directory.display(), "couldn't read a blob directory");
+                Vec::new()
+            });
+            for prefix in prefixes {
+                removed += sweep_prefix(&prefix, account, &mut recorded);
+                // Not empty, or already gone: either way it stays.
+                let _ = fs::remove_dir(&prefix);
+            }
+        }
+        Ok(removed)
+    }
+
     /// The directory itself, for the error that names it.
     pub(crate) fn root(&self) -> &Path {
         &self.root
     }
+}
+
+/// How many bytes one read of a blob's file takes.
+const CHUNK: usize = 64 * 1024;
+
+/// The bytes of `file` as a response body, read as it is sent.
+pub(crate) fn body_of(file: File) -> Body {
+    let chunks = futures_util::stream::unfold(Some(file), |file| async move {
+        let mut file = file?;
+        let mut chunk = vec![0; CHUNK];
+        match file.read(&mut chunk).await {
+            Ok(0) => None,
+            Ok(read) => {
+                chunk.truncate(read);
+                Some((Ok(Bytes::from(chunk)), Some(file)))
+            }
+            // The answer is cut short; the client sees a broken download.
+            Err(error) => Some((Err(error), None)),
+        }
+    });
+    Body::from_stream(chunks)
 }
 
 /// The directories directly in `parent`, or none when it isn't there.
@@ -85,6 +145,46 @@ fn directories(parent: &Path) -> io::Result<Vec<PathBuf>> {
         }
     }
     Ok(found)
+}
+
+/// Removes the files in `prefix` that `recorded` doesn't vouch for. One that
+/// can't be read or removed is logged and left, and the sweep goes on: the
+/// server must start, and the next start tries again.
+fn sweep_prefix(
+    prefix: &Path,
+    account: AccountId,
+    recorded: &mut impl FnMut(AccountId, &BlobHash) -> bool,
+) -> usize {
+    let entries = match fs::read_dir(prefix) {
+        Ok(entries) => entries,
+        Err(error) => {
+            tracing::warn!(%error, path = %prefix.display(), "couldn't read a blob directory");
+            return 0;
+        }
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let hash = name_of(&path).and_then(|name| name.parse::<BlobHash>().ok());
+        let Some(hash) = hash.filter(|hash| !recorded(account, hash)) else {
+            continue;
+        };
+        match fs::remove_file(&path) {
+            Ok(()) => {
+                removed += 1;
+                tracing::debug!(%account, %hash, "removed a blob file nothing records");
+            }
+            Err(error) => {
+                tracing::warn!(%error, path = %path.display(), "couldn't remove a blob file nothing records");
+            }
+        }
+    }
+    removed
+}
+
+/// The last part of `path` as text.
+fn name_of(path: &Path) -> Option<&str> {
+    path.file_name().and_then(|name| name.to_str())
 }
 
 /// Whether `path` is named like the file of an upload in progress.
@@ -178,6 +278,68 @@ mod tests {
 
         assert!(blob.exists());
         assert!(!partial.exists());
+    }
+
+    #[test]
+    fn a_blob_file_with_no_record_goes_and_one_with_a_record_and_a_partial_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = BlobFiles::beside(&dir.path().join("concierge.db"));
+        let account = AccountId::from_uuid(Uuid::from_u128(1));
+        let (kept, lost) = (BlobHash::of(b"kept"), BlobHash::of(b"lost"));
+        for (hash, bytes) in [(kept, &b"kept"[..]), (lost, &b"lost"[..])] {
+            let path = files.path(account, &hash);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, bytes).unwrap();
+        }
+        let partial = files.path(account, &lost).with_file_name(".abc.def.part");
+        std::fs::write(&partial, b"in progress").unwrap();
+
+        let removed = files.remove_unrecorded(|_, hash| *hash == kept).unwrap();
+
+        assert_eq!(removed, 1);
+        assert!(files.path(account, &kept).exists());
+        assert!(!files.path(account, &lost).exists());
+        assert!(partial.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_the_sweep_cannot_remove_does_not_stop_it() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let files = BlobFiles::beside(&dir.path().join("concierge.db"));
+        let account = AccountId::from_uuid(Uuid::from_u128(1));
+        let (stuck, loose) = (BlobHash::of(b"stuck"), BlobHash::of(b"loose"));
+        assert_ne!(stuck.as_bytes()[0], loose.as_bytes()[0]);
+        for (hash, bytes) in [(stuck, &b"stuck"[..]), (loose, &b"loose"[..])] {
+            let path = files.path(account, &hash);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, bytes).unwrap();
+        }
+        // A directory nobody may write to keeps its file from being removed.
+        let locked = files.path(account, &stuck).parent().unwrap().to_owned();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
+
+        let swept = files.remove_unrecorded(|_, _| false);
+
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(swept.is_ok());
+        assert!(!files.path(account, &loose).exists());
+    }
+
+    #[test]
+    fn a_prefix_directory_the_sweep_empties_goes_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = BlobFiles::beside(&dir.path().join("concierge.db"));
+        let account = AccountId::from_uuid(Uuid::from_u128(1));
+        let path = files.path(account, &BlobHash::of(b"lost"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"lost").unwrap();
+
+        files.remove_unrecorded(|_, _| false).unwrap();
+
+        assert!(!path.parent().unwrap().exists());
     }
 
     #[test]

@@ -101,6 +101,7 @@ mod order;
 mod peer;
 mod pins;
 mod projects;
+mod published;
 mod registry;
 mod remembered;
 mod restart;

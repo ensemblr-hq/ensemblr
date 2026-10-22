@@ -112,6 +112,10 @@ struct LaidOut {
 }
 
 /// The open Task.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is whether one header panel is open, and they change independently"
+)]
 pub(crate) struct TaskView {
     model: Entity<TaskModel>,
     composer: Entity<Composer>,
@@ -163,6 +167,8 @@ pub(crate) struct TaskView {
     invite: Entity<InputState>,
     /// Whether the header's Collaborators panel is open.
     collaborators_open: bool,
+    /// Whether the header's Publish panel is open.
+    publish_open: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -275,8 +281,10 @@ impl TaskView {
             connectors_open: false,
             invite,
             collaborators_open: false,
+            publish_open: false,
             _subscriptions: subscriptions,
         };
+        view.model.update(cx, TaskModel::refresh_publishing);
         view.lay_out(cx);
         view
     }
