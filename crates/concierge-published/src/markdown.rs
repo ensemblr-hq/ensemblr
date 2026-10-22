@@ -1,7 +1,8 @@
 //! Safe GFM for the read-only Published copy page.
 
 /// Escape text or an attribute value written into HTML we build ourselves.
-pub(super) fn escape(value: &str) -> String {
+#[must_use]
+pub fn escape(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for char in value.chars() {
         match char {
@@ -20,7 +21,7 @@ pub(super) fn escape(value: &str) -> String {
 /// links. Only the three schemes in ADR 0095 may be clickable on this page.
 /// The compiler escapes raw HTML and encodes quotes in attributes before this
 /// pass, so each `href="…"` / `alt="…"` is a bounded compiler-generated field.
-pub(super) fn render(source: &str) -> String {
+pub(crate) fn render(source: &str) -> String {
     let mut options = markdown::Options::gfm();
     options.compile.allow_dangerous_html = false;
     options.compile.allow_dangerous_protocol = false;

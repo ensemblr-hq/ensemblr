@@ -25,6 +25,7 @@ use concierge_event::{Event, Hlc};
 
 use crate::error::StoreError;
 use crate::files;
+use crate::homes;
 use crate::places::{self, Owner};
 use crate::query::{MATCH_END, MATCH_START};
 use crate::scope::{self, Entry};
@@ -34,7 +35,7 @@ use crate::sharing;
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 19;
+const FOLD_VERSION: i64 = 20;
 
 /// What the log's `payload` says, if this version can read it: the event as
 /// the projections fold it, and as the domain has it. That is not so for
@@ -86,7 +87,9 @@ pub(crate) fn rebuild(transaction: &Transaction<'_>) -> Result<(), StoreError> {
          DELETE FROM scratch_files;
          DELETE FROM session_parts;
          DELETE FROM project_files;
-         DELETE FROM collaborators;",
+         DELETE FROM collaborators;
+         DELETE FROM homes;
+         DELETE FROM picks;",
     )?;
     let mut statement = transaction.prepare(
         "SELECT position, hlc, payload, machine, sequence FROM events
@@ -144,6 +147,7 @@ pub(crate) fn apply(
     if !sharing::admits(transaction, machine, event)? {
         return Ok(());
     }
+    homes::note(transaction, machine, event)?;
     match event {
         StoredEvent::Project(event) => apply_project(transaction, machine, event),
         StoredEvent::Task(event) => apply_task(transaction, at, machine, event),
@@ -275,6 +279,9 @@ fn apply_task(
             start_conversation(transaction, *task)
         }
         StoredTaskEvent::HarnessChanged { .. } => change_harness(transaction, at, machine, event),
+        StoredTaskEvent::AccountPicked { task, account } => {
+            homes::picked(transaction, *task, *account)
+        }
         StoredTaskEvent::Archived { task } => set_archived(transaction, *task, true),
         StoredTaskEvent::Unarchived { task } => set_archived(transaction, *task, false),
         StoredTaskEvent::Deleted { task } => delete_task(transaction, *task, at),

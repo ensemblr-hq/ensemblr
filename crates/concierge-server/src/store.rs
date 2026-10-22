@@ -6,6 +6,7 @@
 //! busy timeout let the CLI change it while the server runs.
 
 mod blobs;
+mod deletion;
 mod events;
 mod published;
 mod removal;
@@ -15,6 +16,7 @@ mod sharing;
 mod turns;
 
 pub(crate) use blobs::Recorded;
+pub(crate) use deletion::SignedOut;
 pub(crate) use events::Stored;
 pub(crate) use published::{NewCopy, Publishing, StoredCopy, WebSignIn};
 pub(crate) use removal::Removal;
@@ -355,19 +357,6 @@ impl Store {
             .collect()
     }
 
-    /// Signs `machine` out if it is signed in to `account`. Says whether it
-    /// was.
-    pub(crate) fn remove_machine_of(
-        &self,
-        account: AccountId,
-        machine: MachineId,
-    ) -> Result<bool, StoreError> {
-        Ok(self.lock().execute(
-            "DELETE FROM machines WHERE id = ?1 AND account = ?2",
-            [machine.to_string(), account.to_string()],
-        )? > 0)
-    }
-
     /// Every Account, in the order of their addresses.
     pub(crate) fn accounts(&self) -> Result<Vec<AccountSummary>, StoreError> {
         let connection = self.lock();
@@ -398,36 +387,6 @@ impl Store {
                 })
             })
             .collect()
-    }
-
-    /// Removes the Account at `email`, its Machines and its Published
-    /// copies, or says there is none.
-    pub(crate) fn remove_account(
-        &self,
-        email: &EmailAddress,
-    ) -> Result<Option<RemovedAccount>, StoreError> {
-        let mut connection = self.lock();
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let id: Option<String> = transaction
-            .query_row(
-                "SELECT id FROM accounts WHERE email = ?1",
-                [email.as_str()],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let Some(id) = id else {
-            return Ok(None);
-        };
-        let machines = transaction.execute("DELETE FROM machines WHERE account = ?1", [&id])?;
-        let published_copies =
-            transaction.execute("DELETE FROM published_copies WHERE account = ?1", [&id])?;
-        transaction.execute("DELETE FROM accounts WHERE id = ?1", [&id])?;
-        transaction.execute("DELETE FROM codes WHERE email = ?1", [email.as_str()])?;
-        transaction.commit()?;
-        Ok(Some(RemovedAccount {
-            machines: u64::try_from(machines).unwrap_or(u64::MAX),
-            published_copies: u64::try_from(published_copies).unwrap_or(u64::MAX),
-        }))
     }
 
     /// Every signed-in Machine, or those of the Account at `email`, by
@@ -467,15 +426,6 @@ impl Store {
                 })
             })
             .collect()
-    }
-
-    /// Signs `machine` out of whichever Account it is in. Says whether it
-    /// was signed in.
-    pub(crate) fn remove_machine(&self, machine: MachineId) -> Result<bool, StoreError> {
-        Ok(self
-            .lock()
-            .execute("DELETE FROM machines WHERE id = ?1", [machine.to_string()])?
-            > 0)
     }
 }
 

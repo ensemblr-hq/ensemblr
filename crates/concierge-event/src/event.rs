@@ -5,9 +5,10 @@ use std::fmt;
 use std::path::PathBuf;
 
 use concierge_core::{
-    Access, AccountId, ApprovalMode, AskReason, Automation, AutomationId, ConnectorChoices,
-    EmailAddress, Folder, FolderMode, Harness, MachineId, Model, Name, Output, Project, ProjectId,
-    Run, RunId, RunOutcome, SessionId, Skill, SkillName, Task, TaskId, ThinkingLevel,
+    Access, AccountChoice, AccountId, ApprovalMode, AskReason, Automation, AutomationId,
+    ConnectorChoices, EmailAddress, Folder, FolderMode, Harness, MachineId, Model, Name, Output,
+    Project, ProjectId, Run, RunId, RunOutcome, SessionId, Skill, SkillName, Task, TaskId,
+    ThinkingLevel,
 };
 
 use crate::blob::{BlobHash, BlobRef};
@@ -257,6 +258,18 @@ pub enum TaskEvent {
         /// Its thinking level from now on, or `None` for the Harness's
         /// default.
         level: Option<ThinkingLevel>,
+    },
+    /// The user picked the Account a Task whose conversation hasn't started
+    /// goes to with its first message (ADR 0097). Until then the Task stays
+    /// on This Machine only; the first message moves it into the picked
+    /// Account's stream. The fold ignores it once the conversation has
+    /// started, and for a Task in a Project, which goes where its Project
+    /// is. Not activity.
+    AccountPicked {
+        /// The Task.
+        task: TaskId,
+        /// Where its first message moves it.
+        account: AccountChoice,
     },
     /// The Task's Harness started a new session for it: Codex picked the
     /// thread the Task's turns run in (ADR 0087). Not activity.
@@ -672,6 +685,7 @@ impl Event {
                     | TaskEvent::Unpinned { .. }
                     | TaskEvent::Placed { .. }
                     | TaskEvent::Moved { .. }
+                    | TaskEvent::AccountPicked { .. }
                     | TaskEvent::FolderMapped { .. }
                     | TaskEvent::SessionStarted { .. }
                     | TaskEvent::Archived { .. }
@@ -719,6 +733,7 @@ impl TaskEvent {
             | Self::ModelChanged { task, .. }
             | Self::ThinkingLevelChanged { task, .. }
             | Self::HarnessChanged { task, .. }
+            | Self::AccountPicked { task, .. }
             | Self::SessionStarted { task, .. }
             | Self::ConnectorsChanged { task, .. }
             | Self::Archived { task }

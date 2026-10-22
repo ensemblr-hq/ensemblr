@@ -15,12 +15,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use concierge_client::{
-    AccountMachine, AccountStatus, AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus,
-    ClientError, Diagnostics, Failure, FailureKind, GrantAvailability, GrantStatus, LogSink,
-    ModelOption, NetworkSettings, NewTaskDefaults, PendingSignIn, ServerException, SignedInAccount,
+    AccountEntry, AccountMachine, AccountsStatus, AuthMethod, ClaudeAccount, ClaudeCheck,
+    ClaudeStatus, ClientError, Diagnostics, Failure, FailureKind, GrantAvailability, GrantStatus,
+    LogSink, ModelOption, NetworkSettings, NewTaskDefaults, PendingSignIn, ServerException,
     StorageKind, StorageUsage, Support,
 };
-use concierge_core::{AccessLevel, ApprovalMode, Grant, MachineId, ThinkingLevel};
+use concierge_core::{AccessLevel, AccountId, ApprovalMode, Grant, MachineId, ThinkingLevel};
 use gpui::{AppContext as _, Entity, px, size};
 use gpui_component::{Theme, ThemeMode};
 
@@ -340,22 +340,28 @@ fn machine_id(n: u8) -> MachineId {
 }
 
 /// What the daemon would have said about the Account for `scene`.
-fn account(scene: Scene) -> AccountStatus {
+fn account_id() -> AccountId {
+    "0190f0e2-6c1e-7b1a-9f00-0000000000a1".parse().unwrap()
+}
+
+fn account(scene: Scene) -> AccountsStatus {
     let server = "https://sync.example.com".to_owned();
     let email = "ada@example.com".to_owned();
     let now = i64::try_from(now_ms()).unwrap_or(i64::MAX);
     let hour = i64::try_from(HOUR).unwrap_or(i64::MAX);
     match scene {
-        Scene::AccountCodeSent | Scene::AccountSigningIn => {
-            AccountStatus::CodeSent(PendingSignIn {
+        Scene::AccountCodeSent | Scene::AccountSigningIn => AccountsStatus {
+            signing_in: Some(PendingSignIn {
                 server,
                 email,
                 new_account: true,
                 expires_at: now + 10 * 60 * 1000,
-            })
-        }
-        Scene::AccountSignedIn | Scene::AccountSignOutFailed => {
-            AccountStatus::SignedIn(SignedInAccount {
+            }),
+            ..AccountsStatus::default()
+        },
+        Scene::AccountSignedIn | Scene::AccountSignOutFailed => AccountsStatus {
+            accounts: vec![AccountEntry {
+                account: account_id(),
                 server,
                 email,
                 machines: vec![
@@ -380,11 +386,13 @@ fn account(scene: Scene) -> AccountStatus {
                         .to_owned(),
                 ),
                 sync: None,
-            })
-        }
-        _ => AccountStatus::SignedOut {
+            }],
+            ..AccountsStatus::default()
+        },
+        _ => AccountsStatus {
             notice: matches!(scene, Scene::Account)
                 .then(|| "ada-desktop signed this Machine out of its Account.".to_owned()),
+            ..AccountsStatus::default()
         },
     }
 }
@@ -402,7 +410,7 @@ fn show_account(scene: Scene, model: &Entity<AccountModel>, cx: &mut gpui::App) 
         }
         if matches!(scene, Scene::AccountSignOutFailed) {
             model.failed(
-                Action::SignOutThisMachine,
+                Action::SignOutThisMachine(account_id()),
                 "sync.example.com didn't answer, so it wasn't told this Machine signs out.",
                 Some(FailureKind::SyncServer),
                 cx,

@@ -122,7 +122,7 @@ fn may_remove(
     super::events::started(transaction, &account.to_string(), task)
 }
 
-fn remove(
+pub(super) fn remove(
     transaction: &Transaction<'_>,
     remover: AccountId,
     task: TaskId,

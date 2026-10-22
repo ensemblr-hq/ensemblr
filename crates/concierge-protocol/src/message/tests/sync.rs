@@ -4,7 +4,7 @@
 use super::updates::failed_task_info;
 use super::{FailureKind, RequestId, ServerFrame, Update};
 use super::{PROJECT, TASK, project, round_trip, task};
-use crate::account::{AccountStatus, SignedInAccount, SyncStatus};
+use crate::account::{AccountEntry, SyncStatus};
 use crate::project::{FolderPlace, FolderTarget, OutputInfo, ProjectInfo};
 use crate::request::Request;
 use crate::task::{ContextWindowUsage, TaskInfo, TaskStatus};
@@ -177,7 +177,8 @@ fn an_output_only_on_another_machine_says_which() {
 
 #[test]
 fn a_signed_in_account_reports_how_syncing_goes() {
-    let status = AccountStatus::SignedIn(SignedInAccount {
+    let status = AccountEntry {
+        account: "67e55044-10b1-426f-9247-bb680e5fe0c8".parse().unwrap(),
         server: "https://sync.example.com".to_owned(),
         email: "ada@example.com".to_owned(),
         machines: Vec::new(),
@@ -187,7 +188,7 @@ fn a_signed_in_account_reports_how_syncing_goes() {
             problem: Some("The server is down.".to_owned()),
             unsent: 3,
         }),
-    });
+    };
 
     let json = round_trip(&status);
 
@@ -199,13 +200,13 @@ fn a_signed_in_account_reports_how_syncing_goes() {
             "unsent": 3,
         })
     );
-    let before: AccountStatus = serde_json::from_value(json!({
-        "state": "signed_in",
+    let before: AccountEntry = serde_json::from_value(json!({
+        "account": "67e55044-10b1-426f-9247-bb680e5fe0c8",
         "server": "https://sync.example.com",
         "email": "ada@example.com",
     }))
     .unwrap();
-    assert!(matches!(before, AccountStatus::SignedIn(account) if account.sync.is_none()));
+    assert!(before.sync.is_none());
 }
 
 #[test]

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use concierge_core::Harness;
 use serde::{Deserialize, Serialize};
 
-use crate::account::AccountStatus;
+use crate::account::AccountsStatus;
 use crate::automation::{AutomationInfo, RunInfo};
 use crate::claude::ClaudeCheck;
 use crate::composer::{FileMatch, ModelOption};
@@ -104,10 +104,11 @@ pub enum Response {
         /// largest answers.
         settings: Box<NetworkSettings>,
     },
-    /// Where this Machine stands with its Sync server.
-    Account {
+    /// Every Account this Machine is signed in to, and the sign-in on its
+    /// way.
+    Accounts {
         /// The status.
-        status: Box<AccountStatus>,
+        status: Box<AccountsStatus>,
     },
     /// The Connectors, and what one scope says about them.
     Connectors {

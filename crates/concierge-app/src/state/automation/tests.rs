@@ -919,14 +919,16 @@ fn the_editor_offers_the_accounts_machines_and_a_switch_picks_one(cx: &mut TestA
     let desktop = "0190f0e2-6c1e-7b1a-9f00-0000000000d1";
     let laptop = "0190f0e2-6c1e-7b1a-9f00-0000000000d2";
     let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
-        Some("account") => json!({"ok": {"type": "account", "status": {
-            "state": "signed_in",
-            "server": "https://sync.example.com",
-            "email": "ada@example.com",
-            "machines": [
-                {"id": desktop, "name": "desktop", "this": true, "signed_in": 1, "last_seen": 2},
-                {"id": laptop, "name": "laptop", "this": false, "signed_in": 1, "last_seen": 2},
-            ],
+        Some("accounts") => json!({"ok": {"type": "accounts", "status": {
+            "accounts": [{
+                "account": "0190f0e2-6c1e-7b1a-9f00-0000000000a1",
+                "server": "https://sync.example.com",
+                "email": "ada@example.com",
+                "machines": [
+                    {"id": desktop, "name": "desktop", "this": true, "signed_in": 1, "last_seen": 2},
+                    {"id": laptop, "name": "laptop", "this": false, "signed_in": 1, "last_seen": 2},
+                ],
+            }],
         }}}),
         _ => refused("unsupported", "not in this test"),
     });

@@ -2,14 +2,14 @@
 
 use super::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame};
 use super::{MACHINE, TASK, automation, project, round_trip, spec, task};
-use crate::account::{AccountMachine, AccountStatus, PendingSignIn, SignedInAccount};
+use crate::account::{AccountEntry, AccountMachine, AccountsStatus, PendingSignIn};
 use crate::automation::{RunCause, RunInfo, RunState};
 use crate::claude::SignInMethod;
 use crate::request::Request;
 use crate::response::Response;
 use crate::task::{PermissionAnswer, TaskStatus};
 use concierge_core::{AccessLevel, ApprovalMode};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::path::PathBuf;
 
 #[test]
@@ -197,9 +197,9 @@ fn every_request_survives_the_wire() {
 
 /// The Account requests, for
 /// [`account_requests_survive_the_wire_and_write_a_machine_as_its_id`].
-fn account_requests() -> [Request; 6] {
+fn account_requests() -> [Request; 7] {
     [
-        Request::Account,
+        Request::Accounts,
         Request::SendAccountCode {
             server: "https://sync.example.com".to_owned(),
             email: "ada@example.com".to_owned(),
@@ -207,13 +207,24 @@ fn account_requests() -> [Request; 6] {
         Request::SignInAccount {
             code: "012345".to_owned(),
         },
-        Request::SignOutAccount { force: false },
-        Request::SignOutAccount { force: true },
+        Request::CancelAccountSignIn,
+        Request::SignOutAccount {
+            account: ACCOUNT.parse().unwrap(),
+            force: false,
+        },
+        Request::SignOutAccount {
+            account: ACCOUNT.parse().unwrap(),
+            force: true,
+        },
         Request::SignOutMachine {
+            account: ACCOUNT.parse().unwrap(),
             machine: MACHINE.parse().unwrap(),
         },
     ]
 }
+
+/// The Account the Account requests name.
+const ACCOUNT: &str = "67e55044-10b1-426f-9247-bb680e5fe0c8";
 
 /// Deleting a Task and the Storage requests, for
 /// [`every_request_survives_the_wire`].
@@ -345,7 +356,7 @@ fn account_requests_survive_the_wire_and_write_a_machine_as_its_id() {
             request,
         });
     }
-    let [_, send, _, _, _, sign_out_machine] = account_requests();
+    let [_, send, _, _, sign_out, _, sign_out_machine] = account_requests();
     assert_eq!(
         serde_json::to_value(&send).unwrap(),
         json!({
@@ -356,24 +367,19 @@ fn account_requests_survive_the_wire_and_write_a_machine_as_its_id() {
     );
     assert_eq!(
         serde_json::to_value(&sign_out_machine).unwrap(),
-        json!({"type": "sign_out_machine", "machine": MACHINE})
+        json!({"type": "sign_out_machine", "account": ACCOUNT, "machine": MACHINE})
+    );
+    assert_eq!(
+        serde_json::to_value(&sign_out).unwrap(),
+        json!({"type": "sign_out_account", "account": ACCOUNT, "force": false})
     );
 }
 
 #[test]
-fn every_account_status_survives_the_wire() {
-    let statuses = [
-        AccountStatus::SignedOut { notice: None },
-        AccountStatus::SignedOut {
-            notice: Some("This Machine was signed out.".to_owned()),
-        },
-        AccountStatus::CodeSent(PendingSignIn {
-            server: "https://sync.example.com".to_owned(),
-            email: "ada@example.com".to_owned(),
-            new_account: true,
-            expires_at: 1_760_000_600_000,
-        }),
-        AccountStatus::SignedIn(SignedInAccount {
+fn the_accounts_survive_the_wire() {
+    let status = AccountsStatus {
+        accounts: vec![AccountEntry {
+            account: ACCOUNT.parse().unwrap(),
             server: "https://sync.example.com".to_owned(),
             email: "ada@example.com".to_owned(),
             machines: vec![AccountMachine {
@@ -385,46 +391,43 @@ fn every_account_status_survives_the_wire() {
             }],
             problem: Some("Couldn't reach https://sync.example.com.".to_owned()),
             sync: None,
+        }],
+        signing_in: Some(PendingSignIn {
+            server: "https://work.example.com".to_owned(),
+            email: "ada@work.example.com".to_owned(),
+            new_account: true,
+            expires_at: 1_760_000_600_000,
         }),
-    ];
-    let states: Vec<Value> = statuses
-        .into_iter()
-        .map(|status| {
-            let json = round_trip(&ServerFrame::Response {
-                id: RequestId(4),
-                outcome: Outcome::Ok(Response::Account {
-                    status: Box::new(status),
-                }),
-            });
-            json["outcome"]["ok"]["status"]["state"].clone()
-        })
-        .collect();
+        notice: Some("This Machine was signed out.".to_owned()),
+    };
+    let json = round_trip(&ServerFrame::Response {
+        id: RequestId(4),
+        outcome: Outcome::Ok(Response::Accounts {
+            status: Box::new(status),
+        }),
+    });
+    assert_eq!(json["outcome"]["ok"]["type"], json!("accounts"));
     assert_eq!(
-        states,
-        [
-            json!("signed_out"),
-            json!("signed_out"),
-            json!("code_sent"),
-            json!("signed_in")
-        ]
+        json["outcome"]["ok"]["status"]["accounts"][0]["account"],
+        json!(ACCOUNT)
     );
+    round_trip(&AccountsStatus::default());
 }
 
 #[test]
-fn an_account_status_from_an_older_daemon_reads_without_its_optional_parts() {
-    let signed_out: AccountStatus = serde_json::from_value(json!({"state": "signed_out"})).unwrap();
-    assert_eq!(signed_out, AccountStatus::SignedOut { notice: None });
-    let signed_in: AccountStatus = serde_json::from_value(json!({
-        "state": "signed_in",
-        "server": "https://sync.example.com",
-        "email": "ada@example.com",
+fn accounts_from_an_older_daemon_read_without_their_optional_parts() {
+    let status: AccountsStatus = serde_json::from_value(json!({
+        "accounts": [{
+            "account": ACCOUNT,
+            "server": "https://sync.example.com",
+            "email": "ada@example.com",
+        }],
     }))
     .unwrap();
-    let AccountStatus::SignedIn(account) = signed_in else {
-        panic!("{signed_in:?}");
-    };
-    assert_eq!(account.machines, []);
-    assert_eq!(account.problem, None);
+    assert_eq!(status.signing_in, None);
+    assert_eq!(status.notice, None);
+    assert_eq!(status.accounts[0].machines, []);
+    assert_eq!(status.accounts[0].problem, None);
 }
 
 #[test]

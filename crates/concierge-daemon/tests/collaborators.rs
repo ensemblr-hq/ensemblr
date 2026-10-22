@@ -271,6 +271,9 @@ async fn a_task_in_a_project_cant_be_shared() {
 async fn a_shared_task_cant_move_into_a_project_and_an_unknown_address_is_named() {
     let two = Two::start().await;
     let task = two.ac.create_task(ApprovalMode::Auto).await.unwrap().id;
+    // A Task reaches the Account, and can be shared, with its first
+    // message (ADR 0097).
+    say(&two.ac, task, "the first message").await;
 
     let unknown = two
         .ac
@@ -293,6 +296,9 @@ async fn a_shared_task_cant_move_into_a_project_and_an_unknown_address_is_named(
 async fn the_inviter_sees_a_collaborator_typing_until_they_stop() {
     let two = Two::start().await;
     let task = two.ac.create_task(ApprovalMode::Auto).await.unwrap().id;
+    // A Task reaches the Account, and can be shared, with its first
+    // message (ADR 0097).
+    say(&two.ac, task, "the first message").await;
     two.ac
         .invite_collaborator(task, BO.to_owned())
         .await
@@ -336,6 +342,9 @@ async fn only_the_account_that_started_a_shared_task_changes_its_folders() {
         .await
         .unwrap()
         .id;
+    // A Task reaches the Account, and can be shared, with its first
+    // message (ADR 0097).
+    say(&two.ac, task, "the first message").await;
     two.ac
         .invite_collaborator(task, BO.to_owned())
         .await
@@ -357,9 +366,12 @@ async fn only_the_account_that_started_a_shared_task_changes_its_folders() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_removed_collaborator_stays_removed_after_signing_out() {
+async fn a_removed_collaborators_machine_drops_the_task_when_it_signs_out() {
     let two = Two::start().await;
     let task = two.ac.create_task(ApprovalMode::Auto).await.unwrap().id;
+    // A Task reaches the Account, and can be shared, with its first
+    // message (ADR 0097).
+    say(&two.ac, task, "the first message").await;
     two.ac
         .invite_collaborator(task, BO.to_owned())
         .await
@@ -373,23 +385,27 @@ async fn a_removed_collaborator_stays_removed_after_signing_out() {
     })
     .await;
 
-    two.bc.sign_out_account().await.unwrap();
+    let account = two.bc.accounts().await.unwrap().accounts[0].account;
+    two.bc.sign_out_account(account).await.unwrap();
 
-    let subscription = two.bc.subscribe_task(task).await.unwrap();
-    assert!(subscription.state().sharing.removed);
-    drop(subscription);
-    let refused = two
-        .bc
-        .send_message(task, "still here?", Vec::new())
-        .await
-        .unwrap_err();
-    assert!(refusal(refused).contains("removed you"));
+    // Signing out takes the Account's Tasks off the Machine, one shared with
+    // it included (ADR 0097); signing in again brings back what the server
+    // still gives it, which the removal left out.
+    until("the Task gone from Bo's Machine", || async {
+        let tasks = two.bc.list_tasks(true).await.unwrap();
+        tasks.iter().all(|info| info.id != task).then_some(())
+    })
+    .await;
+    assert!(two.bc.subscribe_task(task).await.is_err());
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn only_the_account_that_started_a_task_may_remove_it_from_the_server() {
     let two = Two::start().await;
     let task = two.ac.create_task(ApprovalMode::Auto).await.unwrap().id;
+    // A Task reaches the Account, and can be shared, with its first
+    // message (ADR 0097).
+    say(&two.ac, task, "the first message").await;
     two.ac
         .invite_collaborator(task, BO.to_owned())
         .await

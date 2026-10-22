@@ -1089,7 +1089,10 @@ fn a_tombstone_names_its_task_and_nothing_else_and_changes_nothing() {
         format!(r#"{{"group":"tombstone","task":"{TASK_JSON}"}}"#)
     );
     assert_eq!(
-        to_json(&StoredEvent::Tombstone { task: task.uuid() }).unwrap(),
+        to_json(&StoredEvent::Tombstone {
+            task: Some(task.uuid())
+        })
+        .unwrap(),
         payload
     );
     assert_eq!(super::tombstoned(&payload), Some(task));
@@ -1103,4 +1106,53 @@ fn only_a_tombstone_reads_as_one() {
 
     assert_eq!(super::tombstoned(&renamed), None);
     assert_eq!(super::tombstoned("not json"), None);
+    assert!(!super::is_tombstone(&renamed));
+    assert!(!super::is_tombstone("not json"));
+}
+
+#[test]
+fn a_bare_tombstone_names_nothing_and_changes_nothing() {
+    let task = TaskId::from_uuid(Uuid::from_u128(1));
+
+    assert_eq!(super::BARE_TOMBSTONE, r#"{"group":"tombstone"}"#);
+    assert_eq!(
+        to_json(&StoredEvent::Tombstone { task: None }).unwrap(),
+        super::BARE_TOMBSTONE
+    );
+    assert_eq!(super::tombstone_of(None), super::BARE_TOMBSTONE);
+    assert_eq!(super::tombstone_of(Some(task)), super::tombstone(task));
+    assert_eq!(super::tombstoned(super::BARE_TOMBSTONE), None);
+    assert!(super::is_tombstone(super::BARE_TOMBSTONE));
+    assert!(super::is_tombstone(&super::tombstone(task)));
+    assert_eq!(super::decode_event(super::BARE_TOMBSTONE).unwrap(), None);
+}
+
+#[test]
+fn an_account_pick_names_the_account_or_null_for_this_machine_only() {
+    let task = TaskId::from_uuid(Uuid::from_u128(1));
+    let account = concierge_core::AccountId::from_uuid(Uuid::from_u128(7));
+    let picked = Event::Task(TaskEvent::AccountPicked {
+        task,
+        account: concierge_core::AccountChoice::Account(account),
+    });
+    let here = Event::Task(TaskEvent::AccountPicked {
+        task,
+        account: concierge_core::AccountChoice::ThisMachineOnly,
+    });
+
+    assert_eq!(
+        to_json(&StoredEvent::from_event(&picked)).unwrap(),
+        format!(
+            r#"{{"group":"task","kind":"account_picked","task":"{TASK_JSON}","account":"00000000-0000-0000-0000-000000000007"}}"#
+        )
+    );
+    assert_eq!(
+        to_json(&StoredEvent::from_event(&here)).unwrap(),
+        format!(
+            r#"{{"group":"task","kind":"account_picked","task":"{TASK_JSON}","account":null}}"#
+        )
+    );
+    assert_eq!(round_trip(&picked), Some(picked.clone()));
+    assert_eq!(round_trip(&here), Some(here));
+    assert!(!picked.is_activity());
 }

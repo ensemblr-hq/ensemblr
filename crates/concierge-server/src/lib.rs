@@ -42,7 +42,7 @@ mod store;
 mod uploads;
 mod web;
 
-pub use admin::Admin;
+pub use admin::{Admin, SignedOutMachine};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use config::{
     AccountsConfig, ByteSize, Config, ConfigError, DEFAULT_CONFIG_PATH, DEFAULT_DATABASE,

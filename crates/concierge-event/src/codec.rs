@@ -65,11 +65,13 @@ pub enum StoredEvent {
     Automation(StoredAutomationEvent),
     Skill(StoredSkillEvent),
     Files(StoredFilesEvent),
-    /// What is left of an event of a Task removed from the Sync server for
-    /// good (ADR 0079, 0095): the Task, and nothing it said. It changes
-    /// nothing, and [`decode_event`] reads it as `None`.
+    /// What is left of an event removed for good (ADR 0079, 0095, 0097):
+    /// the Task it was in, if any, and nothing it said. It changes nothing,
+    /// and [`decode_event`] reads it as `None`.
     Tombstone {
-        task: Uuid,
+        /// Absent from the tombstone of an event that is in no Task.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        task: Option<Uuid>,
     },
     /// A group this version doesn't know, written by a newer Concierge on
     /// another Machine. It stays in the log and changes nothing here
@@ -161,6 +163,11 @@ pub enum StoredTaskEvent {
         /// The thinking level's word, absent for the Harness's default.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         level: Option<String>,
+    },
+    AccountPicked {
+        task: Uuid,
+        /// The Account, `null` for This Machine only.
+        account: Option<Uuid>,
     },
     SessionStarted {
         task: Uuid,
@@ -465,13 +472,36 @@ pub fn tombstone(task: TaskId) -> String {
     format!(r#"{{"group":"tombstone","task":"{task}"}}"#)
 }
 
-/// The Task `payload` is the tombstone of, if it is one.
+/// The payload that replaces an event in no Task once it is removed for
+/// good, as a Project's events are when the Project moves to another
+/// Account (ADR 0097), byte for byte.
+pub const BARE_TOMBSTONE: &str = r#"{"group":"tombstone"}"#;
+
+/// The tombstone of an event in `task`, or [`BARE_TOMBSTONE`] for an event
+/// in no Task.
+#[must_use]
+pub fn tombstone_of(task: Option<TaskId>) -> String {
+    task.map_or_else(|| BARE_TOMBSTONE.to_owned(), tombstone)
+}
+
+/// The Task `payload` is the tombstone of, if it is a Task's tombstone.
+/// [`BARE_TOMBSTONE`] names no Task, so it reads as `None` here; see
+/// [`is_tombstone`].
 #[must_use]
 pub fn tombstoned(payload: &str) -> Option<TaskId> {
     match from_json::<StoredEvent>(payload) {
-        Ok(StoredEvent::Tombstone { task }) => Some(TaskId::from_uuid(task)),
+        Ok(StoredEvent::Tombstone { task }) => task.map(TaskId::from_uuid),
         _ => None,
     }
+}
+
+/// Whether `payload` is a tombstone, a Task's or [`BARE_TOMBSTONE`].
+#[must_use]
+pub fn is_tombstone(payload: &str) -> bool {
+    matches!(
+        from_json::<StoredEvent>(payload),
+        Ok(StoredEvent::Tombstone { .. })
+    )
 }
 
 fn to_name(name: &str) -> Result<Name, Corrupt> {

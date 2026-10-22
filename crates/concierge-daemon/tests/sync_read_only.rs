@@ -68,6 +68,13 @@ async fn a_folder_another_machine_makes_read_only_for_a_task_stops_its_turn_here
         .await
         .unwrap()
         .id;
+    // The Task reaches the other Machine with its first message (ADR 0097).
+    let mut subscription = ac.subscribe_task(task).await.unwrap();
+    ac.send_message(task, "start", Vec::new()).await.unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
     timeout(PATIENCE, async {
         while !bc
             .list_tasks(false)
@@ -81,12 +88,6 @@ async fn a_folder_another_machine_makes_read_only_for_a_task_stops_its_turn_here
     })
     .await
     .unwrap();
-    let mut subscription = ac.subscribe_task(task).await.unwrap();
-    ac.send_message(task, "start", Vec::new()).await.unwrap();
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::Text { .. })
-    })
-    .await;
 
     bc.set_folder_mode(
         FolderTarget::Task { id: task },

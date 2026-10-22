@@ -1,9 +1,8 @@
 //! Two Machines of one Account agree on the Harness a Task ended up on
 //! (ADR 0088): a change made on one before the first message reaches the
-//! other, and the first message fixes it on both.
+//! other with the first message, which fixes it on both (ADR 0097).
 #![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
@@ -16,7 +15,7 @@ mod support;
 use std::future::Future;
 use std::time::Duration;
 
-use concierge_client::{Client, TaskEvent, TaskInfo, TaskSubscription, TurnOutcome, Update};
+use concierge_client::{Client, TaskInfo, TurnOutcome, Update};
 use concierge_core::{ApprovalMode, Harness as TaskHarness, TaskId};
 use support::server::{Server, open};
 use support::{Fake, HANDSHAKE, Harness, PATIENCE, turn_finished, updates_until};
@@ -63,23 +62,8 @@ async fn listed_with(client: &Client, task: TaskId, check: impl Fn(&TaskInfo) ->
     .await
 }
 
-/// Waits for an update that says the Task runs on `harness`.
-async fn moved_to(subscription: &mut TaskSubscription, harness: TaskHarness) {
-    loop {
-        match timeout(PATIENCE, subscription.next())
-            .await
-            .expect("an event in time")
-            .expect("a working subscription")
-        {
-            TaskEvent::Update(Update::TaskChanged { task }) if task.harness == harness => return,
-            TaskEvent::Update(_) => {}
-            other => panic!("expected an update, got {other:?}"),
-        }
-    }
-}
-
 #[tokio::test(flavor = "multi_thread")]
-async fn a_task_moved_to_codex_on_one_machine_runs_on_codex_on_the_other() {
+async fn a_task_moved_to_codex_on_one_machine_is_on_codex_on_the_other() {
     let server = Server::start(open()).await;
     let a = with_codex();
     let b = with_codex();
@@ -88,25 +72,26 @@ async fn a_task_moved_to_codex_on_one_machine_runs_on_codex_on_the_other() {
     server.sign_in(&ac, ADA).await;
     server.sign_in(&bc, ADA).await;
     let task = ac.create_task(ApprovalMode::Ask).await.unwrap();
-    // B has the Task open, so it follows the change as it arrives.
-    listed_with(&bc, task.id, |_| true).await;
-    let mut watching = bc.subscribe_task(task.id).await.unwrap();
 
+    // The Harness changes until the first message, which the Task reaches
+    // the other Machine with (ADR 0088, 0097): two Machines can't act on
+    // one empty Task any more.
     ac.set_harness(task.id, TaskHarness::Codex).await.unwrap();
+    let mut first = ac.subscribe_task(task.id).await.unwrap();
+    ac.send_message(task.id, "first", Vec::new()).await.unwrap();
+    let updates = updates_until(&mut first, turn_finished).await;
+    assert!(
+        matches!(
+            updates.last(),
+            Some(Update::TurnFinished {
+                outcome: TurnOutcome::Completed
+            })
+        ),
+        "{updates:?}"
+    );
+    assert_eq!(a.codex_threads().len(), 1);
+    assert_eq!(a.started(), Vec::<u32>::new());
 
-    moved_to(&mut watching, TaskHarness::Codex).await;
-    let mut subscription = bc.subscribe_task(task.id).await.unwrap();
-    bc.send_message(task.id, "hello", Vec::new()).await.unwrap();
-    let updates = updates_until(&mut subscription, turn_finished).await;
-    assert!(matches!(
-        updates.last(),
-        Some(Update::TurnFinished {
-            outcome: TurnOutcome::Completed
-        })
-    ));
-    assert_eq!(b.codex_threads().len(), 1);
-    assert_eq!(b.started(), Vec::<u32>::new());
-    // The first message, written on B, fixes the Harness on A too.
-    let on_a = listed_with(&ac, task.id, |info| !info.can_change_harness).await;
-    assert_eq!(on_a.harness, TaskHarness::Codex);
+    let on_b = listed_with(&bc, task.id, |info| !info.can_change_harness).await;
+    assert_eq!(on_b.harness, TaskHarness::Codex);
 }

@@ -39,7 +39,7 @@ What the Tasks of a Project have learned and keep for the next ones, whichever H
 _Avoid_: Knowledge, Notes, History
 
 **Skill**:
-Instructions for a kind of work that a Task loads when the work comes up, written as a `SKILL.md`. A Concierge Skill is one of Concierge's own: every new Task gets it, on every Harness, beside that Harness's own skills, and it reaches the Account's other Machines. The user adds, edits, turns on and off and deletes Concierge Skills in Settings. A Harness's own skills, such as those in `~/.claude/skills`, stay that Harness's.
+Instructions for a kind of work that a Task loads when the work comes up, written as a `SKILL.md`. A Concierge Skill is one of Concierge's own: every new Task gets it, on every Harness, beside that Harness's own skills, and it reaches the other Machines of the Account it lives in. The user adds, edits, turns on and off and deletes Concierge Skills in Settings. A Harness's own skills, such as those in `~/.claude/skills`, stay that Harness's.
 _Avoid_: Plugin, Recipe, Command, Tool
 
 **Scratch**:
@@ -205,16 +205,28 @@ _Avoid_: Home machine, Owner, Host, Leader, Runner
 ### Machines
 
 **Machine**:
-One computer running Concierge. A user's Machines sign in to the same Account and keep Projects, Automations, Task history and Scratch in sync through its Sync server.
+One computer running Concierge. It signs in to any number of Accounts, at most one per Sync server, and keeps the Projects, Automations, Skills, Task history and Scratch of each in sync with that Account's other Machines.
 _Avoid_: Device, Node, Peer, Host
 
 **Sync server**:
-The server a user or their team runs, wherever they like, that an Account's Machines sync through. It also serves Published copies and carries Tasks between Collaborators.
+The server a user or their team runs, wherever they like, that an Account's Machines sync through. It holds only what the Machines encrypted, so whoever runs it can't read it. It also serves Published copies and carries Tasks between Collaborators.
 _Avoid_: Hub, Cloud, Backend, Relay
 
 **Account**:
-One person on a Sync server, known by their email address. Each of their Machines signs in to it.
+One person on a Sync server, known by their email address. Each of their Machines can sign in to it, and every Project, Task, Automation and Skill lives in one Account or on This Machine only.
 _Avoid_: User, Profile, Login, Registration, Pairing
+
+**Default Account**:
+The Account new Chats and standalone Tasks start in, set in Settings. It can be This Machine only.
+_Avoid_: Primary Account, Main Account, Home Account
+
+**This Machine only**:
+Where a Project, Task, Automation or Skill lives when it belongs to no Account. It stays on the one Machine and never reaches a Sync server.
+_Avoid_: Local, Offline, Private
+
+**Recovery key**:
+The key, shown once when an Account is made, that a new Machine needs besides the emailed code to read the Account's Tasks. Nobody else can recover it, the Sync server's operator included.
+_Avoid_: Password, Passphrase, Backup code, Seed
 
 **Conflict copy**:
 The version of a Project's Instructions or Memory that lost when two Machines changed the same lines. It is kept beside the file, as `CLAUDE.conflict-<machine>.md` for the Instructions, until the user deletes it, and the Project shows a badge while one exists.
@@ -223,7 +235,7 @@ _Avoid_: Backup, Merge file, Duplicate
 ### Sharing
 
 **Published copy**:
-A read-only copy of a Task as it stood when the user published it, which opens in a web browser from its address. Turns sent after publishing don't show in it.
+A read-only copy of a Task as it stood when the user published it, which opens in a web browser from its address. The address carries the key that decrypts it, so the Sync server can't read it. Turns sent after publishing don't show in it.
 _Avoid_: Share link, Shared link, Snapshot, Public link, Permalink
 
 **Collaborator**:

@@ -79,9 +79,14 @@ impl Server {
             })
             .await
             .unwrap();
+        // These Machines write on This Machine only's stream and pass the
+        // session by hand, as one Account's stream did before there were
+        // several.
         ServerSession {
             client,
             token: signed_in.token,
+            account: signed_in.account.id,
+            stream: machine,
         }
     }
 }
@@ -200,7 +205,12 @@ impl Machine {
             .read(move |reader| reader.own_events_after(held, 100_000, usize::MAX))
             .await
             .unwrap();
-        self.shared.store.ingest(events).await.unwrap().recorded
+        self.shared
+            .store
+            .with(move |store| store.ingest(events))
+            .await
+            .unwrap()
+            .recorded
     }
 
     /// What `from` wrote, taken in here, and what this Machine wrote, taken

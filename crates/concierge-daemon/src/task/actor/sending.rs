@@ -106,7 +106,8 @@ impl Actor {
                 self.respond(message, Err(failure)).await;
                 return;
             }
-            if crate::sync::session(&self.shared).await.is_some() {
+            let thing = concierge_store::Thing::Task(self.task.id());
+            if crate::sync::session_for(&self.shared, &thing).is_some() {
                 self.prepare_turn(message);
                 return;
             }

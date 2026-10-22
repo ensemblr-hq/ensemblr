@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use concierge_core::{AccountId, EmailAddress, MachineId, TaskId};
+use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId, TaskId};
 use concierge_event::{Event, EventId, Hlc, Recorded, Replicated};
 use rusqlite::{OptionalExtension as _, Transaction, params};
 
@@ -13,6 +13,7 @@ use crate::error::StoreError;
 use crate::projection::{self, key};
 use crate::scope::{self, Entry, Scope};
 use crate::sharing;
+use crate::streams::{self, Known};
 
 /// What a batch of other Machines' events changed, for the daemon to tell
 /// the UIs about as if it had happened here.
@@ -47,6 +48,12 @@ pub struct Ingested {
     pub runs_changed: bool,
     /// Whether a Concierge Skill changed.
     pub skills_changed: bool,
+    /// How many events were left out because their Machine is one this
+    /// Machine's other Accounts already brought, or one of this Machine's
+    /// own streams it signed out of with another Account (ADR 0097). A
+    /// server that sends them is confused or lying; nothing of them is
+    /// stored.
+    pub refused: usize,
 }
 
 /// An event another Account's Machine wrote in a Task shared with this
@@ -105,6 +112,7 @@ struct Batch {
     /// Every thing a new event is about, late or not.
     touched: BTreeSet<Scope>,
     fresh: Vec<Fresh>,
+    refused: usize,
 }
 
 impl Store {
@@ -112,7 +120,8 @@ impl Store {
     /// all of them land or none do.
     ///
     /// - An event the log holds already, with the same JSON, is skipped, so a
-    ///   batch can be sent again. This Machine's own events are skipped too.
+    ///   batch can be sent again. The events of this Machine's own live
+    ///   streams are skipped too.
     /// - An event is stored only when it follows on from the events held of
     ///   its Machine, with no gap, counting the batch's own events before it.
     ///   The log keeps holding each Machine's events as one unbroken run, so
@@ -129,6 +138,9 @@ impl Store {
     /// The server decides how far ahead of its clock an event may be stamped
     /// (ADR 0073). This doesn't.
     ///
+    /// What this takes in lives on This Machine only, since it doesn't say
+    /// which Account it came through: [`Store::ingest_via`] does.
+    ///
     /// # Errors
     ///
     /// [`StoreError::ConflictingEvent`] when an event has the id of one the
@@ -136,24 +148,29 @@ impl Store {
     /// when one doesn't follow on. [`StoreError::Database`] when SQLite
     /// fails. Nothing of the batch is stored then.
     pub fn ingest(&mut self, events: Vec<Replicated>) -> Result<Ingested, StoreError> {
-        let now = self.clock.now_millis();
-        let own = self.machine;
-        let mut last = self.last;
-        let mut batch = Batch::default();
+        let events = events.into_iter().map(|event| (event, None)).collect();
+        self.take_in(None, events, Source::Account)
+    }
 
-        let transaction = self.connection.transaction()?;
-        for event in events {
-            if event.id.machine != own {
-                batch.take(&transaction, &event, Source::Account, &mut last, now)?;
-            }
-        }
-        for scope in &batch.late {
-            scope::rebuild(&transaction, *scope)?;
-        }
-        transaction.commit()?;
-
-        self.last = last;
-        Ok(batch.finish())
+    /// [`Store::ingest`], for `events` that came down from the Sync server of
+    /// `account` (ADR 0097). Each event's Machine is recorded as one of
+    /// `account`'s, so what it starts lives in `account` and
+    /// [`Store::holds_for`] names it. An event of a Machine that came through
+    /// another Account, or of a stream this Machine signed out of with
+    /// another Account, is left out and counted in [`Ingested::refused`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::ingest`], and [`StoreError::Unwritable`] when this Machine
+    /// has no live stream of `account`.
+    pub fn ingest_via(
+        &mut self,
+        account: AccountId,
+        events: Vec<Replicated>,
+    ) -> Result<Ingested, StoreError> {
+        self.signed_in(account)?;
+        let events = events.into_iter().map(|event| (event, None)).collect();
+        self.take_in(Some(account), events, Source::Account)
     }
 
     /// Takes in `events` that other Accounts' Machines wrote in Tasks
@@ -175,23 +192,66 @@ impl Store {
     ///
     /// As [`Store::ingest`], without [`StoreError::EventOutOfSequence`].
     pub fn ingest_shared(&mut self, events: Vec<SharedEvent>) -> Result<Ingested, StoreError> {
+        self.take_in(None, shared(events), Source::Shared)
+    }
+
+    /// [`Store::ingest_shared`], for `events` that came down from the Sync
+    /// server of `account`, recorded as [`Store::ingest_via`] records them.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::ingest_shared`] and [`Store::ingest_via`].
+    pub fn ingest_shared_via(
+        &mut self,
+        account: AccountId,
+        events: Vec<SharedEvent>,
+    ) -> Result<Ingested, StoreError> {
+        self.signed_in(account)?;
+        self.take_in(Some(account), shared(events), Source::Shared)
+    }
+
+    fn signed_in(&self, account: AccountId) -> Result<(), StoreError> {
+        let account = AccountChoice::Account(account);
+        match self.streams.of(account) {
+            Some(_) => Ok(()),
+            None => Err(StoreError::Unwritable {
+                reason: format!("this Machine isn't signed in to the Account {account}"),
+            }),
+        }
+    }
+
+    fn take_in(
+        &mut self,
+        via: Option<AccountId>,
+        events: Vec<(Replicated, Option<(AccountId, EmailAddress)>)>,
+        source: Source,
+    ) -> Result<Ingested, StoreError> {
         let now = self.clock.now_millis();
-        let own = self.machine;
         let mut last = self.last;
         let mut batch = Batch::default();
 
         let transaction = self.connection.transaction()?;
-        for shared in events {
-            if shared.event.id.machine == own {
+        for (event, author) in events {
+            let machine = event.id.machine;
+            let came_through = match streams::known(&transaction, machine)? {
+                Known::Live => continue,
+                Known::Retired(account) => Some(account),
+                Known::Source(account) => Some(Some(account)),
+                Known::Unknown => None,
+            };
+            if let (Some(via), Some(account)) = (via, came_through)
+                && account != Some(via.uuid())
+            {
+                batch.refused += 1;
                 continue;
             }
-            sharing::record_machine(
-                &transaction,
-                shared.event.id.machine,
-                shared.account,
-                &shared.email,
-            )?;
-            batch.take(&transaction, &shared.event, Source::Shared, &mut last, now)?;
+            if let Some(via) = via {
+                record_source(&transaction, machine, via)?;
+            }
+            if let Some((account, email)) = &author {
+                sharing::record_machine(&transaction, machine, *account, email)?;
+            }
+            batch.take(&transaction, &event, source, &mut last, now)?;
         }
         for scope in &batch.late {
             scope::rebuild(&transaction, *scope)?;
@@ -201,6 +261,25 @@ impl Store {
         self.last = last;
         Ok(batch.finish())
     }
+}
+
+fn shared(events: Vec<SharedEvent>) -> Vec<(Replicated, Option<(AccountId, EmailAddress)>)> {
+    events
+        .into_iter()
+        .map(|shared| (shared.event, Some((shared.account, shared.email))))
+        .collect()
+}
+
+/// Records that `machine`'s events came through `account`.
+fn record_source(
+    transaction: &Transaction<'_>,
+    machine: MachineId,
+    account: AccountId,
+) -> Result<(), StoreError> {
+    transaction
+        .prepare_cached("INSERT OR IGNORE INTO sources (machine, account) VALUES (?1, ?2)")?
+        .execute(params![key(machine.uuid()), key(account.uuid())])?;
+    Ok(())
 }
 
 impl Batch {
@@ -378,6 +457,7 @@ impl Batch {
             automations_changed: touched(|scope| matches!(scope, Scope::Automation(_))),
             runs_changed: touched(|scope| matches!(scope, Scope::Run(_))),
             skills_changed: touched(|scope| matches!(scope, Scope::Skill(_))),
+            refused: self.refused,
         }
     }
 }

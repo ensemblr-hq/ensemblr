@@ -23,9 +23,9 @@ use std::time::Duration;
 
 use chrono::TimeDelta;
 use concierge_client::{
-    AccountStatus, AutomationInfo, AutomationSpec, Client, Entry, EntryKind, HeldMessage, RunCause,
-    RunMachinesSpec, SendOutcome, SignedInAccount, TaskEvent, TaskListEvent, TaskStatus,
-    TaskSubscription, TriggerSpec, TurnOutcome, Update,
+    AccountEntry, AutomationInfo, AutomationSpec, Client, Entry, EntryKind, HeldMessage, RunCause,
+    RunMachinesSpec, SendOutcome, TaskEvent, TaskListEvent, TaskStatus, TaskSubscription,
+    TriggerSpec, TurnOutcome, Update,
 };
 use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, EmailAddress, MachineId, SignInCode, TaskId,
@@ -192,13 +192,29 @@ impl Probe {
 }
 
 /// The id of the Machine the account lists as this one.
-fn this(account: &SignedInAccount) -> MachineId {
+fn this(account: &AccountEntry) -> MachineId {
     account
         .machines
         .iter()
         .find(|machine| machine.this)
         .unwrap()
         .id
+}
+
+/// The one Account `client`'s daemon is signed in to.
+async fn signed_in(client: &Client) -> AccountEntry {
+    let status = client.accounts().await.unwrap();
+    assert_eq!(status.accounts.len(), 1, "{status:?}");
+    status.accounts[0].clone()
+}
+
+/// Waits until `client`'s daemon has `project`.
+async fn project_on(client: &Client, project: concierge_core::ProjectId) {
+    until("the Project there", || async {
+        let projects = client.list_projects().await.unwrap();
+        projects.iter().any(|info| info.id == project).then_some(())
+    })
+    .await;
 }
 
 /// Calls `check` until it answers, failing the test if it doesn't in time.
@@ -803,52 +819,34 @@ async fn a_turn_runs_without_a_lease_while_the_server_cant_be_reached() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_machine_that_signs_out_while_its_turn_runs_finishes_the_turn_and_goes_on_without_the_account()
- {
+async fn a_machine_that_signs_out_while_its_turn_runs_stops_it_and_leaves_the_task_to_the_account()
+{
     let gate = Gate::new();
-    let scenario = format!(
-        "{HANDSHAKE}<\n{INIT}{}{ANSWER}{RESULT}<\n{INIT}{ANSWER}{RESULT}",
-        gate.wait()
-    );
-    let pair = Pair::start(&scenario, &quick()).await;
+    let pair = Pair::start(&gated(&gate), &quick()).await;
     let task = pair.ac.create_task(ApprovalMode::Auto).await.unwrap().id;
-    let mut watching = pair.ac.subscribe_task(task).await.unwrap();
     pair.ac
         .send_message(task, "going on while signed out", Vec::new())
         .await
         .unwrap();
     listed_with(&pair.bc, task, |info| info.status.is_elsewhere()).await;
 
-    let status = pair.ac.sign_out_account().await.unwrap();
-    assert!(
-        matches!(status, AccountStatus::SignedOut { .. }),
-        "{status:?}"
-    );
+    let account = signed_in(&pair.ac).await.account;
+    let status = pair.ac.sign_out_account(account).await.unwrap();
+    assert_eq!(status.accounts, [], "{status:?}");
 
-    // The turn is A's and ends where it is, with nobody to tell.
+    // Signing out takes the Account's Tasks off this Machine: the turn stops
+    // and the Task goes (ADR 0097).
+    until("the Task gone from A", || async {
+        let tasks = pair.ac.list_tasks(true).await.unwrap();
+        tasks.iter().all(|info| info.id != task).then_some(())
+    })
+    .await;
     gate.open();
-    updates_until(&mut watching, turn_finished).await;
-    let info = listed_with(&pair.ac, task, |info| !info.status.is_busy()).await;
-    assert!(matches!(info.status, TaskStatus::Idle), "{info:?}");
-
-    // And the Task goes on without an Account: its next message runs at once.
-    pair.ac
-        .send_message(task, "and again", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut watching, turn_finished).await;
-    let entries = history(&pair.ac, task).await.unwrap();
-    assert_eq!(
-        said(&entries)
-            .into_iter()
-            .filter(|line| !line.starts_with("notice: "))
-            .collect::<Vec<_>>(),
-        [
-            "User: going on while signed out",
-            "Claude: Hello",
-            "User: and again",
-            "Claude: Hello"
-        ]
+    // The other Machine keeps it, and may take the turn over.
+    let entries = until("the Task on B", || async { history(&pair.bc, task).await }).await;
+    assert!(
+        said(&entries).contains(&"User: going on while signed out".to_owned()),
+        "{entries:?}"
     );
 }
 
@@ -900,7 +898,7 @@ async fn a_held_message_goes_without_a_lease_once_the_server_stops_answering() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_turn_that_starts_after_the_machine_signed_in_mid_turn_takes_a_lease() {
+async fn a_task_started_before_the_machine_signed_in_stays_on_this_machine_only() {
     let (first, second) = (Gate::new(), Gate::new());
     let server = Server::start(open()).await;
     let a = Harness::start(&two_gated(&first, &second));
@@ -908,8 +906,7 @@ async fn a_turn_that_starts_after_the_machine_signed_in_mid_turn_takes_a_lease()
     let (ac, bc) = (a.client().await, b.client().await);
     server.sign_in(&bc, ADA).await;
 
-    // A isn't signed in: its first turn has no lease, and the second message
-    // waits for `claude` behind it.
+    // A isn't signed in: the Task lives on This Machine only (ADR 0097).
     let task = ac.create_task(ApprovalMode::Auto).await.unwrap().id;
     ac.send_message(task, "the first, from A", Vec::new())
         .await
@@ -918,14 +915,15 @@ async fn a_turn_that_starts_after_the_machine_signed_in_mid_turn_takes_a_lease()
         .await
         .unwrap();
     server.sign_in(&ac, ADA).await;
-
-    // The second turn starts with no message of its own to claim a lease
-    // for it, and takes one.
     first.open();
-    let info = listed_with(&bc, task, |info| info.status.is_elsewhere()).await;
-    assert!(info.status.is_elsewhere(), "{info:?}");
     second.open();
-    listed_with(&bc, task, |info| !info.status.is_elsewhere()).await;
+    listed_with(&ac, task, |info| !info.status.is_busy()).await;
+
+    // What A makes now reaches B; the Task it started before doesn't.
+    let project = ac.create_project("After", Vec::new()).await.unwrap().id;
+    project_on(&bc, project).await;
+    let on_b = bc.list_tasks(true).await.unwrap();
+    assert!(on_b.iter().all(|info| info.id != task), "{on_b:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -936,6 +934,9 @@ async fn a_stop_while_a_turn_is_prepared_is_answered_at_once_and_drops_the_messa
     let client = harness.client().await;
     server.sign_in_at(&client, network.address(), ADA).await;
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    // A turn catches up only in a Task that reached the Account, which it
+    // does with its first message (ADR 0097).
+    say(&client, task, "the first message").await;
     let copies = harness.scratch(task).join("attachments");
     let receipt = harness.folder("receipts").join("receipt.txt");
     fs::write(&receipt, "total: 12").unwrap();
@@ -968,8 +969,12 @@ async fn a_stop_while_a_turn_is_prepared_is_answered_at_once_and_drops_the_messa
         "the message's copies stayed"
     );
     let entries = history(&client, task).await.unwrap();
-    assert!(said(&entries).is_empty(), "{:?}", said(&entries));
-    assert_eq!(harness.started(), Vec::<u32>::new());
+    assert_eq!(
+        said(&entries),
+        ["User: the first message", "Claude: Hello"],
+        "the message written while the server hangs stayed"
+    );
+    assert_eq!(harness.started().len(), 1, "only the first turn ran");
 }
 
 /// The Automation `id` as B lists it, once it has come down.
@@ -1280,9 +1285,7 @@ async fn the_sync_status_counts_unsent_events_and_says_when_the_clock_is_ahead()
     let task = pair.ac.create_task(ApprovalMode::Auto).await.unwrap().id;
     say(&pair.ac, task, "written too far ahead").await;
     let stuck = until("the problem", || async {
-        let AccountStatus::SignedIn(account) = pair.ac.account().await.unwrap() else {
-            panic!("signed out");
-        };
+        let account = signed_in(&pair.ac).await;
         account
             .sync
             .filter(|sync| sync.problem.is_some() && sync.unsent > 0)
@@ -1295,9 +1298,7 @@ async fn the_sync_status_counts_unsent_events_and_says_when_the_clock_is_ahead()
     // The clock is right again: the events go up.
     clock.set_offset(0);
     let level = until("the events going up", || async {
-        let AccountStatus::SignedIn(account) = pair.ac.account().await.unwrap() else {
-            panic!("signed out");
-        };
+        let account = signed_in(&pair.ac).await;
         account
             .sync
             .filter(|sync| sync.problem.is_none() && sync.unsent == 0 && sync.last_synced.is_some())
@@ -1337,9 +1338,7 @@ async fn sync_status_with(
     ready: impl Fn(&concierge_client::SyncStatus) -> bool,
 ) -> concierge_client::SyncStatus {
     until("the sync status", || async {
-        let AccountStatus::SignedIn(account) = client.account().await.unwrap() else {
-            panic!("signed out");
-        };
+        let account = signed_in(client).await;
         account.sync.filter(|sync| ready(sync))
     })
     .await
@@ -1356,9 +1355,16 @@ async fn a_machine_restored_from_a_backup_keeps_sending_nothing_however_much_it_
     pair.a.restart();
     pair.ac = pair.a.client().await;
 
-    // The Machine writes, and the server has it.
-    let first = pair.ac.create_task(ApprovalMode::Auto).await.unwrap().id;
-    until("the Task on B", || async { history(&pair.bc, first).await }).await;
+    // The Machine writes, and the server has it. A Project reaches the
+    // Account the moment it is made; a Task only with its first message
+    // (ADR 0097).
+    let first = pair
+        .ac
+        .create_project("First", Vec::new())
+        .await
+        .unwrap()
+        .id;
+    project_on(&pair.bc, first).await;
 
     // It comes back from the backup, which has none of what it wrote: the
     // server holds more of its events than it has.
@@ -1375,22 +1381,30 @@ async fn a_machine_restored_from_a_backup_keeps_sending_nothing_however_much_it_
     // It writes past what the server holds, which a count can't tell from
     // a Machine that is ahead. Still nothing goes up.
     let mut written = Vec::new();
-    for _ in 0..12 {
-        written.push(pair.ac.create_task(ApprovalMode::Auto).await.unwrap().id);
+    for n in 0..12 {
+        let made = pair.ac.create_project(format!("Written {n}"), Vec::new());
+        written.push(made.await.unwrap().id);
     }
     let still = sync_status_with(&pair.ac, |sync| sync.problem.is_some() && sync.unsent > 0).await;
     assert!(still.unsent > 0, "{still:?}");
-    let on_b = pair.bc.list_tasks(false).await.unwrap();
+    let on_b = pair.bc.list_projects().await.unwrap();
     assert!(
         written
             .iter()
-            .all(|task| on_b.iter().all(|info| info.id != *task)),
+            .all(|project| on_b.iter().all(|info| info.id != *project)),
         "the other Machine got events it must not"
     );
 
-    // Signed out and in, the Machine sends again.
-    pair.ac.sign_out_account().await.unwrap();
+    // Signed out and in, the Machine is a new one to the server and sends
+    // again. What it wrote meanwhile went with the sign-out (ADR 0097).
+    let account = signed_in(&pair.ac).await.account;
+    pair.ac.sign_out_account(account).await.unwrap();
     pair.server.sign_in(&pair.ac, ADA).await;
-    let last = *written.last().unwrap();
-    until("the Tasks on B", || async { history(&pair.bc, last).await }).await;
+    let fresh = pair
+        .ac
+        .create_project("Fresh", Vec::new())
+        .await
+        .unwrap()
+        .id;
+    project_on(&pair.bc, fresh).await;
 }

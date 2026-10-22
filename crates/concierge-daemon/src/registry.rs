@@ -9,8 +9,8 @@ use std::time::Duration;
 use concierge_claude::CliBackend;
 use concierge_codex::CodexBackend;
 use concierge_core::{
-    AccessLevel, ApprovalMode, Folder, FolderMode, Grant, Harness, MachineId, ProjectId, RunId,
-    SessionId, Task, TaskId,
+    AccessLevel, AccountChoice, ApprovalMode, Folder, FolderMode, Grant, Harness, MachineId,
+    ProjectId, RunId, SessionId, Task, TaskId,
 };
 use concierge_event::{Event, Recorded, TaskEvent};
 use concierge_harness::Session as _;
@@ -22,7 +22,7 @@ use concierge_store::{Reader, StoreError, TaskSharing};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
-use crate::account::Account;
+use crate::account::Accounts;
 use crate::admission::{Admissions, Admitted};
 use crate::automation::{Clock, TriggerBoard};
 use crate::claude_setup::ClaudeSetup;
@@ -120,10 +120,10 @@ pub(crate) struct Shared {
     /// The catalog probes: whether they run, and when each directory was
     /// last probed (ADR 0056).
     pub(crate) probes: CatalogProbes,
-    /// This Machine's Account on a Sync server (ADR 0065).
-    pub(crate) account: Account,
-    /// What the sync engine shares: the turns other Machines run, how far
-    /// the server holds this Machine's events (ADR 0073, 0077).
+    /// This Machine's Accounts on Sync servers (ADR 0065, 0097).
+    pub(crate) accounts: Accounts,
+    /// What the sync engines share: the turns other Machines run, how far
+    /// each server holds its Account's stream (ADR 0073, 0077).
     pub(crate) sync: Hub,
     /// What the sync of Scratches, transcripts, Instructions and Memory
     /// keeps while the daemon runs (ADR 0074, 0075).
@@ -146,7 +146,7 @@ impl Shared {
         let offered = Offered::cached(store.clone(), options::CACHE_KEY);
         let codex_offered = Offered::cached(store.clone(), options::CODEX_CACHE_KEY);
         let pi_offered = Offered::cached(store.clone(), options::PI_CACHE_KEY);
-        let account = Account::load(layout.account(), store.machine());
+        let accounts = Accounts::load(layout.accounts(), store.clone());
         Self {
             store,
             backend,
@@ -175,7 +175,7 @@ impl Shared {
             storage: tokio::sync::Mutex::default(),
             connectors: tokio::sync::Mutex::default(),
             probes: CatalogProbes::default(),
-            account,
+            accounts,
             sync: Hub::default(),
             files: FileSync::default(),
             skills: crate::skills::Written::default(),
@@ -348,8 +348,11 @@ impl Shared {
     /// Machine's name and, when it is another Account's, that Account's
     /// address (ADR 0066).
     pub(crate) fn elsewhere(&self, task: TaskId) -> Option<TaskStatus> {
-        let holder = self.sync.with_turns(|turns| turns.holder(task).cloned())?;
-        let me = self.account.me().map(|me| me.email);
+        let (account, holder) = self.sync.holder(task)?;
+        let me = self
+            .accounts
+            .get(account)
+            .map(|account| account.email().clone());
         let by = holder
             .email
             .filter(|email| Some(email) != me.as_ref())
@@ -406,6 +409,9 @@ pub(crate) struct Beginning {
     pub(crate) meta: Vec<(String, String)>,
     /// The Run the Task is, when an Automation started it.
     pub(crate) run: Option<RunId>,
+    /// The Account the Task goes to with its first message, or `None` for
+    /// the first Account this Machine signed in to (ADR 0097).
+    pub(crate) account: Option<AccountChoice>,
 }
 
 impl Registry {
@@ -584,10 +590,16 @@ impl Registry {
             self.project(project).await?;
         }
         let mut tasks = self.tasks.lock().await;
+        // Where it goes with its first message: its Automation's Account
+        // for a Run, else the first Account until the user can pick
+        // (ADR 0097).
+        let account = beginning
+            .account
+            .unwrap_or_else(|| self.shared.accounts.default_choice());
         let recorded = self
             .shared
             .store
-            .append_with_meta(events, beginning.meta)
+            .append_in(account, events, beginning.meta)
             .await
             .map_err(|error| internal(&error))?;
         let created = recorded
@@ -707,7 +719,10 @@ impl Registry {
     /// each marked as an Output or a Work file (ADR 0057).
     pub(crate) async fn outputs(&self, task: TaskId) -> Result<Vec<OutputInfo>, Failure> {
         let layout = self.shared.layout.clone();
-        let this = self.shared.store.machine();
+        let this = self
+            .shared
+            .store
+            .stream_of(&concierge_store::Thing::Task(task));
         let listing = self
             .shared
             .store
@@ -789,7 +804,7 @@ impl Registry {
     /// Marks the daemon as stopping, before its connections close.
     pub(crate) fn begin_stop(&self) {
         self.shared.admissions.close();
-        self.shared.account.stop();
+        self.shared.accounts.stop();
         self.shared.sync.stop();
     }
 
@@ -915,84 +930,4 @@ pub(crate) fn explain(error: &dyn std::error::Error) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::io;
-
-    use concierge_core::{Access, AccessLevel, ApprovalMode, SessionId, Task, TaskId};
-    use concierge_event::{Event, TaskActivity, TaskEvent};
-    use concierge_store::{MAX_PAGE, Store};
-    use uuid::Uuid;
-
-    use super::{EXPLANATION_LENGTH, explain, load};
-    use crate::task::cut_off::{mark_key, recover_turns};
-
-    #[derive(Debug, thiserror::Error)]
-    #[error("couldn't run /usr/bin/claude")]
-    struct Run(#[source] io::Error);
-
-    #[test]
-    fn a_failed_claude_check_names_the_cause_too() {
-        let error = Run(io::Error::new(io::ErrorKind::NotFound, "no such file"));
-
-        assert_eq!(
-            explain(&error),
-            "couldn't run /usr/bin/claude: no such file"
-        );
-    }
-
-    #[test]
-    fn a_long_explanation_is_cut() {
-        let error = io::Error::other("x".repeat(EXPLANATION_LENGTH * 2));
-
-        assert_eq!(explain(&error).chars().count(), EXPLANATION_LENGTH + 1);
-    }
-
-    #[test]
-    fn work_marked_before_a_loaded_task_records_anything_leaves_earlier_calls_alone() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(directory.path().join("concierge.db")).unwrap();
-        let task = Task::new(
-            TaskId::from_uuid(Uuid::from_u128(1)),
-            SessionId::from_uuid(Uuid::from_u128(2)),
-            Access::new(AccessLevel::FullAccess),
-            ApprovalMode::Auto,
-        );
-        let id = task.id();
-        let called = |call: &str| {
-            Event::from(TaskActivity::ToolCalled {
-                task: id,
-                call: call.to_owned(),
-                tool: "Bash".to_owned(),
-                input: "{}".to_owned(),
-                subagent: None,
-            })
-        };
-        store.append(TaskEvent::Created(task).into()).unwrap();
-        // A call an earlier turn left open, as a stopped Subagent's is.
-        store.append(called("earlier")).unwrap();
-        let initial = load(&store.reader().unwrap(), id).unwrap().unwrap();
-        // The actor marks the Task at work before it records anything, as
-        // it does for a turn that doesn't begin with a message of its own.
-        let since = initial.last_at.to_packed().to_string();
-        store
-            .append_with_meta([], &[(mark_key(id).as_str(), since.as_str())])
-            .unwrap();
-        store.append(called("now")).unwrap();
-
-        recover_turns(&mut store).unwrap();
-
-        let failed: Vec<String> = store
-            .reader()
-            .unwrap()
-            .history(id, None, MAX_PAGE)
-            .unwrap()
-            .entries
-            .into_iter()
-            .filter_map(|recorded| match recorded.event {
-                Event::Activity(TaskActivity::ToolFinished { call, .. }) => Some(call),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(failed, ["now"]);
-    }
-}
+mod tests;

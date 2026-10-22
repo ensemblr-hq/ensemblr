@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use concierge_client::{AccountStatus, Client, SignedInAccount};
+use concierge_client::{AccountEntry, Client};
 use concierge_core::EmailAddress;
 use concierge_server::{
     AccountsConfig, Clock, Config, Mailer, RecordingMailer, RunningServer, SystemClock,
@@ -90,7 +90,7 @@ impl Server {
     }
 
     /// Signs the daemon behind `client` in as `email`.
-    pub(crate) async fn sign_in(&self, client: &Client, email: &str) -> SignedInAccount {
+    pub(crate) async fn sign_in(&self, client: &Client, email: &str) -> AccountEntry {
         self.sign_in_at(client, self.address(), email).await
     }
 
@@ -101,16 +101,19 @@ impl Server {
         client: &Client,
         address: String,
         email: &str,
-    ) -> SignedInAccount {
+    ) -> AccountEntry {
         let sent = client
             .send_account_code(address, email.to_owned())
             .await
             .unwrap();
-        assert!(matches!(sent, AccountStatus::CodeSent(_)), "{sent:?}");
-        match client.sign_in_account(self.code(email)).await.unwrap() {
-            AccountStatus::SignedIn(account) => account,
-            other => panic!("not signed in: {other:?}"),
-        }
+        assert!(sent.signing_in.is_some(), "{sent:?}");
+        let status = client.sign_in_account(self.code(email)).await.unwrap();
+        // The Account signed in to last is the last one listed.
+        status
+            .accounts
+            .last()
+            .cloned()
+            .unwrap_or_else(|| panic!("not signed in: {status:?}"))
     }
 }
 

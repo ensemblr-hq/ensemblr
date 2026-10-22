@@ -15,12 +15,14 @@ concierge-client = { path = "crates/concierge-client" }
 concierge-codex = { path = "crates/concierge-codex" }
 concierge-computer-use = { path = "crates/concierge-computer-use" }
 concierge-core = { path = "crates/concierge-core" }
+concierge-crypto = { path = "crates/concierge-crypto" }
 concierge-daemon = { path = "crates/concierge-daemon" }
 concierge-dictation = { path = "crates/concierge-dictation" }
 concierge-event = { path = "crates/concierge-event" }
 concierge-harness = { path = "crates/concierge-harness" }
 concierge-pi = { path = "crates/concierge-pi" }
 concierge-protocol = { path = "crates/concierge-protocol" }
+concierge-published = { path = "crates/concierge-published" }
 concierge-sandbox = { path = "crates/concierge-sandbox" }
 concierge-server = { path = "crates/concierge-server" }
 concierge-store = { path = "crates/concierge-store" }
@@ -223,8 +225,26 @@ whisper-rs = "0.16.0"
 # the tree through GPUI) with Mozilla's roots compiled in; no gzip, no
 # OpenSSL.
 ureq = { version = "3.4.2", default-features = false, features = ["rustls"] }
-# Checks the speech model's SHA-256. 0.10: 0.11 dropped `io::Write`.
+# Checks the speech model's SHA-256. 0.10: 0.11 dropped `io::Write`. Also the
+# hash behind `concierge-crypto`'s key derivation, nonces and fingerprints.
 sha2 = "0.10.9"
+# End-to-end encryption (ADR 0098), all RustCrypto on `aead` 0.5 and `aes`
+# 0.8, which `hpke` shares, so the tree holds one copy of each. HKDF derives
+# the Account key's children and the opaque scope ids.
+hkdf = "0.12.4"
+# Events, blobs and the wrapped Account key: deterministic, nonce-misuse
+# resistant AES-256-GCM-SIV.
+aes-gcm-siv = { version = "0.11.1", default-features = false, features = ["aes", "alloc"] }
+# Published copies: AES-256-GCM, the one cipher a browser's WebCrypto decrypts.
+aes-gcm = { version = "0.10.3", default-features = false, features = ["aes", "alloc"] }
+# The Collaborator key pair. `static_secrets`: every Machine of an Account
+# derives the same secret from the Account key.
+x25519-dalek = { version = "2.0.1", features = ["static_secrets"] }
+# Seals a Task key for a Collaborator: RFC 9180 HPKE, base mode. Only the
+# X25519 KEM; the P-curve KEMs and the std error impls stay off.
+hpke = { version = "0.13.0", default-features = false, features = ["alloc", "x25519"] }
+# Wipes secret keys when they drop.
+zeroize = "1.9.1"
 
 [profile.release]
 # Integer overflow panics in shipped binaries instead of wrapping silently.

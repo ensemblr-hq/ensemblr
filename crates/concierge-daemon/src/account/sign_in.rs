@@ -1,34 +1,35 @@
 //! Trading the code for a token, and keeping the token.
 //!
-//! Once the server answers, it holds this Machine as signed in under the
-//! token it sent, and refuses another sign-in for the Machine until it is
-//! signed out (ADR 0011). So the call and the save of its answer run in a
-//! task of their own that the request only waits for: a client that goes
-//! away mid-request drops the wait, never the token.
+//! The Machine signs in under a Machine id made for the Account, which
+//! becomes the Account's stream in the store (ADR 0097). Once the server
+//! answers, it holds that Machine as signed in under the token it sent. So
+//! the call and the save of its answer run in a task of their own that the
+//! request only waits for: a client that goes away mid-request drops the
+//! wait, never the token.
 
 use std::sync::Arc;
 
-use concierge_core::SignInCode;
+use concierge_core::{MachineId, SignInCode};
 use concierge_protocol::{Failure, FailureKind};
 use concierge_sync::client::SyncClient;
 use concierge_sync::wire::{ErrorKind, MAX_MACHINE_NAME, SignInRequest};
+use uuid::Uuid;
 
-use super::saved::{self, Saved};
+use super::saved::Saved;
 use super::words::{code_stopped, invalid, sync_failure};
-use super::{Asking, Inner, Me, Session, State, expire, lock, refuse_signed_in};
+use super::{Account, Inner, expire, take_pending};
 
 /// What a Machine whose host has no name is called.
 const UNNAMED: &str = "Unnamed Machine";
 
 impl Inner {
-    /// Signs in with the code that is waiting, and answers with what the
-    /// new session's first call needs.
-    pub(super) async fn sign_in(self: Arc<Self>, code: &str) -> Result<Asking, Failure> {
+    /// Signs in with the code that is waiting, and answers with the new
+    /// Account.
+    pub(super) async fn sign_in(self: Arc<Self>, code: &str) -> Result<Arc<Account>, Failure> {
         let (pending, client, request) = {
-            let mut state = self.state.lock().await;
-            expire(&mut state);
-            refuse_signed_in(&state)?;
-            let State::CodeSent(pending) = &*state else {
+            let mut sign_in = self.sign_in.lock().await;
+            expire(&mut sign_in);
+            let Some(pending) = &sign_in.pending else {
                 return Err(Failure::new(
                     FailureKind::InvalidRequest,
                     "No code is waiting. Send one first.",
@@ -38,11 +39,13 @@ impl Inner {
             let request = SignInRequest {
                 email: pending.email.clone(),
                 code,
-                machine: self.machine,
+                // A Machine id no stream has had: the Account's own.
+                machine: MachineId::from_uuid(Uuid::new_v4()),
                 machine_name: machine_name(),
             };
             (pending.id, pending.client.clone(), request)
         };
+        self.refuse_second(client.address())?;
         tokio::spawn(self.complete(pending, client, request))
             .await
             .map_err(|error| {
@@ -51,72 +54,86 @@ impl Inner {
             })?
     }
 
-    /// Makes the sign-in call, saves the token it answers with and signs
-    /// the Machine in here.
+    /// Makes the sign-in call, makes the Account's stream, saves the token
+    /// and signs the Machine in here.
     async fn complete(
         self: Arc<Self>,
         pending: u64,
         client: SyncClient,
         request: SignInRequest,
-    ) -> Result<Asking, Failure> {
+    ) -> Result<Arc<Account>, Failure> {
         let signed = match client.sign_in(&request).await {
             Ok(signed) => signed,
             Err(error) => {
                 if error.kind() == Some(ErrorKind::CodeExpired) {
-                    let mut state = self.state.lock().await;
-                    if matches!(&*state, State::CodeSent(waiting) if waiting.id == pending) {
-                        *state = State::SignedOut {
-                            notice: Some(code_stopped(&request.email)),
-                        };
+                    let mut sign_in = self.sign_in.lock().await;
+                    if take_pending(&mut sign_in, pending).is_some() {
+                        sign_in.notice = Some(code_stopped(&request.email));
                     }
                 }
                 return Err(sync_failure(&error, client.address()));
             }
         };
+        // The code is used up, whatever comes of keeping the token.
+        {
+            let mut sign_in = self.sign_in.lock().await;
+            let _used = take_pending(&mut sign_in, pending);
+            sign_in.notice = None;
+        }
         let saved = Saved {
             server: client.address().to_string(),
             email: signed.account.email.to_string(),
             account: signed.account.id.to_string(),
             token: signed.token,
+            stream: request.machine.to_string(),
         };
-        if let Err(error) = saved::write(&self.file, &saved).await {
-            tracing::error!(%error, file = %self.file.display(), "couldn't save the signed-in Account");
+        let account = Account::new(&self, saved).ok_or_else(|| {
+            Failure::new(
+                FailureKind::SyncServer,
+                "The Sync server answered the sign-in with an Account this Machine can't read.",
+            )
+        })?;
+        if let Err(failure) = self.keep(&account).await {
             // Signed in on the server but not here would leave the server
-            // refusing this Machine's next sign-in.
-            let _signed_out = client.sign_out_machine(&saved.token, self.machine).await;
-            let mut state = self.state.lock().await;
-            if matches!(&*state, State::CodeSent(waiting) if waiting.id == pending) {
-                *state = State::SignedOut { notice: None };
-            }
+            // listing a Machine nobody can sign out.
+            let _signed_out = client
+                .sign_out_machine(account.token(), account.stream)
+                .await;
+            return Err(failure);
+        }
+        tracing::info!(server = %account.client().address(), account = %account.id, "signed in to an Account");
+        self.start_push(&account);
+        Ok(account)
+    }
+
+    /// Makes `account`'s stream in the store and saves it in
+    /// `accounts.json`, undoing the stream when the save fails.
+    async fn keep(&self, account: &Arc<Account>) -> Result<(), Failure> {
+        let (id, stream) = (account.id, account.stream);
+        if let Err(error) = self
+            .store
+            .with(move |store| store.add_stream_as(stream, id))
+            .await
+        {
+            tracing::error!(%error, account = %id, "couldn't make the Account's stream");
             return Err(Failure::new(
                 FailureKind::Internal,
-                format!(
-                    "Couldn't save the Account in {}: {error}",
-                    self.file.display()
-                ),
+                format!("Couldn't keep the Account's events apart: {error}"),
             ));
         }
-        tracing::info!(server = %saved.server, "signed in to an Account");
-        let asking = Asking {
-            id: self.next_id(),
-            client: client.clone(),
-            token: saved.token.clone(),
-        };
-        // Whatever happened here meanwhile, the server and account.json now
-        // both say signed in under this token, and only one sign-in for
-        // this Machine can succeed at a time.
-        let mut state = self.state.lock().await;
-        *lock(&self.me) = Me::of(&saved);
-        *state = State::SignedIn(Session {
-            id: asking.id,
-            client,
-            saved,
-            machines: Vec::new(),
-            problem: None,
-            sync: None,
-        });
-        self.start_push(asking.client.clone(), asking.token.clone());
-        Ok(asking)
+        self.add(Arc::clone(account));
+        if self.save().await {
+            return Ok(());
+        }
+        super::lock(&self.list).retain(|known| !Arc::ptr_eq(known, account));
+        account.retire();
+        if let Err(error) = self.store.with(move |store| store.forget_account(id)).await {
+            tracing::error!(%error, account = %id, "couldn't retire the stream of an Account that wasn't saved");
+        }
+        Err(Failure::new(
+            FailureKind::Internal,
+            format!("Couldn't save the Account in {}.", self.file.display()),
+        ))
     }
 }
 

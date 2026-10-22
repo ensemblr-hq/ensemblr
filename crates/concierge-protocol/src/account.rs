@@ -1,26 +1,27 @@
-//! This Machine's Account on a Sync server, as Settings' Account section
-//! and `concierge account` show it (ADR 0065, ADR 0070).
+//! This Machine's Accounts on Sync servers, as Settings' Account section
+//! and `concierge account` show them (ADR 0065, 0070, 0097).
 
-use concierge_core::MachineId;
+use concierge_core::{AccountId, MachineId};
 use serde::{Deserialize, Serialize};
 
 use crate::wire;
 
-/// Where this Machine stands with a Sync server.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
-pub enum AccountStatus {
-    /// Not signed in, and no code is waiting.
-    SignedOut {
-        /// Why this Machine is signed out when it was signed in before,
-        /// such as another Machine signing it out, or `None`.
-        #[serde(default)]
-        notice: Option<String>,
-    },
-    /// The server mailed a code and the daemon waits for it.
-    CodeSent(PendingSignIn),
-    /// Signed in.
-    SignedIn(SignedInAccount),
+/// Every Account this Machine is signed in to, and the sign-in on its way
+/// (ADR 0097).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AccountsStatus {
+    /// The Accounts, the earliest signed in first.
+    #[serde(default)]
+    pub accounts: Vec<AccountEntry>,
+    /// The code the server mailed for the next Account, while the daemon
+    /// waits for it, or `None`.
+    #[serde(default)]
+    pub signing_in: Option<PendingSignIn>,
+    /// What the user should know about the last sign-in or sign-out, such
+    /// as another Machine signing this one out of an Account, or a code
+    /// that expired, or `None`.
+    #[serde(default)]
+    pub notice: Option<String>,
 }
 
 /// A code on its way: what the next
@@ -38,9 +39,12 @@ pub struct PendingSignIn {
     pub expires_at: i64,
 }
 
-/// The Account this Machine is signed in to.
+/// An Account this Machine is signed in to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SignedInAccount {
+pub struct AccountEntry {
+    /// The Account.
+    #[serde(with = "wire::id")]
+    pub account: AccountId,
     /// The Sync server's address.
     pub server: String,
     /// The address the Account is known by.

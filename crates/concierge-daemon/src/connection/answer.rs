@@ -69,7 +69,7 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
             return answer_connectors(&registry, connectors).await;
         }
         request if account::is_account(&request) => {
-            return account::answer(&registry.shared.account, request).await;
+            return account::answer(&registry.shared.accounts, request).await;
         }
         restart @ (Request::RestartWhenIdle { .. }
         | Request::CancelRestart

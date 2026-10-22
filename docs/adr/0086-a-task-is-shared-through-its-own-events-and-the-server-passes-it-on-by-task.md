@@ -36,3 +36,5 @@ ADR 0066 decided that a Collaborator's turn runs on their own Machine with their
 - Everyone in a Task shares its Scratch (ADR 0066). A file one person's turn writes there reaches every Collaborator, and counts towards the limit of the Account whose Machine uploaded it.
 - Finding an Account tells a signed-in Machine whether an address has an Account on the server, as asking for a code already does (ADR 0070).
 - A Task's history on a Collaborator's Machine shows no Access level from the Account that started it. Their own changes read as changes from Sandboxed.
+
+Update (ADR 0097, 0098): the server reads which event starts a Task, and whom an event invites or removes, from the envelope instead of the payload, and an invitation carries the Task's keys sealed to the invited Account. A Machine that signs out of an Account drops that Account's events instead of keeping them.

@@ -1,12 +1,13 @@
-//! What the sync engine shares with the rest of the daemon: who runs a turn
-//! elsewhere, how far the Sync server holds this Machine's events, and the
-//! way a turn asks for a round before it starts.
+//! What the sync engines share with the rest of the daemon: for each
+//! Account, who runs a turn elsewhere, how far its Sync server holds the
+//! Account's stream, and the way a turn asks for a round before it starts.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use concierge_core::TaskId;
+use concierge_core::{AccountId, TaskId};
 use concierge_sync::wire::{RunRequestId, TURN_RENEW_EVERY};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::timeout;
@@ -48,10 +49,10 @@ impl FilesPass {
     }
 }
 
-/// How far the engine has got with the Sync server.
+/// How far an Account's engine has got with its Sync server.
 #[derive(Debug, Default, Clone, Copy)]
 pub(super) struct Standing {
-    /// The highest sequence number of this Machine's own events the server
+    /// The highest sequence number of the Account's stream the server
     /// holds, as the last answer said.
     pub(super) held: u64,
     /// How far this Machine stored the events other Accounts share with it
@@ -64,22 +65,30 @@ pub(super) struct Standing {
     pub(super) last_synced: Option<i64>,
 }
 
-/// The sync engine's shared state, one per daemon.
+/// The sync engines' shared state, one per daemon.
 #[derive(Debug)]
 pub(crate) struct Hub {
-    requests: mpsc::UnboundedSender<Request>,
-    inbox: Mutex<Option<mpsc::UnboundedReceiver<Request>>>,
-    turns: Mutex<RemoteTurns>,
-    standing: Mutex<Standing>,
-    /// The run requests this Machine took lately, and whether each is
-    /// settled, so one the server delivers twice starts one Run.
-    taken: Mutex<VecDeque<(RunRequestId, bool)>>,
+    /// What each signed-in Account's engine keeps, while it runs.
+    lanes: Mutex<HashMap<AccountId, Arc<Lane>>>,
+    /// The Projects' files pass: one for every Account, since one pass
+    /// reads every Project.
     files: Mutex<FilesPass>,
     /// How often a turn renews its lease.
     renew_every: Duration,
     /// How often a message held for another Machine's turn asks again.
     held_retry_every: Duration,
     stopped: watch::Sender<bool>,
+}
+
+/// What one Account's engine shares with the rest of the daemon.
+#[derive(Debug)]
+pub(crate) struct Lane {
+    requests: mpsc::UnboundedSender<Request>,
+    turns: Mutex<RemoteTurns>,
+    standing: Mutex<Standing>,
+    /// The run requests this Machine took lately, and whether each is
+    /// settled, so one the server delivers twice starts one Run.
+    taken: Mutex<VecDeque<(RunRequestId, bool)>>,
 }
 
 /// How many run requests the hub remembers having taken.
@@ -105,13 +114,8 @@ pub(super) enum Delivery {
 
 impl Default for Hub {
     fn default() -> Self {
-        let (requests, inbox) = mpsc::unbounded_channel();
         Self {
-            requests,
-            inbox: Mutex::new(Some(inbox)),
-            turns: Mutex::default(),
-            standing: Mutex::default(),
-            taken: Mutex::default(),
+            lanes: Mutex::default(),
             files: Mutex::default(),
             renew_every: TURN_RENEW_EVERY,
             held_retry_every: HELD_RETRY_EVERY,
@@ -120,38 +124,19 @@ impl Default for Hub {
     }
 }
 
-impl Hub {
-    /// This hub with turns renewing their lease every `every`, if that is
-    /// given, instead of as often as the server expects.
-    pub(crate) fn with_renewal(self, every: Option<Duration>) -> Self {
-        Self {
-            renew_every: every.unwrap_or(TURN_RENEW_EVERY),
-            ..self
-        }
-    }
-
-    /// How often a turn renews its lease.
-    pub(crate) const fn renew_every(&self) -> Duration {
-        self.renew_every
-    }
-
-    /// This hub having held messages ask again every `every`, if that is
-    /// given, instead of every half minute.
-    pub(crate) fn with_held_retry(self, every: Option<Duration>) -> Self {
-        Self {
-            held_retry_every: every.unwrap_or(HELD_RETRY_EVERY),
-            ..self
-        }
-    }
-
-    /// How often a message held for another Machine's turn asks again.
-    pub(crate) const fn held_retry_every(&self) -> Duration {
-        self.held_retry_every
-    }
-
-    /// What the engine reads [`Request`]s from. It takes them once.
-    pub(super) fn take_requests(&self) -> Option<mpsc::UnboundedReceiver<Request>> {
-        lock(&self.inbox).take()
+impl Lane {
+    /// A lane and what its engine reads [`Request`]s from.
+    pub(super) fn new() -> (Self, mpsc::UnboundedReceiver<Request>) {
+        let (requests, inbox) = mpsc::unbounded_channel();
+        (
+            Self {
+                requests,
+                turns: Mutex::default(),
+                standing: Mutex::default(),
+                taken: Mutex::default(),
+            },
+            inbox,
+        )
     }
 
     /// Has the engine run a round that starts now and waits for it, for at
@@ -166,14 +151,7 @@ impl Hub {
         matches!(timeout(within, answered).await, Ok(Ok(())))
     }
 
-    /// The name of the Machine that runs a turn in `task`, if another does.
-    pub(crate) fn remote_turn(&self, task: TaskId) -> Option<String> {
-        lock(&self.turns)
-            .holder(task)
-            .map(|holder| holder.name.clone())
-    }
-
-    /// Reads or changes who runs turns elsewhere.
+    /// Reads or changes who runs turns elsewhere in the Account.
     pub(crate) fn with_turns<T>(&self, change: impl FnOnce(&mut RemoteTurns) -> T) -> T {
         change(&mut lock(&self.turns))
     }
@@ -219,6 +197,100 @@ impl Hub {
     pub(super) fn untake_run_request(&self, id: RunRequestId) {
         lock(&self.taken).retain(|(known, _)| *known != id);
     }
+}
+
+impl Hub {
+    /// This hub with turns renewing their lease every `every`, if that is
+    /// given, instead of as often as the server expects.
+    pub(crate) fn with_renewal(self, every: Option<Duration>) -> Self {
+        Self {
+            renew_every: every.unwrap_or(TURN_RENEW_EVERY),
+            ..self
+        }
+    }
+
+    /// How often a turn renews its lease.
+    pub(crate) const fn renew_every(&self) -> Duration {
+        self.renew_every
+    }
+
+    /// This hub having held messages ask again every `every`, if that is
+    /// given, instead of every half minute.
+    pub(crate) fn with_held_retry(self, every: Option<Duration>) -> Self {
+        Self {
+            held_retry_every: every.unwrap_or(HELD_RETRY_EVERY),
+            ..self
+        }
+    }
+
+    /// How often a message held for another Machine's turn asks again.
+    pub(crate) const fn held_retry_every(&self) -> Duration {
+        self.held_retry_every
+    }
+
+    /// Opens `account`'s lane for its engine, in place of any before it,
+    /// and returns it with what the engine reads [`Request`]s from.
+    pub(super) fn open_lane(
+        &self,
+        account: AccountId,
+    ) -> (Arc<Lane>, mpsc::UnboundedReceiver<Request>) {
+        let (lane, inbox) = Lane::new();
+        let lane = Arc::new(lane);
+        lock(&self.lanes).insert(account, Arc::clone(&lane));
+        (lane, inbox)
+    }
+
+    /// Closes `account`'s lane, if it is still `lane`, as its engine ends.
+    pub(super) fn close_lane(&self, account: AccountId, lane: &Arc<Lane>) {
+        let mut lanes = lock(&self.lanes);
+        if lanes
+            .get(&account)
+            .is_some_and(|open| Arc::ptr_eq(open, lane))
+        {
+            lanes.remove(&account);
+        }
+    }
+
+    /// `account`'s lane, while its engine runs.
+    pub(crate) fn lane(&self, account: AccountId) -> Option<Arc<Lane>> {
+        lock(&self.lanes).get(&account).cloned()
+    }
+
+    /// Has `account`'s engine run a round that starts now and waits for it,
+    /// for at most `within`; see [`Lane::catch_up`]. Without an engine for
+    /// it, answers at once.
+    pub(crate) async fn catch_up(&self, account: AccountId, within: Duration) -> bool {
+        match self.lane(account) {
+            Some(lane) => lane.catch_up(within).await,
+            None => false,
+        }
+    }
+
+    /// Who runs a turn in `task` on another Machine, if another does, and
+    /// through which Account.
+    pub(crate) fn holder(&self, task: TaskId) -> Option<(AccountId, super::turns::Holder)> {
+        let lanes: Vec<(AccountId, Arc<Lane>)> = lock(&self.lanes)
+            .iter()
+            .map(|(account, lane)| (*account, Arc::clone(lane)))
+            .collect();
+        lanes.into_iter().find_map(|(account, lane)| {
+            lane.with_turns(|turns| turns.holder(task).cloned())
+                .map(|holder| (account, holder))
+        })
+    }
+
+    /// Forgets that a turn runs in `task` elsewhere, in every Account.
+    pub(crate) fn forget_turn(&self, task: TaskId) {
+        let lanes: Vec<Arc<Lane>> = lock(&self.lanes).values().cloned().collect();
+        for lane in lanes {
+            lane.with_turns(|turns| turns.forget(task));
+        }
+    }
+
+    /// The name of the Machine that runs a turn in `task`, if another does.
+    pub(crate) fn remote_turn(&self, task: TaskId) -> Option<String> {
+        self.holder(task).map(|(_, holder)| holder.name)
+    }
 
     /// A Project's file arrived from another Machine, so the next round
     /// compares the Projects' files with the log at once.
@@ -251,19 +323,24 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 mod tests {
     use std::time::Duration;
 
+    use concierge_core::AccountId;
     use concierge_sync::wire::RunRequestId;
     use uuid::Uuid;
 
-    use super::{Delivery, FILES_PASS_EVERY, FilesPass, Hub, Request, TAKEN_KEPT};
+    use super::{Delivery, FILES_PASS_EVERY, FilesPass, Hub, Lane, Request, TAKEN_KEPT};
 
     fn request(n: u128) -> RunRequestId {
         RunRequestId::from_uuid(Uuid::from_u128(n))
     }
 
+    fn account(n: u128) -> AccountId {
+        AccountId::from_uuid(Uuid::from_u128(0xa00 + n))
+    }
+
     #[tokio::test]
     async fn a_turn_waiting_for_a_round_goes_on_once_the_engine_answers() {
         let hub = Hub::default();
-        let mut requests = hub.take_requests().unwrap();
+        let (_lane, mut requests) = hub.open_lane(account(1));
         let engine = tokio::spawn(async move {
             let Some(Request::CatchUp(answer)) = requests.recv().await else {
                 panic!("no request came");
@@ -271,29 +348,33 @@ mod tests {
             answer.send(()).unwrap();
         });
 
-        assert!(hub.catch_up(Duration::from_secs(5)).await);
+        assert!(hub.catch_up(account(1), Duration::from_secs(5)).await);
         engine.await.unwrap();
     }
 
     #[tokio::test]
     async fn a_turn_whose_engine_never_answers_gives_up_after_its_patience() {
         let hub = Hub::default();
-        let _requests = hub.take_requests().unwrap();
+        let (_lane, _requests) = hub.open_lane(account(1));
 
-        assert!(!hub.catch_up(Duration::from_millis(50)).await);
+        assert!(!hub.catch_up(account(1), Duration::from_millis(50)).await);
     }
 
     #[tokio::test]
     async fn a_turn_without_an_engine_goes_on_at_once() {
         let hub = Hub::default();
-        drop(hub.take_requests());
+        let (lane, requests) = hub.open_lane(account(1));
+        drop(requests);
 
-        assert!(!hub.catch_up(Duration::from_secs(5)).await);
+        assert!(!hub.catch_up(account(1), Duration::from_secs(5)).await);
+        hub.close_lane(account(1), &lane);
+        assert!(!hub.catch_up(account(1), Duration::from_secs(5)).await);
+        assert!(!hub.catch_up(account(2), Duration::from_secs(5)).await);
     }
 
     #[test]
     fn a_run_request_the_server_delivers_twice_starts_one_run() {
-        let hub = Hub::default();
+        let (hub, _requests) = Lane::new();
 
         assert_eq!(hub.take_run_request(request(1)), Delivery::Fresh);
         assert_eq!(hub.take_run_request(request(1)), Delivery::InFlight);
@@ -304,7 +385,7 @@ mod tests {
 
     #[test]
     fn the_run_requests_remembered_are_the_latest_ones() {
-        let hub = Hub::default();
+        let (hub, _requests) = Lane::new();
         for n in 0..=TAKEN_KEPT as u128 {
             assert_eq!(hub.take_run_request(request(n)), Delivery::Fresh);
         }
@@ -319,7 +400,7 @@ mod tests {
 
     #[test]
     fn a_run_request_that_didnt_start_is_taken_again_when_the_server_delivers_it_again() {
-        let hub = Hub::default();
+        let (hub, _requests) = Lane::new();
         assert_eq!(hub.take_run_request(request(1)), Delivery::Fresh);
 
         hub.untake_run_request(request(1));
@@ -360,8 +441,10 @@ mod tests {
         let hub = Hub::default();
         let task = TaskId::from_uuid(Uuid::from_u128(9));
         assert_eq!(hub.remote_turn(task), None);
+        let (_one, _requests) = hub.open_lane(account(1));
+        let (two, _requests) = hub.open_lane(account(2));
 
-        hub.with_turns(|turns| {
+        two.with_turns(|turns| {
             turns.started(
                 task,
                 Holder {
@@ -373,5 +456,11 @@ mod tests {
         });
 
         assert_eq!(hub.remote_turn(task).as_deref(), Some("laptop"));
+        assert_eq!(
+            hub.holder(task).map(|(account, _)| account),
+            Some(account(2))
+        );
+        hub.forget_turn(task);
+        assert_eq!(hub.remote_turn(task), None);
     }
 }

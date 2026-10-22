@@ -766,23 +766,21 @@ pub enum Request {
     /// failed. Answered with [`Response::Done`](crate::Response::Done),
     /// whether or not one was waiting.
     CancelSignIn,
-    /// Where this Machine stands with its Sync server. Signed in, the
-    /// daemon asks the server for the Account's Machines now, and answers
-    /// with the last list it got and a problem when the server doesn't
-    /// answer. A server that says this Machine was signed out signs it out
-    /// here too. Answered with
-    /// [`Response::Account`](crate::Response::Account).
-    Account,
-    /// Has the Sync server at `server` mail a sign-in code to `email`
-    /// (ADR 0065). There is no separate sign-up: signing in with the code
-    /// makes the Account when the address has none. A code already waiting
-    /// is replaced. `server` is an `https://` address, or `http://` on
-    /// this computer's loopback; a path, query or fragment is refused.
-    /// Fails with [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest) when this Machine is
-    /// signed in, or `server` or `email` can't be one, and with
-    /// [`FailureKind::SyncServer`](crate::FailureKind::SyncServer) when
-    /// the server refuses or can't be reached. Answered with
-    /// [`Response::Account`](crate::Response::Account), holding the code
+    /// Every Account this Machine is signed in to, each server asked for its
+    /// Machines now, and the sign-in on its way (ADR 0097). A server that
+    /// says this Machine was signed out signs it out of that Account here.
+    /// Answered with [`Response::Accounts`](crate::Response::Accounts).
+    Accounts,
+    /// Has the Sync server at `server` mail a sign-in code to `email`, for
+    /// one more Account; signing in with it makes the Account when the
+    /// address has none (ADR 0065). It replaces a code already waiting.
+    /// `server` is an `https://` address, or `http://` on loopback. Fails with
+    /// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest)
+    /// when this Machine is signed in to an Account on that server already
+    /// (one per server, ADR 0097), or `server` or `email` can't be one, and
+    /// with [`FailureKind::SyncServer`](crate::FailureKind::SyncServer)
+    /// when the server refuses or can't be reached. Answered with
+    /// [`Response::Accounts`](crate::Response::Accounts), holding the code
     /// that is on its way.
     SendAccountCode {
         /// The Sync server's address.
@@ -790,50 +788,59 @@ pub enum Request {
         /// The address the Account is known by.
         email: String,
     },
-    /// Signs this Machine in with the code the server mailed, making the
-    /// Account if the address had none. A wrong code leaves the code
-    /// waiting; an expired one, or one tried too often, doesn't. Either
-    /// way the request fails, so read [`Request::Account`] after it: a code
-    /// still waiting answers [`AccountStatus::CodeSent`](crate::AccountStatus::CodeSent),
-    /// one that stopped working answers
-    /// [`AccountStatus::SignedOut`](crate::AccountStatus::SignedOut) with
-    /// a notice saying so. A wrong code fails with
+    /// Signs this Machine in with the code the server mailed. A wrong code
+    /// leaves the code waiting; an expired one, or one tried too often,
+    /// doesn't, and leaves a notice: read [`Request::Accounts`] after a
+    /// failure. A wrong code fails with
     /// [`FailureKind::WrongCode`](crate::FailureKind::WrongCode), so the
     /// code can be typed again. Fails with
-    /// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest) when no code is waiting or `code`
-    /// isn't six digits, and with
+    /// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest)
+    /// when no code is waiting or `code` isn't six digits, and with
     /// [`FailureKind::SyncServer`](crate::FailureKind::SyncServer) when
     /// the server refuses or can't be reached. Answered with
-    /// [`Response::Account`](crate::Response::Account).
+    /// [`Response::Accounts`](crate::Response::Accounts).
     SignInAccount {
         /// The six digits from the email.
         code: String,
     },
-    /// Signs this Machine out of its Account, on the server and here, or
-    /// forgets a code that is waiting. A server that can't be reached
-    /// leaves the Machine signed in and fails with
+    /// Forgets the code that is waiting, if one is. Answered with
+    /// [`Response::Accounts`](crate::Response::Accounts).
+    CancelAccountSignIn,
+    /// Signs this Machine out of `account`, on its server and here, and
+    /// removes the Account's Projects, Tasks, Automations and Skills from
+    /// this Machine (ADR 0097). A server that can't be reached leaves the
+    /// Machine signed in and fails with
     /// [`FailureKind::SyncServer`](crate::FailureKind::SyncServer), since
     /// it would refuse this Machine's next sign-in otherwise, unless
-    /// `force` says to forget the Account here anyway. Answered with
-    /// [`Response::Account`](crate::Response::Account).
+    /// `force` says to forget the Account here anyway. Fails with
+    /// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest)
+    /// when this Machine isn't signed in to `account`. Answered with
+    /// [`Response::Accounts`](crate::Response::Accounts).
     SignOutAccount {
+        /// The Account.
+        #[serde(with = "wire::id")]
+        account: AccountId,
         /// Forget the Account on this Machine whatever the server answers:
         /// it can't be reached, such as one shut down for good, or it
         /// refuses. A server that wasn't told keeps listing this Machine
         /// until another Machine or its operator signs it out, and refuses
-        /// its next sign-in until then. The status's notice says so.
+        /// its next sign-in until then. The notice says so.
         #[serde(default)]
         force: bool,
     },
-    /// Signs another of the Account's Machines out. Its token stops
-    /// working at once and the server tells it so. This Machine's own id
-    /// does what [`Request::SignOutAccount`] does. Fails with
-    /// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest) when this Machine isn't signed in
-    /// and with [`FailureKind::SyncServer`](crate::FailureKind::SyncServer)
-    /// when the server refuses, such as for a Machine not signed in to the
+    /// Signs another of `account`'s Machines out. Its token stops working
+    /// at once and the server tells it so. This Machine's own id in the
+    /// Account does what [`Request::SignOutAccount`] does. Fails with
+    /// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest)
+    /// when this Machine isn't signed in to `account` and with
+    /// [`FailureKind::SyncServer`](crate::FailureKind::SyncServer) when
+    /// the server refuses, such as for a Machine not signed in to the
     /// Account. Answered with
-    /// [`Response::Account`](crate::Response::Account).
+    /// [`Response::Accounts`](crate::Response::Accounts).
     SignOutMachine {
+        /// The Account.
+        #[serde(with = "wire::id")]
+        account: AccountId,
         /// The Machine.
         #[serde(with = "wire::id")]
         machine: MachineId,

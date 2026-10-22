@@ -48,7 +48,7 @@ mod storage;
 mod task;
 mod wire;
 
-pub use account::{AccountMachine, AccountStatus, PendingSignIn, SignedInAccount, SyncStatus};
+pub use account::{AccountEntry, AccountMachine, AccountsStatus, PendingSignIn, SyncStatus};
 pub use automation::{
     AutomationInfo, AutomationSpec, RunCause, RunInfo, RunMachinesSpec, RunOutcome, RunState,
     TriggerSpec, WebhookInfo,

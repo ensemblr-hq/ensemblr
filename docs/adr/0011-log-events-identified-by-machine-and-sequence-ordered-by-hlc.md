@@ -23,3 +23,5 @@ The daemon's history (ADR 0007) is an append-only log of events, and paired Mach
 - An event that arrives from another Machine can sort before events already applied here. Phase 18 then has to re-apply the projections from that point, or rebuild them, instead of applying the event on top.
 
 Update (ADR 0065, 0066): there is no Pairing. Machines sync through a Sync server, which refuses a Machine id already signed in with another token (phase 18) and events stamped too far ahead of its clock (phase 19). A Collaborator's Machines get another Account's events only for the Tasks they share, with gaps in the numbering, so the server keeps a cursor per receiving Machine for them.
+
+Update (ADR 0097): a Machine writes one stream for each Account it is signed in to and one for This Machine only, each under a Machine id of its own and numbered without gaps. Signing out of an Account deletes that Account's events from the Machine, the one delete the log allows.

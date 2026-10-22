@@ -1,4 +1,4 @@
-use concierge_client::{AccountMachine, AccountStatus, PendingSignIn, SignedInAccount};
+use concierge_client::{AccountEntry, AccountMachine, AccountsStatus, PendingSignIn};
 use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
 use tokio::runtime::Runtime;
 
@@ -18,7 +18,7 @@ fn draw(cx: &mut VisualTestContext) {
 
 /// The pane in a window of its own, over a model that has `status`.
 fn pane(
-    status: AccountStatus,
+    status: AccountsStatus,
     cx: &mut TestAppContext,
 ) -> (
     Entity<AccountModel>,
@@ -55,23 +55,38 @@ fn machine(n: u8, this: bool) -> AccountMachine {
 
 #[gpui::test]
 fn every_step_draws(cx: &mut TestAppContext) {
+    let pending = PendingSignIn {
+        server: "https://sync.example.com".to_owned(),
+        email: "ada@example.com".to_owned(),
+        new_account: true,
+        expires_at: 0,
+    };
+    let entry = AccountEntry {
+        account: "0190f0e2-6c1e-7b1a-9f00-0000000000a1".parse().unwrap(),
+        server: "https://sync.example.com".to_owned(),
+        email: "ada@example.com".to_owned(),
+        machines: vec![machine(1, true), machine(2, false)],
+        problem: Some("The server didn't answer.".to_owned()),
+        sync: None,
+    };
     let statuses = [
-        AccountStatus::SignedOut {
+        AccountsStatus {
+            notice: Some("Signed out by another Machine.".to_owned()),
+            ..AccountsStatus::default()
+        },
+        AccountsStatus {
+            signing_in: Some(pending.clone()),
+            ..AccountsStatus::default()
+        },
+        AccountsStatus {
+            accounts: vec![entry.clone()],
+            ..AccountsStatus::default()
+        },
+        AccountsStatus {
+            accounts: vec![entry],
+            signing_in: Some(pending),
             notice: Some("Signed out by another Machine.".to_owned()),
         },
-        AccountStatus::CodeSent(PendingSignIn {
-            server: "https://sync.example.com".to_owned(),
-            email: "ada@example.com".to_owned(),
-            new_account: true,
-            expires_at: 0,
-        }),
-        AccountStatus::SignedIn(SignedInAccount {
-            server: "https://sync.example.com".to_owned(),
-            email: "ada@example.com".to_owned(),
-            machines: vec![machine(1, true), machine(2, false)],
-            problem: Some("The server didn't answer.".to_owned()),
-            sync: None,
-        }),
     ];
     for status in statuses {
         let (_model, _pane, window, _runtime) = pane(status, cx);
@@ -81,7 +96,7 @@ fn every_step_draws(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_fields_show_what_the_model_holds(cx: &mut TestAppContext) {
-    let (model, pane, window, _runtime) = pane(AccountStatus::SignedOut { notice: None }, cx);
+    let (model, pane, window, _runtime) = pane(AccountsStatus::default(), cx);
 
     model.update(window, |model, cx| {
         model.set_server("https://sync.example.com".to_owned(), cx);
@@ -97,7 +112,7 @@ fn the_fields_show_what_the_model_holds(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn typing_in_a_field_reaches_the_model_and_enter_asks_for_the_code(cx: &mut TestAppContext) {
-    let (model, pane, window, _runtime) = pane(AccountStatus::SignedOut { notice: None }, cx);
+    let (model, pane, window, _runtime) = pane(AccountsStatus::default(), cx);
 
     window.update(|window, cx| {
         let email = pane.read(cx).email.read(cx).focus_handle(cx);

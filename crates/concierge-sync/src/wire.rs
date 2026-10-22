@@ -11,7 +11,7 @@
 //! | `POST` [`CODES_PATH`] | [`CodeRequest`] | [`CodeSent`] |
 //! | `POST` [`SIGN_IN_PATH`] | [`SignInRequest`] | [`SignedIn`] |
 //! | `GET` [`ACCOUNT_PATH`] | | [`AccountState`] |
-//! | `DELETE` [`MACHINES_PATH`]`/{machine}` | | `204 No Content` |
+//! | `DELETE` [`MACHINES_PATH`]`/{machine}` | | [`MachineSignedOut`] |
 //! | `POST` [`EVENTS_PATH`] | [`EventBatch`] | [`EventsStored`] |
 //! | `POST` [`PULL_PATH`] | [`PullRequest`] | [`Pulled`] |
 //! | `PUT` [`BLOBS_PATH`]`/{hash}` | the bytes | `204 No Content` |
@@ -188,6 +188,14 @@ pub struct AccountState {
     /// Its signed-in Machines, the one asking included, the earliest signed
     /// in first.
     pub machines: Vec<MachineInfo>,
+}
+
+/// The answer to signing a Machine out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineSignedOut {
+    /// Whether the Machine was the Account's last, so the server deleted the
+    /// Account and everything it started.
+    pub account_deleted: bool,
 }
 
 /// One Machine signed in to an Account.

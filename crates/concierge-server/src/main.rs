@@ -24,7 +24,9 @@ use std::process::ExitCode;
 use chrono::DateTime;
 use clap::{Parser, Subcommand};
 use concierge_core::{EmailAddress, MachineId};
-use concierge_server::{Admin, Config, DEFAULT_CONFIG_PATH, mailer_from_config, start};
+use concierge_server::{
+    Admin, Config, DEFAULT_CONFIG_PATH, SignedOutMachine, mailer_from_config, start,
+};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::filter::Targets;
@@ -70,7 +72,8 @@ enum Command {
 enum AccountsCommand {
     /// Lists every Account.
     List,
-    /// Removes an Account, its Machines and its Published copies.
+    /// Deletes an Account with its Machines, events, blobs and Published
+    /// copies, and removes the Tasks it started from the Accounts that share them.
     Remove {
         /// The Account's email address.
         address: String,
@@ -85,7 +88,8 @@ enum MachinesCommand {
         #[arg(long, value_name = "ADDRESS")]
         account: Option<String>,
     },
-    /// Signs a Machine out.
+    /// Signs a Machine out. The last Machine of an Account takes the Account
+    /// and everything it started with it.
     Remove {
         /// The Machine's id, as `machines list` shows it.
         machine_id: String,
@@ -246,15 +250,19 @@ fn machines(admin: &Admin, command: MachinesCommand) -> Result<(), String> {
                 .trim()
                 .parse()
                 .map_err(|_| format!("\"{machine_id}\" isn't a Machine id"))?;
-            if admin
+            match admin
                 .remove_machine(machine)
                 .map_err(|error| error.to_string())?
             {
-                println!("Signed out the Machine {machine}.");
-                Ok(())
-            } else {
-                Err(format!("no Machine with the id {machine} is signed in"))
+                Some(SignedOutMachine {
+                    deleted_account: Some(email),
+                }) => println!(
+                    "Signed out the last Machine of {email}; the Account and everything it started is deleted."
+                ),
+                Some(_) => println!("Signed out the Machine {machine}."),
+                None => return Err(format!("no Machine with the id {machine} is signed in")),
             }
+            Ok(())
         }
     }
 }

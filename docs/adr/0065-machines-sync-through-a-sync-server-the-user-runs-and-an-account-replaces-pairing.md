@@ -46,3 +46,5 @@ The server's CLI runs on its host and lists and removes Accounts and Machines an
 - Claude Code files a session under a path built from the working directory. A Scratch or Project directory has a different path on each Machine (`/home/…` on one, `/Users/…` on another). The daemon has to put a synced transcript where the local `claude` looks for it.
 - `Pairing` in `concierge-core` goes away, and so does the term.
 - Concierge doesn't need a Sync server. Without one, everything stays on the Machine.
+
+Update (ADR 0097, 0098): a Machine signs in to several Accounts, at most one per Sync server, and each Project, Task, Automation and Skill lives in one of them or on This Machine only. The server no longer stores plaintext: Machines encrypt every payload and blob before they send them, and Published copies are rendered and encrypted on the Machine.

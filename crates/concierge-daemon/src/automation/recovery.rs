@@ -12,7 +12,13 @@ use concierge_store::{Store, StoreError};
 /// outcome, because the first end of a Run is its outcome. A Run another
 /// Machine started stays open: its Task may be at work there (phase 18).
 pub(crate) fn recover_runs(store: &mut Store) -> Result<(), StoreError> {
-    let unfinished = store.reader()?.unfinished_runs(store.machine())?;
+    // Every stream is this Machine's: a Run started under any of them
+    // (ADR 0097).
+    let reader = store.reader()?;
+    let mut unfinished = Vec::new();
+    for (stream, _) in store.streams() {
+        unfinished.extend(reader.unfinished_runs(stream)?);
+    }
     if unfinished.is_empty() {
         return Ok(());
     }

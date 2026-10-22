@@ -30,3 +30,5 @@ A file system that ignores case, as macOS's does, can't hold two files whose nam
 - A blob stays on the server after a newer version replaces it. Nothing collects unreferenced blobs yet. They count towards the Account's limit until the Task is removed from the server for good (ADR 0079).
 - A Task whose Scratch is larger than the 10,000 files a scan reads (ADR 0014) syncs only what the scan reaches.
 - Two Machines that ran turns in one Task while both were offline each append a part with the same number. A part counts only when it is the next one the log is missing. The first in the log is kept, every Machine drops the other, and a Machine whose own part was dropped writes the log's transcript back before its next turn. Concierge's history keeps both turns. What `claude` remembers holds only the one that was kept.
+
+Update (ADR 0098): every blob is encrypted with a key made from the Account key and its content, and named by the SHA-256 of what the server stores. The `files` event that names a blob carries its key.

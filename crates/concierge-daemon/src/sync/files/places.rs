@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 
 use concierge_core::{Folder, MachineId, ProjectId, Task};
 use concierge_protocol::{FolderPlace as Place, TaskInfo};
-use concierge_store::{FolderPlace as Stored, Reader, StoreError};
+use concierge_store::{FolderPlace as Stored, Reader, StoreError, Thing};
 
 use crate::registry::Shared;
 use crate::store::StoreFailure;
-use crate::sync::machine_name;
+use crate::sync::{machine_name, stream_in};
 
 /// A Folder, and where this Machine has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,31 +32,41 @@ pub(crate) struct Placed {
 pub(crate) struct FolderMap(Vec<Placed>);
 
 impl FolderMap {
-    /// A map of the Folders of a Project, which has no Task.
+    /// A map of the Folders of a Project, which has no Task. Where this
+    /// Machine has each is what the stream of the Project's Account mapped
+    /// (ADR 0097), or `local`'s for a Project on This Machine only.
     pub(crate) fn of_project(
         reader: &Reader,
-        machine: MachineId,
+        local: MachineId,
         project: ProjectId,
     ) -> Result<Self, StoreError> {
+        let machine = stream_in(reader, &Thing::Project(project), local)?;
         Ok(Self::merged(
             reader.project_folder_places(project, machine)?,
             Vec::new(),
         ))
     }
 
-    /// A map of the Folders of `task`.
+    /// A map of the Folders of `task`: its Project's as the Project's
+    /// stream mapped them, and its own as the Task's stream did. The two
+    /// differ for a new Task in a Project, which stays on This Machine only
+    /// until its first message (ADR 0097).
     pub(crate) fn of_task(
         reader: &Reader,
-        machine: MachineId,
+        local: MachineId,
         task: &Task,
     ) -> Result<Self, StoreError> {
         let project = match task.project() {
-            Some(project) => reader.project_folder_places(project, machine)?,
+            Some(project) => {
+                let machine = stream_in(reader, &Thing::Project(project), local)?;
+                reader.project_folder_places(project, machine)?
+            }
             None => Vec::new(),
         };
         let own = if task.own_folders().is_empty() {
             Vec::new()
         } else {
+            let machine = stream_in(reader, &Thing::Task(task.id()), local)?;
             reader.task_folder_places(task.id(), machine)?
         };
         Ok(Self::merged(project, own))
@@ -151,11 +161,12 @@ pub(crate) fn task_places_now(shared: &Shared, task: &Task) -> Vec<Place> {
     if task.project().is_none() && task.own_folders().is_empty() {
         return Vec::new();
     }
-    let machine = shared.store.machine();
+    let local = shared.store.machine();
+    let machine = shared.store.stream_of(&Thing::Task(task.id()));
     let task_copy = task.clone();
     let read = shared
         .store
-        .read_now(move |reader| FolderMap::of_task(reader, machine, &task_copy));
+        .read_now(move |reader| FolderMap::of_task(reader, local, &task_copy));
     match read {
         Ok(map) => map.places(machine, |other| machine_name(shared, other)),
         Err(error) => {
@@ -167,7 +178,7 @@ pub(crate) fn task_places_now(shared: &Shared, task: &Task) -> Vec<Place> {
 
 /// `infos` with where this Machine has each Task's Folders.
 pub(crate) async fn with_task_places(shared: &Shared, infos: Vec<TaskInfo>) -> Vec<TaskInfo> {
-    let machine = shared.store.machine();
+    let local = shared.store.machine();
     let wanted: Vec<_> = infos
         .iter()
         .map(|info| (info.id, info.project, !info.folders.is_empty()))
@@ -178,19 +189,23 @@ pub(crate) async fn with_task_places(shared: &Shared, infos: Vec<TaskInfo>) -> V
             wanted
                 .into_iter()
                 .map(|(task, project, own)| {
+                    let this = stream_in(reader, &Thing::Task(task), local)?;
                     if project.is_none() && !own {
-                        return Ok(FolderMap::default());
+                        return Ok((this, FolderMap::default()));
                     }
                     let project = match project {
-                        Some(project) => reader.project_folder_places(project, machine)?,
+                        Some(project) => {
+                            let machine = stream_in(reader, &Thing::Project(project), local)?;
+                            reader.project_folder_places(project, machine)?
+                        }
                         None => Vec::new(),
                     };
                     let own = if own {
-                        reader.task_folder_places(task, machine)?
+                        reader.task_folder_places(task, this)?
                     } else {
                         Vec::new()
                     };
-                    Ok(FolderMap::merged(project, own))
+                    Ok((this, FolderMap::merged(project, own)))
                 })
                 .collect::<Result<Vec<_>, StoreError>>()
         })
@@ -205,7 +220,7 @@ pub(crate) async fn with_task_places(shared: &Shared, infos: Vec<TaskInfo>) -> V
     infos
         .into_iter()
         .zip(maps)
-        .map(|(info, map)| TaskInfo {
+        .map(|(info, (machine, map))| TaskInfo {
             places: map.places(machine, |other| machine_name(shared, other)),
             ..info
         })
@@ -217,10 +232,11 @@ pub(crate) async fn project_places(
     shared: &Shared,
     project: ProjectId,
 ) -> Result<Vec<Place>, StoreFailure> {
-    let machine = shared.store.machine();
+    let local = shared.store.machine();
+    let machine = shared.store.stream_of(&Thing::Project(project));
     let map = shared
         .store
-        .read(move |reader| FolderMap::of_project(reader, machine, project))
+        .read(move |reader| FolderMap::of_project(reader, local, project))
         .await?;
     Ok(map.places(machine, |other| machine_name(shared, other)))
 }

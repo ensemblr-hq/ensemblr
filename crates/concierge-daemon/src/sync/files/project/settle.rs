@@ -422,7 +422,7 @@ impl<'a> Pass<'a> {
         log_file: &Path,
     ) -> Result<(), FilesError> {
         let path = self.places.path(key);
-        let this = self.shared.store.machine();
+        let this = self.server.stream;
         match merge::winner(here.modified_millis, at_millis) {
             Winner::Log => {
                 if !self.unchanged(state, key).await? {

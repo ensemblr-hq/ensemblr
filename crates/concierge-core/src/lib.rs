@@ -63,7 +63,9 @@ mod task;
 mod thinking;
 
 pub use access::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
-pub use account::{EmailAddress, InvalidEmailAddress, InvalidSignInCode, SignInCode};
+pub use account::{
+    AccountChoice, EmailAddress, InvalidEmailAddress, InvalidSignInCode, SignInCode,
+};
 pub use approval::{Action, ActionKind, ApprovalMode, AskReason, Decision, Reach};
 pub use automation::{
     Automation, BlankPrompt, InvalidWebhookSecret, NEW_AUTOMATION_ACCESS_LEVEL, NoRunMachines,

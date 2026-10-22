@@ -8,7 +8,9 @@ use super::{
     to_harness, to_mapped_path, to_model, to_name, to_thinking_level,
 };
 use crate::event::{Author, TaskActivity, TaskEvent};
-use concierge_core::{AccountId, EmailAddress, Output, ProjectId, SessionId, TaskId};
+use concierge_core::{
+    AccountChoice, AccountId, EmailAddress, Output, ProjectId, SessionId, TaskId,
+};
 use uuid::Uuid;
 
 impl StoredTaskEvent {
@@ -65,6 +67,10 @@ impl StoredTaskEvent {
                 harness: harness.word().to_owned(),
                 model: model.as_ref().map(|model| model.as_str().to_owned()),
                 level: level.map(|level| level.word().to_owned()),
+            },
+            TaskEvent::AccountPicked { account, .. } => Self::AccountPicked {
+                task: id,
+                account: account.account().map(AccountId::uuid),
             },
             TaskEvent::SessionStarted { session, .. } => Self::SessionStarted {
                 task: id,
@@ -224,6 +230,10 @@ impl StoredTaskEvent {
                 task: task(id),
                 project: project.map(ProjectId::from_uuid),
             }),
+            Self::AccountPicked { task: id, account } => Ok(TaskEvent::AccountPicked {
+                task: task(id),
+                account: AccountChoice::from(account.map(AccountId::from_uuid)),
+            }),
             Self::Archived { task: id } => Ok(TaskEvent::Archived { task: task(id) }),
             Self::Unarchived { task: id } => Ok(TaskEvent::Unarchived { task: task(id) }),
             Self::Deleted { task: id } => Ok(TaskEvent::Deleted { task: task(id) }),
@@ -308,6 +318,7 @@ impl StoredTaskEvent {
             | Self::Unpinned { .. }
             | Self::Placed { .. }
             | Self::Moved { .. }
+            | Self::AccountPicked { .. }
             | Self::HarnessChanged { .. }
             | Self::Archived { .. }
             | Self::Unarchived { .. }

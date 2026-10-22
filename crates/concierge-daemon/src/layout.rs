@@ -36,6 +36,9 @@ const DATABASE: &str = "concierge.db";
 /// The signed-in Account's file name.
 const ACCOUNT: &str = "account.json";
 
+/// Every Account this Machine is signed in to, with its tokens (ADR 0097).
+const ACCOUNTS: &str = "accounts.json";
+
 /// The directory that holds every Project's directory.
 const PROJECTS: &str = "projects";
 
@@ -186,9 +189,15 @@ impl Layout {
         self.data.join(DATABASE)
     }
 
-    /// The Account this Machine is signed in to, with its token.
+    /// The one Account a daemon from before several Accounts kept, with
+    /// its token; the daemon makes it the first of [`Layout::accounts`].
     pub(crate) fn account(&self) -> PathBuf {
         self.data.join(ACCOUNT)
+    }
+
+    /// Every Account this Machine is signed in to, with its tokens.
+    pub(crate) fn accounts(&self) -> PathBuf {
+        self.data.join(ACCOUNTS)
     }
 
     /// Whether the daemon or the `claude` it runs writes `path` itself, so
@@ -212,6 +221,7 @@ impl Layout {
             .any(|directory| path.starts_with(directory))
             || file_starts_with(&self.data, DATABASE)
             || file_starts_with(&self.data, ACCOUNT)
+            || file_starts_with(&self.data, ACCOUNTS)
             || file_starts_with(&self.home, CLAUDE_STATE)
             || (cfg!(target_os = "macos") && path.parent() == Some(self.data.as_path()))
     }

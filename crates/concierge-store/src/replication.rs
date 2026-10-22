@@ -2,7 +2,7 @@
 //! Machine's events are held here, and this Machine's own events, which
 //! the daemon sends to the Sync server.
 
-use concierge_core::{MachineId, TaskId};
+use concierge_core::{AccountId, MachineId, TaskId};
 use concierge_event::{EventId, Replicated};
 use rusqlite::{Connection, params};
 use uuid::Uuid;
@@ -35,6 +35,29 @@ pub(crate) fn holds(connection: &Connection) -> Result<Vec<(MachineId, u64)>, St
             MachineId::from_uuid(Uuid::from_bytes(row.get(0)?)),
             sequence(row.get(1)?)?,
         ));
+    }
+    Ok(holds)
+}
+
+/// The highest sequence number held of each Machine whose events came
+/// through `account`, in Machine order (ADR 0097).
+pub(crate) fn holds_for(
+    connection: &Connection,
+    account: AccountId,
+) -> Result<Vec<(MachineId, u64)>, StoreError> {
+    let mut statement = connection.prepare_cached(
+        "SELECT machine, (SELECT max(sequence) FROM events WHERE events.machine = sources.machine)
+         FROM sources WHERE account = ?1 ORDER BY machine",
+    )?;
+    let mut rows = statement.query(params![key(account.uuid())])?;
+    let mut holds = Vec::new();
+    while let Some(row) = rows.next()? {
+        if let Some(top) = row.get::<_, Option<i64>>(1)? {
+            holds.push((
+                MachineId::from_uuid(Uuid::from_bytes(row.get(0)?)),
+                sequence(top)?,
+            ));
+        }
     }
     Ok(holds)
 }

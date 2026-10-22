@@ -1,14 +1,13 @@
-//! The push socket: while this Machine is signed in, one WebSocket to the
-//! Sync server, opened again whenever it drops.
+//! The push socket: while this Machine is signed in to an Account, one
+//! WebSocket to its Sync server, opened again whenever it drops.
 
 use std::sync::Weak;
 use std::time::Duration;
 
-use concierge_sync::client::SyncClient;
-use concierge_sync::wire::{MachineToken, Push};
+use concierge_sync::wire::Push;
 use tokio::time::{Instant, sleep};
 
-use super::{Inner, SIGNED_OUT_ELSEWHERE, Signal};
+use super::{Account, Signal};
 use crate::sync::Backoff;
 
 /// How long a socket has to stay open for the next drop to start the
@@ -16,9 +15,15 @@ use crate::sync::Backoff;
 /// once is tried no more often than one that refuses them.
 const SETTLED: Duration = Duration::from_mins(1);
 
-/// Keeps the push socket open for `token` until the server signs this
-/// Machine out, or the task is aborted on sign-out or shutdown.
-pub(super) async fn run(account: Weak<Inner>, client: SyncClient, token: MachineToken) {
+/// Keeps `account`'s push socket open until the server signs this Machine
+/// out of it, or the task is aborted on sign-out or shutdown.
+pub(super) async fn run(account: Weak<Account>) {
+    let Some((client, token)) = account
+        .upgrade()
+        .map(|account| (account.client().clone(), account.token().clone()))
+    else {
+        return;
+    };
     let server = client.address().to_string();
     let mut backoff = Backoff::default();
     loop {
@@ -30,7 +35,7 @@ pub(super) async fn run(account: Weak<Inner>, client: SyncClient, token: Machine
                 loop {
                     match socket.next().await {
                         Some(Ok(Push::SignedOut)) => {
-                            signed_out(&account, &token).await;
+                            signed_out(&account).await;
                             return;
                         }
                         Some(Ok(push)) => tell(&account, Signal::Pushed(push)),
@@ -49,7 +54,7 @@ pub(super) async fn run(account: Weak<Inner>, client: SyncClient, token: Machine
                 }
             }
             Err(error) if error.is_signed_out() => {
-                signed_out(&account, &token).await;
+                signed_out(&account).await;
                 return;
             }
             Err(error) => {
@@ -64,19 +69,20 @@ pub(super) async fn run(account: Weak<Inner>, client: SyncClient, token: Machine
 }
 
 /// Tells the sync engine, if the Account still exists.
-fn tell(account: &Weak<Inner>, signal: Signal) {
+fn tell(account: &Weak<Account>, signal: Signal) {
     if let Some(account) = account.upgrade() {
         account.signal(signal);
     }
 }
 
-/// Signs this Machine out here, if `token` is still the one it holds.
-async fn signed_out(account: &Weak<Inner>, token: &MachineToken) {
+/// Signs this Machine out of the Account here, if it still holds it.
+async fn signed_out(account: &Weak<Account>) {
     let Some(account) = account.upgrade() else {
         return;
     };
-    tracing::info!("the Sync server signed this Machine out");
-    account
-        .forget_token(token, Some(SIGNED_OUT_ELSEWHERE.to_owned()))
-        .await;
+    let Some(registry) = account.registry() else {
+        return;
+    };
+    tracing::info!(account = %account.id, "the Sync server signed this Machine out");
+    registry.forget_elsewhere(&account).await;
 }

@@ -164,6 +164,12 @@ fn a_database_from_before_connectors_takes_them_on_and_rebuilds() {
              ALTER TABLE deleted_tasks DROP COLUMN owner;
              ALTER TABLE tasks DROP COLUMN conversation_started;
              DROP TABLE skills;
+             DROP TABLE streams;
+             DROP TABLE sources;
+             DROP TABLE homes;
+             DROP TABLE picks;
+             DROP TABLE removals;
+             DROP TABLE forgetting;
              PRAGMA user_version = 8;",
         )
         .unwrap();

@@ -2,7 +2,7 @@
 //! sign in again, so they are asked first. Cancel, Escape or clicking away
 //! signs nothing out.
 
-use concierge_core::MachineId;
+use concierge_core::{AccountId, MachineId};
 use gpui::{App, Entity, Window};
 use gpui_component::WindowExt as _;
 use gpui_component::button::ButtonVariant;
@@ -12,6 +12,7 @@ use crate::state::account::AccountModel;
 /// Asks before signing the Machine `name` out of the Account.
 pub(super) fn sign_out_machine(
     name: String,
+    account: AccountId,
     machine: MachineId,
     model: Entity<AccountModel>,
     window: &mut Window,
@@ -28,7 +29,7 @@ pub(super) fn sign_out_machine(
             .ok_text("Sign out")
             .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
-                model.update(cx, |model, cx| model.sign_out_machine(machine, cx));
+                model.update(cx, |model, cx| model.sign_out_machine(account, machine, cx));
                 true
             })
     });
@@ -36,6 +37,7 @@ pub(super) fn sign_out_machine(
 
 /// Asks before signing this Machine out of the Account.
 pub(super) fn sign_out_this_machine(
+    account: AccountId,
     model: Entity<AccountModel>,
     window: &mut Window,
     cx: &mut App,
@@ -52,7 +54,7 @@ pub(super) fn sign_out_this_machine(
             .ok_text("Sign out")
             .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
-                model.update(cx, AccountModel::sign_out_this_machine);
+                model.update(cx, |model, cx| model.sign_out_this_machine(account, cx));
                 true
             })
     });
@@ -60,7 +62,12 @@ pub(super) fn sign_out_this_machine(
 
 /// Asks before forgetting the Account on this Machine alone, when the
 /// server can't be told.
-pub(super) fn forget_here(model: Entity<AccountModel>, window: &mut Window, cx: &mut App) {
+pub(super) fn forget_here(
+    account: AccountId,
+    model: Entity<AccountModel>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     window.open_alert_dialog(cx, move |alert, _, _| {
         let model = model.clone();
         alert
@@ -73,7 +80,7 @@ pub(super) fn forget_here(model: Entity<AccountModel>, window: &mut Window, cx: 
             .ok_text("Sign out here only")
             .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
-                model.update(cx, AccountModel::forget_account);
+                model.update(cx, |model, cx| model.forget_account(account, cx));
                 true
             })
     });

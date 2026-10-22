@@ -1,5 +1,5 @@
 use concierge_client::{
-    AccountMachine, ClientError, Failure, FailureKind, PendingSignIn, SignedInAccount, SyncStatus,
+    AccountEntry, AccountMachine, ClientError, Failure, FailureKind, PendingSignIn, SyncStatus,
 };
 use concierge_core::MachineId;
 
@@ -10,6 +10,10 @@ use super::{
 
 const NOW: u64 = 1_800_000_000_000;
 const MINUTE: i64 = 60_000;
+
+fn account_id() -> concierge_core::AccountId {
+    "0190f0e2-6c1e-7b1a-9f00-0000000000a1".parse().unwrap()
+}
 
 fn machine_id(n: u8) -> MachineId {
     format!("0190f0e2-6c1e-7b1a-9f00-00000000000{n}")
@@ -103,7 +107,8 @@ fn the_code_step_says_where_the_code_went_and_whether_it_makes_an_account() {
 
 #[test]
 fn the_signed_in_line_names_the_server_and_the_address() {
-    let account = SignedInAccount {
+    let account = AccountEntry {
+        account: account_id(),
         server: "https://sync.example.com".to_owned(),
         email: "ada@example.com".to_owned(),
         machines: Vec::new(),
@@ -141,8 +146,9 @@ fn this_machine_is_tagged_and_the_others_say_when_they_were_last_seen() {
     assert_eq!(rows[2].seen.as_deref(), Some("Not seen yet"));
 }
 
-fn synced(sync: Option<SyncStatus>) -> SignedInAccount {
-    SignedInAccount {
+fn synced(sync: Option<SyncStatus>) -> AccountEntry {
+    AccountEntry {
+        account: account_id(),
         server: "https://sync.example.com".to_owned(),
         email: "ada@example.com".to_owned(),
         machines: Vec::new(),

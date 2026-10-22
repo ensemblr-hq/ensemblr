@@ -21,16 +21,17 @@ mod trash;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use concierge_core::{OutputChange, TaskId};
+use concierge_core::{AccountChoice, OutputChange, TaskId};
 use concierge_protocol::{
     Failure, FailureKind, StorageItemKind, StorageReport, TaskStorage, TrashOutcome, TrashRefusal,
 };
+use concierge_store::Thing;
 use tokio::task::spawn_blocking;
 
 use crate::describe::describe;
 use crate::layout::Layout;
 use crate::registry::{Registry, internal, unknown_task};
-use crate::sync::{self, files};
+use crate::sync::files;
 use inventory::Inventory;
 use scan::Scan;
 
@@ -43,24 +44,37 @@ pub(crate) async fn report(registry: &Registry) -> Result<StorageReport, Failure
     Ok(report)
 }
 
-/// Says which Sync server this Machine is signed in to, and which deleted
-/// Tasks Storage offers to remove from it: those this Account started, since
-/// only the Account that started a Task may remove it (ADR 0095).
+/// Says which Sync server this Machine signed in to first, and which deleted
+/// Tasks Storage offers to remove from their server: those of an Account
+/// this Machine is signed in to that the Account started, since only the
+/// Account that started a Task may remove it (ADR 0095, 0097).
 async fn mark_server(registry: &Registry, report: &mut StorageReport) {
-    report.sync_server = sync::server_address(&registry.shared).await;
+    let accounts = registry.shared.accounts.all();
+    report.sync_server = accounts
+        .first()
+        .map(|account| account.client().address().to_string());
     if report.sync_server.is_none() {
         return;
     }
+    let signed_in: HashSet<AccountChoice> = accounts
+        .iter()
+        .map(|account| AccountChoice::Account(account.id))
+        .collect();
     let started_here: HashSet<TaskId> = match registry
         .shared
         .store
-        .read(|reader| {
-            Ok(reader
-                .deleted_tasks()?
-                .into_iter()
-                .filter(|gone| !gone.shared_with_this_account)
-                .map(|gone| gone.task.id())
-                .collect())
+        .read(move |reader| {
+            let mut started = HashSet::new();
+            for gone in reader.deleted_tasks()? {
+                let task = gone.task.id();
+                let home = reader.home(&Thing::Task(task))?;
+                if !gone.shared_with_this_account
+                    && home.is_some_and(|home| signed_in.contains(&home))
+                {
+                    started.insert(task);
+                }
+            }
+            Ok(started)
         })
         .await
     {

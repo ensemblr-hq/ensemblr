@@ -12,6 +12,7 @@ mod draft;
 
 use concierge_core::TaskId;
 use concierge_protocol::{Entry, Failure, FailureKind, PublishedCopy, TaskStatus};
+use concierge_store::Thing;
 use concierge_sync::client::{ServerAddress, SyncError};
 use concierge_sync::wire::{
     MAX_PUBLISHED_BODY, PublishedCopy as Copy, PublishedCopyInfo, published_page_path,
@@ -28,8 +29,9 @@ const MAX_ENTRIES: usize = 100_000;
 /// How many entries of the history one page asks for.
 const PAGE: u32 = 500;
 
-/// What a Machine that isn't signed in says to publishing.
-const NOT_SIGNED_IN: &str = "Sign this Machine in to a Sync server in Settings to publish.";
+/// What publishing a Task that is on no Sync server says.
+const NOT_SIGNED_IN: &str = "Sign this Machine in to a Sync server in Settings to publish. A new \
+    Task reaches its Account's server with its first message.";
 
 /// What a history too long for a copy says.
 const TOO_LONG: &str = "This Task's history is too long to publish.";
@@ -48,7 +50,7 @@ pub(crate) async fn publish(
     task: TaskId,
 ) -> Result<Vec<PublishedCopy>, Failure> {
     let shared = &registry.shared;
-    let server = signed_in(registry).await?;
+    let server = signed_in(registry, task)?;
     let summary = shared
         .store
         .read(move |reader| reader.task(task))
@@ -98,7 +100,7 @@ pub(crate) async fn copies(
     registry: &Registry,
     task: TaskId,
 ) -> Result<Vec<PublishedCopy>, Failure> {
-    match sync::session(&registry.shared).await {
+    match sync::session_for(&registry.shared, &Thing::Task(task)) {
         Some(server) => list(&server, task).await,
         None => Ok(Vec::new()),
     }
@@ -116,7 +118,7 @@ pub(crate) async fn unpublish(
     task: TaskId,
     id: &str,
 ) -> Result<Vec<PublishedCopy>, Failure> {
-    let server = signed_in(registry).await?;
+    let server = signed_in(registry, task)?;
     server
         .client
         .unpublish(&server.token, id)
@@ -125,9 +127,10 @@ pub(crate) async fn unpublish(
     list(&server, task).await
 }
 
-async fn signed_in(registry: &Registry) -> Result<ServerSession, Failure> {
-    sync::session(&registry.shared)
-        .await
+/// The session of the Account `task` lives in, or what a Task on This
+/// Machine only, or in an Account this Machine left, fails with.
+fn signed_in(registry: &Registry, task: TaskId) -> Result<ServerSession, Failure> {
+    sync::session_for(&registry.shared, &Thing::Task(task))
         .ok_or_else(|| Failure::new(FailureKind::SyncServer, NOT_SIGNED_IN))
 }
 

@@ -55,7 +55,7 @@ pub(crate) struct Entry {
 
 impl Scope {
     /// The `kind` and id `event_scopes` files the scope under.
-    const fn indexed(self) -> (i64, Uuid) {
+    pub(crate) const fn indexed(self) -> (i64, Uuid) {
         match self {
             Self::Project(id) => (0, id),
             Self::Automation(id) => (1, id),
@@ -113,6 +113,7 @@ fn task_of(event: &StoredTaskEvent) -> Option<Uuid> {
         | StoredTaskEvent::ModelChanged { task, .. }
         | StoredTaskEvent::ThinkingLevelChanged { task, .. }
         | StoredTaskEvent::HarnessChanged { task, .. }
+        | StoredTaskEvent::AccountPicked { task, .. }
         | StoredTaskEvent::SessionStarted { task, .. }
         | StoredTaskEvent::ConnectorsChanged { task, .. }
         | StoredTaskEvent::Archived { task }
@@ -308,6 +309,7 @@ fn clear(transaction: &Transaction<'_>, scope: Scope) -> Result<(), StoreError> 
     if let Scope::Task(_) = scope {
         forget_search(transaction, id)?;
     }
+    crate::homes::clear(transaction, scope)?;
     match scope {
         Scope::Task(task) => crate::places::clear(transaction, Owner::Task(task)),
         Scope::Project(project) => crate::places::clear(transaction, Owner::Project(project)),

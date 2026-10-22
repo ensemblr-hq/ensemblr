@@ -149,6 +149,7 @@ fn passes(request: &Request) -> bool {
             | Request::RestartWhenIdle { .. }
             | Request::CancelRestart
             | Request::CancelSignIn
+            | Request::CancelAccountSignIn
             | Request::SignOutAccount { .. }
             | Request::SignOutMachine { .. }
             | Request::RemoveCollaborator { .. }
@@ -195,7 +196,7 @@ fn files_and_reads(request: &Request) -> bool {
             | Request::SubscribeTaskList
             | Request::Search { .. }
             | Request::CheckClaude
-            | Request::Account
+            | Request::Accounts
             | Request::CheckGrants
             | Request::NewTaskDefaults
             | Request::Diagnostics

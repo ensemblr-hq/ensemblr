@@ -221,7 +221,7 @@ async fn pass_once(
     }
     let state = read_state(shared, project.id(), &places, listing).await?;
     let mut pass = Pass::new(shared, server, project.id(), places);
-    let outcome = settle_all(&mut pass, &state, shared.store.machine()).await;
+    let outcome = settle_all(&mut pass, &state, server.stream).await;
     let copies = pass.copies_changed();
     let again = pass.made_new_files();
     let changed = pass.finish(state.bases).await?;

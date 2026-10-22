@@ -8,7 +8,8 @@ mod confirm;
 
 use std::time::Duration;
 
-use concierge_client::{AccountStatus, PendingSignIn, SignedInAccount};
+use concierge_client::{AccountEntry, PendingSignIn};
+use concierge_core::AccountId;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Task, Window, div, px,
@@ -30,7 +31,7 @@ use crate::ui::parts::now_ms;
 /// How syncing goes: when it last worked and how much waits to be sent,
 /// quietly, and why it is stuck, as a warning. Nothing for what the daemon
 /// hasn't said.
-fn sync_status(account: &SignedInAccount, cx: &gpui::App) -> AnyElement {
+fn sync_status(account: &AccountEntry, cx: &gpui::App) -> AnyElement {
     let lines = sync_lines(account, now_ms());
     v_flex()
         .gap_1()
@@ -64,6 +65,8 @@ pub(crate) struct AccountPane {
     server: Entity<InputState>,
     email: Entity<InputState>,
     code: Entity<InputState>,
+    /// Whether the sign-in form shows below the Accounts there are.
+    adding: bool,
     _subscriptions: Vec<Subscription>,
     /// Draws the pane again every minute, so "Last synced 5 min ago" moves
     /// on while the pane stays open.
@@ -117,6 +120,7 @@ impl AccountPane {
             server,
             email,
             code,
+            adding: false,
             _subscriptions: subscriptions,
             _clock: cx.spawn(async move |this, cx| {
                 loop {
@@ -194,7 +198,12 @@ impl AccountPane {
     }
 
     /// The step before there is a code: the server and the address.
-    fn signed_out(&self, notice: Option<&str>, cx: &Context<'_, Self>) -> AnyElement {
+    fn signed_out(
+        &self,
+        notice: Option<&str>,
+        has_accounts: bool,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
         let model = self.model.read(cx);
         let busy = model.busy().is_some();
         let fields = group(
@@ -229,15 +238,29 @@ impl AccountPane {
         let body = v_flex()
             .gap_3()
             .child(fields)
-            .children(self.failure(cx, |_| true))
+            .children(self.failure(cx, |action| {
+                matches!(
+                    action,
+                    Action::SendCode | Action::SignIn | Action::UseAnotherAddress | Action::CancelSignIn
+                )
+            }))
             // A button in a stretched box centres itself, so it sits in a row.
-            .child(h_flex().child(send));
+            .child(h_flex().gap_2().child(send).children(has_accounts.then(|| {
+                Button::new("cancel-add-account")
+                    .small()
+                    .outline()
+                    .label("Cancel")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.adding = false;
+                        cx.notify();
+                    }))
+            })));
         v_flex()
             .w_full()
             .gap_8()
             .text_color(cx.theme().foreground)
-            .child(note(SIGNED_OUT_LINE, cx))
-            .children(notice.map(|notice| {
+            .children((!has_accounts).then(|| note(SIGNED_OUT_LINE, cx)))
+            .children(notice.filter(|_| !has_accounts).map(|notice| {
                 alert(
                     IconName::Info,
                     cx.theme().muted_foreground,
@@ -281,11 +304,28 @@ impl AccountPane {
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.update(cx, AccountModel::use_another_address);
             }));
+        let cancel = Button::new("cancel-account-sign-in")
+            .small()
+            .outline()
+            .label("Cancel")
+            .disabled(busy)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.adding = false;
+                this.model.update(cx, AccountModel::cancel_sign_in);
+            }));
         let body = v_flex()
             .gap_3()
             .child(fields)
-            .children(self.failure(cx, |_| true))
-            .child(h_flex().gap_2().child(sign_in).child(another));
+            .children(self.failure(cx, |action| {
+                matches!(
+                    action,
+                    Action::SendCode
+                        | Action::SignIn
+                        | Action::UseAnotherAddress
+                        | Action::CancelSignIn
+                )
+            }))
+            .child(h_flex().gap_2().child(sign_in).child(another).child(cancel));
         v_flex()
             .w_full()
             .gap_8()
@@ -301,7 +341,7 @@ impl AccountPane {
     }
 
     /// The Account's Machines and the way to sign this one out.
-    fn signed_in(&self, account: &SignedInAccount, cx: &Context<'_, Self>) -> AnyElement {
+    fn signed_in(&self, account: &AccountEntry, cx: &Context<'_, Self>) -> AnyElement {
         let model = self.model.read(cx);
         let busy = model.busy().is_some();
         let rows = machine_rows(&account.machines, now_ms());
@@ -315,47 +355,55 @@ impl AccountPane {
             ]
         } else {
             rows.iter()
-                .map(|machine| self.machine_row(machine, busy, cx))
+                .map(|machine| self.machine_row(account.account, machine, busy, cx))
                 .collect()
         };
-        let sign_out = Button::new("sign-out-this-machine")
-            .small()
-            .outline()
-            .label(
-                if matches!(
-                    model.busy(),
-                    Some(Action::SignOutThisMachine | Action::ForgetAccount)
-                ) {
-                    "Signing out…"
-                } else {
-                    "Sign this Machine out"
-                },
-            )
-            .disabled(busy)
-            .on_click({
-                let model = self.model.clone();
-                move |_, window, cx| confirm::sign_out_this_machine(model.clone(), window, cx)
-            });
+        let sign_out = Button::new(SharedString::from(format!(
+            "sign-out-this-machine-{}",
+            account.account
+        )))
+        .small()
+        .outline()
+        .label(
+            if matches!(
+                model.busy(),
+                Some(Action::SignOutThisMachine(id) | Action::ForgetAccount(id))
+                    if id == account.account
+            ) {
+                "Signing out…"
+            } else {
+                "Sign this Machine out"
+            },
+        )
+        .disabled(busy)
+        .on_click({
+            let (model, id) = (self.model.clone(), account.account);
+            move |_, window, cx| confirm::sign_out_this_machine(id, model.clone(), window, cx)
+        });
         // The server couldn't be told: this Machine can still be forgotten
         // here, if the user accepts what that leaves behind.
         let forget = model
             .failure()
-            .is_some_and(Failed::can_forget_here)
-            .then(|| {
+            .and_then(Failed::forgettable)
+            .filter(|id| *id == account.account)
+            .map(|id| {
                 let model = self.model.clone();
                 h_flex().child(
-                    Button::new("forget-account")
+                    Button::new(SharedString::from(format!("forget-account-{id}")))
                         .small()
                         .outline()
                         .label("Sign out here only")
                         .disabled(busy)
                         .on_click(move |_, window, cx| {
-                            confirm::forget_here(model.clone(), window, cx);
+                            confirm::forget_here(id, model.clone(), window, cx);
                         }),
                 )
             });
         let failure = self.failure(cx, |action| {
-            matches!(action, Action::SignOutThisMachine | Action::ForgetAccount)
+            matches!(
+                action,
+                Action::SignOutThisMachine(id) | Action::ForgetAccount(id) if id == account.account
+            )
         });
         let below = (failure.is_some() || forget.is_some()).then(|| {
             v_flex()
@@ -400,7 +448,13 @@ impl AccountPane {
 
     /// One Machine: its name, whether it is this one or when it was last
     /// seen, and a way to sign it out unless it is this one.
-    fn machine_row(&self, machine: &MachineRow, busy: bool, cx: &Context<'_, Self>) -> AnyElement {
+    fn machine_row(
+        &self,
+        account: AccountId,
+        machine: &MachineRow,
+        busy: bool,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
         let theme = cx.theme();
         let tag = machine.this.then(|| {
             div()
@@ -428,7 +482,7 @@ impl AccountPane {
                 })
                 .disabled(busy)
                 .on_click(move |_, window, cx| {
-                    confirm::sign_out_machine(name.clone(), id, model.clone(), window, cx);
+                    confirm::sign_out_machine(name.clone(), account, id, model.clone(), window, cx);
                 })
         });
         let failure = self.failure(cx, |action| action == Action::SignOutMachine(machine.id));
@@ -475,11 +529,47 @@ impl Render for AccountPane {
                 .child(waiting(&self.model, &WAITING, cx))
                 .into_any_element();
         };
-        match status {
-            AccountStatus::SignedOut { notice } => self.signed_out(notice.as_deref(), cx),
-            AccountStatus::CodeSent(pending) => self.code_sent(&pending, cx),
-            AccountStatus::SignedIn(account) => self.signed_in(&account, cx),
+        let has_accounts = !status.accounts.is_empty();
+        match (&status.signing_in, has_accounts) {
+            (None, false) => return self.signed_out(status.notice.as_deref(), false, cx),
+            (Some(pending), false) => return self.code_sent(pending, cx),
+            _ => {}
         }
+        let add = if let Some(pending) = &status.signing_in {
+            self.code_sent(pending, cx)
+        } else if self.adding {
+            self.signed_out(None, true, cx)
+        } else {
+            let adding = cx.listener(|this, _, _, cx| {
+                this.adding = true;
+                cx.notify();
+            });
+            h_flex()
+                .child(
+                    Button::new("add-account")
+                        .small()
+                        .primary()
+                        .label("Add an Account")
+                        .on_click(adding),
+                )
+                .into_any_element()
+        };
+        v_flex()
+            .w_full()
+            .gap_8()
+            .children(
+                status
+                    .notice
+                    .map(|notice| alert(IconName::Info, cx.theme().muted_foreground, notice, cx)),
+            )
+            .children(
+                status
+                    .accounts
+                    .iter()
+                    .map(|account| self.signed_in(account, cx)),
+            )
+            .child(add)
+            .into_any_element()
     }
 }
 

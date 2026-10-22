@@ -100,12 +100,7 @@ impl Daemon {
         let layout = Layout::new(data, config.home)
             .with_claude_config(config.cli.as_ref().and_then(Cli::config_directory))
             .with_trash(config.trash);
-        let database = layout.database();
-        let (store, store_thread) =
-            StoreHandle::open(&database).map_err(|source| StartError::Store {
-                path: database.clone(),
-                source,
-            })?;
+        let (store, store_thread) = open_store(&layout)?;
         let listener = socket::listen(&config.socket)?;
         let socket_directory = config
             .socket
@@ -166,7 +161,7 @@ impl Daemon {
         let registry = Arc::new(Registry::new(shared).with_warm_spare(config.warm_spare));
         connectors::probe_after_start(&registry.shared);
         crate::model_probe::probe_after_start(&registry.shared, config.model_probe);
-        registry.shared.account.resume();
+        registry.shared.accounts.resume();
         // What another Machine or a deletion changed while it was off reaches
         // the Skills directory before the first Task (ADR 0090).
         let skills_shared = Arc::clone(&registry.shared);
@@ -348,6 +343,17 @@ async fn accept(
     }
     drop(listener);
     while connections.join_next().await.is_some() {}
+}
+
+/// Opens the history store, after moving the one Account a daemon from
+/// before several Accounts kept into `accounts.json` (ADR 0097).
+fn open_store(layout: &Layout) -> Result<(StoreHandle, thread::JoinHandle<()>), StartError> {
+    let database = layout.database();
+    crate::account::migrate(layout, &database);
+    StoreHandle::open(&database).map_err(|source| StartError::Store {
+        path: database,
+        source,
+    })
 }
 
 #[cfg(test)]

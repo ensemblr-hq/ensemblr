@@ -2,7 +2,7 @@ use concierge_sync::wire::{
     PublishedCopy, PublishedEntry, PublishedEntryKind as Kind, PublishedFile, PublishedQuestion,
 };
 
-use super::{CopyPage, Preview, code_page, copy_page, message_page, sign_in_page};
+use super::{CopyPage, Preview, copy_page};
 
 fn entry(at: u64, kind: Kind) -> PublishedEntry {
     PublishedEntry {
@@ -105,7 +105,6 @@ fn document_and_visitor_content_is_escaped_in_every_context() {
     }
     assert!(!html.contains("<script"));
     assert!(!html.contains("href=\"javascript:"));
-    assert!(message_page("<script>", "<img onerror=x>").contains("&lt;script&gt;"));
 }
 
 #[test]
@@ -462,18 +461,6 @@ fn outputs_collect_once_at_turn_end_and_show_every_preview() {
     assert!(html.contains("PDF · 12 KB"));
     assert!(html.contains("Not on the server, so it can't be shown or downloaded."));
     assert_eq!(html.matches("?download").count(), 3);
-}
-
-#[test]
-fn forms_post_to_local_paths_and_escape_email_and_notice() {
-    let sign = sign_in_page("<id>", Some("<notice>"));
-    let code = code_page("<id>", "\"<email>&", Some("<notice>"));
-    assert!(sign.contains("action=\"/p/&lt;id&gt;/code\""));
-    assert!(sign.contains("name=email type=email autocomplete=email required"));
-    assert!(code.contains("action=\"/p/&lt;id&gt;/sign-in\""));
-    assert!(code.contains("name=email value=\"&quot;&lt;email&gt;&amp;\""));
-    assert!(code.contains("pattern=\"[0-9]{6}\""));
-    assert!(code.contains("&lt;notice&gt;"));
 }
 
 #[test]

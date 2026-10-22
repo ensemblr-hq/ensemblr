@@ -7,8 +7,8 @@
 
 use std::future::Future;
 
-use concierge_client::{AccountStatus, Client, ClientError};
-use concierge_core::MachineId;
+use concierge_client::{AccountsStatus, Client, ClientError};
+use concierge_core::{AccountId, MachineId};
 use gpui::{Context, Entity, Subscription, Task};
 
 use crate::model::account::{
@@ -18,13 +18,13 @@ use crate::state::app::{AppState, NOT_CONNECTED};
 use crate::state::loading::Loading;
 
 /// What the daemon answers each request with.
-type Reply = Result<AccountStatus, ClientError>;
+type Reply = Result<AccountsStatus, ClientError>;
 
 /// The status, what is typed, and what became of the last request.
 pub(crate) struct AccountModel {
     app: Entity<AppState>,
     /// What the daemon said last, once it said.
-    status: Option<AccountStatus>,
+    status: Option<AccountsStatus>,
     /// Why the status couldn't be read.
     load_failed: Option<String>,
     /// What is typed in the Sync server's field.
@@ -96,7 +96,7 @@ impl AccountModel {
             return;
         };
         let epoch = self.epoch;
-        let read = app.io().run(async move { client.account().await });
+        let read = app.io().run(async move { client.accounts().await });
         self.loading = Some(cx.spawn(async move |this, cx| {
             let Some(read) = read.await else {
                 return;
@@ -129,8 +129,8 @@ impl AccountModel {
     /// Takes in what the daemon said. A code that was typed is gone with
     /// the step that asked for it, so its field empties then; while the
     /// code still waits, what was typed stays to correct.
-    fn take(&mut self, status: AccountStatus) {
-        if !matches!(status, AccountStatus::CodeSent(_)) {
+    fn take(&mut self, status: AccountsStatus) {
+        if status.signing_in.is_none() {
             self.code.clear();
         }
         self.status = Some(status);
@@ -138,7 +138,7 @@ impl AccountModel {
     }
 
     /// The status the pane shows, once the daemon said.
-    pub(crate) const fn status(&self) -> Option<&AccountStatus> {
+    pub(crate) const fn status(&self) -> Option<&AccountsStatus> {
         self.status.as_ref()
     }
 
@@ -255,41 +255,59 @@ impl AccountModel {
         if self.busy.is_some() {
             return;
         }
-        if let Some(AccountStatus::CodeSent(pending)) = &self.status {
+        if let Some(pending) = self
+            .status
+            .as_ref()
+            .and_then(|status| status.signing_in.as_ref())
+        {
             self.server.clone_from(&pending.server);
             self.email.clone_from(&pending.email);
         }
         self.begin(
             Action::UseAnotherAddress,
-            |client| async move { client.sign_out_account().await },
+            |client| async move { client.cancel_account_sign_in().await },
             cx,
         );
     }
 
-    /// Signs another of the Account's Machines out.
-    pub(crate) fn sign_out_machine(&mut self, machine: MachineId, cx: &mut Context<'_, Self>) {
+    /// Forgets the code that waits, to add no Account after all.
+    pub(crate) fn cancel_sign_in(&mut self, cx: &mut Context<'_, Self>) {
+        self.begin(
+            Action::CancelSignIn,
+            |client| async move { client.cancel_account_sign_in().await },
+            cx,
+        );
+    }
+
+    /// Signs another of `account`'s Machines out.
+    pub(crate) fn sign_out_machine(
+        &mut self,
+        account: AccountId,
+        machine: MachineId,
+        cx: &mut Context<'_, Self>,
+    ) {
         self.begin(
             Action::SignOutMachine(machine),
-            move |client| async move { client.sign_out_machine(machine).await },
+            move |client| async move { client.sign_out_machine(account, machine).await },
             cx,
         );
     }
 
-    /// Forgets the Account here when the server couldn't be told this
+    /// Forgets `account` here when the server couldn't be told this
     /// Machine signs out. The server keeps listing this Machine.
-    pub(crate) fn forget_account(&mut self, cx: &mut Context<'_, Self>) {
+    pub(crate) fn forget_account(&mut self, account: AccountId, cx: &mut Context<'_, Self>) {
         self.begin(
-            Action::ForgetAccount,
-            |client| async move { client.forget_account().await },
+            Action::ForgetAccount(account),
+            move |client| async move { client.forget_account(account).await },
             cx,
         );
     }
 
-    /// Signs this Machine out of its Account.
-    pub(crate) fn sign_out_this_machine(&mut self, cx: &mut Context<'_, Self>) {
+    /// Signs this Machine out of `account`.
+    pub(crate) fn sign_out_this_machine(&mut self, account: AccountId, cx: &mut Context<'_, Self>) {
         self.begin(
-            Action::SignOutThisMachine,
-            |client| async move { client.sign_out_account().await },
+            Action::SignOutThisMachine(account),
+            move |client| async move { client.sign_out_account(account).await },
             cx,
         );
     }
@@ -366,7 +384,7 @@ impl AccountModel {
 
     /// Takes in a status read elsewhere, as the snapshots do.
     #[cfg(test)]
-    pub(crate) fn loaded(&mut self, status: AccountStatus, cx: &mut Context<'_, Self>) {
+    pub(crate) fn loaded(&mut self, status: AccountsStatus, cx: &mut Context<'_, Self>) {
         self.take(status);
         cx.notify();
     }

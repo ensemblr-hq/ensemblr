@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use concierge_core::TaskId;
+use concierge_store::Thing;
 use tokio::sync::watch;
 use tokio::time::timeout;
 
@@ -174,13 +175,14 @@ pub(super) async fn acquire(
     }
 }
 
-/// Has the events this Machine wrote while the turn ran, such as the files
-/// that went up, reach the server before the lease is let go.
-async fn push_events(shared: &Arc<Shared>) {
-    if sync::session(shared).await.is_none() {
+/// Has the events this Machine wrote while `task`'s turn ran, such as the
+/// files that went up, reach its Account's server before the lease is let
+/// go.
+async fn push_events(shared: &Arc<Shared>, task: TaskId) {
+    let Some(session) = sync::session_for(shared, &Thing::Task(task)) else {
         return;
-    }
-    if !shared.sync.catch_up(PUSH_PATIENCE).await {
+    };
+    if !shared.sync.catch_up(session.account, PUSH_PATIENCE).await {
         tracing::warn!(
             "the turn's events didn't reach the Sync server in time; its lease is let go anyway"
         );
@@ -237,10 +239,11 @@ impl Actor {
         let shared = Arc::clone(&self.shared);
         let parking = Arc::clone(&self.parking);
         let uploads = Arc::clone(&self.uploads);
+        let task = self.task.id();
         self.finishing.retain(|work| !work.is_finished());
         self.finishing.push(tokio::spawn(async move {
             uploads.all_done().await;
-            push_events(&shared).await;
+            push_events(&shared, task).await;
             parking.release(generation).await;
         }));
     }
@@ -295,9 +298,11 @@ impl Actor {
         }
         let name = holder.name.clone();
         let task = self.task.id();
-        self.shared
-            .sync
-            .with_turns(|turns| turns.started(task, holder));
+        if let Some(lane) = sync::session_for(&self.shared, &Thing::Task(task))
+            .and_then(|session| self.shared.sync.lane(session.account))
+        {
+            lane.with_turns(|turns| turns.started(task, holder));
+        }
         if self.is_working() {
             self.notice(format!(
                 "{name} took the Task over, so the turn on this Machine was stopped."
@@ -311,11 +316,11 @@ impl Actor {
     /// A turn started here without the lease its message claimed, as when
     /// the server couldn't be reached for the message: claims one now, in
     /// the background, if this Machine is signed in.
-    pub(super) async fn ensure_lease(&mut self) {
+    pub(super) fn ensure_lease(&mut self) {
         if self.lease.is_some() || self.preparing.is_some() || self.claiming.is_some() {
             return;
         }
-        if sync::session(&self.shared).await.is_none() {
+        if sync::session_for(&self.shared, &Thing::Task(self.task.id())).is_none() {
             return;
         }
         let epoch = self.new_epoch();

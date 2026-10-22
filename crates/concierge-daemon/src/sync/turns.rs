@@ -144,7 +144,7 @@ pub(crate) type Lost = Box<dyn Fn(Holder) + Send + Sync>;
 /// the others the Task's actor held before it, and `lost` is called, from a
 /// task of its own, if a renewal finds the turn taken.
 pub(crate) async fn claim(shared: &Arc<Shared>, task: TaskId, epoch: u64, lost: Lost) -> Claim {
-    let Some(session) = super::session(shared).await else {
+    let Some(session) = super::session_for(shared, &concierge_store::Thing::Task(task)) else {
         return Claim::Unleased;
     };
     let answer = timeout(
@@ -159,7 +159,7 @@ pub(crate) async fn claim(shared: &Arc<Shared>, task: TaskId, epoch: u64, lost: 
             ..
         })) => {
             // The server says nobody else runs a turn in the Task now.
-            shared.sync.with_turns(|turns| turns.forget(task));
+            shared.sync.forget_turn(task);
             let number = Arc::new(AtomicU64::new(number));
             let renewer = tokio::spawn(renew(
                 session.client.clone(),
@@ -182,9 +182,9 @@ pub(crate) async fn claim(shared: &Arc<Shared>, task: TaskId, epoch: u64, lost: 
         }
         Ok(Ok(TurnClaim::Taken { holder })) => {
             let holder = Holder::from(&holder);
-            shared
-                .sync
-                .with_turns(|turns| turns.started(task, holder.clone()));
+            if let Some(lane) = shared.sync.lane(session.account) {
+                lane.with_turns(|turns| turns.started(task, holder.clone()));
+            }
             Claim::Taken { holder }
         }
         // Only a renewal gets this; a server that answers it to a claim is

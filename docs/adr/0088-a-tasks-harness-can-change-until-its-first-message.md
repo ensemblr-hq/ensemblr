@@ -29,3 +29,5 @@ ADR 0087 fixed a Task's Harness when the Task was created, and only the Main win
 - A switch that sorts after the first message in the log changes nothing anywhere, including on the Machine that wrote it, which then shows the Task back on the Harness the first message used.
 - One crossing still goes wrong. Machine B moves the Task to Codex, and Machine A, before it hears of that, sends the first message on Claude Code, but B's change sorts first. The Task ends up on Codex with a Claude Code session behind it, and its next turn fails and says the thread can't be resumed, as ADR 0087 has a Codex Task do. It takes two Machines of one Account acting on an empty Task within one sync delay of each other.
 - The store's schema adds `tasks.conversation_started` and the fold version goes to 16, so existing databases rebuild their projections once. The daemon and its clients move to protocol version 32.
+
+Update (ADR 0097): a new Task stays in the This Machine only stream until its first message, so no other Machine sees an empty Task and the crossing above can't happen. The Account that message moves it to can be switched until then, the way the Harness can.

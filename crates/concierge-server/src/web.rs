@@ -7,7 +7,6 @@
 
 mod files;
 mod login;
-mod markdown;
 pub(crate) mod page;
 
 use axum::Router;
@@ -173,13 +172,13 @@ async fn show(
     let copy: PublishedCopy =
         serde_json::from_str(&stored.document).map_err(|error| ApiError::internal(&error))?;
     let previews = files::previews(&state, &stored, &copy).await;
-    let page = page::CopyPage {
+    let page = concierge_published::CopyPage {
         id: &id,
         published: stored.published,
         copy: &copy,
         previews: &previews,
     };
-    Ok(html(StatusCode::OK, &page::copy_page(&page)))
+    Ok(html(StatusCode::OK, &concierge_published::copy_page(&page)))
 }
 
 #[cfg(test)]

@@ -2,8 +2,8 @@
 //! user's entries come to before they go to the daemon, the lines each step
 //! says, the Machines as rows, and what a failed request is called.
 
-use concierge_client::{AccountMachine, ClientError, FailureKind, PendingSignIn, SignedInAccount};
-use concierge_core::{EmailAddress, MachineId, SignInCode};
+use concierge_client::{AccountEntry, AccountMachine, ClientError, FailureKind, PendingSignIn};
+use concierge_core::{AccountId, EmailAddress, MachineId, SignInCode};
 
 use crate::model::automations::relative;
 
@@ -59,12 +59,14 @@ pub(crate) enum Action {
     SignIn,
     /// Forgetting the code that waits, to start again.
     UseAnotherAddress,
+    /// Forgetting the code that waits, to add no Account after all.
+    CancelSignIn,
     /// Signing another Machine out.
     SignOutMachine(MachineId),
-    /// Signing this Machine out.
-    SignOutThisMachine,
-    /// Forgetting the Account here when the server can't be told.
-    ForgetAccount,
+    /// Signing this Machine out of an Account.
+    SignOutThisMachine(AccountId),
+    /// Forgetting an Account here when the server can't be told.
+    ForgetAccount(AccountId),
 }
 
 /// A request that failed, and where the pane says so.
@@ -78,10 +80,16 @@ pub(crate) struct Failed {
 }
 
 impl Failed {
-    /// Whether the Sync server refused or couldn't be reached while this
-    /// Machine was being signed out, which "Sign out here only" answers.
-    pub(crate) fn can_forget_here(&self) -> bool {
-        self.action == Action::SignOutThisMachine && self.kind == Some(FailureKind::SyncServer)
+    /// The Account whose server refused or couldn't be reached while this
+    /// Machine was being signed out of it, which "Sign out here only"
+    /// answers.
+    pub(crate) fn forgettable(&self) -> Option<AccountId> {
+        match self.action {
+            Action::SignOutThisMachine(account) if self.kind == Some(FailureKind::SyncServer) => {
+                Some(account)
+            }
+            _ => None,
+        }
     }
 }
 
@@ -153,7 +161,7 @@ pub(crate) fn new_account_line(pending: &PendingSignIn) -> Option<String> {
 }
 
 /// The line over the Machines.
-pub(crate) fn signed_in_line(account: &SignedInAccount) -> String {
+pub(crate) fn signed_in_line(account: &AccountEntry) -> String {
     format!("Signed in to `{}` as `{}`.", account.server, account.email)
 }
 
@@ -173,7 +181,7 @@ pub(crate) struct SyncLines {
 /// epoch. Empty while the daemon hasn't said how syncing goes. Syncing's
 /// problem is left out when the Account's own says the same, so one outage
 /// shows once.
-pub(crate) fn sync_lines(account: &SignedInAccount, now: u64) -> SyncLines {
+pub(crate) fn sync_lines(account: &AccountEntry, now: u64) -> SyncLines {
     let Some(sync) = &account.sync else {
         return SyncLines::default();
     };

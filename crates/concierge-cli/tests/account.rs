@@ -105,7 +105,7 @@ async fn account_shows_a_machine_signed_out() {
     let output = harness.concierge(&["account"]).await;
 
     assert!(output.status.success(), "{output:?}");
-    assert!(text(&output.stdout).contains("signed out"));
+    assert!(text(&output.stdout).contains("isn't signed in to any Account"));
     harness.stop().await;
 }
 
@@ -124,15 +124,15 @@ async fn sign_in_reads_the_code_from_stdin_and_lists_this_machine() {
     );
     assert!(stderr.contains("signing in makes one"), "{stderr}");
     let stdout = text(&output.stdout);
-    assert!(stdout.contains("signed in"), "{stdout}");
+    assert!(stdout.contains(ADA), "{stdout}");
     assert!(stdout.contains("(this Machine)"), "{stdout}");
 
     let shown = text(&harness.concierge(&["account"]).await.stdout);
     assert!(shown.contains(&server.address()), "{shown}");
 
-    let signed_out = harness.concierge(&["account", "sign-out"]).await;
+    let signed_out = harness.concierge(&["account", "sign-out", ADA]).await;
     assert!(signed_out.status.success(), "{signed_out:?}");
-    assert!(text(&signed_out.stdout).contains("signed out"));
+    assert!(text(&signed_out.stdout).contains("isn't signed in to any Account"));
     harness.stop().await;
 }
 
@@ -159,7 +159,7 @@ async fn sign_out_machine_takes_a_name_and_refuses_one_that_isnt_there() {
     assert!(server.sign_in(&second, ADA).await.status.success());
 
     let missing = first
-        .concierge(&["account", "sign-out-machine", "no-such-machine"])
+        .concierge(&["account", "sign-out-machine", ADA, "no-such-machine"])
         .await;
     assert!(!missing.status.success());
     assert!(text(&missing.stderr).contains("no Machine"), "{missing:?}");
@@ -174,7 +174,7 @@ async fn sign_out_machine_takes_a_name_and_refuses_one_that_isnt_there() {
         .unwrap()
         .to_owned();
     let output = first
-        .concierge(&["account", "sign-out-machine", &second_id[..23]])
+        .concierge(&["account", "sign-out-machine", ADA, &second_id[..23]])
         .await;
     assert!(output.status.success(), "{output:?}");
     assert!(!text(&output.stdout).contains(&second_id));
@@ -206,17 +206,22 @@ async fn sign_out_force_forgets_an_account_whose_server_is_gone() {
     assert!(server.sign_in(&harness, ADA).await.status.success());
     server.running.shutdown().await.unwrap();
 
-    let refused = harness.concierge(&["account", "sign-out"]).await;
+    let refused = harness.concierge(&["account", "sign-out", ADA]).await;
     assert!(!refused.status.success());
     assert!(
         text(&refused.stderr).contains("Couldn't reach"),
         "{refused:?}"
     );
 
-    let forced = harness.concierge(&["account", "sign-out", "--force"]).await;
+    let forced = harness
+        .concierge(&["account", "sign-out", "--force", ADA])
+        .await;
     assert!(forced.status.success(), "{forced:?}");
     let stdout = text(&forced.stdout);
-    assert!(stdout.contains("signed out"), "{stdout}");
+    assert!(
+        stdout.contains("isn't signed in to any Account"),
+        "{stdout}"
+    );
     assert!(
         stdout.contains("Signed out on this Machine only."),
         "{stdout}"

@@ -108,13 +108,22 @@ impl Registry {
     ) -> Result<AutomationInfo, Failure> {
         let choices = connectors.map(connectors::choices_of).transpose()?;
         let id = AutomationId::from_uuid(Uuid::now_v7());
+        // This Machine as the Account the Automation goes in knows it: its
+        // Project's, or the first Account (ADR 0092, 0097).
+        let home = match spec.project {
+            Some(project) => self
+                .shared
+                .store
+                .home_now(&concierge_store::Thing::Project(project)),
+            None => self.shared.accounts.default_choice(),
+        };
+        let here = self
+            .shared
+            .store
+            .stream_for(home)
+            .unwrap_or_else(|| self.shared.store.machine());
         let automation = self
-            .build_automation(
-                id,
-                RunMachines::one(self.shared.store.machine()),
-                spec,
-                None,
-            )
+            .build_automation(id, RunMachines::one(here), spec, None)
             .await?;
         let _changing = self.automations.lock().await;
         let automation = self.with_free_slug(automation, None).await?;
@@ -249,7 +258,7 @@ impl Registry {
         automation: AutomationId,
     ) -> Result<RunNow, Failure> {
         let found = self.automation(automation).await?;
-        if !found.runs_on(self.shared.store.machine()) {
+        if !self.shared.store.runs_here(&found) {
             let machines = crate::sync::request_run(&self.shared, &found).await?;
             return Ok(RunNow::Requested { machines });
         }
@@ -349,11 +358,22 @@ impl Registry {
                     .into(),
                 );
             }
-            self.shared
+            // A new one goes in the first Account, or its Project's, until
+            // the user can pick (ADR 0097); a saved one stays where it is.
+            let thing = concierge_store::Thing::Automation(automation.id());
+            let saved = self
+                .shared
                 .store
-                .append_with_meta(events, meta)
+                .read(move |reader| reader.home(&thing))
                 .await
                 .map_err(|error| internal(&error))?;
+            let appended = if saved.is_some() {
+                self.shared.store.append_with_meta(events, meta).await
+            } else {
+                let account = self.shared.accounts.default_choice();
+                self.shared.store.append_in(account, events, meta).await
+            };
+            appended.map_err(|error| internal(&error))?;
         }
         if says_connectors {
             self.shared.publish_connectors();

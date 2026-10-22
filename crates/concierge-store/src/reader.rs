@@ -25,6 +25,8 @@ use crate::replication;
 use crate::sharing::{self, SharingAccount, TaskSharing};
 use crate::store::RESERVED_META;
 
+mod streams;
+
 /// A read-only view of the history database.
 ///
 /// Each `Reader` has its own SQLite connection, so it can live on another
@@ -35,21 +37,16 @@ use crate::store::RESERVED_META;
 #[derive(Debug)]
 pub struct Reader {
     connection: Connection,
-    /// The Machine the database belongs to.
-    machine: MachineId,
 }
 
 impl Reader {
-    pub(crate) fn open(path: &Path, machine: MachineId) -> Result<Self, StoreError> {
+    pub(crate) fn open(path: &Path) -> Result<Self, StoreError> {
         let connection = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         connection.busy_timeout(Duration::from_secs(5))?;
-        Ok(Self {
-            connection,
-            machine,
-        })
+        Ok(Self { connection })
     }
 
     /// The value [`Store::append_with_meta`](crate::Store::append_with_meta)
@@ -414,7 +411,7 @@ impl Reader {
     ///
     /// [`StoreError::Database`] when SQLite fails.
     pub fn last_own_sequence(&self) -> Result<u64, StoreError> {
-        replication::last_sequence(&self.connection, self.machine)
+        replication::last_sequence(&self.connection, self.local()?)
     }
 
     /// This Machine's own events above `after`; see
@@ -429,7 +426,13 @@ impl Reader {
         max_events: usize,
         max_bytes: usize,
     ) -> Result<Vec<Replicated>, StoreError> {
-        replication::own_events_after(&self.connection, self.machine, after, max_events, max_bytes)
+        replication::own_events_after(
+            &self.connection,
+            self.local()?,
+            after,
+            max_events,
+            max_bytes,
+        )
     }
 
     /// What this Machine remembers of `directory` and of every file under

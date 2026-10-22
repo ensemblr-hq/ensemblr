@@ -953,9 +953,14 @@ async fn while_a_session_runs_this_machine_signs_in_to_no_account() {
     assert!(refusal(sent.unwrap_err()).contains("can't be signed in to an Account"));
     let signed_in = rig.client.sign_in_account("123456".to_owned()).await;
     assert!(refusal(signed_in.unwrap_err()).contains("can't be signed in to an Account"));
-    // Reading where it stands, and signing out, always go through.
-    rig.client.account().await.unwrap();
-    rig.client.sign_out_account().await.unwrap();
+    // Reading where it stands, giving up a code, and signing out always
+    // go through: signing out of an Account it isn't in is refused for that
+    // alone.
+    rig.client.accounts().await.unwrap();
+    rig.client.cancel_account_sign_in().await.unwrap();
+    let unknown = concierge_core::AccountId::from_uuid(uuid::Uuid::from_u128(0xacc));
+    let signed_out = rig.client.sign_out_account(unknown).await;
+    assert!(refusal(signed_out.unwrap_err()).contains("isn't signed in to that Account"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

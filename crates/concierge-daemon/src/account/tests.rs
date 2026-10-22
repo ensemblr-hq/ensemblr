@@ -1,17 +1,19 @@
 mod stand_in;
 
 use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::Duration;
 
-use concierge_core::{EmailAddress, MachineId};
-use concierge_protocol::{AccountStatus, FailureKind};
+use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId};
+use concierge_protocol::{AccountsStatus, FailureKind};
 use concierge_sync::client::{ServerAddress, SyncClient, SyncError};
-use concierge_sync::wire::{ErrorBody, ErrorKind, MachineInfo, MachineToken};
+use concierge_sync::wire::{ErrorBody, ErrorKind, MachineToken};
 use tokio::time::{sleep, timeout};
 
 use super::saved::{self, Saved};
 use super::sign_in::machine_name;
-use super::{Account, Pending, Session, State, explain, now, view};
+use super::{Accounts, Pending, explain, now};
+use crate::store::StoreHandle;
 use stand_in::{Answer, StandIn};
 
 const THIS: &str = "67e55044-10b1-426f-9247-bb680e5fe0c8";
@@ -33,19 +35,69 @@ fn refused(kind: ErrorKind, message: &str, retry: Option<u32>) -> SyncError {
 const NOWHERE: &str = "http://127.0.0.1:9";
 
 /// The Account's state as the stand-in answers it.
-const ACCOUNT_STATE: &str = r#"{"account":{"id":"0198c3a5-6e0b-7c2a-9d41-5a3f8e2b1c07","email":"ada@example.com"},"machines":[{"id":"67e55044-10b1-426f-9247-bb680e5fe0c8","name":"workstation","signed_in":1,"last_seen":2}]}"#;
+const ACCOUNT_STATE: &str = r#"{"account":{"id":"0198c3a5-6e0b-7c2a-9d41-5a3f8e2b1c07","email":"ada@example.com"},"machines":[{"id":"0198c3a5-6e0b-7c2a-9d41-5a3f8e2b1c07","name":"laptop","signed_in":1,"last_seen":2},{"id":"67e55044-10b1-426f-9247-bb680e5fe0c8","name":"workstation","signed_in":1,"last_seen":2}]}"#;
 
-fn signed_in_file(directory: &std::path::Path, server: &str) -> std::path::PathBuf {
-    let file = directory.join("account.json");
-    let text = serde_json::to_vec(&Saved {
+/// The Account the files these tests write hold.
+fn account() -> AccountId {
+    OTHER.parse().unwrap()
+}
+
+/// A directory with a store and Accounts as `accounts.json` there has
+/// them: signed in to the server at `server` when it is given.
+struct Rig {
+    directory: tempfile::TempDir,
+    accounts: Accounts,
+    _store: JoinHandle<()>,
+}
+
+impl Rig {
+    async fn new(server: Option<&str>) -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("accounts.json");
+        let (store, thread) = StoreHandle::open(&directory.path().join("concierge.db")).unwrap();
+        if let Some(server) = server {
+            let stream: MachineId = THIS.parse().unwrap();
+            let id = account();
+            store
+                .with(move |store| store.add_stream_as(stream, id))
+                .await
+                .unwrap();
+            saved::write(&file, &[signed_in(server)]).unwrap();
+        }
+        Self {
+            accounts: Accounts::load(file, store),
+            directory,
+            _store: thread,
+        }
+    }
+
+    /// How many Accounts `accounts.json` holds now.
+    fn saved(&self) -> usize {
+        saved::read(&self.file()).unwrap().len()
+    }
+
+    fn file(&self) -> std::path::PathBuf {
+        self.directory.path().join("accounts.json")
+    }
+}
+
+fn signed_in(server: &str) -> Saved {
+    Saved {
         server: server.to_owned(),
         email: "ada@example.com".to_owned(),
         account: OTHER.to_owned(),
         token: MachineToken::new("secret-token".to_owned()),
-    })
-    .unwrap();
-    std::fs::write(&file, text).unwrap();
-    file
+        stream: THIS.to_owned(),
+    }
+}
+
+/// What Accounts with none signed in and no code waiting say.
+fn none(notice: Option<String>) -> AccountsStatus {
+    AccountsStatus {
+        accounts: Vec::new(),
+        signing_in: None,
+        notice,
+    }
 }
 
 #[test]
@@ -138,37 +190,23 @@ fn a_file_that_cant_be_used_blames_this_computer_not_the_server() {
     );
 }
 
-#[test]
-fn the_list_marks_this_machine() {
-    let this: MachineId = THIS.parse().unwrap();
-    let machine = |id: &str, name: &str| MachineInfo {
-        id: id.parse().unwrap(),
-        name: name.to_owned(),
-        signed_in: 1,
-        last_seen: 2,
-    };
-    let state = State::SignedIn(Session {
-        id: 1,
-        client: SyncClient::new(server()),
-        saved: Saved {
-            server: server().to_string(),
-            email: "ada@example.com".to_owned(),
-            account: OTHER.to_owned(),
-            token: MachineToken::new("secret-token".to_owned()),
-        },
-        machines: vec![machine(OTHER, "laptop"), machine(THIS, "workstation")],
-        problem: None,
-        sync: None,
-    });
-    let AccountStatus::SignedIn(account) = view(&state, this) else {
-        panic!("not signed in");
-    };
-    let marked: Vec<(&str, bool)> = account
+#[tokio::test]
+async fn the_list_marks_this_machine() {
+    let stand_in = StandIn::start(|_| Answer::now("200 OK", ACCOUNT_STATE)).await;
+    let rig = Rig::new(Some(&stand_in.address)).await;
+
+    let status = rig.accounts.status().await;
+
+    let marked: Vec<(&str, bool)> = status.accounts[0]
         .machines
         .iter()
         .map(|machine| (machine.name.as_str(), machine.this))
         .collect();
     assert_eq!(marked, [("laptop", false), ("workstation", true)]);
+    assert_eq!(
+        rig.accounts.machine_name(THIS.parse().unwrap()).as_deref(),
+        Some("workstation")
+    );
 }
 
 #[test]
@@ -179,22 +217,32 @@ fn a_machine_has_a_name() {
 }
 
 #[tokio::test]
-async fn signing_in_needs_a_code_waiting() {
-    let directory = tempfile::tempdir().unwrap();
-    let account = Account::load(directory.path().join("account.json"), THIS.parse().unwrap());
-    let failure = account.sign_in("123456").await.unwrap_err();
-    assert_eq!(failure.kind, FailureKind::InvalidRequest);
+async fn new_things_go_in_the_first_account_or_on_this_machine_only_without_one() {
     assert_eq!(
-        account.status().await,
-        AccountStatus::SignedOut { notice: None }
+        Rig::new(None).await.accounts.default_choice(),
+        AccountChoice::ThisMachineOnly
     );
+    let rig = Rig::new(Some(NOWHERE)).await;
+    assert_eq!(
+        rig.accounts.default_choice(),
+        AccountChoice::Account(account())
+    );
+    assert_eq!(rig.accounts.all().len(), 1);
+}
+
+#[tokio::test]
+async fn signing_in_needs_a_code_waiting() {
+    let rig = Rig::new(None).await;
+    let failure = rig.accounts.sign_in("123456").await.unwrap_err();
+    assert_eq!(failure.kind, FailureKind::InvalidRequest);
+    assert_eq!(rig.accounts.status().await, none(None));
 }
 
 #[tokio::test]
 async fn a_server_or_address_that_cant_be_one_is_bad_input() {
-    let directory = tempfile::tempdir().unwrap();
-    let account = Account::load(directory.path().join("account.json"), THIS.parse().unwrap());
-    let failure = account
+    let rig = Rig::new(None).await;
+    let failure = rig
+        .accounts
         .send_code("http://sync.example.com", "ada@example.com")
         .await
         .unwrap_err();
@@ -204,7 +252,8 @@ async fn a_server_or_address_that_cant_be_one_is_bad_input() {
             .message
             .contains("only for a Sync server on this computer")
     );
-    let failure = account
+    let failure = rig
+        .accounts
         .send_code("https://sync.example.com", "ada")
         .await
         .unwrap_err();
@@ -212,48 +261,58 @@ async fn a_server_or_address_that_cant_be_one_is_bad_input() {
 }
 
 #[tokio::test]
-async fn a_signed_in_machine_signs_out_before_it_signs_in_again() {
-    let directory = tempfile::tempdir().unwrap();
-    let file = signed_in_file(directory.path(), NOWHERE);
-    let account = Account::load(file, THIS.parse().unwrap());
-    let failure = account
-        .send_code("https://sync.example.com", "ada@example.com")
+async fn a_second_account_on_a_server_this_machine_has_one_on_is_refused() {
+    let rig = Rig::new(Some(NOWHERE)).await;
+    let failure = rig
+        .accounts
+        .send_code(NOWHERE, "bo@example.com")
         .await
         .unwrap_err();
     assert_eq!(failure.kind, FailureKind::InvalidRequest);
     assert!(
-        failure.message.ends_with("Sign out first."),
+        failure.message.contains("one Account per Sync server"),
         "{}",
         failure.message
     );
 }
 
 #[tokio::test]
+async fn giving_up_the_code_forgets_it() {
+    let rig = Rig::new(None).await;
+    rig.accounts.inner.sign_in.lock().await.pending = Some(Pending {
+        id: 0,
+        client: SyncClient::new(server()),
+        email: EmailAddress::parse("ada@example.com").unwrap(),
+        new_account: false,
+        expires_at: now() + 600_000,
+    });
+    assert!(rig.accounts.status().await.signing_in.is_some());
+
+    assert_eq!(rig.accounts.cancel_sign_in().await, none(None));
+}
+
+#[tokio::test]
 async fn an_unreachable_server_keeps_the_machine_signed_in() {
-    let directory = tempfile::tempdir().unwrap();
-    let file = signed_in_file(directory.path(), NOWHERE);
-    let account = Account::load(file.clone(), THIS.parse().unwrap());
-    let failure = account.sign_out(false).await.unwrap_err();
+    let rig = Rig::new(Some(NOWHERE)).await;
+    let failure = rig.accounts.sign_out(account(), false).await.unwrap_err();
     assert_eq!(failure.kind, FailureKind::SyncServer);
     assert!(
         failure
             .message
             .starts_with("Couldn't reach http://127.0.0.1:9")
     );
-    assert!(saved::read(&file).unwrap().is_some());
-    let AccountStatus::SignedIn(status) = account.status().await else {
-        panic!("signed out");
-    };
-    assert!(status.problem.is_some());
-    assert_eq!(status.machines, []);
+    assert_eq!(rig.saved(), 1);
+    let status = rig.accounts.status().await;
+    assert!(status.accounts[0].problem.is_some());
+    assert_eq!(status.accounts[0].machines, []);
 }
 
 #[tokio::test]
-async fn signing_another_machine_out_needs_an_account() {
-    let directory = tempfile::tempdir().unwrap();
-    let account = Account::load(directory.path().join("account.json"), THIS.parse().unwrap());
-    let failure = account
-        .sign_out_machine(OTHER.parse().unwrap())
+async fn signing_another_machine_out_needs_the_account() {
+    let rig = Rig::new(None).await;
+    let failure = rig
+        .accounts
+        .sign_out_machine(account(), THIS.parse().unwrap())
         .await
         .unwrap_err();
     assert_eq!(failure.kind, FailureKind::InvalidRequest);
@@ -269,15 +328,10 @@ fn a_machine_still_signed_in_under_a_lost_token_is_told_the_way_out() {
 
 #[tokio::test]
 async fn a_forced_sign_out_forgets_the_account_when_the_server_is_gone() {
-    let directory = tempfile::tempdir().unwrap();
-    let file = signed_in_file(directory.path(), NOWHERE);
-    let account = Account::load(file.clone(), THIS.parse().unwrap());
-    let AccountStatus::SignedOut {
-        notice: Some(notice),
-    } = account.sign_out(true).await.unwrap()
-    else {
-        panic!("not signed out with a notice");
-    };
+    let rig = Rig::new(Some(NOWHERE)).await;
+    let status = rig.accounts.sign_out(account(), true).await.unwrap();
+    let notice = status.notice.clone().unwrap();
+    assert_eq!(status.accounts, []);
     assert!(
         notice.starts_with("Signed out on this Machine only."),
         "{notice}"
@@ -286,7 +340,7 @@ async fn a_forced_sign_out_forgets_the_account_when_the_server_is_gone() {
         notice.contains("refuses this Machine's next sign-in"),
         "{notice}"
     );
-    assert!(!file.exists());
+    assert_eq!(rig.saved(), 0);
 }
 
 #[tokio::test]
@@ -298,18 +352,11 @@ async fn a_forced_sign_out_forgets_the_account_when_the_server_refuses() {
         )
     })
     .await;
-    let directory = tempfile::tempdir().unwrap();
-    let file = signed_in_file(directory.path(), &stand_in.address);
-    let account = Account::load(file.clone(), THIS.parse().unwrap());
-    let status = account.sign_out(true).await.unwrap();
-    let AccountStatus::SignedOut {
-        notice: Some(notice),
-    } = status
-    else {
-        panic!("not signed out with a notice: {status:?}");
-    };
+    let rig = Rig::new(Some(&stand_in.address)).await;
+    let status = rig.accounts.sign_out(account(), true).await.unwrap();
+    let notice = status.notice.clone().unwrap();
     assert!(notice.contains("Too many tries."), "{notice}");
-    assert!(!file.exists());
+    assert_eq!(rig.saved(), 0);
 }
 
 #[tokio::test]
@@ -321,12 +368,10 @@ async fn an_unforced_sign_out_takes_no_for_an_answer_from_the_server() {
         )
     })
     .await;
-    let directory = tempfile::tempdir().unwrap();
-    let file = signed_in_file(directory.path(), &stand_in.address);
-    let account = Account::load(file.clone(), THIS.parse().unwrap());
-    let failure = account.sign_out(false).await.unwrap_err();
+    let rig = Rig::new(Some(&stand_in.address)).await;
+    let failure = rig.accounts.sign_out(account(), false).await.unwrap_err();
     assert_eq!(failure.kind, FailureKind::SyncServer);
-    assert!(file.exists());
+    assert_eq!(rig.saved(), 1);
 }
 
 #[tokio::test]
@@ -337,34 +382,36 @@ async fn a_forced_sign_out_forgets_the_account_when_the_server_is_broken() {
     ] {
         let stand_in =
             StandIn::start(move |_| Answer::now("500 Internal Server Error", body)).await;
-        let directory = tempfile::tempdir().unwrap();
-        let file = signed_in_file(directory.path(), &stand_in.address);
-        let account = Account::load(file.clone(), THIS.parse().unwrap());
-        let status = account.sign_out(true).await.unwrap();
-        assert!(
-            matches!(status, AccountStatus::SignedOut { notice: Some(_) }),
-            "{body}: {status:?}"
-        );
-        assert!(!file.exists(), "{body}");
+        let rig = Rig::new(Some(&stand_in.address)).await;
+        let status = rig.accounts.sign_out(account(), true).await.unwrap();
+        assert!(status.notice.is_some(), "{body}: {status:?}");
+        assert_eq!(rig.saved(), 0, "{body}");
     }
+}
+
+#[tokio::test]
+async fn the_last_machine_signing_out_is_told_the_server_deleted_the_account() {
+    let stand_in = StandIn::start(|_| Answer::now("200 OK", r#"{"account_deleted":true}"#)).await;
+    let rig = Rig::new(Some(&stand_in.address)).await;
+    let status = rig.accounts.sign_out(account(), false).await.unwrap();
+    let notice = status.notice.unwrap();
+    assert!(notice.contains("deleted the Account"), "{notice}");
+    assert_eq!(rig.saved(), 0);
 }
 
 #[tokio::test]
 async fn a_bare_401_from_a_gateway_is_a_problem_not_a_sign_out() {
     let stand_in =
         StandIn::start(|_| Answer::now("401 Unauthorized", "<html>Sign in</html>")).await;
-    let directory = tempfile::tempdir().unwrap();
-    let file = signed_in_file(directory.path(), &stand_in.address);
-    let account = Account::load(file.clone(), THIS.parse().unwrap());
-    let AccountStatus::SignedIn(status) = account.status().await else {
-        panic!("signed out by a gateway");
-    };
+    let rig = Rig::new(Some(&stand_in.address)).await;
+    let status = rig.accounts.status().await;
     assert!(
-        status
+        status.accounts[0]
             .problem
+            .as_deref()
             .is_some_and(|problem| problem.contains("401"))
     );
-    assert!(file.exists());
+    assert_eq!(rig.saved(), 1);
 }
 
 #[tokio::test]
@@ -373,30 +420,28 @@ async fn a_sign_out_during_a_slow_status_read_goes_through_and_wins() {
         if line.starts_with("GET /v1/account") {
             Answer::held("200 OK", ACCOUNT_STATE)
         } else {
-            Answer::now("204 No Content", "")
+            Answer::now("200 OK", r#"{"account_deleted":false}"#)
         }
     })
     .await;
-    let directory = tempfile::tempdir().unwrap();
-    let file = signed_in_file(directory.path(), &stand_in.address);
-    let account = Arc::new(Account::load(file.clone(), THIS.parse().unwrap()));
+    let rig = Arc::new(Rig::new(Some(&stand_in.address)).await);
     let reading = tokio::spawn({
-        let account = Arc::clone(&account);
-        async move { account.status().await }
+        let rig = Arc::clone(&rig);
+        async move { rig.accounts.status().await }
     });
     stand_in.arrives("GET /v1/account").await;
 
-    let signed_out = timeout(Duration::from_secs(5), account.sign_out(false))
-        .await
-        .expect("the sign-out waited for the status read")
-        .unwrap();
-    assert_eq!(signed_out, AccountStatus::SignedOut { notice: None });
+    let signed_out = timeout(
+        Duration::from_secs(5),
+        rig.accounts.sign_out(account(), false),
+    )
+    .await
+    .expect("the sign-out waited for the status read")
+    .unwrap();
+    assert_eq!(signed_out, none(None));
     stand_in.release();
-    assert_eq!(
-        reading.await.unwrap(),
-        AccountStatus::SignedOut { notice: None }
-    );
-    assert!(!file.exists());
+    assert_eq!(reading.await.unwrap(), none(None));
+    assert_eq!(rig.saved(), 0);
 }
 
 #[tokio::test]
@@ -414,10 +459,8 @@ async fn a_client_gone_mid_sign_in_keeps_the_token_the_server_issued() {
         }
     })
     .await;
-    let directory = tempfile::tempdir().unwrap();
-    let file = directory.path().join("account.json");
-    let account = Arc::new(Account::load(file.clone(), THIS.parse().unwrap()));
-    *account.inner.state.lock().await = State::CodeSent(Pending {
+    let rig = Arc::new(Rig::new(None).await);
+    rig.accounts.inner.sign_in.lock().await.pending = Some(Pending {
         id: 0,
         client: SyncClient::new(ServerAddress::parse(&stand_in.address).unwrap()),
         email: EmailAddress::parse("ada@example.com").unwrap(),
@@ -425,8 +468,8 @@ async fn a_client_gone_mid_sign_in_keeps_the_token_the_server_issued() {
         expires_at: now() + 600_000,
     });
     let request = tokio::spawn({
-        let account = Arc::clone(&account);
-        async move { account.sign_in("123456").await }
+        let rig = Arc::clone(&rig);
+        async move { rig.accounts.sign_in("123456").await }
     });
     stand_in.arrives("POST /v1/sign-in").await;
 
@@ -437,19 +480,18 @@ async fn a_client_gone_mid_sign_in_keeps_the_token_the_server_issued() {
 
     // The completion saves the token, then signs the Machine in here.
     // Up to 10 s, for a loaded machine running every suite at once.
-    let mut status = account.status().await;
+    let mut status = rig.accounts.status().await;
     for _ in 0..500 {
-        if matches!(status, AccountStatus::SignedIn(_)) {
+        if !status.accounts.is_empty() {
             break;
         }
         sleep(Duration::from_millis(20)).await;
-        status = account.status().await;
+        status = rig.accounts.status().await;
     }
-    let AccountStatus::SignedIn(status) = status else {
-        panic!("not signed in: {status:?}");
-    };
-    assert_eq!(status.machines.len(), 1);
-    let saved = saved::read(&file).unwrap().expect("the token was lost");
-    assert_eq!(saved.token, MachineToken::new("fresh-token".to_owned()));
-    account.stop();
+    assert_eq!(status.accounts.len(), 1, "not signed in: {status:?}");
+    assert_eq!(status.signing_in, None);
+    let saved = saved::read(&rig.file()).unwrap();
+    assert_eq!(saved.len(), 1, "the token was lost");
+    assert_eq!(saved[0].token, MachineToken::new("fresh-token".to_owned()));
+    rig.accounts.stop();
 }

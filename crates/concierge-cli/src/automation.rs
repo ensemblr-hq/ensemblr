@@ -572,7 +572,7 @@ async fn new_spec(
     })
 }
 
-/// The Run machines `fields` pick, looked up among the Account's, or
+/// The Run machines `fields` pick, looked up among the Machines of every Account, or
 /// `None` when they pick none.
 async fn picked_machines(
     client: &Client,
@@ -584,11 +584,17 @@ async fn picked_machines(
     if fields.machines.is_empty() {
         return Ok(None);
     }
-    let account = client.account().await?;
+    let known: Vec<_> = client
+        .accounts()
+        .await?
+        .accounts
+        .into_iter()
+        .flat_map(|account| account.machines)
+        .collect();
     let machines = fields
         .machines
         .iter()
-        .map(|wanted| crate::account::find_machine(&account, wanted))
+        .map(|wanted| crate::account::find_machine(&known, wanted))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Some(RunMachinesSpec::Only { machines }))
 }

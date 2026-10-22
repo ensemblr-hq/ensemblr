@@ -28,7 +28,10 @@ mod event;
 mod hlc;
 
 pub use blob::{BlobHash, BlobHasher, BlobRef, InvalidBlobHash};
-pub use codec::{Corrupt, decode_event, encode_event, tombstone, tombstoned};
+pub use codec::{
+    BARE_TOMBSTONE, Corrupt, decode_event, encode_event, is_tombstone, tombstone, tombstone_of,
+    tombstoned,
+};
 pub use event::{
     AnsweredQuestion, Author, AutomationEvent, Event, EventId, FileContent, FilesEvent,
     NoticeRemedy, PermissionOutcome, ProjectEvent, ProjectFile, ProjectFileRoot, Recorded,

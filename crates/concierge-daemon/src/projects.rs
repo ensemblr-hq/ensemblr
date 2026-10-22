@@ -18,7 +18,7 @@ use concierge_event::{Event, ProjectEvent};
 use concierge_protocol::{
     Failure, FailureKind, InstructionsPreview, ProjectInfo, ProjectOutput, TaskDirectories,
 };
-use concierge_store::Reader;
+use concierge_store::{Reader, Thing};
 use uuid::Uuid;
 
 use crate::folder;
@@ -86,7 +86,17 @@ impl Registry {
                     format!("Couldn't make the Project's directory: {error}"),
                 )
             })?;
-        self.save(ProjectEvent::Created(project.clone())).await?;
+        // In the first Account until the user can pick (ADR 0097).
+        let account = self.shared.accounts.default_choice();
+        self.shared
+            .store
+            .append_in(
+                account,
+                vec![Event::Project(ProjectEvent::Created(project.clone()))],
+                Vec::new(),
+            )
+            .await
+            .map_err(|error| internal(&error))?;
         tracing::info!(project = %project.id(), "created a project");
         Ok(self.info(&project).await)
     }
@@ -164,7 +174,7 @@ impl Registry {
         project: ProjectId,
     ) -> Result<Vec<ProjectOutput>, Failure> {
         let layout = self.shared.layout.clone();
-        let this = self.shared.store.machine();
+        let local = self.shared.store.machine();
         let listings = self
             .shared
             .store
@@ -178,6 +188,7 @@ impl Registry {
                     if summary.task.project() != Some(project) {
                         continue;
                     }
+                    let this = crate::sync::stream_in(reader, &Thing::Task(task), local)?;
                     if let Some(listing) = Listing::read(reader, &layout, this, task)? {
                         listings.push((task, listing));
                     }

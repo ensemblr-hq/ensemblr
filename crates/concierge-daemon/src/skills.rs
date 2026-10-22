@@ -12,13 +12,13 @@ use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use concierge_core::{Harness, Skill, SkillName, front_matter_value};
+use concierge_core::{AccountChoice, Harness, Skill, SkillName, front_matter_value};
 use concierge_event::{Event, SkillEvent};
 use concierge_harness::SKILLS_DIRECTORY;
 use concierge_protocol::{
     ConciergeSkill, Failure, FailureKind, HarnessSkill, HarnessSkills, SkillsList,
 };
-use concierge_store::{Reader, SkillEntry};
+use concierge_store::{Reader, SkillEntry, Thing};
 use tokio::sync::Mutex;
 
 use crate::registry::{Registry, Shared, internal};
@@ -260,6 +260,27 @@ impl Registry {
         let skill = Skill::parse(text)
             .map_err(|error| Failure::new(FailureKind::InvalidRequest, error.to_string()))?;
         let previous = previous.as_deref().map(skill_name).transpose()?;
+        // A Skill saved again, or renamed, stays in its Account; a new one
+        // goes in the first Account until the user can pick (ADR 0097).
+        let names: Vec<SkillName> = [Some(skill.name()), previous.as_ref()]
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect();
+        let saved = self
+            .shared
+            .store
+            .read(move |reader| {
+                for name in names {
+                    if let Some(home) = reader.home(&Thing::Skill(name))? {
+                        return Ok(Some(home));
+                    }
+                }
+                Ok(None)
+            })
+            .await
+            .map_err(|error| internal(&error))?;
+        let account = saved.unwrap_or_else(|| self.shared.accounts.default_choice());
         let mut events = Vec::new();
         match previous.filter(|previous| previous != skill.name()) {
             None => events.push(SkillEvent::Saved(skill)),
@@ -285,7 +306,7 @@ impl Registry {
                 events.push(SkillEvent::Deleted { skill: previous });
             }
         }
-        self.record_skills(events).await
+        self.record_skills_in(Some(account), events).await
     }
 
     /// Turns the Skill `name` on or off for new Tasks.
@@ -313,11 +334,23 @@ impl Registry {
 
     /// Records `events`, writes the Skills out again and lists them.
     async fn record_skills(&self, events: Vec<SkillEvent>) -> Result<SkillsList, Failure> {
-        self.shared
-            .store
-            .append(events.into_iter().map(Event::Skill).collect())
-            .await
-            .map_err(|error| internal(&error))?;
+        self.record_skills_in(None, events).await
+    }
+
+    /// [`Registry::record_skills`], with a Skill the events save going in
+    /// `account` when it is given.
+    async fn record_skills_in(
+        &self,
+        account: Option<AccountChoice>,
+        events: Vec<SkillEvent>,
+    ) -> Result<SkillsList, Failure> {
+        let events = events.into_iter().map(Event::Skill).collect();
+        let store = &self.shared.store;
+        match account {
+            Some(account) => store.append_in(account, events, Vec::new()).await,
+            None => store.append(events).await,
+        }
+        .map_err(|error| internal(&error))?;
         write_out(&self.shared).await.map_err(|error| {
             Failure::new(
                 FailureKind::Internal,

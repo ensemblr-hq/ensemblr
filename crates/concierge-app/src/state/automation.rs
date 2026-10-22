@@ -6,7 +6,7 @@ mod prompt_file;
 
 pub(crate) use prompt_file::directory as prompts_directory;
 
-use concierge_client::{AccountMachine, AccountStatus, ConnectorScope, RunNow, run_now_asked};
+use concierge_client::{AccountMachine, ConnectorScope, RunNow, run_now_asked};
 use concierge_core::{ApprovalMode, AutomationId, FolderMode, MachineId, ProjectId, TaskId};
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Task};
 
@@ -161,7 +161,7 @@ impl AutomationModel {
         let Some(client) = app.client().cloned() else {
             return;
         };
-        let read = app.io().run(async move { client.account().await });
+        let read = app.io().run(async move { client.accounts().await });
         cx.spawn(async move |this, cx| {
             let status = match read.await {
                 Some(Ok(status)) => status,
@@ -171,7 +171,8 @@ impl AutomationModel {
                 }
                 None => return,
             };
-            let AccountStatus::SignedIn(account) = status else {
+            // TODO(THE-310): the Automation's own Account's Machines
+            let Some(account) = status.accounts.into_iter().next() else {
                 return;
             };
             let _gone = this.update(cx, |this, cx| {

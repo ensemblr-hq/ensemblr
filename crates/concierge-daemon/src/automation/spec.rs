@@ -100,7 +100,7 @@ impl Registry {
                 .iter()
                 .map(|machine| crate::sync::machine_name(&self.shared, *machine))
                 .collect(),
-            runs_here: automation.runs_on(self.shared.store.machine()),
+            runs_here: self.shared.store.runs_here(automation),
             enabled: automation.enabled(),
             armed: state.armed,
             problem: state.problem,

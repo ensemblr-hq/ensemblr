@@ -238,9 +238,9 @@ enum Command {
     /// Concierge keeps things. It leaves out environment values other than
     /// `PATH`, and anything that looks like a token.
     Diagnostics,
-    /// Show this Machine's Account on a Sync server and the Machines signed
-    /// in to it, or sign in and out with `account sign-in`, `account
-    /// sign-out` and `account sign-out-machine`.
+    /// Show this Machine's Accounts on Sync servers and the Machines signed
+    /// in to each, or sign in and out with `account sign-in`, `account
+    /// cancel`, `account sign-out` and `account sign-out-machine`.
     Account {
         #[command(subcommand)]
         command: Option<AccountCommand>,
