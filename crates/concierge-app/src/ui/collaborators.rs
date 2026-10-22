@@ -212,6 +212,7 @@ fn person(
         .when(owner, |row| {
             row.child(
                 Button::new(("collaborator-remove", index))
+                    .debug_selector(move || format!("collaborator-remove-{index}"))
                     .xsmall()
                     .ghost()
                     .label("Remove")

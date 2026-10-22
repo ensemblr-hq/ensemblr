@@ -7,7 +7,8 @@ use concierge_client::{
     TaskState, TaskStatus, Update,
 };
 use concierge_core::{AccountId, ProjectId};
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui_component::WindowExt;
 
 use super::{attach, draw, entry, info, task_view};
 use crate::state::task::{TaskFeed, TaskModel};
@@ -240,6 +241,33 @@ fn the_starter_can_invite_and_remove_from_the_collaborators_panel(cx: &mut TestA
     assert!(cx.debug_bounds("collaborators-invite").is_some());
     assert!(cx.debug_bounds("collaborator-0").is_some());
     assert!(cx.debug_bounds("collaborators-started-by").is_none());
+}
+
+#[gpui::test]
+fn removing_someone_asks_over_the_panel_which_comes_back_after(cx: &mut TestAppContext) {
+    let (view, model, cx, _kept) = task_view(cx);
+    attach_shared(
+        &model,
+        info(TaskStatus::Idle),
+        conversation(),
+        (shared_with_bo(), Vec::new()),
+        cx,
+    );
+    open_collaborators(&view, cx);
+    let remove = cx.debug_bounds("collaborator-remove-0").unwrap();
+
+    cx.simulate_click(remove.center(), Modifiers::none());
+    draw(cx);
+
+    // The panel would paint over the question, so it hides while it is up.
+    assert!(cx.debug_bounds("dialog-layer").is_some());
+    assert!(cx.debug_bounds("collaborators-panel").is_none());
+
+    cx.update(WindowExt::close_dialog);
+    draw(cx);
+
+    assert!(cx.debug_bounds("dialog-layer").is_none());
+    assert!(cx.debug_bounds("collaborators-panel").is_some());
 }
 
 #[gpui::test]
