@@ -1,4 +1,4 @@
-//! Published copies of a Task, as the Task view lists them (ADR 0094).
+//! Published copies of a Task, as the Task view lists them (ADR 0095).
 
 use serde::{Deserialize, Serialize};
 

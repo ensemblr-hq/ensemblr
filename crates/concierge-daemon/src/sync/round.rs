@@ -11,7 +11,7 @@ use concierge_sync::wire::{
     ErrorKind, EventBatch, Held, MachineToken, PullRequest, SharedEvent as WireShared, WireEvent,
 };
 
-use super::{apply, files};
+use super::{apply, files, removal};
 use crate::account::explain;
 use crate::registry::Registry;
 use crate::store::StoreFailure;
@@ -189,14 +189,16 @@ async fn pull(
                 .map(|(machine, sequence)| Held { machine, sequence })
                 .collect(),
             shared_applied: shared.sync.standing().shared_applied,
-            // Phase 20's daemon half reads it from the store's meta.
-            removed_after: None,
+            removed_after: removal::cursor(&shared.store)
+                .await
+                .map_err(local_failure)?,
         };
         let pulled = client
             .pull(token, &request)
             .await
             .map_err(|error| failed(&error, server))?;
-        let nothing = pulled.events.is_empty() && pulled.shared.is_empty();
+        let nothing =
+            pulled.events.is_empty() && pulled.shared.is_empty() && pulled.removed.is_empty();
         if no_shared_cursor(pulled.shared.len(), pulled.shared_through) {
             // Without one, the next pull would bring the same events again.
             return Err(Failed::Problem(NO_SHARED_CURSOR.to_owned()));
@@ -224,7 +226,17 @@ async fn pull(
                 .sync
                 .set_standing(|standing| standing.shared_applied = Some(through));
         }
-        if nothing {
+        // After the events: a Task removed from the server is dropped with
+        // whatever of it just arrived.
+        let mut applied = true;
+        if !pulled.removed.is_empty() {
+            applied = removal::take_in(registry, &pulled.removed, pulled.removed_through)
+                .await
+                .map_err(local_failure)?;
+        }
+        // Removals that couldn't be applied are listed again by the next
+        // pull, which this round would only repeat.
+        if nothing || !applied {
             return Ok(pulled.yours);
         }
     }

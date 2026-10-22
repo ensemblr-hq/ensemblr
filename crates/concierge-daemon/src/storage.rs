@@ -30,7 +30,7 @@ use tokio::task::spawn_blocking;
 use crate::describe::describe;
 use crate::layout::Layout;
 use crate::registry::{Registry, internal, unknown_task};
-use crate::sync::files;
+use crate::sync::{self, files};
 use inventory::Inventory;
 use scan::Scan;
 
@@ -38,7 +38,9 @@ use scan::Scan;
 pub(crate) async fn report(registry: &Registry) -> Result<StorageReport, Failure> {
     let inventory = inventory(registry, None).await?;
     let layout = registry.shared.layout.clone();
-    blocking(move || scan::everything(&inventory, &layout).listed()).await
+    let mut report = blocking(move || scan::everything(&inventory, &layout).listed()).await?;
+    report.sync_server = sync::server_address(&registry.shared).await;
+    Ok(report)
 }
 
 /// `task`'s files on disk, live or deleted.
@@ -63,7 +65,7 @@ pub(crate) async fn trash(
     let _one_at_a_time = registry.shared.storage.lock().await;
     let inventory = inventory(registry, None).await?;
     let layout = registry.shared.layout.clone();
-    blocking(move || {
+    let mut outcome = blocking(move || {
         let before = scan::everything(&inventory, &layout);
         let moved = move_all(&before, &paths, &layout);
         let after = scan::everything(&inventory, &layout);
@@ -78,7 +80,9 @@ pub(crate) async fn trash(
             ..moved
         }
     })
-    .await
+    .await?;
+    outcome.report.sync_server = sync::server_address(&registry.shared).await;
+    Ok(outcome)
 }
 
 /// Moves what goes with the deleted Task `task` to the trash: its Scratch

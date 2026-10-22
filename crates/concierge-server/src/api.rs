@@ -3,11 +3,13 @@
 mod account;
 mod blobs;
 mod events;
-mod extract;
+pub(crate) mod extract;
+mod published;
 mod push;
 mod runs;
 mod sharing;
-mod sign_in;
+pub(crate) mod sign_in;
+mod tasks;
 mod turns;
 
 pub(crate) use turns::{sweep as sweep_turns, sweep_until_stopped};
@@ -23,8 +25,9 @@ use axum::routing::{delete, get, post};
 use concierge_core::{AccountId, MachineId};
 use concierge_sync::wire::{
     ACCOUNT_PATH, API_VERSION, BLOBS_PATH, CODES_PATH, EVENTS_PATH, ErrorBody, ErrorKind,
-    FIND_ACCOUNT_PATH, MACHINES_PATH, MAX_EVENTS_BODY, MISSING_BLOBS_PATH, PULL_PATH, PUSH_PATH,
-    Push, RUNS_PATH, SERVER_PATH, SIGN_IN_PATH, ServerInfo, TURNS_PATH, TYPING_PATH,
+    FIND_ACCOUNT_PATH, MACHINES_PATH, MAX_EVENTS_BODY, MAX_PUBLISHED_BODY, MISSING_BLOBS_PATH,
+    PUBLISHED_PATH, PULL_PATH, PUSH_PATH, Push, RUNS_PATH, SERVER_PATH, SIGN_IN_PATH, ServerInfo,
+    TASKS_PATH, TURNS_PATH, TYPING_PATH,
 };
 
 use crate::blobs::BlobFiles;
@@ -47,7 +50,7 @@ const MAX_MISSING_BODY: usize = 1024 * 1024;
 
 /// What every handler shares.
 #[derive(Debug, Clone)]
-pub(crate) struct AppState(Arc<Shared>);
+pub(crate) struct AppState(pub(crate) Arc<Shared>);
 
 #[derive(Debug)]
 pub(crate) struct Shared {
@@ -107,7 +110,7 @@ impl AppState {
     }
 
     /// Runs `work` on the database off the async threads.
-    async fn store<T, F>(&self, work: F) -> Result<T, ApiError>
+    pub(crate) async fn store<T, F>(&self, work: F) -> Result<T, ApiError>
     where
         T: Send + 'static,
         F: FnOnce(&Store) -> Result<T, StoreError> + Send + 'static,
@@ -141,7 +144,22 @@ pub(crate) fn router(state: AppState) -> Router {
         )
         .route(RUNS_PATH, get(runs::run_requests).post(runs::request_run))
         .route(&format!("{RUNS_PATH}/{{id}}"), delete(runs::acknowledge))
+        .route(
+            &format!("{TASKS_PATH}/{{task}}"),
+            delete(tasks::remove_task),
+        )
         .layer(DefaultBodyLimit::max(MAX_BODY));
+    // A Published copy's document is a few megabytes of JSON.
+    let published = Router::new()
+        .route(
+            PUBLISHED_PATH,
+            get(published::list).post(published::publish),
+        )
+        .route(
+            &format!("{PUBLISHED_PATH}/{{id}}"),
+            delete(published::unpublish),
+        )
+        .layer(DefaultBodyLimit::max(MAX_PUBLISHED_BODY));
     // A batch of events is far bigger than anything else a Machine posts.
     let events = Router::new()
         .route(EVENTS_PATH, post(events::store_events))
@@ -158,13 +176,16 @@ pub(crate) fn router(state: AppState) -> Router {
             get(blobs::get_blob).put(blobs::put_blob),
         )
         .layer(DefaultBodyLimit::disable());
+    let web = crate::web::router(state.clone());
     small
         .merge(events)
+        .merge(published)
         .merge(missing)
         .merge(blobs)
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(state)
+        .merge(web)
 }
 
 /// `GET /v1/server`.
@@ -192,6 +213,11 @@ async fn method_not_allowed(method: Method, uri: Uri) -> ApiError {
 pub(crate) struct ApiError(ErrorBody);
 
 impl ApiError {
+    /// What the refusal says.
+    pub(crate) const fn body(&self) -> &ErrorBody {
+        &self.0
+    }
+
     pub(crate) fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
         Self(ErrorBody {
             kind,

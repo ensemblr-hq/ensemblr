@@ -14,8 +14,13 @@
 //! a `blobs` directory beside the database, held to the config's `[limits]`
 //! (ADR 0074). The lease on each Task's turn, which a sweep ends when its
 //! Machine stops answering (ADR 0077). And the requests to run an Automation
-//! on one of its Run machines (ADR 0078, 0092). The config's `[published]` is read and
-//! checked, but nothing uses it until Published copies arrive (phase 20).
+//! on one of its Run machines (ADR 0078, 0092).
+//!
+//! Phase 20 adds Published copies: the document a Machine posts is kept and
+//! rendered as a page at `/p/<id>` for whoever the config's `[published]`
+//! allows, and a Task can be removed from the server for good, its events
+//! replaced by tombstones that every Machine hears of in a pull (ADR 0079,
+//! 0095).
 //!
 //! [`start`] runs the server in the calling process, which is how the
 //! binary runs it and how tests start one: with a [`Config`] built in code,

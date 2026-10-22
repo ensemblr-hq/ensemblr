@@ -144,6 +144,50 @@ impl StorageModel {
         true
     }
 
+    /// Removes the deleted Task `task` from the Sync server for good, then
+    /// measures again. Shares the trash's one-at-a-time slot, so the pane
+    /// locks while it runs. Whether the request went out.
+    pub(crate) fn remove_from_server(&mut self, task: TaskId, cx: &mut Context<'_, Self>) -> bool {
+        if self.trashing.is_some() {
+            return false;
+        }
+        let app = self.app.read(cx);
+        let Some(client) = app.client().cloned() else {
+            self.refusal = Some(NOT_CONNECTED.to_owned());
+            cx.notify();
+            return false;
+        };
+        self.refusal = None;
+        self.notice = None;
+        let removed = app.io().run(async move {
+            client.remove_from_server(task).await?;
+            // The Task is gone either way; a failed measure only leaves the
+            // old report until the pane asks again.
+            Ok::<_, ClientError>(client.storage().await.ok())
+        });
+        self.trashing = Some(cx.spawn(async move |this, cx| {
+            let removed = removed.await;
+            let _gone = this.update(cx, |this, cx| {
+                this.trashing = None;
+                match removed {
+                    Some(Ok(Some(report))) => {
+                        this.trash_reports += 1;
+                        this.set_report(report);
+                    }
+                    Some(Ok(None)) => this.load(cx),
+                    Some(Err(error)) => {
+                        tracing::warn!(%error, "couldn't remove a Task from the Sync server");
+                        this.refusal = Some(format!("Couldn't remove it from the server: {error}"));
+                    }
+                    None => {}
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+        true
+    }
+
     /// Takes in the daemon's answer to a move to the trash.
     fn trashed(&mut self, moved: Result<TrashOutcome, ClientError>) {
         match moved {

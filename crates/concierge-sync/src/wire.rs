@@ -323,7 +323,7 @@ pub enum ErrorKind {
     AccountFull,
     /// `403`: the server doesn't allow it: its config turns publishing
     /// off, the Task was removed from it for good, or only the Account that
-    /// started the Task may do this (ADR 0094).
+    /// started the Task may do this (ADR 0095).
     NotAllowed,
     /// `500`: something went wrong on the server.
     Internal,
@@ -432,6 +432,38 @@ mod opt_id {
         Option::<String>::deserialize(deserializer)?
             .map(|id| id.parse().map_err(de::Error::custom))
             .transpose()
+    }
+}
+
+/// A list of values that go on the wire as their text, such as hashes or
+/// ids, each checked when it is read.
+mod texts {
+    use std::fmt::Display;
+    use std::str::FromStr;
+
+    use serde::ser::SerializeSeq;
+    use serde::{Deserialize, Deserializer, Serializer, de};
+
+    pub(super) fn serialize<T: Display, S: Serializer>(
+        values: &[T],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let mut seq = serializer.serialize_seq(Some(values.len()))?;
+        for value in values {
+            seq.serialize_element(&value.to_string())?;
+        }
+        seq.end()
+    }
+
+    pub(super) fn deserialize<'de, T, D>(deserializer: D) -> Result<Vec<T>, D::Error>
+    where
+        T: FromStr<Err: Display>,
+        D: Deserializer<'de>,
+    {
+        Vec::<String>::deserialize(deserializer)?
+            .iter()
+            .map(|value| value.parse().map_err(de::Error::custom))
+            .collect()
     }
 }
 

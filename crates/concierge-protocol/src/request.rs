@@ -634,7 +634,7 @@ pub enum Request {
         #[serde(with = "wire::id")]
         account: AccountId,
     },
-    /// Publishes a Task on this Machine's Sync server (ADR 0094): a new
+    /// Publishes a Task on this Machine's Sync server (ADR 0095): a new
     /// Published copy of its history as it stands now and of its Outputs
     /// in the Scratch, at a new address. Answered with
     /// [`Response::PublishedCopies`](crate::Response::PublishedCopies), the
@@ -666,7 +666,7 @@ pub enum Request {
         id: String,
     },
     /// Removes a deleted Task from this Machine's Sync server for good
-    /// (ADR 0079, 0094): its events there become tombstones, its blobs and
+    /// (ADR 0079, 0095): its events there become tombstones, its blobs and
     /// Published copies go, and every Machine of the Account drops its own
     /// copy when it next syncs. This Machine drops its own at once.
     /// Answered with [`Response::Done`](crate::Response::Done), or a

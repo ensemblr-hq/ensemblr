@@ -9,17 +9,21 @@ use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div,
 };
-use gpui_component::button::{Button, ButtonGroup};
-use gpui_component::{ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, h_flex};
+use gpui_component::button::{Button, ButtonGroup, ButtonVariant};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex,
+};
 
 use super::super::choices::{Pick, picker};
 use super::super::parts::{group, note, section};
 use super::items::{ItemRow, NESTED_INDENT, item_row};
 use crate::model::previews::size;
 use crate::model::storage::{
-    ProjectFilter, Shown, Sort, TASKS_LINE, hidden_line, project_label, task_facts, title,
+    ProjectFilter, Shown, Sort, TASKS_LINE, hidden_line, offers_removal, project_label,
+    remove_from_server_question, task_facts, title,
 };
 use crate::state::storage::StorageModel;
+use crate::ui::main_window::confirm::{Question, confirm};
 use crate::ui::parts::{brand, brand_text, no_text_selection, now_ms};
 
 /// The Tasks' section.
@@ -33,7 +37,7 @@ pub(super) fn tasks(
     let now = now_ms();
     let mut rows: Vec<AnyElement> = Vec::new();
     for task in listed {
-        rows.push(task_row(task, model, now, cx));
+        rows.push(task_row(task, model, now, locked, cx));
         if model.read(cx).is_expanded(task.id) {
             rows.extend(task_items(task, model, home, locked, cx));
         }
@@ -147,7 +151,13 @@ fn project_picker(
 
 /// A Task's row: the chevron, its title over its Project and dates, a
 /// Deleted mark, and its size. A click shows or hides its files.
-fn task_row(task: &TaskStorage, model: &Entity<StorageModel>, now: u64, cx: &App) -> AnyElement {
+fn task_row(
+    task: &TaskStorage,
+    model: &Entity<StorageModel>,
+    now: u64,
+    locked: bool,
+    cx: &App,
+) -> AnyElement {
     let theme = cx.theme();
     let expanded = model.read(cx).is_expanded(task.id);
     let id = task.id;
@@ -195,6 +205,7 @@ fn task_row(task: &TaskStorage, model: &Entity<StorageModel>, now: u64, cx: &App
             )
             .child(note(task_facts(task, now).join(" · "), cx)),
     )
+    .children(removal_button(task, model, locked, cx))
     .child(
         div()
             .flex_none()
@@ -203,6 +214,47 @@ fn task_row(task: &TaskStorage, model: &Entity<StorageModel>, now: u64, cx: &App
             .child(size(task.size)),
     )
     .into_any_element()
+}
+
+/// "Remove from the server" on a deleted Task's row, while this Machine is
+/// signed in to a Sync server (ADR 0079). It asks first.
+fn removal_button(
+    task: &TaskStorage,
+    model: &Entity<StorageModel>,
+    locked: bool,
+    cx: &App,
+) -> Option<AnyElement> {
+    let server = model.read(cx).report()?.sync_server.clone();
+    if !offers_removal(task, server.as_ref()) {
+        return None;
+    }
+    let server = server?;
+    let (title, description) = remove_from_server_question(task, &server);
+    let (id, model) = (task.id, model.clone());
+    Some(
+        Button::new(SharedString::from(format!("storage-remove-{id}")))
+            .xsmall()
+            .outline()
+            .label("Remove from the server")
+            .disabled(locked)
+            .on_click(move |_, window, cx| {
+                let model = model.clone();
+                confirm(
+                    Question {
+                        title: title.clone().into(),
+                        description: description.clone().into(),
+                        ok: "Remove",
+                        variant: ButtonVariant::Danger,
+                    },
+                    move |cx| {
+                        model.update(cx, |model, cx| model.remove_from_server(id, cx));
+                    },
+                    window,
+                    cx,
+                );
+            })
+            .into_any_element(),
+    )
 }
 
 /// The small mark beside a deleted Task's title.

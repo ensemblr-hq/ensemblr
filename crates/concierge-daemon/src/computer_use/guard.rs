@@ -68,93 +68,69 @@ const NO_OTHER_WORK: &str = "Computer use is running, so no work can start or ch
     its Task until it stops: no message to another Task, no new Task, and no Automation run, \
     saved or turned on. Stop Computer use first.";
 
-impl Broker {
-    /// Refuses `request` while a session runs when it would start or change
-    /// work outside the session's Task, or widen the Folders a Task
-    /// reaches. A change that widens a Task's Access level, Approval mode
-    /// or Grants, or moves it into a Project, and an answer to another
-    /// Task's permission prompt or Questions pass here: the Task refuses
-    /// those itself, since only it knows what it holds now.
-    ///
-    /// Every request is named, so a new one can't slip past unclassified.
-    #[expect(
-        clippy::match_same_arms,
-        clippy::too_many_lines,
-        reason = "each group of requests goes through for a reason of its own, and every request \
-                  is named"
-    )]
-    pub(crate) fn refuse_during_session(&self, request: &Request) -> Result<(), Failure> {
-        let Some(running) = self.running() else {
-            return Ok(());
-        };
-        match request {
-            // The session's own Task works as before.
-            Request::SendMessage { task, .. } if *task == running => Ok(()),
-            // A message could start a turn in a Task that runs in Auto or
-            // Never ask; a Run, or a saved or enabled Automation, starts one.
-            Request::SendMessage { .. }
-            | Request::CreateTask { .. }
-            | Request::RunAutomationNow { .. }
-            | Request::TriggerAutomation { .. }
-            | Request::CreateAutomation { .. }
-            | Request::UpdateAutomation { .. }
-            | Request::SetAutomationEnabled { enabled: true, .. } => {
-                Err(Failure::new(FailureKind::InvalidRequest, NO_OTHER_WORK))
-            }
-            Request::AttachFolder { .. }
-            | Request::AttachProjectFolder { .. }
-            | Request::MapFolder { .. }
-            | Request::SetFolderMode {
-                read_only: false, ..
-            } => Err(Failure::new(FailureKind::InvalidRequest, NO_WIDENING)),
-            Request::SetNewTaskDefaults { .. } => {
-                Err(Failure::new(FailureKind::InvalidRequest, NO_NEW_DEFAULTS))
-            }
-            Request::SetNetworkSettings { .. } => {
-                Err(Failure::new(FailureKind::InvalidRequest, NO_NEW_HOSTS))
-            }
-            Request::SetConnectors { .. } => {
-                Err(Failure::new(FailureKind::InvalidRequest, NO_NEW_CONNECTORS))
-            }
-            Request::SaveSkill { .. }
-            | Request::SetSkillEnabled { enabled: true, .. }
-            | Request::WriteMemoryFile { .. } => {
-                Err(Failure::new(FailureKind::InvalidRequest, NO_NEW_KNOWLEDGE))
-            }
-            Request::TrashFiles { .. } => Err(Failure::new(FailureKind::InvalidRequest, NO_TRASH)),
-            Request::DeleteTask { trash, .. } if !trash.is_empty() => {
-                Err(Failure::new(FailureKind::InvalidRequest, NO_TRASH))
-            }
-            Request::SignInClaude { .. } => {
-                Err(Failure::new(FailureKind::InvalidRequest, NO_SIGN_IN))
-            }
-            Request::SendAccountCode { .. } | Request::SignInAccount { .. } => Err(Failure::new(
-                FailureKind::InvalidRequest,
-                NO_ACCOUNT_SIGN_IN,
-            )),
-            // Claude's pointer could share a Task with another Account.
-            Request::InviteCollaborator { .. } => {
-                Err(Failure::new(FailureKind::InvalidRequest, NO_INVITING))
-            }
-            // It could put a Task where anyone with the address reads it,
-            // or take one off the server for good (ADR 0094).
-            Request::Publish { .. } => {
-                Err(Failure::new(FailureKind::InvalidRequest, NO_PUBLISHING))
-            }
-            Request::RemoveFromServer { .. } => {
-                Err(Failure::new(FailureKind::InvalidRequest, NO_REMOVING))
-            }
+/// Why a request nobody classified is refused while a session runs.
+const NO_UNCLASSIFIED: &str = "Computer use is running, so this can't be done until it stops. \
+    Stop Computer use first.";
+
+/// What `request` is refused for while the session of `running` runs, or
+/// `None` when it is not refused.
+fn refusal(request: &Request, running: TaskId) -> Option<&'static str> {
+    Some(match request {
+        // The session's own Task works as before.
+        Request::SendMessage { task, .. } if *task == running => return None,
+        // A message could start a turn in a Task that runs in Auto or Never
+        // ask; a Run, or a saved or enabled Automation, starts one.
+        Request::SendMessage { .. }
+        | Request::CreateTask { .. }
+        | Request::RunAutomationNow { .. }
+        | Request::TriggerAutomation { .. }
+        | Request::CreateAutomation { .. }
+        | Request::UpdateAutomation { .. }
+        | Request::SetAutomationEnabled { enabled: true, .. } => NO_OTHER_WORK,
+        Request::AttachFolder { .. }
+        | Request::AttachProjectFolder { .. }
+        | Request::MapFolder { .. }
+        | Request::SetFolderMode {
+            read_only: false, ..
+        } => NO_WIDENING,
+        Request::SetNewTaskDefaults { .. } => NO_NEW_DEFAULTS,
+        Request::SetNetworkSettings { .. } => NO_NEW_HOSTS,
+        Request::SetConnectors { .. } => NO_NEW_CONNECTORS,
+        Request::SaveSkill { .. }
+        | Request::SetSkillEnabled { enabled: true, .. }
+        | Request::WriteMemoryFile { .. } => NO_NEW_KNOWLEDGE,
+        Request::TrashFiles { .. } => NO_TRASH,
+        Request::DeleteTask { trash, .. } if !trash.is_empty() => NO_TRASH,
+        Request::SignInClaude { .. } => NO_SIGN_IN,
+        Request::SendAccountCode { .. } | Request::SignInAccount { .. } => NO_ACCOUNT_SIGN_IN,
+        // Claude's pointer could share a Task with another Account.
+        Request::InviteCollaborator { .. } => NO_INVITING,
+        // It could put a Task where anyone with the address reads it, or
+        // take one off the server for good (ADR 0095).
+        Request::Publish { .. } => NO_PUBLISHING,
+        Request::RemoveFromServer { .. } => NO_REMOVING,
+        _ => return None,
+    })
+}
+
+/// Whether `request` goes through while a session runs, once [`refusal`]
+/// has not refused it.
+fn passes(request: &Request) -> bool {
+    matches!(
+        request,
+        // The session's own Task works as before.
+        Request::SendMessage { .. }
             // The Task refuses these itself when they widen or answer for
             // another Task.
-            Request::SetAccessLevel { .. }
+            | Request::SetAccessLevel { .. }
             | Request::SetApprovalMode { .. }
             | Request::SetGrant { .. }
             | Request::MoveTask { .. }
             | Request::PlaceTask { .. }
             | Request::AnswerPermission { .. }
-            | Request::AnswerQuestion { .. } => Ok(()),
+            | Request::AnswerQuestion { .. }
             // Stopping or lowering work is always safe.
-            Request::Interrupt { .. }
+            | Request::Interrupt { .. }
             | Request::StopComputerUse { .. }
             | Request::Archive { .. }
             | Request::DeleteTask { .. }
@@ -175,10 +151,18 @@ impl Broker {
             | Request::CancelSignIn
             | Request::SignOutAccount { .. }
             | Request::SignOutMachine { .. }
-            | Request::RemoveCollaborator { .. } => Ok(()),
-            // Filing and naming change no work: a Task that isn't sent a
-            // message doesn't start one, whatever its model.
-            Request::RenameTask { .. }
+            | Request::RemoveCollaborator { .. }
+    ) || files_and_reads(request)
+}
+
+/// Whether `request` only files or names, or only reads, subscribes and
+/// hosts the overlay.
+fn files_and_reads(request: &Request) -> bool {
+    matches!(
+        request,
+        // Filing and naming change no work: a Task that isn't sent a
+        // message doesn't start one, whatever its model.
+        Request::RenameTask { .. }
             | Request::PinTask { .. }
             | Request::UnpinTask { .. }
             | Request::Unarchive { .. }
@@ -191,9 +175,9 @@ impl Broker {
             | Request::PlaceAutomation { .. }
             | Request::OpenInstructions { .. }
             | Request::TaskDirectories { .. }
-            | Request::SetTyping { .. } => Ok(()),
+            | Request::SetTyping { .. }
             // Reading, subscribing and hosting the overlay.
-            Request::ListTasks { .. }
+            | Request::ListTasks { .. }
             | Request::Outputs { .. }
             | Request::ProjectOutputs { .. }
             | Request::PreviewInstructions { .. }
@@ -225,8 +209,31 @@ impl Broker {
             | Request::SubscribeComputerUse
             | Request::AnswerComputerUseConsent { .. }
             | Request::OverlayShown { .. }
-            | Request::Unsubscribe { .. } => Ok(()),
-        }
+            | Request::Unsubscribe { .. }
+    )
+}
+
+impl Broker {
+    /// Refuses `request` while a session runs when it would start or change
+    /// work outside the session's Task, or widen the Folders a Task
+    /// reaches. A change that widens a Task's Access level, Approval mode
+    /// or Grants, or moves it into a Project, and an answer to another
+    /// Task's permission prompt or Questions pass here: the Task refuses
+    /// those itself, since only it knows what it holds now.
+    ///
+    /// Every request is named, in [`refusal`] or in [`passes`], and one
+    /// that is in neither is refused, so a new request can't slip past
+    /// unclassified.
+    pub(crate) fn refuse_during_session(&self, request: &Request) -> Result<(), Failure> {
+        let Some(running) = self.running() else {
+            return Ok(());
+        };
+        let why = match refusal(request, running) {
+            Some(why) => why,
+            None if passes(request) => return Ok(()),
+            None => NO_UNCLASSIFIED,
+        };
+        Err(Failure::new(FailureKind::InvalidRequest, why))
     }
 
     /// Refuses a change that would widen what any Task may do while a

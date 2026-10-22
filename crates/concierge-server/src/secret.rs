@@ -50,6 +50,18 @@ pub(crate) fn new_token() -> Result<MachineToken, RandomnessFailed> {
     Ok(MachineToken::new(URL_SAFE_NO_PAD.encode(bytes)))
 }
 
+/// A Published copy's id: 32 random bytes in URL-safe base64, which are 43
+/// characters (ADR 0095).
+pub(crate) fn new_page_id() -> Result<String, RandomnessFailed> {
+    new_token().map(|token| token.as_str().to_owned())
+}
+
+/// A visitor's session token for the pages of Published copies: 32 random
+/// bytes in URL-safe base64.
+pub(crate) fn new_session_token() -> Result<String, RandomnessFailed> {
+    new_page_id()
+}
+
 /// Sixteen random bytes, for an id.
 pub(crate) fn random_id_bytes() -> Result<[u8; 16], RandomnessFailed> {
     let mut bytes = [0_u8; 16];

@@ -23,7 +23,23 @@ pub(super) async fn request_code(
     ClientIp(ip): ClientIp,
     JsonBody(request): JsonBody<CodeRequest>,
 ) -> Result<Json<CodeSent>, ApiError> {
-    let email = request.email;
+    let has_account = send_code(&state, ip, &request.email, false).await?;
+    Ok(Json(CodeSent {
+        new_account: !has_account,
+        expires_in_seconds: u32::try_from(CODE_LIFETIME.as_secs()).unwrap_or(u32::MAX),
+    }))
+}
+
+/// Mails a code to `email` under the rate limits and the domain rule, and
+/// says whether the address has an Account. An address with none is refused
+/// when sign-ups are closed, or when `account_only` says only an existing
+/// Account may have a code, as for reading a Published copy.
+pub(crate) async fn send_code(
+    state: &AppState,
+    ip: std::net::IpAddr,
+    email: &EmailAddress,
+    account_only: bool,
+) -> Result<bool, ApiError> {
     let ip = ip_key(ip);
     let now = state.now();
     let client = [
@@ -32,10 +48,10 @@ pub(super) async fn request_code(
     ];
     let limits = &state.0.limits;
     limits.admit(&client, now).map_err(ApiError::rate_limited)?;
-    check_domain(&state, &email)?;
+    check_domain(state, email)?;
     let lookup = email.clone();
     let has_account = state.store(move |store| store.has_account(&lookup)).await?;
-    if !has_account && !state.0.config.accounts.sign_ups {
+    if !has_account && (account_only || !state.0.config.accounts.sign_ups) {
         return Err(sign_ups_closed());
     }
     // Counted last, so only codes the server would mail fill the cap. A
@@ -46,12 +62,9 @@ pub(super) async fn request_code(
         tracing::warn!("the server reached mail.max_codes_per_hour");
         return Err(ApiError::rate_limited(wait));
     }
-    mail_code(&state, &email, now).await?;
+    mail_code(state, email, now).await?;
     tracing::info!(to = %email, new_account = !has_account, "mailed a code");
-    Ok(Json(CodeSent {
-        new_account: !has_account,
-        expires_in_seconds: u32::try_from(CODE_LIFETIME.as_secs()).unwrap_or(u32::MAX),
-    }))
+    Ok(has_account)
 }
 
 /// Stores a new code for `email`, then mails it. The code is stored first,
@@ -166,7 +179,7 @@ pub(super) async fn sign_in(
 }
 
 /// Refuses an address outside the domains the server allows.
-fn check_domain(state: &AppState, email: &EmailAddress) -> Result<(), ApiError> {
+pub(crate) fn check_domain(state: &AppState, email: &EmailAddress) -> Result<(), ApiError> {
     if state.0.config.accounts.allows_domain(email.domain()) {
         Ok(())
     } else {

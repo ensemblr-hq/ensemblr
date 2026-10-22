@@ -33,33 +33,6 @@ pub fn task_blob_path(hash: &BlobHash, task: TaskId) -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlobList {
     /// The hashes.
-    #[serde(with = "hashes")]
+    #[serde(with = "super::texts")]
     pub hashes: Vec<BlobHash>,
-}
-
-/// A list of [`BlobHash`]es as their hex strings.
-mod hashes {
-    use concierge_event::BlobHash;
-    use serde::ser::SerializeSeq;
-    use serde::{Deserialize, Deserializer, Serializer, de};
-
-    pub(super) fn serialize<S: Serializer>(
-        hashes: &[BlobHash],
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        let mut seq = serializer.serialize_seq(Some(hashes.len()))?;
-        for hash in hashes {
-            seq.serialize_element(&hash.to_string())?;
-        }
-        seq.end()
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Vec<BlobHash>, D::Error> {
-        Vec::<String>::deserialize(deserializer)?
-            .iter()
-            .map(|hash| hash.parse().map_err(de::Error::custom))
-            .collect()
-    }
 }

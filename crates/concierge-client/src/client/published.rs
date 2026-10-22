@@ -1,5 +1,5 @@
 //! Published copies of a Task, and removing a deleted Task from the Sync
-//! server for good (ADR 0079, 0094).
+//! server for good (ADR 0079, 0095).
 
 use concierge_core::TaskId;
 use concierge_protocol::{PublishedCopy, Request, Response};

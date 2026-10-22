@@ -119,7 +119,7 @@ pub enum Response {
         /// What the daemon measured. Boxed: it is among the largest answers.
         report: Box<StorageReport>,
     },
-    /// A Task's Published copies, newest first (ADR 0094).
+    /// A Task's Published copies, newest first (ADR 0095).
     PublishedCopies {
         /// The copies.
         copies: Vec<PublishedCopy>,

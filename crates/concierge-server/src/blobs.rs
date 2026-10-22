@@ -6,8 +6,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use axum::body::{Body, Bytes};
 use concierge_core::AccountId;
 use concierge_event::BlobHash;
+use tokio::fs::File;
+use tokio::io::AsyncReadExt as _;
 
 /// The name of the directory beside the database.
 const DIRECTORY: &str = "blobs";
@@ -39,6 +42,15 @@ impl BlobFiles {
             .join(hash.to_string())
     }
 
+    /// Removes the file of the blob `hash` of `account`. A file that isn't
+    /// there is nothing to remove.
+    pub(crate) fn remove(&self, account: AccountId, hash: &BlobHash) -> io::Result<()> {
+        match fs::remove_file(self.path(account, hash)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
     /// Removes every blob of `account` from disk. A directory that isn't
     /// there is nothing to remove.
     pub(crate) fn remove_account(&self, account: AccountId) -> io::Result<()> {
@@ -68,6 +80,27 @@ impl BlobFiles {
     pub(crate) fn root(&self) -> &Path {
         &self.root
     }
+}
+
+/// How many bytes one read of a blob's file takes.
+const CHUNK: usize = 64 * 1024;
+
+/// The bytes of `file` as a response body, read as it is sent.
+pub(crate) fn body_of(file: File) -> Body {
+    let chunks = futures_util::stream::unfold(Some(file), |file| async move {
+        let mut file = file?;
+        let mut chunk = vec![0; CHUNK];
+        match file.read(&mut chunk).await {
+            Ok(0) => None,
+            Ok(read) => {
+                chunk.truncate(read);
+                Some((Ok(Bytes::from(chunk)), Some(file)))
+            }
+            // The answer is cut short; the client sees a broken download.
+            Err(error) => Some((Err(error), None)),
+        }
+    });
+    Body::from_stream(chunks)
 }
 
 /// The directories directly in `parent`, or none when it isn't there.

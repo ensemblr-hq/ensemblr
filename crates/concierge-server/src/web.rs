@@ -1,5 +1,205 @@
-//! The server's web pages (ADR 0094): each Published copy at `/p/{id}`,
+//! The server's web pages (ADR 0095): each Published copy at `/p/{id}`,
 //! its files, and the sign-in in front of them when only this server's
 //! Accounts may open them.
+//!
+//! Every answer carries the same headers: no sniffing, no referrer, no
+//! caching and no indexing. A page also carries its Content-Security-Policy.
 
+mod files;
+mod login;
+mod markdown;
 pub(crate) mod page;
+
+use axum::Router;
+use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use concierge_sync::wire::{PUBLISHED_PAGE_PREFIX, PublishedCopy};
+
+use crate::api::{ApiError, AppState};
+use crate::config::PublishedAudience;
+use crate::secret::token_hash;
+use crate::store::StoredCopy;
+
+/// The cookie a signed-in visitor carries.
+const SESSION_COOKIE: &str = "concierge_session";
+
+/// The most a form on these pages posts.
+const MAX_FORM: usize = 16 * 1024;
+
+/// The pages' routes.
+pub(crate) fn router(state: AppState) -> Router {
+    let base = format!("{PUBLISHED_PAGE_PREFIX}{{id}}");
+    Router::new()
+        .route(&base, get(show))
+        .route(&format!("{base}/files/{{n}}"), get(files::serve))
+        .route(&format!("{base}/code"), post(login::request_code))
+        .route(&format!("{base}/sign-in"), post(login::sign_in))
+        .layer(DefaultBodyLimit::max(MAX_FORM))
+        .with_state(state)
+}
+
+/// A request that went wrong on the server, answered as a page.
+pub(super) struct WebError(ApiError);
+
+impl From<ApiError> for WebError {
+    fn from(error: ApiError) -> Self {
+        Self(error)
+    }
+}
+
+impl IntoResponse for WebError {
+    fn into_response(self) -> Response {
+        // `ApiError` has logged what went wrong; the visitor needs none of it.
+        let _ = self.0;
+        html(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &page::message_page(
+                "Something went wrong",
+                "The server couldn't show this page. Try again in a moment.",
+            ),
+        )
+    }
+}
+
+/// Adds the headers every answer of these pages carries.
+pub(super) fn secure(headers: &mut HeaderMap) {
+    for (name, value) in [
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::REFERRER_POLICY, "no-referrer"),
+        (header::CACHE_CONTROL, "no-store"),
+        (HeaderName::from_static("x-robots-tag"), "noindex, nofollow"),
+    ] {
+        headers.insert(name, HeaderValue::from_static(value));
+    }
+}
+
+/// A page, with the policy that keeps script and frames out of it.
+pub(super) fn html(status: StatusCode, body: &str) -> Response {
+    let mut response = (status, body.to_owned()).into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(page::CONTENT_SECURITY_POLICY),
+    );
+    secure(headers);
+    response
+}
+
+/// The page for an address with nothing behind it.
+pub(super) fn not_found() -> Response {
+    html(
+        StatusCode::NOT_FOUND,
+        &page::message_page(
+            "Nothing here",
+            "There's no Published copy at this address. It may have been unpublished.",
+        ),
+    )
+}
+
+/// What a visitor to a copy may see.
+pub(super) enum Access {
+    /// The copy is theirs to read.
+    Open(StoredCopy),
+    /// The server wants them signed in first.
+    SignIn,
+    /// There is no copy, or the server shows none.
+    Missing,
+}
+
+/// Decides what the visitor with `headers` may see of the copy `id`.
+pub(super) async fn access(
+    state: &AppState,
+    headers: &HeaderMap,
+    id: &str,
+) -> Result<Access, ApiError> {
+    let audience = state.0.config.published.open_to;
+    if audience == PublishedAudience::Nobody {
+        return Ok(Access::Missing);
+    }
+    let lookup = id.to_owned();
+    let Some(copy) = state.store(move |store| store.copy_by_id(&lookup)).await? else {
+        return Ok(Access::Missing);
+    };
+    if audience == PublishedAudience::Anyone {
+        return Ok(Access::Open(copy));
+    }
+    let Some(token) = session_token(headers) else {
+        return Ok(Access::SignIn);
+    };
+    let (hash, now) = (token_hash(token), state.now());
+    let signed_in = state
+        .store(move |store| store.web_session_active(&hash, now))
+        .await?;
+    Ok(if signed_in {
+        Access::Open(copy)
+    } else {
+        Access::SignIn
+    })
+}
+
+/// The session token the request's cookies carry, if any.
+fn session_token(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .find_map(|cookie| {
+            cookie
+                .trim()
+                .strip_prefix(SESSION_COOKIE)?
+                .strip_prefix('=')
+        })
+        .filter(|token| !token.is_empty())
+}
+
+/// `GET /p/{id}`: the copy's page.
+async fn show(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, WebError> {
+    let stored = match access(&state, &headers, &id).await? {
+        Access::Missing => return Ok(not_found()),
+        Access::SignIn => return Ok(html(StatusCode::OK, &page::sign_in_page(&id, None))),
+        Access::Open(stored) => stored,
+    };
+    let copy: PublishedCopy =
+        serde_json::from_str(&stored.document).map_err(|error| ApiError::internal(&error))?;
+    let previews = files::previews(&state, &stored, &copy).await;
+    let page = page::CopyPage {
+        id: &id,
+        published: stored.published,
+        copy: &copy,
+        previews: &previews,
+    };
+    Ok(html(StatusCode::OK, &page::copy_page(&page)))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{HeaderMap, HeaderValue, header};
+
+    use super::session_token;
+
+    #[test]
+    fn the_session_token_is_found_among_other_cookies() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            HeaderValue::from_static("theme=dark; concierge_session=abc123; other=1"),
+        );
+        assert_eq!(session_token(&headers), Some("abc123"));
+        headers.insert(
+            header::COOKIE,
+            HeaderValue::from_static("concierge_session_x=nope; concierge_session="),
+        );
+        assert_eq!(session_token(&headers), None);
+    }
+}

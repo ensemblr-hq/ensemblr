@@ -66,7 +66,7 @@ pub enum StoredEvent {
     Skill(StoredSkillEvent),
     Files(StoredFilesEvent),
     /// What is left of an event of a Task removed from the Sync server for
-    /// good (ADR 0079, 0094): the Task, and nothing it said. It changes
+    /// good (ADR 0079, 0095): the Task, and nothing it said. It changes
     /// nothing, and [`decode_event`] reads it as `None`.
     Tombstone {
         task: Uuid,
@@ -457,7 +457,7 @@ impl StoredEvent {
 }
 
 /// The payload that replaces each event of `task` once the Task is removed
-/// from the Sync server for good (ADR 0079, 0094):
+/// from the Sync server for good (ADR 0079, 0095):
 /// `{"group":"tombstone","task":"<id>"}`, byte for byte, so the server, the
 /// store and the store's trigger all write and recognise the same text.
 #[must_use]

@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use concierge_core::MachineId;
-use rusqlite::{Connection, OptionalExtension, params};
+use concierge_core::{MachineId, TaskId};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
 use crate::catalog::{self, CatalogEntry, CatalogKey};
@@ -11,6 +11,7 @@ use crate::error::StoreError;
 use crate::hashes::{self, KnownHash};
 use crate::projection::{self, hlc, key};
 use crate::reader::Reader;
+use crate::removal;
 use crate::replication;
 use crate::schema;
 use crate::scope::Entry;
@@ -235,10 +236,7 @@ impl Store {
         save: &[CatalogEntry],
         remove: &[CatalogKey],
     ) -> Result<(), StoreError> {
-        let transaction = self.connection.transaction()?;
-        catalog::update(&transaction, save, remove)?;
-        transaction.commit()?;
-        Ok(())
+        self.in_transaction(|transaction| catalog::update(transaction, save, remove))
     }
 
     /// The value [`Store::append_with_meta`] last set for `key`, or `None`
@@ -294,10 +292,7 @@ impl Store {
     /// [`StoreError::Database`] when SQLite fails, and the projections stay
     /// as they were.
     pub fn rebuild_projections(&mut self) -> Result<(), StoreError> {
-        let transaction = self.connection.transaction()?;
-        projection::rebuild(&transaction)?;
-        transaction.commit()?;
-        Ok(())
+        self.in_transaction(projection::rebuild)
     }
 
     /// The highest sequence number held of each Machine's events, this
@@ -338,6 +333,23 @@ impl Store {
         replication::own_events_after(&self.connection, self.machine, after, max_events, max_bytes)
     }
 
+    /// Removes `task` for good (ADR 0079, 0095), as the Sync server did: the
+    /// payload of each of its events becomes the Task's tombstone, keeping
+    /// the event's Machine, number and clock reading, so the Machine's run
+    /// of numbers stays unbroken. The Task's rows leave every projection and
+    /// search, and so do those of the Runs it started. Nothing else changes.
+    ///
+    /// Doing it again, or to a Task the log never held, changes nothing.
+    /// What this Machine keeps outside the log, such as the hashes of the
+    /// Task's Scratch, is the caller's to forget.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] when SQLite fails, and nothing changes.
+    pub fn remove_task(&mut self, task: TaskId) -> Result<(), StoreError> {
+        self.in_transaction(|transaction| removal::remove(transaction, task))
+    }
+
     /// Remembers what this Machine read of each file in `hashes`, replacing
     /// what it remembered of the same path. The cache is this Machine's
     /// alone: it never replicates, and
@@ -347,10 +359,7 @@ impl Store {
     ///
     /// [`StoreError::Database`] when SQLite fails, and nothing changes.
     pub fn remember_hashes(&mut self, hashes: &[KnownHash]) -> Result<(), StoreError> {
-        let transaction = self.connection.transaction()?;
-        hashes::remember(&transaction, hashes)?;
-        transaction.commit()?;
-        Ok(())
+        self.in_transaction(|transaction| hashes::remember(transaction, hashes))
     }
 
     /// Forgets what is remembered of `directory` and of every file under
@@ -360,8 +369,17 @@ impl Store {
     ///
     /// [`StoreError::Database`] when SQLite fails, and nothing changes.
     pub fn forget_hashes_under(&mut self, directory: &Path) -> Result<(), StoreError> {
+        self.in_transaction(|transaction| hashes::forget_under(transaction, directory))
+    }
+
+    /// Runs `work` in a transaction that commits when it succeeds and
+    /// changes nothing when it fails.
+    fn in_transaction(
+        &mut self,
+        work: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
+    ) -> Result<(), StoreError> {
         let transaction = self.connection.transaction()?;
-        hashes::forget_under(&transaction, directory)?;
+        work(&transaction)?;
         transaction.commit()?;
         Ok(())
     }

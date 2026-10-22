@@ -26,6 +26,7 @@ mod parts;
 mod paste;
 mod previews;
 pub(crate) mod project_view;
+mod publishing;
 mod question;
 pub(crate) mod quick_panel;
 pub(crate) mod settings;

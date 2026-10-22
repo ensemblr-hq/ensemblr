@@ -7,8 +7,8 @@ use concierge_core::{OutputChange, ProjectId, TaskId};
 
 use super::{
     Batch, IN_USE, Listing, OUTSIDE, ProjectFilter, Shown, Sort, TrashButton, fraction,
-    hidden_line, item_facts, kind_label, listed, project_choices, project_label, shares,
-    task_facts, title, trash_button, trashed_message,
+    hidden_line, item_facts, kind_label, listed, offers_removal, project_choices, project_label,
+    remove_from_server_question, shares, task_facts, title, trash_button, trashed_message,
 };
 
 const HOUR: u64 = 60 * 60 * 1000;
@@ -342,4 +342,32 @@ fn the_hidden_line_shows_only_where_the_list_would_show_those_deleted_tasks() {
         ..every
     };
     assert_eq!(hidden_line(&report(41), &in_project), None);
+}
+
+#[test]
+fn removing_from_the_server_asks_with_the_title_and_the_server() {
+    let (title, text) =
+        remove_from_server_question(&task(2, 0, 2, Some(30), None), "https://s.example");
+    assert_eq!(title, "Remove \"Task 2\" from the server?");
+    assert!(text.starts_with(
+        "Its history, files and Published copies are deleted from https://s.example for good,"
+    ));
+    assert!(text.ends_with("This can't be undone."));
+
+    let mut untitled = task(2, 0, 2, Some(30), None);
+    untitled.title = Some("  ".to_owned());
+    assert_eq!(
+        remove_from_server_question(&untitled, "x").0,
+        "Remove \"Untitled Task\" from the server?"
+    );
+}
+
+#[test]
+fn only_a_deleted_task_with_a_server_offers_removal() {
+    let server = "https://s.example".to_owned();
+    let deleted = task(2, 0, 2, Some(30), None);
+    let live = task(1, 0, 1, None, None);
+    assert!(offers_removal(&deleted, Some(&server)));
+    assert!(!offers_removal(&deleted, None));
+    assert!(!offers_removal(&live, Some(&server)));
 }

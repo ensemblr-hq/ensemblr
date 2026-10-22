@@ -1,0 +1,213 @@
+//! The Task header's Publish button (ADR 0095): it opens a panel that
+//! publishes the Task as a new Published copy and lists the copies it has,
+//! each with its address, a button to copy and open it, and Unpublish. Off,
+//! with the reason, while this Machine isn't signed in to a Sync server.
+
+use concierge_client::PublishedCopy;
+use gpui::assets::IconName as Lucide;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Anchor, AnyElement, App, ClipboardItem, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
+};
+use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_component::popover::Popover;
+use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+
+use crate::model::publishing::{
+    NO_COPIES, NOTE, SIGN_IN_FIRST, TOOLTIP, UNPUBLISH_NOTE, UNPUBLISH_TITLE, badge, publish_label,
+    published_line,
+};
+use crate::state::task::TaskModel;
+use crate::ui::main_window::confirm::{Question, confirm};
+use crate::ui::parts::now_ms;
+
+/// How wide the panel is.
+const PANEL_WIDTH: f32 = 360.;
+
+/// The button and its panel. `open` is whether the panel shows;
+/// `on_open_change` hears the user open or close it.
+pub(crate) fn publish_button(
+    model: &Entity<TaskModel>,
+    open: bool,
+    on_open_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let glyph = Button::new("task-publish-button")
+        .small()
+        .ghost()
+        .icon(Lucide::Globe);
+    let task = model.read(cx);
+    if task.publishing_needs_sign_in() {
+        return div()
+            .debug_selector(|| "publish-off".to_owned())
+            .child(glyph.disabled(true).tooltip(SIGN_IN_FIRST))
+            .into_any_element();
+    }
+    let count = badge(task.published_copies());
+    let model = model.clone();
+    let popover = Popover::new("task-publish")
+        .anchor(Anchor::TopRight)
+        .open(open)
+        .on_open_change(on_open_change)
+        .trigger(glyph.when_some(count, Button::label).tooltip(TOOLTIP))
+        .content(move |_, _, cx| panel(&model, cx));
+    div()
+        .debug_selector(|| "publish-button".to_owned())
+        .child(popover)
+        .into_any_element()
+}
+
+/// The panel: the note, the Publish button, why a request failed, and the
+/// copies.
+fn panel(model: &Entity<TaskModel>, cx: &App) -> gpui::Div {
+    let theme = cx.theme();
+    let task = model.read(cx);
+    let (copies, busy) = (task.published_copies(), task.is_publishing());
+    let publish_model = model.clone();
+    v_flex()
+        .debug_selector(|| "publish-panel".to_owned())
+        .w(px(PANEL_WIDTH))
+        .gap_2p5()
+        .child(
+            div()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.foreground)
+                .child("Published copies"),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(NOTE),
+        )
+        .child(
+            h_flex().child(
+                Button::new("publish-now")
+                    .small()
+                    .primary()
+                    .label(publish_label(copies))
+                    .loading(busy)
+                    .disabled(busy)
+                    .on_click(move |_, _, cx| {
+                        publish_model.update(cx, TaskModel::publish);
+                    }),
+            ),
+        )
+        .children(task.publishing_error().map(|error| {
+            div()
+                .debug_selector(|| "publish-error".to_owned())
+                .text_xs()
+                .text_color(theme.danger)
+                .child(SharedString::from(error.to_owned()))
+        }))
+        .child(copy_list(model, copies, busy, cx))
+}
+
+fn copy_list(
+    model: &Entity<TaskModel>,
+    copies: &[PublishedCopy],
+    busy: bool,
+    cx: &App,
+) -> AnyElement {
+    if copies.is_empty() {
+        return div()
+            .text_xs()
+            .text_color(cx.theme().muted_foreground)
+            .child(NO_COPIES)
+            .into_any_element();
+    }
+    let now = now_ms();
+    v_flex()
+        .gap_2()
+        .children(
+            copies
+                .iter()
+                .enumerate()
+                .map(|(index, copy)| copy_row(model, index, copy, now, busy, cx)),
+        )
+        .into_any_element()
+}
+
+/// One copy: when it was published, its address, and its buttons.
+fn copy_row(
+    model: &Entity<TaskModel>,
+    index: usize,
+    copy: &PublishedCopy,
+    now: u64,
+    busy: bool,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let (copy_url, open_url) = (copy.url.clone(), copy.url.clone());
+    let (model, id) = (model.clone(), copy.id.clone());
+    v_flex()
+        .debug_selector(move || format!("published-copy-{index}"))
+        .gap_1()
+        .p_2()
+        .rounded(theme.radius)
+        .border_1()
+        .border_color(theme.border)
+        .child(
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(published_line(copy, now)),
+        )
+        .child(
+            div()
+                .text_sm()
+                .font_family(theme.mono_font_family.clone())
+                .truncate()
+                .child(SharedString::from(copy.url.clone())),
+        )
+        .child(
+            h_flex()
+                .gap_1()
+                .child(
+                    Button::new(("published-copy-address", index))
+                        .xsmall()
+                        .ghost()
+                        .icon(Lucide::Copy)
+                        .label("Copy address")
+                        .on_click(move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(copy_url.clone()));
+                        }),
+                )
+                .child(
+                    Button::new(("published-copy-open", index))
+                        .xsmall()
+                        .ghost()
+                        .icon(Lucide::ExternalLink)
+                        .label("Open")
+                        .on_click(move |_, _, cx| cx.open_url(&open_url)),
+                )
+                .child(div().flex_1())
+                .child(
+                    Button::new(("published-copy-unpublish", index))
+                        .xsmall()
+                        .ghost()
+                        .label("Unpublish")
+                        .disabled(busy)
+                        .on_click(move |_, window, cx| {
+                            let (model, id) = (model.clone(), id.clone());
+                            confirm(
+                                Question {
+                                    title: UNPUBLISH_TITLE.into(),
+                                    description: UNPUBLISH_NOTE.into(),
+                                    ok: "Unpublish",
+                                    variant: ButtonVariant::Danger,
+                                },
+                                move |cx| {
+                                    let id = id.clone();
+                                    model.update(cx, |model, cx| model.unpublish(id, cx));
+                                },
+                                window,
+                                cx,
+                            );
+                        }),
+                ),
+        )
+        .into_any_element()
+}

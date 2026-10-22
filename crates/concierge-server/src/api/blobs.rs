@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use axum::Json;
-use axum::body::{Body, Bytes};
+use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
@@ -15,7 +15,7 @@ use concierge_sync::wire::{BlobList, ErrorKind};
 use futures_util::StreamExt as _;
 use serde::Deserialize;
 use tokio::fs::File;
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::io::AsyncWriteExt as _;
 use tokio::time::timeout;
 
 use super::extract::{Authenticated, JsonBody};
@@ -26,9 +26,6 @@ use crate::store::Recorded;
 
 /// The most hashes one question about what is missing may hold.
 pub(super) const MAX_MISSING: usize = 10_000;
-
-/// How many bytes one read of a blob's file takes.
-const CHUNK: usize = 64 * 1024;
 
 fn invalid_hash() -> ApiError {
     ApiError::invalid("that isn't a blob hash: it is 64 lowercase hex characters")
@@ -235,20 +232,7 @@ pub(super) async fn get_blob(
         Err(error) => return Err(disk(&error)),
     };
     let length = file.metadata().await.map_err(|error| disk(&error))?.len();
-    let chunks = futures_util::stream::unfold(Some(file), |file| async move {
-        let mut file = file?;
-        let mut chunk = vec![0; CHUNK];
-        match file.read(&mut chunk).await {
-            Ok(0) => None,
-            Ok(read) => {
-                chunk.truncate(read);
-                Some((Ok(Bytes::from(chunk)), Some(file)))
-            }
-            // The answer is cut short; the client sees a broken download.
-            Err(error) => Some((Err(error), None)),
-        }
-    });
-    let mut response = Response::new(Body::from_stream(chunks));
+    let mut response = Response::new(crate::blobs::body_of(file));
     let headers = response.headers_mut();
     headers.insert(
         header::CONTENT_TYPE,

@@ -90,14 +90,13 @@ from = "Concierge <concierge@example.com>"
 
 [published]
 # Who can open a Published copy: "anyone" with its address, "accounts" for
-# only people with an Account on this server, or "nobody", which turns
-# publishing off. Published copies arrive in a later release; until then
-# this is checked but nothing reads it.
-open_to = "accounts"
+# only people with an Account on this server, who are asked for the code
+# the server mails them, or "nobody", which turns publishing off.
+open_to = "anyone"
 
 [limits]
 # The largest file the server keeps, and the most it keeps for one
-# Account. Write a number and a unit: B, KB, MB, GB, or KiB, MiB, GiB. A
+# Account, whose Published copies count against it too. Write a number and a unit: B, KB, MB, GB, or KiB, MiB, GiB. A
 # file over the limit stays on its Machine, and an Account that would go
 # over its total can't upload more blobs. The blobs are files in a `blobs`
 # directory beside the database.

@@ -8,7 +8,7 @@ use crate::automation::RunNow;
 use crate::registry::Registry;
 use crate::remembered;
 use crate::restart::PendingRestart;
-use crate::{account, connectors, diagnostics, files, network, peer, storage};
+use crate::{account, connectors, diagnostics, files, network, peer, published, storage, sync};
 use concierge_protocol::{Failure, Request, Response};
 use std::sync::Arc;
 
@@ -61,6 +61,10 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
         storage @ (Request::Storage | Request::TaskStorage { .. } | Request::TrashFiles { .. }) => {
             return answer_storage(&registry, storage).await;
         }
+        published @ (Request::Publish { .. }
+        | Request::PublishedCopies { .. }
+        | Request::Unpublish { .. }
+        | Request::RemoveFromServer { .. }) => return answer_published(&registry, published).await,
         connectors @ (Request::Connectors { .. } | Request::SetConnectors { .. }) => {
             return answer_connectors(&registry, connectors).await;
         }
@@ -112,6 +116,28 @@ async fn answer_contents(registry: &Registry, request: Request) -> Result<Respon
         Request::Search { query, limit } => Response::SearchResults {
             hits: registry.search(query, limit).await?,
         },
+        // `answer` sends only these requests here.
+        other => return answer_automation(registry, other).await,
+    })
+}
+
+/// Answers a request about a Task's Published copies, and about removing a
+/// deleted Task from the Sync server (ADR 0095).
+async fn answer_published(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    Ok(match request {
+        Request::Publish { task } => Response::PublishedCopies {
+            copies: published::publish(registry, task).await?,
+        },
+        Request::PublishedCopies { task } => Response::PublishedCopies {
+            copies: published::copies(registry, task).await?,
+        },
+        Request::Unpublish { task, id } => Response::PublishedCopies {
+            copies: published::unpublish(registry, task, &id).await?,
+        },
+        Request::RemoveFromServer { task } => {
+            sync::remove_from_server(registry, task).await?;
+            Response::Done
+        }
         // `answer` sends only these requests here.
         other => return answer_automation(registry, other).await,
     })

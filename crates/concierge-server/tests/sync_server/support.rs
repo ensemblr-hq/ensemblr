@@ -67,6 +67,29 @@ impl Answer {
     }
 }
 
+/// What a page of the server answered, with its headers and raw body.
+#[derive(Debug)]
+pub(crate) struct Web {
+    pub(crate) status: u16,
+    headers: Vec<(String, String)>,
+    pub(crate) body: Vec<u8>,
+}
+
+impl Web {
+    /// The value of the header `name`, if the answer has one.
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(held, _)| held.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// The body as text.
+    pub(crate) fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+}
+
 /// Fails unless `items` is empty, and shows what is there when it isn't.
 pub(crate) fn assert_none<T: std::fmt::Debug>(items: &[T]) {
     assert!(items.is_empty(), "expected nothing, found {items:?}");
@@ -189,6 +212,25 @@ impl TestServer {
                 .call()
                 .unwrap(),
         )
+    }
+
+    /// GETs a page, sending `cookie` if there is one. Redirects aren't
+    /// followed.
+    pub(crate) fn web_get(&self, path: &str, cookie: Option<&str>) -> Web {
+        let mut request = web_agent().get(self.url(path));
+        if let Some(cookie) = cookie {
+            request = request.header("Cookie", cookie);
+        }
+        web(request.call().unwrap())
+    }
+
+    /// POSTs an HTML form to a page. Redirects aren't followed.
+    pub(crate) fn web_post(&self, path: &str, form: &str) -> Web {
+        web(web_agent()
+            .post(self.url(path))
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .send(form)
+            .unwrap())
     }
 
     /// Asks for a code for `email`.
@@ -404,6 +446,35 @@ impl Drop for TestServer {
         if let Some(server) = self.server.take() {
             let _ = self.runtime.block_on(server.shutdown());
         }
+    }
+}
+
+/// An agent that shows redirects as they come.
+fn web_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .max_redirects_will_error(false)
+        .proxy(None)
+        .build()
+        .into()
+}
+
+fn web(mut response: ureq::http::Response<ureq::Body>) -> Web {
+    let headers = response
+        .headers()
+        .iter()
+        .map(|(name, value)| {
+            (
+                name.as_str().to_owned(),
+                String::from_utf8_lossy(value.as_bytes()).into_owned(),
+            )
+        })
+        .collect();
+    Web {
+        status: response.status().as_u16(),
+        headers,
+        body: response.body_mut().read_to_vec().unwrap(),
     }
 }
 

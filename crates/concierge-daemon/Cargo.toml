@@ -71,6 +71,8 @@ libc.workspace = true
 concierge-client.workspace = true
 # A Sync server on loopback for the Account tests.
 concierge-server.workspace = true
+# Reads a copy of a daemon's history database to see what it holds.
+rusqlite.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -23,3 +23,5 @@ The log never deletes (ADR 0011), and since ADR 0065 a copy of it lives on a Syn
 - ADR 0011's immutability gets one exception: an event's payload can turn into a tombstone, and nothing else about an event ever changes.
 - A backup of the server or of a Machine taken before the removal still holds the Task.
 - Until phase 20 builds this, deleting a Task leaves its content on the server, and only the operator can remove an Account, with everything in it.
+
+Update (ADR 0095): the removal reaches the other Machines in the answer to their next pull, and the server's push only asks them to pull. Only the Account that started a Task removes it, every Account's events in a shared Task included. A Machine moves the Task's Scratch and Claude Code files to the trash as deleting does (ADR 0051), rather than unlinking them.

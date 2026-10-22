@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
-use concierge_core::MachineId;
+use concierge_core::{MachineId, TaskId};
 use concierge_event::{Event, Recorded, Replicated};
 use concierge_store::{
     CatalogEntry, CatalogKey, Ingested, KnownHash, Reader, SharedEvent, Store, StoreError,
@@ -59,6 +59,11 @@ enum Message {
     /// Forget the hashes of a directory and everything under it.
     ForgetHashes {
         directory: PathBuf,
+        answer: oneshot::Sender<Result<(), StoreError>>,
+    },
+    /// Remove a Task for good: its events become tombstones.
+    RemoveTask {
+        task: TaskId,
         answer: oneshot::Sender<Result<(), StoreError>>,
     },
 }
@@ -257,6 +262,14 @@ impl StoreHandle {
         Ok(forgotten.await.map_err(|_| StoreFailure::Stopped)??)
     }
 
+    /// Removes `task` for good (ADR 0079, 0095): each of its events becomes
+    /// the Task's tombstone and its rows leave the projections, in order
+    /// with the appends before it.
+    pub(crate) async fn remove_task(&self, task: TaskId) -> Result<(), StoreFailure> {
+        self.ask(|answer| Message::RemoveTask { task, answer })
+            .await
+    }
+
     /// Runs `read` at once on the calling thread, on a reader no async read
     /// waits for. For what has to be known where nothing can wait, such as
     /// the actor of a Task publishing a change; keep it to a few small
@@ -331,6 +344,14 @@ fn write(mut store: Store, mut messages: mpsc::UnboundedReceiver<Message>, writt
             Message::ForgetHashes { directory, answer } => {
                 // The caller may have gone.
                 let _gone = answer.send(store.forget_hashes_under(&directory));
+            }
+            Message::RemoveTask { task, answer } => {
+                let removed = store.remove_task(task);
+                if let Err(error) = &removed {
+                    tracing::error!(%error, %task, "couldn't remove a Task from the history store");
+                }
+                // The caller may have gone; the Task is removed either way.
+                let _gone = answer.send(removed);
             }
             Message::Ingest { events, answer } => {
                 let ingested = store.ingest(events);

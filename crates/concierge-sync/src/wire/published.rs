@@ -1,5 +1,5 @@
 //! Published copies, and removing a Task from the server for good
-//! (ADR 0079, 0094).
+//! (ADR 0079, 0095).
 //!
 //! The daemon builds a copy from the Task's history and posts it as a
 //! [`PublishedCopy`], after uploading the files it names as blobs. The

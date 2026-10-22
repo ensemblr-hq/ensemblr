@@ -1,5 +1,5 @@
 //! Published copies, and removing a Task from the server for good
-//! (ADR 0079, 0094).
+//! (ADR 0079, 0095).
 
 use concierge_core::TaskId;
 

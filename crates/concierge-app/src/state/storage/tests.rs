@@ -317,3 +317,63 @@ fn a_measurement_overtaken_by_a_move_to_the_trash_keeps_the_newer_report(cx: &mu
         assert_eq!(model.report().unwrap().totals.sum(), 1_400);
     });
 }
+
+/// A daemon that measures a report signed in to a server, and takes
+/// `remove_from_server` for `answer`; after it the deleted Task is gone.
+fn removing_daemon(answer: Value) -> FakeDaemon {
+    FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("storage") => {
+            let mut report = report();
+            report["sync_server"] = json!("https://sync.example.com");
+            storage(&report)
+        }
+        Some("remove_from_server") => answer.clone(),
+        _ => refused("unsupported", "not in this test"),
+    })
+}
+
+#[gpui::test]
+fn removing_a_task_from_the_server_asks_for_it_and_measures_again(cx: &mut TestAppContext) {
+    let fake = removing_daemon(crate::state::fake_daemon::done());
+    let (_app, model, _runtime) = loaded(&fake, cx);
+    model.read_with(cx, |model, _| {
+        assert_eq!(
+            model.report().and_then(|r| r.sync_server.as_deref()),
+            Some("https://sync.example.com")
+        );
+    });
+    let before = fake.requests("storage").len();
+
+    let went = model.update(cx, |model, cx| {
+        model.remove_from_server(DELETED.parse().unwrap(), cx)
+    });
+    assert!(went);
+    trashed_all(&model, cx);
+    wait_until(cx, |_| fake.requests("storage").len() > before);
+
+    assert_eq!(
+        fake.requests("remove_from_server")[0]["task"],
+        json!(DELETED)
+    );
+    model.read_with(cx, |model, _| assert_eq!(model.refusal(), None));
+}
+
+#[gpui::test]
+fn a_refused_removal_says_why_and_keeps_the_report(cx: &mut TestAppContext) {
+    let fake = removing_daemon(refused("sync_server", "Another Account started this Task."));
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    model.update(cx, |model, cx| {
+        model.remove_from_server(DELETED.parse().unwrap(), cx);
+    });
+    trashed_all(&model, cx);
+
+    model.read_with(cx, |model, _| {
+        assert!(
+            model
+                .refusal()
+                .is_some_and(|text| text.contains("Another Account started this Task."))
+        );
+        assert!(model.report().is_some());
+    });
+}
