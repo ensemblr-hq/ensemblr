@@ -250,6 +250,7 @@ mod tests {
             pinned: None,
             project: None,
             folders: Vec::new(),
+            read_only: Vec::new(),
             access: AccessLevel::FullAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Ask,

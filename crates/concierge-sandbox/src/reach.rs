@@ -12,6 +12,12 @@
 //! later: Claude Code's settings, hooks and plugins, the Project
 //! directory's and Folders' configuration, shell startup files, autostart
 //! entries and the user's programs stay read-only.
+//!
+//! A read-only Folder is shown read-only at every level that reaches
+//! Folders, Full access included, where it is the only thing a sandbox
+//! keeps from the Task (ADR 0093). What the Task needs to write inside one
+//! stays writable: the harness's state, the Scratch, the Project
+//! directory, the Memory and the writable Folders in it.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -34,6 +40,7 @@ use crate::tree::{self, Entry, Rules};
 
 mod harnesses;
 mod hosts;
+mod read_only;
 
 use hosts::network;
 pub use hosts::{
@@ -69,7 +76,8 @@ impl Show {
     }
 }
 
-/// What a Task at an Access level below Full access reaches.
+/// What a Task at an Access level below Full access reaches, or at Full
+/// access with read-only Folders, what its sandbox keeps from it.
 #[derive(Debug, Clone)]
 pub struct Reach {
     level: AccessLevel,
@@ -90,6 +98,13 @@ pub struct Reach {
     /// Scratch that run code later, each bound read-only over the rest
     /// without changing how its parent is shown.
     protected: Vec<PathBuf>,
+    /// Read-only Folders that were writable, links resolved, in path order:
+    /// at Full access every one. Each is in [`Reach::shown`] as
+    /// [`Show::Read`], with the rules under it, but a sandbox that mounts
+    /// what it shows builds it apart from what's around it, so a writable
+    /// home directory or Folder around it stays whole (ADR 0018,
+    /// ADR 0093).
+    read_only: Vec<PathBuf>,
     network: NetworkPolicy,
     /// Hosts a Task's Connectors reach on one port each, past an
     /// allowlist's own hosts and ports.
@@ -99,14 +114,22 @@ pub struct Reach {
 }
 
 impl Reach {
-    /// What `level` reaches on this machine, or `None` for Full access,
-    /// which has no sandbox.
+    /// What `level` reaches on this machine. At Full access, which has no
+    /// sandbox, `None`, unless [`Places::read_only`] names a Folder that
+    /// exists: then a reach that keeps everything as Full access has it,
+    /// the user's whole file system readable and writable and the network
+    /// open with no proxy, but those Folders, which are read-only
+    /// (ADR 0093).
     ///
     /// It looks at the file system: what exists, what's a link, and the
     /// entries of `~/.claude`.
     #[must_use]
     pub fn new(level: AccessLevel, places: &Places, config: &Config) -> Option<Self> {
-        (level != AccessLevel::FullAccess).then(|| Self::build(level, places, config))
+        if level == AccessLevel::FullAccess {
+            Self::full(places)
+        } else {
+            Some(Self::build(level, places, config))
+        }
     }
 
     /// What a list of the files a Task at `level` reaches may show, such as
@@ -186,6 +209,9 @@ impl Reach {
         builder.knowledge(places);
         builder.workspace(level, places);
         builder.exceptions(config);
+        // After the home directory, the workspace and the exceptions, so
+        // it wins over each of them.
+        builder.read_only(level, places);
         builder.protect(level, places);
         Self {
             level,
@@ -195,6 +221,7 @@ impl Reach {
             editable: builder.editable,
             exceptions: builder.exceptions,
             protected: builder.protected,
+            read_only: builder.read_only,
             network: network(level, places.harness, config),
             connector_hosts: Vec::new(),
             ports: forwarded_ports(config),
@@ -232,9 +259,13 @@ impl Reach {
     ///
     /// A host is allowed on its own port only; its other ports stay with
     /// the allowlist. Port 0 and the proxy's own port can't be forwarded
-    /// and are left out.
+    /// and are left out. A Full access reach, whose network is the
+    /// machine's own, stays as it is.
     #[must_use]
     pub fn with_connectors(self, hosts: Vec<(HostPattern, u16)>, ports: Vec<u16>) -> Self {
+        if self.level == AccessLevel::FullAccess {
+            return self;
+        }
         let mut connector_hosts = self.connector_hosts;
         if matches!(self.network, NetworkPolicy::Allowlist(_)) {
             for host in hosts {
@@ -322,6 +353,10 @@ impl Reach {
     pub(crate) fn protected(&self) -> &[PathBuf] {
         &self.protected
     }
+
+    pub(crate) fn read_only(&self) -> &[PathBuf] {
+        &self.read_only
+    }
 }
 
 /// The ports MCP servers' exceptions in `config` forward, each once, in
@@ -395,6 +430,9 @@ struct Builder {
     editable: Rules<bool>,
     exceptions: Vec<PathBuf>,
     protected: Vec<PathBuf>,
+    /// Read-only Folders that were writable before [`Builder::read_only`],
+    /// in path order.
+    read_only: Vec<PathBuf>,
 }
 
 impl Builder {
@@ -405,6 +443,7 @@ impl Builder {
             editable: Rules::new(false),
             exceptions: Vec::new(),
             protected: Vec::new(),
+            read_only: Vec::new(),
         }
     }
 

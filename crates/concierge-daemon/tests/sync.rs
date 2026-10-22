@@ -294,6 +294,7 @@ fn spec(name: &str) -> AutomationSpec {
         prompt: "Summarize the receipts".to_owned(),
         project: None,
         folders: Vec::new(),
+        read_only: Vec::new(),
         access: AccessLevel::FullAccess,
         grants: Vec::new(),
         approval_mode: ApprovalMode::Auto,

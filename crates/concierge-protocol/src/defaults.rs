@@ -234,6 +234,7 @@ mod tests {
                 approval_mode: None,
                 project: None,
                 folders: Vec::new(),
+                read_only: Vec::new(),
                 grants: None,
                 harness: None,
             }

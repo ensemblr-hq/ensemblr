@@ -6,12 +6,13 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use concierge_client::ClientError;
-use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
+use concierge_client::{ClientError, FolderTarget};
+use concierge_core::{AccessLevel, ApprovalMode, FolderMode, Grant, Harness, ThinkingLevel};
 use gpui::Context;
 
 use super::TaskModel;
 use crate::model::approval::{NeverAskQuestion, ask_before};
+use crate::model::folder_mode::switch_failure;
 use crate::model::grants::widens_approval;
 use crate::state::app::NOT_CONNECTED;
 use crate::state::folder_chooser::choose_folder;
@@ -200,9 +201,10 @@ impl TaskModel {
         );
     }
 
-    /// Asks for a Folder, then attaches it to the Task. Not while a Computer
-    /// use session runs: a Folder widens what the Task reaches.
-    pub(crate) fn attach_folder(&mut self, cx: &mut Context<'_, Self>) {
+    /// Asks for a Folder, then attaches it to the Task as `mode` says. Not
+    /// while a Computer use session runs: a Folder widens what the Task
+    /// reaches.
+    pub(crate) fn attach_folder(&mut self, mode: FolderMode, cx: &mut Context<'_, Self>) {
         if self.refuse_held_back(self.held_back(cx), cx) {
             return;
         }
@@ -211,11 +213,12 @@ impl TaskModel {
             cx.notify();
             return;
         }
-        self.choose_and_attach(cx);
+        self.choose_and_attach(mode, cx);
     }
 
-    /// Opens the Folder chooser and sends the Folder it returns.
-    pub(super) fn choose_and_attach(&mut self, cx: &mut Context<'_, Self>) {
+    /// Opens the Folder chooser and sends the Folder it returns, to be
+    /// attached as `mode` says.
+    pub(super) fn choose_and_attach(&mut self, mode: FolderMode, cx: &mut Context<'_, Self>) {
         self.error = None;
         let chosen = choose_folder(cx);
         cx.spawn(async move |this, cx| {
@@ -226,11 +229,13 @@ impl TaskModel {
                 Ok(Some(folder)) => {
                     let task = this.id;
                     this.request_failing_with(
-                        cx,
-                        "Couldn't attach the Folder",
-                        move |client| async move { client.attach_folder(task, folder).await },
-                        |_, _, _| {},
-                    );
+                            cx,
+                            "Couldn't attach the Folder",
+                            move |client| async move {
+                                client.attach_folder_as(task, folder, mode).await
+                            },
+                            |_, _, _| {},
+                        );
                 }
                 Ok(None) => {}
                 Err(error) => {
@@ -258,6 +263,30 @@ impl TaskModel {
             move |this, _, _| {
                 this.detaching.remove(&detached);
             },
+        );
+    }
+
+    /// Makes `folder`, one of the Task's own or its Project's, read only or
+    /// read and write for the Task. The Task view follows the daemon, which
+    /// reports the Task again with it; Read only takes effect at once, Read
+    /// and write when the turn at work ends (ADR 0083). Not to Read and
+    /// write while a Computer use session runs: that widens what the Task
+    /// can do.
+    pub(crate) fn set_folder_mode(
+        &mut self,
+        folder: PathBuf,
+        mode: FolderMode,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.refuse_held_back(!mode.is_read_only() && self.held_back(cx), cx) {
+            return;
+        }
+        let target = FolderTarget::Task { id: self.id };
+        self.request_failing_with(
+            cx,
+            switch_failure(mode),
+            move |client| async move { client.set_folder_mode(target, folder, mode).await },
+            |_, _, _| {},
         );
     }
 }

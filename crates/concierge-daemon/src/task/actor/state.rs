@@ -375,6 +375,7 @@ impl Actor {
             place: self.place,
             project: self.task.project(),
             folders: record::folder_paths(self.task.own_folders()),
+            read_only: record::folder_paths(self.task.read_only_marks()),
             places: files::task_places_now(&self.shared, &self.task),
             access: self.task.access().level(),
             grants: record::grant_list(self.task.access().grants()),

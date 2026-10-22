@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use concierge_client::{FolderPlace, FolderTarget, ProjectInfo, TaskInfo};
-use concierge_core::TaskId;
+use concierge_core::{FolderMode, TaskId};
 use gpui::assets::IconName as Lucide;
 use gpui::{
     AnyElement, App, Div, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -18,10 +18,12 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use crate::model::file_menu::{TaskPlace, task_places};
+use crate::model::folder_mode::FolderModes;
 use crate::model::folders::{Mapping, can_forget, mapping, missing_note, place_of, reachable};
 use crate::model::grants::HELD_BACK;
 use crate::state::app::AppState;
 use crate::state::task::TaskModel;
+use crate::ui::folder_mode::{READ_ONLY_GLYPH, attach_menu_button, mode_button, mode_menu};
 use crate::ui::parts::{brand, file_name};
 
 /// A chip's height.
@@ -31,11 +33,12 @@ const CHIP_HEIGHT: f32 = 24.;
 /// and the one that attaches a Folder.
 const RULE_HEIGHT: f32 = 16.;
 
-/// The button in the Task header that attaches a Folder.
+/// The button in the Task header that attaches a Folder, read and write or
+/// read only as its menu picks.
 pub(crate) fn attach_button(model: &Entity<TaskModel>, cx: &App) -> impl IntoElement {
     let held_back = model.read(cx).held_back(cx);
     let model = model.clone();
-    Button::new("attach-folder")
+    let button = Button::new("attach-folder")
         .small()
         .ghost()
         .icon(Lucide::FolderPlus)
@@ -43,9 +46,10 @@ pub(crate) fn attach_button(model: &Entity<TaskModel>, cx: &App) -> impl IntoEle
             HELD_BACK
         } else {
             "Attach a Folder"
-        })
-        .disabled(held_back)
-        .on_click(move |_, _, cx| model.update(cx, TaskModel::attach_folder))
+        });
+    attach_menu_button(button, held_back, move |mode, _, cx| {
+        model.update(cx, |model, cx| model.attach_folder(mode, cx));
+    })
 }
 
 /// What the button that opens the Task's Scratch says. The Scratch isn't a
@@ -153,15 +157,22 @@ enum Owner {
 }
 
 impl Owner {
-    const fn ids(self) -> [&'static str; 4] {
+    const fn ids(self) -> [&'static str; 5] {
         match self {
             Self::Project => [
                 "project-folder",
                 "map-project-folder",
                 "forget-project-folder",
                 "detach-project-folder",
+                "project-folder-mode",
             ],
-            Self::Task => ["folder", "map-folder", "forget-folder", "detach-folder"],
+            Self::Task => [
+                "folder",
+                "map-folder",
+                "forget-folder",
+                "detach-folder",
+                "folder-mode",
+            ],
         }
     }
 }
@@ -182,6 +193,7 @@ pub(crate) fn folder_strip(
         return None;
     }
     let from_project = project.map(|project| format!("From the Project {}", project.name));
+    let marks = info.read_only.as_slice();
     let project_chips = project.into_iter().flat_map(|project| {
         let note = from_project.clone().unwrap_or_default();
         let target = FolderTarget::Project { id: project.id };
@@ -197,6 +209,7 @@ pub(crate) fn folder_strip(
                 place: place_of(&project.places, folder),
                 target,
                 detach: None,
+                modes: FolderModes::in_task(folder, marks, Some(project)),
             })
     });
     let own_chips = own.iter().enumerate().map(|(index, folder)| Chip {
@@ -207,6 +220,7 @@ pub(crate) fn folder_strip(
         place: place_of(&info.places, folder),
         target: FolderTarget::Task { id: info.id },
         detach: Some(model),
+        modes: FolderModes::in_task(folder, marks, project),
     });
     let chips: Vec<AnyElement> = project_chips
         .chain(own_chips)
@@ -239,13 +253,19 @@ struct Chip<'a> {
     target: FolderTarget,
     /// The Task's model, for a Folder the Task can detach.
     detach: Option<&'a Entity<TaskModel>>,
+    /// The Task's own setting for it, and its Project's.
+    modes: FolderModes,
 }
 
 impl Chip<'_> {
     /// The tooltip: the path `shown`, how the Folder was attached when that
-    /// differs, the Machine it was attached on, and the `note`.
+    /// differs, that Claude only reads it, the Machine it was attached on,
+    /// and the `note`.
     fn tooltip(&self, shown: &Path) -> String {
         let mut tooltip = shown.display().to_string();
+        if self.modes.mode().is_read_only() {
+            tooltip = format!("{tooltip}\n{}", FolderMode::ReadOnly);
+        }
         if shown != self.folder {
             tooltip = format!("{tooltip}\nAttached as {}", self.folder.display());
         }
@@ -264,7 +284,7 @@ impl Chip<'_> {
     /// the mapping. A Task's own Folder has the button that detaches it,
     /// disabled while the daemon is still at it.
     fn render(&self, model: &Entity<TaskModel>, cx: &App) -> AnyElement {
-        let [pill, map, forget, detach_id] = self.owner.ids();
+        let [pill, map, forget, detach_id, mode_id] = self.owner.ids();
         let id = (pill, self.index);
         let folder = self.folder;
         let mapping = self.place.map(mapping);
@@ -289,7 +309,7 @@ impl Chip<'_> {
             .h(px(CHIP_HEIGHT))
             .max_w_full()
             .gap_1p5()
-            .pl_2()
+            .pl(px(2.))
             .pr(px(if removable || missing.is_some() || forgettable {
                 2.
             } else {
@@ -306,17 +326,7 @@ impl Chip<'_> {
             .text_xs()
             .text_color(cx.theme().secondary_foreground)
             .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-            .child(
-                Icon::new(if missing.is_some() {
-                    IconName::FolderClosed
-                } else if removable {
-                    IconName::Folder
-                } else {
-                    IconName::FolderClosed
-                })
-                .xsmall()
-                .text_color(cx.theme().muted_foreground),
-            )
+            .child(self.mode_button(mode_id, removable && missing.is_none(), model, cx))
             .child(div().min_w_0().truncate().child(file_name(shown)))
             .children(missing.map(|note| warning_note(note, cx)))
             .children(
@@ -361,6 +371,42 @@ impl Chip<'_> {
                     })
             }))
             .into_any_element()
+    }
+}
+
+impl Chip<'_> {
+    /// The button at the chip's start: the Folder, or the lock when the Task
+    /// only reads it, opening the menu that switches between the two. An
+    /// `open` folder is the Task's own and on this Machine.
+    fn mode_button(
+        &self,
+        id: &'static str,
+        open: bool,
+        model: &Entity<TaskModel>,
+        cx: &App,
+    ) -> impl IntoElement {
+        let setting = self.modes;
+        let glyph = if setting.mode().is_read_only() {
+            Icon::new(READ_ONLY_GLYPH)
+        } else if open {
+            Icon::new(IconName::Folder)
+        } else {
+            Icon::new(IconName::FolderClosed)
+        };
+        let (model, folder) = (model.clone(), self.folder.to_path_buf());
+        mode_button(
+            (id, self.index),
+            glyph.text_color(cx.theme().muted_foreground),
+            false,
+            move |menu, _, cx| {
+                let held_back = model.read(cx).held_back(cx);
+                let (model, folder) = (model.clone(), folder.clone());
+                mode_menu(menu, setting.choices(held_back), move |mode, _, cx| {
+                    let folder = folder.clone();
+                    model.update(cx, |model, cx| model.set_folder_mode(folder, mode, cx));
+                })
+            },
+        )
     }
 }
 

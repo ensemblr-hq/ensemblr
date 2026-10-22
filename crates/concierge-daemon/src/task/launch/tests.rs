@@ -3,14 +3,15 @@
 use std::path::{Path, PathBuf};
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, Folder, Grant, Harness, MachineId, Name, Project, ProjectId,
-    SessionId, Task, TaskId,
+    Access, AccessLevel, ApprovalMode, Folder, FolderMode, Grant, Harness, MachineId, Name,
+    Project, ProjectId, SessionId, Task, TaskId,
 };
+use concierge_sandbox::Unavailable;
 use uuid::Uuid;
 
 use super::{
     FolderMap, Places, Plan, Surroundings, fitted, is_plain_chat, layered_settings,
-    plain_chat_settings, settings, with_connectors,
+    plain_chat_settings, read_only_here, runs_sandboxed, settings, with_connectors,
 };
 use crate::sync::files::Placed;
 
@@ -146,8 +147,7 @@ fn a_plain_chats_settings_are_the_ones_its_launch_builds() {
     let client = Some(Path::new("concierge"));
     let surroundings = Surroundings {
         terminal_client: client,
-        run: None,
-        memory: None,
+        ..Surroundings::default()
     };
 
     let planned = plain_chat_settings(
@@ -568,4 +568,146 @@ fn every_task_gets_concierge_skills_once_they_are_written() {
     )
     .unwrap();
     assert_eq!(built.skills, None);
+}
+
+fn folder(path: &str) -> Folder {
+    Folder::new(path).unwrap()
+}
+
+#[test]
+fn a_read_only_folder_is_named_read_only_at_the_path_this_machine_has_it() {
+    let other = MachineId::from_uuid(Uuid::from_u128(8));
+    let task = task_at(AccessLevel::FolderAccess)
+        .with_folder(folder("/Users/bob/Photos"))
+        .with_folder(folder("/Users/bob/Bank"))
+        .with_folder_mode(folder("/Users/bob/Photos"), FolderMode::ReadOnly);
+    let mapped = FolderMap::from_placed(vec![
+        Placed {
+            attached: folder("/Users/bob/Photos"),
+            attached_on: other,
+            here: Some(folder("/home/ada/Photos")),
+        },
+        Placed {
+            attached: folder("/Users/bob/Bank"),
+            attached_on: other,
+            here: Some(folder("/home/ada/Bank")),
+        },
+    ]);
+
+    assert_eq!(
+        read_only_here(&task, None, &mapped).unwrap(),
+        paths(&["/home/ada/Photos"])
+    );
+    let built = settings(&task, None, &places(), Surroundings::default(), &mapped).unwrap();
+    assert_eq!(
+        built.additional_directories,
+        paths(&["/home/ada/Photos", "/home/ada/Bank"])
+    );
+    let prompt = built.append_system_prompt.unwrap_or_default();
+    assert!(
+        prompt.contains("- Read-only Folders: \"/home/ada/Photos\"."),
+        "{prompt}"
+    );
+}
+
+#[test]
+fn a_task_can_make_a_project_folder_read_only_but_never_writable() {
+    let taxes = folder("/home/ada/Taxes");
+    let project = project();
+    let marked = task_at(AccessLevel::FullAccess)
+        .in_project(project.id())
+        .with_folder_mode(taxes.clone(), FolderMode::ReadOnly);
+    let kept = project
+        .clone()
+        .with_folder_mode(taxes.clone(), FolderMode::ReadOnly);
+    let widening = task_at(AccessLevel::FullAccess)
+        .in_project(kept.id())
+        .with_folder_mode(taxes, FolderMode::ReadAndWrite);
+    let plain = task_at(AccessLevel::FullAccess).in_project(project.id());
+
+    let read_only = |task: &Task, project: &Project| {
+        read_only_here(task, Some(project), &everywhere(task, Some(project))).unwrap()
+    };
+
+    assert_eq!(read_only(&marked, &project), paths(&["/home/ada/Taxes"]));
+    assert_eq!(read_only(&widening, &kept), paths(&["/home/ada/Taxes"]));
+    assert_eq!(read_only(&plain, &project), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn a_task_at_sandboxed_has_no_read_only_folder_since_it_reaches_none() {
+    let task = task_at(AccessLevel::Sandboxed)
+        .with_folder(folder("/home/ada/Photos"))
+        .with_folder_mode(folder("/home/ada/Photos"), FolderMode::ReadOnly);
+
+    assert_eq!(
+        read_only_here(&task, None, &everywhere(&task, None)).unwrap(),
+        Vec::<PathBuf>::new()
+    );
+}
+
+#[test]
+fn full_access_runs_in_a_sandbox_only_with_a_read_only_folder() {
+    let some = paths(&["/home/ada/Photos"]);
+
+    assert_eq!(
+        runs_sandboxed(AccessLevel::FullAccess, &[], None),
+        Ok(false)
+    );
+    assert_eq!(
+        runs_sandboxed(AccessLevel::FullAccess, &some, None),
+        Ok(true)
+    );
+    for level in [
+        AccessLevel::Sandboxed,
+        AccessLevel::FolderAccess,
+        AccessLevel::HomeAccess,
+    ] {
+        assert_eq!(runs_sandboxed(level, &[], None), Ok(true), "{level}");
+        assert_eq!(runs_sandboxed(level, &some, None), Ok(true), "{level}");
+    }
+}
+
+#[test]
+fn full_access_with_a_read_only_folder_refuses_to_start_without_a_sandbox() {
+    let unavailable = Unavailable {
+        reason: "bwrap isn't installed".to_owned(),
+        fix: "Install bubblewrap.".to_owned(),
+    };
+
+    let refused = runs_sandboxed(
+        AccessLevel::FullAccess,
+        &paths(&["/home/ada/Photos"]),
+        Some(&unavailable),
+    )
+    .unwrap_err();
+
+    assert!(
+        refused.contains("read only at Full access needs the sandbox"),
+        "{refused}"
+    );
+    assert!(
+        refused.contains("bwrap isn't installed. Install bubblewrap."),
+        "{refused}"
+    );
+    // Without one, Full access starts as it always has.
+    assert_eq!(
+        runs_sandboxed(AccessLevel::FullAccess, &[], Some(&unavailable)),
+        Ok(false)
+    );
+}
+
+#[test]
+fn a_plain_chat_with_a_mark_left_from_a_detached_folder_is_still_plain() {
+    let photos = folder("/home/ada/Photos");
+    let task = task_at(AccessLevel::FullAccess)
+        .with_folder(photos.clone())
+        .with_folder_mode(photos.clone(), FolderMode::ReadOnly)
+        .without_folder(&photos);
+
+    assert!(is_plain_chat(&task));
+    assert_eq!(
+        read_only_here(&task, None, &FolderMap::default()).unwrap(),
+        Vec::<PathBuf>::new()
+    );
 }

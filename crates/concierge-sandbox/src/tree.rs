@@ -81,6 +81,19 @@ impl<T: Copy + PartialEq> Rules<T> {
         mapped
     }
 
+    /// Drops every rule under `path`, leaving its own.
+    #[cfg_attr(
+        not(any(target_os = "linux", test)),
+        expect(
+            dead_code,
+            reason = "only bubblewrap walks a read-only Folder on its own"
+        )
+    )]
+    pub(crate) fn clear_under(&mut self, path: &Path) {
+        self.by_path
+            .retain(|rule, _| rule == path || !rule.starts_with(path));
+    }
+
     /// Whether `path` has a rule of its own.
     pub(crate) fn has(&self, path: &Path) -> bool {
         self.by_path.contains_key(path)
@@ -127,8 +140,14 @@ impl<T: Copy + PartialEq> Rules<T> {
     /// entries) and each path whose whole subtree is decided alike
     /// ([`Node::Uniform`]). Entries come in name order. A directory that
     /// can't be listed counts as empty.
-    pub(crate) fn walk(&self, mut visit: impl FnMut(Node<T>)) {
-        self.visit(Path::new("/"), &mut visit);
+    pub(crate) fn walk(&self, visit: impl FnMut(Node<T>)) {
+        self.walk_from(Path::new("/"), visit);
+    }
+
+    /// [`Rules::walk`] from `path` rather than from `/`: `path` and what's
+    /// under it.
+    pub(crate) fn walk_from(&self, path: &Path, mut visit: impl FnMut(Node<T>)) {
+        self.visit(path, &mut visit);
     }
 
     fn visit(&self, path: &Path, visit: &mut impl FnMut(Node<T>)) {
@@ -270,5 +289,30 @@ mod tests {
         rules.walk(|node| nodes.push(node));
 
         assert_eq!(uniform(&nodes, &root), [(PathBuf::from("a"), true)]);
+    }
+
+    #[test]
+    fn a_walk_from_a_directory_stays_in_it_and_cleared_rules_under_it_are_gone() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(directory.path()).unwrap();
+        fs::create_dir_all(root.join("a/b")).unwrap();
+        fs::create_dir_all(root.join("c")).unwrap();
+        let mut rules = Rules::new(false);
+        rules.set(root.join("a"), true);
+        rules.set(root.join("a/b"), false);
+        rules.set(root.join("c"), true);
+
+        let mut nodes = Vec::new();
+        rules.walk_from(&root.join("a"), |node| nodes.push(node));
+        let mut cleared = rules.clone();
+        cleared.clear_under(&root.join("a"));
+
+        assert_eq!(
+            uniform(&nodes, &root),
+            [(PathBuf::from("a/b"), false)],
+            "{nodes:?}"
+        );
+        assert!(cleared.get(&root.join("a/b")));
+        assert!(cleared.get(&root.join("c")));
     }
 }

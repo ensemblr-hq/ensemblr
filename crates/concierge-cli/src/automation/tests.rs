@@ -23,6 +23,7 @@ fn info(id: &str, name: &str) -> AutomationInfo {
             prompt: "Say hello".to_owned(),
             project: None,
             folders: Vec::new(),
+            read_only: Vec::new(),
             access: AccessLevel::FullAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,
@@ -429,4 +430,130 @@ fn an_automation_that_runs_elsewhere_names_its_machines_under_its_line() {
         table.contains("\n    Runs on desktop and studio\n"),
         "{table}"
     );
+}
+
+#[test]
+fn read_only_folders_on_an_edit_replace_the_marks_and_survive_an_edit_that_names_none() {
+    let marked = |current_marks: Vec<PathBuf>, fields: Fields, removals: &Removals| {
+        let mut current = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts").spec;
+        current.folders = vec!["/home/me/Receipts".into()];
+        current.read_only = current_marks;
+        edited_spec(current, fields, None, TriggerArguments::default(), removals)
+    };
+    let receipts = vec![PathBuf::from("/home/me/Receipts")];
+
+    let kept = marked(receipts.clone(), Fields::default(), &Removals::default());
+    let replaced = marked(
+        receipts.clone(),
+        Fields {
+            read_only: vec!["/home/me/Project".into()],
+            ..Fields::default()
+        },
+        &Removals::default(),
+    );
+    let new_folders = marked(
+        receipts.clone(),
+        Fields {
+            folders: vec!["/home/me/Taxes".into()],
+            ..Fields::default()
+        },
+        &Removals::default(),
+    );
+    let none = marked(
+        receipts.clone(),
+        Fields::default(),
+        &Removals {
+            no_folders: true,
+            ..Removals::default()
+        },
+    );
+
+    assert_eq!(kept.read_only, receipts);
+    assert_eq!(replaced.read_only, [PathBuf::from("/home/me/Project")]);
+    assert_eq!(new_folders.read_only, Vec::<PathBuf>::new());
+    assert_eq!(none.read_only, Vec::<PathBuf>::new());
+}
+
+#[test]
+fn read_only_is_parsed_as_a_list_of_absolute_folders() {
+    let Ok(Wrapper {
+        command: super::AutomationCommand::Create { fields, .. },
+    }) = parsed(&["create", "--read-only", "/a", "--read-only", "/b"])
+    else {
+        panic!("--read-only must parse on create");
+    };
+
+    assert_eq!(fields.read_only, [PathBuf::from("/a"), PathBuf::from("/b")]);
+}
+
+#[test]
+fn the_table_lists_an_automations_read_only_folders() {
+    let mut automation = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts");
+    automation.spec.read_only = vec!["/home/me/Receipts".into()];
+
+    let table = automation_table(&[automation], 0);
+
+    assert!(
+        table.contains("\n    Read only: /home/me/Receipts\n"),
+        "{table}"
+    );
+}
+
+#[test]
+fn adding_a_folder_on_an_edit_keeps_the_read_only_mark_of_a_folder_it_keeps() {
+    let mut current = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts").spec;
+    current.folders = vec!["/home/me/Receipts".into()];
+    current.read_only = vec!["/home/me/Receipts".into()];
+    let fields = Fields {
+        folders: vec!["/home/me/Receipts".into(), "/home/me/Taxes".into()],
+        ..Fields::default()
+    };
+
+    let edited = edited_spec(
+        current,
+        fields,
+        None,
+        TriggerArguments::default(),
+        &Removals::default(),
+    );
+
+    assert_eq!(edited.read_only, [PathBuf::from("/home/me/Receipts")]);
+}
+
+#[test]
+fn changing_the_project_on_an_edit_drops_the_old_projects_read_only_marks() {
+    let edited_with = |named: Option<ProjectId>, removals: &Removals| {
+        let mut current = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts").spec;
+        current.project = Some(project());
+        current.folders = vec!["/home/me/Receipts".into()];
+        current.read_only = vec!["/home/me/Receipts".into(), "/home/me/Project".into()];
+        edited_spec(
+            current,
+            Fields::default(),
+            named,
+            TriggerArguments::default(),
+            removals,
+        )
+    };
+    let other: ProjectId = "0190f0e2-6c1e-7b1a-9f00-000000000102".parse().unwrap();
+
+    let same = edited_with(Some(project()), &Removals::default());
+    let moved = edited_with(Some(other), &Removals::default());
+    let none = edited_with(
+        None,
+        &Removals {
+            no_project: true,
+            ..Removals::default()
+        },
+    );
+
+    assert_eq!(
+        same.read_only,
+        [
+            PathBuf::from("/home/me/Receipts"),
+            PathBuf::from("/home/me/Project")
+        ]
+    );
+    assert_eq!(moved.read_only, [PathBuf::from("/home/me/Receipts")]);
+    assert_eq!(none.read_only, [PathBuf::from("/home/me/Receipts")]);
 }

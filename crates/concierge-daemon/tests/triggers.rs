@@ -46,6 +46,7 @@ fn spec(name: &str, trigger: TriggerSpec) -> AutomationSpec {
         prompt: "Sort the new receipts".to_owned(),
         project: None,
         folders: Vec::new(),
+        read_only: Vec::new(),
         access: AccessLevel::FullAccess,
         grants: Vec::new(),
         approval_mode: ApprovalMode::Auto,

@@ -51,6 +51,7 @@ fn spec(name: &str, trigger: TriggerSpec) -> AutomationSpec {
         prompt: PROMPT.to_owned(),
         project: None,
         folders: Vec::new(),
+        read_only: Vec::new(),
         access: AccessLevel::FullAccess,
         grants: Vec::new(),
         approval_mode: ApprovalMode::Auto,

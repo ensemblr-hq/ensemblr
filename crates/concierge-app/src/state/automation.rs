@@ -7,7 +7,7 @@ mod prompt_file;
 pub(crate) use prompt_file::directory as prompts_directory;
 
 use concierge_client::{AccountMachine, AccountStatus, ConnectorScope, RunNow, run_now_asked};
-use concierge_core::{ApprovalMode, AutomationId, MachineId, ProjectId, TaskId};
+use concierge_core::{ApprovalMode, AutomationId, FolderMode, MachineId, ProjectId, TaskId};
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Task};
 
 use crate::model::approval::{NeverAskQuestion, ask_before};
@@ -421,9 +421,10 @@ impl AutomationModel {
         );
     }
 
-    /// Asks which Folder the Automation's Runs get on top of its Project's.
-    pub(crate) fn add_folder(&mut self, cx: &mut Context<'_, Self>) {
-        self.choose(AutomationDraft::add_folder, cx);
+    /// Asks which Folder the Automation's Runs get on top of its Project's,
+    /// read only or read and write as `mode` says.
+    pub(crate) fn add_folder(&mut self, mode: FolderMode, cx: &mut Context<'_, Self>) {
+        self.choose(move |draft, folder| draft.add_folder(folder, mode), cx);
     }
 
     /// Asks which Folder the Trigger watches.

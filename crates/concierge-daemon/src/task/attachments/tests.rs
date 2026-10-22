@@ -63,6 +63,7 @@ fn kept(places: &Places, data: &Path) -> Kept {
         scratch: places.scratch.clone(),
         project: None,
         folders: Vec::new(),
+        read_only: Vec::new(),
         private: vec![data.to_owned()],
         programs: Vec::new(),
         working_directory: places.scratch.clone(),

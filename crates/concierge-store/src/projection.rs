@@ -19,7 +19,7 @@ use concierge_event::codec::{
     StoredActivity, StoredAnsweredQuestion, StoredAuthor, StoredAutomation, StoredAutomationEvent,
     StoredConnectorChoices, StoredEvent, StoredOutputChange, StoredProject, StoredProjectEvent,
     StoredRun, StoredRunOutcome, StoredSkillEvent, StoredTask, StoredTaskEvent, attach, detach,
-    from_json, to_json,
+    from_json, mark, to_json,
 };
 use concierge_event::{Event, Hlc};
 
@@ -34,7 +34,7 @@ use crate::sharing;
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 17;
+const FOLD_VERSION: i64 = 18;
 
 /// What the log's `payload` says, if this version can read it: the event as
 /// the projections fold it, and as the domain has it. That is not so for
@@ -178,16 +178,30 @@ fn apply_project(
                 ..stored
             })
         }
-        StoredProjectEvent::FolderAttached { project, folder } => {
+        StoredProjectEvent::FolderAttached {
+            project,
+            folder,
+            mode,
+        } => {
             change_project(transaction, *project, |stored| StoredProject {
                 folders: attach(&stored.folders, folder.clone()),
+                read_only: mark(&stored.read_only, folder, *mode),
                 ..stored
             })?;
             places::attached(transaction, Owner::Project(*project), folder, machine)
         }
+        StoredProjectEvent::FolderModeChanged {
+            project,
+            folder,
+            mode,
+        } => change_project(transaction, *project, |stored| StoredProject {
+            read_only: mark(&stored.read_only, folder, *mode),
+            ..stored
+        }),
         StoredProjectEvent::FolderDetached { project, folder } => {
             change_project(transaction, *project, |stored| StoredProject {
                 folders: detach(&stored.folders, folder),
+                read_only: detach(&stored.read_only, folder),
                 ..stored
             })?;
             places::detached(transaction, Owner::Project(*project), folder)
@@ -243,6 +257,7 @@ fn apply_task(
             })
         }
         StoredTaskEvent::FolderAttached { .. }
+        | StoredTaskEvent::FolderModeChanged { .. }
         | StoredTaskEvent::FolderDetached { .. }
         | StoredTaskEvent::FolderMapped { .. } => {
             apply_task_folders(transaction, at, machine, event)
@@ -411,13 +426,22 @@ fn apply_task_folders(
     event: &StoredTaskEvent,
 ) -> Result<(), StoreError> {
     match event {
-        StoredTaskEvent::FolderAttached { task, folder } => {
+        StoredTaskEvent::FolderAttached { task, folder, mode } => {
             change_task(transaction, *task, at, |stored| StoredTask {
                 folders: attach(&stored.folders, folder.clone()),
+                read_only: mark(&stored.read_only, folder, *mode),
                 ..stored
             })?;
             places::attached(transaction, Owner::Task(*task), folder, machine)
         }
+        StoredTaskEvent::FolderModeChanged { task, folder, mode } => {
+            change_task(transaction, *task, at, |stored| StoredTask {
+                read_only: mark(&stored.read_only, folder, *mode),
+                ..stored
+            })
+        }
+        // A detach keeps the Task's mark, so attaching the Folder again
+        // never makes it writable behind the user's back (ADR 0093).
         StoredTaskEvent::FolderDetached { task, folder } => {
             change_task(transaction, *task, at, |stored| StoredTask {
                 folders: detach(&stored.folders, folder),

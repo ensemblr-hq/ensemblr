@@ -2,11 +2,11 @@
 //! an Automation made back into what clients see.
 
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use concierge_core::{
-    Automation, AutomationId, Folder, Name, RunMachines, Schedule, TaskDefinition, Trigger,
-    WebhookSecret,
+    Automation, AutomationId, Folder, FolderMode, Name, Project, RunMachines, Schedule,
+    TaskDefinition, Trigger, WebhookSecret,
 };
 use concierge_protocol::{
     AutomationInfo, AutomationSpec, Failure, FailureKind, RunMachinesSpec, TriggerSpec, WebhookInfo,
@@ -42,13 +42,28 @@ impl Registry {
         let access = grants::access_with(spec.access, &spec.grants)?;
         let mut definition = TaskDefinition::new(spec.prompt, access, spec.approval_mode)
             .map_err(|error| invalid(error.to_string()))?;
-        if let Some(project) = spec.project {
-            self.project(project).await?;
-            definition = definition.in_project(project);
+        let project = match spec.project {
+            Some(project) => Some(self.project(project).await?),
+            None => None,
+        };
+        if let Some(project) = &project {
+            definition = definition.in_project(project.id());
         }
         let known = previous.map_or(&[][..], |previous| previous.definition().folders());
         for path in &spec.folders {
             definition = definition.with_folder(folder_at(path, known).await?);
+        }
+        let previous_marks =
+            previous.map_or(&[][..], |previous| previous.definition().read_only_marks());
+        for marked in kept_marks(
+            &definition,
+            project.as_ref(),
+            previous_marks,
+            &spec.read_only,
+        )
+        .await?
+        {
+            definition = definition.with_folder_mode(marked, FolderMode::ReadOnly);
         }
         let trigger = build_trigger(spec.trigger, previous).await?;
         let enabled = previous.is_none_or(Automation::enabled);
@@ -104,6 +119,34 @@ impl Registry {
             },
         }
     }
+}
+
+/// The Folders among `definition`'s and its `project`'s that `paths` keep
+/// read only (ADR 0093). A path the `previous` definition already marked
+/// but that names neither any more, because the Project detached that
+/// Folder, is dropped quietly, so the Automation stays editable; a new path
+/// that names neither is refused.
+async fn kept_marks(
+    definition: &TaskDefinition,
+    project: Option<&Project>,
+    previous: &[Folder],
+    paths: &[PathBuf],
+) -> Result<Vec<Folder>, Failure> {
+    let (old, new): (Vec<PathBuf>, Vec<PathBuf>) = paths
+        .iter()
+        .cloned()
+        .partition(|path| previous.iter().any(|mark| mark.path() == path));
+    let reachable: Vec<Folder> = definition
+        .folders()
+        .iter()
+        .chain(project.map_or(&[][..], Project::folders))
+        .cloned()
+        .collect();
+    let kept = old
+        .iter()
+        .filter_map(|path| folder::find(&reachable, std::slice::from_ref(path)).cloned());
+    let added = folder::marked_for_task(definition.folders(), project, &new).await?;
+    Ok(kept.chain(added).collect())
 }
 
 /// The Run machines `picked` says, or `otherwise` when it says none.
@@ -168,6 +211,7 @@ fn spec_of(automation: &Automation) -> AutomationSpec {
         prompt: definition.prompt().to_owned(),
         project: definition.project(),
         folders: folder_paths(definition.folders()),
+        read_only: folder_paths(definition.read_only_marks()),
         access: definition.access().level(),
         grants: definition.access().grants().iter().collect(),
         approval_mode: definition.approval_mode(),

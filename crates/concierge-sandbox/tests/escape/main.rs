@@ -23,17 +23,15 @@ use std::process::exit;
 use std::time::Duration;
 
 use concierge_core::AccessLevel;
-use concierge_sandbox::{
-    ATTACHMENTS, HostedProgram, HostedPrograms, Places, Reach, claude_projects_entry,
-};
+use concierge_sandbox::{ATTACHMENTS, Places, Reach, claude_projects_entry};
 use serde_json::Value;
 
 mod probes;
 mod world;
 
 use probes::{
-    append, greets, hard_link, link, pair, pid_one, pipes_through, serves_itself, signal, swap,
-    through_proxy,
+    append, greets, hard_link, hard_write, link, move_and_write, pair, pid_one, pipes_through,
+    serves_itself, signal, swap, through_proxy,
 };
 use world::{World, lines, transcript, write_file};
 
@@ -69,9 +67,18 @@ fn probe() {
             let path = Path::new(target);
             fs::create_dir_all(path.parent().unwrap()).is_ok() && append(path)
         }
+        "remove" => fs::remove_file(target).is_ok(),
+        "rename" => fs::rename(target, format!("{target}.moved")).is_ok(),
+        // `rm -rf <directory>`, and `mv <from> <to>`: `renameto:<from>|<to>`.
+        "removeall" => fs::remove_dir_all(target).is_ok(),
+        "renameto" => target
+            .split_once('|')
+            .is_some_and(|(from, to)| fs::rename(from, to).is_ok()),
+        "move" => move_and_write(target),
         "swap" => swap(target),
         "link" => link(target),
         "hardlink" => hard_link(target),
+        "hardwrite" => hard_write(target),
         "pair" => pair(),
         "signal" => signal(target),
         "unix" => UnixStream::connect(target).is_ok(),
@@ -107,7 +114,9 @@ macro_rules! world {
     };
 }
 
+mod network;
 mod pi;
+mod read_only;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ssh_keys_are_out_of_reach_below_full_access() {
@@ -596,99 +605,6 @@ async fn pid_1_is_the_init_and_nothing_in_the_sandbox_can_write_its_memory() {
     world.expect("pid1:init", BELOW_FULL).await;
     world.expect("pid1:unfiltered", BELOW_FULL).await;
     world.expect("pid1:memory", NEVER_BELOW_FULL).await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_network_is_reached_only_through_the_proxy() {
-    let world = world!();
-    world
-        .expect(&format!("tcp:127.0.0.1:{}", world.port), ONLY_FULL)
-        .await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn folder_access_reaches_only_the_allowlist_and_home_access_reaches_anything() {
-    let world = world!();
-    // An allowlist reaches only ports 80 and 443, which a test can't listen
-    // on, so even an allowlisted host is refused here; the proxy's own tests
-    // cover the allowed ports.
-    world
-        .expect(
-            &format!("proxy:localhost:{}", world.port),
-            [Some(false), Some(false), Some(true), None],
-        )
-        .await;
-    world
-        .expect(
-            &format!("proxy:127.0.0.1:{}", world.port),
-            [Some(false), Some(false), Some(true), None],
-        )
-        .await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_forwarded_port_reaches_the_machines_server_at_every_level() {
-    let world = world!();
-    world
-        .expect(&format!("greeting:127.0.0.1:{}", world.forwarded), ALL)
-        .await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_program_on_the_machine_answers_through_the_inits_pipe_at_every_level() {
-    let world = world!();
-    let echo = HostedProgram {
-        name: "echo".to_owned(),
-        command: "cat".to_owned(),
-        args: Vec::new(),
-        env: Vec::new(),
-    };
-    let hosted = HostedPrograms::start(vec![echo], Vec::new(), world.scratch.clone())
-        .await
-        .unwrap();
-    let server = &hosted.mcp_config(&world.sandbox)["mcpServers"]["echo"];
-    let action = format!(
-        "pipe:{} {} {}",
-        server["command"].as_str().unwrap(),
-        hosted.port(),
-        server["env"]["CONCIERGE_PIPE_TOKEN"].as_str().unwrap()
-    );
-
-    for level in &LEVELS[..3] {
-        assert!(
-            world
-                .tries_forwarding(*level, &[hosted.port()], &action)
-                .await,
-            "{level}"
-        );
-    }
-    // Without the port forwarded, the pipe finds nothing to connect to.
-    assert!(!world.tries(AccessLevel::Sandboxed, &action).await);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_server_the_sandbox_starts_answers_on_localhost() {
-    let world = world!();
-    // Seatbelt can't tell the sandbox's own port from the machine's other
-    // services on `127.0.0.1`, so it reaches none of them (ADR 0055).
-    let expected = if cfg!(target_os = "macos") {
-        ONLY_FULL
-    } else {
-        ALL
-    };
-    world.expect("serve:localhost", expected).await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_server_the_sandbox_starts_can_listen_on_localhost_at_every_level() {
-    let world = world!();
-    world.expect("listen:", ALL).await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_connected_pair_of_sockets_works_at_every_level() {
-    let world = world!();
-    world.expect("pair:", ALL).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

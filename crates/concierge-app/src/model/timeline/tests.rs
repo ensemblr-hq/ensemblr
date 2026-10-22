@@ -46,6 +46,7 @@ fn state(partial: Option<&str>, prompts: Vec<PermissionPrompt>) -> TaskState {
             pinned: None,
             project: None,
             folders: Vec::new(),
+            read_only: Vec::new(),
             access: AccessLevel::FullAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Ask,
@@ -488,6 +489,53 @@ fn a_grant_switched_on_says_so_and_a_new_level_says_the_level() {
         [
             "Computer use switched on.",
             "Access level changed to Home access."
+        ]
+    );
+}
+
+#[test]
+fn a_folder_attached_or_switched_read_only_says_so() {
+    let timeline = Timeline::new(
+        vec![
+            entry(
+                1,
+                EntryKind::FolderAttached {
+                    path: "/home/ada/Photos".into(),
+                    read_only: true,
+                },
+            ),
+            entry(
+                2,
+                EntryKind::FolderModeChanged {
+                    path: "/home/ada/Photos".into(),
+                    read_only: false,
+                },
+            ),
+            entry(
+                3,
+                EntryKind::FolderModeChanged {
+                    path: "/home/ada/Taxes".into(),
+                    read_only: true,
+                },
+            ),
+        ],
+        &state(None, vec![]),
+    );
+
+    let notices: Vec<&str> = timeline
+        .items()
+        .iter()
+        .filter_map(|item| match item {
+            Item::Notice { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        notices,
+        [
+            "Attached the Folder /home/ada/Photos, read only.",
+            "Made the Folder /home/ada/Photos read and write.",
+            "Made the Folder /home/ada/Taxes read only."
         ]
     );
 }

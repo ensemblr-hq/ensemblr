@@ -26,6 +26,7 @@ pub(super) fn failed_task_info() -> TaskInfo {
         pinned: None,
         project: Some(project()),
         folders: vec!["/home/ada/Bank".into()],
+        read_only: Vec::new(),
         places: Vec::new(),
         access: AccessLevel::FullAccess,
         grants: vec![Grant::BrowserControl],

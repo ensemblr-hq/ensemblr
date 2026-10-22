@@ -704,6 +704,8 @@ where
     }
 }
 
+#[cfg(test)]
+mod folder_tests;
 mod folders;
 mod question;
 mod refresh;

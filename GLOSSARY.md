@@ -15,12 +15,16 @@ A Task with no Folder attached.
 _Avoid_: Quick ask, Question
 
 **Cowork task**:
-A Task with a Folder attached, so Claude can read and write the files in it.
+A Task with a Folder attached, so Claude can work with the files in it: read and write them, or only read them in a Read only Folder.
 _Avoid_: Project, Workspace
 
 **Folder**:
-A directory on disk that the user has given a Task access to. It is a path on the Machine that attached it. Another Machine of the Account maps it to a path of its own, or runs without it.
+A directory on disk that the user has given a Task access to. It is a path on the Machine that attached it. Another Machine of the Account maps it to a path of its own, or runs without it. Each Folder is Read and write or Read only.
 _Avoid_: Workspace, Project, Directory, Root
+
+**Read only**:
+A Folder Claude can read and never change, through its tools or a shell, at every Access level. A Folder is Read and write unless its Project or its Task made it Read only. A Task can make one of its Project's Folders Read only for itself, but never make one the Project keeps Read only writable.
+_Avoid_: Locked, Protected, Write-protected
 
 **Project**:
 A named group of Tasks that share Folders, Instructions and Memory. A Task in a Project gets all three and can still attach more Folders of its own. Projects are optional; a Task can stand alone.

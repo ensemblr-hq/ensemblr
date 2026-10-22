@@ -10,7 +10,7 @@ use std::str::FromStr;
 
 use clap::Subcommand;
 use concierge_client::{Client, FolderPlace, FolderTarget, OutputInfo, ProjectInfo, TaskInfo};
-use concierge_core::{OutputChange, ProjectId};
+use concierge_core::{FolderMode, OutputChange, ProjectId};
 
 use crate::task_ref::TaskRef;
 use crate::{CliError, out, render};
@@ -25,6 +25,10 @@ pub(crate) enum ProjectCommand {
         /// A Folder every Task in it gets. Repeat it for more.
         #[arg(long = "folder", value_name = "DIR", value_parser = absolute)]
         folders: Vec<PathBuf>,
+        /// Keep one of those Folders Read only for every Task in it. Repeat
+        /// it for more. Without it, a Folder is Read and write.
+        #[arg(long = "read-only", value_name = "DIR", value_parser = absolute)]
+        read_only: Vec<PathBuf>,
     },
     /// Rename a Project. Its Instructions and Memory stay with it.
     Rename {
@@ -45,6 +49,9 @@ pub(crate) enum ProjectCommand {
         /// The Folder.
         #[arg(value_parser = absolute)]
         folder: PathBuf,
+        /// Attach it Read only. Without it, it is Read and write.
+        #[arg(long)]
+        read_only: bool,
     },
     /// Detach a Folder from a Project.
     Detach {
@@ -54,6 +61,18 @@ pub(crate) enum ProjectCommand {
         #[arg(value_parser = absolute)]
         folder: PathBuf,
     },
+    /// Switch one of a Project's Folders to Read only or Read and write, for
+    /// every Task in it. A Task can still make it Read only for itself.
+    Mode {
+        /// The Project: its name, its id, or the start of its id.
+        project: ProjectRef,
+        /// The Folder, as it was attached.
+        #[arg(value_parser = absolute)]
+        folder: PathBuf,
+        /// Which.
+        #[arg(value_enum)]
+        mode: ModeName,
+    },
     /// Open a Project's Instructions in `$VISUAL` or `$EDITOR`.
     Instructions {
         /// The Project: its name, its id, or the start of its id.
@@ -62,6 +81,26 @@ pub(crate) enum ProjectCommand {
         #[arg(long)]
         print: bool,
     },
+}
+
+/// A Folder's mode as typed on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum ModeName {
+    /// Claude can read the Folder and never change it.
+    #[value(name = "read-only")]
+    ReadOnly,
+    /// Claude can read and change the Folder.
+    #[value(name = "read-and-write", alias = "read-write")]
+    ReadAndWrite,
+}
+
+impl From<ModeName> for FolderMode {
+    fn from(name: ModeName) -> Self {
+        match name {
+            ModeName::ReadOnly => Self::ReadOnly,
+            ModeName::ReadAndWrite => Self::ReadAndWrite,
+        }
+    }
 }
 
 /// What to do with a Task's own Folders.
@@ -74,6 +113,9 @@ pub(crate) enum FolderCommand {
         /// The Folder.
         #[arg(value_parser = absolute)]
         folder: PathBuf,
+        /// Attach it Read only. Without it, it is Read and write.
+        #[arg(long)]
+        read_only: bool,
     },
     /// Detach a Folder from a Task.
     Detach {
@@ -82,6 +124,19 @@ pub(crate) enum FolderCommand {
         /// The Folder.
         #[arg(value_parser = absolute)]
         folder: PathBuf,
+    },
+    /// Switch a Folder to Read only or Read and write for one Task: one of
+    /// its own, or one of its Project's. A Task can't make a Folder its
+    /// Project keeps Read only writable.
+    Mode {
+        /// The Task: its id, or the start of it.
+        task: TaskRef,
+        /// The Folder, as it was attached.
+        #[arg(value_parser = absolute)]
+        folder: PathBuf,
+        /// Which.
+        #[arg(value_enum)]
+        mode: ModeName,
     },
     /// Say where a Folder is on this Machine, for a Folder that was attached
     /// on another Machine.
@@ -110,15 +165,35 @@ pub(crate) enum FolderCommand {
 /// Carries out a Project command.
 pub(crate) async fn project(client: &Client, command: ProjectCommand) -> Result<(), CliError> {
     let changed = match command {
-        ProjectCommand::Create { name, folders } => client.create_project(name, folders).await?,
+        ProjectCommand::Create {
+            name,
+            folders,
+            read_only,
+        } => {
+            check_among(&read_only, &folders)?;
+            client
+                .create_project_reading(name, folders, read_only)
+                .await?
+        }
         ProjectCommand::Rename { project, name } => {
             let project = project.resolve(client).await?;
             client.rename_project(project, name).await?
         }
-        ProjectCommand::Attach { project, folder } => {
+        ProjectCommand::Attach {
+            project,
+            folder,
+            read_only,
+        } => {
             let project = project.resolve(client).await?;
-            client.attach_project_folder(project, folder).await?
+            client
+                .attach_project_folder_as(project, folder, FolderMode::read_only_if(read_only))
+                .await?
         }
+        ProjectCommand::Mode {
+            project,
+            folder,
+            mode,
+        } => set_mode(client, &project, folder, mode).await?,
         ProjectCommand::Detach { project, folder } => {
             let project = project.resolve(client).await?;
             client.detach_project_folder(project, folder).await?
@@ -134,6 +209,25 @@ pub(crate) async fn project(client: &Client, command: ProjectCommand) -> Result<
     };
     out(&project_table(&[changed]));
     Ok(())
+}
+
+/// Sets `project`'s `folder` to `mode` for all its Tasks, and answers with
+/// the Project as it is now: the daemon's answer carries no Project.
+async fn set_mode(
+    client: &Client,
+    project: &ProjectRef,
+    folder: PathBuf,
+    mode: ModeName,
+) -> Result<ProjectInfo, CliError> {
+    let project = project.resolve(client).await?;
+    client
+        .set_folder_mode(FolderTarget::Project { id: project }, folder, mode.into())
+        .await?;
+    let projects = client.list_projects().await?;
+    projects
+        .into_iter()
+        .find(|listed| listed.id == project)
+        .ok_or_else(|| CliError::Usage(format!("there's no Project {project}")))
 }
 
 /// Opens `project`'s Instructions in the user's editor, or prints where
@@ -153,9 +247,23 @@ async fn instructions(client: &Client, project: &ProjectRef, print: bool) -> Res
 /// Carries out a Folder command.
 pub(crate) async fn folder(client: &Client, command: FolderCommand) -> Result<(), CliError> {
     match command {
-        FolderCommand::Attach { task, folder } => {
+        FolderCommand::Attach {
+            task,
+            folder,
+            read_only,
+        } => {
             client
-                .attach_folder(task.resolve(client).await?, folder)
+                .attach_folder_as(
+                    task.resolve(client).await?,
+                    folder,
+                    FolderMode::read_only_if(read_only),
+                )
+                .await?;
+        }
+        FolderCommand::Mode { task, folder, mode } => {
+            let id = task.resolve(client).await?;
+            client
+                .set_folder_mode(FolderTarget::Task { id }, folder, mode.into())
                 .await?;
         }
         FolderCommand::Detach { task, folder } => {
@@ -177,6 +285,18 @@ pub(crate) async fn folder(client: &Client, command: FolderCommand) -> Result<()
         }
     }
     Ok(())
+}
+
+/// Refuses a `--read-only` Folder that isn't one of `folders`: it would
+/// say nothing about a Folder the new Project or Task doesn't have.
+pub(crate) fn check_among(read_only: &[PathBuf], folders: &[PathBuf]) -> Result<(), CliError> {
+    match read_only.iter().find(|path| !folders.contains(path)) {
+        Some(path) => Err(CliError::Usage(format!(
+            "--read-only {} must also be given as a --folder",
+            path.display()
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// The Project or Task `target` names, asking the daemon for both.
@@ -387,9 +507,14 @@ pub(crate) fn project_table(projects: &[ProjectInfo]) -> String {
         let _infallible = writeln!(table, "{}  {}", project.id, render::visible(&project.name));
         for folder in &project.folders {
             let place = project.places.iter().find(|place| place.folder == *folder);
+            let mode = if project.read_only.contains(folder) {
+                "  (Read only)"
+            } else {
+                ""
+            };
             let _infallible = writeln!(
                 table,
-                "    {}{}",
+                "    {}{mode}{}",
                 render::visible(&folder.display().to_string()),
                 folder_note(place)
             );
@@ -467,253 +592,4 @@ pub(crate) fn output_line(path: &Path, change: OutputChange) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    use concierge_client::{FolderPlace, FolderTarget, OutputInfo, ProjectInfo};
-    use concierge_core::OutputChange;
-
-    use super::{ProjectRef, output_list, pick_target, project_table};
-    use crate::CliError;
-
-    fn project(id: &str, name: &str) -> ProjectInfo {
-        ProjectInfo {
-            id: id.parse().unwrap(),
-            name: name.to_owned(),
-            folders: Vec::new(),
-            places: Vec::new(),
-            conflicts: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn a_project_is_named_by_its_name_before_the_start_of_an_id() {
-        let projects = [
-            project("0190f0e2-6c1e-7b1a-9f00-000000000001", "Taxes"),
-            project("0290f0e2-6c1e-7b1a-9f00-000000000002", "0190"),
-        ];
-        let pick = |typed: &str| typed.parse::<ProjectRef>().unwrap().pick(&projects);
-
-        assert_eq!(pick("taxes").unwrap(), projects[0].id);
-        assert_eq!(pick("0190").unwrap(), projects[1].id);
-        assert_eq!(pick("0290f0").unwrap(), projects[1].id);
-        assert!(pick("Garden").is_err());
-        assert!(pick("").is_err());
-    }
-
-    #[test]
-    fn two_projects_with_one_name_need_the_id() {
-        let projects = [
-            project("0190f0e2-6c1e-7b1a-9f00-000000000001", "Taxes"),
-            project("0290f0e2-6c1e-7b1a-9f00-000000000002", "taxes"),
-        ];
-
-        assert!(
-            "Taxes"
-                .parse::<ProjectRef>()
-                .unwrap()
-                .pick(&projects)
-                .is_err()
-        );
-    }
-
-    fn task(id: &str) -> concierge_client::TaskInfo {
-        concierge_client::TaskInfo {
-            id: id.parse().unwrap(),
-            title: None,
-            archived: false,
-            pinned: None,
-            project: None,
-            folders: Vec::new(),
-            places: Vec::new(),
-            access: concierge_core::AccessLevel::FullAccess,
-            grants: Vec::new(),
-            approval_mode: concierge_core::ApprovalMode::Ask,
-            model: None,
-            thinking_level: None,
-            harness: concierge_core::Harness::ClaudeCode,
-            harness_missing: false,
-            can_change_harness: false,
-            status: concierge_client::TaskStatus::Idle,
-            created: 0,
-            last_activity: 0,
-            place: 0,
-        }
-    }
-
-    #[test]
-    fn a_folders_owner_is_a_project_by_name_or_a_task_or_project_by_the_start_of_its_id() {
-        let projects = [project("0290f0e2-6c1e-7b1a-9f00-000000000002", "Taxes")];
-        let tasks = [task("0190f0e2-6c1e-7b1a-9f00-000000000001")];
-        let pick = |target: &str| pick_target(target, &projects, &tasks);
-
-        assert_eq!(
-            pick("taxes").unwrap(),
-            FolderTarget::Project { id: projects[0].id }
-        );
-        assert_eq!(
-            pick("0190f0").unwrap(),
-            FolderTarget::Task { id: tasks[0].id }
-        );
-        assert_eq!(
-            pick("0290f0").unwrap(),
-            FolderTarget::Project { id: projects[0].id }
-        );
-        assert!(pick("Garden").is_err());
-        assert!(pick("").is_err());
-    }
-
-    #[test]
-    fn a_folders_owner_that_matches_twice_is_refused() {
-        let tasks = [
-            task("0190f0e2-6c1e-7b1a-9f00-000000000001"),
-            task("0190f0e2-6c1e-7b1a-9f00-000000000002"),
-        ];
-
-        assert!(pick_target("0190", &[], &tasks).is_err());
-        assert!(pick_target("0190f0e2-6c1e-7b1a-9f00-000000000002", &[], &tasks).is_ok());
-    }
-
-    #[test]
-    fn an_id_prefix_that_starts_a_task_and_a_project_is_refused_naming_both() {
-        let projects = [project("0190f0e2-6c1e-7b1a-9f00-000000000002", "Taxes")];
-        let tasks = [task("0190f0e2-6c1e-7b1a-9f00-000000000001")];
-
-        let Err(CliError::Usage(said)) = pick_target("0190", &projects, &tasks) else {
-            panic!("a prefix of a Task's and a Project's id must be refused");
-        };
-
-        assert!(
-            said.contains("Task 0190f0e2-6c1e-7b1a-9f00-000000000001"),
-            "{said}"
-        );
-        assert!(
-            said.contains("Project 0190f0e2-6c1e-7b1a-9f00-000000000002 (Taxes)"),
-            "{said}"
-        );
-        // More of the id says which one.
-        assert_eq!(
-            pick_target("0190f0e2-6c1e-7b1a-9f00-000000000001", &projects, &tasks).unwrap(),
-            FolderTarget::Task { id: tasks[0].id }
-        );
-        // A Project's name still wins over any id prefix.
-        assert_eq!(
-            pick_target("taxes", &projects, &tasks).unwrap(),
-            FolderTarget::Project { id: projects[0].id }
-        );
-    }
-
-    #[test]
-    fn the_project_table_says_where_folders_are_here_and_lists_conflict_copies() {
-        let mut taxes = project("0190f0e2-6c1e-7b1a-9f00-000000000001", "Taxes");
-        taxes.folders = vec![
-            "/home/ada/Taxes".into(),
-            "/home/ada/Receipts".into(),
-            "/home/ada/Inbox".into(),
-        ];
-        taxes.places = vec![
-            FolderPlace {
-                folder: "/home/ada/Taxes".into(),
-                here: Some("/Users/ada/Taxes".into()),
-                attached_on: Some("desktop".to_owned()),
-            },
-            FolderPlace {
-                folder: "/home/ada/Receipts".into(),
-                here: None,
-                attached_on: Some("desktop".to_owned()),
-            },
-            FolderPlace {
-                folder: "/home/ada/Inbox".into(),
-                here: Some("/home/ada/Inbox".into()),
-                attached_on: None,
-            },
-        ];
-        taxes.conflicts = vec!["/home/ada/Taxes/CLAUDE.conflict-laptop.md".into()];
-
-        assert_eq!(
-            project_table(&[taxes]),
-            "0190f0e2-6c1e-7b1a-9f00-000000000001  Taxes\n    /home/ada/Taxes  -> /Users/ada/Taxes\n    /home/ada/Receipts  (not on this Machine; attached on desktop)\n    /home/ada/Inbox\n    Conflict copy: CLAUDE.conflict-laptop.md\n"
-        );
-    }
-
-    #[test]
-    fn the_project_table_lists_each_folder_under_its_project() {
-        let mut taxes = project("0190f0e2-6c1e-7b1a-9f00-000000000001", "Taxes");
-        taxes.folders = vec!["/home/ada/Taxes".into(), "/home/ada/Receipts".into()];
-
-        assert_eq!(
-            project_table(&[taxes]),
-            "0190f0e2-6c1e-7b1a-9f00-000000000001  Taxes\n    /home/ada/Taxes\n    /home/ada/Receipts\n"
-        );
-        assert!(project_table(&[]).starts_with("No Projects yet."));
-    }
-
-    #[test]
-    fn outputs_say_whether_the_task_made_or_changed_each_file() {
-        let outputs = [
-            OutputInfo {
-                path: Path::new("/home/ada/notes.md").to_owned(),
-                change: OutputChange::Changed,
-                work_file: false,
-                elsewhere: None,
-            },
-            OutputInfo {
-                path: Path::new("/scratch/report.md").to_owned(),
-                change: OutputChange::Created,
-                work_file: false,
-                elsewhere: None,
-            },
-        ];
-
-        assert_eq!(
-            output_list(&outputs, false),
-            "changed  /home/ada/notes.md\ncreated  /scratch/report.md\n"
-        );
-        assert_eq!(output_list(&[], false), "No Outputs yet.\n");
-    }
-
-    #[test]
-    fn work_files_are_counted_under_the_outputs_and_listed_on_request() {
-        let outputs = [
-            OutputInfo {
-                path: Path::new("/scratch/report.md").to_owned(),
-                change: OutputChange::Created,
-                work_file: false,
-                elsewhere: None,
-            },
-            OutputInfo {
-                path: Path::new("/scratch/.work/page-1.yml").to_owned(),
-                change: OutputChange::Created,
-                work_file: true,
-                elsewhere: None,
-            },
-            OutputInfo {
-                path: Path::new("/scratch/.work/page-2.yml").to_owned(),
-                change: OutputChange::Changed,
-                work_file: true,
-                elsewhere: None,
-            },
-        ];
-
-        assert_eq!(
-            output_list(&outputs, false),
-            "created  /scratch/report.md\n\
-             2 Work files besides: --work-files lists them.\n"
-        );
-        assert_eq!(
-            output_list(&outputs, true),
-            "created  /scratch/.work/page-1.yml\nchanged  /scratch/.work/page-2.yml\n"
-        );
-        assert_eq!(output_list(&outputs[..1], true), "No Work files.\n");
-    }
-
-    #[test]
-    fn a_project_name_cant_repaint_the_terminal() {
-        let table = project_table(&[project(
-            "0190f0e2-6c1e-7b1a-9f00-000000000001",
-            "Taxes\u{1b}[2J",
-        )]);
-
-        assert!(!table.contains('\u{1b}'), "{table:?}");
-    }
-}
+mod tests;

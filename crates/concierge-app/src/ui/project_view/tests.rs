@@ -24,6 +24,7 @@ fn taxes(name: &str) -> ProjectInfo {
         id: project_id(),
         name: name.to_owned(),
         folders: vec!["/home/ada/Receipts".into()],
+        read_only: Vec::new(),
         places: Vec::new(),
         conflicts: Vec::new(),
     }
@@ -219,7 +220,7 @@ fn detaching_a_folder_asks_the_daemon_with_its_path(cx: &mut TestAppContext) {
         app.detach_project_folder(project_id(), "/home/ada/Receipts".into(), cx);
     });
 
-    wait_until(cx, |_| !fake.requests("list_projects").is_empty());
+    wait_until(cx, |_| !fake.requests("detach_project_folder").is_empty());
     let detached = fake.requests("detach_project_folder");
     assert_eq!(detached[0]["project"], json!(project_id().to_string()));
     assert_eq!(detached[0]["path"], json!("/home/ada/Receipts"));

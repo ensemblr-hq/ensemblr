@@ -1,5 +1,7 @@
 //! The OS sandbox a `claude` runs in below Full access, and the proxy it
-//! reaches the network through.
+//! reaches the network through. At Full access a Task with read-only
+//! Folders runs in one too, which keeps only those Folders from it and has
+//! no proxy (ADR 0093).
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -84,8 +86,9 @@ pub(crate) struct Entry {
     /// Directories to make in the session directory, private, for the
     /// sandbox to write; they go with it.
     pub(crate) directories: Vec<&'static str>,
-    /// The proxy's `host:port`, as programs in the sandbox reach it.
-    pub(crate) proxy: String,
+    /// The proxy's `host:port`, as programs in the sandbox reach it; `None`
+    /// at Full access, which has no proxy.
+    pub(crate) proxy: Option<String>,
     /// Variables to set besides the proxy's and [`ENVIRONMENT`].
     pub(crate) environment: Vec<(&'static str, OsString)>,
 }
@@ -104,7 +107,8 @@ pub struct Sandbox {
 /// Why no sandbox can run on this machine. Its message says what to change.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "Tasks below Full access run in a sandbox, and it can't start on this machine: {reason}. {fix}"
+    "Tasks below Full access, and Tasks with a read-only Folder, run in a sandbox, and it can't \
+     start on this machine: {reason}. {fix}"
 )]
 pub struct Unavailable {
     /// What went wrong.
@@ -127,6 +131,17 @@ pub enum SandboxError {
     /// The proxy didn't start.
     #[error(transparent)]
     Proxy(#[from] ProxyError),
+    /// A path the sandbox has to keep from the Task can't be named in its
+    /// profile, so the sandbox doesn't start rather than let the Task reach
+    /// it (ADR 0093).
+    #[error(
+        "the sandbox can't keep {} from the Task: its profile takes only paths that are Unicode",
+        path.display()
+    )]
+    Unnamed {
+        /// The path.
+        path: PathBuf,
+    },
 }
 
 impl Sandbox {
@@ -234,6 +249,10 @@ impl Sandbox {
     /// alone, for `--mcp-config` ([`Prepared::mcp_config`]); it goes with
     /// the session directory.
     ///
+    /// A Full access `reach`, which only keeps read-only Folders from the
+    /// Task (ADR 0093), starts no proxy and sets none of its variables; the
+    /// sandbox shows the session directory where it is.
+    ///
     /// # Errors
     ///
     /// A [`SandboxError`] when the directory or the proxy can't be set up.
@@ -258,26 +277,37 @@ impl Sandbox {
         for leftover in platform::LEFTOVERS {
             remove(&session.join(leftover)).await.map_err(failed)?;
         }
-        let proxy = platform::start_proxy(reach, &session, refusal(reach)).await?;
+        let full = reach.level() == AccessLevel::FullAccess;
+        let proxy = if full {
+            None
+        } else {
+            Some(platform::start_proxy(reach, &session, refusal(reach)).await?)
+        };
         let owned = reach.clone();
         let init = self.init.clone();
         let overlays = self.overlays;
         let host_session = session.clone();
-        let endpoint = proxy.endpoint().clone();
+        let endpoint = proxy.as_ref().map(|proxy| proxy.endpoint().clone());
         let directory = working_directory.to_owned();
         let extra = extra_settings.clone();
         // Both walk the file system.
         let (settings, entry) = tokio::task::spawn_blocking(move || {
             let settings = rules::merged(rules::claude_settings(&owned), &extra).to_string();
-            let session = Session {
-                directory: &host_session,
-                proxy: &endpoint,
+            let entry = match &endpoint {
+                Some(endpoint) => {
+                    let session = Session {
+                        directory: &host_session,
+                        proxy: endpoint,
+                    };
+                    platform::entry(&owned, overlays, &init, &session, &directory)
+                }
+                None => platform::full_entry(&owned, &directory),
             };
-            let entry = platform::entry(&owned, overlays, &init, &session, &directory);
             (settings, entry)
         })
         .await
         .map_err(|error| failed(io::Error::other(error)))?;
+        let entry = entry?;
         write_private(&session.join(SETTINGS), settings.as_bytes())
             .await
             .map_err(failed)?;
@@ -296,15 +326,18 @@ impl Sandbox {
                 .map_err(failed)?;
             directories.push(path);
         }
-        let url = OsString::from(format!("http://{}", entry.proxy));
-        let environment = PROXY_VARIABLES
-            .iter()
-            .map(|name| (OsString::from(name), url.clone()))
-            .chain(
-                ENVIRONMENT
-                    .iter()
-                    .map(|(name, value)| (OsString::from(name), OsString::from(value))),
-            )
+        let proxied = entry.proxy.iter().flat_map(|proxy| {
+            let url = OsString::from(format!("http://{proxy}"));
+            PROXY_VARIABLES
+                .iter()
+                .map(move |name| (OsString::from(name), url.clone()))
+                .chain(
+                    ENVIRONMENT
+                        .iter()
+                        .map(|(name, value)| (OsString::from(name), OsString::from(value))),
+                )
+        });
+        let environment = proxied
             .chain(
                 entry
                     .environment
@@ -312,13 +345,21 @@ impl Sandbox {
                     .map(|(name, value)| (OsString::from(name), value)),
             )
             .collect();
+        // At Full access the sandbox shows the whole file system where it is.
+        let inside = |name: &str| {
+            if full {
+                session.join(name)
+            } else {
+                platform::inside(&session, name)
+            }
+        };
         Ok(Prepared {
             program: self.program.clone(),
             arguments: entry.arguments,
             environment,
-            settings: platform::settings(&session),
-            mcp_config: mcp_config.map(|_| platform::inside(&session, MCP_CONFIG)),
-            proxy: Some(proxy),
+            settings: inside(SETTINGS),
+            mcp_config: mcp_config.map(|_| inside(MCP_CONFIG)),
+            proxy,
             directories,
             session,
         })

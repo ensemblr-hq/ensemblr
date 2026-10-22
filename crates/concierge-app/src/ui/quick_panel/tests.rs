@@ -55,6 +55,7 @@ fn asking_chat(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<Tas
                         pinned: None,
                         project: None,
                         folders: Vec::new(),
+                        read_only: Vec::new(),
                         access: AccessLevel::FullAccess,
                         grants: Vec::new(),
                         approval_mode: ApprovalMode::Ask,

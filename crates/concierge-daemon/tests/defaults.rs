@@ -436,6 +436,7 @@ async fn an_automations_run_keeps_its_own_settings_whatever_the_defaults() {
             prompt: "Sort the new receipts".to_owned(),
             project: None,
             folders: Vec::new(),
+            read_only: Vec::new(),
             access: AccessLevel::FolderAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Ask,

@@ -242,6 +242,11 @@ impl TaskListSubscription {
 
 /// What a [`ComputerUseSubscription`] reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "events are read one at a time, so boxing the update would only add an allocation \
+              to every one"
+)]
 pub enum ComputerUseEvent {
     /// A consent question, or an overlay to show or hide: one of
     /// [`Update::ComputerUseConsent`], [`Update::ComputerUseConsentResolved`]

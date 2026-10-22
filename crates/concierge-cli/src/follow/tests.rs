@@ -1,0 +1,121 @@
+//! What `follow` prints for a Task's history and its status.
+
+use concierge_client::{EntryKind, HeldMessage, TaskStatus};
+use concierge_core::{AccessLevel, Grant};
+
+use super::{elsewhere_notes, folder_line, setting_line};
+
+fn held(text: &str, files: &[&str]) -> HeldMessage {
+    HeldMessage {
+        text: text.to_owned(),
+        attachments: files.iter().map(Into::into).collect(),
+    }
+}
+
+#[test]
+fn a_task_at_work_elsewhere_says_whose_turn_it_is_and_what_waits_for_it() {
+    let status = TaskStatus::Elsewhere {
+        machine: "desktop".to_owned(),
+        by: None,
+    };
+
+    assert_eq!(
+        elsewhere_notes(
+            &status,
+            &[
+                held("Next", &[]),
+                held("More\nlines", &["/scratch/a.pdf"]),
+                held("", &["/scratch/a.pdf", "/scratch/b.pdf"]),
+            ]
+        ),
+        [
+            "(at work on desktop)",
+            "(waits for desktop to finish: Next)",
+            "(waits for desktop to finish: More [1 file])",
+            "(waits for desktop to finish:  [2 files])",
+        ]
+    );
+}
+
+#[test]
+fn a_collaborators_turn_says_whose_it_is() {
+    let status = TaskStatus::Elsewhere {
+        machine: "Bo's laptop".to_owned(),
+        by: Some("bo@example.com".to_owned()),
+    };
+
+    assert_eq!(
+        elsewhere_notes(&status, &[]),
+        ["(working on bo@example.com's message on Bo's laptop)"]
+    );
+}
+
+#[test]
+fn a_grant_switched_on_says_so_and_a_new_level_names_the_level() {
+    let switched = EntryKind::GrantsChanged {
+        switched_on: vec![Grant::ComputerUse],
+        switched_off: Vec::new(),
+    };
+    let level = EntryKind::AccessChanged {
+        access: AccessLevel::FullAccess,
+        grants: vec![Grant::ComputerUse],
+    };
+
+    assert_eq!(
+        setting_line(&switched).as_deref(),
+        Some("Computer use is now on")
+    );
+    assert_eq!(
+        setting_line(&level).as_deref(),
+        Some("Access level is now Full access, holding Computer use")
+    );
+    assert_eq!(setting_line(&EntryKind::Archived), None);
+}
+
+#[test]
+fn a_task_at_work_here_or_idle_has_nothing_to_say_about_another_machine() {
+    let none = Vec::<String>::new();
+    assert_eq!(
+        elsewhere_notes(&TaskStatus::Working, &[held("Next", &[])]),
+        none
+    );
+    assert_eq!(elsewhere_notes(&TaskStatus::Idle, &[]), none);
+}
+
+#[test]
+fn a_folders_history_rows_read_as_what_happened_to_it() {
+    let path = std::path::PathBuf::from("/home/ada/Photos");
+    let lines = [
+        EntryKind::FolderAttached {
+            path: path.clone(),
+            read_only: false,
+        },
+        EntryKind::FolderAttached {
+            path: path.clone(),
+            read_only: true,
+        },
+        EntryKind::FolderModeChanged {
+            path: path.clone(),
+            read_only: true,
+        },
+        EntryKind::FolderModeChanged {
+            path: path.clone(),
+            read_only: false,
+        },
+        EntryKind::FolderDetached { path },
+    ]
+    .map(|kind| folder_line(&kind));
+
+    assert_eq!(
+        lines,
+        [
+            "(attached /home/ada/Photos)",
+            "(attached /home/ada/Photos, read only)",
+            "(made /home/ada/Photos read only)",
+            "(made /home/ada/Photos read and write)",
+            "(detached /home/ada/Photos)",
+        ]
+        .map(|line| Some(line.to_owned()))
+    );
+    assert_eq!(folder_line(&EntryKind::Archived), None);
+}

@@ -144,6 +144,11 @@ mod tests {
             grant(Grant::ComputerUse)
         ));
         assert!(!same_kind(project, level(AccessLevel::FullAccess)));
+        assert!(same_kind(WaitingChange::Writable, WaitingChange::Writable));
+        assert!(!same_kind(
+            WaitingChange::Writable,
+            WaitingChange::Connectors
+        ));
     }
 
     #[test]

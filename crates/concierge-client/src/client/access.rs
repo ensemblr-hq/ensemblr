@@ -113,6 +113,44 @@ impl Client {
                 approval_mode,
                 project,
                 folders,
+                read_only: Vec::new(),
+                grants,
+                harness,
+            })
+            .await?
+        {
+            Response::Task { task } => Ok(*task),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Makes a Task like [`Client::create_task_on`], with `read_only` naming
+    /// the Folders it only reads: its own, or its Project's (ADR 0093).
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Client::create_task_holding`].
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the same arguments as `create_task_on`, plus the read-only Folders"
+    )]
+    pub async fn create_task_reading(
+        &self,
+        harness: Option<Harness>,
+        access: Option<AccessLevel>,
+        approval_mode: Option<ApprovalMode>,
+        project: Option<ProjectId>,
+        folders: Vec<PathBuf>,
+        read_only: Vec<PathBuf>,
+        grants: Option<Vec<Grant>>,
+    ) -> Result<TaskInfo, ClientError> {
+        match self
+            .request(Request::CreateTask {
+                access,
+                approval_mode,
+                project,
+                folders,
+                read_only,
                 grants,
                 harness,
             })

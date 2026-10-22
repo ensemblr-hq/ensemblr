@@ -4,7 +4,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, Folder, Name, Project, ProjectId, SessionId, Task, TaskId,
+    Access, AccessLevel, ApprovalMode, Folder, FolderMode, Name, Project, ProjectId, SessionId,
+    Task, TaskId,
 };
 use concierge_event::Clock;
 use concierge_store::Store;
@@ -123,4 +124,9 @@ pub(crate) fn name(name: &str) -> Name {
 
 pub(crate) fn folder(path: &str) -> Folder {
     Folder::new(path).unwrap()
+}
+
+/// Read only or read and write, at random.
+pub(crate) fn folder_mode(rng: &mut Rng) -> FolderMode {
+    FolderMode::read_only_if(rng.chance())
 }

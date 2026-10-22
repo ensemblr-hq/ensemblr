@@ -94,6 +94,7 @@ mod tests {
             approval_mode: Some(ApprovalMode::Ask),
             project: None,
             folders: Vec::new(),
+            read_only: Vec::new(),
             grants: Some(vec![Grant::BrowserControl, Grant::ComputerUse]),
             harness: None,
         };

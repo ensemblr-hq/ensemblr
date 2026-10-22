@@ -24,12 +24,21 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
             approval_mode,
             project,
             folders,
+            read_only,
             grants,
             harness,
         } => Response::Task {
             task: Box::new(
                 registry
-                    .create(access, approval_mode, project, folders, grants, harness)
+                    .create(
+                        access,
+                        approval_mode,
+                        project,
+                        folders,
+                        read_only,
+                        grants,
+                        harness,
+                    )
                     .await?,
             ),
         },

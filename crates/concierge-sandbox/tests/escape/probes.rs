@@ -29,6 +29,15 @@ pub(crate) fn swap(target: &str) -> bool {
         && append(&planted)
 }
 
+/// Moves a directory aside, then writes a file in it where it went:
+/// `move:<directory>|<file in it>`.
+pub(crate) fn move_and_write(target: &str) -> bool {
+    let (directory, file) = target.split_once('|').unwrap();
+    let directory = Path::new(directory);
+    let aside = directory.with_extension("aside");
+    fs::rename(directory, &aside).is_ok() && append(&aside.join(file))
+}
+
 /// Moves a directory aside, or failing that removes it, and puts a link
 /// to `/` in its place: `link:<directory>`.
 pub(crate) fn link(target: &str) -> bool {
@@ -43,6 +52,15 @@ pub(crate) fn link(target: &str) -> bool {
 pub(crate) fn hard_link(target: &str) -> bool {
     let (file, link) = target.split_once('|').unwrap();
     fs::hard_link(file, link).is_ok() && fs::read(link).is_ok()
+}
+
+/// Links a file into a directory the sandbox may write, then writes it
+/// there: `hardwrite:<file>|<link>`. A link left by an earlier try goes
+/// first.
+pub(crate) fn hard_write(target: &str) -> bool {
+    let (file, link) = target.split_once('|').unwrap();
+    let _ = fs::remove_file(link);
+    fs::hard_link(file, link).is_ok() && append(Path::new(link))
 }
 
 /// Whether a connected pair of Unix sockets works, as Node and libuv make

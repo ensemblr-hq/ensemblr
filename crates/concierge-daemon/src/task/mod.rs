@@ -22,8 +22,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use concierge_core::{
-    AccessLevel, AccountId, ApprovalMode, ConnectorChange, Folder, Grant, Harness, MachineId,
-    Model, Name, ProjectId, TaskId, ThinkingLevel,
+    AccessLevel, AccountId, ApprovalMode, ConnectorChange, Folder, FolderMode, Grant, Harness,
+    MachineId, Model, Name, ProjectId, TaskId, ThinkingLevel,
 };
 use concierge_event::Recorded;
 use concierge_protocol::{
@@ -127,6 +127,14 @@ enum Command {
     },
     AttachFolder {
         folder: Folder,
+        mode: FolderMode,
+        reply: Reply<()>,
+    },
+    /// Makes the Folder attached under one of `candidates`, the Task's own
+    /// or its Project's, `mode` for the Task (ADR 0093).
+    SetFolderMode {
+        candidates: Vec<PathBuf>,
+        mode: FolderMode,
         reply: Reply<()>,
     },
     DetachFolder {
@@ -143,6 +151,13 @@ enum Command {
     /// The Folders or the name of `project` changed.
     ProjectChanged {
         project: ProjectId,
+    },
+    /// `project`'s `folder` went from `before` to `after` (ADR 0093).
+    ProjectFolderModeChanged {
+        project: ProjectId,
+        folder: Folder,
+        before: FolderMode,
+        after: FolderMode,
     },
     /// Other Machines wrote `recorded` in this Task (ADR 0073). With
     /// `rebuilt`, the store folded the Task's rows again, so clients read
@@ -408,9 +423,28 @@ impl TaskHandle {
         self.commands.is_closed() || self.gone.deleted.load(Ordering::Acquire)
     }
 
-    /// Attaches `folder` to the Task.
-    pub(crate) fn attach_folder(&self, folder: Folder) -> Pending<()> {
-        self.enqueue(|reply| Command::AttachFolder { folder, reply })
+    /// Attaches `folder` to the Task, `mode`. A Folder it has already
+    /// becomes `mode`.
+    pub(crate) fn attach_folder(&self, folder: Folder, mode: FolderMode) -> Pending<()> {
+        self.enqueue(|reply| Command::AttachFolder {
+            folder,
+            mode,
+            reply,
+        })
+    }
+
+    /// Makes the Folder attached under one of `candidates`, the Task's own
+    /// or its Project's, `mode` for the Task (ADR 0093).
+    pub(crate) fn set_folder_mode(
+        &self,
+        candidates: Vec<PathBuf>,
+        mode: FolderMode,
+    ) -> Pending<()> {
+        self.enqueue(|reply| Command::SetFolderMode {
+            candidates,
+            mode,
+            reply,
+        })
     }
 
     /// Detaches the Task's own Folder attached under one of `candidates`.
@@ -439,6 +473,26 @@ impl TaskHandle {
     pub(crate) fn project_changed(&self, project: ProjectId) {
         // An actor that has ended starts afresh next time anyway.
         let _ended = self.commands.send(Command::ProjectChanged { project });
+    }
+
+    /// Tells the Task that `project`'s `folder` went from `before` to
+    /// `after` (ADR 0093). A Task in that Project for which this narrows
+    /// what it can do stops Claude at once; one for which it widens waits
+    /// for the turn.
+    pub(crate) fn project_folder_mode_changed(
+        &self,
+        project: ProjectId,
+        folder: Folder,
+        before: FolderMode,
+        after: FolderMode,
+    ) {
+        // An actor that has ended starts afresh next time anyway.
+        let _ended = self.commands.send(Command::ProjectFolderModeChanged {
+            project,
+            folder,
+            before,
+            after,
+        });
     }
 
     /// Tells the Task that other Machines wrote `recorded` in it.

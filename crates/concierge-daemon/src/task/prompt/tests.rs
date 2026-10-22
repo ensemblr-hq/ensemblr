@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, Folder, Grant, Harness, MachineId,
@@ -71,8 +71,7 @@ fn origin(cause: RunCause, automation: Option<Automation>) -> RunOrigin {
 fn client() -> Surroundings<'static> {
     Surroundings {
         terminal_client: Some(Path::new("concierge")),
-        run: None,
-        memory: None,
+        ..Surroundings::default()
     }
 }
 
@@ -117,8 +116,7 @@ fn full_access_offers_the_terminal_client_and_its_help() {
 fn below_full_access_the_terminal_client_is_never_offered() {
     let surroundings = Surroundings {
         terminal_client: Some(Path::new("/opt/concierge/bin/concierge")),
-        run: None,
-        memory: None,
+        ..Surroundings::default()
     };
     for level in BELOW_FULL {
         let prompt = system_prompt(&task(1, level), None, scratch(), surroundings);
@@ -439,5 +437,39 @@ fn a_task_at_full_access_saves_skills_with_the_terminal_client_and_one_below_dra
         assert!(!prompt.contains("skill save"), "{level}");
         assert!(prompt.contains("Add to Skills"), "{level}");
         assert!(prompt.contains("can't change them"), "{level}");
+    }
+}
+
+#[test]
+fn read_only_folders_are_listed_with_where_new_files_go_instead() {
+    let read_only = [
+        PathBuf::from("/home/ada/Photos"),
+        PathBuf::from("/home/ada/Reference"),
+    ];
+    let surroundings = Surroundings {
+        read_only: &read_only,
+        ..client()
+    };
+
+    for level in [AccessLevel::FolderAccess, AccessLevel::FullAccess] {
+        let prompt = system_prompt(&task(1, level), None, scratch(), surroundings);
+
+        assert!(
+            prompt.contains(
+                "- Read-only Folders: \"/home/ada/Photos\", \"/home/ada/Reference\". You can \
+                 read them, but every write to them fails, through your file tools and from a \
+                 shell, so put new files in the Scratch or in a Folder you can write."
+            ),
+            "{level}: {prompt}"
+        );
+    }
+}
+
+#[test]
+fn without_read_only_folders_the_prompt_says_nothing_of_them() {
+    for level in LEVELS {
+        let prompt = system_prompt(&task(1, level), None, scratch(), client());
+
+        assert!(!prompt.contains("Read-only"), "{level}: {prompt}");
     }
 }

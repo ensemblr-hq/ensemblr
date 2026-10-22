@@ -23,6 +23,7 @@ fn info(n: u8, name: &str, trigger: TriggerSpec) -> AutomationInfo {
             prompt: "Sort the new receipts".to_owned(),
             project: None,
             folders: vec!["/home/me/Receipts".into()],
+            read_only: Vec::new(),
             access: AccessLevel::FolderAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,
@@ -232,12 +233,49 @@ fn every_kind_of_automation_round_trips_through_a_draft() {
 fn a_folder_is_added_once_and_removed_by_path() {
     let mut draft = filled();
 
-    draft.add_folder("/home/me/Receipts".into());
-    draft.add_folder("/home/me/Taxes".into());
-    draft.add_folder("/home/me/Taxes".into());
+    draft.add_folder("/home/me/Receipts".into(), FolderMode::ReadAndWrite);
+    draft.add_folder("/home/me/Taxes".into(), FolderMode::ReadAndWrite);
+    draft.add_folder("/home/me/Taxes".into(), FolderMode::ReadAndWrite);
     draft.remove_folder(Path::new("/home/me/Receipts"));
 
     assert_eq!(draft.folders, [PathBuf::from("/home/me/Taxes")]);
+}
+
+#[test]
+fn a_read_only_folder_goes_into_the_spec_and_leaves_it_when_removed() {
+    let mut draft = filled();
+
+    draft.add_folder("/home/me/Photos".into(), FolderMode::ReadOnly);
+    draft.set_folder_mode(Path::new("/home/me/Shared"), FolderMode::ReadOnly);
+
+    assert_eq!(
+        draft.to_spec().map(|spec| spec.read_only),
+        Ok(vec![
+            PathBuf::from("/home/me/Photos"),
+            PathBuf::from("/home/me/Shared")
+        ])
+    );
+
+    draft.remove_folder(Path::new("/home/me/Photos"));
+    draft.set_folder_mode(Path::new("/home/me/Shared"), FolderMode::ReadAndWrite);
+
+    assert_eq!(draft.folders, Vec::<PathBuf>::new());
+    assert_eq!(draft.read_only, Vec::<PathBuf>::new());
+}
+
+#[test]
+fn moving_a_draft_to_another_project_drops_marks_on_the_old_projects_folders() {
+    let mut draft = filled();
+    draft.add_folder("/home/me/Photos".into(), FolderMode::ReadOnly);
+    draft.set_folder_mode(Path::new("/home/me/Shared"), FolderMode::ReadOnly);
+
+    draft.set_project(None);
+    assert_eq!(draft.read_only.len(), 2, "staying put changes nothing");
+
+    let other: ProjectId = "0190f0e2-6c1e-7b1a-9f00-0000000000a2".parse().unwrap();
+    draft.set_project(Some(other));
+
+    assert_eq!(draft.read_only, [PathBuf::from("/home/me/Photos")]);
 }
 
 #[test]
@@ -561,6 +599,7 @@ fn task_info(n: u8) -> TaskInfo {
         pinned: None,
         project: None,
         folders: Vec::new(),
+        read_only: Vec::new(),
         access: AccessLevel::FullAccess,
         grants: Vec::new(),
         approval_mode: ApprovalMode::Ask,

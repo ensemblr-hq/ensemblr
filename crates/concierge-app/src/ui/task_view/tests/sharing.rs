@@ -297,6 +297,7 @@ fn a_task_in_a_project_cant_be_shared(cx: &mut TestAppContext) {
                 id,
                 name: "Taxes".to_owned(),
                 folders: Vec::new(),
+                read_only: Vec::new(),
                 places: Vec::new(),
                 conflicts: Vec::new(),
             }],

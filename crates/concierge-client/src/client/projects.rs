@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use concierge_core::{ProjectId, TaskId};
+use concierge_core::{FolderMode, ProjectId, TaskId};
 use concierge_protocol::{
     FolderTarget, InstructionsPreview, ProjectInfo, ProjectMemory, ProjectOutput, Request,
     Response, TaskDirectories,
@@ -24,9 +24,50 @@ impl Client {
         task: TaskId,
         path: impl Into<PathBuf>,
     ) -> Result<(), ClientError> {
+        self.attach_folder_as(task, path, FolderMode::ReadAndWrite)
+            .await
+    }
+
+    /// Attaches the Folder at `path` to `task` in `mode`: read and write,
+    /// or read only (ADR 0093).
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Client::attach_folder`].
+    pub async fn attach_folder_as(
+        &self,
+        task: TaskId,
+        path: impl Into<PathBuf>,
+        mode: FolderMode,
+    ) -> Result<(), ClientError> {
         self.done(Request::AttachFolder {
             task,
             path: path.into(),
+            read_only: mode.is_read_only(),
+        })
+        .await
+    }
+
+    /// Sets `folder`, as it was attached, to `mode` for `target` (ADR 0093):
+    /// for a Project, one of its Folders for all its Tasks; for a Task, one
+    /// of its own or its Project's for that Task alone. Read only stops a
+    /// turn in progress; read and write waits for it to end.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because the Folder isn't the target's, or because a Task
+    /// asked to write a Folder its Project keeps read only.
+    pub async fn set_folder_mode(
+        &self,
+        target: FolderTarget,
+        folder: impl Into<PathBuf>,
+        mode: FolderMode,
+    ) -> Result<(), ClientError> {
+        self.done(Request::SetFolderMode {
+            target,
+            folder: folder.into(),
+            read_only: mode.is_read_only(),
         })
         .await
     }
@@ -95,9 +136,25 @@ impl Client {
         name: impl Into<String>,
         folders: Vec<PathBuf>,
     ) -> Result<ProjectInfo, ClientError> {
+        self.create_project_reading(name, folders, Vec::new()).await
+    }
+
+    /// Makes a Project like [`Client::create_project`], with `read_only`,
+    /// some of `folders`, read only for its Tasks (ADR 0093).
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Client::create_project`].
+    pub async fn create_project_reading(
+        &self,
+        name: impl Into<String>,
+        folders: Vec<PathBuf>,
+        read_only: Vec<PathBuf>,
+    ) -> Result<ProjectInfo, ClientError> {
         self.project(Request::CreateProject {
             name: name.into(),
             folders,
+            read_only,
         })
         .await
     }
@@ -154,9 +211,26 @@ impl Client {
         project: ProjectId,
         path: impl Into<PathBuf>,
     ) -> Result<ProjectInfo, ClientError> {
+        self.attach_project_folder_as(project, path, FolderMode::ReadAndWrite)
+            .await
+    }
+
+    /// Attaches the Folder at `path` to `project` in `mode`: read and
+    /// write, or read only for every Task in it (ADR 0093).
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Client::attach_project_folder`].
+    pub async fn attach_project_folder_as(
+        &self,
+        project: ProjectId,
+        path: impl Into<PathBuf>,
+        mode: FolderMode,
+    ) -> Result<ProjectInfo, ClientError> {
         self.project(Request::AttachProjectFolder {
             project,
             path: path.into(),
+            read_only: mode.is_read_only(),
         })
         .await
     }

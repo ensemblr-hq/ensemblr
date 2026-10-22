@@ -11,13 +11,12 @@ use concierge_client::{
     AutomationInfo, AutomationSpec, Client, RunCause, RunInfo, RunMachinesSpec, RunNow,
     TriggerSpec, run_machines_note, run_now_asked,
 };
-use concierge_core::{
-    AccessLevel, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL, ProjectId,
-};
+use concierge_core::{AccessLevel, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL};
 
 use crate::connectors::{limit_to, resolve_names};
 use crate::project::{ProjectRef, absolute};
 use crate::{CliError, Level, attach_task, never_ask, out, render};
+use edit::edited_spec;
 
 /// How many Runs `concierge automation runs` shows.
 const RUNS_SHOWN: u32 = 20;
@@ -107,6 +106,11 @@ pub(crate) struct Fields {
     /// the Folders named replace the Automation's own Folders.
     #[arg(long = "folder", value_name = "DIR", value_parser = absolute)]
     folders: Vec<PathBuf>,
+    /// Make a Folder Read only for each Run's Task: one given with
+    /// --folder, or one of its Project's. Repeat it for more. On `edit`
+    /// the Folders named replace the Automation's Read only Folders.
+    #[arg(long = "read-only", value_name = "DIR", value_parser = absolute)]
+    read_only: Vec<PathBuf>,
     /// Each Run's Access level. Folder access when making one, unless named.
     #[arg(long, value_enum)]
     access: Option<Level>,
@@ -543,6 +547,11 @@ async fn new_spec(
                 .to_owned(),
         )
     })?;
+    // With a Project, a read-only Folder may be one of its; the daemon knows
+    // which.
+    if fields.project.is_none() {
+        crate::project::check_among(&fields.read_only, &fields.folders)?;
+    }
     let project = match &fields.project {
         Some(project) => Some(project.resolve(client).await?),
         None => None,
@@ -552,6 +561,7 @@ async fn new_spec(
         prompt,
         project,
         folders: fields.folders,
+        read_only: fields.read_only,
         access: fields
             .access
             .map_or(NEW_AUTOMATION_ACCESS_LEVEL, AccessLevel::from),
@@ -581,49 +591,6 @@ async fn picked_machines(
         .map(|wanted| crate::account::find_machine(&account, wanted))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Some(RunMachinesSpec::Only { machines }))
-}
-
-/// `current` with what the flags name replaced. `project` is the one
-/// `--project` named, already looked up.
-fn edited_spec(
-    current: AutomationSpec,
-    fields: Fields,
-    named_project: Option<ProjectId>,
-    trigger: TriggerArguments,
-    removals: &Removals,
-) -> AutomationSpec {
-    let requested_mode = fields.requested_mode();
-    let project = match (named_project, removals.no_project) {
-        (Some(project), _) => Some(project),
-        (None, true) => None,
-        (None, false) => current.project,
-    };
-    let folders = if removals.no_folders {
-        Vec::new()
-    } else if fields.folders.is_empty() {
-        current.folders
-    } else {
-        fields.folders
-    };
-    let grants = if removals.no_grants {
-        Vec::new()
-    } else if fields.grants.is_empty() {
-        current.grants
-    } else {
-        fields.grants.into_iter().map(Grant::from).collect()
-    };
-    let approval_mode = requested_mode.unwrap_or(current.approval_mode);
-    AutomationSpec {
-        name: fields.name.unwrap_or(current.name),
-        prompt: fields.prompt.unwrap_or(current.prompt),
-        project,
-        folders,
-        access: fields.access.map_or(current.access, AccessLevel::from),
-        grants,
-        approval_mode,
-        trigger: trigger.named().unwrap_or(current.trigger),
-        machines: current.machines,
-    }
 }
 
 async fn current_info(client: &Client, id: AutomationId) -> Result<AutomationInfo, CliError> {
@@ -682,6 +649,13 @@ pub(crate) fn automation_table(automations: &[AutomationInfo], now: u64) -> Stri
             render::visible(&trigger_summary(&automation.spec.trigger)),
             armed_word(automation),
         );
+        for folder in &automation.spec.read_only {
+            let _infallible = writeln!(
+                table,
+                "    Read only: {}",
+                render::visible(&folder.display().to_string())
+            );
+        }
         if let Some(machines) = run_machines_note(automation) {
             let _infallible = writeln!(table, "    {}", render::visible(&machines));
         }
@@ -772,5 +746,6 @@ fn until(at: u64, now: u64) -> String {
     }
 }
 
+mod edit;
 #[cfg(test)]
 mod tests;

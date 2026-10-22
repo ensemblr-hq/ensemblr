@@ -58,8 +58,13 @@ pub struct Places {
     /// write it (ADR 0006).
     pub project: Option<PathBuf>,
     /// The Task's Folders, its Project's and its own. Folder access and up
-    /// can write them.
+    /// can write them, but for those in [`Places::read_only`].
     pub folders: Vec<PathBuf>,
+    /// Those of [`Places::folders`] the Task only reads (ADR 0093). Every
+    /// level that reaches Folders shows them read-only, and Full access,
+    /// which otherwise has no sandbox, gets one that keeps everything as it
+    /// is but these.
+    pub read_only: Vec<PathBuf>,
     /// Directories no sandbox sees, except for the Scratch and the Project
     /// directory inside them: the daemon's data directory, which holds every
     /// Task's history and Scratch, and the directory of its socket.

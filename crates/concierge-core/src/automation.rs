@@ -5,7 +5,7 @@ use std::fmt;
 
 use crate::access::{Access, AccessLevel};
 use crate::approval::ApprovalMode;
-use crate::folder::Folder;
+use crate::folder::{self, Folder, FolderMode};
 use crate::id::{AutomationId, MachineId, ProjectId, RunId, SessionId, TaskId};
 use crate::name::Name;
 use crate::slug::Slug;
@@ -23,6 +23,9 @@ pub struct TaskDefinition {
     prompt: String,
     project: Option<ProjectId>,
     folders: Vec<Folder>,
+    /// The Folders each Run's Task gets read only, its own and its
+    /// Project's, each once (ADR 0093).
+    read_only: Vec<Folder>,
     access: Access,
     approval_mode: ApprovalMode,
 }
@@ -46,6 +49,7 @@ impl TaskDefinition {
             prompt,
             project: None,
             folders: Vec::new(),
+            read_only: Vec::new(),
             access,
             approval_mode,
         })
@@ -100,7 +104,25 @@ impl TaskDefinition {
         self.approval_mode
     }
 
-    /// A Task set up from this definition.
+    /// This definition with `folder`, one of its own or of its Project's,
+    /// set to `mode` for each Run. As for a Task, a Project's read-only
+    /// Folder stays read only whatever the definition says.
+    #[must_use]
+    pub fn with_folder_mode(self, folder: Folder, mode: FolderMode) -> Self {
+        Self {
+            read_only: folder::marked(self.read_only, folder, mode),
+            ..self
+        }
+    }
+
+    /// The Folders each Run's Task gets read only, in the order they became
+    /// so.
+    #[must_use]
+    pub fn read_only_marks(&self) -> &[Folder] {
+        &self.read_only
+    }
+
+    /// A Task set up from this definition, its Folders' modes included.
     #[must_use]
     pub fn to_task(&self, id: TaskId, session: SessionId) -> Task {
         let task = Task::new(id, session, self.access, self.approval_mode);
@@ -108,7 +130,10 @@ impl TaskDefinition {
             Some(project) => task.in_project(project),
             None => task,
         };
-        self.folders.iter().cloned().fold(task, Task::with_folder)
+        let task = self.folders.iter().cloned().fold(task, Task::with_folder);
+        self.read_only.iter().cloned().fold(task, |task, folder| {
+            task.with_folder_mode(folder, FolderMode::ReadOnly)
+        })
     }
 }
 
@@ -570,7 +595,7 @@ mod tests {
     };
     use crate::access::{Access, AccessLevel, Grant};
     use crate::approval::ApprovalMode;
-    use crate::folder::Folder;
+    use crate::folder::{Folder, FolderMode};
     use crate::id::{AutomationId, MachineId, ProjectId, RunId, SessionId, TaskId};
     use crate::name::Name;
 
@@ -608,6 +633,24 @@ mod tests {
             trigger,
             RunMachines::one(HOME),
         )
+    }
+
+    #[test]
+    fn a_runs_task_gets_the_definitions_read_only_folders() {
+        let receipts = Folder::new("/home/ada/Receipts").unwrap();
+        let definition = TaskDefinition::new(
+            "File the receipts",
+            Access::new(AccessLevel::FolderAccess),
+            ApprovalMode::Ask,
+        )
+        .unwrap()
+        .with_folder(receipts.clone())
+        .with_folder_mode(receipts.clone(), FolderMode::ReadOnly);
+
+        let task = definition.to_task(ids().task, ids().session);
+
+        assert_eq!(task.own_folder_mode(&receipts), FolderMode::ReadOnly);
+        assert_eq!(definition.read_only_marks(), [receipts]);
     }
 
     #[test]

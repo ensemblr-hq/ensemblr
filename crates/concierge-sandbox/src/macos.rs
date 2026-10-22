@@ -18,7 +18,12 @@
 //!
 //! What a Linux mount point keeps in place, a rule keeps here: no directory
 //! above a path a rule decides can be renamed or removed, so the path keeps
-//! the rule that holds it.
+//! the rule that holds it. A read-only Folder is one of those paths: its
+//! rule denies writes under it, even inside a writable directory.
+//!
+//! At Full access a Task with read-only Folders runs under a profile too,
+//! one that allows everything but writing them ([`full_profile`],
+//! ADR 0093).
 //!
 //! Claude Code keeps its login in the keychain, and on Linux the sandbox
 //! reads and writes it where it lies, in `~/.claude`. So here the sandbox
@@ -41,7 +46,7 @@ use tokio::time::timeout;
 use crate::network::NetworkPolicy;
 use crate::proxy::{Endpoint, Proxy, ProxyError};
 use crate::reach::{Reach, Show};
-use crate::sandbox::{self, MCP_CONFIG, SETTINGS, Session};
+use crate::sandbox::{self, MCP_CONFIG, SETTINGS, SandboxError, Session};
 
 /// The program's name. Concierge runs the system's own, in `/usr/bin`.
 pub(crate) const PROGRAM: &str = "sandbox-exec";
@@ -203,12 +208,6 @@ pub(crate) async fn start_proxy(
     .await
 }
 
-/// The Claude Code settings, where they are: the sandbox reads them in
-/// place.
-pub(crate) fn settings(session: &Path) -> PathBuf {
-    inside(session, SETTINGS)
-}
-
 /// The file `name` in the session directory, where the sandbox reads it in
 /// place.
 pub(crate) fn inside(session: &Path, name: &str) -> PathBuf {
@@ -226,7 +225,7 @@ pub(crate) fn entry(
     init: &Path,
     session: &Session<'_>,
     _working_directory: &Path,
-) -> sandbox::Entry {
+) -> Result<sandbox::Entry, SandboxError> {
     let port = match session.proxy {
         Endpoint::Loopback(address) => address.port(),
         // `start_proxy` listens on loopback; a socket would be unreachable.
@@ -236,11 +235,11 @@ pub(crate) fn entry(
     let directory =
         std::fs::canonicalize(session.directory).unwrap_or_else(|_| session.directory.to_owned());
     let temporary = directory.join(TEMPORARY);
-    let profile = profile(reach, &directory, port, &init_inside(init));
-    sandbox::Entry {
+    let profile = profile(reach, &directory, port, &init_inside(init))?;
+    Ok(sandbox::Entry {
         arguments: vec!["-p".into(), profile.into(), "--".into()],
         directories: vec![TEMPORARY],
-        proxy: format!("127.0.0.1:{port}"),
+        proxy: Some(format!("127.0.0.1:{port}")),
         environment: [
             ("TMPDIR", OsString::from(&temporary)),
             ("CLAUDE_CODE_TMPDIR", OsString::from(&temporary)),
@@ -248,7 +247,90 @@ pub(crate) fn entry(
         .into_iter()
         .chain(codex_roots(reach))
         .collect(),
+    })
+}
+
+/// What starts a `claude` at Full access for a Task with read-only Folders
+/// ([`full_profile`]): no proxy, and nothing for the environment.
+pub(crate) fn full_entry(
+    reach: &Reach,
+    _working_directory: &Path,
+) -> Result<sandbox::Entry, SandboxError> {
+    Ok(sandbox::Entry {
+        arguments: vec!["-p".into(), full_profile(reach)?.into(), "--".into()],
+        directories: Vec::new(),
+        proxy: None,
+        environment: Vec::new(),
+    })
+}
+
+/// The profile at Full access for a Task with read-only Folders
+/// (ADR 0093): everything allowed, as without a sandbox, but writing under
+/// each of [`Reach::read_only`], less what [`Reach`] keeps writable inside
+/// one: the harness's state, the Scratch, the Project directory, the Memory
+/// and the writable Folders. The rules go in path order, so the deepest
+/// that holds a path comes last and decides it. No directory above a
+/// read-only Folder can be removed or made again, or renaming a parent
+/// would move the Folder out from under its rule, as with protected
+/// entries below Full access, and nothing kept writable in one can be moved
+/// out of it or removed ([`pin_writable`]).
+///
+/// What Full access loses in here is little: it keeps the machine's
+/// network, processes and services, which is also why this is no boundary
+/// against a Task that means to write the Folders: any program outside the
+/// sandbox it can ask, through `launchd` or an app, can write them for it.
+/// It stops the writes Claude and its tools would make by accident.
+///
+/// # Errors
+///
+/// [`SandboxError::Unnamed`] when a read-only Folder, or a directory above
+/// one, can't be named in the profile.
+pub(crate) fn full_profile(reach: &Reach) -> Result<String, SandboxError> {
+    let mut profile = String::from("(version 1)\n(allow default)\n");
+    let folders = reach.read_only();
+    let inside = |path: &Path| folders.iter().any(|folder| path.starts_with(folder));
+    for (path, show) in reach.shown().iter().filter(|(path, _)| inside(path)) {
+        if show == Show::Write {
+            allow(&mut profile, "file-write*", "subpath", path);
+        } else {
+            deny(&mut profile, "file-write*", "subpath", path)?;
+        }
     }
+    for directory in &ancestors(folders) {
+        deny(
+            &mut profile,
+            "file-write-unlink file-write-create",
+            "literal",
+            directory,
+        )?;
+    }
+    pin_writable(&mut profile, reach)?;
+    Ok(profile)
+}
+
+/// Keeps in place what stays writable right inside a read-only Folder, or
+/// inside something in one that isn't writable: a writable Folder, the
+/// Scratch, the harness's state. Its own rule would let it be moved out or
+/// removed, which changes the read-only Folder (ADR 0093). What's under it
+/// stays writable.
+fn pin_writable(profile: &mut String, reach: &Reach) -> Result<(), SandboxError> {
+    let folders = reach.read_only();
+    let shown = reach.shown();
+    for (path, show) in shown.iter() {
+        let inside = folders.iter().any(|folder| path.starts_with(folder));
+        let in_writable = path
+            .parent()
+            .is_some_and(|parent| shown.get(parent) == Show::Write);
+        if show == Show::Write && inside && !in_writable {
+            deny(
+                profile,
+                "file-write-unlink file-write-create",
+                "literal",
+                path,
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// The system's certificates as a file, which every sandbox reads under
@@ -275,7 +357,17 @@ fn trust_service(reach: &Reach) -> bool {
 /// directory is `session` and whose proxy listens on `proxy_port`. `init`,
 /// which a Connector's program on this computer is reached through
 /// (ADR 0056), can be read and so run, wherever it is, and not written.
-pub(crate) fn profile(reach: &Reach, session: &Path, proxy_port: u16, init: &Path) -> String {
+///
+/// # Errors
+///
+/// [`SandboxError::Unnamed`] when a path the profile denies can't be named
+/// in it. One it would allow is left out.
+pub(crate) fn profile(
+    reach: &Reach,
+    session: &Path,
+    proxy_port: u16,
+    init: &Path,
+) -> Result<String, SandboxError> {
     let mut profile = String::from("(version 1)\n(deny default)\n");
     profile.push_str(BASE);
     network(&mut profile, reach, proxy_port);
@@ -283,7 +375,7 @@ pub(crate) fn profile(reach: &Reach, session: &Path, proxy_port: u16, init: &Pat
     let mut decided: Vec<PathBuf> = Vec::new();
     let mut reached: Vec<PathBuf> = Vec::new();
     for (path, show) in reach.shown().iter() {
-        file_rule(&mut profile, path, show);
+        file_rule(&mut profile, path, show)?;
         decided.push(path.to_owned());
         if !matches!(show, Show::Omit | Show::Empty) {
             reached.push(path.to_owned());
@@ -292,50 +384,44 @@ pub(crate) fn profile(reach: &Reach, session: &Path, proxy_port: u16, init: &Pat
     let settings = session.join(SETTINGS);
     let servers = session.join(MCP_CONFIG);
     let temporary = session.join(TEMPORARY);
-    rule(&mut profile, "allow", "file-read*", "literal", &settings);
-    rule(&mut profile, "allow", "file-read*", "literal", &servers);
-    rule(
+    allow(&mut profile, "file-read*", "literal", &settings);
+    allow(&mut profile, "file-read*", "literal", &servers);
+    allow(
         &mut profile,
-        "allow",
         "file-read* file-write*",
         "subpath",
         &temporary,
     );
     // Read-only wherever it is, so no sandbox can swap the program another
     // Task's sandbox runs.
-    rule(&mut profile, "allow", "file-read*", "literal", init);
-    rule(&mut profile, "deny", "file-write*", "literal", init);
+    allow(&mut profile, "file-read*", "literal", init);
+    deny(&mut profile, "file-write*", "literal", init)?;
     let login = keychain(&mut profile, reach.home());
     reached.extend([settings, servers, temporary, login, init.to_owned()]);
     decided.extend(reached.iter().cloned());
     // Over the writable directories they're in, so those stay whole.
     for path in reach.protected() {
-        rule(&mut profile, "deny", "file-write*", "subpath", path);
+        deny(&mut profile, "file-write*", "subpath", path)?;
         decided.push(path.clone());
     }
     // A path can be looked up through every directory above what's shown,
     // though those directories can't be listed.
     for directory in &ancestors(&reached) {
-        rule(
-            &mut profile,
-            "allow",
-            "file-read-metadata",
-            "literal",
-            directory,
-        );
+        allow(&mut profile, "file-read-metadata", "literal", directory);
     }
     // None of the directories above what a rule decides can be moved aside
-    // or replaced, so every path keeps the rule that holds it.
+    // or replaced, so every path keeps the rule that holds it. Nor can what
+    // is writable inside a read-only Folder.
     for directory in &ancestors(&decided) {
-        rule(
+        deny(
             &mut profile,
-            "deny",
             "file-write-unlink file-write-create",
             "literal",
             directory,
-        );
+        )?;
     }
-    profile
+    pin_writable(&mut profile, reach)?;
+    Ok(profile)
 }
 
 /// The rules that let the `security` command read and update the login
@@ -344,7 +430,7 @@ pub(crate) fn profile(reach: &Reach, session: &Path, proxy_port: u16, init: &Pat
 fn keychain(profile: &mut String, home: &Path) -> PathBuf {
     let keychains = home.join(KEYCHAINS);
     let login = keychains.join(LOGIN_KEYCHAIN);
-    rule(profile, "allow", "file-read*", "literal", &keychains);
+    allow(profile, "file-read*", "literal", &keychains);
     if let Some(text) = keychains.to_str().filter(|text| !text.contains('"')) {
         let directory = regex_escape(text);
         let name = regex_escape(LOGIN_KEYCHAIN);
@@ -398,32 +484,59 @@ fn network(profile: &mut String, reach: &Reach, proxy_port: u16) {
 /// The rule for `path` and everything under it shown as `show`. Seatbelt
 /// can't show a directory empty or under a layer, so an empty one is out of
 /// reach and a cache read-only.
-fn file_rule(profile: &mut String, path: &Path, show: Show) {
+fn file_rule(profile: &mut String, path: &Path, show: Show) -> Result<(), SandboxError> {
     match show {
-        Show::Write => rule(profile, "allow", "file-read* file-write*", "subpath", path),
+        Show::Write => {
+            allow(profile, "file-read* file-write*", "subpath", path);
+            Ok(())
+        }
         Show::Read | Show::Cache => {
-            rule(profile, "allow", "file-read*", "subpath", path);
-            rule(profile, "deny", "file-write*", "subpath", path);
+            allow(profile, "file-read*", "subpath", path);
+            deny(profile, "file-write*", "subpath", path)
         }
-        Show::Omit | Show::Empty => {
-            rule(profile, "deny", "file-read* file-write*", "subpath", path);
-        }
+        Show::Omit | Show::Empty => deny(profile, "file-read* file-write*", "subpath", path),
     }
 }
 
-/// Writes `(<action> <operations> (<filter> "<path>"))`. A path that isn't
+/// Writes `(allow <operations> (<filter> "<path>"))`. A path that isn't
 /// Unicode can't be written into a profile; APFS and HFS+ names always
-/// are, and what isn't named stays out of reach.
-fn rule(profile: &mut String, action: &str, operations: &str, filter: &str, path: &Path) {
-    if let Some(text) = path.to_str() {
-        let _ = writeln!(
-            profile,
-            "({action} {operations} ({filter} {}))",
-            quote(text)
-        );
-    } else {
+/// are, and what isn't allowed stays out of reach, so it's left out.
+fn allow(profile: &mut String, operations: &str, filter: &str, path: &Path) {
+    if rule(profile, "allow", operations, filter, path).is_none() {
         tracing::warn!(path = %path.display(), "a path that isn't Unicode can't go in a Seatbelt profile");
     }
+}
+
+/// Writes `(deny <operations> (<filter> "<path>"))`. A path that isn't
+/// Unicode can't be written into a profile, and leaving it out would let
+/// the sandbox reach it, so it fails instead (ADR 0093).
+fn deny(
+    profile: &mut String,
+    operations: &str,
+    filter: &str,
+    path: &Path,
+) -> Result<(), SandboxError> {
+    rule(profile, "deny", operations, filter, path).ok_or_else(|| SandboxError::Unnamed {
+        path: path.to_owned(),
+    })
+}
+
+/// Writes `(<action> <operations> (<filter> "<path>"))`, or `None` when
+/// `path` isn't Unicode.
+fn rule(
+    profile: &mut String,
+    action: &str,
+    operations: &str,
+    filter: &str,
+    path: &Path,
+) -> Option<()> {
+    let text = path.to_str()?;
+    let _ = writeln!(
+        profile,
+        "({action} {operations} ({filter} {}))",
+        quote(text)
+    );
+    Some(())
 }
 
 /// `text` as a profile's string: in double quotes, with backslashes, quotes
@@ -465,13 +578,7 @@ pub(crate) async fn try_sandbox(program: &Path, _init: &Path) -> Result<(), Stri
     let mut profile = String::from("(version 1)\n(deny default)\n");
     profile.push_str(BASE);
     for path in ["/System", "/usr", "/private/var/db/timezone"] {
-        rule(
-            &mut profile,
-            "allow",
-            "file-read*",
-            "subpath",
-            Path::new(path),
-        );
+        allow(&mut profile, "file-read*", "subpath", Path::new(path));
     }
     let mut command = Command::new(program);
     command
@@ -528,278 +635,4 @@ pub(crate) fn fix(found: bool, failure: Option<&str>) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fs;
-    use std::path::{Path, PathBuf};
-
-    use concierge_core::{AccessLevel, Harness};
-
-    use super::{CERTIFICATES, ancestors, codex_roots, profile, quote, regex_escape};
-    use crate::config::{Config, ServerException};
-    use crate::places::Places;
-    use crate::reach::Reach;
-
-    fn places(home: &Path) -> Places {
-        Places {
-            home: home.to_owned(),
-            harness: Harness::ClaudeCode,
-            codex_home: None,
-            codex_state: None,
-            pi_home: None,
-            pi_session: None,
-            pi_extension: None,
-            memory: None,
-            skills: None,
-            scratch: home.join("data/scratch/me"),
-            project: None,
-            folders: vec![home.join("Taxes")],
-            private: vec![home.join("data")],
-            programs: Vec::new(),
-            working_directory: home.join("data/scratch/me"),
-            session: None,
-            earlier: Vec::new(),
-        }
-    }
-
-    fn world() -> (tempfile::TempDir, PathBuf) {
-        let root = tempfile::tempdir().unwrap();
-        let home = fs::canonicalize(root.path()).unwrap().join("home");
-        for directory in [".ssh", "Taxes/.git/hooks", "data/scratch/me", ".claude"] {
-            fs::create_dir_all(home.join(directory)).unwrap();
-        }
-        (root, home)
-    }
-
-    /// The line holding `needle`, by its position in the profile.
-    fn line_of(profile: &str, needle: &str) -> usize {
-        profile
-            .lines()
-            .position(|line| line.contains(needle))
-            .unwrap_or_else(|| panic!("no line with {needle} in\n{profile}"))
-    }
-
-    #[test]
-    fn a_profile_denies_everything_first_then_allows_in_path_order() {
-        let (_root, home) = world();
-        let reach =
-            Reach::new(AccessLevel::HomeAccess, &places(&home), &Config::default()).unwrap();
-
-        let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
-
-        assert!(profile.starts_with("(version 1)\n(deny default)\n"));
-        let home_text = home.display().to_string();
-        let writes_home = line_of(
-            &profile,
-            &format!("(allow file-read* file-write* (subpath \"{home_text}\"))"),
-        );
-        let hides_keys = line_of(
-            &profile,
-            &format!("(deny file-read* file-write* (subpath \"{home_text}/.ssh\"))"),
-        );
-        assert!(writes_home < hides_keys, "{profile}");
-    }
-
-    #[test]
-    fn the_sandbox_connects_only_to_its_proxy_and_the_forwarded_ports() {
-        let (_root, home) = world();
-        let config = Config {
-            allow: Vec::new(),
-            servers: vec![ServerException {
-                name: "mail".to_owned(),
-                read: Vec::new(),
-                write: Vec::new(),
-                hosts: Vec::new(),
-                ports: vec![2587],
-            }],
-        };
-        let reach = Reach::new(AccessLevel::Sandboxed, &places(&home), &config).unwrap();
-
-        let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
-        let outbound: Vec<&str> = profile
-            .lines()
-            .filter(|line| line.contains("network-outbound"))
-            .collect();
-
-        assert_eq!(
-            outbound,
-            [
-                "(allow network-outbound (remote ip \"localhost:4000\"))",
-                "(allow network-outbound (remote ip \"localhost:2587\"))",
-            ]
-        );
-        assert!(!profile.contains("unix-socket"));
-        assert!(!profile.contains("AF_UNIX"));
-        assert!(!profile.contains("trustd"), "an allowlist keeps trustd out");
-    }
-
-    #[test]
-    fn only_an_open_network_reaches_the_trust_service() {
-        let (_root, home) = world();
-        let reach =
-            Reach::new(AccessLevel::HomeAccess, &places(&home), &Config::default()).unwrap();
-
-        let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
-
-        assert!(profile.contains("com.apple.trustd.agent"));
-    }
-
-    #[test]
-    fn behind_an_allowlist_codex_trusts_the_systems_certificate_file_it_can_read() {
-        let (_root, home) = world();
-        let places = Places {
-            harness: Harness::Codex,
-            ..places(&home)
-        };
-        let sandboxed = Reach::new(AccessLevel::Sandboxed, &places, &Config::default()).unwrap();
-        let open = Reach::new(AccessLevel::HomeAccess, &places, &Config::default()).unwrap();
-
-        let (name, file) = codex_roots(&sandboxed).expect("a certificate file");
-
-        assert_eq!(name, "CODEX_CA_CERTIFICATE");
-        assert_eq!(file, CERTIFICATES);
-        // Seatbelt decides by the path without links: `/private/etc`.
-        assert!(sandboxed.shows(&fs::canonicalize(CERTIFICATES).unwrap()));
-        assert_eq!(codex_roots(&open), None, "trustd is reachable there");
-    }
-
-    #[test]
-    fn a_claude_code_task_behind_an_allowlist_gets_no_codex_certificate_file() {
-        let (_root, home) = world();
-        for level in [AccessLevel::Sandboxed, AccessLevel::FolderAccess] {
-            let reach = Reach::new(level, &places(&home), &Config::default()).unwrap();
-
-            assert_eq!(codex_roots(&reach), None, "{level}");
-        }
-    }
-
-    #[test]
-    fn protected_entries_and_every_directory_above_them_stay_in_place() {
-        let (_root, home) = world();
-        fs::write(home.join("Taxes/.git/config"), "").unwrap();
-        let reach = Reach::new(
-            AccessLevel::FolderAccess,
-            &places(&home),
-            &Config::default(),
-        )
-        .unwrap();
-
-        let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
-
-        let git = home.join("Taxes/.git");
-        let config = git.join("config").display().to_string();
-        let denied = line_of(
-            &profile,
-            &format!("(deny file-write* (subpath \"{config}\"))"),
-        );
-        let taxes = home.join("Taxes").display().to_string();
-        let writable = line_of(
-            &profile,
-            &format!("(allow file-read* file-write* (subpath \"{taxes}\"))"),
-        );
-        assert!(writable < denied, "{profile}");
-        for directory in [&git, &home.join("Taxes"), &home] {
-            assert!(
-                profile.contains(&format!(
-                    "(deny file-write-unlink file-write-create (literal \"{}\"))",
-                    directory.display()
-                )),
-                "{}",
-                directory.display()
-            );
-        }
-    }
-
-    #[test]
-    fn the_session_gives_its_settings_to_read_and_its_temporary_directory_to_write() {
-        let (_root, home) = world();
-        let reach = Reach::new(AccessLevel::Sandboxed, &places(&home), &Config::default()).unwrap();
-        let session = home.join("data/sandbox/1");
-
-        let profile = profile(&reach, &session, 4000, Path::new("/init"));
-
-        let private = line_of(
-            &profile,
-            &format!(
-                "(deny file-read* file-write* (subpath \"{}\"))",
-                home.join("data").display()
-            ),
-        );
-        let settings = line_of(
-            &profile,
-            &format!(
-                "(allow file-read* (literal \"{}\"))",
-                session.join("settings.json").display()
-            ),
-        );
-        let servers = line_of(
-            &profile,
-            &format!(
-                "(allow file-read* (literal \"{}\"))",
-                session.join("mcp.json").display()
-            ),
-        );
-        let temporary = line_of(
-            &profile,
-            &format!(
-                "(allow file-read* file-write* (subpath \"{}\"))",
-                session.join("tmp").display()
-            ),
-        );
-        assert!(
-            private < settings && private < servers && private < temporary,
-            "{profile}"
-        );
-    }
-
-    #[test]
-    fn every_directory_above_is_named_once_root_included() {
-        let found = ancestors(&[PathBuf::from("/a/b/c"), PathBuf::from("/a/d")]);
-
-        assert_eq!(
-            found.into_iter().collect::<Vec<_>>(),
-            ["/", "/a", "/a/b"].map(PathBuf::from)
-        );
-    }
-
-    #[test]
-    fn quotes_and_backslashes_in_a_path_are_escaped() {
-        assert_eq!(quote(r#"/a "b"\c"#), r#""/a \"b\"\\c""#);
-        assert_eq!(quote("/new\nline"), r#""/new\nline""#);
-    }
-
-    #[test]
-    fn a_regular_expression_matches_a_path_only_as_written() {
-        assert_eq!(
-            regex_escape("/Users/a.b/My (Stuff)+"),
-            r"/Users/a\.b/My \(Stuff\)\+"
-        );
-    }
-
-    #[test]
-    fn the_login_keychain_is_reached_and_the_rest_of_the_keychains_are_not() {
-        let (_root, home) = world();
-        fs::create_dir_all(home.join("Library/Keychains")).unwrap();
-        let reach = Reach::new(AccessLevel::Sandboxed, &places(&home), &Config::default()).unwrap();
-
-        let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
-
-        let keychains = home.join("Library/Keychains");
-        let hidden = line_of(
-            &profile,
-            &format!(
-                "(deny file-read* file-write* (subpath \"{}\"))",
-                keychains.display()
-            ),
-        );
-        let login = line_of(&profile, r#"/login\.keychain-db"))"#);
-        assert!(hidden < login, "{profile}");
-        assert!(
-            profile
-                .lines()
-                .nth(login)
-                .unwrap()
-                .starts_with("(allow file-read* file-write* (regex #\"^"),
-            "{profile}"
-        );
-    }
-}
+mod tests;

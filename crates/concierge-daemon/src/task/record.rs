@@ -435,8 +435,13 @@ fn task_event_kind(event: &TaskEvent, before: Option<Access>) -> Option<EntryKin
         TaskEvent::Renamed { title, .. } => EntryKind::Renamed {
             title: title.to_string(),
         },
-        TaskEvent::FolderAttached { folder, .. } => EntryKind::FolderAttached {
+        TaskEvent::FolderAttached { folder, mode, .. } => EntryKind::FolderAttached {
             path: folder.path().to_owned(),
+            read_only: mode.is_read_only(),
+        },
+        TaskEvent::FolderModeChanged { folder, mode, .. } => EntryKind::FolderModeChanged {
+            path: folder.path().to_owned(),
+            read_only: mode.is_read_only(),
         },
         TaskEvent::FolderDetached { folder, .. } => EntryKind::FolderDetached {
             path: folder.path().to_owned(),
@@ -485,6 +490,7 @@ pub(crate) fn task_info(
         place: summary.place,
         project: summary.task.project(),
         folders: folder_paths(summary.task.own_folders()),
+        read_only: folder_paths(summary.task.read_only_marks()),
         places: Vec::new(),
         access: summary.task.access().level(),
         grants: grant_list(summary.task.access().grants()),

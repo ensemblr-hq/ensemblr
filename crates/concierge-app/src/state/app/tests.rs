@@ -4,8 +4,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use concierge_client::{ClientError, ProjectInfo, TaskInfo, TaskListEvent, TaskStatus};
-use concierge_core::{AccessLevel, ApprovalMode, Name, ProjectId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, FolderMode, Name, ProjectId, TaskId};
 use gpui::{AppContext as _, Entity, Task, TestAppContext};
+use serde_json::json;
 use tokio::runtime::Runtime;
 
 use super::{AppState, ListFeed, NOT_CONNECTED};
@@ -13,7 +14,7 @@ use crate::layout::{Layout, LayoutFile};
 use crate::model::grants::HELD_BACK;
 use crate::model::status::{Connection, Hotkey, Remedy};
 use crate::runtime::{self, Io};
-use crate::state::fake_daemon::{FakeDaemon, refused};
+use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 
 fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
     let runtime = runtime::start().unwrap();
@@ -31,6 +32,7 @@ fn task(n: u8, last_activity: u64) -> TaskInfo {
         pinned: None,
         project: None,
         folders: Vec::new(),
+        read_only: Vec::new(),
         access: AccessLevel::FullAccess,
         grants: Vec::new(),
         approval_mode: ApprovalMode::Ask,
@@ -54,6 +56,7 @@ fn project(n: u8, name: &str) -> ProjectInfo {
             .unwrap(),
         name: name.to_owned(),
         folders: Vec::new(),
+        read_only: Vec::new(),
         conflicts: Vec::new(),
         places: Vec::new(),
     }
@@ -414,7 +417,9 @@ fn while_a_session_runs_no_task_is_started_and_no_folder_chosen(cx: &mut TestApp
         AppState::new_chat as fn(&mut AppState, &mut gpui::Context<'_, AppState>),
         AppState::new_cowork_task,
         |app, cx| app.new_project_task(project(1, "Taxes").id, cx),
-        |app, cx| app.attach_project_folder(project(1, "Taxes").id, cx),
+        |app, cx| {
+            app.attach_project_folder(project(1, "Taxes").id, FolderMode::ReadAndWrite, cx);
+        },
     ] {
         app.update(cx, AppState::dismiss_error);
         app.update(cx, start);
@@ -501,7 +506,7 @@ fn a_damaged_layout_file_opens_with_everything_shown(cx: &mut TestAppContext) {
 /// starts every Task asked for, so the test can read what it was asked.
 fn daemon_with_both_harnesses() -> FakeDaemon {
     FakeDaemon::start(|request| match request["type"].as_str() {
-        Some("new_task_defaults") => serde_json::json!({"ok": {
+        Some("new_task_defaults") => json!({"ok": {
             "type": "new_task_defaults",
             "defaults": {
                 "access": "full_access",
@@ -513,7 +518,7 @@ fn daemon_with_both_harnesses() -> FakeDaemon {
             "models": [],
             "installed_harnesses": ["claude-code", "codex"],
         }}),
-        Some("create_task") => serde_json::json!({"ok": {
+        Some("create_task") => json!({"ok": {
             "type": "task",
             "task": task(1, 0),
         }}),
@@ -525,23 +530,23 @@ fn daemon_with_both_harnesses() -> FakeDaemon {
 fn a_new_task_starts_on_the_default_harness(cx: &mut TestAppContext) {
     let fake = daemon_with_both_harnesses();
     let (app, _runtime) = connected(&fake, cx);
-    crate::state::fake_daemon::wait_until(cx, |cx| {
+    wait_until(cx, |cx| {
         app.read_with(cx, |app, _| !app.new_task_harness().offered().is_empty())
     });
 
     app.update(cx, AppState::new_chat);
-    crate::state::fake_daemon::wait_until(cx, |cx| app.read_with(cx, |app, _| !app.is_creating()));
+    wait_until(cx, |cx| app.read_with(cx, |app, _| !app.is_creating()));
 
     let started = fake.requests("create_task");
     let harnesses: Vec<&serde_json::Value> = started.iter().map(|sent| &sent["harness"]).collect();
-    assert_eq!(harnesses, [&serde_json::json!("codex")]);
+    assert_eq!(harnesses, [&json!("codex")]);
 }
 
 #[gpui::test]
 fn a_detached_chat_starts_on_the_harness_it_is_asked_for_else_the_default(cx: &mut TestAppContext) {
     let fake = daemon_with_both_harnesses();
     let (app, _runtime) = connected(&fake, cx);
-    crate::state::fake_daemon::wait_until(cx, |cx| {
+    wait_until(cx, |cx| {
         app.read_with(cx, |app, _| !app.new_task_harness().offered().is_empty())
     });
 
@@ -549,18 +554,38 @@ fn a_detached_chat_starts_on_the_harness_it_is_asked_for_else_the_default(cx: &m
         app.update(cx, |app, cx| {
             app.create_chat_detached(harness, "Hi".to_owned(), Vec::new(), |_, _| true, cx);
         });
-        crate::state::fake_daemon::wait_until(cx, |cx| {
+        wait_until(cx, |cx| {
             app.read_with(cx, |app, _| !app.is_creating_detached())
         });
     }
 
     let started = fake.requests("create_task");
     let harnesses: Vec<&serde_json::Value> = started.iter().map(|sent| &sent["harness"]).collect();
+    assert_eq!(harnesses, [&json!("claude-code"), &json!("codex")]);
+}
+
+#[gpui::test]
+fn a_project_folder_made_read_only_goes_to_the_daemon_for_the_project(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("set_folder_mode") => done(),
+        Some("list_projects") => json!({"ok": {"type": "projects", "projects": []}}),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (app, _runtime) = connected(&fake, cx);
+    let taxes = project(1, "Taxes").id;
+
+    app.update(cx, |app, cx| {
+        app.set_project_folder_mode(taxes, "/home/me/Taxes".into(), FolderMode::ReadOnly, cx);
+    });
+    wait_until(cx, |_| !fake.requests("set_folder_mode").is_empty());
+
     assert_eq!(
-        harnesses,
-        [
-            &serde_json::json!("claude-code"),
-            &serde_json::json!("codex")
-        ]
+        fake.requests("set_folder_mode"),
+        [json!({
+            "type": "set_folder_mode",
+            "target": {"type": "project", "id": taxes.to_string()},
+            "folder": "/home/me/Taxes",
+            "read_only": true
+        })]
     );
 }

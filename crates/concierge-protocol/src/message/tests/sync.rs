@@ -148,6 +148,7 @@ fn a_project_shows_its_places_and_conflicts() {
         id: project(),
         name: "Taxes".to_owned(),
         folders: vec!["/Users/ada/Taxes".into()],
+        read_only: Vec::new(),
         places: vec![FolderPlace {
             folder: "/Users/ada/Taxes".into(),
             here: None,
@@ -245,6 +246,37 @@ fn mapping_a_folder_names_what_it_belongs_to() {
     }))
     .unwrap();
     assert!(matches!(no_path, Request::MapFolder { path: None, .. }));
+}
+
+#[test]
+fn a_folder_is_attached_read_and_write_unless_the_request_says_otherwise() {
+    let older: Request = serde_json::from_value(json!({
+        "type": "attach_folder",
+        "task": TASK,
+        "path": "/home/ada/Taxes",
+    }))
+    .unwrap();
+
+    assert!(matches!(
+        older,
+        Request::AttachFolder {
+            read_only: false,
+            ..
+        }
+    ));
+    assert_eq!(
+        round_trip(&Request::SetFolderMode {
+            target: FolderTarget::Task { id: task() },
+            folder: "/home/ada/Taxes".into(),
+            read_only: true,
+        }),
+        json!({
+            "type": "set_folder_mode",
+            "target": { "type": "task", "id": TASK },
+            "folder": "/home/ada/Taxes",
+            "read_only": true,
+        })
+    );
 }
 
 #[test]

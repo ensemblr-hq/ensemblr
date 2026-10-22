@@ -114,6 +114,7 @@ fn task_info(title: &str) -> TaskInfo {
         place: 0,
         project: None,
         folders: Vec::new(),
+        read_only: Vec::new(),
         places: Vec::new(),
         access: AccessLevel::FullAccess,
         grants: Vec::new(),

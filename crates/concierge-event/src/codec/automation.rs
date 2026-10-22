@@ -4,8 +4,8 @@ use std::fmt;
 use std::path::PathBuf;
 
 use concierge_core::{
-    Automation, AutomationId, MachineId, ProjectId, Run, RunCause, RunId, RunMachines, RunOutcome,
-    Schedule, Slug, TaskDefinition, TaskId, Trigger, TriggerKind, WebhookSecret,
+    Automation, AutomationId, FolderMode, MachineId, ProjectId, Run, RunCause, RunId, RunMachines,
+    RunOutcome, Schedule, Slug, TaskDefinition, TaskId, Trigger, TriggerKind, WebhookSecret,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -56,6 +56,10 @@ pub struct StoredAutomation {
     prompt: String,
     project: Option<Uuid>,
     folders: Vec<PathBuf>,
+    /// The Folders each Run gets read only, its own and its Project's
+    /// (ADR 0093).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    read_only: Vec<PathBuf>,
     access: StoredAccess,
     approval_mode: StoredApprovalMode,
     trigger: StoredTrigger,
@@ -234,6 +238,7 @@ impl StoredAutomation {
             prompt: definition.prompt().to_owned(),
             project: definition.project().map(ProjectId::uuid),
             folders: folder_paths(definition.folders()),
+            read_only: folder_paths(definition.read_only_marks()),
             access: StoredAccess::from_access(definition.access()),
             approval_mode: StoredApprovalMode::from_mode(definition.approval_mode()),
             trigger: StoredTrigger::from_trigger(automation.trigger()),
@@ -261,6 +266,11 @@ impl StoredAutomation {
         let definition = to_folders(&self.folders)?
             .into_iter()
             .fold(definition, TaskDefinition::with_folder);
+        let definition = to_folders(&self.read_only)?
+            .into_iter()
+            .fold(definition, |definition, folder| {
+                definition.with_folder_mode(folder, FolderMode::ReadOnly)
+            });
         let automation = Automation::new(
             AutomationId::from_uuid(self.id),
             to_name(&self.name)?,

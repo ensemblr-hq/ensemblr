@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use concierge_core::{
     Access, AccountId, ApprovalMode, AskReason, Automation, AutomationId, ConnectorChoices,
-    EmailAddress, Folder, Harness, MachineId, Model, Name, Output, Project, ProjectId, Run, RunId,
-    RunOutcome, SessionId, Skill, SkillName, Task, TaskId, ThinkingLevel,
+    EmailAddress, Folder, FolderMode, Harness, MachineId, Model, Name, Output, Project, ProjectId,
+    Run, RunId, RunOutcome, SessionId, Skill, SkillName, Task, TaskId, ThinkingLevel,
 };
 
 use crate::blob::{BlobHash, BlobRef};
@@ -72,6 +72,18 @@ pub enum ProjectEvent {
         project: ProjectId,
         /// The Folder.
         folder: Folder,
+        /// Whether its Tasks may write it (ADR 0093).
+        mode: FolderMode,
+    },
+    /// One of the Project's Folders became read only, or read and write
+    /// again (ADR 0093).
+    FolderModeChanged {
+        /// The Project.
+        project: ProjectId,
+        /// The Folder, as it was attached.
+        folder: Folder,
+        /// What it is from now on.
+        mode: FolderMode,
     },
     /// A Folder was detached from the Project.
     FolderDetached {
@@ -166,6 +178,19 @@ pub enum TaskEvent {
         task: TaskId,
         /// The Folder.
         folder: Folder,
+        /// Whether the Task may write it (ADR 0093).
+        mode: FolderMode,
+    },
+    /// The Task made one of its Folders, or of its Project's, read only for
+    /// itself, or read and write again (ADR 0093).
+    FolderModeChanged {
+        /// The Task.
+        task: TaskId,
+        /// The Folder, as it was attached.
+        folder: Folder,
+        /// What the Task says about it from now on. A Project's read-only
+        /// Folder stays read only whatever this says.
+        mode: FolderMode,
     },
     /// A Folder was detached from the Task.
     FolderDetached {
@@ -687,6 +712,7 @@ impl TaskEvent {
             | Self::Moved { task, .. }
             | Self::FolderAttached { task, .. }
             | Self::FolderDetached { task, .. }
+            | Self::FolderModeChanged { task, .. }
             | Self::FolderMapped { task, .. }
             | Self::AccessChanged { task, .. }
             | Self::ApprovalModeChanged { task, .. }

@@ -13,11 +13,10 @@ use std::fs::File;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
-use concierge_core::{Instructions, Name, Project, ProjectId, TaskId};
+use concierge_core::{FolderMode, Instructions, Name, Project, ProjectId, TaskId};
 use concierge_event::{Event, ProjectEvent};
 use concierge_protocol::{
-    Failure, FailureKind, FolderTarget, InstructionsPreview, ProjectInfo, ProjectOutput,
-    TaskDirectories,
+    Failure, FailureKind, InstructionsPreview, ProjectInfo, ProjectOutput, TaskDirectories,
 };
 use concierge_store::Reader;
 use uuid::Uuid;
@@ -28,6 +27,8 @@ use crate::registry::{OUTPUTS_PATIENCE, Registry, internal, unknown_task};
 use crate::sync::files::{self, Listing};
 use crate::sync::machine_name;
 use crate::task::record::folder_paths;
+
+mod folders;
 
 impl Registry {
     /// Every Project, in the user's order: those the user placed, then the
@@ -56,17 +57,21 @@ impl Registry {
             .ok_or_else(|| unknown_project(project))
     }
 
-    /// Makes a Project called `name` with `folders` attached, and its
-    /// directory.
+    /// Makes a Project called `name` with `folders` attached, those of
+    /// them `read_only` names read only, and its directory.
     pub(crate) async fn create_project(
         &self,
         name: String,
         folders: Vec<PathBuf>,
+        read_only: &[PathBuf],
     ) -> Result<ProjectInfo, Failure> {
         let name = project_name(name)?;
         let mut project = Project::new(ProjectId::from_uuid(Uuid::now_v7()), name);
         for path in folders {
             project = project.with_folder(folder::resolve(&path).await?);
+        }
+        for marked in folder::marked(project.folders(), read_only, "the Project's").await? {
+            project = project.with_folder_mode(marked, FolderMode::ReadOnly);
         }
         // Made before the Project is saved: a directory left over from a
         // failed save is empty and harmless, a saved Project without one
@@ -106,53 +111,6 @@ impl Registry {
         .await?;
         self.project_changed(project).await;
         Ok(self.info(&current.renamed(name)).await)
-    }
-
-    /// Attaches the Folder at `path` to `project`.
-    pub(crate) async fn attach_project_folder(
-        &self,
-        project: ProjectId,
-        path: &Path,
-    ) -> Result<ProjectInfo, Failure> {
-        let folder = folder::resolve(path).await?;
-        let _changing = self.projects.lock().await;
-        let current = self.project(project).await?;
-        if current.folders().contains(&folder) {
-            return Ok(self.info(&current).await);
-        }
-        self.save(ProjectEvent::FolderAttached {
-            project,
-            folder: folder.clone(),
-        })
-        .await?;
-        self.project_changed(project).await;
-        Ok(self.info(&current.with_folder(folder)).await)
-    }
-
-    /// Detaches the Folder at `path` from `project`.
-    pub(crate) async fn detach_project_folder(
-        &self,
-        project: ProjectId,
-        path: &Path,
-    ) -> Result<ProjectInfo, Failure> {
-        let candidates = folder::candidates(path).await;
-        let _changing = self.projects.lock().await;
-        let current = self.project(project).await?;
-        let folder = folder::find(current.folders(), &candidates)
-            .cloned()
-            .ok_or_else(|| {
-                Failure::new(
-                    FailureKind::InvalidRequest,
-                    format!("{} isn't one of the Project's Folders.", path.display()),
-                )
-            })?;
-        self.save(ProjectEvent::FolderDetached {
-            project,
-            folder: folder.clone(),
-        })
-        .await?;
-        self.project_changed(project).await;
-        Ok(self.info(&current.without_folder(&folder)).await)
     }
 
     /// Makes `project`'s Instructions file if it isn't there, and returns
@@ -434,59 +392,13 @@ impl Registry {
             id: project.id(),
             name: project.name().to_string(),
             folders: folder_paths(project.folders()),
+            read_only: folder_paths(project.read_only_folders()),
             places,
             conflicts: files::conflicts(&self.shared, project).await,
         }
     }
 
-    /// Says where this Machine has the Folder attached as `folder`, a
-    /// Folder of a Project or one a Task attached itself, or with `None`
-    /// for `path` that it has it nowhere (ADR 0076). The Project's or the
-    /// Task's clients are told.
-    pub(crate) async fn map_folder(
-        &self,
-        target: FolderTarget,
-        folder: &Path,
-        path: Option<&Path>,
-    ) -> Result<(), Failure> {
-        let here = match path {
-            Some(path) => Some(folder::resolve(path).await?),
-            None => None,
-        };
-        let candidates = folder::candidates(folder).await;
-        match target {
-            FolderTarget::Project { id } => {
-                let _changing = self.projects.lock().await;
-                let current = self.project(id).await?;
-                let attached = folder::find(current.folders(), &candidates)
-                    .cloned()
-                    .ok_or_else(|| {
-                        Failure::new(
-                            FailureKind::InvalidRequest,
-                            format!("{} isn't one of the Project's Folders.", folder.display()),
-                        )
-                    })?;
-                self.save(ProjectEvent::FolderMapped {
-                    project: id,
-                    folder: attached,
-                    path: here,
-                })
-                .await?;
-                self.project_changed(id).await;
-                self.shared.publish_projects();
-                Ok(())
-            }
-            FolderTarget::Task { id } => {
-                self.task(id)
-                    .await?
-                    .map_folder(candidates, here)
-                    .reply()
-                    .await
-            }
-        }
-    }
-
-    async fn save(&self, event: ProjectEvent) -> Result<(), Failure> {
+    pub(super) async fn save(&self, event: ProjectEvent) -> Result<(), Failure> {
         self.shared
             .store
             .append(vec![Event::Project(event)])

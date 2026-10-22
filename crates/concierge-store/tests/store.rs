@@ -16,8 +16,9 @@ use std::os::unix::ffi::OsStrExt;
 
 use common::{TestClock, folder, name, project, project_id, store, task, task_id};
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, Automation, AutomationId, Folder, Grant, MachineId, Output,
-    OutputChange, Project, Run, RunCause, RunId, RunMachines, TaskDefinition, Trigger, TriggerKind,
+    Access, AccessLevel, ApprovalMode, Automation, AutomationId, Folder, FolderMode, Grant,
+    MachineId, Output, OutputChange, Project, Run, RunCause, RunId, RunMachines, TaskDefinition,
+    Trigger, TriggerKind,
 };
 use concierge_event::{
     AnsweredQuestion, Author, AutomationEvent, Event, Hlc, ProjectEvent, Recorded, TaskActivity,
@@ -143,10 +144,12 @@ fn a_task_shows_its_changes() {
             Event::Task(TaskEvent::FolderAttached {
                 task: task_id(1),
                 folder: folder("/home/me/taxes"),
+                mode: FolderMode::ReadAndWrite,
             }),
             Event::Task(TaskEvent::FolderAttached {
                 task: task_id(1),
                 folder: folder("/home/me/receipts"),
+                mode: FolderMode::ReadAndWrite,
             }),
             Event::Task(TaskEvent::FolderDetached {
                 task: task_id(1),
@@ -320,10 +323,12 @@ fn a_project_shows_its_name_and_folders() {
             Event::Project(ProjectEvent::FolderAttached {
                 project: project_id(1),
                 folder: folder("/home/me/receipts"),
+                mode: FolderMode::ReadAndWrite,
             }),
             Event::Project(ProjectEvent::FolderAttached {
                 project: project_id(1),
                 folder: folder("/home/me/receipts"),
+                mode: FolderMode::ReadAndWrite,
             }),
         ])
         .unwrap();
@@ -350,6 +355,7 @@ fn a_project_is_read_back_by_its_id() {
             Event::Project(ProjectEvent::FolderAttached {
                 project: project_id(1),
                 folder: folder("/home/me/taxes"),
+                mode: FolderMode::ReadAndWrite,
             }),
         ])
         .unwrap();
@@ -735,6 +741,7 @@ fn a_batch_with_an_unwritable_event_writes_nothing() {
             Event::Task(TaskEvent::FolderAttached {
                 task: task_id(1),
                 folder: unwritable,
+                mode: FolderMode::ReadAndWrite,
             }),
         ])
         .unwrap_err();

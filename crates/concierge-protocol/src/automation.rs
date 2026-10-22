@@ -88,6 +88,10 @@ pub struct AutomationSpec {
     /// paths.
     #[serde(default)]
     pub folders: Vec<PathBuf>,
+    /// The Folders each Run's Task gets read only, from `folders` or its
+    /// Project's (ADR 0093).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read_only: Vec<PathBuf>,
     /// Each Run's Access level.
     #[serde(with = "wire::access_level")]
     pub access: AccessLevel,
@@ -311,6 +315,7 @@ mod tests {
             prompt: "Sort the new receipts".to_owned(),
             project: None,
             folders: vec!["/home/ada/Receipts".into()],
+            read_only: Vec::new(),
             access: AccessLevel::FolderAccess,
             grants: vec![Grant::BrowserControl],
             approval_mode: ApprovalMode::Auto,

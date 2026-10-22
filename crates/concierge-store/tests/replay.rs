@@ -17,7 +17,7 @@ mod common;
 
 use std::path::PathBuf;
 
-use common::{Rng, TestClock, folder, name, project_id, task_id};
+use common::{Rng, TestClock, folder, folder_mode, name, project_id, task_id};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, Grant, MachineId, Model, Output,
     OutputChange, Project, ProjectId, Run, RunCause, RunId, RunMachines, RunOutcome, SessionId,
@@ -104,7 +104,7 @@ fn attachments(rng: &mut Rng) -> Vec<PathBuf> {
 
 fn project_event(rng: &mut Rng) -> ProjectEvent {
     let project = project_id(id(rng));
-    match rng.below(6) {
+    match rng.below(7) {
         0 => {
             let created = Project::new(project, name(label(rng)));
             let folders = rng.below(3);
@@ -121,6 +121,12 @@ fn project_event(rng: &mut Rng) -> ProjectEvent {
         2 => ProjectEvent::FolderAttached {
             project,
             folder: folder(path(rng)),
+            mode: folder_mode(rng),
+        },
+        5 => ProjectEvent::FolderModeChanged {
+            project,
+            folder: folder(path(rng)),
+            mode: folder_mode(rng),
         },
         3 => ProjectEvent::FolderDetached {
             project,
@@ -137,7 +143,7 @@ fn project_event(rng: &mut Rng) -> ProjectEvent {
 fn task_event(rng: &mut Rng) -> TaskEvent {
     let n = id(rng);
     let task = task_id(n);
-    match rng.below(15) {
+    match rng.below(16) {
         0 => {
             let created = Task::new(
                 task,
@@ -160,6 +166,12 @@ fn task_event(rng: &mut Rng) -> TaskEvent {
         2 => TaskEvent::FolderAttached {
             task,
             folder: folder(path(rng)),
+            mode: folder_mode(rng),
+        },
+        14 => TaskEvent::FolderModeChanged {
+            task,
+            folder: folder(path(rng)),
+            mode: folder_mode(rng),
         },
         3 => TaskEvent::FolderDetached {
             task,
@@ -420,13 +432,25 @@ fn replaying_the_log_reproduces_every_projection() {
 
 /// The seed whose log [`the_generated_logs_reach_every_projection`]
 /// checks: one that reaches every projection.
-const COVERING_SEED: u64 = 67;
+const COVERING_SEED: u64 = 192;
 
 /// The first projection `seen` leaves empty, or `None` when it reaches
 /// every one.
 fn missing_projection(seen: &Snapshot) -> Option<&'static str> {
-    let checks: [(&str, bool); 17] = [
+    let checks: [(&str, bool); 19] = [
         ("project", !seen.projects.is_empty()),
+        (
+            "read-only Project Folder",
+            seen.every_project
+                .iter()
+                .any(|project| !project.read_only_folders().is_empty()),
+        ),
+        (
+            "read-only Task Folder",
+            seen.tasks
+                .iter()
+                .any(|summary| !summary.task.read_only_marks().is_empty()),
+        ),
         (
             "placed project",
             seen.project_ranks.iter().any(|(_, rank)| rank.is_some()),

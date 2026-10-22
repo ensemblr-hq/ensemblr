@@ -1,11 +1,11 @@
 //! What each Run can reach, in the rows Settings uses: the Project and
-//! Folders, the Access level and Approval mode with a line on what the
+//! Folders, each read and write or read only, the Access level and Approval mode with a line on what the
 //! chosen one does, and a switch for each Grant.
 
 use std::path::Path;
 
 use concierge_client::ProjectInfo;
-use concierge_core::{AccessLevel, Harness, ProjectId};
+use concierge_core::{AccessLevel, FolderMode, Harness, ProjectId};
 use gpui::{
     AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, px,
@@ -21,9 +21,11 @@ use crate::model::approval::is_warning;
 use crate::model::automations::AutomationDraft;
 use crate::model::automations::form::approval_note;
 use crate::model::defaults::APPROVAL_MODES;
+use crate::model::folder_mode::FolderModes;
 use crate::model::grants::{access_items, describe_level, grant_items};
 use crate::state::automation::AutomationModel;
 use crate::ui::access::{MENU_WIDTH, access_menu};
+use crate::ui::folder_mode::{READ_ONLY_GLYPH, attach_menu_button, mode_button, mode_menu};
 use crate::ui::never_ask::confirm_never_ask;
 use crate::ui::parts::file_name;
 use crate::ui::settings::choices::{Pick, picker_marked};
@@ -50,9 +52,9 @@ impl AutomationView {
             ),
             row(
                 "Folders",
-                Some("Each Run can read and write these, on top of its Project's.".into()),
+                Some("Each Run gets these, on top of its Project's.".into()),
                 self.add_folder(editable).into_any_element(),
-                self.folders(draft, cx),
+                self.folders(draft, editable, cx),
                 cx,
             ),
         ];
@@ -175,7 +177,7 @@ impl AutomationView {
                     PopupMenuItem::new("No Project")
                         .checked(current.is_none())
                         .on_click(move |_, _, cx| {
-                            none.update(cx, |model, cx| model.edit(|d| d.project = None, cx));
+                            none.update(cx, |model, cx| model.edit(|d| d.set_project(None), cx));
                         }),
                 );
                 projects.iter().fold(menu, |menu, (id, name)| {
@@ -185,7 +187,7 @@ impl AutomationView {
                             .checked(current == Some(id))
                             .on_click(move |_, _, cx| {
                                 model.update(cx, |model, cx| {
-                                    model.edit(|d| d.project = Some(id), cx);
+                                    model.edit(|d| d.set_project(Some(id)), cx);
                                 });
                             }),
                     )
@@ -193,24 +195,34 @@ impl AutomationView {
             })
     }
 
+    /// Add Folder: drops down the two modes, then asks for the Folder.
     fn add_folder(&self, editable: bool) -> impl IntoElement {
         let model = self.model.clone();
-        Button::new("add-folder")
+        let button = Button::new("add-folder")
             .small()
             .outline()
             .icon(IconName::FolderOpen)
             .label("Add Folder")
-            .disabled(!editable)
-            .on_click(move |_, _, cx| model.update(cx, AutomationModel::add_folder))
+            .dropdown_caret(true);
+        attach_menu_button(button, !editable, move |mode, _, cx| {
+            model.update(cx, |model, cx| model.add_folder(mode, cx));
+        })
     }
 
     /// The Project's own Folders, which each Run gets from it, then the
-    /// Automation's, which can be removed. `None` when there are none.
-    fn folders(&self, draft: &AutomationDraft, cx: &Context<'_, Self>) -> Option<AnyElement> {
+    /// Automation's, which can be removed. Each shows whether the Runs only
+    /// read it and switches it while `editable`. `None` when there are none.
+    fn folders(
+        &self,
+        draft: &AutomationDraft,
+        editable: bool,
+        cx: &Context<'_, Self>,
+    ) -> Option<AnyElement> {
         let project: Option<ProjectInfo> = draft
             .project
             .and_then(|id| self.app.read(cx).projects().get(id).cloned());
         let inherited = project.as_ref().map_or(&[][..], |p| p.folders.as_slice());
+        let project_marks = project.as_ref().map_or(&[][..], |p| p.read_only.as_slice());
         if inherited.is_empty() && draft.folders.is_empty() {
             return None;
         }
@@ -223,10 +235,28 @@ impl AutomationView {
                 .flex_wrap()
                 .gap_1p5()
                 .children(inherited.iter().enumerate().map(|(index, folder)| {
-                    chip(("project-folder", index), folder, &note, None, cx)
+                    let modes = FolderModes::of(folder, &draft.read_only, project_marks);
+                    let chip = Chip {
+                        ids: ["project-folder", "project-folder-mode"],
+                        index,
+                        folder,
+                        note: &note,
+                        modes,
+                        removable: false,
+                    };
+                    chip.render(&self.model, editable, cx)
                 }))
                 .children(draft.folders.iter().enumerate().map(|(index, folder)| {
-                    chip(("folder", index), folder, "", Some(&self.model), cx)
+                    let modes = FolderModes::of(folder, &draft.read_only, project_marks);
+                    let chip = Chip {
+                        ids: ["folder", "folder-mode"],
+                        index,
+                        folder,
+                        note: "",
+                        modes,
+                        removable: true,
+                    };
+                    chip.render(&self.model, editable, cx)
                 }))
                 .into_any_element(),
         )
@@ -282,58 +312,99 @@ impl AutomationView {
     }
 }
 
-/// One Folder: its name, the full path in the tooltip before `note`, and,
-/// given the editor, a button that takes it out of the draft.
-fn chip(
-    id: (&'static str, usize),
-    folder: &Path,
-    note: &str,
-    remove: Option<&Entity<AutomationModel>>,
-    cx: &App,
-) -> AnyElement {
-    let tooltip = SharedString::from(if note.is_empty() {
-        folder.display().to_string()
-    } else {
-        format!("{}\n{note}", folder.display())
-    });
-    let removable = remove.is_some();
-    h_flex()
-        .id(id)
-        .h(px(CHIP_HEIGHT))
-        .gap_1p5()
-        .pl_2()
-        .pr(px(if removable { 2. } else { 10. }))
-        .rounded_full()
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().secondary)
-        .text_xs()
-        .text_color(cx.theme().secondary_foreground)
-        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-        .child(
-            Icon::new(if removable {
-                IconName::Folder
-            } else {
-                IconName::FolderClosed
-            })
-            .xsmall()
-            .text_color(cx.theme().muted_foreground),
-        )
-        .child(file_name(folder))
-        .children(remove.map(|model| {
-            let model = model.clone();
-            let folder = folder.to_path_buf();
-            Button::new("remove-folder")
-                .ghost()
-                .xsmall()
-                .icon(IconName::Close)
-                .tooltip("Take this Folder out")
-                .on_click(move |_, _, cx| {
+/// One Folder of the editor.
+struct Chip<'a> {
+    /// The chip's id and its mode button's, each with `index`.
+    ids: [&'static str; 2],
+    index: usize,
+    folder: &'a Path,
+    /// Said in the tooltip after the path.
+    note: &'a str,
+    /// The draft's setting for it, and its Project's.
+    modes: FolderModes,
+    /// Whether it is the Automation's own, which can be taken out.
+    removable: bool,
+}
+
+impl Chip<'_> {
+    /// Its name, the full path and whether each Run only reads it in the
+    /// tooltip before the note, the button that switches that while
+    /// `editable`, and a button that takes an own Folder out of the draft.
+    fn render(&self, model: &Entity<AutomationModel>, editable: bool, cx: &App) -> AnyElement {
+        let mut tooltip = self.folder.display().to_string();
+        if self.modes.mode().is_read_only() {
+            tooltip = format!("{tooltip}\n{}", FolderMode::ReadOnly);
+        }
+        if !self.note.is_empty() {
+            tooltip = format!("{tooltip}\n{}", self.note);
+        }
+        let tooltip = SharedString::from(tooltip);
+        let removable = self.removable;
+        let ([id, mode_id], index) = (self.ids, self.index);
+        h_flex()
+            .id((id, index))
+            .h(px(CHIP_HEIGHT))
+            .gap_1p5()
+            .pl(px(2.))
+            .pr(px(if removable { 2. } else { 10. }))
+            .rounded_full()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().secondary)
+            .text_xs()
+            .text_color(cx.theme().secondary_foreground)
+            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+            .child(self.mode_button((mode_id, index), model, editable, cx))
+            .child(file_name(self.folder))
+            .children(removable.then(|| {
+                let model = model.clone();
+                let folder = self.folder.to_path_buf();
+                Button::new(("remove-folder", index))
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Close)
+                    .tooltip("Take this Folder out")
+                    .on_click(move |_, _, cx| {
+                        let folder = folder.clone();
+                        model.update(cx, |model, cx| {
+                            model.edit(|d| d.remove_folder(&folder), cx);
+                        });
+                    })
+            }))
+            .into_any_element()
+    }
+
+    /// The button at the chip's start: the Folder, or the lock when each Run
+    /// only reads it, opening the menu that switches between the two.
+    fn mode_button(
+        &self,
+        id: (&'static str, usize),
+        model: &Entity<AutomationModel>,
+        editable: bool,
+        cx: &App,
+    ) -> impl IntoElement {
+        let setting = self.modes;
+        let glyph = if setting.mode().is_read_only() {
+            Icon::new(READ_ONLY_GLYPH)
+        } else if self.removable {
+            Icon::new(IconName::Folder)
+        } else {
+            Icon::new(IconName::FolderClosed)
+        };
+        let (model, folder) = (model.clone(), self.folder.to_path_buf());
+        mode_button(
+            id,
+            glyph.text_color(cx.theme().muted_foreground),
+            !editable,
+            move |menu, _, _| {
+                let (model, folder) = (model.clone(), folder.clone());
+                mode_menu(menu, setting.choices(false), move |mode, _, cx| {
                     let folder = folder.clone();
                     model.update(cx, |model, cx| {
-                        model.edit(|d| d.remove_folder(&folder), cx);
+                        model.edit(|d| d.set_folder_mode(&folder, mode), cx);
                     });
                 })
-        }))
-        .into_any_element()
+            },
+        )
+    }
 }

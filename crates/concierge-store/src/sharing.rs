@@ -102,6 +102,7 @@ pub(crate) const fn belongs_to_the_task(event: &StoredEvent) -> bool {
             StoredTaskEvent::Created { .. }
                 | StoredTaskEvent::Renamed { .. }
                 | StoredTaskEvent::FolderAttached { .. }
+                | StoredTaskEvent::FolderModeChanged { .. }
                 | StoredTaskEvent::FolderDetached { .. }
                 | StoredTaskEvent::FolderMapped { .. }
                 | StoredTaskEvent::HarnessChanged { .. }
@@ -187,6 +188,7 @@ const fn owners_only(event: &StoredTaskEvent) -> Option<Uuid> {
         StoredTaskEvent::CollaboratorInvited { task, .. }
         | StoredTaskEvent::CollaboratorRemoved { task, .. }
         | StoredTaskEvent::FolderAttached { task, .. }
+        | StoredTaskEvent::FolderModeChanged { task, .. }
         | StoredTaskEvent::FolderDetached { task, .. }
         | StoredTaskEvent::HarnessChanged { task, .. } => Some(*task),
         _ => None,
