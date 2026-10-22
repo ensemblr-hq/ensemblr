@@ -126,23 +126,27 @@ async fn a_pi_task_cant_read_the_users_other_pi_sessions() {
         .await;
 }
 
-/// Pi's home holds its providers' keys: no other Task reaches it.
+/// Pi's home holds its providers' keys: no other Task reaches it. Its
+/// login can't be read, and nothing written to its session directory
+/// reaches the host. Seatbelt refuses the write. bubblewrap shows the home
+/// directory as a tmpfs of its own without Pi's home in it, so the write
+/// lands in that tmpfs and is gone when the sandbox stops (ADR 0018).
 #[tokio::test(flavor = "multi_thread")]
 async fn no_other_task_reaches_pis_home_below_full_access() {
     let world = world!();
     let pi = world.pi_places();
+    let claude = world.places();
     let codex = Places {
         harness: Harness::Codex,
         ..pi.clone()
     };
     let login = format!("read:{}", world.pi_home().join("auth.json").display());
-    let session = format!(
-        "make:{}",
-        world.pi_session().join("planted.jsonl").display()
-    );
-    for action in [&login, &session] {
-        world.expect(action, ONLY_FULL).await;
-        world.expect_in(&codex, action, false).await;
+    world.expect(&login, ONLY_FULL).await;
+    world.expect_in(&codex, &login, false).await;
+    let planted = world.pi_session().join("planted.jsonl");
+    let session = format!("make:{}", planted.display());
+    for places in [&claude, &codex] {
+        world.expect_kept(places, &session, &planted).await;
     }
     let extension = format!("read:{}", world.pi_extension().display());
     world.expect(&extension, ONLY_FULL).await;
