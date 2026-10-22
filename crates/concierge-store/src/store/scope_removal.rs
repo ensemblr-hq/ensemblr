@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use concierge_core::AccountId;
+use concierge_core::{AccountChoice, AccountId, MachineId};
 use rusqlite::{Transaction, params};
 use uuid::Uuid;
 
@@ -13,8 +13,10 @@ use super::copy;
 use super::moves::Thing;
 use super::moves::ids;
 use crate::error::StoreError;
+use crate::homes;
 use crate::projection::key;
 use crate::scope::Scope;
+use crate::streams::Streams;
 
 impl Thing {
     /// The id the Sync server files the thing's events under, as
@@ -65,6 +67,8 @@ impl Store {
         for run in runs_of(&transaction, scope)? {
             scopes.insert(Scope::Run(run));
         }
+        let mut streams = self.streams.clone();
+        keep_own_writes(&transaction, &mut streams, account, &scopes)?;
         let positions = positions_written_by(&transaction, &scopes, account)?;
         let originals = copy::originals(&transaction, &positions)?;
         copy::tombstone_all(&transaction, &originals)?;
@@ -80,8 +84,88 @@ impl Store {
         )?;
         crate::keys::drop_pending_of(&transaction, account, scope)?;
         transaction.commit()?;
+        self.streams = streams;
         Ok(())
     }
+}
+
+/// Before what `account`'s Machines wrote of `scopes` goes, copies what
+/// this Machine wrote of each in its own stream of `account` into the other
+/// place the log holds it, if it holds it elsewhere (ADR 0097). Another
+/// Machine moved the thing there, and this one kept writing into
+/// `account` until the removal came; without this, that would be lost. An
+/// event the other place holds already, with its clock reading and
+/// payload, as the mover's copy does, isn't copied again.
+pub(super) fn keep_own_writes(
+    transaction: &Transaction<'_>,
+    streams: &mut Streams,
+    account: AccountId,
+    scopes: &BTreeSet<Scope>,
+) -> Result<(), StoreError> {
+    let Some(own) = streams.of(AccountChoice::Account(account)) else {
+        return Ok(());
+    };
+    for scope in scopes {
+        let Some(elsewhere) = homes::elsewhere(transaction, *scope, account)? else {
+            continue;
+        };
+        let Some(to) = streams.of(elsewhere) else {
+            continue;
+        };
+        let mut mine = Vec::new();
+        for original in copy::originals(transaction, &written_in(transaction, *scope, own)?)? {
+            if original.is_live() && !held_twice(transaction, *scope, &original)? {
+                mine.push(original);
+            }
+        }
+        copy::copy_into(transaction, streams, &mine, to)?;
+    }
+    Ok(())
+}
+
+/// The positions of the events of `scope` that `stream` wrote.
+fn written_in(
+    transaction: &Transaction<'_>,
+    scope: Scope,
+    stream: MachineId,
+) -> Result<BTreeSet<i64>, StoreError> {
+    let (kind, id) = scope.indexed();
+    let mut select = transaction.prepare_cached(
+        "SELECT event_scopes.position FROM event_scopes
+         JOIN events ON events.position = event_scopes.position
+         WHERE event_scopes.kind = ?1 AND event_scopes.scope = ?2 AND events.machine = ?3",
+    )?;
+    let rows = select.query_map(params![kind, key(id), key(stream.uuid())], |row| {
+        row.get::<_, i64>(0)
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Whether the log holds `original` of `scope` a second time, with its
+/// clock reading and payload: a copy of it.
+fn held_twice(
+    transaction: &Transaction<'_>,
+    scope: Scope,
+    original: &copy::Original,
+) -> Result<bool, StoreError> {
+    let (kind, id) = scope.indexed();
+    Ok(transaction
+        .prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM event_scopes
+             JOIN events ON events.position = event_scopes.position
+             WHERE event_scopes.kind = ?1 AND event_scopes.scope = ?2
+               AND events.hlc = ?3 AND events.payload = ?4 AND events.position <> ?5)",
+        )?
+        .query_row(
+            params![
+                kind,
+                key(id),
+                original.at.to_packed(),
+                original.payload,
+                original.position
+            ],
+            |row| row.get(0),
+        )?)
 }
 
 /// The local id of the Skill whose name `skill_scope` turns into `scope`,

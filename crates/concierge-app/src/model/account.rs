@@ -191,11 +191,18 @@ pub(crate) fn card_line(account: &AccountEntry, now: u64) -> String {
     .join(" · ")
 }
 
-/// Whether this Machine is the only one the server lists for `account`:
+/// Whether this Machine may be the only one the server lists for `account`:
 /// signing it out then deletes the Account (ADR 0097). A list the server
-/// never sent says nothing either way.
+/// never sent says nothing either way, so it counts as possibly the last:
+/// a warning that turns out needless costs less than a deletion nobody was
+/// warned of. [`machines_known`] tells the two apart.
 pub(crate) fn is_last_machine(account: &AccountEntry) -> bool {
-    matches!(account.machines.as_slice(), [only] if only.this)
+    !machines_known(account) || matches!(account.machines.as_slice(), [only] if only.this)
+}
+
+/// Whether the server's list of `account`'s Machines has been read.
+pub(crate) fn machines_known(account: &AccountEntry) -> bool {
+    !account.machines.is_empty()
 }
 
 /// What the pane says about how syncing goes (ADR 0073), each line only when

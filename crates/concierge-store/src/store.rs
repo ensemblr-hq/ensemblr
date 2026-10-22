@@ -28,9 +28,11 @@ mod moves;
 mod route;
 mod scope_removal;
 mod sealing;
+mod unsent;
 
 pub use ingest::{Ingested, SharedEvent};
 pub use moves::{Moved, Thing};
+pub use unsent::Kept;
 
 /// The meta keys the store itself uses.
 pub(crate) const RESERVED_META: [&str; 2] = ["machine", "projections"];

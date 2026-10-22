@@ -142,11 +142,14 @@ impl StoredTaskEvent {
                 email,
                 public_key: public_key.clone(),
             },
-            _ => Self::CollaboratorRemoved {
+            TaskEvent::CollaboratorRemoved { epoch, .. } => Self::CollaboratorRemoved {
                 task,
                 account,
                 email,
+                epoch: *epoch,
             },
+            // Only the two events above come here.
+            _ => Self::Unknown,
         }
     }
 
@@ -201,10 +204,12 @@ impl StoredTaskEvent {
                 task: id,
                 account,
                 email: address,
+                epoch,
             } => email(address).map(|email| TaskEvent::CollaboratorRemoved {
                 task: task(id),
                 account: AccountId::from_uuid(*account),
                 email,
+                epoch: *epoch,
             }),
             _ => return None,
         })

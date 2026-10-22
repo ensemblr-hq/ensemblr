@@ -378,13 +378,14 @@ impl Actor {
                     "That Account isn't a Collaborator in this Task.",
                 )
             })?;
-        let sealed = self.removal_keys(account).await?;
+        let (epoch, sealed) = self.removal_keys(account).await?;
         let task = self.task.id();
         self.record_sealed(
             TaskEvent::CollaboratorRemoved {
                 task,
                 account,
                 email,
+                epoch: Some(epoch),
             }
             .into(),
             sealed,

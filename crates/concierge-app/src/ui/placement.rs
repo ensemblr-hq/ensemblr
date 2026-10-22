@@ -17,9 +17,7 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
 
-use crate::model::placement::{
-    Accounts, LAST_MACHINE, MovedKind, move_line, move_question, sign_out_question,
-};
+use crate::model::placement::{Accounts, MovedKind, move_line, move_question, sign_out_question};
 use crate::state::account::AccountModel;
 use crate::state::app::AppState;
 use crate::state::placement::{Finished, MoveModel, SignOutModel};
@@ -174,7 +172,7 @@ impl SignOutDialog {
         let label = match model.progress() {
             Some((moved, of)) => format!("Moving {} of {of}…", (moved + 1).min(of)),
             None if model.is_running() => "Signing out…".to_owned(),
-            None if model.is_last() => "Sign out and delete Account".to_owned(),
+            None if model.is_known_last() => "Sign out and delete Account".to_owned(),
             None => "Sign out".to_owned(),
         };
         let confirm = self.model.clone();
@@ -200,8 +198,8 @@ impl Render for SignOutDialog {
             .leaving_line()
             .unwrap_or_else(|| "Counting what leaves this Machine…".to_owned());
         let last = model
-            .is_last()
-            .then(|| alert(IconName::TriangleAlert, cx.theme().danger, LAST_MACHINE, cx));
+            .last_line()
+            .map(|line| alert(IconName::TriangleAlert, cx.theme().danger, line, cx));
         let refusal = model.refusal().map(|refusal| {
             alert(
                 IconName::CircleAlert,

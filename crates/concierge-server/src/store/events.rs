@@ -586,8 +586,7 @@ fn apply_membership(
         return Ok(());
     }
     let applied = if invited {
-        invite(transaction, sender, task, target, position)?;
-        true
+        invite(transaction, sender, task, target, position)?
     } else {
         transaction.execute(
             "UPDATE collaborators SET removed = ?3 WHERE task = ?1 AND account = ?2 AND removed IS NULL",
@@ -624,7 +623,8 @@ fn may_change_membership(
 }
 
 /// Whether `account` holds the event that starts `task`, which its envelope
-/// says it is.
+/// says it is, and was the first Account to push any event of the Task: a
+/// later Account can't take the Task's id over by claiming a start.
 pub(super) fn started(
     transaction: &Transaction<'_>,
     account: &str,
@@ -632,7 +632,8 @@ pub(super) fn started(
 ) -> Result<bool, StoreError> {
     Ok(transaction.query_row(
         "SELECT EXISTS(SELECT 1 FROM events
-         WHERE account = ?1 AND task = ?2 AND starts_task = 1 AND tombstoned = 0)",
+         WHERE account = ?1 AND task = ?2 AND starts_task = 1 AND tombstoned = 0)
+         AND ?1 = (SELECT account FROM events WHERE task = ?2 ORDER BY position LIMIT 1)",
         params![account, task.to_string()],
         |row| row.get(0),
     )?)
@@ -656,12 +657,22 @@ fn invite(
     task: TaskId,
     target: AccountId,
     position: i64,
-) -> Result<(), StoreError> {
+) -> Result<bool, StoreError> {
     let (task, target) = (task.to_string(), target.to_string());
     transaction.execute(
         "INSERT OR IGNORE INTO shared_tasks(task, owner, since) VALUES (?1, ?2, ?3)",
         params![task, owner, position],
     )?;
+    // Another Account that already shares the Task owns it: no invitation of
+    // anyone else's makes a share of its own.
+    let held_by: String = transaction.query_row(
+        "SELECT owner FROM shared_tasks WHERE task = ?1",
+        [&task],
+        |row| row.get(0),
+    )?;
+    if held_by != owner {
+        return Ok(false);
+    }
     let removed: Option<i64> = transaction
         .query_row(
             "SELECT removed FROM collaborators WHERE task = ?1 AND account = ?2",
@@ -682,7 +693,7 @@ fn invite(
          ON CONFLICT(task, account) DO UPDATE SET invited = excluded.invited, removed = NULL",
         params![task, target, position],
     )?;
-    Ok(())
+    Ok(true)
 }
 
 struct SharedPull {

@@ -229,6 +229,15 @@ impl Accounts {
         self.inner.sign_in.lock().await.notice.get_or_insert(notice);
     }
 
+    /// Adds `notice` after the notice Settings shows, or shows it alone.
+    pub(crate) async fn add_note(&self, notice: String) {
+        let mut sign_in = self.inner.sign_in.lock().await;
+        sign_in.notice = Some(match sign_in.notice.take() {
+            Some(before) => format!("{before} {notice}"),
+            None => notice,
+        });
+    }
+
     /// What the sync engines learn of each Account from: every one loaded
     /// and every one signed in to after. Taken once; `None` after that.
     pub(crate) fn take_added(&self) -> Option<mpsc::UnboundedReceiver<Arc<Account>>> {

@@ -217,7 +217,7 @@ impl Account {
     }
 
     /// Whether the user is signing this Machine out of the Account here.
-    pub(super) fn is_leaving(&self) -> bool {
+    pub(crate) fn is_leaving(&self) -> bool {
         self.leaving.load(Ordering::SeqCst)
     }
 

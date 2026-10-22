@@ -509,3 +509,53 @@ async fn a_client_gone_mid_sign_in_keeps_the_token_the_server_issued() {
     assert_eq!(saved[0].token, MachineToken::new("fresh-token".to_owned()));
     rig.accounts.stop();
 }
+
+#[tokio::test]
+async fn signing_in_again_retires_a_stream_left_from_a_list_that_couldnt_be_read() {
+    let stand_in = StandIn::start(|line| {
+        if line.starts_with("POST /v1/sign-in") {
+            Answer::now(
+                "200 OK",
+                r#"{"account":{"id":"0198c3a5-6e0b-7c2a-9d41-5a3f8e2b1c07","email":"ada@example.com"},"token":"fresh-token"}"#,
+            )
+        } else if line.starts_with("GET /v1/account") {
+            Answer::now("200 OK", ACCOUNT_STATE)
+        } else if line.starts_with("PUT ") {
+            // The key this Machine made for the new Account.
+            Answer::now("200 OK", "{}")
+        } else {
+            Answer::now("404 Not Found", "")
+        }
+    })
+    .await;
+    let directory = tempfile::tempdir().unwrap();
+    let (store, _thread) = StoreHandle::open(&directory.path().join("concierge.db")).unwrap();
+    // `accounts.json` was set aside, and the store still has the Account's
+    // stream from before.
+    let left: MachineId = THIS.parse().unwrap();
+    let id = account();
+    store
+        .with(move |store| store.add_stream_as(left, id))
+        .await
+        .unwrap();
+    let accounts = Accounts::load(directory.path().join("accounts.json"), store.clone());
+    accounts.inner.sign_in.lock().await.pending = Some(Pending {
+        id: 0,
+        client: SyncClient::new(ServerAddress::parse(&stand_in.address).unwrap()),
+        email: EmailAddress::parse("ada@example.com").unwrap(),
+        new_account: true,
+        expires_at: now() + 600_000,
+    });
+
+    let status = accounts.sign_in("123456").await.unwrap();
+
+    assert_eq!(status.accounts.len(), 1, "{status:?}");
+    let notice = status.notice.unwrap_or_default();
+    assert!(notice.contains("kept what it held"), "{notice}");
+    let stream = store
+        .read(move |reader| reader.stream_for(AccountChoice::Account(id)))
+        .await
+        .unwrap();
+    assert!(stream.is_some_and(|stream| stream != left));
+    accounts.stop();
+}

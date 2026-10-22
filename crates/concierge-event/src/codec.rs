@@ -200,6 +200,9 @@ pub enum StoredTaskEvent {
         task: Uuid,
         account: Uuid,
         email: String,
+        /// Absent from a removal written before it named the epoch.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        epoch: Option<u32>,
     },
     #[serde(other)]
     Unknown,

@@ -333,6 +333,12 @@ pub enum TaskEvent {
         account: AccountId,
         /// Its email address.
         email: EmailAddress,
+        /// The epoch the Task's key moves on to, whose key the removal
+        /// carries sealed to every Collaborator who stays (ADR 0098). Two
+        /// Machines that remove different Collaborators at once name the
+        /// same one, so the Task moves on once. `None` in a removal written
+        /// before it was named, which moves the key on by one.
+        epoch: Option<u32>,
     },
 }
 

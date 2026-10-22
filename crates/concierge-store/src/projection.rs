@@ -419,15 +419,31 @@ fn apply_task_sharing(
             sharing::invite(transaction, *task, *account, email, public_key.as_deref())?;
             touch(transaction, *task, at)
         }
-        StoredTaskEvent::CollaboratorRemoved { task, account, .. } => {
-            // Each removal of a Collaborator moves the Task's key on to its
-            // next epoch (ADR 0098). Removing one already removed, as two
-            // Machines doing it at once do, doesn't: both sealed the same
-            // next key.
-            if sharing::remove(transaction, *task, *account)? {
-                transaction
-                    .prepare_cached("UPDATE tasks SET epoch = epoch + 1 WHERE id = ?1")?
-                    .execute(params![key(*task)])?;
+        StoredTaskEvent::CollaboratorRemoved {
+            task,
+            account,
+            epoch,
+            ..
+        } => {
+            // A removal of a Collaborator moves the Task's key on to the
+            // epoch it names (ADR 0098), never back: two Machines that
+            // remove Collaborators at once both sealed the same next key,
+            // so the Task moves on once. A removal from before epochs were
+            // named moves it on by one, unless the Collaborator was removed
+            // already.
+            let removed = sharing::remove(transaction, *task, *account)?;
+            match epoch {
+                Some(epoch) => {
+                    transaction
+                        .prepare_cached("UPDATE tasks SET epoch = max(epoch, ?2) WHERE id = ?1")?
+                        .execute(params![key(*task), epoch])?;
+                }
+                None if removed => {
+                    transaction
+                        .prepare_cached("UPDATE tasks SET epoch = epoch + 1 WHERE id = ?1")?
+                        .execute(params![key(*task)])?;
+                }
+                None => {}
             }
             touch(transaction, *task, at)
         }

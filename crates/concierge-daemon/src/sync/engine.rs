@@ -120,7 +120,10 @@ async fn reconcile(registry: &Arc<Registry>) {
         }
         if is_leaving(registry, left).await {
             tracing::info!(account = %left, "finishing a sign-out that was cut short");
-            removal::leave_account(registry, left).await;
+            // Who asked for the sign-out, and what the server held, are
+            // gone with the daemon that stopped; it was refused while
+            // anything was unsent unless the user chose to lose it.
+            removal::leave_account(registry, left, None).await;
             forget_leaving(registry, left).await;
         } else {
             tracing::warn!(account = %left, "kept the events of an Account accounts.json doesn't list");
@@ -132,7 +135,8 @@ async fn reconcile(registry: &Arc<Registry>) {
 /// What Settings says of an Account the store holds a stream of that
 /// `accounts.json` doesn't list.
 const ORPHANED: &str = "This Machine keeps the Tasks and Projects of an Account it no longer \
-    lists as signed in, so they don't sync. Nothing of them was deleted.";
+    lists as signed in, so they don't sync. Nothing of them was deleted. Sign in to the Account \
+    again to sync it.";
 
 /// Whether a sign-out of `account` marked it as being left.
 async fn is_leaving(registry: &Registry, account: AccountId) -> bool {
@@ -369,6 +373,13 @@ impl Engine {
             running.task.abort();
         }
         self.waiting.clear();
+        // Signed out elsewhere: by another Machine, the operator, or a
+        // round the server answered as signed out. Nobody here chose to
+        // lose what the server never got.
+        let keep = (!self.account.is_leaving()).then(|| removal::KeepUnsent {
+            held: self.lane.standing().held,
+            server: self.account.client().address().to_string(),
+        });
         let tasks = self.lane.with_turns(RemoteTurns::clear);
         self.registry
             .shared
@@ -377,7 +388,7 @@ impl Engine {
         for task in tasks {
             self.registry.turns_changed(task).await;
         }
-        removal::leave_account(&self.registry, self.account.id).await;
+        removal::leave_account(&self.registry, self.account.id, keep).await;
         forget_leaving(&self.registry, self.account.id).await;
     }
 

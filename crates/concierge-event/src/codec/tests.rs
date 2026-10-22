@@ -1127,10 +1127,22 @@ fn inviting_and_removing_a_collaborator_name_the_account_and_its_address() {
         &Event::Task(TaskEvent::CollaboratorRemoved {
             task,
             account,
-            email,
+            email: email.clone(),
+            epoch: None,
         }),
         &format!(
             r#"{{"group":"task","kind":"collaborator_removed","task":"{TASK_JSON}","account":"00000000-0000-0000-0000-000000000007","email":"bo@example.com"}}"#
+        ),
+    );
+    pins(
+        &Event::Task(TaskEvent::CollaboratorRemoved {
+            task,
+            account,
+            email,
+            epoch: Some(3),
+        }),
+        &format!(
+            r#"{{"group":"task","kind":"collaborator_removed","task":"{TASK_JSON}","account":"00000000-0000-0000-0000-000000000007","email":"bo@example.com","epoch":3}}"#
         ),
     );
 }

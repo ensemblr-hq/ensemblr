@@ -8,10 +8,10 @@ use concierge_core::{AccountId, MachineId};
 use concierge_event::{Event, FilesEvent, Replicated};
 use concierge_store::{Ingested, SharedEvent, StoreError};
 use concierge_sync::client::{ServerAddress, SyncClient, SyncError};
-use concierge_sync::wire::WireEvent;
 use concierge_sync::wire::{
     ErrorKind, EventBatch, Held, MachineToken, PullRequest, SharedEvent as WireShared,
 };
+use concierge_sync::wire::{MAX_BATCH_BLOBS, WireEvent};
 
 use super::envelope::Keyring;
 use super::hub::Lane;
@@ -418,6 +418,9 @@ async fn push(round: &Round<'_>, mut held: u64) -> Result<u64, Failed> {
     let shared = &round.registry.shared;
     let (stream, account) = (round.stream, round.account);
     let (client, token, server) = (&round.client, &round.token, &round.server);
+    // Fewer events at once after the server says a batch is too large, so a
+    // stream is never stuck behind one it can't take.
+    let mut at_most = PUSH_EVENTS;
     loop {
         let after = held;
         let keys = Arc::clone(&round.keys);
@@ -426,7 +429,7 @@ async fn push(round: &Round<'_>, mut held: u64) -> Result<u64, Failed> {
             .read(move |reader| {
                 let keyring = Keyring::new(reader, account, &keys);
                 reader
-                    .outgoing_after(stream, after, PUSH_EVENTS, PUSH_BYTES)?
+                    .outgoing_after(stream, after, at_most, PUSH_BYTES)?
                     .iter()
                     .map(|event| keyring.seal(event))
                     .collect::<Result<Vec<_>, _>>()
@@ -436,11 +439,19 @@ async fn push(round: &Round<'_>, mut held: u64) -> Result<u64, Failed> {
         if events.is_empty() {
             return Ok(held);
         }
-        let batch = EventBatch { events };
-        let stored = client
-            .push_events(token, &batch)
-            .await
-            .map_err(|error| failed(&error, server))?;
+        let batch = EventBatch {
+            events: within_blob_cap(events),
+        };
+        let stored = match client.push_events(token, &batch).await {
+            Ok(stored) => stored,
+            Err(error)
+                if error.kind() == Some(ErrorKind::EnvelopeTooLarge) && batch.events.len() > 1 =>
+            {
+                at_most = (batch.events.len() / 2).max(1);
+                continue;
+            }
+            Err(error) => return Err(failed(&error, server)),
+        };
         if stored.held <= held {
             return Err(Failed::Problem(
                 "The Sync server took none of this Machine's events. It tries again shortly."
@@ -449,6 +460,21 @@ async fn push(round: &Round<'_>, mut held: u64) -> Result<u64, Failed> {
         }
         held = stored.held;
     }
+}
+
+/// The start of `events` that names no more blobs than the server takes in
+/// one batch, and at least the first event, which the server judges alone.
+fn within_blob_cap(mut events: Vec<WireEvent>) -> Vec<WireEvent> {
+    let mut blobs = 0;
+    let fits = events
+        .iter()
+        .take_while(|event| {
+            blobs += event.blobs.len();
+            blobs <= MAX_BATCH_BLOBS
+        })
+        .count();
+    events.truncate(fits.max(1));
+    events
 }
 
 /// `error` as what stops a round.
@@ -482,9 +508,9 @@ fn local_failure(error: StoreFailure) -> Failed {
 #[cfg(test)]
 mod tests {
     use concierge_sync::client::{ServerAddress, SyncError};
-    use concierge_sync::wire::{ErrorBody, ErrorKind};
+    use concierge_sync::wire::{ErrorBody, ErrorKind, MAX_BATCH_BLOBS, WireEvent};
 
-    use super::{Failed, failed, no_shared_cursor, restored_from_a_backup};
+    use super::{Failed, failed, no_shared_cursor, restored_from_a_backup, within_blob_cap};
 
     fn refused(kind: ErrorKind) -> SyncError {
         SyncError::Refused(ErrorBody {
@@ -528,6 +554,45 @@ mod tests {
         assert!(no_shared_cursor(2, None));
         assert!(!no_shared_cursor(2, Some(40)));
         assert!(!no_shared_cursor(0, None));
+    }
+
+    fn event_naming(sequence: u64, blobs: usize) -> WireEvent {
+        let hashes: Vec<String> = (0..blobs)
+            .map(|n| concierge_event::BlobHash::of(&n.to_le_bytes()).to_string())
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "machine": "0190f0e2-6c1e-7b1a-9f00-000000000001",
+            "sequence": sequence,
+            "hlc": 1,
+            "key": "k",
+            "payload": "",
+            "blobs": hashes,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_batch_ends_before_the_event_that_passes_the_servers_blob_cap() {
+        let half = MAX_BATCH_BLOBS / 2;
+        let events = vec![
+            event_naming(1, half),
+            event_naming(2, half),
+            event_naming(3, 1),
+        ];
+
+        let kept = within_blob_cap(events);
+
+        assert_eq!(kept.len(), 2);
+    }
+
+    #[test]
+    fn an_event_over_the_cap_alone_is_still_sent_for_the_server_to_judge() {
+        let kept = within_blob_cap(vec![
+            event_naming(1, MAX_BATCH_BLOBS + 1),
+            event_naming(2, 1),
+        ]);
+
+        assert_eq!(kept.len(), 1);
     }
 
     #[test]

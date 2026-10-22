@@ -464,45 +464,29 @@ fn seen_from(server: &TestServer, token: &MachineToken, writer: u128) -> Vec<(u6
 }
 
 #[test]
-fn an_account_that_claims_to_have_started_a_task_removes_only_its_own_events_of_it() {
+fn an_account_that_claims_to_have_started_a_task_after_another_pushed_it_cannot_remove_it() {
     let server = TestServer::start();
     let ada = server.machine_token(ADA, machine(1));
     let ada_b = server.machine_token(ADA, machine(2));
     let bob = server.machine_token(BOB, machine(3));
-    let bob_b = server.machine_token(BOB, machine(4));
     let id = task(60);
     push(
         &server,
         &ada,
         vec![created(&server, 1, 1, id), renamed(&server, 1, 2, id)],
     );
-    // Bob never shared the Task with Ada, but his own `Created` says he
-    // started it.
+    // Bob never shared the Task with Ada, and his own `Created` comes after
+    // hers, so it makes him no starter.
     push(&server, &bob, vec![created(&server, 3, 1, id)]);
 
-    remove(&server, &bob, id).unwrap();
+    assert_eq!(remove(&server, &bob, id), Err(ErrorKind::NotAllowed));
 
     // Ada's events are untouched, she hears nothing, and her later events
     // and copies of the Task are as live as before.
     assert_eq!(seen_from(&server, &ada_b, 1), [(1, false), (2, false)]);
     assert_none(&pull(&server, &ada_b, None, &[]).removed);
     push(&server, &ada, vec![renamed(&server, 1, 3, id)]);
-    assert_eq!(
-        seen_from(&server, &ada_b, 1),
-        [(1, false), (2, false), (3, false)]
-    );
     publish(&server, &ada, &copy_of(id, "Ada's", Vec::new()));
-    // The removal is Bob's: his event is a tombstone, and so is his next one.
-    push(&server, &bob, vec![renamed(&server, 3, 2, id)]);
-    assert_eq!(seen_from(&server, &bob_b, 3), [(1, true), (2, true)]);
-    let refused = server
-        .run(
-            server
-                .client()
-                .publish(&bob, &copy_of(id, "Bob's", Vec::new())),
-        )
-        .unwrap_err();
-    assert_eq!(refused.kind(), Some(ErrorKind::NotAllowed));
     // Ada can still remove her own.
     remove(&server, &ada, id).unwrap();
     assert_eq!(

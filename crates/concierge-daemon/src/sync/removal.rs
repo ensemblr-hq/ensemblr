@@ -204,11 +204,13 @@ async fn drop_scope(registry: &Registry, account: AccountId, scope: Uuid) -> Res
 /// would, which stops its Harness. Its Scratch and its Claude Code, Codex or
 /// Pi files go to the trash (ADR 0051), and then the events of it the
 /// Account's Machines wrote become tombstones. A Task that moved to
-/// another Account before the removal came keeps its files. Doing it again,
-/// or for a Task this Machine never knew, changes nothing.
+/// another Account before the removal came, here or on another Machine,
+/// keeps its files: the store copies what this Machine wrote of it into
+/// that Account first. Doing it again, or for a Task this Machine never
+/// knew, changes nothing.
 async fn drop_task(registry: &Registry, account: AccountId, task: TaskId) -> Result<(), Failure> {
     let home = registry.shared.store.home_now(&Thing::Task(task));
-    if home == AccountChoice::Account(account) {
+    if home == AccountChoice::Account(account) && !held_beyond(registry, account, task).await? {
         drop_files(registry, task).await?;
     }
     registry
@@ -217,6 +219,21 @@ async fn drop_task(registry: &Registry, account: AccountId, task: TaskId) -> Res
         .remove_task_from(task, account)
         .await
         .map(|_still_here| ())
+        .map_err(|error| internal(&error))
+}
+
+/// Whether the log holds `task` through another Account than `account`,
+/// or on This Machine only, too.
+async fn held_beyond(
+    registry: &Registry,
+    account: AccountId,
+    task: TaskId,
+) -> Result<bool, Failure> {
+    registry
+        .shared
+        .store
+        .read(move |reader| reader.held_beyond(&Thing::Task(task), account))
+        .await
         .map_err(|error| internal(&error))
 }
 
@@ -250,13 +267,34 @@ async fn drop_files(registry: &Registry, task: TaskId) -> Result<(), Failure> {
     Ok(())
 }
 
+/// What a sign-out the user didn't ask for on this Machine keeps: another
+/// Machine or the server's operator signed it out, so nobody chose to lose
+/// what the server never got.
+pub(crate) struct KeepUnsent {
+    /// How much of the Account's stream its server holds, as far as this
+    /// Machine knows: never more than it does.
+    pub(crate) held: u64,
+    /// The server's address, for the notice.
+    pub(crate) server: String,
+}
+
 /// Drops everything of `account`, which this Machine signed out of, or
 /// was signed out of (ADR 0097): every Task of it is deleted here and its
 /// files go to the trash, as deleting it would, then the store deletes the
 /// Account's events and folds what is left. The server keeps its copy; the
 /// next sign-in brings it back. Doing it again changes nothing.
-pub(crate) async fn leave_account(registry: &Registry, account: AccountId) {
+///
+/// With `keep`, each thing with changes the server never got moves to This
+/// Machine only first, and a notice says so: nothing written here is lost.
+pub(crate) async fn leave_account(
+    registry: &Registry,
+    account: AccountId,
+    keep: Option<KeepUnsent>,
+) {
     let shared = &registry.shared;
+    if let Some(keep) = keep {
+        keep_unsent(registry, account, keep).await;
+    }
     let choice = AccountChoice::Account(account);
     let tasks = shared
         .store
@@ -269,7 +307,8 @@ pub(crate) async fn leave_account(registry: &Registry, account: AccountId) {
             tasks.extend(reader.deleted_tasks()?.iter().map(|gone| gone.task.id()));
             let mut theirs = Vec::new();
             for task in tasks {
-                if reader.home(&Thing::Task(task))? == Some(choice) {
+                let thing = Thing::Task(task);
+                if reader.home(&thing)? == Some(choice) && !reader.held_beyond(&thing, account)? {
                     theirs.push(task);
                 }
             }
@@ -313,6 +352,89 @@ pub(crate) async fn leave_account(registry: &Registry, account: AccountId) {
     let _ = crate::skills::write_out(shared).await;
 }
 
+/// Moves each thing of `account` with changes its server never got to This
+/// Machine only, and says so.
+async fn keep_unsent(registry: &Registry, account: AccountId, keep: KeepUnsent) {
+    let held = keep.held;
+    match registry
+        .shared
+        .store
+        .with(move |store| store.keep_unsent(account, held))
+        .await
+    {
+        Ok(kept) if kept.moved.is_empty() && kept.lost.is_empty() => {}
+        Ok(kept) => {
+            tracing::info!(%account, moved = kept.moved.len(), lost = kept.lost.len(), "kept what a server never got on This Machine only");
+            registry
+                .shared
+                .accounts
+                .add_note(kept_sentence(&kept.moved, &kept.lost, &keep.server))
+                .await;
+        }
+        Err(error) => {
+            tracing::error!(%error, %account, "couldn't keep what a server never got on This Machine only");
+        }
+    }
+}
+
+/// What the notice says of the things kept on This Machine only, and of
+/// those that couldn't be.
+fn kept_sentence(moved: &[Thing], lost: &[Thing], server: &str) -> String {
+    let they = |things: &[Thing]| {
+        if things.len() == 1 {
+            "it is"
+        } else {
+            "they are"
+        }
+    };
+    let mut parts = Vec::new();
+    if !moved.is_empty() {
+        parts.push(format!(
+            "{} had changes that hadn't reached {server}, so {} kept on This Machine only.",
+            things(moved),
+            they(moved),
+        ));
+    }
+    if !lost.is_empty() {
+        parts.push(format!(
+            "{} couldn't be kept, because {} shared, so the changes {server} didn't get are lost.",
+            things(lost),
+            they(lost),
+        ));
+    }
+    parts.join(" ")
+}
+
+/// "2 Tasks and 1 Project", say.
+fn things(things: &[Thing]) -> String {
+    let count = |wanted: fn(&Thing) -> bool| things.iter().filter(|thing| wanted(thing)).count();
+    let kinds = [
+        (count(|thing| matches!(thing, Thing::Project(_))), "Project"),
+        (count(|thing| matches!(thing, Thing::Task(_))), "Task"),
+        (
+            count(|thing| matches!(thing, Thing::Automation(_))),
+            "Automation",
+        ),
+        (count(|thing| matches!(thing, Thing::Skill(_))), "Skill"),
+    ];
+    let named: Vec<String> = kinds
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, kind)| {
+            if count == 1 {
+                format!("1 {kind}")
+            } else {
+                format!("{count} {kind}s")
+            }
+        })
+        .collect();
+    match named.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
+    }
+}
+
 /// Removes the deleted Task `task` from the Sync server for good, and then
 /// from this Machine (ADR 0095). The other Machines of the Account hear of
 /// it at their next pull.
@@ -352,7 +474,27 @@ pub(crate) async fn remove_from_server(registry: &Registry, task: TaskId) -> Res
 
 #[cfg(test)]
 mod tests {
-    use super::unsent_sentence;
+    use concierge_store::Thing;
+    use uuid::Uuid;
+
+    use super::{kept_sentence, unsent_sentence};
+
+    #[test]
+    fn a_sign_out_from_elsewhere_says_what_it_kept_and_what_it_couldnt() {
+        let task = |n: u128| Thing::Task(concierge_core::TaskId::from_uuid(Uuid::from_u128(n)));
+        let project = Thing::Project(concierge_core::ProjectId::from_uuid(Uuid::from_u128(9)));
+
+        assert_eq!(
+            kept_sentence(&[task(1), project, task(2)], &[], "sync.example.com"),
+            "1 Project and 2 Tasks had changes that hadn't reached sync.example.com, so they are \
+             kept on This Machine only."
+        );
+        assert_eq!(
+            kept_sentence(&[], &[task(3)], "sync.example.com"),
+            "1 Task couldn't be kept, because it is shared, so the changes sync.example.com \
+             didn't get are lost."
+        );
+    }
 
     #[test]
     fn a_refused_sign_out_says_how_many_changes_it_would_lose() {

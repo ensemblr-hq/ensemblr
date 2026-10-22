@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use concierge_core::{MachineId, SignInCode};
+use concierge_core::{AccountChoice, AccountId, MachineId, SignInCode};
 use concierge_protocol::{Failure, FailureKind};
 use concierge_sync::client::SyncClient;
 use concierge_sync::wire::{ErrorKind, MAX_MACHINE_NAME, SignInRequest};
@@ -142,6 +142,10 @@ impl Inner {
     /// `accounts.json`, undoing the stream when the save fails.
     async fn keep(&self, account: &Arc<Account>) -> Result<(), Failure> {
         let (id, stream) = (account.id, account.stream);
+        let listed = super::lock(&self.list).iter().any(|known| known.id == id);
+        if !listed {
+            self.retire_left_over(id, stream).await?;
+        }
         if let Err(error) = self
             .store
             .with(move |store| store.add_stream_as(stream, id))
@@ -168,6 +172,47 @@ impl Inner {
         ))
     }
 }
+
+impl Inner {
+    /// Retires a live stream the store still has of `account`, which no
+    /// signed-in Account lists, as one left from a list of Accounts that
+    /// couldn't be read (ADR 0097): the new sign-in writes into `stream`.
+    /// Nothing of the old one is deleted. What reached the server comes
+    /// down again, and a notice says what that leaves out.
+    async fn retire_left_over(&self, account: AccountId, stream: MachineId) -> Result<(), Failure> {
+        let retired = self
+            .store
+            .with(
+                move |store| match store.stream_for(AccountChoice::Account(account)) {
+                    Some(old) if old != stream => store.retire_stream(old).map(|()| true),
+                    _ => Ok(false),
+                },
+            )
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, %account, "couldn't retire the Account's old stream");
+                Failure::new(
+                    FailureKind::Internal,
+                    format!("Couldn't keep the Account's events apart: {error}"),
+                )
+            })?;
+        if retired {
+            tracing::info!(%account, "retired a stream left over from before the list of Accounts was read");
+            self.sign_in
+                .lock()
+                .await
+                .notice
+                .get_or_insert_with(|| SIGNED_IN_AGAIN.to_owned());
+        }
+        Ok(())
+    }
+}
+
+/// What Settings says after a sign-in to an Account whose stream was left
+/// over from a list of Accounts that couldn't be read.
+const SIGNED_IN_AGAIN: &str = "This Machine kept what it held of this Account from before its \
+    list of Accounts couldn't be read. What reached the server syncs again; changes made here \
+    that hadn't reached it stay on this Machine and don't sync.";
 
 /// The keys a sign-in brings: those this Machine made for a new Account, and
 /// the Recovery key the user typed for one that exists.

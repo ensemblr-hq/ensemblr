@@ -43,10 +43,13 @@ pub(crate) fn writer_account(
 ///
 /// A thing another Machine moved arrives twice: its originals through the
 /// first Account, until that server removes them, and its copy through the
-/// second. Both start with the same event, so the thing lives in the
-/// Account whose first event of it reached this log last, at the highest
-/// `position`: the copy's. A later event of the first Account doesn't move
-/// it back, and neither does the order the fold meets them in.
+/// second. Both start with the same event, and nothing in them says which is
+/// the copy, so the thing stays in the Account whose first event of it
+/// reached this log first, at the lowest `position`, whichever order they
+/// come in: a late arrival never moves it. The removal from the first
+/// Account then moves it, and what this Machine wrote in the first
+/// Account's stream meanwhile is copied to the second before it goes
+/// ([`elsewhere`]).
 pub(crate) fn note(
     transaction: &Transaction<'_>,
     position: i64,
@@ -86,16 +89,38 @@ pub(crate) fn note(
              DO UPDATE SET position = min(position, excluded.position)",
         )?
         .execute(params![kind, key(id), account.map(key), position])?;
-    // An Account wins over This Machine only, then the latest arrival.
+    // An Account wins over This Machine only, then the first arrival.
     transaction
         .prepare_cached(
             "INSERT OR REPLACE INTO homes (kind, id, account)
              SELECT kind, id, nullif(account, x'') FROM home_arrivals
              WHERE kind = ?1 AND id = ?2
-             ORDER BY account <> x'' DESC, position DESC LIMIT 1",
+             ORDER BY account <> x'' DESC, position LIMIT 1",
         )?
         .execute(params![kind, key(id)])?;
     Ok(())
+}
+
+/// Where else than `account` the log holds the first event of `scope`: the
+/// Account it reached this log through first, or This Machine only. `None`
+/// when only `account` holds it.
+pub(crate) fn elsewhere(
+    connection: &Connection,
+    scope: Scope,
+    account: AccountId,
+) -> Result<Option<AccountChoice>, StoreError> {
+    let (kind, id) = scope.indexed();
+    Ok(connection
+        .prepare_cached(
+            "SELECT nullif(account, x'') FROM home_arrivals
+             WHERE kind = ?1 AND id = ?2 AND account <> ?3
+             ORDER BY account <> x'' DESC, position LIMIT 1",
+        )?
+        .query_row(params![kind, key(id), key(account.uuid())], |row| {
+            row.get::<_, Option<[u8; 16]>>(0)
+        })
+        .optional()?
+        .map(choice))
 }
 
 /// Where `scope` lives, or `None` when the log holds no first event of it.

@@ -48,12 +48,12 @@ impl Actor {
             .collect()
     }
 
-    /// The Task key of the epoch after this one, sealed to each Collaborator
-    /// but `removed`.
+    /// The epoch after this one, which the removal names, and the Task's
+    /// key of it, sealed to each Collaborator but `removed`.
     pub(super) async fn removal_keys(
         &mut self,
         removed: AccountId,
-    ) -> Result<Vec<SealedKey>, Failure> {
+    ) -> Result<(u32, Vec<SealedKey>), Failure> {
         let next = self.epoch().await?.saturating_add(1);
         let task = self.task.id();
         let pinned = self
@@ -81,7 +81,7 @@ impl Actor {
                 }
             }
         }
-        Ok(sealed)
+        Ok((next, sealed))
     }
 
     /// The keys of the Account the Task lives in, which started it.

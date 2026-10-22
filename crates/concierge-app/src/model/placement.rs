@@ -270,6 +270,12 @@ pub(crate) fn leaving_line(leaving: &Leaving, last: bool) -> String {
 pub(crate) const LAST_MACHINE: &str = "This is the Account's last Machine. Signing it out \
      deletes the Account and everything in it from the Sync server. This can't be undone.";
 
+/// The warning when the server's list of Machines hasn't been read, so this
+/// one may be the Account's last.
+pub(crate) const LAST_MACHINE_MAYBE: &str = "This Machine may be the Account's last: the Sync \
+     server hasn't said which Machines it has. If it is, signing it out deletes the Account and \
+     everything in it from the Sync server. This can't be undone.";
+
 /// What the sign-out dialog's title asks.
 pub(crate) fn sign_out_question(account: &str) -> String {
     format!("Sign out of {account}?")

@@ -155,6 +155,7 @@ fn removing_a_collaborator_twice_moves_the_key_on_once() {
         task: task_id(1),
         account: account(2),
         email: email("bo@example.com"),
+        epoch: None,
     });
     store
         .append(Event::Task(TaskEvent::CollaboratorInvited {
@@ -201,6 +202,7 @@ fn a_removal_is_the_last_event_of_its_epoch_and_the_next_event_uses_the_next() {
             task: task_id(1),
             account: account(2),
             email: email("bo@example.com"),
+            epoch: None,
         }))
         .unwrap();
     store.append(message(1, "after")).unwrap();
@@ -251,6 +253,7 @@ fn a_collaborator_writes_with_the_newest_key_it_has() {
                 task: task_id(1),
                 account: account(2),
                 email: email("bo@example.com"),
+                epoch: None,
             }),
         ],
         &[],
@@ -347,4 +350,85 @@ fn a_task_removed_from_the_server_drops_its_waiting_events() {
     store.remove_task_from(task_id(1), account(1)).unwrap();
 
     assert_eq!(store.reader().unwrap().pending(account(1)).unwrap(), []);
+}
+
+fn collaborator(task: u128, who: u128, invited: bool, epoch: Option<u32>) -> Event {
+    let (account, email) = (account(who), email(&format!("c{who}@example.com")));
+    Event::Task(if invited {
+        TaskEvent::CollaboratorInvited {
+            task: task_id(task),
+            account,
+            email,
+            public_key: None,
+        }
+    } else {
+        TaskEvent::CollaboratorRemoved {
+            task: task_id(task),
+            account,
+            email,
+            epoch,
+        }
+    })
+}
+
+/// Hands `to` what `from` wrote in its stream of Account 1 and `to`
+/// doesn't hold yet, as the server would.
+fn trade(from: &Store, to: &mut Store) {
+    let stream = from.stream_for(in_account(1)).unwrap();
+    let held = to
+        .holds_for(account(1))
+        .unwrap()
+        .into_iter()
+        .find_map(|(machine, top)| (machine == stream).then_some(top))
+        .unwrap_or(0);
+    let events = from
+        .reader()
+        .unwrap()
+        .outgoing_after(stream, held, usize::MAX, usize::MAX)
+        .unwrap()
+        .into_iter()
+        .map(|outgoing| outgoing.event)
+        .collect();
+    to.ingest_via(account(1), events).unwrap();
+}
+
+#[test]
+fn two_machines_removing_different_collaborators_at_once_move_the_key_on_once() {
+    let (_one_dir, mut one, _) = store();
+    let (_two_dir, mut two, _) = common::store_at(1_700_000_500_000);
+    one.add_stream(account(1)).unwrap();
+    two.add_stream(account(1)).unwrap();
+    one.append_in(
+        in_account(1),
+        [
+            Event::Task(TaskEvent::Created(task(1))),
+            message(1, "hello"),
+            collaborator(1, 2, true, None),
+            collaborator(1, 3, true, None),
+        ],
+        &[],
+    )
+    .unwrap();
+    trade(&one, &mut two);
+
+    // Each Machine removes a different Collaborator before it hears of the
+    // other's removal, and both seal the key of epoch 1.
+    one.append(collaborator(1, 2, false, Some(1))).unwrap();
+    two.append(collaborator(1, 3, false, Some(1))).unwrap();
+    trade(&one, &mut two);
+    trade(&two, &mut one);
+
+    for store in [&mut one, &mut two] {
+        assert_eq!(store.reader().unwrap().task_epoch(task_id(1)).unwrap(), 1);
+        store.rebuild_projections().unwrap();
+        assert_eq!(store.reader().unwrap().task_epoch(task_id(1)).unwrap(), 1);
+        store.append(message(1, "after")).unwrap();
+        assert_eq!(seals(store, 1).last().unwrap(), "task:1");
+    }
+
+    // A removal made after hearing of those moves on to the epoch it names.
+    one.append(collaborator(1, 2, true, None)).unwrap();
+    one.append(collaborator(1, 2, false, Some(2))).unwrap();
+    trade(&one, &mut two);
+    assert_eq!(two.reader().unwrap().task_epoch(task_id(1)).unwrap(), 2);
 }

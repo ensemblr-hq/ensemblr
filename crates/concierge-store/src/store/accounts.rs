@@ -9,6 +9,7 @@ use rusqlite::{Transaction, params};
 use uuid::Uuid;
 
 use super::Store;
+use super::scope_removal::keep_own_writes;
 use crate::error::StoreError;
 use crate::homes;
 use crate::projection::{self, key};
@@ -70,6 +71,35 @@ impl Store {
         let transaction = self.connection.transaction()?;
         streams::insert(&transaction, machine, Some(account))?;
         transaction.commit()?;
+        self.streams = streams::load(&self.connection)?;
+        Ok(())
+    }
+
+    /// Retires `machine`, a live stream of an Account this Machine no longer
+    /// lists as signed in, such as one left over from a list of Accounts
+    /// that couldn't be read, so a new sign-in to the Account gets a stream
+    /// of its own (ADR 0097). Nothing of it is deleted: what it wrote still
+    /// lives in its Account, and its events come back from the server like
+    /// any other Machine's.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unwritable`] when `machine` isn't a live stream of an
+    /// Account, and [`StoreError::Database`] when SQLite fails.
+    pub fn retire_stream(&mut self, machine: MachineId) -> Result<(), StoreError> {
+        let of_account =
+            self.streams.live.iter().any(|(live, choice)| {
+                *live == machine && *choice != AccountChoice::ThisMachineOnly
+            });
+        if !of_account {
+            return Err(StoreError::Unwritable {
+                reason: format!("{machine} isn't the live stream of an Account"),
+            });
+        }
+        self.connection.execute(
+            "UPDATE streams SET retired = 1 WHERE machine = ?1",
+            params![key(machine.uuid())],
+        )?;
         self.streams = streams::load(&self.connection)?;
         Ok(())
     }
@@ -151,8 +181,11 @@ impl Store {
     /// [`StoreError::Database`] when SQLite fails, and nothing changes.
     pub fn forget_account(&mut self, account: AccountId) -> Result<Vec<TaskId>, StoreError> {
         let id = key(account.uuid());
+        let mut streams = self.streams.clone();
         let transaction = self.connection.transaction()?;
         let before = tasks_in(&transaction, Some(id))?;
+        let arrived = arrived_through(&transaction, id)?;
+        keep_own_writes(&transaction, &mut streams, account, &arrived)?;
         transaction.execute(
             &format!(
                 "INSERT OR IGNORE INTO forgetting (machine) {}",
@@ -199,12 +232,16 @@ impl Store {
         task: TaskId,
         account: AccountId,
     ) -> Result<bool, StoreError> {
+        let mut streams = self.streams.clone();
         let transaction = self.connection.transaction()?;
+        let scopes = BTreeSet::from([Scope::Task(task.uuid())]);
+        keep_own_writes(&transaction, &mut streams, account, &scopes)?;
         removal::remove_written_by(&transaction, task, &machines_of(3), key(account.uuid()))?;
         record_removals(&transaction, account, [Scope::Task(task.uuid())])?;
         crate::keys::drop_pending_of(&transaction, account, task.uuid())?;
         let still = homes::of(&transaction, Scope::Task(task.uuid()))?.is_some();
         transaction.commit()?;
+        self.streams = streams;
         Ok(still)
     }
 
@@ -256,6 +293,24 @@ pub(super) fn was_removed(
         .query_row(params![key(account.uuid()), kind, key(id)], |row| {
             row.get(0)
         })?)
+}
+
+/// Every thing whose first event reached this log through `account`.
+fn arrived_through(
+    transaction: &Transaction<'_>,
+    account: [u8; 16],
+) -> Result<BTreeSet<Scope>, StoreError> {
+    let mut select =
+        transaction.prepare_cached("SELECT kind, id FROM home_arrivals WHERE account = ?1")?;
+    let rows = select.query_map(params![account], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, [u8; 16]>(1)?))
+    })?;
+    let mut scopes = BTreeSet::new();
+    for row in rows {
+        let (kind, id) = row?;
+        scopes.extend(Scope::from_indexed(kind, Uuid::from_bytes(id)));
+    }
+    Ok(scopes)
 }
 
 /// The Tasks that live in `account`, `None` for This Machine only.

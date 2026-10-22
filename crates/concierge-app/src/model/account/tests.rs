@@ -5,7 +5,7 @@ use concierge_core::MachineId;
 
 use super::{
     SyncLines, card_line, check_code, check_email, check_server, code_sent_line, failure_message,
-    is_last_machine, machine_rows, new_account_line, sync_lines,
+    is_last_machine, machine_rows, machines_known, new_account_line, sync_lines,
 };
 
 const NOW: u64 = 1_800_000_000_000;
@@ -130,7 +130,6 @@ fn the_card_line_names_the_server_and_how_syncing_goes() {
 #[test]
 fn only_this_machine_listed_is_the_accounts_last() {
     let mut account = synced(None);
-    assert!(!is_last_machine(&account));
     account.machines = vec![machine(1, "laptop", true, 0)];
     assert!(is_last_machine(&account));
     account.machines.push(machine(2, "desktop", false, 0));
@@ -235,4 +234,14 @@ fn syncing_does_not_repeat_the_outage_the_account_already_names() {
         sync_lines(&account, NOW).problem.as_deref(),
         Some("The server can't be reached.")
     );
+}
+
+#[test]
+fn a_machine_list_not_read_yet_may_be_the_last() {
+    let account = synced(None);
+    assert!(
+        is_last_machine(&account),
+        "warn rather than delete unwarned"
+    );
+    assert!(!machines_known(&account));
 }

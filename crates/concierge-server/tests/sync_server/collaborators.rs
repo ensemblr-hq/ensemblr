@@ -23,6 +23,7 @@ use crate::support::{TestServer, address, assert_none, machine};
 const ADA: &str = "ada@example.com";
 const BOB: &str = "bob@example.com";
 const CY: &str = "cy@example.com";
+const EVE: &str = "eve@example.com";
 
 fn task(n: u128) -> TaskId {
     TaskId::from_uuid(Uuid::from_u128(n))
@@ -98,6 +99,7 @@ fn removed(
             task: id,
             account,
             email: address(email),
+            epoch: None,
         }),
     )
 }
@@ -571,6 +573,55 @@ fn senders(answer: &Pulled) -> Vec<(AccountId, u64)> {
         .iter()
         .map(|item| (item.account, item.event.sequence))
         .collect()
+}
+
+#[test]
+fn an_account_cannot_squat_the_share_of_a_task_another_started() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let bob = server.machine_token(BOB, machine(2));
+    let eve = server.machine_token(EVE, machine(3));
+    let id = task(130);
+    let (bob_id, cy_id) = (account(&server, &bob), {
+        let cy = server.machine_token(CY, machine(4));
+        account(&server, &cy)
+    });
+    push(&server, &ada, vec![created(&server, 1, 1, id)]);
+
+    // Eve learns the id, claims to have started the Task and invites Cy.
+    push(
+        &server,
+        &eve,
+        vec![
+            created(&server, 3, 1, id),
+            invited(&server, 3, 2, id, cy_id, CY),
+        ],
+    );
+    let cy = server.machine_token(CY, machine(5));
+    assert_eq!(senders(&pull(&server, &cy, None)), []);
+
+    // Ada's invitation still makes her the owner, and Eve can't remove it.
+    push(&server, &ada, vec![invited(&server, 1, 2, id, bob_id, BOB)]);
+    assert_eq!(
+        server
+            .run(server.client().remove_task(&eve, id))
+            .unwrap_err()
+            .kind(),
+        Some(ErrorKind::NotAllowed)
+    );
+    assert_eq!(senders(&pull(&server, &bob, None)).len(), 2);
+    server.run(server.client().remove_task(&ada, id)).unwrap();
+    let removed = server
+        .run(server.client().pull(
+            &bob,
+            &PullRequest {
+                holds: Vec::<Held>::new(),
+                shared_applied: None,
+                removed_after: None,
+            },
+        ))
+        .unwrap();
+    assert_eq!(removed.removed, [id.uuid()]);
 }
 
 #[test]

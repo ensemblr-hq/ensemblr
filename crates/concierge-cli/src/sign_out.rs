@@ -57,8 +57,27 @@ fn counted(count: usize, noun: &str) -> String {
     format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
 }
 
+/// Whether this Machine is the Account's last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Last {
+    No,
+    Yes,
+    /// The server's list of Machines hasn't been read, so nobody knows.
+    Maybe,
+}
+
+/// Whether `entry`'s Account has other Machines. An empty list is one the
+/// daemon hasn't read from the server yet, which counts as maybe.
+pub(crate) fn last_machine(entry: &AccountEntry) -> Last {
+    match entry.machines.as_slice() {
+        [] => Last::Maybe,
+        [only] if only.this => Last::Yes,
+        _ => Last::No,
+    }
+}
+
 /// What the command says before it asks.
-pub(crate) fn warning(entry: &AccountEntry, leaving: &Leaving, last: bool) -> String {
+pub(crate) fn warning(entry: &AccountEntry, leaving: &Leaving, last: Last) -> String {
     let mut text = format!(
         "Signing out of {} on {} removes from this Machine: {}, {} and {} \
          outside a Project, and {}.\n",
@@ -69,12 +88,18 @@ pub(crate) fn warning(entry: &AccountEntry, leaving: &Leaving, last: bool) -> St
         counted(leaving.automations, "Automation"),
         counted(leaving.skills, "Skill"),
     );
-    if last {
-        text.push_str(
+    match last {
+        Last::No => {}
+        Last::Yes => text.push_str(
             "This is the Account's last Machine. The Sync server then deletes the Account and \
              everything it holds. Move what you want to keep to another Account first, with \
              `concierge move`.\n",
-        );
+        ),
+        Last::Maybe => text.push_str(
+            "This may be the Account's last Machine: the Sync server hasn't said which Machines \
+             it has. If it is, the server then deletes the Account and everything it holds. Move \
+             what you want to keep to another Account first, with `concierge move`.\n",
+        ),
     }
     text
 }
@@ -138,7 +163,7 @@ pub(crate) async fn ask(
     entry: &AccountEntry,
     yes: bool,
 ) -> Result<bool, CliError> {
-    let last = matches!(entry.machines.as_slice(), [only] if only.this);
+    let last = last_machine(entry);
     out(&warning(entry, &leaving(client, entry).await?, last));
     confirmed(yes).await
 }
@@ -147,7 +172,7 @@ pub(crate) async fn ask(
 mod tests {
     use concierge_client::{AccountEntry, AccountsStatus};
 
-    use super::{Leaving, find_exact, warning};
+    use super::{Last, Leaving, find_exact, last_machine, warning};
 
     fn entry(n: u128, server: &str, email: &str) -> AccountEntry {
         AccountEntry {
@@ -200,11 +225,28 @@ mod tests {
             automations: 0,
             skills: 1,
         };
-        let text = warning(&account, &leaving, true);
+        let text = warning(&account, &leaving, Last::Yes);
         assert!(
             text.contains("1 Project, 2 Tasks and 0 Automations outside a Project, and 1 Skill")
         );
         assert!(text.contains("deletes the Account"));
-        assert!(!warning(&account, &leaving, false).contains("deletes the Account"));
+        assert!(!warning(&account, &leaving, Last::No).contains("deletes the Account"));
+    }
+
+    #[test]
+    fn an_unread_machine_list_warns_the_account_may_go() {
+        let mut account = entry(2, "https://sync.work.test", "bob@work.test");
+        assert_eq!(last_machine(&account), Last::Maybe);
+        let text = warning(&account, &Leaving::default(), Last::Maybe);
+        assert!(text.contains("may be the Account's last Machine"));
+        assert!(text.contains("deletes the Account"));
+        account.machines = vec![concierge_client::AccountMachine {
+            id: "0190f0e2-6c1e-7b1a-9f00-000000000001".parse().unwrap(),
+            name: "laptop".to_owned(),
+            this: true,
+            signed_in: 0,
+            last_seen: 0,
+        }];
+        assert_eq!(last_machine(&account), Last::Yes);
     }
 }

@@ -129,31 +129,75 @@ fn a_task_moved_elsewhere() -> (tempfile::TempDir, Store, tempfile::TempDir, Sto
 }
 
 #[test]
-fn a_move_made_elsewhere_lives_where_its_copy_came_through_and_takes_the_writes() {
+fn a_move_made_elsewhere_keeps_what_this_machine_wrote_before_the_first_account_removed_it() {
     let (_mover_directory, mover, _directory, mut store) = a_task_moved_elsewhere();
 
     // The copy arrives through Account 2 while Account 1's server still
-    // holds the originals.
+    // holds the originals. Nothing tells the two apart, so the Task stays
+    // where it came first, and this Machine goes on writing there.
     deliver_via(&mover, &mut store, account(2));
-
     let task = Thing::Task(task_id(1));
-    assert_eq!(store.home(&task).unwrap(), Some(in_account(2)));
-    let written = store.append(said(1, "Book the flights")).unwrap();
-    assert_eq!(written.id.machine, stream(&store, in_account(2)));
-    assert_eq!(
-        live(&store, stream(&store, in_account(1))),
-        Vec::<String>::new(),
-        "nothing reaches the Account the Task left"
+    assert_eq!(store.home(&task).unwrap(), Some(in_account(1)));
+    assert!(
+        store
+            .reader()
+            .unwrap()
+            .held_beyond(&task, account(1))
+            .unwrap()
     );
-
-    // Whatever order a rebuild meets the two starts in, the copy wins.
+    let written = store.append(said(1, "Book the flights")).unwrap();
+    assert_eq!(written.id.machine, stream(&store, in_account(1)));
     store.rebuild_projections().unwrap();
-    assert_eq!(store.home(&task).unwrap(), Some(in_account(2)));
+    assert_eq!(store.home(&task).unwrap(), Some(in_account(1)));
 
-    // Account 1's server removes its originals; the copy stays.
+    // Account 1's server removes its originals: what this Machine wrote
+    // there goes to Account 2 first, once, and the Task lives on there.
     assert!(store.remove_task_from(task_id(1), account(1)).unwrap());
     assert_eq!(store.home(&task).unwrap(), Some(in_account(2)));
     assert_eq!(messages(&store, 1), ["Book the flights", "Plan the trip"]);
+    let carried = live(&store, stream(&store, in_account(2)));
+    assert_eq!(carried.len(), 1, "only what the copy lacked: {carried:?}");
+    assert_eq!(
+        live(&store, stream(&store, in_account(1))),
+        Vec::<String>::new()
+    );
+    assert!(
+        !store
+            .reader()
+            .unwrap()
+            .held_beyond(&task, account(2))
+            .unwrap()
+    );
+}
+
+#[test]
+fn originals_that_arrive_after_the_copy_dont_take_the_thing_back() {
+    let (_mover_directory, mover, _directory, store) = a_task_moved_elsewhere();
+    let (_late_directory, mut late, _) = store_at(1_700_000_900_000);
+    late.add_stream(account(2)).unwrap();
+    late.add_stream(account(1)).unwrap();
+
+    // This Machine hears of the copy first, and of Account 1's originals
+    // only later.
+    deliver_via(&mover, &mut late, account(2));
+    // Account 1's server still holds the mover's originals, as `store` does.
+    let originals = store
+        .stream_events_after(
+            mover.stream_for(in_account(1)).unwrap(),
+            0,
+            usize::MAX,
+            usize::MAX,
+        )
+        .unwrap();
+    assert!(originals.iter().all(|event| !is_tombstone(&event.payload)));
+    let ingested = late.ingest_via(account(1), originals).unwrap();
+    assert_eq!(ingested.refused, 0);
+    let task = Thing::Task(task_id(1));
+    assert_eq!(late.home(&task).unwrap(), Some(in_account(2)));
+    let written = late.append(said(1, "Book the flights")).unwrap();
+    assert_eq!(written.id.machine, stream(&late, in_account(2)));
+    late.rebuild_projections().unwrap();
+    assert_eq!(late.home(&task).unwrap(), Some(in_account(2)));
 }
 
 #[test]
@@ -243,4 +287,67 @@ fn a_store_that_had_account_streams_never_hands_this_machine_only_to_one() {
     assert!(matches!(refused, Err(StoreError::Unwritable { .. })));
     assert_eq!(store.machine(), local);
     assert_eq!(store.stream_for(in_account(2)), None);
+}
+
+#[test]
+fn a_sign_out_from_elsewhere_keeps_what_the_server_never_got_on_this_machine_only() {
+    let (_directory, mut store, _) = store();
+    store.add_stream(account(1)).unwrap();
+    store.append_in(in_account(1), [created(1)], &[]).unwrap();
+    store.append(said(1, "Sent")).unwrap();
+    store.append_in(in_account(1), [created(2)], &[]).unwrap();
+    store.append(said(2, "Sent too")).unwrap();
+    let held = store.last_sequence(stream(&store, in_account(1)));
+    store.append(said(1, "Never sent")).unwrap();
+
+    let kept = store.keep_unsent(account(1), held).unwrap();
+    let gone = store.forget_account(account(1)).unwrap();
+
+    assert_eq!(kept.moved, [Thing::Task(task_id(1))]);
+    assert_eq!(kept.lost, []);
+    assert_eq!(gone, [task_id(2)]);
+    assert_eq!(store.home(&Thing::Task(task_id(1))).unwrap(), Some(HERE));
+    assert_eq!(messages(&store, 1), ["Never sent", "Sent"]);
+    // Nothing to keep, nothing moves.
+    assert_eq!(
+        store.keep_unsent(account(1), 0).unwrap(),
+        concierge_store::Kept::default()
+    );
+}
+
+#[test]
+fn a_left_over_stream_retires_so_the_account_can_be_signed_in_to_again() {
+    let (_directory, mut store, _) = store();
+    store.add_stream(account(1)).unwrap();
+    let taxes = project(1, "Taxes");
+    store
+        .append_in(
+            in_account(1),
+            [Event::Project(ProjectEvent::Created(taxes.clone()))],
+            &[],
+        )
+        .unwrap();
+    let old = stream(&store, in_account(1));
+    let on_the_server = events_of(&store, old);
+    assert!(store.add_stream(account(1)).is_err());
+
+    store.retire_stream(old).unwrap();
+    let new = store.add_stream(account(1)).unwrap();
+
+    assert_ne!(new, old);
+    let thing = Thing::Project(taxes.id());
+    assert_eq!(store.home(&thing).unwrap(), Some(in_account(1)));
+    let renamed = store
+        .append(Event::Project(ProjectEvent::Renamed {
+            project: taxes.id(),
+            name: common::name("Receipts"),
+        }))
+        .unwrap();
+    assert_eq!(renamed.id.machine, new);
+    // The old stream's events come back from the server as any Machine's.
+    let back = store.ingest_via(account(1), on_the_server).unwrap();
+    assert_eq!((back.added, back.refused), (0, 0));
+    // Only an Account's live stream retires.
+    assert!(store.retire_stream(old).is_err());
+    assert!(store.retire_stream(store.machine()).is_err());
 }

@@ -64,6 +64,18 @@ impl Scope {
             Self::Skill(id) => (4, id),
         }
     }
+
+    /// The scope `event_scopes` files under `kind` and `id`.
+    pub(crate) const fn from_indexed(kind: i64, id: Uuid) -> Option<Self> {
+        Some(match kind {
+            0 => Self::Project(id),
+            1 => Self::Automation(id),
+            2 => Self::Run(id),
+            TASK_KIND => Self::Task(id),
+            4 => Self::Skill(id),
+            _ => return None,
+        })
+    }
 }
 
 /// The scope `event` changes the projections of, or `None` for an event of

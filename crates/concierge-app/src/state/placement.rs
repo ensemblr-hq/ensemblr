@@ -6,12 +6,13 @@
 
 use concierge_client::{AccountEntry, AccountThing};
 use concierge_core::{AccountChoice, AccountId};
-use gpui::{Context, Entity, EventEmitter, Task};
+use gpui::{Context, Entity, EventEmitter, Subscription, Task};
 
-use crate::model::account::is_last_machine;
+use crate::model::account::Action;
+use crate::model::account::{is_last_machine, machines_known};
 use crate::model::placement::MovedKind;
 use crate::model::placement::groups::{TopLevel, count, top_level};
-use crate::model::placement::{Leaving, leaving_line};
+use crate::model::placement::{LAST_MACHINE, LAST_MACHINE_MAYBE, Leaving, leaving_line};
 use crate::state::account::AccountModel;
 use crate::state::app::AppState;
 
@@ -37,13 +38,22 @@ const UNREADABLE: &str = "Couldn't read this Account's Skills, so what leaves th
 /// What the dialog says when the Accounts pane was busy at the last step.
 const BUSY: &str = "Another request about the Accounts is running. Try again in a moment.";
 
+/// Whether this Machine is the Account's last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Last {
+    No,
+    Yes,
+    /// The server's list of Machines wasn't read: nobody knows.
+    Maybe,
+}
+
 /// Signing this Machine out of one Account, as the dialog asks it.
 pub(crate) struct SignOutModel {
     app: Entity<AppState>,
     accounts: Entity<AccountModel>,
     account: AccountId,
-    /// The only Machine the server lists: signing out deletes the Account.
-    last: bool,
+    /// Whether this is the Account's only Machine, as the server lists them.
+    last: Last,
     /// The Account's top-level things here, once its Skills are read.
     things: Option<Vec<TopLevel>>,
     /// Whether to move them before signing out.
@@ -60,6 +70,8 @@ pub(crate) struct SignOutModel {
     /// Reads the Skills, until they are in.
     reading: Option<Task<()>>,
     running: Option<Task<()>>,
+    /// Waits for the daemon's answer to the sign-out.
+    answer: Option<Subscription>,
 }
 
 impl EventEmitter<Finished> for SignOutModel {}
@@ -81,7 +93,11 @@ impl SignOutModel {
             .first()
             .copied()
             .unwrap_or(AccountChoice::ThisMachineOnly);
-        let last = is_last_machine(entry);
+        let last = match (is_last_machine(entry), machines_known(entry)) {
+            (false, _) => Last::No,
+            (true, true) => Last::Yes,
+            (true, false) => Last::Maybe,
+        };
         let reading = {
             let state = app.read(cx);
             state.client().cloned().map(|client| {
@@ -117,6 +133,7 @@ impl SignOutModel {
             unreadable: false,
             reading: None,
             running: None,
+            answer: None,
         };
         match reading {
             Some(reading) => this.reading = Some(reading),
@@ -137,7 +154,7 @@ impl SignOutModel {
             app.automations().iter(),
             skills,
         );
-        self.move_first = self.last && !things.is_empty();
+        self.move_first = self.last != Last::No && !things.is_empty();
         self.things = Some(things);
         cx.notify();
     }
@@ -148,8 +165,18 @@ impl SignOutModel {
         self.account
     }
 
-    pub(crate) const fn is_last(&self) -> bool {
-        self.last
+    /// Whether the server listed this as the Account's only Machine.
+    pub(crate) const fn is_known_last(&self) -> bool {
+        matches!(self.last, Last::Yes)
+    }
+
+    /// The warning that signing out may delete the Account, when it may.
+    pub(crate) const fn last_line(&self) -> Option<&'static str> {
+        match self.last {
+            Last::No => None,
+            Last::Yes => Some(LAST_MACHINE),
+            Last::Maybe => Some(LAST_MACHINE_MAYBE),
+        }
     }
 
     /// What leaves, once counted.
@@ -163,7 +190,7 @@ impl SignOutModel {
             return Some(UNREADABLE.to_owned());
         }
         self.leaving()
-            .map(|leaving| leaving_line(&leaving, self.last))
+            .map(|leaving| leaving_line(&leaving, self.last != Last::No))
     }
 
     pub(crate) const fn move_first(&self) -> bool {
@@ -217,6 +244,29 @@ impl SignOutModel {
         }
     }
 
+    /// Closes the dialog once the daemon says the Machine signed out, or
+    /// shows its refusal here and lets the user ask again.
+    fn await_sign_out(&mut self, cx: &mut Context<'_, Self>) {
+        let action = Action::SignOutThisMachine(self.account);
+        self.answer = Some(cx.observe(&self.accounts, move |this, accounts, cx| {
+            let accounts = accounts.read(cx);
+            if accounts.busy().is_some() {
+                return;
+            }
+            let refusal = accounts
+                .failure()
+                .filter(|failed| failed.action == action)
+                .map(|failed| failed.message.clone());
+            this.answer = None;
+            this.running = None;
+            match refusal {
+                Some(refusal) => this.refusal = Some(refusal),
+                None => cx.emit(Finished),
+            }
+            cx.notify();
+        }));
+    }
+
     /// Moves the things first when asked, one by one, then signs out. A
     /// refusal stops there and signs nothing out; what moved stays moved.
     pub(crate) fn confirm(&mut self, cx: &mut Context<'_, Self>) {
@@ -262,12 +312,13 @@ impl SignOutModel {
                 let sent = this
                     .accounts
                     .update(cx, |model, cx| model.sign_out_this_machine(account, cx));
-                this.running = None;
                 this.moved = None;
                 if sent {
-                    cx.emit(Finished);
+                    // The dialog stays until the daemon answers.
+                    this.await_sign_out(cx);
                 } else {
                     // What moved stays moved; signing out can be asked again.
+                    this.running = None;
                     this.refusal = Some(BUSY.to_owned());
                     cx.notify();
                 }

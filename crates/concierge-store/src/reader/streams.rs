@@ -51,6 +51,18 @@ impl Reader {
         homes::of(&self.connection, thing.scope())
     }
 
+    /// Whether the log holds `thing` other than through `account` too: a
+    /// copy another Machine moved to another Account, or to This Machine
+    /// only (ADR 0097). A removal from `account` then leaves it here, so its
+    /// files stay.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] when SQLite fails.
+    pub fn held_beyond(&self, thing: &Thing, account: AccountId) -> Result<bool, StoreError> {
+        Ok(homes::elsewhere(&self.connection, thing.scope(), account)?.is_some())
+    }
+
     /// The Account `task`'s first message moves it to, when one was picked
     /// while its conversation hadn't started (ADR 0097). A Task in a
     /// Project goes where its Project lives instead.

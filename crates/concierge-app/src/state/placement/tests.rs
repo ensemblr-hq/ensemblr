@@ -120,7 +120,7 @@ fn on_its_last_machine_the_accounts_things_move_first_then_it_signs_out(cx: &mut
     let done = finished(&model, cx);
 
     model.read_with(cx, |model, cx| {
-        assert!(model.is_last());
+        assert!(model.last_line().is_some());
         assert!(model.move_first(), "nothing would keep them otherwise");
         assert_eq!(
             model.target(),
@@ -173,7 +173,9 @@ fn a_refused_move_stops_there_and_signs_nothing_out(cx: &mut TestAppContext) {
 fn signing_out_without_moving_sends_no_move(cx: &mut TestAppContext) {
     let fake = daemon(None);
     let (app, accounts, _runtime) = connected(&fake, cx);
-    let other_machines = entry(HOME, "ada@home.example", Vec::new());
+    let mut other = this_machine();
+    other.this = false;
+    let other_machines = entry(HOME, "ada@home.example", vec![this_machine(), other]);
     let model = cx.new(|cx| SignOutModel::new(app, accounts, &other_machines, cx));
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.leaving().is_some())
@@ -181,7 +183,7 @@ fn signing_out_without_moving_sends_no_move(cx: &mut TestAppContext) {
     let done = finished(&model, cx);
 
     model.read_with(cx, |model, _| {
-        assert!(!model.is_last());
+        assert!(model.last_line().is_none());
         assert!(!model.move_first(), "the server keeps them");
         assert_eq!(model.account(), home());
     });
@@ -274,4 +276,55 @@ fn a_busy_accounts_pane_is_said_not_silently_skipped(cx: &mut TestAppContext) {
             "a request is on its way, so the sign-out was not sent"
         );
     });
+}
+
+#[gpui::test]
+fn an_unread_machine_list_warns_that_the_account_may_go(cx: &mut TestAppContext) {
+    let fake = daemon(None);
+    let (app, accounts, _runtime) = connected(&fake, cx);
+    let unknown = entry(HOME, "ada@home.example", Vec::new());
+    let model = cx.new(|cx| SignOutModel::new(app, accounts, &unknown, cx));
+
+    model.read_with(cx, |model, _| {
+        assert!(model.last_line().is_some());
+        assert!(
+            !model.is_known_last(),
+            "the label doesn't promise a deletion"
+        );
+        assert!(
+            model
+                .last_line()
+                .unwrap()
+                .contains("may be the Account's last")
+        );
+    });
+}
+
+#[gpui::test]
+fn the_dialog_stays_open_and_shows_the_daemons_refusal_of_the_sign_out(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request: &Value| match request["type"].as_str() {
+        Some("list_skills") => json!({"ok": {"type": "skills", "skills": {
+            "concierge": [], "directory": "/data/skills", "harnesses": [],
+        }}}),
+        Some("sign_out_account") => refused("invalid_request", "3 changes aren't sent yet."),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (app, accounts, _runtime) = connected(&fake, cx);
+    let other = entry(HOME, "ada@home.example", vec![this_machine()]);
+    let model = cx.new(|cx| SignOutModel::new(app, accounts, &other, cx));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.leaving().is_some())
+    });
+    let done = finished(&model, cx);
+
+    model.update(cx, SignOutModel::confirm);
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.refusal().is_some())
+    });
+
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.refusal(), Some("3 changes aren't sent yet."));
+        assert!(!model.is_running(), "it can be asked again");
+    });
+    assert!(!done.get(), "a refused sign-out doesn't close the dialog");
 }
