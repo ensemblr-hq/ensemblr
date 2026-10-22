@@ -414,8 +414,9 @@ fn places_items(mut menu: PopupMenu, target: &MenuTarget) -> PopupMenu {
 
 /// The Projects a Task can move into, its own checked, and a way out of
 /// its Project when it's in one.
-fn project_menu(mut menu: PopupMenu, target: &MenuTarget) -> PopupMenu {
+fn project_menu(menu: PopupMenu, target: &MenuTarget) -> PopupMenu {
     let task = target.task;
+    let mut menu = menu.scrollable(true);
     if target.projects.is_empty() {
         return menu.item(PopupMenuItem::label("No Projects yet"));
     }
