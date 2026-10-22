@@ -8,6 +8,7 @@
 mod automations;
 mod connection;
 mod folders;
+mod placement;
 mod queries;
 mod restart;
 
@@ -127,6 +128,8 @@ fn task_info(title: &str) -> TaskInfo {
         status: TaskStatus::Idle,
         created: 0,
         last_activity: 0,
+        account: concierge_core::AccountChoice::ThisMachineOnly,
+        can_change_account: false,
     }
 }
 

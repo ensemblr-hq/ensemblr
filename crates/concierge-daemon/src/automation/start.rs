@@ -360,7 +360,11 @@ mod tests {
             trigger,
             machines: None,
         };
-        registry.create_automation(spec, None).await.unwrap().id
+        registry
+            .create_automation(spec, None, None)
+            .await
+            .unwrap()
+            .id
     }
 
     fn started(start: RunStart) -> RunInfo {
@@ -393,6 +397,8 @@ mod tests {
             status,
             created: 0,
             last_activity: 0,
+            account: concierge_core::AccountChoice::ThisMachineOnly,
+            can_change_account: false,
         });
     }
 

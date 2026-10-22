@@ -10,6 +10,7 @@ mod address;
 mod blobs;
 mod error;
 mod events;
+mod keys;
 mod published;
 mod push;
 mod runs;

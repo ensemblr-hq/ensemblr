@@ -39,7 +39,7 @@ fn a_request_names_its_type_and_writes_domain_values_as_words() {
 fn every_request_survives_the_wire() {
     let requests = [
         Request::ListTasks { archived: true },
-        Request::CreateTask {
+        Request::CreateTask(crate::NewTask {
             access: Some(AccessLevel::Sandboxed),
             approval_mode: Some(ApprovalMode::Ask),
             project: Some(project()),
@@ -47,7 +47,8 @@ fn every_request_survives_the_wire() {
             read_only: Vec::new(),
             grants: None,
             harness: None,
-        },
+            account: None,
+        }),
         Request::AttachFolder {
             task: task(),
             path: "/home/ada/Taxes".into(),
@@ -79,6 +80,7 @@ fn every_request_survives_the_wire() {
             name: "Taxes".to_owned(),
             folders: vec!["/home/ada/Taxes".into()],
             read_only: Vec::new(),
+            account: None,
         },
         Request::RenameProject {
             project: project(),
@@ -116,6 +118,7 @@ fn every_request_survives_the_wire() {
         Request::SaveSkill {
             previous: Some("old-report".to_owned()),
             text: "---\nname: weekly-report\ndescription: d\n---\n".to_owned(),
+            account: None,
         },
         Request::SetSkillEnabled {
             name: "weekly-report".to_owned(),
@@ -253,6 +256,7 @@ fn automation_requests() -> [Request; 11] {
         Request::CreateAutomation {
             spec: spec(),
             connectors: None,
+            account: None,
         },
         Request::UpdateAutomation {
             automation: automation(),

@@ -679,3 +679,62 @@ pub(crate) mod connector_kind {
         })
     }
 }
+
+/// An [`AccountChoice`](concierge_core::AccountChoice) as `this-machine`
+/// or the Account's id (ADR 0097).
+pub(crate) mod account_choice {
+    use concierge_core::AccountChoice;
+    use serde::de::Error;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    use crate::placement::{account_choice_word, parse_account_choice};
+
+    pub(crate) fn serialize<S: Serializer>(
+        choice: &AccountChoice,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&account_choice_word(*choice))
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<AccountChoice, D::Error> {
+        let word = String::deserialize(deserializer)?;
+        parse_account_choice(&word)
+            .ok_or_else(|| D::Error::custom(format!("{word:?} isn't an Account")))
+    }
+
+    /// This Machine only, for a field a daemon from before Accounts left
+    /// out.
+    pub(crate) const fn this_machine_only() -> AccountChoice {
+        AccountChoice::ThisMachineOnly
+    }
+}
+
+/// An optional [`AccountChoice`](concierge_core::AccountChoice), as
+/// [`account_choice`] writes one, or `null` for the default.
+pub(crate) mod optional_account_choice {
+    use concierge_core::AccountChoice;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[expect(
+        clippy::ref_option,
+        reason = "serde's `with` hands the value over by reference"
+    )]
+    pub(crate) fn serialize<S: Serializer>(
+        choice: &Option<AccountChoice>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Wire(#[serde(with = "super::account_choice")] AccountChoice);
+        choice.map(Wire).serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<AccountChoice>, D::Error> {
+        #[derive(Deserialize)]
+        struct Wire(#[serde(with = "super::account_choice")] AccountChoice);
+        Ok(Option::<Wire>::deserialize(deserializer)?.map(|Wire(choice)| choice))
+    }
+}

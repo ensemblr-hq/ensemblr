@@ -35,7 +35,7 @@ use crate::sharing;
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 20;
+const FOLD_VERSION: i64 = 21;
 
 /// What the log's `payload` says, if this version can read it: the event as
 /// the projections fold it, and as the domain has it. That is not so for
@@ -412,12 +412,18 @@ fn apply_task_sharing(
             task,
             account,
             email,
+            public_key,
         } => {
-            sharing::invite(transaction, *task, *account, email)?;
+            sharing::invite(transaction, *task, *account, email, public_key.as_deref())?;
             touch(transaction, *task, at)
         }
         StoredTaskEvent::CollaboratorRemoved { task, account, .. } => {
             sharing::remove(transaction, *task, *account)?;
+            // Each removal moves the Task's key on to its next epoch
+            // (ADR 0098).
+            transaction
+                .prepare_cached("UPDATE tasks SET epoch = epoch + 1 WHERE id = ?1")?
+                .execute(params![key(*task)])?;
             touch(transaction, *task, at)
         }
         _ => Ok(()),

@@ -3,7 +3,8 @@
 //! the Quick panel, the Share picker, the Access level and Grant menus,
 //! Computer use's consent prompt and overlay, Settings on each of its
 //! sections, the Connectors a Task, a Project and an Automation get, the
-//! open Task in narrow windows, and the Setup screen in their main states to PNG files,
+//! open Task in narrow windows, the sidebar grouped by Account with its
+//! dialogs, and the Setup screen in their main states to PNG files,
 //! offscreen on the GPU, for a person to look at. Ignored by default because
 //! it needs a GPU; `just ui-snapshots` runs it and writes
 //! `target/ui-snapshots/`.
@@ -31,6 +32,7 @@ use crate::state::task::TaskFeed;
 use crate::ui::main_window::{MainWindow, confirm_delete_task};
 use crate::ui::parts::now_ms;
 
+mod accounts;
 mod approval;
 mod automation;
 mod composer;
@@ -168,6 +170,7 @@ fn automation(n: u8, name: &str, trigger: TriggerSpec) -> AutomationInfo {
         next_run: None,
         last_run: None,
         webhook: None,
+        account: concierge_core::AccountChoice::ThisMachineOnly,
     }
 }
 
@@ -308,6 +311,7 @@ fn projects() -> Vec<ProjectInfo> {
             read_only: Vec::new(),
             conflicts: Vec::new(),
             places: Vec::new(),
+            account: concierge_core::AccountChoice::ThisMachineOnly,
         },
         ProjectInfo {
             id: project_id(2),
@@ -316,6 +320,7 @@ fn projects() -> Vec<ProjectInfo> {
             read_only: Vec::new(),
             conflicts: Vec::new(),
             places: Vec::new(),
+            account: concierge_core::AccountChoice::ThisMachineOnly,
         },
     ]
 }
@@ -342,6 +347,8 @@ fn task(n: u8, title: &str, status: TaskStatus, last_activity: u64) -> TaskInfo 
         last_activity,
         place: i64::try_from(last_activity).unwrap_or(i64::MAX),
         places: Vec::new(),
+        account: concierge_core::AccountChoice::ThisMachineOnly,
+        can_change_account: false,
     }
 }
 

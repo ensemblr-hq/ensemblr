@@ -193,6 +193,8 @@ pub enum StoredTaskEvent {
         task: Uuid,
         account: Uuid,
         email: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        public_key: Option<String>,
     },
     CollaboratorRemoved {
         task: Uuid,

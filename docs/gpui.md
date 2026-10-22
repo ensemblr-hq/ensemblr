@@ -470,6 +470,12 @@ passes the drag threshold the drag starts and the click is dropped. Several
 drop targets can nest, a row inside a section: the innermost one under the
 pointer takes the drop, because the first `on_drop` to run takes the drag.
 
+A gpui-component `Button` keeps a focus handle for its focus ring and takes
+the keyboard focus when clicked, so clicking one blurs the text field beside
+it. The box a new Project is named in closes on Blur, so the line under it
+that moves the Project to another Account is a plain `div` that stops the
+press (`naming_row` in `crates/concierge-app/src/ui/main_window/projects.rs`).
+
 ## Lists
 
 `MessageScrollerState` keeps no data, only row heights. `splice` replaces

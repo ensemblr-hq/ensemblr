@@ -315,6 +315,13 @@ pub enum TaskEvent {
         account: AccountId,
         /// Its email address.
         email: EmailAddress,
+        /// The invited Account's public key for Collaborators, in standard
+        /// base64, as the Sync server gave it when the invitation was
+        /// written (ADR 0098). Every Machine of the Account that started the
+        /// Task shows the fingerprint of this one, so a key the server
+        /// swaps later shows as changed. `None` in an invitation written
+        /// before keys were pinned.
+        public_key: Option<String>,
     },
     /// The Account that started the Task removed a Collaborator. The
     /// Collaborator's Machines get the Task's events up to this one, and

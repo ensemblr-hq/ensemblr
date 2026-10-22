@@ -19,6 +19,7 @@ use crate::options;
 use crate::registry::{Shared, internal};
 use crate::store::StoreHandle;
 
+pub(crate) mod account;
 pub(crate) mod model;
 
 /// The meta key of the default Access level.
@@ -174,7 +175,8 @@ pub(crate) async fn access_and_mode(
 /// The defaults as Settings shows them. The Grants are the stored ones the
 /// stored level permits: a level lowered by following the last choice leaves
 /// Grants it can't hold, and they aren't offered.
-pub(crate) async fn read(store: &StoreHandle) -> Result<NewTaskDefaults, Failure> {
+pub(crate) async fn read(shared: &Shared) -> Result<NewTaskDefaults, Failure> {
+    let store = &shared.store;
     let access = stored_level(store).await?;
     Ok(NewTaskDefaults {
         access,
@@ -186,14 +188,17 @@ pub(crate) async fn read(store: &StoreHandle) -> Result<NewTaskDefaults, Failure
             .map(|model| model.as_str().to_owned()),
         thinking_level: model::stored_level(store).await?,
         harness: stored_harness(store).await?,
+        account: Some(account::default_account(shared).await?),
     })
 }
 
 /// Replaces the defaults with `defaults` and answers with what was stored:
 /// the Grants without repeats, in the order of [`Grant::ALL`], and Claude
-/// Code's `default` model as none. It is checked like starting a Task with
-/// them, so the user finds out now rather than at their next Chat. The
-/// model needn't be offered: the list may not be known yet.
+/// Code's `default` model as none, and the Default Account in force, which
+/// stays as it was when `defaults` leaves it out (ADR 0097). It is checked
+/// like starting a Task with them, so the user finds out now rather than at
+/// their next Chat. The model needn't be offered: the list may not be known
+/// yet. An Account this Machine isn't signed in to is refused.
 ///
 /// # Errors
 ///
@@ -216,9 +221,14 @@ pub(crate) async fn set(
         model: chosen.as_ref().map(|model| model.as_str().to_owned()),
         ..defaults
     };
+    let account = match stored.account {
+        Some(choice) => account::set(shared, choice).await?,
+        None => Vec::new(),
+    };
     let pairs = meta(&stored)
         .into_iter()
         .chain(model::meta(chosen.as_ref(), stored.thinking_level))
+        .chain(account)
         .collect();
     // Held with the write, so a choice being remembered doesn't land after
     // it from a read made before it.
@@ -228,7 +238,10 @@ pub(crate) async fn set(
         .append_with_meta(Vec::new(), pairs)
         .await
         .map_err(|error| internal(&error))?;
-    Ok(stored)
+    Ok(NewTaskDefaults {
+        account: Some(account::default_account(shared).await?),
+        ..stored
+    })
 }
 
 /// The meta pairs that store the defaults that aren't about the model: the

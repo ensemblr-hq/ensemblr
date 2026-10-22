@@ -1,6 +1,8 @@
-//! The questions before a Machine is signed out: it needs a new code to
-//! sign in again, so they are asked first. Cancel, Escape or clicking away
-//! signs nothing out.
+//! The questions before another Machine is signed out, or before this one
+//! forgets an Account its server can't be told about: either needs a new
+//! code to sign in again, so they are asked first. Cancel, Escape or
+//! clicking away signs nothing out. Signing this Machine out has a dialog of
+//! its own (`ui::placement`).
 
 use concierge_core::{AccountId, MachineId};
 use gpui::{App, Entity, Window};
@@ -35,31 +37,6 @@ pub(super) fn sign_out_machine(
     });
 }
 
-/// Asks before signing this Machine out of the Account.
-pub(super) fn sign_out_this_machine(
-    account: AccountId,
-    model: Entity<AccountModel>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    window.open_alert_dialog(cx, move |alert, _, _| {
-        let model = model.clone();
-        alert
-            .confirm()
-            .title("Sign this Machine out?")
-            .description(
-                "This Machine stops using the Account and needs a new code to sign in again. \
-                 Everything on it stays.",
-            )
-            .ok_text("Sign out")
-            .ok_variant(ButtonVariant::Danger)
-            .on_ok(move |_, _, cx| {
-                model.update(cx, |model, cx| model.sign_out_this_machine(account, cx));
-                true
-            })
-    });
-}
-
 /// Asks before forgetting the Account on this Machine alone, when the
 /// server can't be told.
 pub(super) fn forget_here(
@@ -72,12 +49,13 @@ pub(super) fn forget_here(
         let model = model.clone();
         alert
             .confirm()
-            .title("Sign out here only?")
+            .title("Sign out on this Machine only?")
             .description(
-                "The server couldn't be told, so it will keep listing this Machine and refuse \
-                 its next sign-in until another Machine or the server's operator signs it out.",
+                "The Account's things leave this Machine. The server couldn't be told, so it \
+                 keeps listing this Machine and refuses its next sign-in until another Machine \
+                 or the server's operator signs it out.",
             )
-            .ok_text("Sign out here only")
+            .ok_text("Sign out on this Machine only")
             .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
                 model.update(cx, |model, cx| model.forget_account(account, cx));

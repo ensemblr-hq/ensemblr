@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use concierge_client::{ConciergeSkill, HarnessSkill, HarnessSkills};
+use concierge_client::{AccountThing, ConciergeSkill, HarnessSkill, HarnessSkills};
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -19,9 +19,11 @@ use gpui_component::{
 };
 
 use super::confirm::confirm_delete;
+use crate::model::placement::MovedKind;
 use crate::model::skills::{NO_OWN, counted, location};
 use crate::state::skills::SkillsModel;
 use crate::ui::harness_mark::harness_mark;
+use crate::ui::placement::open_move;
 use crate::ui::settings::parts::{group, note, note_with_code};
 
 /// How many lines of its description a skill's row shows.
@@ -45,6 +47,28 @@ pub(super) fn concierge_row(
     let (switch_model, edit_model, delete_model) = (model.clone(), model.clone(), model.clone());
     let (switched, edited, deleted) = (skill.name.clone(), skill.name.clone(), skill.name.clone());
     let row_name = skill.name.clone();
+    let accounts = state.accounts(cx);
+    let offers_move = accounts.offers_choice();
+    let lives = offers_move.then(|| note(format!("In {}", accounts.name(skill.account)), cx));
+    let (move_app, moved, from) = (state.app().clone(), skill.name.clone(), skill.account);
+    let move_button = offers_move.then(|| {
+        Button::new(SharedString::from(format!("move-skill-{}", skill.name)))
+            .small()
+            .ghost()
+            .icon(IconName::Globe)
+            .tooltip("Move to Account…")
+            .on_click(move |_, window, cx| {
+                open_move(
+                    move_app.clone(),
+                    AccountThing::Skill { id: moved.clone() },
+                    MovedKind::Skill,
+                    &moved,
+                    from,
+                    window,
+                    cx,
+                );
+            })
+    });
     h_flex()
         .debug_selector(move || format!("skill-{row_name}"))
         .gap_3()
@@ -65,7 +89,8 @@ pub(super) fn concierge_row(
                 )
                 .when(!skill.description.is_empty(), |words| {
                     words.child(note(skill.description.clone(), cx).line_clamp(DESCRIPTION_LINES))
-                }),
+                })
+                .children(lives),
         )
         .child(
             h_flex()
@@ -90,6 +115,7 @@ pub(super) fn concierge_row(
                             edit_model.update(cx, |model, cx| model.begin_edit(&edited, cx));
                         }),
                 )
+                .children(move_button)
                 .child(
                     Button::new(SharedString::from(format!("delete-skill-{}", skill.name)))
                         .small()

@@ -17,8 +17,12 @@ pub(super) async fn answer_skills(
         Request::ReadSkill { name } => Response::SkillText {
             text: registry.read_skill(name).await?,
         },
-        Request::SaveSkill { previous, text } => Response::Skills {
-            skills: registry.save_skill(previous, text).await?,
+        Request::SaveSkill {
+            previous,
+            text,
+            account,
+        } => Response::Skills {
+            skills: registry.save_skill(previous, text, account).await?,
         },
         Request::SetSkillEnabled { name, enabled } => Response::Skills {
             skills: registry.set_skill_enabled(name, enabled).await?,

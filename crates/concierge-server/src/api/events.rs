@@ -14,7 +14,7 @@ use concierge_sync::wire::{
 use super::extract::{Authenticated, JsonBody};
 use super::{ApiError, AppState};
 use crate::clock::millis;
-use crate::store::Stored;
+use crate::store::{Stored, is_payload};
 
 /// About how many bytes of payload one pull answers with. The answer holds
 /// at least one event, however large.
@@ -106,8 +106,8 @@ pub(super) async fn store_events(
 }
 
 /// Refuses events that aren't the asking Machine's, aren't numbered or
-/// stamped as a Machine writes them, or are stamped too far ahead of
-/// `now`.
+/// stamped as a Machine writes them, carry a payload that isn't base64,
+/// or are stamped too far ahead of `now`.
 fn check_events(events: &[WireEvent], signed_in: &Authenticated, now: i64) -> Result<(), ApiError> {
     let latest = now.saturating_add(millis(MAX_CLOCK_AHEAD));
     let mut ahead_by: Option<i64> = None;
@@ -138,6 +138,18 @@ fn check_events(events: &[WireEvent], signed_in: &Authenticated, now: i64) -> Re
             return Err(ApiError::invalid(message));
         }
         previous = event.sequence;
+        if event.key.is_empty() {
+            return Err(ApiError::invalid(format!(
+                "event {} names no key",
+                event.sequence
+            )));
+        }
+        if !is_payload(&event.payload) {
+            return Err(ApiError::invalid(format!(
+                "the payload of event {} isn't base64",
+                event.sequence
+            )));
+        }
         let Some(at) = Hlc::from_packed(event.hlc) else {
             return Err(ApiError::invalid(format!(
                 "event {} has a negative clock reading",

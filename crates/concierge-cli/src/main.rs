@@ -10,6 +10,7 @@
 //! and `concierge attach` picks it up again.
 
 mod account;
+mod account_keys;
 mod automation;
 mod connectors;
 mod daemon;
@@ -19,6 +20,7 @@ mod follow;
 mod memory;
 mod network;
 mod never_ask;
+mod placement;
 mod project;
 mod questions;
 mod render;
@@ -33,7 +35,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use concierge_client::{Client, ClientError, FailureKind, SendOutcome, TaskState, TaskStatus};
-use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, TaskId};
+use concierge_core::{AccessLevel, AccountChoice, ApprovalMode, Grant, Harness, TaskId};
 
 use crate::account::AccountCommand;
 use crate::automation::{AutomationCommand, AutomationRef, GrantName};
@@ -60,6 +62,12 @@ struct Arguments {
     /// `~/Library/Application Support/Concierge/daemon.sock` on macOS.
     #[arg(long, global = true, value_name = "PATH")]
     socket: Option<PathBuf>,
+    /// Where a new Task, Project, Automation or Skill lives: one of this
+    /// Machine's Accounts, by its email address or Sync server, or
+    /// `this-machine`. Without it, the Default Account (`concierge account
+    /// default`).
+    #[arg(long, global = true, value_name = "ACCOUNT")]
+    account: Option<String>,
     #[command(subcommand)]
     command: Command,
 }
@@ -310,6 +318,21 @@ enum Command {
         #[command(subcommand)]
         command: DaemonCommand,
     },
+    /// Move a Task or Automation outside a Project, a Project with
+    /// everything in it, or a Skill to another Account, or to This Machine
+    /// only. The Sync server it leaves removes it for good.
+    Move {
+        /// What it is.
+        #[arg(value_enum)]
+        kind: placement::MovedKind,
+        /// Which one: a Task's id or its start, a Project's or an
+        /// Automation's name or id, or a Skill's name.
+        thing: String,
+        /// Where it goes: an Account's email address or Sync server, or
+        /// `this-machine`.
+        #[arg(long, value_name = "ACCOUNT")]
+        to: String,
+    },
     /// Start a Run of an Automation that starts from a terminal command.
     /// Prints the Run's Task id. Any other Automation is refused; `concierge
     /// automation run-now` starts those by hand.
@@ -451,19 +474,21 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
         Some(socket) => Client::connect(socket, CLIENT_NAME).await?,
         None => Client::connect_default(CLIENT_NAME).await?,
     };
+    let account = placement::choice(&client, arguments.account.as_deref()).await?;
     match arguments.command {
         command @ (Command::Chat { .. }
         | Command::Attach { .. }
         | Command::Run { .. }
-        | Command::Automation { .. }) => followed(&client, command).await,
+        | Command::Automation { .. }) => followed(&client, command, account).await,
         command @ (Command::Project { .. }
         | Command::Folder { .. }
         | Command::Memory { .. }
         | Command::Skill { .. }
         | Command::Grant { .. }
         | Command::ComputerUse { .. }
-        | Command::Daemon { .. }) => {
-            manage(&client, command).await?;
+        | Command::Daemon { .. }
+        | Command::Move { .. }) => {
+            manage(&client, command, account).await?;
             Ok(ExitCode::SUCCESS)
         }
         command @ (Command::Defaults { .. }
@@ -491,7 +516,11 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
 
 /// Carries out a command that can follow a Task, and so decides the exit
 /// code.
-async fn followed(client: &Client, command: Command) -> Result<ExitCode, CliError> {
+async fn followed(
+    client: &Client,
+    command: Command,
+    account: Option<AccountChoice>,
+) -> Result<ExitCode, CliError> {
     match command {
         Command::Chat {
             task,
@@ -522,11 +551,12 @@ async fn followed(client: &Client, command: Command) -> Result<ExitCode, CliErro
                 harness: harness.map(Harness::from),
                 grants: named_grants(grants, no_grants),
                 approval_mode,
+                account,
             };
             chat(client, task, new, message).await
         }
         Command::Attach { task, follow } => attach(client, &task, follow).await,
-        Command::Automation { command } => automation::automation(client, command).await,
+        Command::Automation { command } => automation::automation(client, command, account).await,
         Command::Run { automation, follow } => {
             automation::run_from_terminal(client, &automation, follow).await
         }
@@ -562,12 +592,19 @@ fn named_grants(grants: Vec<GrantName>, no_grants: bool) -> Option<Vec<Grant>> {
 
 /// Carries out a command that changes Projects, Folders, Memory, Skills,
 /// Grants, Computer use or the daemon.
-async fn manage(client: &Client, command: Command) -> Result<(), CliError> {
+async fn manage(
+    client: &Client,
+    command: Command,
+    account: Option<AccountChoice>,
+) -> Result<(), CliError> {
     match command {
-        Command::Project { command } => project::project(client, command).await?,
+        Command::Project { command } => project::project(client, command, account).await?,
         Command::Folder { command } => project::folder(client, command).await?,
         Command::Memory { command } => memory::memory(client, command).await?,
-        Command::Skill { command } => skill::skill(client, command).await?,
+        Command::Skill { command } => skill::skill(client, command, account).await?,
+        Command::Move { kind, thing, to } => {
+            placement::move_thing(client, kind, &thing, &to).await?;
+        }
         Command::Grant { task, grant, state } => {
             switch_grant(client, &task, grant.into(), matches!(state, Switch::On)).await?;
         }
@@ -735,6 +772,7 @@ struct NewTask {
     harness: Option<Harness>,
     grants: Option<Vec<Grant>>,
     approval_mode: Option<ApprovalMode>,
+    account: Option<AccountChoice>,
 }
 
 async fn chat(
@@ -757,15 +795,16 @@ async fn chat(
             None => None,
         };
         let task = client
-            .create_task_reading(
-                new.harness,
-                new.access,
-                new.approval_mode,
+            .create_task_from(concierge_client::NewTask {
+                access: new.access,
+                approval_mode: new.approval_mode,
                 project,
-                new.folders,
-                new.read_only,
-                new.grants,
-            )
+                folders: new.folders,
+                read_only: new.read_only,
+                grants: new.grants,
+                harness: new.harness,
+                account: new.account,
+            })
             .await?;
         eprintln!("Task {}", task.id);
         task.id

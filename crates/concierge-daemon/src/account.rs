@@ -15,9 +15,11 @@
 //! applies the answer, so a slow server stalls neither Settings nor a
 //! sign-out, nor the other Accounts.
 
+mod keys;
 mod last;
 mod migrate;
 mod push;
+pub(crate) mod reach;
 mod saved;
 mod sign_in;
 mod state;
@@ -29,12 +31,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::{fmt, mem};
 
 use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId};
-use concierge_protocol::{AccountsStatus, Failure, FailureKind, Request, Response};
+use concierge_protocol::{
+    AccountKeyRequest, AccountsStatus, Failure, FailureKind, Request, Response,
+};
 use concierge_sync::client::{ServerAddress, SyncClient};
 use concierge_sync::wire::{ErrorKind, Push};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
+pub(crate) use keys::{AccountKeys, LOCKED};
 pub(crate) use migrate::migrate;
 use saved::Saved;
 pub(crate) use state::Account;
@@ -193,9 +198,9 @@ impl Accounts {
         }
     }
 
-    /// Where a new thing goes until the user can pick its Account: the
-    /// first Account this Machine signed in to, or This Machine only when
-    /// there is none (ADR 0097).
+    /// The first Account this Machine signed in to, or This Machine only
+    /// when there is none: the Default Account until the user picks one
+    /// (ADR 0097; see `remembered::account`).
     pub(crate) fn default_choice(&self) -> AccountChoice {
         lock(&self.inner.list)
             .first()
@@ -305,8 +310,26 @@ impl Accounts {
         // A client that closes mid-sign-in drops this guard while the
         // detached completion still runs. The end state matches the server,
         // which issued the token.
+        self.sign_in_with(code, None).await
+    }
+
+    /// [`Accounts::sign_in`] to an Account that exists, with its Recovery
+    /// key (ADR 0098).
+    pub(crate) async fn sign_in_with_key(
+        &self,
+        code: &str,
+        recovery_key: &str,
+    ) -> Result<AccountsStatus, Failure> {
+        self.sign_in_with(code, Some(recovery_key)).await
+    }
+
+    async fn sign_in_with(
+        &self,
+        code: &str,
+        recovery_key: Option<&str>,
+    ) -> Result<AccountsStatus, Failure> {
         let _attempt = self.inner.attempts.lock().await;
-        let account = Arc::clone(&self.inner).sign_in(code).await?;
+        let account = Arc::clone(&self.inner).sign_in(code, recovery_key).await?;
         account.refresh().await;
         Ok(self.view().await)
     }
@@ -408,12 +431,37 @@ pub(crate) const fn is_account(request: &Request) -> bool {
             | Request::CancelAccountSignIn
             | Request::SignOutAccount { .. }
             | Request::SignOutMachine { .. }
+            | Request::AccountKey(_)
     )
 }
 
 /// Answers a request about this Machine's Accounts, each with where they
-/// stand afterwards.
+/// stand afterwards: their keys for a request about keys (ADR 0098), the
+/// Accounts for the others.
 pub(crate) async fn answer(accounts: &Accounts, request: Request) -> Result<Response, Failure> {
+    let Request::AccountKey(request) = request else {
+        return answer_status(accounts, request).await;
+    };
+    let keys = match request {
+        AccountKeyRequest::SignInAccountWithKey { code, recovery_key } => {
+            let status = accounts.sign_in_with_key(&code, &recovery_key).await?;
+            return Ok(Response::Accounts {
+                status: Box::new(status),
+            });
+        }
+        AccountKeyRequest::UnlockAccount {
+            account,
+            recovery_key,
+        } => accounts.unlock(account, &recovery_key).await?,
+        AccountKeyRequest::AccountKeys => accounts.keys_status(),
+        AccountKeyRequest::RecoveryKeySeen { account } => accounts.recovery_key_seen(account)?,
+        AccountKeyRequest::NewRecoveryKey { account } => accounts.new_recovery_key(account).await?,
+    };
+    Ok(Response::AccountKeys { keys })
+}
+
+/// Answers a request about this Machine's Accounts with where they stand.
+async fn answer_status(accounts: &Accounts, request: Request) -> Result<Response, Failure> {
     let status = match request {
         Request::SendAccountCode { server, email } => accounts.send_code(&server, &email).await?,
         Request::SignInAccount { code } => accounts.sign_in(&code).await?,
@@ -502,7 +550,7 @@ impl Inner {
         let _saving = self.saving.lock().await;
         let accounts: Vec<Saved> = lock(&self.list)
             .iter()
-            .map(|account| account.saved().clone())
+            .map(|account| account.saved_now())
             .collect();
         let file = self.file.clone();
         let written = tokio::task::spawn_blocking(move || saved::write(&file, &accounts)).await;

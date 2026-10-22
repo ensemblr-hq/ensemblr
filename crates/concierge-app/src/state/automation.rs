@@ -2,12 +2,15 @@
 //! flight and what the daemon last said about it, and the prompt's file while
 //! it is open in the user's own editor.
 
+mod account;
 mod prompt_file;
 
 pub(crate) use prompt_file::directory as prompts_directory;
 
 use concierge_client::{AccountMachine, ConnectorScope, RunNow, run_now_asked};
-use concierge_core::{ApprovalMode, AutomationId, FolderMode, MachineId, ProjectId, TaskId};
+use concierge_core::{
+    AccountChoice, ApprovalMode, AutomationId, FolderMode, MachineId, ProjectId, TaskId,
+};
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Task};
 
 use crate::model::approval::{NeverAskQuestion, ask_before};
@@ -72,6 +75,9 @@ pub(crate) struct AutomationModel {
     /// The Account's Machines, to pick where Runs happen. Empty until read,
     /// and while this Machine isn't signed in to an Account.
     machines: Vec<AccountMachine>,
+    /// The Account a new Automation outside a Project goes in, once the user
+    /// picked one; the Default Account until then (ADR 0097).
+    account: Option<AccountChoice>,
     /// Keeps the form in step with what the daemon says about the
     /// Automation, and its tabs' dots with the Connectors.
     _following: [Subscription; 2],
@@ -147,6 +153,7 @@ impl AutomationModel {
             connector_choices: false,
             prompt_file: None,
             machines: Vec::new(),
+            account: None,
         };
         this.read_machines(cx);
         this
@@ -390,9 +397,10 @@ impl AutomationModel {
             .flatten();
         let through = choices.as_ref().map(|(_, through)| *through);
         let connectors = choices.map(|(changes, _)| changes);
-        let saved = self
-            .app
-            .update(cx, |app, cx| app.save_automation(id, spec, connectors, cx));
+        let account = (creating && self.account.is_some()).then(|| self.account(cx));
+        let saved = self.app.update(cx, |app, cx| {
+            app.save_automation(id, spec, connectors, account, cx)
+        });
         self.start(
             Pending::Saving,
             saved,

@@ -5,8 +5,8 @@
 use std::future::Future;
 use std::path::PathBuf;
 
-use concierge_client::{ClientError, TaskInfo};
-use concierge_core::{Harness, TaskId};
+use concierge_client::{ClientError, NewTask, TaskInfo};
+use concierge_core::{AccountChoice, Harness, TaskId};
 use gpui::{App, Context};
 
 use super::{ALREADY_STARTING, AppState, NOT_CONNECTED, ask_unwatched, setup};
@@ -20,10 +20,12 @@ impl AppState {
     /// nobody did, because the panel closed while the Chat was being made,
     /// the Chat gets `question` and its `attachments` anyway, so the sidebar
     /// doesn't list an empty Chat the user asked something of. `harness` is
-    /// the one the user picked, else the default for new Tasks.
+    /// the one the user picked, else the default for new Tasks; `account`
+    /// the Account picked, else the Default Account.
     pub(crate) fn create_chat_detached(
         &mut self,
         harness: Option<Harness>,
+        account: Option<AccountChoice>,
         question: String,
         attachments: Vec<PathBuf>,
         deliver: impl FnOnce(Result<TaskId, String>, &mut App) -> bool + 'static,
@@ -39,7 +41,11 @@ impl AppState {
                 let harness = harness.or_else(|| self.new_task_harness.chosen());
                 Ok(self.io.run(async move {
                     client
-                        .create_task_on(harness, None, None, None, Vec::new(), None)
+                        .create_task_from(NewTask {
+                            harness,
+                            account,
+                            ..NewTask::default()
+                        })
                         .await
                 }))
             }

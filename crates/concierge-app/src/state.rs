@@ -23,6 +23,7 @@ pub(crate) mod loading;
 pub(crate) mod motion;
 pub(crate) mod network;
 pub(crate) mod open_at_login;
+pub(crate) mod placement;
 pub(crate) mod presence;
 pub(crate) mod previews;
 pub(crate) mod project;

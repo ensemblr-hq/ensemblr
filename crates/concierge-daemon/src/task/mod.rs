@@ -22,8 +22,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use concierge_core::{
-    AccessLevel, AccountId, ApprovalMode, ConnectorChange, Folder, FolderMode, Grant, Harness,
-    MachineId, Model, Name, ProjectId, TaskId, ThinkingLevel,
+    AccessLevel, AccountChoice, AccountId, ApprovalMode, ConnectorChange, Folder, FolderMode,
+    Grant, Harness, MachineId, Model, Name, ProjectId, TaskId, ThinkingLevel,
 };
 use concierge_event::Recorded;
 use concierge_protocol::{
@@ -240,6 +240,8 @@ enum Filing {
     Place(i64),
     /// Moves it into a Project, or out of its Project with `None`.
     Move(Option<ProjectId>),
+    /// Picks the Account its first message takes it to (ADR 0097).
+    Account(AccountChoice),
 }
 
 /// Talks to one Task's actor. Cheap to clone.
@@ -362,6 +364,14 @@ impl TaskHandle {
         self.enqueue(|reply| Command::SetConnectors {
             replace,
             changes,
+            reply,
+        })
+    }
+
+    /// Picks the Account the Task's first message takes it to (ADR 0097).
+    pub(crate) fn set_account(&self, account: AccountChoice) -> Pending<()> {
+        self.enqueue(|reply| Command::File {
+            change: Filing::Account(account),
             reply,
         })
     }

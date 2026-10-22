@@ -32,6 +32,7 @@ fn project(places: Vec<FolderPlace>) -> ProjectInfo {
         read_only: Vec::new(),
         places,
         conflicts: Vec::new(),
+        account: concierge_core::AccountChoice::ThisMachineOnly,
     }
 }
 

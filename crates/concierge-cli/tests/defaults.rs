@@ -32,6 +32,7 @@ fn defaults(
         model: None,
         thinking_level: None,
         harness: None,
+        account: Some(concierge_core::AccountChoice::ThisMachineOnly),
     }
 }
 

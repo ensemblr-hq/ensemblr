@@ -1,14 +1,14 @@
-//! `DELETE /v1/tasks/{task}`: removing a Task from the server for good
-//! (ADR 0079, 0095).
+//! `DELETE /v1/tasks/{task}` and `POST /v1/removals`: removing a Task, or
+//! any other thing, from the server for good (ADR 0079, 0095, 0097).
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use concierge_core::TaskId;
-use concierge_sync::wire::{ErrorKind, Push};
+use concierge_core::{AccountId, TaskId};
+use concierge_sync::wire::{ErrorKind, MAX_REMOVED_SCOPES, Push, ScopeRemovals};
 
-use super::extract::Authenticated;
+use super::extract::{Authenticated, JsonBody};
 use super::{ApiError, AppState};
-use crate::store::Removal;
+use crate::store::{Removal, ScopesRemoval};
 
 pub(super) async fn remove_task(
     State(state): State<AppState>,
@@ -38,6 +38,47 @@ pub(super) async fn remove_task(
     };
     tracing::info!(%account, %task, "a Task was removed from the server");
     // The Machines pull at once and hear of it in the answer.
+    push_events_to(&state, accounts).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /v1/removals`: removes the scopes the asking Account names, which
+/// moved to another Account. Its Machines hear of it in their next pull.
+pub(super) async fn remove_scopes(
+    State(state): State<AppState>,
+    signed_in: Authenticated,
+    JsonBody(removals): JsonBody<ScopeRemovals>,
+) -> Result<StatusCode, ApiError> {
+    if removals.scopes.len() > MAX_REMOVED_SCOPES {
+        return Err(ApiError::invalid(format!(
+            "a request removes at most {MAX_REMOVED_SCOPES} things"
+        )));
+    }
+    let account = signed_in.owner.account.id;
+    let now = state.now();
+    let files = state.0.blobs.clone();
+    let removal = state
+        .store(move |store| {
+            let removal = store.remove_scopes(account, &removals.scopes, now)?;
+            if let ScopesRemoval::Removed { freed, .. } = &removal {
+                store.remove_freed_files(&files, freed);
+            }
+            Ok(removal)
+        })
+        .await?;
+    let ScopesRemoval::Removed { accounts, .. } = removal else {
+        return Err(ApiError::new(
+            ErrorKind::NotAllowed,
+            "Only the Account that started a Task can remove it from the server.",
+        ));
+    };
+    tracing::info!(%account, "things were removed from the server");
+    push_events_to(&state, accounts).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Tells the Machines of `accounts` to pull, where they hear of a removal.
+async fn push_events_to(state: &AppState, accounts: Vec<AccountId>) {
     let machines = state
         .store(move |store| {
             let mut machines = Vec::new();
@@ -51,5 +92,4 @@ pub(super) async fn remove_task(
         Ok(machines) => state.0.hub.push(&machines, &Push::Events),
         Err(error) => tracing::warn!(?error, "couldn't tell the Machines of a removal"),
     }
-    Ok(StatusCode::NO_CONTENT)
 }

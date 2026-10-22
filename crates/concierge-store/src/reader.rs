@@ -26,6 +26,7 @@ use crate::sharing::{self, SharingAccount, TaskSharing};
 use crate::store::RESERVED_META;
 
 mod streams;
+mod wire;
 
 /// A read-only view of the history database.
 ///

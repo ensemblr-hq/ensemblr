@@ -10,6 +10,8 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use concierge_core::{MachineId, TaskId};
 use concierge_event::Hlc;
 use concierge_server::Clock as _;
@@ -20,6 +22,7 @@ use concierge_sync::wire::{
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::envelope::opaque;
 use crate::support::{TestServer, assert_none, machine};
 
 const ADA: &str = "ada@example.com";
@@ -35,13 +38,7 @@ fn event_at(
 ) -> WireEvent {
     let wall =
         u64::try_from(server.clock.now()).unwrap() + u64::try_from(ahead.as_millis()).unwrap();
-    WireEvent {
-        machine,
-        sequence,
-        hlc: Hlc::new(wall, 0).to_packed(),
-        task: None,
-        payload: payload.to_owned(),
-    }
+    opaque(machine, sequence, Hlc::new(wall, 0), payload.as_bytes())
 }
 
 fn event(server: &TestServer, machine: MachineId, sequence: u64) -> WireEvent {
@@ -109,7 +106,7 @@ fn a_machines_events_are_pulled_by_the_other_with_their_payload_untouched() {
     let task = TaskId::from_uuid(Uuid::from_u128(9));
     let mut sent = events(&server, machine(1), 1..=3);
     sent[1].task = Some(task);
-    sent[2].payload = r#"{"group":"task",  "kind":"x"}"#.to_owned();
+    sent[2].payload = STANDARD.encode(r#"{"group":"task",  "kind":"x"}"#);
 
     let stored = push(&server, &ada, sent.clone()).unwrap();
 
@@ -221,7 +218,7 @@ fn an_event_held_with_other_contents_is_a_conflict_and_the_batch_is_dropped() {
     let bob = server.machine_token(ADA, machine(2));
     push(&server, &ada, events(&server, machine(1), 1..=2)).unwrap();
     let mut batch = events(&server, machine(1), 2..=4);
-    batch[0].payload = r#"{"kind":"another"}"#.to_owned();
+    batch[0].payload = STANDARD.encode(r#"{"kind":"another"}"#);
 
     let error = push(&server, &ada, batch).unwrap_err();
 

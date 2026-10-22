@@ -1,0 +1,104 @@
+//! The composer's Account button and its menu: the Machine's Accounts and
+//! This Machine only, the Task's checked, each with the server it syncs
+//! through. The button shows until the first message and only once the
+//! Machine has an Account (ADR 0097); after that the sidebar's groups say
+//! where the Task lives.
+
+use std::rc::Rc;
+
+use concierge_core::AccountChoice;
+use gpui::assets::IconName as Lucide;
+use gpui::{App, Entity, IntoElement, Styled as _, px};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::menu::{DropdownMenu as _, PopupMenu};
+use gpui_component::{Disableable as _, Icon, IconName, Sizable as _};
+
+use crate::model::placement::{Accounts, CHIP_TOOLTIP, offers_account};
+use crate::state::composer::ComposerState;
+use crate::state::task::TaskModel;
+use crate::ui::access::{MENU_WIDTH, choice_with_icon};
+
+/// What picking a place does.
+type Choose = Rc<dyn Fn(AccountChoice, &mut App)>;
+
+/// The icon for `choice`: a globe for an Account, which reaches a server,
+/// and a drive for This Machine only.
+pub(crate) fn account_icon(choice: AccountChoice) -> Icon {
+    match choice {
+        AccountChoice::Account(_) => Icon::new(IconName::Globe),
+        AccountChoice::ThisMachineOnly => Icon::new(Lucide::HardDrive),
+    }
+}
+
+/// The Account `task` goes to with its first message, and the menu that
+/// changes it. Only while the Task has had no message, can be written to,
+/// and the Machine has an Account.
+pub(crate) fn account_picker(
+    task: &Entity<TaskModel>,
+    state: &Entity<ComposerState>,
+    cx: &App,
+) -> Option<impl IntoElement> {
+    let task = task.read(cx);
+    let accounts = task.app().read(cx).accounts().clone();
+    let info = task.info()?;
+    if !offers_account(info.can_change_account, task.can_write(), &accounts) {
+        return None;
+    }
+    let current = info.account;
+    let state = state.clone();
+    let choose: Choose = Rc::new(move |account, cx| {
+        state.update(cx, |state, cx| state.set_account(account, cx));
+    });
+    Some(
+        Button::new("account")
+            .small()
+            .ghost()
+            .icon(account_icon(current))
+            .label(accounts.name(current))
+            // A long address stops short of pushing Send off the row.
+            .max_w(px(CHIP_MAX_WIDTH))
+            .dropdown_caret(true)
+            .loading(task.is_changing_account())
+            .disabled(task.is_sending())
+            .tooltip(CHIP_TOOLTIP)
+            .dropdown_menu(move |menu, _, _| account_menu(menu, current, &accounts, &choose)),
+    )
+}
+
+/// How wide the chip grows before its label is cut short.
+pub(crate) const CHIP_MAX_WIDTH: f32 = 220.;
+
+/// Every place, with `current` checked. Picking the checked one does
+/// nothing.
+pub(crate) fn account_menu(
+    menu: PopupMenu,
+    current: AccountChoice,
+    accounts: &Accounts,
+    choose: &Choose,
+) -> PopupMenu {
+    // Rows come from the Machine's Accounts, so a long list scrolls.
+    accounts.choices().into_iter().fold(
+        menu.min_w(px(MENU_WIDTH))
+            .max_w(px(MENU_WIDTH))
+            .scrollable(true),
+        |menu, choice| {
+            let checked = choice == current;
+            let choose = Rc::clone(choose);
+            menu.item(
+                choice_with_icon(
+                    MENU_WIDTH,
+                    Some(account_icon(choice)),
+                    accounts.name(choice),
+                    accounts.detail(choice),
+                    checked,
+                    false,
+                )
+                .on_click(move |_, _, cx| {
+                    if !checked {
+                        choose(choice, cx);
+                    }
+                }),
+            )
+        },
+    )
+}

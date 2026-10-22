@@ -1,11 +1,11 @@
 //! The replicated log's way through the server (ADR 0011, 0065).
 
-use std::fmt;
 use std::time::Duration;
 
 use concierge_core::{AccountId, EmailAddress, MachineId, TaskId};
-use concierge_event::{EventId, Hlc, Replicated};
+use concierge_event::BlobHash;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 /// Stores events: `POST` an [`EventBatch`], answered with [`EventsStored`].
 pub const EVENTS_PATH: &str = "/v1/events";
@@ -23,7 +23,12 @@ pub const MAX_EVENTS_BODY: usize = 32 * 1024 * 1024;
 /// The most events the server answers one [`PullRequest`] with.
 pub const MAX_PULL_EVENTS: usize = 1000;
 
-/// An event as the wire carries it.
+/// An event as the wire carries it: an envelope the server reads and a
+/// payload it can't (ADR 0098).
+///
+/// The server decides what to keep, whom to pass an event to and what to
+/// remove from these fields alone. The event's group and kind, and
+/// everything else about what happened, are in [`WireEvent::payload`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireEvent {
     /// The Machine that wrote the event.
@@ -31,60 +36,90 @@ pub struct WireEvent {
     pub machine: MachineId,
     /// The event's number among the events that Machine wrote.
     pub sequence: u64,
-    /// When it was written, as a packed [`Hlc`].
+    /// When it was written, as a packed [`Hlc`](concierge_event::Hlc).
     pub hlc: i64,
     /// The Task it belongs to, if it belongs to one. The server needs it to
-    /// forget a Task's events.
+    /// pass a shared Task's events on and to forget a Task's events.
     #[serde(
         default,
         with = "super::opt_id",
         skip_serializing_if = "Option::is_none"
     )]
     pub task: Option<TaskId>,
-    /// The event's JSON exactly as the log holds it.
+    /// The thing the event is about: its Task's id, its Project's, its
+    /// Automation's (a Run's events use their Automation's), or for a Skill
+    /// an id only the Account can tell the name from. The server removes a
+    /// moved thing for good by it ([`REMOVALS_PATH`](super::REMOVALS_PATH))
+    /// without learning what it is. `None` for an event about nothing that
+    /// can be removed, or one this version can't read.
+    #[serde(
+        default,
+        with = "super::opt_id",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub scope: Option<Uuid>,
+    /// Which key encrypts [`WireEvent::payload`], as the Machines of the
+    /// Account name it. Opaque to the server, which stores and returns it.
+    pub key: String,
+    /// Whether the event is its Task's `Created`. The Account that holds it
+    /// started the Task, and only that Account may invite into it or remove
+    /// it (ADR 0086).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub starts_task: bool,
+    /// The Account the event invites into its Task, if it is a
+    /// `CollaboratorInvited`.
+    #[serde(
+        default,
+        with = "super::opt_id",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub invites: Option<AccountId>,
+    /// The Account the event removes from its Task, if it is a
+    /// `CollaboratorRemoved`.
+    #[serde(
+        default,
+        with = "super::opt_id",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub removes: Option<AccountId>,
+    /// Keys of the event's Task, each sealed to one Account's public key.
+    /// The server keeps them and hands them on untouched, to the Accounts
+    /// that read the event.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sealed: Vec<SealedKeyFor>,
+    /// The blobs the event names, so the server can let a Collaborator fetch
+    /// them and delete the ones nothing names any more (ADR 0074).
+    #[serde(default, with = "super::texts", skip_serializing_if = "Vec::is_empty")]
+    pub blobs: Vec<BlobHash>,
+    /// Whether the event was removed for good (ADR 0079): its payload is
+    /// empty then, and so are its blobs. The server answers with this set
+    /// for an event it replaced with a tombstone too.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tombstone: bool,
+    /// The event's bytes, in standard base64, encrypted under
+    /// [`WireEvent::key`]. Empty for a tombstone. The server counts the
+    /// decoded bytes against its limits.
     pub payload: String,
 }
 
-impl From<&Replicated> for WireEvent {
-    fn from(event: &Replicated) -> Self {
-        Self {
-            machine: event.id.machine,
-            sequence: event.id.sequence,
-            hlc: event.at.to_packed(),
-            task: event.task,
-            payload: event.payload.clone(),
-        }
-    }
+/// A key sealed to an Account, as an invitation carries it (ADR 0098).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SealedKeyFor {
+    /// The Account that can open it.
+    #[serde(with = "super::id")]
+    pub account: AccountId,
+    /// The epoch of the Task's key it holds.
+    pub epoch: u32,
+    /// The sealed key, in standard base64.
+    pub key: String,
 }
 
-/// A [`WireEvent`] stamped with a negative clock reading, which no Machine
-/// writes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NegativeHlc(pub i64);
-
-impl fmt::Display for NegativeHlc {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} isn't a clock reading", self.0)
-    }
-}
-
-impl std::error::Error for NegativeHlc {}
-
-impl TryFrom<WireEvent> for Replicated {
-    type Error = NegativeHlc;
-
-    fn try_from(event: WireEvent) -> Result<Self, NegativeHlc> {
-        let at = Hlc::from_packed(event.hlc).ok_or(NegativeHlc(event.hlc))?;
-        Ok(Self {
-            id: EventId {
-                machine: event.machine,
-                sequence: event.sequence,
-            },
-            at,
-            task: event.task,
-            payload: event.payload,
-        })
-    }
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's `skip_serializing_if` hands the value over by reference"
+)]
+const fn is_false(flag: &bool) -> bool {
+    !*flag
 }
 
 /// Events a Machine pushes: only its own, in sequence order with none twice,
@@ -159,13 +194,13 @@ pub struct Pulled {
     /// this Account.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_through: Option<u64>,
-    /// The Tasks removed from the server for good since
+    /// The scopes removed from the server for good since
     /// [`PullRequest::removed_after`], in the order they were removed
-    /// (ADR 0079, 0095). Apply them after [`Pulled::events`] and
-    /// [`Pulled::shared`]: tombstone each one's events here and delete its
-    /// files.
+    /// (ADR 0079, 0095, 0097). A Task's scope is its id. Apply them after
+    /// [`Pulled::events`] and [`Pulled::shared`]: tombstone each one's
+    /// events here and delete its files.
     #[serde(default, with = "super::texts", skip_serializing_if = "Vec::is_empty")]
-    pub removed: Vec<TaskId>,
+    pub removed: Vec<Uuid>,
     /// The number of the last removal in [`Pulled::removed`], to send back
     /// as [`PullRequest::removed_after`] once they are applied. `None` when
     /// the answer lists none.
@@ -191,6 +226,8 @@ pub struct SharedEvent {
 mod tests {
     use serde_json::json;
 
+    use uuid::Uuid;
+
     use super::{PullRequest, Pulled};
 
     const TASK: &str = "00000000-0000-0000-0000-000000000001";
@@ -212,7 +249,7 @@ mod tests {
             "removed": [TASK], "removed_through": 5,
         }))
         .unwrap();
-        assert_eq!(pulled.removed, vec![TASK.parse().unwrap()]);
+        assert_eq!(pulled.removed, vec![TASK.parse::<Uuid>().unwrap()]);
         assert_eq!(pulled.removed_through, Some(5));
     }
 
@@ -221,7 +258,7 @@ mod tests {
         let pulled: Pulled =
             serde_json::from_value(json!({ "events": [], "more": false, "yours": 0 })).unwrap();
 
-        assert_eq!(pulled.removed, Vec::<concierge_core::TaskId>::new());
+        assert_eq!(pulled.removed, Vec::<Uuid>::new());
         assert_eq!(pulled.removed_through, None);
     }
 }

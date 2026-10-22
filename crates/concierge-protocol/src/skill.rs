@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use concierge_core::Harness;
+use concierge_core::{AccountChoice, Harness};
 use serde::{Deserialize, Serialize};
 
 use crate::wire;
@@ -30,6 +30,12 @@ pub struct ConciergeSkill {
     pub description: String,
     /// Whether new Tasks get it.
     pub enabled: bool,
+    /// Where it lives (ADR 0097): its Account, or This Machine only.
+    #[serde(
+        default = "wire::account_choice::this_machine_only",
+        with = "wire::account_choice"
+    )]
+    pub account: AccountChoice,
 }
 
 /// The skills a Harness keeps itself.

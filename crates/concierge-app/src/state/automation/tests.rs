@@ -62,6 +62,7 @@ fn receipts() -> AutomationInfo {
         next_run: Some(1),
         last_run: None,
         webhook: None,
+        account: concierge_core::AccountChoice::ThisMachineOnly,
     }
 }
 
@@ -87,6 +88,8 @@ fn run_task() -> TaskInfo {
         last_activity: 0,
         place: 0,
         places: Vec::new(),
+        account: concierge_core::AccountChoice::ThisMachineOnly,
+        can_change_account: false,
     }
 }
 

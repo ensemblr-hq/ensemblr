@@ -27,6 +27,7 @@ fn taxes(name: &str) -> ProjectInfo {
         read_only: Vec::new(),
         places: Vec::new(),
         conflicts: Vec::new(),
+        account: concierge_core::AccountChoice::ThisMachineOnly,
     }
 }
 

@@ -192,6 +192,39 @@ async fn ended(shared: &Arc<Shared>, server: &ServerSession, task: &Task) {
     }
 }
 
+/// Sends up `task`'s Scratch and transcript through the server of the
+/// Account it lives in, as the end of a turn does, and says how it went:
+/// for a Task that moved there from This Machine only, whose files no
+/// server holds yet (ADR 0097).
+pub(crate) async fn send_up(shared: &Arc<Shared>, task: &Task) -> Result<(), String> {
+    let Some(server) = sync::session_for(shared, &Thing::Task(task.id())) else {
+        return Ok(());
+    };
+    let guarded = shared.files.task(task.id());
+    let _held = guarded.lock.lock().await;
+    scratch::sync(shared, &server, task.id(), false)
+        .await
+        .map_err(|error| error.to_string())?;
+    transcript::upload(shared, &server, task)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Sends up `project`'s Instructions and Memory, as [`send_up`] does a
+/// Task's files.
+pub(crate) async fn send_up_project(shared: &Arc<Shared>, project: &Project) -> Result<(), String> {
+    let Some(server) = sync::session_for(shared, &Thing::Project(project.id())) else {
+        return Ok(());
+    };
+    let guarded = shared.files.project(project.id());
+    let _held = guarded.lock.lock().await;
+    let mut memo = guarded.quiet.lock().await;
+    project::pass_remembering(shared, &server, project, &mut memo, true)
+        .await
+        .map(drop)
+        .map_err(|error| error.to_string())
+}
+
 /// Brings `task`'s Scratch and transcript up to date before a turn starts
 /// here: waits for the Scratch's files to come down, fetches what is still
 /// missing, and writes the transcript where `claude` will look for it.

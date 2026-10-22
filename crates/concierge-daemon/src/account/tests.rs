@@ -10,7 +10,7 @@ use concierge_sync::client::{ServerAddress, SyncClient, SyncError};
 use concierge_sync::wire::{ErrorBody, ErrorKind, MachineToken};
 use tokio::time::{sleep, timeout};
 
-use super::saved::{self, Saved};
+use super::saved::{self, Saved, SecretText};
 use super::sign_in::machine_name;
 use super::{Accounts, Pending, explain, now};
 use crate::store::StoreHandle;
@@ -88,6 +88,11 @@ fn signed_in(server: &str) -> Saved {
         account: OTHER.to_owned(),
         token: MachineToken::new("secret-token".to_owned()),
         stream: THIS.to_owned(),
+        key: Some(SecretText(
+            concierge_crypto::AccountKey::from_bytes([7; 32]).to_base64(),
+        )),
+        wrapped_key: None,
+        public_key: None,
     }
 }
 
@@ -490,7 +495,16 @@ async fn a_client_gone_mid_sign_in_keeps_the_token_the_server_issued() {
     }
     assert_eq!(status.accounts.len(), 1, "not signed in: {status:?}");
     assert_eq!(status.signing_in, None);
-    let saved = saved::read(&rig.file()).unwrap();
+    // The Account is listed a moment before the file holding its token is
+    // written, so wait for the file too.
+    let mut saved = saved::read(&rig.file()).unwrap();
+    for _ in 0..500 {
+        if !saved.is_empty() {
+            break;
+        }
+        sleep(Duration::from_millis(20)).await;
+        saved = saved::read(&rig.file()).unwrap();
+    }
     assert_eq!(saved.len(), 1, "the token was lost");
     assert_eq!(saved[0].token, MachineToken::new("fresh-token".to_owned()));
     rig.accounts.stop();

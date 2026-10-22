@@ -5,10 +5,18 @@ an Account on it with an emailed code. It is one binary that keeps its data in
 SQLite and speaks plain HTTP, so you put a reverse proxy with TLS in front of
 it. By default it listens on `127.0.0.1:8470` only.
 
-**The server stores everything in plaintext.** Whoever runs it, and anyone who
-can read its disk or its backups, can read every Task on it. Run it yourself,
-or for a team that trusts whoever administers it. ADR 0065 explains why there
-is no end-to-end encryption.
+**The server can't read the events it holds.** Each Machine encrypts what it
+sends, and the keys stay on the Account's Machines (ADR 0098). The server
+still sees email addresses, Machine names, which events belong to the same
+Task, who shares a Task with whom, and how big and how frequent things are.
+It can't recover an Account either: someone who loses every Machine and the
+Recovery key loses what the Account held, and the operator can't bring it
+back.
+
+Two things still reach the server unencrypted: the files Tasks store, such as
+Scratch files and Claude Code transcripts, and Published copies. Encrypting
+them is the next step. Until then, whoever runs the server, and anyone who can
+read its disk or its backups, can read those.
 
 The config file is documented key by key in
 `crates/concierge-server/config.example.toml`. The server reads it from

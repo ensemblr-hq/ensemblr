@@ -9,7 +9,7 @@ use crate::registry::Registry;
 use crate::remembered;
 use crate::restart::PendingRestart;
 use crate::{account, connectors, diagnostics, files, network, peer, published, storage, sync};
-use concierge_protocol::{Failure, Request, Response};
+use concierge_protocol::{Failure, Request, Response, SharedTask};
 use std::sync::Arc;
 
 /// Answers a request the registry handles by itself, in no particular
@@ -19,28 +19,8 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
         Request::ListTasks { archived } => Response::Tasks {
             tasks: registry.list(archived).await?,
         },
-        Request::CreateTask {
-            access,
-            approval_mode,
-            project,
-            folders,
-            read_only,
-            grants,
-            harness,
-        } => Response::Task {
-            task: Box::new(
-                registry
-                    .create(
-                        access,
-                        approval_mode,
-                        project,
-                        folders,
-                        read_only,
-                        grants,
-                        harness,
-                    )
-                    .await?,
-            ),
+        Request::CreateTask(new) => Response::Task {
+            task: Box::new(registry.create(new).await?),
         },
         contents @ (Request::History { .. }
         | Request::Outputs { .. }
@@ -64,7 +44,10 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
         published @ (Request::Publish { .. }
         | Request::PublishedCopies { .. }
         | Request::Unpublish { .. }
-        | Request::RemoveFromServer { .. }) => return answer_published(&registry, published).await,
+        | Request::RemoveFromServer { .. }
+        | Request::MoveToAccount(_)
+        | Request::AccountReach { .. }
+        | Request::CollaboratorKeys(_)) => return answer_published(&registry, published).await,
         connectors @ (Request::Connectors { .. } | Request::SetConnectors { .. }) => {
             return answer_connectors(&registry, connectors).await;
         }
@@ -121,8 +104,9 @@ async fn answer_contents(registry: &Registry, request: Request) -> Result<Respon
     })
 }
 
-/// Answers a request about a Task's Published copies, and about removing a
-/// deleted Task from the Sync server (ADR 0095).
+/// Answers a request about what reaches a Sync server: a Task's Published
+/// copies, removing a deleted Task from the server (ADR 0095), moving a
+/// thing to another Account and what a message takes to one (ADR 0097).
 async fn answer_published(registry: &Registry, request: Request) -> Result<Response, Failure> {
     Ok(match request {
         Request::Publish { task } => Response::PublishedCopies {
@@ -138,6 +122,16 @@ async fn answer_published(registry: &Registry, request: Request) -> Result<Respo
             sync::remove_from_server(registry, task).await?;
             Response::Done
         }
+        Request::MoveToAccount(request) => {
+            sync::move_thing(registry, request).await?;
+            Response::Done
+        }
+        Request::AccountReach { task, paths } => Response::AccountReach {
+            warnings: account::reach::warnings(registry, task, paths).await?,
+        },
+        Request::CollaboratorKeys(SharedTask { task }) => Response::CollaboratorKeys {
+            keys: sync::collaborator_keys(&registry.shared, task).await?,
+        },
         // `answer` sends only these requests here.
         other => return answer_automation(registry, other).await,
     })
@@ -203,7 +197,7 @@ async fn answer_settings(registry: &Registry, request: Request) -> Result<Respon
         },
         // `NewTaskDefaults`, the one request from Settings left.
         _ => Response::NewTaskDefaults {
-            defaults: remembered::read(&registry.shared.store).await?,
+            defaults: remembered::read(&registry.shared).await?,
             models: registry.shared.offered.models(),
             installed_harnesses: registry.shared.installed_harnesses(),
         },
@@ -286,8 +280,16 @@ async fn answer_automation(registry: &Registry, request: Request) -> Result<Resp
         Request::ListAutomations => Response::Automations {
             automations: registry.automations().await?,
         },
-        Request::CreateAutomation { spec, connectors } => Response::Automation {
-            automation: Box::new(registry.create_automation(spec, connectors).await?),
+        Request::CreateAutomation {
+            spec,
+            connectors,
+            account,
+        } => Response::Automation {
+            automation: Box::new(
+                registry
+                    .create_automation(spec, connectors, account)
+                    .await?,
+            ),
         },
         Request::UpdateAutomation {
             automation,

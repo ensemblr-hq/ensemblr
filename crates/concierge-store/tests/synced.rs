@@ -651,7 +651,12 @@ fn a_database_from_before_replication_takes_it_on_and_fills_it_from_the_log() {
     rusqlite::Connection::open(&path)
         .unwrap()
         .execute_batch(
-            "ALTER TABLE outputs DROP COLUMN machine;
+            "ALTER TABLE events DROP COLUMN seal;
+             ALTER TABLE tasks DROP COLUMN epoch;
+             DROP TABLE sealed_keys;
+             DROP TABLE task_keys;
+             DROP TABLE pending_events;
+             ALTER TABLE outputs DROP COLUMN machine;
              DROP TABLE event_scopes;
              DROP TABLE folders;
              DROP TABLE folder_places;

@@ -52,7 +52,12 @@ async fn answer_folders(registry: &Registry, request: Request) -> Result<Respons
             name,
             folders,
             read_only,
-        } => registry.create_project(name, folders, &read_only).await?,
+            account,
+        } => {
+            registry
+                .create_project(name, folders, &read_only, account)
+                .await?
+        }
         Request::AttachProjectFolder {
             project,
             path,

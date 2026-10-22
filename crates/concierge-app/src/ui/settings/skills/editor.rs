@@ -13,6 +13,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _,
 
 use crate::model::skills::editor_title;
 use crate::state::skills::{Editing, Phase, SkillsModel};
+use crate::ui::settings::choices::{Pick, picker};
 use crate::ui::settings::parts::{alert, note};
 
 /// How tall the editor's box is. The pane scrolls, so the box needs a
@@ -22,6 +23,52 @@ const EDITOR_HEIGHT: f32 = 340.;
 /// What the editor says under its title.
 const LINE: &str = "The whole SKILL.md. The name: in the front matter names the Skill, and \
     description: says when an agent should use it.";
+
+/// Where a new Skill goes, once the Machine has an Account to choose: a
+/// Skill that exists moves from its row instead.
+fn account_row(
+    editing: &Editing,
+    model: &Entity<SkillsModel>,
+    cx: &gpui::App,
+) -> Option<AnyElement> {
+    let state = model.read(cx);
+    let accounts = state.accounts(cx);
+    if editing.previous.is_some() || !accounts.offers_choice() {
+        return None;
+    }
+    let current = state.account(cx);
+    let choices = accounts.choices();
+    let picks = choices
+        .iter()
+        .map(|&choice| Pick {
+            label: accounts.name(choice).into(),
+            detail: accounts.detail(choice).into(),
+            checked: choice == current,
+        })
+        .collect();
+    let chooser = model.clone();
+    Some(
+        h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x_2()
+            .gap_y_1()
+            .text_sm()
+            .child("Account")
+            .child(picker(
+                "skill-account",
+                accounts.name(current),
+                editing.phase != Phase::Ready,
+                picks,
+                move |index, _, cx| {
+                    if let Some(&choice) = choices.get(index) {
+                        chooser.update(cx, |model, cx| model.set_account(choice, cx));
+                    }
+                },
+            ))
+            .into_any_element(),
+    )
+}
 
 /// The editor card for `editing`, over `state`, which `model` saves.
 pub(super) fn editor_card(
@@ -76,6 +123,7 @@ pub(super) fn editor_card(
                 )
                 .child(note(LINE, cx)),
         )
+        .children(account_row(editing, model, cx))
         .child(body)
         .children(
             editing

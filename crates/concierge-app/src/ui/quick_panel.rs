@@ -23,11 +23,13 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 
 use crate::model::composer::position_of;
 use crate::model::harness::{ask_anything, next_harness};
+use crate::model::placement::next_account;
 use crate::model::quick::Phase;
 use crate::state::app::AppState;
 use crate::state::quick::{Asked, QuickPanelState};
 use crate::state::shortcuts::{self, send_key};
 use crate::ui::attachments::{ChipAction, attachment_chip};
+use crate::ui::composer::account_menu::{CHIP_MAX_WIDTH, account_icon};
 use crate::ui::harness_mark::harness_mark;
 use crate::ui::markdown;
 use crate::ui::overlay::{self, Fallback, Keyboard, Overlay};
@@ -262,6 +264,39 @@ impl QuickPanel {
                     .label(current.to_string())
                     .on_click(move |_, _, cx| {
                         panel.update(cx, |state, cx| state.pick_harness(next, cx));
+                    }),
+            ),
+        )
+    }
+
+    /// The Account picker, until the first question makes the Chat: none
+    /// while the Machine has no Account. Like the Harness picker, a click
+    /// moves to the next place rather than opening a menu the panel would
+    /// clip.
+    fn account_picker(&self, cx: &Context<'_, Self>) -> Option<impl IntoElement> {
+        let state = self.state.read(cx);
+        let offered = state.offered_accounts(cx);
+        if offered.is_empty() {
+            return None;
+        }
+        let current = state.account(cx);
+        let next = next_account(current, &offered);
+        let accounts = state.accounts(cx);
+        let panel = self.state.clone();
+        Some(
+            div().pt(px(PICKER_TOP)).child(
+                Button::new("quick-account")
+                    .small()
+                    .ghost()
+                    .icon(account_icon(current))
+                    .label(accounts.name(current))
+                    .max_w(px(CHIP_MAX_WIDTH))
+                    .tooltip(format!(
+                        "Where this Chat syncs. Click for {}.",
+                        accounts.name(next)
+                    ))
+                    .on_click(move |_, _, cx| {
+                        panel.update(cx, |state, cx| state.pick_account(next, cx));
                     }),
             ),
         )
@@ -527,6 +562,7 @@ impl Render for QuickPanel {
         let needs_setup = self.needs_setup && !expanded;
         let paste = self.paste.clone();
         let harness_picker = self.harness_picker(cx);
+        let account_picker = self.account_picker(cx);
         // The mark lines up with the text's first line, not with the middle
         // of the taller field, and sits close to the text.
         let above = h_flex()
@@ -546,7 +582,8 @@ impl Render for QuickPanel {
             .when(has_chat, |row| {
                 row.child(pop_out_button("quick-pop-out", cx))
             })
-            .children(harness_picker);
+            .children(harness_picker)
+            .children(account_picker);
         v_flex()
             .id("quick-panel")
             .size_full()

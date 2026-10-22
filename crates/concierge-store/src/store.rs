@@ -9,12 +9,14 @@ use uuid::Uuid;
 use crate::catalog::{self, CatalogEntry, CatalogKey};
 use crate::error::StoreError;
 use crate::hashes::{self, KnownHash};
+use crate::keys::{self, SealedKey};
 use crate::projection::{self, hlc, key};
 use crate::reader::Reader;
 use crate::removal;
 use crate::replication;
 use crate::schema;
 use crate::scope::Entry;
+use crate::seal;
 use crate::streams::{self, Streams};
 use concierge_event::codec::{StoredEvent, to_json};
 use concierge_event::{Clock, Event, EventId, Hlc, Recorded, Replicated, SystemClock};
@@ -24,6 +26,8 @@ mod copy;
 mod ingest;
 mod moves;
 mod route;
+mod scope_removal;
+mod sealing;
 
 pub use ingest::{Ingested, SharedEvent};
 pub use moves::{Moved, Thing};
@@ -164,7 +168,27 @@ impl Store {
         events: impl IntoIterator<Item = Event>,
         meta: &[(&str, &str)],
     ) -> Result<Vec<Recorded>, StoreError> {
-        self.write(None, events.into_iter().collect(), meta)
+        self.write(None, events.into_iter().collect(), meta, None)
+    }
+
+    /// Appends `event`, one of the Task's invitations or removals, with the
+    /// Task keys it carries sealed to other Accounts (ADR 0098), in one
+    /// transaction. Sealing is random, so the keys are kept beside the event
+    /// and sent from there every time it goes to the server
+    /// ([`Reader::outgoing_after`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::append`].
+    pub fn append_sealed(
+        &mut self,
+        event: Event,
+        sealed: &[SealedKey],
+    ) -> Result<Recorded, StoreError> {
+        let mut recorded = self.write(None, vec![event], &[], Some(sealed))?;
+        recorded.pop().ok_or_else(|| StoreError::Corrupt {
+            reason: "an appended event went missing".to_owned(),
+        })
     }
 
     /// [`Store::append_with_meta`], with `account` as where the things the
@@ -195,7 +219,7 @@ impl Store {
             return Err(route::not_signed_in(account));
         }
         let events = route::with_picks(account, events);
-        self.write(Some(account), events, meta)
+        self.write(Some(account), events, meta, None)
     }
 
     /// Appends `events`, each to the stream where its thing lives, and sets
@@ -205,7 +229,9 @@ impl Store {
         account: Option<AccountChoice>,
         events: Vec<Event>,
         meta: &[(&str, &str)],
+        sealed: Option<&[SealedKey]>,
     ) -> Result<Vec<Recorded>, StoreError> {
+        let count = events.len();
         if let Some((key, _)) = meta.iter().find(|(key, _)| RESERVED_META.contains(key)) {
             return Err(StoreError::Unwritable {
                 reason: format!("the meta key {key:?} belongs to the store"),
@@ -227,14 +253,19 @@ impl Store {
             let stream = route::stream(&transaction, &streams, &stored, account)?;
             let sequence = streams.take(stream)?;
             let number = i64::try_from(sequence).map_err(|_| StoreError::SequenceExhausted)?;
+            let task = event.task().map(TaskId::uuid);
             let position = insert_event(
                 &transaction,
                 stream,
                 number,
                 at,
-                event.task().map(|task| key(task.uuid())),
+                task.map(key),
                 &payload,
+                &seal::of(&transaction, &stored, task)?,
             )?;
+            if let Some(sealed) = sealed.filter(|_| recorded.len() + 1 == count) {
+                keys::keep_sealed(&transaction, stream, number, sealed)?;
+            }
             // A local event sorts after everything in the log, because
             // the clock has seen all of it, so it never needs a rebuild.
             let entry = Entry {
@@ -484,7 +515,9 @@ impl Store {
     }
 }
 
-/// Inserts an event row and returns its position.
+/// Inserts one of this Machine's own event rows, with the key it is
+/// encrypted with on its way to a server ([`seal`]), and returns its
+/// position.
 pub(crate) fn insert_event(
     transaction: &Transaction<'_>,
     machine: MachineId,
@@ -492,18 +525,20 @@ pub(crate) fn insert_event(
     at: Hlc,
     task: Option<[u8; 16]>,
     payload: &str,
+    seal: &str,
 ) -> Result<i64, StoreError> {
     Ok(transaction
         .prepare_cached(
-            "INSERT INTO events (machine, sequence, hlc, task, payload)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO events (machine, sequence, hlc, task, payload, seal)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         )?
         .insert(params![
             key(machine.uuid()),
             sequence,
             at.to_packed(),
             task,
-            payload
+            payload,
+            seal
         ])?)
 }
 

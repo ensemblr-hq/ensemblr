@@ -155,6 +155,7 @@ fn a_project_shows_its_places_and_conflicts() {
             attached_on: Some("laptop".to_owned()),
         }],
         conflicts: vec!["CLAUDE.conflict-laptop.md".into()],
+        account: concierge_core::AccountChoice::ThisMachineOnly,
     };
 
     let json = round_trip(&project);

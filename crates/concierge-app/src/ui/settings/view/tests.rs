@@ -40,6 +40,8 @@ fn task() -> TaskInfo {
         last_activity: 0,
         place: 0,
         places: Vec::new(),
+        account: concierge_core::AccountChoice::ThisMachineOnly,
+        can_change_account: false,
     }
 }
 

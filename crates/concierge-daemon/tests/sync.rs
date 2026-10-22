@@ -21,6 +21,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::Engine as _;
 use chrono::TimeDelta;
 use concierge_client::{
     AccountEntry, AutomationInfo, AutomationSpec, Client, Entry, EntryKind, HeldMessage, RunCause,
@@ -29,6 +30,9 @@ use concierge_client::{
 };
 use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, EmailAddress, MachineId, SignInCode, TaskId,
+};
+use concierge_crypto::{
+    AccountKey, RecoveryKey, WrappedKey, account_events_key, project_key, task_key, unwrap,
 };
 use concierge_sync::client::{ServerAddress, SyncClient};
 use concierge_sync::wire::{MachineToken, PullRequest, SignInRequest};
@@ -141,6 +145,9 @@ impl Pair {
 struct Probe {
     client: SyncClient,
     token: MachineToken,
+    /// The Account key, opened with the Recovery key the Account was made
+    /// with (ADR 0098).
+    key: AccountKey,
 }
 
 impl Probe {
@@ -155,12 +162,16 @@ impl Probe {
                 code,
                 machine: MachineId::from_uuid(Uuid::from_u128(0x0b5e)),
                 machine_name: "probe".to_owned(),
+                new_account_keys: None,
             })
             .await
             .unwrap();
+        let wrapped = WrappedKey::from_base64(&signed.wrapped_key.unwrap()).unwrap();
+        let recovery = RecoveryKey::parse(&server.recovery_key(ADA).unwrap()).unwrap();
         Self {
             client,
             token: signed.token,
+            key: unwrap(&wrapped, &recovery).unwrap(),
         }
     }
 
@@ -184,10 +195,28 @@ impl Probe {
             )
             .await
             .unwrap();
-        pulled
-            .events
-            .iter()
-            .any(|event| event.payload.contains(text))
+        pulled.events.iter().any(|event| {
+            // The payload is the event's JSON, encrypted (ADR 0098).
+            let key = match event.key.split_once(':') {
+                Some(("task", epoch)) => task_key(
+                    &self.key,
+                    event.task.unwrap().uuid(),
+                    epoch.parse().unwrap(),
+                ),
+                Some(("project", project)) => project_key(&self.key, project.parse().unwrap()),
+                _ => account_events_key(&self.key),
+            };
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(&event.payload)
+                .unwrap();
+            key.open(
+                event.machine.uuid(),
+                event.sequence,
+                &event.associated_data(),
+                &bytes,
+            )
+            .is_ok_and(|plain| String::from_utf8_lossy(&plain).contains(text))
+        })
     }
 }
 

@@ -73,11 +73,17 @@ impl Server {
     /// Runs `concierge account sign-in` for `email`, typing the code on
     /// stdin once the server mails it.
     async fn sign_in(&self, harness: &Harness, email: &str) -> Output {
+        self.sign_in_with(harness, email, &[]).await
+    }
+
+    /// [`Server::sign_in`], with `extra` after the email address.
+    async fn sign_in_with(&self, harness: &Harness, email: &str, extra: &[&str]) -> Output {
         let before = self.mailer.last_code(&EmailAddress::parse(email).unwrap());
         let mut child = Command::new(env!("CARGO_BIN_EXE_concierge"))
             .arg("--socket")
             .arg(harness.socket())
             .args(["account", "sign-in", &self.address(), email])
+            .args(extra)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -226,5 +232,84 @@ async fn sign_out_force_forgets_an_account_whose_server_is_gone() {
         stdout.contains("Signed out on this Machine only."),
         "{stdout}"
     );
+    harness.stop().await;
+}
+
+/// The Recovery key a sign-in that made the Account printed.
+fn recovery_key_in(stdout: &str) -> String {
+    stdout
+        .lines()
+        .skip_while(|line| !line.starts_with("Recovery key for"))
+        .find(|line| line.starts_with("    "))
+        .map_or_else(
+            || panic!("no Recovery key in {stdout}"),
+            |line| line.trim().to_owned(),
+        )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_account_shows_its_recovery_key_once_and_another_machine_needs_it() {
+    let server = Server::start().await;
+    let first = Harness::start("");
+    let second = Harness::start("");
+    let third = Harness::start("");
+
+    let made = server.sign_in(&first, ADA).await;
+    assert!(made.status.success(), "{made:?}");
+    let recovery_key = recovery_key_in(&text(&made.stdout));
+    assert!(text(&made.stdout).contains("Write it down"));
+    let again = text(&first.concierge(&["account"]).await.stdout);
+    assert!(!again.contains(&recovery_key), "shown once: {again}");
+
+    // With the key, a second Machine reads the Account at once.
+    let with_key = server
+        .sign_in_with(&second, ADA, &["--recovery-key", &recovery_key])
+        .await;
+    assert!(with_key.status.success(), "{with_key:?}");
+    assert!(
+        !text(&with_key.stdout).contains("Recovery key"),
+        "{with_key:?}"
+    );
+
+    // Without it, a third is signed in but locked until it unlocks.
+    let locked = server.sign_in(&third, ADA).await;
+    assert!(locked.status.success(), "{locked:?}");
+    assert!(text(&locked.stdout).contains("Recovery key"), "{locked:?}");
+    let wrong = third
+        .concierge(&[
+            "account",
+            "unlock",
+            ADA,
+            "--recovery-key",
+            "0000-0000-0000-0000-0000-0000-0000-0000",
+        ])
+        .await;
+    assert!(!wrong.status.success());
+    assert!(text(&wrong.stderr).contains("doesn't open"), "{wrong:?}");
+    let unlocked = third
+        .concierge(&["account", "unlock", ADA, "--recovery-key", &recovery_key])
+        .await;
+    assert!(unlocked.status.success(), "{unlocked:?}");
+    let shown = text(&third.concierge(&["account"]).await.stdout);
+    assert!(!shown.contains("Recovery key"), "{shown}");
+
+    first.stop().await;
+    second.stop().await;
+    third.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_recovery_key_is_shown_once() {
+    let server = Server::start().await;
+    let harness = Harness::start("");
+    let made = server.sign_in(&harness, ADA).await;
+    let old = recovery_key_in(&text(&made.stdout));
+
+    let output = harness.concierge(&["account", "recovery-key", ADA]).await;
+
+    assert!(output.status.success(), "{output:?}");
+    let new = recovery_key_in(&text(&output.stdout));
+    assert_ne!(new, old);
+    assert!(text(&output.stdout).contains("no longer works"));
     harness.stop().await;
 }

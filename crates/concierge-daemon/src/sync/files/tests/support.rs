@@ -76,6 +76,7 @@ impl Server {
                 code,
                 machine,
                 machine_name: name.to_owned(),
+                new_account_keys: None,
             })
             .await
             .unwrap();
@@ -87,6 +88,7 @@ impl Server {
             token: signed_in.token,
             account: signed_in.account.id,
             stream: machine,
+            keys: None,
         }
     }
 }

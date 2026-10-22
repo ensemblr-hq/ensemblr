@@ -40,6 +40,7 @@ fn automation_info() -> AutomationInfo {
         next_run: None,
         last_run: None,
         webhook: None,
+        account: concierge_core::AccountChoice::ThisMachineOnly,
     }
 }
 
@@ -68,7 +69,8 @@ async fn creating_an_automation_sends_the_spec_and_returns_the_automation() {
             frame.request,
             Request::CreateAutomation {
                 spec: spec(),
-                connectors: None
+                connectors: None,
+                account: None,
             }
         );
         peer.respond(

@@ -7,7 +7,9 @@ use std::fmt;
 use std::path::PathBuf;
 
 use concierge_client::{ClientError, FolderTarget};
-use concierge_core::{AccessLevel, ApprovalMode, FolderMode, Grant, Harness, ThinkingLevel};
+use concierge_core::{
+    AccessLevel, AccountChoice, ApprovalMode, FolderMode, Grant, Harness, ThinkingLevel,
+};
 use gpui::Context;
 
 use super::TaskModel;
@@ -20,6 +22,7 @@ use crate::state::folder_chooser::choose_folder;
 const MODEL_FAILED: &str = "Couldn't change the model";
 const LEVEL_FAILED: &str = "Couldn't change the thinking level";
 const HARNESS_FAILED: &str = "Couldn't change the program this Task runs on";
+const ACCOUNT_FAILED: &str = "Couldn't change where this Task syncs";
 
 /// A step of a change that failed, and why: the error reads "`step`: why",
 /// so the message names the call that failed rather than the first one.
@@ -91,6 +94,27 @@ impl TaskModel {
             HARNESS_FAILED,
             move |client| async move { client.set_harness(task, harness).await },
             |this, _, _| this.changing_harness = false,
+        );
+    }
+
+    /// Picks the Account the Task's first message takes it to (ADR 0097).
+    /// The daemon reports the Task again with it; after the first message,
+    /// or in a Project, it refuses, and the refusal shows under the history.
+    pub(crate) fn set_account(&mut self, account: AccountChoice, cx: &mut Context<'_, Self>) {
+        let there = self
+            .info
+            .as_ref()
+            .is_some_and(|info| info.account == account);
+        if there || self.changing_account {
+            return;
+        }
+        self.changing_account = true;
+        let task = self.id;
+        self.request_failing_with(
+            cx,
+            ACCOUNT_FAILED,
+            move |client| async move { client.set_account(task, account).await },
+            |this, _, _| this.changing_account = false,
         );
     }
 

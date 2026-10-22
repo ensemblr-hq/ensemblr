@@ -22,6 +22,7 @@ use concierge_store::{Reader, SkillEntry, Thing};
 use tokio::sync::Mutex;
 
 use crate::registry::{Registry, Shared, internal};
+use crate::remembered;
 
 /// The plugin's manifest, which names it `concierge`, so Claude Code shows
 /// its Skills as `concierge:<name>`.
@@ -224,7 +225,14 @@ impl Registry {
         let entries = self
             .shared
             .store
-            .read(Reader::skills)
+            .read(|reader| {
+                let mut entries = Vec::new();
+                for entry in reader.skills()? {
+                    let home = reader.home(&Thing::Skill(entry.skill.name().clone()))?;
+                    entries.push((entry, home.unwrap_or(AccountChoice::ThisMachineOnly)));
+                }
+                Ok(entries)
+            })
             .await
             .map_err(|error| internal(&error))?;
         let places = self.harness_skill_places();
@@ -237,7 +245,10 @@ impl Registry {
         .await
         .map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
         Ok(SkillsList {
-            concierge: entries.iter().map(concierge_skill).collect(),
+            concierge: entries
+                .iter()
+                .map(|(entry, home)| concierge_skill(entry, *home))
+                .collect(),
             directory: self.shared.layout.skills(),
             harnesses,
         })
@@ -256,12 +267,13 @@ impl Registry {
         &self,
         previous: Option<String>,
         text: String,
+        account: Option<AccountChoice>,
     ) -> Result<SkillsList, Failure> {
         let skill = Skill::parse(text)
             .map_err(|error| Failure::new(FailureKind::InvalidRequest, error.to_string()))?;
         let previous = previous.as_deref().map(skill_name).transpose()?;
         // A Skill saved again, or renamed, stays in its Account; a new one
-        // goes in the first Account until the user can pick (ADR 0097).
+        // goes in the one picked, or the Default Account (ADR 0097).
         let names: Vec<SkillName> = [Some(skill.name()), previous.as_ref()]
             .into_iter()
             .flatten()
@@ -280,7 +292,10 @@ impl Registry {
             })
             .await
             .map_err(|error| internal(&error))?;
-        let account = saved.unwrap_or_else(|| self.shared.accounts.default_choice());
+        let account = match saved {
+            Some(home) => home,
+            None => remembered::account::choose(&self.shared, account).await?,
+        };
         let mut events = Vec::new();
         match previous.filter(|previous| previous != skill.name()) {
             None => events.push(SkillEvent::Saved(skill)),
@@ -408,11 +423,12 @@ impl Registry {
     }
 }
 
-fn concierge_skill(entry: &SkillEntry) -> ConciergeSkill {
+fn concierge_skill(entry: &SkillEntry, account: AccountChoice) -> ConciergeSkill {
     ConciergeSkill {
         name: entry.skill.name().as_str().to_owned(),
         description: entry.skill.description().to_owned(),
         enabled: entry.enabled,
+        account,
     }
 }
 

@@ -1,6 +1,6 @@
 //! Automations and their Runs.
 
-use concierge_core::{AutomationId, TaskId};
+use concierge_core::{AccountChoice, AutomationId, TaskId};
 use concierge_protocol::{
     AutomationInfo, AutomationSpec, ConnectorChangeSpec, Request, Response, RunInfo,
 };
@@ -62,9 +62,28 @@ impl Client {
         &self,
         spec: AutomationSpec,
     ) -> Result<AutomationInfo, ClientError> {
+        self.create_automation_in(spec, None, None).await
+    }
+
+    /// Makes an Automation like [`Client::create_automation`], saying
+    /// `connectors` about Connectors when given, in `account`, or the
+    /// Default Account with `None`. One in a Project lives where the
+    /// Project does (ADR 0097).
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::create_automation_with_connectors`], and an Account
+    /// the Machine isn't signed in to, or another than its Project's.
+    pub async fn create_automation_in(
+        &self,
+        spec: AutomationSpec,
+        connectors: Option<Vec<ConnectorChangeSpec>>,
+        account: Option<AccountChoice>,
+    ) -> Result<AutomationInfo, ClientError> {
         self.automation(Request::CreateAutomation {
             spec,
-            connectors: None,
+            connectors,
+            account,
         })
         .await
     }
@@ -84,11 +103,8 @@ impl Client {
         spec: AutomationSpec,
         connectors: Vec<ConnectorChangeSpec>,
     ) -> Result<AutomationInfo, ClientError> {
-        self.automation(Request::CreateAutomation {
-            spec,
-            connectors: Some(connectors),
-        })
-        .await
+        self.create_automation_in(spec, Some(connectors), None)
+            .await
     }
 
     /// Replaces what the user edits in `automation`. A webhook keeps its

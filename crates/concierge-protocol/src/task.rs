@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 
 use concierge_core::{
-    AccessLevel, AccountId, ApprovalMode, AskReason, Grant, Harness, MachineId, OutputChange,
-    ProjectId, TaskId, ThinkingLevel,
+    AccessLevel, AccountChoice, AccountId, ApprovalMode, AskReason, Grant, Harness, MachineId,
+    OutputChange, ProjectId, TaskId, ThinkingLevel,
 };
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +17,10 @@ use crate::wire;
 
 /// A Task as a list shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is a separate fact the wire carries about the Task"
+)]
 pub struct TaskInfo {
     /// The Task.
     #[serde(with = "wire::id")]
@@ -82,6 +86,19 @@ pub struct TaskInfo {
     /// a daemon from before the Harness could change.
     #[serde(default)]
     pub can_change_harness: bool,
+    /// Where it lives (ADR 0097): its Account, or This Machine only. For
+    /// a Task with no message yet, the Account its first message takes it
+    /// to.
+    #[serde(
+        default = "wire::account_choice::this_machine_only",
+        with = "wire::account_choice"
+    )]
+    pub account: AccountChoice,
+    /// Whether [`Request::SetAccount`](crate::Request::SetAccount) would
+    /// pick another Account for it: before its first message, outside a
+    /// Project, in a Task this Machine's Account started.
+    #[serde(default)]
+    pub can_change_account: bool,
     /// What it's doing now.
     pub status: TaskStatus,
     /// When it started, in milliseconds since the Unix epoch.

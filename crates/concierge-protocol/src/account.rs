@@ -1,7 +1,7 @@
 //! This Machine's Accounts on Sync servers, as Settings' Account section
 //! and `concierge account` show them (ADR 0065, 0070, 0097).
 
-use concierge_core::{AccountId, MachineId};
+use concierge_core::{AccountId, MachineId, TaskId};
 use serde::{Deserialize, Serialize};
 
 use crate::wire;
@@ -96,4 +96,115 @@ pub struct AccountMachine {
     /// When the server last heard from it, in milliseconds since the Unix
     /// epoch.
     pub last_seen: i64,
+}
+
+/// The keys of one Account this Machine is signed in to (ADR 0098).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountKeyStatus {
+    /// The Account.
+    #[serde(with = "wire::id")]
+    pub account: AccountId,
+    /// The start of a hash of the Account's public key, in groups of four
+    /// hex digits, for comparing with what a Collaborator sees. Empty while
+    /// the Account is locked and its server gave no public key.
+    pub fingerprint: String,
+    /// Whether this Machine lacks the Account key: it signed in without the
+    /// Recovery key, so it syncs nothing until
+    /// [`Request::UnlockAccount`](crate::Request::UnlockAccount).
+    pub locked: bool,
+    /// A Recovery key waiting to be shown once: the one made with the
+    /// Account, or by
+    /// [`Request::NewRecoveryKey`](crate::Request::NewRecoveryKey). Shown
+    /// until [`Request::RecoveryKeySeen`](crate::Request::RecoveryKeySeen),
+    /// and kept in memory only: a daemon that restarts forgets it.
+    #[serde(default)]
+    pub recovery_key: Option<String>,
+}
+
+/// One Account in a shared Task, by the fingerprint of its key (ADR 0098).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CollaboratorKey {
+    /// The Account.
+    #[serde(with = "wire::id")]
+    pub account: AccountId,
+    /// The address it is known by.
+    pub email: String,
+    /// The start of a hash of its public key, in groups of four hex
+    /// digits. Empty when no key is known for it.
+    pub fingerprint: String,
+    /// Whether the server now hands out another key for the Account than
+    /// the one pinned when it was invited, or first seen here: the server
+    /// may have swapped it.
+    pub changed: bool,
+}
+
+/// A request about the keys of this Machine's Accounts (ADR 0098), sent as
+/// [`Request::AccountKey`](crate::Request::AccountKey).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum AccountKeyRequest {
+    /// [`Request::SignInAccount`](crate::Request::SignInAccount) with the
+    /// Recovery key of an Account that exists. When the key opens the
+    /// Account key the server keeps, the Machine reads and syncs the
+    /// Account at once. When it doesn't, the Machine is still signed in,
+    /// but locked: it syncs nothing, [`AccountEntry::problem`] says the
+    /// Recovery key is needed, and [`AccountKeyRequest::UnlockAccount`]
+    /// takes it. `SignInAccount` signs in locked the same way. Fails as
+    /// `SignInAccount` does, and with
+    /// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest)
+    /// for a key that isn't one, before the code is used. Answered with
+    /// [`Response::Accounts`](crate::Response::Accounts).
+    SignInAccountWithKey {
+        /// The six digits from the email.
+        code: String,
+        /// The Recovery key, as the user typed it: 32 letters and digits,
+        /// in groups or not.
+        recovery_key: String,
+    },
+    /// Opens the Account key the server keeps with `recovery_key` and
+    /// starts syncing. Fails with
+    /// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest)
+    /// when the key isn't one, or doesn't open the Account key. Answered
+    /// with [`Response::AccountKeys`](crate::Response::AccountKeys).
+    UnlockAccount {
+        /// The Account.
+        #[serde(with = "wire::id")]
+        account: AccountId,
+        /// The Recovery key, as the user typed it.
+        recovery_key: String,
+    },
+    /// The keys of each Account this Machine is signed in to. Answered with
+    /// [`Response::AccountKeys`](crate::Response::AccountKeys).
+    AccountKeys,
+    /// The user has seen, and kept, the Recovery key shown for `account`:
+    /// the daemon forgets it, and it is never shown again. Answered with
+    /// [`Response::AccountKeys`](crate::Response::AccountKeys).
+    RecoveryKeySeen {
+        /// The Account.
+        #[serde(with = "wire::id")]
+        account: AccountId,
+    },
+    /// Makes a new Recovery key for `account`, which replaces the old one on
+    /// the server: from then on only the new one opens the Account key on a
+    /// new Machine. It is shown once, as one made with the Account is.
+    /// Fails with
+    /// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest)
+    /// while the Account is locked here, and with
+    /// [`FailureKind::SyncServer`](crate::FailureKind::SyncServer) when the
+    /// server refuses or can't be reached. Answered with
+    /// [`Response::AccountKeys`](crate::Response::AccountKeys).
+    NewRecoveryKey {
+        /// The Account.
+        #[serde(with = "wire::id")]
+        account: AccountId,
+    },
+}
+
+/// The shared Task of
+/// [`Request::CollaboratorKeys`](crate::Request::CollaboratorKeys).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedTask {
+    /// The Task.
+    #[serde(with = "wire::id")]
+    pub task: TaskId,
 }

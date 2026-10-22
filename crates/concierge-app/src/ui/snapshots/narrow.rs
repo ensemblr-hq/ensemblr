@@ -1,19 +1,21 @@
 //! The open Task in narrow windows: its header stays one row and cuts its
 //! buttons off at the edge of a strip that scrolls, beside the Outputs and
 //! with them hidden, and the waiting permission request puts Deny and
-//! Allow under its heading.
+//! Allow under its heading; and a new Task's Composer with the Harness and
+//! Account chips at the least width.
 
 use std::fs;
 use std::path::Path;
 
-use concierge_client::TaskListEvent;
-use concierge_core::ConnectorSetting;
+use concierge_client::{TaskInfo, TaskListEvent, Update};
+use concierge_core::{ConnectorSetting, Harness};
 use gpui::{AppContext as _, Entity, px, size};
 use gpui_component::{Theme, ThemeMode};
 
 use super::connectors::scoped;
 use super::{automations, headless_app, projects, show_the_open_task, task_id, tasks};
 use crate::state::app::ListFeed;
+use crate::state::task::TaskFeed;
 use crate::ui::main_window::MainWindow;
 
 /// The main window's least width, as `app.rs` opens it.
@@ -24,6 +26,9 @@ const LEAST_WIDTH: f32 = 760.;
 struct Scene {
     width: f32,
     outputs_hidden: bool,
+    /// A new Task on a Machine with two Accounts and two Harnesses: the
+    /// Harness and Account chips wrap in the Composer.
+    chips: bool,
 }
 
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
@@ -33,6 +38,10 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks())), cx);
             app.projects_loaded(projects(), cx);
             app.automations_loaded(automations(), cx);
+            if scene.chips {
+                app.take_in_accounts(&super::accounts::entries(), cx);
+                app.take_in_harnesses(Harness::ALL.to_vec(), Some(Harness::ClaudeCode), cx);
+            }
             app.select(Some(task_id(1)), cx);
             if scene.outputs_hidden {
                 app.toggle_outputs(task_id(1), cx);
@@ -53,6 +62,20 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         cx.refresh_windows();
     });
     show_the_open_task(&main, &mut cx);
+    if scene.chips {
+        cx.update(|cx| {
+            let model = main.read(cx).task_view().unwrap().read(cx).model().clone();
+            let task = TaskInfo {
+                can_change_harness: true,
+                can_change_account: true,
+                account: super::accounts::work(),
+                ..tasks().remove(0)
+            };
+            model.update(cx, |model, cx| {
+                model.receive(TaskFeed::Update(Update::TaskChanged { task }), cx);
+            });
+        });
+    }
     cx.update(|cx| {
         let view = main.read(cx).task_view().cloned().unwrap();
         let model = view.read(cx).connectors().clone();
@@ -77,6 +100,7 @@ fn render_the_task_in_narrow_windows() {
             Scene {
                 width: 960.,
                 outputs_hidden: false,
+                chips: false,
             },
             "narrow",
         ),
@@ -84,6 +108,7 @@ fn render_the_task_in_narrow_windows() {
             Scene {
                 width: LEAST_WIDTH,
                 outputs_hidden: false,
+                chips: false,
             },
             "narrowest",
         ),
@@ -91,8 +116,17 @@ fn render_the_task_in_narrow_windows() {
             Scene {
                 width: LEAST_WIDTH,
                 outputs_hidden: true,
+                chips: false,
             },
             "narrowest-no-outputs",
+        ),
+        (
+            Scene {
+                width: LEAST_WIDTH,
+                outputs_hidden: false,
+                chips: true,
+            },
+            "narrowest-account-chips",
         ),
     ] {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {

@@ -87,6 +87,7 @@ impl Actor {
             Filing::Pin(rank) => self.set_pinned(rank).await,
             Filing::Place(place) => self.set_place(place).await,
             Filing::Move(project) => self.move_to(project).await,
+            Filing::Account(account) => self.set_account(account).await,
         }
     }
 

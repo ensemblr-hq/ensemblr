@@ -1,8 +1,10 @@
-//! The Account pane of Settings: this Machine's Account on a Sync server
-//! (ADR 0065, ADR 0070). Signed out it asks for the server and an email
-//! address, then for the code the server mailed; signed in it lists the
-//! Account's Machines, each with a way to sign it out. Every request's
-//! error shows next to the button that made it.
+//! The Accounts pane of Settings: this Machine's Accounts on Sync servers
+//! (ADR 0065, 0070, 0097). With none it says what an Account is for and asks
+//! for a server and an email address, then for the code the server mailed.
+//! Signed in, each Account is a card with its Machines, each with a way to
+//! sign it out; "Add an Account" opens the same steps below them, and the
+//! Default Account says where new Chats start. Every request's error shows
+//! next to the button that made it.
 
 mod confirm;
 
@@ -18,32 +20,17 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 
+use super::choices::{Pick, picker};
 use super::parts::{Waiting, alert, group, note, note_with_code, row, section, waiting};
 use crate::model::account::{
-    Action, CODE_PLACEHOLDER, CODE_ROW_LINE, EMAIL_PLACEHOLDER, EMAIL_ROW_LINE, Failed,
-    MACHINES_LINE, MachineRow, NO_MACHINES, SERVER_PLACEHOLDER, SERVER_ROW_LINE, SIGN_IN_LINE,
-    SIGN_OUT_LINE, SIGNED_OUT_LINE, code_sent_line, machine_rows, new_account_line, signed_in_line,
-    sync_lines,
+    ACCOUNTS_LINE, Action, CODE_PLACEHOLDER, CODE_ROW_LINE, DEFAULT_ACCOUNT_LINE,
+    EMAIL_PLACEHOLDER, EMAIL_ROW_LINE, Failed, MachineRow, NO_MACHINES, SERVER_PLACEHOLDER,
+    SERVER_ROW_LINE, SIGN_IN_LINE, SIGNED_OUT_LINE, card_line, code_sent_line, machine_rows,
+    new_account_line, sync_lines,
 };
 use crate::state::account::AccountModel;
 use crate::ui::parts::now_ms;
-
-/// How syncing goes: when it last worked and how much waits to be sent,
-/// quietly, and why it is stuck, as a warning. Nothing for what the daemon
-/// hasn't said.
-fn sync_status(account: &AccountEntry, cx: &gpui::App) -> AnyElement {
-    let lines = sync_lines(account, now_ms());
-    v_flex()
-        .gap_1()
-        .children(lines.synced.map(|line| note(line, cx)))
-        .children(lines.unsent.map(|line| note(line, cx)))
-        .children(
-            lines
-                .problem
-                .map(|problem| alert(IconName::TriangleAlert, cx.theme().warning, problem, cx)),
-        )
-        .into_any_element()
-}
+use crate::ui::placement::open_sign_out;
 
 /// How wide a field is.
 const FIELD_WIDTH: f32 = 300.;
@@ -55,8 +42,8 @@ const ROW_HEIGHT: f32 = 56.;
 /// What the pane says while it has no status to show yet.
 const WAITING: Waiting = Waiting {
     retry: "account-retry",
-    failed: "Couldn't read this Machine's Account",
-    loading: "Reading this Machine's Account…",
+    failed: "Couldn't read this Machine's Accounts",
+    loading: "Reading this Machine's Accounts…",
 };
 
 /// The pane.
@@ -340,59 +327,50 @@ impl AccountPane {
             .into_any_element()
     }
 
-    /// The Account's Machines and the way to sign this one out.
-    fn signed_in(&self, account: &AccountEntry, cx: &Context<'_, Self>) -> AnyElement {
+    /// One Account as a card: its address, its server and how syncing
+    /// goes, "Sign out…", and its Machines under it, each other one with its
+    /// own "Sign out".
+    fn account_card(&self, account: &AccountEntry, cx: &Context<'_, Self>) -> AnyElement {
         let model = self.model.read(cx);
         let busy = model.busy().is_some();
-        let rows = machine_rows(&account.machines, now_ms());
-        let rows: Vec<AnyElement> = if rows.is_empty() {
-            vec![
-                div()
-                    .px_3()
-                    .py_2p5()
-                    .child(note(NO_MACHINES, cx))
-                    .into_any_element(),
-            ]
-        } else {
-            rows.iter()
-                .map(|machine| self.machine_row(account.account, machine, busy, cx))
-                .collect()
-        };
-        let sign_out = Button::new(SharedString::from(format!(
-            "sign-out-this-machine-{}",
-            account.account
-        )))
-        .small()
-        .outline()
-        .label(
-            if matches!(
-                model.busy(),
-                Some(Action::SignOutThisMachine(id) | Action::ForgetAccount(id))
-                    if id == account.account
-            ) {
+        let id = account.account;
+        let signing_out = matches!(
+            model.busy(),
+            Some(Action::SignOutThisMachine(busy_id) | Action::ForgetAccount(busy_id))
+                if busy_id == id
+        );
+        let sign_out = Button::new(SharedString::from(format!("sign-out-this-machine-{id}")))
+            .small()
+            .outline()
+            .label(if signing_out {
                 "Signing out…"
             } else {
-                "Sign this Machine out"
-            },
-        )
-        .disabled(busy)
-        .on_click({
-            let (model, id) = (self.model.clone(), account.account);
-            move |_, window, cx| confirm::sign_out_this_machine(id, model.clone(), window, cx)
-        });
+                "Sign out…"
+            })
+            .disabled(busy)
+            .on_click({
+                let (app, model, entry) = (
+                    self.model.read(cx).app().clone(),
+                    self.model.clone(),
+                    account.clone(),
+                );
+                move |_, window, cx| {
+                    open_sign_out(app.clone(), model.clone(), &entry, window, cx);
+                }
+            });
         // The server couldn't be told: this Machine can still be forgotten
         // here, if the user accepts what that leaves behind.
         let forget = model
             .failure()
             .and_then(Failed::forgettable)
-            .filter(|id| *id == account.account)
+            .filter(|forgettable| *forgettable == id)
             .map(|id| {
                 let model = self.model.clone();
                 h_flex().child(
                     Button::new(SharedString::from(format!("forget-account-{id}")))
                         .small()
                         .outline()
-                        .label("Sign out here only")
+                        .label("Sign out on this Machine only")
                         .disabled(busy)
                         .on_click(move |_, window, cx| {
                             confirm::forget_here(id, model.clone(), window, cx);
@@ -402,48 +380,108 @@ impl AccountPane {
         let failure = self.failure(cx, |action| {
             matches!(
                 action,
-                Action::SignOutThisMachine(id) | Action::ForgetAccount(id) if id == account.account
+                Action::SignOutThisMachine(failed) | Action::ForgetAccount(failed) if failed == id
             )
         });
-        let below = (failure.is_some() || forget.is_some()).then(|| {
-            v_flex()
-                .gap_2()
-                .children(failure)
-                .children(forget)
-                .into_any_element()
-        });
-        let this_machine = group(
-            vec![row(
-                "This Machine",
-                Some(SIGN_OUT_LINE.into()),
-                sign_out.into_any_element(),
-                below,
-                cx,
-            )],
-            cx,
-        );
-        v_flex()
-            .w_full()
-            .gap_8()
-            .text_color(cx.theme().foreground)
-            .child(note_with_code(&signed_in_line(account), cx))
-            .child(sync_status(account, cx))
-            .children(account.problem.as_ref().map(|problem| {
+        let lines = sync_lines(account, now_ms());
+        let problems: Vec<AnyElement> = account
+            .problem
+            .iter()
+            .chain(lines.problem.iter())
+            .map(|problem| {
                 alert(
                     IconName::TriangleAlert,
                     cx.theme().warning,
                     problem.clone(),
                     cx,
                 )
-            }))
-            .child(section(
-                "Machines",
-                Some(MACHINES_LINE),
-                group(rows, cx),
-                cx,
-            ))
-            .child(section("Sign out", None, this_machine, cx))
+            })
+            .collect();
+        let below = (!problems.is_empty() || failure.is_some() || forget.is_some()).then(|| {
+            v_flex()
+                .gap_2()
+                .children(problems)
+                .children(failure)
+                .children(forget)
+                .into_any_element()
+        });
+        let header = row(
+            account.email.clone(),
+            Some(card_line(account, now_ms()).into()),
+            sign_out.into_any_element(),
+            below,
+            cx,
+        );
+        let machines = machine_rows(&account.machines, now_ms());
+        let mut rows = vec![header];
+        if machines.is_empty() {
+            rows.push(
+                div()
+                    .px_3()
+                    .py_2p5()
+                    .child(note(NO_MACHINES, cx))
+                    .into_any_element(),
+            );
+        } else {
+            rows.extend(
+                machines
+                    .iter()
+                    .map(|machine| self.machine_row(id, machine, busy, cx)),
+            );
+        }
+        group(rows, cx)
+            .text_color(cx.theme().foreground)
             .into_any_element()
+    }
+
+    /// The Default Account: where new Chats and Tasks outside a Project
+    /// start. It shows once there is an Account to choose.
+    fn default_account(&self, cx: &Context<'_, Self>) -> AnyElement {
+        let model = self.model.read(cx);
+        let accounts = model.app().read(cx).accounts().clone();
+        let current = accounts.default_choice();
+        let choices = accounts.choices();
+        let picks = choices
+            .iter()
+            .map(|&choice| Pick {
+                label: accounts.name(choice).into(),
+                detail: accounts.detail(choice).into(),
+                checked: choice == current,
+            })
+            .collect();
+        let shown = if model.busy() == Some(Action::SetDefaultAccount) {
+            "Saving…".to_owned()
+        } else {
+            accounts.name(current)
+        };
+        let chooser = self.model.clone();
+        let control = div()
+            .max_w_full()
+            .child(picker(
+                "default-account",
+                shown,
+                model.busy().is_some(),
+                picks,
+                move |index, _, cx| {
+                    if let Some(&choice) = choices.get(index) {
+                        chooser.update(cx, |model, cx| model.set_default_account(choice, cx));
+                    }
+                },
+            ))
+            .into_any_element();
+        let failure = self.failure(cx, |action| action == Action::SetDefaultAccount);
+        group(
+            vec![row(
+                "Default Account",
+                Some(DEFAULT_ACCOUNT_LINE.into()),
+                control,
+                failure,
+                cx,
+            )],
+            cx,
+        )
+        .text_color(cx.theme().foreground)
+        .into_any_element()
     }
 
     /// One Machine: its name, whether it is this one or when it was last
@@ -548,12 +586,18 @@ impl Render for AccountPane {
                 .child(
                     Button::new("add-account")
                         .small()
-                        .primary()
+                        .outline()
+                        .icon(IconName::Plus)
                         .label("Add an Account")
                         .on_click(adding),
                 )
                 .into_any_element()
         };
+        let cards: Vec<AnyElement> = status
+            .accounts
+            .iter()
+            .map(|account| self.account_card(account, cx))
+            .collect();
         v_flex()
             .w_full()
             .gap_8()
@@ -562,13 +606,14 @@ impl Render for AccountPane {
                     .notice
                     .map(|notice| alert(IconName::Info, cx.theme().muted_foreground, notice, cx)),
             )
-            .children(
-                status
-                    .accounts
-                    .iter()
-                    .map(|account| self.signed_in(account, cx)),
-            )
+            .child(section(
+                "Accounts",
+                Some(ACCOUNTS_LINE),
+                v_flex().gap_3().children(cards),
+                cx,
+            ))
             .child(add)
+            .child(self.default_account(cx))
             .into_any_element()
     }
 }

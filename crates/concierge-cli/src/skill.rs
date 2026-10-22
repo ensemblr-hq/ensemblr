@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use clap::Subcommand;
 use concierge_client::{Client, SkillsList};
-use concierge_core::front_matter_value;
+use concierge_core::{AccountChoice, front_matter_value};
 
 use crate::memory::{input_text, out_file};
 use crate::render::visible;
@@ -70,14 +70,18 @@ pub(crate) enum SkillCommand {
 }
 
 /// Carries out a Skill command.
-pub(crate) async fn skill(client: &Client, command: SkillCommand) -> Result<(), CliError> {
+pub(crate) async fn skill(
+    client: &Client,
+    command: SkillCommand,
+    account: Option<AccountChoice>,
+) -> Result<(), CliError> {
     match command {
         SkillCommand::List => out(&skill_table(&client.skills().await?)),
         SkillCommand::Show { name } => out_file(&client.read_skill(name).await?),
         SkillCommand::Save { replace, from } => {
             let text = input_text(from.as_deref(), "the SKILL.md")?;
             let name = front_matter_value(&text, "name");
-            client.save_skill(replace, text).await?;
+            client.save_skill_in(replace, text, account).await?;
             let name = name.as_deref().map_or_else(String::new, visible);
             // The name is for scripts, so it goes alone on stdout.
             out(&format!("{name}\n"));
@@ -162,6 +166,7 @@ mod tests {
             name: name.to_owned(),
             description: description.to_owned(),
             enabled,
+            account: AccountChoice::ThisMachineOnly,
         }
     }
 

@@ -37,6 +37,7 @@ mod error;
 mod files;
 mod hashes;
 mod homes;
+mod keys;
 mod places;
 mod projection;
 mod query;
@@ -46,6 +47,7 @@ mod removal;
 mod replication;
 mod schema;
 mod scope;
+mod seal;
 mod sharing;
 mod store;
 mod streams;
@@ -56,6 +58,7 @@ pub use catalog::{
 pub use error::{DatabaseError, StoreError};
 pub use files::{ProjectFileEntry, ScratchEntry, SessionParts};
 pub use hashes::KnownHash;
+pub use keys::{Outgoing, PendingEvent, SealedKey, TaskKey};
 pub use places::FolderPlace;
 pub use query::{
     Cursor, DeletedTask, HistoryPage, MAX_PAGE, RecordedOutput, RunSummary, SearchHit, SkillEntry,

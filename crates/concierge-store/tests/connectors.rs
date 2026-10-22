@@ -145,7 +145,12 @@ fn a_database_from_before_connectors_takes_them_on_and_rebuilds() {
     rusqlite::Connection::open(&path)
         .unwrap()
         .execute_batch(
-            "ALTER TABLE projects DROP COLUMN connectors;
+            "ALTER TABLE events DROP COLUMN seal;
+             ALTER TABLE tasks DROP COLUMN epoch;
+             DROP TABLE sealed_keys;
+             DROP TABLE task_keys;
+             DROP TABLE pending_events;
+             ALTER TABLE projects DROP COLUMN connectors;
              ALTER TABLE tasks DROP COLUMN connectors;
              ALTER TABLE automations DROP COLUMN connectors;
              DROP TABLE connectors;

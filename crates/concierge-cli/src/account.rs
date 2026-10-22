@@ -12,6 +12,7 @@ use concierge_client::{
 use concierge_core::MachineId;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
+use crate::account_keys;
 use crate::render::{ago, now_millis};
 use crate::{CliError, out};
 
@@ -34,9 +35,42 @@ pub(crate) enum AccountCommand {
         /// The address the Account is known by.
         #[arg(value_name = "EMAIL")]
         email: String,
+        /// The Account's Recovery key, when the Account exists already.
+        /// Without it, a terminal asks for it; elsewhere the Machine signs
+        /// in locked, and `concierge account unlock` takes it later.
+        #[arg(long, value_name = "KEY")]
+        recovery_key: Option<String>,
+    },
+    /// Unlock an Account this Machine signed in to without its Recovery
+    /// key, so it starts syncing.
+    Unlock {
+        /// The Account: its email address or its Sync server's host, or the
+        /// start of either.
+        #[arg(value_name = "ACCOUNT")]
+        account: String,
+        /// The Recovery key. A terminal asks for it when it isn't given.
+        #[arg(long, value_name = "KEY")]
+        recovery_key: Option<String>,
+    },
+    /// Make a new Recovery key for an Account and show it once. It replaces
+    /// the old one: from then on, only the new one lets a new Machine read
+    /// the Account.
+    RecoveryKey {
+        /// The Account: its email address or its Sync server's host, or the
+        /// start of either.
+        #[arg(value_name = "ACCOUNT")]
+        account: String,
     },
     /// Forget the sign-in code that is on its way.
     Cancel,
+    /// Show the Default Account, where new Chats and Tasks outside a
+    /// Project start, or make ACCOUNT it.
+    Default {
+        /// One of this Machine's Accounts, by its email address or Sync
+        /// server, or `this-machine`.
+        #[arg(value_name = "ACCOUNT")]
+        account: Option<String>,
+    },
     /// Sign this Machine out of an Account, which removes the Account's
     /// things from this Machine.
     SignOut {
@@ -71,9 +105,33 @@ pub(crate) async fn account(
 ) -> Result<(), CliError> {
     let status = match command {
         None => client.accounts().await?,
-        Some(AccountCommand::SignIn { server, email }) => sign_in(client, server, email).await?,
-        Some(AccountCommand::Cancel) => client.cancel_account_sign_in().await?,
-        Some(AccountCommand::SignOut { force, account }) => {
+        Some(AccountCommand::Default { account }) => {
+            return crate::placement::default_account(client, account).await;
+        }
+        Some(command @ (AccountCommand::Unlock { .. } | AccountCommand::RecoveryKey { .. })) => {
+            return keys(client, command).await;
+        }
+        Some(command) => change(client, command).await?,
+    };
+    out(&describe(&status, now_millis()));
+    Ok(())
+}
+
+/// Signs in or out, or forgets the code on its way, and answers with where
+/// the Accounts stand after.
+async fn change(client: &Client, command: AccountCommand) -> Result<AccountsStatus, CliError> {
+    Ok(match command {
+        AccountCommand::SignIn {
+            server,
+            email,
+            recovery_key,
+        } => {
+            let status = sign_in(client, server, email, recovery_key).await?;
+            account_keys::show_new(client, &status.accounts).await?;
+            status
+        }
+        AccountCommand::Cancel => client.cancel_account_sign_in().await?,
+        AccountCommand::SignOut { force, account } => {
             let current = client.accounts().await?;
             let account = find_account(&current, &account)?.account;
             if force {
@@ -82,15 +140,31 @@ pub(crate) async fn account(
                 client.sign_out_account(account).await?
             }
         }
-        Some(AccountCommand::SignOutMachine { account, machine }) => {
+        AccountCommand::SignOutMachine { account, machine } => {
             let current = client.accounts().await?;
             let entry = find_account(&current, &account)?;
             let machine = find_machine(&entry.machines, &machine)?;
             client.sign_out_machine(entry.account, machine).await?
         }
-    };
-    out(&describe(&status, now_millis()));
-    Ok(())
+        // `account` handles the others itself.
+        _ => client.accounts().await?,
+    })
+}
+
+/// Unlocks an Account, or makes it a new Recovery key (ADR 0098).
+async fn keys(client: &Client, command: AccountCommand) -> Result<(), CliError> {
+    let current = client.accounts().await?;
+    match command {
+        AccountCommand::Unlock {
+            account,
+            recovery_key,
+        } => account_keys::unlock(client, find_account(&current, &account)?, recovery_key).await,
+        AccountCommand::RecoveryKey { account } => {
+            account_keys::new_recovery_key(client, find_account(&current, &account)?).await
+        }
+        // `account` sends only these here.
+        _ => Ok(()),
+    }
 }
 
 /// The Account `wanted` names: an email address or a Sync server's host,
@@ -160,10 +234,13 @@ async fn sign_in(
     client: &Client,
     server: String,
     email: String,
+    recovery_key: Option<String>,
 ) -> Result<AccountsStatus, CliError> {
     let status = client.send_account_code(server, email).await?;
+    let mut recovery_key = recovery_key;
     if let Some(pending) = &status.signing_in {
         eprintln!("{}", code_sent(pending));
+        recovery_key = account_keys::for_sign_in(pending, recovery_key).await?;
     }
     let terminal = std::io::stdin().is_terminal();
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
@@ -179,7 +256,11 @@ async fn sign_in(
                 "no code given: type the six digits from the email".to_owned(),
             ));
         };
-        match client.sign_in_account(code).await {
+        let signed = match &recovery_key {
+            Some(key) => client.sign_in_account_with_key(code, key.clone()).await,
+            None => client.sign_in_account(code).await,
+        };
+        match signed {
             Ok(status) => return Ok(status),
             Err(error) if terminal && tries < TRIES && is_bad_code(&error) => {
                 // A code that is still waiting can be typed again.

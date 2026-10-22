@@ -282,6 +282,7 @@ async fn the_account_a_daemon_from_before_kept_moves_in_with_its_machine_id() {
             code: SignInCode::parse(&server.code(ADA)).unwrap(),
             machine,
             machine_name: "old".to_owned(),
+            new_account_keys: None,
         })
         .await
         .unwrap();
@@ -302,11 +303,17 @@ async fn the_account_a_daemon_from_before_kept_moves_in_with_its_machine_id() {
     let account = on(&client, &server).await;
     assert_eq!(this(&account), machine);
     assert!(!harness.data().join("account.json").exists());
-    // And it syncs as that Machine.
-    let project = client
-        .create_project("Moved in", Vec::new())
-        .await
-        .unwrap()
-        .id;
-    project_named(&other, project, "Moved in").await;
+    // `account.json` held no Account key, so the Machine is locked: it
+    // syncs nothing until it signs in again with the Recovery key
+    // (ADR 0098).
+    let keys = client.account_keys().await.unwrap();
+    assert!(keys[0].locked, "{keys:?}");
+    assert!(
+        account
+            .problem
+            .as_deref()
+            .is_some_and(|problem| problem.contains("Recovery key")),
+        "{account:?}"
+    );
+    drop(other);
 }

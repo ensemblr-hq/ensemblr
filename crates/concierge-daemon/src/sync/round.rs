@@ -8,13 +8,16 @@ use concierge_core::{AccountId, MachineId};
 use concierge_event::{Event, FilesEvent, Replicated};
 use concierge_store::{Ingested, SharedEvent, StoreError};
 use concierge_sync::client::{ServerAddress, SyncClient, SyncError};
+use concierge_sync::wire::WireEvent;
 use concierge_sync::wire::{
-    ErrorKind, EventBatch, Held, MachineToken, PullRequest, SharedEvent as WireShared, WireEvent,
+    ErrorKind, EventBatch, Held, MachineToken, PullRequest, SharedEvent as WireShared,
 };
 
+use super::envelope::Keyring;
 use super::hub::Lane;
+use super::inbound::{self, Keys};
 use super::{ServerSession, account_key, apply, files, removal};
-use crate::account::{Account, explain};
+use crate::account::{Account, LOCKED, explain};
 use crate::registry::Registry;
 use crate::store::StoreFailure;
 
@@ -69,6 +72,8 @@ struct Round<'a> {
     server: ServerAddress,
     account: AccountId,
     stream: MachineId,
+    /// The Account's keys (ADR 0098).
+    keys: Keys,
 }
 
 /// Runs a round for `account`: pull until nothing is left, then push the
@@ -82,8 +87,16 @@ pub(super) async fn run(registry: &Arc<Registry>, account: &Account, lane: &Lane
             trouble: None,
         };
     }
+    // A locked Account syncs nothing until its Recovery key opens its key.
+    let Some(keys) = account.keys() else {
+        return Outcome {
+            held: None,
+            trouble: Some(Trouble::Problem(LOCKED.to_owned())),
+        };
+    };
     let session = ServerSession::from(account);
     let round = Round {
+        keys,
         registry,
         lane,
         server: session.client.address().clone(),
@@ -219,23 +232,8 @@ async fn pull(round: &Round<'_>) -> Result<u64, Failed> {
             // Without one, the next pull would bring the same events again.
             return Err(Failed::Problem(NO_SHARED_CURSOR.to_owned()));
         }
-        if !pulled.events.is_empty() {
-            let events = pulled
-                .events
-                .into_iter()
-                .map(Replicated::try_from)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(bad_event)?;
-            take_in(registry, account, Batch::Own(events)).await?;
-        }
-        if !pulled.shared.is_empty() {
-            let events = pulled
-                .shared
-                .into_iter()
-                .map(shared_event)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(bad_event)?;
-            take_in(registry, account, Batch::Shared(events)).await?;
+        if !pulled.events.is_empty() || !pulled.shared.is_empty() {
+            open_and_take_in(round, pulled.events, pulled.shared).await?;
         }
         if let Some(through) = pulled.shared_through {
             round
@@ -258,8 +256,49 @@ async fn pull(round: &Round<'_>) -> Result<u64, Failed> {
     }
 }
 
+/// Opens a page of events (ADR 0098) and takes in what opened: the Task
+/// keys sealed to this Account first, so this Machine writes in those Tasks
+/// with them, then the Account's own events and other Accounts'. What
+/// doesn't open waits in the store for its key.
+async fn open_and_take_in(
+    round: &Round<'_>,
+    own: Vec<WireEvent>,
+    shared: Vec<WireShared>,
+) -> Result<(), Failed> {
+    let (registry, account) = (round.registry, round.account);
+    let store = &registry.shared.store;
+    let keys = Arc::clone(&round.keys);
+    let opened = store
+        .read(move |reader| inbound::open_page(reader, account, &keys, own, shared))
+        .await
+        .map_err(local_failure)?
+        .map_err(bad_event)?;
+    if !opened.keys.is_empty() {
+        let kept = opened.keys;
+        store
+            .with(move |store| store.keep_task_keys(account, &kept))
+            .await
+            .map_err(local_failure)?;
+    }
+    if !opened.own.is_empty() {
+        take_in(registry, account, Batch::Own(opened.own)).await?;
+    }
+    if !opened.shared.is_empty() {
+        take_in(registry, account, Batch::Shared(opened.shared)).await?;
+    }
+    if !opened.waiting.is_empty() || !opened.taken.is_empty() {
+        let (waiting, taken) = (opened.waiting, opened.taken);
+        store
+            .with(move |store| store.update_pending(account, &waiting, &taken))
+            .await
+            .map_err(local_failure)?;
+    }
+    Ok(())
+}
+
 /// What this Machine holds of the Account's Machines, its own stream
-/// among them, and of no others (ADR 0097).
+/// among them, and of no others (ADR 0097). Events waiting for their keys
+/// count as held, so the server sends what follows them (ADR 0098).
 async fn holds(round: &Round<'_>) -> Result<Vec<Held>, Failed> {
     let (account, stream) = (round.account, round.stream);
     round
@@ -268,6 +307,12 @@ async fn holds(round: &Round<'_>) -> Result<Vec<Held>, Failed> {
         .store
         .read(move |reader| {
             let mut holds = reader.holds_for(account)?;
+            for (machine, waiting) in reader.pending_heads(account)? {
+                match holds.iter_mut().find(|(held, _)| *held == machine) {
+                    Some((_, sequence)) => *sequence = (*sequence).max(waiting),
+                    None => holds.push((machine, waiting)),
+                }
+            }
             let own = reader.last_sequence(stream)?;
             if own > 0 {
                 holds.push((stream, own));
@@ -295,15 +340,6 @@ const fn no_shared_cursor(shared: usize, through: Option<u64>) -> bool {
 /// What the server sent as bad.
 fn bad_event(error: impl std::fmt::Display) -> Failed {
     Failed::Problem(format!("The Sync server sent a bad event: {error}."))
-}
-
-/// A shared event as the store takes it in.
-fn shared_event(shared: WireShared) -> Result<SharedEvent, concierge_sync::wire::NegativeHlc> {
-    Ok(SharedEvent::new(
-        Replicated::try_from(shared.event)?,
-        shared.account,
-        shared.email,
-    ))
 }
 
 /// Events a pull brought.
@@ -372,21 +408,27 @@ async fn take_in(
 /// how far the server holds it then.
 async fn push(round: &Round<'_>, mut held: u64) -> Result<u64, Failed> {
     let shared = &round.registry.shared;
-    let stream = round.stream;
+    let (stream, account) = (round.stream, round.account);
     let (client, token, server) = (&round.client, &round.token, &round.server);
     loop {
         let after = held;
+        let keys = Arc::clone(&round.keys);
         let events = shared
             .store
-            .read(move |reader| reader.stream_events_after(stream, after, PUSH_EVENTS, PUSH_BYTES))
+            .read(move |reader| {
+                let keyring = Keyring::new(reader, account, &keys);
+                reader
+                    .outgoing_after(stream, after, PUSH_EVENTS, PUSH_BYTES)?
+                    .iter()
+                    .map(|event| keyring.seal(event))
+                    .collect::<Result<Vec<_>, _>>()
+            })
             .await
             .map_err(local_failure)?;
         if events.is_empty() {
             return Ok(held);
         }
-        let batch = EventBatch {
-            events: events.iter().map(WireEvent::from).collect(),
-        };
+        let batch = EventBatch { events };
         let stored = client
             .push_events(token, &batch)
             .await

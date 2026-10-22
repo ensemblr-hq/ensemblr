@@ -142,6 +142,7 @@ impl Store {
             ),
             params![id],
         )?;
+        crate::keys::forget(&transaction, account)?;
         transaction.execute_batch(
             "DELETE FROM events WHERE machine IN (SELECT machine FROM forgetting);
              DELETE FROM machine_accounts WHERE machine IN (SELECT machine FROM forgetting);
@@ -183,6 +184,7 @@ impl Store {
         let transaction = self.connection.transaction()?;
         removal::remove_written_by(&transaction, task, &machines_of(3), key(account.uuid()))?;
         record_removals(&transaction, account, [Scope::Task(task.uuid())])?;
+        crate::keys::drop_pending_of(&transaction, account, task.uuid())?;
         let still = homes::of(&transaction, Scope::Task(task.uuid()))?.is_some();
         transaction.commit()?;
         Ok(still)

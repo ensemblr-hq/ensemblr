@@ -12,13 +12,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use concierge_core::{AccountId, EmailAddress, MachineId};
-use concierge_protocol::{AccountEntry, AccountMachine, SyncStatus};
+use concierge_crypto::{AccountKey, RecoveryKey};
+use concierge_protocol::{AccountEntry, AccountKeyStatus, AccountMachine, SyncStatus};
 use concierge_sync::client::SyncClient;
 use concierge_sync::wire::{MachineInfo, MachineToken};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use super::saved::Saved;
+use super::keys::{self, AccountKeys};
+use super::saved::{Saved, SecretText};
 use super::{Inner, Me, Signal, explain, lock, push};
 
 /// An Account this Machine is signed in to.
@@ -51,6 +53,14 @@ pub(crate) struct Account {
     /// sign-out says why itself, so the server pushing that it signed the
     /// Machine out changes nothing.
     leaving: AtomicBool,
+    /// The Account key and what comes of it, or `None` while the Account is
+    /// locked here (ADR 0098).
+    keys: Mutex<Option<Arc<AccountKeys>>>,
+    /// The Account key wrapped with the Recovery key, as the server keeps
+    /// it.
+    wrapped_key: Mutex<Option<String>>,
+    /// A Recovery key the user has to see once, in memory only.
+    recovery: Mutex<Option<RecoveryKey>>,
 }
 
 /// What the server last said about the Account, and how syncing goes.
@@ -78,6 +88,15 @@ impl Account {
     /// read.
     pub(super) fn new(registry: &Arc<Inner>, saved: Saved) -> Option<Arc<Self>> {
         let (signals, signals_rx) = mpsc::unbounded_channel();
+        let keys = saved.key.as_ref().and_then(|key| {
+            AccountKey::from_base64(&key.0)
+                .inspect_err(|error| {
+                    tracing::warn!(%error, server = %saved.server, "an Account's key doesn't read, so it is locked");
+                })
+                .ok()
+                .map(|key| Arc::new(AccountKeys::new(key)))
+        });
+        let wrapped_key = saved.wrapped_key.clone();
         Some(Arc::new(Self {
             id: saved.account_id()?,
             stream: saved.stream_id()?,
@@ -92,7 +111,76 @@ impl Account {
             signals_rx: Mutex::new(Some(signals_rx)),
             gone: AtomicBool::new(false),
             leaving: AtomicBool::new(false),
+            keys: Mutex::new(keys),
+            wrapped_key: Mutex::new(wrapped_key),
+            recovery: Mutex::default(),
         }))
+    }
+
+    /// The Account key and what comes of it, or `None` while the Account is
+    /// locked here.
+    pub(crate) fn keys(&self) -> Option<Arc<AccountKeys>> {
+        lock(&self.keys).clone()
+    }
+
+    /// The Account key wrapped with the Recovery key, as the server keeps
+    /// it.
+    pub(super) fn wrapped_key(&self) -> Option<String> {
+        lock(&self.wrapped_key).clone()
+    }
+
+    /// Takes the Account key the Recovery key opened.
+    pub(super) fn unlock(&self, key: AccountKey) {
+        *lock(&self.keys) = Some(Arc::new(AccountKeys::new(key)));
+    }
+
+    /// Keeps `recovery` to be shown once.
+    pub(super) fn show_recovery_key(&self, recovery: RecoveryKey) {
+        *lock(&self.recovery) = Some(recovery);
+    }
+
+    /// Takes `wrapped`, the Account key wrapped with the new Recovery key
+    /// `recovery`, which is kept to be shown once.
+    pub(super) fn replace_recovery_key(&self, wrapped: String, recovery: RecoveryKey) {
+        *lock(&self.wrapped_key) = Some(wrapped);
+        self.show_recovery_key(recovery);
+    }
+
+    /// Forgets the Recovery key waiting to be shown.
+    pub(super) fn forget_recovery_key(&self) {
+        lock(&self.recovery).take();
+    }
+
+    /// What `accounts.json` keeps of the Account now.
+    pub(super) fn saved_now(&self) -> Saved {
+        Saved {
+            key: self
+                .keys()
+                .map(|keys| SecretText(keys::to_text(keys.key()))),
+            wrapped_key: self.wrapped_key(),
+            ..self.saved.clone()
+        }
+    }
+
+    /// What the clients see of the Account's keys.
+    pub(super) fn key_status(&self) -> AccountKeyStatus {
+        let keys = self.keys();
+        let fingerprint = keys.as_ref().map_or_else(
+            || {
+                self.saved
+                    .public_key
+                    .as_deref()
+                    .map(keys::fingerprint_of)
+                    .unwrap_or_default()
+            },
+            |keys| keys.public().fingerprint(),
+        );
+        AccountKeyStatus {
+            account: self.id,
+            fingerprint,
+            locked: keys.is_none(),
+            recovery_key: lock(&self.recovery).as_ref().map(ToString::to_string),
+        }
     }
 
     /// The Account's server.
@@ -132,10 +220,6 @@ impl Account {
     /// giving that up.
     pub(super) fn set_leaving(&self, leaving: bool) {
         self.leaving.store(leaving, Ordering::SeqCst);
-    }
-
-    pub(super) const fn saved(&self) -> &Saved {
-        &self.saved
     }
 
     /// What the sync engine reads the Account's [`Signal`]s from. Taken
@@ -209,7 +293,10 @@ impl Account {
                     last_seen: machine.last_seen,
                 })
                 .collect(),
-            problem: known.problem.clone(),
+            problem: known
+                .problem
+                .clone()
+                .or_else(|| self.keys().is_none().then(|| keys::LOCKED.to_owned())),
             sync: known.sync.clone(),
         }
     }

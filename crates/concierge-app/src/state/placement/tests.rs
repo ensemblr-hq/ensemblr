@@ -1,0 +1,238 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
+use concierge_client::{AccountEntry, AccountMachine, AccountThing};
+use concierge_core::{AccountChoice, AccountId};
+use gpui::{AppContext as _, Entity, TestAppContext};
+use serde_json::{Value, json};
+use tokio::runtime::Runtime;
+
+use super::{Finished, MoveModel, SignOutModel};
+use crate::model::placement::MovedKind;
+use crate::runtime::{self, Io};
+use crate::state::account::AccountModel;
+use crate::state::app::{AppState, ListFeed};
+use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
+
+const HOME: &str = "0190f0e2-6c1e-7b1a-9f00-0000000007a1";
+const WORK: &str = "0190f0e2-6c1e-7b1a-9f00-0000000007a2";
+
+fn home() -> AccountId {
+    HOME.parse().unwrap()
+}
+
+fn entry(account: &str, email: &str, machines: Vec<AccountMachine>) -> AccountEntry {
+    AccountEntry {
+        account: account.parse().unwrap(),
+        server: format!("https://{}", email.split('@').nth(1).unwrap_or("x")),
+        email: email.to_owned(),
+        machines,
+        problem: None,
+        sync: None,
+    }
+}
+
+fn this_machine() -> AccountMachine {
+    AccountMachine {
+        id: "0190f0e2-6c1e-7b1a-9f00-000000000001".parse().unwrap(),
+        name: "laptop".to_owned(),
+        this: true,
+        signed_in: 0,
+        last_seen: 0,
+    }
+}
+
+/// A daemon with two Skills, one in each Account, that moves anything but
+/// what `refuse` names and signs out.
+fn daemon(refuse: Option<&'static str>) -> FakeDaemon {
+    FakeDaemon::start(move |request: &Value| match request["type"].as_str() {
+        Some("list_skills") => json!({"ok": {"type": "skills", "skills": {
+            "concierge": [
+                {"name": "taxes", "description": "Taxes", "enabled": true, "account": HOME},
+                {"name": "slides", "description": "Slides", "enabled": true, "account": WORK},
+            ],
+            "directory": "/data/skills",
+            "harnesses": [],
+        }}}),
+        Some("move_to_account")
+            if Some(request["thing"]["id"].as_str().unwrap_or("")) == refuse =>
+        {
+            refused("invalid_request", "Computer use is running in this Task.")
+        }
+        Some("move_to_account") => done(),
+        Some("sign_out_account") => {
+            json!({"ok": {"type": "accounts", "status": {"accounts": [], "signing_in": null}}})
+        }
+        _ => refused("unsupported", "not in this test"),
+    })
+}
+
+/// The app connected to `fake`, signed in to both Accounts.
+fn connected(
+    fake: &FakeDaemon,
+    cx: &mut TestAppContext,
+) -> (Entity<AppState>, Entity<AccountModel>, Runtime) {
+    let runtime = runtime::start().unwrap();
+    let client = fake.client(&runtime, cx);
+    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Connected {
+                client,
+                tasks: Vec::new(),
+            },
+            cx,
+        );
+        app.take_in_accounts(
+            &[
+                entry(HOME, "ada@home.example", Vec::new()),
+                entry(WORK, "ada@work.example", Vec::new()),
+            ],
+            cx,
+        );
+    });
+    let accounts = cx.new(|cx| AccountModel::new(app.clone(), cx));
+    (app, accounts, runtime)
+}
+
+fn finished<T: gpui::EventEmitter<Finished>>(
+    model: &Entity<T>,
+    cx: &mut TestAppContext,
+) -> Rc<Cell<bool>> {
+    let seen = Rc::new(Cell::new(false));
+    let sink = Rc::clone(&seen);
+    cx.update(|cx| {
+        cx.subscribe(model, move |_, _: &Finished, _| sink.set(true))
+            .detach();
+    });
+    seen
+}
+
+#[gpui::test]
+fn on_its_last_machine_the_accounts_things_move_first_then_it_signs_out(cx: &mut TestAppContext) {
+    let fake = daemon(None);
+    let (app, accounts, _runtime) = connected(&fake, cx);
+    let last = entry(HOME, "ada@home.example", vec![this_machine()]);
+    let model = cx.new(|cx| SignOutModel::new(app, accounts, &last, cx));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.leaving().is_some())
+    });
+    let done = finished(&model, cx);
+
+    model.read_with(cx, |model, cx| {
+        assert!(model.is_last());
+        assert!(model.move_first(), "nothing would keep them otherwise");
+        assert_eq!(
+            model.target(),
+            AccountChoice::Account(WORK.parse().unwrap())
+        );
+        assert_eq!(model.targets(cx).len(), 2);
+        assert_eq!(model.leaving().unwrap().skills, 1);
+    });
+    model.update(cx, SignOutModel::confirm);
+    wait_until(cx, |_| {
+        done.get() && fake.requests("sign_out_account").len() == 1
+    });
+
+    let moved = fake.requests("move_to_account");
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0]["thing"], json!({"kind": "skill", "id": "taxes"}));
+    assert_eq!(moved[0]["account"], json!(WORK));
+    assert_eq!(fake.requests("sign_out_account").len(), 1);
+}
+
+#[gpui::test]
+fn a_refused_move_stops_there_and_signs_nothing_out(cx: &mut TestAppContext) {
+    let fake = daemon(Some("taxes"));
+    let (app, accounts, _runtime) = connected(&fake, cx);
+    let last = entry(HOME, "ada@home.example", vec![this_machine()]);
+    let model = cx.new(|cx| SignOutModel::new(app, accounts, &last, cx));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.leaving().is_some())
+    });
+
+    model.update(cx, SignOutModel::confirm);
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.refusal().is_some())
+    });
+
+    model.read_with(cx, |model, _| {
+        assert_eq!(
+            model.refusal(),
+            Some("Computer use is running in this Task.")
+        );
+        assert!(!model.is_running());
+    });
+    assert_eq!(fake.requests("sign_out_account").len(), 0);
+}
+
+#[gpui::test]
+fn signing_out_without_moving_sends_no_move(cx: &mut TestAppContext) {
+    let fake = daemon(None);
+    let (app, accounts, _runtime) = connected(&fake, cx);
+    let other_machines = entry(HOME, "ada@home.example", Vec::new());
+    let model = cx.new(|cx| SignOutModel::new(app, accounts, &other_machines, cx));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.leaving().is_some())
+    });
+    let done = finished(&model, cx);
+
+    model.read_with(cx, |model, _| {
+        assert!(!model.is_last());
+        assert!(!model.move_first(), "the server keeps them");
+        assert_eq!(model.account(), home());
+    });
+    model.update(cx, SignOutModel::confirm);
+    wait_until(cx, |_| {
+        done.get() && fake.requests("sign_out_account").len() == 1
+    });
+
+    assert_eq!(fake.requests("move_to_account").len(), 0);
+    assert_eq!(fake.requests("sign_out_account").len(), 1);
+}
+
+#[gpui::test]
+fn a_move_shows_the_daemons_refusal_and_finishes_once_it_moved(cx: &mut TestAppContext) {
+    let fake = daemon(Some("taxes"));
+    let (app, _accounts, _runtime) = connected(&fake, cx);
+    let skill = |name: &str| AccountThing::Skill {
+        id: name.to_owned(),
+    };
+    let refused = cx.new(|cx| {
+        MoveModel::new(
+            app.clone(),
+            skill("taxes"),
+            MovedKind::Skill,
+            AccountChoice::Account(home()),
+            cx,
+        )
+    });
+    refused.update(cx, |model, cx| {
+        model.set_target(AccountChoice::ThisMachineOnly, cx);
+        model.confirm(cx);
+    });
+    wait_until(cx, |cx| {
+        refused.read_with(cx, |model, _| model.refusal().is_some())
+    });
+    assert_eq!(
+        fake.requests("move_to_account")[0]["account"],
+        json!("this-machine")
+    );
+
+    let moving = cx.new(|cx| {
+        MoveModel::new(
+            app,
+            skill("slides"),
+            MovedKind::Skill,
+            AccountChoice::Account(WORK.parse().unwrap()),
+            cx,
+        )
+    });
+    let done = finished(&moving, cx);
+    moving.read_with(cx, |model, cx| {
+        assert_eq!(model.target(), AccountChoice::Account(home()));
+        assert_eq!(model.targets(cx).len(), 2);
+    });
+    moving.update(cx, MoveModel::confirm);
+    wait_until(cx, |_| done.get());
+}

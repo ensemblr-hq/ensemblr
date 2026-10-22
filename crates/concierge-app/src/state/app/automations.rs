@@ -9,7 +9,7 @@ use std::time::Duration;
 use concierge_client::{
     AutomationInfo, AutomationSpec, Client, ClientError, ConnectorChangeSpec, RunInfo, RunNow,
 };
-use concierge_core::{AutomationId, ProjectId, TaskId};
+use concierge_core::{AccountChoice, AutomationId, ProjectId, TaskId};
 use gpui::{Context, Task};
 
 use super::projects::Dropped;
@@ -152,27 +152,30 @@ impl AppState {
     /// Connectors from the start when there are some, or replaces
     /// `target`'s settings. Resolves to the saved Automation, or to what the
     /// daemon said.
+    ///
+    /// A new Automation outside a Project goes in `account`, or in the
+    /// Default Account with `None`; one in a Project lives where the Project
+    /// does (ADR 0097).
     pub(crate) fn save_automation(
         &mut self,
         target: Option<AutomationId>,
         spec: AutomationSpec,
         connectors: Option<Vec<ConnectorChangeSpec>>,
+        account: Option<AccountChoice>,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<AutomationInfo, String>> {
         if let Some(refused) = self.refused_new_work() {
             return refused;
         }
+        let account = account.filter(|_| spec.project.is_none() && self.accounts.offers_choice());
         self.automation_call(
             "Couldn't save the Automation",
             move |client| async move {
                 match (target, connectors) {
                     (Some(id), _) => client.update_automation(id, spec).await,
-                    (None, Some(connectors)) => {
-                        client
-                            .create_automation_with_connectors(spec, connectors)
-                            .await
+                    (None, connectors) => {
+                        client.create_automation_in(spec, connectors, account).await
                     }
-                    (None, None) => client.create_automation(spec).await,
                 }
             },
             |this, saved, cx| this.automation_changed(saved.clone(), cx),

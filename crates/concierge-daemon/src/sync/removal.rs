@@ -6,6 +6,7 @@
 use concierge_core::{AccountChoice, AccountId, TaskId};
 use concierge_protocol::{Failure, FailureKind};
 use concierge_store::Thing;
+use uuid::Uuid;
 
 use crate::account::explain;
 use crate::registry::{Registry, internal};
@@ -61,20 +62,20 @@ pub(super) async fn forget_cursor(registry: &Registry, account: AccountId) {
     }
 }
 
-/// Applies the Tasks a pull's answer lists as removed from `account`'s
+/// Applies the scopes a pull's answer lists as removed from `account`'s
 /// server, then moves the cursor to `through`. Returns whether every one
-/// was applied: a Task that couldn't be is logged, the cursor stays, and
+/// was applied: a scope that couldn't be is logged, the cursor stays, and
 /// the next round lists them all again.
 pub(super) async fn take_in(
     registry: &Registry,
     account: AccountId,
-    removed: &[TaskId],
+    removed: &[Uuid],
     through: Option<u64>,
 ) -> Result<bool, StoreFailure> {
     let mut applied = true;
-    for &task in removed {
-        if let Err(failure) = drop_task(registry, account, task).await {
-            tracing::warn!(%task, error = %failure.message, "couldn't drop a Task the Sync server removed");
+    for &scope in removed {
+        if let Err(failure) = drop_scope(registry, account, scope).await {
+            tracing::warn!(%scope, error = %failure.message, "couldn't drop what the Sync server removed");
             applied = false;
         }
     }
@@ -93,6 +94,36 @@ pub(super) async fn take_in(
             .await?;
     }
     Ok(applied)
+}
+
+/// Drops what this Machine holds of `scope`, which `account`'s Sync server
+/// removed for good: a Task as [`drop_task`] does, any other thing (a
+/// Project, an Automation or a Skill) by turning the events about it that
+/// the Account's Machines wrote into tombstones. A scope the log holds no
+/// Task of is such a thing.
+async fn drop_scope(registry: &Registry, account: AccountId, scope: Uuid) -> Result<(), Failure> {
+    let task = TaskId::from_uuid(scope);
+    let is_task = registry
+        .shared
+        .store
+        .read(move |reader| Ok(reader.home(&Thing::Task(task))?.is_some()))
+        .await
+        .map_err(|error| internal(&error))?;
+    if is_task {
+        return drop_task(registry, account, task).await;
+    }
+    let session = super::session(&registry.shared, account);
+    let skill_scope = move |name: &str| {
+        session
+            .as_ref()
+            .map_or_else(Uuid::nil, |session| session.skill_scope(name))
+    };
+    registry
+        .shared
+        .store
+        .with(move |store| store.remove_scope_from(scope, account, &skill_scope))
+        .await
+        .map_err(|error| internal(&error))
 }
 
 /// Drops this Machine's copy of `task`, which `account`'s Sync server

@@ -7,8 +7,8 @@
 
 use std::future::Future;
 
-use concierge_client::{AccountsStatus, Client, ClientError};
-use concierge_core::{AccountId, MachineId};
+use concierge_client::{AccountsStatus, Client, ClientError, NewTaskDefaults};
+use concierge_core::{AccountChoice, AccountId, MachineId};
 use gpui::{Context, Entity, Subscription, Task};
 
 use crate::model::account::{
@@ -109,7 +109,7 @@ impl AccountModel {
                 }
                 match read {
                     Ok(status) => {
-                        this.take(status);
+                        this.take(status, cx);
                         this.load_failed = None;
                         if !keep_failure {
                             this.failure = None;
@@ -129,12 +129,20 @@ impl AccountModel {
     /// Takes in what the daemon said. A code that was typed is gone with
     /// the step that asked for it, so its field empties then; while the
     /// code still waits, what was typed stays to correct.
-    fn take(&mut self, status: AccountsStatus) {
+    fn take(&mut self, status: AccountsStatus, cx: &mut Context<'_, Self>) {
         if status.signing_in.is_none() {
             self.code.clear();
         }
+        let accounts = status.accounts.clone();
+        self.app
+            .update(cx, |app, cx| app.take_in_accounts(&accounts, cx));
         self.status = Some(status);
         self.epoch += 1;
+    }
+
+    /// The app, for the dialogs the pane opens.
+    pub(crate) const fn app(&self) -> &Entity<AppState> {
+        &self.app
     }
 
     /// The status the pane shows, once the daemon said.
@@ -312,6 +320,60 @@ impl AccountModel {
         );
     }
 
+    /// Makes `account` the Default Account: new Chats and Tasks outside a
+    /// Project start there (ADR 0097). The other defaults stay as the daemon
+    /// has them; what it stores is what the rest of the app shows.
+    pub(crate) fn set_default_account(
+        &mut self,
+        account: AccountChoice,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.busy.is_some() {
+            return;
+        }
+        let app = self.app.read(cx);
+        let Some(client) = app.client().cloned() else {
+            return self.refuse(Action::SetDefaultAccount, NOT_CONNECTED.to_owned(), cx);
+        };
+        let saved = app.io().run(async move {
+            let current = client.new_task_defaults().await?.defaults;
+            client
+                .set_new_task_defaults(NewTaskDefaults {
+                    account: Some(account),
+                    ..current
+                })
+                .await
+        });
+        self.busy = Some(Action::SetDefaultAccount);
+        self.failure = None;
+        self.requests.retain(|task| !task.is_ready());
+        self.requests.push(cx.spawn(async move |this, cx| {
+            let saved = saved.await;
+            let _gone = this.update(cx, |this, cx| {
+                this.busy = None;
+                match saved {
+                    Some(Ok(saved)) => {
+                        let account = saved.defaults.account;
+                        this.app
+                            .update(cx, |app, cx| app.take_in_default_account(account, cx));
+                    }
+                    Some(Err(error)) => {
+                        tracing::warn!(%error, "couldn't change the Default Account");
+                        this.failure = Some(Failed {
+                            action: Action::SetDefaultAccount,
+                            message: failure_message(&error),
+                            kind: failure_kind(&error),
+                        });
+                    }
+                    // The runtime stopped with the app.
+                    None => {}
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
     /// Says `message` went wrong with `action` without asking the daemon.
     fn refuse(&mut self, action: Action, message: String, cx: &mut Context<'_, Self>) {
         // Nothing the daemon said, so a read on its way still counts.
@@ -362,7 +424,7 @@ impl AccountModel {
                 self.failure = None;
                 // A new code is on its way, or the old one is spent.
                 self.code.clear();
-                self.take(status);
+                self.take(status, cx);
             }
             Err(error) => {
                 tracing::warn!(%error, ?action, "the Account request failed");
@@ -385,7 +447,7 @@ impl AccountModel {
     /// Takes in a status read elsewhere, as the snapshots do.
     #[cfg(test)]
     pub(crate) fn loaded(&mut self, status: AccountsStatus, cx: &mut Context<'_, Self>) {
-        self.take(status);
+        self.take(status, cx);
         cx.notify();
     }
 

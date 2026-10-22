@@ -9,16 +9,16 @@ use std::time::Duration;
 use concierge_claude::CliBackend;
 use concierge_codex::CodexBackend;
 use concierge_core::{
-    AccessLevel, AccountChoice, ApprovalMode, Folder, FolderMode, Grant, Harness, MachineId,
-    ProjectId, RunId, SessionId, Task, TaskId,
+    AccessLevel, AccountChoice, Folder, FolderMode, Harness, MachineId, Project, ProjectId, RunId,
+    SessionId, Task, TaskId,
 };
 use concierge_event::{Event, Recorded, TaskEvent};
 use concierge_harness::Session as _;
 use concierge_pi::PiBackend;
 use concierge_protocol::{
-    Failure, FailureKind, GrantStatus, OutputInfo, RequestId, TaskInfo, TaskStatus, Update,
+    Failure, FailureKind, GrantStatus, NewTask, OutputInfo, RequestId, TaskInfo, TaskStatus, Update,
 };
-use concierge_store::{Reader, StoreError, TaskSharing};
+use concierge_store::{Reader, StoreError, TaskSharing, Thing};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
@@ -131,6 +131,9 @@ pub(crate) struct Shared {
     /// Concierge Skills as the daemon writes them for every Harness
     /// (ADR 0090).
     pub(crate) skills: crate::skills::Written,
+    /// What wakes the worker that finishes moves to another Account on
+    /// the servers (ADR 0097).
+    pub(crate) moves: crate::sync::Moves,
 }
 
 impl Shared {
@@ -179,6 +182,7 @@ impl Shared {
             sync: Hub::default(),
             files: FileSync::default(),
             skills: crate::skills::Written::default(),
+            moves: crate::sync::Moves::default(),
         }
     }
 
@@ -410,8 +414,28 @@ pub(crate) struct Beginning {
     /// The Run the Task is, when an Automation started it.
     pub(crate) run: Option<RunId>,
     /// The Account the Task goes to with its first message, or `None` for
-    /// the first Account this Machine signed in to (ADR 0097).
+    /// the Default Account (ADR 0097).
     pub(crate) account: Option<AccountChoice>,
+}
+
+/// `task` in `project`, if given, with `folders` attached and those
+/// `read_only` names, its own or its Project's, read only (ADR 0093).
+async fn with_folders(
+    mut task: Task,
+    project: Option<&Project>,
+    folders: Vec<PathBuf>,
+    read_only: &[PathBuf],
+) -> Result<Task, Failure> {
+    if let Some(project) = project {
+        task = task.in_project(project.id());
+    }
+    for path in folders {
+        task = task.with_folder(folder::resolve(&path).await?);
+    }
+    for marked in folder::marked_for_task(task.own_folders(), project, read_only).await? {
+        task = task.with_folder_mode(marked, FolderMode::ReadOnly);
+    }
+    Ok(task)
 }
 
 impl Registry {
@@ -440,17 +464,31 @@ impl Registry {
         let summaries = self
             .shared
             .store
-            .read(Reader::tasks)
+            .read(move |reader| {
+                let mut listed = Vec::new();
+                for summary in reader.tasks()? {
+                    if archived || !summary.archived {
+                        let account = record::account::task_account(
+                            reader,
+                            summary.task.id(),
+                            summary.task.project(),
+                            summary.conversation_started,
+                        )?;
+                        listed.push((summary, account));
+                    }
+                }
+                Ok(listed)
+            })
             .await
             .map_err(|error| internal(&error))?;
         let infos = summaries
             .iter()
-            .filter(|summary| archived || !summary.archived)
-            .map(|summary| {
+            .map(|(summary, account)| {
                 record::task_info(
                     summary,
                     self.shared.status(summary.task.id()),
                     self.shared.lacks_harness(summary.task.harness()),
+                    *account,
                 )
             })
             .collect();
@@ -467,21 +505,20 @@ impl Registry {
     /// named that isn't installed is refused (ADR 0087). Grants left
     /// `None` are the default Grants its level permits; `Some`, even an
     /// empty list, are exactly those. A default level this machine can't
-    /// sandbox fails like an explicit one: it is never widened.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "each is one field of the request to create a Task"
-    )]
-    pub(crate) async fn create(
-        &self,
-        access: Option<AccessLevel>,
-        approval_mode: Option<ApprovalMode>,
-        project: Option<ProjectId>,
-        folders: Vec<PathBuf>,
-        read_only: Vec<PathBuf>,
-        grants: Option<Vec<Grant>>,
-        harness: Option<Harness>,
-    ) -> Result<TaskInfo, Failure> {
+    /// sandbox fails like an explicit one: it is never widened. `account`
+    /// left `None` is the Default Account; in a Project, only the
+    /// Project's is taken (ADR 0097).
+    pub(crate) async fn create(&self, new: NewTask) -> Result<TaskInfo, Failure> {
+        let NewTask {
+            access,
+            approval_mode,
+            project,
+            folders,
+            read_only,
+            grants,
+            harness,
+            account,
+        } = new;
         let harness = remembered::harness_for_new_task(
             &self.shared.store,
             harness,
@@ -495,7 +532,7 @@ impl Registry {
         let (model, thinking_level) =
             remembered::model::for_new_task_on(&self.shared.store, &self.shared.offered, harness)
                 .await?;
-        let mut task = Task::new(
+        let task = Task::new(
             TaskId::from_uuid(Uuid::now_v7()),
             SessionId::from_uuid(Uuid::new_v4()),
             access,
@@ -508,17 +545,17 @@ impl Registry {
             Some(project) => Some(self.project(project).await?),
             None => None,
         };
-        if let Some(project) = &project {
-            task = task.in_project(project.id());
-        }
-        for path in folders {
-            task = task.with_folder(folder::resolve(&path).await?);
-        }
-        for marked in
-            folder::marked_for_task(task.own_folders(), project.as_ref(), &read_only).await?
-        {
-            task = task.with_folder_mode(marked, FolderMode::ReadOnly);
-        }
+        let account = remembered::account::for_new_task(
+            &self.shared,
+            project.as_ref().map(Project::id),
+            account,
+        )
+        .await?;
+        let beginning = || Beginning {
+            account: Some(account),
+            ..Beginning::default()
+        };
+        let task = with_folders(task, project.as_ref(), folders, &read_only).await?;
         // A plain Chat takes the `claude` started for it, with the ids and
         // the Scratch it was started with (ADR 0023). Only a Claude Code
         // Task: the spare is a `claude`.
@@ -533,7 +570,7 @@ impl Registry {
             warm,
         }) = adoption
         else {
-            let (info, _handle, _recorded) = self.start_task(task, Beginning::default()).await?;
+            let (info, _handle, _recorded) = self.start_task(task, beginning()).await?;
             return Ok(info);
         };
         let task = Task::new(
@@ -544,9 +581,7 @@ impl Registry {
         )
         .with_model(task.model().cloned())
         .with_thinking_level(task.thinking_level());
-        let started = self
-            .start_task_with(task, Beginning::default(), Some(warm))
-            .await;
+        let started = self.start_task_with(task, beginning(), Some(warm)).await;
         // Recorded or gone: either way no longer the spare's to guard.
         self.reserve.adopted(reserved);
         match started {
@@ -591,11 +626,11 @@ impl Registry {
         }
         let mut tasks = self.tasks.lock().await;
         // Where it goes with its first message: its Automation's Account
-        // for a Run, else the first Account until the user can pick
-        // (ADR 0097).
-        let account = beginning
-            .account
-            .unwrap_or_else(|| self.shared.accounts.default_choice());
+        // for a Run, the one picked, or the Default Account (ADR 0097).
+        let account = match beginning.account {
+            Some(account) => account,
+            None => remembered::account::default_account(&self.shared).await?,
+        };
         let recorded = self
             .shared
             .store
@@ -633,6 +668,12 @@ impl Registry {
             harness: task.harness(),
             harness_missing: self.shared.lacks_harness(task.harness()),
             can_change_harness: record::can_change_harness(conversation_started, false),
+            // Where `append_in` put it, or where its first message takes it.
+            account,
+            can_change_account: record::account::can_change_account(
+                record::can_change_harness(conversation_started, false),
+                task.project().is_some(),
+            ),
             status: TaskStatus::Idle,
             created: at,
             last_activity: at,
@@ -719,10 +760,7 @@ impl Registry {
     /// each marked as an Output or a Work file (ADR 0057).
     pub(crate) async fn outputs(&self, task: TaskId) -> Result<Vec<OutputInfo>, Failure> {
         let layout = self.shared.layout.clone();
-        let this = self
-            .shared
-            .store
-            .stream_of(&concierge_store::Thing::Task(task));
+        let this = self.shared.store.stream_of(&Thing::Task(task));
         let listing = self
             .shared
             .store

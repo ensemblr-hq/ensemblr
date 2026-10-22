@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use concierge_core::Harness;
 use serde::{Deserialize, Serialize};
 
-use crate::account::AccountsStatus;
+use crate::account::{AccountKeyStatus, AccountsStatus, CollaboratorKey};
 use crate::automation::{AutomationInfo, RunInfo};
 use crate::claude::ClaudeCheck;
 use crate::composer::{FileMatch, ModelOption};
@@ -15,6 +15,7 @@ use crate::defaults::NewTaskDefaults;
 use crate::diagnostics::Diagnostics;
 use crate::grant::GrantStatus;
 use crate::network::NetworkSettings;
+use crate::placement::ReachWarning;
 use crate::project::{
     InstructionsPreview, OutputInfo, ProjectInfo, ProjectMemory, ProjectOutput, TaskDirectories,
 };
@@ -109,6 +110,19 @@ pub enum Response {
     Accounts {
         /// The status.
         status: Box<AccountsStatus>,
+    },
+    /// The keys of each Account this Machine is signed in to (ADR 0098),
+    /// the earliest signed in first.
+    AccountKeys {
+        /// One for each Account.
+        keys: Vec<AccountKeyStatus>,
+    },
+    /// The fingerprints of the Accounts in a shared Task (ADR 0098).
+    CollaboratorKeys {
+        /// The Account that started the Task first, then the Collaborators
+        /// in the order they were invited. This Machine's own Account is
+        /// among them.
+        keys: Vec<CollaboratorKey>,
     },
     /// The Connectors, and what one scope says about them.
     Connectors {
@@ -240,5 +254,12 @@ pub enum Response {
     TaskDirectories {
         /// The directories.
         directories: TaskDirectories,
+    },
+    /// For each path a [`Request::AccountReach`](crate::Request::AccountReach)
+    /// named, in order, what the Composer warns about it, or `None` when
+    /// the file stays within the Task's Account (ADR 0097).
+    AccountReach {
+        /// The warnings.
+        warnings: Vec<Option<ReachWarning>>,
     },
 }

@@ -6,7 +6,7 @@ use std::future::Future;
 use std::path::PathBuf;
 
 use concierge_client::{Client, ClientError, FolderTarget, ProjectInfo, TaskInfo};
-use concierge_core::{FolderMode, Name, ProjectId};
+use concierge_core::{AccountChoice, FolderMode, Name, ProjectId};
 use gpui::Context;
 
 use super::AppState;
@@ -68,10 +68,23 @@ impl AppState {
     }
 
     /// Creates a Project called `name`, with no Folders yet.
-    pub(crate) fn create_project(&mut self, name: Name, cx: &mut Context<'_, Self>) {
+    ///
+    /// `account` is where it goes, the Default Account with `None`. It is
+    /// left out while the Machine has no Account to choose.
+    pub(crate) fn create_project(
+        &mut self,
+        name: Name,
+        account: Option<AccountChoice>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let account = account.filter(|_| self.accounts.offers_choice());
         self.request(
             "Couldn't create the Project",
-            move |client| async move { client.create_project(name.as_str(), Vec::new()).await },
+            move |client| async move {
+                client
+                    .create_project_in(name.as_str(), Vec::new(), Vec::new(), account)
+                    .await
+            },
             |this, _created, cx| this.load_projects(cx),
             |_| {},
             cx,

@@ -273,6 +273,8 @@ mod tests {
             last_activity,
             place: 0,
             places: Vec::new(),
+            account: concierge_core::AccountChoice::ThisMachineOnly,
+            can_change_account: false,
         }
     }
 
@@ -302,6 +304,7 @@ mod tests {
                     read_only: Vec::new(),
                     conflicts: Vec::new(),
                     places: Vec::new(),
+                    account: concierge_core::AccountChoice::ThisMachineOnly,
                 }],
                 cx,
             );

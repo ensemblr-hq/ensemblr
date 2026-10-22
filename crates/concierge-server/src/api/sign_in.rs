@@ -131,6 +131,7 @@ pub(super) async fn sign_in(
         .map(|bytes| AccountId::from_uuid(Builder::from_random_bytes(bytes).into_uuid()))
         .map_err(|error| ApiError::internal(&error))?;
     let attempt_email = request.email.clone();
+    let new_keys = request.new_account_keys;
     let attempt = (
         code_hash(&state.0.code_key, &request.email, &request.code),
         request.machine,
@@ -148,19 +149,30 @@ pub(super) async fn sign_in(
                 token_hash,
                 sign_ups,
                 new_account,
+                new_keys: new_keys.as_ref(),
                 now,
             })
         })
         .await?;
     match outcome {
-        SignInOutcome::SignedIn { account, new } => {
+        SignInOutcome::SignedIn {
+            account,
+            new,
+            wrapped_key,
+            public_key,
+        } => {
             tracing::info!(
                 email = %account.email,
                 machine = %request.machine,
                 new_account = new,
                 "a Machine signed in"
             );
-            Ok(Json(SignedIn { account, token }))
+            Ok(Json(SignedIn {
+                account,
+                token,
+                wrapped_key,
+                public_key,
+            }))
         }
         SignInOutcome::NoCode => Err(ApiError::new(
             ErrorKind::CodeExpired,

@@ -49,6 +49,7 @@ fn receipts(name: &str, prompt: &str) -> AutomationInfo {
         next_run: None,
         last_run: None,
         webhook: None,
+        account: concierge_core::AccountChoice::ThisMachineOnly,
     }
 }
 

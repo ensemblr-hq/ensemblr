@@ -12,7 +12,8 @@ use std::thread;
 use concierge_core::{AccountChoice, AccountId, MachineId, TaskId};
 use concierge_event::{Event, Recorded, Replicated};
 use concierge_store::{
-    CatalogEntry, CatalogKey, Ingested, KnownHash, Reader, SharedEvent, Store, StoreError, Thing,
+    CatalogEntry, CatalogKey, Ingested, KnownHash, Reader, SealedKey, SharedEvent, Store,
+    StoreError, Thing,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -123,6 +124,13 @@ impl StoreHandle {
         self.machine
     }
 
+    /// Tells the sync engines that this Machine wrote events outside an
+    /// append, as a move to another Account does (ADR 0097).
+    pub(crate) fn tell_engines(&self) {
+        self.written
+            .send_modify(|count| *count = count.wrapping_add(1));
+    }
+
     /// What tells a sync engine that this Machine wrote events: it changes
     /// after every append of them (ADR 0073). Each engine holds its own.
     pub(crate) fn watch_written(&self) -> watch::Receiver<u64> {
@@ -220,6 +228,20 @@ impl StoreHandle {
     /// Appends `events`, in order, all or none.
     pub(crate) async fn append(&self, events: Vec<Event>) -> Result<Vec<Recorded>, StoreFailure> {
         self.append_with_meta(events, Vec::new()).await
+    }
+
+    /// Appends `event`, an invitation or a removal, with the Task keys it
+    /// carries sealed to other Accounts, in one transaction (ADR 0098).
+    pub(crate) async fn append_sealed(
+        &self,
+        event: Event,
+        sealed: Vec<SealedKey>,
+    ) -> Result<Vec<Recorded>, StoreFailure> {
+        let recorded = self
+            .with(move |store| store.append_sealed(event, &sealed))
+            .await?;
+        self.tell_engines();
+        Ok(vec![recorded])
     }
 
     /// Appends `events` and sets each `(key, value)` of `meta`, all or none.

@@ -140,6 +140,7 @@ impl Probe {
                 code,
                 machine: MachineId::from_uuid(Uuid::from_u128(0x0b5e)),
                 machine_name: "probe".to_owned(),
+                new_account_keys: None,
             })
             .await
             .unwrap();
@@ -445,7 +446,7 @@ async fn a_task_removed_from_the_server_leaves_only_tombstones_on_the_server_and
     assert!(
         held_by_the_server
             .iter()
-            .all(|event| event.payload == tombstone(task))
+            .all(|event| event.tombstone && event.payload.is_empty())
     );
     for data in [a.data(), b.data()] {
         assert!(
@@ -505,7 +506,10 @@ async fn a_machine_that_was_off_for_the_removal_drops_its_originals_and_brings_n
     let probe = Probe::join(&server).await;
     let held = probe.events_of(task).await;
     assert_ne!(held.len(), 0);
-    assert!(held.iter().all(|event| event.payload == tombstone(task)));
+    assert!(
+        held.iter()
+            .all(|event| event.tombstone && event.payload.is_empty())
+    );
     assert!(
         payloads(&b.data(), task)
             .iter()

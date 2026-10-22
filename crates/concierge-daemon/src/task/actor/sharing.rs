@@ -156,6 +156,17 @@ impl Actor {
         self.shared.accounts.of(home).map(|account| account.me())
     }
 
+    /// The Collaborators in the Task now, as the store last said.
+    pub(super) fn company_collaborators(&self) -> Vec<AccountId> {
+        self.company
+            .sharing
+            .collaborators
+            .iter()
+            .filter(|shared| !shared.removed)
+            .map(|shared| shared.account.account)
+            .collect()
+    }
+
     /// Who types in the Task now, as clients see it.
     pub(super) fn typing(&self) -> Vec<String> {
         self.company.typing_now()
@@ -334,15 +345,18 @@ impl Actor {
         if self.is_collaborator(found.id) {
             return Err(already_in(&found.email));
         }
+        let sealed = self.invitation_keys(&found).await?;
         let task = self.task.id();
-        self.record(vec![
+        self.record_sealed(
             TaskEvent::CollaboratorInvited {
                 task,
                 account: found.id,
                 email: found.email,
+                public_key: found.public_key,
             }
             .into(),
-        ])
+            sealed,
+        )
         .await?;
         self.reread_sharing().await;
         Ok(())
@@ -364,15 +378,17 @@ impl Actor {
                     "That Account isn't a Collaborator in this Task.",
                 )
             })?;
+        let sealed = self.removal_keys(account).await?;
         let task = self.task.id();
-        self.record(vec![
+        self.record_sealed(
             TaskEvent::CollaboratorRemoved {
                 task,
                 account,
                 email,
             }
             .into(),
-        ])
+            sealed,
+        )
         .await?;
         self.reread_sharing().await;
         Ok(())

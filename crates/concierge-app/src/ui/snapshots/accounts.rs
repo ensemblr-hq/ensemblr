@@ -1,0 +1,187 @@
+//! The Main window once the Machine has two Accounts (ADR 0097): the
+//! sidebar grouped by Account under the pinned Tasks, each pinned one with
+//! its Account's mark, at full width and at the Main window's least width;
+//! the box a new Project is named in, with the Account it goes in under it;
+//! and the dialog that moves a Task, showing the daemon's refusal.
+
+use std::fs;
+use std::path::Path;
+
+use concierge_client::{AccountEntry, AccountThing, TaskInfo, TaskListEvent};
+use concierge_core::{AccountChoice, AccountId};
+use gpui::{AppContext as _, Entity, px, size};
+use gpui_component::{Theme, ThemeMode};
+
+use super::{HEIGHT, automations, headless_app, project_id, projects, task_id, tasks};
+use crate::model::placement::MovedKind;
+use crate::state::app::{AppState, ListFeed};
+use crate::ui::main_window::MainWindow;
+use crate::ui::placement::open_move;
+
+/// The Main window's least width, as `app.rs` opens it.
+const LEAST_WIDTH: f32 = 760.;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scene {
+    /// The sidebar grouped by Account.
+    Grouped,
+    /// The same at the Main window's least width.
+    GroupedNarrow,
+    /// A new Project being named, in the work Account.
+    Naming,
+    /// Moving a Task, refused because Computer use runs in it.
+    MoveRefused,
+}
+
+pub(super) fn home() -> AccountChoice {
+    AccountChoice::Account(
+        "0190f0e2-6c1e-7b1a-9f00-0000000000a1"
+            .parse::<AccountId>()
+            .unwrap(),
+    )
+}
+
+pub(super) fn work() -> AccountChoice {
+    AccountChoice::Account(
+        "0190f0e2-6c1e-7b1a-9f00-0000000000a2"
+            .parse::<AccountId>()
+            .unwrap(),
+    )
+}
+
+/// The two Accounts, as Settings would have read them.
+pub(super) fn entries() -> Vec<AccountEntry> {
+    let entry = |account: AccountChoice, server: &str, email: &str| AccountEntry {
+        account: account.account().unwrap(),
+        server: server.to_owned(),
+        email: email.to_owned(),
+        machines: Vec::new(),
+        problem: None,
+        sync: None,
+    };
+    vec![
+        entry(home(), "https://sync.home.example", "ada@home.example"),
+        entry(
+            work(),
+            "https://sync.lovelace-labs.example",
+            "ada.lovelace@lovelace-labs.example",
+        ),
+    ]
+}
+
+/// Signs `app` in to both Accounts, with the work one as the Default
+/// Account, and puts the sample things in them: Taxes and its Tasks at work,
+/// Home and the trip at home, the newsletter on This Machine only.
+pub(super) fn sign_in_to_both(app: &mut AppState, cx: &mut gpui::Context<'_, AppState>) {
+    app.take_in_accounts(&entries(), cx);
+    app.take_in_default_account(Some(work()), cx);
+    let placed: Vec<TaskInfo> = tasks()
+        .into_iter()
+        .map(|task| {
+            let account = if task.project == Some(project_id(1)) {
+                work()
+            } else if task.project.is_none() && task.id == task_id(4) {
+                AccountChoice::ThisMachineOnly
+            } else {
+                home()
+            };
+            TaskInfo { account, ..task }
+        })
+        .collect();
+    app.receive(ListFeed::Event(TaskListEvent::Resubscribed(placed)), cx);
+    let mut projects = projects();
+    for project in &mut projects {
+        project.account = if project.id == project_id(1) {
+            work()
+        } else {
+            home()
+        };
+    }
+    app.projects_loaded(projects, cx);
+    let mut automations = automations();
+    for (index, automation) in automations.iter_mut().enumerate() {
+        automation.account = if index % 2 == 0 {
+            work()
+        } else {
+            AccountChoice::ThisMachineOnly
+        };
+    }
+    app.automations_loaded(automations, cx);
+}
+
+fn render(scene: Scene, mode: ThemeMode, path: &Path) {
+    let (mut cx, app, _runtime) = headless_app();
+    cx.update(|cx| app.update(cx, sign_in_to_both));
+    let width = if scene == Scene::GroupedNarrow {
+        LEAST_WIDTH
+    } else {
+        1280.
+    };
+    let mut main = None;
+    let window = cx
+        .open_window(size(px(width), px(HEIGHT)), |window, cx| {
+            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
+            main = Some(view.clone());
+            cx.new(|cx| gpui::base::Root::new(view, window, cx))
+        })
+        .unwrap();
+    let main: Entity<MainWindow> = main.unwrap();
+    cx.update(|cx| {
+        Theme::change(mode, None, cx);
+        cx.refresh_windows();
+    });
+    match scene {
+        Scene::Naming => {
+            cx.update_window(window.into(), |_, window, cx| {
+                main.update(cx, |main, cx| main.start_naming_project(window, cx));
+            })
+            .unwrap();
+        }
+        Scene::MoveRefused => {
+            let opened = app.clone();
+            let model = cx
+                .update_window(window.into(), |_, window, cx| {
+                    open_move(
+                        opened,
+                        AccountThing::Task { id: task_id(2) },
+                        MovedKind::Task,
+                        "Plan the Lisbon trip",
+                        home(),
+                        window,
+                        cx,
+                    )
+                })
+                .unwrap();
+            cx.update(|cx| {
+                model.update(cx, |model, cx| {
+                    model.refused(
+                        "Computer use is running in this Task. Stop it, then move the Task.",
+                        cx,
+                    );
+                });
+            });
+        }
+        Scene::Grouped | Scene::GroupedNarrow => {}
+    }
+    cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
+    cx.run_until_parked();
+    let image = cx.capture_screenshot(window.into()).unwrap();
+    image.save(path).unwrap();
+}
+
+#[test]
+#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
+fn render_the_accounts() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/ui-snapshots");
+    fs::create_dir_all(&directory).unwrap();
+    for (scene, name) in [
+        (Scene::Grouped, "accounts-sidebar"),
+        (Scene::GroupedNarrow, "accounts-sidebar-narrow"),
+        (Scene::Naming, "accounts-new-project"),
+        (Scene::MoveRefused, "accounts-move-refused"),
+    ] {
+        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
+            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
+        }
+    }
+}

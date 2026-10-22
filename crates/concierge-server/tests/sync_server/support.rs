@@ -314,6 +314,12 @@ impl TestServer {
         self.dir.path()
     }
 
+    /// The server's database, which a test may read to see what the server
+    /// holds.
+    pub(crate) fn database(&self) -> PathBuf {
+        self.config.database.clone()
+    }
+
     /// Where the server keeps its blobs.
     pub(crate) fn blobs_dir(&self) -> PathBuf {
         self.dir.path().join("blobs")

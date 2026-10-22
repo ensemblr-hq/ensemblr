@@ -3,10 +3,13 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::StatusCode;
 use concierge_core::MachineId;
-use concierge_sync::wire::{AccountState, ErrorKind, MachineSignedOut, Push};
+use concierge_sync::wire::{
+    AccountKeyReplacement, AccountState, ErrorKind, MachineSignedOut, Push,
+};
 
-use super::extract::Authenticated;
+use super::extract::{Authenticated, JsonBody};
 use super::{ApiError, AppState};
 use crate::store::SignedOut;
 
@@ -19,6 +22,48 @@ pub(super) async fn account(
     let id = account.id;
     let machines = state.store(move |store| store.machines_of(id)).await?;
     Ok(Json(AccountState { account, machines }))
+}
+
+/// `PUT /v1/account/key`: replaces the Account's wrapped key, and gives an
+/// Account that has no public key the one sent (ADR 0098). A public key
+/// the server already hands out never changes.
+pub(super) async fn replace_key(
+    State(state): State<AppState>,
+    signed_in: Authenticated,
+    JsonBody(replacement): JsonBody<AccountKeyReplacement>,
+) -> Result<StatusCode, ApiError> {
+    if !is_key_text(&replacement.wrapped_key) {
+        return Err(ApiError::invalid("the wrapped key isn't base64"));
+    }
+    if replacement
+        .public_key
+        .as_deref()
+        .is_some_and(|public| !is_key_text(public))
+    {
+        return Err(ApiError::invalid("the public key isn't base64"));
+    }
+    let account = signed_in.owner.account.id;
+    state
+        .store(move |store| {
+            store.replace_wrapped_key(
+                account,
+                &replacement.wrapped_key,
+                replacement.public_key.as_deref(),
+            )
+        })
+        .await?;
+    tracing::info!(%account, machine = %signed_in.owner.machine, "an Account's wrapped key was replaced");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Whether `text` is a base64 value the server can keep and hand out as it
+/// is: standard, padded and not empty.
+pub(super) fn is_key_text(text: &str) -> bool {
+    use base64::Engine as _;
+    !text.is_empty()
+        && base64::engine::general_purpose::STANDARD
+            .decode(text)
+            .is_ok()
 }
 
 /// `DELETE /v1/machines/{machine}`: signs one of the Account's Machines

@@ -286,12 +286,10 @@ fn copy_hashes(connection: &Connection, id: &str) -> Result<Vec<String>, StoreEr
         .collect::<Result<Vec<_>, _>>()?)
 }
 
-/// Deletes the rows of `account`'s blobs among `hashes` that no `files`
-/// event of the Account and no copy of it names, and says which went.
-///
-/// An event names a blob when its payload is in the `files` group and holds
-/// the hash's text; that can only over-keep, never delete a blob an event
-/// still needs.
+/// Deletes the rows of `account`'s blobs among `hashes` that no event of the
+/// Account and no copy of it names, and says which went. An event names a
+/// blob when its envelope lists it (`event_blobs`), which a tombstone's
+/// doesn't.
 pub(super) fn drop_unnamed_blobs(
     transaction: &Transaction<'_>,
     account: &str,
@@ -302,9 +300,7 @@ pub(super) fn drop_unnamed_blobs(
         let named: bool = transaction.query_row(
             "SELECT EXISTS (SELECT 1 FROM published_files f JOIN published_copies c ON c.id = f.copy
                             WHERE c.account = ?1 AND f.hash = ?2)
-                 OR EXISTS (SELECT 1 FROM events WHERE account = ?1 AND instr(payload, ?2) > 0
-                            AND CASE WHEN json_valid(payload)
-                                THEN json_extract(payload, '$.group') = 'files' ELSE 0 END)",
+                 OR EXISTS (SELECT 1 FROM event_blobs WHERE account = ?1 AND hash = ?2)",
             [account, &hash],
             |row| row.get(0),
         )?;

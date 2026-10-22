@@ -198,6 +198,7 @@ mod tests {
             read_only: paths(&["/home/ada/Taxes"]),
             conflicts: Vec::new(),
             places: Vec::new(),
+            account: concierge_core::AccountChoice::ThisMachineOnly,
         };
 
         let modes = FolderModes::in_task(folder, &[], Some(&project));

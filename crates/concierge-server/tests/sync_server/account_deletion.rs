@@ -6,14 +6,13 @@
     reason = "a request that isn't what the test expects should fail it"
 )]
 
-use concierge_event::tombstone;
 use concierge_sync::wire::{MachineToken, PullRequest, Pulled};
 use serde_json::json;
 
 use crate::copy_support::{
     ADA, BOB, account_of, created, invited, on_disk, push, renamed, scratch_stored, task, upload,
 };
-use crate::support::{TestServer, machine};
+use crate::support::{TestServer, assert_none, machine};
 
 fn pull(server: &TestServer, token: &MachineToken) -> Pulled {
     server
@@ -147,7 +146,7 @@ fn a_shared_task_the_account_started_is_removed_for_its_collaborator() {
         json!({"type": "events"})
     );
     let pulled = pull(&server, &bob);
-    assert_eq!(pulled.removed, [shared]);
+    assert_eq!(pulled.removed, [shared.uuid()]);
     assert_eq!(pulled.shared, []);
     assert!(!on_disk(&server, &theirs));
     // Bob's Account and his other Task are untouched.
@@ -157,13 +156,13 @@ fn a_shared_task_the_account_started_is_removed_for_its_collaborator() {
     assert!(
         events
             .iter()
-            .any(|event| event.task == Some(own) && event.payload != tombstone(own))
+            .any(|event| event.task == Some(own) && !event.tombstone)
     );
     assert!(
         events
             .iter()
             .filter(|event| event.task == Some(shared))
-            .all(|event| event.payload == tombstone(shared))
+            .all(|event| event.tombstone && event.payload.is_empty())
     );
 }
 
@@ -188,17 +187,12 @@ fn deleting_a_collaborator_account_leaves_the_starters_task_alone() {
     assert!(is_signed_in(&server, &ada));
     let fresh = server.machine_token(ADA, machine(2));
     let pulled = pull(&server, &fresh);
-    assert_eq!(pulled.removed, []);
-    assert!(
-        pulled
-            .events
-            .iter()
-            .all(|event| event.payload != tombstone(id))
-    );
+    assert_none(&pulled.removed);
+    assert!(pulled.events.iter().all(|event| !event.tombstone));
     assert_eq!(pulled.events.len(), 2);
     // Ada can still remove the Task, and Bob's departure left no one else
     // to hear of it.
     server.run(server.client().remove_task(&ada, id)).unwrap();
     let removed = pull(&server, &fresh);
-    assert_eq!(removed.removed, [id]);
+    assert_eq!(removed.removed, [id.uuid()]);
 }

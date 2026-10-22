@@ -89,6 +89,8 @@ mod tests {
             created: 0,
             last_activity: 0,
             place: 0,
+            account: concierge_core::AccountChoice::ThisMachineOnly,
+            can_change_account: false,
         }
     }
 

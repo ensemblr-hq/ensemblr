@@ -179,6 +179,9 @@ impl Daemon {
             stopping.clone(),
         );
         let sync = crate::sync::spawn_engine(Arc::clone(&registry));
+        // Finishes on the servers what moved to another Account (ADR 0097);
+        // it stops with the sync engines.
+        drop(crate::sync::spawn_moves(Arc::clone(&registry)));
         let computer_use = tokio::spawn(computer_use::listener::accept(
             computer_use_listener,
             Arc::clone(&registry),

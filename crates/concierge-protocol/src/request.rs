@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use concierge_core::{
-    AccessLevel, AccountId, ApprovalMode, AutomationId, Grant, Harness, MachineId, ProjectId,
-    TaskId, ThinkingLevel,
+    AccessLevel, AccountChoice, AccountId, ApprovalMode, AutomationId, Grant, Harness, MachineId,
+    ProjectId, TaskId, ThinkingLevel,
 };
 use serde::{Deserialize, Serialize};
 
@@ -30,45 +30,8 @@ pub enum Request {
         #[serde(default)]
         archived: bool,
     },
-    /// Starts a new Task. Answered with [`Response::Task`](crate::Response::Task). Its `claude`
-    /// starts with the first message.
-    CreateTask {
-        /// The Task's Access level. When absent, the level the user last
-        /// switched a Task to on this Machine, or Full access if they never
-        /// have (ADR 0032).
-        #[serde(default, with = "wire::optional_access_level")]
-        access: Option<AccessLevel>,
-        /// The Task's Approval mode. When absent, the mode the user last
-        /// switched a Task to on this Machine, or Ask if they never have
-        /// (ADR 0032).
-        #[serde(default, with = "wire::optional_approval_mode")]
-        approval_mode: Option<ApprovalMode>,
-        /// The Project the Task belongs to, if any. It runs in the
-        /// Project's directory and gets its Folders, Instructions and
-        /// Memory.
-        #[serde(default, with = "wire::optional_id")]
-        project: Option<ProjectId>,
-        /// Folders to attach to the Task itself, as absolute paths.
-        #[serde(default)]
-        folders: Vec<PathBuf>,
-        /// The Folders the Task starts with read only, from `folders` or
-        /// its Project's (ADR 0093). Every other Folder is read and write,
-        /// unless its Project made it read only.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        read_only: Vec<PathBuf>,
-        /// Grants to switch on from the start. Each needs the Access level
-        /// to permit it, or the request fails with
-        /// [`FailureKind::GrantNeedsHigherAccess`]. When absent, the
-        /// default Grants (ADR 0040) that the Task's Access level permits;
-        /// an empty list starts it with none.
-        #[serde(default, with = "wire::optional_grants")]
-        grants: Option<Vec<Grant>>,
-        /// The Harness the Task runs on (ADR 0087). When absent, the one
-        /// the user last picked for a new Task on this Machine, or Claude
-        /// Code if they never have. It stays for the Task's whole life.
-        #[serde(default, with = "wire::optional_harness")]
-        harness: Option<Harness>,
-    },
+    /// Starts a new Task. Answered with [`Response::Task`](crate::Response::Task).
+    CreateTask(crate::NewTask),
     /// Attaches a Folder to a Task. Its `claude` picks the Folder up from
     /// the next message on.
     AttachFolder {
@@ -119,6 +82,9 @@ pub enum Request {
         /// Those of `folders` its Tasks only read (ADR 0093).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         read_only: Vec<PathBuf>,
+        /// Its Account, or `None` for the Default Account (ADR 0097).
+        #[serde(default, with = "wire::optional_account_choice")]
+        account: Option<AccountChoice>,
     },
     /// Renames a Project. Its directory, and so its Memory, stays where it
     /// is. Answered with [`Response::Project`](crate::Response::Project).
@@ -248,6 +214,9 @@ pub enum Request {
         previous: Option<String>,
         /// The whole `SKILL.md`.
         text: String,
+        /// A new Skill's Account, or `None` for the Default Account.
+        #[serde(default, with = "wire::optional_account_choice")]
+        account: Option<AccountChoice>,
     },
     /// Turns a Concierge Skill on or off for new Tasks. Answered with
     /// [`Response::Skills`](crate::Response::Skills).
@@ -288,6 +257,9 @@ pub enum Request {
         /// that no Run starts without them (ADR 0056). `None` says nothing.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         connectors: Option<Vec<ConnectorChangeSpec>>,
+        /// Its Account outside a Project, `None` for the Default Account.
+        #[serde(default, with = "wire::optional_account_choice")]
+        account: Option<AccountChoice>,
     },
     /// Replaces what the user edits in an Automation. A webhook keeps its
     /// secret unless the Trigger changed kind. Answered with
@@ -465,6 +437,29 @@ pub enum Request {
         /// The Harness's word: `claude-code`, `codex` or `pi`.
         #[serde(with = "wire::harness")]
         harness: Harness,
+    },
+    /// Picks the Account a Task goes to with its first message, until
+    /// [`TaskInfo::can_change_account`](crate::TaskInfo::can_change_account)
+    /// says no (ADR 0097). Answered with [`Response::Done`](crate::Response::Done).
+    SetAccount {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// `this-machine` or an Account's id.
+        #[serde(with = "wire::account_choice")]
+        account: AccountChoice,
+    },
+    /// Moves a thing to another Account and removes it from the first
+    /// server for good (ADR 0097). Answered with [`Response::Done`](crate::Response::Done).
+    MoveToAccount(crate::AccountMove),
+    /// Which of `paths` a message in `task` takes from another Account's
+    /// things (ADR 0097). Answered with [`Response::AccountReach`](crate::Response::AccountReach).
+    AccountReach {
+        /// The Task the message is for.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The Mentions' and Attachments' paths.
+        paths: Vec<PathBuf>,
     },
     /// The files a Task reaches whose path matches `query`, for "@".
     /// Answered with [`Response::Files`](crate::Response::Files).
@@ -845,6 +840,11 @@ pub enum Request {
         #[serde(with = "wire::id")]
         machine: MachineId,
     },
+    /// About the keys of this Machine's Accounts: [`AccountKeyRequest`](crate::AccountKeyRequest).
+    AccountKey(crate::AccountKeyRequest),
+    /// The fingerprints of the Accounts in a shared Task (ADR 0098). Answered
+    /// with [`Response::CollaboratorKeys`](crate::Response::CollaboratorKeys).
+    CollaboratorKeys(crate::SharedTask),
     /// Asks whether each Grant can work on this machine. Answered with
     /// [`Response::Grants`](crate::Response::Grants).
     CheckGrants,

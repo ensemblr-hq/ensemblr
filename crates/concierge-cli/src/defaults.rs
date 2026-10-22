@@ -148,6 +148,7 @@ impl Changes {
                 .thinking
                 .map_or(current.thinking_level, Thinking::level),
             harness: current.harness,
+            account: None,
         }
     }
 }
@@ -259,6 +260,7 @@ mod tests {
             model: None,
             thinking_level: None,
             harness: None,
+            account: None,
         }
     }
 

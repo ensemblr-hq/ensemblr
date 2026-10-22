@@ -9,7 +9,7 @@ use std::fs;
 
 use concierge_core::{Access, AccessLevel, AccountId, ApprovalMode, Name, SessionId, Task, TaskId};
 use concierge_event::{
-    BlobHash, BlobRef, Event, FileContent, FilesEvent, Hlc, ScratchFile, TaskEvent, encode_event,
+    BlobHash, BlobRef, Event, FileContent, FilesEvent, Hlc, ScratchFile, TaskEvent,
 };
 use concierge_server::Clock as _;
 use concierge_sync::wire::{
@@ -17,6 +17,7 @@ use concierge_sync::wire::{
 };
 use uuid::Uuid;
 
+use crate::envelope::sealed;
 use crate::support::{TestServer, address, assert_none, machine};
 
 const ADA: &str = "ada@example.com";
@@ -40,13 +41,10 @@ fn event(
     task: TaskId,
     payload: &Event,
 ) -> WireEvent {
-    WireEvent {
-        machine: machine(writer),
-        sequence,
-        task: Some(task),
-        hlc: Hlc::new(u64::try_from(server.clock.now()).unwrap(), 0).to_packed(),
-        payload: encode_event(payload).unwrap(),
-    }
+    let hlc = Hlc::new(u64::try_from(server.clock.now()).unwrap(), 0);
+    let mut event = sealed(machine(writer), sequence, hlc, payload);
+    event.task = Some(task);
+    event
 }
 fn created(server: &TestServer, writer: u128, sequence: u64, id: TaskId) -> WireEvent {
     event(
@@ -79,6 +77,7 @@ fn invited(
             task: id,
             account,
             email: address(email),
+            public_key: None,
         }),
     )
 }
@@ -370,9 +369,9 @@ fn a_byte_limited_page_never_acknowledges_an_unfetched_task_event() {
     );
     let through = pull(&server, &bob, None).shared_through;
     let mut large = created(&server, 1, 5, a);
-    large.payload = "x".repeat(8 * 1024 * 1024);
+    large.payload = "x".repeat(12 * 1024 * 1024);
     let mut pending = created(&server, 1, 6, a);
-    pending.payload = "pending".to_owned();
+    pending.payload = "cGVuZGluZw==".to_owned();
     let mut later = created(&server, 1, 7, b);
     later.payload.clear();
     push(&server, &ada, vec![large, pending, later]);

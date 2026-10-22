@@ -300,6 +300,7 @@ fn a_task_in_a_project_cant_be_shared(cx: &mut TestAppContext) {
                 read_only: Vec::new(),
                 places: Vec::new(),
                 conflicts: Vec::new(),
+                account: concierge_core::AccountChoice::ThisMachineOnly,
             }],
             cx,
         );

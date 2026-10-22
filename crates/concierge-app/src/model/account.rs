@@ -1,11 +1,12 @@
-//! Settings' Account section as plain data (ADR 0065, ADR 0070): what the
-//! user's entries come to before they go to the daemon, the lines each step
-//! says, the Machines as rows, and what a failed request is called.
+//! Settings' Accounts section as plain data (ADR 0065, 0070, 0097): what
+//! the user's entries come to before they go to the daemon, the lines each
+//! step says, the Machines as rows, and what a failed request is called.
 
 use concierge_client::{AccountEntry, AccountMachine, ClientError, FailureKind, PendingSignIn};
 use concierge_core::{AccountId, EmailAddress, MachineId, SignInCode};
 
 use crate::model::automations::relative;
+use crate::model::placement::host;
 
 /// What the pane says while this Machine isn't signed in.
 pub(crate) const SIGNED_OUT_LINE: &str = "Sign in to a Sync server to keep this Machine's \
@@ -40,12 +41,12 @@ pub(crate) const EMAIL_ROW_LINE: &str = "Where the server mails the code.";
 /// What the code row says.
 pub(crate) const CODE_ROW_LINE: &str = "Six digits, from the email.";
 
-/// What the Machines list is.
-pub(crate) const MACHINES_LINE: &str = "Every Machine signed in to this Account.";
+/// What the Accounts section says.
+pub(crate) const ACCOUNTS_LINE: &str = "Each Account syncs through its own Sync server. Every \
+     Project, Task, Automation and Skill lives in one of them, or on This Machine only.";
 
-/// What signing this Machine out comes to.
-pub(crate) const SIGN_OUT_LINE: &str =
-    "It needs a new code to sign in again. Everything on it stays.";
+/// What the Default Account row says.
+pub(crate) const DEFAULT_ACCOUNT_LINE: &str = "Where new Chats and Tasks outside a Project start.";
 
 /// What the pane says while the Account lists no Machines.
 pub(crate) const NO_MACHINES: &str = "No Machines listed yet.";
@@ -67,6 +68,8 @@ pub(crate) enum Action {
     SignOutThisMachine(AccountId),
     /// Forgetting an Account here when the server can't be told.
     ForgetAccount(AccountId),
+    /// Changing the Default Account.
+    SetDefaultAccount,
 }
 
 /// A request that failed, and where the pane says so.
@@ -160,9 +163,27 @@ pub(crate) fn new_account_line(pending: &PendingSignIn) -> Option<String> {
         .then(|| format!("Signing in makes a new Account on `{}`.", pending.server))
 }
 
-/// The line over the Machines.
-pub(crate) fn signed_in_line(account: &AccountEntry) -> String {
-    format!("Signed in to `{}` as `{}`.", account.server, account.email)
+/// The line under an Account's address: its server, then when it last
+/// synced and how much waits to be sent, when the daemon said. Why syncing
+/// is stuck shows apart, as a warning.
+pub(crate) fn card_line(account: &AccountEntry, now: u64) -> String {
+    let lines = sync_lines(account, now);
+    [
+        Some(host(&account.server).to_owned()),
+        lines.synced,
+        lines.unsent,
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ")
+}
+
+/// Whether this Machine is the only one the server lists for `account`:
+/// signing it out then deletes the Account (ADR 0097). A list the server
+/// never sent says nothing either way.
+pub(crate) fn is_last_machine(account: &AccountEntry) -> bool {
+    matches!(account.machines.as_slice(), [only] if only.this)
 }
 
 /// What the pane says about how syncing goes (ADR 0073), each line only when

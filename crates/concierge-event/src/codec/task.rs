@@ -135,18 +135,18 @@ impl StoredTaskEvent {
         email: &EmailAddress,
     ) -> Self {
         let (account, email) = (account.uuid(), email.as_str().to_owned());
-        if matches!(event, TaskEvent::CollaboratorRemoved { .. }) {
-            Self::CollaboratorRemoved {
+        match event {
+            TaskEvent::CollaboratorInvited { public_key, .. } => Self::CollaboratorInvited {
                 task,
                 account,
                 email,
-            }
-        } else {
-            Self::CollaboratorInvited {
+                public_key: public_key.clone(),
+            },
+            _ => Self::CollaboratorRemoved {
                 task,
                 account,
                 email,
-            }
+            },
         }
     }
 
@@ -190,10 +190,12 @@ impl StoredTaskEvent {
                 task: id,
                 account,
                 email: address,
+                public_key,
             } => email(address).map(|email| TaskEvent::CollaboratorInvited {
                 task: task(id),
                 account: AccountId::from_uuid(*account),
                 email,
+                public_key: public_key.clone(),
             }),
             Self::CollaboratorRemoved {
                 task: id,

@@ -15,7 +15,8 @@ use concierge_sync::client::SyncClient;
 use concierge_sync::wire::{ErrorKind, MAX_MACHINE_NAME, SignInRequest};
 use uuid::Uuid;
 
-use super::saved::Saved;
+use super::keys::{self, Made};
+use super::saved::{Saved, SecretText};
 use super::words::{code_stopped, invalid, sync_failure};
 use super::{Account, Inner, expire, take_pending};
 
@@ -24,9 +25,17 @@ const UNNAMED: &str = "Unnamed Machine";
 
 impl Inner {
     /// Signs in with the code that is waiting, and answers with the new
-    /// Account.
-    pub(super) async fn sign_in(self: Arc<Self>, code: &str) -> Result<Arc<Account>, Failure> {
-        let (pending, client, request) = {
+    /// Account. `recovery` is the Recovery key the user typed for an
+    /// Account that exists already; without it, or with a wrong one, the
+    /// Account is signed in locked (ADR 0098).
+    pub(super) async fn sign_in(
+        self: Arc<Self>,
+        code: &str,
+        recovery: Option<&str>,
+    ) -> Result<Arc<Account>, Failure> {
+        // Read before the code is spent on the server.
+        let recovery = recovery.map(keys::parse).transpose()?;
+        let (pending, client, request, made) = {
             let mut sign_in = self.sign_in.lock().await;
             expire(&mut sign_in);
             let Some(pending) = &sign_in.pending else {
@@ -36,17 +45,21 @@ impl Inner {
                 ));
             };
             let code = SignInCode::parse(code).map_err(|error| invalid(&error))?;
+            // A new Account gets its keys from the Machine that makes it.
+            let made = pending.new_account.then(Made::new).transpose()?;
             let request = SignInRequest {
                 email: pending.email.clone(),
                 code,
                 // A Machine id no stream has had: the Account's own.
                 machine: MachineId::from_uuid(Uuid::new_v4()),
                 machine_name: machine_name(),
+                new_account_keys: made.as_ref().map(Made::for_server),
             };
-            (pending.id, pending.client.clone(), request)
+            (pending.id, pending.client.clone(), request, made)
         };
         self.refuse_second(client.address())?;
-        tokio::spawn(self.complete(pending, client, request))
+        let keys = Keys { made, recovery };
+        tokio::spawn(self.complete(pending, client, request, keys))
             .await
             .map_err(|error| {
                 tracing::error!(%error, "the sign-in stopped");
@@ -61,6 +74,7 @@ impl Inner {
         pending: u64,
         client: SyncClient,
         request: SignInRequest,
+        keys: Keys,
     ) -> Result<Arc<Account>, Failure> {
         let signed = match client.sign_in(&request).await {
             Ok(signed) => signed,
@@ -80,12 +94,19 @@ impl Inner {
             let _used = take_pending(&mut sign_in, pending);
             sign_in.notice = None;
         }
+        let resolved = keys::resolve(&client, &signed, keys.made, keys.recovery).await;
         let saved = Saved {
             server: client.address().to_string(),
             email: signed.account.email.to_string(),
             account: signed.account.id.to_string(),
             token: signed.token,
             stream: request.machine.to_string(),
+            key: resolved
+                .key
+                .as_ref()
+                .map(|key| SecretText(keys::to_text(key))),
+            wrapped_key: resolved.wrapped,
+            public_key: resolved.public,
         };
         let account = Account::new(&self, saved).ok_or_else(|| {
             Failure::new(
@@ -101,7 +122,18 @@ impl Inner {
                 .await;
             return Err(failure);
         }
-        tracing::info!(server = %account.client().address(), account = %account.id, "signed in to an Account");
+        if let Some(recovery) = resolved.show {
+            account.show_recovery_key(recovery);
+        }
+        if resolved.notice.is_some() {
+            self.sign_in.lock().await.notice = resolved.notice;
+        }
+        tracing::info!(
+            server = %account.client().address(),
+            account = %account.id,
+            locked = account.keys().is_none(),
+            "signed in to an Account"
+        );
         self.start_push(&account);
         Ok(account)
     }
@@ -135,6 +167,13 @@ impl Inner {
             format!("Couldn't save the Account in {}.", self.file.display()),
         ))
     }
+}
+
+/// The keys a sign-in brings: those this Machine made for a new Account, and
+/// the Recovery key the user typed for one that exists.
+struct Keys {
+    made: Option<Made>,
+    recovery: Option<concierge_crypto::RecoveryKey>,
 }
 
 /// What the Account's other Machines call this one: the host name, cut to

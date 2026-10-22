@@ -1,0 +1,305 @@
+//! The dialogs that move things between Accounts (ADR 0097): signing this
+//! Machine out of an Account, which says what leaves the Machine, warns when
+//! the Sync server then deletes the Account, and offers to move everything
+//! elsewhere first; and moving one Project, Task, Automation or Skill. Each
+//! keeps its buttons inside, so a refusal shows where the user is looking and
+//! the dialog stays open to try another place.
+
+use concierge_client::{AccountEntry, AccountThing};
+use concierge_core::AccountChoice;
+use gpui::{
+    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, Window, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::checkbox::Checkbox;
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
+};
+
+use crate::model::placement::{
+    Accounts, LAST_MACHINE, MovedKind, move_line, move_question, sign_out_question,
+};
+use crate::state::account::AccountModel;
+use crate::state::app::AppState;
+use crate::state::placement::{Finished, MoveModel, SignOutModel};
+use crate::ui::settings::choices::{Pick, picker};
+use crate::ui::settings::parts::alert;
+
+/// How wide either dialog is.
+const WIDTH: f32 = 480.;
+
+/// Asks before signing this Machine out of `entry`'s Account.
+pub(crate) fn open_sign_out(
+    app: Entity<AppState>,
+    accounts: Entity<AccountModel>,
+    entry: &AccountEntry,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let title: SharedString = sign_out_question(&entry.email).into();
+    let model = cx.new(|cx| SignOutModel::new(app, accounts, entry, cx));
+    let view = cx.new(|cx| SignOutDialog::new(model, window, cx));
+    window.open_dialog(cx, move |dialog, _, _| {
+        dialog
+            .width(px(WIDTH))
+            .title(title.clone())
+            .child(view.clone())
+    });
+}
+
+/// Asks where to move `thing`, called `name`, a `kind` that lives in `from`,
+/// and returns the dialog's model.
+pub(crate) fn open_move(
+    app: Entity<AppState>,
+    thing: AccountThing,
+    kind: MovedKind,
+    name: &str,
+    from: AccountChoice,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<MoveModel> {
+    let title: SharedString = move_question(name).into();
+    let model = cx.new(|cx| MoveModel::new(app.clone(), thing, kind, from, cx));
+    let view = cx.new(|cx| MoveDialog::new(app, model.clone(), window, cx));
+    window.open_dialog(cx, move |dialog, _, _| {
+        dialog
+            .width(px(WIDTH))
+            .title(title.clone())
+            .child(view.clone())
+    });
+    model
+}
+
+/// `targets` as a picker's items, `current` checked.
+fn picks(accounts: &Accounts, targets: &[AccountChoice], current: AccountChoice) -> Vec<Pick> {
+    targets
+        .iter()
+        .map(|&choice| Pick {
+            label: accounts.name(choice).into(),
+            detail: accounts.detail(choice).into(),
+            checked: choice == current,
+        })
+        .collect()
+}
+
+/// Cancel and the dialog's own button, on the right.
+fn footer(confirm: Button, busy: bool) -> AnyElement {
+    h_flex()
+        .justify_end()
+        .gap_2()
+        .pt_1()
+        .child(
+            Button::new("dialog-cancel")
+                .small()
+                .outline()
+                .label("Cancel")
+                .disabled(busy)
+                .on_click(|_, window, cx| window.close_dialog(cx)),
+        )
+        .child(confirm)
+        .into_any_element()
+}
+
+/// The sign-out dialog's body.
+pub(crate) struct SignOutDialog {
+    model: Entity<SignOutModel>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl SignOutDialog {
+    pub(crate) fn new(
+        model: Entity<SignOutModel>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let subscriptions = vec![
+            cx.observe(&model, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&model, window, |_, _, _: &Finished, window, cx| {
+                window.close_dialog(cx);
+            }),
+        ];
+        Self {
+            model,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// "Move them first to [place]", when there is something to move and
+    /// somewhere to move it.
+    fn move_choice(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let model = self.model.read(cx);
+        if model.leaving().is_none_or(|leaving| leaving.is_empty()) {
+            return None;
+        }
+        let targets = model.targets(cx);
+        let accounts = model_accounts(&self.model, cx);
+        let (target, busy) = (model.target(), model.is_running());
+        let toggle = self.model.clone();
+        let choose = self.model.clone();
+        let chosen = targets.clone();
+        Some(
+            h_flex()
+                .flex_wrap()
+                .gap_x_2()
+                .gap_y_1()
+                .child(
+                    Checkbox::new("sign-out-move-first")
+                        .checked(model.move_first())
+                        .disabled(busy)
+                        .label("Move them first to")
+                        .on_click(move |checked: &bool, _, cx| {
+                            let checked = *checked;
+                            toggle.update(cx, |model, cx| model.set_move_first(checked, cx));
+                        }),
+                )
+                .child(picker(
+                    "sign-out-target",
+                    accounts.name(target),
+                    busy || !model.move_first(),
+                    picks(&accounts, &targets, target),
+                    move |index, _, cx| {
+                        if let Some(&target) = chosen.get(index) {
+                            choose.update(cx, |model, cx| model.set_target(target, cx));
+                        }
+                    },
+                ))
+                .into_any_element(),
+        )
+    }
+
+    /// The button: what it does, and how far the moves got while they run.
+    fn confirm_button(&self, cx: &Context<'_, Self>) -> Button {
+        let model = self.model.read(cx);
+        let label = match model.progress() {
+            Some((moved, of)) => format!("Moving {} of {of}…", (moved + 1).min(of)),
+            None if model.is_running() => "Signing out…".to_owned(),
+            None if model.is_last() => "Sign out and delete Account".to_owned(),
+            None => "Sign out".to_owned(),
+        };
+        let confirm = self.model.clone();
+        Button::new("sign-out-confirm")
+            .small()
+            .danger()
+            .label(label)
+            .loading(model.is_running())
+            .disabled(model.leaving().is_none() || model.is_running())
+            .on_click(move |_, _, cx| confirm.update(cx, SignOutModel::confirm))
+    }
+}
+
+/// The Machine's Accounts, from the app `model` belongs to.
+fn model_accounts(model: &Entity<SignOutModel>, cx: &App) -> Accounts {
+    model.read(cx).app_accounts(cx)
+}
+
+impl Render for SignOutDialog {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let model = self.model.read(cx);
+        let leaving = model
+            .leaving_line()
+            .unwrap_or_else(|| "Counting what leaves this Machine…".to_owned());
+        let last = model
+            .is_last()
+            .then(|| alert(IconName::TriangleAlert, cx.theme().danger, LAST_MACHINE, cx));
+        let refusal = model.refusal().map(|refusal| {
+            alert(
+                IconName::CircleAlert,
+                cx.theme().danger,
+                refusal.to_owned(),
+                cx,
+            )
+        });
+        let busy = model.is_running();
+        v_flex()
+            .gap_3()
+            .text_sm()
+            .child(div().text_color(cx.theme().foreground).child(leaving))
+            .children(last)
+            .children(self.move_choice(cx))
+            .children(refusal)
+            .child(footer(self.confirm_button(cx), busy))
+    }
+}
+
+/// The move dialog's body.
+pub(crate) struct MoveDialog {
+    app: Entity<AppState>,
+    model: Entity<MoveModel>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl MoveDialog {
+    pub(crate) fn new(
+        app: Entity<AppState>,
+        model: Entity<MoveModel>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let subscriptions = vec![
+            cx.observe(&model, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&model, window, |_, _, _: &Finished, window, cx| {
+                window.close_dialog(cx);
+            }),
+        ];
+        Self {
+            app,
+            model,
+            _subscriptions: subscriptions,
+        }
+    }
+}
+
+impl Render for MoveDialog {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let accounts = self.app.read(cx).accounts().clone();
+        let model = self.model.read(cx);
+        let (target, busy) = (model.target(), model.is_running());
+        let targets = model.targets(cx);
+        let said = move_line(model.kind(), accounts.host(model.from()));
+        let choose = self.model.clone();
+        let chosen = targets.clone();
+        let place = h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x_2()
+            .gap_y_1()
+            .child(div().text_color(cx.theme().foreground).child("Move to"))
+            .child(picker(
+                "move-target",
+                accounts.name(target),
+                busy,
+                picks(&accounts, &targets, target),
+                move |index, _, cx| {
+                    if let Some(&target) = chosen.get(index) {
+                        choose.update(cx, |model, cx| model.set_target(target, cx));
+                    }
+                },
+            ));
+        let refusal = model.refusal().map(|refusal| {
+            alert(
+                IconName::CircleAlert,
+                cx.theme().danger,
+                refusal.to_owned(),
+                cx,
+            )
+        });
+        let confirm = self.model.clone();
+        let button = Button::new("move-confirm")
+            .small()
+            .primary()
+            .label(if busy { "Moving…" } else { "Move" })
+            .loading(busy)
+            .disabled(busy)
+            .on_click(move |_, _, cx| confirm.update(cx, MoveModel::confirm));
+        v_flex()
+            .gap_3()
+            .text_sm()
+            .child(place)
+            .children(
+                (!said.is_empty()).then(|| div().text_color(cx.theme().foreground).child(said)),
+            )
+            .children(refusal)
+            .child(footer(button, busy))
+    }
+}

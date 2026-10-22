@@ -24,7 +24,7 @@ mod watch;
 mod webhook;
 
 use concierge_core::{
-    Automation, AutomationId, ConnectorChoices, RunMachines, Slug, TaskId, Trigger,
+    AccountChoice, Automation, AutomationId, ConnectorChoices, RunMachines, Slug, TaskId, Trigger,
 };
 use concierge_event::{AutomationEvent, Event};
 use concierge_protocol::{
@@ -42,6 +42,7 @@ pub(crate) use webhook::WebhookListener;
 use self::spec::{invalid, new_secret};
 use crate::connectors;
 use crate::registry::{Registry, internal};
+use crate::remembered;
 
 /// What "Run now" came to.
 #[derive(Debug)]
@@ -105,17 +106,26 @@ impl Registry {
         &self,
         spec: AutomationSpec,
         connectors: Option<Vec<ConnectorChangeSpec>>,
+        account: Option<AccountChoice>,
     ) -> Result<AutomationInfo, Failure> {
         let choices = connectors.map(connectors::choices_of).transpose()?;
         let id = AutomationId::from_uuid(Uuid::now_v7());
         // This Machine as the Account the Automation goes in knows it: its
-        // Project's, or the first Account (ADR 0092, 0097).
+        // Project's, or the one picked (ADR 0092, 0097).
         let home = match spec.project {
-            Some(project) => self
-                .shared
-                .store
-                .home_now(&concierge_store::Thing::Project(project)),
-            None => self.shared.accounts.default_choice(),
+            Some(project) => {
+                let home = self
+                    .shared
+                    .store
+                    .home_now(&concierge_store::Thing::Project(project));
+                remembered::account::refuse_other(
+                    account,
+                    home,
+                    remembered::account::AUTOMATION_IN_PROJECT,
+                )?;
+                home
+            }
+            None => remembered::account::choose(&self.shared, account).await?,
         };
         let here = self
             .shared
@@ -127,7 +137,8 @@ impl Registry {
             .await?;
         let _changing = self.automations.lock().await;
         let automation = self.with_free_slug(automation, None).await?;
-        self.save_automation(&automation, choices).await?;
+        self.save_automation(&automation, choices, Some(home))
+            .await?;
         tracing::info!(automation = %id, "created an Automation");
         Ok(self.automation_info(&automation, None))
     }
@@ -150,7 +161,7 @@ impl Registry {
             .build_automation(automation, current.machines().clone(), spec, Some(&current))
             .await?;
         let updated = self.with_free_slug(updated, Some(&current)).await?;
-        self.save_automation(&updated, choices).await?;
+        self.save_automation(&updated, choices, None).await?;
         self.described(&updated).await
     }
 
@@ -168,7 +179,7 @@ impl Registry {
             return self.described(&current).await;
         }
         let changed = current.with_enabled(enabled);
-        self.save_automation(&changed, None).await?;
+        self.save_automation(&changed, None, None).await?;
         tracing::info!(%automation, enabled, "turned an Automation on or off");
         self.described(&changed).await
     }
@@ -216,7 +227,7 @@ impl Registry {
         )
         .with_slug(current.slug().clone())
         .with_enabled(current.enabled());
-        self.save_automation(&rotated, None).await?;
+        self.save_automation(&rotated, None, None).await?;
         self.described(&rotated).await
     }
 
@@ -301,7 +312,9 @@ impl Registry {
         Ok(automation.with_slug(slug))
     }
 
-    /// Saves `automation` and tells the trigger engine. A schedule starts
+    /// Saves `automation` and tells the trigger engine. A new one goes in
+    /// `new_in`, or the Default Account without it, unless it is in a
+    /// Project (ADR 0097). A schedule starts
     /// counting from the save: the matches before it don't fire. Any other
     /// Trigger has no checkpoint, so a stale one is removed.
     ///
@@ -313,6 +326,7 @@ impl Registry {
         &self,
         automation: &Automation,
         connectors: Option<ConnectorChoices>,
+        new_in: Option<AccountChoice>,
     ) -> Result<(), Failure> {
         let says_connectors = connectors.is_some();
         // What it says about Connectors replaces what a `SetConnectors` on
@@ -358,8 +372,8 @@ impl Registry {
                     .into(),
                 );
             }
-            // A new one goes in the first Account, or its Project's, until
-            // the user can pick (ADR 0097); a saved one stays where it is.
+            // A new one goes in `new_in`, or its Project's Account
+            // (ADR 0097); a saved one stays where it is.
             let thing = concierge_store::Thing::Automation(automation.id());
             let saved = self
                 .shared
@@ -370,7 +384,10 @@ impl Registry {
             let appended = if saved.is_some() {
                 self.shared.store.append_with_meta(events, meta).await
             } else {
-                let account = self.shared.accounts.default_choice();
+                let account = match new_in {
+                    Some(account) => account,
+                    None => remembered::account::default_account(&self.shared).await?,
+                };
                 self.shared.store.append_in(account, events, meta).await
             };
             appended.map_err(|error| internal(&error))?;

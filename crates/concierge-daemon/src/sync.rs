@@ -26,8 +26,12 @@
 mod apply;
 mod backoff;
 mod engine;
+mod envelope;
 pub(crate) mod files;
+mod fingerprints;
 mod hub;
+mod inbound;
+mod moves;
 mod removal;
 mod round;
 mod runs;
@@ -40,12 +44,18 @@ use concierge_sync::wire::MachineToken;
 
 pub(crate) use backoff::Backoff;
 pub(crate) use engine::spawn as spawn_engine;
+pub(crate) use fingerprints::collaborator_keys;
 pub(crate) use hub::Hub;
+pub(crate) use moves::{Moves, move_thing, spawn as spawn_moves};
 pub(crate) use removal::{CURSOR_KEY, remove_from_server};
 pub(crate) use round::DIVERGED_KEY;
 pub(crate) use runs::request as request_run;
 
-use crate::account::Account;
+use std::sync::Arc;
+
+use uuid::Uuid;
+
+use crate::account::{Account, AccountKeys};
 use crate::registry::Shared;
 
 /// What a request to a Sync server needs: an Account's client and this
@@ -61,6 +71,8 @@ pub(crate) struct ServerSession {
     /// The Account's stream: the Machine id its server knows this Machine
     /// by (ADR 0097).
     pub(crate) stream: MachineId,
+    /// The Account's keys, or `None` while it is locked here (ADR 0098).
+    pub(crate) keys: Option<Arc<AccountKeys>>,
 }
 
 impl From<&Account> for ServerSession {
@@ -70,7 +82,19 @@ impl From<&Account> for ServerSession {
             token: account.token().clone(),
             account: account.id,
             stream: account.stream,
+            keys: account.keys(),
         }
+    }
+}
+
+impl ServerSession {
+    /// The id the server files the Skill called `name` under: one made with
+    /// the Account key (ADR 0098). A locked Account sent no Skill, so its
+    /// nil id names none.
+    pub(crate) fn skill_scope(&self, name: &str) -> Uuid {
+        self.keys
+            .as_ref()
+            .map_or_else(Uuid::nil, |keys| keys.skill_scope(name))
     }
 }
 

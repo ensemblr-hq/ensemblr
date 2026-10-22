@@ -1,7 +1,7 @@
 //! Membership derived from the Task log, and its read-only access checks.
 
 use concierge_core::{AccountId, EmailAddress, MachineId, TaskId};
-use concierge_event::{BlobHash, Event, FileContent, FilesEvent, decode_event};
+use concierge_event::BlobHash;
 use concierge_sync::wire::AccountInfo;
 use rusqlite::{Connection, OptionalExtension as _, params};
 
@@ -66,18 +66,19 @@ impl Store {
         email: &EmailAddress,
     ) -> Result<Option<AccountInfo>, StoreError> {
         let connection = self.lock();
-        let found: Option<String> = connection
+        let found: Option<(String, Option<String>)> = connection
             .query_row(
-                "SELECT id FROM accounts WHERE email = ?1",
+                "SELECT id, public_key FROM accounts WHERE email = ?1",
                 [email.as_str()],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
         found
-            .map(|id| {
+            .map(|(id, public_key)| {
                 Ok(AccountInfo {
                     id: parse_id(&id)?,
                     email: email.clone(),
+                    public_key,
                 })
             })
             .transpose()
@@ -162,32 +163,21 @@ impl Store {
         // A removed Collaborator's files from before the removal stay part
         // of the Task: the transcript other Machines resume may hold them.
         let text = hash.to_string();
-        let mut statement = connection.prepare(
-            "SELECT e.account, e.payload FROM events e JOIN blobs b
-             ON b.account = e.account AND b.hash = ?2
-             WHERE e.task = ?1 AND instr(e.payload, ?2) > 0
-               AND (?3 IS NULL OR e.position <= ?3)
-               AND (e.account = (SELECT owner FROM shared_tasks WHERE task = ?1)
-                    OR EXISTS (SELECT 1 FROM collaborators c WHERE c.task = ?1
-                       AND c.account = e.account AND (c.removed IS NULL OR e.position <= c.removed)))
-             ORDER BY e.position",
-        )?;
-        let rows = statement
-            .query_map(params![task.to_string(), text, until], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        for (account, payload) in rows {
-            let sender: AccountId = parse_id(&account)?;
-            let matches = match decode_event(&payload) {
-                Ok(Some(Event::Files(FilesEvent::SessionStored { task: named, blob, .. }))) => named == task && blob.hash == *hash,
-                Ok(Some(Event::Files(FilesEvent::ScratchStored { task: named, files }))) => named == task && files.iter().any(|file| matches!(&file.content, FileContent::Stored(blob) if blob.hash == *hash)),
-                _ => false,
-            };
-            if matches {
-                return Ok(Some(sender));
-            }
-        }
-        Ok(None)
+        let owner: Option<String> = connection
+            .query_row(
+                "SELECT e.account FROM events e
+                 JOIN event_blobs n ON n.position = e.position AND n.hash = ?2
+                 JOIN blobs b ON b.account = e.account AND b.hash = ?2
+                 WHERE e.task = ?1 AND e.tombstoned = 0
+                   AND (?3 IS NULL OR e.position <= ?3)
+                   AND (e.account = (SELECT owner FROM shared_tasks WHERE task = ?1)
+                        OR EXISTS (SELECT 1 FROM collaborators c WHERE c.task = ?1
+                           AND c.account = e.account AND (c.removed IS NULL OR e.position <= c.removed)))
+                 ORDER BY e.position LIMIT 1",
+                params![task.to_string(), text, until],
+                |row| row.get(0),
+            )
+            .optional()?;
+        owner.map(|account| parse_id(&account)).transpose()
     }
 }

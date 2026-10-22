@@ -498,6 +498,7 @@ mod renewal_tests {
                     code: SignInCode::parse(code.as_str()).unwrap(),
                     machine,
                     machine_name: format!("machine {n}"),
+                    new_account_keys: None,
                 })
                 .await
                 .unwrap();

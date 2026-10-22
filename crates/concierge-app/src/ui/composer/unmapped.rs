@@ -2,16 +2,12 @@
 //! the Task has Folders this Machine hasn't mapped, which Claude then
 //! doesn't reach (ADR 0076): map them, or send without them.
 
-use gpui::{
-    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
-    WeakEntity, px,
-};
+use gpui::{AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _, WeakEntity};
 use gpui_component::button::Button;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{Disableable as _, IconName, Sizable as _, h_flex};
 
 use super::Composer;
+use super::strip::warning_strip;
 use crate::model::folders::{Unmapped, warning};
 use crate::model::harness::wont_reach_folder;
 use crate::state::task::TaskModel;
@@ -59,40 +55,19 @@ pub(super) fn strip(
             // The view is gone only when its window closed.
             let _gone = composer.update(cx, |this, cx| this.send_without_unmapped(cx));
         });
-    Some(
-        v_flex()
-            .id("unmapped-folders")
-            .debug_selector(|| "unmapped-folders".to_owned())
-            .w_full()
-            .mb_1p5()
-            .px_2p5()
-            .py_2()
-            .gap_1p5()
-            .rounded_lg()
-            .border_1()
-            .border_color(cx.theme().warning.opacity(0.4))
-            .bg(cx.theme().warning.opacity(0.1))
-            .text_sm()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        Icon::new(IconName::TriangleAlert)
-                            .small()
-                            .text_color(cx.theme().warning),
-                    )
-                    .child(gpui::div().min_w_0().flex_1().child(said)),
-            )
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_1p5()
-                    .pl(px(24.))
-                    .children(maps)
-                    .child(without),
-            )
-            .into_any_element(),
-    )
+    let actions = h_flex()
+        .flex_wrap()
+        .gap_1p5()
+        .children(maps)
+        .child(without)
+        .into_any_element();
+    Some(warning_strip(
+        "unmapped-folders",
+        IconName::TriangleAlert,
+        said,
+        Some(actions),
+        cx,
+    ))
 }
 
 /// The button that asks for the directory `folder` is in here. It says

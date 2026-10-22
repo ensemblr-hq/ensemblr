@@ -135,6 +135,9 @@ fn loaded(
             cx,
         );
     });
+    // The app reads the Accounts itself as it connects, for the rest of the
+    // app; the pane's reads come after it.
+    wait_until(cx, |_| fake.requests("accounts").len() == 1);
     let model = cx.new(|cx| AccountModel::new(app.clone(), cx));
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.status().is_some())
@@ -191,7 +194,8 @@ fn the_status_is_read_when_the_pane_opens(cx: &mut TestAppContext) {
         );
         assert_eq!(model.failure(), None);
     });
-    assert_eq!(fake.requests("accounts").len(), 1);
+    // The app's own read, then the pane's.
+    assert_eq!(fake.requests("accounts").len(), 2);
 }
 
 #[gpui::test]
@@ -299,7 +303,7 @@ fn a_wrong_code_stays_on_the_code_step_with_the_error_and_what_was_typed(cx: &mu
 
     assert_eq!(fake.requests("sign_in_account")[0]["code"], "000000");
     // The status was read again to see whether the code still waits.
-    assert_eq!(fake.requests("accounts").len(), 2);
+    assert_eq!(fake.requests("accounts").len(), 3);
     model.read_with(cx, |model, _| {
         assert!(
             model
@@ -448,8 +452,9 @@ fn a_request_while_another_runs_is_ignored(cx: &mut TestAppContext) {
 }
 
 /// A daemon whose server is gone: signing out fails with the server's
-/// refusal unless it is forced, and the second status read is held until
-/// the test sends on the returned channel.
+/// refusal unless it is forced, and the pane's second status read, the
+/// third after the app's own, is held until the test sends on the returned
+/// channel.
 fn gone_server() -> (FakeDaemon, mpsc::Sender<()>) {
     let (release, held) = mpsc::channel::<()>();
     let held = Mutex::new(held);
@@ -461,7 +466,7 @@ fn gone_server() -> (FakeDaemon, mpsc::Sender<()>) {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone();
-            if reads.fetch_add(1, Ordering::SeqCst) == 1 {
+            if reads.fetch_add(1, Ordering::SeqCst) == 2 {
                 let _waited = held
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
@@ -487,7 +492,7 @@ fn a_read_that_left_before_a_request_failed_doesnt_erase_its_error(cx: &mut Test
 
     // A read goes out and is held; the sign-out fails meanwhile.
     model.update(cx, AccountModel::load);
-    wait_until(cx, |_| fake.requests("accounts").len() == 2);
+    wait_until(cx, |_| fake.requests("accounts").len() == 3);
     model.update(cx, |model, cx| model.sign_out_this_machine(account(), cx));
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| {
@@ -557,14 +562,15 @@ fn only_a_refusal_by_the_server_while_signing_out_offers_signing_out_here_only(
     });
 }
 
-/// A daemon that starts signed out and holds its second status read, which
-/// answers that a code is waiting, until the test sends on the channel.
+/// A daemon that starts signed out and holds the pane's second status read,
+/// the third after the app's own, which answers that a code is waiting,
+/// until the test sends on the channel.
 fn holding_a_read() -> (FakeDaemon, mpsc::Sender<()>) {
     let (release, held) = mpsc::channel::<()>();
     let held = Mutex::new(held);
     let reads = AtomicUsize::new(0);
     let fake = FakeDaemon::start_concurrent(move |request| match request["type"].as_str() {
-        Some("accounts") if reads.fetch_add(1, Ordering::SeqCst) == 0 => answer(&signed_out(None)),
+        Some("accounts") if reads.fetch_add(1, Ordering::SeqCst) < 2 => answer(&signed_out(None)),
         Some("accounts") => {
             let _waited = held
                 .lock()
@@ -583,7 +589,7 @@ fn a_local_refusal_doesnt_discard_a_read_on_its_way(cx: &mut TestAppContext) {
     let (_app, model, _runtime) = loaded(&fake, cx);
 
     model.update(cx, AccountModel::load);
-    wait_until(cx, |_| fake.requests("accounts").len() == 2);
+    wait_until(cx, |_| fake.requests("accounts").len() == 3);
     // The address isn't one, so nothing goes to the daemon.
     type_in(&model, SERVER, "ada", cx);
     model.update(cx, AccountModel::send_code);

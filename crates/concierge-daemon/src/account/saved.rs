@@ -40,6 +40,29 @@ pub(super) struct Saved {
     /// The Account's stream in the store: the Machine id its server knows
     /// this Machine by (ADR 0097).
     pub(super) stream: String,
+    /// The Account key, in standard base64 (ADR 0098). `None` while the
+    /// Account is locked here: signed in without its Recovery key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) key: Option<SecretText>,
+    /// The Account key wrapped with the Recovery key, as the server handed
+    /// it out, for unlocking the Account here later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) wrapped_key: Option<String>,
+    /// The Account's public key for Collaborators, as the server handed it
+    /// out, in standard base64.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) public_key: Option<String>,
+}
+
+/// Text that is a secret: written to `accounts.json`, never to a log.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(super) struct SecretText(pub(super) String);
+
+impl std::fmt::Debug for SecretText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecretText(..)")
+    }
 }
 
 /// What `account.json` held, before a Machine could have several Accounts.
@@ -96,6 +119,9 @@ impl Legacy {
             account: self.account,
             token: self.token,
             stream: stream.to_string(),
+            key: None,
+            wrapped_key: None,
+            public_key: None,
         }
     }
 }
@@ -195,7 +221,7 @@ mod tests {
 
     use concierge_sync::wire::MachineToken;
 
-    use super::{Saved, read, read_legacy, remove, write};
+    use super::{Saved, SecretText, read, read_legacy, remove, write};
 
     fn saved(server: &str) -> Saved {
         Saved {
@@ -204,7 +230,32 @@ mod tests {
             account: "67e55044-10b1-426f-9247-bb680e5fe0c8".to_owned(),
             token: MachineToken::new("secret-token".to_owned()),
             stream: "0198c3a5-6e0b-7c2a-9d41-5a3f8e2b1c07".to_owned(),
+            key: Some(SecretText("c2VjcmV0LWtleQ==".to_owned())),
+            wrapped_key: Some("d3JhcHBlZA==".to_owned()),
+            public_key: None,
         }
+    }
+
+    #[test]
+    fn the_account_key_never_shows_in_debug_output() {
+        let text = format!("{:?}", saved("https://sync.example.com"));
+        assert!(!text.contains("c2VjcmV0LWtleQ=="), "{text}");
+    }
+
+    #[test]
+    fn an_entry_from_before_keys_reads_as_locked() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("accounts.json");
+        let mut old = serde_json::to_value(saved("https://sync.example.com")).unwrap();
+        for field in ["key", "wrapped_key"] {
+            old.as_object_mut().unwrap().remove(field);
+        }
+        let text = serde_json::json!({"version": 2, "accounts": [old]});
+        std::fs::write(&file, text.to_string()).unwrap();
+
+        let read = read(&file).unwrap();
+        assert_eq!(read[0].key, None);
+        assert_eq!(read[0].wrapped_key, None);
     }
 
     #[test]
@@ -251,7 +302,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("accounts.json");
         let mut good = serde_json::to_value(saved("https://sync.example.com")).unwrap();
-        good["key"] = serde_json::json!("from a later version");
+        good["later"] = serde_json::json!("from a later version");
         let mut bad = good.clone();
         bad["stream"] = serde_json::json!("not a uuid");
         let text = serde_json::json!({"version": 3, "accounts": [good, bad]});

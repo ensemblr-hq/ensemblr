@@ -4,7 +4,9 @@
 use std::path::PathBuf;
 
 use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ProjectId, TaskId};
-use concierge_protocol::{GrantStatus, ModelOption, NewTaskDefaults, Request, Response, TaskInfo};
+use concierge_protocol::{
+    GrantStatus, ModelOption, NewTask, NewTaskDefaults, Request, Response, TaskInfo,
+};
 
 use super::Client;
 use crate::error::ClientError;
@@ -107,21 +109,16 @@ impl Client {
         folders: Vec<PathBuf>,
         grants: Option<Vec<Grant>>,
     ) -> Result<TaskInfo, ClientError> {
-        match self
-            .request(Request::CreateTask {
-                access,
-                approval_mode,
-                project,
-                folders,
-                read_only: Vec::new(),
-                grants,
-                harness,
-            })
-            .await?
-        {
-            Response::Task { task } => Ok(*task),
-            _ => Err(ClientError::Unexpected),
-        }
+        self.create_task_from(NewTask {
+            access,
+            approval_mode,
+            project,
+            folders,
+            grants,
+            harness,
+            ..NewTask::default()
+        })
+        .await
     }
 
     /// Makes a Task like [`Client::create_task_on`], with `read_only` naming
@@ -144,21 +141,17 @@ impl Client {
         read_only: Vec<PathBuf>,
         grants: Option<Vec<Grant>>,
     ) -> Result<TaskInfo, ClientError> {
-        match self
-            .request(Request::CreateTask {
-                access,
-                approval_mode,
-                project,
-                folders,
-                read_only,
-                grants,
-                harness,
-            })
-            .await?
-        {
-            Response::Task { task } => Ok(*task),
-            _ => Err(ClientError::Unexpected),
-        }
+        self.create_task_from(NewTask {
+            access,
+            approval_mode,
+            project,
+            folders,
+            read_only,
+            grants,
+            harness,
+            account: None,
+        })
+        .await
     }
 
     /// Switches `grant` on or off for `task`. Its `claude` stops, and the

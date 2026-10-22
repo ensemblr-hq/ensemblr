@@ -132,3 +132,54 @@ fn typing_in_a_field_reaches_the_model_and_enter_asks_for_the_code(cx: &mut Test
         assert_eq!(failed.action, Action::SendCode);
     });
 }
+
+#[gpui::test]
+fn several_accounts_draw_as_cards_and_the_app_learns_them(cx: &mut TestAppContext) {
+    let entry = |id: &str, email: &str, machines| AccountEntry {
+        account: id.parse().unwrap(),
+        server: "https://sync.example.com".to_owned(),
+        email: email.to_owned(),
+        machines,
+        problem: None,
+        sync: None,
+    };
+    let status = AccountsStatus {
+        accounts: vec![
+            entry(
+                "0190f0e2-6c1e-7b1a-9f00-0000000000a1",
+                "ada@home.example",
+                vec![machine(1, true), machine(2, false)],
+            ),
+            entry(
+                "0190f0e2-6c1e-7b1a-9f00-0000000000a2",
+                "ada@work.example",
+                vec![machine(1, true)],
+            ),
+        ],
+        ..AccountsStatus::default()
+    };
+    let (model, _pane, window, _runtime) = pane(status, cx);
+    draw(window);
+
+    let app = model.read_with(window, |model, _| model.app().clone());
+    app.read_with(window, |app, _| {
+        let accounts = app.accounts();
+        assert_eq!(accounts.known().len(), 2);
+        assert!(accounts.groups_sidebar());
+    });
+}
+
+#[gpui::test]
+fn changing_the_default_account_without_a_daemon_says_so_by_its_row(cx: &mut TestAppContext) {
+    let (model, _pane, window, _runtime) = pane(AccountsStatus::default(), cx);
+
+    model.update(window, |model, cx| {
+        model.set_default_account(concierge_core::AccountChoice::ThisMachineOnly, cx);
+    });
+    draw(window);
+
+    model.read_with(window, |model, _| {
+        assert_eq!(model.failure().unwrap().action, Action::SetDefaultAccount);
+        assert_eq!(model.busy(), None);
+    });
+}

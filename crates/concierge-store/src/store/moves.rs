@@ -134,6 +134,24 @@ impl Store {
     /// carries is shared, or `to` removed one of the things it carries for
     /// good. [`StoreError::Database`] when SQLite fails. Nothing changes then.
     pub fn move_to(&mut self, thing: &Thing, to: AccountChoice) -> Result<Moved, StoreError> {
+        self.move_to_noting(thing, to, |_| Vec::new())
+    }
+
+    /// [`Store::move_to`], and sets the meta pairs `note` makes of what
+    /// moved in the same transaction, such as the daemon's note of what it
+    /// still has to ask the first server: either both happen or neither.
+    /// An empty value removes the key, as in [`Store::append_with_meta`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::move_to`], and [`StoreError::Unwritable`] for a key the
+    /// store keeps for itself.
+    pub fn move_to_noting(
+        &mut self,
+        thing: &Thing,
+        to: AccountChoice,
+        note: impl FnOnce(&Moved) -> Vec<(String, String)>,
+    ) -> Result<Moved, StoreError> {
         let mut streams = self.streams.clone();
         let transaction = self.connection.transaction()?;
         let from = homes::of(&transaction, thing.scope())?
@@ -148,9 +166,13 @@ impl Store {
         if let AccountChoice::Account(account) = from {
             record_removals(&transaction, account, contents.things())?;
         }
+        let moved = contents.moved(from, to);
+        for (key, value) in note(&moved) {
+            set_meta(&transaction, &key, &value)?;
+        }
         transaction.commit()?;
         self.streams = streams;
-        Ok(contents.moved(from, to))
+        Ok(moved)
     }
 }
 
@@ -177,6 +199,24 @@ fn carry(
     copy::copy_into(transaction, streams, &carried, stream)?;
     copy::tombstone_all(transaction, &originals)?;
     copy::rebuild_all(transaction, &contents.scopes)
+}
+
+/// Sets the meta `key` to `value`, or removes it for an empty value.
+fn set_meta(transaction: &Transaction<'_>, key: &str, value: &str) -> Result<(), StoreError> {
+    if super::RESERVED_META.contains(&key) {
+        return Err(unwritable(format!(
+            "the meta key {key:?} belongs to the store"
+        )));
+    }
+    if value.is_empty() {
+        transaction.execute("DELETE FROM meta WHERE key = ?1", params![key])?;
+    } else {
+        transaction.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+            params![key, value],
+        )?;
+    }
+    Ok(())
 }
 
 fn unwritable(reason: impl Into<String>) -> StoreError {
@@ -306,11 +346,23 @@ fn positions(
 
 /// The Tasks in `project`, deleted ones included.
 fn tasks_in_project(transaction: &Transaction<'_>, project: Uuid) -> Result<Vec<Uuid>, StoreError> {
-    let mut select = transaction.prepare_cached(
+    ids(
+        transaction,
         "SELECT id FROM tasks WHERE json_extract(record, '$.project') = ?1
          UNION SELECT id FROM deleted_tasks WHERE json_extract(record, '$.project') = ?1",
-    )?;
-    let rows = select.query_map(params![project.to_string()], |row| {
+        &project.to_string(),
+    )
+}
+
+/// The ids `select` finds, a query of the ids in one column that takes
+/// `value` as `?1`.
+pub(super) fn ids(
+    transaction: &Transaction<'_>,
+    select: &str,
+    value: &dyn rusqlite::ToSql,
+) -> Result<Vec<Uuid>, StoreError> {
+    let mut select = transaction.prepare_cached(select)?;
+    let rows = select.query_map(params![value], |row| {
         row.get::<_, [u8; 16]>(0).map(Uuid::from_bytes)
     })?;
     Ok(rows.collect::<Result<_, _>>()?)

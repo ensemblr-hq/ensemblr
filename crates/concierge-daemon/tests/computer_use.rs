@@ -1060,3 +1060,27 @@ async fn a_trigger_the_daemon_fires_still_starts_its_run_during_a_session() {
         "the overlay stays"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn while_a_session_runs_nothing_moves_to_another_account() {
+    let rig = rig(Options::default()).await;
+    let (_task, shim) = rig.granted().await;
+    let project = rig.client.create_project("Home", Vec::new()).await.unwrap();
+    let mut host = rig.client.subscribe_computer_use().await.unwrap();
+    let _shim = start_session(&rig, &mut host, shim).await;
+
+    let refused = rig
+        .client
+        .move_to_account(
+            concierge_client::AccountThing::Project { id: project.id },
+            concierge_core::AccountChoice::ThisMachineOnly,
+        )
+        .await
+        .unwrap_err();
+
+    let message = refusal(refused);
+    assert!(
+        message.contains("nothing can move to another Account"),
+        "{message}"
+    );
+}

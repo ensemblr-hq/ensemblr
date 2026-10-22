@@ -1052,9 +1052,21 @@ fn inviting_and_removing_a_collaborator_name_the_account_and_its_address() {
             task,
             account,
             email: email.clone(),
+            public_key: None,
         }),
         &format!(
             r#"{{"group":"task","kind":"collaborator_invited","task":"{TASK_JSON}","account":"00000000-0000-0000-0000-000000000007","email":"bo@example.com"}}"#
+        ),
+    );
+    pins(
+        &Event::Task(TaskEvent::CollaboratorInvited {
+            task,
+            account,
+            email: email.clone(),
+            public_key: Some("cGs=".to_owned()),
+        }),
+        &format!(
+            r#"{{"group":"task","kind":"collaborator_invited","task":"{TASK_JSON}","account":"00000000-0000-0000-0000-000000000007","email":"bo@example.com","public_key":"cGs="}}"#
         ),
     );
     pins(

@@ -9,9 +9,10 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
 use concierge_client::{Client, ClientError, ConciergeSkill, SkillsList};
-use concierge_core::Harness;
+use concierge_core::{AccountChoice, Harness};
 use gpui::{Context, Entity, Subscription};
 
+use crate::model::placement::Accounts;
 use crate::model::skills::TEMPLATE;
 use crate::state::app::{AppState, NOT_CONNECTED};
 use crate::state::loading::Loading;
@@ -57,7 +58,12 @@ struct Shown {
     load_failed: Option<String>,
     /// The connection the list was read on.
     generation: u64,
+    /// How many moves to another Account the app had made when it was read.
+    moves: u64,
     editor: Option<Editing>,
+    /// The Account a new Skill goes in, once the user picked one; the
+    /// Default Account until then (ADR 0097).
+    account: Option<AccountChoice>,
     /// Counts the texts put in the editor, so the pane knows when to put a
     /// new one in the box.
     editor_revision: u64,
@@ -92,7 +98,9 @@ impl SkillsModel {
         reason = "`cx.observe` hands the entity over by value"
     )]
     fn app_changed(&mut self, app: Entity<AppState>, cx: &mut Context<'_, Self>) {
-        if app.read(cx).generation() != self.shown.generation {
+        let app = app.read(cx);
+        // A Skill that moved to another Account is listed again with it.
+        if app.generation() != self.shown.generation || app.moves() != self.shown.moves {
             self.load(cx);
         }
         cx.notify();
@@ -131,6 +139,32 @@ impl SkillsModel {
 
     pub(crate) const fn editor(&self) -> Option<&Editing> {
         self.shown.editor.as_ref()
+    }
+
+    /// The app, for the dialogs the pane opens.
+    pub(crate) const fn app(&self) -> &Entity<AppState> {
+        &self.app
+    }
+
+    /// The Machine's Accounts, as the app last heard.
+    pub(crate) fn accounts(&self, cx: &gpui::App) -> Accounts {
+        self.app.read(cx).accounts().clone()
+    }
+
+    /// Where a new Skill goes: the pick, while the Machine still has it,
+    /// else the Default Account.
+    pub(crate) fn account(&self, cx: &gpui::App) -> AccountChoice {
+        let accounts = self.app.read(cx).accounts();
+        self.shown
+            .account
+            .filter(|picked| accounts.choices().contains(picked))
+            .unwrap_or_else(|| accounts.default_choice())
+    }
+
+    /// Picks the Account a new Skill goes in.
+    pub(crate) fn set_account(&mut self, account: AccountChoice, cx: &mut Context<'_, Self>) {
+        self.shown.account = Some(account);
+        cx.notify();
     }
 
     /// How many texts the editor was given.
@@ -230,6 +264,7 @@ impl SkillsModel {
     /// Opens the editor on a new Skill that starts as `text`, such as a
     /// `SKILL.md` an agent drafted.
     pub(crate) fn begin_new_from(&mut self, text: String, cx: &mut Context<'_, Self>) {
+        self.shown.account = None;
         self.shown.editor = Some(Editing {
             previous: None,
             seed: text,
@@ -309,9 +344,13 @@ impl SkillsModel {
         editor.phase = Phase::Saving;
         editor.error = None;
         let previous = editor.previous.clone();
+        // A new Skill goes where the user picked; a Skill that exists stays
+        // where it lives.
+        let account =
+            (previous.is_none() && self.shown.account.is_some()).then(|| self.account(cx));
         let ticket = self.next_ticket();
         self.run(
-            move |client| async move { client.save_skill(previous, text).await },
+            move |client| async move { client.save_skill_in(previous, text, account).await },
             move |this, answer, cx| match answer {
                 Ok(list) => {
                     this.take_list(ticket, list);
@@ -415,6 +454,7 @@ impl Loading for SkillsModel {
     /// Reads the list again. The one shown stays until the new one comes.
     fn load(&mut self, cx: &mut Context<'_, Self>) {
         self.shown.generation = self.app.read(cx).generation();
+        self.shown.moves = self.app.read(cx).moves();
         if self.app.read(cx).client().is_none() {
             return;
         }

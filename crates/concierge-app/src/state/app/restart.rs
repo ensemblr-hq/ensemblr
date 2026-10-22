@@ -258,6 +258,8 @@ mod tests {
             last_activity: u64::from(n),
             place: i64::from(n),
             places: Vec::new(),
+            account: concierge_core::AccountChoice::ThisMachineOnly,
+            can_change_account: false,
         }
     }
 

@@ -40,6 +40,7 @@ fn info(id: &str, name: &str) -> AutomationInfo {
         next_run: Some(2 * 3_600_000),
         last_run: None,
         webhook: None,
+        account: concierge_core::AccountChoice::ThisMachineOnly,
     }
 }
 

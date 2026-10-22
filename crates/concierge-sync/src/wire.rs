@@ -11,6 +11,7 @@
 //! | `POST` [`CODES_PATH`] | [`CodeRequest`] | [`CodeSent`] |
 //! | `POST` [`SIGN_IN_PATH`] | [`SignInRequest`] | [`SignedIn`] |
 //! | `GET` [`ACCOUNT_PATH`] | | [`AccountState`] |
+//! | `PUT` [`ACCOUNT_KEY_PATH`] | [`AccountKeyReplacement`] | `204 No Content` |
 //! | `DELETE` [`MACHINES_PATH`]`/{machine}` | | [`MachineSignedOut`] |
 //! | `POST` [`EVENTS_PATH`] | [`EventBatch`] | [`EventsStored`] |
 //! | `POST` [`PULL_PATH`] | [`PullRequest`] | [`Pulled`] |
@@ -30,6 +31,7 @@
 //! | `GET` [`PUBLISHED_PATH`]`?task=` | | [`PublishedCopies`] |
 //! | `DELETE` [`PUBLISHED_PATH`]`/{id}` | | `204 No Content` |
 //! | `DELETE` [`TASKS_PATH`]`/{task}` | | `204 No Content` |
+//! | `POST` [`REMOVALS_PATH`] | [`ScopeRemovals`] | `204 No Content` |
 //! | `GET` [`PUSH_PATH`], a WebSocket | | [`Push`] messages |
 //!
 //! Every request after the first three needs `Authorization: Bearer <token>`, with the
@@ -49,17 +51,24 @@ use std::time::Duration;
 use concierge_core::{AccountId, EmailAddress, MachineId, SignInCode, TaskId};
 use serde::{Deserialize, Serialize};
 
+mod aad;
 mod blobs;
 mod events;
+mod keys;
 mod published;
 mod runs;
 mod sharing;
 mod turns;
 
+pub use aad::ENVELOPE_LABEL;
 pub use blobs::{BLOBS_PATH, BlobList, MISSING_BLOBS_PATH, blob_path, task_blob_path};
 pub use events::{
     EVENTS_PATH, EventBatch, EventsStored, Held, MAX_CLOCK_AHEAD, MAX_EVENTS_BODY, MAX_PULL_EVENTS,
-    NegativeHlc, PULL_PATH, PullRequest, Pulled, SharedEvent, WireEvent,
+    PULL_PATH, PullRequest, Pulled, SealedKeyFor, SharedEvent, WireEvent,
+};
+pub use keys::{
+    ACCOUNT_KEY_PATH, AccountKeyReplacement, MAX_REMOVED_SCOPES, NewAccountKeys, REMOVALS_PATH,
+    ScopeRemovals,
 };
 pub use published::{
     MAX_PUBLISHED_BODY, MAX_PUBLISHED_TEXT, PUBLISHED_PAGE_PREFIX, PUBLISHED_PATH, PublishedCopies,
@@ -158,6 +167,12 @@ pub struct SignInRequest {
     pub machine: MachineId,
     /// What the Account's other Machines call it: its host name.
     pub machine_name: String,
+    /// The keys the server keeps for the Account, when the Machine expects
+    /// this sign-in to make it ([`CodeSent::new_account`]). The server
+    /// stores them only if it does; an Account that exists already keeps
+    /// the ones it has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_account_keys: Option<NewAccountKeys>,
 }
 
 /// The Machine is signed in.
@@ -167,6 +182,14 @@ pub struct SignedIn {
     pub account: AccountInfo,
     /// What the Machine sends with every request from now on.
     pub token: MachineToken,
+    /// The Account key wrapped with the Recovery key, in standard base64, if
+    /// the Account has one (ADR 0098).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrapped_key: Option<String>,
+    /// The Account's public key for Collaborators, in standard base64, if
+    /// it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_key: Option<String>,
 }
 
 /// An Account, as the server knows it.
@@ -178,6 +201,11 @@ pub struct AccountInfo {
     /// The address it is known by.
     #[serde(with = "email")]
     pub email: EmailAddress,
+    /// Its public key for Collaborators, in standard base64, in the answer
+    /// to [`FIND_ACCOUNT_PATH`] when it has one. The Account that invites
+    /// it seals the Task's keys to it (ADR 0098).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_key: Option<String>,
 }
 
 /// The Account a token belongs to and every Machine signed in to it.

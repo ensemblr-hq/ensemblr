@@ -4,8 +4,8 @@ use concierge_client::{
 use concierge_core::MachineId;
 
 use super::{
-    SyncLines, check_code, check_email, check_server, code_sent_line, failure_message,
-    machine_rows, new_account_line, signed_in_line, sync_lines,
+    SyncLines, card_line, check_code, check_email, check_server, code_sent_line, failure_message,
+    is_last_machine, machine_rows, new_account_line, sync_lines,
 };
 
 const NOW: u64 = 1_800_000_000_000;
@@ -106,8 +106,8 @@ fn the_code_step_says_where_the_code_went_and_whether_it_makes_an_account() {
 }
 
 #[test]
-fn the_signed_in_line_names_the_server_and_the_address() {
-    let account = AccountEntry {
+fn the_card_line_names_the_server_and_how_syncing_goes() {
+    let mut account = AccountEntry {
         account: account_id(),
         server: "https://sync.example.com".to_owned(),
         email: "ada@example.com".to_owned(),
@@ -115,10 +115,26 @@ fn the_signed_in_line_names_the_server_and_the_address() {
         problem: None,
         sync: None,
     };
+    assert_eq!(card_line(&account, NOW), "sync.example.com");
+    account.sync = Some(SyncStatus {
+        last_synced: Some(i64::try_from(NOW).unwrap() - 5 * MINUTE),
+        problem: None,
+        unsent: 2,
+    });
     assert_eq!(
-        signed_in_line(&account),
-        "Signed in to `https://sync.example.com` as `ada@example.com`."
+        card_line(&account, NOW),
+        "sync.example.com · Last synced 5 min ago · 2 changes not sent yet"
     );
+}
+
+#[test]
+fn only_this_machine_listed_is_the_accounts_last() {
+    let mut account = synced(None);
+    assert!(!is_last_machine(&account));
+    account.machines = vec![machine(1, "laptop", true, 0)];
+    assert!(is_last_machine(&account));
+    account.machines.push(machine(2, "desktop", false, 0));
+    assert!(!is_last_machine(&account));
 }
 
 #[test]

@@ -562,6 +562,7 @@ fn a_task_in_a_project_or_a_shared_one_does_not_move_alone() {
                 task: task_id(2),
                 account: account(9),
                 email: EmailAddress::parse("bo@example.com").unwrap(),
+                public_key: None,
             }),
         ])
         .unwrap();
@@ -756,4 +757,30 @@ fn a_stream_takes_the_machine_id_the_daemon_signed_in_with_unless_the_log_knows_
         .add_stream_as(MachineId::from_uuid(Uuid::from_u128(0xbef)), account(1))
         .unwrap_err();
     assert!(unwritable(second).contains("signed in to the Account"));
+}
+
+#[test]
+fn a_moves_note_lands_with_the_move_and_not_with_a_refused_one() {
+    let (_directory, mut store, _) = store();
+    store.add_stream(account(1)).unwrap();
+    store.add_stream(account(2)).unwrap();
+    store.append_in(in_account(1), [created(1)], &[]).unwrap();
+    store.append(said(1, Author::User, "Move me")).unwrap();
+
+    let moved = store
+        .move_to_noting(&Thing::Task(task_id(1)), in_account(2), |moved| {
+            vec![("pending-moves:test".to_owned(), moved.tasks[0].to_string())]
+        })
+        .unwrap();
+    let refused = store.move_to_noting(&Thing::Task(task_id(1)), in_account(2), |_| {
+        vec![("pending-moves:refused".to_owned(), "never".to_owned())]
+    });
+
+    assert_eq!(moved.from, in_account(1));
+    assert_eq!(
+        store.meta("pending-moves:test").unwrap(),
+        Some(task_id(1).to_string())
+    );
+    assert!(unwritable(refused.unwrap_err()).contains("already"));
+    assert_eq!(store.meta("pending-moves:refused").unwrap(), None);
 }

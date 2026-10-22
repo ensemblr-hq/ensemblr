@@ -87,6 +87,6 @@ These phases need a new ADR before their code lands:
 
 - Phase 10: decided in [ADR 0022](../adr/0022-computer-use-has-its-own-crate-and-the-daemon-holds-its-sessions.md). Computer use gets its own crate, `concierge-computer-use`.
 - Phase 16: how updates reach Mac users.
-- Phase 18: decided in [ADR 0065](../adr/0065-machines-sync-through-a-sync-server-the-user-runs-and-an-account-replaces-pairing.md). A Sync server the user runs, HTTPS and a WebSocket, plaintext on the server.
+- Phase 18: decided in [ADR 0065](../adr/0065-machines-sync-through-a-sync-server-the-user-runs-and-an-account-replaces-pairing.md). A Sync server the user runs, HTTPS and a WebSocket. ADR 0098 later replaced its plaintext server with end-to-end encryption.
 - Phase 19: how the user removes a Task from the server for good, since the log never deletes.
 - Phase 21: whether a Task in a Project can have Collaborators, which means sharing the Project's Instructions and Memory.

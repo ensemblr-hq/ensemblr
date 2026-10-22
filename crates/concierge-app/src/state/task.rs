@@ -154,6 +154,9 @@ pub(crate) struct TaskModel {
     changing_model: bool,
     /// Whether a change of Harness is on its way.
     changing_harness: bool,
+    /// A change of the Account the first message takes the Task to is on
+    /// its way.
+    changing_account: bool,
     /// Grants asked to be switched and not yet answered by the daemon.
     switching: HashSet<Grant>,
     /// Following gave up; it starts again when the daemon next answers.
@@ -226,6 +229,7 @@ impl TaskModel {
             changing_access: None,
             changing_model: false,
             changing_harness: false,
+            changing_account: false,
             switching: HashSet::new(),
             stopped: false,
             generation: 0,
@@ -618,6 +622,11 @@ impl TaskModel {
     /// Whether a change of Harness is on its way.
     pub(crate) const fn is_changing_harness(&self) -> bool {
         self.changing_harness
+    }
+
+    /// Whether a change of the Task's Account is on its way.
+    pub(crate) const fn is_changing_account(&self) -> bool {
+        self.changing_account
     }
 
     /// Whether `grant` is being switched.

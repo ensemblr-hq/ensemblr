@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn grants_on_a_new_task_are_words_and_default_to_none() {
-        let request = Request::CreateTask {
+        let request = Request::CreateTask(crate::NewTask {
             access: Some(AccessLevel::FullAccess),
             approval_mode: Some(ApprovalMode::Ask),
             project: None,
@@ -97,7 +97,8 @@ mod tests {
             read_only: Vec::new(),
             grants: Some(vec![Grant::BrowserControl, Grant::ComputerUse]),
             harness: None,
-        };
+            account: None,
+        });
 
         let json = round_trip(&request);
 

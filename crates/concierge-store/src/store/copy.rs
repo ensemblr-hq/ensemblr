@@ -13,6 +13,7 @@ use super::insert_event;
 use crate::error::StoreError;
 use crate::projection::{hlc, readable};
 use crate::scope::{self, Entry, Scope};
+use crate::seal;
 use crate::streams::Streams;
 
 /// An event of the log, as a copy needs it.
@@ -82,6 +83,13 @@ pub(super) fn copy_into(
     for original in originals {
         let sequence = streams.take(to)?;
         let number = i64::try_from(sequence).map_err(|_| StoreError::SequenceExhausted)?;
+        let readable = readable(&original.payload);
+        let seal = match &readable {
+            Some((stored, _)) => {
+                seal::of(transaction, stored, original.task.map(Uuid::from_bytes))?
+            }
+            None => seal::ACCOUNT.to_owned(),
+        };
         let position = insert_event(
             transaction,
             to,
@@ -89,8 +97,9 @@ pub(super) fn copy_into(
             original.at,
             original.task,
             &original.payload,
+            &seal,
         )?;
-        if let Some(scope) = readable(&original.payload).and_then(|(event, _)| scope::of(&event)) {
+        if let Some(scope) = readable.and_then(|(event, _)| scope::of(&event)) {
             scope::record(
                 transaction,
                 scope,

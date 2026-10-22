@@ -1356,12 +1356,14 @@ dependencies = [
 name = "concierge-daemon"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "concierge-claude",
  "concierge-client",
  "concierge-codex",
  "concierge-computer-use",
  "concierge-core",
+ "concierge-crypto",
  "concierge-event",
  "concierge-harness",
  "concierge-pi",

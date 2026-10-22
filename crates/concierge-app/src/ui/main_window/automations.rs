@@ -5,8 +5,8 @@
 
 use std::rc::Rc;
 
-use concierge_client::AutomationInfo;
-use concierge_core::{AutomationId, ProjectId};
+use concierge_client::{AccountThing, AutomationInfo};
+use concierge_core::{AccountChoice, AutomationId, ProjectId};
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -26,10 +26,12 @@ use super::task_rows::{MenuProjects, drag_preview};
 use super::{MainWindow, ROW_HEIGHT, callout, placeholder, section};
 use crate::model::automations::{DELETION_NOTE, TriggerKind, deletion_question, summary};
 use crate::model::grants::HELD_BACK;
+use crate::model::placement::MovedKind;
 use crate::model::selection::Selection;
 use crate::state::app::AppState;
 use crate::state::automation::AutomationModel;
 use crate::ui::parts::{brand, now_ms, trigger_icon};
+use crate::ui::placement::open_move;
 
 /// What the Main window asks before it opens something else over the
 /// editor's unsaved edits.
@@ -68,6 +70,7 @@ struct AutomationTarget {
     name: SharedString,
     enabled: bool,
     project: Option<ProjectId>,
+    account: AccountChoice,
     projects: MenuProjects,
     app: Entity<AppState>,
     view: WeakEntity<MainWindow>,
@@ -218,8 +221,14 @@ impl MainWindow {
     }
 
     /// The Automations section, in the order the daemon lists them.
+    ///
+    /// Grouped by Account, `group` holds the group's own Automations and
+    /// whether the unsaved new one shows there: the section then lists only
+    /// those, with no placeholder and no "New Automation" row, which the menu
+    /// beside New Chat stands in for.
     pub(super) fn automations_section(
         &self,
+        group: Option<(&[&AutomationInfo], bool)>,
         projects: &MenuProjects,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
@@ -228,13 +237,21 @@ impl MainWindow {
         let connected = app.client().is_some();
         let now = now_ms();
         let mut rows: Vec<AnyElement> = Vec::new();
-        if matches!(selection, Some(Selection::NewAutomation(_))) {
+        let new_here = group.is_none_or(|(_, new_here)| new_here);
+        if new_here && matches!(selection, Some(Selection::NewAutomation(_))) {
             rows.push(new_row(cx));
         }
-        rows.extend(app.automations().iter().map(|info| {
+        let listed: Vec<&AutomationInfo> = match group {
+            Some((automations, _)) => automations.to_vec(),
+            None => app.automations().iter().collect(),
+        };
+        rows.extend(listed.into_iter().map(|info| {
             let open = selection == Some(Selection::Automation(info.id));
             self.automation_row(info, open, now, projects, cx)
         }));
+        if group.is_some() {
+            return section("Automations", None, rows, cx).into_any_element();
+        }
         if rows.is_empty() {
             rows.push(placeholder(IconName::Calendar, "No Automations yet", cx));
         }
@@ -278,6 +295,7 @@ impl MainWindow {
             name: info.spec.name.clone().into(),
             enabled: info.enabled,
             project: info.spec.project,
+            account: info.account,
             projects: Rc::clone(projects),
             app: self.app.clone(),
             view: cx.entity().downgrade(),
@@ -434,6 +452,27 @@ fn automation_menu(
             });
         });
     let moves = target.clone();
+    // Only an Automation outside a Project moves on its own; one in a
+    // Project moves with it.
+    let offers_move = target.project.is_none() && target.app.read(cx).accounts().offers_choice();
+    let (move_app, move_name, from) = (target.app.clone(), target.name.clone(), target.account);
+    let move_to = PopupMenuItem::new("Move to Account…")
+        .icon(IconName::Globe)
+        .on_click(move |_, window, cx| {
+            let (app, name) = (move_app.clone(), move_name.clone());
+            // After the menu has closed, so the dialog takes the focus.
+            window.defer(cx, move |window, cx| {
+                open_move(
+                    app,
+                    AccountThing::Automation { id: automation },
+                    MovedKind::Automation,
+                    &name,
+                    from,
+                    window,
+                    cx,
+                );
+            });
+        });
     let (app, name) = (target.app.clone(), target.name.clone());
     let delete =
         PopupMenuItem::new("Delete…")
@@ -465,6 +504,7 @@ fn automation_menu(
             cx,
             move |menu, _, _| project_menu(menu, &moves, held_back),
         )
+        .when(offers_move, |menu| menu.item(move_to))
         .when(held_back, |menu| {
             menu.separator().item(PopupMenuItem::label(HELD_BACK))
         })
@@ -567,6 +607,7 @@ mod tests {
             next_run: None,
             last_run: None,
             webhook: None,
+            account: concierge_core::AccountChoice::ThisMachineOnly,
         }
     }
 
@@ -592,6 +633,8 @@ mod tests {
             last_activity: 0,
             place: 0,
             places: Vec::new(),
+            account: concierge_core::AccountChoice::ThisMachineOnly,
+            can_change_account: false,
         }
     }
 

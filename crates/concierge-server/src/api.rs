@@ -21,13 +21,13 @@ use axum::Router;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{HeaderValue, Method, Uri, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use concierge_core::{AccountId, MachineId};
 use concierge_sync::wire::{
-    ACCOUNT_PATH, API_VERSION, BLOBS_PATH, CODES_PATH, EVENTS_PATH, ErrorBody, ErrorKind,
-    FIND_ACCOUNT_PATH, MACHINES_PATH, MAX_EVENTS_BODY, MAX_PUBLISHED_BODY, MISSING_BLOBS_PATH,
-    PUBLISHED_PATH, PULL_PATH, PUSH_PATH, Push, RUNS_PATH, SERVER_PATH, SIGN_IN_PATH, ServerInfo,
-    TASKS_PATH, TURNS_PATH, TYPING_PATH,
+    ACCOUNT_KEY_PATH, ACCOUNT_PATH, API_VERSION, BLOBS_PATH, CODES_PATH, EVENTS_PATH, ErrorBody,
+    ErrorKind, FIND_ACCOUNT_PATH, MACHINES_PATH, MAX_EVENTS_BODY, MAX_PUBLISHED_BODY,
+    MISSING_BLOBS_PATH, PUBLISHED_PATH, PULL_PATH, PUSH_PATH, Push, REMOVALS_PATH, RUNS_PATH,
+    SERVER_PATH, SIGN_IN_PATH, ServerInfo, TASKS_PATH, TURNS_PATH, TYPING_PATH,
 };
 
 use crate::blobs::BlobFiles;
@@ -44,8 +44,8 @@ use crate::uploads::Uploads;
 /// say otherwise.
 const MAX_BODY: usize = 64 * 1024;
 
-/// The largest body of a question about which blobs are missing: a few
-/// thousand hashes.
+/// The largest body of a question about which blobs are missing, or of a
+/// list of scopes to remove: a few thousand hashes or ids.
 const MAX_MISSING_BODY: usize = 1024 * 1024;
 
 /// What every handler shares.
@@ -130,6 +130,7 @@ pub(crate) fn router(state: AppState) -> Router {
         .route(CODES_PATH, post(sign_in::request_code))
         .route(SIGN_IN_PATH, post(sign_in::sign_in))
         .route(ACCOUNT_PATH, get(account::account))
+        .route(ACCOUNT_KEY_PATH, put(account::replace_key))
         .route(FIND_ACCOUNT_PATH, post(sharing::find_account))
         .route(&format!("{TYPING_PATH}/{{task}}"), post(sharing::typing))
         .route(
@@ -167,6 +168,7 @@ pub(crate) fn router(state: AppState) -> Router {
         .layer(DefaultBodyLimit::max(MAX_EVENTS_BODY));
     let missing = Router::new()
         .route(MISSING_BLOBS_PATH, post(blobs::missing_blobs))
+        .route(REMOVALS_PATH, post(tasks::remove_scopes))
         .layer(DefaultBodyLimit::max(MAX_MISSING_BODY));
     // A blob streams to disk, and the handler holds it to the server's
     // limit on a file, so it needs no limit from the router.

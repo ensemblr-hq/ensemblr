@@ -265,6 +265,7 @@ mod tests {
             model: None,
             thinking_level: None,
             harness: None,
+            account: None,
         }
     }
 

@@ -19,6 +19,7 @@ impl AppState {
             |this| this.loading_harnesses = None,
             |this, read, cx| {
                 if let Some(read) = read {
+                    this.take_in_default_account(read.defaults.account, cx);
                     this.take_in_harnesses(read.installed_harnesses, read.defaults.harness, cx);
                 }
             },

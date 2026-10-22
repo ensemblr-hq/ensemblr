@@ -16,11 +16,12 @@
 use std::path::PathBuf;
 
 use concierge_client::Author;
-use concierge_core::{Harness, TaskId};
+use concierge_core::{AccountChoice, Harness, TaskId};
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription};
 
 use crate::model::attachments::Attachments;
 use crate::model::draft::{Draft, DraftFor, took_edit};
+use crate::model::placement::Accounts;
 use crate::model::quick::{Answer, Phase};
 use crate::model::timeline::{Item, Timeline};
 use crate::state::app::AppState;
@@ -81,6 +82,9 @@ pub(crate) struct QuickPanelState {
     /// The Harness the user picked for the Chat the first question makes;
     /// the default for new Tasks until then.
     picked: Option<Harness>,
+    /// The Account the user picked for that Chat; the Default Account until
+    /// then.
+    picked_account: Option<AccountChoice>,
     /// What the box holds, and where its cursor is as a byte offset.
     text: String,
     cursor: usize,
@@ -105,6 +109,7 @@ impl QuickPanelState {
             error: None,
             creating: false,
             picked: None,
+            picked_account: None,
             text: String::new(),
             cursor: 0,
             busy: false,
@@ -190,11 +195,15 @@ impl QuickPanelState {
         } else {
             self.creating = true;
             let panel = cx.weak_entity();
+            // A pick the Machine has since left falls back to the Default
+            // Account.
+            let account = self.picked_account.map(|_| self.account(cx));
             // The app waits for the Chat, not this panel: if the panel closes
             // first, the app sends the question itself.
             self.app.update(cx, |app, cx| {
                 app.create_chat_detached(
                     self.picked,
+                    account,
                     text.to_owned(),
                     self.asked_with.clone(),
                     move |created, cx| {
@@ -223,6 +232,7 @@ impl QuickPanelState {
                 });
                 self.chat = Some(Chat::watch(model.clone(), cx));
                 self.picked = None;
+                self.picked_account = None;
                 self.send(&model, cx);
             }
             Err(message) => {
@@ -394,6 +404,38 @@ impl QuickPanelState {
         }
     }
 
+    /// The places the panel offers its Chat: none once the Chat exists or
+    /// is being made, and none while the Machine has no Account.
+    pub(crate) fn offered_accounts(&self, cx: &gpui::App) -> Vec<AccountChoice> {
+        let accounts = self.app.read(cx).accounts();
+        if self.chat.is_some() || self.creating || !accounts.offers_choice() {
+            return Vec::new();
+        }
+        accounts.choices()
+    }
+
+    /// Where the Chat starts: the pick, while the Machine still has it,
+    /// else the Default Account.
+    pub(crate) fn account(&self, cx: &gpui::App) -> AccountChoice {
+        let accounts = self.app.read(cx).accounts();
+        self.picked_account
+            .filter(|picked| accounts.choices().contains(picked))
+            .unwrap_or_else(|| accounts.default_choice())
+    }
+
+    /// The Machine's Accounts, as the app last heard.
+    pub(crate) fn accounts(&self, cx: &gpui::App) -> Accounts {
+        self.app.read(cx).accounts().clone()
+    }
+
+    /// Picks the Account the first question's Chat starts in.
+    pub(crate) fn pick_account(&mut self, account: AccountChoice, cx: &mut Context<'_, Self>) {
+        if self.chat.is_none() && !self.creating {
+            self.picked_account = Some(account);
+            cx.notify();
+        }
+    }
+
     /// The Chat's model, once it exists.
     pub(crate) fn chat(&self) -> Option<&Entity<TaskModel>> {
         self.chat.as_ref().map(|chat| &chat.model)
@@ -435,7 +477,7 @@ fn questions(timeline: &Timeline) -> usize {
 mod tests {
     use std::path::PathBuf;
 
-    use concierge_core::{Harness, TaskId};
+    use concierge_core::{AccountChoice, Harness, TaskId};
     use gpui::{AppContext as _, Entity, TestAppContext};
     use serde_json::json;
     use tempfile::TempDir;
@@ -661,6 +703,71 @@ mod tests {
         panel.read_with(cx, |panel, cx| {
             assert_eq!(panel.harness(cx), Some(Harness::Codex));
         });
+    }
+
+    const WORK: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000a2";
+
+    /// Signs the panel's app in to one Account, the Default Account.
+    fn sign_in(panel: &Entity<QuickPanelState>, cx: &mut TestAppContext) {
+        let app = panel.read_with(cx, |panel, _| panel.app.clone());
+        app.update(cx, |app, cx| {
+            app.take_in_accounts(
+                &[concierge_client::AccountEntry {
+                    account: WORK.parse().unwrap(),
+                    server: "https://sync.work.example".to_owned(),
+                    email: "ada@work.example".to_owned(),
+                    machines: Vec::new(),
+                    problem: None,
+                    sync: None,
+                }],
+                cx,
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn no_account_is_offered_until_the_machine_has_one(cx: &mut TestAppContext) {
+        let fake = FakeDaemon::start(|_| refused("unsupported", "not in this test"));
+        let (panel, _runtime) = connected_panel(&fake, cx);
+        panel.read_with(cx, |panel, cx| {
+            assert_eq!(panel.offered_accounts(cx), []);
+            assert_eq!(panel.account(cx), AccountChoice::ThisMachineOnly);
+        });
+
+        sign_in(&panel, cx);
+
+        panel.read_with(cx, |panel, cx| {
+            assert_eq!(
+                panel.offered_accounts(cx),
+                [
+                    AccountChoice::Account(WORK.parse().unwrap()),
+                    AccountChoice::ThisMachineOnly
+                ]
+            );
+            // The first Account until the daemon names a Default Account.
+            assert_eq!(
+                panel.account(cx),
+                AccountChoice::Account(WORK.parse().unwrap())
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn the_first_question_makes_its_chat_in_the_account_picked_for_it(cx: &mut TestAppContext) {
+        let fake = FakeDaemon::start(|_| refused("unsupported", "not in this test"));
+        let (panel, _runtime) = connected_panel(&fake, cx);
+        sign_in(&panel, cx);
+
+        panel.update(cx, |panel, cx| {
+            panel.pick_account(AccountChoice::ThisMachineOnly, cx);
+            panel.submit("Plan my week", cx);
+        });
+        wait_until(cx, |cx| panel.read_with(cx, |panel, cx| !panel.is_busy(cx)));
+
+        assert_eq!(
+            fake.requests("create_task")[0]["account"],
+            json!("this-machine")
+        );
     }
 
     #[gpui::test]

@@ -6,7 +6,6 @@
 )]
 
 use concierge_core::TaskId;
-use concierge_event::tombstone;
 use concierge_sync::wire::{ErrorKind, Held, MachineToken, PullRequest, Pulled};
 use serde_json::json;
 
@@ -14,7 +13,7 @@ use crate::copy_support::{
     ADA, BOB, account_of, copy_of, created, file, invited, on_disk, publish, push, renamed,
     scratch_stored, task, upload,
 };
-use crate::support::{TestServer, machine};
+use crate::support::{TestServer, assert_none, machine};
 
 fn pull(
     server: &TestServer,
@@ -146,7 +145,7 @@ fn removing_a_task_leaves_only_tombstones_and_no_blobs_or_copies() {
             (
                 event.machine.to_string(),
                 event.sequence,
-                event.payload == tombstone(id),
+                event.tombstone && event.payload.is_empty(),
             )
         })
         .collect();
@@ -169,7 +168,7 @@ fn removing_a_task_leaves_only_tombstones_and_no_blobs_or_copies() {
         pull(&server, &behind, None, &[])
             .events
             .iter()
-            .all(|event| event.payload == tombstone(id))
+            .all(|event| event.tombstone && event.payload.is_empty())
     );
 }
 
@@ -187,19 +186,19 @@ fn every_machine_hears_of_a_removal_once_and_a_later_pull_lists_nothing() {
 
     for token in [&ada_b, &bob, &ada] {
         let first = pull(&server, token, None, &[]);
-        assert_eq!(first.removed, [id]);
+        assert_eq!(first.removed, [id.uuid()]);
         let through = first.removed_through.unwrap();
         let again = pull(&server, token, Some(through), &[]);
-        assert_eq!(again.removed, []);
+        assert_none(&again.removed);
         assert_eq!(again.removed_through, None);
     }
     // A Machine that signs in later hears of it too.
     let late = server.machine_token(ADA, machine(6));
-    assert_eq!(pull(&server, &late, None, &[]).removed, [id]);
+    assert_eq!(pull(&server, &late, None, &[]).removed, [id.uuid()]);
     // Removing it again changes nothing for them.
     remove(&server, &ada, id).unwrap();
     let late_again = pull(&server, &late, None, &[]);
-    assert_eq!(late_again.removed, [id]);
+    assert_eq!(late_again.removed, [id.uuid()]);
 }
 
 #[test]
@@ -232,7 +231,7 @@ fn a_machine_that_was_offline_cannot_bring_the_task_back() {
         .events
         .iter()
         .filter(|event| event.machine == machine(2))
-        .map(|event| (event.sequence, event.payload == tombstone(id)))
+        .map(|event| (event.sequence, event.tombstone && event.payload.is_empty()))
         .collect();
     assert_eq!(from_b, [(1, true), (2, true), (3, true)]);
     let publishing = server
@@ -258,7 +257,7 @@ fn only_the_account_that_started_a_task_removes_it() {
 
     assert_eq!(remove(&server, &bob, id), Err(ErrorKind::NotAllowed));
     assert!(blobs.iter().all(|blob| on_disk(&server, blob)));
-    assert_eq!(pull(&server, &bob, None, &[]).removed, []);
+    assert_none(&pull(&server, &bob, None, &[]).removed);
 
     remove(&server, &ada, id).unwrap();
     assert_eq!(remove(&server, &bob, id), Err(ErrorKind::NotAllowed));
@@ -276,8 +275,9 @@ fn a_task_the_server_holds_nothing_of_can_be_removed_before_its_events_arrive() 
     let fresh = server.machine_token(ADA, machine(2));
     let pulled = pull(&server, &fresh, None, &[]);
     assert_eq!(pulled.events.len(), 1);
-    assert_eq!(pulled.events[0].payload, tombstone(id));
-    assert_eq!(pulled.removed, [id]);
+    assert!(pulled.events[0].tombstone);
+    assert_eq!(pulled.events[0].payload, "");
+    assert_eq!(pulled.removed, [id.uuid()]);
 }
 
 #[test]
@@ -359,7 +359,7 @@ fn a_readable_event_of_a_removed_task_is_a_tombstone_whatever_task_it_claims() {
         pulled
             .events
             .iter()
-            .all(|event| event.payload == tombstone(id))
+            .all(|event| event.tombstone && event.payload.is_empty())
     );
     // A Machine sending the same events again is no conflict.
     let mut again = created(&server, 1, 1, id);

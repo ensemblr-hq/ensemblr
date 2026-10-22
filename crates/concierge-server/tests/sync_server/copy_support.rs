@@ -11,7 +11,7 @@ use std::path::Path;
 
 use concierge_core::{Access, AccessLevel, AccountId, ApprovalMode, Name, SessionId, Task, TaskId};
 use concierge_event::{
-    BlobHash, BlobRef, Event, FileContent, FilesEvent, Hlc, ScratchFile, TaskEvent, encode_event,
+    BlobHash, BlobRef, Event, FileContent, FilesEvent, Hlc, ScratchFile, TaskEvent,
 };
 use concierge_server::Clock as _;
 use concierge_sync::wire::{
@@ -20,6 +20,7 @@ use concierge_sync::wire::{
 };
 use uuid::Uuid;
 
+use crate::envelope::sealed;
 use crate::support::{TestServer, machine};
 
 pub(crate) const ADA: &str = "ada@example.com";
@@ -110,13 +111,10 @@ pub(crate) fn on_disk(server: &TestServer, hash: &BlobHash) -> bool {
 }
 
 fn wire(server: &TestServer, writer: u128, sequence: u64, id: TaskId, event: &Event) -> WireEvent {
-    WireEvent {
-        machine: machine(writer),
-        sequence,
-        task: Some(id),
-        hlc: Hlc::new(u64::try_from(server.clock.now()).unwrap(), 0).to_packed(),
-        payload: encode_event(event).unwrap(),
-    }
+    let hlc = Hlc::new(u64::try_from(server.clock.now()).unwrap(), 0);
+    let mut wire = sealed(machine(writer), sequence, hlc, event);
+    wire.task = Some(id);
+    wire
 }
 
 pub(crate) fn created(server: &TestServer, writer: u128, sequence: u64, id: TaskId) -> WireEvent {
@@ -172,6 +170,7 @@ pub(crate) fn invited(
             task: id,
             account: target,
             email: crate::support::address(email),
+            public_key: None,
         }),
     )
 }

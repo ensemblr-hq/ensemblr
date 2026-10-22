@@ -415,6 +415,65 @@ const MIGRATIONS: &[&str] = &[
         SELECT RAISE(ABORT, 'events are append-only');
     END;
     "#,
+    // 17: end-to-end encryption of what a Machine sends a Sync server
+    // (ADR 0098). Nothing here but `tasks.epoch` rebuilds from the log, and
+    // none of it ever replicates.
+    //
+    // `events.seal` names the key this Machine encrypts one of its own
+    // events with, decided when it wrote the event: `task:<epoch>`,
+    // `project:<id>` or `account`. It never changes after, so encrypting the
+    // event again gives the same bytes (ADR 0073). NULL for an event that
+    // came from another Machine, or one written before this version.
+    //
+    // `tasks.epoch` is how many removals of a Collaborator the fold took in
+    // the Task: the epoch of the Task's key now. `collaborators.public_key`
+    // is the key the invitation pinned, NULL for one that pinned none. Both
+    // are filled in when the projections rebuild.
+    //
+    // `sealed_keys` holds, for one of this Machine's own invitations or
+    // removals, the Task keys it carries sealed to each Account. Sealing is
+    // random, so they are sealed once, as the event is written, and sent
+    // from here every time.
+    //
+    // `task_keys` is the secret table: the keys of Tasks other Accounts
+    // started, as their invitations and removals sealed them to `account`.
+    //
+    // `pending_events` holds events a pull brought that this Machine can't
+    // decrypt yet, as the envelope came, until the key arrives. `own` is 1
+    // for one of the Account's own Machines, whose run of numbers it holds.
+    r"
+    ALTER TABLE events ADD COLUMN seal TEXT;
+    ALTER TABLE tasks ADD COLUMN epoch INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE collaborators ADD COLUMN public_key TEXT;
+
+    CREATE TABLE sealed_keys (
+        machine BLOB NOT NULL,
+        sequence INTEGER NOT NULL,
+        account BLOB NOT NULL,
+        epoch INTEGER NOT NULL,
+        key TEXT NOT NULL,
+        PRIMARY KEY (machine, sequence, account, epoch)
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE task_keys (
+        account BLOB NOT NULL,
+        task BLOB NOT NULL,
+        epoch INTEGER NOT NULL,
+        key TEXT NOT NULL,
+        PRIMARY KEY (account, task, epoch)
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE pending_events (
+        id INTEGER PRIMARY KEY,
+        account BLOB NOT NULL,
+        own INTEGER NOT NULL,
+        machine BLOB NOT NULL,
+        sequence INTEGER NOT NULL,
+        scope BLOB,
+        envelope TEXT NOT NULL,
+        UNIQUE (account, machine, sequence)
+    ) STRICT;
+    ",
 ];
 
 /// The schema version this build writes.

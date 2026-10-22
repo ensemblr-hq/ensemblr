@@ -2,6 +2,7 @@
 //! and the open Task, Project or Automation. The sidebar, and each Task's Outputs
 //! panel, can be hidden; the layout is kept between runs.
 
+mod account_groups;
 mod automations;
 mod chrome;
 pub(crate) mod confirm;
@@ -21,7 +22,7 @@ pub(crate) use title_bar::TRAFFIC_LIGHTS;
 use std::time::Duration;
 
 use concierge_client::SearchHit;
-use concierge_core::{ProjectId, TaskId};
+use concierge_core::{AccountChoice, ProjectId, TaskId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle, Hsla,
@@ -37,7 +38,8 @@ use gpui_component::{
 };
 
 use crate::model::grants::HELD_BACK;
-use crate::model::projects::sidebar;
+use crate::model::placement::groups::by_account;
+use crate::model::projects::{ProjectGroup, sidebar};
 use crate::model::search::snippet;
 use crate::model::selection::Selection;
 use crate::model::status::{Connection, Notice, Severity};
@@ -179,6 +181,7 @@ impl MainWindow {
                     this.app.update(cx, |app, cx| {
                         app.load_projects(cx);
                         app.load_harnesses(cx);
+                        app.load_accounts(cx);
                         app.load_automations(cx);
                         app.check_grants(cx);
                         app.check_claude_on_return(cx);
@@ -512,18 +515,35 @@ impl MainWindow {
     }
 
     /// The pinned Tasks, the Projects with theirs, the Tasks that stand
-    /// alone, and the Automations.
+    /// alone, and the Automations. Once the Machine has two Accounts, the
+    /// pinned Tasks stay on top and the rest is grouped under each Account
+    /// (ADR 0097).
     fn sections(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let app = self.app.read(cx);
         let selected = app.selected();
         let sidebar = sidebar(app.tasks(), app.projects());
         let projects = self.menu_projects(cx);
-        v_flex()
-            .gap_3()
-            .children(self.pinned_section(&sidebar.pinned, selected, &projects, cx))
-            .child(self.projects_section(&sidebar.projects, selected, &projects, cx))
-            .child(self.tasks_section(&sidebar.standalone, selected, &projects, cx))
-            .child(self.automations_section(&projects, cx))
+        let pinned = self.pinned_section(&sidebar.pinned, selected, &projects, cx);
+        let accounts = app.accounts();
+        if !accounts.groups_sidebar() {
+            let groups: Vec<&ProjectGroup<'_>> = sidebar.projects.iter().collect();
+            return v_flex()
+                .gap_3()
+                .children(pinned)
+                .child(self.projects_section(&groups, selected, &projects, None, cx))
+                .child(self.tasks_section(&sidebar.standalone, selected, &projects, None, cx))
+                .child(self.automations_section(None, &projects, cx));
+        }
+        let default = accounts.default_choice();
+        let also: Vec<AccountChoice> = self.naming_account().into_iter().chain([default]).collect();
+        let groups = by_account(&sidebar, app.automations().iter(), accounts, &also);
+        let groups: Vec<AnyElement> = groups
+            .iter()
+            .map(|group| {
+                self.account_group(group, group.account == default, selected, &projects, cx)
+            })
+            .collect();
+        v_flex().gap_3().children(pinned).children(groups)
     }
 
     fn results(&self, hits: &[SearchHit], cx: &Context<'_, Self>) -> impl IntoElement {

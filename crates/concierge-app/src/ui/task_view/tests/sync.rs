@@ -241,6 +241,7 @@ fn a_project_with_conflict_copies_shows_a_badge_by_its_tasks_title(cx: &mut Test
         read_only: Vec::new(),
         places: Vec::new(),
         conflicts,
+        account: concierge_core::AccountChoice::ThisMachineOnly,
     };
     app.update(cx, |app, cx| {
         app.projects_loaded(vec![project(Vec::new())], cx);

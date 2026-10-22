@@ -4,14 +4,15 @@ use concierge_core::{EmailAddress, MachineId, SignInCode};
 use serde_json::json;
 
 use concierge_core::{AccountId, AutomationId, TaskId};
-use concierge_event::{BlobHash, EventId, Hlc, Replicated};
+use concierge_event::BlobHash;
+use uuid::Uuid;
 
 use super::{
     BlobList, CodeRequest, ErrorBody, ErrorKind, EventBatch, EventsStored, FindAccount, Held,
-    MachineRef, MachineToken, NegativeHlc, PullRequest, Pulled, Push, RunRequest, RunRequestId,
-    RunRequestInfo, RunRequested, RunRequests, ServerInfo, SharedEvent, SignInRequest, TurnClaim,
-    TurnInfo, TurnRelease, TurnRenewal, Turns, WireEvent, blob_path, machine_path,
-    run_request_path, task_blob_path, turn_path, typing_path,
+    MachineRef, MachineToken, NewAccountKeys, PullRequest, Pulled, Push, RunRequest, RunRequestId,
+    RunRequestInfo, RunRequested, RunRequests, ScopeRemovals, SealedKeyFor, ServerInfo,
+    SharedEvent, SignInRequest, TurnClaim, TurnInfo, TurnRelease, TurnRenewal, Turns, WireEvent,
+    blob_path, machine_path, run_request_path, task_blob_path, turn_path, typing_path,
 };
 
 const MACHINE: &str = "67e55044-10b1-426f-9247-bb680e5fe0c8";
@@ -67,6 +68,7 @@ fn a_sign_in_goes_on_the_wire_as_plain_strings() {
         code: SignInCode::parse("012345").unwrap(),
         machine: MACHINE.parse().unwrap(),
         machine_name: "workstation".to_owned(),
+        new_account_keys: None,
     };
     let value = serde_json::to_value(&request).unwrap();
     assert_eq!(
@@ -189,61 +191,134 @@ fn the_pushes_about_turns_and_runs_go_on_the_wire_as_plain_strings() {
     );
 }
 
+fn envelope(sequence: u64) -> WireEvent {
+    WireEvent {
+        machine: machine(),
+        sequence,
+        hlc: 7,
+        task: None,
+        scope: None,
+        key: "plain".to_owned(),
+        starts_task: false,
+        invites: None,
+        removes: None,
+        sealed: Vec::new(),
+        blobs: Vec::new(),
+        tombstone: false,
+        payload: "e30=".to_owned(),
+    }
+}
+
 #[test]
-fn events_go_on_the_wire_with_their_payload_untouched() {
-    let payload = r#"{"group":"task",  "kind":"archived","task":"x"}"#;
-    let replicated = Replicated {
-        id: EventId {
-            machine: machine(),
-            sequence: 7,
-        },
-        at: Hlc::new(1_700_000_000_000, 3),
+fn an_event_goes_on_the_wire_as_an_envelope_and_an_opaque_payload() {
+    let invited: AccountId = "00000000-0000-0000-0000-0000000000a1".parse().unwrap();
+    let scope: Uuid = TASK.parse().unwrap();
+    let event = WireEvent {
         task: Some(task()),
-        payload: payload.to_owned(),
+        scope: Some(scope),
+        starts_task: true,
+        invites: Some(invited),
+        sealed: vec![SealedKeyFor {
+            account: invited,
+            epoch: 1,
+            key: "c2VhbGVk".to_owned(),
+        }],
+        blobs: vec![ABC.parse().unwrap()],
+        ..envelope(7)
     };
-    let wire = WireEvent::from(&replicated);
 
     pins(
         &EventBatch {
-            events: vec![wire.clone()],
+            events: vec![event],
         },
         &json!({
             "events": [{
                 "machine": MACHINE,
                 "sequence": 7,
-                "hlc": replicated.at.to_packed(),
+                "hlc": 7,
                 "task": TASK,
-                "payload": payload,
+                "scope": TASK,
+                "key": "plain",
+                "starts_task": true,
+                "invites": "00000000-0000-0000-0000-0000000000a1",
+                "sealed": [{
+                    "account": "00000000-0000-0000-0000-0000000000a1",
+                    "epoch": 1,
+                    "key": "c2VhbGVk",
+                }],
+                "blobs": [ABC],
+                "payload": "e30=",
             }],
         }),
     );
-    assert_eq!(Replicated::try_from(wire).unwrap(), replicated);
     pins(&EventsStored { held: 7 }, &json!({ "held": 7 }));
 }
 
 #[test]
-fn an_event_without_a_task_reads_with_none() {
-    let wire: WireEvent = serde_json::from_value(
-        json!({ "machine": MACHINE, "sequence": 1, "hlc": 5, "payload": "{}" }),
-    )
+fn an_event_with_nothing_but_its_ids_reads_and_writes_without_the_rest() {
+    let wire: WireEvent = serde_json::from_value(json!({
+        "machine": MACHINE, "sequence": 1, "hlc": 7, "key": "plain", "payload": "e30=",
+    }))
     .unwrap();
 
-    assert_eq!(wire.task, None);
+    assert_eq!(wire, envelope(1));
     let json = serde_json::to_value(&wire).unwrap();
-    assert!(json.get("task").is_none(), "{json}");
+    for absent in [
+        "task",
+        "scope",
+        "starts_task",
+        "invites",
+        "removes",
+        "sealed",
+        "blobs",
+        "tombstone",
+    ] {
+        assert!(json.get(absent).is_none(), "{absent} in {json}");
+    }
 }
 
 #[test]
-fn an_event_with_a_negative_clock_reading_is_refused() {
-    let wire = WireEvent {
-        machine: machine(),
-        sequence: 1,
-        hlc: -1,
-        task: None,
-        payload: "{}".to_owned(),
+fn a_tombstone_says_so_beside_an_empty_payload() {
+    let event = WireEvent {
+        tombstone: true,
+        payload: String::new(),
+        ..envelope(2)
     };
 
-    assert_eq!(Replicated::try_from(wire), Err(NegativeHlc(-1)));
+    pins(
+        &event,
+        &json!({
+            "machine": MACHINE, "sequence": 2, "hlc": 7, "key": "plain",
+            "tombstone": true, "payload": "",
+        }),
+    );
+}
+
+#[test]
+fn an_event_without_a_key_is_refused() {
+    let read = serde_json::from_value::<WireEvent>(
+        json!({ "machine": MACHINE, "sequence": 1, "hlc": 7, "payload": "" }),
+    );
+
+    assert!(read.is_err());
+}
+
+#[test]
+fn an_account_keeps_its_keys_with_the_server_for_its_other_machines() {
+    pins(
+        &NewAccountKeys {
+            wrapped_key: "d3JhcHBlZA==".to_owned(),
+            public_key: "cHVibGlj".to_owned(),
+        },
+        &json!({ "wrapped_key": "d3JhcHBlZA==", "public_key": "cHVibGlj" }),
+    );
+    let scope: Uuid = TASK.parse().unwrap();
+    pins(
+        &ScopeRemovals {
+            scopes: vec![scope],
+        },
+        &json!({ "scopes": [TASK] }),
+    );
 }
 
 #[test]
@@ -277,11 +352,8 @@ fn a_pull_says_what_the_machine_holds_and_the_answer_says_whether_to_ask_again()
 fn a_pull_carries_the_events_of_shared_tasks_with_their_account_and_a_cursor_to_send_back() {
     let account: AccountId = "00000000-0000-0000-0000-0000000000a1".parse().unwrap();
     let event = WireEvent {
-        machine: machine(),
-        sequence: 40,
-        hlc: 7,
         task: Some(task()),
-        payload: "{}".to_owned(),
+        ..envelope(40)
     };
     pins(
         &PullRequest {
@@ -315,7 +387,8 @@ fn a_pull_carries_the_events_of_shared_tasks_with_their_account_and_a_cursor_to_
                     "sequence": 40,
                     "hlc": 7,
                     "task": TASK,
-                    "payload": "{}"
+                    "key": "plain",
+                    "payload": "e30="
                 },
                 "account": "00000000-0000-0000-0000-0000000000a1",
                 "email": "bo@example.com"
