@@ -4,7 +4,8 @@
 //! `concierge-server serve` runs the server until SIGTERM or SIGINT. The
 //! other commands open its database directly, so they work while it runs:
 //! `accounts list`, `accounts remove ADDRESS`, `machines list [--account
-//! ADDRESS]`, `machines remove MACHINE_ID` and `unpublish ID`.
+//! ADDRESS]`, `machines remove MACHINE_ID`, `published list` and
+//! `unpublish ID`.
 //!
 //! The config file is the one `--config` names, else the one in
 //! `CONCIERGE_SERVER_CONFIG`, else `/etc/concierge-server/config.toml`.
@@ -24,7 +25,9 @@ use std::process::ExitCode;
 use chrono::DateTime;
 use clap::{Parser, Subcommand};
 use concierge_core::{EmailAddress, MachineId};
-use concierge_server::{Admin, Config, DEFAULT_CONFIG_PATH, mailer_from_config, start};
+use concierge_server::{
+    Admin, Config, DEFAULT_CONFIG_PATH, SignedOutMachine, mailer_from_config, start,
+};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::filter::Targets;
@@ -59,6 +62,9 @@ enum Command {
     /// Lists and signs out Machines.
     #[command(subcommand)]
     Machines(MachinesCommand),
+    /// Lists Published copies.
+    #[command(subcommand)]
+    Published(PublishedCommand),
     /// Removes a Published copy and the files nothing else names.
     Unpublish {
         /// The Published copy's id.
@@ -70,11 +76,18 @@ enum Command {
 enum AccountsCommand {
     /// Lists every Account.
     List,
-    /// Removes an Account, its Machines and its Published copies.
+    /// Deletes an Account with its Machines, events, blobs and Published
+    /// copies, and removes the Tasks it started from the Accounts that share them.
     Remove {
         /// The Account's email address.
         address: String,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum PublishedCommand {
+    /// Lists every Published copy by id, Account and when it was published.
+    List,
 }
 
 #[derive(Debug, Subcommand)]
@@ -85,7 +98,8 @@ enum MachinesCommand {
         #[arg(long, value_name = "ADDRESS")]
         account: Option<String>,
     },
-    /// Signs a Machine out.
+    /// Signs a Machine out. The last Machine of an Account takes the Account
+    /// and everything it started with it.
     Remove {
         /// The Machine's id, as `machines list` shows it.
         machine_id: String,
@@ -114,6 +128,7 @@ fn run(cli: Cli) -> Result<(), String> {
         Command::Serve => serve(config),
         Command::Accounts(command) => accounts(&open(&config)?, command),
         Command::Machines(command) => machines(&open(&config)?, command),
+        Command::Published(PublishedCommand::List) => published(&open(&config)?),
         Command::Unpublish { id } => {
             if open(&config)?
                 .unpublish(&id)
@@ -212,6 +227,20 @@ fn accounts(admin: &Admin, command: AccountsCommand) -> Result<(), String> {
     }
 }
 
+fn published(admin: &Admin) -> Result<(), String> {
+    let copies = admin.copies().map_err(|error| error.to_string())?;
+    if copies.is_empty() {
+        println!("No Published copies.");
+        return Ok(());
+    }
+    let rows = copies
+        .into_iter()
+        .map(|copy| vec![copy.id, copy.email, time(copy.published)])
+        .collect();
+    print_table(&["COPY", "ACCOUNT", "PUBLISHED"], rows);
+    Ok(())
+}
+
 fn machines(admin: &Admin, command: MachinesCommand) -> Result<(), String> {
     match command {
         MachinesCommand::List { account } => {
@@ -246,15 +275,19 @@ fn machines(admin: &Admin, command: MachinesCommand) -> Result<(), String> {
                 .trim()
                 .parse()
                 .map_err(|_| format!("\"{machine_id}\" isn't a Machine id"))?;
-            if admin
+            match admin
                 .remove_machine(machine)
                 .map_err(|error| error.to_string())?
             {
-                println!("Signed out the Machine {machine}.");
-                Ok(())
-            } else {
-                Err(format!("no Machine with the id {machine} is signed in"))
+                Some(SignedOutMachine {
+                    deleted_account: Some(email),
+                }) => println!(
+                    "Signed out the last Machine of {email}; the Account and everything it started is deleted."
+                ),
+                Some(_) => println!("Signed out the Machine {machine}."),
+                None => return Err(format!("no Machine with the id {machine} is signed in")),
             }
+            Ok(())
         }
     }
 }

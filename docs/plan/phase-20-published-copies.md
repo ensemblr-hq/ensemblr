@@ -7,6 +7,12 @@
 - Crates: `concierge-server`, `concierge-sync`, `concierge-daemon`,
   `concierge-app`
 
+Changed by [THE-310](https://linear.app/theswisscheese/issue/THE-310)
+(ADR 0098): the Machine renders the copy's page and encrypts it and its
+files, and the key goes in the address after `#`. The server serves the
+ciphertext and a fixed page that decrypts it in the browser, so reading a
+Published copy now needs JavaScript.
+
 ## Goal
 
 The user publishes a Task and gets an address. Anyone the server allows opens

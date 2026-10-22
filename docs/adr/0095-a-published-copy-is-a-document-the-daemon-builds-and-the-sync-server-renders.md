@@ -45,3 +45,5 @@ ADR 0065 put Published copies on the Sync server and gave its config a `[publish
 - Blob files that no row of the database names, left by an unlink that failed or an upload that finished as its Task was removed, are deleted when the server starts.
 - The store keeps who started a deleted Task (`deleted_tasks.owner`), so `FOLD_VERSION` is 19 and the projections rebuild on upgrade.
 - `PROTOCOL_VERSION` is 37.
+
+Update (ADR 0098): the daemon renders the page and encrypts it and its files under a key that goes in the address after `#`. The server serves the ciphertext and a fixed page that decrypts it in the browser.

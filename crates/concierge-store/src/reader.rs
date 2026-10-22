@@ -13,7 +13,6 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension as _, params};
 
 use crate::catalog::{self, CatalogEntry};
 use crate::error::StoreError;
-use crate::files::{self, ProjectFileEntry, ScratchEntry, SessionParts};
 use crate::hashes::{self, KnownHash};
 use crate::places::{self, FolderPlace, Owner};
 use crate::projection::key;
@@ -25,6 +24,10 @@ use crate::replication;
 use crate::sharing::{self, SharingAccount, TaskSharing};
 use crate::store::RESERVED_META;
 
+mod files;
+mod streams;
+mod wire;
+
 /// A read-only view of the history database.
 ///
 /// Each `Reader` has its own SQLite connection, so it can live on another
@@ -35,21 +38,16 @@ use crate::store::RESERVED_META;
 #[derive(Debug)]
 pub struct Reader {
     connection: Connection,
-    /// The Machine the database belongs to.
-    machine: MachineId,
 }
 
 impl Reader {
-    pub(crate) fn open(path: &Path, machine: MachineId) -> Result<Self, StoreError> {
+    pub(crate) fn open(path: &Path) -> Result<Self, StoreError> {
         let connection = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         connection.busy_timeout(Duration::from_secs(5))?;
-        Ok(Self {
-            connection,
-            machine,
-        })
+        Ok(Self { connection })
     }
 
     /// The value [`Store::append_with_meta`](crate::Store::append_with_meta)
@@ -366,36 +364,6 @@ impl Reader {
         places::of(&self.connection, Owner::Task(task.uuid()), machine)
     }
 
-    /// The files of `task`'s Scratch the log has said something about, by
-    /// path, removed ones included (ADR 0074).
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
-    pub fn scratch_files(&self, task: TaskId) -> Result<Vec<ScratchEntry>, StoreError> {
-        files::scratch_files(&self.connection, task)
-    }
-
-    /// The parts of `task`'s Claude Code transcript, in order, or `None`
-    /// when the log has none (ADR 0074).
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
-    pub fn session_parts(&self, task: TaskId) -> Result<Option<SessionParts>, StoreError> {
-        files::session_parts(&self.connection, task)
-    }
-
-    /// The files of `project`'s Instructions and Memory the log has said
-    /// something about, by root and path, removed ones included (ADR 0075).
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
-    pub fn project_files(&self, project: ProjectId) -> Result<Vec<ProjectFileEntry>, StoreError> {
-        files::project_files(&self.connection, project)
-    }
-
     /// The highest sequence number held of each Machine's events; see
     /// [`Store::holds`](crate::Store::holds).
     ///
@@ -414,7 +382,7 @@ impl Reader {
     ///
     /// [`StoreError::Database`] when SQLite fails.
     pub fn last_own_sequence(&self) -> Result<u64, StoreError> {
-        replication::last_sequence(&self.connection, self.machine)
+        replication::last_sequence(&self.connection, self.local()?)
     }
 
     /// This Machine's own events above `after`; see
@@ -429,7 +397,13 @@ impl Reader {
         max_events: usize,
         max_bytes: usize,
     ) -> Result<Vec<Replicated>, StoreError> {
-        replication::own_events_after(&self.connection, self.machine, after, max_events, max_bytes)
+        replication::own_events_after(
+            &self.connection,
+            self.local()?,
+            after,
+            max_events,
+            max_bytes,
+        )
     }
 
     /// What this Machine remembers of `directory` and of every file under

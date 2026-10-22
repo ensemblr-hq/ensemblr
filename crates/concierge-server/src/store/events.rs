@@ -2,14 +2,38 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use concierge_core::{AccountId, EmailAddress, MachineId, TaskId};
-use concierge_event::{Event, TaskEvent, decode_event, tombstone, tombstoned};
-use concierge_sync::wire::{SharedEvent, WireEvent};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use concierge_core::{AccountId, MachineId, TaskId};
+use concierge_event::BlobHash;
+use concierge_sync::wire::{SealedKeyFor, SharedEvent, WireEvent};
 use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior, params};
 
 use super::published::{Freed, drop_unnamed_blobs};
-use super::removal::files_hashes;
 use super::{Store, StoreError, parse_email, parse_id};
+
+/// The columns of `events` an event is read from, after `position`, in the
+/// order [`wire_event`] reads them.
+const ENVELOPE: &str = "machine, sequence, hlc, task, scope, key, starts_task, invites, removes, sealed, tombstoned, payload";
+
+/// How many bytes of payload `event` holds once decoded, which is what the
+/// server's limits count. A payload that isn't base64 counts as its text.
+pub(crate) fn payload_bytes(event: &WireEvent) -> usize {
+    let text = event.payload.as_bytes();
+    let padding = text
+        .iter()
+        .rev()
+        .take(2)
+        .take_while(|b| **b == b'=')
+        .count();
+    (text.len() / 4 * 3).saturating_sub(padding)
+}
+
+/// Whether `payload` is base64 the server can count: standard, padded and
+/// canonical, so the text is the same however a Machine sends it again.
+pub(crate) fn is_payload(payload: &str) -> bool {
+    STANDARD.decode(payload).is_ok()
+}
 
 /// What storing a batch came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,7 +150,7 @@ impl Store {
         let own_bytes: usize = rows
             .iter()
             .take(taken)
-            .map(|row| row.event.payload.len())
+            .map(|row| payload_bytes(&row.event))
             .sum();
         rows.truncate(taken);
         let shared = read_shared(
@@ -168,11 +192,11 @@ fn read_run(
     limit: (usize, usize),
 ) -> Result<Run, StoreError> {
     let (max_events, max_bytes) = limit;
-    let mut statement = connection.prepare_cached(
-        "SELECT position, sequence, hlc, task, payload FROM events
+    let mut statement = connection.prepare_cached(&format!(
+        "SELECT position, {ENVELOPE} FROM events
          WHERE account = ?1 AND machine = ?2 AND sequence > ?3
-         ORDER BY sequence LIMIT ?4",
-    )?;
+         ORDER BY sequence LIMIT ?4"
+    ))?;
     let held = i64::try_from(held).unwrap_or(i64::MAX);
     let rows_wanted = i64::try_from(max_events.saturating_add(1)).unwrap_or(i64::MAX);
     let mut found = statement.query(params![account, machine.to_string(), held, rows_wanted])?;
@@ -186,19 +210,11 @@ fn read_run(
                 cut_short: true,
             });
         }
-        let task: Option<String> = row.get(3)?;
-        let event = WireEvent {
-            machine,
-            sequence: u64::try_from(row.get::<_, i64>(1)?).unwrap_or(0),
-            hlc: row.get(2)?,
-            task: task.as_deref().map(parse_id).transpose()?,
-            payload: row.get(4)?,
-        };
-        bytes += event.payload.len();
-        rows.push(Row {
-            position: row.get(0)?,
-            event,
-        });
+        let position: i64 = row.get(0)?;
+        let mut event = wire_event(row, 1)?;
+        event.blobs = blobs_of(connection, position)?;
+        bytes += payload_bytes(&event);
+        rows.push(Row { position, event });
     }
     Ok(Run {
         rows,
@@ -211,7 +227,7 @@ fn read_run(
 fn fit(rows: &[Row], max_events: usize, max_bytes: usize) -> usize {
     let (mut taken, mut bytes) = (0, 0);
     for row in rows {
-        let size = row.event.payload.len();
+        let size = payload_bytes(&row.event);
         if taken >= max_events || (taken > 0 && bytes + size > max_bytes) {
             break;
         }
@@ -251,10 +267,6 @@ fn highest(
     Ok(highest.map_or(0, |highest| u64::try_from(highest).unwrap_or(0)))
 }
 
-/// What the server holds under an event's id, to compare a resent event
-/// with.
-type Held = (i64, Option<String>, String);
-
 /// What a batch's new events touched beyond the log.
 #[derive(Default)]
 struct Touched {
@@ -262,39 +274,128 @@ struct Touched {
     tasks: HashSet<TaskId>,
     /// Accounts whose membership they changed.
     changed: HashSet<AccountId>,
-    /// Blobs the `files` events stored as tombstones named. They go once the
-    /// whole batch is in, for a later event of it may name them too.
+    /// Blobs the events stored as tombstones named. They go once the whole
+    /// batch is in, for a later event of it may name them too.
     candidates: BTreeSet<String>,
 }
 
+/// Reads an event from `row`, whose envelope starts at column `at` in the
+/// order of [`ENVELOPE`]. Its blobs are left for the caller to fill in.
+pub(super) fn wire_event(row: &rusqlite::Row<'_>, at: usize) -> Result<WireEvent, StoreError> {
+    let sealed = row
+        .get::<_, Option<String>>(at + 9)?
+        .map(|sealed| serde_json::from_str::<Vec<SealedKeyFor>>(&sealed))
+        .transpose()
+        .map_err(|error| StoreError::Corrupt(format!("sealed keys: {error}")))?;
+    Ok(WireEvent {
+        machine: parse_id(&row.get::<_, String>(at)?)?,
+        sequence: u64::try_from(row.get::<_, i64>(at + 1)?).unwrap_or(0),
+        hlc: row.get(at + 2)?,
+        task: optional_id(row, at + 3)?,
+        scope: optional_id(row, at + 4)?,
+        key: row.get(at + 5)?,
+        starts_task: row.get(at + 6)?,
+        invites: optional_id(row, at + 7)?,
+        removes: optional_id(row, at + 8)?,
+        sealed: sealed.unwrap_or_default(),
+        blobs: Vec::new(),
+        tombstone: row.get(at + 10)?,
+        payload: row.get(at + 11)?,
+    })
+}
+
+/// The id in column `column` of `row`, if it holds one.
+fn optional_id<T: std::str::FromStr>(
+    row: &rusqlite::Row<'_>,
+    column: usize,
+) -> Result<Option<T>, StoreError> {
+    row.get::<_, Option<String>>(column)?
+        .as_deref()
+        .map(parse_id)
+        .transpose()
+}
+
+/// The blobs the event at `position` names, in the order of their hashes.
+pub(super) fn blobs_of(
+    connection: &rusqlite::Connection,
+    position: i64,
+) -> Result<Vec<BlobHash>, StoreError> {
+    let mut statement = connection
+        .prepare_cached("SELECT hash FROM event_blobs WHERE position = ?1 ORDER BY hash")?;
+    let hashes = statement
+        .query_map([position], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    hashes.iter().map(|hash| parse_id(hash)).collect()
+}
+
+/// The hashes of `blobs`, sorted and without repeats: how the server keeps
+/// them.
+fn blob_hashes(blobs: &[BlobHash]) -> BTreeSet<String> {
+    blobs.iter().map(ToString::to_string).collect()
+}
+
 /// Whether `event`, which the server holds a sequence number of already, is
-/// what it holds there: the same contents, or the tombstone its Task was
-/// rewritten to, with the same clock reading and Task (ADR 0095).
+/// what it holds there: the same envelope and payload, or the tombstone the
+/// event was rewritten to, with the same clock reading and Task (ADR 0095).
 fn is_same_as_held(
     transaction: &Transaction<'_>,
     (account, machine): (&str, &str),
     event: &WireEvent,
 ) -> Result<bool, StoreError> {
     let sequence = i64::try_from(event.sequence).unwrap_or(i64::MAX);
-    let stored: Option<Held> = transaction
-        .query_row(
-            "SELECT hlc, task, payload FROM events
-             WHERE account = ?1 AND machine = ?2 AND sequence = ?3",
-            params![account, machine, sequence],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()?;
-    let task = event.task.map(|task| task.to_string());
-    Ok(stored.is_some_and(|stored| {
-        let tombstoned_here =
-            tombstoned(&stored.2).is_some() && stored.0 == event.hlc && stored.1 == task;
-        tombstoned_here || stored == (event.hlc, task, event.payload.clone())
-    }))
+    let mut statement = transaction.prepare_cached(&format!(
+        "SELECT position, {ENVELOPE} FROM events
+         WHERE account = ?1 AND machine = ?2 AND sequence = ?3"
+    ))?;
+    let mut rows = statement.query(params![account, machine, sequence])?;
+    let Some(row) = rows.next()? else {
+        return Ok(false);
+    };
+    let position: i64 = row.get(0)?;
+    let mut stored = wire_event(row, 1)?;
+    if stored.tombstone && stored.hlc == event.hlc && stored.task == event.task {
+        return Ok(true);
+    }
+    stored.blobs = blobs_of(transaction, position)?;
+    let sent = WireEvent {
+        blobs: blob_hashes(&event.blobs)
+            .iter()
+            .map(|hash| parse_id(hash))
+            .collect::<Result<_, _>>()?,
+        ..event.clone()
+    };
+    Ok(stored == sent)
 }
 
-/// Stores `event`, the next of the Machine's. A Task removed from the
-/// server for good gets a tombstone in the payload's place, so nothing of it
-/// comes back and the Machine's numbers stay unbroken.
+/// Whether the server removed what `event` is about from `account` for good:
+/// its Task, or its scope as a Task's id, was removed from `account`, or its
+/// scope was.
+fn is_removed_event(
+    transaction: &Transaction<'_>,
+    account: &str,
+    event: &WireEvent,
+) -> Result<bool, StoreError> {
+    // A scope that is a Task's id counts as the Task, so a removed Task
+    // can't be named around.
+    let tasks = [event.task, event.scope.map(TaskId::from_uuid)];
+    for task in tasks.into_iter().flatten() {
+        if is_removed(transaction, account, task)? {
+            return Ok(true);
+        }
+    }
+    let Some(scope) = event.scope else {
+        return Ok(false);
+    };
+    Ok(transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM removed_scopes WHERE account = ?1 AND scope = ?2)",
+        params![account, scope.to_string()],
+        |row| row.get(0),
+    )?)
+}
+
+/// Stores `event`, the next of the Machine's. What was removed from the
+/// server for good gets a tombstone in the payload's place, so nothing of
+/// it comes back and the Machine's numbers stay unbroken.
 fn insert_event(
     transaction: &Transaction<'_>,
     (account, machine): (&str, &str),
@@ -303,15 +404,15 @@ fn insert_event(
     touched: &mut Touched,
 ) -> Result<(), StoreError> {
     let position = next_position(transaction)?;
-    // The Task the payload says it belongs to counts as well as the one the
-    // Machine wrote beside it, so a removed Task can't be named around.
-    let decoded = decode_event(&event.payload).ok().flatten();
-    let named = decoded.as_ref().and_then(Event::task);
-    let removed = removed_among(transaction, [event.task, named])?;
-    let payload = removed.map_or_else(|| event.payload.clone(), tombstone);
+    let tombstoned = event.tombstone || is_removed_event(transaction, account, event)?;
+    let sealed = (!tombstoned && !event.sealed.is_empty())
+        .then(|| serde_json::to_string(&event.sealed))
+        .transpose()
+        .map_err(|error| StoreError::Corrupt(format!("sealed keys: {error}")))?;
     transaction.execute(
-        "INSERT INTO events (position, account, machine, sequence, hlc, task, payload, received)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO events (position, account, machine, sequence, hlc, task, scope, key,
+                             starts_task, invites, removes, sealed, tombstoned, payload, received)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
             position,
             account,
@@ -319,21 +420,44 @@ fn insert_event(
             i64::try_from(event.sequence).unwrap_or(i64::MAX),
             event.hlc,
             event.task.map(|task| task.to_string()),
-            payload,
+            event.scope.map(|scope| scope.to_string()),
+            event.key,
+            event.starts_task,
+            event
+                .invites
+                .filter(|_| !tombstoned)
+                .map(|id| id.to_string()),
+            event
+                .removes
+                .filter(|_| !tombstoned)
+                .map(|id| id.to_string()),
+            sealed,
+            tombstoned,
+            if tombstoned {
+                ""
+            } else {
+                event.payload.as_str()
+            },
             now
         ],
     )?;
-    if removed.is_some() {
+    if tombstoned {
         // The bytes of a file the tombstone replaces must not outlive it.
-        touched
-            .candidates
-            .extend(decoded.as_ref().map(files_hashes).unwrap_or_default());
-    } else if let Some(task) = event.task {
+        touched.candidates.extend(blob_hashes(&event.blobs));
+        return Ok(());
+    }
+    for hash in blob_hashes(&event.blobs) {
+        transaction.execute(
+            "INSERT INTO event_blobs (account, position, hash) VALUES (?1, ?2, ?3)",
+            params![account, position, hash],
+        )?;
+    }
+    if let Some(task) = event.task {
         apply_membership(
             transaction,
             account,
             task,
-            &event.payload,
+            event,
             position,
             &mut touched.changed,
         )?;
@@ -417,24 +541,16 @@ fn last_position(connection: &rusqlite::Connection) -> Result<u64, StoreError> {
     Ok(last.map_or(0, |last| u64::try_from(last).unwrap_or(0)))
 }
 
-/// The first of `tasks` that was removed from the server for good.
-fn removed_among(
+/// Whether `task` was removed from `account` for good: by it, or by the
+/// Account that started it while it shared the Task.
+fn is_removed(
     connection: &rusqlite::Connection,
-    tasks: [Option<TaskId>; 2],
-) -> Result<Option<TaskId>, StoreError> {
-    for task in tasks.into_iter().flatten() {
-        if is_removed(connection, task)? {
-            return Ok(Some(task));
-        }
-    }
-    Ok(None)
-}
-
-/// Whether `task` was removed from the server for good.
-fn is_removed(connection: &rusqlite::Connection, task: TaskId) -> Result<bool, StoreError> {
+    account: &str,
+    task: TaskId,
+) -> Result<bool, StoreError> {
     Ok(connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM removed_tasks WHERE task = ?1)",
-        [task.to_string()],
+        "SELECT EXISTS(SELECT 1 FROM removed_tasks WHERE task = ?1 AND account = ?2)",
+        params![task.to_string(), account],
         |row| row.get(0),
     )?)
 }
@@ -447,67 +563,38 @@ fn is_shared(connection: &rusqlite::Connection, task: TaskId) -> Result<bool, St
     )?)
 }
 
-/// A change to who shares a Task: an invitation (`invited`) or a removal.
-struct Membership {
-    invited: bool,
-    target: AccountId,
-    email: EmailAddress,
-}
-
-/// The membership change `payload` makes in `task`, if it is one. Decode
-/// only membership events. An invalid or inapplicable one remains in the log.
-fn membership(payload: &str, task: TaskId) -> Option<Membership> {
-    let Ok(Some(Event::Task(decoded))) = decode_event(payload) else {
-        return None;
-    };
-    let (invited, named, target, email) = match decoded {
-        TaskEvent::CollaboratorInvited {
-            task,
-            account,
-            email,
-        } => (true, task, account, email),
-        TaskEvent::CollaboratorRemoved {
-            task,
-            account,
-            email,
-        } => (false, task, account, email),
-        _ => return None,
-    };
-    (named == task).then_some(Membership {
-        invited,
-        target,
-        email,
-    })
-}
-
+/// Applies the membership change `event` makes in `task`, if it makes one:
+/// it names the Account it invites or removes in its envelope. An invalid
+/// or inapplicable one remains in the log.
 fn apply_membership(
     transaction: &Transaction<'_>,
     sender: &str,
     task: TaskId,
-    payload: &str,
+    event: &WireEvent,
     position: i64,
     changed: &mut HashSet<AccountId>,
 ) -> Result<(), StoreError> {
-    let Some(change) = membership(payload, task) else {
-        return Ok(());
+    let (invited, target) = match (event.invites, event.removes) {
+        (Some(target), _) => (true, target),
+        (None, Some(target)) => (false, target),
+        (None, None) => return Ok(()),
     };
-    if change.target.to_string() == sender
-        || !may_change_membership(transaction, sender, task, change.invited)?
-        || !is_account(transaction, change.target, &change.email)?
+    if target.to_string() == sender
+        || !may_change_membership(transaction, sender, task, invited)?
+        || !is_account(transaction, target)?
     {
         return Ok(());
     }
-    let applied = if change.invited {
-        invite(transaction, sender, task, change.target, position)?;
-        true
+    let applied = if invited {
+        invite(transaction, sender, task, target, position)?
     } else {
         transaction.execute(
             "UPDATE collaborators SET removed = ?3 WHERE task = ?1 AND account = ?2 AND removed IS NULL",
-            params![task.to_string(), change.target.to_string(), position],
+            params![task.to_string(), target.to_string(), position],
         )? > 0
     };
     if applied {
-        changed.insert(change.target);
+        changed.insert(target);
     }
     Ok(())
 }
@@ -535,35 +622,28 @@ fn may_change_membership(
     }
 }
 
-/// Whether `account` holds the `Created` event of `task`.
+/// Whether `account` holds the event that starts `task`, which its envelope
+/// says it is, and was the first Account to push any event of the Task: a
+/// later Account can't take the Task's id over by claiming a start.
 pub(super) fn started(
     transaction: &Transaction<'_>,
     account: &str,
     task: TaskId,
 ) -> Result<bool, StoreError> {
-    let mut statement =
-        transaction.prepare("SELECT payload FROM events WHERE account = ?1 AND task = ?2")?;
-    let payloads = statement
-        .query_map(params![account, task.to_string()], |row| {
-            row.get::<_, String>(0)
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(payloads.iter().any(|payload| {
-        matches!(decode_event(payload),
-            Ok(Some(Event::Task(TaskEvent::Created(created)))) if created.id() == task)
-    }))
+    Ok(transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM events
+         WHERE account = ?1 AND task = ?2 AND starts_task = 1 AND tombstoned = 0)
+         AND ?1 = (SELECT account FROM events WHERE task = ?2 ORDER BY position LIMIT 1)",
+        params![account, task.to_string()],
+        |row| row.get(0),
+    )?)
 }
 
-/// Whether `id` is an Account with the address `email`. Check both: a
-/// forged address must not invite another Account.
-fn is_account(
-    transaction: &Transaction<'_>,
-    id: AccountId,
-    email: &EmailAddress,
-) -> Result<bool, StoreError> {
+/// Whether `id` is an Account on this server.
+fn is_account(transaction: &Transaction<'_>, id: AccountId) -> Result<bool, StoreError> {
     Ok(transaction.query_row(
-        "SELECT EXISTS(SELECT 1 FROM accounts WHERE id = ?1 AND email = ?2)",
-        params![id.to_string(), email.as_str()],
+        "SELECT EXISTS(SELECT 1 FROM accounts WHERE id = ?1)",
+        params![id.to_string()],
         |row| row.get(0),
     )?)
 }
@@ -577,12 +657,22 @@ fn invite(
     task: TaskId,
     target: AccountId,
     position: i64,
-) -> Result<(), StoreError> {
+) -> Result<bool, StoreError> {
     let (task, target) = (task.to_string(), target.to_string());
     transaction.execute(
         "INSERT OR IGNORE INTO shared_tasks(task, owner, since) VALUES (?1, ?2, ?3)",
         params![task, owner, position],
     )?;
+    // Another Account that already shares the Task owns it: no invitation of
+    // anyone else's makes a share of its own.
+    let held_by: String = transaction.query_row(
+        "SELECT owner FROM shared_tasks WHERE task = ?1",
+        [&task],
+        |row| row.get(0),
+    )?;
+    if held_by != owner {
+        return Ok(false);
+    }
     let removed: Option<i64> = transaction
         .query_row(
             "SELECT removed FROM collaborators WHERE task = ?1 AND account = ?2",
@@ -603,7 +693,7 @@ fn invite(
          ON CONFLICT(task, account) DO UPDATE SET invited = excluded.invited, removed = NULL",
         params![task, target, position],
     )?;
-    Ok(())
+    Ok(true)
 }
 
 struct SharedPull {
@@ -692,21 +782,19 @@ struct TaskPrefix {
 /// Each event of a shared Task that reaches the other Accounts in it:
 /// one from the Account that started it, or from a Collaborator up to
 /// their removal. Only the Account that started the Task starts it,
-/// invites and removes: a Collaborator's `created`, `collaborator_invited`
-/// or `collaborator_removed` would start it over on the others' Machines.
+/// invites and removes: a Collaborator's event that starts the Task or
+/// names an Account to invite or remove would start it over on the others'
+/// Machines. The envelope says which those are.
 const SHARED_EVENTS: &str = "
-    SELECT e.position, e.account, a.email, e.machine, e.sequence, e.hlc, e.task, e.payload
+    SELECT e.position, e.account, a.email, e.machine, e.sequence, e.hlc, e.task, e.scope, e.key,
+           e.starts_task, e.invites, e.removes, e.sealed, e.tombstoned, e.payload
     FROM events e JOIN accounts a ON a.id = e.account
     WHERE e.task = ?1 AND e.account <> ?2 AND e.position > ?3
       AND (?4 IS NULL OR e.position <= ?4)
       AND (e.account = (SELECT owner FROM shared_tasks WHERE task = ?1)
            OR (EXISTS (SELECT 1 FROM collaborators c WHERE c.task = ?1
                   AND c.account = e.account AND (c.removed IS NULL OR e.position <= c.removed))
-               AND NOT CASE WHEN json_valid(e.payload)
-                   THEN json_extract(e.payload, '$.group') = 'task'
-                        AND json_extract(e.payload, '$.kind')
-                            IN ('created', 'collaborator_invited', 'collaborator_removed')
-                   ELSE 0 END))
+               AND e.starts_task = 0 AND e.invites IS NULL AND e.removes IS NULL))
     ORDER BY e.position LIMIT ?5";
 
 /// `task`'s events for `asker.1`, a Machine of `asker.0`, past its cursor
@@ -736,8 +824,8 @@ fn read_task_prefix(
                 unfetched: Some(row.get(0)?),
             });
         }
-        let shared = shared_row(row)?;
-        bytes += shared.1.event.payload.len();
+        let shared = shared_row(connection, row)?;
+        bytes += payload_bytes(&shared.1.event);
         rows.push(shared);
     }
     Ok(TaskPrefix {
@@ -746,23 +834,21 @@ fn read_task_prefix(
     })
 }
 
-fn shared_row(row: &rusqlite::Row<'_>) -> Result<SharedRow, StoreError> {
+fn shared_row(
+    connection: &rusqlite::Connection,
+    row: &rusqlite::Row<'_>,
+) -> Result<SharedRow, StoreError> {
     let sender: String = row.get(1)?;
     let email: String = row.get(2)?;
-    let writer: String = row.get(3)?;
-    let task: String = row.get(6)?;
+    let position: i64 = row.get(0)?;
+    let mut event = wire_event(row, 3)?;
+    event.blobs = blobs_of(connection, position)?;
     Ok((
-        row.get(0)?,
+        position,
         SharedEvent {
             account: parse_id(&sender)?,
             email: parse_email(&email)?,
-            event: WireEvent {
-                machine: parse_id(&writer)?,
-                sequence: u64::try_from(row.get::<_, i64>(4)?).unwrap_or(0),
-                hlc: row.get(5)?,
-                task: Some(parse_id(&task)?),
-                payload: row.get(7)?,
-            },
+            event,
         },
     ))
 }
@@ -778,7 +864,7 @@ fn take_page(
 ) -> (Vec<SharedEvent>, Option<u64>) {
     let (mut events, mut bytes, mut last) = (Vec::new(), 0, None);
     for (position, event) in rows {
-        let size = event.event.payload.len();
+        let size = payload_bytes(&event.event);
         if events.len() >= max_events
             || (bytes + size > max_bytes && !(allow_oversize && bytes == 0))
         {

@@ -24,6 +24,7 @@ fn project_and_output_responses_survive_the_wire() {
                 read_only: Vec::new(),
                 places: Vec::new(),
                 conflicts: Vec::new(),
+                account: concierge_core::AccountChoice::ThisMachineOnly,
             }],
         },
         Response::Instructions {
@@ -88,6 +89,7 @@ fn a_projects_outputs_memory_and_instructions_survive_the_wire() {
                 name: "weekly-report".to_owned(),
                 description: "Writes the weekly report".to_owned(),
                 enabled: true,
+                account: concierge_core::AccountChoice::ThisMachineOnly,
             }],
             directory: "/data/skills".into(),
             harnesses: vec![HarnessSkills {

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use concierge_core::{OutputChange, ProjectId, TaskId};
+use concierge_core::{AccountChoice, OutputChange, ProjectId, TaskId};
 use serde::{Deserialize, Serialize};
 
 use crate::wire;
@@ -31,6 +31,12 @@ pub struct ProjectInfo {
     /// each file by its path.
     #[serde(default)]
     pub conflicts: Vec<PathBuf>,
+    /// Where it lives (ADR 0097): its Account, or This Machine only.
+    #[serde(
+        default = "wire::account_choice::this_machine_only",
+        with = "wire::account_choice"
+    )]
+    pub account: AccountChoice,
 }
 
 /// Where a Folder is on this Machine: Folders are attached on one Machine

@@ -1,26 +1,32 @@
-//! The server's web pages (ADR 0095): each Published copy at `/p/{id}`,
-//! its files, and the sign-in in front of them when only this server's
-//! Accounts may open them.
+//! The server's web pages (ADR 0095, 0098): each Published copy at
+//! `/p/{id}`, the ciphertext its page decrypts, and the sign-in in front of
+//! them when only this server's Accounts may open them.
+//!
+//! The copy's page is the same for every copy: a fixed shell whose one
+//! script fetches `/p/{id}/document` and `/p/{id}/files/{n}` and decrypts
+//! them with the key after the address's `#`, which the browser never
+//! sends. The server reads none of it.
 //!
 //! Every answer carries the same headers: no sniffing, no referrer, no
 //! caching and no indexing. A page also carries its Content-Security-Policy.
 
 mod files;
 mod login;
-mod markdown;
 pub(crate) mod page;
+mod reader;
 
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
-use concierge_sync::wire::{PUBLISHED_PAGE_PREFIX, PublishedCopy};
+use axum::routing::get;
+use concierge_sync::wire::PUBLISHED_PAGE_PREFIX;
 
+use crate::api::extract::ClientIp;
 use crate::api::{ApiError, AppState};
 use crate::config::PublishedAudience;
+use crate::rate::{Rule, ip_key};
 use crate::secret::token_hash;
-use crate::store::StoredCopy;
 
 /// The cookie a signed-in visitor carries.
 const SESSION_COOKIE: &str = "concierge_session";
@@ -28,14 +34,14 @@ const SESSION_COOKIE: &str = "concierge_session";
 /// The most a form on these pages posts.
 const MAX_FORM: usize = 16 * 1024;
 
-/// The pages' routes.
+/// The pages' routes. The reader's shell is built here, once.
 pub(crate) fn router(state: AppState) -> Router {
+    reader::prepare();
     let base = format!("{PUBLISHED_PAGE_PREFIX}{{id}}");
     Router::new()
-        .route(&base, get(show))
-        .route(&format!("{base}/files/{{n}}"), get(files::serve))
-        .route(&format!("{base}/code"), post(login::request_code))
-        .route(&format!("{base}/sign-in"), post(login::sign_in))
+        .route(&base, get(show).post(login::form))
+        .route(&format!("{base}/document"), get(files::document))
+        .route(&format!("{base}/files/{{n}}"), get(files::file))
         .layer(DefaultBodyLimit::max(MAX_FORM))
         .with_state(state)
 }
@@ -61,6 +67,27 @@ impl IntoResponse for WebError {
             ),
         )
     }
+}
+
+/// Counts one request against `ip`'s window of reader requests, and answers
+/// `429` with how long to wait when it is full. Pages and ciphertext are
+/// served without a sign-in on some servers, and each request reaches the
+/// database, so a client can't ask without end.
+pub(super) fn throttle(state: &AppState, ip: std::net::IpAddr) -> Option<Response> {
+    let key = ip_key(ip);
+    let wait = state
+        .0
+        .limits
+        .admit(&[(Rule::ReadersPerIp, key.as_str())], state.now())
+        .err()?;
+    let mut response = html(
+        StatusCode::TOO_MANY_REQUESTS,
+        &page::message_page("Too many requests", "Wait a moment and try again."),
+    );
+    if let Ok(seconds) = HeaderValue::try_from(wait.to_string()) {
+        response.headers_mut().insert(header::RETRY_AFTER, seconds);
+    }
+    Some(response)
 }
 
 /// Adds the headers every answer of these pages carries.
@@ -103,9 +130,10 @@ pub(super) fn not_found() -> Response {
 }
 
 /// What a visitor to a copy may see.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Access {
     /// The copy is theirs to read.
-    Open(StoredCopy),
+    Open,
     /// The server wants them signed in first.
     SignIn,
     /// There is no copy, or the server shows none.
@@ -123,11 +151,11 @@ pub(super) async fn access(
         return Ok(Access::Missing);
     }
     let lookup = id.to_owned();
-    let Some(copy) = state.store(move |store| store.copy_by_id(&lookup)).await? else {
+    if !state.store(move |store| store.copy_exists(&lookup)).await? {
         return Ok(Access::Missing);
-    };
+    }
     if audience == PublishedAudience::Anyone {
-        return Ok(Access::Open(copy));
+        return Ok(Access::Open);
     }
     let Some(token) = session_token(headers) else {
         return Ok(Access::SignIn);
@@ -137,7 +165,7 @@ pub(super) async fn access(
         .store(move |store| store.web_session_active(&hash, now))
         .await?;
     Ok(if signed_in {
-        Access::Open(copy)
+        Access::Open
     } else {
         Access::SignIn
     })
@@ -159,27 +187,21 @@ fn session_token(headers: &HeaderMap) -> Option<&str> {
         .filter(|token| !token.is_empty())
 }
 
-/// `GET /p/{id}`: the copy's page.
+/// `GET /p/{id}`: the reader's shell, or the sign-in in front of it.
 async fn show(
     State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Response, WebError> {
-    let stored = match access(&state, &headers, &id).await? {
-        Access::Missing => return Ok(not_found()),
-        Access::SignIn => return Ok(html(StatusCode::OK, &page::sign_in_page(&id, None))),
-        Access::Open(stored) => stored,
-    };
-    let copy: PublishedCopy =
-        serde_json::from_str(&stored.document).map_err(|error| ApiError::internal(&error))?;
-    let previews = files::previews(&state, &stored, &copy).await;
-    let page = page::CopyPage {
-        id: &id,
-        published: stored.published,
-        copy: &copy,
-        previews: &previews,
-    };
-    Ok(html(StatusCode::OK, &page::copy_page(&page)))
+    if let Some(refused) = throttle(&state, ip) {
+        return Ok(refused);
+    }
+    Ok(match access(&state, &headers, &id).await? {
+        Access::Missing => not_found(),
+        Access::SignIn => html(StatusCode::OK, &page::sign_in_page(None)),
+        Access::Open => reader::shell(),
+    })
 }
 
 #[cfg(test)]

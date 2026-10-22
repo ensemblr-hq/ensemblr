@@ -8,7 +8,7 @@
 //! reads or files, always goes through.
 
 use concierge_core::TaskId;
-use concierge_protocol::{Failure, FailureKind, Request};
+use concierge_protocol::{AccountKeyRequest, Failure, FailureKind, Request};
 
 use super::Broker;
 
@@ -48,6 +48,15 @@ const NO_SIGN_IN: &str = "Computer use is running, so Claude Code can't be signe
 /// would get its Tasks once Machines sync (ADR 0065).
 const NO_ACCOUNT_SIGN_IN: &str = "Computer use is running, so this Machine can't be signed in \
     to an Account until it stops. Stop Computer use first.";
+/// Why signing this Machine, or another one, out of an Account is refused
+/// while a session runs: signing out drops the Account's things here, and
+/// signing out its last Machine deletes the Account on the server for good
+/// (ADR 0097, 0098).
+const NO_ACCOUNT_SIGN_OUT: &str = "Computer use is running, so no Machine can be signed out of \
+    an Account until it stops. Stop Computer use first.";
+/// Why anything about an Account's keys is refused while a session runs.
+const NO_ACCOUNT_KEYS: &str = "Computer use is running, so no Recovery key can be shown, made or \
+    entered until it stops. Stop Computer use first.";
 /// Why a new, changed or enabled Skill, or a written Memory file, is
 /// refused while a session runs: every Task after it would load it, and
 /// Claude's pointer could make it in the Settings screen or another
@@ -60,6 +69,10 @@ const NO_INVITING: &str = "Computer use is running, so no one can be invited int
 /// Why publishing a Task is refused while a session runs.
 const NO_PUBLISHING: &str = "Computer use is running, so no Task can be published until it \
     stops. Stop Computer use first.";
+/// Why moving a thing to another Account is refused while a session runs:
+/// Claude's pointer could send it to another Sync server (ADR 0097).
+const NO_MOVING: &str = "Computer use is running, so nothing can move to another Account until \
+    it stops. Stop Computer use first.";
 /// Why removing a Task from the Sync server is refused while a session runs.
 const NO_REMOVING: &str = "Computer use is running, so no Task can be removed from the Sync \
     server until it stops. Stop Computer use first.";
@@ -102,13 +115,20 @@ fn refusal(request: &Request, running: TaskId) -> Option<&'static str> {
         Request::TrashFiles { .. } => NO_TRASH,
         Request::DeleteTask { trash, .. } if !trash.is_empty() => NO_TRASH,
         Request::SignInClaude { .. } => NO_SIGN_IN,
-        Request::SendAccountCode { .. } | Request::SignInAccount { .. } => NO_ACCOUNT_SIGN_IN,
+        Request::SendAccountCode { .. }
+        | Request::SignInAccount { .. }
+        | Request::AccountKey(AccountKeyRequest::SignInAccountWithKey { .. }) => NO_ACCOUNT_SIGN_IN,
+        Request::SignOutAccount { .. } | Request::SignOutMachine { .. } => NO_ACCOUNT_SIGN_OUT,
+        // Claude's pointer could read a Recovery key off the screen, or
+        // replace the one the user wrote down (ADR 0098).
+        Request::AccountKey(_) => NO_ACCOUNT_KEYS,
         // Claude's pointer could share a Task with another Account.
         Request::InviteCollaborator { .. } => NO_INVITING,
         // It could put a Task where anyone with the address reads it, or
         // take one off the server for good (ADR 0095).
         Request::Publish { .. } => NO_PUBLISHING,
         Request::RemoveFromServer { .. } => NO_REMOVING,
+        Request::MoveToAccount(_) => NO_MOVING,
         _ => return None,
     })
 }
@@ -149,8 +169,7 @@ fn passes(request: &Request) -> bool {
             | Request::RestartWhenIdle { .. }
             | Request::CancelRestart
             | Request::CancelSignIn
-            | Request::SignOutAccount { .. }
-            | Request::SignOutMachine { .. }
+            | Request::CancelAccountSignIn
             | Request::RemoveCollaborator { .. }
     ) || files_and_reads(request)
 }
@@ -169,6 +188,7 @@ fn files_and_reads(request: &Request) -> bool {
             | Request::SetModel { .. }
             | Request::SetThinkingLevel { .. }
             | Request::SetHarness { .. }
+            | Request::SetAccount { .. }
             | Request::CreateProject { .. }
             | Request::RenameProject { .. }
             | Request::PlaceProject { .. }
@@ -190,12 +210,13 @@ fn files_and_reads(request: &Request) -> bool {
             | Request::AutomationRuns { .. }
             | Request::RunOfTask { .. }
             | Request::FindFiles { .. }
+            | Request::AccountReach { .. }
             | Request::History { .. }
             | Request::SubscribeTask { .. }
             | Request::SubscribeTaskList
             | Request::Search { .. }
             | Request::CheckClaude
-            | Request::Account
+            | Request::Accounts
             | Request::CheckGrants
             | Request::NewTaskDefaults
             | Request::Diagnostics
@@ -204,6 +225,7 @@ fn files_and_reads(request: &Request) -> bool {
             | Request::Storage
             | Request::TaskStorage { .. }
             | Request::PublishedCopies { .. }
+            | Request::CollaboratorKeys(_)
             | Request::Unpublish { .. }
             | Request::RestartStatus
             | Request::SubscribeComputerUse

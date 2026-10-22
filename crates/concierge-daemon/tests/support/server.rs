@@ -5,12 +5,13 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use std::collections::HashMap;
 use std::future::pending;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use concierge_client::{AccountStatus, Client, SignedInAccount};
+use concierge_client::{AccountEntry, Client};
 use concierge_core::EmailAddress;
 use concierge_server::{
     AccountsConfig, Clock, Config, Mailer, RecordingMailer, RunningServer, SystemClock,
@@ -25,7 +26,10 @@ use tokio::task::JoinHandle;
 pub(crate) struct Server {
     running: Option<RunningServer>,
     mailer: Arc<RecordingMailer>,
-    _directory: TempDir,
+    /// The Recovery key each Account was made with, by its address, as the
+    /// daemon that made it showed it (ADR 0098).
+    recovery: Mutex<HashMap<String, String>>,
+    directory: TempDir,
 }
 
 impl Server {
@@ -55,7 +59,8 @@ impl Server {
         Self {
             running: Some(running),
             mailer,
-            _directory: directory,
+            recovery: Mutex::default(),
+            directory,
         }
     }
 
@@ -90,7 +95,7 @@ impl Server {
     }
 
     /// Signs the daemon behind `client` in as `email`.
-    pub(crate) async fn sign_in(&self, client: &Client, email: &str) -> SignedInAccount {
+    pub(crate) async fn sign_in(&self, client: &Client, email: &str) -> AccountEntry {
         self.sign_in_at(client, self.address(), email).await
     }
 
@@ -101,16 +106,67 @@ impl Server {
         client: &Client,
         address: String,
         email: &str,
-    ) -> SignedInAccount {
+    ) -> AccountEntry {
         let sent = client
             .send_account_code(address, email.to_owned())
             .await
             .unwrap();
-        assert!(matches!(sent, AccountStatus::CodeSent(_)), "{sent:?}");
-        match client.sign_in_account(self.code(email)).await.unwrap() {
-            AccountStatus::SignedIn(account) => account,
-            other => panic!("not signed in: {other:?}"),
+        let new_account = sent
+            .signing_in
+            .as_ref()
+            .is_some_and(|pending| pending.new_account);
+        let known = self.recovery_key(email);
+        let status = match known.filter(|_| !new_account) {
+            Some(recovery_key) => client
+                .sign_in_account_with_key(self.code(email), recovery_key)
+                .await
+                .unwrap(),
+            None => client.sign_in_account(self.code(email)).await.unwrap(),
+        };
+        // The Account signed in to last is the last one listed.
+        let entry = status
+            .accounts
+            .last()
+            .cloned()
+            .unwrap_or_else(|| panic!("not signed in: {status:?}"));
+        if new_account {
+            let keys = client.account_keys().await.unwrap();
+            let made = keys
+                .iter()
+                .find(|keys| keys.account == entry.account)
+                .and_then(|keys| keys.recovery_key.clone())
+                .expect("a new Account shows its Recovery key");
+            self.recovery.lock().unwrap().insert(email.to_owned(), made);
+            client.recovery_key_seen(entry.account).await.unwrap();
         }
+        entry
+    }
+
+    /// The Recovery key the Account of `email` was made with, once a daemon
+    /// signed in made it.
+    pub(crate) fn recovery_key(&self, email: &str) -> Option<String> {
+        self.recovery.lock().unwrap().get(email).cloned()
+    }
+
+    /// Signs the daemon behind `client` in as `email`, an Account that
+    /// exists, without its Recovery key: the Machine is signed in, locked.
+    pub(crate) async fn sign_in_locked(&self, client: &Client, email: &str) -> AccountEntry {
+        client
+            .send_account_code(self.address(), email.to_owned())
+            .await
+            .unwrap();
+        let status = client.sign_in_account(self.code(email)).await.unwrap();
+        status.accounts.last().cloned().unwrap()
+    }
+
+    /// The server's database, for reading what it holds.
+    pub(crate) fn database(&self) -> std::path::PathBuf {
+        self.directory.path().join("server.db")
+    }
+
+    /// The directory the server keeps blobs in, beside its database.
+    pub(crate) fn blobs(&self) -> std::path::PathBuf {
+        self.directory.path().join("blobs")
     }
 }
 

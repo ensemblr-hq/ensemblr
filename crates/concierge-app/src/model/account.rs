@@ -1,11 +1,12 @@
-//! Settings' Account section as plain data (ADR 0065, ADR 0070): what the
-//! user's entries come to before they go to the daemon, the lines each step
-//! says, the Machines as rows, and what a failed request is called.
+//! Settings' Accounts section as plain data (ADR 0065, 0070, 0097): what
+//! the user's entries come to before they go to the daemon, the lines each
+//! step says, the Machines as rows, and what a failed request is called.
 
-use concierge_client::{AccountMachine, ClientError, FailureKind, PendingSignIn, SignedInAccount};
-use concierge_core::{EmailAddress, MachineId, SignInCode};
+use concierge_client::{AccountEntry, AccountMachine, ClientError, FailureKind, PendingSignIn};
+use concierge_core::{AccountId, EmailAddress, MachineId, SignInCode};
 
 use crate::model::automations::relative;
+use crate::model::placement::host;
 
 /// What the pane says while this Machine isn't signed in.
 pub(crate) const SIGNED_OUT_LINE: &str = "Sign in to a Sync server to keep this Machine's \
@@ -40,15 +41,21 @@ pub(crate) const EMAIL_ROW_LINE: &str = "Where the server mails the code.";
 /// What the code row says.
 pub(crate) const CODE_ROW_LINE: &str = "Six digits, from the email.";
 
-/// What the Machines list is.
-pub(crate) const MACHINES_LINE: &str = "Every Machine signed in to this Account.";
+/// What the Accounts section says.
+pub(crate) const ACCOUNTS_LINE: &str = "Each Account syncs through its own Sync server. Every \
+     Project, Task, Automation and Skill lives in one of them, or on This Machine only.";
 
-/// What signing this Machine out comes to.
-pub(crate) const SIGN_OUT_LINE: &str =
-    "It needs a new code to sign in again. Everything on it stays.";
+/// What the Default Account row says.
+pub(crate) const DEFAULT_ACCOUNT_LINE: &str = "Where new Chats and Tasks outside a Project start.";
 
 /// What the pane says while the Account lists no Machines.
 pub(crate) const NO_MACHINES: &str = "No Machines listed yet.";
+
+/// Whether the code step asks for the Recovery key: signing in to an
+/// Account that exists already, which a Machine can't read without it.
+pub(crate) const fn asks_for_key(pending: &PendingSignIn) -> bool {
+    !pending.new_account
+}
 
 /// What the user was doing when a request ran or failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,12 +66,22 @@ pub(crate) enum Action {
     SignIn,
     /// Forgetting the code that waits, to start again.
     UseAnotherAddress,
+    /// Forgetting the code that waits, to add no Account after all.
+    CancelSignIn,
     /// Signing another Machine out.
     SignOutMachine(MachineId),
-    /// Signing this Machine out.
-    SignOutThisMachine,
-    /// Forgetting the Account here when the server can't be told.
-    ForgetAccount,
+    /// Signing this Machine out of an Account.
+    SignOutThisMachine(AccountId),
+    /// Forgetting an Account here when the server can't be told.
+    ForgetAccount(AccountId),
+    /// Changing the Default Account.
+    SetDefaultAccount,
+    /// Unlocking an Account with its Recovery key.
+    Unlock(AccountId),
+    /// Saying the Recovery key shown for an Account was kept.
+    KeyKept(AccountId),
+    /// Making a new Recovery key for an Account.
+    NewRecoveryKey(AccountId),
 }
 
 /// A request that failed, and where the pane says so.
@@ -78,10 +95,16 @@ pub(crate) struct Failed {
 }
 
 impl Failed {
-    /// Whether the Sync server refused or couldn't be reached while this
-    /// Machine was being signed out, which "Sign out here only" answers.
-    pub(crate) fn can_forget_here(&self) -> bool {
-        self.action == Action::SignOutThisMachine && self.kind == Some(FailureKind::SyncServer)
+    /// The Account whose server refused or couldn't be reached while this
+    /// Machine was being signed out of it, which "Sign out here only"
+    /// answers.
+    pub(crate) fn forgettable(&self) -> Option<AccountId> {
+        match self.action {
+            Action::SignOutThisMachine(account) if self.kind == Some(FailureKind::SyncServer) => {
+                Some(account)
+            }
+            _ => None,
+        }
     }
 }
 
@@ -152,9 +175,44 @@ pub(crate) fn new_account_line(pending: &PendingSignIn) -> Option<String> {
         .then(|| format!("Signing in makes a new Account on `{}`.", pending.server))
 }
 
-/// The line over the Machines.
-pub(crate) fn signed_in_line(account: &SignedInAccount) -> String {
-    format!("Signed in to `{}` as `{}`.", account.server, account.email)
+/// What the card of an Account this Machine was signed out of elsewhere
+/// says under its address (ADR 0097).
+pub(crate) const SIGNED_OUT_ELSEWHERE_LINE: &str = "Another Machine of the Account, or the Sync \
+    server's operator, signed this Machine out. Its Tasks and Projects stay here but don't sync \
+    until you sign in again.";
+
+/// The line under an Account's address: its server, then when it last
+/// synced and how much waits to be sent, when the daemon said. Why syncing
+/// is stuck shows apart, as a warning. An Account this Machine was signed
+/// out of elsewhere says so instead.
+pub(crate) fn card_line(account: &AccountEntry, now: u64) -> String {
+    if account.signed_out_elsewhere {
+        return format!("{} · Signed out elsewhere", host(&account.server));
+    }
+    let lines = sync_lines(account, now);
+    [
+        Some(host(&account.server).to_owned()),
+        lines.synced,
+        lines.unsent,
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ")
+}
+
+/// Whether this Machine may be the only one the server lists for `account`:
+/// signing it out then deletes the Account (ADR 0097). A list the server
+/// never sent says nothing either way, so it counts as possibly the last:
+/// a warning that turns out needless costs less than a deletion nobody was
+/// warned of. [`machines_known`] tells the two apart.
+pub(crate) fn is_last_machine(account: &AccountEntry) -> bool {
+    !machines_known(account) || matches!(account.machines.as_slice(), [only] if only.this)
+}
+
+/// Whether the server's list of `account`'s Machines has been read.
+pub(crate) fn machines_known(account: &AccountEntry) -> bool {
+    !account.machines.is_empty()
 }
 
 /// What the pane says about how syncing goes (ADR 0073), each line only when
@@ -173,7 +231,7 @@ pub(crate) struct SyncLines {
 /// epoch. Empty while the daemon hasn't said how syncing goes. Syncing's
 /// problem is left out when the Account's own says the same, so one outage
 /// shows once.
-pub(crate) fn sync_lines(account: &SignedInAccount, now: u64) -> SyncLines {
+pub(crate) fn sync_lines(account: &AccountEntry, now: u64) -> SyncLines {
     let Some(sync) = &account.sync else {
         return SyncLines::default();
     };

@@ -13,17 +13,18 @@ use std::fs::File;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
-use concierge_core::{FolderMode, Instructions, Name, Project, ProjectId, TaskId};
+use concierge_core::{AccountChoice, FolderMode, Instructions, Name, Project, ProjectId, TaskId};
 use concierge_event::{Event, ProjectEvent};
 use concierge_protocol::{
     Failure, FailureKind, InstructionsPreview, ProjectInfo, ProjectOutput, TaskDirectories,
 };
-use concierge_store::Reader;
+use concierge_store::{Reader, Thing};
 use uuid::Uuid;
 
 use crate::folder;
 use crate::memory;
 use crate::registry::{OUTPUTS_PATIENCE, Registry, internal, unknown_task};
+use crate::remembered;
 use crate::sync::files::{self, Listing};
 use crate::sync::machine_name;
 use crate::task::record::folder_paths;
@@ -58,14 +59,17 @@ impl Registry {
     }
 
     /// Makes a Project called `name` with `folders` attached, those of
-    /// them `read_only` names read only, and its directory.
+    /// them `read_only` names read only, and its directory, in `account`
+    /// or the Default Account (ADR 0097).
     pub(crate) async fn create_project(
         &self,
         name: String,
         folders: Vec<PathBuf>,
         read_only: &[PathBuf],
+        account: Option<AccountChoice>,
     ) -> Result<ProjectInfo, Failure> {
         let name = project_name(name)?;
+        let account = remembered::account::choose(&self.shared, account).await?;
         let mut project = Project::new(ProjectId::from_uuid(Uuid::now_v7()), name);
         for path in folders {
             project = project.with_folder(folder::resolve(&path).await?);
@@ -86,7 +90,15 @@ impl Registry {
                     format!("Couldn't make the Project's directory: {error}"),
                 )
             })?;
-        self.save(ProjectEvent::Created(project.clone())).await?;
+        self.shared
+            .store
+            .append_in(
+                account,
+                vec![Event::Project(ProjectEvent::Created(project.clone()))],
+                Vec::new(),
+            )
+            .await
+            .map_err(|error| internal(&error))?;
         tracing::info!(project = %project.id(), "created a project");
         Ok(self.info(&project).await)
     }
@@ -164,7 +176,7 @@ impl Registry {
         project: ProjectId,
     ) -> Result<Vec<ProjectOutput>, Failure> {
         let layout = self.shared.layout.clone();
-        let this = self.shared.store.machine();
+        let local = self.shared.store.machine();
         let listings = self
             .shared
             .store
@@ -178,6 +190,7 @@ impl Registry {
                     if summary.task.project() != Some(project) {
                         continue;
                     }
+                    let this = crate::sync::stream_in(reader, &Thing::Task(task), local)?;
                     if let Some(listing) = Listing::read(reader, &layout, this, task)? {
                         listings.push((task, listing));
                     }
@@ -395,6 +408,7 @@ impl Registry {
             read_only: folder_paths(project.read_only_folders()),
             places,
             conflicts: files::conflicts(&self.shared, project).await,
+            account: self.shared.store.home_now(&Thing::Project(project.id())),
         }
     }
 

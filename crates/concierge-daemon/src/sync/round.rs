@@ -4,15 +4,20 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use concierge_core::{AccountId, MachineId};
 use concierge_event::{Event, FilesEvent, Replicated};
-use concierge_store::{Ingested, Reader, SharedEvent, StoreError};
+use concierge_store::{Ingested, SharedEvent, StoreError};
 use concierge_sync::client::{ServerAddress, SyncClient, SyncError};
 use concierge_sync::wire::{
-    ErrorKind, EventBatch, Held, MachineToken, PullRequest, SharedEvent as WireShared, WireEvent,
+    ErrorKind, EventBatch, Held, MachineToken, PullRequest, SharedEvent as WireShared,
 };
+use concierge_sync::wire::{MAX_BATCH_BLOBS, WireEvent};
 
-use super::{apply, files, removal};
-use crate::account::explain;
+use super::envelope::Keyring;
+use super::hub::Lane;
+use super::inbound::{self, Keys};
+use super::{ServerSession, account_key, apply, files, fingerprints, removal};
+use crate::account::{Account, LOCKED, explain};
 use crate::registry::Registry;
 use crate::store::StoreFailure;
 
@@ -32,17 +37,24 @@ const EVENT_CONFLICT: &str = "The Sync server holds other events under the numbe
     Machine's own, which is what a Machine restored from an old backup looks like. This Machine \
     stops sending events. Sign it out and in again as a new Machine to start over.";
 
-/// The meta key that says this Machine found the server holding other events
-/// under its own numbers. It stays set, and this Machine sends nothing, until
-/// the Account forgets the Machine: the check that sets it compares counts,
-/// and a Machine that goes on writing passes them.
-pub(super) const DIVERGED_KEY: &str = "sync-diverged";
+/// The meta key, one per Account ([`account_key`]), that says this Machine
+/// found the server holding other events under the numbers of the
+/// Account's stream. It stays set, and this Machine sends the Account
+/// nothing, until the Machine signs out of it or in again: the check that
+/// sets it compares counts, and a Machine that goes on writing passes them.
+pub(crate) const DIVERGED_KEY: &str = "sync-diverged";
+
+/// The meta key, one per Account, holding how much of the Account's stream
+/// its server held at the last answer. Unlike the lane's standing, it
+/// outlives the daemon, so a Machine signed out elsewhere can still count
+/// what never reached the server.
+pub(crate) const HELD_KEY: &str = "sync-held";
 
 /// Why a round stopped short.
 #[derive(Debug)]
 pub(super) enum Trouble {
-    /// The server said this Machine, with `token`, isn't signed in.
-    SignedOut(MachineToken),
+    /// The server said this Machine isn't signed in to the Account.
+    SignedOut,
     /// Something went wrong, in words a person can act on.
     Problem(String),
 }
@@ -57,19 +69,50 @@ pub(super) struct Outcome {
     pub(super) trouble: Option<Trouble>,
 }
 
-/// Runs a round: pull until nothing is left, then push from where the
-/// server stands. What arrives reaches the UIs as it is taken in.
-pub(super) async fn run(registry: &Arc<Registry>) -> Outcome {
+/// The Account a round is for, and what it needs of it.
+struct Round<'a> {
+    registry: &'a Arc<Registry>,
+    lane: &'a Lane,
+    client: SyncClient,
+    token: MachineToken,
+    server: ServerAddress,
+    account: AccountId,
+    stream: MachineId,
+    /// The Account's keys (ADR 0098).
+    keys: Keys,
+}
+
+/// Runs a round for `account`: pull until nothing is left, then push the
+/// Account's stream from where the server stands. What arrives reaches the
+/// UIs as it is taken in.
+pub(super) async fn run(registry: &Arc<Registry>, account: &Account, lane: &Lane) -> Outcome {
     let shared = &registry.shared;
-    let Some((client, token)) = shared.account.session().await else {
+    if !account.is_signed_in() {
         return Outcome {
             held: None,
             trouble: None,
         };
+    }
+    // A locked Account syncs nothing until its Recovery key opens its key.
+    let Some(keys) = account.keys() else {
+        return Outcome {
+            held: None,
+            trouble: Some(Trouble::Problem(LOCKED.to_owned())),
+        };
     };
-    let server = client.address().clone();
+    let session = ServerSession::from(account);
+    let round = Round {
+        keys,
+        registry,
+        lane,
+        server: session.client.address().clone(),
+        client: session.client,
+        token: session.token,
+        account: session.account,
+        stream: session.stream,
+    };
     let mut held = None;
-    let trouble = match pull_then_push(registry, &client, &token, &server, &mut held).await {
+    let trouble = match pull_then_push(&round, &mut held).await {
         Ok(()) => {
             // Once the log is level: Instructions and Memory are compared
             // with it, and merged. Reading every Project's files isn't done
@@ -79,66 +122,68 @@ pub(super) async fn run(registry: &Arc<Registry>) -> Outcome {
             }
             None
         }
-        Err(trouble) => Some(trouble.with(&token)),
+        Err(trouble) => Some(trouble.into()),
     };
     Outcome { held, trouble }
 }
 
-async fn pull_then_push(
-    registry: &Arc<Registry>,
-    client: &SyncClient,
-    token: &MachineToken,
-    server: &ServerAddress,
-    held: &mut Option<u64>,
-) -> Result<(), Failed> {
-    let yours = pull(registry, client, token, server).await?;
+async fn pull_then_push(round: &Round<'_>, held: &mut Option<u64>) -> Result<(), Failed> {
+    let registry = round.registry;
+    let yours = pull(round).await?;
     *held = Some(yours);
-    // Events the server holds under this Machine's numbers that it doesn't
-    // have: it was restored from an old backup, and what it writes next
-    // would reuse them.
+    // Events the server holds under the stream's numbers that this Machine
+    // doesn't have: it was restored from an old backup, and what it writes
+    // next would reuse them.
     let diverged = registry
         .shared
         .store
-        .meta(DIVERGED_KEY)
+        .meta(&account_key(DIVERGED_KEY, round.account))
         .await
         .map_err(local_failure)?
         .is_some();
+    let stream = round.stream;
     let last = registry
         .shared
         .store
-        .read(Reader::last_own_sequence)
+        .read(move |reader| reader.last_sequence(stream))
         .await
         .map_err(local_failure)?;
     if diverged || restored_from_a_backup(yours, last) {
         if !diverged {
-            mark_diverged(registry).await;
+            mark_diverged(registry, round.account).await;
         }
         return Err(Failed::Problem(EVENT_CONFLICT.to_owned()));
     }
-    *held = Some(push(registry, client, token, server, yours).await?);
+    *held = Some(push(round, yours).await?);
     Ok(())
 }
 
-/// Remembers that this Machine's events and the server's differ, so no
+/// Remembers that the Account's stream and the server's differ, so no
 /// later round sends any.
-async fn mark_diverged(registry: &Arc<Registry>) {
+async fn mark_diverged(registry: &Arc<Registry>, account: AccountId) {
     let marked = registry
         .shared
         .store
-        .append_with_meta(Vec::new(), vec![(DIVERGED_KEY.to_owned(), "1".to_owned())])
+        .append_with_meta(
+            Vec::new(),
+            vec![(account_key(DIVERGED_KEY, account), "1".to_owned())],
+        )
         .await;
     if let Err(error) = marked {
         tracing::error!(%error, "couldn't remember that this Machine's events diverged from the server's");
     }
 }
 
-/// Forgets that this Machine's events differed from the server's, as the
-/// Account does when the Machine signs out or in.
-pub(super) async fn clear_diverged(registry: &Arc<Registry>) {
+/// Forgets that the Account's stream differed from the server's, as the
+/// engine does when the Machine signs in.
+pub(super) async fn clear_diverged(registry: &Arc<Registry>, account: AccountId) {
     let cleared = registry
         .shared
         .store
-        .append_with_meta(Vec::new(), vec![(DIVERGED_KEY.to_owned(), String::new())])
+        .append_with_meta(
+            Vec::new(),
+            vec![(account_key(DIVERGED_KEY, account), String::new())],
+        )
         .await;
     if let Err(error) = cleared {
         tracing::error!(%error, "couldn't forget that this Machine's events diverged from the server's");
@@ -151,17 +196,17 @@ const fn restored_from_a_backup(yours: u64, last: u64) -> bool {
     yours > last
 }
 
-/// What went wrong before it is known which token it was for.
+/// What went wrong.
 enum Failed {
     SignedOut,
     Problem(String),
 }
 
-impl Failed {
-    fn with(self, token: &MachineToken) -> Trouble {
-        match self {
-            Self::SignedOut => Trouble::SignedOut(token.clone()),
-            Self::Problem(problem) => Trouble::Problem(problem),
+impl From<Failed> for Trouble {
+    fn from(failed: Failed) -> Self {
+        match failed {
+            Failed::SignedOut => Self::SignedOut,
+            Failed::Problem(problem) => Self::Problem(problem),
         }
     }
 }
@@ -170,67 +215,42 @@ impl Failed {
 /// far it holds this Machine's own events. Events another Account shares
 /// with this one come with the Account's own, and go in after them; each
 /// pull tells the server how far the last one's were stored.
-async fn pull(
-    registry: &Arc<Registry>,
-    client: &SyncClient,
-    token: &MachineToken,
-    server: &ServerAddress,
-) -> Result<u64, Failed> {
+async fn pull(round: &Round<'_>) -> Result<u64, Failed> {
+    let registry = round.registry;
     let shared = &registry.shared;
+    let account = round.account;
     loop {
-        let holds = shared
-            .store
-            .read(Reader::holds)
-            .await
-            .map_err(local_failure)?;
         let request = PullRequest {
-            holds: holds
-                .into_iter()
-                .map(|(machine, sequence)| Held { machine, sequence })
-                .collect(),
-            shared_applied: shared.sync.standing().shared_applied,
-            removed_after: removal::cursor(&shared.store)
+            holds: holds(round).await?,
+            shared_applied: round.lane.standing().shared_applied,
+            removed_after: removal::cursor(&shared.store, account)
                 .await
                 .map_err(local_failure)?,
         };
-        let pulled = client
-            .pull(token, &request)
+        let pulled = round
+            .client
+            .pull(&round.token, &request)
             .await
-            .map_err(|error| failed(&error, server))?;
+            .map_err(|error| failed(&error, &round.server))?;
         let nothing =
             pulled.events.is_empty() && pulled.shared.is_empty() && pulled.removed.is_empty();
         if no_shared_cursor(pulled.shared.len(), pulled.shared_through) {
             // Without one, the next pull would bring the same events again.
             return Err(Failed::Problem(NO_SHARED_CURSOR.to_owned()));
         }
-        if !pulled.events.is_empty() {
-            let events = pulled
-                .events
-                .into_iter()
-                .map(Replicated::try_from)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(bad_event)?;
-            take_in(registry, Batch::Own(events)).await?;
-        }
-        if !pulled.shared.is_empty() {
-            let events = pulled
-                .shared
-                .into_iter()
-                .map(shared_event)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(bad_event)?;
-            take_in(registry, Batch::Shared(events)).await?;
+        if !pulled.events.is_empty() || !pulled.shared.is_empty() {
+            open_and_take_in(round, pulled.events, pulled.shared).await?;
         }
         if let Some(through) = pulled.shared_through {
-            shared
-                .sync
+            round
+                .lane
                 .set_standing(|standing| standing.shared_applied = Some(through));
         }
         // After the events: a Task removed from the server is dropped with
         // whatever of it just arrived.
         let mut applied = true;
         if !pulled.removed.is_empty() {
-            applied = removal::take_in(registry, &pulled.removed, pulled.removed_through)
+            applied = removal::take_in(registry, account, &pulled.removed, pulled.removed_through)
                 .await
                 .map_err(local_failure)?;
         }
@@ -240,6 +260,84 @@ async fn pull(
             return Ok(pulled.yours);
         }
     }
+}
+
+/// Opens a page of events (ADR 0098) and takes in what opened: the Task
+/// keys sealed to this Account first, so this Machine writes in those Tasks
+/// with them, then the Account's own events and other Accounts'. What
+/// doesn't open waits in the store for its key.
+async fn open_and_take_in(
+    round: &Round<'_>,
+    own: Vec<WireEvent>,
+    shared: Vec<WireShared>,
+) -> Result<(), Failed> {
+    let (registry, account) = (round.registry, round.account);
+    let store = &registry.shared.store;
+    let keys = Arc::clone(&round.keys);
+    let senders = fingerprints::sender_keys(
+        &registry.shared,
+        &round.client,
+        &round.token,
+        account,
+        &shared,
+    )
+    .await;
+    let opened = store
+        .read(move |reader| inbound::open_page(reader, account, &keys, senders, own, shared))
+        .await
+        .map_err(local_failure)?
+        .map_err(bad_event)?;
+    if !opened.keys.is_empty() {
+        let kept = opened.keys;
+        store
+            .with(move |store| store.keep_task_keys(account, &kept))
+            .await
+            .map_err(local_failure)?;
+    }
+    if !opened.own.is_empty() {
+        take_in(registry, account, Batch::Own(opened.own)).await?;
+    }
+    if !opened.shared.is_empty() {
+        take_in(registry, account, Batch::Shared(opened.shared)).await?;
+    }
+    if !opened.waiting.is_empty() || !opened.taken.is_empty() {
+        let (waiting, taken) = (opened.waiting, opened.taken);
+        store
+            .with(move |store| store.update_pending(account, &waiting, &taken))
+            .await
+            .map_err(local_failure)?;
+    }
+    Ok(())
+}
+
+/// What this Machine holds of the Account's Machines, its own stream
+/// among them, and of no others (ADR 0097). Events waiting for their keys
+/// count as held, so the server sends what follows them (ADR 0098).
+async fn holds(round: &Round<'_>) -> Result<Vec<Held>, Failed> {
+    let (account, stream) = (round.account, round.stream);
+    round
+        .registry
+        .shared
+        .store
+        .read(move |reader| {
+            let mut holds = reader.holds_for(account)?;
+            for (machine, waiting) in reader.pending_heads(account)? {
+                match holds.iter_mut().find(|(held, _)| *held == machine) {
+                    Some((_, sequence)) => *sequence = (*sequence).max(waiting),
+                    None => holds.push((machine, waiting)),
+                }
+            }
+            let own = reader.last_sequence(stream)?;
+            if own > 0 {
+                holds.push((stream, own));
+            }
+            Ok(holds
+                .into_iter()
+                .map(|(machine, sequence)| Held { machine, sequence })
+                .collect())
+        })
+        .await
+        .map_err(local_failure)
 }
 
 /// What a server that sends shared events without saying how far they go
@@ -258,15 +356,6 @@ fn bad_event(error: impl std::fmt::Display) -> Failed {
     Failed::Problem(format!("The Sync server sent a bad event: {error}."))
 }
 
-/// A shared event as the store takes it in.
-fn shared_event(shared: WireShared) -> Result<SharedEvent, concierge_sync::wire::NegativeHlc> {
-    Ok(SharedEvent::new(
-        Replicated::try_from(shared.event)?,
-        shared.account,
-        shared.email,
-    ))
-}
-
 /// Events a pull brought.
 enum Batch {
     /// From the Account's other Machines.
@@ -279,7 +368,11 @@ enum Batch {
 /// they changed. Once the store has them, nothing cuts it short: a round
 /// that is abandoned, as when this Machine signs out, would otherwise leave
 /// events in the store that no UI ever heard of.
-async fn take_in(registry: &Arc<Registry>, events: Batch) -> Result<(), Failed> {
+async fn take_in(
+    registry: &Arc<Registry>,
+    account: AccountId,
+    events: Batch,
+) -> Result<(), Failed> {
     let registry = Arc::clone(registry);
     let taken = tokio::spawn(async move {
         // What the Projects said before, for the Folders whose mode the
@@ -293,9 +386,12 @@ async fn take_in(registry: &Arc<Registry>, events: Batch) -> Result<(), Failed> 
         };
         let store = &registry.shared.store;
         let ingested: Ingested = match events {
-            Batch::Own(events) => store.ingest(events).await?,
-            Batch::Shared(events) => store.ingest_shared(events).await?,
+            Batch::Own(events) => store.ingest_via(account, events).await?,
+            Batch::Shared(events) => store.ingest_shared_via(account, events).await?,
         };
+        if ingested.refused > 0 {
+            tracing::warn!(%account, refused = ingested.refused, "left out events of Machines that came through another Account");
+        }
         let project_files = ingested.recorded.iter().any(|recorded| {
             matches!(
                 recorded.event,
@@ -322,33 +418,46 @@ async fn take_in(registry: &Arc<Registry>, events: Batch) -> Result<(), Failed> 
     }
 }
 
-/// Pushes this Machine's own events past `held`, a batch at a time, and
-/// returns how far the server holds them then.
-async fn push(
-    registry: &Arc<Registry>,
-    client: &SyncClient,
-    token: &MachineToken,
-    server: &ServerAddress,
-    mut held: u64,
-) -> Result<u64, Failed> {
-    let shared = &registry.shared;
+/// Pushes the Account's stream past `held`, a batch at a time, and returns
+/// how far the server holds it then.
+async fn push(round: &Round<'_>, mut held: u64) -> Result<u64, Failed> {
+    let shared = &round.registry.shared;
+    let (stream, account) = (round.stream, round.account);
+    let (client, token, server) = (&round.client, &round.token, &round.server);
+    // Fewer events at once after the server says a batch is too large, so a
+    // stream is never stuck behind one it can't take.
+    let mut at_most = PUSH_EVENTS;
     loop {
         let after = held;
+        let keys = Arc::clone(&round.keys);
         let events = shared
             .store
-            .read(move |reader| reader.own_events_after(after, PUSH_EVENTS, PUSH_BYTES))
+            .read(move |reader| {
+                let keyring = Keyring::new(reader, account, &keys);
+                reader
+                    .outgoing_after(stream, after, at_most, PUSH_BYTES)?
+                    .iter()
+                    .map(|event| keyring.seal(event))
+                    .collect::<Result<Vec<_>, _>>()
+            })
             .await
             .map_err(local_failure)?;
         if events.is_empty() {
             return Ok(held);
         }
         let batch = EventBatch {
-            events: events.iter().map(WireEvent::from).collect(),
+            events: within_blob_cap(events),
         };
-        let stored = client
-            .push_events(token, &batch)
-            .await
-            .map_err(|error| failed(&error, server))?;
+        let stored = match client.push_events(token, &batch).await {
+            Ok(stored) => stored,
+            Err(error)
+                if error.kind() == Some(ErrorKind::EnvelopeTooLarge) && batch.events.len() > 1 =>
+            {
+                at_most = (batch.events.len() / 2).max(1);
+                continue;
+            }
+            Err(error) => return Err(failed(&error, server)),
+        };
         if stored.held <= held {
             return Err(Failed::Problem(
                 "The Sync server took none of this Machine's events. It tries again shortly."
@@ -357,6 +466,21 @@ async fn push(
         }
         held = stored.held;
     }
+}
+
+/// The start of `events` that names no more blobs than the server takes in
+/// one batch, and at least the first event, which the server judges alone.
+fn within_blob_cap(mut events: Vec<WireEvent>) -> Vec<WireEvent> {
+    let mut blobs = 0;
+    let fits = events
+        .iter()
+        .take_while(|event| {
+            blobs += event.blobs.len();
+            blobs <= MAX_BATCH_BLOBS
+        })
+        .count();
+    events.truncate(fits.max(1));
+    events
 }
 
 /// `error` as what stops a round.
@@ -390,9 +514,9 @@ fn local_failure(error: StoreFailure) -> Failed {
 #[cfg(test)]
 mod tests {
     use concierge_sync::client::{ServerAddress, SyncError};
-    use concierge_sync::wire::{ErrorBody, ErrorKind};
+    use concierge_sync::wire::{ErrorBody, ErrorKind, MAX_BATCH_BLOBS, WireEvent};
 
-    use super::{Failed, failed, no_shared_cursor, restored_from_a_backup};
+    use super::{Failed, failed, no_shared_cursor, restored_from_a_backup, within_blob_cap};
 
     fn refused(kind: ErrorKind) -> SyncError {
         SyncError::Refused(ErrorBody {
@@ -436,6 +560,45 @@ mod tests {
         assert!(no_shared_cursor(2, None));
         assert!(!no_shared_cursor(2, Some(40)));
         assert!(!no_shared_cursor(0, None));
+    }
+
+    fn event_naming(sequence: u64, blobs: usize) -> WireEvent {
+        let hashes: Vec<String> = (0..blobs)
+            .map(|n| concierge_event::BlobHash::of(&n.to_le_bytes()).to_string())
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "machine": "0190f0e2-6c1e-7b1a-9f00-000000000001",
+            "sequence": sequence,
+            "hlc": 1,
+            "key": "k",
+            "payload": "",
+            "blobs": hashes,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_batch_ends_before_the_event_that_passes_the_servers_blob_cap() {
+        let half = MAX_BATCH_BLOBS / 2;
+        let events = vec![
+            event_naming(1, half),
+            event_naming(2, half),
+            event_naming(3, 1),
+        ];
+
+        let kept = within_blob_cap(events);
+
+        assert_eq!(kept.len(), 2);
+    }
+
+    #[test]
+    fn an_event_over_the_cap_alone_is_still_sent_for_the_server_to_judge() {
+        let kept = within_blob_cap(vec![
+            event_naming(1, MAX_BATCH_BLOBS + 1),
+            event_naming(2, 1),
+        ]);
+
+        assert_eq!(kept.len(), 1);
     }
 
     #[test]

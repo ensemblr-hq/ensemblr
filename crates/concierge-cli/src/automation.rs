@@ -11,7 +11,9 @@ use concierge_client::{
     AutomationInfo, AutomationSpec, Client, RunCause, RunInfo, RunMachinesSpec, RunNow,
     TriggerSpec, run_machines_note, run_now_asked,
 };
-use concierge_core::{AccessLevel, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL};
+use concierge_core::{
+    AccessLevel, AccountChoice, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL,
+};
 
 use crate::connectors::{limit_to, resolve_names};
 use crate::project::{ProjectRef, absolute};
@@ -325,10 +327,13 @@ impl AutomationRef {
 pub(crate) async fn automation(
     client: &Client,
     command: AutomationCommand,
+    account: Option<AccountChoice>,
 ) -> Result<ExitCode, CliError> {
     match command {
         AutomationCommand::List => list(client).await,
-        AutomationCommand::Create { fields, trigger } => create(client, fields, trigger).await,
+        AutomationCommand::Create { fields, trigger } => {
+            create(client, fields, trigger, account).await
+        }
         AutomationCommand::Edit {
             automation,
             fields,
@@ -366,6 +371,7 @@ async fn create(
     client: &Client,
     mut fields: Fields,
     trigger: TriggerArguments,
+    account: Option<AccountChoice>,
 ) -> Result<(), CliError> {
     if !never_ask::confirm(fields.requested_mode(), fields.yes)? {
         return Ok(());
@@ -380,14 +386,10 @@ async fn create(
     };
     // The limit is saved with the Automation, in one write, so no Run ever
     // starts without it.
-    let made = match &names {
-        Some(names) => {
-            client
-                .create_automation_with_connectors(spec, limit_to(names))
-                .await?
-        }
-        None => client.create_automation(spec).await?,
-    };
+    let connectors = names.as_ref().map(|names| limit_to(names));
+    let made = client
+        .create_automation_in(spec, connectors, account)
+        .await?;
     out(&automation_table(&[made], render::now_millis()));
     if let Some(names) = names {
         limited(&names);
@@ -572,7 +574,7 @@ async fn new_spec(
     })
 }
 
-/// The Run machines `fields` pick, looked up among the Account's, or
+/// The Run machines `fields` pick, looked up among the Machines of every Account, or
 /// `None` when they pick none.
 async fn picked_machines(
     client: &Client,
@@ -584,11 +586,17 @@ async fn picked_machines(
     if fields.machines.is_empty() {
         return Ok(None);
     }
-    let account = client.account().await?;
+    let known: Vec<_> = client
+        .accounts()
+        .await?
+        .accounts
+        .into_iter()
+        .flat_map(|account| account.machines)
+        .collect();
     let machines = fields
         .machines
         .iter()
-        .map(|wanted| crate::account::find_machine(&account, wanted))
+        .map(|wanted| crate::account::find_machine(&known, wanted))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Some(RunMachinesSpec::Only { machines }))
 }

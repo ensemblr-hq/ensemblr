@@ -9,12 +9,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
-use concierge_core::{MachineId, TaskId};
+use concierge_core::{AccountChoice, AccountId, MachineId, TaskId};
 use concierge_event::{Event, Recorded, Replicated};
 use concierge_store::{
-    CatalogEntry, CatalogKey, Ingested, KnownHash, Reader, SharedEvent, Store, StoreError,
+    CatalogEntry, CatalogKey, Ingested, KnownHash, Reader, SealedKey, SharedEvent, Store,
+    StoreError, Thing,
 };
-use tokio::sync::{Notify, mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::automation;
 use crate::task::cut_off;
@@ -23,8 +24,10 @@ type Appended = Result<Vec<Recorded>, StoreError>;
 
 /// What the store's thread is asked to do.
 enum Message {
-    /// Append `events` and set each `meta` pair, all in one transaction.
+    /// Append `events` and set each `meta` pair, all in one transaction,
+    /// with what they create in `account` when it is given (ADR 0097).
     Append {
+        account: Option<AccountChoice>,
         events: Vec<Event>,
         meta: Vec<(String, String)>,
         answer: oneshot::Sender<Appended>,
@@ -40,17 +43,6 @@ enum Message {
         key: String,
         answer: oneshot::Sender<Result<Option<String>, StoreError>>,
     },
-    /// Take in events other Machines wrote (ADR 0073).
-    Ingest {
-        events: Vec<Replicated>,
-        answer: oneshot::Sender<Result<Ingested, StoreError>>,
-    },
-    /// Take in events other Accounts' Machines wrote in Tasks they share
-    /// with this one (ADR 0066).
-    IngestShared {
-        events: Vec<SharedEvent>,
-        answer: oneshot::Sender<Result<Ingested, StoreError>>,
-    },
     /// Remember what this Machine read of each file in `hashes` (ADR 0074).
     RememberHashes {
         hashes: Vec<KnownHash>,
@@ -61,11 +53,9 @@ enum Message {
         directory: PathBuf,
         answer: oneshot::Sender<Result<(), StoreError>>,
     },
-    /// Remove a Task for good: its events become tombstones.
-    RemoveTask {
-        task: TaskId,
-        answer: oneshot::Sender<Result<(), StoreError>>,
-    },
+    /// Run some work of the store's own, such as taking in events another
+    /// Machine wrote. The work answers for itself.
+    With(Box<dyn FnOnce(&mut Store) + Send>),
 }
 
 /// A handle on the store's thread and its reader. Cheap to clone.
@@ -77,9 +67,9 @@ pub(crate) struct StoreHandle {
     /// calling thread never waits behind a long one on the blocking pool.
     quick: Arc<Mutex<Reader>>,
     machine: MachineId,
-    /// Woken after every append of events this Machine wrote, for the sync
-    /// engine to send them up (ADR 0073). Meta alone doesn't wake it.
-    written: Arc<Notify>,
+    /// Counts the appends of events this Machine wrote, for the sync
+    /// engines to send them up (ADR 0073). Meta alone doesn't count.
+    written: Arc<watch::Sender<u64>>,
 }
 
 /// Why the store can't be reached.
@@ -109,7 +99,7 @@ impl StoreHandle {
         let reader = store.reader()?;
         let quick = store.reader()?;
         let (appends, received) = mpsc::unbounded_channel();
-        let written = Arc::new(Notify::new());
+        let written = Arc::new(watch::channel(0).0);
         let writer = thread::Builder::new()
             .name("concierge-store".to_owned())
             .spawn({
@@ -129,49 +119,129 @@ impl StoreHandle {
         Ok((handle, writer))
     }
 
-    /// This Machine's id.
+    /// The stream of This Machine only, which no server gets (ADR 0097).
     pub(crate) const fn machine(&self) -> MachineId {
         self.machine
     }
 
-    /// Completes once this Machine has written events since it was last
-    /// asked, or at once if it has. The sync engine waits on it (ADR 0073).
-    pub(crate) async fn written(&self) {
-        self.written.notified().await;
+    /// Tells the sync engines that this Machine wrote events outside an
+    /// append, as a move to another Account does (ADR 0097).
+    pub(crate) fn tell_engines(&self) {
+        self.written
+            .send_modify(|count| *count = count.wrapping_add(1));
     }
 
-    /// Takes in `events` that other Machines wrote, in order with the
-    /// appends before it. What they changed is what the answer says.
-    pub(crate) async fn ingest(&self, events: Vec<Replicated>) -> Result<Ingested, StoreFailure> {
-        self.ask(|answer| Message::Ingest { events, answer }).await
+    /// What tells a sync engine that this Machine wrote events: it changes
+    /// after every append of them (ADR 0073). Each engine holds its own.
+    pub(crate) fn watch_written(&self) -> watch::Receiver<u64> {
+        self.written.subscribe()
     }
 
-    /// Takes in `events` that other Accounts' Machines wrote in Tasks they
-    /// share with this one, as [`StoreHandle::ingest`] does.
-    pub(crate) async fn ingest_shared(
+    /// Runs `work` on the store's thread, in order with the appends before
+    /// it, and answers with what it returns.
+    pub(crate) async fn with<T: Send + 'static>(
         &self,
-        events: Vec<SharedEvent>,
-    ) -> Result<Ingested, StoreFailure> {
-        self.ask(|answer| Message::IngestShared { events, answer })
-            .await
-    }
-
-    /// Sends the store's thread the message `message` makes around where
-    /// it answers, and waits for the answer.
-    async fn ask<T>(
-        &self,
-        message: impl FnOnce(oneshot::Sender<Result<T, StoreError>>) -> Message,
+        work: impl FnOnce(&mut Store) -> Result<T, StoreError> + Send + 'static,
     ) -> Result<T, StoreFailure> {
         let (answer, answered) = oneshot::channel();
         self.appends
-            .send(message(answer))
+            .send(Message::With(Box::new(move |store| {
+                // The caller may have gone; the work is done either way.
+                let _gone = answer.send(work(store));
+            })))
             .map_err(|_| StoreFailure::Stopped)?;
         Ok(answered.await.map_err(|_| StoreFailure::Stopped)??)
+    }
+
+    /// Takes in `events` that other Machines wrote, which came down from
+    /// `account`'s server (ADR 0073, 0097). What they changed is what the
+    /// answer says.
+    pub(crate) async fn ingest_via(
+        &self,
+        account: AccountId,
+        events: Vec<Replicated>,
+    ) -> Result<Ingested, StoreFailure> {
+        self.with(move |store| {
+            let ingested = store.ingest_via(account, events);
+            if let Err(error) = &ingested {
+                tracing::error!(%error, "couldn't take in events from another Machine");
+            }
+            ingested
+        })
+        .await
+    }
+
+    /// Takes in `events` that other Accounts' Machines wrote in Tasks they
+    /// share with `account`, as [`StoreHandle::ingest_via`] does.
+    pub(crate) async fn ingest_shared_via(
+        &self,
+        account: AccountId,
+        events: Vec<SharedEvent>,
+    ) -> Result<Ingested, StoreFailure> {
+        self.with(move |store| {
+            let ingested = store.ingest_shared_via(account, events);
+            if let Err(error) = &ingested {
+                tracing::error!(%error, "couldn't take in events from another Account");
+            }
+            ingested
+        })
+        .await
+    }
+
+    /// The live stream of `choice`, read at once; see
+    /// [`StoreHandle::read_now`].
+    pub(crate) fn stream_for(&self, choice: AccountChoice) -> Option<MachineId> {
+        self.read_now(move |reader| reader.stream_for(choice))
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "couldn't read this Machine's streams");
+                None
+            })
+    }
+
+    /// Where `thing` lives, read at once: This Machine only for a thing the
+    /// log holds no start of, or that can't be read, which is logged.
+    pub(crate) fn home_now(&self, thing: &Thing) -> AccountChoice {
+        let thing = thing.clone();
+        self.read_now(move |reader| reader.home(&thing))
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "couldn't read where a thing lives");
+                None
+            })
+            .unwrap_or(AccountChoice::ThisMachineOnly)
+    }
+
+    /// Whether `automation` runs on this Machine: whether its Run machines
+    /// name the stream of its Account (ADR 0092, 0097).
+    pub(crate) fn runs_here(&self, automation: &concierge_core::Automation) -> bool {
+        automation.runs_on(self.stream_of(&Thing::Automation(automation.id())))
+    }
+
+    /// The stream `thing`'s events go into, read at once: its Account's, or
+    /// This Machine only's. A Machine id that names this Machine to the
+    /// other Machines `thing` reaches, such as in its Folder mappings and
+    /// its leases.
+    pub(crate) fn stream_of(&self, thing: &Thing) -> MachineId {
+        self.stream_for(self.home_now(thing))
+            .unwrap_or(self.machine)
     }
 
     /// Appends `events`, in order, all or none.
     pub(crate) async fn append(&self, events: Vec<Event>) -> Result<Vec<Recorded>, StoreFailure> {
         self.append_with_meta(events, Vec::new()).await
+    }
+
+    /// Appends `event`, an invitation or a removal, with the Task keys it
+    /// carries sealed to other Accounts, in one transaction (ADR 0098).
+    pub(crate) async fn append_sealed(
+        &self,
+        event: Event,
+        sealed: Vec<SealedKey>,
+    ) -> Result<Vec<Recorded>, StoreFailure> {
+        let recorded = self
+            .with(move |store| store.append_sealed(event, &sealed))
+            .await?;
+        self.tell_engines();
+        Ok(vec![recorded])
     }
 
     /// Appends `events` and sets each `(key, value)` of `meta`, all or none.
@@ -182,12 +252,33 @@ impl StoreHandle {
         events: Vec<Event>,
         meta: Vec<(String, String)>,
     ) -> Result<Vec<Recorded>, StoreFailure> {
+        self.append_to(None, events, meta).await
+    }
+
+    /// [`StoreHandle::append_with_meta`], with what the events create
+    /// living in `account` (ADR 0097; see [`Store::append_in`]).
+    pub(crate) async fn append_in(
+        &self,
+        account: AccountChoice,
+        events: Vec<Event>,
+        meta: Vec<(String, String)>,
+    ) -> Result<Vec<Recorded>, StoreFailure> {
+        self.append_to(Some(account), events, meta).await
+    }
+
+    async fn append_to(
+        &self,
+        account: Option<AccountChoice>,
+        events: Vec<Event>,
+        meta: Vec<(String, String)>,
+    ) -> Result<Vec<Recorded>, StoreFailure> {
         if events.is_empty() && meta.is_empty() {
             return Ok(Vec::new());
         }
         let (answer, appended) = oneshot::channel();
         self.appends
             .send(Message::Append {
+                account,
                 events,
                 meta,
                 answer,
@@ -262,12 +353,32 @@ impl StoreHandle {
         Ok(forgotten.await.map_err(|_| StoreFailure::Stopped)??)
     }
 
-    /// Removes `task` for good (ADR 0079, 0095): each of its events becomes
-    /// the Task's tombstone and its rows leave the projections, in order
-    /// with the appends before it.
-    pub(crate) async fn remove_task(&self, task: TaskId) -> Result<(), StoreFailure> {
-        self.ask(|answer| Message::RemoveTask { task, answer })
-            .await
+    /// Removes `task` from `account` for good (ADR 0079, 0095, 0097): the
+    /// events of it the Account's Machines wrote become tombstones, in order
+    /// with the appends before it. Returns whether the Task is still here,
+    /// because it moved to another Account first.
+    pub(crate) async fn remove_task_from(
+        &self,
+        task: TaskId,
+        account: AccountId,
+    ) -> Result<bool, StoreFailure> {
+        self.with(move |store| {
+            let removed = store.remove_task_from(task, account);
+            if let Err(error) = &removed {
+                tracing::error!(%error, %task, "couldn't remove a Task from the history store");
+            }
+            removed
+        })
+        .await
+    }
+
+    /// Drops every event of `account`, which this Machine signed out of
+    /// (ADR 0097), and returns the Tasks gone from the log with it.
+    pub(crate) async fn forget_account(
+        &self,
+        account: AccountId,
+    ) -> Result<Vec<TaskId>, StoreFailure> {
+        self.with(move |store| store.forget_account(account)).await
     }
 
     /// Runs `read` at once on the calling thread, on a reader no async read
@@ -299,10 +410,15 @@ impl StoreHandle {
     }
 }
 
-fn write(mut store: Store, mut messages: mpsc::UnboundedReceiver<Message>, written: &Notify) {
+fn write(
+    mut store: Store,
+    mut messages: mpsc::UnboundedReceiver<Message>,
+    written: &watch::Sender<u64>,
+) {
     while let Some(message) = messages.blocking_recv() {
         match message {
             Message::Append {
+                account,
                 events,
                 meta,
                 answer,
@@ -312,11 +428,14 @@ fn write(mut store: Store, mut messages: mpsc::UnboundedReceiver<Message>, writt
                     .map(|(key, value)| (key.as_str(), value.as_str()))
                     .collect();
                 let wrote_events = !events.is_empty();
-                let appended = store.append_with_meta(events, &pairs);
+                let appended = match account {
+                    Some(account) => store.append_in(account, events, &pairs),
+                    None => store.append_with_meta(events, &pairs),
+                };
                 if let Err(error) = &appended {
                     tracing::error!(%error, "couldn't write to the history store");
                 } else if wrote_events {
-                    written.notify_one();
+                    written.send_modify(|count| *count = count.wrapping_add(1));
                 }
                 // The caller may have gone; the events are written either way.
                 let _gone = answer.send(appended);
@@ -345,30 +464,7 @@ fn write(mut store: Store, mut messages: mpsc::UnboundedReceiver<Message>, writt
                 // The caller may have gone.
                 let _gone = answer.send(store.forget_hashes_under(&directory));
             }
-            Message::RemoveTask { task, answer } => {
-                let removed = store.remove_task(task);
-                if let Err(error) = &removed {
-                    tracing::error!(%error, %task, "couldn't remove a Task from the history store");
-                }
-                // The caller may have gone; the Task is removed either way.
-                let _gone = answer.send(removed);
-            }
-            Message::Ingest { events, answer } => {
-                let ingested = store.ingest(events);
-                if let Err(error) = &ingested {
-                    tracing::error!(%error, "couldn't take in events from another Machine");
-                }
-                // The caller may have gone; the events are in either way.
-                let _gone = answer.send(ingested);
-            }
-            Message::IngestShared { events, answer } => {
-                let ingested = store.ingest_shared(events);
-                if let Err(error) = &ingested {
-                    tracing::error!(%error, "couldn't take in events from another Account");
-                }
-                // The caller may have gone; the events are in either way.
-                let _gone = answer.send(ingested);
-            }
+            Message::With(work) => work(&mut store),
         }
     }
 }

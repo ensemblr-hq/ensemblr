@@ -353,6 +353,7 @@ impl Client {
             | Request::SetModel { .. }
             | Request::SetThinkingLevel { .. }
             | Request::SetHarness { .. }
+            | Request::SetAccount { .. }
             | Request::Interrupt { .. }
             | Request::AnswerPermission { .. }
             | Request::AnswerQuestion { .. }
@@ -527,6 +528,7 @@ fn task_of(request: &Request) -> Result<TaskId, Failure> {
         | Request::SetModel { task, .. }
         | Request::SetThinkingLevel { task, .. }
         | Request::SetHarness { task, .. }
+        | Request::SetAccount { task, .. }
         | Request::Interrupt { task }
         | Request::AnswerPermission { task, .. }
         | Request::AnswerQuestion { task, .. }
@@ -602,6 +604,7 @@ async fn direct(
         Request::SetModel { model, .. } => handle.set_model(options::chosen_model(model)?),
         Request::SetThinkingLevel { level, .. } => handle.set_thinking_level(level),
         Request::SetHarness { harness, .. } => handle.set_harness(harness),
+        Request::SetAccount { account, .. } => handle.set_account(account),
         Request::Interrupt { .. } => handle.interrupt(),
         Request::AnswerPermission {
             request, answer, ..

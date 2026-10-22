@@ -40,10 +40,13 @@ use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::parts::brand;
 use crate::ui::paste::PasteCatcher;
 
+pub(crate) mod account_menu;
+mod account_reach;
 pub(crate) mod context_window_meter;
 pub(crate) mod harness_menu;
 pub(crate) mod model_menu;
 mod popup;
+mod strip;
 mod unmapped;
 mod voice;
 
@@ -449,7 +452,7 @@ impl Composer {
             .child(self.buttons(cx))
     }
 
-    /// Attach, the Harness and the model, why some choices wait while
+    /// Attach, the Harness, the Account and the model, why some choices wait while
     /// Claude uses the computer, the context window meter, the microphone,
     /// Stop and Send.
     fn buttons(&self, cx: &Context<'_, Self>) -> impl IntoElement {
@@ -465,6 +468,7 @@ impl Composer {
         let view = cx.entity().downgrade();
         let key = send_key(cx);
         let harness_picker = harness_menu::harness_picker(&self.task, &self.state, cx);
+        let account_picker = account_menu::account_picker(&self.task, &self.state, cx);
         // The Harness picker shows its mark; the model picker shows it once
         // the Harness is settled.
         let model_picker =
@@ -475,10 +479,14 @@ impl Composer {
             .flex_wrap()
             .gap_x_1()
             .gap_y_0p5()
+            // Before the first message the Harness and Account chips join the
+            // row; in a narrow composer they wrap rather than run past the edge.
             .child(
                 h_flex()
-                    .flex_none()
-                    .gap_1()
+                    .min_w_0()
+                    .flex_wrap()
+                    .gap_x_1()
+                    .gap_y_0p5()
                     .child(
                         Button::new("attach-files")
                             .small()
@@ -490,6 +498,7 @@ impl Composer {
                             }),
                     )
                     .children(harness_picker)
+                    .children(account_picker)
                     .child(model_picker),
             )
             .when(held_back, |row| {
@@ -559,6 +568,7 @@ impl Render for Composer {
         });
         let paste = self.paste.clone();
         let warning = unmapped::strip(&self.task, &cx.entity().downgrade(), cx);
+        let reach = account_reach::strip(&self.state, cx);
         v_flex()
             .relative()
             .w_full()
@@ -570,6 +580,7 @@ impl Render for Composer {
             .capture_action(cx.listener(Self::on_escape))
             .children(popup)
             .children(warning)
+            .children(reach)
             .child(self.field_box(cx))
     }
 }

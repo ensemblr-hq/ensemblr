@@ -133,6 +133,14 @@ pub(crate) struct ComposerState {
     /// Counts searches, so an answer to an older one is dropped.
     generation: u64,
     searching: Option<Task<()>>,
+    /// The file each Mention picked from the "@" popup names, by the text
+    /// after its "@".
+    picked: Vec<(String, PathBuf)>,
+    /// What the warning strip says about files from another Account.
+    reach: Option<String>,
+    /// What the daemon was last asked about them.
+    reach_asked: reach::Asked,
+    reach_check: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -140,8 +148,12 @@ impl ComposerState {
     /// The composer of `task`, holding the draft it left when last open.
     pub(crate) fn new(task: Entity<TaskModel>, cx: &mut Context<'_, Self>) -> Self {
         let subscriptions = vec![
-            // New slash commands, say once `claude` started.
-            cx.observe(&task, |this, _, cx| this.update_popup(cx)),
+            // New slash commands, say once `claude` started; another Account
+            // for the Task changes what its message reaches.
+            cx.observe(&task, |this, _, cx| {
+                this.update_popup(cx);
+                this.check_reach(cx);
+            }),
             cx.subscribe(&task, |this, _, _: &Sent, cx| this.sent(cx)),
         ];
         let draft = draft_of(&task, cx);
@@ -155,6 +167,10 @@ impl ComposerState {
             searched: None,
             generation: 0,
             searching: None,
+            picked: Vec::new(),
+            reach: None,
+            reach_asked: reach::Asked::default(),
+            reach_check: None,
             _subscriptions: subscriptions,
         }
     }
@@ -168,6 +184,7 @@ impl ComposerState {
         draft.text().clone_into(&mut self.text);
         self.cursor = draft.cursor();
         self.update_popup(cx);
+        self.check_reach(cx);
         Edit {
             text: self.text.clone(),
             cursor: self.cursor,
@@ -189,6 +206,7 @@ impl ComposerState {
             }
             self.update_popup(cx);
             self.save(cx);
+            self.check_reach(cx);
         }
     }
 
@@ -387,15 +405,25 @@ impl ComposerState {
     /// view to put in the text field.
     pub(crate) fn pick(&mut self, index: usize, cx: &mut Context<'_, Self>) -> Option<Edit> {
         let popup = self.popup.as_ref()?;
-        let insert = match &popup.suggestions {
-            Suggestions::Commands(commands) => format!("/{}", commands.get(index)?.name),
-            Suggestions::Files { files, .. } => format!("@{}", files.get(index)?.mention),
+        let (insert, picked) = match &popup.suggestions {
+            Suggestions::Commands(commands) => (format!("/{}", commands.get(index)?.name), None),
+            Suggestions::Files { files, .. } => {
+                let file = files.get(index)?;
+                (
+                    format!("@{}", file.mention),
+                    Some((file.mention.clone(), file.path.clone())),
+                )
+            }
         };
         let edit = complete(&self.text, &popup.trigger, &insert);
+        if let Some((mention, path)) = picked {
+            self.picked_file(mention, path);
+        }
         self.popup = None;
         self.stop_search();
         self.text.clone_from(&edit.text);
         self.cursor = edit.cursor;
+        self.check_reach(cx);
         cx.notify();
         Some(edit)
     }
@@ -429,6 +457,7 @@ impl ComposerState {
             let _gone = this.update(cx, |this, cx| {
                 this.attachments.add(looked_up);
                 this.save(cx);
+                this.check_reach(cx);
                 cx.notify();
             });
         })
@@ -456,6 +485,7 @@ impl ComposerState {
     pub(crate) fn remove_attachment(&mut self, index: usize, cx: &mut Context<'_, Self>) {
         if self.attachments.remove(index) {
             self.save(cx);
+            self.check_reach(cx);
             cx.notify();
         }
     }
@@ -516,7 +546,9 @@ impl ComposerState {
         self.popup = None;
         self.dismissed = None;
         self.stop_search();
+        self.picked.clear();
         self.save(cx);
+        self.check_reach(cx);
         cx.notify();
     }
 
@@ -529,6 +561,16 @@ impl ComposerState {
     pub(crate) fn set_harness(&mut self, harness: Harness, cx: &mut Context<'_, Self>) {
         self.task
             .update(cx, |task, cx| task.set_harness(harness, cx));
+    }
+
+    /// Picks the Account the Task's first message takes it to.
+    pub(crate) fn set_account(
+        &mut self,
+        account: concierge_core::AccountChoice,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.task
+            .update(cx, |task, cx| task.set_account(account, cx));
     }
 
     /// Picks the model and the thinking level the Task runs at together:
@@ -584,6 +626,8 @@ impl ComposerState {
         self.cursor
     }
 }
+
+mod reach;
 
 #[cfg(test)]
 mod tests;

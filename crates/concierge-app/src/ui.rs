@@ -24,6 +24,7 @@ mod outputs;
 pub(crate) mod overlay;
 mod parts;
 mod paste;
+mod placement;
 mod previews;
 pub(crate) mod project_view;
 mod publishing;

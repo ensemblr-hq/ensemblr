@@ -5,9 +5,10 @@ use std::fmt;
 use std::path::PathBuf;
 
 use concierge_core::{
-    Access, AccountId, ApprovalMode, AskReason, Automation, AutomationId, ConnectorChoices,
-    EmailAddress, Folder, FolderMode, Harness, MachineId, Model, Name, Output, Project, ProjectId,
-    Run, RunId, RunOutcome, SessionId, Skill, SkillName, Task, TaskId, ThinkingLevel,
+    Access, AccountChoice, AccountId, ApprovalMode, AskReason, Automation, AutomationId,
+    ConnectorChoices, EmailAddress, Folder, FolderMode, Harness, MachineId, Model, Name, Output,
+    Project, ProjectId, Run, RunId, RunOutcome, SessionId, Skill, SkillName, Task, TaskId,
+    ThinkingLevel,
 };
 
 use crate::blob::{BlobHash, BlobRef};
@@ -258,6 +259,18 @@ pub enum TaskEvent {
         /// default.
         level: Option<ThinkingLevel>,
     },
+    /// The user picked the Account a Task whose conversation hasn't started
+    /// goes to with its first message (ADR 0097). Until then the Task stays
+    /// on This Machine only; the first message moves it into the picked
+    /// Account's stream. The fold ignores it once the conversation has
+    /// started, and for a Task in a Project, which goes where its Project
+    /// is. Not activity.
+    AccountPicked {
+        /// The Task.
+        task: TaskId,
+        /// Where its first message moves it.
+        account: AccountChoice,
+    },
     /// The Task's Harness started a new session for it: Codex picked the
     /// thread the Task's turns run in (ADR 0087). Not activity.
     SessionStarted {
@@ -302,6 +315,13 @@ pub enum TaskEvent {
         account: AccountId,
         /// Its email address.
         email: EmailAddress,
+        /// The invited Account's public key for Collaborators, in standard
+        /// base64, as the Sync server gave it when the invitation was
+        /// written (ADR 0098). Every Machine of the Account that started the
+        /// Task shows the fingerprint of this one, so a key the server
+        /// swaps later shows as changed. `None` in an invitation written
+        /// before keys were pinned.
+        public_key: Option<String>,
     },
     /// The Account that started the Task removed a Collaborator. The
     /// Collaborator's Machines get the Task's events up to this one, and
@@ -313,6 +333,12 @@ pub enum TaskEvent {
         account: AccountId,
         /// Its email address.
         email: EmailAddress,
+        /// The epoch the Task's key moves on to, whose key the removal
+        /// carries sealed to every Collaborator who stays (ADR 0098). Two
+        /// Machines that remove different Collaborators at once name the
+        /// same one, so the Task moves on once. `None` in a removal written
+        /// before it was named, which moves the key on by one.
+        epoch: Option<u32>,
     },
 }
 
@@ -672,6 +698,7 @@ impl Event {
                     | TaskEvent::Unpinned { .. }
                     | TaskEvent::Placed { .. }
                     | TaskEvent::Moved { .. }
+                    | TaskEvent::AccountPicked { .. }
                     | TaskEvent::FolderMapped { .. }
                     | TaskEvent::SessionStarted { .. }
                     | TaskEvent::Archived { .. }
@@ -719,6 +746,7 @@ impl TaskEvent {
             | Self::ModelChanged { task, .. }
             | Self::ThinkingLevelChanged { task, .. }
             | Self::HarnessChanged { task, .. }
+            | Self::AccountPicked { task, .. }
             | Self::SessionStarted { task, .. }
             | Self::ConnectorsChanged { task, .. }
             | Self::Archived { task }

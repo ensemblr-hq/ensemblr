@@ -13,7 +13,7 @@ use std::time::Duration;
 use concierge_core::{AccountId, EmailAddress, MachineId};
 use concierge_event::{Author, Event, Recorded, TaskActivity, TaskEvent};
 use concierge_protocol::{Collaborator, Failure, FailureKind, Sharing, Update};
-use concierge_store::TaskSharing;
+use concierge_store::{TaskSharing, Thing};
 use concierge_sync::wire::{AccountInfo, ErrorKind, TYPING_EVERY, TYPING_EXPIRES};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
@@ -115,7 +115,7 @@ impl Actor {
     pub(super) async fn handle_sharing(&mut self, command: Command) {
         // A client that hung up before its answer doesn't need it.
         match command {
-            Command::InviteCollaborator { email, reply } => self.invite(&email, reply).await,
+            Command::InviteCollaborator { email, reply } => self.invite(&email, reply),
             Command::Found { found, reply } => {
                 let _gone = reply.send(self.found(found).await);
             }
@@ -123,7 +123,7 @@ impl Actor {
                 let _gone = reply.send(self.remove_collaborator(account).await);
             }
             Command::SetTyping { typing, reply } => {
-                self.set_typing(typing).await;
+                self.set_typing(typing);
                 let _gone = reply.send(Ok(()));
             }
             Command::Typing {
@@ -139,8 +139,32 @@ impl Actor {
 
     /// Who shares the Task now, as clients see it.
     pub(super) fn sharing(&self) -> Sharing {
-        let me = self.shared.account.me_or_last(&self.shared.store);
+        let home = self.shared.store.home_now(&self.thing());
+        let me = self.shared.accounts.me_or_last(&self.shared.store, home);
         view(&self.company.sharing, me)
+    }
+
+    /// The Task, as the store places it.
+    fn thing(&self) -> Thing {
+        Thing::Task(self.task.id())
+    }
+
+    /// The Account the Task lives in, while this Machine is signed in to
+    /// it (ADR 0097).
+    fn my_account(&self) -> Option<Me> {
+        let home = self.shared.store.home_now(&self.thing());
+        self.shared.accounts.of(home).map(|account| account.me())
+    }
+
+    /// The Collaborators in the Task now, as the store last said.
+    pub(super) fn company_collaborators(&self) -> Vec<AccountId> {
+        self.company
+            .sharing
+            .collaborators
+            .iter()
+            .filter(|shared| !shared.removed)
+            .map(|shared| shared.account.account)
+            .collect()
     }
 
     /// Who types in the Task now, as clients see it.
@@ -254,8 +278,8 @@ impl Actor {
     /// Invites the Account with the address `email` into the Task. The
     /// server is asked who has it off the actor, which answers once the
     /// invitation is recorded.
-    pub(super) async fn invite(&mut self, email: &str, reply: Reply<()>) {
-        let me = self.shared.account.me();
+    pub(super) fn invite(&mut self, email: &str, reply: Reply<()>) {
+        let me = self.my_account();
         let checked = self.may_invite(me.as_ref(), email);
         let (me, email) = match checked {
             Ok(checked) => checked,
@@ -265,7 +289,7 @@ impl Actor {
                 return;
             }
         };
-        let Some(session) = sync::session(&self.shared).await else {
+        let Some(session) = sync::session_for(&self.shared, &self.thing()) else {
             let _gone = reply.send(Err(signed_out()));
             return;
         };
@@ -316,20 +340,23 @@ impl Actor {
         let found = found?;
         // Checked again: the Task may have moved, or the Account may have
         // been invited, while the server was asked.
-        let me = self.shared.account.me();
+        let me = self.my_account();
         self.may_invite(me.as_ref(), found.email.as_str())?;
         if self.is_collaborator(found.id) {
             return Err(already_in(&found.email));
         }
+        let sealed = self.invitation_keys(&found).await?;
         let task = self.task.id();
-        self.record(vec![
+        self.record_sealed(
             TaskEvent::CollaboratorInvited {
                 task,
                 account: found.id,
                 email: found.email,
+                public_key: found.public_key,
             }
             .into(),
-        ])
+            sealed,
+        )
         .await?;
         self.reread_sharing().await;
         Ok(())
@@ -351,15 +378,18 @@ impl Actor {
                     "That Account isn't a Collaborator in this Task.",
                 )
             })?;
+        let (epoch, sealed) = self.removal_keys(account).await?;
         let task = self.task.id();
-        self.record(vec![
+        self.record_sealed(
             TaskEvent::CollaboratorRemoved {
                 task,
                 account,
                 email,
+                epoch: Some(epoch),
             }
             .into(),
-        ])
+            sealed,
+        )
         .await?;
         self.reread_sharing().await;
         Ok(())
@@ -369,7 +399,7 @@ impl Actor {
     /// Accounts that share it: that they type at most every
     /// [`TYPING_EVERY`], and that they stopped only after saying they type.
     /// Nothing is said in a Task nobody else is in, or without a server.
-    pub(super) async fn set_typing(&mut self, typing: bool) {
+    pub(super) fn set_typing(&mut self, typing: bool) {
         let sharing = self.sharing();
         if !sharing.is_shared() || sharing.removed {
             return;
@@ -378,7 +408,7 @@ impl Actor {
         if !typing_due(typing, self.company.told_typing, now) {
             return;
         }
-        let Some(session) = sync::session(&self.shared).await else {
+        let Some(session) = sync::session_for(&self.shared, &self.thing()) else {
             return;
         };
         self.company.told_typing = typing.then_some(now);
@@ -560,7 +590,8 @@ fn typing_due(typing: bool, told: Option<Instant>, now: Instant) -> bool {
 fn signed_out() -> Failure {
     Failure::new(
         FailureKind::InvalidRequest,
-        "Sign this Machine in to a Sync server in Settings to invite anyone.",
+        "Sign this Machine in to a Sync server in Settings to invite anyone. A new Task reaches \
+         its Account's server with its first message.",
     )
 }
 

@@ -1,5 +1,5 @@
-//! Accounts on a Sync server (ADR 0065): two daemons with their own data
-//! directories sign in to one `concierge-server` on loopback, through
+//! Accounts on a Sync server (ADR 0065, 0097): two daemons with their own
+//! data directories sign in to one `concierge-server` on loopback, through
 //! `concierge-client`, with the codes its recording mailer keeps.
 #![expect(
     clippy::unwrap_used,
@@ -18,7 +18,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use concierge_client::{AccountStatus, ClientError, FailureKind, SignedInAccount};
+use concierge_client::{AccountEntry, AccountsStatus, Client, ClientError, FailureKind};
 use concierge_core::MachineId;
 use concierge_server::AccountsConfig;
 use support::server::{Server, open};
@@ -28,8 +28,9 @@ use tokio::time::{Instant, sleep};
 const ADA: &str = "ada@example.com";
 
 /// What signing a Machine out from elsewhere leaves.
-const SIGNED_OUT_ELSEWHERE: &str = "This Machine was signed out by another of the Account's \
-    Machines or by the Sync server's operator.";
+const SIGNED_OUT_ELSEWHERE: &str = "Another Machine of the Account, or the Sync server's \
+    operator, signed this Machine out of an Account. Its Tasks and Projects stay here, unsent \
+    changes included, but don't sync until you sign in again.";
 
 /// The message of a refusal from the daemon of `kind`.
 fn refused(error: ClientError, kind: FailureKind) -> String {
@@ -40,13 +41,64 @@ fn refused(error: ClientError, kind: FailureKind) -> String {
 }
 
 /// The id of the Machine the account lists as this one.
-fn this(account: &SignedInAccount) -> MachineId {
+fn this(account: &AccountEntry) -> MachineId {
     account
         .machines
         .iter()
         .find(|machine| machine.this)
         .unwrap()
         .id
+}
+
+/// The one Account `client`'s daemon is signed in to.
+async fn only(client: &Client) -> AccountEntry {
+    let status = client.accounts().await.unwrap();
+    assert_eq!(status.accounts.len(), 1, "{status:?}");
+    status.accounts[0].clone()
+}
+
+/// How many Accounts `accounts.json` in `data` holds, 0 without one.
+fn saved(data: &std::path::Path) -> usize {
+    fs::read(data.join("accounts.json")).map_or(0, |text| {
+        let saved: serde_json::Value = serde_json::from_slice(&text).unwrap();
+        saved["accounts"].as_array().map_or(0, Vec::len)
+    })
+}
+
+/// What a daemon signed in to no Account and waiting for no code says.
+fn none(notice: Option<&str>) -> AccountsStatus {
+    AccountsStatus {
+        accounts: Vec::new(),
+        signing_in: None,
+        notice: notice.map(ToOwned::to_owned),
+    }
+}
+
+/// Waits until `client`'s one Account shows as signed out elsewhere, and
+/// says what Settings shows then. `accounts.json` keeps it, without a
+/// token.
+async fn until_signed_out_elsewhere(
+    client: &Client,
+    data: &std::path::Path,
+    what: &str,
+) -> AccountsStatus {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let status = client.accounts().await.unwrap();
+        let text = fs::read_to_string(data.join("accounts.json")).unwrap_or_default();
+        let file: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+        if status
+            .accounts
+            .first()
+            .is_some_and(|account| account.signed_out_elsewhere)
+            && file["accounts"][0]["signed_out_elsewhere"] == true
+        {
+            assert_eq!(file["accounts"][0]["token"], "", "the token goes");
+            return status;
+        }
+        assert!(Instant::now() < deadline, "{what}");
+        sleep(Duration::from_millis(50)).await;
+    }
 }
 
 /// Everything the test process logs, from the first call on.
@@ -79,14 +131,14 @@ impl Write for Shared {
 }
 
 /// Whether `needle` is anywhere in the files under `directory`, other
-/// than `account.json`.
+/// than `accounts.json`.
 fn found_in_files(directory: &std::path::Path, needle: &[u8]) -> Vec<String> {
     let mut found = Vec::new();
     for entry in fs::read_dir(directory).unwrap().filter_map(Result::ok) {
         let path = entry.path();
         if path.is_dir() {
             found.extend(found_in_files(&path, needle));
-        } else if path.file_name().is_some_and(|name| name != "account.json")
+        } else if path.file_name().is_some_and(|name| name != "accounts.json")
             && fs::read(&path)
                 .unwrap_or_default()
                 .windows(needle.len())
@@ -109,37 +161,34 @@ async fn signing_up_makes_the_account_and_keeps_the_token_to_this_machine() {
         .send_account_code(server.address(), "Ada@Example.com".to_owned())
         .await
         .unwrap();
-    let AccountStatus::CodeSent(pending) = &sent else {
-        panic!("{sent:?}");
-    };
+    let pending = sent.signing_in.clone().unwrap();
     assert!(pending.new_account);
     assert_eq!(pending.email, ADA);
     assert_eq!(pending.server, server.address());
-    assert_eq!(client.account().await.unwrap(), sent);
+    assert_eq!(sent.accounts, []);
+    assert_eq!(client.accounts().await.unwrap(), sent);
 
-    let account = match client.sign_in_account(server.code(ADA)).await.unwrap() {
-        AccountStatus::SignedIn(account) => account,
-        other => panic!("{other:?}"),
-    };
+    let status = client.sign_in_account(server.code(ADA)).await.unwrap();
+    assert_eq!(status.signing_in, None);
+    let account = only(&client).await;
     assert_eq!(account.email, ADA);
     assert_eq!(account.machines.len(), 1);
     assert!(account.machines[0].this);
     assert_eq!(account.problem, None);
 
-    let file = harness.data().join("account.json");
+    let file = harness.data().join("accounts.json");
     let mode = fs::metadata(&file).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
     let saved: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
-    let token = saved["token"].as_str().unwrap().to_owned();
+    let token = saved["accounts"][0]["token"].as_str().unwrap().to_owned();
     assert_ne!(token, "");
+    assert_eq!(saved["accounts"][0]["stream"], this(&account).to_string());
 
     // Still signed in after a restart, from the file.
     harness.stop().await;
     harness.restart();
     let client = harness.client().await;
-    let AccountStatus::SignedIn(again) = client.account().await.unwrap() else {
-        panic!("signed out after a restart");
-    };
+    let again = only(&client).await;
     assert_eq!(this(&again), this(&account));
     harness.stop().await;
 
@@ -167,10 +216,7 @@ async fn an_address_outside_the_allowed_domains_is_refused() {
         .await
         .unwrap_err();
     refused(error, FailureKind::SyncServer);
-    assert_eq!(
-        client.account().await.unwrap(),
-        AccountStatus::SignedOut { notice: None }
-    );
+    assert_eq!(client.accounts().await.unwrap(), none(None));
     server.sign_in(&client, ADA).await;
 }
 
@@ -194,7 +240,7 @@ async fn closed_sign_ups_refuse_a_new_address() {
         Ok(_) => client.sign_in_account(server.code(ADA)).await.unwrap_err(),
     };
     refused(refusal, FailureKind::SyncServer);
-    assert!(!harness.data().join("account.json").exists());
+    assert_eq!(saved(&harness.data()), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -227,18 +273,17 @@ async fn a_wrong_code_waits_for_the_right_one_and_bad_input_is_refused() {
     let wrong = if code == "000000" { "000001" } else { "000000" };
     let error = client.sign_in_account(wrong.to_owned()).await.unwrap_err();
     refused(error, FailureKind::WrongCode);
-    assert!(matches!(
-        client.account().await.unwrap(),
-        AccountStatus::CodeSent(_)
-    ));
+    assert!(client.accounts().await.unwrap().signing_in.is_some());
     let signed_in = client.sign_in_account(code).await.unwrap();
-    assert!(matches!(signed_in, AccountStatus::SignedIn(_)));
+    assert_eq!(signed_in.accounts.len(), 1);
 
+    // One Account per server: another address there is refused.
     let error = client
-        .send_account_code(server.address(), ADA.to_owned())
+        .send_account_code(server.address(), "bo@example.com".to_owned())
         .await
         .unwrap_err();
-    assert!(refused(error, FailureKind::InvalidRequest).ends_with("Sign out first."));
+    let refusal = refused(error, FailureKind::InvalidRequest);
+    assert!(refusal.contains("one Account per Sync server"), "{refusal}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -254,17 +299,12 @@ async fn a_second_machine_signs_in_and_each_lists_the_other() {
         .send_account_code(server.address(), ADA.to_owned())
         .await
         .unwrap();
-    let AccountStatus::CodeSent(pending) = sent else {
-        panic!("{sent:?}");
-    };
-    assert!(!pending.new_account);
-    let AccountStatus::SignedIn(second_account) = second_client
+    assert!(!sent.signing_in.unwrap().new_account);
+    second_client
         .sign_in_account(server.code(ADA))
         .await
-        .unwrap()
-    else {
-        panic!("the second Machine isn't signed in");
-    };
+        .unwrap();
+    let second_account = only(&second_client).await;
 
     let first_id = this(&first_account);
     let second_id = this(&second_account);
@@ -273,9 +313,7 @@ async fn a_second_machine_signs_in_and_each_lists_the_other() {
         (&first_client, first_id, second_id),
         (&second_client, second_id, first_id),
     ] {
-        let AccountStatus::SignedIn(account) = client.account().await.unwrap() else {
-            panic!("signed out");
-        };
+        let account = only(client).await;
         let listed: Vec<(MachineId, bool)> = account
             .machines
             .iter()
@@ -294,40 +332,46 @@ async fn one_machine_signs_the_other_out_and_it_hears_so() {
     let second = Harness::start("");
     let first_client = first.client().await;
     let second_client = second.client().await;
-    server.sign_in(&first_client, ADA).await;
+    let account = server.sign_in(&first_client, ADA).await.account;
     let second_id = this(&server.sign_in(&second_client, ADA).await);
 
-    let AccountStatus::SignedIn(after) = first_client.sign_out_machine(second_id).await.unwrap()
-    else {
-        panic!("the first Machine was signed out");
-    };
-    assert!(after.machines.iter().all(|machine| machine.id != second_id));
-
-    // The push socket hears it, and forgets the token, before anything
-    // asks.
-    let file = second.data().join("account.json");
-    let deadline = Instant::now() + PATIENCE;
-    while file.exists() {
-        assert!(Instant::now() < deadline, "the push socket never heard");
-        sleep(Duration::from_millis(50)).await;
-    }
-    assert_eq!(
-        second_client.account().await.unwrap(),
-        AccountStatus::SignedOut {
-            notice: Some(SIGNED_OUT_ELSEWHERE.to_owned())
-        }
+    let after = first_client
+        .sign_out_machine(account, second_id)
+        .await
+        .unwrap();
+    assert_eq!(after.accounts.len(), 1, "the first Machine was signed out");
+    assert!(
+        after.accounts[0]
+            .machines
+            .iter()
+            .all(|machine| machine.id != second_id)
     );
 
-    // Signing in again, and out of its own accord, works as before.
+    // The push socket hears it, and forgets the token, before anything
+    // asks. The Account stays, signed out elsewhere.
+    let status = until_signed_out_elsewhere(
+        &second_client,
+        &second.data(),
+        "the push socket never heard",
+    )
+    .await;
+    assert_eq!(status.notice.as_deref(), Some(SIGNED_OUT_ELSEWHERE));
+    assert_eq!(status.accounts.len(), 1);
+
+    // Signing in again takes the same Machine up again, and signing out of
+    // its own accord works as before.
     let back = server.sign_in(&second_client, ADA).await;
     assert_eq!(this(&back), second_id);
-    let status = second_client.sign_out_account().await.unwrap();
-    assert_eq!(status, AccountStatus::SignedOut { notice: None });
-    assert!(!file.exists());
-    let AccountStatus::SignedIn(left) = first_client.account().await.unwrap() else {
-        panic!("the first Machine was signed out");
-    };
+    assert!(!back.signed_out_elsewhere);
+    let status = second_client.sign_out_account(back.account).await.unwrap();
+    assert_eq!(status, none(None));
+    assert_eq!(saved(&second.data()), 0);
+    let left = only(&first_client).await;
     assert_eq!(left.machines.len(), 1);
+    // The first Machine was the Account's last: signing it out deletes it.
+    let status = first_client.sign_out_account(account).await.unwrap();
+    let notice = status.notice.unwrap();
+    assert!(notice.contains("deleted the Account"), "{notice}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -338,9 +382,7 @@ async fn a_server_that_stopped_leaves_the_machine_signed_in_with_a_problem() {
     let account = server.sign_in(&client, ADA).await;
     server.stop().await;
 
-    let AccountStatus::SignedIn(status) = client.account().await.unwrap() else {
-        panic!("signed out");
-    };
+    let status = only(&client).await;
     assert!(
         status
             .problem
@@ -349,9 +391,9 @@ async fn a_server_that_stopped_leaves_the_machine_signed_in_with_a_problem() {
         "{status:?}"
     );
     assert_eq!(status.machines, account.machines);
-    let error = client.sign_out_account().await.unwrap_err();
+    let error = client.sign_out_account(account.account).await.unwrap_err();
     refused(error, FailureKind::SyncServer);
-    assert!(harness.data().join("account.json").exists());
+    assert_eq!(saved(&harness.data()), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -360,26 +402,24 @@ async fn a_daemon_starting_with_a_revoked_token_signs_out_by_itself() {
     let first = Harness::start("");
     let mut second = Harness::start("");
     let first_client = first.client().await;
-    server.sign_in(&first_client, ADA).await;
+    let account = server.sign_in(&first_client, ADA).await.account;
     let second_id = this(&server.sign_in(&second.client().await, ADA).await);
 
     // Revoked while the second daemon is stopped, so its push socket can't
     // hear of it.
     second.stop().await;
-    first_client.sign_out_machine(second_id).await.unwrap();
+    first_client
+        .sign_out_machine(account, second_id)
+        .await
+        .unwrap();
     second.restart();
 
     // Nobody asks: the push socket finds out when it opens.
-    let file = second.data().join("account.json");
-    let deadline = Instant::now() + PATIENCE;
-    while file.exists() {
-        assert!(Instant::now() < deadline, "the revoked token was kept");
-        sleep(Duration::from_millis(50)).await;
-    }
-    assert_eq!(
-        second.client().await.account().await.unwrap(),
-        AccountStatus::SignedOut {
-            notice: Some(SIGNED_OUT_ELSEWHERE.to_owned())
-        }
-    );
+    let status = until_signed_out_elsewhere(
+        &second.client().await,
+        &second.data(),
+        "the revoked token was kept",
+    )
+    .await;
+    assert_eq!(status.notice.as_deref(), Some(SIGNED_OUT_ELSEWHERE));
 }

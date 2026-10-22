@@ -34,7 +34,7 @@ fn one_machine_signs_the_other_out() {
     let mut socket = server.connect_push(&second).unwrap();
 
     let signed_out = server.delete(&format!("/v1/machines/{}", machine(2)), &first);
-    assert_eq!(signed_out.status, 204, "{signed_out:?}");
+    assert_eq!(signed_out.status, 200, "{signed_out:?}");
 
     assert_eq!(
         server.next_push(&mut socket),
@@ -52,7 +52,7 @@ fn a_machine_signs_itself_out() {
     let server = TestServer::start();
     let token = server.sign_in(ADA, machine(1));
     let signed_out = server.delete(&format!("/v1/machines/{}", machine(1)), &token);
-    assert_eq!(signed_out.status, 204, "{signed_out:?}");
+    assert_eq!(signed_out.status, 200, "{signed_out:?}");
     assert_eq!(server.get("/v1/account", Some(&token)).status, 401);
 }
 
@@ -106,7 +106,7 @@ fn a_socket_that_leaves_two_pings_unanswered_is_closed() {
     assert_eq!(server.next_raw_push(&mut silent_socket), None);
 
     let signed_out = server.delete(&format!("/v1/machines/{}", machine(2)), &silent);
-    assert_eq!(signed_out.status, 204, "{signed_out:?}");
+    assert_eq!(signed_out.status, 200, "{signed_out:?}");
     assert_eq!(
         server.next_push(&mut answering_socket),
         Some(json!({ "type": "signed_out" })),

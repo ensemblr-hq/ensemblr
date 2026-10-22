@@ -7,6 +7,7 @@
 //! it or tried to save; a dot on a tab says it holds something unsaved, a
 //! red one something Save would refuse.
 
+mod account;
 mod connectors;
 mod header;
 mod history;
@@ -344,6 +345,7 @@ impl AutomationView {
                 "automation-settings",
                 [
                     Some(self.trigger_section(&draft, editable, cx)),
+                    self.account_section(editable, cx),
                     self.machines_section(&draft, editable, cx),
                     Some(self.where_section(&draft, editable, cx).into_any_element()),
                     Some(self.access_section(&draft, editable, cx).into_any_element()),

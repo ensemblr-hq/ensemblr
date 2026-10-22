@@ -205,10 +205,15 @@ impl TaskView {
         }
     }
 
-    /// Opens or closes the header's Collaborators panel.
+    /// Opens or closes the header's Collaborators panel, reading the
+    /// fingerprints afresh as it opens.
     pub(crate) fn set_collaborators_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
         if self.collaborators_open != open {
             self.collaborators_open = open;
+            if open {
+                self.model
+                    .update(cx, crate::state::task::TaskModel::refresh_collaborator_keys);
+            }
             cx.notify();
         }
     }

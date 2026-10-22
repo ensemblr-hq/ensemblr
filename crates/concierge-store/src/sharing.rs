@@ -289,16 +289,19 @@ pub(crate) fn invite(
     task: Uuid,
     account: Uuid,
     email: &str,
+    public_key: Option<&str>,
 ) -> Result<(), StoreError> {
     transaction
         .prepare_cached(
-            "INSERT INTO collaborators (task, account, email, removed, ordinal)
+            "INSERT INTO collaborators (task, account, email, removed, ordinal, public_key)
              VALUES (?1, ?2, ?3, 0,
-                     (SELECT coalesce(max(ordinal), 0) + 1 FROM collaborators WHERE task = ?1))
+                     (SELECT coalesce(max(ordinal), 0) + 1 FROM collaborators WHERE task = ?1),
+                     ?4)
              ON CONFLICT (task, account) DO UPDATE
-             SET email = excluded.email, removed = 0, ordinal = excluded.ordinal",
+             SET email = excluded.email, removed = 0, ordinal = excluded.ordinal,
+                 public_key = coalesce(excluded.public_key, public_key)",
         )?
-        .execute(params![key(task), key(account), email])?;
+        .execute(params![key(task), key(account), email, public_key])?;
     Ok(())
 }
 
@@ -307,11 +310,14 @@ pub(crate) fn remove(
     transaction: &Transaction<'_>,
     task: Uuid,
     account: Uuid,
-) -> Result<(), StoreError> {
-    transaction
-        .prepare_cached("UPDATE collaborators SET removed = 1 WHERE task = ?1 AND account = ?2")?
+) -> Result<bool, StoreError> {
+    let changed = transaction
+        .prepare_cached(
+            "UPDATE collaborators SET removed = 1
+             WHERE task = ?1 AND account = ?2 AND removed = 0",
+        )?
         .execute(params![key(task), key(account)])?;
-    Ok(())
+    Ok(changed > 0)
 }
 
 /// Who shares `task`, as the projections hold it.
@@ -367,4 +373,23 @@ fn account_from(account: [u8; 16], email: &str) -> Result<SharingAccount, StoreE
             reason: format!("the address of a shared Task's Account: {error}"),
         })?,
     })
+}
+
+/// The public key each of `task`'s Collaborators was invited with, pinned
+/// by the invitation (ADR 0098), in the order they were invited; `None` for
+/// one whose invitation pinned none.
+pub(crate) fn pinned_keys(
+    connection: &Connection,
+    task: TaskId,
+) -> Result<Vec<(AccountId, Option<String>)>, StoreError> {
+    let mut statement = connection.prepare_cached(
+        "SELECT account, public_key FROM collaborators WHERE task = ?1 ORDER BY ordinal",
+    )?;
+    let rows = statement.query_map(params![key(task.uuid())], |row| {
+        Ok((
+            AccountId::from_uuid(Uuid::from_bytes(row.get(0)?)),
+            row.get(1)?,
+        ))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }

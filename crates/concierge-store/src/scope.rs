@@ -55,7 +55,7 @@ pub(crate) struct Entry {
 
 impl Scope {
     /// The `kind` and id `event_scopes` files the scope under.
-    const fn indexed(self) -> (i64, Uuid) {
+    pub(crate) const fn indexed(self) -> (i64, Uuid) {
         match self {
             Self::Project(id) => (0, id),
             Self::Automation(id) => (1, id),
@@ -63,6 +63,18 @@ impl Scope {
             Self::Task(id) => (TASK_KIND, id),
             Self::Skill(id) => (4, id),
         }
+    }
+
+    /// The scope `event_scopes` files under `kind` and `id`.
+    pub(crate) const fn from_indexed(kind: i64, id: Uuid) -> Option<Self> {
+        Some(match kind {
+            0 => Self::Project(id),
+            1 => Self::Automation(id),
+            2 => Self::Run(id),
+            TASK_KIND => Self::Task(id),
+            4 => Self::Skill(id),
+            _ => return None,
+        })
     }
 }
 
@@ -113,6 +125,7 @@ fn task_of(event: &StoredTaskEvent) -> Option<Uuid> {
         | StoredTaskEvent::ModelChanged { task, .. }
         | StoredTaskEvent::ThinkingLevelChanged { task, .. }
         | StoredTaskEvent::HarnessChanged { task, .. }
+        | StoredTaskEvent::AccountPicked { task, .. }
         | StoredTaskEvent::SessionStarted { task, .. }
         | StoredTaskEvent::ConnectorsChanged { task, .. }
         | StoredTaskEvent::Archived { task }
@@ -295,6 +308,7 @@ fn clear(transaction: &Transaction<'_>, scope: Scope) -> Result<(), StoreError> 
         Scope::Project(_) => &[
             "DELETE FROM projects WHERE id = ?1",
             "DELETE FROM project_files WHERE project = ?1",
+            "DELETE FROM project_blobs WHERE project = ?1",
         ],
         Scope::Automation(_) => &["DELETE FROM automations WHERE id = ?1"],
         Scope::Skill(_) => &["DELETE FROM skills WHERE id = ?1"],
@@ -308,6 +322,7 @@ fn clear(transaction: &Transaction<'_>, scope: Scope) -> Result<(), StoreError> 
     if let Scope::Task(_) = scope {
         forget_search(transaction, id)?;
     }
+    crate::homes::clear(transaction, scope)?;
     match scope {
         Scope::Task(task) => crate::places::clear(transaction, Owner::Task(task)),
         Scope::Project(project) => crate::places::clear(transaction, Owner::Project(project)),

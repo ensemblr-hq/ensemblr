@@ -8,18 +8,22 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use concierge_core::{Access, AccessLevel, AccountId, ApprovalMode, Name, SessionId, Task, TaskId};
 use concierge_event::{
-    BlobHash, BlobRef, Event, FileContent, FilesEvent, Hlc, ScratchFile, TaskEvent, encode_event,
+    BlobHash, BlobRef, Event, FileContent, FilesEvent, Hlc, ScratchFile, TaskEvent,
 };
 use concierge_server::Clock as _;
 use concierge_sync::wire::{
-    EventBatch, MachineToken, PublishedCopy, PublishedCopyInfo, PublishedEntry, PublishedEntryKind,
-    PublishedFile, WireEvent,
+    EventBatch, MachineToken, PublishedCopyInfo, PublishedFile, PublishedUpload,
+    PublishedUploadFile, WireEvent,
 };
 use uuid::Uuid;
 
+use crate::envelope::sealed;
 use crate::support::{TestServer, machine};
 
 pub(crate) const ADA: &str = "ada@example.com";
@@ -48,45 +52,39 @@ pub(crate) fn file(path: &str, bytes: &[u8], blob: Option<BlobHash>) -> Publishe
     }
 }
 
-fn entry(kind: PublishedEntryKind) -> PublishedEntry {
-    PublishedEntry {
-        at: 1,
-        subagent: None,
-        kind,
-    }
+/// A new copy id: 32 bytes in URL-safe base64, a different one each call.
+pub(crate) fn new_id() -> String {
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+    let mut bytes = [0xAB_u8; 32];
+    bytes[..4].copy_from_slice(&NEXT.fetch_add(1, Ordering::Relaxed).to_be_bytes());
+    URL_SAFE_NO_PAD.encode(bytes)
 }
 
-/// A copy of `id` where the user says `text` and Claude makes each of
-/// `files`.
-pub(crate) fn copy_of(id: TaskId, text: &str, files: Vec<PublishedFile>) -> PublishedCopy {
-    let mut entries = vec![
-        entry(PublishedEntryKind::UserMessage {
-            text: text.to_owned(),
-            sender: None,
-        }),
-        entry(PublishedEntryKind::ClaudeMessage {
-            text: "Done.".to_owned(),
-        }),
-    ];
-    entries.extend((0..files.len()).map(|file| {
-        entry(PublishedEntryKind::Output {
-            file: u32::try_from(file).unwrap(),
-            created: true,
-        })
-    }));
-    PublishedCopy {
+/// What stands in for a sealed page in these tests: the server can't tell
+/// it from ciphertext, and keeps and serves it as it came.
+pub(crate) fn sealed_page(text: &str) -> Vec<u8> {
+    format!("{:>28}{text}", "nonce and tag").into_bytes()
+}
+
+/// A copy of `id` whose page says `text` and lists each of `files` that
+/// has a blob, by its place.
+pub(crate) fn copy_of(id: TaskId, text: &str, files: Vec<PublishedFile>) -> PublishedUpload {
+    PublishedUpload {
+        id: new_id(),
         task: id,
-        title: Some("A trip".to_owned()),
-        working: false,
-        entries,
-        files,
+        document: STANDARD.encode(sealed_page(text)),
+        files: files
+            .into_iter()
+            .zip(0_u32..)
+            .filter_map(|(file, number)| file.blob.map(|blob| PublishedUploadFile { number, blob }))
+            .collect(),
     }
 }
 
 pub(crate) fn publish(
     server: &TestServer,
     token: &MachineToken,
-    copy: &PublishedCopy,
+    copy: &PublishedUpload,
 ) -> PublishedCopyInfo {
     server.run(server.client().publish(token, copy)).unwrap()
 }
@@ -110,13 +108,10 @@ pub(crate) fn on_disk(server: &TestServer, hash: &BlobHash) -> bool {
 }
 
 fn wire(server: &TestServer, writer: u128, sequence: u64, id: TaskId, event: &Event) -> WireEvent {
-    WireEvent {
-        machine: machine(writer),
-        sequence,
-        task: Some(id),
-        hlc: Hlc::new(u64::try_from(server.clock.now()).unwrap(), 0).to_packed(),
-        payload: encode_event(event).unwrap(),
-    }
+    let hlc = Hlc::new(u64::try_from(server.clock.now()).unwrap(), 0);
+    let mut wire = sealed(machine(writer), sequence, hlc, event);
+    wire.task = Some(id);
+    wire
 }
 
 pub(crate) fn created(server: &TestServer, writer: u128, sequence: u64, id: TaskId) -> WireEvent {
@@ -172,6 +167,7 @@ pub(crate) fn invited(
             task: id,
             account: target,
             email: crate::support::address(email),
+            public_key: None,
         }),
     )
 }
@@ -192,7 +188,11 @@ pub(crate) fn scratch_stored(
             task: id,
             files: vec![ScratchFile {
                 path: "notes.md".into(),
-                content: FileContent::Stored(BlobRef { hash, size: 3 }),
+                content: FileContent::Stored(BlobRef {
+                    hash,
+                    size: 3,
+                    seal: None,
+                }),
             }],
         }),
     )

@@ -25,6 +25,7 @@ use concierge_event::{Event, Hlc};
 
 use crate::error::StoreError;
 use crate::files;
+use crate::homes;
 use crate::places::{self, Owner};
 use crate::query::{MATCH_END, MATCH_START};
 use crate::scope::{self, Entry};
@@ -34,7 +35,7 @@ use crate::sharing;
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 19;
+const FOLD_VERSION: i64 = 23;
 
 /// What the log's `payload` says, if this version can read it: the event as
 /// the projections fold it, and as the domain has it. That is not so for
@@ -86,7 +87,11 @@ pub(crate) fn rebuild(transaction: &Transaction<'_>) -> Result<(), StoreError> {
          DELETE FROM scratch_files;
          DELETE FROM session_parts;
          DELETE FROM project_files;
-         DELETE FROM collaborators;",
+         DELETE FROM project_blobs;
+         DELETE FROM collaborators;
+         DELETE FROM homes;
+         DELETE FROM home_arrivals;
+         DELETE FROM picks;",
     )?;
     let mut statement = transaction.prepare(
         "SELECT position, hlc, payload, machine, sequence FROM events
@@ -144,6 +149,7 @@ pub(crate) fn apply(
     if !sharing::admits(transaction, machine, event)? {
         return Ok(());
     }
+    homes::note(transaction, position, machine, event)?;
     match event {
         StoredEvent::Project(event) => apply_project(transaction, machine, event),
         StoredEvent::Task(event) => apply_task(transaction, at, machine, event),
@@ -275,6 +281,9 @@ fn apply_task(
             start_conversation(transaction, *task)
         }
         StoredTaskEvent::HarnessChanged { .. } => change_harness(transaction, at, machine, event),
+        StoredTaskEvent::AccountPicked { task, account } => {
+            homes::picked(transaction, *task, *account)
+        }
         StoredTaskEvent::Archived { task } => set_archived(transaction, *task, true),
         StoredTaskEvent::Unarchived { task } => set_archived(transaction, *task, false),
         StoredTaskEvent::Deleted { task } => delete_task(transaction, *task, at),
@@ -405,12 +414,37 @@ fn apply_task_sharing(
             task,
             account,
             email,
+            public_key,
         } => {
-            sharing::invite(transaction, *task, *account, email)?;
+            sharing::invite(transaction, *task, *account, email, public_key.as_deref())?;
             touch(transaction, *task, at)
         }
-        StoredTaskEvent::CollaboratorRemoved { task, account, .. } => {
-            sharing::remove(transaction, *task, *account)?;
+        StoredTaskEvent::CollaboratorRemoved {
+            task,
+            account,
+            epoch,
+            ..
+        } => {
+            // A removal of a Collaborator moves the Task's key on to the
+            // epoch it names (ADR 0098), never back: two Machines that
+            // remove Collaborators at once both sealed the same next key,
+            // so the Task moves on once. A removal from before epochs were
+            // named moves it on by one, unless the Collaborator was removed
+            // already.
+            let removed = sharing::remove(transaction, *task, *account)?;
+            match epoch {
+                Some(epoch) => {
+                    transaction
+                        .prepare_cached("UPDATE tasks SET epoch = max(epoch, ?2) WHERE id = ?1")?
+                        .execute(params![key(*task), epoch])?;
+                }
+                None if removed => {
+                    transaction
+                        .prepare_cached("UPDATE tasks SET epoch = epoch + 1 WHERE id = ?1")?
+                        .execute(params![key(*task)])?;
+                }
+                None => {}
+            }
             touch(transaction, *task, at)
         }
         _ => Ok(()),

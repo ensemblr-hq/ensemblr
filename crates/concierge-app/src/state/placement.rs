@@ -1,0 +1,438 @@
+//! The two dialogs that move things between Accounts (ADR 0097):
+//! [`SignOutModel`], which counts what leaves the Machine with an Account and
+//! can move it elsewhere before signing out, and [`MoveModel`], which moves
+//! one thing. Each move goes to the daemon on its own; the first refusal
+//! stops the rest and shows in the daemon's words.
+
+use concierge_client::{AccountEntry, AccountThing};
+use concierge_core::{AccountChoice, AccountId};
+use gpui::{Context, Entity, EventEmitter, Subscription, Task};
+
+use crate::model::account::Action;
+use crate::model::account::{is_last_machine, machines_known};
+use crate::model::placement::MovedKind;
+use crate::model::placement::groups::{TopLevel, count, top_level};
+use crate::model::placement::{LAST_MACHINE, LAST_MACHINE_MAYBE, Leaving, leaving_line};
+use crate::state::account::AccountModel;
+use crate::state::app::AppState;
+
+/// The dialog is done: the view closes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Finished;
+
+/// `thing` as the daemon names it.
+fn thing_of(thing: &TopLevel) -> AccountThing {
+    match thing.clone() {
+        TopLevel::Project(id) => AccountThing::Project { id },
+        TopLevel::Task(id) => AccountThing::Task { id },
+        TopLevel::Automation(id) => AccountThing::Automation { id },
+        TopLevel::Skill(id, from) => AccountThing::Skill { id, from },
+    }
+}
+
+/// What the dialog says when it can't count the Skills: it signs nothing out
+/// then, since the Skills would go unmentioned.
+const UNREADABLE: &str = "Couldn't read this Account's Skills, so what leaves this Machine \
+    can't be counted. Close this and try again.";
+
+/// What the dialog says when the Accounts pane was busy at the last step.
+const BUSY: &str = "Another request about the Accounts is running. Try again in a moment.";
+
+/// Whether this Machine is the Account's last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Last {
+    No,
+    Yes,
+    /// The server's list of Machines wasn't read: nobody knows.
+    Maybe,
+}
+
+/// Signing this Machine out of one Account, as the dialog asks it.
+pub(crate) struct SignOutModel {
+    app: Entity<AppState>,
+    accounts: Entity<AccountModel>,
+    account: AccountId,
+    /// Whether this is the Account's only Machine, as the server lists them.
+    last: Last,
+    /// The Account's top-level things here, once its Skills are read.
+    things: Option<Vec<TopLevel>>,
+    /// Whether to move them before signing out.
+    move_first: bool,
+    /// Where they go.
+    target: AccountChoice,
+    /// How many have moved, while the moves run.
+    moved: Option<usize>,
+    /// What the daemon refused, in its words.
+    refusal: Option<String>,
+    /// Whether the Skills couldn't be read, so what leaves can't be counted:
+    /// signing out then could delete Skills nobody was offered to move.
+    unreadable: bool,
+    /// Reads the Skills, until they are in.
+    reading: Option<Task<()>>,
+    running: Option<Task<()>>,
+    /// Waits for the daemon's answer to the sign-out.
+    answer: Option<Subscription>,
+}
+
+impl EventEmitter<Finished> for SignOutModel {}
+
+impl SignOutModel {
+    /// The dialog for signing out of `entry`. It reads the Skills, the one
+    /// list the app doesn't keep, to count everything that leaves.
+    pub(crate) fn new(
+        app: Entity<AppState>,
+        accounts: Entity<AccountModel>,
+        entry: &AccountEntry,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let account = entry.account;
+        let target = app
+            .read(cx)
+            .accounts()
+            .others(AccountChoice::Account(account))
+            .first()
+            .copied()
+            .unwrap_or(AccountChoice::ThisMachineOnly);
+        let last = match (is_last_machine(entry), machines_known(entry)) {
+            (false, _) => Last::No,
+            (true, true) => Last::Yes,
+            (true, false) => Last::Maybe,
+        };
+        let reading = {
+            let state = app.read(cx);
+            state.client().cloned().map(|client| {
+                let asked = state.io().run(async move { client.skills().await });
+                cx.spawn(async move |model, cx| {
+                    let answer = asked.await;
+                    let _gone = model.update(cx, |model, cx| {
+                        let concierge = match answer {
+                            Some(Ok(skills)) => skills.concierge,
+                            Some(Err(error)) => {
+                                tracing::warn!(%error, "couldn't read the Skills");
+                                model.unreadable = true;
+                                cx.notify();
+                                return;
+                            }
+                            None => return,
+                        };
+                        model.counted(&concierge, cx);
+                    });
+                })
+            })
+        };
+        let mut this = Self {
+            app,
+            accounts,
+            account,
+            last,
+            things: None,
+            move_first: false,
+            target,
+            moved: None,
+            refusal: None,
+            unreadable: false,
+            reading: None,
+            running: None,
+            answer: None,
+        };
+        match reading {
+            Some(reading) => this.reading = Some(reading),
+            None => this.counted(&[], cx),
+        }
+        this
+    }
+
+    /// Takes in the Account's things, with `skills` among them. On its
+    /// last Machine, moving them is offered checked: nothing would keep
+    /// them otherwise.
+    fn counted(&mut self, skills: &[concierge_client::ConciergeSkill], cx: &mut Context<'_, Self>) {
+        let app = self.app.read(cx);
+        let things = top_level(
+            AccountChoice::Account(self.account),
+            app.tasks(),
+            app.projects().iter(),
+            app.automations().iter(),
+            skills,
+        );
+        self.move_first = self.last != Last::No && !things.is_empty();
+        self.things = Some(things);
+        cx.notify();
+    }
+
+    /// The Account the dialog signs out of.
+    #[cfg(test)]
+    pub(crate) const fn account(&self) -> AccountId {
+        self.account
+    }
+
+    /// Whether the server listed this as the Account's only Machine.
+    pub(crate) const fn is_known_last(&self) -> bool {
+        matches!(self.last, Last::Yes)
+    }
+
+    /// The warning that signing out may delete the Account, when it may.
+    pub(crate) const fn last_line(&self) -> Option<&'static str> {
+        match self.last {
+            Last::No => None,
+            Last::Yes => Some(LAST_MACHINE),
+            Last::Maybe => Some(LAST_MACHINE_MAYBE),
+        }
+    }
+
+    /// What leaves, once counted.
+    pub(crate) fn leaving(&self) -> Option<Leaving> {
+        self.things.as_deref().map(count)
+    }
+
+    /// What the dialog says leaves, once counted.
+    pub(crate) fn leaving_line(&self) -> Option<String> {
+        if self.unreadable {
+            return Some(UNREADABLE.to_owned());
+        }
+        self.leaving()
+            .map(|leaving| leaving_line(&leaving, self.last != Last::No))
+    }
+
+    pub(crate) const fn move_first(&self) -> bool {
+        self.move_first
+    }
+
+    pub(crate) const fn target(&self) -> AccountChoice {
+        self.target
+    }
+
+    /// The Machine's Accounts, as the app last heard.
+    pub(crate) fn app_accounts(&self, cx: &gpui::App) -> crate::model::placement::Accounts {
+        self.app.read(cx).accounts().clone()
+    }
+
+    /// Where the things can go: every other place.
+    pub(crate) fn targets(&self, cx: &gpui::App) -> Vec<AccountChoice> {
+        self.app
+            .read(cx)
+            .accounts()
+            .others(AccountChoice::Account(self.account))
+    }
+
+    /// How many have moved and of how many, while the moves run.
+    pub(crate) fn progress(&self) -> Option<(usize, usize)> {
+        Some((self.moved?, self.things.as_ref()?.len()))
+    }
+
+    pub(crate) fn refusal(&self) -> Option<&str> {
+        self.refusal.as_deref()
+    }
+
+    /// Whether the moves or the sign-out are on their way.
+    pub(crate) const fn is_running(&self) -> bool {
+        self.running.is_some()
+    }
+
+    pub(crate) fn set_move_first(&mut self, move_first: bool, cx: &mut Context<'_, Self>) {
+        if self.running.is_none() {
+            self.move_first = move_first;
+            self.refusal = None;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn set_target(&mut self, target: AccountChoice, cx: &mut Context<'_, Self>) {
+        if self.running.is_none() {
+            self.target = target;
+            self.refusal = None;
+            cx.notify();
+        }
+    }
+
+    /// Closes the dialog once the daemon says the Machine signed out, or
+    /// shows its refusal here and lets the user ask again.
+    fn await_sign_out(&mut self, cx: &mut Context<'_, Self>) {
+        let action = Action::SignOutThisMachine(self.account);
+        self.answer = Some(cx.observe(&self.accounts, move |this, accounts, cx| {
+            let accounts = accounts.read(cx);
+            if accounts.busy().is_some() {
+                return;
+            }
+            let refusal = accounts
+                .failure()
+                .filter(|failed| failed.action == action)
+                .map(|failed| failed.message.clone());
+            this.answer = None;
+            this.running = None;
+            match refusal {
+                Some(refusal) => this.refusal = Some(refusal),
+                None => cx.emit(Finished),
+            }
+            cx.notify();
+        }));
+    }
+
+    /// Moves the things first when asked, one by one, then signs out. A
+    /// refusal stops there and signs nothing out; what moved stays moved.
+    pub(crate) fn confirm(&mut self, cx: &mut Context<'_, Self>) {
+        if self.running.is_some() || self.things.is_none() {
+            return;
+        }
+        let moves: Vec<AccountThing> = if self.move_first {
+            self.things.iter().flatten().map(thing_of).collect()
+        } else {
+            Vec::new()
+        };
+        let (target, account) = (self.target, self.account);
+        self.refusal = None;
+        self.moved = (!moves.is_empty()).then_some(0);
+        self.running = Some(cx.spawn(async move |this, cx| {
+            for thing in moves {
+                let Ok(moving) = this.update(cx, |this, cx| {
+                    this.app
+                        .update(cx, |app, cx| app.move_to_account(thing, target, cx))
+                }) else {
+                    return;
+                };
+                let refusal = moving.await;
+                let stop = this
+                    .update(cx, |this, cx| {
+                        if let Some(refusal) = refusal {
+                            this.refusal = Some(refusal);
+                            this.moved = None;
+                            this.running = None;
+                            cx.notify();
+                            return true;
+                        }
+                        this.moved = this.moved.map(|moved| moved + 1);
+                        cx.notify();
+                        false
+                    })
+                    .unwrap_or(true);
+                if stop {
+                    return;
+                }
+            }
+            let _gone = this.update(cx, |this, cx| {
+                let sent = this
+                    .accounts
+                    .update(cx, |model, cx| model.sign_out_this_machine(account, cx));
+                this.moved = None;
+                if sent {
+                    // The dialog stays until the daemon answers.
+                    this.await_sign_out(cx);
+                } else {
+                    // What moved stays moved; signing out can be asked again.
+                    this.running = None;
+                    this.refusal = Some(BUSY.to_owned());
+                    cx.notify();
+                }
+            });
+        }));
+        cx.notify();
+    }
+}
+
+/// Moving one thing to another Account, as the dialog asks it.
+pub(crate) struct MoveModel {
+    app: Entity<AppState>,
+    thing: AccountThing,
+    kind: MovedKind,
+    from: AccountChoice,
+    target: AccountChoice,
+    refusal: Option<String>,
+    running: Option<Task<()>>,
+}
+
+impl EventEmitter<Finished> for MoveModel {}
+
+impl MoveModel {
+    /// The dialog for moving `thing`, a `kind` that lives in `from`, to the
+    /// first other place.
+    pub(crate) fn new(
+        app: Entity<AppState>,
+        thing: AccountThing,
+        kind: MovedKind,
+        from: AccountChoice,
+        cx: &Context<'_, Self>,
+    ) -> Self {
+        let target = app
+            .read(cx)
+            .accounts()
+            .others(from)
+            .first()
+            .copied()
+            .unwrap_or(AccountChoice::ThisMachineOnly);
+        Self {
+            app,
+            thing,
+            kind,
+            from,
+            target,
+            refusal: None,
+            running: None,
+        }
+    }
+
+    pub(crate) const fn kind(&self) -> MovedKind {
+        self.kind
+    }
+
+    pub(crate) const fn from(&self) -> AccountChoice {
+        self.from
+    }
+
+    pub(crate) const fn target(&self) -> AccountChoice {
+        self.target
+    }
+
+    /// Every place but where the thing lives.
+    pub(crate) fn targets(&self, cx: &gpui::App) -> Vec<AccountChoice> {
+        self.app.read(cx).accounts().others(self.from)
+    }
+
+    pub(crate) fn refusal(&self) -> Option<&str> {
+        self.refusal.as_deref()
+    }
+
+    pub(crate) const fn is_running(&self) -> bool {
+        self.running.is_some()
+    }
+
+    pub(crate) fn set_target(&mut self, target: AccountChoice, cx: &mut Context<'_, Self>) {
+        if self.running.is_none() {
+            self.target = target;
+            self.refusal = None;
+            cx.notify();
+        }
+    }
+
+    /// Asks the daemon to move the thing. A refusal stays in the dialog.
+    pub(crate) fn confirm(&mut self, cx: &mut Context<'_, Self>) {
+        if self.running.is_some() {
+            return;
+        }
+        let (thing, target) = (self.thing.clone(), self.target);
+        let moving = self
+            .app
+            .update(cx, |app, cx| app.move_to_account(thing, target, cx));
+        self.refusal = None;
+        self.running = Some(cx.spawn(async move |this, cx| {
+            let refusal = moving.await;
+            let _gone = this.update(cx, |this, cx| {
+                this.running = None;
+                match refusal {
+                    Some(refusal) => this.refusal = Some(refusal),
+                    None => cx.emit(Finished),
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// Shows `refusal` as the daemon's answer, as the snapshots do.
+    #[cfg(test)]
+    pub(crate) fn refused(&mut self, refusal: &str, cx: &mut Context<'_, Self>) {
+        self.refusal = Some(refusal.to_owned());
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests;

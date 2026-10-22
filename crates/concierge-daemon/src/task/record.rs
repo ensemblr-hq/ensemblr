@@ -5,7 +5,7 @@ use std::iter::Peekable;
 use std::path::PathBuf;
 use std::str::Chars;
 
-use concierge_core::{Access, Folder, Grant, Grants, Name, TaskId};
+use concierge_core::{Access, AccountChoice, Folder, Grant, Grants, Name, TaskId};
 use concierge_event::{Event, EventId, Hlc, NoticeRemedy, Recorded, TaskActivity, TaskEvent};
 use concierge_harness::{AssistantMessage, CommandOutput, ContentBlock, UserMessage};
 use concierge_protocol::{
@@ -19,6 +19,7 @@ use super::outputs::Roots;
 use crate::sync::files::Located;
 
 pub(crate) mod access;
+pub(crate) mod account;
 pub(crate) mod permissions;
 pub(crate) mod questions;
 pub(crate) mod senders;
@@ -476,12 +477,18 @@ pub(crate) fn folder_paths(folders: &[Folder]) -> Vec<PathBuf> {
 }
 
 /// A Task from the store, with its live status, as clients see it.
-/// `harness_missing` is whether this Machine lacks the Task's Harness.
+/// `harness_missing` is whether this Machine lacks the Task's Harness;
+/// `account` is where it lives ([`account::task_account`]).
 pub(crate) fn task_info(
     summary: &TaskSummary,
     status: TaskStatus,
     harness_missing: bool,
+    account: AccountChoice,
 ) -> TaskInfo {
+    let can_change = can_change_harness(
+        summary.conversation_started,
+        summary.shared_with_this_account,
+    );
     TaskInfo {
         id: summary.task.id(),
         title: summary.title.as_ref().map(ToString::to_string),
@@ -499,9 +506,11 @@ pub(crate) fn task_info(
         thinking_level: summary.task.thinking_level(),
         harness: summary.task.harness(),
         harness_missing,
-        can_change_harness: can_change_harness(
-            summary.conversation_started,
-            summary.shared_with_this_account,
+        can_change_harness: can_change,
+        account,
+        can_change_account: account::can_change_account(
+            can_change,
+            summary.task.project().is_some(),
         ),
         status,
         created: summary.created.wall_millis(),

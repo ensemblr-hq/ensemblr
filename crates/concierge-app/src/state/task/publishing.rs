@@ -5,7 +5,7 @@
 
 use std::future::Future;
 
-use concierge_client::{AccountStatus, ClientError, PublishedCopy};
+use concierge_client::{ClientError, PublishedCopy};
 use gpui::Context;
 
 use super::TaskModel;
@@ -56,7 +56,7 @@ impl TaskModel {
         };
         let task = self.id;
         let read = self.app.read(cx).io().run(async move {
-            let signed_in = matches!(client.account().await?, AccountStatus::SignedIn(_));
+            let signed_in = !client.accounts().await?.accounts.is_empty();
             let copies = if signed_in {
                 client.published_copies(task).await?
             } else {

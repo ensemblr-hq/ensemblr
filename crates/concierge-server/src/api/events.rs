@@ -7,14 +7,15 @@ use axum::Json;
 use axum::extract::State;
 use concierge_event::Hlc;
 use concierge_sync::wire::{
-    ErrorKind, EventBatch, EventsStored, MAX_CLOCK_AHEAD, MAX_PULL_EVENTS, PullRequest, Pulled,
+    ErrorKind, EventBatch, EventsStored, MAX_BATCH_BLOBS, MAX_CLOCK_AHEAD, MAX_EVENT_BLOBS,
+    MAX_KEY_BYTES, MAX_PULL_EVENTS, MAX_SEALED_KEY_BYTES, MAX_SEALED_KEYS, PullRequest, Pulled,
     Push, WireEvent,
 };
 
 use super::extract::{Authenticated, JsonBody};
 use super::{ApiError, AppState};
 use crate::clock::millis;
-use crate::store::Stored;
+use crate::store::{Stored, is_payload};
 
 /// About how many bytes of payload one pull answers with. The answer holds
 /// at least one event, however large.
@@ -106,12 +107,13 @@ pub(super) async fn store_events(
 }
 
 /// Refuses events that aren't the asking Machine's, aren't numbered or
-/// stamped as a Machine writes them, or are stamped too far ahead of
-/// `now`.
+/// stamped as a Machine writes them, carry a payload that isn't base64,
+/// or are stamped too far ahead of `now`.
 fn check_events(events: &[WireEvent], signed_in: &Authenticated, now: i64) -> Result<(), ApiError> {
     let latest = now.saturating_add(millis(MAX_CLOCK_AHEAD));
     let mut ahead_by: Option<i64> = None;
     let mut previous = 0;
+    let mut batch_blobs = 0_usize;
     for event in events {
         if event.machine != signed_in.owner.machine {
             return Err(ApiError::invalid(format!(
@@ -138,6 +140,25 @@ fn check_events(events: &[WireEvent], signed_in: &Authenticated, now: i64) -> Re
             return Err(ApiError::invalid(message));
         }
         previous = event.sequence;
+        if event.key.is_empty() {
+            return Err(ApiError::invalid(format!(
+                "event {} names no key",
+                event.sequence
+            )));
+        }
+        check_envelope(event)?;
+        batch_blobs += event.blobs.len();
+        if batch_blobs > MAX_BATCH_BLOBS {
+            return Err(too_large(format!(
+                "the batch names more than {MAX_BATCH_BLOBS} blobs: send fewer events at once"
+            )));
+        }
+        if !is_payload(&event.payload) {
+            return Err(ApiError::invalid(format!(
+                "the payload of event {} isn't base64",
+                event.sequence
+            )));
+        }
         let Some(at) = Hlc::from_packed(event.hlc) else {
             return Err(ApiError::invalid(format!(
                 "event {} has a negative clock reading",
@@ -161,6 +182,46 @@ fn check_events(events: &[WireEvent], signed_in: &Authenticated, now: i64) -> Re
         )),
         None => Ok(()),
     }
+}
+
+fn too_large(message: String) -> ApiError {
+    ApiError::new(ErrorKind::EnvelopeTooLarge, message)
+}
+
+/// Refuses an envelope over the limits that keep a Machine from filling the
+/// database with it: the key's length, the sealed keys' number and size, and
+/// the blobs it names. The server hands `sealed` on as it is, so each one is
+/// base64 it can count.
+fn check_envelope(event: &WireEvent) -> Result<(), ApiError> {
+    let number = event.sequence;
+    if event.key.len() > MAX_KEY_BYTES {
+        return Err(too_large(format!(
+            "the key of event {number} is over {MAX_KEY_BYTES} bytes"
+        )));
+    }
+    if event.sealed.len() > MAX_SEALED_KEYS {
+        return Err(too_large(format!(
+            "event {number} seals more than {MAX_SEALED_KEYS} keys"
+        )));
+    }
+    for sealed in &event.sealed {
+        if sealed.key.len() > MAX_SEALED_KEY_BYTES {
+            return Err(too_large(format!(
+                "a sealed key of event {number} is over {MAX_SEALED_KEY_BYTES} bytes"
+            )));
+        }
+        if !super::account::is_key_text(&sealed.key) {
+            return Err(ApiError::invalid(format!(
+                "a sealed key of event {number} isn't base64"
+            )));
+        }
+    }
+    if event.blobs.len() > MAX_EVENT_BLOBS {
+        return Err(too_large(format!(
+            "event {number} names more than {MAX_EVENT_BLOBS} blobs"
+        )));
+    }
+    Ok(())
 }
 
 /// `POST /v1/events/pull`: the events of the Account's other Machines

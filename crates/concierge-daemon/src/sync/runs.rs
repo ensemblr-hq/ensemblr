@@ -6,10 +6,11 @@ use std::time::Duration;
 
 use concierge_core::{Automation, AutomationId, RunCause};
 use concierge_protocol::{Failure, FailureKind};
-use concierge_sync::client::SyncClient;
-use concierge_sync::wire::{MachineToken, RunRequest, RunRequestInfo};
+use concierge_store::Thing;
+use concierge_sync::wire::{RunRequest, RunRequestInfo};
 
-use super::hub::Delivery;
+use super::ServerSession;
+use super::hub::{Delivery, Lane};
 use crate::account::explain;
 use crate::registry::{Registry, Shared};
 
@@ -26,13 +27,13 @@ const CATCH_UP_PATIENCE: Duration = Duration::from_secs(10);
 ///
 /// # Errors
 ///
-/// [`FailureKind::SyncServer`] when this Machine isn't signed in to an
-/// Account, or the server took no request, saying why.
+/// [`FailureKind::SyncServer`] when this Machine isn't signed in to the
+/// Automation's Account, or the server took no request, saying why.
 pub(crate) async fn request(
     shared: &Shared,
     automation: &Automation,
 ) -> Result<Vec<String>, Failure> {
-    let Some(session) = super::session(shared).await else {
+    let Some(session) = super::session_for(shared, &Thing::Automation(automation.id())) else {
         return Err(Failure::new(
             FailureKind::SyncServer,
             format!(
@@ -44,7 +45,10 @@ pub(crate) async fn request(
     };
     // An Automation saved here a moment ago has to reach the server before
     // the Run machines hear of the request, or they couldn't place it.
-    shared.sync.catch_up(CATCH_UP_PATIENCE).await;
+    shared
+        .sync
+        .catch_up(session.account, CATCH_UP_PATIENCE)
+        .await;
     let mut asked = Vec::new();
     let mut refused = None;
     for &machine in automation.machines().chosen().unwrap_or_default() {
@@ -73,15 +77,13 @@ pub(crate) async fn request(
     }
 }
 
-/// Starts a Run for each run request the server holds for this Machine.
-pub(super) async fn start_waiting(registry: &Arc<Registry>) {
-    let Some((client, token)) = registry.shared.account.session().await else {
-        return;
-    };
-    match client.run_requests(&token).await {
+/// Starts a Run for each run request `session`'s server holds for this
+/// Machine.
+pub(super) async fn start_waiting(registry: &Arc<Registry>, session: &ServerSession, lane: &Lane) {
+    match session.client.run_requests(&session.token).await {
         Ok(waiting) => {
             for request in waiting.requests {
-                start_requested(registry, &client, &token, request).await;
+                start_requested(registry, session, lane, request).await;
             }
         }
         Err(error) => {
@@ -96,24 +98,24 @@ pub(super) async fn start_waiting(registry: &Arc<Registry>) {
 /// for the server to deliver again.
 pub(super) async fn start_requested(
     registry: &Arc<Registry>,
-    client: &SyncClient,
-    token: &MachineToken,
+    session: &ServerSession,
+    lane: &Lane,
     request: RunRequestInfo,
 ) {
     let id = request.id;
-    match registry.shared.sync.take_run_request(id) {
+    match lane.take_run_request(id) {
         Delivery::Fresh => {
-            if !start(registry, request).await {
-                registry.shared.sync.untake_run_request(id);
+            if !start(registry, session, request).await {
+                lane.untake_run_request(id);
                 return;
             }
-            registry.shared.sync.settle_run_request(id);
+            lane.settle_run_request(id);
         }
         // The delivery that started it answers the server.
         Delivery::InFlight => return,
         Delivery::Settled => {}
     }
-    if let Err(error) = client.ack_run_request(token, id).await {
+    if let Err(error) = session.client.ack_run_request(&session.token, id).await {
         tracing::warn!(%error, "couldn't tell the Sync server a run request was seen");
     }
 }
@@ -125,10 +127,14 @@ pub(super) async fn start_requested(
 /// events that haven't come down yet. Either way one start is tried, so a
 /// request never records two Runs. One that fails while the log couldn't
 /// catch up is left for the server to deliver again.
-async fn start(registry: &Arc<Registry>, request: RunRequestInfo) -> bool {
+async fn start(registry: &Arc<Registry>, session: &ServerSession, request: RunRequestInfo) -> bool {
     let asked_by = request.requested_by.name;
-    let caught_up = placed(registry, request.automation).await
-        || registry.shared.sync.catch_up(CATCH_UP_PATIENCE).await;
+    let caught_up = placed(registry, session, request.automation).await
+        || registry
+            .shared
+            .sync
+            .catch_up(session.account, CATCH_UP_PATIENCE)
+            .await;
     let started = registry
         .start_run(request.automation, RunCause::RunNow, Vec::new())
         .await;
@@ -153,10 +159,11 @@ async fn start(registry: &Arc<Registry>, request: RunRequestInfo) -> bool {
     }
 }
 
-/// Whether this Machine has `automation` and is one of its Run machines. A
-/// request that fails for another reason isn't worth waiting on the log for.
-async fn placed(registry: &Registry, automation: AutomationId) -> bool {
-    let here = registry.shared.store.machine();
+/// Whether this Machine has `automation` and is one of its Run machines, as
+/// the Account of `session` knows it. A request that fails for another
+/// reason isn't worth waiting on the log for.
+async fn placed(registry: &Registry, session: &ServerSession, automation: AutomationId) -> bool {
+    let here = session.stream;
     registry
         .automation(automation)
         .await

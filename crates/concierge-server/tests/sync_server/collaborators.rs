@@ -9,7 +9,7 @@ use std::fs;
 
 use concierge_core::{Access, AccessLevel, AccountId, ApprovalMode, Name, SessionId, Task, TaskId};
 use concierge_event::{
-    BlobHash, BlobRef, Event, FileContent, FilesEvent, Hlc, ScratchFile, TaskEvent, encode_event,
+    BlobHash, BlobRef, Event, FileContent, FilesEvent, Hlc, ScratchFile, TaskEvent,
 };
 use concierge_server::Clock as _;
 use concierge_sync::wire::{
@@ -17,11 +17,13 @@ use concierge_sync::wire::{
 };
 use uuid::Uuid;
 
+use crate::envelope::sealed;
 use crate::support::{TestServer, address, assert_none, machine};
 
 const ADA: &str = "ada@example.com";
 const BOB: &str = "bob@example.com";
 const CY: &str = "cy@example.com";
+const EVE: &str = "eve@example.com";
 
 fn task(n: u128) -> TaskId {
     TaskId::from_uuid(Uuid::from_u128(n))
@@ -40,13 +42,10 @@ fn event(
     task: TaskId,
     payload: &Event,
 ) -> WireEvent {
-    WireEvent {
-        machine: machine(writer),
-        sequence,
-        task: Some(task),
-        hlc: Hlc::new(u64::try_from(server.clock.now()).unwrap(), 0).to_packed(),
-        payload: encode_event(payload).unwrap(),
-    }
+    let hlc = Hlc::new(u64::try_from(server.clock.now()).unwrap(), 0);
+    let mut event = sealed(machine(writer), sequence, hlc, payload);
+    event.task = Some(task);
+    event
 }
 fn created(server: &TestServer, writer: u128, sequence: u64, id: TaskId) -> WireEvent {
     event(
@@ -79,6 +78,7 @@ fn invited(
             task: id,
             account,
             email: address(email),
+            public_key: None,
         }),
     )
 }
@@ -99,6 +99,7 @@ fn removed(
             task: id,
             account,
             email: address(email),
+            epoch: None,
         }),
     )
 }
@@ -370,9 +371,9 @@ fn a_byte_limited_page_never_acknowledges_an_unfetched_task_event() {
     );
     let through = pull(&server, &bob, None).shared_through;
     let mut large = created(&server, 1, 5, a);
-    large.payload = "x".repeat(8 * 1024 * 1024);
+    large.payload = "x".repeat(12 * 1024 * 1024);
     let mut pending = created(&server, 1, 6, a);
-    pending.payload = "pending".to_owned();
+    pending.payload = "cGVuZGluZw==".to_owned();
     let mut later = created(&server, 1, 7, b);
     later.payload.clear();
     push(&server, &ada, vec![large, pending, later]);
@@ -416,6 +417,7 @@ fn task_blob_requires_membership_and_a_matching_file_event() {
                         content: FileContent::Stored(BlobRef {
                             hash,
                             size: bytes.len() as u64,
+                            seal: None,
                         }),
                     }],
                 }),
@@ -489,6 +491,7 @@ fn a_removed_collaborators_files_stay_readable_to_the_task_and_they_lose_the_tas
                     content: FileContent::Stored(BlobRef {
                         hash,
                         size: bytes.len() as u64,
+                        seal: None,
                     }),
                 }],
             }),
@@ -558,6 +561,7 @@ fn scratch_file(
             content: FileContent::Stored(BlobRef {
                 hash,
                 size: bytes.len() as u64,
+                seal: None,
             }),
         }],
     });
@@ -569,6 +573,55 @@ fn senders(answer: &Pulled) -> Vec<(AccountId, u64)> {
         .iter()
         .map(|item| (item.account, item.event.sequence))
         .collect()
+}
+
+#[test]
+fn an_account_cannot_squat_the_share_of_a_task_another_started() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let bob = server.machine_token(BOB, machine(2));
+    let eve = server.machine_token(EVE, machine(3));
+    let id = task(130);
+    let (bob_id, cy_id) = (account(&server, &bob), {
+        let cy = server.machine_token(CY, machine(4));
+        account(&server, &cy)
+    });
+    push(&server, &ada, vec![created(&server, 1, 1, id)]);
+
+    // Eve learns the id, claims to have started the Task and invites Cy.
+    push(
+        &server,
+        &eve,
+        vec![
+            created(&server, 3, 1, id),
+            invited(&server, 3, 2, id, cy_id, CY),
+        ],
+    );
+    let cy = server.machine_token(CY, machine(5));
+    assert_eq!(senders(&pull(&server, &cy, None)), []);
+
+    // Ada's invitation still makes her the owner, and Eve can't remove it.
+    push(&server, &ada, vec![invited(&server, 1, 2, id, bob_id, BOB)]);
+    assert_eq!(
+        server
+            .run(server.client().remove_task(&eve, id))
+            .unwrap_err()
+            .kind(),
+        Some(ErrorKind::NotAllowed)
+    );
+    assert_eq!(senders(&pull(&server, &bob, None)).len(), 2);
+    server.run(server.client().remove_task(&ada, id)).unwrap();
+    let removed = server
+        .run(server.client().pull(
+            &bob,
+            &PullRequest {
+                holds: Vec::<Held>::new(),
+                shared_applied: None,
+                removed_after: None,
+            },
+        ))
+        .unwrap();
+    assert_eq!(removed.removed, [id.uuid()]);
 }
 
 #[test]

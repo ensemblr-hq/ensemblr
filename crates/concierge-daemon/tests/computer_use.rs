@@ -953,9 +953,26 @@ async fn while_a_session_runs_this_machine_signs_in_to_no_account() {
     assert!(refusal(sent.unwrap_err()).contains("can't be signed in to an Account"));
     let signed_in = rig.client.sign_in_account("123456".to_owned()).await;
     assert!(refusal(signed_in.unwrap_err()).contains("can't be signed in to an Account"));
-    // Reading where it stands, and signing out, always go through.
-    rig.client.account().await.unwrap();
-    rig.client.sign_out_account().await.unwrap();
+    // Reading where it stands and giving up a code always go through.
+    rig.client.accounts().await.unwrap();
+    rig.client.cancel_account_sign_in().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn while_a_session_runs_no_machine_signs_out_of_an_account() {
+    let rig = rig(Options::default()).await;
+    let (_task, shim) = rig.granted().await;
+    let mut host = rig.client.subscribe_computer_use().await.unwrap();
+    let _shim = start_session(&rig, &mut host, shim).await;
+    // Signing out drops the Account's things here, and signing out its
+    // last Machine deletes it on the server (ADR 0097, 0098).
+    let account = concierge_core::AccountId::from_uuid(uuid::Uuid::from_u128(0xacc));
+    let machine = concierge_core::MachineId::from_uuid(uuid::Uuid::from_u128(0xd0));
+
+    let signed_out = rig.client.sign_out_account(account).await;
+    assert!(refusal(signed_out.unwrap_err()).contains("can be signed out of an Account"));
+    let other = rig.client.sign_out_machine(account, machine).await;
+    assert!(refusal(other.unwrap_err()).contains("can be signed out of an Account"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1053,5 +1070,29 @@ async fn a_trigger_the_daemon_fires_still_starts_its_run_during_a_session() {
             .await
             .is_err(),
         "the overlay stays"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn while_a_session_runs_nothing_moves_to_another_account() {
+    let rig = rig(Options::default()).await;
+    let (_task, shim) = rig.granted().await;
+    let project = rig.client.create_project("Home", Vec::new()).await.unwrap();
+    let mut host = rig.client.subscribe_computer_use().await.unwrap();
+    let _shim = start_session(&rig, &mut host, shim).await;
+
+    let refused = rig
+        .client
+        .move_to_account(
+            concierge_client::AccountThing::Project { id: project.id },
+            concierge_core::AccountChoice::ThisMachineOnly,
+        )
+        .await
+        .unwrap_err();
+
+    let message = refusal(refused);
+    assert!(
+        message.contains("nothing can move to another Account"),
+        "{message}"
     );
 }

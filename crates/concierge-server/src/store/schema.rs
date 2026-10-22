@@ -191,6 +191,106 @@ const MIGRATIONS: &[&str] = &[
         expires INTEGER NOT NULL
     ) STRICT;
     ",
+    // ADR 0098: the server reads an envelope and never a payload. Nothing
+    // has shipped, so a server holds no log to carry over: the log, its
+    // sharing and its removals start empty, and each Machine pushes its
+    // events again.
+    "
+    DROP TABLE events;
+    DROP TABLE task_removals;
+    DELETE FROM event_heads;
+    DELETE FROM collaborators;
+    DELETE FROM shared_tasks;
+    DELETE FROM share_cursors;
+    DELETE FROM removed_tasks;
+
+    -- `payload` is the base64 the Machine sent, empty for a tombstone.
+    -- Everything else but the position is the envelope. `invites` and
+    -- `removes` are Account ids, `sealed` is a JSON list the server keeps
+    -- and passes on untouched.
+    CREATE TABLE events (
+        position INTEGER PRIMARY KEY,
+        account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+        machine TEXT NOT NULL,
+        sequence INTEGER NOT NULL,
+        hlc INTEGER NOT NULL,
+        task TEXT,
+        scope TEXT,
+        key TEXT NOT NULL,
+        starts_task INTEGER NOT NULL DEFAULT 0,
+        invites TEXT,
+        removes TEXT,
+        sealed TEXT,
+        tombstoned INTEGER NOT NULL DEFAULT 0,
+        payload TEXT NOT NULL,
+        received INTEGER NOT NULL,
+        UNIQUE (account, machine, sequence)
+    ) STRICT;
+    CREATE INDEX events_by_task ON events (account, task) WHERE task IS NOT NULL;
+    CREATE INDEX events_by_scope ON events (account, scope) WHERE scope IS NOT NULL;
+    CREATE INDEX events_shared_by_task ON events (task, position) WHERE task IS NOT NULL;
+
+    -- The blobs each event names, by the event's position.
+    CREATE TABLE event_blobs (
+        account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        hash TEXT NOT NULL,
+        PRIMARY KEY (position, hash)
+    ) STRICT;
+    CREATE INDEX event_blobs_by_hash ON event_blobs (account, hash);
+
+    -- Things other than Tasks removed from an Account for good, by scope
+    -- (ADR 0097). Their later events are stored as tombstones.
+    CREATE TABLE removed_scopes (
+        account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+        scope TEXT NOT NULL,
+        removed INTEGER NOT NULL,
+        PRIMARY KEY (account, scope)
+    ) STRICT;
+
+    -- A removal, of a Task or any other scope, as each Account concerned
+    -- numbers it: `id` is what a pull answers as `removed_through`.
+    CREATE TABLE removals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+        scope TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX removals_by_account ON removals (account, id);
+
+    -- The Account key wrapped with the Recovery key, and the Account's
+    -- public key for Collaborators. The server can read neither.
+    ALTER TABLE accounts ADD COLUMN wrapped_key TEXT;
+    ALTER TABLE accounts ADD COLUMN public_key TEXT;
+    ",
+    // ADR 0098: a Published copy is rendered and encrypted on the Machine.
+    // The server keeps the ciphertext and never a title. The copies a
+    // server holds are plaintext from before, so they go. Nothing has
+    // shipped, so their blobs are left as they are.
+    "
+    DELETE FROM published_copies;
+    ALTER TABLE published_copies DROP COLUMN title;
+    ALTER TABLE published_copies DROP COLUMN document;
+    ALTER TABLE published_copies ADD COLUMN document BLOB NOT NULL DEFAULT x'';
+    ",
+    // A removal binds the Accounts it concerns and no others: a row for each,
+    // so an Account that never shared a Task can't close its id to the
+    // Accounts that did, or tombstone their events by claiming to have
+    // started it.
+    "
+    -- `remover` is 1 on the row of the Account that removed the Task, 0 on
+    -- those of the Accounts it concerned.
+    CREATE TABLE removed_task_accounts (
+        task TEXT NOT NULL,
+        account TEXT NOT NULL,
+        removed INTEGER NOT NULL,
+        remover INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (task, account)
+    ) STRICT;
+    INSERT INTO removed_task_accounts (task, account, removed, remover)
+        SELECT task, account, removed, 1 FROM removed_tasks;
+    DROP TABLE removed_tasks;
+    ALTER TABLE removed_task_accounts RENAME TO removed_tasks;
+    ",
 ];
 
 /// The schema version this build writes.
@@ -281,7 +381,9 @@ mod tests {
             "event_counter",
             "published_files",
             "removed_tasks",
-            "task_removals",
+            "removals",
+            "event_blobs",
+            "removed_scopes",
             "web_sessions",
         ] {
             let found: i64 = connection

@@ -54,3 +54,5 @@ THE-307 made Pi the third Harness. Memory was still Claude Code's auto-memory fo
 - Skills travel inside the log's events, which is why they are capped at 64 KiB. A longer one fails to save and says why.
 - Codex reads `CLAUDE.md` only where it looks for `AGENTS.md`: the working directory and the directories above it up to a repository's root. A Folder's `CLAUDE.md` still doesn't reach a Codex Task.
 - A Codex release that drops `skills/extraRoots/set` starts its Tasks without Concierge Skills, and the daemon logs why.
+
+Update (ADR 0097): a Skill lives in one Account or on This Machine only and syncs with it, but loads in every Task on the Machine. Between Accounts, too, the Skill changed last wins a name.

@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use concierge_core::{
-    AccessLevel, AccountId, ApprovalMode, AutomationId, Grant, Harness, MachineId, ProjectId,
-    TaskId, ThinkingLevel,
+    AccessLevel, AccountChoice, AccountId, ApprovalMode, AutomationId, Grant, Harness, MachineId,
+    ProjectId, TaskId, ThinkingLevel,
 };
 use serde::{Deserialize, Serialize};
 
@@ -30,45 +30,8 @@ pub enum Request {
         #[serde(default)]
         archived: bool,
     },
-    /// Starts a new Task. Answered with [`Response::Task`](crate::Response::Task). Its `claude`
-    /// starts with the first message.
-    CreateTask {
-        /// The Task's Access level. When absent, the level the user last
-        /// switched a Task to on this Machine, or Full access if they never
-        /// have (ADR 0032).
-        #[serde(default, with = "wire::optional_access_level")]
-        access: Option<AccessLevel>,
-        /// The Task's Approval mode. When absent, the mode the user last
-        /// switched a Task to on this Machine, or Ask if they never have
-        /// (ADR 0032).
-        #[serde(default, with = "wire::optional_approval_mode")]
-        approval_mode: Option<ApprovalMode>,
-        /// The Project the Task belongs to, if any. It runs in the
-        /// Project's directory and gets its Folders, Instructions and
-        /// Memory.
-        #[serde(default, with = "wire::optional_id")]
-        project: Option<ProjectId>,
-        /// Folders to attach to the Task itself, as absolute paths.
-        #[serde(default)]
-        folders: Vec<PathBuf>,
-        /// The Folders the Task starts with read only, from `folders` or
-        /// its Project's (ADR 0093). Every other Folder is read and write,
-        /// unless its Project made it read only.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        read_only: Vec<PathBuf>,
-        /// Grants to switch on from the start. Each needs the Access level
-        /// to permit it, or the request fails with
-        /// [`FailureKind::GrantNeedsHigherAccess`]. When absent, the
-        /// default Grants (ADR 0040) that the Task's Access level permits;
-        /// an empty list starts it with none.
-        #[serde(default, with = "wire::optional_grants")]
-        grants: Option<Vec<Grant>>,
-        /// The Harness the Task runs on (ADR 0087). When absent, the one
-        /// the user last picked for a new Task on this Machine, or Claude
-        /// Code if they never have. It stays for the Task's whole life.
-        #[serde(default, with = "wire::optional_harness")]
-        harness: Option<Harness>,
-    },
+    /// Starts a new Task. Answered with [`Response::Task`](crate::Response::Task).
+    CreateTask(crate::NewTask),
     /// Attaches a Folder to a Task. Its `claude` picks the Folder up from
     /// the next message on.
     AttachFolder {
@@ -119,6 +82,9 @@ pub enum Request {
         /// Those of `folders` its Tasks only read (ADR 0093).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         read_only: Vec<PathBuf>,
+        /// Its Account, or `None` for the Default Account (ADR 0097).
+        #[serde(default, with = "wire::optional_account_choice")]
+        account: Option<AccountChoice>,
     },
     /// Renames a Project. Its directory, and so its Memory, stays where it
     /// is. Answered with [`Response::Project`](crate::Response::Project).
@@ -248,6 +214,9 @@ pub enum Request {
         previous: Option<String>,
         /// The whole `SKILL.md`.
         text: String,
+        /// A new Skill's Account, or `None` for the Default Account.
+        #[serde(default, with = "wire::optional_account_choice")]
+        account: Option<AccountChoice>,
     },
     /// Turns a Concierge Skill on or off for new Tasks. Answered with
     /// [`Response::Skills`](crate::Response::Skills).
@@ -288,6 +257,9 @@ pub enum Request {
         /// that no Run starts without them (ADR 0056). `None` says nothing.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         connectors: Option<Vec<ConnectorChangeSpec>>,
+        /// Its Account outside a Project, `None` for the Default Account.
+        #[serde(default, with = "wire::optional_account_choice")]
+        account: Option<AccountChoice>,
     },
     /// Replaces what the user edits in an Automation. A webhook keeps its
     /// secret unless the Trigger changed kind. Answered with
@@ -465,6 +437,29 @@ pub enum Request {
         /// The Harness's word: `claude-code`, `codex` or `pi`.
         #[serde(with = "wire::harness")]
         harness: Harness,
+    },
+    /// Picks the Account a Task goes to with its first message, until
+    /// [`TaskInfo::can_change_account`](crate::TaskInfo::can_change_account)
+    /// says no (ADR 0097). Answered with [`Response::Done`](crate::Response::Done).
+    SetAccount {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// `this-machine` or an Account's id.
+        #[serde(with = "wire::account_choice")]
+        account: AccountChoice,
+    },
+    /// Moves a thing to another Account and removes it from the first
+    /// server for good (ADR 0097). Answered with [`Response::Done`](crate::Response::Done).
+    MoveToAccount(crate::AccountMove),
+    /// Which of `paths` a message in `task` takes from another Account's
+    /// things (ADR 0097). Answered with [`Response::AccountReach`](crate::Response::AccountReach).
+    AccountReach {
+        /// The Task the message is for.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The Mentions' and Attachments' paths.
+        paths: Vec<PathBuf>,
     },
     /// The files a Task reaches whose path matches `query`, for "@".
     /// Answered with [`Response::Files`](crate::Response::Files).
@@ -766,23 +761,21 @@ pub enum Request {
     /// failed. Answered with [`Response::Done`](crate::Response::Done),
     /// whether or not one was waiting.
     CancelSignIn,
-    /// Where this Machine stands with its Sync server. Signed in, the
-    /// daemon asks the server for the Account's Machines now, and answers
-    /// with the last list it got and a problem when the server doesn't
-    /// answer. A server that says this Machine was signed out signs it out
-    /// here too. Answered with
-    /// [`Response::Account`](crate::Response::Account).
-    Account,
-    /// Has the Sync server at `server` mail a sign-in code to `email`
-    /// (ADR 0065). There is no separate sign-up: signing in with the code
-    /// makes the Account when the address has none. A code already waiting
-    /// is replaced. `server` is an `https://` address, or `http://` on
-    /// this computer's loopback; a path, query or fragment is refused.
-    /// Fails with [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest) when this Machine is
-    /// signed in, or `server` or `email` can't be one, and with
-    /// [`FailureKind::SyncServer`](crate::FailureKind::SyncServer) when
-    /// the server refuses or can't be reached. Answered with
-    /// [`Response::Account`](crate::Response::Account), holding the code
+    /// Every Account this Machine is signed in to, each server asked for its
+    /// Machines now, and the sign-in on its way (ADR 0097). A server that
+    /// says this Machine was signed out signs it out of that Account here.
+    /// Answered with [`Response::Accounts`](crate::Response::Accounts).
+    Accounts,
+    /// Has the Sync server at `server` mail a sign-in code to `email`, for
+    /// one more Account; signing in with it makes the Account when the
+    /// address has none (ADR 0065). It replaces a code already waiting.
+    /// `server` is an `https://` address, or `http://` on loopback. Fails with
+    /// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest)
+    /// when this Machine is signed in to an Account on that server already
+    /// (one per server, ADR 0097), or `server` or `email` can't be one, and
+    /// with [`FailureKind::SyncServer`](crate::FailureKind::SyncServer)
+    /// when the server refuses or can't be reached. Answered with
+    /// [`Response::Accounts`](crate::Response::Accounts), holding the code
     /// that is on its way.
     SendAccountCode {
         /// The Sync server's address.
@@ -790,54 +783,68 @@ pub enum Request {
         /// The address the Account is known by.
         email: String,
     },
-    /// Signs this Machine in with the code the server mailed, making the
-    /// Account if the address had none. A wrong code leaves the code
-    /// waiting; an expired one, or one tried too often, doesn't. Either
-    /// way the request fails, so read [`Request::Account`] after it: a code
-    /// still waiting answers [`AccountStatus::CodeSent`](crate::AccountStatus::CodeSent),
-    /// one that stopped working answers
-    /// [`AccountStatus::SignedOut`](crate::AccountStatus::SignedOut) with
-    /// a notice saying so. A wrong code fails with
+    /// Signs this Machine in with the code the server mailed. A wrong code
+    /// leaves the code waiting; an expired one, or one tried too often,
+    /// doesn't, and leaves a notice: read [`Request::Accounts`] after a
+    /// failure. A wrong code fails with
     /// [`FailureKind::WrongCode`](crate::FailureKind::WrongCode), so the
     /// code can be typed again. Fails with
-    /// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest) when no code is waiting or `code`
-    /// isn't six digits, and with
+    /// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest)
+    /// when no code is waiting or `code` isn't six digits, and with
     /// [`FailureKind::SyncServer`](crate::FailureKind::SyncServer) when
     /// the server refuses or can't be reached. Answered with
-    /// [`Response::Account`](crate::Response::Account).
+    /// [`Response::Accounts`](crate::Response::Accounts).
     SignInAccount {
         /// The six digits from the email.
         code: String,
     },
-    /// Signs this Machine out of its Account, on the server and here, or
-    /// forgets a code that is waiting. A server that can't be reached
-    /// leaves the Machine signed in and fails with
+    /// Forgets the code that is waiting, if one is. Answered with
+    /// [`Response::Accounts`](crate::Response::Accounts).
+    CancelAccountSignIn,
+    /// Signs this Machine out of `account`, on its server and here, and
+    /// removes the Account's Projects, Tasks, Automations and Skills from
+    /// this Machine (ADR 0097). A server that can't be reached leaves the
+    /// Machine signed in and fails with
     /// [`FailureKind::SyncServer`](crate::FailureKind::SyncServer), since
     /// it would refuse this Machine's next sign-in otherwise, unless
-    /// `force` says to forget the Account here anyway. Answered with
-    /// [`Response::Account`](crate::Response::Account).
+    /// `force` says to forget the Account here anyway. Fails with
+    /// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest)
+    /// when this Machine isn't signed in to `account`; one signed out elsewhere is only removed
+    /// here. Answered with [`Response::Accounts`](crate::Response::Accounts).
     SignOutAccount {
+        /// The Account.
+        #[serde(with = "wire::id")]
+        account: AccountId,
         /// Forget the Account on this Machine whatever the server answers:
         /// it can't be reached, such as one shut down for good, or it
         /// refuses. A server that wasn't told keeps listing this Machine
         /// until another Machine or its operator signs it out, and refuses
-        /// its next sign-in until then. The status's notice says so.
+        /// its next sign-in until then. The notice says so.
         #[serde(default)]
         force: bool,
     },
-    /// Signs another of the Account's Machines out. Its token stops
-    /// working at once and the server tells it so. This Machine's own id
-    /// does what [`Request::SignOutAccount`] does. Fails with
-    /// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest) when this Machine isn't signed in
-    /// and with [`FailureKind::SyncServer`](crate::FailureKind::SyncServer)
-    /// when the server refuses, such as for a Machine not signed in to the
+    /// Signs another of `account`'s Machines out. Its token stops working
+    /// at once and the server tells it so. This Machine's own id in the
+    /// Account does what [`Request::SignOutAccount`] does. Fails with
+    /// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest)
+    /// when this Machine isn't signed in to `account` and with
+    /// [`FailureKind::SyncServer`](crate::FailureKind::SyncServer) when
+    /// the server refuses, such as for a Machine not signed in to the
     /// Account. Answered with
-    /// [`Response::Account`](crate::Response::Account).
+    /// [`Response::Accounts`](crate::Response::Accounts).
     SignOutMachine {
+        /// The Account.
+        #[serde(with = "wire::id")]
+        account: AccountId,
         /// The Machine.
         #[serde(with = "wire::id")]
         machine: MachineId,
     },
+    /// About the keys of this Machine's Accounts: [`AccountKeyRequest`](crate::AccountKeyRequest).
+    AccountKey(crate::AccountKeyRequest),
+    /// The fingerprints of the Accounts in a shared Task (ADR 0098). Answered
+    /// with [`Response::CollaboratorKeys`](crate::Response::CollaboratorKeys).
+    CollaboratorKeys(crate::SharedTask),
     /// Asks whether each Grant can work on this machine. Answered with
     /// [`Response::Grants`](crate::Response::Grants).
     CheckGrants,

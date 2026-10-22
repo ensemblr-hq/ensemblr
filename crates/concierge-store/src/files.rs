@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use concierge_core::{MachineId, ProjectId, SessionId, TaskId};
 use concierge_event::codec::StoredEvent;
 use concierge_event::{
-    BlobHash, BlobRef, Event, FileContent, FilesEvent, Hlc, ProjectFile, ProjectFileRoot,
+    BlobHash, BlobRef, BlobSeal, Event, FileContent, FilesEvent, Hlc, ProjectFile, ProjectFileRoot,
     ScratchFile,
 };
 use rusqlite::{Connection, OptionalExtension as _, Row, Transaction, params};
@@ -96,18 +96,50 @@ pub(crate) fn apply(
     }
 }
 
-/// The columns a file's content is kept in: its state, and its hash and
-/// size where it has them.
-fn content_columns(content: FileContent) -> (&'static str, Option<[u8; 32]>, Option<i64>) {
-    match content {
-        FileContent::Stored(blob) => (
-            "stored",
-            Some(*blob.hash.as_bytes()),
-            Some(to_sql(blob.size)),
-        ),
-        FileContent::TooLarge { size } => ("too_large", None, Some(to_sql(size))),
-        FileContent::Removed => ("removed", None, None),
+/// The columns a file's content is kept in: its state, its hash and size
+/// where it has them, and the name and key of its blob where it has one.
+struct Columns {
+    state: &'static str,
+    hash: Option<[u8; 32]>,
+    size: Option<i64>,
+    name: Option<[u8; 32]>,
+    key: Option<[u8; 32]>,
+}
+
+fn content_columns(content: FileContent) -> Columns {
+    let (state, size) = match content {
+        FileContent::Stored(blob) => ("stored", Some(blob.size)),
+        FileContent::TooLarge { size } => ("too_large", Some(size)),
+        FileContent::Removed => ("removed", None),
+    };
+    let blob = match content {
+        FileContent::Stored(blob) => Some(blob),
+        _ => None,
+    };
+    let seal = blob.and_then(|blob| blob.seal);
+    Columns {
+        state,
+        hash: blob.map(|blob| *blob.hash.as_bytes()),
+        size: size.map(to_sql),
+        name: seal.map(|seal| *seal.name.as_bytes()),
+        key: seal.map(|seal| seal.key),
     }
+}
+
+/// The seal the columns `name` and `key` of `row` say, starting at column
+/// `first`: `None` unless both are there.
+fn seal_of(row: &Row<'_>, first: usize) -> Result<Option<BlobSeal>, StoreError> {
+    let name: Option<Vec<u8>> = row.get(first)?;
+    let key: Option<Vec<u8>> = row.get(first + 1)?;
+    let (Some(name), Some(key)) = (name, key) else {
+        return Ok(None);
+    };
+    Ok(Some(BlobSeal {
+        name: blob_hash(name)?,
+        key: <[u8; 32]>::try_from(key).map_err(|key| StoreError::Corrupt {
+            reason: format!("a blob key of {} bytes", key.len()),
+        })?,
+    }))
 }
 
 /// A size as SQLite stores it. A file can't be larger than `i64::MAX`
@@ -130,8 +162,8 @@ pub(crate) fn blob_hash(bytes: Vec<u8>) -> Result<BlobHash, StoreError> {
         })
 }
 
-/// The content the columns `state`, `hash` and `size` of `row` say, starting
-/// at column `first`.
+/// The content the columns `state`, `hash`, `size`, `name` and `key` of
+/// `row` say, starting at column `first`.
 fn content_of(row: &Row<'_>, first: usize) -> Result<FileContent, StoreError> {
     let state: String = row.get(first)?;
     let hash: Option<Vec<u8>> = row.get(first + 1)?;
@@ -140,6 +172,7 @@ fn content_of(row: &Row<'_>, first: usize) -> Result<FileContent, StoreError> {
         ("stored", Some(hash), Some(size)) => Ok(FileContent::Stored(BlobRef {
             hash: blob_hash(hash)?,
             size: from_sql(size)?,
+            seal: seal_of(row, first + 3)?,
         })),
         ("too_large", _, Some(size)) => Ok(FileContent::TooLarge {
             size: from_sql(size)?,
@@ -161,18 +194,21 @@ fn store_scratch_file(
     let Some(path) = file.path.to_str() else {
         return Ok(());
     };
-    let (state, hash, size) = content_columns(file.content);
+    let columns = content_columns(file.content);
     transaction
         .prepare_cached(
-            "INSERT OR REPLACE INTO scratch_files (task, path, state, hash, size, machine, hlc)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT OR REPLACE INTO scratch_files
+             (task, path, state, hash, size, name, key, machine, hlc)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         )?
         .execute(params![
             key(task.uuid()),
             path,
-            state,
-            hash,
-            size,
+            columns.state,
+            columns.hash,
+            columns.size,
+            columns.name,
+            columns.key,
             key(machine),
             at.to_packed()
         ])?;
@@ -210,15 +246,17 @@ fn store_session_part(
     }
     transaction
         .prepare_cached(
-            "INSERT INTO session_parts (task, part, session, hash, size)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO session_parts (task, part, session, hash, size, name, key)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         )?
         .execute(params![
             task,
             part,
             session,
             blob.hash.as_bytes(),
-            to_sql(blob.size)
+            to_sql(blob.size),
+            blob.seal.map(|seal| *seal.name.as_bytes()),
+            blob.seal.map(|seal| seal.key)
         ])?;
     Ok(())
 }
@@ -252,24 +290,36 @@ fn store_project_file(
     let Some(path) = file.path.to_str() else {
         return Ok(());
     };
-    let (state, hash, size) = content_columns(content);
+    let columns = content_columns(content);
     transaction
         .prepare_cached(
             "INSERT OR REPLACE INTO project_files
-             (project, root, path, state, hash, size, base, machine, hlc)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+             (project, root, path, state, hash, size, name, key, base, machine, hlc)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         )?
         .execute(params![
             key(project.uuid()),
             root_word(file.root),
             path,
-            state,
-            hash,
-            size,
+            columns.state,
+            columns.hash,
+            columns.size,
+            columns.name,
+            columns.key,
             base.as_ref().map(BlobHash::as_bytes),
             key(machine),
             at.to_packed()
         ])?;
+    if let (Some(hash), Some(size), Some(name), Some(blob_key)) =
+        (columns.hash, columns.size, columns.name, columns.key)
+    {
+        transaction
+            .prepare_cached(
+                "INSERT OR IGNORE INTO project_blobs (project, hash, size, name, key)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?
+            .execute(params![key(project.uuid()), hash, size, name, blob_key])?;
+    }
     Ok(())
 }
 
@@ -279,15 +329,15 @@ pub(crate) fn scratch_files(
 ) -> Result<Vec<ScratchEntry>, StoreError> {
     collect(
         connection,
-        "SELECT path, state, hash, size, machine, hlc FROM scratch_files
+        "SELECT path, state, hash, size, name, key, machine, hlc FROM scratch_files
          WHERE task = ?1 ORDER BY path",
         params![key(task.uuid())],
         |row| {
             Ok(ScratchEntry {
                 path: PathBuf::from(row.get::<_, String>(0)?),
                 content: content_of(row, 1)?,
-                machine: MachineId::from_uuid(Uuid::from_bytes(row.get(4)?)),
-                at: hlc(row.get(5)?)?,
+                machine: MachineId::from_uuid(Uuid::from_bytes(row.get(6)?)),
+                at: hlc(row.get(7)?)?,
             })
         },
     )
@@ -299,7 +349,8 @@ pub(crate) fn session_parts(
 ) -> Result<Option<SessionParts>, StoreError> {
     let parts = collect(
         connection,
-        "SELECT session, hash, size FROM session_parts WHERE task = ?1 ORDER BY part",
+        "SELECT session, hash, size, name, key FROM session_parts
+         WHERE task = ?1 ORDER BY part",
         params![key(task.uuid())],
         |row| {
             Ok((
@@ -307,6 +358,7 @@ pub(crate) fn session_parts(
                 BlobRef {
                     hash: blob_hash(row.get(1)?)?,
                     size: from_sql(row.get(2)?)?,
+                    seal: seal_of(row, 3)?,
                 },
             ))
         },
@@ -323,7 +375,7 @@ pub(crate) fn project_files(
 ) -> Result<Vec<ProjectFileEntry>, StoreError> {
     collect(
         connection,
-        "SELECT root, path, state, hash, size, base, machine, hlc FROM project_files
+        "SELECT root, path, state, hash, size, name, key, base, machine, hlc FROM project_files
          WHERE project = ?1 ORDER BY root, path",
         params![key(project.uuid())],
         |row| {
@@ -334,12 +386,48 @@ pub(crate) fn project_files(
                 },
                 content: content_of(row, 2)?,
                 base: row
-                    .get::<_, Option<Vec<u8>>>(5)?
+                    .get::<_, Option<Vec<u8>>>(7)?
                     .map(blob_hash)
                     .transpose()?,
-                machine: MachineId::from_uuid(Uuid::from_bytes(row.get(6)?)),
-                at: hlc(row.get(7)?)?,
+                machine: MachineId::from_uuid(Uuid::from_bytes(row.get(8)?)),
+                at: hlc(row.get(9)?)?,
             })
         },
     )
+}
+
+/// The encrypted blob of a version of `project`'s files that held `hash`,
+/// which any event of the Project stored.
+pub(crate) fn project_blob(
+    connection: &Connection,
+    project: ProjectId,
+    hash: &BlobHash,
+) -> Result<Option<BlobRef>, StoreError> {
+    connection
+        .prepare_cached(
+            "SELECT size, name, key FROM project_blobs WHERE project = ?1 AND hash = ?2",
+        )?
+        .query_row(params![key(project.uuid()), hash.as_bytes()], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, Vec<u8>>(1)?,
+                row.get::<_, Vec<u8>>(2)?,
+            ))
+        })
+        .optional()?
+        .map(|(size, name, blob_key)| {
+            Ok(BlobRef {
+                hash: *hash,
+                size: from_sql(size)?,
+                seal: Some(BlobSeal {
+                    name: blob_hash(name)?,
+                    key: <[u8; 32]>::try_from(blob_key).map_err(|blob_key| {
+                        StoreError::Corrupt {
+                            reason: format!("a blob key of {} bytes", blob_key.len()),
+                        }
+                    })?,
+                }),
+            })
+        })
+        .transpose()
 }

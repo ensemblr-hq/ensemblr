@@ -318,6 +318,201 @@ const MIGRATIONS: &[&str] = &[
     // "Remove from the server" for the Tasks it may (ADR 0095). Filled in
     // when the projections rebuild.
     "ALTER TABLE deleted_tasks ADD COLUMN owner BLOB;",
+    // 16: several Accounts on one Machine (ADR 0097).
+    //
+    // `streams` is this Machine's own runs of events, one Machine id each:
+    // one per Account it signed in to, `account` NULL for the one of This
+    // Machine only, which never reaches a server. A stream the Machine
+    // signed out of is `retired` and never written again. The store seeds
+    // it with `meta.machine` as This Machine only when it opens.
+    //
+    // `sources` is, for every other Machine whose events came down from a
+    // server, which of this Machine's Accounts they came through. Like
+    // `streams`, it never rebuilds from the log.
+    //
+    // `homes` is the Account each Task, Project, Automation, Skill and Run
+    // lives in, by `event_scopes` kind, NULL for This Machine only: the
+    // Account of the stream that wrote its first event, or for a Skill its
+    // latest save. `picks` is the Account a Task whose conversation hasn't
+    // started goes to with its first message, NULL for This Machine only.
+    // Both are filled in when the projections rebuild.
+    //
+    // `removals` is each thing a Sync server removed for good, or that this
+    // Machine moved out of an Account, by Account, so a move back is
+    // refused. It never rebuilds.
+    //
+    // An event may now also turn into the bare tombstone, for an event in
+    // no Task. And an event may be deleted, but only while its Machine is
+    // in `forgetting`, which `Store::forget_account` fills and empties in
+    // its own transaction: signing out drops the Account's events.
+    r#"
+    CREATE TABLE streams (
+        machine BLOB PRIMARY KEY,
+        account BLOB,
+        retired INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    CREATE UNIQUE INDEX one_live_stream_per_account
+        ON streams (coalesce(account, x'')) WHERE retired = 0;
+
+    CREATE TABLE sources (
+        machine BLOB PRIMARY KEY,
+        account BLOB NOT NULL
+    ) STRICT;
+    CREATE INDEX sources_of_account ON sources (account, machine);
+
+    CREATE TABLE homes (
+        kind INTEGER NOT NULL,
+        id BLOB NOT NULL,
+        account BLOB,
+        PRIMARY KEY (kind, id)
+    ) STRICT;
+
+    CREATE TABLE picks (
+        task BLOB PRIMARY KEY,
+        account BLOB
+    ) STRICT;
+
+    CREATE TABLE removals (
+        account BLOB NOT NULL,
+        kind INTEGER NOT NULL,
+        id BLOB NOT NULL,
+        PRIMARY KEY (account, kind, id)
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE forgetting (
+        machine BLOB PRIMARY KEY
+    ) STRICT;
+
+    DROP TRIGGER events_are_never_updated;
+    CREATE TRIGGER events_are_never_updated BEFORE UPDATE ON events
+    WHEN NOT (
+        NEW.position IS OLD.position
+        AND NEW.machine IS OLD.machine
+        AND NEW.sequence IS OLD.sequence
+        AND NEW.hlc IS OLD.hlc
+        AND NEW.task IS OLD.task
+        AND (
+            NEW.payload = '{"group":"tombstone"}'
+            OR (
+                OLD.task IS NOT NULL
+                AND NEW.payload = '{"group":"tombstone","task":"'
+                    || substr(lower(hex(OLD.task)), 1, 8) || '-'
+                    || substr(lower(hex(OLD.task)), 9, 4) || '-'
+                    || substr(lower(hex(OLD.task)), 13, 4) || '-'
+                    || substr(lower(hex(OLD.task)), 17, 4) || '-'
+                    || substr(lower(hex(OLD.task)), 21, 12) || '"}'
+            )
+        )
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'events are append-only');
+    END;
+
+    DROP TRIGGER events_are_never_deleted;
+    CREATE TRIGGER events_are_never_deleted BEFORE DELETE ON events
+    WHEN NOT EXISTS (SELECT 1 FROM forgetting WHERE machine = OLD.machine)
+    BEGIN
+        SELECT RAISE(ABORT, 'events are append-only');
+    END;
+    "#,
+    // 17: end-to-end encryption of what a Machine sends a Sync server
+    // (ADR 0098). Nothing here but `tasks.epoch` rebuilds from the log, and
+    // none of it ever replicates.
+    //
+    // `events.seal` names the key this Machine encrypts one of its own
+    // events with, decided when it wrote the event: `task:<epoch>`,
+    // `project:<id>` or `account`. It never changes after, so encrypting the
+    // event again gives the same bytes (ADR 0073). NULL for an event that
+    // came from another Machine, or one written before this version.
+    //
+    // `tasks.epoch` is how many removals of a Collaborator the fold took in
+    // the Task: the epoch of the Task's key now. `collaborators.public_key`
+    // is the key the invitation pinned, NULL for one that pinned none. Both
+    // are filled in when the projections rebuild.
+    //
+    // `sealed_keys` holds, for one of this Machine's own invitations or
+    // removals, the Task keys it carries sealed to each Account. Sealing is
+    // random, so they are sealed once, as the event is written, and sent
+    // from here every time.
+    //
+    // `task_keys` is the secret table: the keys of Tasks other Accounts
+    // started, as their invitations and removals sealed them to `account`.
+    //
+    // `pending_events` holds events a pull brought that this Machine can't
+    // decrypt yet, as the envelope came, until the key arrives. `own` is 1
+    // for one of the Account's own Machines, whose run of numbers it holds.
+    r"
+    ALTER TABLE events ADD COLUMN seal TEXT;
+    ALTER TABLE tasks ADD COLUMN epoch INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE collaborators ADD COLUMN public_key TEXT;
+
+    CREATE TABLE sealed_keys (
+        machine BLOB NOT NULL,
+        sequence INTEGER NOT NULL,
+        account BLOB NOT NULL,
+        epoch INTEGER NOT NULL,
+        key TEXT NOT NULL,
+        PRIMARY KEY (machine, sequence, account, epoch)
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE task_keys (
+        account BLOB NOT NULL,
+        task BLOB NOT NULL,
+        epoch INTEGER NOT NULL,
+        key TEXT NOT NULL,
+        PRIMARY KEY (account, task, epoch)
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE pending_events (
+        id INTEGER PRIMARY KEY,
+        account BLOB NOT NULL,
+        own INTEGER NOT NULL,
+        machine BLOB NOT NULL,
+        sequence INTEGER NOT NULL,
+        scope BLOB,
+        envelope TEXT NOT NULL,
+        UNIQUE (account, machine, sequence)
+    ) STRICT;
+    ",
+    // 18: encrypted blobs (ADR 0098). `name` is the hash of the encrypted
+    // bytes the server keeps and `key` the blob's own key, both NULL for a
+    // file an event names without them, which is left out. `project_blobs`
+    // keeps every version of a Project's files the log stored, so a merge
+    // finds the blob of the version it starts from. All of it rebuilds from
+    // the log.
+    r"
+    ALTER TABLE scratch_files ADD COLUMN name BLOB;
+    ALTER TABLE scratch_files ADD COLUMN key BLOB;
+    ALTER TABLE session_parts ADD COLUMN name BLOB;
+    ALTER TABLE session_parts ADD COLUMN key BLOB;
+    ALTER TABLE project_files ADD COLUMN name BLOB;
+    ALTER TABLE project_files ADD COLUMN key BLOB;
+
+    CREATE TABLE project_blobs (
+        project BLOB NOT NULL,
+        hash BLOB NOT NULL,
+        size INTEGER NOT NULL,
+        name BLOB NOT NULL,
+        key BLOB NOT NULL,
+        PRIMARY KEY (project, hash)
+    ) STRICT, WITHOUT ROWID;
+    ",
+    // 19: where a moved thing lives (ADR 0097). Another Machine's move
+    // brings a thing twice, its originals through one Account and its copy
+    // through another, both starting with the same event. `home_arrivals`
+    // keeps, for each thing and Account, the log position of the first of
+    // its starting events that came through it (`account` x'' for This
+    // Machine only), and `homes` names the Account that arrived last.
+    // Filled in when the projections rebuild.
+    r"
+    CREATE TABLE home_arrivals (
+        kind INTEGER NOT NULL,
+        id BLOB NOT NULL,
+        account BLOB NOT NULL,
+        position INTEGER NOT NULL,
+        PRIMARY KEY (kind, id, account)
+    ) STRICT, WITHOUT ROWID;
+    ",
 ];
 
 /// The schema version this build writes.

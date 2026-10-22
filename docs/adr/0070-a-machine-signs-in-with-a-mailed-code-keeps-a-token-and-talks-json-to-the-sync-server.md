@@ -38,3 +38,5 @@ ADR 0065 decided that Machines sync through a Sync server the user runs, that an
 - Anyone who knows an address can burn its code with five wrong tries and use up its sign-ins for 15 minutes. That is the price of limiting per address.
 - The daemon trusts Mozilla's root certificates only, as `ureq` and the socket are built. A server behind a certificate from a private CA can't be reached yet.
 - The server can't tell a Machine's clock from its own until phase 19 sends events, so nothing here refuses a clock that runs ahead.
+
+Update (ADR 0097, 0098): `accounts.json` replaces `account.json` and holds every Account the Machine is signed in to, each with its token, its stream's Machine id and its Account key. Signing in to an Account that already exists takes its Recovery key as well as the code, and signing out its last Machine deletes the Account.

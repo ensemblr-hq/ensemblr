@@ -359,7 +359,6 @@ impl Engine {
                 return HashSet::new();
             }
         };
-        let machine = shared.store.machine();
         let now = self.clock.now();
         let mut kinds = HashMap::new();
         let mut schedules = HashMap::new();
@@ -367,7 +366,7 @@ impl Engine {
         let mut folders = HashMap::new();
         let followed = automations
             .iter()
-            .filter(|found| found.runs_on(machine) && found.enabled());
+            .filter(|found| shared.store.runs_here(found) && found.enabled());
         for automation in followed {
             let id = automation.id();
             kinds.insert(id, automation.trigger().kind());
@@ -832,7 +831,7 @@ async fn called(registry: &Registry, automation: AutomationId, token: Option<Str
         .automation(automation)
         .await
         .ok()
-        .filter(|found| found.runs_on(registry.shared.store.machine()) && found.enabled())
+        .filter(|found| registry.shared.store.runs_here(found) && found.enabled())
         .and_then(|found| match found.trigger() {
             Trigger::LocalWebhook(secret) => Some(secret.clone()),
             _ => None,

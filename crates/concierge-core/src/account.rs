@@ -4,6 +4,8 @@
 use std::error::Error;
 use std::fmt;
 
+use crate::id::AccountId;
+
 /// The longest email address there is room for in SMTP's envelope.
 const MAX_ADDRESS: usize = 254;
 /// The longest part before the `@`.
@@ -183,9 +185,65 @@ impl fmt::Display for InvalidSignInCode {
 
 impl Error for InvalidSignInCode {}
 
+/// Where a Project, Task, Automation or Skill lives: in one of the
+/// Machine's Accounts, or on This Machine only (ADR 0097).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AccountChoice {
+    /// It belongs to no Account and never reaches a Sync server.
+    ThisMachineOnly,
+    /// It lives in this Account.
+    Account(AccountId),
+}
+
+impl AccountChoice {
+    /// The Account, or `None` for This Machine only.
+    #[must_use]
+    pub const fn account(self) -> Option<AccountId> {
+        match self {
+            Self::ThisMachineOnly => None,
+            Self::Account(account) => Some(account),
+        }
+    }
+}
+
+impl From<Option<AccountId>> for AccountChoice {
+    fn from(account: Option<AccountId>) -> Self {
+        account.map_or(Self::ThisMachineOnly, Self::Account)
+    }
+}
+
+/// "This Machine only", or the Account's id.
+impl fmt::Display for AccountChoice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ThisMachineOnly => f.write_str("This Machine only"),
+            Self::Account(account) => fmt::Display::fmt(account, f),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{EmailAddress, InvalidSignInCode, SignInCode};
+    use uuid::Uuid;
+
+    use super::{AccountChoice, EmailAddress, InvalidSignInCode, SignInCode};
+    use crate::id::AccountId;
+
+    #[test]
+    fn an_account_choice_names_its_account_or_this_machine_only() {
+        let account = AccountId::from_uuid(Uuid::from_u128(7));
+
+        assert_eq!(AccountChoice::from(Some(account)).account(), Some(account));
+        assert_eq!(AccountChoice::from(None), AccountChoice::ThisMachineOnly);
+        assert_eq!(
+            AccountChoice::ThisMachineOnly.to_string(),
+            "This Machine only"
+        );
+        assert_eq!(
+            AccountChoice::Account(account).to_string(),
+            account.to_string()
+        );
+    }
 
     #[test]
     fn an_address_is_trimmed_and_kept_in_lowercase() {

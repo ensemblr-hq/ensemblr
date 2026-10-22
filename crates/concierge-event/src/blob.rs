@@ -105,13 +105,39 @@ impl BlobHasher {
     }
 }
 
-/// A blob on the Sync server: what it is called and how long it is.
+/// A file's bytes on the Sync server: the hash and length of what it holds,
+/// and how the server keeps it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BlobRef {
-    /// The blob's hash.
+    /// The hash of the file's bytes, which tells two versions apart and
+    /// checks what was decrypted.
     pub hash: BlobHash,
     /// Its length in bytes.
     pub size: u64,
+    /// The encrypted blob the server keeps of it (ADR 0098). `None` in an
+    /// event written before blobs were encrypted, whose file is left out.
+    pub seal: Option<BlobSeal>,
+}
+
+/// A file encrypted for the Sync server (ADR 0098): the name of the blob the
+/// server keeps, and the key that opens it, which only the events that name
+/// the blob carry.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BlobSeal {
+    /// The SHA-256 of the encrypted bytes, which names the blob on the
+    /// server.
+    pub name: BlobHash,
+    /// The blob's own key: the 32 bytes of a `BlobKey`.
+    pub key: [u8; HASH_LENGTH],
+}
+
+/// Shows the name and never the key.
+impl fmt::Debug for BlobSeal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BlobSeal")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
 }
 
 #[cfg(test)]

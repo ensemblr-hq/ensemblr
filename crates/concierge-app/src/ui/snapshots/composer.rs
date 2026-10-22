@@ -2,8 +2,10 @@
 //! the "/" popup, the "@" popup with Attachments waiting to go, the speech
 //! model downloading, and the model picker on a model and thinking level,
 //! with its menu and a model's submenu of levels, and the context window
-//! meter with room left and mostly full, with its panel. The history ends
-//! with a message the user sent with Attachments.
+//! meter with room left and mostly full, with its panel; the Account chip
+//! of a new Task on a Machine with two Accounts, and the strip that says a
+//! message takes files from another Account. The history ends with a
+//! message the user sent with Attachments.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -63,6 +65,12 @@ enum Scene {
     /// The Task has a Folder this Machine hasn't mapped: the strip above the
     /// Composer.
     Unmapped,
+    /// A new Task on a Machine with two Accounts: the Account chip beside
+    /// the Harness chip, until the first message (ADR 0097).
+    NewTaskAccount,
+    /// A message with files from the personal Account about to reach the
+    /// work Account's server: the strip above the Composer.
+    Reach,
     /// The Task is shared with another Account (ADR 0066): who sent each
     /// message above its bubble, "Working on bo@example.com's message on
     /// desktop" in the header and under the history, and who is typing
@@ -224,6 +232,11 @@ fn scene_task(scene: Scene) -> TaskInfo {
                 by: Some(COLLABORATOR.to_owned()),
             };
         }
+        Scene::NewTaskAccount => {
+            info.can_change_harness = true;
+            info.can_change_account = true;
+            info.account = super::accounts::work();
+        }
         Scene::Unmapped => {
             info.folders = vec!["/home/ada/Receipts".into()];
             info.places = vec![FolderPlace {
@@ -359,7 +372,19 @@ fn stage(
         | Scene::ContextWindowPanel
         | Scene::Elsewhere
         | Scene::Shared
+        | Scene::NewTaskAccount
         | Scene::Unmapped => {}
+        Scene::Reach => {
+            cx.update(|cx| {
+                composer.read(cx).state().clone().update(cx, |state, cx| {
+                    state.show_reach(
+                        "This message takes 2 files from ada@home.example to \
+                         sync.lovelace-labs.example.",
+                        cx,
+                    );
+                });
+            });
+        }
     }
 }
 
@@ -370,6 +395,10 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     cx.update(|cx| {
         app.update(cx, |app, cx| {
             app.projects_loaded(projects(), cx);
+            if matches!(scene, Scene::NewTaskAccount | Scene::Reach) {
+                app.take_in_accounts(&super::accounts::entries(), cx);
+                app.take_in_harnesses(Harness::ALL.to_vec(), Some(Harness::ClaudeCode), cx);
+            }
             app.select(Some(task_id(1)), cx);
         });
     });
@@ -530,6 +559,8 @@ fn render_the_composer() {
         (Scene::Elsewhere, "task-elsewhere"),
         (Scene::Shared, "task-shared"),
         (Scene::Unmapped, "composer-unmapped-folder"),
+        (Scene::NewTaskAccount, "composer-account-chip"),
+        (Scene::Reach, "composer-account-reach"),
     ] {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
             render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));

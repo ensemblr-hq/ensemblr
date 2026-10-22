@@ -10,6 +10,7 @@ mod address;
 mod blobs;
 mod error;
 mod events;
+mod keys;
 mod published;
 mod push;
 mod runs;
@@ -30,8 +31,9 @@ pub use error::SyncError;
 pub use push::PushSocket;
 
 use crate::wire::{
-    ACCOUNT_PATH, API_VERSION, AccountState, CODES_PATH, CodeRequest, CodeSent, MachineToken,
-    PUSH_PATH, SERVER_PATH, SIGN_IN_PATH, ServerInfo, SignInRequest, SignedIn, machine_path,
+    ACCOUNT_PATH, API_VERSION, AccountState, CODES_PATH, CodeRequest, CodeSent, MachineSignedOut,
+    MachineToken, PUSH_PATH, SERVER_PATH, SIGN_IN_PATH, ServerInfo, SignInRequest, SignedIn,
+    machine_path,
 };
 
 /// How long one request, or opening the push socket, may take.
@@ -165,7 +167,8 @@ impl SyncClient {
     }
 
     /// Signs `machine` out of the Account `token` belongs to; the token's
-    /// own Machine signs itself out this way.
+    /// own Machine signs itself out this way. Says whether that was the
+    /// Account's last Machine, so the server deleted the Account.
     ///
     /// # Errors
     ///
@@ -175,10 +178,11 @@ impl SyncClient {
         &self,
         token: &MachineToken,
         machine: MachineId,
-    ) -> Result<(), SyncError> {
-        self.send(Method::Delete, machine_path(machine), Some(token), None)
-            .await
-            .map(drop)
+    ) -> Result<bool, SyncError> {
+        let signed_out: MachineSignedOut = self
+            .json(Method::Delete, &machine_path(machine), Some(token), None)
+            .await?;
+        Ok(signed_out.account_deleted)
     }
 
     /// Opens the Machine's push socket with `token`.

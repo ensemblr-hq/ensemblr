@@ -10,7 +10,8 @@ use concierge_core::{
     Access, AccessLevel, ApprovalMode, EmailAddress, MachineId, Name, Project, ProjectId,
     SessionId, Task, TaskId,
 };
-use concierge_event::{BlobHash, BlobRef, Event, ProjectEvent, Recorded, TaskEvent};
+use concierge_crypto::{AccountKey, blob_key};
+use concierge_event::{BlobHash, BlobRef, BlobSeal, Event, ProjectEvent, Recorded, TaskEvent};
 use concierge_server::{ByteSize, Config, Mailer, RecordingMailer, RunningServer};
 use concierge_store::Reader;
 use concierge_sync::client::{ServerAddress, SyncClient};
@@ -18,6 +19,7 @@ use concierge_sync::wire::SignInRequest;
 use tempfile::TempDir;
 use uuid::Uuid;
 
+use crate::account::AccountKeys;
 use crate::layout::Layout;
 use crate::notify::SilentNotifier;
 use crate::registry::{Registry, Shared};
@@ -76,14 +78,26 @@ impl Server {
                 code,
                 machine,
                 machine_name: name.to_owned(),
+                new_account_keys: None,
             })
             .await
             .unwrap();
+        // These Machines write on This Machine only's stream and pass the
+        // session by hand, as one Account's stream did before there were
+        // several. Every one has Ada's Account key, as her Machines do.
         ServerSession {
             client,
             token: signed_in.token,
+            account: signed_in.account.id,
+            stream: machine,
+            keys: Some(Arc::new(AccountKeys::new(ada_key()))),
         }
     }
+}
+
+/// Ada's Account key.
+fn ada_key() -> AccountKey {
+    AccountKey::from_bytes([0xAD; 32])
 }
 
 /// What a daemon has of its own for the sync of files.
@@ -150,20 +164,28 @@ impl Machine {
         fs::read_to_string(self.scratch(task).join(relative)).ok()
     }
 
-    /// Puts `text` on the server as a blob and says which blob it is.
+    /// Puts `text` on the server as a blob, encrypted as Ada's Machines
+    /// encrypt it, and says which blob it is.
     pub(super) async fn blob(&self, text: &str) -> BlobRef {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("blob");
-        fs::write(&file, text).unwrap();
         let hash = BlobHash::of(text.as_bytes());
+        let key = blob_key(&ada_key(), hash.as_bytes());
+        let sealed = key.seal(text.as_bytes()).unwrap();
+        let name = BlobHash::of(&sealed);
+        fs::write(&file, sealed).unwrap();
         self.server
             .client
-            .put_blob(&self.server.token, &hash, &file)
+            .put_blob(&self.server.token, &name, &file)
             .await
             .unwrap();
         BlobRef {
             hash,
             size: text.len() as u64,
+            seal: Some(BlobSeal {
+                name,
+                key: key.to_bytes(),
+            }),
         }
     }
 
@@ -200,7 +222,12 @@ impl Machine {
             .read(move |reader| reader.own_events_after(held, 100_000, usize::MAX))
             .await
             .unwrap();
-        self.shared.store.ingest(events).await.unwrap().recorded
+        self.shared
+            .store
+            .with(move |store| store.ingest(events))
+            .await
+            .unwrap()
+            .recorded
     }
 
     /// What `from` wrote, taken in here, and what this Machine wrote, taken

@@ -55,6 +55,7 @@ fn invited(task: TaskId, who: u128) -> Event {
         task,
         account: account(who),
         email: email(who),
+        public_key: None,
     })
 }
 
@@ -63,6 +64,7 @@ fn removed(task: TaskId, who: u128) -> Event {
         task,
         account: account(who),
         email: email(who),
+        epoch: None,
     })
 }
 

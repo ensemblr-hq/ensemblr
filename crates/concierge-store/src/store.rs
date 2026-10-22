@@ -2,25 +2,37 @@
 
 use std::path::{Path, PathBuf};
 
-use concierge_core::{MachineId, TaskId};
+use concierge_core::{AccountChoice, AccountId, MachineId, TaskId};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
 use crate::catalog::{self, CatalogEntry, CatalogKey};
 use crate::error::StoreError;
 use crate::hashes::{self, KnownHash};
+use crate::keys::{self, SealedKey};
 use crate::projection::{self, hlc, key};
 use crate::reader::Reader;
 use crate::removal;
 use crate::replication;
 use crate::schema;
 use crate::scope::Entry;
+use crate::seal;
+use crate::streams::{self, Streams};
 use concierge_event::codec::{StoredEvent, to_json};
 use concierge_event::{Clock, Event, EventId, Hlc, Recorded, Replicated, SystemClock};
 
+mod accounts;
+mod copy;
 mod ingest;
+mod left_over;
+mod moves;
+mod route;
+mod scope_removal;
+mod sealing;
 
 pub use ingest::{Ingested, SharedEvent};
+pub use left_over::TakenOver;
+pub use moves::{Moved, Thing};
 
 /// The meta keys the store itself uses.
 pub(crate) const RESERVED_META: [&str; 2] = ["machine", "projections"];
@@ -35,12 +47,13 @@ pub(crate) const RESERVED_META: [&str; 2] = ["machine", "projections"];
 pub struct Store {
     connection: Connection,
     path: PathBuf,
-    machine: MachineId,
+    /// This Machine's live streams, one per Account and one of This
+    /// Machine only, with the number each one's next event gets.
+    streams: Streams,
     clock: Box<dyn Clock + Send>,
-    /// The latest reading in the log, from any Machine.
+    /// The latest reading in the log, from any Machine. One clock serves
+    /// every stream.
     last: Hlc,
-    /// The sequence number this Machine's next event gets.
-    next_sequence: u64,
 }
 
 impl Store {
@@ -71,8 +84,8 @@ impl Store {
         let path = path.as_ref().to_owned();
         let mut connection = Connection::open(&path)?;
         schema::prepare(&mut connection)?;
+        streams::ensure_local(&connection, machine(&connection)?)?;
         projection::rebuild_if_stale(&mut connection)?;
-        let machine = machine(&connection)?;
         let last = connection
             .query_row("SELECT max(hlc) FROM events", [], |row| {
                 row.get::<_, Option<i64>>(0)
@@ -80,33 +93,36 @@ impl Store {
             .map(hlc)
             .transpose()?
             .unwrap_or(Hlc::ZERO);
-        let written: Option<i64> = connection.query_row(
-            "SELECT max(sequence) FROM events WHERE machine = ?1",
-            params![key(machine.uuid())],
-            |row| row.get(0),
-        )?;
-        let next_sequence = match written {
-            None => 1,
-            Some(sequence) => u64::try_from(sequence)
-                .ok()
-                .and_then(|sequence| sequence.checked_add(1))
-                .ok_or(StoreError::SequenceExhausted)?,
-        };
+        let streams = streams::load(&connection)?;
         Ok(Self {
             connection,
             path,
-            machine,
+            streams,
             clock: Box::new(clock),
             last,
-            next_sequence,
         })
     }
 
-    /// The Machine this database belongs to. The store makes the id up the
-    /// first time it opens a new database (ADR 0011).
+    /// The Machine id of the stream of This Machine only, which no server
+    /// ever gets (ADR 0097). Until the daemon gives the store the Account it
+    /// is signed in to ([`Store::adopt_stream`]), it is the id the store
+    /// made up the first time it opened a new database (ADR 0011).
     #[must_use]
     pub const fn machine(&self) -> MachineId {
-        self.machine
+        self.streams.local
+    }
+
+    /// This Machine's live streams, by Machine id, with where each belongs:
+    /// one per Account it is signed in to, and one of This Machine only.
+    #[must_use]
+    pub fn streams(&self) -> Vec<(MachineId, AccountChoice)> {
+        self.streams.live.clone()
+    }
+
+    /// The live stream of `account`, if this Machine has one.
+    #[must_use]
+    pub fn stream_for(&self, account: AccountChoice) -> Option<MachineId> {
+        self.streams.of(account)
     }
 
     /// Appends `event` to the log and folds it into the projections.
@@ -154,56 +170,122 @@ impl Store {
         events: impl IntoIterator<Item = Event>,
         meta: &[(&str, &str)],
     ) -> Result<Vec<Recorded>, StoreError> {
+        self.write(None, events.into_iter().collect(), meta, None)
+    }
+
+    /// Appends `event`, one of the Task's invitations or removals, with the
+    /// Task keys it carries sealed to other Accounts (ADR 0098), in one
+    /// transaction. Sealing is random, so the keys are kept beside the event
+    /// and sent from there every time it goes to the server
+    /// ([`Reader::outgoing_after`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::append`].
+    pub fn append_sealed(
+        &mut self,
+        event: Event,
+        sealed: &[SealedKey],
+    ) -> Result<Recorded, StoreError> {
+        let mut recorded = self.write(None, vec![event], &[], Some(sealed))?;
+        recorded.pop().ok_or_else(|| StoreError::Corrupt {
+            reason: "an appended event went missing".to_owned(),
+        })
+    }
+
+    /// [`Store::append_with_meta`], with `account` as where the things the
+    /// events create live (ADR 0097):
+    ///
+    /// - A new Project, an Automation outside a Project and a Skill go in
+    ///   `account`. An Automation in a Project goes where the Project is.
+    /// - A new Task stays on This Machine only until its first message, so
+    ///   switching its Account costs nothing. For a Task outside a Project,
+    ///   when `account` is an Account, the store appends an
+    ///   [`AccountPicked`](concierge_event::TaskEvent::AccountPicked) right
+    ///   after its creation, which comes back among the recorded events.
+    /// - Every other event goes where its thing lives, as with
+    ///   [`Store::append_all`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::append_with_meta`]. [`StoreError::Unwritable`] also when
+    /// this Machine has no stream of `account`, or a thing the events
+    /// create already lives in another Account.
+    pub fn append_in(
+        &mut self,
+        account: AccountChoice,
+        events: impl IntoIterator<Item = Event>,
+        meta: &[(&str, &str)],
+    ) -> Result<Vec<Recorded>, StoreError> {
+        if self.streams.of(account).is_none() {
+            return Err(route::not_signed_in(account));
+        }
+        let events = route::with_picks(account, events);
+        self.write(Some(account), events, meta, None)
+    }
+
+    /// Appends `events`, each to the stream where its thing lives, and sets
+    /// `meta`, in one transaction.
+    fn write(
+        &mut self,
+        account: Option<AccountChoice>,
+        events: Vec<Event>,
+        meta: &[(&str, &str)],
+        sealed: Option<&[SealedKey]>,
+    ) -> Result<Vec<Recorded>, StoreError> {
+        let count = events.len();
         if let Some((key, _)) = meta.iter().find(|(key, _)| RESERVED_META.contains(key)) {
             return Err(StoreError::Unwritable {
                 reason: format!("the meta key {key:?} belongs to the store"),
             });
         }
         let now = self.clock.now_millis();
-        let machine = self.machine;
+        let mut streams = self.streams.clone();
         let mut last = self.last;
-        let mut sequence = self.next_sequence;
         let mut recorded = Vec::new();
 
         let transaction = self.connection.transaction()?;
-        {
-            let mut insert = transaction.prepare_cached(
-                "INSERT INTO events (machine, sequence, hlc, task, payload)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+        for event in events {
+            let at = last.tick(now);
+            let stored = StoredEvent::from_event(&event);
+            let payload = to_json(&stored).map_err(|error| StoreError::Unwritable {
+                reason: error.to_string(),
+            })?;
+            route::settle_if_starting(&transaction, &mut streams, &stored)?;
+            let stream = route::stream(&transaction, &streams, &stored, account)?;
+            let sequence = streams.take(stream)?;
+            let number = i64::try_from(sequence).map_err(|_| StoreError::SequenceExhausted)?;
+            let task = event.task().map(TaskId::uuid);
+            let position = insert_event(
+                &transaction,
+                stream,
+                number,
+                at,
+                task.map(key),
+                &payload,
+                &seal::of(&transaction, &stored, task)?,
             )?;
-            for event in events {
-                let at = last.tick(now);
-                let stored = StoredEvent::from_event(&event);
-                let payload = to_json(&stored).map_err(|error| StoreError::Unwritable {
-                    reason: error.to_string(),
-                })?;
-                let number = i64::try_from(sequence).map_err(|_| StoreError::SequenceExhausted)?;
-                let position = insert.insert(params![
-                    key(machine.uuid()),
-                    number,
-                    at.to_packed(),
-                    event.task().map(|task| key(task.uuid())),
-                    payload,
-                ])?;
-                // A local event sorts after everything in the log, because
-                // the clock has seen all of it, so it never needs a rebuild.
-                let entry = Entry {
-                    position,
-                    at,
-                    machine: machine.uuid(),
-                    sequence: number,
-                };
-                projection::fold(&transaction, entry, &stored)?;
-                recorded.push(Recorded {
-                    id: EventId { machine, sequence },
-                    at,
-                    event,
-                });
-                last = at;
-                sequence = sequence
-                    .checked_add(1)
-                    .ok_or(StoreError::SequenceExhausted)?;
+            if let Some(sealed) = sealed.filter(|_| recorded.len() + 1 == count) {
+                keys::keep_sealed(&transaction, stream, number, sealed)?;
             }
+            // A local event sorts after everything in the log, because
+            // the clock has seen all of it, so it never needs a rebuild.
+            let entry = Entry {
+                position,
+                at,
+                machine: stream.uuid(),
+                sequence: number,
+            };
+            projection::fold(&transaction, entry, &stored)?;
+            recorded.push(Recorded {
+                id: EventId {
+                    machine: stream,
+                    sequence,
+                },
+                at,
+                event,
+            });
+            last = at;
         }
         for (key, value) in meta {
             if value.is_empty() {
@@ -218,7 +300,7 @@ impl Store {
         transaction.commit()?;
 
         self.last = last;
-        self.next_sequence = sequence;
+        self.streams = streams;
         Ok(recorded)
     }
 
@@ -307,30 +389,70 @@ impl Store {
         replication::holds(&self.connection)
     }
 
-    /// The sequence number of the last event this Machine wrote, 0 before
-    /// the first.
-    #[must_use]
-    pub const fn last_own_sequence(&self) -> u64 {
-        self.next_sequence.saturating_sub(1)
-    }
-
-    /// This Machine's own events with a sequence number above `after`, in
-    /// sequence order, for the daemon to send to the Sync server: at most
-    /// `max_events` (none for 0), and as many as fit in `max_bytes` of
-    /// payload. An event bigger than `max_bytes` is still sent when it is the
-    /// first, so a batch never stalls on one. Empty when there are none.
+    /// The highest sequence number held of each Machine whose events came
+    /// down through `account`, in Machine order: what its pull tells its
+    /// server this Machine holds (ADR 0097). This Machine's own streams and
+    /// the Machines of its other Accounts are never in it.
     ///
     /// # Errors
     ///
-    /// [`StoreError::Database`] when SQLite fails, and
-    /// [`StoreError::Corrupt`] for a row that doesn't read back.
+    /// [`StoreError::Database`] when SQLite fails.
+    pub fn holds_for(&self, account: AccountId) -> Result<Vec<(MachineId, u64)>, StoreError> {
+        replication::holds_for(&self.connection, account)
+    }
+
+    /// The sequence number of the last event of This Machine only's stream,
+    /// 0 before the first. See [`Store::last_sequence`] for another stream.
+    #[must_use]
+    pub fn last_own_sequence(&self) -> u64 {
+        self.last_sequence(self.streams.local)
+    }
+
+    /// The sequence number of the last event of the live stream `stream`,
+    /// 0 before the first or for a Machine that isn't one of this Machine's
+    /// live streams.
+    #[must_use]
+    pub fn last_sequence(&self, stream: MachineId) -> u64 {
+        self.streams
+            .next
+            .get(&stream)
+            .map_or(0, |next| next.saturating_sub(1))
+    }
+
+    /// The events of This Machine only's stream above `after`; see
+    /// [`Store::stream_events_after`]. Before [`Store::adopt_stream`] that
+    /// stream is the one a Machine signed in to one Account sends it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::stream_events_after`].
     pub fn own_events_after(
         &self,
         after: u64,
         max_events: usize,
         max_bytes: usize,
     ) -> Result<Vec<Replicated>, StoreError> {
-        replication::own_events_after(&self.connection, self.machine, after, max_events, max_bytes)
+        self.stream_events_after(self.streams.local, after, max_events, max_bytes)
+    }
+
+    /// The events of `stream` with a sequence number above `after`, in
+    /// sequence order, for the daemon to send to the stream's Sync server:
+    /// at most `max_events` (none for 0), and as many as fit in `max_bytes`
+    /// of payload. An event bigger than `max_bytes` is still sent when it is
+    /// the first, so a batch never stalls on one. Empty when there are none.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] when SQLite fails, and
+    /// [`StoreError::Corrupt`] for a row that doesn't read back.
+    pub fn stream_events_after(
+        &self,
+        stream: MachineId,
+        after: u64,
+        max_events: usize,
+        max_bytes: usize,
+    ) -> Result<Vec<Replicated>, StoreError> {
+        replication::own_events_after(&self.connection, stream, after, max_events, max_bytes)
     }
 
     /// Removes `task` for good (ADR 0079, 0095), as the Sync server did: the
@@ -391,8 +513,35 @@ impl Store {
     ///
     /// [`StoreError::Database`] when SQLite can't open the file again.
     pub fn reader(&self) -> Result<Reader, StoreError> {
-        Reader::open(&self.path, self.machine)
+        Reader::open(&self.path)
     }
+}
+
+/// Inserts one of this Machine's own event rows, with the key it is
+/// encrypted with on its way to a server ([`seal`]), and returns its
+/// position.
+pub(crate) fn insert_event(
+    transaction: &Transaction<'_>,
+    machine: MachineId,
+    sequence: i64,
+    at: Hlc,
+    task: Option<[u8; 16]>,
+    payload: &str,
+    seal: &str,
+) -> Result<i64, StoreError> {
+    Ok(transaction
+        .prepare_cached(
+            "INSERT INTO events (machine, sequence, hlc, task, payload, seal)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )?
+        .insert(params![
+            key(machine.uuid()),
+            sequence,
+            at.to_packed(),
+            task,
+            payload,
+            seal
+        ])?)
 }
 
 /// This database's Machine id, made up and saved the first time.

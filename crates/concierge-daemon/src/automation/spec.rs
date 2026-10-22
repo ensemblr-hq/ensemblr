@@ -100,7 +100,11 @@ impl Registry {
                 .iter()
                 .map(|machine| crate::sync::machine_name(&self.shared, *machine))
                 .collect(),
-            runs_here: automation.runs_on(self.shared.store.machine()),
+            runs_here: self.shared.store.runs_here(automation),
+            account: self
+                .shared
+                .store
+                .home_now(&concierge_store::Thing::Automation(automation.id())),
             enabled: automation.enabled(),
             armed: state.armed,
             problem: state.problem,

@@ -1,23 +1,32 @@
-//! Published copies of a Task (ADR 0095): building one from the Task's
-//! history and Scratch, putting it on the Sync server, and listing and
-//! removing the Account's copies.
+//! Published copies of a Task (ADR 0095, 0098): building one from the
+//! Task's history and Scratch, rendering and encrypting it, putting it on
+//! the Sync server, and listing and removing the Account's copies.
 //!
 //! - `draft` is the pure part: from the history's entries to the copy's.
-//! - [`publish`] reads the history and the Scratch files now, uploads the
-//!   files as blobs and posts the copy. Turns sent later reach no copy.
+//! - [`publish`] picks the copy's id, derives its key from the Account key,
+//!   reads the history and the Scratch files now, seals and uploads the
+//!   files, then renders the page, seals it and posts it. Turns sent later
+//!   reach no copy.
 //! - [`copies`] and [`unpublish`] ask the server, and answer with the Task's
-//!   copies, newest first, each with the address a browser opens.
+//!   copies, newest first, each with the address a browser opens: the
+//!   page's address, `#`, and the key, which the server never sees.
 
 mod draft;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use concierge_core::TaskId;
+use concierge_crypto::{AccountKey, PublishedKey, published_key};
 use concierge_protocol::{Entry, Failure, FailureKind, PublishedCopy, TaskStatus};
+use concierge_published::{CopyPage, Preview, reader_document};
+use concierge_store::Thing;
 use concierge_sync::client::{ServerAddress, SyncError};
 use concierge_sync::wire::{
-    MAX_PUBLISHED_BODY, PublishedCopy as Copy, PublishedCopyInfo, published_page_path,
+    MAX_PUBLISHED_DOCUMENT, PublishedCopy as Copy, PublishedCopyInfo, PublishedUpload,
+    PublishedUploadFile, published_page_path,
 };
 
-use crate::account::explain;
+use crate::account::{LOCKED, explain};
 use crate::registry::{Registry, internal, unknown_task};
 use crate::sync::{self, ServerSession, files};
 
@@ -28,11 +37,15 @@ const MAX_ENTRIES: usize = 100_000;
 /// How many entries of the history one page asks for.
 const PAGE: u32 = 500;
 
-/// What a Machine that isn't signed in says to publishing.
-const NOT_SIGNED_IN: &str = "Sign this Machine in to a Sync server in Settings to publish.";
+/// What publishing a Task that is on no Sync server says.
+const NOT_SIGNED_IN: &str = "Sign this Machine in to a Sync server in Settings to publish. A new \
+    Task reaches its Account's server with its first message.";
 
 /// What a history too long for a copy says.
 const TOO_LONG: &str = "This Task's history is too long to publish.";
+
+/// How many random bytes a copy's id holds (ADR 0095).
+const ID_BYTES: usize = 32;
 
 /// Publishes `task` as a new copy: its history as it stands now, and its
 /// Outputs in the Scratch. Returns the Task's copies afterwards, the new one
@@ -48,7 +61,7 @@ pub(crate) async fn publish(
     task: TaskId,
 ) -> Result<Vec<PublishedCopy>, Failure> {
     let shared = &registry.shared;
-    let server = signed_in(registry).await?;
+    let server = signed_in(registry, task)?;
     let summary = shared
         .store
         .read(move |reader| reader.task(task))
@@ -62,13 +75,27 @@ pub(crate) async fn publish(
             | TaskStatus::AwaitingAnswer
             | TaskStatus::Elsewhere { .. }
     );
+    let keys = server
+        .keys
+        .clone()
+        .ok_or_else(|| Failure::new(FailureKind::SyncServer, LOCKED))?;
+    let (id, key) = new_copy(keys.key())?;
     let history = whole_history(registry, task).await?;
     let scratch = shared.layout.scratch(task);
     let drafted = draft::draft(&history, &scratch);
     let wanted = drafted.wanted.clone();
-    let found = files::stage(shared, &server, &scratch, wanted)
+    let staged = files::stage(shared, &server, &scratch, wanted, (&id, &key))
         .await
         .map_err(|error| server_failure(&server, &error))?;
+    let previews: Vec<Preview> = staged
+        .iter()
+        .flatten()
+        .map(|staged| staged.preview.clone())
+        .collect();
+    let found = staged
+        .into_iter()
+        .map(|staged| staged.map(|staged| staged.file))
+        .collect();
     let (entries, files) = draft::finish(drafted, found);
     let copy = Copy {
         task,
@@ -77,15 +104,79 @@ pub(crate) async fn publish(
         entries,
         files,
     };
-    if too_long(&copy) {
-        return Err(Failure::new(FailureKind::InvalidRequest, TOO_LONG));
-    }
+    let upload = seal(&copy, &previews, &id, &key, now())?;
     server
         .client
-        .publish(&server.token, &copy)
+        .publish(&server.token, &upload)
         .await
         .map_err(|error| server_failure(&server, &error))?;
     list(&server, task).await
+}
+
+/// A new copy's id, 32 random bytes in URL-safe base64, and its key.
+fn new_copy(account: &AccountKey) -> Result<(String, PublishedKey), Failure> {
+    let mut bytes = [0_u8; ID_BYTES];
+    getrandom::fill(&mut bytes).map_err(|error| {
+        Failure::new(
+            FailureKind::Internal,
+            format!("Couldn't make the copy's id: {error}."),
+        )
+    })?;
+    Ok((
+        URL_SAFE_NO_PAD.encode(bytes),
+        published_key(account, &bytes),
+    ))
+}
+
+/// The key of the copy `id`, as every Machine of the Account derives it.
+/// `None` for an id that isn't one this Machine could have made.
+fn key_of(account: &AccountKey, id: &str) -> Option<PublishedKey> {
+    let bytes = URL_SAFE_NO_PAD.decode(id).ok()?;
+    (bytes.len() == ID_BYTES).then(|| published_key(account, &bytes))
+}
+
+/// The page of `copy` rendered and sealed under `key`, with the blobs of its
+/// files, as the server takes it.
+fn seal(
+    copy: &Copy,
+    previews: &[Preview],
+    id: &str,
+    key: &PublishedKey,
+    published: i64,
+) -> Result<PublishedUpload, Failure> {
+    let document = reader_document(&CopyPage {
+        published,
+        copy,
+        previews,
+    });
+    let sealed = key
+        .seal_document(id, document.as_bytes())
+        .map_err(|error| {
+            Failure::new(
+                FailureKind::Internal,
+                format!("Couldn't encrypt the copy: {error}."),
+            )
+        })?;
+    if sealed.len() > MAX_PUBLISHED_DOCUMENT {
+        return Err(Failure::new(FailureKind::InvalidRequest, TOO_LONG));
+    }
+    let files = copy
+        .files
+        .iter()
+        .zip(0_u32..)
+        .filter_map(|(file, number)| file.blob.map(|blob| PublishedUploadFile { number, blob }))
+        .collect();
+    Ok(PublishedUpload {
+        id: id.to_owned(),
+        task: copy.task,
+        document: STANDARD.encode(sealed),
+        files,
+    })
+}
+
+/// Now, in milliseconds since the Unix epoch, for the page's date.
+fn now() -> i64 {
+    chrono::Utc::now().timestamp_millis()
 }
 
 /// The Task's copies on the Sync server, newest first. None when this
@@ -98,7 +189,7 @@ pub(crate) async fn copies(
     registry: &Registry,
     task: TaskId,
 ) -> Result<Vec<PublishedCopy>, Failure> {
-    match sync::session(&registry.shared).await {
+    match sync::session_for(&registry.shared, &Thing::Task(task)) {
         Some(server) => list(&server, task).await,
         None => Ok(Vec::new()),
     }
@@ -116,7 +207,7 @@ pub(crate) async fn unpublish(
     task: TaskId,
     id: &str,
 ) -> Result<Vec<PublishedCopy>, Failure> {
-    let server = signed_in(registry).await?;
+    let server = signed_in(registry, task)?;
     server
         .client
         .unpublish(&server.token, id)
@@ -125,9 +216,10 @@ pub(crate) async fn unpublish(
     list(&server, task).await
 }
 
-async fn signed_in(registry: &Registry) -> Result<ServerSession, Failure> {
-    sync::session(&registry.shared)
-        .await
+/// The session of the Account `task` lives in, or what a Task on This
+/// Machine only, or in an Account this Machine left, fails with.
+fn signed_in(registry: &Registry, task: TaskId) -> Result<ServerSession, Failure> {
+    sync::session_for(&registry.shared, &Thing::Task(task))
         .ok_or_else(|| Failure::new(FailureKind::SyncServer, NOT_SIGNED_IN))
 }
 
@@ -151,11 +243,6 @@ async fn whole_history(registry: &Registry, task: TaskId) -> Result<Vec<Entry>, 
     Ok(entries)
 }
 
-/// Whether `copy` is more than the server reads of one.
-fn too_long(copy: &Copy) -> bool {
-    serde_json::to_vec(copy).map_or(true, |json| json.len() > MAX_PUBLISHED_BODY)
-}
-
 /// The Task's copies as the server lists them, newest first.
 async fn list(server: &ServerSession, task: TaskId) -> Result<Vec<PublishedCopy>, Failure> {
     let listed = server
@@ -163,26 +250,39 @@ async fn list(server: &ServerSession, task: TaskId) -> Result<Vec<PublishedCopy>
         .published_copies(&server.token, task)
         .await
         .map_err(|error| server_failure(server, &error))?;
+    let Some(keys) = server.keys.clone() else {
+        return Err(Failure::new(FailureKind::SyncServer, LOCKED));
+    };
     let mut copies: Vec<PublishedCopy> = listed
         .copies
         .into_iter()
-        .map(|info| copy_of(server.client.address(), info))
+        .filter_map(|info| copy_of(server.client.address(), keys.key(), info))
         .collect();
     copies.sort_by_key(|copy| std::cmp::Reverse(copy.published));
     Ok(copies)
 }
 
 /// `info` as the clients see it, with the address a browser opens: the one
-/// the server names, or its own address with the copy's page after it.
-fn copy_of(server: &ServerAddress, info: PublishedCopyInfo) -> PublishedCopy {
-    let url = info
+/// the server names, or its own address with the copy's page after it, then
+/// `#` and the copy's key. `None` for a copy whose id isn't one this
+/// Account could have made, which no address opens.
+fn copy_of(
+    server: &ServerAddress,
+    account: &AccountKey,
+    info: PublishedCopyInfo,
+) -> Option<PublishedCopy> {
+    let Some(key) = key_of(account, &info.id) else {
+        tracing::warn!(id = %info.id, "the Sync server lists a Published copy whose id this Machine can't make a key for");
+        return None;
+    };
+    let page = info
         .url
         .unwrap_or_else(|| format!("{server}{}", published_page_path(&info.id)));
-    PublishedCopy {
-        url,
+    Some(PublishedCopy {
+        url: format!("{page}#{}", key.to_base64url()),
         published: u64::try_from(info.published).unwrap_or(0),
         id: info.id,
-    }
+    })
 }
 
 fn server_failure(server: &ServerSession, error: &SyncError) -> Failure {
@@ -194,40 +294,76 @@ fn server_failure(server: &ServerSession, error: &SyncError) -> Failure {
 
 #[cfg(test)]
 mod tests {
+    use concierge_crypto::{AccountKey, PublishedKey};
     use concierge_sync::client::ServerAddress;
     use concierge_sync::wire::PublishedCopyInfo;
 
-    use super::copy_of;
+    use super::{copy_of, key_of, new_copy};
 
     fn server() -> ServerAddress {
         ServerAddress::parse("https://sync.example.com/").unwrap()
     }
 
+    fn account() -> AccountKey {
+        AccountKey::from_bytes([5; 32])
+    }
+
+    fn info(id: &str, url: Option<&str>) -> PublishedCopyInfo {
+        PublishedCopyInfo {
+            id: id.to_owned(),
+            url: url.map(str::to_owned),
+            published: 7,
+        }
+    }
+
     #[test]
     fn a_server_that_names_no_address_gets_the_one_this_machine_signed_in_at() {
-        let info = PublishedCopyInfo {
-            id: "abc".to_owned(),
-            url: None,
-            published: 7,
-        };
+        let (id, key) = new_copy(&account()).unwrap();
 
-        let copy = copy_of(&server(), info);
+        let copy = copy_of(&server(), &account(), info(&id, None)).unwrap();
 
-        assert_eq!(copy.url, "https://sync.example.com/p/abc");
+        assert_eq!(
+            copy.url,
+            format!("https://sync.example.com/p/{id}#{}", key.to_base64url())
+        );
         assert_eq!(copy.published, 7);
     }
 
     #[test]
-    fn the_address_the_server_names_wins() {
-        let info = PublishedCopyInfo {
-            id: "abc".to_owned(),
-            url: Some("https://public.example.org/p/abc".to_owned()),
-            published: 7,
-        };
+    fn the_address_the_server_names_wins_and_gets_the_key() {
+        let (id, key) = new_copy(&account()).unwrap();
+        let named = format!("https://public.example.org/p/{id}");
 
-        assert_eq!(
-            copy_of(&server(), info).url,
-            "https://public.example.org/p/abc"
-        );
+        let copy = copy_of(&server(), &account(), info(&id, Some(&named))).unwrap();
+
+        assert_eq!(copy.url, format!("{named}#{}", key.to_base64url()));
+    }
+
+    #[test]
+    fn the_same_address_comes_again_from_the_id_and_only_from_the_same_account() {
+        let (id, key) = new_copy(&account()).unwrap();
+
+        assert_eq!(id.len(), 43);
+        assert_eq!(key_of(&account(), &id).unwrap(), key);
+        assert_ne!(key_of(&AccountKey::from_bytes([6; 32]), &id).unwrap(), key);
+        let first = copy_of(&server(), &account(), info(&id, None)).unwrap();
+        let again = copy_of(&server(), &account(), info(&id, None)).unwrap();
+        assert_eq!(first, again);
+        let fragment = first.url.split_once('#').unwrap().1;
+        assert_eq!(PublishedKey::from_base64url(fragment).unwrap(), key);
+    }
+
+    #[test]
+    fn two_copies_get_different_ids_and_keys() {
+        let (first, first_key) = new_copy(&account()).unwrap();
+        let (second, second_key) = new_copy(&account()).unwrap();
+
+        assert_ne!(first, second);
+        assert_ne!(first_key, second_key);
+    }
+
+    #[test]
+    fn an_id_this_account_could_not_have_made_gets_no_address() {
+        assert!(copy_of(&server(), &account(), info("abc", None)).is_none());
     }
 }

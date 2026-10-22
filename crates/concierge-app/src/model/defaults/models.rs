@@ -256,6 +256,7 @@ mod tests {
             model: model.map(str::to_owned),
             thinking_level: None,
             harness: None,
+            account: None,
         }
     }
 

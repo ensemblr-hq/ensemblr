@@ -8,7 +8,9 @@ use super::{
     to_harness, to_mapped_path, to_model, to_name, to_thinking_level,
 };
 use crate::event::{Author, TaskActivity, TaskEvent};
-use concierge_core::{AccountId, EmailAddress, Output, ProjectId, SessionId, TaskId};
+use concierge_core::{
+    AccountChoice, AccountId, EmailAddress, Output, ProjectId, SessionId, TaskId,
+};
 use uuid::Uuid;
 
 impl StoredTaskEvent {
@@ -65,6 +67,10 @@ impl StoredTaskEvent {
                 harness: harness.word().to_owned(),
                 model: model.as_ref().map(|model| model.as_str().to_owned()),
                 level: level.map(|level| level.word().to_owned()),
+            },
+            TaskEvent::AccountPicked { account, .. } => Self::AccountPicked {
+                task: id,
+                account: account.account().map(AccountId::uuid),
             },
             TaskEvent::SessionStarted { session, .. } => Self::SessionStarted {
                 task: id,
@@ -129,18 +135,21 @@ impl StoredTaskEvent {
         email: &EmailAddress,
     ) -> Self {
         let (account, email) = (account.uuid(), email.as_str().to_owned());
-        if matches!(event, TaskEvent::CollaboratorRemoved { .. }) {
-            Self::CollaboratorRemoved {
+        match event {
+            TaskEvent::CollaboratorInvited { public_key, .. } => Self::CollaboratorInvited {
                 task,
                 account,
                 email,
-            }
-        } else {
-            Self::CollaboratorInvited {
+                public_key: public_key.clone(),
+            },
+            TaskEvent::CollaboratorRemoved { epoch, .. } => Self::CollaboratorRemoved {
                 task,
                 account,
                 email,
-            }
+                epoch: *epoch,
+            },
+            // Only the two events above come here.
+            _ => Self::Unknown,
         }
     }
 
@@ -184,19 +193,23 @@ impl StoredTaskEvent {
                 task: id,
                 account,
                 email: address,
+                public_key,
             } => email(address).map(|email| TaskEvent::CollaboratorInvited {
                 task: task(id),
                 account: AccountId::from_uuid(*account),
                 email,
+                public_key: public_key.clone(),
             }),
             Self::CollaboratorRemoved {
                 task: id,
                 account,
                 email: address,
+                epoch,
             } => email(address).map(|email| TaskEvent::CollaboratorRemoved {
                 task: task(id),
                 account: AccountId::from_uuid(*account),
                 email,
+                epoch: *epoch,
             }),
             _ => return None,
         })
@@ -223,6 +236,10 @@ impl StoredTaskEvent {
             Self::Moved { task: id, project } => Ok(TaskEvent::Moved {
                 task: task(id),
                 project: project.map(ProjectId::from_uuid),
+            }),
+            Self::AccountPicked { task: id, account } => Ok(TaskEvent::AccountPicked {
+                task: task(id),
+                account: AccountChoice::from(account.map(AccountId::from_uuid)),
             }),
             Self::Archived { task: id } => Ok(TaskEvent::Archived { task: task(id) }),
             Self::Unarchived { task: id } => Ok(TaskEvent::Unarchived { task: task(id) }),
@@ -308,6 +325,7 @@ impl StoredTaskEvent {
             | Self::Unpinned { .. }
             | Self::Placed { .. }
             | Self::Moved { .. }
+            | Self::AccountPicked { .. }
             | Self::HarnessChanged { .. }
             | Self::Archived { .. }
             | Self::Unarchived { .. }

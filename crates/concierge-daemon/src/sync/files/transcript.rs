@@ -29,7 +29,7 @@ use concierge_event::{BlobHash, BlobHasher, BlobRef, Event, FilesEvent};
 use concierge_store::SessionParts;
 use serde::{Deserialize, Serialize};
 
-use super::blobs::{self, Outgoing, Sent};
+use super::blobs::{self, Outgoing, Sealed};
 use super::disk;
 use super::error::FilesError;
 use crate::layout::Layout;
@@ -572,7 +572,9 @@ async fn send_parts(
 ) -> Result<Parts, FilesError> {
     let ranges = {
         let target = path.to_owned();
-        disk::blocking(move || pieces(&target, range.0, range.1, limit))
+        // Each piece is cut to fit once encrypted.
+        let plain = blobs::plain_limit(limit);
+        disk::blocking(move || pieces(&target, range.0, range.1, plain))
             .await?
             .map_err(|error| FilesError::disk("read", path, error))?
     };
@@ -598,10 +600,14 @@ async fn send_parts(
             size,
             path: copy,
         };
-        match blobs::send_one(server, limit, outgoing).await? {
-            Sent::Stored => sent.push(BlobRef { hash, size }),
-            Sent::TooLarge => return Ok(Parts::TooLarge),
-            Sent::Left => return Ok(Parts::Left),
+        match blobs::send_sealed_one(server, limit, shared.layout.data(), outgoing).await? {
+            Sealed::Stored(seal) => sent.push(BlobRef {
+                hash,
+                size,
+                seal: Some(seal),
+            }),
+            Sealed::TooLarge => return Ok(Parts::TooLarge),
+            Sealed::Left => return Ok(Parts::Left),
         }
     }
     Ok(Parts::Done(sent))
@@ -710,7 +716,7 @@ pub(super) async fn prepare(
     let mut downloads = Vec::new();
     for part in log.parts.iter().skip(first) {
         let destination = staged.add(disk::temporary_in(&directory));
-        blobs::fetch_for_task(server, &part.hash, id, &destination).await?;
+        blobs::fetch_sealed(server, part, Some(id), &destination).await?;
         downloads.push(destination);
     }
     let entry = path

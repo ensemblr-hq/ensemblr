@@ -277,14 +277,26 @@ impl Registry {
         let shared = &self.shared;
         match shared
             .store
-            .read(move |reader: &Reader| reader.task(task))
+            .read(move |reader: &Reader| {
+                let Some(summary) = reader.task(task)? else {
+                    return Ok(None);
+                };
+                let account = record::account::task_account(
+                    reader,
+                    task,
+                    summary.task.project(),
+                    summary.conversation_started,
+                )?;
+                Ok(Some((summary, account)))
+            })
             .await
         {
-            Ok(Some(summary)) => {
+            Ok(Some((summary, account))) => {
                 shared.publish(&record::task_info(
                     &summary,
                     shared.status(task),
                     shared.lacks_harness(summary.task.harness()),
+                    account,
                 ));
             }
             Ok(None) => shared.publish_deleted(task),

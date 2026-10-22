@@ -3,8 +3,8 @@
 //! and dragging a Project to order them or folding one away. Clicking a
 //! Project opens its screen (`ui::project_view`).
 
-use concierge_client::ProjectInfo;
-use concierge_core::{FolderMode, Name, ProjectId, TaskId};
+use concierge_client::{AccountThing, ProjectInfo};
+use concierge_core::{AccountChoice, FolderMode, Name, ProjectId, TaskId};
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -22,13 +22,16 @@ use super::confirm::confirm_delete;
 use super::task_rows::{DraggedTask, MenuProjects, RowPlace, drag_preview};
 use super::{MainWindow, ROW_HEIGHT, placeholder, section};
 use crate::model::grants::HELD_BACK;
+use crate::model::placement::{MovedKind, next_account};
 use crate::model::projects::{DELETION_NOTE, ProjectGroup, deletion_question};
 use crate::model::selection::Selection;
 use crate::state::app::AppState;
+use crate::ui::composer::account_menu::account_icon;
 use crate::ui::conflicts::conflict_badge;
 use crate::ui::connectors::{CONNECTORS_GLYPH, open_project_connectors};
 use crate::ui::folder_mode::READ_ONLY_GLYPH;
 use crate::ui::parts::brand;
+use crate::ui::placement::open_move;
 
 /// What the hover group of a Project row is called, so its actions show
 /// while the pointer is over it.
@@ -47,9 +50,10 @@ impl Render for DraggedProject {
     }
 }
 
-/// The box a new Project is being named in.
+/// The box a new Project is being named in, and the Account it goes in.
 pub(super) struct Naming {
     input: Entity<InputState>,
+    account: AccountChoice,
     _events: Subscription,
 }
 
@@ -67,6 +71,7 @@ pub(super) struct ProjectRenaming {
 struct ProjectTarget {
     project: ProjectId,
     name: SharedString,
+    account: AccountChoice,
     app: Entity<AppState>,
     view: WeakEntity<MainWindow>,
 }
@@ -90,8 +95,28 @@ impl MainWindow {
         self.start_naming(window, cx);
     }
 
-    /// Shows the box to name a new Project, with the cursor in it.
+    /// Shows the box to name a new Project, as the sidebar's "+" does, for
+    /// the snapshots.
+    #[cfg(test)]
+    pub(crate) fn start_naming_project(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.start_naming(window, cx);
+    }
+
+    /// Shows the box to name a new Project in the Default Account, with the
+    /// cursor in it.
     pub(super) fn start_naming(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.start_naming_in(None, window, cx);
+    }
+
+    /// Shows the box to name a new Project in `account`, or in the Default
+    /// Account.
+    pub(super) fn start_naming_in(
+        &mut self,
+        account: Option<AccountChoice>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let account = account.unwrap_or_else(|| self.app.read(cx).accounts().default_choice());
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Name the Project"));
         let events =
             cx.subscribe_in(
@@ -106,6 +131,7 @@ impl MainWindow {
         input.update(cx, |input, cx| input.focus(window, cx));
         self.naming = Some(Naming {
             input,
+            account,
             _events: events,
         });
         cx.notify();
@@ -120,13 +146,36 @@ impl MainWindow {
         let Ok(name) = Name::new(naming.input.read(cx).value().to_string()) else {
             return;
         };
+        let account = naming.account;
         self.naming = None;
-        self.app.update(cx, |app, cx| app.create_project(name, cx));
+        self.app
+            .update(cx, |app, cx| app.create_project(name, Some(account), cx));
         cx.notify();
     }
 
     fn cancel_naming(&mut self, cx: &mut Context<'_, Self>) {
         if self.naming.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The Account a new Project is being named for, while the box is open.
+    pub(super) fn naming_account(&self) -> Option<AccountChoice> {
+        self.naming.as_ref().map(|naming| naming.account)
+    }
+
+    /// Whether the box for a new Project is open for `account`.
+    pub(super) fn naming_in(&self, account: AccountChoice) -> bool {
+        self.naming
+            .as_ref()
+            .is_some_and(|naming| naming.account == account)
+    }
+
+    /// Moves the new Project to the next place the Machine offers.
+    fn next_naming_account(&mut self, cx: &mut Context<'_, Self>) {
+        let choices = self.app.read(cx).accounts().choices();
+        if let Some(naming) = &mut self.naming {
+            naming.account = next_account(naming.account, &choices);
             cx.notify();
         }
     }
@@ -203,17 +252,23 @@ impl MainWindow {
     /// the user collapsed it: then only the open Task shows under it, if
     /// it's there. A Task dropped on a Project, or on one of its Tasks,
     /// moves into it; a Project dropped on another takes its place.
+    ///
+    /// Grouped by Account, `account` names the group: its "+" makes the
+    /// Project there, and the box for a new Project shows in the group it
+    /// goes in.
     pub(super) fn projects_section(
         &self,
-        groups: &[ProjectGroup<'_>],
+        groups: &[&ProjectGroup<'_>],
         selected: Option<TaskId>,
         projects: &MenuProjects,
+        account: Option<AccountChoice>,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let mut rows: Vec<AnyElement> = self
             .naming
             .as_ref()
-            .map(|naming| Self::naming_row(naming, cx))
+            .filter(|naming| account.is_none_or(|account| account == naming.account))
+            .map(|naming| self.naming_row(naming, cx))
             .into_iter()
             .collect();
         let layout = self.app.read(cx).layout();
@@ -225,7 +280,7 @@ impl MainWindow {
                 self.task_row(task, selected, RowPlace::InProject, projects, cx)
             }));
         }
-        if rows.is_empty() {
+        if rows.is_empty() && account.is_none() {
             rows.push(placeholder(IconName::Folder, "No Projects yet", cx));
         }
         let connected = self.app.read(cx).client().is_some();
@@ -238,7 +293,9 @@ impl MainWindow {
                     .icon(IconName::Plus)
                     .tooltip("New Project")
                     .when(!connected, Styled::invisible)
-                    .on_click(cx.listener(|this, _, window, cx| this.start_naming(window, cx)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.start_naming_in(account, window, cx);
+                    }))
                     .into_any_element(),
             ),
             rows,
@@ -247,9 +304,43 @@ impl MainWindow {
         .into_any_element()
     }
 
-    fn naming_row(naming: &Naming, cx: &Context<'_, Self>) -> AnyElement {
-        name_box(&naming.input)
-            .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_naming(cx)))
+    /// The box a new Project is named in and, once the Machine has an
+    /// Account, the place it goes in under it: a click moves it to the next
+    /// place. The line takes no focus, so the box stays open.
+    fn naming_row(&self, naming: &Naming, cx: &Context<'_, Self>) -> AnyElement {
+        let accounts = self.app.read(cx).accounts().clone();
+        let place = accounts.offers_choice().then(|| {
+            let next = next_account(naming.account, &accounts.choices());
+            let tooltip: SharedString = format!("Click for {}", accounts.name(next)).into();
+            h_flex()
+                .id("new-project-account")
+                .gap_1p5()
+                .px_2()
+                .pb_1()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .cursor_pointer()
+                .hover(|style| style.text_color(cx.theme().sidebar_foreground))
+                .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                })
+                .on_click(cx.listener(|this, _, _, cx| this.next_naming_account(cx)))
+                .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+                .child(account_icon(naming.account).xsmall())
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .child(format!("In {}", accounts.name(naming.account))),
+                )
+        });
+        gpui_component::v_flex()
+            .child(
+                name_box(&naming.input)
+                    .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_naming(cx))),
+            )
+            .children(place)
             .into_any_element()
     }
 
@@ -288,6 +379,7 @@ impl MainWindow {
         let target = ProjectTarget {
             project: id,
             name: name.clone(),
+            account: project.account,
             app: self.app.clone(),
             view: cx.entity().downgrade(),
         };
@@ -297,9 +389,13 @@ impl MainWindow {
             name: name.clone(),
         };
         let (tasks_app, projects_app) = (self.app.clone(), self.app.clone());
+        let account = project.account;
         h_flex()
             .id(row_id.clone())
             .group(ROW_GROUP)
+            // A Task of another Account can't move in: it moves to this
+            // Project's Account first (ADR 0097).
+            .can_drop(move |dragged, _, _| same_account(dragged, account))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.app.update(cx, |app, cx| app.select_project(id, cx));
             }))
@@ -528,6 +624,7 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, cx: &App) -> PopupMenu 
                     );
                 });
             });
+    let move_to = move_item(target, cx);
     menu.item(open)
         .separator()
         .item(rename)
@@ -562,8 +659,47 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, cx: &App) -> PopupMenu 
         .when(held_back, |menu| {
             menu.separator().item(PopupMenuItem::label(HELD_BACK))
         })
+        .when_some(move_to, |menu, move_to| menu.separator().item(move_to))
         .separator()
         .item(delete)
+}
+
+/// "Move to…", which asks where the Project goes with everything in it,
+/// once the Machine has an Account to choose (ADR 0097).
+fn move_item(target: &ProjectTarget, cx: &App) -> Option<PopupMenuItem> {
+    if !target.app.read(cx).accounts().offers_choice() {
+        return None;
+    }
+    let (project, from) = (target.project, target.account);
+    let (app, name) = (target.app.clone(), target.name.clone());
+    Some(
+        PopupMenuItem::new("Move to…")
+            .icon(IconName::Globe)
+            .on_click(move |_, window, cx| {
+                let (app, name) = (app.clone(), name.clone());
+                // After the menu has closed, so the dialog takes the focus.
+                window.defer(cx, move |window, cx| {
+                    open_move(
+                        app,
+                        AccountThing::Project { id: project },
+                        MovedKind::Project,
+                        &name,
+                        from,
+                        window,
+                        cx,
+                    );
+                });
+            }),
+    )
+}
+
+/// Whether `dragged`, when it is a Task, lives in `account`: only then can
+/// it drop on a Project or a Task of that Account. Anything else drops as
+/// before.
+pub(super) fn same_account(dragged: &dyn std::any::Any, account: AccountChoice) -> bool {
+    dragged
+        .downcast_ref::<DraggedTask>()
+        .is_none_or(|task| task.account() == account)
 }
 
 /// The Project's name, then the Folders every Task in it gets, each
@@ -615,6 +751,8 @@ fn start_menu(
     };
     let cowork = app.clone();
     let naming = view.clone();
+    let grouped = app.read(cx).accounts().groups_sidebar();
+    let automation = app.clone();
     menu.item(
         PopupMenuItem::new("New Cowork task")
             .icon(IconName::FolderOpen)
@@ -629,6 +767,17 @@ fn start_menu(
                 let _gone = naming.update(cx, |this, cx| this.start_naming(window, cx));
             }),
     )
+    // Grouped by Account, the sidebar has no Automations section of its
+    // own to start one from.
+    .when(grouped, |menu| {
+        menu.item(
+            PopupMenuItem::new("New Automation")
+                .icon(IconName::Calendar)
+                .on_click(move |_, _, cx| {
+                    automation.update(cx, AppState::start_new_automation);
+                }),
+        )
+    })
     .when(held_back, |menu| {
         menu.separator().item(PopupMenuItem::label(HELD_BACK))
     })

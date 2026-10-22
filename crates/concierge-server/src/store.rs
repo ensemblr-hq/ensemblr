@@ -6,6 +6,7 @@
 //! busy timeout let the CLI change it while the server runs.
 
 mod blobs;
+mod deletion;
 mod events;
 mod published;
 mod removal;
@@ -15,9 +16,11 @@ mod sharing;
 mod turns;
 
 pub(crate) use blobs::Recorded;
-pub(crate) use events::Stored;
-pub(crate) use published::{NewCopy, Publishing, StoredCopy, WebSignIn};
-pub(crate) use removal::Removal;
+pub(crate) use deletion::SignedOut;
+pub(crate) use events::{Stored, is_payload};
+pub use published::CopySummary;
+pub(crate) use published::{NewCopy, Publishing, WebSignIn};
+pub(crate) use removal::{Removal, ScopesRemoval};
 pub(crate) use turns::{Claimed, Ended, Lease, Renewed};
 
 use std::fs;
@@ -26,7 +29,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use concierge_core::{AccountId, EmailAddress, MachineId};
-use concierge_sync::wire::{AccountInfo, MachineInfo};
+use concierge_sync::wire::{AccountInfo, MachineInfo, NewAccountKeys};
 use rusqlite::{
     Connection, OpenFlags, OptionalExtension as _, Transaction, TransactionBehavior, params,
 };
@@ -118,6 +121,10 @@ pub(crate) enum SignInOutcome {
         account: AccountInfo,
         /// Whether it was made by this sign-in.
         new: bool,
+        /// The Account's wrapped key, if it has one.
+        wrapped_key: Option<String>,
+        /// The Account's public key, if it has one.
+        public_key: Option<String>,
     },
 }
 
@@ -132,6 +139,8 @@ pub(crate) struct SignIn<'a> {
     pub(crate) sign_ups: bool,
     /// The id the Account gets if this sign-in makes it.
     pub(crate) new_account: AccountId,
+    /// The keys the Account keeps if this sign-in makes it.
+    pub(crate) new_keys: Option<&'a NewAccountKeys>,
     pub(crate) now: i64,
 }
 
@@ -309,8 +318,25 @@ impl Store {
             account: AccountInfo {
                 id: parse_id(&account)?,
                 email: parse_email(&email)?,
+                public_key: None,
             },
         }))
+    }
+
+    /// Replaces the Account's wrapped key, and sets its public key to
+    /// `public_key` if it has none (ADR 0098).
+    pub(crate) fn replace_wrapped_key(
+        &self,
+        account: AccountId,
+        wrapped_key: &str,
+        public_key: Option<&str>,
+    ) -> Result<(), StoreError> {
+        self.lock().execute(
+            "UPDATE accounts SET wrapped_key = ?2, public_key = coalesce(public_key, ?3)
+             WHERE id = ?1",
+            params![account.to_string(), wrapped_key, public_key],
+        )?;
+        Ok(())
     }
 
     /// Whether a Machine still holds `token_hash`.
@@ -355,19 +381,6 @@ impl Store {
             .collect()
     }
 
-    /// Signs `machine` out if it is signed in to `account`. Says whether it
-    /// was.
-    pub(crate) fn remove_machine_of(
-        &self,
-        account: AccountId,
-        machine: MachineId,
-    ) -> Result<bool, StoreError> {
-        Ok(self.lock().execute(
-            "DELETE FROM machines WHERE id = ?1 AND account = ?2",
-            [machine.to_string(), account.to_string()],
-        )? > 0)
-    }
-
     /// Every Account, in the order of their addresses.
     pub(crate) fn accounts(&self) -> Result<Vec<AccountSummary>, StoreError> {
         let connection = self.lock();
@@ -392,42 +405,13 @@ impl Store {
                     account: AccountInfo {
                         id: parse_id(&id)?,
                         email: parse_email(&email)?,
+                        public_key: None,
                     },
                     created,
                     machines: u64::try_from(machines).unwrap_or(0),
                 })
             })
             .collect()
-    }
-
-    /// Removes the Account at `email`, its Machines and its Published
-    /// copies, or says there is none.
-    pub(crate) fn remove_account(
-        &self,
-        email: &EmailAddress,
-    ) -> Result<Option<RemovedAccount>, StoreError> {
-        let mut connection = self.lock();
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let id: Option<String> = transaction
-            .query_row(
-                "SELECT id FROM accounts WHERE email = ?1",
-                [email.as_str()],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let Some(id) = id else {
-            return Ok(None);
-        };
-        let machines = transaction.execute("DELETE FROM machines WHERE account = ?1", [&id])?;
-        let published_copies =
-            transaction.execute("DELETE FROM published_copies WHERE account = ?1", [&id])?;
-        transaction.execute("DELETE FROM accounts WHERE id = ?1", [&id])?;
-        transaction.execute("DELETE FROM codes WHERE email = ?1", [email.as_str()])?;
-        transaction.commit()?;
-        Ok(Some(RemovedAccount {
-            machines: u64::try_from(machines).unwrap_or(u64::MAX),
-            published_copies: u64::try_from(published_copies).unwrap_or(u64::MAX),
-        }))
     }
 
     /// Every signed-in Machine, or those of the Account at `email`, by
@@ -467,15 +451,6 @@ impl Store {
                 })
             })
             .collect()
-    }
-
-    /// Signs `machine` out of whichever Account it is in. Says whether it
-    /// was signed in.
-    pub(crate) fn remove_machine(&self, machine: MachineId) -> Result<bool, StoreError> {
-        Ok(self
-            .lock()
-            .execute("DELETE FROM machines WHERE id = ?1", [machine.to_string()])?
-            > 0)
     }
 }
 
@@ -548,8 +523,15 @@ fn sign_machine_in(
         parse_id(&id)?
     } else {
         transaction.execute(
-            "INSERT INTO accounts (id, email, created) VALUES (?1, ?2, ?3)",
-            params![attempt.new_account.to_string(), email, attempt.now],
+            "INSERT INTO accounts (id, email, created, wrapped_key, public_key)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                attempt.new_account.to_string(),
+                email,
+                attempt.now,
+                attempt.new_keys.map(|keys| keys.wrapped_key.as_str()),
+                attempt.new_keys.map(|keys| keys.public_key.as_str()),
+            ],
         )?;
         attempt.new_account
     };
@@ -565,12 +547,20 @@ fn sign_machine_in(
         ],
     )?;
     transaction.execute("DELETE FROM codes WHERE email = ?1", [email])?;
+    let (wrapped_key, public_key) = transaction.query_row(
+        "SELECT wrapped_key, public_key FROM accounts WHERE id = ?1",
+        [account.to_string()],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
     Ok(SignInOutcome::SignedIn {
         account: AccountInfo {
             id: account,
             email: attempt.email.clone(),
+            public_key: None,
         },
         new,
+        wrapped_key,
+        public_key,
     })
 }
 

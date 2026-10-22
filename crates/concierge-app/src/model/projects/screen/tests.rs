@@ -43,6 +43,8 @@ fn task(n: u8, project: Option<u8>, last_activity: u64) -> TaskInfo {
         last_activity,
         place: i64::try_from(last_activity).unwrap_or(i64::MAX),
         places: Vec::new(),
+        account: concierge_core::AccountChoice::ThisMachineOnly,
+        can_change_account: false,
     }
 }
 
@@ -98,6 +100,7 @@ fn automation(n: u8, project: Option<u8>) -> AutomationInfo {
         next_run: None,
         last_run: None,
         webhook: None,
+        account: concierge_core::AccountChoice::ThisMachineOnly,
     }
 }
 

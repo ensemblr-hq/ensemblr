@@ -11,7 +11,7 @@ use concierge_core::{
 };
 use concierge_event::AutomationEvent;
 use concierge_protocol::{Failure, FailureKind, RunInfo};
-use concierge_store::RunSummary;
+use concierge_store::{RunSummary, Thing};
 use uuid::Uuid;
 
 use super::engine::is_newer_checkpoint;
@@ -189,7 +189,7 @@ impl Registry {
     /// started, if it is still at work. Another Run machine's Runs don't
     /// hold this one's Trigger: each fires on its own (ADR 0092).
     async fn running_task(&self, automation: AutomationId) -> Result<Option<TaskId>, Failure> {
-        let machine = self.shared.store.machine();
+        let machine = self.shared.store.stream_of(&Thing::Automation(automation));
         let newest = self
             .shared
             .store
@@ -214,7 +214,10 @@ impl Registry {
             task: TaskId::from_uuid(Uuid::now_v7()),
             session: SessionId::from_uuid(Uuid::new_v4()),
         };
-        let machine = self.shared.store.machine();
+        // The Automation's Run machines name the stream of its Account
+        // (ADR 0092, 0097).
+        let thing = Thing::Automation(automation.id());
+        let machine = self.shared.store.stream_of(&thing);
         let started = match cause {
             RunCause::RunNow => automation.run_now(machine, ids),
             RunCause::Trigger(_) => automation.fire(machine, ids),
@@ -229,6 +232,7 @@ impl Registry {
             events: vec![AutomationEvent::RunStarted(run).into()],
             meta,
             run: Some(run.id()),
+            account: Some(self.shared.store.home_now(&thing)),
         };
         let (_info, handle, recorded) = self.start_task(task, beginning).await?;
         self.shared
@@ -356,7 +360,11 @@ mod tests {
             trigger,
             machines: None,
         };
-        registry.create_automation(spec, None).await.unwrap().id
+        registry
+            .create_automation(spec, None, None)
+            .await
+            .unwrap()
+            .id
     }
 
     fn started(start: RunStart) -> RunInfo {
@@ -389,6 +397,8 @@ mod tests {
             status,
             created: 0,
             last_activity: 0,
+            account: concierge_core::AccountChoice::ThisMachineOnly,
+            can_change_account: false,
         });
     }
 

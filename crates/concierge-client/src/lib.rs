@@ -29,23 +29,26 @@ mod subscription;
 
 pub use client::{Client, DefaultsWithModels, RunNow, SendOutcome};
 pub use concierge_protocol::{
-    AccountMachine, AccountStatus, AnsweredQuestion, AuthMethod, Author, AutomationInfo,
-    AutomationSpec, ClaudeAccount, ClaudeCheck, ClaudeOptions, ClaudeStatus, Collaborator,
+    AccountEntry, AccountKeyRequest, AccountKeyStatus, AccountMachine, AccountMove, AccountThing,
+    AccountsStatus, AnsweredQuestion, AuthMethod, Author, AutomationInfo, AutomationSpec,
+    ClaudeAccount, ClaudeCheck, ClaudeOptions, ClaudeStatus, Collaborator, CollaboratorKey,
     CommandOption, ComputerUseState, ConciergeSkill, ConnectorChangeSpec, ConnectorInfo,
     ConnectorScope, ConnectorStatus, ConnectorTool, ConnectorsReport, ConsentRequest,
     ContextWindowUsage, Diagnostics, Entry, EntryId, EntryKind, Failure, FailureKind, FileMatch,
     FolderPlace, FolderTarget, GrantAvailability, GrantStatus, HarnessCheck, HarnessSkill,
     HarnessSkills, HarnessStatus, HeldMessage, HistoryCursor, HistoryPage, InstructionsPreview,
-    LogSink, MemoryFile, ModelOption, NamedConnectorSetting, NetworkSettings, NewTaskDefaults,
-    NoticeRemedy, OutputInfo, OverlayInfo, PROTOCOL_VERSION, PendingSignIn, PermissionAnswer,
-    PermissionPrompt, Place, ProjectInfo, ProjectMemory, ProjectOutput, PublishedCopy, Question,
-    QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply, QuestionResolution, RECOMMENDED,
-    Resolution, RunCause, RunInfo, RunMachinesSpec, RunOutcome, RunState, SearchHit,
-    ServerException, ServerHosts, Sharing, SignInMethod, SignInProgress, SignedInAccount,
-    SkillsList, SnippetPart, SocketPathError, StorageItem, StorageItemKind, StorageKind,
-    StorageReport, StorageTotals, StorageUsage, Support, SyncStatus, TaskDirectories, TaskInfo,
-    TaskState, TaskStatus, TaskStorage, TrashOutcome, TrashRefusal, TriggerSpec, TurnOutcome,
-    Update, WaitingChange, WebhookInfo, default_socket_path, plain_label, turn_failed_notice,
+    LogSink, MemoryFile, ModelOption, NamedConnectorSetting, NetworkSettings, NewTask,
+    NewTaskDefaults, NoticeRemedy, OutputInfo, OverlayInfo, PROTOCOL_VERSION, PendingSignIn,
+    PermissionAnswer, PermissionPrompt, Place, ProjectInfo, ProjectMemory, ProjectOutput,
+    PublishedCopy, Question, QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply,
+    QuestionResolution, RECOMMENDED, ReachPlace, ReachWarning, Resolution, RunCause, RunInfo,
+    RunMachinesSpec, RunOutcome, RunState, SearchHit, ServerException, ServerHosts, Sharing,
+    SignInMethod, SignInProgress, SkillsList, SnippetPart, SocketPathError, StorageItem,
+    StorageItemKind, StorageKind, StorageReport, StorageTotals, StorageUsage, Support, SyncStatus,
+    THIS_MACHINE, TaskDirectories, TaskInfo, TaskState, TaskStatus, TaskStorage, TrashOutcome,
+    TrashRefusal, TriggerSpec, TurnOutcome, Update, WaitingChange, WebhookInfo,
+    account_choice_word, default_socket_path, parse_account_choice, plain_label,
+    turn_failed_notice,
 };
 pub use error::ClientError;
 pub use machines::{list_names, run_machines_note, run_now_asked};

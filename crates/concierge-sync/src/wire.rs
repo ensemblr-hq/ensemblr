@@ -11,7 +11,8 @@
 //! | `POST` [`CODES_PATH`] | [`CodeRequest`] | [`CodeSent`] |
 //! | `POST` [`SIGN_IN_PATH`] | [`SignInRequest`] | [`SignedIn`] |
 //! | `GET` [`ACCOUNT_PATH`] | | [`AccountState`] |
-//! | `DELETE` [`MACHINES_PATH`]`/{machine}` | | `204 No Content` |
+//! | `PUT` [`ACCOUNT_KEY_PATH`] | [`AccountKeyReplacement`] | `204 No Content` |
+//! | `DELETE` [`MACHINES_PATH`]`/{machine}` | | [`MachineSignedOut`] |
 //! | `POST` [`EVENTS_PATH`] | [`EventBatch`] | [`EventsStored`] |
 //! | `POST` [`PULL_PATH`] | [`PullRequest`] | [`Pulled`] |
 //! | `PUT` [`BLOBS_PATH`]`/{hash}` | the bytes | `204 No Content` |
@@ -30,6 +31,7 @@
 //! | `GET` [`PUBLISHED_PATH`]`?task=` | | [`PublishedCopies`] |
 //! | `DELETE` [`PUBLISHED_PATH`]`/{id}` | | `204 No Content` |
 //! | `DELETE` [`TASKS_PATH`]`/{task}` | | `204 No Content` |
+//! | `POST` [`REMOVALS_PATH`] | [`ScopeRemovals`] | `204 No Content` |
 //! | `GET` [`PUSH_PATH`], a WebSocket | | [`Push`] messages |
 //!
 //! Every request after the first three needs `Authorization: Bearer <token>`, with the
@@ -49,22 +51,31 @@ use std::time::Duration;
 use concierge_core::{AccountId, EmailAddress, MachineId, SignInCode, TaskId};
 use serde::{Deserialize, Serialize};
 
+mod aad;
 mod blobs;
 mod events;
+mod keys;
 mod published;
 mod runs;
 mod sharing;
 mod turns;
 
+pub use aad::ENVELOPE_LABEL;
 pub use blobs::{BLOBS_PATH, BlobList, MISSING_BLOBS_PATH, blob_path, task_blob_path};
 pub use events::{
-    EVENTS_PATH, EventBatch, EventsStored, Held, MAX_CLOCK_AHEAD, MAX_EVENTS_BODY, MAX_PULL_EVENTS,
-    NegativeHlc, PULL_PATH, PullRequest, Pulled, SharedEvent, WireEvent,
+    EVENTS_PATH, EventBatch, EventsStored, Held, MAX_BATCH_BLOBS, MAX_CLOCK_AHEAD, MAX_EVENT_BLOBS,
+    MAX_EVENTS_BODY, MAX_KEY_BYTES, MAX_PULL_EVENTS, MAX_SEALED_KEY_BYTES, MAX_SEALED_KEYS,
+    PULL_PATH, PullRequest, Pulled, SealedKeyFor, SharedEvent, WireEvent,
+};
+pub use keys::{
+    ACCOUNT_KEY_PATH, AccountKeyReplacement, MAX_REMOVED_SCOPES, NewAccountKeys, REMOVALS_PATH,
+    ScopeRemovals,
 };
 pub use published::{
-    MAX_PUBLISHED_BODY, MAX_PUBLISHED_TEXT, PUBLISHED_PAGE_PREFIX, PUBLISHED_PATH, PublishedCopies,
-    PublishedCopy, PublishedCopyInfo, PublishedEntry, PublishedEntryKind, PublishedFile,
-    PublishedQuestion, TASKS_PATH, published_copy_path, published_list_path, published_page_path,
+    MAX_PUBLISHED_BODY, MAX_PUBLISHED_DOCUMENT, MAX_PUBLISHED_TEXT, PUBLISHED_ID_LENGTH,
+    PUBLISHED_PAGE_PREFIX, PUBLISHED_PATH, PublishedCopies, PublishedCopy, PublishedCopyInfo,
+    PublishedEntry, PublishedEntryKind, PublishedFile, PublishedQuestion, PublishedUpload,
+    PublishedUploadFile, TASKS_PATH, published_copy_path, published_list_path, published_page_path,
     task_path,
 };
 pub use runs::{
@@ -72,7 +83,8 @@ pub use runs::{
     run_request_path,
 };
 pub use sharing::{
-    FIND_ACCOUNT_PATH, FindAccount, TYPING_EVERY, TYPING_EXPIRES, TYPING_PATH, Typing, typing_path,
+    ACCOUNTS_PATH, FIND_ACCOUNT_PATH, FindAccount, TYPING_EVERY, TYPING_EXPIRES, TYPING_PATH,
+    Typing, account_key_path, typing_path,
 };
 pub use turns::{
     MachineRef, TURN_LEASE, TURN_RENEW_EVERY, TURNS_PATH, TurnClaim, TurnInfo, TurnRelease,
@@ -158,6 +170,12 @@ pub struct SignInRequest {
     pub machine: MachineId,
     /// What the Account's other Machines call it: its host name.
     pub machine_name: String,
+    /// The keys the server keeps for the Account, when the Machine expects
+    /// this sign-in to make it ([`CodeSent::new_account`]). The server
+    /// stores them only if it does; an Account that exists already keeps
+    /// the ones it has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_account_keys: Option<NewAccountKeys>,
 }
 
 /// The Machine is signed in.
@@ -167,6 +185,14 @@ pub struct SignedIn {
     pub account: AccountInfo,
     /// What the Machine sends with every request from now on.
     pub token: MachineToken,
+    /// The Account key wrapped with the Recovery key, in standard base64, if
+    /// the Account has one (ADR 0098).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrapped_key: Option<String>,
+    /// The Account's public key for Collaborators, in standard base64, if
+    /// it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_key: Option<String>,
 }
 
 /// An Account, as the server knows it.
@@ -178,6 +204,11 @@ pub struct AccountInfo {
     /// The address it is known by.
     #[serde(with = "email")]
     pub email: EmailAddress,
+    /// Its public key for Collaborators, in standard base64, in the answer
+    /// to [`FIND_ACCOUNT_PATH`] when it has one. The Account that invites
+    /// it seals the Task's keys to it (ADR 0098).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_key: Option<String>,
 }
 
 /// The Account a token belongs to and every Machine signed in to it.
@@ -188,6 +219,14 @@ pub struct AccountState {
     /// Its signed-in Machines, the one asking included, the earliest signed
     /// in first.
     pub machines: Vec<MachineInfo>,
+}
+
+/// The answer to signing a Machine out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineSignedOut {
+    /// Whether the Machine was the Account's last, so the server deleted the
+    /// Account and everything it started.
+    pub account_deleted: bool,
 }
 
 /// One Machine signed in to an Account.
@@ -319,6 +358,11 @@ pub enum ErrorKind {
     EventConflict,
     /// `413`: a blob is over the limit on one file.
     TooLarge,
+    /// `413`: an event's envelope is over a limit: its key, the keys it
+    /// seals or the blobs it names (`MAX_KEY_BYTES`, `MAX_SEALED_KEYS`,
+    /// `MAX_SEALED_KEY_BYTES`, `MAX_EVENT_BLOBS`, `MAX_BATCH_BLOBS`). The
+    /// message names the event.
+    EnvelopeTooLarge,
     /// `507`: storing it would take the Account over its limit.
     AccountFull,
     /// `403`: the server doesn't allow it: its config turns publishing
@@ -342,7 +386,7 @@ impl ErrorKind {
             Self::DomainNotAllowed | Self::SignUpsClosed | Self::NotAllowed => 403,
             Self::NotFound => 404,
             Self::MachineSignedIn | Self::EventGap | Self::EventConflict => 409,
-            Self::TooLarge => 413,
+            Self::TooLarge | Self::EnvelopeTooLarge => 413,
             Self::RateLimited => 429,
             Self::Internal | Self::Unknown => 500,
             Self::MailFailed => 502,

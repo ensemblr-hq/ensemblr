@@ -18,7 +18,7 @@ use concierge_core::TaskId;
 use concierge_event::{BlobHash, BlobRef, Event, FileContent, FilesEvent, ScratchFile};
 use concierge_store::{KnownHash, ScratchEntry};
 
-use super::blobs::{self, Outgoing, Sent};
+use super::blobs::{self, Outgoing, Sealed};
 use super::case::Placed;
 use super::disk::{self, Stamp};
 use super::error::FilesError;
@@ -276,20 +276,21 @@ async fn send_changes(
         Vec::new()
     } else {
         let limit = shared.files.file_limit(server).await;
-        blobs::send(server, limit, &outgoing).await?
+        blobs::send_sealed(server, limit, shared.layout.data(), &outgoing).await?
     };
     let mut files = Vec::new();
     let mut recorded = HashSet::new();
     for ((index, local), result) in sending.iter().zip(&sent) {
         let content = match result {
-            Sent::Stored => FileContent::Stored(BlobRef {
+            Sealed::Stored(seal) => FileContent::Stored(BlobRef {
                 hash: local.hash,
                 size: local.stamp.size,
+                seal: Some(*seal),
             }),
-            Sent::TooLarge => FileContent::TooLarge {
+            Sealed::TooLarge => FileContent::TooLarge {
                 size: local.stamp.size,
             },
-            Sent::Left => continue,
+            Sealed::Left => continue,
         };
         recorded.insert(*index);
         files.push(ScratchFile {
@@ -423,7 +424,7 @@ pub(super) async fn fetch_file(
         let (scratch, relative) = (scratch.to_owned(), relative.to_owned());
         disk::blocking(move || disk::place_inside(&scratch, &relative)).await??
     };
-    blobs::fetch_for_task(server, &blob.hash, task, &destination).await?;
+    blobs::fetch_sealed(server, blob, Some(task), &destination).await?;
     let stamp = {
         let looked = destination.clone();
         disk::blocking(move || fs::symlink_metadata(&looked).map(|metadata| Stamp::of(&metadata)))
@@ -482,6 +483,7 @@ mod tests {
         FileContent::Stored(BlobRef {
             hash: BlobHash::of(text.as_bytes()),
             size: text.len() as u64,
+            seal: None,
         })
     }
 

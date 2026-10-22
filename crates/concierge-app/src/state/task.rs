@@ -101,6 +101,9 @@ pub(crate) struct TaskModel {
     sharing_error: Option<String>,
     /// Whether an invitation or a removal is on its way.
     inviting: bool,
+    /// The fingerprints of the Accounts in the Task, read when its
+    /// Collaborators panel opens (ADR 0098).
+    collaborator_keys: Vec<concierge_client::CollaboratorKey>,
     /// The Task's Published copies and what the Publish panel waits on.
     publishing: publishing::Publishing,
     /// The Task's files that are only on another Machine, by path, with its
@@ -154,6 +157,9 @@ pub(crate) struct TaskModel {
     changing_model: bool,
     /// Whether a change of Harness is on its way.
     changing_harness: bool,
+    /// A change of the Account the first message takes the Task to is on
+    /// its way.
+    changing_account: bool,
     /// Grants asked to be switched and not yet answered by the daemon.
     switching: HashSet<Grant>,
     /// Following gave up; it starts again when the daemon next answers.
@@ -206,6 +212,7 @@ impl TaskModel {
             typing_throttle: TypingThrottle::default(),
             sharing_error: None,
             inviting: false,
+            collaborator_keys: Vec::new(),
             publishing: publishing::Publishing::default(),
             elsewhere_files: HashMap::new(),
             elsewhere_reads: 0,
@@ -226,6 +233,7 @@ impl TaskModel {
             changing_access: None,
             changing_model: false,
             changing_harness: false,
+            changing_account: false,
             switching: HashSet::new(),
             stopped: false,
             generation: 0,
@@ -353,7 +361,11 @@ impl TaskModel {
                 self.context_window = *context_window;
             }
             Update::WaitingChanged { changes } => self.waiting.clone_from(changes),
-            Update::SharingChanged { sharing } => self.sharing.clone_from(sharing),
+            Update::SharingChanged { sharing } => {
+                self.sharing.clone_from(sharing);
+                // Someone joined or left: their fingerprints come with them.
+                self.refresh_collaborator_keys(cx);
+            }
             Update::TypingChanged { typing } => self.typing.clone_from(typing),
             _ => {}
         }
@@ -618,6 +630,11 @@ impl TaskModel {
     /// Whether a change of Harness is on its way.
     pub(crate) const fn is_changing_harness(&self) -> bool {
         self.changing_harness
+    }
+
+    /// Whether a change of the Task's Account is on its way.
+    pub(crate) const fn is_changing_account(&self) -> bool {
+        self.changing_account
     }
 
     /// Whether `grant` is being switched.

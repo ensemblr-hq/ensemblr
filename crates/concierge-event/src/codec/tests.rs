@@ -7,7 +7,7 @@ use concierge_core::{
 use uuid::Uuid;
 
 use super::{StoredEvent, from_json, to_json};
-use crate::blob::{BlobHash, BlobRef};
+use crate::blob::{BlobHash, BlobRef, BlobSeal};
 use crate::event::{
     AutomationEvent, Event, FileContent, FilesEvent, NoticeRemedy, ProjectEvent, ProjectFile,
     ProjectFileRoot, ScratchFile, SkillEvent, TaskActivity, TaskEvent,
@@ -677,6 +677,7 @@ fn abc() -> BlobRef {
     BlobRef {
         hash: BlobHash::of(b"abc"),
         size: 3,
+        seal: None,
     }
 }
 
@@ -870,6 +871,59 @@ fn a_stored_session_part_names_its_blob() {
 }
 
 #[test]
+fn an_encrypted_blob_carries_its_name_and_key_and_an_older_one_reads_without() {
+    let sealed = BlobRef {
+        seal: Some(BlobSeal {
+            name: BlobHash::from_bytes([0xab; 32]),
+            key: [7; 32],
+        }),
+        ..abc()
+    };
+    let name = "ab".repeat(32);
+    let key = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=";
+    let task = TaskId::from_uuid(Uuid::from_u128(1));
+    pins(
+        &Event::Files(FilesEvent::SessionStored {
+            task,
+            session: SessionId::from_uuid(Uuid::from_u128(2)),
+            part: 0,
+            blob: sealed,
+        }),
+        &format!(
+            r#"{{"group":"files","kind":"session_stored","task":"{TASK_JSON}","session":"00000000-0000-0000-0000-000000000002","part":0,"blob":{{"hash":"{ABC}","size":3,"name":"{name}","key":"{key}"}}}}"#
+        ),
+    );
+    pins(
+        &Event::Files(FilesEvent::ScratchStored {
+            task,
+            files: vec![ScratchFile {
+                path: "a.txt".into(),
+                content: FileContent::Stored(sealed),
+            }],
+        }),
+        &format!(
+            r#"{{"group":"files","kind":"scratch_stored","task":"{TASK_JSON}","files":[{{"path":"a.txt","content":{{"state":"stored","hash":"{ABC}","size":3,"name":"{name}","key":"{key}"}}}}]}}"#
+        ),
+    );
+
+    // A name without its key is as good as none: the file is left out.
+    let half: StoredEvent = from_json(&format!(
+        r#"{{"group":"files","kind":"session_stored","task":"{TASK_JSON}","session":"{TASK_JSON}","part":0,"blob":{{"hash":"{ABC}","size":3,"name":"{name}"}}}}"#
+    ))
+    .unwrap();
+    assert!(matches!(
+        half.to_event().unwrap(),
+        Some(Event::Files(FilesEvent::SessionStored { blob, .. })) if blob.seal.is_none()
+    ));
+    let bad_key: StoredEvent = from_json(&format!(
+        r#"{{"group":"files","kind":"session_stored","task":"{TASK_JSON}","session":"{TASK_JSON}","part":0,"blob":{{"hash":"{ABC}","size":3,"name":"{name}","key":"AAAA"}}}}"#
+    ))
+    .unwrap();
+    assert!(bad_key.to_event().is_err());
+    assert!(!format!("{:?}", sealed.seal.unwrap()).contains("key"));
+}
+
+#[test]
 fn a_stored_project_file_names_its_root_and_the_version_it_came_from() {
     let project = ProjectId::from_uuid(Uuid::from_u128(1));
     let file = |root, path: &str| ProjectFile {
@@ -1052,9 +1106,32 @@ fn inviting_and_removing_a_collaborator_name_the_account_and_its_address() {
             task,
             account,
             email: email.clone(),
+            public_key: None,
         }),
         &format!(
             r#"{{"group":"task","kind":"collaborator_invited","task":"{TASK_JSON}","account":"00000000-0000-0000-0000-000000000007","email":"bo@example.com"}}"#
+        ),
+    );
+    pins(
+        &Event::Task(TaskEvent::CollaboratorInvited {
+            task,
+            account,
+            email: email.clone(),
+            public_key: Some("cGs=".to_owned()),
+        }),
+        &format!(
+            r#"{{"group":"task","kind":"collaborator_invited","task":"{TASK_JSON}","account":"00000000-0000-0000-0000-000000000007","email":"bo@example.com","public_key":"cGs="}}"#
+        ),
+    );
+    pins(
+        &Event::Task(TaskEvent::CollaboratorRemoved {
+            task,
+            account,
+            email: email.clone(),
+            epoch: None,
+        }),
+        &format!(
+            r#"{{"group":"task","kind":"collaborator_removed","task":"{TASK_JSON}","account":"00000000-0000-0000-0000-000000000007","email":"bo@example.com"}}"#
         ),
     );
     pins(
@@ -1062,9 +1139,10 @@ fn inviting_and_removing_a_collaborator_name_the_account_and_its_address() {
             task,
             account,
             email,
+            epoch: Some(3),
         }),
         &format!(
-            r#"{{"group":"task","kind":"collaborator_removed","task":"{TASK_JSON}","account":"00000000-0000-0000-0000-000000000007","email":"bo@example.com"}}"#
+            r#"{{"group":"task","kind":"collaborator_removed","task":"{TASK_JSON}","account":"00000000-0000-0000-0000-000000000007","email":"bo@example.com","epoch":3}}"#
         ),
     );
 }
@@ -1089,7 +1167,10 @@ fn a_tombstone_names_its_task_and_nothing_else_and_changes_nothing() {
         format!(r#"{{"group":"tombstone","task":"{TASK_JSON}"}}"#)
     );
     assert_eq!(
-        to_json(&StoredEvent::Tombstone { task: task.uuid() }).unwrap(),
+        to_json(&StoredEvent::Tombstone {
+            task: Some(task.uuid())
+        })
+        .unwrap(),
         payload
     );
     assert_eq!(super::tombstoned(&payload), Some(task));
@@ -1103,4 +1184,53 @@ fn only_a_tombstone_reads_as_one() {
 
     assert_eq!(super::tombstoned(&renamed), None);
     assert_eq!(super::tombstoned("not json"), None);
+    assert!(!super::is_tombstone(&renamed));
+    assert!(!super::is_tombstone("not json"));
+}
+
+#[test]
+fn a_bare_tombstone_names_nothing_and_changes_nothing() {
+    let task = TaskId::from_uuid(Uuid::from_u128(1));
+
+    assert_eq!(super::BARE_TOMBSTONE, r#"{"group":"tombstone"}"#);
+    assert_eq!(
+        to_json(&StoredEvent::Tombstone { task: None }).unwrap(),
+        super::BARE_TOMBSTONE
+    );
+    assert_eq!(super::tombstone_of(None), super::BARE_TOMBSTONE);
+    assert_eq!(super::tombstone_of(Some(task)), super::tombstone(task));
+    assert_eq!(super::tombstoned(super::BARE_TOMBSTONE), None);
+    assert!(super::is_tombstone(super::BARE_TOMBSTONE));
+    assert!(super::is_tombstone(&super::tombstone(task)));
+    assert_eq!(super::decode_event(super::BARE_TOMBSTONE).unwrap(), None);
+}
+
+#[test]
+fn an_account_pick_names_the_account_or_null_for_this_machine_only() {
+    let task = TaskId::from_uuid(Uuid::from_u128(1));
+    let account = concierge_core::AccountId::from_uuid(Uuid::from_u128(7));
+    let picked = Event::Task(TaskEvent::AccountPicked {
+        task,
+        account: concierge_core::AccountChoice::Account(account),
+    });
+    let here = Event::Task(TaskEvent::AccountPicked {
+        task,
+        account: concierge_core::AccountChoice::ThisMachineOnly,
+    });
+
+    assert_eq!(
+        to_json(&StoredEvent::from_event(&picked)).unwrap(),
+        format!(
+            r#"{{"group":"task","kind":"account_picked","task":"{TASK_JSON}","account":"00000000-0000-0000-0000-000000000007"}}"#
+        )
+    );
+    assert_eq!(
+        to_json(&StoredEvent::from_event(&here)).unwrap(),
+        format!(
+            r#"{{"group":"task","kind":"account_picked","task":"{TASK_JSON}","account":null}}"#
+        )
+    );
+    assert_eq!(round_trip(&picked), Some(picked.clone()));
+    assert_eq!(round_trip(&here), Some(here));
+    assert!(!picked.is_activity());
 }

@@ -112,6 +112,42 @@ pub(crate) fn dimmable_row(
     enabled: bool,
     cx: &App,
 ) -> AnyElement {
+    let label = div()
+        .text_sm()
+        .font_weight(FontWeight::MEDIUM)
+        .when(!enabled, |label| {
+            label.text_color(cx.theme().muted_foreground)
+        })
+        .child(label.into());
+    row_of(label, description, control, below, cx)
+}
+
+/// A [`row`] whose label is one line, cut short with an ellipsis rather
+/// than broken mid-word: an Account's address, which has no spaces to wrap
+/// at.
+pub(crate) fn one_line_row(
+    label: impl Into<SharedString>,
+    description: Option<SharedString>,
+    control: AnyElement,
+    below: Option<AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    let label = div()
+        .truncate()
+        .text_sm()
+        .font_weight(FontWeight::MEDIUM)
+        .child(label.into());
+    row_of(label, description, control, below, cx)
+}
+
+/// A row whose label is `label`, as [`row`] lays it out.
+fn row_of(
+    label: Div,
+    description: Option<SharedString>,
+    control: AnyElement,
+    below: Option<AnyElement>,
+    cx: &App,
+) -> AnyElement {
     v_flex()
         .gap_1p5()
         .px_3()
@@ -128,15 +164,7 @@ pub(crate) fn dimmable_row(
                         .flex_basis(px(WORDS_ROOM))
                         .min_w_0()
                         .gap_0p5()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::MEDIUM)
-                                .when(!enabled, |label| {
-                                    label.text_color(cx.theme().muted_foreground)
-                                })
-                                .child(label.into()),
-                        )
+                        .child(label)
                         .children(description.map(|description| note(description, cx))),
                 )
                 .child(control),

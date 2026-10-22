@@ -119,7 +119,14 @@ async fn prepare(
         // A Run's first turn is made here, moments ago: there is nothing to
         // catch up with.
         if !run {
-            shared.sync.catch_up(CATCH_UP_PATIENCE).await;
+            if let Some(session) =
+                crate::sync::session_for(shared, &concierge_store::Thing::Task(id))
+            {
+                shared
+                    .sync
+                    .catch_up(session.account, CATCH_UP_PATIENCE)
+                    .await;
+            }
             fresh = read_task(shared, id).await;
         }
         let task = fresh.as_ref().map_or(&task, |fresh| &fresh.task);

@@ -235,7 +235,8 @@ async fn a_file_changed_here_is_recorded_before_another_machines_version_comes_d
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_over_the_servers_limit_stays_where_it_is_and_the_log_says_so() {
-    let server = Server::start_limited(Some(16)).await;
+    // 16 bytes of a file in a blob, and the 16 encryption adds.
+    let server = Server::start_limited(Some(32)).await;
     let (laptop, studio) = (
         Machine::start(&server, "Laptop").await,
         Machine::start(&server, "Studio").await,
@@ -349,6 +350,10 @@ async fn a_file_the_server_doesnt_hold_is_left_out_and_the_others_come_down() {
     let never_sent = concierge_event::BlobRef {
         hash: concierge_event::BlobHash::of(b"never sent"),
         size: 10,
+        seal: Some(concierge_event::BlobSeal {
+            name: concierge_event::BlobHash::of(b"never sent, sealed"),
+            key: [1; 32],
+        }),
     };
     laptop
         .append(vec![stored(
@@ -556,9 +561,12 @@ async fn a_turn_end_that_finds_the_next_turn_running_sends_files_up_and_keeps_th
         .unwrap()
         .unwrap();
     let guarded = studio.shared.files.task(id);
-    studio
-        .shared
-        .publish(&task_info(&summary, TaskStatus::Working, false));
+    studio.shared.publish(&task_info(
+        &summary,
+        TaskStatus::Working,
+        false,
+        concierge_core::AccountChoice::ThisMachineOnly,
+    ));
     {
         let _held = guarded.lock.lock().await;
         catch_up_scratch(&studio.shared, &studio.server, &guarded, id).await;
@@ -579,9 +587,12 @@ async fn a_turn_end_that_finds_the_next_turn_running_sends_files_up_and_keeps_th
     );
 
     // The next turn ends with the Task idle: the others come down then.
-    studio
-        .shared
-        .publish(&task_info(&summary, TaskStatus::Idle, false));
+    studio.shared.publish(&task_info(
+        &summary,
+        TaskStatus::Idle,
+        false,
+        concierge_core::AccountChoice::ThisMachineOnly,
+    ));
     ended(&studio.shared, &studio.server, &task).await;
     assert_eq!(
         studio.read(id, "late.md").as_deref(),
@@ -615,9 +626,12 @@ async fn while_a_turn_runs_here_the_others_files_wait_and_come_down_when_it_ends
     let guarded = studio.shared.files.task(id);
 
     // A turn runs on the Studio when the event is acted on.
-    studio
-        .shared
-        .publish(&task_info(&summary, TaskStatus::Working, false));
+    studio.shared.publish(&task_info(
+        &summary,
+        TaskStatus::Working,
+        false,
+        concierge_core::AccountChoice::ThisMachineOnly,
+    ));
     {
         let _held = guarded.lock.lock().await;
         catch_up_scratch(&studio.shared, &studio.server, &guarded, id).await;
@@ -625,9 +639,12 @@ async fn while_a_turn_runs_here_the_others_files_wait_and_come_down_when_it_ends
     assert_eq!(studio.read(id, "late.md"), None);
 
     // It ends: its files go up, and the others come down.
-    studio
-        .shared
-        .publish(&task_info(&summary, TaskStatus::Idle, false));
+    studio.shared.publish(&task_info(
+        &summary,
+        TaskStatus::Idle,
+        false,
+        concierge_core::AccountChoice::ThisMachineOnly,
+    ));
     ended(&studio.shared, &studio.server, &task).await;
     assert_eq!(
         studio.read(id, "late.md").as_deref(),

@@ -1,15 +1,19 @@
 use concierge_client::{
-    AccountMachine, ClientError, Failure, FailureKind, PendingSignIn, SignedInAccount, SyncStatus,
+    AccountEntry, AccountMachine, ClientError, Failure, FailureKind, PendingSignIn, SyncStatus,
 };
 use concierge_core::MachineId;
 
 use super::{
-    SyncLines, check_code, check_email, check_server, code_sent_line, failure_message,
-    machine_rows, new_account_line, signed_in_line, sync_lines,
+    SyncLines, card_line, check_code, check_email, check_server, code_sent_line, failure_message,
+    is_last_machine, machine_rows, machines_known, new_account_line, sync_lines,
 };
 
 const NOW: u64 = 1_800_000_000_000;
 const MINUTE: i64 = 60_000;
+
+fn account_id() -> concierge_core::AccountId {
+    "0190f0e2-6c1e-7b1a-9f00-0000000000a1".parse().unwrap()
+}
 
 fn machine_id(n: u8) -> MachineId {
     format!("0190f0e2-6c1e-7b1a-9f00-00000000000{n}")
@@ -102,18 +106,49 @@ fn the_code_step_says_where_the_code_went_and_whether_it_makes_an_account() {
 }
 
 #[test]
-fn the_signed_in_line_names_the_server_and_the_address() {
-    let account = SignedInAccount {
+fn the_card_line_names_the_server_and_how_syncing_goes() {
+    let mut account = AccountEntry {
+        account: account_id(),
         server: "https://sync.example.com".to_owned(),
         email: "ada@example.com".to_owned(),
         machines: Vec::new(),
         problem: None,
         sync: None,
+        signed_out_elsewhere: false,
     };
+    assert_eq!(card_line(&account, NOW), "sync.example.com");
+    account.sync = Some(SyncStatus {
+        last_synced: Some(i64::try_from(NOW).unwrap() - 5 * MINUTE),
+        problem: None,
+        unsent: 2,
+    });
     assert_eq!(
-        signed_in_line(&account),
-        "Signed in to `https://sync.example.com` as `ada@example.com`."
+        card_line(&account, NOW),
+        "sync.example.com · Last synced 5 min ago · 2 changes not sent yet"
     );
+}
+
+#[test]
+fn an_account_signed_out_elsewhere_says_so_on_its_card() {
+    let mut account = synced(Some(SyncStatus {
+        last_synced: Some(1),
+        problem: None,
+        unsent: 4,
+    }));
+    account.signed_out_elsewhere = true;
+    assert_eq!(
+        card_line(&account, NOW),
+        "sync.example.com · Signed out elsewhere"
+    );
+}
+
+#[test]
+fn only_this_machine_listed_is_the_accounts_last() {
+    let mut account = synced(None);
+    account.machines = vec![machine(1, "laptop", true, 0)];
+    assert!(is_last_machine(&account));
+    account.machines.push(machine(2, "desktop", false, 0));
+    assert!(!is_last_machine(&account));
 }
 
 #[test]
@@ -141,13 +176,15 @@ fn this_machine_is_tagged_and_the_others_say_when_they_were_last_seen() {
     assert_eq!(rows[2].seen.as_deref(), Some("Not seen yet"));
 }
 
-fn synced(sync: Option<SyncStatus>) -> SignedInAccount {
-    SignedInAccount {
+fn synced(sync: Option<SyncStatus>) -> AccountEntry {
+    AccountEntry {
+        account: account_id(),
         server: "https://sync.example.com".to_owned(),
         email: "ada@example.com".to_owned(),
         machines: Vec::new(),
         problem: None,
         sync,
+        signed_out_elsewhere: false,
     }
 }
 
@@ -213,4 +250,14 @@ fn syncing_does_not_repeat_the_outage_the_account_already_names() {
         sync_lines(&account, NOW).problem.as_deref(),
         Some("The server can't be reached.")
     );
+}
+
+#[test]
+fn a_machine_list_not_read_yet_may_be_the_last() {
+    let account = synced(None);
+    assert!(
+        is_last_machine(&account),
+        "warn rather than delete unwarned"
+    );
+    assert!(!machines_known(&account));
 }

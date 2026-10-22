@@ -10,7 +10,7 @@ use std::str::FromStr;
 
 use clap::Subcommand;
 use concierge_client::{Client, FolderPlace, FolderTarget, OutputInfo, ProjectInfo, TaskInfo};
-use concierge_core::{FolderMode, OutputChange, ProjectId};
+use concierge_core::{AccountChoice, FolderMode, OutputChange, ProjectId};
 
 use crate::task_ref::TaskRef;
 use crate::{CliError, out, render};
@@ -163,7 +163,11 @@ pub(crate) enum FolderCommand {
 }
 
 /// Carries out a Project command.
-pub(crate) async fn project(client: &Client, command: ProjectCommand) -> Result<(), CliError> {
+pub(crate) async fn project(
+    client: &Client,
+    command: ProjectCommand,
+    account: Option<AccountChoice>,
+) -> Result<(), CliError> {
     let changed = match command {
         ProjectCommand::Create {
             name,
@@ -172,7 +176,7 @@ pub(crate) async fn project(client: &Client, command: ProjectCommand) -> Result<
         } => {
             check_among(&read_only, &folders)?;
             client
-                .create_project_reading(name, folders, read_only)
+                .create_project_in(name, folders, read_only, account)
                 .await?
         }
         ProjectCommand::Rename { project, name } => {

@@ -38,6 +38,7 @@ fn info(n: u8, name: &str, trigger: TriggerSpec) -> AutomationInfo {
         next_run: None,
         last_run: None,
         webhook: None,
+        account: concierge_core::AccountChoice::ThisMachineOnly,
     }
 }
 
@@ -613,5 +614,7 @@ fn task_info(n: u8) -> TaskInfo {
         last_activity: 0,
         place: 0,
         places: Vec::new(),
+        account: concierge_core::AccountChoice::ThisMachineOnly,
+        can_change_account: false,
     }
 }

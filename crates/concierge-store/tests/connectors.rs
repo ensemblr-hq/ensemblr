@@ -145,7 +145,12 @@ fn a_database_from_before_connectors_takes_them_on_and_rebuilds() {
     rusqlite::Connection::open(&path)
         .unwrap()
         .execute_batch(
-            "ALTER TABLE projects DROP COLUMN connectors;
+            "ALTER TABLE events DROP COLUMN seal;
+             ALTER TABLE tasks DROP COLUMN epoch;
+             DROP TABLE sealed_keys;
+             DROP TABLE task_keys;
+             DROP TABLE pending_events;
+             ALTER TABLE projects DROP COLUMN connectors;
              ALTER TABLE tasks DROP COLUMN connectors;
              ALTER TABLE automations DROP COLUMN connectors;
              DROP TABLE connectors;
@@ -156,6 +161,7 @@ fn a_database_from_before_connectors_takes_them_on_and_rebuilds() {
              DROP TABLE scratch_files;
              DROP TABLE session_parts;
              DROP TABLE project_files;
+             DROP TABLE project_blobs;
              DROP TABLE file_hashes;
              DROP TABLE machine_accounts;
              DROP TABLE collaborators;
@@ -164,6 +170,13 @@ fn a_database_from_before_connectors_takes_them_on_and_rebuilds() {
              ALTER TABLE deleted_tasks DROP COLUMN owner;
              ALTER TABLE tasks DROP COLUMN conversation_started;
              DROP TABLE skills;
+             DROP TABLE streams;
+             DROP TABLE sources;
+             DROP TABLE homes;
+             DROP TABLE home_arrivals;
+             DROP TABLE picks;
+             DROP TABLE removals;
+             DROP TABLE forgetting;
              PRAGMA user_version = 8;",
         )
         .unwrap();

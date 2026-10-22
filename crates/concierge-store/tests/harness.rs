@@ -215,6 +215,7 @@ fn only_the_account_that_started_a_task_changes_its_harness_and_a_collaborator_k
         task: task_id(1),
         account: account(BO),
         email: email(BO),
+        public_key: None,
     }))
     .unwrap();
     bo.ingest_shared(shared_from(&ada, ADA, 0)).unwrap();

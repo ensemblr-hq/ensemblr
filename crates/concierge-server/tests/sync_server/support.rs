@@ -185,6 +185,17 @@ impl TestServer {
         answer(request.send_json(body).unwrap())
     }
 
+    /// POSTs `body` signed in with `token`.
+    pub(crate) fn post_as(&self, path: &str, token: &str, body: &Value) -> Answer {
+        answer(
+            self.agent
+                .post(self.url(path))
+                .header("Authorization", format!("Bearer {token}"))
+                .send_json(body)
+                .unwrap(),
+        )
+    }
+
     /// POSTs `text` as a JSON body, whatever it holds.
     pub(crate) fn post_text(&self, path: &str, text: &str) -> Answer {
         answer(
@@ -312,6 +323,12 @@ impl TestServer {
     /// A directory for the files the test uploads and downloads.
     pub(crate) fn files(&self) -> &Path {
         self.dir.path()
+    }
+
+    /// The server's database, which a test may read to see what the server
+    /// holds.
+    pub(crate) fn database(&self) -> PathBuf {
+        self.config.database.clone()
     }
 
     /// Where the server keeps its blobs.

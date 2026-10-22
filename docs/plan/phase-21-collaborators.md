@@ -8,6 +8,11 @@
   `concierge-store`, `concierge-event`, `concierge-protocol`,
   `concierge-client`, `concierge-core`, `concierge-app`, `concierge-cli`
 
+Changed by [THE-310](https://linear.app/theswisscheese/issue/THE-310)
+(ADR 0098): an invitation seals the Task's keys to the invited Account,
+removing a Collaborator moves the Task to a new key, and the Collaborator
+list shows each Account's key fingerprint.
+
 Built on 2026-10-21 as ADR 0086 records:
 
 - Who shares a Task is in its events, `CollaboratorInvited` and

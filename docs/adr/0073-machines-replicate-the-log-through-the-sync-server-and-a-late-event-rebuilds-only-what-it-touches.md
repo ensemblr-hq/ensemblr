@@ -32,3 +32,5 @@ ADR 0011 gave every event an id that a Machine numbers itself and an HLC that or
 - A Machine restored from an older backup reuses sequence numbers the server already holds with other payloads. The Machine notices when the server says it holds more of its events than it has written, and stops sending before it asks; and the server refuses any it does send as a conflict. Either way it says so. Recovering from that needs the Machine signed out and in again as a new Machine. That isn't built.
 - Events a Machine can't read, from a newer Concierge, still travel and are kept, as ADR 0011 requires.
 - The store reads each arriving batch's Tasks back from the log to rebuild them. A late event in a Task with a long history costs a replay of that Task alone.
+
+Update (ADR 0097, 0098): each Account syncs in rounds of its own, pushes only its own stream, and says in `holds` what the Machine has of that Account's Machines alone. Payloads travel encrypted, and the conflict check compares ciphertext, which encrypting the same event again reproduces.

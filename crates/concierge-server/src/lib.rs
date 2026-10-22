@@ -16,11 +16,12 @@
 //! Machine stops answering (ADR 0077). And the requests to run an Automation
 //! on one of its Run machines (ADR 0078, 0092).
 //!
-//! Phase 20 adds Published copies: the document a Machine posts is kept and
-//! rendered as a page at `/p/<id>` for whoever the config's `[published]`
-//! allows, and a Task can be removed from the server for good, its events
-//! replaced by tombstones that every Machine hears of in a pull (ADR 0079,
-//! 0095).
+//! Phase 20 adds Published copies: the Machine renders and encrypts a copy,
+//! and the server keeps the ciphertext and serves it at `/p/<id>`, with a
+//! fixed page that decrypts it in the browser, to whoever the config's
+//! `[published]` allows (ADR 0095, 0098). A Task can be removed from the
+//! server for good, its events replaced by tombstones that every Machine
+//! hears of in a pull (ADR 0079).
 //!
 //! [`start`] runs the server in the calling process, which is how the
 //! binary runs it and how tests start one: with a [`Config`] built in code,
@@ -42,7 +43,7 @@ mod store;
 mod uploads;
 mod web;
 
-pub use admin::Admin;
+pub use admin::{Admin, SignedOutMachine};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use config::{
     AccountsConfig, ByteSize, Config, ConfigError, DEFAULT_CONFIG_PATH, DEFAULT_DATABASE,
@@ -55,4 +56,4 @@ pub use mail::{
     SmtpMailer, mailer_from_config,
 };
 pub use server::{RunningServer, ServeError, StartError, start, start_with_clock};
-pub use store::{AccountSummary, MachineSummary, RemovedAccount, StoreError};
+pub use store::{AccountSummary, CopySummary, MachineSummary, RemovedAccount, StoreError};

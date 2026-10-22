@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use concierge_core::{FolderMode, ProjectId, TaskId};
+use concierge_core::{AccountChoice, FolderMode, ProjectId, TaskId};
 use concierge_protocol::{
     FolderTarget, InstructionsPreview, ProjectInfo, ProjectMemory, ProjectOutput, Request,
     Response, TaskDirectories,
@@ -151,10 +151,29 @@ impl Client {
         folders: Vec<PathBuf>,
         read_only: Vec<PathBuf>,
     ) -> Result<ProjectInfo, ClientError> {
+        self.create_project_in(name, folders, read_only, None).await
+    }
+
+    /// Makes a Project like [`Client::create_project_reading`], in
+    /// `account`: This Machine only or one of the Machine's Accounts, or
+    /// the Default Account with `None` (ADR 0097).
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Client::create_project`], and an Account the Machine
+    /// isn't signed in to.
+    pub async fn create_project_in(
+        &self,
+        name: impl Into<String>,
+        folders: Vec<PathBuf>,
+        read_only: Vec<PathBuf>,
+        account: Option<AccountChoice>,
+    ) -> Result<ProjectInfo, ClientError> {
         self.project(Request::CreateProject {
             name: name.into(),
             folders,
             read_only,
+            account,
         })
         .await
     }

@@ -36,6 +36,8 @@ mod grant;
 pub mod handshake;
 mod message;
 mod network;
+mod new_task;
+mod placement;
 mod project;
 mod published;
 mod question;
@@ -48,7 +50,10 @@ mod storage;
 mod task;
 mod wire;
 
-pub use account::{AccountMachine, AccountStatus, PendingSignIn, SignedInAccount, SyncStatus};
+pub use account::{
+    AccountEntry, AccountKeyRequest, AccountKeyStatus, AccountMachine, AccountsStatus,
+    CollaboratorKey, PendingSignIn, SharedTask, SyncStatus,
+};
 pub use automation::{
     AutomationInfo, AutomationSpec, RunCause, RunInfo, RunMachinesSpec, RunOutcome, RunState,
     TriggerSpec, WebhookInfo,
@@ -70,6 +75,11 @@ pub use grant::{GrantAvailability, GrantStatus};
 pub use handshake::PROTOCOL_VERSION;
 pub use message::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame, Update};
 pub use network::{NetworkSettings, NoticeRemedy, ServerException, ServerHosts};
+pub use new_task::NewTask;
+pub use placement::{
+    AccountMove, AccountThing, ReachPlace, ReachWarning, THIS_MACHINE, account_choice_word,
+    parse_account_choice,
+};
 pub use project::{
     FolderPlace, FolderTarget, InstructionsPreview, MemoryFile, OutputInfo, ProjectInfo,
     ProjectMemory, ProjectOutput, TaskDirectories,

@@ -11,7 +11,9 @@
 //! - [`unmapped_folders`] names the Folders of a Task this Machine hasn't
 //!   mapped.
 //!
-//! A Machine that isn't signed in syncs no files.
+//! Each thing's files go to the server of the Account it lives in
+//! (ADR 0097); one on This Machine only, or in an Account this Machine
+//! isn't signed in to, syncs no files.
 
 mod blobs;
 mod case;
@@ -37,7 +39,7 @@ use std::time::{Duration, Instant};
 use concierge_core::{Project, ProjectId, Task, TaskId};
 use concierge_event::{Event, FilesEvent, Recorded};
 use concierge_protocol::Failure;
-use concierge_store::Reader;
+use concierge_store::{Reader, Thing};
 use tokio::sync::OwnedMutexGuard;
 
 use self::error::FilesError;
@@ -153,7 +155,7 @@ impl FileSync {
 /// A Scratch pass that events from other Machines wanted while the turn ran
 /// is made now, so what they sent comes down.
 pub(crate) async fn turn_ended(shared: &Arc<Shared>, task: &Task) {
-    let Some(server) = sync::session(shared).await else {
+    let Some(server) = sync::session_for(shared, &Thing::Task(task.id())) else {
         return;
     };
     ended(shared, &server, task).await;
@@ -186,8 +188,41 @@ async fn ended(shared: &Arc<Shared>, server: &ServerSession, task: &Task) {
         }
     }
     if let Some(project) = task.project() {
-        merge_project(shared, server, project).await;
+        merge_project(shared, project).await;
     }
+}
+
+/// Sends up `task`'s Scratch and transcript through the server of the
+/// Account it lives in, as the end of a turn does, and says how it went:
+/// for a Task that moved there from This Machine only, whose files no
+/// server holds yet (ADR 0097).
+pub(crate) async fn send_up(shared: &Arc<Shared>, task: &Task) -> Result<(), String> {
+    let Some(server) = sync::session_for(shared, &Thing::Task(task.id())) else {
+        return Ok(());
+    };
+    let guarded = shared.files.task(task.id());
+    let _held = guarded.lock.lock().await;
+    scratch::sync(shared, &server, task.id(), false)
+        .await
+        .map_err(|error| error.to_string())?;
+    transcript::upload(shared, &server, task)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Sends up `project`'s Instructions and Memory, as [`send_up`] does a
+/// Task's files.
+pub(crate) async fn send_up_project(shared: &Arc<Shared>, project: &Project) -> Result<(), String> {
+    let Some(server) = sync::session_for(shared, &Thing::Project(project.id())) else {
+        return Ok(());
+    };
+    let guarded = shared.files.project(project.id());
+    let _held = guarded.lock.lock().await;
+    let mut memo = guarded.quiet.lock().await;
+    project::pass_remembering(shared, &server, project, &mut memo, true)
+        .await
+        .map(drop)
+        .map_err(|error| error.to_string())
 }
 
 /// Brings `task`'s Scratch and transcript up to date before a turn starts
@@ -203,7 +238,7 @@ pub(crate) async fn prepare_turn(
     shared: &Arc<Shared>,
     task: &Task,
 ) -> Result<Option<String>, String> {
-    let Some(server) = sync::session(shared).await else {
+    let Some(server) = sync::session_for(shared, &Thing::Task(task.id())) else {
         return Ok(None);
     };
     let id = task.id();
@@ -221,7 +256,7 @@ pub(crate) async fn prepare_turn(
         Err((what, error)) => return Err(format!("Couldn't bring {what} down: {error}")),
     };
     if let Some(project) = task.project() {
-        merge_project(shared, &server, project).await;
+        merge_project(shared, project).await;
     }
     Ok(notice)
 }
@@ -244,13 +279,10 @@ async fn bring_down_for_turn(
 /// Starts fetching the files that events from another Machine name, in the
 /// background. Called with every batch the store ingests.
 pub(crate) fn ingested(shared: &Arc<Shared>, recorded: &[Recorded]) {
-    let this = shared.store.machine();
     let mut tasks = HashSet::new();
     let mut projects = HashSet::new();
-    for recorded in recorded
-        .iter()
-        .filter(|recorded| recorded.id.machine != this)
-    {
+    // What the store takes in is never one of this Machine's own streams.
+    for recorded in recorded {
         if let Event::Files(event) = &recorded.event {
             match event {
                 FilesEvent::ScratchStored { task, .. } => {
@@ -297,7 +329,7 @@ fn queue_scratch(shared: &Arc<Shared>, task: TaskId) {
     let shared = Arc::clone(shared);
     let waiting = Arc::clone(&guarded);
     if !spawn(async move {
-        let Some(server) = sync::session(&shared).await else {
+        let Some(server) = sync::session_for(&shared, &Thing::Task(task)) else {
             waiting.queued.store(false, Ordering::Release);
             return;
         };
@@ -347,7 +379,7 @@ fn queue_project(shared: &Arc<Shared>, project: ProjectId) {
     let shared = Arc::clone(shared);
     let waiting = Arc::clone(&guarded);
     if !spawn(async move {
-        let session = sync::session(&shared).await;
+        let session = sync::session_for(&shared, &Thing::Project(project));
         tracing::debug!(%project, signed_in = session.is_some(), "merging a Project's files after events from another Machine");
         let Some(server) = session else {
             waiting.queued.store(false, Ordering::Release);
@@ -364,12 +396,16 @@ fn queue_project(shared: &Arc<Shared>, project: ProjectId) {
     }
 }
 
-/// Merges the Project `project`'s Instructions and Memory with the log.
-/// Never fails: a problem is logged and the next pass tries again.
-async fn merge_project(shared: &Arc<Shared>, server: &ServerSession, project: ProjectId) {
+/// Merges the Project `project`'s Instructions and Memory with the log,
+/// through the server of the Account it lives in. Never fails: a problem is
+/// logged and the next pass tries again.
+async fn merge_project(shared: &Arc<Shared>, project: ProjectId) {
+    let Some(server) = sync::session_for(shared, &Thing::Project(project)) else {
+        return;
+    };
     let guarded = shared.files.project(project);
     let _held = guarded.lock.lock().await;
-    merge_locked(shared, server, &guarded, project).await;
+    merge_locked(shared, &server, &guarded, project).await;
 }
 
 /// [`merge_project`], with the Project's files locked. The Project is read
@@ -405,11 +441,8 @@ async fn merge_locked(
 }
 
 /// Compares every Project's Instructions and Memory with the log and
-/// merges, after each sync round.
+/// merges, each through its own Account's server, after a sync round.
 pub(crate) async fn round(shared: &Arc<Shared>) {
-    let Some(server) = sync::session(shared).await else {
-        return;
-    };
     let projects = match shared.store.read(Reader::projects).await {
         Ok(projects) => projects,
         Err(error) => {
@@ -421,7 +454,7 @@ pub(crate) async fn round(shared: &Arc<Shared>) {
         if shared.is_stopping() {
             return;
         }
-        merge_project(shared, &server, project.id()).await;
+        merge_project(shared, project.id()).await;
     }
 }
 

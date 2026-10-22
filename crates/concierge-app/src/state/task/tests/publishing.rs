@@ -19,18 +19,22 @@ fn copies(list: &[Value]) -> Value {
 
 fn account(signed_in: bool) -> Value {
     let status = if signed_in {
-        json!({"state": "signed_in", "server": "https://sync.example.com",
-               "email": "ada@example.com", "machines": []})
+        json!({"accounts": [{
+            "account": "0190f0e2-6c1e-7b1a-9f00-0000000000a1",
+            "server": "https://sync.example.com",
+            "email": "ada@example.com",
+            "machines": [],
+        }]})
     } else {
-        json!({"state": "signed_out", "notice": null})
+        json!({"accounts": []})
     };
-    json!({"ok": {"type": "account", "status": status}})
+    json!({"ok": {"type": "accounts", "status": status}})
 }
 
 /// A daemon with one copy, `old`, that publishes `new` on top of it.
 fn daemon(signed_in: bool) -> FakeDaemon {
     FakeDaemon::start(move |request| match request["type"].as_str() {
-        Some("account") => account(signed_in),
+        Some("accounts") => account(signed_in),
         Some("published_copies") => copies(&[copy("old", 1)]),
         Some("publish") => {
             if signed_in {

@@ -1,0 +1,145 @@
+//! Copying events into another of this Machine's streams, and turning the
+//! originals into tombstones: how a Task settles into its Account with its
+//! first message, and how a thing moves between Accounts (ADR 0097).
+
+use std::collections::BTreeSet;
+
+use concierge_core::{MachineId, TaskId};
+use concierge_event::{Hlc, is_tombstone, tombstone_of};
+use rusqlite::{Transaction, params};
+use uuid::Uuid;
+
+use super::insert_event;
+use crate::error::StoreError;
+use crate::projection::{hlc, readable};
+use crate::scope::{self, Entry, Scope};
+use crate::seal;
+use crate::streams::Streams;
+
+/// An event of the log, as a copy needs it.
+#[derive(Clone)]
+pub(super) struct Original {
+    pub(super) position: i64,
+    pub(super) machine: MachineId,
+    pub(super) at: Hlc,
+    pub(super) task: Option<[u8; 16]>,
+    pub(super) payload: String,
+}
+
+impl Original {
+    /// Whether the event is still what was written, not a tombstone.
+    pub(super) fn is_live(&self) -> bool {
+        !is_tombstone(&self.payload)
+    }
+}
+
+/// The events at `positions`, in log order.
+pub(super) fn originals(
+    transaction: &Transaction<'_>,
+    positions: &BTreeSet<i64>,
+) -> Result<Vec<Original>, StoreError> {
+    let mut select = transaction.prepare_cached(
+        "SELECT position, machine, hlc, task, payload, sequence FROM events WHERE position = ?1",
+    )?;
+    let mut found = Vec::with_capacity(positions.len());
+    for position in positions {
+        let row = select.query_row(params![position], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, [u8; 16]>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, Option<[u8; 16]>>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, i64>(5)?,
+            ))
+        })?;
+        found.push(row);
+    }
+    found.sort_by_key(|(_, machine, at, _, _, sequence)| (*at, *machine, *sequence));
+    found
+        .into_iter()
+        .map(|(position, machine, at, task, payload, _)| {
+            Ok(Original {
+                position,
+                machine: MachineId::from_uuid(Uuid::from_bytes(machine)),
+                at: hlc(at)?,
+                task,
+                payload,
+            })
+        })
+        .collect()
+}
+
+/// Writes a copy of each of `originals`, in their order, at the end of the
+/// stream `to`, with its clock reading, Task and payload, and files each
+/// under its scope. Returns the scopes the copies are about.
+pub(super) fn copy_into(
+    transaction: &Transaction<'_>,
+    streams: &mut Streams,
+    originals: &[Original],
+    to: MachineId,
+) -> Result<BTreeSet<Scope>, StoreError> {
+    let mut touched = BTreeSet::new();
+    for original in originals {
+        let sequence = streams.take(to)?;
+        let number = i64::try_from(sequence).map_err(|_| StoreError::SequenceExhausted)?;
+        let readable = readable(&original.payload);
+        let seal = match &readable {
+            Some((stored, _)) => {
+                seal::of(transaction, stored, original.task.map(Uuid::from_bytes))?
+            }
+            None => seal::ACCOUNT.to_owned(),
+        };
+        let position = insert_event(
+            transaction,
+            to,
+            number,
+            original.at,
+            original.task,
+            &original.payload,
+            &seal,
+        )?;
+        if let Some(scope) = readable.and_then(|(event, _)| scope::of(&event)) {
+            scope::record(
+                transaction,
+                scope,
+                Entry {
+                    position,
+                    at: original.at,
+                    machine: to.uuid(),
+                    sequence: number,
+                },
+            )?;
+            touched.insert(scope);
+        }
+    }
+    Ok(touched)
+}
+
+/// Turns each of `originals` into its tombstone, keeping its Machine,
+/// number and clock reading (ADR 0079).
+pub(super) fn tombstone_all(
+    transaction: &Transaction<'_>,
+    originals: &[Original],
+) -> Result<(), StoreError> {
+    let mut update = transaction
+        .prepare_cached("UPDATE events SET payload = ?2 WHERE position = ?1 AND payload <> ?2")?;
+    for original in originals {
+        let task = original
+            .task
+            .map(|task| TaskId::from_uuid(Uuid::from_bytes(task)));
+        update.execute(params![original.position, tombstone_of(task)])?;
+    }
+    Ok(())
+}
+
+/// Folds each of `scopes` again from its events.
+pub(super) fn rebuild_all(
+    transaction: &Transaction<'_>,
+    scopes: &BTreeSet<Scope>,
+) -> Result<(), StoreError> {
+    for scope in scopes {
+        scope::rebuild(transaction, *scope)?;
+    }
+    Ok(())
+}

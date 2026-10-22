@@ -1,10 +1,11 @@
 //! A Task shared with other Accounts, on [`TaskModel`]: who is in it, who
-//! is typing, the invitations this Account sends, and telling the daemon
-//! when the user types (ADR 0066).
+//! is typing, the invitations this Account sends, the fingerprints of the
+//! Accounts in it (ADR 0098), and telling the daemon when the user types
+//! (ADR 0066).
 
 use std::future::Future;
 
-use concierge_client::Sharing;
+use concierge_client::{CollaboratorKey, Sharing};
 use concierge_core::{AccountId, Harness};
 use gpui::Context;
 
@@ -59,6 +60,53 @@ impl TaskModel {
     /// Whether an invitation or a removal is on its way.
     pub(crate) const fn is_inviting(&self) -> bool {
         self.inviting
+    }
+
+    /// The fingerprints of the Accounts in the Task, the starter's
+    /// included, as the daemon last said.
+    pub(crate) fn collaborator_keys(&self) -> &[CollaboratorKey] {
+        &self.collaborator_keys
+    }
+
+    /// Reads the fingerprints of the Accounts in the Task again, when
+    /// anyone else is in it. Done each time its Collaborators panel opens
+    /// and each time who is in the Task changes. A failure keeps
+    /// what was read before: the list still shows who is in the Task.
+    pub(crate) fn refresh_collaborator_keys(&mut self, cx: &mut Context<'_, Self>) {
+        if !self.sharing.is_shared() {
+            return;
+        }
+        let Some(client) = self.app.read(cx).client().cloned() else {
+            return;
+        };
+        let task = self.id;
+        let read = self
+            .app
+            .read(cx)
+            .io()
+            .run(async move { client.collaborator_keys(task).await });
+        cx.spawn(async move |this, cx| match read.await {
+            Some(Ok(keys)) => {
+                let _gone = this.update(cx, |this, cx| {
+                    this.collaborator_keys = keys;
+                    cx.notify();
+                });
+            }
+            Some(Err(error)) => tracing::debug!(%error, "couldn't read the Collaborators' keys"),
+            None => {}
+        })
+        .detach();
+    }
+
+    /// Takes in fingerprints read elsewhere, as the snapshots do.
+    #[cfg(test)]
+    pub(crate) fn collaborator_keys_loaded(
+        &mut self,
+        keys: Vec<CollaboratorKey>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.collaborator_keys = keys;
+        cx.notify();
     }
 
     /// Forgets the failure of the last invitation, as when the address

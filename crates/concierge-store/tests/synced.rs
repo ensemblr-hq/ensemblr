@@ -17,8 +17,8 @@ use std::path::PathBuf;
 use common::{deliver, folder, project, project_id, store_at, task, task_id};
 use concierge_core::{FolderMode, MachineId, Output, OutputChange, SessionId};
 use concierge_event::{
-    BlobHash, BlobRef, Event, EventId, FileContent, FilesEvent, Hlc, ProjectEvent, ProjectFile,
-    ProjectFileRoot, Replicated, ScratchFile, TaskActivity, TaskEvent,
+    BlobHash, BlobRef, BlobSeal, Event, EventId, FileContent, FilesEvent, Hlc, ProjectEvent,
+    ProjectFile, ProjectFileRoot, Replicated, ScratchFile, TaskActivity, TaskEvent,
 };
 use concierge_store::{FolderPlace, RecordedOutput};
 use uuid::Uuid;
@@ -27,6 +27,10 @@ fn blob(content: &str) -> BlobRef {
     BlobRef {
         hash: BlobHash::of(content.as_bytes()),
         size: u64::try_from(content.len()).unwrap(),
+        seal: Some(BlobSeal {
+            name: BlobHash::of(format!("sealed {content}").as_bytes()),
+            key: [u8::try_from(content.len()).unwrap(); 32],
+        }),
     }
 }
 
@@ -545,6 +549,20 @@ fn a_project_file_is_what_the_latest_event_says_and_keeps_its_base() {
         ]
     );
     assert!(files[1].at > files[2].at);
+    // The version a merge starts from is still found by what it held.
+    let reader = a.reader().unwrap();
+    assert_eq!(
+        reader
+            .project_blob(project_id(1), &blob("one").hash)
+            .unwrap(),
+        Some(blob("one"))
+    );
+    assert_eq!(
+        reader
+            .project_blob(project_id(1), &blob("three").hash)
+            .unwrap(),
+        None
+    );
 }
 
 #[test]
@@ -651,13 +669,19 @@ fn a_database_from_before_replication_takes_it_on_and_fills_it_from_the_log() {
     rusqlite::Connection::open(&path)
         .unwrap()
         .execute_batch(
-            "ALTER TABLE outputs DROP COLUMN machine;
+            "ALTER TABLE events DROP COLUMN seal;
+             ALTER TABLE tasks DROP COLUMN epoch;
+             DROP TABLE sealed_keys;
+             DROP TABLE task_keys;
+             DROP TABLE pending_events;
+             ALTER TABLE outputs DROP COLUMN machine;
              DROP TABLE event_scopes;
              DROP TABLE folders;
              DROP TABLE folder_places;
              DROP TABLE scratch_files;
              DROP TABLE session_parts;
              DROP TABLE project_files;
+             DROP TABLE project_blobs;
              DROP TABLE file_hashes;
              DROP TABLE machine_accounts;
              DROP TABLE collaborators;
@@ -666,6 +690,13 @@ fn a_database_from_before_replication_takes_it_on_and_fills_it_from_the_log() {
              ALTER TABLE deleted_tasks DROP COLUMN owner;
              ALTER TABLE tasks DROP COLUMN conversation_started;
              DROP TABLE skills;
+             DROP TABLE streams;
+             DROP TABLE sources;
+             DROP TABLE homes;
+             DROP TABLE home_arrivals;
+             DROP TABLE picks;
+             DROP TABLE removals;
+             DROP TABLE forgetting;
              UPDATE meta SET value = '10' WHERE key = 'projections';
              PRAGMA user_version = 9;",
         )

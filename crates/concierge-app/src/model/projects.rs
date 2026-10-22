@@ -260,6 +260,7 @@ mod tests {
             read_only: Vec::new(),
             conflicts: Vec::new(),
             places: Vec::new(),
+            account: concierge_core::AccountChoice::ThisMachineOnly,
         }
     }
 
@@ -299,6 +300,8 @@ mod tests {
             last_activity,
             place: i64::try_from(last_activity).unwrap_or(i64::MAX),
             places: Vec::new(),
+            account: concierge_core::AccountChoice::ThisMachineOnly,
+            can_change_account: false,
         }
     }
 

@@ -23,8 +23,8 @@ use concierge_client::{ConnectorScope, PermissionPrompt, TaskStatus};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled, Subscription, Task, UniformListScrollHandle, Window, div,
-    px,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled,
+    Subscription, Task, UniformListScrollHandle, Window, div, px,
 };
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::message_scroller::MessageScrollerState;
@@ -508,14 +508,29 @@ impl TaskView {
                         .child(self.questions.clone()),
                 )
             })
+            // A permission request gives way too, scrolling inside its own
+            // box, so a composer whose chips wrap in a narrow window stays
+            // whole.
             .children(prompts.iter().map(|prompt| {
-                readable(permission_card(
-                    &self.model,
-                    prompt,
-                    model.is_answering(&prompt.request),
-                    model.outside_session(cx),
-                    cx,
-                ))
+                readable(
+                    div()
+                        .id(SharedString::from(format!(
+                            "permission-scroll-{}",
+                            prompt.request
+                        )))
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(permission_card(
+                            &self.model,
+                            prompt,
+                            model.is_answering(&prompt.request),
+                            model.outside_session(cx),
+                            cx,
+                        )),
+                )
+                .flex()
+                .flex_col()
+                .min_h_0()
             }))
             .children(error.map(|error| {
                 readable(

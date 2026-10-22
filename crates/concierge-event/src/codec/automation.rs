@@ -85,6 +85,11 @@ impl StoredAutomation {
     pub fn name(&self) -> &str {
         &self.name
     }
+
+    /// The Project the Automation is in, if any.
+    pub const fn project(&self) -> Option<Uuid> {
+        self.project
+    }
 }
 
 /// Where an Automation's Runs happen.

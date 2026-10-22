@@ -2,6 +2,7 @@
 //! the Automations and which Task or Automation is open, shared by every
 //! window.
 
+mod accounts;
 mod automations;
 mod desktop;
 mod detached;
@@ -39,6 +40,7 @@ use crate::model::automations::AutomationList;
 use crate::model::draft::Drafts;
 use crate::model::grants::GrantStatuses;
 use crate::model::harness::NewTaskHarness;
+use crate::model::placement::Accounts;
 use crate::model::projects::ProjectList;
 use crate::model::projects::screen::ProjectTab;
 use crate::model::selection::{Selection, SettingsSection, Switch};
@@ -224,6 +226,12 @@ pub(crate) struct AppState {
     /// Which Harnesses new Tasks can run on here, and which they start on.
     new_task_harness: NewTaskHarness,
     loading_harnesses: Option<Task<()>>,
+    /// The Accounts this Machine is signed in to and the Default Account.
+    accounts: Accounts,
+    loading_accounts: Option<Task<()>>,
+    /// How many things moved to another Account, so what lists them reads
+    /// again.
+    moves: u64,
     loading_automations: Option<Task<()>>,
     loading_runs: Option<Task<()>>,
     /// The Task list changed while the Runs were being read, so they are
@@ -307,6 +315,9 @@ impl AppState {
             loading_projects: None,
             new_task_harness: NewTaskHarness::default(),
             loading_harnesses: None,
+            accounts: Accounts::default(),
+            loading_accounts: None,
+            moves: 0,
             loading_automations: None,
             loading_runs: None,
             runs_stale: false,
@@ -352,6 +363,7 @@ impl AppState {
                 self.check_grants(cx);
                 self.load_projects(cx);
                 self.load_harnesses(cx);
+                self.load_accounts(cx);
                 self.load_automations(cx);
                 self.place_shares(cx);
                 self.refresh_open_runs(cx);
@@ -406,6 +418,7 @@ impl AppState {
                 self.check_grants(cx);
                 self.load_projects(cx);
                 self.load_harnesses(cx);
+                self.load_accounts(cx);
                 self.load_automations(cx);
                 self.place_shares(cx);
                 // The Runs shown may have missed some while it was away.

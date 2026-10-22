@@ -1,6 +1,6 @@
 //! A Project's Memory and Concierge Skills (ADR 0090).
 
-use concierge_core::ProjectId;
+use concierge_core::{AccountChoice, ProjectId};
 use concierge_protocol::{ProjectMemory, Request, Response, SkillsList};
 
 use super::Client;
@@ -112,8 +112,31 @@ impl Client {
         previous: Option<String>,
         text: impl Into<String>,
     ) -> Result<SkillsList, ClientError> {
+        self.save_skill_in(previous, text, None).await
+    }
+
+    /// Keeps a Skill like [`Client::save_skill`]; a new one goes in
+    /// `account`, or the Default Account with `None` (ADR 0097).
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::save_skill`], and an Account the Machine isn't signed
+    /// in to.
+    pub async fn save_skill_in(
+        &self,
+        previous: Option<String>,
+        text: impl Into<String>,
+        account: Option<AccountChoice>,
+    ) -> Result<SkillsList, ClientError> {
         let text = text.into();
-        skills(self.request(Request::SaveSkill { previous, text }).await?)
+        skills(
+            self.request(Request::SaveSkill {
+                previous,
+                text,
+                account,
+            })
+            .await?,
+        )
     }
 
     /// Turns the Concierge Skill `name` on or off for new Tasks.

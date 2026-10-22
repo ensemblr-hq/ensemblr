@@ -8,7 +8,10 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{Corrupt, corrupt};
-use crate::blob::{BlobHash, BlobRef};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+
+use crate::blob::{BlobHash, BlobRef, BlobSeal};
 use crate::event::{FileContent, FilesEvent, ProjectFile, ProjectFileRoot, ScratchFile};
 
 /// A change to the files on the server, as JSON: `{"group":"files",
@@ -73,6 +76,14 @@ pub enum StoredFileContent {
     Stored {
         hash: String,
         size: u64,
+        /// The blob's name on the server: the hash of its encrypted bytes
+        /// (ADR 0098). Absent in an event written before blobs were
+        /// encrypted.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// The blob's key, in standard base64.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
     },
     TooLarge {
         size: u64,
@@ -86,6 +97,11 @@ pub enum StoredFileContent {
 pub struct StoredBlobRef {
     pub hash: String,
     pub size: u64,
+    /// As in [`StoredFileContent::Stored`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 }
 
 impl StoredFilesEvent {
@@ -209,10 +225,15 @@ impl StoredProjectFileRoot {
 impl StoredFileContent {
     fn from_content(content: FileContent) -> Self {
         match content {
-            FileContent::Stored(blob) => Self::Stored {
-                hash: blob.hash.to_string(),
-                size: blob.size,
-            },
+            FileContent::Stored(blob) => {
+                let (name, key) = seal_texts(blob.seal.as_ref());
+                Self::Stored {
+                    hash: blob.hash.to_string(),
+                    size: blob.size,
+                    name,
+                    key,
+                }
+            }
             FileContent::TooLarge { size } => Self::TooLarge { size },
             FileContent::Removed => Self::Removed,
         }
@@ -221,9 +242,15 @@ impl StoredFileContent {
     /// The content, `None` for a state this version doesn't know.
     fn to_content(&self) -> Result<Option<FileContent>, Corrupt> {
         Ok(Some(match self {
-            Self::Stored { hash, size } => FileContent::Stored(BlobRef {
+            Self::Stored {
+                hash,
+                size,
+                name,
+                key,
+            } => FileContent::Stored(BlobRef {
                 hash: to_hash(hash)?,
                 size: *size,
+                seal: to_seal(name.as_deref(), key.as_deref())?,
             }),
             Self::TooLarge { size } => FileContent::TooLarge { size: *size },
             Self::Removed => FileContent::Removed,
@@ -234,9 +261,12 @@ impl StoredFileContent {
 
 impl StoredBlobRef {
     fn from_blob(blob: &BlobRef) -> Self {
+        let (name, key) = seal_texts(blob.seal.as_ref());
         Self {
             hash: blob.hash.to_string(),
             size: blob.size,
+            name,
+            key,
         }
     }
 
@@ -244,12 +274,37 @@ impl StoredBlobRef {
         Ok(BlobRef {
             hash: to_hash(&self.hash)?,
             size: self.size,
+            seal: to_seal(self.name.as_deref(), self.key.as_deref())?,
         })
     }
 }
 
 fn to_hash(hash: &str) -> Result<BlobHash, Corrupt> {
     hash.parse().map_err(corrupt)
+}
+
+/// The `name` and `key` fields of `seal`.
+fn seal_texts(seal: Option<&BlobSeal>) -> (Option<String>, Option<String>) {
+    seal.map_or((None, None), |seal| {
+        (Some(seal.name.to_string()), Some(STANDARD.encode(seal.key)))
+    })
+}
+
+/// The seal the `name` and `key` fields describe, `None` unless both are
+/// there: a blob without them is left out where it is read (ADR 0098).
+fn to_seal(name: Option<&str>, key: Option<&str>) -> Result<Option<BlobSeal>, Corrupt> {
+    let (Some(name), Some(key)) = (name, key) else {
+        return Ok(None);
+    };
+    let key = STANDARD
+        .decode(key)
+        .ok()
+        .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+        .ok_or_else(|| Corrupt("a blob's key isn't base64 of 32 bytes".to_owned()))?;
+    Ok(Some(BlobSeal {
+        name: to_hash(name)?,
+        key,
+    }))
 }
 
 /// `path` when it stays inside the directory it is relative to: not empty,

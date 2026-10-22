@@ -159,10 +159,10 @@ async fn a_refusal_comes_back_with_the_servers_reason() {
 
 #[tokio::test]
 async fn signed_requests_carry_the_token() {
-    let (client, server) = answering("204 No Content", "").await;
+    let (client, server) = answering("200 OK", r#"{"account_deleted":true}"#).await;
     let token = MachineToken::new("t0ken".to_owned());
     let machine: MachineId = MACHINE.parse().unwrap();
-    client.sign_out_machine(&token, machine).await.unwrap();
+    assert!(client.sign_out_machine(&token, machine).await.unwrap());
     let request = server.await.unwrap();
     assert!(request.starts_with(&format!("DELETE /v1/machines/{MACHINE} HTTP/1.1")));
     assert!(

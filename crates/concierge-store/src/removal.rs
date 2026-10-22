@@ -17,14 +17,43 @@ use crate::scope::{self, Scope};
 /// Task and the Runs it started have in the projections. Doing it again, or
 /// to a Task the log never held, changes nothing.
 pub(crate) fn remove(transaction: &Transaction<'_>, task: TaskId) -> Result<(), StoreError> {
+    tombstone_events(transaction, task, None)
+}
+
+/// [`remove`], for the events of `task` that the Machines `machines`
+/// selects wrote: a query of one column that takes `account` as `?3`. The
+/// Task and its Runs fold again from the events left, so a copy of it that
+/// moved to another Account stays (ADR 0097).
+pub(crate) fn remove_written_by(
+    transaction: &Transaction<'_>,
+    task: TaskId,
+    machines: &str,
+    account: [u8; 16],
+) -> Result<(), StoreError> {
+    tombstone_events(transaction, task, Some((machines, account)))
+}
+
+fn tombstone_events(
+    transaction: &Transaction<'_>,
+    task: TaskId,
+    written_by: Option<(&str, [u8; 16])>,
+) -> Result<(), StoreError> {
     let id = task.uuid();
     let runs = runs_started(transaction, id)?;
     // Search finds events by their position in the Task's scope, which the
     // rewrite leaves alone, but the text is what must go.
     scope::forget_search(transaction, key(id))?;
-    transaction
-        .prepare_cached("UPDATE events SET payload = ?2 WHERE task = ?1 AND payload <> ?2")?
-        .execute(params![key(id), tombstone(task)])?;
+    match written_by {
+        None => transaction
+            .prepare_cached("UPDATE events SET payload = ?2 WHERE task = ?1 AND payload <> ?2")?
+            .execute(params![key(id), tombstone(task)])?,
+        Some((machines, account)) => transaction
+            .prepare_cached(&format!(
+                "UPDATE events SET payload = ?2
+                 WHERE task = ?1 AND payload <> ?2 AND machine IN ({machines})"
+            ))?
+            .execute(params![key(id), tombstone(task), account])?,
+    };
     scope::rebuild(transaction, Scope::Task(id))?;
     for run in runs {
         scope::rebuild(transaction, Scope::Run(run))?;

@@ -46,6 +46,8 @@ fn task(n: u8, last_activity: u64) -> TaskInfo {
         last_activity,
         place: i64::try_from(last_activity).unwrap_or(i64::MAX),
         places: Vec::new(),
+        account: concierge_core::AccountChoice::ThisMachineOnly,
+        can_change_account: false,
     }
 }
 
@@ -59,6 +61,7 @@ fn project(n: u8, name: &str) -> ProjectInfo {
         read_only: Vec::new(),
         conflicts: Vec::new(),
         places: Vec::new(),
+        account: concierge_core::AccountChoice::ThisMachineOnly,
     }
 }
 
@@ -172,6 +175,7 @@ fn ask_for_chat(
     let sink = Rc::clone(&delivered);
     app.update(cx, |app, cx| {
         app.create_chat_detached(
+            None,
             None,
             "What's on my calendar?".to_owned(),
             Vec::new(),
@@ -292,7 +296,7 @@ fn creating_a_project_without_the_daemon_says_so(cx: &mut TestAppContext) {
     let (app, _runtime) = app(cx);
 
     app.update(cx, |app, cx| {
-        app.create_project(Name::new("Taxes").unwrap(), cx);
+        app.create_project(Name::new("Taxes").unwrap(), None, cx);
     });
 
     app.read_with(cx, |app, _| {
@@ -552,7 +556,7 @@ fn a_detached_chat_starts_on_the_harness_it_is_asked_for_else_the_default(cx: &m
 
     for harness in [Some(concierge_core::Harness::ClaudeCode), None] {
         app.update(cx, |app, cx| {
-            app.create_chat_detached(harness, "Hi".to_owned(), Vec::new(), |_, _| true, cx);
+            app.create_chat_detached(harness, None, "Hi".to_owned(), Vec::new(), |_, _| true, cx);
         });
         wait_until(cx, |cx| {
             app.read_with(cx, |app, _| !app.is_creating_detached())

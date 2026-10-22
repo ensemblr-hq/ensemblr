@@ -1,5 +1,5 @@
 //! What the server's CLI does on its host: list and remove Accounts and
-//! Machines, and unpublish Published copies with their files. It opens the database
+//! Machines, and list and unpublish Published copies with their files. It opens the database
 //! directly, so it works whether the server runs or not.
 
 use std::path::Path;
@@ -7,7 +7,18 @@ use std::path::Path;
 use concierge_core::{EmailAddress, MachineId};
 
 use crate::blobs::BlobFiles;
-use crate::store::{AccountSummary, MachineSummary, RemovedAccount, Store, StoreError};
+use crate::clock::{Clock as _, SystemClock};
+use crate::store::{
+    AccountSummary, CopySummary, MachineSummary, RemovedAccount, SignedOut, Store, StoreError,
+};
+
+/// A Machine the CLI signed out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedOutMachine {
+    /// The address of the Account that was deleted because this was its last
+    /// Machine, if it was.
+    pub deleted_account: Option<EmailAddress>,
+}
 
 /// The database, opened for the CLI, and the blobs beside it.
 #[derive(Debug)]
@@ -42,37 +53,24 @@ impl Admin {
     }
 
     /// Removes the Account at `email` with its Machines, events, blobs, turns,
-    /// run requests and Published copies, or says there is none. A running
-    /// server signs its Machines' push sockets out at their next check.
+    /// run requests and Published copies, or says there is none. The Tasks it
+    /// started that other Accounts share are removed for them too, at their
+    /// next pull. A running server signs its Machines' push sockets out at
+    /// their next check.
     ///
     /// # Errors
     ///
-    /// [`StoreError`] when the database can't be written or the Account's
-    /// blobs can't be removed from disk.
+    /// [`StoreError`] when the database can't be written, or the Account's
+    /// blobs can't be removed from disk after its rows went.
     pub fn remove_account(
         &self,
         email: &EmailAddress,
     ) -> Result<Option<RemovedAccount>, StoreError> {
-        let Some(id) = self
-            .store
-            .accounts()?
-            .into_iter()
-            .find(|summary| &summary.account.email == email)
-            .map(|summary| summary.account.id)
-        else {
+        let Some(deleted) = self.store.remove_account(email, SystemClock.now())? else {
             return Ok(None);
         };
-        // The files go first. An Account whose files are gone and whose
-        // rows are still there is harmless, since a blob without its file
-        // counts as missing, and removing it again finishes the job; the
-        // other way round would strand the directory with nothing naming it.
-        self.blobs
-            .remove_account(id)
-            .map_err(|source| StoreError::Blobs {
-                path: self.blobs.root().join(id.to_string()),
-                source,
-            })?;
-        self.store.remove_account(email)
+        self.store.remove_deleted_files(&self.blobs, &deleted)?;
+        Ok(Some(deleted.removed))
     }
 
     /// Every signed-in Machine, or those of the Account at `email`.
@@ -88,14 +86,41 @@ impl Admin {
     }
 
     /// Signs `machine` out. Its events stay, and the run requests waiting
-    /// for it go. A running server ends its turns at its next
-    /// sweep. Says whether it was signed in.
+    /// for it go. A running server ends its turns at its next sweep. When it
+    /// was the last Machine of its Account, the Account is deleted with
+    /// everything it started, as [`Admin::remove_account`] does. `None` says it
+    /// wasn't signed in.
     ///
     /// # Errors
     ///
-    /// [`StoreError`] when the database can't be written.
-    pub fn remove_machine(&self, machine: MachineId) -> Result<bool, StoreError> {
-        self.store.remove_machine(machine)
+    /// [`StoreError`] when the database can't be written, or a deleted
+    /// Account's blobs can't be removed from disk.
+    pub fn remove_machine(
+        &self,
+        machine: MachineId,
+    ) -> Result<Option<SignedOutMachine>, StoreError> {
+        match self.store.remove_machine(machine, SystemClock.now())? {
+            SignedOut::NotSignedIn => Ok(None),
+            SignedOut::Machine => Ok(Some(SignedOutMachine {
+                deleted_account: None,
+            })),
+            SignedOut::LastMachine(deleted) => {
+                self.store.remove_deleted_files(&self.blobs, &deleted)?;
+                Ok(Some(SignedOutMachine {
+                    deleted_account: Some(deleted.email),
+                }))
+            }
+        }
+    }
+
+    /// Every Published copy, newest first: its id, its Account and when it
+    /// was published. Its title is encrypted, so the server can't say it.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the database can't be read.
+    pub fn copies(&self) -> Result<Vec<CopySummary>, StoreError> {
+        self.store.all_copies()
     }
 
     /// Removes the Published copy `id`, and the files of the blobs nothing

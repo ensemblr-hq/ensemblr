@@ -1,7 +1,7 @@
 //! What a new Task starts with when its request leaves it out (ADR 0032,
 //! ADR 0040).
 
-use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
+use concierge_core::{AccessLevel, AccountChoice, ApprovalMode, Grant, Harness, ThinkingLevel};
 use serde::{Deserialize, Serialize};
 
 use crate::wire;
@@ -43,6 +43,18 @@ pub struct NewTaskDefaults {
     /// Claude Code until it is.
     #[serde(default, with = "wire::optional_harness")]
     pub harness: Option<Harness>,
+    /// The Default Account: where new Chats and Tasks outside a Project
+    /// start, as `this-machine` or an Account's id (ADR 0097). The daemon
+    /// always answers with the one in force. In
+    /// [`Request::SetNewTaskDefaults`](crate::Request::SetNewTaskDefaults),
+    /// `None` keeps it, and an Account this Machine isn't signed in to is
+    /// refused.
+    #[serde(
+        default,
+        with = "wire::optional_account_choice",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub account: Option<AccountChoice>,
 }
 
 #[cfg(test)]
@@ -65,6 +77,7 @@ mod tests {
             model: Some("opus".to_owned()),
             thinking_level: Some(ThinkingLevel::Xhigh),
             harness: Some(Harness::Codex),
+            account: None,
         }
     }
 
@@ -149,10 +162,10 @@ mod tests {
 
         assert!(matches!(
             request,
-            Request::CreateTask {
+            Request::CreateTask(crate::NewTask {
                 harness: Some(Harness::Codex),
                 ..
-            }
+            })
         ));
         assert!(unknown.is_err());
     }
@@ -164,10 +177,10 @@ mod tests {
 
         assert!(matches!(
             request,
-            Request::CreateTask {
+            Request::CreateTask(crate::NewTask {
                 harness: Some(Harness::Pi),
                 ..
-            }
+            })
         ));
         assert_eq!(
             serde_json::to_value(Request::SetHarness {
@@ -230,7 +243,7 @@ mod tests {
         let request: Request = serde_json::from_value(json!({"type": "create_task"})).unwrap();
         assert_eq!(
             request,
-            Request::CreateTask {
+            Request::CreateTask(crate::NewTask {
                 access: None,
                 approval_mode: None,
                 project: None,
@@ -238,12 +251,13 @@ mod tests {
                 read_only: Vec::new(),
                 grants: None,
                 harness: None,
-            }
+                account: None,
+            })
         );
         let none: Request =
             serde_json::from_value(json!({"type": "create_task", "grants": []})).unwrap();
         assert!(
-            matches!(none, Request::CreateTask { grants: Some(ref grants), .. } if grants.is_empty())
+            matches!(none, Request::CreateTask(crate::NewTask { grants: Some(ref grants), .. }) if grants.is_empty())
         );
     }
 }

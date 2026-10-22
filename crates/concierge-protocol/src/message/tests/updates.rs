@@ -42,6 +42,8 @@ pub(super) fn failed_task_info() -> TaskInfo {
         created: 1,
         last_activity: 2,
         place: 7,
+        account: concierge_core::AccountChoice::ThisMachineOnly,
+        can_change_account: false,
     }
 }
 

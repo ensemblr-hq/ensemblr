@@ -12,6 +12,8 @@ use concierge_protocol::{
     Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome, Update, turn_failed_notice,
 };
 
+use concierge_store::SealedKey;
+
 use super::{Actor, Waiting, describe};
 use crate::connection::ConnectionId;
 use crate::notify::{Need, Notice};
@@ -23,7 +25,27 @@ use crate::task::record;
 impl Actor {
     /// Appends `events` to the store and tells subscribers about them.
     pub(super) async fn record(&mut self, events: Vec<Event>) -> Result<(), Failure> {
-        let recorded = self.shared.store.append(events).await.map_err(|error| {
+        let recorded = self.shared.store.append(events).await;
+        self.take_recorded(recorded).await
+    }
+
+    /// Appends `event`, an invitation or a removal, with the Task keys it
+    /// carries sealed (ADR 0098), and tells subscribers about it.
+    pub(super) async fn record_sealed(
+        &mut self,
+        event: Event,
+        sealed: Vec<SealedKey>,
+    ) -> Result<(), Failure> {
+        let recorded = self.shared.store.append_sealed(event, sealed).await;
+        self.take_recorded(recorded).await
+    }
+
+    /// Folds what an append recorded into the actor and tells subscribers.
+    async fn take_recorded(
+        &mut self,
+        recorded: Result<Vec<Recorded>, crate::store::StoreFailure>,
+    ) -> Result<(), Failure> {
+        let recorded = recorded.map_err(|error| {
             Failure::new(
                 FailureKind::Internal,
                 format!("Couldn't save to the history store: {}", describe(&error)),
@@ -385,6 +407,8 @@ impl Actor {
             harness: self.task.harness(),
             harness_missing: self.shared.lacks_harness(self.task.harness()),
             can_change_harness: self.can_change_harness(),
+            account: self.account(),
+            can_change_account: self.can_change_account(),
             status: self.status.clone(),
             created: self.created,
             last_activity: self.last_activity,

@@ -14,6 +14,7 @@
 //! the ones that wait for another Machine's turn, and `lease` keeps this
 //! Machine's lease on the turn (ADR 0077).
 
+mod account;
 mod approving;
 mod begin;
 mod commands;
@@ -28,6 +29,7 @@ mod held;
 mod lease;
 mod model;
 mod remote;
+mod sealing;
 mod sending;
 mod session;
 mod sharing;

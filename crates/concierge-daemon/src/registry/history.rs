@@ -31,7 +31,10 @@ impl Registry {
         };
         let limit = usize::try_from(limit).unwrap_or(MAX_PAGE).min(MAX_PAGE);
         let layout = self.shared.layout.clone();
-        let this = self.shared.store.machine();
+        let this = self
+            .shared
+            .store
+            .stream_of(&concierge_store::Thing::Task(task));
         let (page, accesses, roots, senders) = self
             .shared
             .store

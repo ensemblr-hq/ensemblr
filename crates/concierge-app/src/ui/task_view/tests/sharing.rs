@@ -3,8 +3,8 @@
 //! Collaborators panel.
 
 use concierge_client::{
-    Author, ClaudeOptions, Collaborator, Entry, EntryKind, ProjectInfo, Sharing, TaskInfo,
-    TaskState, TaskStatus, Update,
+    Author, ClaudeOptions, Collaborator, CollaboratorKey, Entry, EntryKind, ProjectInfo, Sharing,
+    TaskInfo, TaskState, TaskStatus, Update,
 };
 use concierge_core::{AccountId, ProjectId};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
@@ -294,6 +294,48 @@ fn a_collaborator_sees_who_started_the_task_and_cant_invite(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn each_person_shows_their_fingerprint_and_a_changed_key_warns(cx: &mut TestAppContext) {
+    let (view, model, cx, _kept) = task_view(cx);
+    let sharing = Sharing {
+        owner: Some(OWNER.to_owned()),
+        collaborators: vec![collaborator(BO)],
+        removed: false,
+    };
+    attach_shared(
+        &model,
+        info(TaskStatus::Idle),
+        conversation(),
+        (sharing, Vec::new()),
+        cx,
+    );
+    open_collaborators(&view, cx);
+    let key = |email: &str, account: AccountId, changed: bool| CollaboratorKey {
+        account,
+        email: email.to_owned(),
+        fingerprint: "3f9a 1c07 b2e4 88d1 0a5e 77c2 e910 4b6d".to_owned(),
+        changed,
+    };
+    let ana: AccountId = "0190f0e2-6c1e-7b1a-9f00-0000000000a1".parse().unwrap();
+    model.update(cx, |model, cx| {
+        model.collaborator_keys_loaded(
+            vec![
+                key(OWNER, ana, false),
+                key(BO, collaborator(BO).account, true),
+            ],
+            cx,
+        );
+    });
+    draw(cx);
+
+    // The starter heads the list, so the line that names them goes.
+    assert!(cx.debug_bounds("collaborators-started-by").is_none());
+    assert!(cx.debug_bounds("collaborator-fingerprint-0").is_some());
+    assert!(cx.debug_bounds("collaborator-fingerprint-1").is_some());
+    assert!(cx.debug_bounds("collaborator-key-changed-0").is_none());
+    assert!(cx.debug_bounds("collaborator-key-changed-1").is_some());
+}
+
+#[gpui::test]
 fn a_removed_collaborator_reads_that_the_starter_removed_them(cx: &mut TestAppContext) {
     let (view, model, cx, _kept) = task_view(cx);
     let sharing = Sharing {
@@ -328,6 +370,7 @@ fn a_task_in_a_project_cant_be_shared(cx: &mut TestAppContext) {
                 read_only: Vec::new(),
                 places: Vec::new(),
                 conflicts: Vec::new(),
+                account: concierge_core::AccountChoice::ThisMachineOnly,
             }],
             cx,
         );

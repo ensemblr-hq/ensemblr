@@ -1,12 +1,16 @@
-//! The sync engine: one task that decides when a round runs, keeps who runs
-//! turns elsewhere, and starts the Runs other Machines ask for (ADR 0073,
-//! 0077, 0078).
+//! The sync engines: one task per signed-in Account that decides when a
+//! round runs, keeps who runs turns elsewhere in the Account, and starts the
+//! Runs other Machines ask for (ADR 0073, 0077, 0078, 0097).
 //!
-//! A round starts when the daemon starts signed in, when the push socket
-//! opens, when the server pushes `Events`, a second after this Machine
+//! A round starts when the Account's push task starts, when its push socket
+//! opens, when its server pushes `Events`, a second after this Machine
 //! writes events, when a turn asks to catch up, and every five minutes. At
-//! most one runs at a time. One that fails is tried again after the growing
-//! wait of the push socket.
+//! most one runs at a time per Account. One that fails is tried again after
+//! the growing wait of the push socket. One Account's server being down
+//! holds up no other Account.
+//!
+//! The engine of an Account this Machine signs out of drops what the
+//! Account holds here, then ends.
 
 use std::collections::HashMap;
 use std::future::pending;
@@ -14,21 +18,21 @@ use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
 
-use concierge_core::TaskId;
+use concierge_core::{AccountChoice, AccountId, TaskId};
 use concierge_protocol::SyncStatus;
-use concierge_store::Reader;
 use concierge_sync::wire::Push;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{JoinError, JoinHandle, JoinSet};
 use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep_until};
 
 use super::backoff::Backoff;
-use super::hub::{Request, Standing};
+use super::hub::{Lane, Request, Standing};
 use super::removal;
-use super::round::{self, Outcome, Trouble};
+use super::round::{self, HELD_KEY, Outcome, Trouble};
 use super::runs;
 use super::turns::{Holder, RemoteTurns};
-use crate::account::Signal;
+use super::{ServerSession, account_key};
+use crate::account::{Account, LEAVING_KEY, Signal};
 use crate::registry::Registry;
 
 /// How long after this Machine writes events a round sends them, so a burst
@@ -38,13 +42,13 @@ const DEBOUNCE: Duration = Duration::from_secs(1);
 /// How often a round runs whatever was pushed, in case a push was missed.
 const FALLBACK_EVERY: Duration = Duration::from_mins(5);
 
-/// Starts the engine. It runs until the daemon begins to stop.
+/// Starts the engines: one for each Account loaded and each signed in to
+/// later. They run until the daemon begins to stop.
 pub(crate) fn spawn(registry: Arc<Registry>) -> JoinHandle<()> {
-    let signals = registry.shared.account.take_signals();
-    let requests = registry.shared.sync.take_requests();
+    let added = registry.shared.accounts.take_added();
     tokio::spawn(async move {
-        let (Some(signals), Some(requests)) = (signals, requests) else {
-            tracing::error!("the sync engine was started twice");
+        let Some(mut added) = added else {
+            tracing::error!("the sync engines were started twice");
             return;
         };
         // The trigger engine reads the Automations as this Machine left them
@@ -53,8 +57,137 @@ pub(crate) fn spawn(registry: Arc<Registry>) -> JoinHandle<()> {
         // there counts from then (ADR 0092). Answered once that read is done,
         // and at once without a trigger engine.
         registry.shared.triggers.reload(None).await;
-        Engine::new(registry, signals, requests).run().await;
+        reconcile(&registry).await;
+        let mut stopping = registry.shared.sync.stopping();
+        let mut engines = JoinSet::new();
+        loop {
+            tokio::select! {
+                _ = stopping.changed() => break,
+                Some(account) = added.recv() => {
+                    if let Some(engine) = Engine::new(Arc::clone(&registry), account) {
+                        engines.spawn(engine.run());
+                    }
+                }
+                Some(ended) = engines.join_next(), if !engines.is_empty() => job_ended(ended),
+            }
+        }
+        while let Some(ended) = engines.join_next().await {
+            job_ended(ended);
+        }
     })
+}
+
+/// Settles the store's streams with `accounts.json` as the daemon starts:
+/// an Account whose stream is missing gets it, and the stream of an Account
+/// this Machine no longer holds, left by a sign-out cut short, is dropped
+/// as the sign-out would have. A stream missing from `accounts.json`
+/// without a sign-out that marked it ([`LEAVING_KEY`]), as when the file
+/// couldn't be read, keeps its events, and Settings says so.
+async fn reconcile(registry: &Arc<Registry>) {
+    let shared = &registry.shared;
+    let accounts = shared.accounts.all();
+    for account in &accounts {
+        let (id, stream) = (account.id, account.stream);
+        if shared
+            .store
+            .stream_for(AccountChoice::Account(id))
+            .is_none()
+            && let Err(error) = shared
+                .store
+                .with(move |store| store.add_stream_as(stream, id))
+                .await
+        {
+            tracing::error!(%error, account = %id, "couldn't give an Account its stream");
+        }
+    }
+    // Signed out elsewhere: its stream stays for the next sign-in.
+    let away = shared.accounts.away_ids();
+    let streams = match shared.store.read(concierge_store::Reader::streams).await {
+        Ok(streams) => streams,
+        Err(error) => {
+            tracing::error!(%error, "couldn't read this Machine's streams");
+            return;
+        }
+    };
+    for (stream, choice) in streams {
+        let AccountChoice::Account(left) = choice else {
+            continue;
+        };
+        if accounts.iter().any(|account| account.id == left) || away.contains(&left) {
+            // A mark a sign-out never got to act on says nothing now.
+            if is_leaving(registry, left).await {
+                forget_leaving(registry, left).await;
+            }
+            continue;
+        }
+        if is_leaving(registry, left).await {
+            tracing::info!(account = %left, "finishing a sign-out that was cut short");
+            // Who asked for the sign-out, and what the server held, are
+            // gone with the daemon that stopped; it was refused while
+            // anything was unsent unless the user chose to lose it.
+            removal::leave_account(registry, left).await;
+            forget_leaving(registry, left).await;
+        } else if shared.accounts.park_left_over(left, stream).await {
+            // Settings offers to sign in again or remove it.
+            tracing::warn!(account = %left, "kept an Account accounts.json doesn't list as signed out here");
+        } else {
+            tracing::warn!(account = %left, "kept the events of an Account accounts.json doesn't list");
+            shared.accounts.note(ORPHANED.to_owned()).await;
+        }
+    }
+}
+
+/// What Settings says of an Account the store holds a stream of that
+/// `accounts.json` doesn't list.
+const ORPHANED: &str = "This Machine keeps the Tasks and Projects of an Account it no longer \
+    lists as signed in, so they don't sync. Nothing of them was deleted. Sign in to the Account \
+    again to sync it.";
+
+/// Whether a sign-out of `account` marked it as being left.
+async fn is_leaving(registry: &Registry, account: AccountId) -> bool {
+    match registry
+        .shared
+        .store
+        .meta(&account_key(LEAVING_KEY, account))
+        .await
+    {
+        Ok(value) => value.is_some_and(|value| !value.is_empty()),
+        Err(error) => {
+            tracing::warn!(%error, %account, "couldn't read whether an Account is being left");
+            false
+        }
+    }
+}
+
+/// Clears the mark a sign-out of `account` left, once it is done.
+pub(super) async fn forget_leaving(registry: &Registry, account: AccountId) {
+    let cleared = registry
+        .shared
+        .store
+        .append_with_meta(
+            Vec::new(),
+            vec![(account_key(LEAVING_KEY, account), String::new())],
+        )
+        .await;
+    if let Err(error) = cleared {
+        tracing::warn!(%error, %account, "couldn't clear the mark of an Account this Machine left");
+    }
+}
+
+/// Keeps how much of `account`'s stream its server holds, so what never
+/// reached it can be counted after the Machine is signed out elsewhere.
+async fn remember_held(registry: &Registry, account: AccountId, held: u64) {
+    let kept = registry
+        .shared
+        .store
+        .append_with_meta(
+            Vec::new(),
+            vec![(account_key(HELD_KEY, account), held.to_string())],
+        )
+        .await;
+    if let Err(error) = kept {
+        tracing::warn!(%error, %account, "couldn't keep how much of the stream the server holds");
+    }
 }
 
 /// A round in flight.
@@ -66,9 +199,12 @@ struct Running {
 
 struct Engine {
     registry: Arc<Registry>,
+    account: Arc<Account>,
+    lane: Arc<Lane>,
     signals: mpsc::UnboundedReceiver<Signal>,
     requests: mpsc::UnboundedReceiver<Request>,
-    /// Whether this Machine is signed in, as the Account last said.
+    written: watch::Receiver<u64>,
+    /// Whether the Account's push task runs, as the Account last said.
     signed_in: bool,
     round: Option<Running>,
     /// Turns that asked for a round that starts after their ask.
@@ -86,15 +222,21 @@ struct Engine {
 }
 
 impl Engine {
-    fn new(
-        registry: Arc<Registry>,
-        signals: mpsc::UnboundedReceiver<Signal>,
-        requests: mpsc::UnboundedReceiver<Request>,
-    ) -> Self {
-        Self {
+    /// The engine of `account`, or `None` when another took its signals.
+    fn new(registry: Arc<Registry>, account: Arc<Account>) -> Option<Self> {
+        let Some(signals) = account.take_signals() else {
+            tracing::error!(account = %account.id, "an Account's sync engine was started twice");
+            return None;
+        };
+        let (lane, requests) = registry.shared.sync.open_lane(account.id);
+        let written = registry.shared.store.watch_written();
+        Some(Self {
             registry,
+            account,
+            lane,
             signals,
             requests,
+            written,
             signed_in: false,
             round: None,
             waiting: Vec::new(),
@@ -103,7 +245,7 @@ impl Engine {
             retry_at: None,
             backoff: Backoff::default(),
             jobs: JoinSet::new(),
-        }
+        })
     }
 
     async fn run(mut self) {
@@ -117,14 +259,22 @@ impl Engine {
                 // The daemon stopping, or the hub gone: either way, end.
                 _ = stopping.changed() => break,
                 ended = finished(&mut self.round) => self.round_ended(ended).await,
-                Some(signal) = self.signals.recv() => self.signal(signal).await,
+                signal = self.signals.recv() => {
+                    // The Account gone without a word is a sign-out too.
+                    let signal = signal.unwrap_or(Signal::SignedOut);
+                    if matches!(signal, Signal::SignedOut) {
+                        self.leave().await;
+                        break;
+                    }
+                    self.signal(signal).await;
+                }
                 Some(request) = self.requests.recv() => self.request(request),
-                () = shared.store.written() => {
+                Ok(()) = self.written.changed() => {
                     self.debounce_at.get_or_insert_with(|| Instant::now() + DEBOUNCE);
                 }
                 () = alarm(self.debounce_at) => {
                     self.debounce_at = None;
-                    self.wanted = true;
+                    self.wanted = self.unsent() > 0;
                 }
                 () = alarm(self.retry_at) => {
                     self.retry_at = None;
@@ -133,14 +283,39 @@ impl Engine {
                 _ = fallback.tick() => {
                     self.wanted = true;
                     if self.signed_in {
-                        let registry = Arc::clone(&self.registry);
-                        self.jobs.spawn(async move { refresh_turns(&registry).await });
+                        let (registry, account, lane) = self.parts();
+                        self.jobs.spawn(async move { refresh_turns(&registry, &account, &lane).await });
                     }
                 }
                 Some(job) = self.jobs.join_next(), if !self.jobs.is_empty() => job_ended(job),
             }
         }
         self.stop().await;
+    }
+
+    /// What a background job of the engine needs.
+    fn parts(&self) -> (Arc<Registry>, Arc<Account>, Arc<Lane>) {
+        (
+            Arc::clone(&self.registry),
+            Arc::clone(&self.account),
+            Arc::clone(&self.lane),
+        )
+    }
+
+    /// How many of the Account's stream's events its server doesn't hold,
+    /// as far as the engine knows.
+    fn unsent(&self) -> u64 {
+        let stream = self.account.stream;
+        let last = self
+            .registry
+            .shared
+            .store
+            .read_now(move |reader| reader.last_sequence(stream))
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "couldn't count the events not yet sent");
+                0
+            });
+        last.saturating_sub(self.lane.standing().held)
     }
 
     /// Starts a round if one is due and none runs. A turn waiting for one
@@ -166,8 +341,8 @@ impl Engine {
         self.debounce_at = None;
         self.retry_at = None;
         let answering = mem::take(&mut self.waiting);
-        let registry = Arc::clone(&self.registry);
-        let task = tokio::spawn(async move { round::run(&registry).await });
+        let (registry, account, lane) = self.parts();
+        let task = tokio::spawn(async move { round::run(&registry, &account, &lane).await });
         self.round = Some(Running { task, answering });
     }
 
@@ -181,87 +356,91 @@ impl Engine {
         match signal {
             Signal::SignedIn => {
                 let shared = &self.registry.shared;
-                shared.account.remember_last(&shared.store).await;
+                self.account.remember_last(&shared.store).await;
                 // Before the first round of the session, which would read it.
-                round::clear_diverged(&self.registry).await;
-                removal::forget_cursor(&self.registry).await;
+                round::clear_diverged(&self.registry, self.account.id).await;
+                removal::forget_cursor(&self.registry, self.account.id).await;
                 // What another sign-in stored of shared events says nothing
                 // of this one's.
-                self.registry
-                    .shared
-                    .sync
+                self.lane
                     .set_standing(|standing| *standing = Standing::default());
                 self.signed_in = true;
                 self.wanted = true;
                 self.retry_at = None;
                 self.backoff.reset();
             }
-            Signal::SignedOut => {
-                self.signed_out();
-                round::clear_diverged(&self.registry).await;
-                removal::forget_cursor(&self.registry).await;
-            }
             Signal::SocketOpened => {
                 self.wanted = true;
-                let registry = Arc::clone(&self.registry);
+                let (registry, account, lane) = self.parts();
                 self.jobs
-                    .spawn(async move { socket_opened(&registry).await });
+                    .spawn(async move { socket_opened(&registry, &account, &lane).await });
             }
             Signal::Pushed(push) => self.pushed(push),
+            // The loop handles it.
+            Signal::SignedOut => {}
         }
     }
 
-    fn signed_out(&mut self) {
+    /// The Account signed out: what the round had ingested is told to the
+    /// UIs by a task of its own, which ends with the batch; no other
+    /// Machine's turn holds a Task now; and, when the user signed out here,
+    /// what the Account holds here goes. Signed out elsewhere, by another
+    /// Machine or the server's operator, nothing goes: the Account waits to
+    /// be signed in again or removed (ADR 0097).
+    async fn leave(&mut self) {
         self.signed_in = false;
         self.wanted = false;
         self.retry_at = None;
         self.debounce_at = None;
-        // What the round had ingested is told to the UIs by a task of its
-        // own, which ends with the batch.
         if let Some(running) = self.round.take() {
             running.task.abort();
         }
         self.waiting.clear();
-        let shared = &self.registry.shared;
-        shared
+        let tasks = self.lane.with_turns(RemoteTurns::clear);
+        self.registry
+            .shared
             .sync
-            .set_standing(|standing| *standing = Standing::default());
-        // No other Machine's turn holds a Task now, so what waits for one
-        // can go.
-        let tasks = shared.sync.with_turns(RemoteTurns::clear);
+            .close_lane(self.account.id, &self.lane);
         for task in tasks {
-            self.turns_changed(task);
+            self.registry.turns_changed(task).await;
         }
+        if !self.account.is_leaving() {
+            tracing::info!(account = %self.account.id, "stopped syncing an Account this Machine was signed out of elsewhere");
+            return;
+        }
+        removal::leave_account(&self.registry, self.account.id).await;
+        forget_leaving(&self.registry, self.account.id).await;
     }
 
     fn pushed(&mut self, push: Push) {
-        let shared = &self.registry.shared;
+        let account = &self.account;
         match push {
             Push::Events => self.wanted = true,
             Push::TurnStarted { turn } => {
-                if turn.machine == shared.store.machine() {
+                if turn.machine == account.stream {
                     return;
                 }
                 let holder = Holder::from(&turn);
-                if shared
-                    .sync
+                if self
+                    .lane
                     .with_turns(|turns| turns.started(turn.task, holder))
                 {
                     self.turns_changed(turn.task);
                 }
             }
             Push::TurnEnded { task, machine, .. } => {
-                if shared.sync.with_turns(|turns| turns.ended(task, machine)) {
+                if self.lane.with_turns(|turns| turns.ended(task, machine)) {
                     self.turns_changed(task);
                 }
             }
             Push::RunRequested { request } => {
-                let registry = Arc::clone(&self.registry);
+                let (registry, account, lane) = self.parts();
                 self.jobs.spawn(async move {
-                    let Some((client, token)) = registry.shared.account.session().await else {
+                    if !account.is_signed_in() {
                         return;
-                    };
-                    runs::start_requested(&registry, &client, &token, request).await;
+                    }
+                    let session = ServerSession::from(&*account);
+                    runs::start_requested(&registry, &session, &lane, request).await;
                 });
             }
             Push::Typing {
@@ -270,8 +449,7 @@ impl Engine {
                 machine,
                 typing,
             } => {
-                let mine = shared.account.me().is_some_and(|me| me.email == email);
-                if machine == shared.store.machine() || mine {
+                if machine == account.stream || *account.email() == email {
                     return;
                 }
                 let registry = Arc::clone(&self.registry);
@@ -316,44 +494,41 @@ impl Engine {
     /// Takes in how a round ended: the wait before the next, and what
     /// Settings says.
     async fn settle(&mut self, outcome: Outcome) {
-        let shared = Arc::clone(&self.registry.shared);
-        if let Some(Trouble::SignedOut(token)) = &outcome.trouble {
+        if matches!(outcome.trouble, Some(Trouble::SignedOut)) {
             // The Account forgets the Machine, and says so by signal.
-            shared.account.signed_out(token).await;
+            self.registry
+                .shared
+                .accounts
+                .signed_out(&self.account)
+                .await;
             return;
         }
         if let Some(held) = outcome.held {
-            shared.sync.set_standing(|standing| standing.held = held);
+            let before = self.lane.standing().held;
+            self.lane.set_standing(|standing| standing.held = held);
+            if held > before {
+                remember_held(&self.registry, self.account.id, held).await;
+                // A move waits for its new server to hold what moved.
+                self.registry.shared.moves.wake();
+            }
         }
         let problem = if let Some(Trouble::Problem(problem)) = outcome.trouble {
             let wait = self.backoff.next_wait();
-            tracing::warn!(%problem, ?wait, "a sync round didn't finish");
+            tracing::warn!(account = %self.account.id, %problem, ?wait, "a sync round didn't finish");
             self.retry_at = Some(Instant::now() + wait);
             Some(problem)
         } else {
             self.backoff.reset();
-            shared
-                .sync
+            self.lane
                 .set_standing(|standing| standing.last_synced = Some(now()));
             None
         };
-        let standing = shared.sync.standing();
-        let last = shared
-            .store
-            .read(Reader::last_own_sequence)
-            .await
-            .unwrap_or_else(|error| {
-                tracing::warn!(%error, "couldn't count the events not yet sent");
-                standing.held
-            });
-        shared
-            .account
-            .set_sync(SyncStatus {
-                last_synced: standing.last_synced,
-                problem,
-                unsent: last.saturating_sub(standing.held),
-            })
-            .await;
+        let standing = self.lane.standing();
+        self.account.set_sync(SyncStatus {
+            last_synced: standing.last_synced,
+            problem,
+            unsent: self.unsent(),
+        });
     }
 
     async fn stop(mut self) {
@@ -366,6 +541,10 @@ impl Engine {
         while let Some(job) = self.jobs.join_next().await {
             job_ended(job);
         }
+        self.registry
+            .shared
+            .sync
+            .close_lane(self.account.id, &self.lane);
     }
 }
 
@@ -398,36 +577,37 @@ async fn alarm(deadline: Option<Instant>) {
 /// What a socket that just opened means: the Account's Machines may have
 /// been renamed, turns may have started and ended, and Runs may have been
 /// asked for, while it wasn't.
-async fn socket_opened(registry: &Arc<Registry>) {
+async fn socket_opened(registry: &Arc<Registry>, account: &Arc<Account>, lane: &Arc<Lane>) {
     // Refreshes the names of the Machines, which Tasks at work elsewhere
     // are shown with.
-    let _status = registry.shared.account.status().await;
-    refresh_turns(registry).await;
-    runs::start_waiting(registry).await;
+    account.refresh().await;
+    refresh_turns(registry, account, lane).await;
+    if account.is_signed_in() {
+        runs::start_waiting(registry, &ServerSession::from(&**account), lane).await;
+    }
 }
 
-/// Learns which turns other Machines run now, and tells the Tasks whose
-/// turn changed.
-async fn refresh_turns(registry: &Arc<Registry>) {
-    let shared = &registry.shared;
-    let Some((client, token)) = shared.account.session().await else {
+/// Learns which turns the Account's other Machines run now, and tells the
+/// Tasks whose turn changed.
+async fn refresh_turns(registry: &Arc<Registry>, account: &Arc<Account>, lane: &Arc<Lane>) {
+    if !account.is_signed_in() {
         return;
-    };
-    let running = match client.turns(&token).await {
+    }
+    let running = match account.client().turns(account.token()).await {
         Ok(running) => running,
         Err(error) => {
             tracing::warn!(%error, "couldn't ask the Sync server which turns run");
             return;
         }
     };
-    let own = shared.store.machine();
+    let own = account.stream;
     let turns: HashMap<TaskId, Holder> = running
         .turns
         .iter()
         .filter(|turn| turn.machine != own)
         .map(|turn| (turn.task, Holder::from(turn)))
         .collect();
-    let changed = shared.sync.with_turns(|known| known.replace(turns));
+    let changed = lane.with_turns(|known| known.replace(turns));
     for task in changed {
         registry.turns_changed(task).await;
     }

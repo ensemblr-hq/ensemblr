@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use concierge_core::{
-    AccessLevel, ApprovalMode, AutomationId, Grant, MachineId, NoRunMachines, ProjectId, RunId,
-    RunMachines, TaskId,
+    AccessLevel, AccountChoice, ApprovalMode, AutomationId, Grant, MachineId, NoRunMachines,
+    ProjectId, RunId, RunMachines, TaskId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -167,6 +167,12 @@ pub struct AutomationInfo {
     pub last_run: Option<u64>,
     /// Its webhook, for an Automation with a webhook Trigger.
     pub webhook: Option<WebhookInfo>,
+    /// Where it lives (ADR 0097): its Account, or This Machine only.
+    #[serde(
+        default = "wire::account_choice::this_machine_only",
+        with = "wire::account_choice"
+    )]
+    pub account: AccountChoice,
 }
 
 /// Why a Run started.
@@ -412,6 +418,7 @@ mod tests {
                 url: format!("http://127.0.0.1:47831/hooks/{AUTOMATION}"),
                 secret: "s".repeat(64),
             }),
+            account: AccountChoice::ThisMachineOnly,
         };
 
         let json = round_trip(&info);
@@ -445,6 +452,7 @@ mod tests {
             next_run: None,
             last_run: None,
             webhook: None,
+            account: AccountChoice::ThisMachineOnly,
         };
 
         let json = round_trip(&info);

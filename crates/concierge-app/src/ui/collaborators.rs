@@ -1,10 +1,12 @@
 //! The Task header's Collaborators (ADR 0066): a button that opens a panel.
 //! The Account that started the Task invites people on its Sync server by
 //! email address there and removes them again; a Collaborator sees who
-//! started the Task and who else is in it. A Task in a Project can't be
-//! shared, so its button is off and says why.
+//! started the Task and who else is in it. Each person shows the
+//! fingerprint of their Account's key, the starter's too, and a key that
+//! changed since they joined is called out (ADR 0098). A Task in a Project
+//! can't be shared, so its button is off and says why.
 
-use concierge_client::{Collaborator, Sharing, TaskInfo};
+use concierge_client::{Sharing, TaskInfo};
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -16,6 +18,7 @@ use gpui_component::input::{Input, InputState};
 use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 
+use crate::model::keys::{COMPARE_LINE, PersonRow, people as person_rows};
 use crate::model::sharing::{IN_A_PROJECT, removed_line, started_by_line};
 use crate::state::task::TaskModel;
 use crate::ui::main_window::confirm::{Question, confirm};
@@ -95,20 +98,29 @@ fn panel(
             .child(text)
     };
     let owner = sharing.is_owner();
+    // Once the keys are read the starter heads the list, so the line that
+    // names them would say it twice.
+    let starter_listed = !sharing.collaborators.is_empty()
+        && person_rows(sharing, model.read(cx).collaborator_keys())
+            .iter()
+            .any(|row| row.starter);
     v_flex()
         .debug_selector(|| "collaborators-panel".to_owned())
         .w(px(PANEL_WIDTH))
         .gap_2p5()
         .child(heading("Collaborators"))
-        .when_some(sharing.owner.as_deref(), |panel, owner| {
-            panel.child(
-                div()
-                    .debug_selector(|| "collaborators-started-by".to_owned())
-                    .text_xs()
-                    .text_color(muted)
-                    .child(started_by_line(owner)),
-            )
-        })
+        .when_some(
+            sharing.owner.as_deref().filter(|_| !starter_listed),
+            |panel, owner| {
+                panel.child(
+                    div()
+                        .debug_selector(|| "collaborators-started-by".to_owned())
+                        .text_xs()
+                        .text_color(muted)
+                        .child(started_by_line(owner)),
+                )
+            },
+        )
         .when(sharing.removed, |panel| {
             panel.child(
                 div()
@@ -169,7 +181,9 @@ fn invite_form(model: &Entity<TaskModel>, invite: &Entity<InputState>, cx: &App)
         .into_any_element()
 }
 
-/// The people in the Task, each with a Remove button for the starter.
+/// The people in the Task, the starter first, each with their key's
+/// fingerprint once it is read, and a Remove button on each Collaborator for
+/// the starter.
 fn people(model: &Entity<TaskModel>, sharing: &Sharing, owner: bool, cx: &App) -> AnyElement {
     if sharing.collaborators.is_empty() {
         return div()
@@ -178,38 +192,102 @@ fn people(model: &Entity<TaskModel>, sharing: &Sharing, owner: bool, cx: &App) -
             .child(NO_COLLABORATORS)
             .into_any_element();
     }
+    let rows = person_rows(sharing, model.read(cx).collaborator_keys());
+    let fingerprints = rows.iter().any(|row| !row.fingerprint.is_empty());
     v_flex()
-        .gap_1()
+        .gap_3()
+        .when(fingerprints, |list| {
+            list.child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(COMPARE_LINE),
+            )
+        })
         .children(
-            sharing
-                .collaborators
-                .iter()
+            rows.iter()
                 .enumerate()
-                .map(|(index, collaborator)| person(model, index, collaborator, owner, cx)),
+                .map(|(index, row)| person(model, index, row, owner && !row.starter, cx)),
         )
         .into_any_element()
 }
 
+/// One person: their address, "Started the Task" for the starter, their
+/// fingerprint under it, and a warning when their key changed.
 fn person(
     model: &Entity<TaskModel>,
     index: usize,
-    collaborator: &Collaborator,
-    owner: bool,
+    person: &PersonRow,
+    removable: bool,
     cx: &App,
 ) -> AnyElement {
-    let (model, account, email) = (
-        model.clone(),
-        collaborator.account,
-        collaborator.email.clone(),
-    );
+    let theme = cx.theme();
+    let words =
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_0p5()
+            .child(
+                h_flex()
+                    .min_w_0()
+                    .gap_1p5()
+                    .child(div().min_w_0().truncate().child(person.email.clone()))
+                    .when(person.starter, |line| {
+                        line.child(
+                            div()
+                                .flex_none()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child("Started the Task"),
+                        )
+                    }),
+            )
+            .when(!person.fingerprint.is_empty(), |words| {
+                words.child(
+                    h_flex()
+                        .debug_selector(move || format!("collaborator-fingerprint-{index}"))
+                        .flex_wrap()
+                        .gap_x_1()
+                        .font_family(theme.mono_font_family.clone())
+                        .text_xs()
+                        .text_color(if person.warning.is_some() {
+                            theme.warning
+                        } else {
+                            theme.muted_foreground
+                        })
+                        .children(person.fingerprint.iter().map(|group| {
+                            div().flex_none().child(SharedString::from(group.clone()))
+                        })),
+                )
+            })
+            .when_some(person.warning, |words, warning| {
+                words.child(
+                    h_flex()
+                        .debug_selector(move || format!("collaborator-key-changed-{index}"))
+                        .items_start()
+                        .gap_1()
+                        .text_xs()
+                        .text_color(theme.foreground)
+                        .child(
+                            div().pt_0p5().child(
+                                gpui_component::Icon::new(gpui_component::IconName::TriangleAlert)
+                                    .xsmall()
+                                    .text_color(theme.warning),
+                            ),
+                        )
+                        .child(div().flex_1().min_w_0().child(warning)),
+                )
+            });
+    let (model, account, email) = (model.clone(), person.account, person.email.clone());
     let removing = model.read(cx).is_inviting();
     h_flex()
         .debug_selector(move || format!("collaborator-{index}"))
+        .items_start()
         .justify_between()
         .gap_2()
         .text_sm()
-        .child(div().min_w_0().truncate().child(collaborator.email.clone()))
-        .when(owner, |row| {
+        .child(words)
+        .when(removable, |row| {
             row.child(
                 Button::new(("collaborator-remove", index))
                     .debug_selector(move || format!("collaborator-remove-{index}"))

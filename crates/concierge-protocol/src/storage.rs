@@ -31,8 +31,9 @@ pub struct StorageReport {
     /// The speech model dictation downloaded, or `None` when there is none.
     #[serde(default)]
     pub speech_model: Option<StorageItem>,
-    /// The address of the Sync server this Machine is signed in to, or
-    /// `None` when it isn't. While it is signed in, a deleted Task offers
+    /// The address of the first Sync server this Machine is signed in to,
+    /// or `None` when it is signed in to none. While it is signed in, a
+    /// deleted Task of an Account offers
     /// "Remove from the server" ([`Request::RemoveFromServer`](crate::Request::RemoveFromServer)).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sync_server: Option<String>,

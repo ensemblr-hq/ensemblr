@@ -1,5 +1,5 @@
-use concierge_client::ProjectInfo;
-use concierge_core::ProjectId;
+use concierge_client::{AccountEntry, ProjectInfo};
+use concierge_core::{AccountChoice, ProjectId};
 use gpui::{AppContext as _, Entity, TestAppContext};
 
 use super::MainWindow;
@@ -63,6 +63,7 @@ fn a_project_opens_on_its_screen_and_its_screen_goes_when_it_does(cx: &mut TestA
         read_only: Vec::new(),
         places: Vec::new(),
         conflicts: Vec::new(),
+        account: AccountChoice::ThisMachineOnly,
     };
     app.update(cx, |app, cx| app.projects_loaded(vec![taxes], cx));
     let (main, cx) = window(&app, cx);
@@ -150,6 +151,7 @@ fn a_blank_or_unchanged_project_name_sends_nothing_and_a_new_one_goes_out(cx: &m
                 read_only: Vec::new(),
                 conflicts: Vec::new(),
                 places: Vec::new(),
+                account: AccountChoice::ThisMachineOnly,
             }],
             cx,
         );
@@ -180,4 +182,102 @@ fn a_blank_or_unchanged_project_name_sends_nothing_and_a_new_one_goes_out(cx: &m
         app.read_with(cx, |app, _| app.error().map(str::to_owned)),
         Some("Concierge isn't connected to its daemon.".to_owned())
     );
+}
+
+fn signed_in_to_two(app: &Entity<AppState>, cx: &mut TestAppContext) -> [AccountChoice; 2] {
+    let entry = |id: &str, email: &str| AccountEntry {
+        account: id.parse().unwrap(),
+        server: format!("https://sync.{}", email.split('@').nth(1).unwrap_or("x")),
+        email: email.to_owned(),
+        machines: Vec::new(),
+        problem: None,
+        sync: None,
+        signed_out_elsewhere: false,
+    };
+    let home = "0190f0e2-6c1e-7b1a-9f00-0000000000a1";
+    let work = "0190f0e2-6c1e-7b1a-9f00-0000000000a2";
+    app.update(cx, |app, cx| {
+        app.take_in_accounts(
+            &[
+                entry(home, "ada@home.example"),
+                entry(work, "ada@work.example"),
+            ],
+            cx,
+        );
+        app.take_in_default_account(Some(AccountChoice::Account(work.parse().unwrap())), cx);
+    });
+    [
+        AccountChoice::Account(home.parse().unwrap()),
+        AccountChoice::Account(work.parse().unwrap()),
+    ]
+}
+
+fn draw(cx: &mut gpui::VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+}
+
+#[gpui::test]
+fn a_new_project_starts_in_the_default_account_and_its_line_moves_it_on(cx: &mut TestAppContext) {
+    let runtime = runtime::start().unwrap();
+    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+    let [home, work] = signed_in_to_two(&app, cx);
+    let (main, cx) = window(&app, cx);
+
+    main.update_in(cx, MainWindow::start_naming);
+    draw(cx);
+    assert_eq!(
+        main.read_with(cx, |main, _| main.naming_account()),
+        Some(work)
+    );
+    assert!(main.read_with(cx, |main, _| main.naming_in(work)));
+
+    // Work, This Machine only, then home.
+    main.update(cx, MainWindow::next_naming_account);
+    main.update(cx, MainWindow::next_naming_account);
+    draw(cx);
+    assert_eq!(
+        main.read_with(cx, |main, _| main.naming_account()),
+        Some(home)
+    );
+}
+
+#[gpui::test]
+fn a_groups_plus_starts_the_project_in_that_account(cx: &mut TestAppContext) {
+    let runtime = runtime::start().unwrap();
+    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+    let [home, _work] = signed_in_to_two(&app, cx);
+    let (main, cx) = window(&app, cx);
+
+    main.update_in(cx, |main, window, cx| {
+        main.start_naming_in(Some(home), window, cx);
+    });
+    draw(cx);
+
+    assert!(main.read_with(cx, |main, _| main.naming_in(home)));
+}
+
+#[gpui::test]
+fn the_sidebar_draws_grouped_with_this_machine_only_and_an_empty_account(cx: &mut TestAppContext) {
+    let runtime = runtime::start().unwrap();
+    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+    let [home, _work] = signed_in_to_two(&app, cx);
+    let taxes = ProjectInfo {
+        id: PROJECT.parse().unwrap(),
+        name: "Taxes".to_owned(),
+        folders: Vec::new(),
+        read_only: Vec::new(),
+        places: Vec::new(),
+        conflicts: Vec::new(),
+        account: home,
+    };
+    app.update(cx, |app, cx| app.projects_loaded(vec![taxes], cx));
+    let (main, cx) = window(&app, cx);
+
+    draw(cx);
+
+    assert!(app.read_with(cx, |app, _| app.accounts().groups_sidebar()));
+    assert_eq!(main.read_with(cx, |main, _| main.naming_account()), None);
 }

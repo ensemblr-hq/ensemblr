@@ -2,12 +2,15 @@
 //! flight and what the daemon last said about it, and the prompt's file while
 //! it is open in the user's own editor.
 
+mod account;
 mod prompt_file;
 
 pub(crate) use prompt_file::directory as prompts_directory;
 
-use concierge_client::{AccountMachine, AccountStatus, ConnectorScope, RunNow, run_now_asked};
-use concierge_core::{ApprovalMode, AutomationId, FolderMode, MachineId, ProjectId, TaskId};
+use concierge_client::{AccountMachine, ConnectorScope, RunNow, run_now_asked};
+use concierge_core::{
+    AccountChoice, ApprovalMode, AutomationId, FolderMode, MachineId, ProjectId, TaskId,
+};
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Task};
 
 use crate::model::approval::{NeverAskQuestion, ask_before};
@@ -72,6 +75,9 @@ pub(crate) struct AutomationModel {
     /// The Account's Machines, to pick where Runs happen. Empty until read,
     /// and while this Machine isn't signed in to an Account.
     machines: Vec<AccountMachine>,
+    /// The Account a new Automation outside a Project goes in, once the user
+    /// picked one; the Default Account until then (ADR 0097).
+    account: Option<AccountChoice>,
     /// Keeps the form in step with what the daemon says about the
     /// Automation, and its tabs' dots with the Connectors.
     _following: [Subscription; 2],
@@ -147,6 +153,7 @@ impl AutomationModel {
             connector_choices: false,
             prompt_file: None,
             machines: Vec::new(),
+            account: None,
         };
         this.read_machines(cx);
         this
@@ -161,7 +168,7 @@ impl AutomationModel {
         let Some(client) = app.client().cloned() else {
             return;
         };
-        let read = app.io().run(async move { client.account().await });
+        let read = app.io().run(async move { client.accounts().await });
         cx.spawn(async move |this, cx| {
             let status = match read.await {
                 Some(Ok(status)) => status,
@@ -171,7 +178,8 @@ impl AutomationModel {
                 }
                 None => return,
             };
-            let AccountStatus::SignedIn(account) = status else {
+            // TODO(THE-310): the Automation's own Account's Machines
+            let Some(account) = status.accounts.into_iter().next() else {
                 return;
             };
             let _gone = this.update(cx, |this, cx| {
@@ -389,9 +397,10 @@ impl AutomationModel {
             .flatten();
         let through = choices.as_ref().map(|(_, through)| *through);
         let connectors = choices.map(|(changes, _)| changes);
-        let saved = self
-            .app
-            .update(cx, |app, cx| app.save_automation(id, spec, connectors, cx));
+        let account = (creating && self.account.is_some()).then(|| self.account(cx));
+        let saved = self.app.update(cx, |app, cx| {
+            app.save_automation(id, spec, connectors, account, cx)
+        });
         self.start(
             Pending::Saving,
             saved,

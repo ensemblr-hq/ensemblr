@@ -74,7 +74,7 @@ impl Actor {
     /// Whether the Task's Harness is fixed, or about to be: its
     /// conversation has started, or a message to start it is on its way
     /// here, or another Machine runs a turn in it.
-    fn harness_fixed(&self) -> bool {
+    pub(super) fn harness_fixed(&self) -> bool {
         self.conversation != Conversation::NotStarted
             || self.preparing.is_some()
             || !self.held_remote.is_empty()

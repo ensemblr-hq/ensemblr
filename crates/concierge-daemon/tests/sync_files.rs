@@ -370,6 +370,13 @@ async fn a_folder_one_machine_attached_is_unmapped_on_the_other_until_it_maps_it
         .create_task_with(ApprovalMode::Auto, None, vec![taxes.clone()])
         .await
         .unwrap();
+    // The Task reaches the other Machine with its first message (ADR 0097).
+    let mut watching = pair.ac.subscribe_task(task.id).await.unwrap();
+    pair.ac
+        .send_message(task.id, "the first message", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut watching, turn_finished).await;
     let listed = |client: &Client| {
         let client = client.clone();
         async move {

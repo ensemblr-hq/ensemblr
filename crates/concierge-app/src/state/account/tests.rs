@@ -1,7 +1,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
-use concierge_client::{AccountStatus, SignedInAccount};
+use concierge_client::AccountsStatus;
+use concierge_core::AccountId;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
@@ -13,6 +14,11 @@ use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 
 const SERVER: &str = "https://sync.example.com";
+const ACCOUNT: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000a1";
+
+fn account() -> AccountId {
+    ACCOUNT.parse().unwrap()
+}
 
 fn machine_id(n: u8) -> String {
     format!("0190f0e2-6c1e-7b1a-9f00-00000000000{n}")
@@ -29,31 +35,38 @@ fn machine(n: u8, name: &str, this: bool) -> Value {
 }
 
 fn signed_out(notice: Option<&str>) -> Value {
-    json!({"state": "signed_out", "notice": notice})
+    json!({"accounts": [], "signing_in": null, "notice": notice})
 }
 
 fn signed_in(machines: &[Value], problem: Option<&str>) -> Value {
     json!({
-        "state": "signed_in",
-        "server": SERVER,
-        "email": "ada@example.com",
-        "machines": machines,
-        "problem": problem,
+        "accounts": [{
+            "account": ACCOUNT,
+            "server": SERVER,
+            "email": "ada@example.com",
+            "machines": machines,
+            "problem": problem,
+        }],
+        "signing_in": null,
+        "notice": null,
     })
 }
 
 fn code_sent(new_account: bool) -> Value {
     json!({
-        "state": "code_sent",
-        "server": SERVER,
-        "email": "ada@example.com",
-        "new_account": new_account,
-        "expires_at": 9_999_999,
+        "accounts": [],
+        "signing_in": {
+            "server": SERVER,
+            "email": "ada@example.com",
+            "new_account": new_account,
+            "expires_at": 9_999_999,
+        },
+        "notice": null,
     })
 }
 
 fn answer(status: &Value) -> Value {
-    json!({"ok": {"type": "account", "status": status}})
+    json!({"ok": {"type": "accounts", "status": status}})
 }
 
 /// A daemon that keeps the status it starts with and moves it the way the
@@ -64,7 +77,7 @@ fn daemon(start: Value) -> FakeDaemon {
     FakeDaemon::start(move |request| {
         let mut status = status.lock().unwrap_or_else(PoisonError::into_inner);
         match request["type"].as_str() {
-            Some("account") => answer(&status),
+            Some("accounts") => answer(&status),
             Some("send_account_code") => {
                 if request["email"] == "blocked@example.org" {
                     return refused(
@@ -91,12 +104,12 @@ fn daemon(start: Value) -> FakeDaemon {
             },
             Some("sign_out_machine") => {
                 let gone = request["machine"].clone();
-                if let Some(machines) = status["machines"].as_array_mut() {
+                if let Some(machines) = status["accounts"][0]["machines"].as_array_mut() {
                     machines.retain(|machine| machine["id"] != gone);
                 }
                 answer(&status)
             }
-            Some("sign_out_account") => {
+            Some("sign_out_account" | "cancel_account_sign_in") => {
                 *status = signed_out(None);
                 answer(&status)
             }
@@ -122,6 +135,9 @@ fn loaded(
             cx,
         );
     });
+    // The app reads the Accounts itself as it connects, for the rest of the
+    // app; the pane's reads come after it.
+    wait_until(cx, |_| fake.requests("accounts").len() == 1);
     let model = cx.new(|cx| AccountModel::new(app.clone(), cx));
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.status().is_some())
@@ -154,7 +170,8 @@ fn waiting_for_code(cx: &mut TestAppContext) -> (FakeDaemon, Entity<AccountModel
 
 fn machines(model: &Entity<AccountModel>, cx: &TestAppContext) -> Vec<(String, bool)> {
     model.read_with(cx, |model, _| match model.status() {
-        Some(AccountStatus::SignedIn(SignedInAccount { machines, .. })) => machines
+        Some(AccountsStatus { accounts, .. }) if !accounts.is_empty() => accounts[0]
+            .machines
             .iter()
             .map(|machine| (machine.name.clone(), machine.this))
             .collect(),
@@ -170,13 +187,15 @@ fn the_status_is_read_when_the_pane_opens(cx: &mut TestAppContext) {
     model.read_with(cx, |model, _| {
         assert_eq!(
             model.status(),
-            Some(&AccountStatus::SignedOut {
-                notice: Some("Another Machine signed this one out.".to_owned())
+            Some(&AccountsStatus {
+                notice: Some("Another Machine signed this one out.".to_owned()),
+                ..AccountsStatus::default()
             })
         );
         assert_eq!(model.failure(), None);
     });
-    assert_eq!(fake.requests("account").len(), 1);
+    // The app's own read, then the pane's.
+    assert_eq!(fake.requests("accounts").len(), 2);
 }
 
 #[gpui::test]
@@ -205,7 +224,7 @@ fn sending_a_code_sends_the_trimmed_server_and_address_and_waits_for_the_code(
     assert_eq!(sent[0]["server"], SERVER);
     assert_eq!(sent[0]["email"], "ada@example.com");
     model.read_with(cx, |model, _| {
-        let Some(AccountStatus::CodeSent(pending)) = model.status() else {
+        let Some(pending) = model.status().and_then(|status| status.signing_in.as_ref()) else {
             panic!("no code is waiting: {:?}", model.status());
         };
         assert!(pending.new_account);
@@ -248,10 +267,7 @@ fn a_server_the_daemon_refuses_shows_its_words_and_the_pane_stays(cx: &mut TestA
             model.failure().map(|failed| failed.message.as_str()),
             Some("sync.example.com doesn't accept sign-ups from example.org")
         );
-        assert_eq!(
-            model.status(),
-            Some(&AccountStatus::SignedOut { notice: None })
-        );
+        assert_eq!(model.status(), Some(&AccountsStatus::default()));
         // What was typed stays to correct.
         assert_eq!(model.email(), "blocked@example.org");
     });
@@ -287,9 +303,13 @@ fn a_wrong_code_stays_on_the_code_step_with_the_error_and_what_was_typed(cx: &mu
 
     assert_eq!(fake.requests("sign_in_account")[0]["code"], "000000");
     // The status was read again to see whether the code still waits.
-    assert_eq!(fake.requests("account").len(), 2);
+    assert_eq!(fake.requests("accounts").len(), 3);
     model.read_with(cx, |model, _| {
-        assert!(matches!(model.status(), Some(AccountStatus::CodeSent(_))));
+        assert!(
+            model
+                .status()
+                .is_some_and(|status| status.signing_in.is_some())
+        );
         let failed = model.failure().unwrap();
         assert_eq!(failed.action, Action::SignIn);
         assert_eq!(failed.message, "that isn't the code the server sent");
@@ -308,10 +328,7 @@ fn a_code_that_ran_out_goes_back_to_the_start_with_the_error_shown(cx: &mut Test
     settled(&model, cx);
 
     model.read_with(cx, |model, _| {
-        assert_eq!(
-            model.status(),
-            Some(&AccountStatus::SignedOut { notice: None })
-        );
+        assert_eq!(model.status(), Some(&AccountsStatus::default()));
         assert_eq!(
             model.failure().map(|failed| failed.message.as_str()),
             Some("that code ran out; ask for another")
@@ -353,7 +370,7 @@ fn signing_another_machine_out_sends_its_id_and_takes_it_off_the_list(cx: &mut T
     let desktop = machine_id(2).parse().unwrap();
 
     model.update(cx, |model, cx| {
-        model.sign_out_machine(desktop, cx);
+        model.sign_out_machine(account(), desktop, cx);
         assert_eq!(model.busy(), Some(Action::SignOutMachine(desktop)));
     });
     settled(&model, cx);
@@ -371,15 +388,12 @@ fn signing_this_machine_out_goes_back_to_the_start_and_keeps_the_fields(cx: &mut
     let (_app, model, _runtime) = loaded(&fake, cx);
     type_in(&model, SERVER, "ada@example.com", cx);
 
-    model.update(cx, AccountModel::sign_out_this_machine);
+    model.update(cx, |model, cx| model.sign_out_this_machine(account(), cx));
     settled(&model, cx);
 
     assert_eq!(fake.requests("sign_out_account").len(), 1);
     model.read_with(cx, |model, _| {
-        assert_eq!(
-            model.status(),
-            Some(&AccountStatus::SignedOut { notice: None })
-        );
+        assert_eq!(model.status(), Some(&AccountsStatus::default()));
         assert_eq!(model.server(), SERVER);
     });
 }
@@ -394,12 +408,9 @@ fn using_another_address_forgets_the_code_and_puts_what_it_went_to_back_in_the_f
     model.update(cx, AccountModel::use_another_address);
     settled(&model, cx);
 
-    assert_eq!(fake.requests("sign_out_account").len(), 1);
+    assert_eq!(fake.requests("cancel_account_sign_in").len(), 1);
     model.read_with(cx, |model, _| {
-        assert_eq!(
-            model.status(),
-            Some(&AccountStatus::SignedOut { notice: None })
-        );
+        assert_eq!(model.status(), Some(&AccountsStatus::default()));
         assert_eq!(model.server(), SERVER);
         assert_eq!(model.email(), "ada@example.com");
     });
@@ -414,7 +425,7 @@ fn a_server_that_cant_be_reached_shows_its_problem_over_the_machines(cx: &mut Te
     let (_app, model, _runtime) = loaded(&fake, cx);
 
     model.read_with(cx, |model, _| {
-        let Some(AccountStatus::SignedIn(account)) = model.status() else {
+        let Some(account) = model.status().and_then(|status| status.accounts.first()) else {
             panic!("not signed in");
         };
         assert_eq!(
@@ -441,20 +452,21 @@ fn a_request_while_another_runs_is_ignored(cx: &mut TestAppContext) {
 }
 
 /// A daemon whose server is gone: signing out fails with the server's
-/// refusal unless it is forced, and the second status read is held until
-/// the test sends on the returned channel.
+/// refusal unless it is forced, and the pane's second status read, the
+/// third after the app's own, is held until the test sends on the returned
+/// channel.
 fn gone_server() -> (FakeDaemon, mpsc::Sender<()>) {
     let (release, held) = mpsc::channel::<()>();
     let held = Mutex::new(held);
     let reads = AtomicUsize::new(0);
     let status = Mutex::new(signed_in(&[machine(1, "laptop", true)], None));
     let fake = FakeDaemon::start_concurrent(move |request| match request["type"].as_str() {
-        Some("account") => {
+        Some("accounts") => {
             let answered = status
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone();
-            if reads.fetch_add(1, Ordering::SeqCst) == 1 {
+            if reads.fetch_add(1, Ordering::SeqCst) == 2 {
                 let _waited = held
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
@@ -480,8 +492,8 @@ fn a_read_that_left_before_a_request_failed_doesnt_erase_its_error(cx: &mut Test
 
     // A read goes out and is held; the sign-out fails meanwhile.
     model.update(cx, AccountModel::load);
-    wait_until(cx, |_| fake.requests("account").len() == 2);
-    model.update(cx, AccountModel::sign_out_this_machine);
+    wait_until(cx, |_| fake.requests("accounts").len() == 3);
+    model.update(cx, |model, cx| model.sign_out_this_machine(account(), cx));
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| {
             model.busy().is_none() && model.failure().is_some()
@@ -505,24 +517,29 @@ fn a_server_that_cant_be_told_offers_signing_out_here_only_and_the_account_is_fo
     let (fake, _release) = gone_server();
     let (_app, model, _runtime) = loaded(&fake, cx);
 
-    model.update(cx, AccountModel::sign_out_this_machine);
+    model.update(cx, |model, cx| model.sign_out_this_machine(account(), cx));
     settled(&model, cx);
 
     assert_eq!(fake.requests("sign_out_account")[0]["force"], false);
     model.read_with(cx, |model, _| {
-        assert!(matches!(model.status(), Some(AccountStatus::SignedIn(_))));
-        assert!(model.failure().unwrap().can_forget_here());
+        assert!(
+            model
+                .status()
+                .is_some_and(|status| status.accounts.len() == 1)
+        );
+        assert_eq!(model.failure().unwrap().forgettable(), Some(account()));
     });
 
-    model.update(cx, AccountModel::forget_account);
+    model.update(cx, |model, cx| model.forget_account(account(), cx));
     settled(&model, cx);
 
     assert_eq!(fake.requests("sign_out_account")[1]["force"], true);
     model.read_with(cx, |model, _| {
         assert_eq!(
             model.status(),
-            Some(&AccountStatus::SignedOut {
-                notice: Some("sync.example.com couldn't be told.".to_owned())
+            Some(&AccountsStatus {
+                notice: Some("sync.example.com couldn't be told.".to_owned()),
+                ..AccountsStatus::default()
             })
         );
         assert_eq!(model.failure(), None);
@@ -538,22 +555,23 @@ fn only_a_refusal_by_the_server_while_signing_out_offers_signing_out_here_only(
 
     // A local refusal has no kind, so there is nothing to forget.
     model.update(cx, |model, cx| {
-        model.failed(Action::SignOutThisMachine, "x", None, cx);
+        model.failed(Action::SignOutThisMachine(account()), "x", None, cx);
     });
     model.read_with(cx, |model, _| {
-        assert!(!model.failure().unwrap().can_forget_here());
+        assert_eq!(model.failure().unwrap().forgettable(), None);
     });
 }
 
-/// A daemon that starts signed out and holds its second status read, which
-/// answers that a code is waiting, until the test sends on the channel.
+/// A daemon that starts signed out and holds the pane's second status read,
+/// the third after the app's own, which answers that a code is waiting,
+/// until the test sends on the channel.
 fn holding_a_read() -> (FakeDaemon, mpsc::Sender<()>) {
     let (release, held) = mpsc::channel::<()>();
     let held = Mutex::new(held);
     let reads = AtomicUsize::new(0);
     let fake = FakeDaemon::start_concurrent(move |request| match request["type"].as_str() {
-        Some("account") if reads.fetch_add(1, Ordering::SeqCst) == 0 => answer(&signed_out(None)),
-        Some("account") => {
+        Some("accounts") if reads.fetch_add(1, Ordering::SeqCst) < 2 => answer(&signed_out(None)),
+        Some("accounts") => {
             let _waited = held
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -571,7 +589,7 @@ fn a_local_refusal_doesnt_discard_a_read_on_its_way(cx: &mut TestAppContext) {
     let (_app, model, _runtime) = loaded(&fake, cx);
 
     model.update(cx, AccountModel::load);
-    wait_until(cx, |_| fake.requests("account").len() == 2);
+    wait_until(cx, |_| fake.requests("accounts").len() == 3);
     // The address isn't one, so nothing goes to the daemon.
     type_in(&model, SERVER, "ada", cx);
     model.update(cx, AccountModel::send_code);
@@ -580,6 +598,10 @@ fn a_local_refusal_doesnt_discard_a_read_on_its_way(cx: &mut TestAppContext) {
     settled(&model, cx);
 
     model.read_with(cx, |model, _| {
-        assert!(matches!(model.status(), Some(AccountStatus::CodeSent(_))));
+        assert!(
+            model
+                .status()
+                .is_some_and(|status| status.signing_in.is_some())
+        );
     });
 }

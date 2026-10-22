@@ -1,4 +1,6 @@
-//! The Quick panel's snapshots: just opened, with files waiting, and with Claude answering.
+//! The Quick panel's snapshots: just opened, with files waiting, with Claude
+//! answering, and just opened on a Machine with two Accounts and two
+//! Harnesses, with both pickers beside the box.
 
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
@@ -7,6 +9,7 @@ use crate::ui::quick_panel::{
     ATTACHMENTS_HEIGHT, COMPACT_HEIGHT, EXPANDED_HEIGHT, QuickPanel, WIDTH,
 };
 use concierge_client::{Author, Entry, EntryKind, TaskListEvent, TaskState, Update};
+use concierge_core::Harness;
 use gpui::{AppContext as _, Entity, HeadlessAppContext, px, size};
 use gpui_component::{Theme, ThemeMode};
 use std::fs;
@@ -24,6 +27,8 @@ enum Panel {
     Attaching,
     /// Claude answering, and asking to write a file.
     Answering,
+    /// Just opened, with the Harness and Account pickers.
+    Accounts,
 }
 
 fn quick_history() -> Vec<Entry> {
@@ -75,10 +80,14 @@ fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
     cx.update(|cx| {
         app.update(cx, |app, cx| {
             app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks())), cx);
+            if matches!(scene, Panel::Accounts) {
+                app.take_in_accounts(&super::accounts::entries(), cx);
+                app.take_in_harnesses(Harness::ALL.to_vec(), Some(Harness::ClaudeCode), cx);
+            }
         });
     });
     let height = match scene {
-        Panel::Idle => COMPACT_HEIGHT,
+        Panel::Idle | Panel::Accounts => COMPACT_HEIGHT,
         Panel::Attaching => COMPACT_HEIGHT + ATTACHMENTS_HEIGHT,
         Panel::Answering => EXPANDED_HEIGHT,
     };
@@ -161,6 +170,7 @@ fn render_the_quick_panel() {
         (Panel::Idle, "quick-idle"),
         (Panel::Attaching, "quick-attaching"),
         (Panel::Answering, "quick-answering"),
+        (Panel::Accounts, "quick-accounts"),
     ] {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
             render_quick_panel(scene, mode, &directory.join(format!("{name}-{suffix}.png")));

@@ -8,13 +8,27 @@
 
 use std::time::Duration;
 
-use concierge_core::{EmailAddress, TaskId};
+use concierge_core::{AccountId, EmailAddress, TaskId};
 use serde::{Deserialize, Serialize};
 
 /// Finds an Account on this server by its email address: `POST` a
 /// [`FindAccount`], answered with an [`AccountInfo`](super::AccountInfo),
 /// or [`NotFound`](super::ErrorKind::NotFound) when no Account has it.
 pub const FIND_ACCOUNT_PATH: &str = "/v1/accounts/find";
+
+/// The Accounts on this server by id: `GET /v1/accounts/{id}/key`, as
+/// [`account_key_path`] builds it, answers the
+/// [`AccountInfo`](super::AccountInfo) of that Account, its public key
+/// included, or [`NotFound`](super::ErrorKind::NotFound). A Machine asks
+/// for the key of the Account that sealed it a Task key, to open the key
+/// only as that Account's (ADR 0098).
+pub const ACCOUNTS_PATH: &str = "/v1/accounts";
+
+/// The path of the public key of the Account `account`.
+#[must_use]
+pub fn account_key_path(account: AccountId) -> String {
+    format!("{ACCOUNTS_PATH}/{account}/key")
+}
 
 /// Says that this Machine's user is typing in a Task, or stopped: `POST` a
 /// [`Typing`] to `/v1/typing/{task}`, as [`typing_path`] builds it,

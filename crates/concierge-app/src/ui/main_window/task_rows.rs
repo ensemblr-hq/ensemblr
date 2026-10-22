@@ -5,8 +5,8 @@
 
 use std::rc::Rc;
 
-use concierge_client::TaskInfo;
-use concierge_core::{ProjectId, TaskId};
+use concierge_client::{AccountThing, TaskInfo};
+use concierge_core::{AccountChoice, ProjectId, TaskId};
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -16,27 +16,39 @@ use gpui::{
 };
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::confirm::confirm_delete_task;
+use super::projects::same_account;
 use super::{MainWindow, NESTED_INDENT, ROW_HEIGHT, placeholder, section, status_mark};
 use crate::model::file_menu::TaskPlace;
+use crate::model::placement::MovedKind;
 use crate::model::storage::deletion::Deletion;
 use crate::model::tasks;
 use crate::state::app::AppState;
+use crate::ui::composer::account_menu::account_icon;
 use crate::ui::folders::{OPEN_SCRATCH, place_icon};
+use crate::ui::placement::open_move;
 
 /// A Task row the user is dragging, and what its preview shows.
 #[derive(Debug, Clone)]
 pub(super) struct DraggedTask {
     id: TaskId,
     title: SharedString,
+    account: AccountChoice,
 }
 
 impl DraggedTask {
     /// The Task.
     pub(super) const fn id(&self) -> TaskId {
         self.id
+    }
+
+    /// Where the Task lives: it drops only among the things of that
+    /// Account.
+    pub(super) const fn account(&self) -> AccountChoice {
+        self.account
     }
 }
 
@@ -97,6 +109,7 @@ struct MenuTarget {
     title: SharedString,
     pinned: bool,
     project: Option<ProjectId>,
+    account: AccountChoice,
     projects: MenuProjects,
     app: Entity<AppState>,
     view: WeakEntity<MainWindow>,
@@ -202,14 +215,18 @@ impl MainWindow {
 
     /// The Tasks that stand alone. A Task dropped on the section leaves its
     /// Project and is no longer pinned.
+    ///
+    /// Grouped by Account, `account` names the group: only its own Tasks
+    /// drop on it, and an empty one shows nothing.
     pub(super) fn tasks_section(
         &self,
         standalone: &[&TaskInfo],
         selected: Option<TaskId>,
         projects: &MenuProjects,
+        account: Option<AccountChoice>,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
-        let rows: Vec<AnyElement> = if standalone.is_empty() {
+        let rows: Vec<AnyElement> = if standalone.is_empty() && account.is_none() {
             vec![placeholder(IconName::Inbox, "Your Tasks show up here", cx)]
         } else {
             standalone
@@ -221,7 +238,14 @@ impl MainWindow {
                 .collect()
         };
         let app = self.app.clone();
-        drop_target(div().id("tasks"), cx)
+        let id = account.map_or_else(
+            || ElementId::from("tasks"),
+            |account| ElementId::from(SharedString::from(format!("tasks-{account}"))),
+        );
+        drop_target(div().id(id), cx)
+            .can_drop(move |dragged, _, _| {
+                account.is_none_or(|account| same_account(dragged, account))
+            })
             .on_drop(move |dragged: &DraggedTask, _, cx| {
                 app.update(cx, |app, cx| app.drop_on_tasks(dragged.id, cx));
             })
@@ -262,19 +286,41 @@ impl MainWindow {
         let dragged = DraggedTask {
             id,
             title: title.clone().into(),
+            account: task.account,
         };
         let target = MenuTarget {
             task: id,
             title: title.clone().into(),
             pinned: task.pinned.is_some(),
             project: task.project,
+            account: task.account,
             projects: Rc::clone(projects),
             app: self.app.clone(),
             view: cx.entity().downgrade(),
         };
         let app = self.app.clone();
+        let accounts = self.app.read(cx).accounts().clone();
+        // Pinned Tasks stay together above the Account groups, so each says
+        // where it lives.
+        let mark = (place == RowPlace::Pinned && accounts.groups_sidebar()).then(|| {
+            let name: SharedString = accounts.name(task.account).into();
+            div()
+                .id((row_id.clone(), "account"))
+                .flex_none()
+                .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
+                .child(
+                    account_icon(task.account)
+                        .xsmall()
+                        .text_color(cx.theme().muted_foreground),
+                )
+        });
+        let account = task.account;
         h_flex()
-            .id(row_id)
+            .id(row_id.clone())
+            // Moving into a list of another Account's isn't a drop (ADR 0097).
+            .when(place != RowPlace::Pinned, |row| {
+                row.can_drop(move |dragged, _, _| same_account(dragged, account))
+            })
             .h(px(ROW_HEIGHT))
             .gap_2()
             .px_2()
@@ -307,6 +353,7 @@ impl MainWindow {
                 });
             })
             .child(div().flex_1().min_w_0().truncate().child(title))
+            .children(mark)
             .children(status_mark(&task.status, cx))
             .context_menu(move |menu, window, cx| task_menu(menu, &target, window, cx))
             .into_any_element()
@@ -376,6 +423,27 @@ fn task_menu(
                     ask_to_delete(app, task, title, window, cx);
                 });
             });
+    // Only a Task outside a Project moves on its own; one in a Project
+    // moves with it.
+    let offers_move = target.project.is_none() && target.app.read(cx).accounts().offers_choice();
+    let (move_app, move_title, from) = (target.app.clone(), target.title.clone(), target.account);
+    let move_to = PopupMenuItem::new("Move to Account…")
+        .icon(IconName::Globe)
+        .on_click(move |_, window, cx| {
+            let (app, title) = (move_app.clone(), move_title.clone());
+            // After the menu has closed, so the dialog takes the focus.
+            window.defer(cx, move |window, cx| {
+                open_move(
+                    app,
+                    AccountThing::Task { id: task },
+                    MovedKind::Task,
+                    &title,
+                    from,
+                    window,
+                    cx,
+                );
+            });
+        });
     let menu = menu.item(rename).item(pin).separator();
     places_items(menu, target)
         .separator()
@@ -386,6 +454,7 @@ fn task_menu(
             cx,
             move |menu, _, _| project_menu(menu, &moves),
         )
+        .when(offers_move, |menu| menu.item(move_to))
         .separator()
         .item(delete)
 }
@@ -506,6 +575,8 @@ mod tests {
             last_activity: 0,
             place: 0,
             places: Vec::new(),
+            account: concierge_core::AccountChoice::ThisMachineOnly,
+            can_change_account: false,
         }
     }
 

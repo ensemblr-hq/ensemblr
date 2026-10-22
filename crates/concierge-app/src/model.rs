@@ -20,12 +20,14 @@ pub(crate) mod folder_mode;
 pub(crate) mod folders;
 pub(crate) mod grants;
 pub(crate) mod harness;
+pub(crate) mod keys;
 #[cfg(target_os = "linux")]
 pub(crate) mod motion;
 pub(crate) mod network;
 pub(crate) mod open_at_login;
 pub(crate) mod outputs;
 pub(crate) mod permission;
+pub(crate) mod placement;
 pub(crate) mod previews;
 pub(crate) mod projects;
 pub(crate) mod publishing;
