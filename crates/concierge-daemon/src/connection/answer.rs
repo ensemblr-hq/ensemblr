@@ -91,7 +91,12 @@ async fn answer_account(registry: &Registry, request: Request) -> Result<Respons
     if let Some(leaving) = leaving_unforced(registry, &request) {
         sync::refuse_unsent(registry, leaving).await?;
     }
-    account::answer(&registry.shared.accounts, request).await
+    let answer = account::answer(&registry.shared.accounts, request).await;
+    // A sign-in that took a stream over moved events between streams.
+    for task in registry.shared.accounts.take_taken_over() {
+        registry.remote_events(task, Vec::new(), true).await;
+    }
+    answer
 }
 
 /// The Account `request` signs this Machine out of without `force`, if it

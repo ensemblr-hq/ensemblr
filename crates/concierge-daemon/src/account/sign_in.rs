@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId, SignInCode};
+use concierge_core::{AccountChoice, MachineId, SignInCode};
 use concierge_protocol::{Failure, FailureKind};
 use concierge_sync::client::SyncClient;
 use concierge_sync::wire::{ErrorKind, MAX_MACHINE_NAME, SignInRequest};
@@ -86,10 +86,22 @@ impl Inner {
         self: Arc<Self>,
         pending: u64,
         client: SyncClient,
-        request: SignInRequest,
+        mut request: SignInRequest,
         keys: Keys,
     ) -> Result<Arc<Account>, Failure> {
-        let signed = match client.sign_in(&request).await {
+        let mut answer = client.sign_in(&request).await;
+        if keys.reuse.is_some()
+            && matches!(&answer, Err(error) if error.kind() == Some(ErrorKind::MachineSignedIn))
+        {
+            // The server still lists the old stream's Machine, as after a
+            // list of Accounts that couldn't be read: a new stream takes
+            // the old one's things over instead (`keep`). The refusal kept
+            // the code.
+            tracing::info!(server = %client.address(), "the server still lists the old stream; signing in as a new one");
+            request.machine = MachineId::from_uuid(Uuid::new_v4());
+            answer = client.sign_in(&request).await;
+        }
+        let signed = match answer {
             Ok(signed) => signed,
             Err(error) => {
                 if error.kind() == Some(ErrorKind::CodeExpired) {
@@ -97,9 +109,6 @@ impl Inner {
                     if take_pending(&mut sign_in, pending).is_some() {
                         sign_in.notice = Some(code_stopped(&request.email));
                     }
-                }
-                if keys.reuse.is_some() && error.kind() == Some(ErrorKind::MachineSignedIn) {
-                    return Err(still_listed(client.address(), &request.email));
                 }
                 return Err(sync_failure(&error, client.address()));
             }
@@ -185,24 +194,30 @@ impl Inner {
     /// `accounts.json`, undoing the stream when the save fails.
     async fn keep(&self, account: &Arc<Account>) -> Result<(), Failure> {
         let (id, stream) = (account.id, account.stream);
-        // The stream this Machine had of the Account, taken up again.
-        let reused = self.store.stream_for(AccountChoice::Account(id)) == Some(stream);
-        if !reused {
-            let listed = super::lock(&self.list).iter().any(|known| known.id == id);
-            if !listed {
-                self.retire_left_over(id, stream).await?;
+        // The stream this Machine had of the Account, taken up again, or
+        // one the server wouldn't sign in as, which the new one takes over.
+        let had = self.store.stream_for(AccountChoice::Account(id));
+        let reused = had == Some(stream);
+        let listed = super::lock(&self.list).iter().any(|known| known.id == id);
+        let took_over = match had {
+            Some(old) if !reused && !listed => {
+                self.take_over(account, old).await?;
+                true
             }
-            if let Err(error) = self
+            _ => false,
+        };
+        if !reused
+            && !took_over
+            && let Err(error) = self
                 .store
                 .with(move |store| store.add_stream_as(stream, id))
                 .await
-            {
-                tracing::error!(%error, account = %id, "couldn't make the Account's stream");
-                return Err(Failure::new(
-                    FailureKind::Internal,
-                    format!("Couldn't keep the Account's events apart: {error}"),
-                ));
-            }
+        {
+            tracing::error!(%error, account = %id, "couldn't make the Account's stream");
+            return Err(Failure::new(
+                FailureKind::Internal,
+                format!("Couldn't keep the Account's events apart: {error}"),
+            ));
         }
         let parked = self.unpark(id);
         self.add(Arc::clone(account));
@@ -213,9 +228,14 @@ impl Inner {
         }
         super::lock(&self.list).retain(|known| !Arc::ptr_eq(known, account));
         account.retire();
-        if reused {
+        if reused || took_over {
             // Its things and unsent changes stay, as before the sign-in.
             if let Some(parked) = parked {
+                // A stream taken over is the one the things are in now.
+                let parked = Saved {
+                    stream: stream.to_string(),
+                    ..parked
+                };
                 super::lock(&self.away).push(parked);
             }
             return Err(Failure::new(
@@ -234,45 +254,56 @@ impl Inner {
 }
 
 impl Inner {
-    /// Retires a live stream the store still has of `account`, which no
-    /// signed-in Account lists, as one left from a list of Accounts that
-    /// couldn't be read (ADR 0097): the new sign-in writes into `stream`.
-    /// Nothing of the old one is deleted. What reached the server comes
-    /// down again, and a notice says what that leaves out.
-    async fn retire_left_over(&self, account: AccountId, stream: MachineId) -> Result<(), Failure> {
-        let retired = self
+    /// Hands `old`, the live stream the store still has of `account`'s
+    /// Account that its server won't sign this Machine in as, over to
+    /// `account`'s new stream (ADR 0097): what `old` wrote that the server
+    /// never got is carried into the new one and goes up with it. Nothing
+    /// of the old one is deleted.
+    async fn take_over(&self, account: &Arc<Account>, old: MachineId) -> Result<(), Failure> {
+        let (id, stream) = (account.id, account.stream);
+        let held_key = crate::sync::account_key(crate::sync::HELD_KEY, id);
+        let held = self
             .store
-            .with(
-                move |store| match store.stream_for(AccountChoice::Account(account)) {
-                    Some(old) if old != stream => store.retire_stream(old).map(|()| true),
-                    _ => Ok(false),
-                },
-            )
+            .meta(&held_key)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|held| held.parse::<u64>().ok())
+            .unwrap_or(0);
+        let taken = self
+            .store
+            .with(move |store| store.take_over_stream(old, stream, id, held))
             .await
             .map_err(|error| {
-                tracing::error!(%error, %account, "couldn't retire the Account's old stream");
+                tracing::error!(%error, account = %id, "couldn't take the Account's old stream over");
                 Failure::new(
                     FailureKind::Internal,
                     format!("Couldn't keep the Account's events apart: {error}"),
                 )
             })?;
-        if retired {
-            tracing::info!(%account, "retired a stream left over from before the list of Accounts was read");
-            self.sign_in
-                .lock()
-                .await
-                .notice
-                .get_or_insert_with(|| SIGNED_IN_AGAIN.to_owned());
+        tracing::info!(account = %id, %old, carried = taken.carried, "a new stream took over one the server still lists");
+        super::lock(&self.taken_over).extend(taken.tasks);
+        // What the server held of the old stream says nothing of the new
+        // one; and a daemon that stops before `accounts.json` is written
+        // finds the new stream noted, and lists it as signed out here.
+        let reset = vec![(held_key, String::new())];
+        if let Err(error) = self.store.append_with_meta(Vec::new(), reset).await {
+            tracing::warn!(%error, account = %id, "couldn't reset how much of the stream the server holds");
         }
+        self.note_stream(account.client().address(), account.email(), stream)
+            .await;
+        self.sign_in
+            .lock()
+            .await
+            .notice
+            .get_or_insert_with(|| SIGNED_IN_AGAIN.to_owned());
         Ok(())
     }
 }
 
-/// What Settings says after a sign-in to an Account whose stream was left
-/// over from a list of Accounts that couldn't be read.
-const SIGNED_IN_AGAIN: &str = "This Machine kept what it held of this Account from before its \
-    list of Accounts couldn't be read. What reached the server syncs again; changes made here \
-    that hadn't reached it stay on this Machine and don't sync.";
+/// What Settings says after a sign-in that took over a stream the server
+/// still listed, as one left from a list of Accounts that couldn't be read.
+const SIGNED_IN_AGAIN: &str = "This Machine kept what it held of this Account, and signed in to     it as a new Machine: the server still lists the old one, which another of the Account's     Machines can sign out. Changes made here that hadn't reached the server go up now.";
 
 /// The keys a sign-in brings: those this Machine made for a new Account, and
 /// the Recovery key the user typed for one that exists.
@@ -281,19 +312,6 @@ struct Keys {
     recovery: Option<concierge_crypto::RecoveryKey>,
     /// The stream this Machine had of the Account, taken up again.
     reuse: Option<Reuse>,
-}
-
-/// Why a sign-in that takes a stream up again failed: the server still has
-/// this Machine signed in under it.
-fn still_listed(server: &concierge_sync::client::ServerAddress, email: &EmailAddress) -> Failure {
-    Failure::new(
-        FailureKind::SyncServer,
-        format!(
-            "{server} still lists this Machine as signed in to {email}, so it can't sign in again \
-             as the same Machine. Sign it out from another of the Account's Machines first, or \
-             remove the Account from this Machine."
-        ),
-    )
 }
 
 /// What the Account's other Machines call this one: the host name, cut to

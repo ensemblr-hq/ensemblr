@@ -24,12 +24,14 @@ use concierge_event::{Clock, Event, EventId, Hlc, Recorded, Replicated, SystemCl
 mod accounts;
 mod copy;
 mod ingest;
+mod left_over;
 mod moves;
 mod route;
 mod scope_removal;
 mod sealing;
 
 pub use ingest::{Ingested, SharedEvent};
+pub use left_over::TakenOver;
 pub use moves::{Moved, Thing};
 
 /// The meta keys the store itself uses.

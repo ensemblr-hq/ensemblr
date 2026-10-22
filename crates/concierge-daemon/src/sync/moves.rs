@@ -158,6 +158,9 @@ pub(crate) async fn move_thing(registry: &Registry, request: AccountMove) -> Res
     };
     let thing = thing_of(request.thing)?;
     let to = request.account;
+    // Neither server could do its part: the move would be dropped.
+    refuse_parked(shared, shared.store.home_now(&thing))?;
+    refuse_parked(shared, to)?;
     require_signed_in(shared, to)?;
     if let Some(target) = shared.accounts.of(to)
         && target.keys().is_none()
@@ -198,6 +201,26 @@ pub(crate) async fn move_thing(registry: &Registry, request: AccountMove) -> Res
     things_moved(registry, &moved).await;
     shared.moves.wake.notify_one();
     Ok(())
+}
+
+/// Refuses a move out of or into `side` while another Machine or the
+/// server's operator has this Machine signed out of it (ADR 0097).
+fn refuse_parked(shared: &crate::registry::Shared, side: AccountChoice) -> Result<(), Failure> {
+    let AccountChoice::Account(account) = side else {
+        return Ok(());
+    };
+    match shared.accounts.away_email(account) {
+        Some(email) => Err(Failure::new(
+            FailureKind::InvalidRequest,
+            format!("Sign in to {email} again first, or remove it from this Machine."),
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Whether this Machine was signed out of `side` elsewhere, and keeps it.
+fn is_parked(registry: &Registry, side: AccountChoice) -> bool {
+    matches!(side, AccountChoice::Account(account) if registry.shared.accounts.is_away(account))
 }
 
 /// Holds the files of `thing` still: a Task's, or a Project's and those
@@ -481,8 +504,10 @@ async fn advance(
         Err(Halt::Later) => return (false, pending),
         Ok(()) => {}
     }
-    let Ok(Some(source)) = source_of(registry, from) else {
-        return (true, pending);
+    let source = match source_of(registry, from) {
+        Ok(Some(source)) => source,
+        Err(Halt::Later) => return (false, pending),
+        Ok(None) | Err(Halt::Moot) => return (true, pending),
     };
     if !target_holds(registry, &pending).await {
         tracing::debug!("the first server keeps what moved until the new one holds it");
@@ -552,6 +577,10 @@ fn source_of(registry: &Registry, from: AccountChoice) -> Result<Option<ServerSe
         return Ok(None);
     };
     let Some(source) = crate::sync::session(&registry.shared, account) else {
+        if registry.shared.accounts.is_away(account) {
+            // Signed out elsewhere: the move goes on once it signs in again.
+            return Err(Halt::Later);
+        }
         tracing::info!(%account, "this Machine left the Account a move came from; its server keeps its copy");
         return Err(Halt::Moot);
     };
@@ -571,6 +600,9 @@ async fn send_files(
     };
     let source = source_of(registry, from)?;
     let target = crate::sync::session_in(&registry.shared, to);
+    if target.is_none() && is_parked(registry, to) {
+        return Err(Halt::Later);
+    }
     if matches!(to, AccountChoice::Account(_)) && target.is_none() {
         // What moved went with that Account's sign-out; the first server
         // keeps the only copy left.

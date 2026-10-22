@@ -16,8 +16,8 @@ mod support;
 use std::future::Future;
 use std::time::Duration;
 
-use concierge_client::{AccountEntry, Client, ClientError, EntryKind, FailureKind};
-use concierge_core::{AccountId, ApprovalMode, MachineId, TaskId};
+use concierge_client::{AccountEntry, AccountThing, Client, ClientError, EntryKind, FailureKind};
+use concierge_core::{AccountChoice, AccountId, ApprovalMode, MachineId, TaskId};
 use support::server::{Server, open};
 use support::{Fake, HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until};
 use tokio::time::{sleep, timeout};
@@ -220,4 +220,106 @@ async fn removing_an_account_signed_out_elsewhere_says_what_it_loses_and_drops_i
             .await
             .is_some_and(|title| title != RENAMED)
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_out_of_an_account_signed_out_here_is_refused_not_dropped() {
+    let out = SignedOut::start().await;
+
+    let refused = out
+        .client
+        .move_to_account(
+            AccountThing::Task { id: out.task },
+            AccountChoice::ThisMachineOnly,
+        )
+        .await
+        .unwrap_err();
+
+    let (kind, message) = refusal(refused);
+    assert_eq!(kind, FailureKind::InvalidRequest);
+    assert!(
+        message.contains(&format!("Sign in to {ADA} again first")),
+        "{message}"
+    );
+    let tasks = out.client.list_tasks(false).await.unwrap();
+    let task = tasks.iter().find(|info| info.id == out.task).unwrap();
+    assert_eq!(task.account, AccountChoice::Account(out.account));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_left_over_stream_the_server_still_lists_hands_its_unsent_changes_to_a_new_one() {
+    let server = Server::start(open()).await;
+    let (first_daemon, mut second) = (daemon(), daemon());
+    let first = first_daemon.client().await;
+    let client = second.client().await;
+    server.sign_in(&first, ADA).await;
+    let old = this(&server.sign_in(&client, ADA).await);
+    let task = client
+        .create_task_with(ApprovalMode::Auto, None, Vec::new())
+        .await
+        .unwrap()
+        .id;
+    let mut subscription = client.subscribe_task(task).await.unwrap();
+    client
+        .send_message_past_unmapped(task, "before", Vec::new(), true)
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+    drop(subscription);
+    until("the Task on the first Machine", || async {
+        messages(&first, task)
+            .await
+            .contains(&"before".to_owned())
+            .then_some(())
+    })
+    .await;
+    // Everything went up, and the second Machine noted how far.
+    until("the second Machine synced", || async {
+        only(&client)
+            .await
+            .sync
+            .is_some_and(|sync| sync.unsent == 0 && sync.last_synced.is_some())
+            .then_some(())
+    })
+    .await;
+
+    // Its list of Accounts can't be read; the server still lists it.
+    second.stop().await;
+    std::fs::write(
+        second.data().join("accounts.json"),
+        "{ not what Concierge writes",
+    )
+    .unwrap();
+    second.restart();
+    let client = second.client().await;
+    let left = until(
+        "the left-over Account listed as signed out here",
+        || async {
+            client
+                .accounts()
+                .await
+                .unwrap()
+                .accounts
+                .into_iter()
+                .find(|entry| entry.signed_out_elsewhere)
+        },
+    )
+    .await;
+    assert_eq!(left.email, ADA);
+    client.rename_task(task, RENAMED.to_owned()).await.unwrap();
+
+    // Signing in again works, as a new Machine, and the rename goes up.
+    let back = server.sign_in(&client, ADA).await;
+    assert!(!back.signed_out_elsewhere);
+    assert_ne!(this(&back), old);
+    until("the rename on the first Machine", || async {
+        (title(&first, task).await.as_deref() == Some(RENAMED)).then_some(())
+    })
+    .await;
+    sleep(Duration::from_millis(500)).await;
+    assert_eq!(said_before(&client, task).await, 1);
+    assert_eq!(said_before(&first, task).await, 1);
+    let status = client.accounts().await.unwrap();
+    assert_eq!(status.accounts.len(), 1, "{status:?}");
+    drop(first_daemon);
 }

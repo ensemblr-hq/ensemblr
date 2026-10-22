@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId};
+use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId, TaskId};
 use concierge_crypto::AccountKey;
 use concierge_protocol::{AccountEntry, Failure, FailureKind};
 use concierge_sync::client::ServerAddress;
@@ -204,6 +204,70 @@ impl Accounts {
     /// Whether this Machine was signed out of `account` elsewhere.
     pub(crate) fn is_away(&self, account: AccountId) -> bool {
         self.away_ids().contains(&account)
+    }
+
+    /// The Tasks a sign-in that took a stream over folded again since this
+    /// was last asked, whose actors must read them again.
+    pub(crate) fn take_taken_over(&self) -> Vec<TaskId> {
+        std::mem::take(&mut *lock(&self.inner.taken_over))
+    }
+
+    /// The address of the Account signed out elsewhere at `account`.
+    pub(crate) fn away_email(&self, account: AccountId) -> Option<String> {
+        lock(&self.inner.away)
+            .iter()
+            .find(|saved| saved.account_id() == Some(account))
+            .map(|saved| saved.email.clone())
+    }
+
+    /// Lists `stream`, a live stream of `account` that `accounts.json`
+    /// doesn't list, as one left over from a list of Accounts that couldn't
+    /// be read, among the Accounts signed out here, so Settings offers to
+    /// sign in again or to remove it (ADR 0097). Needs the note of the
+    /// server and address the stream signed in with; returns whether it
+    /// had one.
+    pub(crate) async fn park_left_over(&self, account: AccountId, stream: MachineId) -> bool {
+        let prefix = format!("{STREAM_FOR}:");
+        let noted = self
+            .inner
+            .store
+            .with(move |store| store.meta_with_prefix(&prefix))
+            .await
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "couldn't read which stream each Account signed in with");
+                Vec::new()
+            });
+        let wanted = stream.to_string();
+        let Some((server, email)) = noted.iter().find_map(|(key, value)| {
+            (*value == wanted)
+                .then(|| key.strip_prefix(&format!("{STREAM_FOR}:"))?.split_once(' '))
+                .flatten()
+        }) else {
+            return false;
+        };
+        let saved = Saved {
+            server: server.to_owned(),
+            email: email.to_owned(),
+            account: account.to_string(),
+            token: MachineToken::new(String::new()),
+            stream: wanted,
+            key: None,
+            wrapped_key: None,
+            public_key: None,
+            signed_out_elsewhere: true,
+        };
+        if saved.address().is_none() {
+            return false;
+        }
+        {
+            let mut away = lock(&self.inner.away);
+            if away.iter().any(|known| known.account_id() == Some(account)) {
+                return true;
+            }
+            away.push(saved);
+        }
+        self.inner.save().await;
+        true
     }
 
     /// The server of the Account signed out elsewhere at `account`.

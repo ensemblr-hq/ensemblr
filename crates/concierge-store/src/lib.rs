@@ -66,4 +66,4 @@ pub use query::{
 };
 pub use reader::Reader;
 pub use sharing::{SharedWith, SharingAccount, TaskSharing};
-pub use store::{Ingested, Moved, SharedEvent, Store, Thing};
+pub use store::{Ingested, Moved, SharedEvent, Store, TakenOver, Thing};

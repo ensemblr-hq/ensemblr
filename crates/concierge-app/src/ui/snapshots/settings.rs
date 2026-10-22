@@ -17,7 +17,9 @@
 //! full width and at the least width, and a new Recovery key that replaced
 //! the old one with its box ticked; and an Account this Machine has no key
 //! for after a wrong Recovery key at sign-in, with the refusal of another,
-//! at full width and at the least width.
+//! at full width and at the least width; an Account another Machine signed
+//! this one out of, at full width and at the least width; and two Accounts
+//! at 1440 wide and at the Main window's least size, 760 by 520.
 
 mod account;
 
@@ -97,6 +99,13 @@ enum Scene {
     /// Two Accounts, another Machine having signed this one out of the
     /// work one, whose removal was refused for changes it would lose.
     AccountSignedOutElsewhere,
+    /// The same at the Main window's least width.
+    AccountSignedOutElsewhereNarrow,
+    /// Two Accounts with their fingerprints at 1440 wide.
+    AccountsWide,
+    /// The same at the Main window's least size, 760 by 520: the pane
+    /// scrolls.
+    AccountsShort,
     /// Connectors, with a program's tools showing.
     Connectors,
     /// Connectors from a Task's notice about one that didn't start.
@@ -145,7 +154,10 @@ impl Scene {
             | Self::AccountNewRecoveryKey
             | Self::AccountLocked
             | Self::AccountLockedNarrow
-            | Self::AccountSignedOutElsewhere => SettingsSection::Account,
+            | Self::AccountSignedOutElsewhere
+            | Self::AccountSignedOutElsewhereNarrow
+            | Self::AccountsWide
+            | Self::AccountsShort => SettingsSection::Account,
             Self::Connectors | Self::ConnectorsPointed | Self::ConnectorsUnsupported => {
                 SettingsSection::Connectors
             }
@@ -166,9 +178,12 @@ impl Scene {
     /// scene, else a usual one.
     const fn width(self) -> f32 {
         match self {
-            Self::AccountsNarrow | Self::AccountRecoveryKeyNarrow | Self::AccountLockedNarrow => {
-                760.
-            }
+            Self::AccountsNarrow
+            | Self::AccountsShort
+            | Self::AccountRecoveryKeyNarrow
+            | Self::AccountLockedNarrow
+            | Self::AccountSignedOutElsewhereNarrow => 760.,
+            Self::AccountsWide => 1440.,
             _ => 1280.,
         }
     }
@@ -181,7 +196,8 @@ impl Scene {
             Self::Diagnostics => 1720.,
             Self::Defaults | Self::Confirming | Self::ModelGone => 1680.,
             Self::Account | Self::AccountRefused => 560.,
-            Self::AccountCodeSent | Self::AccountSigningIn => 520.,
+            // The least height the Main window has.
+            Self::AccountCodeSent | Self::AccountSigningIn | Self::AccountsShort => 520.,
             Self::AccountWaiting | Self::General => 400.,
             Self::AccountSignedIn => 800.,
             Self::AccountSignOutFailed => 880.,
@@ -192,6 +208,8 @@ impl Scene {
             Self::AccountRecoveryKeyNarrow => 1080.,
             Self::AccountLocked => 1260.,
             Self::AccountSignedOutElsewhere => 1120.,
+            Self::AccountSignedOutElsewhereNarrow => 1660.,
+            Self::AccountsWide => 1200.,
             Self::AccountLockedNarrow => 1640.,
             Self::Network => 1560.,
             Self::NetworkReadOnly => 1240.,
@@ -638,6 +656,12 @@ fn render_settings() {
             Scene::AccountSignedOutElsewhere,
             "settings-screen-account-signed-out-elsewhere",
         ),
+        (
+            Scene::AccountSignedOutElsewhereNarrow,
+            "settings-screen-account-signed-out-elsewhere-narrow",
+        ),
+        (Scene::AccountsWide, "settings-screen-accounts-wide"),
+        (Scene::AccountsShort, "settings-screen-accounts-short"),
         (Scene::Connectors, "settings-screen-connectors"),
         (
             Scene::ConnectorsPointed,

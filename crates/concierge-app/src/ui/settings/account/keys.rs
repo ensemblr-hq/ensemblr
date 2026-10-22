@@ -15,13 +15,14 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex};
 
 use super::super::parts::{alert, row};
-use super::{AccountPane, FIELD_WIDTH, confirm};
+use super::{AccountPane, KEY_FIELD_WIDTH, confirm};
 use crate::model::account::Action;
 use crate::model::keys::{
     FINGERPRINT_LINE, KEY_PLACEHOLDER, RECOVERY_ROW_LINE, UNLOCK_LINE, fingerprint_groups,
 };
 
-/// How much wider than a field the unlock field and its button are.
+/// How much wider than a Recovery key field the unlock field and its
+/// button are.
 const UNLOCK_BUTTON_ROOM: f32 = 84.;
 
 impl AccountPane {
@@ -90,7 +91,7 @@ impl AccountPane {
             }));
         let control = h_flex()
             .gap_2()
-            .w(px(FIELD_WIDTH + UNLOCK_BUTTON_ROOM))
+            .w(px(KEY_FIELD_WIDTH + UNLOCK_BUTTON_ROOM))
             .max_w_full()
             .child(
                 div()

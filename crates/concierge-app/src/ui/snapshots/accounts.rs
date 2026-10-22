@@ -1,6 +1,8 @@
 //! The Main window once the Machine has two Accounts (ADR 0097): the
 //! sidebar grouped by Account under the pinned Tasks, each pinned one with
-//! its Account's mark, at full width and at the Main window's least width;
+//! its Account's mark, at full width, at 1440 wide, at the Main window's
+//! least width, and at its least size, 760 by 520, where the sidebar
+//! scrolls;
 //! the box a new Project is named in, with the Account it goes in under it;
 //! and the dialog that moves a Task, showing the daemon's refusal.
 
@@ -21,12 +23,19 @@ use crate::ui::placement::open_move;
 /// The Main window's least width, as `app.rs` opens it.
 const LEAST_WIDTH: f32 = 760.;
 
+/// The Main window's least height, as `app.rs` opens it.
+const LEAST_HEIGHT: f32 = 520.;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scene {
     /// The sidebar grouped by Account.
     Grouped,
     /// The same at the Main window's least width.
     GroupedNarrow,
+    /// The same at 1440 wide.
+    GroupedWide,
+    /// The same at the Main window's least size.
+    GroupedShort,
     /// A new Project being named, in the work Account.
     Naming,
     /// Moving a Task, refused because Computer use runs in it.
@@ -113,14 +122,15 @@ pub(super) fn sign_in_to_both(app: &mut AppState, cx: &mut gpui::Context<'_, App
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     cx.update(|cx| app.update(cx, sign_in_to_both));
-    let width = if scene == Scene::GroupedNarrow {
-        LEAST_WIDTH
-    } else {
-        1280.
+    let (width, height) = match scene {
+        Scene::GroupedNarrow => (LEAST_WIDTH, HEIGHT),
+        Scene::GroupedShort => (LEAST_WIDTH, LEAST_HEIGHT),
+        Scene::GroupedWide => (1440., 900.),
+        Scene::Grouped | Scene::Naming | Scene::MoveRefused => (1280., HEIGHT),
     };
     let mut main = None;
     let window = cx
-        .open_window(size(px(width), px(HEIGHT)), |window, cx| {
+        .open_window(size(px(width), px(height)), |window, cx| {
             let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
             main = Some(view.clone());
             cx.new(|cx| gpui::base::Root::new(view, window, cx))
@@ -162,7 +172,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 });
             });
         }
-        Scene::Grouped | Scene::GroupedNarrow => {}
+        Scene::Grouped | Scene::GroupedNarrow | Scene::GroupedWide | Scene::GroupedShort => {}
     }
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
@@ -178,6 +188,8 @@ fn render_the_accounts() {
     for (scene, name) in [
         (Scene::Grouped, "accounts-sidebar"),
         (Scene::GroupedNarrow, "accounts-sidebar-narrow"),
+        (Scene::GroupedWide, "accounts-sidebar-wide"),
+        (Scene::GroupedShort, "accounts-sidebar-short"),
         (Scene::Naming, "accounts-new-project"),
         (Scene::MoveRefused, "accounts-move-refused"),
     ] {

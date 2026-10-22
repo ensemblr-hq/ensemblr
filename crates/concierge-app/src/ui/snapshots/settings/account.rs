@@ -86,7 +86,7 @@ fn account(scene: Scene) -> AccountsStatus {
                 ..AccountsStatus::default()
             }
         }
-        Scene::AccountSignedOutElsewhere => {
+        Scene::AccountSignedOutElsewhere | Scene::AccountSignedOutElsewhereNarrow => {
             let mut accounts = several_accounts(now, hour);
             if let Some(work) = accounts.get_mut(1) {
                 work.machines = Vec::new();
@@ -132,6 +132,8 @@ fn account(scene: Scene) -> AccountsStatus {
         },
         Scene::AccountsSeveral
         | Scene::AccountsNarrow
+        | Scene::AccountsWide
+        | Scene::AccountsShort
         | Scene::AccountSigningOut
         | Scene::AccountNewRecoveryKey => AccountsStatus {
             accounts: several_accounts(now, hour),
@@ -168,10 +170,17 @@ fn keys(scene: Scene) -> Vec<AccountKeyStatus> {
             key(home, HOME_FINGERPRINT, false, false),
             key(work, "", true, false),
         ],
-        Scene::AccountSignedIn | Scene::AccountSignOutFailed | Scene::AccountSignedOutElsewhere => {
+        Scene::AccountSignedIn
+        | Scene::AccountSignOutFailed
+        | Scene::AccountSignedOutElsewhere
+        | Scene::AccountSignedOutElsewhereNarrow => {
             vec![key(home, HOME_FINGERPRINT, false, false)]
         }
-        Scene::AccountsSeveral | Scene::AccountsNarrow | Scene::AccountSigningOut => vec![
+        Scene::AccountsSeveral
+        | Scene::AccountsNarrow
+        | Scene::AccountsWide
+        | Scene::AccountsShort
+        | Scene::AccountSigningOut => vec![
             key(home, HOME_FINGERPRINT, false, false),
             key(work, WORK_FINGERPRINT, false, false),
         ],
@@ -291,7 +300,10 @@ pub(super) fn show_account(scene: Scene, model: &Entity<AccountModel>, cx: &mut 
                 cx,
             );
         }
-        if matches!(scene, Scene::AccountSignedOutElsewhere) {
+        if matches!(
+            scene,
+            Scene::AccountSignedOutElsewhere | Scene::AccountSignedOutElsewhereNarrow
+        ) {
             model.failed(
                 Action::SignOutThisMachine(work_account_id()),
                 "3 changes made on this Machine never reached sync.lovelace-labs.example, and \

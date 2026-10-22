@@ -31,7 +31,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::{fmt, mem};
 
-use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId};
+use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId, TaskId};
 use concierge_protocol::{
     AccountKeyRequest, AccountsStatus, Failure, FailureKind, Request, Response,
 };
@@ -132,6 +132,9 @@ struct Inner {
     /// Machine out of, kept until the user signs in again or removes them
     /// ([`away`]).
     away: Mutex<Vec<Saved>>,
+    /// The Tasks a sign-in that took a stream over folded again, for the
+    /// daemon to tell their actors ([`Accounts::take_taken_over`]).
+    taken_over: Mutex<Vec<TaskId>>,
     /// Set when `accounts.json` couldn't be read nor moved aside: it is
     /// never written over then.
     frozen: AtomicBool,
@@ -208,6 +211,7 @@ impl Accounts {
             saving: tokio::sync::Mutex::new(()),
             kept: Mutex::new(broken),
             away: Mutex::default(),
+            taken_over: Mutex::default(),
             frozen: AtomicBool::new(frozen),
             next_id: AtomicU64::new(1),
             stopped: AtomicBool::new(false),

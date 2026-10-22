@@ -195,7 +195,7 @@ fn people(model: &Entity<TaskModel>, sharing: &Sharing, owner: bool, cx: &App) -
     let rows = person_rows(sharing, model.read(cx).collaborator_keys());
     let fingerprints = rows.iter().any(|row| !row.fingerprint.is_empty());
     v_flex()
-        .gap_2()
+        .gap_3()
         .when(fingerprints, |list| {
             list.child(
                 div()

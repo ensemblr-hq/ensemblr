@@ -109,7 +109,7 @@ async fn reconcile(registry: &Arc<Registry>) {
             return;
         }
     };
-    for (_, choice) in streams {
+    for (stream, choice) in streams {
         let AccountChoice::Account(left) = choice else {
             continue;
         };
@@ -127,6 +127,9 @@ async fn reconcile(registry: &Arc<Registry>) {
             // anything was unsent unless the user chose to lose it.
             removal::leave_account(registry, left).await;
             forget_leaving(registry, left).await;
+        } else if shared.accounts.park_left_over(left, stream).await {
+            // Settings offers to sign in again or remove it.
+            tracing::warn!(account = %left, "kept an Account accounts.json doesn't list as signed out here");
         } else {
             tracing::warn!(account = %left, "kept the events of an Account accounts.json doesn't list");
             shared.accounts.note(ORPHANED.to_owned()).await;

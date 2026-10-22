@@ -325,3 +325,49 @@ fn a_left_over_stream_retires_so_the_account_can_be_signed_in_to_again() {
     assert!(store.retire_stream(old).is_err());
     assert!(store.retire_stream(store.machine()).is_err());
 }
+
+#[test]
+fn a_new_stream_takes_over_what_a_left_over_one_never_sent() {
+    let (_directory, mut store, _) = store();
+    let old = store.add_stream(account(1)).unwrap();
+    for n in 1..=3 {
+        store
+            .append_in(
+                in_account(1),
+                [Event::Project(ProjectEvent::Created(project(n, "Taxes")))],
+                &[],
+            )
+            .unwrap();
+    }
+    let new = MachineId::from_uuid(Uuid::from_u128(0x77));
+
+    // The server holds the first of the three.
+    let taken = store.take_over_stream(old, new, account(1), 1).unwrap();
+
+    assert_eq!(taken.carried, 2);
+    assert_eq!(taken.tasks, []);
+    assert_eq!(store.stream_for(in_account(1)), Some(new));
+    assert_eq!(live(&store, new).len(), 2);
+    assert_eq!(live(&store, old).len(), 1);
+    let reader = store.reader().unwrap();
+    for n in 1..=3 {
+        let thing = Thing::Project(common::project_id(n));
+        assert_eq!(reader.home(&thing).unwrap(), Some(in_account(1)), "{n}");
+        assert!(reader.project(common::project_id(n)).unwrap().is_some());
+    }
+    assert_eq!(reader.projects().unwrap().len(), 3);
+    // The old stream counts as one of the Account's Machines now.
+    assert!(store.holds_for(account(1)).unwrap().contains(&(old, 3)));
+    // Only the Account's live stream is taken over, by an id never seen.
+    assert!(
+        store
+            .take_over_stream(
+                old,
+                MachineId::from_uuid(Uuid::from_u128(0x78)),
+                account(1),
+                0
+            )
+            .is_err()
+    );
+    assert!(store.take_over_stream(new, old, account(1), 0).is_err());
+}

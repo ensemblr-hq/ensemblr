@@ -340,7 +340,9 @@ async fn an_accounts_file_that_cant_be_read_is_set_aside_and_deletes_nothing() {
         "the Account's things stay on this Machine"
     );
     let status = client.accounts().await.unwrap();
-    assert!(status.accounts.is_empty(), "{status:?}");
+    // The Account is listed as signed out here, to sign in again or remove.
+    assert_eq!(status.accounts.len(), 1, "{status:?}");
+    assert!(status.accounts[0].signed_out_elsewhere, "{status:?}");
     assert!(
         status
             .notice

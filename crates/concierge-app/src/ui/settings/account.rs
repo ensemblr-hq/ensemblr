@@ -27,7 +27,9 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 
-use super::parts::{Waiting, alert, group, note, note_with_code, row, section, waiting};
+use super::parts::{
+    Waiting, alert, group, note, note_with_code, one_line_row, row, section, waiting,
+};
 use crate::model::account::{
     ACCOUNTS_LINE, Action, CODE_PLACEHOLDER, CODE_ROW_LINE, EMAIL_PLACEHOLDER, EMAIL_ROW_LINE,
     Failed, SERVER_PLACEHOLDER, SERVER_ROW_LINE, SIGN_IN_LINE, SIGNED_OUT_ELSEWHERE_LINE,
@@ -40,6 +42,10 @@ use crate::ui::placement::open_sign_out;
 
 /// How wide a field is.
 const FIELD_WIDTH: f32 = 300.;
+
+/// How wide a Recovery key field is: the whole key, 39 characters with its
+/// dashes, shows without scrolling.
+const KEY_FIELD_WIDTH: f32 = 380.;
 
 /// How tall a Machine's row is at least, so the ones with a "Last seen" line
 /// and the one without stand level.
@@ -194,8 +200,13 @@ impl AccountPane {
     /// `field` as the control of a row, no wider than the row when it goes
     /// under the label.
     fn control(field: &Entity<InputState>, busy: bool) -> AnyElement {
+        Self::control_of(field, FIELD_WIDTH, busy)
+    }
+
+    /// `field` as a row's control `width` wide, no wider than the row.
+    fn control_of(field: &Entity<InputState>, width: f32, busy: bool) -> AnyElement {
         div()
-            .w(px(FIELD_WIDTH))
+            .w(px(width))
             .max_w_full()
             .child(Input::new(field).small().disabled(busy))
             .into_any_element()
@@ -308,7 +319,7 @@ impl AccountPane {
             rows.push(row(
                 "Recovery key",
                 Some(SIGN_IN_KEY_LINE.into()),
-                Self::control(&self.recovery_key, busy),
+                Self::control_of(&self.recovery_key, KEY_FIELD_WIDTH, busy),
                 None,
                 cx,
             ));
@@ -449,7 +460,7 @@ impl AccountPane {
                 .children(forget)
                 .into_any_element()
         });
-        let header = row(
+        let header = one_line_row(
             account.email.clone(),
             Some(card_line(account, now_ms()).into()),
             sign_out.into_any_element(),
@@ -543,10 +554,13 @@ impl AccountPane {
             .children(failure)
             .children(anyway)
             .into_any_element();
-        let header = row(
+        let header = one_line_row(
             account.email.clone(),
             Some(card_line(account, now_ms()).into()),
+            // In a narrow pane the two go under each other rather than
+            // past the card's edge.
             h_flex()
+                .flex_wrap()
                 .gap_2()
                 .child(again)
                 .child(remove)
@@ -602,13 +616,19 @@ impl Render for AccountPane {
             .iter()
             .map(|account| self.account_card(account, cx))
             .collect();
+        // A card signed out elsewhere says so where its buttons are, so the
+        // notice that announced it would say it twice.
+        let notice = status.notice.filter(|_| {
+            !status
+                .accounts
+                .iter()
+                .any(|account| account.signed_out_elsewhere)
+        });
         v_flex()
             .w_full()
             .gap_8()
             .children(
-                status
-                    .notice
-                    .map(|notice| alert(IconName::Info, cx.theme().muted_foreground, notice, cx)),
+                notice.map(|notice| alert(IconName::Info, cx.theme().muted_foreground, notice, cx)),
             )
             .child(section(
                 "Accounts",
