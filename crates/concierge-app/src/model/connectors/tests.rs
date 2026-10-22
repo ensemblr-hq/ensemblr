@@ -2,11 +2,11 @@ use concierge_client::{
     ClientError, ConnectorChangeSpec, ConnectorInfo, ConnectorStatus, ConnectorTool,
     ConnectorsReport, Failure, FailureKind, NamedConnectorSetting,
 };
-use concierge_core::{ConnectorKind, ConnectorSetting};
+use concierge_core::{ConnectorKind, ConnectorSetting, Harness};
 
 use super::{
     CODEX_SIGN_IN, ConnectorRow, all_said, allowed_count, change_subject, count_label, followed,
-    is_unsupported, origin, own, title, tool_hints, unsaid, warns, with_change,
+    is_unsupported, origin, own, task_note, title, tool_hints, unsaid, warns, with_change,
 };
 use crate::model::diagnostics::status::Tone;
 
@@ -92,6 +92,30 @@ fn a_codex_app_that_needs_signing_in_says_to_sign_in_to_codex() {
 
     assert_eq!(status.word, "Needs sign-in");
     assert_eq!(status.reason.as_deref(), Some(CODEX_SIGN_IN));
+}
+
+#[test]
+fn a_codex_app_that_is_turned_off_says_it_is_off_in_codex() {
+    let disabled = ConnectorInfo {
+        status: ConnectorStatus::Disabled,
+        ..info(
+            "Codex GitHub",
+            ConnectorKind::OnlineService,
+            ConnectorSetting::Allowed,
+        )
+    };
+
+    assert_eq!(
+        ConnectorRow::of(&disabled).status.word,
+        "Turned off in Codex"
+    );
+}
+
+#[test]
+fn the_tasks_note_names_the_agent_the_change_stops() {
+    assert!(task_note(Harness::ClaudeCode).starts_with("Changing one stops Claude in"));
+    assert!(task_note(Harness::Codex).starts_with("Changing one stops Codex in"));
+    assert!(task_note(Harness::Pi).starts_with("Changing one stops Pi in"));
 }
 
 #[test]

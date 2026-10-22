@@ -13,7 +13,7 @@ use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
 use super::{CONNECTORS_GLYPH, ConnectorList};
-use crate::model::connectors::{TASK_NOTE, allowed_count, count_label};
+use crate::model::connectors::{allowed_count, count_label, task_note};
 use crate::model::harness::connectors_tooltip;
 use crate::model::selection::SettingsSection;
 use crate::state::connectors::ConnectorsModel;
@@ -73,7 +73,7 @@ pub(crate) fn connectors_popover(
                                             .text_color(cx.theme().foreground)
                                             .child("Connectors for this Task"),
                                     )
-                                    .child(note(TASK_NOTE, cx)),
+                                    .child(note(task_note(harness), cx)),
                             )
                             .child(
                                 Button::new("task-connectors-defaults")

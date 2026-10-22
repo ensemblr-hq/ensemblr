@@ -23,9 +23,9 @@ pub(crate) fn still_waits(kind: FailureKind) -> bool {
 const DECLINE: &str = "decline";
 
 /// The Questions in full, as a list for a terminal nobody can answer on.
-pub(crate) fn prompt(prompt: &QuestionPrompt) -> String {
+pub(crate) fn prompt(prompt: &QuestionPrompt, agent: &str) -> String {
     let total = prompt.questions.len();
-    let mut text = "Claude asks:".to_owned();
+    let mut text = format!("{agent} asks:");
     for (index, question) in prompt.questions.iter().enumerate() {
         let _infallible = write!(text, "\n{}", question_block(question, index, total));
     }
@@ -33,8 +33,8 @@ pub(crate) fn prompt(prompt: &QuestionPrompt) -> String {
 }
 
 /// What the user wrote for each Question, as the history shows it.
-pub(crate) fn answered(questions: &[AnsweredQuestion], declined: bool) -> String {
-    let mut text = "Claude asked:".to_owned();
+pub(crate) fn answered(questions: &[AnsweredQuestion], declined: bool, agent: &str) -> String {
+    let mut text = format!("{agent} asked:");
     for question in questions {
         let _infallible = write!(
             text,
@@ -222,8 +222,8 @@ impl Dialog {
     }
 
     /// What to show first.
-    pub(crate) fn opening(&self) -> String {
-        format!("Claude asks:\n{}", self.current())
+    pub(crate) fn opening(&self, agent: &str) -> String {
+        format!("{agent} asks:\n{}", self.current())
     }
 
     /// Reads the user's next line.
@@ -605,7 +605,7 @@ mod tests {
 
     #[test]
     fn a_prompt_shows_chips_numbered_options_previews_and_other() {
-        let text = prompt_text(&asked(vec![question("Format", false)]));
+        let text = prompt_text(&asked(vec![question("Format", false)]), "Claude");
         assert_eq!(
             text,
             "Claude asks:\n[Format] Which Format?\n  1) Summary (recommended)\n       Summary (Recommended) described\n       │ # Title\n       │ body\n  2) Full\n       Full described\n  3) Terse\n       Terse described\n  4) Other (type your answer)"
@@ -628,7 +628,7 @@ mod tests {
         };
         let prompt = asked(vec![ask]);
         let dialog = Dialog::new(prompt.clone());
-        for text in [prompt_text(&prompt), dialog.opening()] {
+        for text in [prompt_text(&prompt, "Claude"), dialog.opening("Claude")] {
             assert!(!text.contains(['\u{1b}', '\u{202E}', '\u{9b}']), "{text:?}");
             assert_eq!(text.matches("\\u{1b}").count(), 5, "{text:?}");
             assert_eq!(text.matches("\\u{202e}").count(), 5, "{text:?}");
@@ -652,9 +652,10 @@ mod tests {
             },
         ];
         assert_eq!(
-            answered(&questions, false),
+            answered(&questions, false, "Claude"),
             "Claude asked:\n  [Format] Which format?\n    → Full, Terse\n    note: short\n  [Tone] Which tone?\n    → (no answer)"
         );
-        assert!(answered(&questions, true).contains("→ (declined)"));
+        assert!(answered(&questions, true, "Claude").contains("→ (declined)"));
+        assert!(answered(&questions, false, "Pi").starts_with("Pi asked:\n"));
     }
 }

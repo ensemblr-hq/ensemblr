@@ -18,7 +18,7 @@ use crate::{CliError, out};
 /// What to do with the files. Without a command, show them.
 #[derive(Debug, Subcommand)]
 pub(crate) enum StorageCommand {
-    /// Move deleted Tasks' Scratch and Claude Code session files, or the
+    /// Move deleted Tasks' Scratch and session files, or the
     /// orphans, to the trash. Files Tasks made in Folders or the home
     /// directory are never part of it: they are yours, so remove them one
     /// by one in Settings.
@@ -28,8 +28,8 @@ pub(crate) enum StorageCommand {
 /// What `storage` shows.
 #[derive(Debug, Args)]
 pub(crate) struct Show {
-    /// List each Task's files too: its Scratch, its Outputs and Claude
-    /// Code's session files.
+    /// List each Task's files too: its Scratch, its Outputs and its
+    /// session files.
     #[arg(long)]
     files: bool,
     /// Only deleted Tasks.
@@ -41,7 +41,7 @@ pub(crate) struct Show {
 #[derive(Debug, Args)]
 #[group(required = true, multiple = true, id = "what")]
 pub(crate) struct Clean {
-    /// The Scratch and Claude Code session files of every deleted Task.
+    /// The Scratch and session files of every deleted Task.
     #[arg(long, group = "what")]
     deleted_tasks: bool,
     /// Scratch folders and Claude Code entries that belong to no Task.

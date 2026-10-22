@@ -7,7 +7,7 @@ use clap::{Args, Subcommand};
 use concierge_client::{
     Client, ConnectorChangeSpec, ConnectorInfo, ConnectorScope, ConnectorStatus, ConnectorsReport,
 };
-use concierge_core::{ConnectorName, ConnectorSetting};
+use concierge_core::{ConnectorName, ConnectorOrigin, ConnectorSetting, Harness};
 
 use crate::automation::AutomationRef;
 use crate::project::ProjectRef;
@@ -21,7 +21,7 @@ const RUNS_HERE_WARNING: &str = "Runs on this computer with your permissions. Ta
 
 /// What to say when Claude Code has loaded no MCP server yet.
 const NONE_YET: &str = "No Connectors yet. Concierge lists the MCP servers Claude Code loads once \
-    a Task has started.\n";
+    a Task has started, and the apps of your Codex account once Codex reports them.\n";
 
 /// What `concierge connectors` shows, and the command that changes it.
 #[derive(Debug, Args)]
@@ -195,17 +195,33 @@ async fn set_one(
         .await?;
     let report = client.connectors(scope).await?;
     out(&entry(&report, scope, &shown));
-    eprintln!("{}", when_it_applies(scope));
+    let agent = agent_of(client, scope).await?;
+    eprintln!("{}", when_it_applies(scope, agent));
     Ok(())
 }
 
-/// When a change to what `scope` says reaches a Task.
-const fn when_it_applies(scope: ConnectorScope) -> &'static str {
+/// Who runs the Task `scope` names, archived or not; "Claude" when the
+/// scope isn't a Task, or names one the daemon no longer lists.
+async fn agent_of(client: &Client, scope: ConnectorScope) -> Result<&'static str, CliError> {
+    let ConnectorScope::Task { task } = scope else {
+        return Ok(Harness::ClaudeCode.agent());
+    };
+    let tasks = client.list_tasks(true).await?;
+    Ok(tasks
+        .iter()
+        .find(|info| info.id == task)
+        .map_or(Harness::ClaudeCode, |info| info.harness)
+        .agent())
+}
+
+/// When a change to what `scope` says reaches a Task, whose agent is
+/// `agent`.
+fn when_it_applies(scope: ConnectorScope, agent: &str) -> String {
     match scope {
-        ConnectorScope::Task { .. } => {
-            "Changing one stops Claude in this Task; your next message starts it again with it."
-        }
-        _ => "A Task's claude takes it the next time it starts.",
+        ConnectorScope::Task { .. } => format!(
+            "Changing one stops {agent} in this Task; your next message starts it again with it."
+        ),
+        _ => "A Task's agent takes it the next time it starts.".to_owned(),
     }
 }
 
@@ -591,7 +607,14 @@ fn status_words(info: &ConnectorInfo) -> String {
         }
         (ConnectorStatus::Failed, _) => "failed".to_owned(),
         (ConnectorStatus::Starting, _) => "still starting".to_owned(),
-        (ConnectorStatus::Disabled, _) => "turned off in Claude Code".to_owned(),
+        (ConnectorStatus::Disabled, _) => {
+            let codex = ConnectorName::new(&info.name)
+                .is_ok_and(|name| name.origin() == ConnectorOrigin::Codex);
+            format!(
+                "turned off in {}",
+                if codex { "Codex" } else { "Claude Code" }
+            )
+        }
     }
 }
 

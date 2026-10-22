@@ -1,7 +1,7 @@
 //! What `follow` prints for a Task's history and its status.
 
 use concierge_client::{EntryKind, HeldMessage, TaskStatus};
-use concierge_core::{AccessLevel, Grant};
+use concierge_core::{AccessLevel, Grant, Harness};
 
 use super::{elsewhere_notes, folder_line, setting_line};
 
@@ -62,14 +62,17 @@ fn a_grant_switched_on_says_so_and_a_new_level_names_the_level() {
     };
 
     assert_eq!(
-        setting_line(&switched).as_deref(),
+        setting_line(&switched, Harness::ClaudeCode).as_deref(),
         Some("Computer use is now on")
     );
     assert_eq!(
-        setting_line(&level).as_deref(),
+        setting_line(&level, Harness::ClaudeCode).as_deref(),
         Some("Access level is now Full access, holding Computer use")
     );
-    assert_eq!(setting_line(&EntryKind::Archived), None);
+    assert_eq!(
+        setting_line(&EntryKind::Archived, Harness::ClaudeCode),
+        None
+    );
 }
 
 #[test]
@@ -118,4 +121,23 @@ fn a_folders_history_rows_read_as_what_happened_to_it() {
         .map(|line| Some(line.to_owned()))
     );
     assert_eq!(folder_line(&EntryKind::Archived), None);
+}
+
+#[test]
+fn a_models_default_is_the_default_of_the_harness_that_runs_the_task() {
+    let model = EntryKind::ModelChanged { model: None };
+    let level = EntryKind::ThinkingLevelChanged { level: None };
+
+    assert_eq!(
+        setting_line(&model, Harness::Codex).as_deref(),
+        Some("Model is now Codex's default")
+    );
+    assert_eq!(
+        setting_line(&level, Harness::Pi).as_deref(),
+        Some("Thinking level is now Pi's default")
+    );
+    assert_eq!(
+        setting_line(&model, Harness::ClaudeCode).as_deref(),
+        Some("Model is now Claude Code's default")
+    );
 }

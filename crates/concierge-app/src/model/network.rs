@@ -25,7 +25,7 @@ pub(crate) const LOCALHOST_NOTE: &str = "A name that points only at this compute
 
 /// Who gets the user's own hosts.
 pub(crate) const YOUR_HOSTS_LINE: &str =
-    "Folder access reaches these. Sandboxed doesn't: it keeps to Anthropic's hosts.";
+    "Folder access reaches these. Sandboxed doesn't: it keeps to the hosts its Harness needs.";
 
 /// Who gets an MCP server's hosts.
 pub(crate) const SERVERS_LINE: &str =
