@@ -432,6 +432,14 @@ The composer's model menu
 (`crates/concierge-app/src/ui/composer/model_menu.rs`) and the Settings
 picker (`crates/concierge-app/src/ui/settings/choices.rs`) do.
 
+Once a scrolling menu's rows overflow it, they shrink. A plain item
+(`PopupMenuItem::new`) has a fixed height of 26 px and shrinks to the
+height of its line of text. A submenu row and an element item only set a 26 px
+minimum, so they keep it. In a menu that mixes them, the plain items come
+out shorter, and only once the list is long enough to scroll. So don't mix
+them in a scrolling menu. The model menu makes its models without levels
+element items, as tall as the submenu rows of the models with levels.
+
 `DropdownMenu` (`dropdown_menu`, `dropdown_menu_with_anchor`) is implemented
 for `Button` only, because it needs `Selectable` and a `div` doesn't have
 it. Any element takes `ContextMenuExt::context_menu`, but that opens on a
