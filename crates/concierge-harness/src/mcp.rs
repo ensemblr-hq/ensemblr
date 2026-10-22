@@ -86,6 +86,16 @@ pub enum McpServerConfig {
         /// The URL claude.ai reaches it at, when Claude Code says.
         url: Option<String>,
     },
+    /// An app of the user's Codex account, which Codex reaches through its
+    /// own `codex_apps` server (ADR 0095). With no `ids`, Codex couldn't
+    /// list its apps: any of the account's apps may still be there.
+    CodexApp {
+        /// The ids Codex knows the app by, one for each app of its name.
+        ids: Vec<String>,
+        /// What the name a Codex session gives a call to one of its tools
+        /// starts with: `mcp__codex_apps__github.`.
+        tool_prefixes: Vec<String>,
+    },
     /// A transport this crate doesn't know, or no configuration at all.
     Other {
         /// The transport, as Claude Code names it, if it names one.

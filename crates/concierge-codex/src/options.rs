@@ -7,6 +7,8 @@ use concierge_harness::{
 };
 use serde_json::{Map, Value};
 
+use crate::apps;
+
 /// Where [`ModelOption::thinking_levels`] reads a model's levels.
 const EFFORT_LEVELS_KEY: &str = "supportedEffortLevels";
 
@@ -65,17 +67,22 @@ pub(crate) fn models(answer: &Value) -> (SessionOptions, Option<String>) {
     (options, default)
 }
 
-/// The servers in `mcpServerStatus/list`'s answer, in its order. Codex
-/// says how each is reached only as an HTTP origin.
+/// The servers in `mcpServerStatus/list`'s answer, in its order, with
+/// Codex's `codex_apps` as one server per app of the user's account
+/// ([`apps::split`]). Codex says how each is reached only as an HTTP
+/// origin.
 pub(crate) fn mcp_status(answer: &Value) -> Vec<McpServerStatus> {
     answer
         .get("data")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|server| {
-            Some(McpServerStatus {
-                name: text(server, "name")?,
+        .flat_map(|server| {
+            let Some(name) = text(server, "name") else {
+                return Vec::new();
+            };
+            let status = McpServerStatus {
+                name,
                 state: state(server.get("runtimeStatus").and_then(Value::as_str)),
                 error: text(server, "toolsError"),
                 error_code: None,
@@ -86,7 +93,12 @@ pub(crate) fn mcp_status(answer: &Value) -> Vec<McpServerStatus> {
                     None => McpServerConfig::Other { kind: None },
                 },
                 tools: tools(server.get("tools")),
-            })
+            };
+            if status.name == apps::SERVER {
+                apps::split(server, status)
+            } else {
+                vec![status]
+            }
         })
         .collect()
 }
@@ -108,20 +120,23 @@ fn tools(tools: Option<&Value>) -> Vec<McpTool> {
         .and_then(Value::as_object)
         .into_iter()
         .flatten()
-        .map(|(key, tool)| {
-            let flag = |name: &str| {
-                tool.pointer(&format!("/annotations/{name}"))
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false)
-            };
-            McpTool {
-                name: text(tool, "name").unwrap_or_else(|| key.clone()),
-                description: text(tool, "description"),
-                read_only: flag("readOnlyHint"),
-                destructive: flag("destructiveHint"),
-            }
-        })
+        .map(|(key, value)| tool(key, value))
         .collect()
+}
+
+/// The tool Codex keys `key`.
+pub(crate) fn tool(key: &str, tool: &Value) -> McpTool {
+    let flag = |name: &str| {
+        tool.pointer(&format!("/annotations/{name}"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
+    McpTool {
+        name: text(tool, "name").unwrap_or_else(|| key.to_owned()),
+        description: text(tool, "description"),
+        read_only: flag("readOnlyHint"),
+        destructive: flag("destructiveHint"),
+    }
 }
 
 fn text(value: &Value, key: &str) -> Option<String> {

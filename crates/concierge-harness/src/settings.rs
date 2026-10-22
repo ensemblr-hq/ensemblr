@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::PathBuf;
 
-use concierge_core::{SessionId, ThinkingLevel};
+use concierge_core::{ConnectorSetting, SessionId, ThinkingLevel};
 use uuid::Uuid;
 
 /// How a `claude` process starts, apart from which Claude Code session it
@@ -60,6 +60,10 @@ pub struct SpawnSettings {
     /// with `--plugin-dir`, Codex the `skills` directory as an extra root,
     /// and Pi with `--skill`. `None` gives none.
     pub skills: Option<PathBuf>,
+    /// The setting each app of the user's Codex account gets, by the app's
+    /// id (ADR 0095). Only Codex reads it; an app it doesn't name keeps
+    /// what Codex gives it.
+    pub codex_apps: Vec<(String, ConnectorSetting)>,
 }
 
 impl SpawnSettings {
@@ -80,6 +84,7 @@ impl SpawnSettings {
             mcp_configs: Vec::new(),
             state_directory: None,
             skills: None,
+            codex_apps: Vec::new(),
         }
     }
 

@@ -71,9 +71,9 @@ pub use automation::{
     Trigger, TriggerKind, WebhookSecret,
 };
 pub use connector::{
-    ConnectorAddress, ConnectorChange, ConnectorChoices, ConnectorKind, ConnectorName,
-    ConnectorOrigin, ConnectorSetting, DEFAULT_CONNECTOR_SETTING, InvalidConnectorName,
-    MAX_CONNECTOR_NAME,
+    CODEX_APP_PREFIX, ConnectorAddress, ConnectorChange, ConnectorChoices, ConnectorKind,
+    ConnectorName, ConnectorOrigin, ConnectorSetting, DEFAULT_CONNECTOR_SETTING,
+    InvalidConnectorName, MAX_CONNECTOR_NAME,
 };
 pub use folder::{Folder, FolderMode, RelativePath, Scratch};
 pub use front_matter::front_matter_value;

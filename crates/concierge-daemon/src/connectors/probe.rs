@@ -19,6 +19,12 @@
 //! directory: a Scratch holds nothing of the user's configuration, so every
 //! Scratch would otherwise be a directory of its own. One probe runs at a
 //! time; a probe that fails is logged and forgotten.
+//!
+//! The Codex apps come from a `codex` probe (ADR 0095): once the daemon
+//! starts, it starts `codex app-server` in the home directory, with no
+//! thread, lists the apps of the user's Codex account and folds them in as
+//! that `codex`'s. It runs once, beside the `claude` probe and whatever
+//! Claude Code's sign-in, and costs no API usage either.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -26,7 +32,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use concierge_claude::{AuthStatus, is_outdated};
-use concierge_core::ConnectorName;
+use concierge_core::{ConnectorName, Harness};
 use concierge_harness::{
     Backend as _, McpServerState, McpServerStatus, Session as _, SessionError, SessionStart,
     SpawnSettings, StartError,
@@ -153,10 +159,15 @@ impl CatalogProbes {
 }
 
 /// Probes the home directory in the background once the daemon's `claude`
-/// checks out: recent enough, and signed in.
+/// checks out: recent enough, and signed in. Lists the Codex apps beside
+/// it, when the daemon has a `codex`.
 pub(crate) fn probe_after_start(shared: &Arc<Shared>) {
     if !shared.probes.enabled {
         return;
+    }
+    if shared.codex.is_some() {
+        let shared = Arc::clone(shared);
+        tokio::spawn(async move { probe_codex(&shared).await });
     }
     let Some(backend) = shared.backend.clone() else {
         return;
@@ -292,6 +303,39 @@ enum ProbeError {
     Stopping,
 }
 
+/// Lists the apps of the user's Codex account with a `codex` in the home
+/// directory and folds them into the catalog as that `codex`'s, which
+/// leaves out nothing. A probe that fails is logged.
+async fn probe_codex(shared: &Shared) {
+    let Some(codex) = &shared.codex else {
+        return;
+    };
+    let home = shared.layout.home().to_owned();
+    let started = Instant::now();
+    let servers = match codex.mcp_servers(&home).await {
+        Ok(servers) => servers,
+        Err(error) => {
+            tracing::info!(error = %describe(&error), "couldn't list the Codex apps");
+            return;
+        }
+    };
+    if shared.is_stopping() {
+        return;
+    }
+    let reporter = Reporter {
+        harness: Harness::Codex,
+        working_directory: home,
+        known: true,
+        ..Reporter::default()
+    };
+    refresh(shared, &servers, &reporter).await;
+    tracing::info!(
+        servers = servers.len(),
+        took_ms = started.elapsed().as_millis(),
+        "listed the Codex apps"
+    );
+}
+
 /// Starts the `claude` `probe` describes, folds its report into the
 /// catalog and stops it. Returns how many servers it reported.
 async fn probe(shared: &Shared, probe: Probe) -> Result<usize, ProbeError> {
@@ -312,6 +356,7 @@ async fn probe(shared: &Shared, probe: Probe) -> Result<usize, ProbeError> {
         return Err(ProbeError::Stopping);
     }
     let reporter = Reporter {
+        harness: Harness::ClaudeCode,
         working_directory: probe.directory,
         denied: probe.denied,
         overridden: Vec::new(),

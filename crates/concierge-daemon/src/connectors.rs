@@ -1,7 +1,8 @@
 //! Connectors on the daemon's side (ADR 0056): the catalog of every MCP
-//! server a `claude` on this Machine reported, what the defaults, a
-//! Project, an Automation or a Task say about each, and what a Task's
-//! `claude` starts with because of it.
+//! server a `claude` on this Machine reported, and every app of the user's
+//! Codex account a `codex` did (ADR 0095), what the defaults, a Project, an
+//! Automation or a Task say about each, and what a Task's `claude` or
+//! `codex` starts with because of it.
 //!
 //! The catalog and the defaults are this Machine's, kept beside the log;
 //! what a Project, an Automation or a Task says is in the log and travels
@@ -21,16 +22,16 @@ mod probe;
 use std::path::{Path, PathBuf};
 
 use concierge_core::{
-    AccessLevel, ConnectorChange, ConnectorChoices, ConnectorName, ConnectorSetting, Task,
+    AccessLevel, ConnectorChange, ConnectorChoices, ConnectorName, ConnectorSetting, Harness, Task,
     WorkingDirectory,
 };
 use concierge_event::{AutomationEvent, Event, ProjectEvent};
-use concierge_harness::{McpServerStatus, mcp_tool_prefix};
+use concierge_harness::{McpServerConfig, McpServerStatus, mcp_tool_prefix};
 use concierge_protocol::{
     ConnectorChangeSpec, ConnectorScope, ConnectorsReport, Failure, FailureKind,
     NamedConnectorSetting,
 };
-use concierge_store::{CatalogEntry, Reader, StoreError, defaults_meta};
+use concierge_store::{CatalogEntry, CatalogTransport, Reader, StoreError, defaults_meta};
 use serde_json::Value;
 
 pub(crate) use fold::Reporter;
@@ -50,14 +51,17 @@ use crate::store::StoreFailure;
 pub(crate) struct Launched {
     /// What its reports about its MCP servers mean for the catalog.
     pub(crate) reporter: Reporter,
-    /// Its Ask first Connectors, each with the prefix of its tools.
+    /// Its Ask first Connectors, each with a prefix of its tools.
     pub(crate) ask_first: Vec<(String, ConnectorName)>,
+    /// The prefixes of the calls to the tools of the Codex apps it started
+    /// with, each with its Connector.
+    pub(crate) app_prefixes: Vec<(String, ConnectorName)>,
     /// Every Connector its settings decided about, and every one decided
     /// since: a server it reports that isn't here is new to it.
     pub(crate) decided: Vec<ConnectorName>,
     /// The Connectors it loaded that turned out to be Off for its Task:
     /// new to the catalog when it started, so nothing left them out. Each
-    /// with the prefix of its tools.
+    /// with a prefix of its tools.
     pub(crate) turned_off: Vec<(String, ConnectorName)>,
     /// Where the catalog probe goes once it has answered its first
     /// `mcp_status`, when it runs Programs on the host: their own
@@ -78,16 +82,14 @@ impl Launched {
     ) -> Self {
         Self {
             reporter: Reporter {
+                harness: plan.harness,
                 working_directory,
                 denied: plan.denied.clone(),
                 overridden,
                 known: true,
             },
-            ask_first: plan
-                .ask_prefixes()
-                .into_iter()
-                .zip(plan.ask_first.iter().cloned())
-                .collect(),
+            ask_first: plan.ask_prefixes(),
+            app_prefixes: plan.app_prefixes.clone(),
             decided: plan.decided.clone(),
             turned_off: Vec::new(),
             probe: None,
@@ -100,11 +102,16 @@ impl Launched {
     /// configuration, so its calls to them are refused instead (ADR 0087).
     #[must_use]
     pub(crate) fn refusing_denied(self) -> Self {
-        let denied = self
+        let denied: Vec<(String, ConnectorName)> = self
             .reporter
             .denied
             .iter()
-            .map(|name| (mcp_tool_prefix(name.as_str()), name.clone()));
+            .flat_map(|name| {
+                plan::tool_prefixes(&self.app_prefixes, name)
+                    .into_iter()
+                    .map(|prefix| (prefix, name.clone()))
+            })
+            .collect();
         let turned_off = self.turned_off.iter().cloned().chain(denied).collect();
         Self { turned_off, ..self }
     }
@@ -188,28 +195,49 @@ impl Launched {
             .find(|name| server.is_none_or(|server| name.as_str() == server))
     }
 
-    /// The servers in `reported` its settings didn't decide about.
-    pub(crate) fn undecided(&self, reported: &[McpServerStatus]) -> Vec<ConnectorName> {
-        let mut names: Vec<ConnectorName> = reported
+    /// The servers in `reported` its settings didn't decide about, each
+    /// with the prefixes of the calls to its tools: those a Codex app
+    /// reports, and the one Claude Code gives any other. A Codex report
+    /// that couldn't list its apps names none of them.
+    pub(crate) fn undecided(
+        &self,
+        reported: &[McpServerStatus],
+    ) -> Vec<(ConnectorName, Vec<String>)> {
+        let mut names: Vec<(ConnectorName, Vec<String>)> = reported
             .iter()
-            .filter_map(|server| ConnectorName::new(server.name.as_str()).ok())
-            .filter(|name| !self.decided.contains(name))
+            .filter_map(|server| {
+                let name = ConnectorName::new(server.name.as_str()).ok()?;
+                let prefixes = match &server.config {
+                    McpServerConfig::CodexApp { ids, .. } if ids.is_empty() => return None,
+                    McpServerConfig::CodexApp { tool_prefixes, .. } => tool_prefixes.clone(),
+                    _ => vec![mcp_tool_prefix(name.as_str())],
+                };
+                Some((name, prefixes))
+            })
+            .filter(|(name, _)| !self.decided.contains(name))
             .collect();
         names.sort();
-        names.dedup();
+        names.dedup_by(|left, right| left.0 == right.0);
         names
     }
 
-    /// Decides about `names`, new to it, as `layers` say: an Off one's
-    /// calls are refused, an Ask first one's always ask.
-    pub(crate) fn decide(&mut self, names: Vec<ConnectorName>, layers: &[ConnectorChoices]) {
+    /// Decides about `names`, new to it, each with the prefixes of its
+    /// tools, as `layers` say: an Off one's calls are refused, an Ask first
+    /// one's always ask.
+    pub(crate) fn decide(
+        &mut self,
+        names: Vec<(ConnectorName, Vec<String>)>,
+        layers: &[ConnectorChoices],
+    ) {
         let refs: Vec<&ConnectorChoices> = layers.iter().collect();
-        for name in names {
-            let prefix = mcp_tool_prefix(name.as_str());
-            match ConnectorChoices::effective(&refs, &name) {
-                ConnectorSetting::Off => self.turned_off.push((prefix, name.clone())),
-                ConnectorSetting::AskFirst => self.ask_first.push((prefix, name.clone())),
-                ConnectorSetting::Allowed => {}
+        for (name, prefixes) in names {
+            let decided = match ConnectorChoices::effective(&refs, &name) {
+                ConnectorSetting::Off => Some(&mut self.turned_off),
+                ConnectorSetting::AskFirst => Some(&mut self.ask_first),
+                ConnectorSetting::Allowed => None,
+            };
+            if let Some(decided) = decided {
+                decided.extend(prefixes.into_iter().map(|prefix| (prefix, name.clone())));
             }
             self.decided.push(name);
         }
@@ -334,6 +362,24 @@ fn shown(reader: &Reader, layout: &Layout, scope: ConnectorScope) -> Result<Show
     }
 }
 
+/// Whether `scope`'s Tasks can get the apps of the user's Codex account
+/// (ADR 0095): those of the defaults and of a Project, which may run on
+/// Codex, and a Codex Task. An Automation's Runs run on Claude Code.
+fn gets_codex_apps(reader: &Reader, scope: ConnectorScope) -> Result<bool, StoreError> {
+    Ok(match scope {
+        ConnectorScope::Defaults | ConnectorScope::Project { .. } => true,
+        ConnectorScope::Automation { .. } => false,
+        ConnectorScope::Task { task } => reader
+            .task(task)?
+            .is_some_and(|summary| summary.task.harness() == Harness::Codex),
+    })
+}
+
+/// Whether `entry` is an app of the user's Codex account.
+fn is_codex_app(entry: &CatalogEntry) -> bool {
+    matches!(entry.transport, CatalogTransport::CodexApp { .. })
+}
+
 /// Where `task`, in `project` when it is in one, runs its `claude`, as
 /// its launch decides; `None` for a Task whose Project is missing.
 pub(crate) fn working_directory(
@@ -376,13 +422,14 @@ pub(crate) async fn report(
     scope: ConnectorScope,
 ) -> Result<ConnectorsReport, Failure> {
     let layout = shared.layout.clone();
-    let (catalog, layers, shown) = shared
+    let (catalog, layers, shown, codex_apps) = shared
         .store
         .read(move |reader| {
             Ok((
                 reader.catalog()?,
                 layers(reader, scope)?,
                 shown(reader, &layout, scope)?,
+                gets_codex_apps(reader, scope)?,
             ))
         })
         .await
@@ -393,6 +440,7 @@ pub(crate) async fn report(
     let mut connectors: Vec<_> = shown
         .pick(&catalog)
         .into_iter()
+        .filter(|entry| codex_apps || !is_codex_app(entry))
         .map(|entry| (entry, info::info(entry, &refs, &defaults)))
         .collect();
     connectors.sort_by(|(left, _), (right, _)| {
@@ -559,14 +607,16 @@ pub(crate) async fn refresh(shared: &Shared, report: &[McpServerStatus], reporte
     shared.publish_connectors();
 }
 
-/// What `task`'s `claude`, which runs in `working_directory`, starts with
-/// for its Connectors. The error is a message for the user.
+/// What `task`'s `claude`, `codex` or `pi`, which runs in
+/// `working_directory`, starts with for its Connectors. The error is a
+/// message for the user.
 pub(crate) async fn for_launch(
     shared: &Shared,
     task: &Task,
     working_directory: &Path,
 ) -> Result<Plan, String> {
     let level = task.access().level();
+    let harness = task.harness();
     let task = task.clone();
     let (catalog, layers) = shared
         .store
@@ -574,7 +624,13 @@ pub(crate) async fn for_launch(
         .await
         .map_err(|error| format!("Couldn't read the Task's Connectors: {error}"))?;
     let refs: Vec<&ConnectorChoices> = layers.iter().collect();
-    Ok(Plan::new(&catalog, &refs, level, working_directory))
+    Ok(Plan::new(
+        &catalog,
+        &refs,
+        level,
+        working_directory,
+        harness,
+    ))
 }
 
 /// What a `claude` at Full access in `working_directory` starts with for
@@ -589,6 +645,7 @@ async fn for_defaults(shared: &Shared, working_directory: &Path) -> Result<Plan,
         &[&ConnectorChoices::new(), &defaults],
         AccessLevel::FullAccess,
         working_directory,
+        Harness::ClaudeCode,
     ))
 }
 
@@ -790,7 +847,8 @@ mod tests {
             reported("linear"),
             reported("rea"),
         ]);
-        assert_eq!(new, [name("linear"), name("rea")]);
+        let names: Vec<&ConnectorName> = new.iter().map(|(name, _)| name).collect();
+        assert_eq!(names, [&name("linear"), &name("rea")]);
         launched.decide(new, &[automation]);
 
         assert_eq!(
@@ -800,5 +858,106 @@ mod tests {
         assert_eq!(launched.turned_off("mcp__plugin_hm_mailspring__send"), None);
         assert!(launched.asks_first("mcp__rea__decompile").is_some());
         assert_eq!(launched.undecided(&[reported("linear")]), []);
+    }
+
+    fn codex_app(text: &str, id: &str) -> concierge_harness::McpServerStatus {
+        use concierge_harness::{McpServerConfig, McpServerState, McpServerStatus};
+
+        McpServerStatus {
+            name: format!("Codex {text}"),
+            state: McpServerState::Connected,
+            error: None,
+            error_code: None,
+            scope: None,
+            source: Some("codex".to_owned()),
+            config: McpServerConfig::CodexApp {
+                ids: if id.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![id.to_owned()]
+                },
+                tool_prefixes: vec![format!("mcp__codex_apps__{}.", text.to_lowercase())],
+            },
+            tools: Vec::new(),
+        }
+    }
+
+    fn codex_catalog(apps: &[(&str, &str)]) -> Vec<concierge_store::CatalogEntry> {
+        let report: Vec<_> = apps.iter().map(|(text, id)| codex_app(text, id)).collect();
+        let reporter = super::Reporter {
+            harness: concierge_core::Harness::Codex,
+            known: true,
+            ..super::Reporter::default()
+        };
+        super::fold::fold(&[], &report, &reporter, 1).save
+    }
+
+    #[test]
+    fn a_codex_task_asks_first_for_and_refuses_its_codex_apps_by_their_prefixes() {
+        use concierge_core::{AccessLevel, Harness};
+
+        let catalog = codex_catalog(&[("GitHub", "connector_1"), ("Linear", "connector_2")]);
+        let layers = ConnectorChoices::new()
+            .changed(&ConnectorChange {
+                connector: Some(name("Codex GitHub")),
+                setting: Some(ConnectorSetting::AskFirst),
+            })
+            .changed(&ConnectorChange {
+                connector: Some(name("Codex Linear")),
+                setting: Some(ConnectorSetting::Off),
+            });
+        let plan = Plan::new(
+            &catalog,
+            &[&layers],
+            AccessLevel::FullAccess,
+            std::path::Path::new("/work"),
+            Harness::Codex,
+        );
+
+        let codex = Launched::new(&plan, "/work".into(), Vec::new()).refusing_denied();
+
+        assert_eq!(codex.reporter.harness, Harness::Codex);
+        assert_eq!(
+            codex.asks_first("mcp__codex_apps__github.get_issue"),
+            Some(&name("Codex GitHub"))
+        );
+        assert_eq!(
+            codex.turned_off("mcp__codex_apps__linear.list_issues"),
+            Some(&name("Codex Linear"))
+        );
+        assert_eq!(
+            codex.asks_first("mcp__codex_apps__linear.list_issues"),
+            None
+        );
+        assert_eq!(codex.turned_off("mcp__codex_apps__github.get_issue"), None);
+    }
+
+    #[test]
+    fn a_codex_app_new_to_a_codex_task_is_decided_by_its_own_prefixes() {
+        let mut launched = Launched::new(&Plan::default(), "/work".into(), Vec::new());
+        let task = ConnectorChoices::new().changed(&ConnectorChange {
+            connector: Some(name("Codex Figma")),
+            setting: Some(ConnectorSetting::Off),
+        });
+
+        let new = launched.undecided(&[
+            codex_app("Figma", "connector_9"),
+            // Codex couldn't list its apps: nothing to decide about.
+            codex_app("Apps", ""),
+        ]);
+        assert_eq!(
+            new,
+            [(
+                name("Codex Figma"),
+                vec!["mcp__codex_apps__figma.".to_owned()]
+            )]
+        );
+        launched.decide(new, &[task]);
+
+        assert_eq!(
+            launched.turned_off("mcp__codex_apps__figma.get_file"),
+            Some(&name("Codex Figma"))
+        );
+        assert_eq!(launched.turned_off("mcp__Codex_Figma__get_file"), None);
     }
 }

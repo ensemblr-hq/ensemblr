@@ -4,9 +4,9 @@
 //! Codex reads the user's own `config.toml` as it always does; a thread's
 //! `config` only adds to it:
 //!
-//! - `features.apps` off: Codex's built-in `codex_apps` server reaches
-//!   the connectors of the user's Codex account, which no Connector of
-//!   Concierge's decides (ADR 0056).
+//! - `apps`: what the Connector of each app of the user's Codex account
+//!   says, from [`SpawnSettings::codex_apps`]. Codex asks about every call
+//!   to an app's tools and an app that is Off is off (ADR 0095).
 //! - `features.default_mode_request_user_input` on, so Codex can ask the
 //!   user Questions (ADR 0038). Codex 0.163 has it under development and
 //!   off by default.
@@ -21,6 +21,8 @@
 
 use concierge_harness::{SessionStart, SpawnSettings};
 use serde_json::{Map, Value, json};
+
+use crate::apps;
 
 /// The `sandboxPolicy` each turn runs with. Below Full access the daemon's
 /// OS sandbox already holds Codex, and Codex's own couldn't nest inside
@@ -61,8 +63,9 @@ pub(crate) fn thread_params(
     let mut config = Map::new();
     config.insert(
         "features".to_owned(),
-        json!({"apps": false, "default_mode_request_user_input": true}),
+        json!({"default_mode_request_user_input": true}),
     );
+    config.insert("apps".to_owned(), apps::thread_config(&settings.codex_apps));
     // A Project's Instructions are its `CLAUDE.md`, which Codex reads
     // where a directory has no `AGENTS.md` (ADR 0090).
     config.insert(
@@ -103,7 +106,7 @@ pub(crate) fn codex_server(server: &Value) -> Option<Value> {
 
 #[cfg(test)]
 mod tests {
-    use concierge_core::SessionId;
+    use concierge_core::{ConnectorSetting, SessionId};
     use concierge_harness::{SessionStart, SpawnSettings, Wrapper};
     use serde_json::{Map, json};
 
@@ -142,6 +145,7 @@ mod tests {
         let settings = SpawnSettings {
             append_system_prompt: Some("You run in Concierge.".to_owned()),
             model: Some("gpt-6-luna".to_owned()),
+            codex_apps: vec![("connector_76".to_owned(), ConnectorSetting::Off)],
             ..SpawnSettings::new("/home/user")
         };
         let id: SessionId = "01a15d9d-9385-7c73-9d4b-e17628db38e0".parse().unwrap();
@@ -157,7 +161,11 @@ mod tests {
                 "developerInstructions": "You run in Concierge.",
                 "model": "gpt-6-luna",
                 "config": {
-                    "features": {"apps": false, "default_mode_request_user_input": true},
+                    "features": {"default_mode_request_user_input": true},
+                    "apps": {
+                        "_default": {"default_tools_approval_mode": "prompt"},
+                        "connector_76": {"enabled": false},
+                    },
                     "project_doc_fallback_filenames": ["CLAUDE.md"],
                     "mcp_servers": {},
                 },

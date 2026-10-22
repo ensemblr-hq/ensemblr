@@ -27,6 +27,7 @@
 //! outside of. A live smoke test runs against the installed `codex` with
 //! `CONCIERGE_LIVE_CODEX=1`; see `tests/live.rs`.
 
+mod apps;
 mod codex;
 mod config;
 mod options;

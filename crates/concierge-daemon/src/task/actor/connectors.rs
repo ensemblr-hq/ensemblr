@@ -1,5 +1,6 @@
 //! The Task's Connectors while its `claude` runs (ADR 0056): asking it
-//! which MCP servers it loaded, folding the answer into the catalog,
+//! which MCP servers it loaded, folding the answer into the catalog (a
+//! `codex`'s Codex apps alone, ADR 0095),
 //! deciding about the ones new to it, probing the catalog for the Programs
 //! it runs on the host, and telling the user below Full access about the
 //! ones that didn't start.
@@ -106,10 +107,11 @@ impl Actor {
             McpStatus::Waiting { init, .. } => init,
             McpStatus::Unasked | McpStatus::Answered | McpStatus::TurnedDown => Vec::new(),
         };
-        // The catalog is built from what Claude Code reports (ADR 0056):
-        // another Harness reads its own configuration, whose servers aren't
-        // Claude Code's.
-        let builds_catalog = self.task.harness() == Harness::ClaudeCode;
+        // The catalog is built from what Claude Code reports (ADR 0056),
+        // and from the Codex apps Codex reports (ADR 0095): the fold takes
+        // nothing else from a Codex report. Another Harness reads its own
+        // configuration, whose servers aren't Claude Code's.
+        let builds_catalog = self.task.harness() != Harness::Pi;
         let failed = match answer {
             Ok(servers) => {
                 if builds_catalog {
@@ -131,7 +133,7 @@ impl Actor {
         // Its servers have started by now, so the probe doesn't start them
         // beside it.
         if let Some(directory) = self.connectors.probe.take()
-            && builds_catalog
+            && self.task.harness() == Harness::ClaudeCode
         {
             connectors::probe_after_launch(
                 &self.shared,

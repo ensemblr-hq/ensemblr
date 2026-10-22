@@ -36,9 +36,9 @@ pub(crate) fn info(
     }
 }
 
-/// What `entry` is. A transport Concierge doesn't know is taken for an
-/// Online service, except for Concierge's own Computer use server, a
-/// program the daemon starts.
+/// What `entry` is. A Codex app is an Online service, and so is a
+/// transport Concierge doesn't know, except for Concierge's own Computer
+/// use server, a program the daemon starts.
 pub(crate) fn kind(entry: &CatalogEntry) -> ConnectorKind {
     match &entry.transport {
         CatalogTransport::Program { .. } => ConnectorKind::ProgramOnThisComputer,
@@ -48,16 +48,16 @@ pub(crate) fn kind(entry: &CatalogEntry) -> ConnectorKind {
         CatalogTransport::Unknown if entry.name.as_str() == SERVER_NAME => {
             ConnectorKind::ProgramOnThisComputer
         }
-        CatalogTransport::ClaudeAi { .. } | CatalogTransport::Unknown => {
-            ConnectorKind::OnlineService
-        }
+        CatalogTransport::ClaudeAi { .. }
+        | CatalogTransport::CodexApp { .. }
+        | CatalogTransport::Unknown => ConnectorKind::OnlineService,
     }
 }
 
 /// Where a Connector is: its URL without what may sign in to it, or the
 /// program and its arguments with what looks like a credential left out.
-/// `None` for a claude.ai connector, which claude.ai reaches for the user,
-/// and for a transport Concierge doesn't know.
+/// `None` for a claude.ai connector or a Codex app, which their service
+/// reaches for the user, and for a transport Concierge doesn't know.
 fn location(transport: &CatalogTransport) -> Option<String> {
     match transport {
         CatalogTransport::Program { command, args, .. } => Some(
@@ -69,7 +69,9 @@ fn location(transport: &CatalogTransport) -> Option<String> {
         CatalogTransport::Http { url }
         | CatalogTransport::Sse { url }
         | CatalogTransport::WebSocket { url } => Some(without_secrets(url)),
-        CatalogTransport::ClaudeAi { .. } | CatalogTransport::Unknown => None,
+        CatalogTransport::ClaudeAi { .. }
+        | CatalogTransport::CodexApp { .. }
+        | CatalogTransport::Unknown => None,
     }
 }
 
