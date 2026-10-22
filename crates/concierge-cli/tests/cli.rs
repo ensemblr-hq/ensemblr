@@ -742,10 +742,19 @@ async fn diagnostics_prints_the_report_the_uis_copy() {
             "CLI",
             "Daemon",
             "Claude Code",
+            "Codex",
+            "Pi",
             "Environment",
             "This machine",
             "Storage"
         ]
+    );
+    // Neither is installed here, and both are optional.
+    assert!(
+        report.contains(
+            "\nCodex\nProgram: not installed (optional)\n\nPi\nProgram: not installed (optional)\n"
+        ),
+        "{report}"
     );
     assert_eq!(text(&output.stderr), "");
     harness.stop().await;

@@ -24,10 +24,13 @@ use crate::ui::parts::no_text_selection;
 use crate::ui::publishing::publish_button;
 
 impl TaskView {
+    /// `dialog_up` is whether a dialog is open in the window: the
+    /// Collaborators and Publish panels hide under it (`docs/gpui.md`).
     pub(super) fn header(
         &self,
         info: Option<&TaskInfo>,
         outputs: Option<Outputs>,
+        dialog_up: bool,
         cx: &Context<'_, Self>,
     ) -> impl IntoElement {
         let project = info
@@ -35,7 +38,7 @@ impl TaskView {
             .and_then(|id| self.model.read(cx).app().read(cx).projects().get(id));
         no_text_selection(v_flex())
             .flex_none()
-            .child(self.title_row(info, outputs, cx))
+            .child(self.title_row(info, outputs, dialog_up, cx))
             .children(self.waiting_line(cx).map(|line| waiting_strip(line, cx)))
             .children(info.and_then(|info| folder_strip(&self.model, info, project, cx)))
     }
@@ -60,6 +63,7 @@ impl TaskView {
         &self,
         info: Option<&TaskInfo>,
         outputs: Option<Outputs>,
+        dialog_up: bool,
         cx: &Context<'_, Self>,
     ) -> impl IntoElement {
         let title = info.map_or(tasks::UNTITLED, tasks::title).to_owned();
@@ -119,8 +123,10 @@ impl TaskView {
                                 )
                             }))
                             .children(self.connectors_button(cx))
-                            .children(info.map(|info| self.collaborators_button(info, cx)))
-                            .children(info.map(|_| self.publish_button(cx)))
+                            .children(
+                                info.map(|info| self.collaborators_button(info, dialog_up, cx)),
+                            )
+                            .children(info.map(|_| self.publish_button(dialog_up, cx)))
                             .children(
                                 outputs.map(|outputs| outputs_toggle(cx.entity().downgrade(), outputs)),
                             ),
@@ -146,14 +152,21 @@ impl TaskView {
     }
 
     /// The Collaborators button: it opens the panel that invites and removes
-    /// them, or says who started the Task.
-    fn collaborators_button(&self, info: &TaskInfo, cx: &Context<'_, Self>) -> AnyElement {
+    /// them, or says who started the Task. The panel hides while a dialog is
+    /// up, such as its question before removing someone, and comes back
+    /// when it closes.
+    fn collaborators_button(
+        &self,
+        info: &TaskInfo,
+        dialog_up: bool,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
         let view = cx.entity().downgrade();
         collaborators_button(
             &self.model,
             info,
             &self.invite,
-            self.collaborators_open,
+            self.collaborators_open && !dialog_up,
             move |open, _, cx| {
                 let open = *open;
                 let _gone = view.update(cx, |view, cx| view.set_collaborators_open(open, cx));
@@ -163,12 +176,14 @@ impl TaskView {
     }
 
     /// The Publish button: it opens the panel that publishes the Task and
-    /// lists its Published copies.
-    fn publish_button(&self, cx: &Context<'_, Self>) -> AnyElement {
+    /// lists its Published copies. The panel hides while a dialog is up,
+    /// such as its question before unpublishing, and comes back when it
+    /// closes, to show how the request went.
+    fn publish_button(&self, dialog_up: bool, cx: &Context<'_, Self>) -> AnyElement {
         let view = cx.entity().downgrade();
         publish_button(
             &self.model,
-            self.publish_open,
+            self.publish_open && !dialog_up,
             move |open, _, cx| {
                 let open = *open;
                 let _gone = view.update(cx, |view, cx| view.set_publish_open(open, cx));

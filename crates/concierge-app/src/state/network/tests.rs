@@ -172,7 +172,7 @@ fn a_refusal_shows_and_the_file_as_it_was_comes_back(cx: &mut TestAppContext) {
         file(),
         Some((
             "invalid_request",
-            "Not while Claude is using your computer.",
+            "Not while a Task is using your computer.",
         )),
     );
     let (_app, model, _runtime) = loaded(&fake, cx);
@@ -186,7 +186,7 @@ fn a_refusal_shows_and_the_file_as_it_was_comes_back(cx: &mut TestAppContext) {
         assert_eq!(model.shown().unwrap().allow, ["mcp.linear.app"]);
         assert_eq!(
             model.refusal(),
-            Some("Couldn't change the hosts: Not while Claude is using your computer.")
+            Some("Couldn't change the hosts: Not while a Task is using your computer.")
         );
     });
 }

@@ -7,7 +7,7 @@ use concierge_core::{ConnectorKind, ConnectorSetting, TaskId};
 
 use super::{
     ConnectorsArgs, ConnectorsCommand, Target, entry, limit_to, listing, parse_words, pick_name,
-    when_it_applies,
+    status_words, when_it_applies,
 };
 
 #[derive(Debug, Parser)]
@@ -204,17 +204,32 @@ fn set_takes_unseen_for_a_name_but_not_with_others() {
 }
 
 #[test]
-fn a_change_for_a_task_says_it_stops_claude_at_once() {
+fn a_change_for_a_task_says_it_stops_its_agent_at_once() {
     let task: TaskId = "00000000-0000-0000-0000-000000000007".parse().unwrap();
 
     assert_eq!(
-        when_it_applies(ConnectorScope::Task { task }),
+        when_it_applies(ConnectorScope::Task { task }, "Claude"),
         "Changing one stops Claude in this Task; your next message starts it again with it."
     );
     assert_eq!(
-        when_it_applies(ConnectorScope::Defaults),
-        "A Task's claude takes it the next time it starts."
+        when_it_applies(ConnectorScope::Task { task }, "Codex"),
+        "Changing one stops Codex in this Task; your next message starts it again with it."
     );
+    assert_eq!(
+        when_it_applies(ConnectorScope::Defaults, "Claude"),
+        "A Task's agent takes it the next time it starts."
+    );
+}
+
+#[test]
+fn a_codex_app_that_is_turned_off_says_it_is_off_in_codex() {
+    let mut app = info("Codex GitHub", ConnectorKind::OnlineService);
+    app.status = ConnectorStatus::Disabled;
+    let mut own = info("filesystem", ConnectorKind::ProgramOnThisComputer);
+    own.status = ConnectorStatus::Disabled;
+
+    assert_eq!(status_words(&app), "turned off in Codex");
+    assert_eq!(status_words(&own), "turned off in Claude Code");
 }
 
 #[test]
@@ -359,7 +374,7 @@ fn no_connectors_says_when_concierge_learns_them() {
     );
 
     assert!(
-        shown.starts_with("No Connectors yet. Concierge lists the MCP servers Claude Code loads once a Task has started."),
+        shown.starts_with("No Connectors yet. Concierge lists the MCP servers Claude Code loads once a Task has started, and the apps of your Codex account once Codex reports them."),
         "{shown}"
     );
 }

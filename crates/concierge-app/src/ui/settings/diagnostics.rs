@@ -1,9 +1,10 @@
-//! The Diagnostics pane of Settings: the daemon, Claude Code, the `PATH`
-//! `claude` gets, what this machine supports, where Concierge keeps its
-//! data and logs, and "Copy diagnostics" (ADR 0040).
+//! The Diagnostics pane of Settings: the daemon, Claude Code, Codex and Pi,
+//! the login shell's `PATH` they get, what this machine supports, where
+//! Concierge keeps its data and logs, and "Copy diagnostics" (ADR 0040).
 
 use concierge_client::report::{human_bytes, human_duration};
-use concierge_client::{Diagnostics, LogSink, StorageKind};
+use concierge_client::{Diagnostics, HarnessCheck, LogSink, StorageKind};
+use concierge_core::Harness;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
@@ -13,7 +14,9 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::clipboard::Clipboard;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 
-use super::parts::{alert, code, fact, group, note, note_with_code, section, status};
+use super::parts::{
+    alert, code, fact, group, harness_section, note, note_with_code, section, status,
+};
 use crate::model::diagnostics::status::{self as found, Status, Tone};
 use crate::model::diagnostics::{
     APP_LOG, APP_LOG_COMMAND, HOTKEY_ROW, data_directory, journal_command, path_entries,
@@ -55,7 +58,7 @@ impl DiagnosticsPane {
                 h_flex()
                     .gap_3()
                     .child(div().flex_1().min_w_0().child(note(
-                        "What Concierge, Claude Code and this machine report right now.",
+                        "What Concierge, its Harnesses and this machine report right now.",
                         cx,
                     )))
                     .child(
@@ -201,7 +204,35 @@ impl DiagnosticsPane {
                 .as_ref()
                 .map(|progress| fact("Sign-in", status(&found::sign_in(progress), cx), cx)),
         );
-        section("Claude Code", None, group(rows, cx), cx)
+        harness_section(Harness::ClaudeCode, None, group(rows, cx), cx)
+    }
+
+    /// The `codex` or `pi` the daemon runs, with the rows Claude Code gets.
+    /// A Machine without it shows one row: both are optional.
+    fn optional_harness_section(check: &HarnessCheck, cx: &App) -> impl IntoElement {
+        let rows = match &check.program {
+            None => vec![fact(
+                "Program",
+                status(&found::not_installed(check.harness), cx),
+                cx,
+            )],
+            Some(program) => {
+                let version = match found::harness_outdated(check) {
+                    Some(outdated) => status(&outdated, cx),
+                    None => found::harness_version(check).into_any_element(),
+                };
+                vec![
+                    fact("Program", code(program.display().to_string(), cx), cx),
+                    fact("Version", version, cx),
+                    fact(
+                        "Signed in",
+                        status(&found::harness_signed_in(check), cx),
+                        cx,
+                    ),
+                ]
+            }
+        };
+        harness_section(check.harness, None, group(rows, cx), cx)
     }
 
     /// What this machine supports: the sandbox and each Grant, once the
@@ -248,7 +279,7 @@ impl DiagnosticsPane {
         section("This machine", None, group(rows, cx), cx)
     }
 
-    /// The `PATH` `claude` gets, an entry a line.
+    /// The login shell's `PATH` the Harnesses get, an entry a line.
     fn environment_section(diagnostics: &Diagnostics, cx: &App) -> impl IntoElement {
         let value: AnyElement = match &diagnostics.path {
             Some(path) => v_flex()
@@ -263,7 +294,9 @@ impl DiagnosticsPane {
         };
         section(
             "Environment",
-            Some("Concierge hands claude your login shell's PATH and no other variable."),
+            Some(
+                "Claude Code, Codex and Pi run with your login shell's environment. Diagnostics shows only its PATH.",
+            ),
             group(vec![fact("PATH", value, cx)], cx),
             cx,
         )
@@ -411,6 +444,12 @@ impl Render for DiagnosticsPane {
             .child(self.concierge_section(diagnostics.as_ref(), cx))
             .when_some(diagnostics.as_ref(), |pane, diagnostics| {
                 pane.child(Self::claude_section(diagnostics, cx))
+                    .children(
+                        diagnostics
+                            .harnesses
+                            .iter()
+                            .map(|check| Self::optional_harness_section(check, cx)),
+                    )
                     .child(Self::environment_section(diagnostics, cx))
             })
             .child(self.machine_section(diagnostics.as_ref(), cx))

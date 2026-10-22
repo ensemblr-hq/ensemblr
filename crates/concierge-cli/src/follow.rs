@@ -11,6 +11,7 @@ use concierge_client::{
     PermissionPrompt, QuestionAnswer, QuestionPrompt, TaskEvent, TaskState, TaskStatus,
     TaskSubscription, TurnOutcome, Update, turn_failed_notice,
 };
+use concierge_core::Harness;
 use rustix::termios::QueueSelector;
 use tokio::io::{AsyncBufReadExt, BufReader, Lines, Stdin};
 
@@ -93,6 +94,11 @@ impl<'a> Follow<'a> {
             last_notice: None,
             failure_said: None,
         }
+    }
+
+    /// Who runs the Task: the name its messages use for the agent.
+    fn agent(&self) -> &'static str {
+        self.subscription.state().task.harness.agent()
     }
 
     /// Prints entries from the Task's history.
@@ -281,7 +287,11 @@ impl<'a> Follow<'a> {
             // didn't is said here.
             TurnOutcome::Failed { message } => {
                 if self.last_notice.as_deref() != Some(turn_failed_notice(&message).as_str()) {
-                    eprintln!("Claude's turn failed: {}", render::visible(&message));
+                    eprintln!(
+                        "{}'s turn failed: {}",
+                        self.agent(),
+                        render::visible(&message)
+                    );
                 }
                 self.failure_said = Some(message);
                 ExitCode::FAILURE
@@ -366,7 +376,7 @@ impl<'a> Follow<'a> {
     /// The entries that say something about the Task rather than the
     /// conversation: a setting changed, a note, a folder or Output.
     fn show_change(&mut self, kind: &EntryKind) {
-        if let Some(line) = setting_line(kind) {
+        if let Some(line) = setting_line(kind, self.subscription.state().task.harness) {
             self.end_line();
             eprintln!("({line})");
             return;
@@ -409,7 +419,10 @@ impl<'a> Follow<'a> {
                 ..
             } => {
                 self.end_line();
-                eprintln!("{}", questions::answered(questions, *declined));
+                eprintln!(
+                    "{}",
+                    questions::answered(questions, *declined, self.agent())
+                );
             }
             EntryKind::Archived => eprintln!("(archived)"),
             EntryKind::Unarchived => eprintln!("(back from the archive)"),
@@ -438,7 +451,7 @@ impl Follow<'_> {
             self.end_line();
             eprintln!(
                 "{}\nWaiting for approval: answer it in Concierge, or with `concierge attach {}` in a terminal.",
-                render::prompt(&prompt),
+                render::prompt(&prompt, self.agent()),
                 self.subscription.task()
             );
         }
@@ -450,7 +463,7 @@ impl Follow<'_> {
             self.end_line();
             eprintln!(
                 "{}\nWaiting for an answer: answer it in Concierge, or with `concierge attach {}` in a terminal.",
-                questions::prompt(&prompt),
+                questions::prompt(&prompt, self.agent()),
                 self.subscription.task()
             );
         }
@@ -471,7 +484,7 @@ impl Follow<'_> {
         discard_typed_ahead();
         eprint!(
             "\n{}\n{}",
-            render::prompt(&prompt),
+            render::prompt(&prompt, self.agent()),
             render::question(&prompt)
         );
         self.asking = Some(prompt.request);
@@ -485,7 +498,7 @@ impl Follow<'_> {
         self.end_line();
         discard_typed_ahead();
         let dialog = Dialog::new(prompt);
-        eprint!("\n{}", dialog.opening());
+        eprint!("\n{}", dialog.opening(self.agent()));
         self.dialog = Some(dialog);
     }
 
@@ -625,18 +638,19 @@ fn files_note(count: usize) -> String {
 /// What a change to one of the Task's settings says, or `None` for an
 /// entry that isn't one. A Grant switched on or off says so, not that the
 /// Access level changed (ADR 0082).
-fn setting_line(kind: &EntryKind) -> Option<String> {
+fn setting_line(kind: &EntryKind, harness: Harness) -> Option<String> {
     Some(match kind {
         EntryKind::ApprovalModeChanged { approval_mode } => {
             format!("Approval mode is now {approval_mode}")
         }
         EntryKind::ModelChanged { model } => {
-            let model = model.as_deref().unwrap_or("Claude Code's default");
+            let default = format!("{harness}'s default");
+            let model = model.as_deref().unwrap_or(&default);
             format!("Model is now {}", render::visible(model))
         }
         EntryKind::ThinkingLevelChanged { level } => match level {
             Some(level) => format!("Thinking level is now {level}"),
-            None => "Thinking level is now Claude Code's default".to_owned(),
+            None => format!("Thinking level is now {harness}'s default"),
         },
         EntryKind::AccessChanged { access, grants } => format!(
             "Access level is now {}{}",
@@ -714,8 +728,9 @@ fn settled(state: &TaskState, until: Until) -> Option<ExitCode> {
         (TaskStatus::Idle, Until::Idle) => Some(ExitCode::SUCCESS),
         // Waiting for the end of a turn that already ended unseen.
         (TaskStatus::Idle, _) => {
+            let agent = state.task.harness.agent();
             eprintln!(
-                "The connection to the daemon dropped before Claude finished; `concierge attach {task}` shows what it wrote."
+                "The connection to the daemon dropped before {agent} finished; `concierge attach {task}` shows what it wrote."
             );
             Some(ExitCode::FAILURE)
         }

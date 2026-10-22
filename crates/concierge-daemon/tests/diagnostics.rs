@@ -15,7 +15,7 @@ use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use concierge_client::{
-    ClaudeStatus, GrantAvailability, LogSink, StorageKind, StorageUsage, Support,
+    ClaudeStatus, GrantAvailability, HarnessStatus, LogSink, StorageKind, StorageUsage, Support,
 };
 use concierge_core::Grant;
 use concierge_daemon::{Config, Daemon};
@@ -200,4 +200,98 @@ async fn storage_names_the_database_projects_and_scratch_with_their_sizes() {
     let scratch = place(&storage, StorageKind::Scratch);
     assert_eq!(scratch.path, harness.data().join("scratch"));
     assert_eq!(scratch.bytes, Some(1234));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn codex_and_pi_are_reported_as_missing_when_this_machine_has_neither() {
+    let harness = Harness::start(HANDSHAKE);
+    let client = harness.client().await;
+
+    let harnesses = client.diagnostics().await.unwrap().harnesses;
+
+    let found: Vec<(concierge_core::Harness, HarnessStatus)> = harnesses
+        .iter()
+        .map(|check| (check.harness, check.status.clone()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (concierge_core::Harness::Codex, HarnessStatus::Missing),
+            (concierge_core::Harness::Pi, HarnessStatus::Missing),
+        ]
+    );
+    assert!(harnesses.iter().all(|check| check.program.is_none()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn codex_reports_its_program_version_and_whether_it_is_signed_in() {
+    let harness = Harness::with(&Fake {
+        scenario: HANDSHAKE,
+        codex: true,
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+
+    let codex = client.diagnostics().await.unwrap().harnesses[0].clone();
+
+    assert_eq!(
+        codex.program,
+        Some(harness.directory.path().join("codex-program"))
+    );
+    assert_eq!(codex.version.as_deref(), Some("0.163.0"));
+    assert!(!codex.outdated);
+    assert_eq!(codex.status, HarnessStatus::Ready);
+
+    fs::write(harness.directory.path().join("codex-logged-out"), "").unwrap();
+    let codex = client.diagnostics().await.unwrap().harnesses[0].clone();
+    assert_eq!(codex.status, HarnessStatus::LoggedOut);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pi_counts_as_signed_in_once_it_offers_a_model() {
+    let unprobed = Harness::with(&Fake {
+        scenario: HANDSHAKE,
+        pi: true,
+        ..Fake::default()
+    });
+    let probed = Harness::with(&Fake {
+        scenario: HANDSHAKE,
+        pi: true,
+        model_probe: true,
+        ..Fake::default()
+    });
+
+    let pi = unprobed
+        .client()
+        .await
+        .diagnostics()
+        .await
+        .unwrap()
+        .harnesses[1]
+        .clone();
+    assert_eq!(
+        pi.program,
+        Some(unprobed.directory.path().join("pi-program"))
+    );
+    assert_eq!(pi.version.as_deref(), Some("1.3.0"));
+    assert!(
+        matches!(&pi.status, HarnessStatus::Unknown { message } if message.contains("Add a provider in Pi")),
+        "{:?}",
+        pi.status
+    );
+
+    let client = probed.client().await;
+    let mut status = None;
+    for _ in 0..100 {
+        status = Some(
+            client.diagnostics().await.unwrap().harnesses[1]
+                .status
+                .clone(),
+        );
+        if status == Some(HarnessStatus::Ready) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(status, Some(HarnessStatus::Ready));
 }

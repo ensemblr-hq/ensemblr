@@ -29,7 +29,9 @@ use gpui::{
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::message_scroller::MessageScrollerState;
 use gpui_component::spinner::Spinner;
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{
+    ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
+};
 
 use crate::model::harness::missing_line;
 use crate::model::outputs::{self, OutputList, PanelRow};
@@ -563,7 +565,8 @@ impl TaskView {
 }
 
 impl Render for TaskView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let dialog_up = window.has_active_dialog(cx);
         let model = self.model.read(cx);
         // Not attached and not coming: no header, no composer, no spinner.
         if model.is_deleted() {
@@ -586,7 +589,7 @@ impl Render for TaskView {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(self.header(info.as_ref(), toggle, cx))
+                    .child(self.header(info.as_ref(), toggle, dialog_up, cx))
                     .child(div().flex_1().min_h_0().child(if !attached {
                         centered(Spinner::new().into_any_element()).into_any_element()
                     } else if empty {

@@ -47,6 +47,16 @@ Escape but paints nothing, and the frame's plugin layer dims the window's
 own shape while a dialog is open. Sheets read the same colour, so a sheet
 opens without a dim.
 
+A `Popover` paints above the dialog layer. A dialog opened from a button
+inside an open popover, such as the question before removing something,
+comes up behind the popover's panel, which covers its buttons. Hide the
+popover while a dialog is up: give a controlled one `open && !dialog_up`,
+with `dialog_up` read from `window.has_active_dialog(cx)` in the view's
+`render`. The Task header does this for its Collaborators and Publish
+panels (`crates/concierge-app/src/ui/task_view/header.rs`). The view still
+holds the panel as open, so it comes back when the dialog closes and shows
+how the request went.
+
 ## Rounded corners
 
 Content masks are rectangles. `rounded_*` plus `overflow_hidden` rounds the
