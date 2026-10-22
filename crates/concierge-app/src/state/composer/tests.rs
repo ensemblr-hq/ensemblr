@@ -43,6 +43,7 @@ fn options() -> ClaudeOptions {
                 description: "Claude Code's pick".to_owned(),
                 thinking_levels: None,
                 is_default: false,
+                default_level: None,
             },
             ModelOption {
                 value: "opus".to_owned(),
@@ -50,6 +51,7 @@ fn options() -> ClaudeOptions {
                 description: "The most capable".to_owned(),
                 thinking_levels: None,
                 is_default: false,
+                default_level: None,
             },
         ],
         commands: ["compact", "context", "cost", "doctor"]

@@ -4,11 +4,16 @@
 
 use std::collections::HashMap;
 
-use concierge_harness::{ModelOption, SlashCommand};
+use concierge_core::ThinkingLevel;
+use concierge_harness::{DEFAULT_EFFORT_KEY, ModelOption, SlashCommand};
 use serde_json::{Map, Value};
 
 /// Where [`ModelOption::thinking_levels`] reads a model's levels.
 const EFFORT_LEVELS_KEY: &str = "supportedEffortLevels";
+
+/// Where a model is marked as the one a session that names none runs on,
+/// as Codex marks it.
+const IS_DEFAULT_KEY: &str = "isDefault";
 
 /// The thinking levels a reasoning model can offer, those Pi has that
 /// Concierge's `ThinkingLevel` names. Pi also has `off` and `minimal`.
@@ -92,6 +97,33 @@ pub(crate) fn models(answer: &Value) -> Models {
     models
 }
 
+/// `models` with Pi's defaults marked: `default`, the model a session that
+/// names none runs on, as `isDefault`; and on each model that thinks,
+/// `thinking`, the level Pi runs at when the session names none, fitted to
+/// the model's levels. Either `None`, or a level Concierge has no
+/// [`ThinkingLevel`] for (`off`, `minimal`), leaves its mark out.
+pub(crate) fn with_defaults(
+    models: Vec<ModelOption>,
+    default: Option<&str>,
+    thinking: Option<&str>,
+) -> Vec<ModelOption> {
+    let thinking = thinking.and_then(ThinkingLevel::from_word);
+    models
+        .into_iter()
+        .map(|model| {
+            let mut extra = model.extra.clone();
+            if default == Some(model.value.as_str()) {
+                extra.insert(IS_DEFAULT_KEY.to_owned(), Value::Bool(true));
+            }
+            let levels = model.thinking_levels().unwrap_or_default();
+            if let Some(level) = thinking.and_then(|level| level.closest_supported(&levels)) {
+                extra.insert(DEFAULT_EFFORT_KEY.to_owned(), Value::from(level.word()));
+            }
+            ModelOption { extra, ..model }
+        })
+        .collect()
+}
+
 /// The thinking levels `model` takes, as Pi's `getSupportedThinkingLevels`
 /// reads them: none unless it reasons; then each level its
 /// `thinkingLevelMap` doesn't map to `null`, with `xhigh` and `max` only
@@ -142,9 +174,10 @@ fn text(value: &Value, key: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use concierge_core::ThinkingLevel;
+    use concierge_harness::ModelOption;
     use serde_json::json;
 
-    use super::{commands, is_anthropic, models, split, value};
+    use super::{commands, is_anthropic, models, split, value, with_defaults};
 
     /// Trimmed from Pi 1.3.0's answer, with an Anthropic model and a
     /// Claude model served elsewhere added.
@@ -203,6 +236,40 @@ mod tests {
         assert_eq!(models.options[3].thinking_levels(), Some(Vec::new()));
         assert_eq!(models.windows["mistral/devstral-medium-latest"], 128_000);
         assert!(!models.windows.contains_key("anthropic/claude-sonnet-5"));
+    }
+
+    #[test]
+    fn the_default_model_is_marked_and_each_thinking_model_gets_the_level_fitted_to_it() {
+        let marked = with_defaults(
+            models(&listed()).options,
+            Some("mistral/glm-5-2"),
+            Some("medium"),
+        );
+
+        let defaults: Vec<(&str, Option<ThinkingLevel>)> = marked
+            .iter()
+            .filter(|model| model.extra.get("isDefault") == Some(&json!(true)))
+            .map(|model| (model.value.as_str(), model.default_level()))
+            .collect();
+        assert_eq!(defaults, [("mistral/glm-5-2", Some(ThinkingLevel::High))]);
+        let levels: Vec<Option<ThinkingLevel>> =
+            marked.iter().map(ModelOption::default_level).collect();
+        assert_eq!(
+            levels,
+            [
+                Some(ThinkingLevel::Medium),
+                Some(ThinkingLevel::High),
+                Some(ThinkingLevel::Medium),
+                None
+            ]
+        );
+    }
+
+    #[test]
+    fn nothing_is_marked_without_a_default_or_for_a_level_concierge_has_no_name_for() {
+        let unmarked = with_defaults(models(&listed()).options, None, Some("minimal"));
+
+        assert_eq!(unmarked, models(&listed()).options);
     }
 
     #[test]

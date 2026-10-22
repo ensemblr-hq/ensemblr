@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use concierge_claude::{Cli, CliBackend, CliSession, is_tested};
+use concierge_core::ThinkingLevel;
 use concierge_harness::{
     Backend, CliVersion, Event, GroupLedger, LoginStatus, McpServerConfig, McpServerState,
     PermissionDecision, PermissionMode, Registration, Reply, Session, SessionError, SessionStart,
@@ -93,8 +94,18 @@ impl Fake {
         arguments.lines().map(str::to_owned).collect()
     }
 
-    /// Every line the session wrote to the process, as JSON.
+    /// Every line the session wrote to the process, as JSON, but for the
+    /// `get_settings` request every session left at Claude Code's own
+    /// effort sends as it starts, which only the tests about it look for.
     fn stdin(&self) -> Vec<Value> {
+        self.everything_written()
+            .into_iter()
+            .filter(|line| line["request"]["subtype"] != "get_settings")
+            .collect()
+    }
+
+    /// Every line the session wrote to the process, as JSON.
+    fn everything_written(&self) -> Vec<Value> {
         let stdin = fs::read_to_string(self.directory.path().join("stdin")).unwrap_or_default();
         stdin
             .lines()
@@ -124,9 +135,10 @@ async fn a_session_starts_with_the_handshake_and_the_full_command_line() {
 
     assert_eq!(exit.code, Some(0));
     assert_eq!(
-        fake.stdin(),
+        fake.everything_written(),
         [
-            json!({"type": "control_request", "request_id": "concierge-1", "request": {"subtype": "initialize"}})
+            json!({"type": "control_request", "request_id": "concierge-1", "request": {"subtype": "initialize"}}),
+            json!({"type": "control_request", "request_id": "concierge-2", "request": {"subtype": "get_settings"}}),
         ]
     );
     let arguments = fake.arguments();
@@ -513,6 +525,77 @@ async fn the_handshake_says_which_models_and_commands_the_session_offers() {
     assert_eq!(commands, ["review", "compact"]);
 }
 
+/// Claude Code 2.1.304's answer to `get_settings`, cut down to what the
+/// session reads, in a session on Opus 5.5 left at Claude Code's effort.
+const SETTINGS: &str =
+    r#"{"effective":{},"sources":[],"applied":{"model":"claude-opus-5-5","effort":"xhigh"}}"#;
+
+/// A handshake that lists Claude Code's own pick and two models.
+const HANDSHAKE_WITH_MODELS: &str = r#"<
+> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{"models":[{"value":"default","resolvedModel":"claude-opus-5-5","supportedEffortLevels":["low","high","xhigh"]},{"value":"opus","resolvedModel":"claude-opus-5-5","supportedEffortLevels":["low","high","xhigh"]},{"value":"fable","resolvedModel":"claude-fable-5-1","supportedEffortLevels":["low","high"]}]}}}
+"#;
+
+fn default_levels(session: &CliSession) -> Vec<(String, Option<ThinkingLevel>)> {
+    session
+        .options()
+        .models
+        .iter()
+        .map(|model| (model.value.clone(), model.default_level()))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_session_left_at_claude_codes_effort_learns_which_effort_that_is() {
+    let fake = Fake::with_environment(HANDSHAKE_WITH_MODELS, &[("FAKE_CLAUDE_SETTINGS", SETTINGS)]);
+    let session = fake.start().await;
+    let levels = default_levels(&session);
+    session.stop().await.unwrap();
+
+    assert_eq!(
+        levels,
+        [
+            ("default".to_owned(), Some(ThinkingLevel::Xhigh)),
+            ("opus".to_owned(), Some(ThinkingLevel::Xhigh)),
+            ("fable".to_owned(), None),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_session_started_at_an_effort_of_its_own_doesnt_ask_for_claude_codes() {
+    let fake = Fake::with_environment(HANDSHAKE_WITH_MODELS, &[("FAKE_CLAUDE_SETTINGS", SETTINGS)]);
+    let settings = SpawnSettings {
+        effort: Some(ThinkingLevel::Low),
+        ..fake.settings()
+    };
+    let session = fake
+        .backend()
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap();
+    let levels = default_levels(&session);
+    session.stop().await.unwrap();
+
+    assert!(
+        levels.iter().all(|(_, level)| level.is_none()),
+        "{levels:?}"
+    );
+    assert_eq!(fake.everything_written().len(), 1);
+}
+
+#[tokio::test]
+async fn a_claude_without_get_settings_starts_all_the_same() {
+    let fake = Fake::new(HANDSHAKE_WITH_MODELS);
+    let session = fake.start().await;
+    let levels = default_levels(&session);
+    session.stop().await.unwrap();
+
+    assert!(
+        levels.iter().all(|(_, level)| level.is_none()),
+        "{levels:?}"
+    );
+}
+
 #[tokio::test]
 async fn set_model_asks_the_cli_and_refuses_a_name_that_isnt_a_model() {
     let fake = Fake::new(&format!(
@@ -558,12 +641,10 @@ async fn set_thinking_level_applies_the_effort_level_flag() {
     let mut session = fake.start().await;
 
     session
-        .set_thinking_level(concierge_core::ThinkingLevel::Max)
+        .set_thinking_level(ThinkingLevel::Max)
         .await
         .unwrap();
-    let refused = session
-        .set_thinking_level(concierge_core::ThinkingLevel::Low)
-        .await;
+    let refused = session.set_thinking_level(ThinkingLevel::Low).await;
     session.stop().await.unwrap();
 
     assert!(refused.is_err(), "{refused:?}");

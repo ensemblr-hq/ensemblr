@@ -46,6 +46,14 @@ pub struct ModelOption {
     /// Harness didn't say.
     #[serde(default)]
     pub is_default: bool,
+    /// The thinking level the Harness runs it at when the Task leaves the
+    /// level to the Harness. `None` when the Harness didn't say.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::wire::optional_thinking_level"
+    )]
+    pub default_level: Option<ThinkingLevel>,
 }
 
 /// A slash command or skill the user can run by typing `/` and its name.
@@ -130,6 +138,7 @@ mod tests {
                 description: "For complex work".to_owned(),
                 thinking_levels: Some(vec![ThinkingLevel::High, ThinkingLevel::Max]),
                 is_default: true,
+                default_level: Some(ThinkingLevel::High),
             }],
             commands: vec![CommandOption {
                 name: "compact".to_owned(),
@@ -187,6 +196,20 @@ mod tests {
 
         assert_eq!(written["models"][0]["is_default"], true);
         assert!(!older.is_default);
+    }
+
+    #[test]
+    fn a_model_names_its_default_level_and_older_ones_name_none() {
+        let written = round_trip(&options());
+        let older: ModelOption = serde_json::from_value(json!({"value": "opus"})).unwrap();
+        let unsaid = ModelOption {
+            default_level: None,
+            ..older.clone()
+        };
+
+        assert_eq!(written["models"][0]["default_level"], "high");
+        assert_eq!(older.default_level, None);
+        assert!(round_trip(&unsaid).get("default_level").is_none());
     }
 
     #[test]

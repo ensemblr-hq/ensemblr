@@ -32,6 +32,9 @@ pub(crate) enum Request {
     /// Asks which MCP servers the session loaded, how each is reached,
     /// whether it connected and which tools it offers.
     McpStatus,
+    /// Asks for the session's settings, among them the model and effort
+    /// its next request goes out with.
+    GetSettings,
 }
 
 /// What the session remembers about a permission request until the user
@@ -94,6 +97,10 @@ pub(crate) fn control_request(request_id: &str, request: Request) -> String {
         // The TypeScript Agent SDK's `mcpServerStatus`. Claude Code 2.1.296
         // answers with `{"mcpServers": [...]}`; see `crate::mcp`.
         Request::McpStatus => json!({"subtype": "mcp_status"}),
+        // The TypeScript Agent SDK's `getSettings`. Claude Code 2.1.304
+        // answers with the merged settings and `applied`, the model and
+        // effort the next request is sent with; see `crate::tracker`.
+        Request::GetSettings => json!({"subtype": "get_settings"}),
     };
     json!({"type": "control_request", "request_id": request_id, "request": body}).to_string()
 }
@@ -251,6 +258,21 @@ mod tests {
                 "type": "control_request",
                 "request_id": "concierge-7",
                 "request": {"subtype": "stop_task", "task_id": "a5eaf6e7bd04c3215"},
+            })
+        );
+    }
+
+    #[test]
+    fn a_settings_request_asks_for_nothing_else() {
+        let request: Value =
+            serde_json::from_str(&control_request("concierge-8", Request::GetSettings)).unwrap();
+
+        assert_eq!(
+            request,
+            serde_json::json!({
+                "type": "control_request",
+                "request_id": "concierge-8",
+                "request": {"subtype": "get_settings"},
             })
         );
     }

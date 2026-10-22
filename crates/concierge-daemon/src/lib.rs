@@ -93,6 +93,7 @@ mod harness;
 mod layout;
 mod leftovers;
 mod memory;
+mod model_probe;
 mod network;
 mod notify;
 mod options;

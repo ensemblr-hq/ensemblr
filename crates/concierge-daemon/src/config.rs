@@ -71,6 +71,12 @@ pub struct Config {
     /// (ADR 0056). [`Config::new`] leaves it off, so a daemon nothing asked
     /// to probe starts a `claude` only when a Task needs it.
     pub catalog_probe: bool,
+    /// Whether the daemon starts a short-lived `codex` and `pi`, when it
+    /// has them, that only list their models, so the composer offers them
+    /// before a Task on either sends its first message. [`Config::new`]
+    /// leaves it off, so a daemon nothing asked to probe starts neither
+    /// until a Task needs it.
+    pub model_probe: bool,
     /// How often a turn renews its lease on the Sync server (ADR 0077).
     /// `None` is the 30 seconds the server expects; tests that wait for a
     /// renewal to find the lease lost use a shorter wait.
@@ -289,6 +295,7 @@ impl Config {
             computer_use: ComputerUseSetup::default(),
             warm_spare: WarmSpareSetup::default(),
             catalog_probe: false,
+            model_probe: false,
             turn_renewal: None,
             held_retry: None,
             log: LogSink::Stderr,
@@ -366,6 +373,16 @@ impl Config {
     pub fn with_catalog_probe(self, enabled: bool) -> Self {
         Self {
             catalog_probe: enabled,
+            ..self
+        }
+    }
+
+    /// This configuration listing Codex's and Pi's models once it starts
+    /// when `enabled`.
+    #[must_use]
+    pub fn with_model_probe(self, enabled: bool) -> Self {
+        Self {
+            model_probe: enabled,
             ..self
         }
     }
@@ -453,6 +470,7 @@ impl fmt::Debug for Config {
             .field("computer_use", &self.computer_use)
             .field("warm_spare", &self.warm_spare)
             .field("catalog_probe", &self.catalog_probe)
+            .field("model_probe", &self.model_probe)
             .field("turn_renewal", &self.turn_renewal)
             .field("held_retry", &self.held_retry)
             .field("log", &self.log)

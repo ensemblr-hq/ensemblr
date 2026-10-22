@@ -568,6 +568,45 @@ async fn a_pi_task_keeps_its_harness_and_is_read_only_without_pi() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn pis_models_reach_a_pi_task_before_it_sends_a_message_when_the_daemon_probes() {
+    let harness = Harness::with(&Fake {
+        scenario: HANDSHAKE,
+        pi: true,
+        model_probe: true,
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    let task = pi_task(&client).await;
+
+    let mut models = Vec::new();
+    for _ in 0..100 {
+        let subscription = client.subscribe_task(task.id).await.unwrap();
+        models = subscription.state().options.models.clone();
+        if !models.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+
+    let values: Vec<&str> = models.iter().map(|model| model.value.as_str()).collect();
+    // The daemon puts a Default row first for a Harness that marks its
+    // default model, as the probe marks Pi's.
+    assert_eq!(values, ["default", "fake/pi-fake"]);
+    assert_eq!(harness.pi_starts(), ["--mode rpc --no-session "]);
+    let sent: Vec<String> = harness
+        .pi_stdin()
+        .iter()
+        .filter_map(|line| line.get("type")?.as_str().map(str::to_owned))
+        .collect();
+    assert!(
+        !sent
+            .iter()
+            .any(|kind| kind == "prompt" || kind == "set_model"),
+        "{sent:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_pi_with_only_anthropics_models_says_to_add_a_provider() {
     let harness = with_pi();
     fs::write(harness.directory.path().join("pi-no-models"), "").unwrap();

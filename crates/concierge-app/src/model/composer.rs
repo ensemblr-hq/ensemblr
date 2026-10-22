@@ -10,9 +10,6 @@
 use concierge_client::{CommandOption, ModelOption, Place};
 use concierge_core::{Harness, ThinkingLevel};
 
-use crate::model::harness::ask_anything;
-use crate::model::shortcuts::SendKey;
-
 /// The value Claude Code lists for its own pick of model.
 const DEFAULT_MODEL: &str = "default";
 
@@ -188,8 +185,9 @@ pub(crate) fn is_current_model(model: &ModelOption, current: Option<&str>) -> bo
 }
 
 /// What the model picker says: the model, then the thinking level the Task
-/// runs at on it after a dot, as in "Opus 5.5 · High", or "Opus 5.5 ·
-/// Default" on the Harness's default level. A model without levels, or one
+/// runs at on it after a dot, as in "Opus 5.5 · High". On the Harness's
+/// default level that is the level the Harness runs the model at, or
+/// "Default" when it didn't say (ADR 0094). A model without levels, or one
 /// the picker can't name, shows alone.
 pub(crate) fn picker_label(
     models: &[ModelOption],
@@ -200,13 +198,21 @@ pub(crate) fn picker_label(
     if let Some(level) = shown_level(models, current, level) {
         return format!("{model} · {level}");
     }
-    let default_level = level.is_none()
-        && running_model(models, current).is_some_and(|model| !offered_levels(model).is_empty());
-    if default_level {
-        format!("{model} · {DEFAULT_LABEL}")
-    } else {
-        model
+    let running = running_model(models, current)
+        .filter(|running| level.is_none() && !offered_levels(running).is_empty());
+    match running {
+        Some(running) => format!("{model} · {}", default_level_label(running)),
+        None => model,
     }
+}
+
+/// What the picker calls the level the Harness runs `model` at when the
+/// Task leaves it the level: its name, or [`DEFAULT_LABEL`] when the
+/// Harness didn't say.
+fn default_level_label(model: &ModelOption) -> String {
+    model
+        .default_level
+        .map_or_else(|| DEFAULT_LABEL.to_owned(), |level| level.to_string())
 }
 
 /// The level a Task at `level` runs at on the model `current`: `level` if
@@ -244,13 +250,12 @@ pub(crate) fn model_choice(model: &ModelOption) -> Option<String> {
     (model.value != DEFAULT_MODEL).then(|| model.value.clone())
 }
 
-/// What the empty field says: who to ask on its first line, and how on
-/// its second, where the field has room while nothing is typed.
-pub(crate) fn placeholder(harness: Harness, send_key: SendKey) -> String {
+/// What the empty field says, on one line: who to ask, and what "/" and
+/// "@" do. Send's tooltip names the send key (ADR 0094).
+pub(crate) fn placeholder(harness: Harness) -> String {
     format!(
-        "{}\n{} · / for commands · @ for files",
-        ask_anything(harness),
-        send_key.hint()
+        "Ask {} anything. Type / for commands or @ for files.",
+        harness.agent()
     )
 }
 
@@ -319,6 +324,7 @@ mod tests {
             description: String::new(),
             thinking_levels: None,
             is_default: false,
+            default_level: None,
         }
     }
 
@@ -565,6 +571,42 @@ mod tests {
     }
 
     #[test]
+    fn on_the_harness_level_the_picker_names_the_level_the_harness_runs_the_model_at() {
+        use ThinkingLevel::{High, Low, Medium, Xhigh};
+        let named = |level| ModelOption {
+            default_level: Some(level),
+            ..with_levels("opus", "Opus 5.5", Some(&ThinkingLevel::ALL))
+        };
+        let models = [
+            ModelOption {
+                is_default: true,
+                ..named(Xhigh)
+            },
+            ModelOption {
+                default_level: Some(Low),
+                ..with_levels("fable", "Fable 5.1", Some(&[Low, Medium, High]))
+            },
+            with_levels("sonnet", "Sonnet 5.5", Some(&[Low, High])),
+        ];
+
+        assert_eq!(picker_label(&models, None, None), "Opus 5.5 · Extra high");
+        assert_eq!(
+            picker_label(&models, Some("fable"), None),
+            "Fable 5.1 · Low"
+        );
+        // A level the Task picked wins over the Harness's.
+        assert_eq!(
+            picker_label(&models, Some("fable"), Some(High)),
+            "Fable 5.1 · High"
+        );
+        // The Harness didn't say for this one.
+        assert_eq!(
+            picker_label(&models, Some("sonnet"), None),
+            "Sonnet 5.5 · Default"
+        );
+    }
+
+    #[test]
     fn only_a_model_that_lists_levels_offers_them() {
         use ThinkingLevel::{High, Low};
         assert_eq!(
@@ -590,11 +632,12 @@ mod tests {
     }
 
     #[test]
-    fn the_empty_field_says_who_to_ask_and_how() {
+    fn the_empty_field_says_who_to_ask_and_how_on_one_line() {
         assert_eq!(
-            placeholder(Harness::Codex, SendKey::Enter),
-            "Ask Codex anything…\nEnter to send · / for commands · @ for files"
+            placeholder(Harness::Codex),
+            "Ask Codex anything. Type / for commands or @ for files."
         );
+        assert!(!placeholder(Harness::ClaudeCode).contains('\n'));
     }
 
     #[test]
