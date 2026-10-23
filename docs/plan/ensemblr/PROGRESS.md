@@ -1,12 +1,38 @@
 # Progress
 
-**Resume here:** Phase 1 has not started yet. Read [README.md](README.md), then [phase-01-monorepo-layout.md](phase-01-monorepo-layout.md).
+**Resume here:** Phase 1 (TSC-313) is in progress: baseline `just check` and `just ui-snapshots` queued (snapshots copied to `/tmp/tsc312-baseline-snapshots/`), then the crate moves. Read [README.md](README.md), then [phase-01-monorepo-layout.md](phase-01-monorepo-layout.md).
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
 
 ## Current phase
 
-None yet.
+Phase 1 (TSC-313), In progress.
+
+## Linear ids
+
+Account `044c32db-d73c-417f-8778-e19ec9921199`. States: In Progress `ed1d6c53-5335-4b10-a0de-35d0a23e7959`, In Review `d29c30f6-4934-4213-8b44-2cb848788354`. Never Done.
+
+| Issue | id |
+| --- | --- |
+| TSC-312 (parent) | `11a79471-54cc-4547-8634-e8d395c3a387` |
+| TSC-313 | `fbf586c9-dc25-44b1-8ef2-b5c7b10a84d1` |
+| TSC-314 | `0b5dc66e-3ec9-47e9-aaa1-ce856fd19f70` |
+| TSC-315 | `64b60c11-289d-4747-aa35-f26616770dce` |
+| TSC-316 | `f37c97d9-7c6d-4735-baa9-502bce88918f` |
+| TSC-317 | `71f093be-334f-4439-8b93-d73e499264b1` |
+| TSC-318 | `ac249477-551f-4079-aa88-8bfee4fbe088` |
+| TSC-319 | `24ae18d6-9d45-4f04-83ae-01852b33465d` |
+| TSC-320 | `c0dad44b-53ae-4e23-8ddd-747c2e0f1188` |
+| TSC-321 | `4d5e4141-9522-4a91-8910-bea8206d8dfe` |
+| TSC-322 | `ffeed963-70e1-4f8d-95b6-fefb141099a4` |
+| TSC-323 | `b6e23751-e699-493f-b017-af9b93b1698c` |
+| TSC-324 | `9347def3-3ab3-49da-ae21-043ffd3deb3f` |
+| TSC-325 | `ee05df05-3b17-4d91-8f5c-0a09d97764a1` |
+| TSC-326 | `1acf26d1-c39e-43a7-85ec-4d08b10df123` |
+| TSC-327 | `9e477e7d-ace2-427c-992a-de69fb640b1f` |
+| TSC-328 | `b2826c22-bfc0-453a-8c14-743eb7de9f98` |
+| TSC-329 | `91c23559-5ee3-4ca0-a804-80cc3c914879` |
+| TSC-330 | `3d48ad3a-5bb4-4590-80be-9811245cf96c` |
 
 ## Phases
 
@@ -14,7 +40,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 
 | # | Phase | Linear | Status | Note |
 | --- | --- | --- | --- | --- |
-| 1 | Monorepo layout and the crate guardrail | TSC-313 | Todo | |
+| 1 | Monorepo layout and the crate guardrail | TSC-313 | In progress | |
 | 2 | Shared crates: ensemblr-base and the renames | TSC-314 | Todo | |
 | 3 | A shared event log for both apps | TSC-315 | Todo | |
 | 4 | Ensemblr daemon: Projects, Workspaces and settings.toml | TSC-316 | Todo | |
@@ -42,6 +68,8 @@ Anything that stopped a phase: what blocked it, what was tried, and which phase 
 ## Log
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
+
+- 2026-10-23 21:47 · Plan (TSC-312) · committed the plan, its ADRs renumbered to 0102–0116 after master's 0097–0101 (see ASSUMPTIONS.md); TSC-312 and TSC-313 moved to In Progress; commit d52f753c
 
 <!-- Example:
 - 2026-10-24 03:10 · Phase 2 (TSC-314) · moved the harness drivers into crates/ensemblr-{harness,claude,codex,pi}; `just check` green; commit abc1234
