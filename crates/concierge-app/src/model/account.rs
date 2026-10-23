@@ -45,6 +45,10 @@ pub(crate) const CODE_ROW_LINE: &str = "Six digits, from the email.";
 pub(crate) const ACCOUNTS_LINE: &str = "Each Account syncs through its own Sync server. Every \
      Project, Task, Automation and Skill lives in one of them, or on This Machine only.";
 
+/// What an Account's Alias row says (ADR 0100).
+pub(crate) const ALIAS_ROW_LINE: &str = "The name this Machine shows the Account by in the \
+     Composer, the Quick panel and the sidebar. Leave it empty to show the email address.";
+
 /// What the Default Account row says.
 pub(crate) const DEFAULT_ACCOUNT_LINE: &str = "Where new Chats and Tasks outside a Project start.";
 
@@ -82,6 +86,8 @@ pub(crate) enum Action {
     KeyKept(AccountId),
     /// Making a new Recovery key for an Account.
     NewRecoveryKey(AccountId),
+    /// Changing an Account's Alias.
+    SetAlias(AccountId),
 }
 
 /// A request that failed, and where the pane says so.

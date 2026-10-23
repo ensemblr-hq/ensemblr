@@ -1,5 +1,6 @@
 //! Where things live (ADR 0097), as plain data: the Accounts this Machine
-//! is signed in to and how the app names them, the Default Account, the
+//! is signed in to and how the app names them, by their Alias when they
+//! have one (ADR 0100), the Default Account, the
 //! groups the sidebar shows once there are two Accounts, what leaves the
 //! Machine when it signs out of one, what a move says, and the warning a
 //! message gets for taking another Account's files.
@@ -28,6 +29,8 @@ pub(crate) struct KnownAccount {
     pub(crate) id: AccountId,
     pub(crate) email: String,
     pub(crate) server: String,
+    /// The Alias the user gave it on this Machine.
+    pub(crate) alias: Option<String>,
 }
 
 impl KnownAccount {
@@ -39,6 +42,7 @@ impl KnownAccount {
                 id: entry.account,
                 email: entry.email.clone(),
                 server: entry.server.clone(),
+                alias: entry.alias.clone(),
             })
             .collect()
     }
@@ -83,6 +87,13 @@ impl Accounts {
         self.known.len() > 1
     }
 
+    /// Whether a new Chat offers a choice of Account, in the Composer and
+    /// the Quick panel: once there are two. With one, new Chats go to the
+    /// Default Account, which Settings changes (ADR 0099).
+    pub(crate) fn offers_chat_choice(&self) -> bool {
+        self.known.len() > 1
+    }
+
     fn get(&self, account: AccountId) -> Option<&KnownAccount> {
         self.known.iter().find(|known| known.id == account)
     }
@@ -124,8 +135,8 @@ impl Accounts {
     }
 
     /// The name a picker, a group heading or a chip gives `choice`: the
-    /// Account's email address, or its server's host when another Account
-    /// has the same address.
+    /// Account's Alias, or else its email address, or its server's host
+    /// when another Account has the same address.
     pub(crate) fn name(&self, choice: AccountChoice) -> String {
         let AccountChoice::Account(account) = choice else {
             return "This Machine only".to_owned();
@@ -133,6 +144,9 @@ impl Accounts {
         let Some(known) = self.get(account) else {
             return UNKNOWN_ACCOUNT.to_owned();
         };
+        if let Some(alias) = &known.alias {
+            return alias.clone();
+        }
         let shared = self
             .known
             .iter()
@@ -146,14 +160,18 @@ impl Accounts {
         }
     }
 
-    /// The line under `choice` in a picker: the server's host, or what This
-    /// Machine only means.
+    /// The line under `choice` in a picker: the server's host, with the
+    /// email address when an Alias names the Account, or what This Machine
+    /// only means.
     pub(crate) fn detail(&self, choice: AccountChoice) -> String {
         match choice {
             AccountChoice::ThisMachineOnly => THIS_MACHINE_DETAIL.to_owned(),
             AccountChoice::Account(account) => self.get(account).map_or_else(
                 || "This Machine isn't signed in to it any more.".to_owned(),
-                |known| format!("Syncs through {}", host(&known.server)),
+                |known| match known.alias {
+                    Some(_) => format!("{} on {}", known.email, host(&known.server)),
+                    None => format!("Syncs through {}", host(&known.server)),
+                },
             ),
         }
     }
@@ -177,10 +195,11 @@ pub(crate) fn host(server: &str) -> &str {
     bare.trim_end_matches('/')
 }
 
-/// Whether the Composer shows the Account chip: the Machine has an Account
-/// to choose, the Task has had no message, and this Account may write to it.
+/// Whether the Composer shows the Account chip: the Machine has two
+/// Accounts to choose between, the Task has had no message, and this
+/// Account may write to it.
 pub(crate) fn offers_account(can_change: bool, can_write: bool, accounts: &Accounts) -> bool {
-    can_change && can_write && accounts.offers_choice()
+    can_change && can_write && accounts.offers_chat_choice()
 }
 
 /// The place after `current` among `choices`, round to the first: what the

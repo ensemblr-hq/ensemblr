@@ -61,6 +61,8 @@ pub(crate) struct Account {
     wrapped_key: Mutex<Option<String>>,
     /// A Recovery key the user has to see once, in memory only.
     recovery: Mutex<Option<RecoveryKey>>,
+    /// The Alias the user gave the Account here (ADR 0100).
+    alias: Mutex<Option<String>>,
 }
 
 /// What the server last said about the Account, and how syncing goes.
@@ -97,6 +99,7 @@ impl Account {
                 .map(|key| Arc::new(AccountKeys::new(key)))
         });
         let wrapped_key = saved.wrapped_key.clone();
+        let alias = saved.alias.clone();
         Some(Arc::new(Self {
             id: saved.account_id()?,
             stream: saved.stream_id()?,
@@ -114,6 +117,7 @@ impl Account {
             keys: Mutex::new(keys),
             wrapped_key: Mutex::new(wrapped_key),
             recovery: Mutex::default(),
+            alias: Mutex::new(alias),
         }))
     }
 
@@ -151,6 +155,16 @@ impl Account {
         self.show_recovery_key(recovery);
     }
 
+    /// The Alias the user gave the Account here.
+    pub(super) fn alias(&self) -> Option<String> {
+        lock(&self.alias).clone()
+    }
+
+    /// Takes `alias` as the Account's Alias, or none.
+    pub(super) fn set_alias(&self, alias: Option<String>) {
+        *lock(&self.alias) = alias;
+    }
+
     /// Forgets the Recovery key waiting to be shown.
     pub(super) fn forget_recovery_key(&self) {
         lock(&self.recovery).take();
@@ -163,6 +177,7 @@ impl Account {
                 .keys()
                 .map(|keys| SecretText(keys::to_text(keys.key()))),
             wrapped_key: self.wrapped_key(),
+            alias: self.alias(),
             ..self.saved.clone()
         }
     }
@@ -287,6 +302,7 @@ impl Account {
             account: self.id,
             server: self.saved.server.clone(),
             email: self.saved.email.clone(),
+            alias: self.alias(),
             machines: known
                 .machines
                 .iter()

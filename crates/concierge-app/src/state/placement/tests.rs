@@ -26,6 +26,7 @@ fn entry(account: &str, email: &str, machines: Vec<AccountMachine>) -> AccountEn
         account: account.parse().unwrap(),
         server: format!("https://{}", email.split('@').nth(1).unwrap_or("x")),
         email: email.to_owned(),
+        alias: None,
         machines,
         problem: None,
         sync: None,

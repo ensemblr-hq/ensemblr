@@ -94,6 +94,7 @@ fn signed_in(server: &str) -> Saved {
         wrapped_key: None,
         public_key: None,
         signed_out_elsewhere: false,
+        alias: None,
     }
 }
 
@@ -319,6 +320,36 @@ async fn signing_another_machine_out_needs_the_account() {
     let failure = rig
         .accounts
         .sign_out_machine(account(), THIS.parse().unwrap())
+        .await
+        .unwrap_err();
+    assert_eq!(failure.kind, FailureKind::InvalidRequest);
+}
+
+#[tokio::test]
+async fn an_alias_is_kept_trimmed_and_a_blank_one_takes_it_away() {
+    let rig = Rig::new(Some(NOWHERE)).await;
+    let status = rig
+        .accounts
+        .set_alias(account(), Some("  Work  "))
+        .await
+        .unwrap();
+    assert_eq!(status.accounts[0].alias.as_deref(), Some("Work"));
+    assert_eq!(
+        saved::read(&rig.file()).unwrap()[0].alias.as_deref(),
+        Some("Work")
+    );
+
+    let status = rig.accounts.set_alias(account(), Some(" ")).await.unwrap();
+    assert_eq!(status.accounts[0].alias, None);
+    assert_eq!(saved::read(&rig.file()).unwrap()[0].alias, None);
+}
+
+#[tokio::test]
+async fn an_alias_needs_an_account_this_machine_is_signed_in_to() {
+    let rig = Rig::new(None).await;
+    let failure = rig
+        .accounts
+        .set_alias(account(), Some("Work"))
         .await
         .unwrap_err();
     assert_eq!(failure.kind, FailureKind::InvalidRequest);

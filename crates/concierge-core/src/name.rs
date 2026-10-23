@@ -1,9 +1,11 @@
-//! Names people give things: Projects, Automations and Machines.
+//! Names people give things: Projects, Automations, Machines and the
+//! Aliases of Accounts.
 
 use std::error::Error;
 use std::fmt;
 
-/// A name the user gave a Project, an Automation or a Machine.
+/// A name the user gave a Project, an Automation, a Machine or an
+/// Account, as its Alias.
 ///
 /// Leading and trailing whitespace is trimmed off, and what's left is never
 /// empty.

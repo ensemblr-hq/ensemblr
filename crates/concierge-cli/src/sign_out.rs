@@ -179,6 +179,7 @@ mod tests {
             account: format!("0190f0e2-6c1e-7b1a-9f00-{n:012}").parse().unwrap(),
             server: server.to_owned(),
             email: email.to_owned(),
+            alias: None,
             machines: Vec::new(),
             problem: None,
             sync: None,

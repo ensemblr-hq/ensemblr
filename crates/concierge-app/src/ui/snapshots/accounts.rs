@@ -64,6 +64,7 @@ pub(super) fn entries() -> Vec<AccountEntry> {
         account: account.account().unwrap(),
         server: server.to_owned(),
         email: email.to_owned(),
+        alias: None,
         machines: Vec::new(),
         problem: None,
         sync: None,

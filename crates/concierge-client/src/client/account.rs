@@ -2,7 +2,7 @@
 //! `concierge account` show and change them (ADR 0065, 0070, 0097).
 
 use concierge_core::{AccountId, MachineId};
-use concierge_protocol::{AccountsStatus, Request, Response};
+use concierge_protocol::{AccountAlias, AccountsStatus, Request, Response};
 
 use super::Client;
 use crate::error::ClientError;
@@ -123,6 +123,23 @@ impl Client {
         machine: MachineId,
     ) -> Result<AccountsStatus, ClientError> {
         self.account_request(Request::SignOutMachine { account, machine })
+            .await
+    }
+
+    /// Gives `account` the Alias `alias` on this Machine, or takes its
+    /// Alias away with `None` or a blank one (ADR 0100).
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses: this
+    /// Machine not signed in to `account` fails with
+    /// [`FailureKind::InvalidRequest`](concierge_protocol::FailureKind::InvalidRequest).
+    pub async fn set_account_alias(
+        &self,
+        account: AccountId,
+        alias: Option<String>,
+    ) -> Result<AccountsStatus, ClientError> {
+        self.account_request(Request::SetAccountAlias(AccountAlias { account, alias }))
             .await
     }
 

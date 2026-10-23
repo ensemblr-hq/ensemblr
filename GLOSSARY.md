@@ -216,6 +216,10 @@ _Avoid_: Hub, Cloud, Backend, Relay
 One person on a Sync server, known by their email address. Each of their Machines can sign in to it, and every Project, Task, Automation and Skill lives in one Account or on This Machine only.
 _Avoid_: User, Profile, Login, Registration, Pairing
 
+**Alias**:
+The name the user gives an Account on one Machine, shown there in place of its email address. Other Machines don't see it.
+_Avoid_: Nickname, Label, Display name, Server name
+
 **Default Account**:
 The Account new Chats and standalone Tasks start in, set in Settings. It can be This Machine only.
 _Avoid_: Primary Account, Main Account, Home Account

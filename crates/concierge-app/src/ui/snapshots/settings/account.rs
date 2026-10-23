@@ -104,6 +104,7 @@ fn account(scene: Scene) -> AccountsStatus {
                 account: account_id(),
                 server,
                 email,
+                alias: None,
                 machines: vec![
                     AccountMachine {
                         id: machine_id(1),
@@ -203,6 +204,7 @@ fn several_accounts(now: i64, hour: i64) -> Vec<AccountEntry> {
             account: account_id(),
             server: "https://sync.home.example".to_owned(),
             email: "ada@home.example".to_owned(),
+            alias: None,
             machines: vec![
                 laptop(now - 48 * hour),
                 AccountMachine {
@@ -225,6 +227,7 @@ fn several_accounts(now: i64, hour: i64) -> Vec<AccountEntry> {
             account: work_account_id(),
             server: "https://sync.lovelace-labs.example".to_owned(),
             email: "ada.lovelace@lovelace-labs.example".to_owned(),
+            alias: None,
             machines: vec![laptop(now - hour)],
             problem: None,
             sync: Some(SyncStatus {

@@ -2,7 +2,7 @@
 
 use super::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame};
 use super::{MACHINE, TASK, automation, project, round_trip, spec, task};
-use crate::account::{AccountEntry, AccountMachine, AccountsStatus, PendingSignIn};
+use crate::account::{AccountAlias, AccountEntry, AccountMachine, AccountsStatus, PendingSignIn};
 use crate::automation::{RunCause, RunInfo, RunState};
 use crate::claude::SignInMethod;
 use crate::request::Request;
@@ -200,7 +200,7 @@ fn every_request_survives_the_wire() {
 
 /// The Account requests, for
 /// [`account_requests_survive_the_wire_and_write_a_machine_as_its_id`].
-fn account_requests() -> [Request; 7] {
+fn account_requests() -> [Request; 9] {
     [
         Request::Accounts,
         Request::SendAccountCode {
@@ -223,6 +223,14 @@ fn account_requests() -> [Request; 7] {
             account: ACCOUNT.parse().unwrap(),
             machine: MACHINE.parse().unwrap(),
         },
+        Request::SetAccountAlias(AccountAlias {
+            account: ACCOUNT.parse().unwrap(),
+            alias: Some("Work".to_owned()),
+        }),
+        Request::SetAccountAlias(AccountAlias {
+            account: ACCOUNT.parse().unwrap(),
+            alias: None,
+        }),
     ]
 }
 
@@ -360,7 +368,25 @@ fn account_requests_survive_the_wire_and_write_a_machine_as_its_id() {
             request,
         });
     }
-    let [_, send, _, _, sign_out, _, sign_out_machine] = account_requests();
+    let [
+        _,
+        send,
+        _,
+        _,
+        sign_out,
+        _,
+        sign_out_machine,
+        alias,
+        no_alias,
+    ] = account_requests();
+    assert_eq!(
+        serde_json::to_value(&alias).unwrap(),
+        json!({"type": "set_account_alias", "account": ACCOUNT, "alias": "Work"})
+    );
+    assert_eq!(
+        serde_json::to_value(&no_alias).unwrap(),
+        json!({"type": "set_account_alias", "account": ACCOUNT, "alias": null})
+    );
     assert_eq!(
         serde_json::to_value(&send).unwrap(),
         json!({
@@ -386,6 +412,7 @@ fn the_accounts_survive_the_wire() {
             account: ACCOUNT.parse().unwrap(),
             server: "https://sync.example.com".to_owned(),
             email: "ada@example.com".to_owned(),
+            alias: Some("Home".to_owned()),
             machines: vec![AccountMachine {
                 id: MACHINE.parse().unwrap(),
                 name: "workstation".to_owned(),

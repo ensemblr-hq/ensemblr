@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
 use concierge_client::AccountsStatus;
-use concierge_core::AccountId;
+use concierge_core::{AccountChoice, AccountId};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
@@ -107,6 +107,13 @@ fn daemon(start: Value) -> FakeDaemon {
                 if let Some(machines) = status["accounts"][0]["machines"].as_array_mut() {
                     machines.retain(|machine| machine["id"] != gone);
                 }
+                answer(&status)
+            }
+            Some("set_account_alias") => {
+                let alias = request["alias"].as_str().map(str::trim);
+                status["accounts"][0]["alias"] = alias
+                    .filter(|alias| !alias.is_empty())
+                    .map_or(Value::Null, |alias| json!(alias));
                 answer(&status)
             }
             Some("sign_out_account" | "cancel_account_sign_in") => {
@@ -380,6 +387,42 @@ fn signing_another_machine_out_sends_its_id_and_takes_it_off_the_list(cx: &mut T
         machine_id(2)
     );
     assert_eq!(machines(&model, cx), [("laptop".to_owned(), true)]);
+}
+
+#[gpui::test]
+fn an_alias_is_saved_once_and_an_empty_one_takes_it_away(cx: &mut TestAppContext) {
+    let fake = daemon(signed_in(&[machine(1, "laptop", true)], None));
+    let (app, model, _runtime) = loaded(&fake, cx);
+    let save = |model: &Entity<AccountModel>, text: &str, cx: &mut TestAppContext| {
+        model.update(cx, |model, cx| {
+            model.set_alias_draft(account(), text.to_owned(), cx);
+            model.save_alias(account(), cx);
+        });
+        settled(model, cx);
+    };
+
+    save(&model, "  Work ", cx);
+    assert_eq!(fake.requests("set_account_alias")[0]["alias"], "Work");
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.alias_draft(account()), "Work");
+    });
+    // The rest of the app names the Account by it.
+    app.read_with(cx, |app, _| {
+        assert_eq!(
+            app.accounts().name(AccountChoice::Account(account())),
+            "Work"
+        );
+    });
+
+    // Leaving the field with the Alias it has sends nothing.
+    save(&model, "Work ", cx);
+    assert_eq!(fake.requests("set_account_alias").len(), 1);
+
+    save(&model, "", cx);
+    assert_eq!(fake.requests("set_account_alias")[1]["alias"], Value::Null);
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.alias_draft(account()), "");
+    });
 }
 
 #[gpui::test]

@@ -57,6 +57,9 @@ pub(super) struct Saved {
     /// signs in again or removes it (ADR 0097).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) signed_out_elsewhere: bool,
+    /// The Alias the user gave the Account on this Machine (ADR 0100).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) alias: Option<String>,
 }
 
 /// Text that is a secret: written to `accounts.json`, never to a log.
@@ -128,6 +131,7 @@ impl Legacy {
             wrapped_key: None,
             public_key: None,
             signed_out_elsewhere: false,
+            alias: None,
         }
     }
 }
@@ -259,6 +263,7 @@ mod tests {
             wrapped_key: Some("d3JhcHBlZA==".to_owned()),
             public_key: None,
             signed_out_elsewhere: false,
+            alias: Some("Home".to_owned()),
         }
     }
 

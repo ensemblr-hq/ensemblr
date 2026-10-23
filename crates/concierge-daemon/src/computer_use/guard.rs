@@ -191,6 +191,7 @@ fn files_and_reads(request: &Request) -> bool {
             | Request::SetAccount { .. }
             | Request::CreateProject { .. }
             | Request::RenameProject { .. }
+            | Request::SetAccountAlias(_)
             | Request::PlaceProject { .. }
             | Request::PlaceAutomation { .. }
             | Request::OpenInstructions { .. }

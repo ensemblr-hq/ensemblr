@@ -49,6 +49,10 @@ pub struct AccountEntry {
     pub server: String,
     /// The address the Account is known by.
     pub email: String,
+    /// The Alias the user gave the Account on this Machine, shown in
+    /// place of `email` (ADR 0100), or `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<String>,
     /// Every Machine signed in to the Account, this one included, the
     /// earliest signed in first. What the server said the last time it
     /// answered, so it can be out of date while `problem` is set, and
@@ -71,6 +75,25 @@ pub struct AccountEntry {
     /// [`Request::SignOutAccount`](crate::Request::SignOutAccount).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub signed_out_elsewhere: bool,
+}
+
+/// Gives an Account an Alias on this Machine, or takes its Alias away
+/// (ADR 0100), sent as
+/// [`Request::SetAccountAlias`](crate::Request::SetAccountAlias). Fails
+/// with [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest)
+/// when this Machine isn't signed in to the Account, and with
+/// [`FailureKind::Internal`](crate::FailureKind::Internal) when
+/// `accounts.json` can't be written. Answered with
+/// [`Response::Accounts`](crate::Response::Accounts).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountAlias {
+    /// The Account.
+    #[serde(with = "wire::id")]
+    pub account: AccountId,
+    /// The Alias, which the daemon trims. `None` or a blank one takes the
+    /// Alias away.
+    #[serde(default)]
+    pub alias: Option<String>,
 }
 
 /// How replicating the log through the Sync server is going (ADR 0065).

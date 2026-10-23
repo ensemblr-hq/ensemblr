@@ -15,6 +15,7 @@
 //! applies the answer, so a slow server stalls neither Settings nor a
 //! sign-out, nor the other Accounts.
 
+mod alias;
 mod away;
 mod keys;
 mod last;
@@ -33,7 +34,7 @@ use std::{fmt, mem};
 
 use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId, TaskId};
 use concierge_protocol::{
-    AccountKeyRequest, AccountsStatus, Failure, FailureKind, Request, Response,
+    AccountAlias, AccountKeyRequest, AccountsStatus, Failure, FailureKind, Request, Response,
 };
 use concierge_sync::client::{ServerAddress, SyncClient};
 use concierge_sync::wire::{ErrorKind, Push};
@@ -550,6 +551,7 @@ pub(crate) const fn is_account(request: &Request) -> bool {
             | Request::CancelAccountSignIn
             | Request::SignOutAccount { .. }
             | Request::SignOutMachine { .. }
+            | Request::SetAccountAlias(_)
             | Request::AccountKey(_)
     )
 }
@@ -588,6 +590,9 @@ async fn answer_status(accounts: &Accounts, request: Request) -> Result<Response
         Request::SignOutAccount { account, force } => accounts.sign_out(account, force).await?,
         Request::SignOutMachine { account, machine } => {
             accounts.sign_out_machine(account, machine).await?
+        }
+        Request::SetAccountAlias(AccountAlias { account, alias }) => {
+            accounts.set_alias(account, alias.as_deref()).await?
         }
         // `Accounts`, the one request about them left.
         _ => accounts.status().await,

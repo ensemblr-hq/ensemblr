@@ -3,12 +3,14 @@
 //! for a server and an email address, then for the code the server mailed.
 //! Signed in, each Account is a card with its Machines, each with a way to
 //! sign it out; "Add an Account" opens the same steps below them, and the
-//! Default Account says where new Chats start. Every request's error shows
+//! Default Account says where new Chats start. Each card has a field for
+//! the Account's Alias (ADR 0100). Every request's error shows
 //! next to the button that made it. Signing in to an Account that exists
 //! asks for its Recovery key too; an Account without its key asks for it on
 //! its card, and a Recovery key waiting to be shown once takes the whole
 //! pane until the user says they kept it (ADR 0098).
 
+mod alias;
 mod confirm;
 mod keys;
 mod machines;
@@ -68,6 +70,8 @@ pub(crate) struct AccountPane {
     recovery_key: Entity<InputState>,
     /// The field on each card of an Account this Machine has no key for.
     unlock: BTreeMap<AccountId, (Entity<InputState>, Subscription)>,
+    /// The Alias field on each signed-in Account's card.
+    aliases: BTreeMap<AccountId, (Entity<InputState>, Subscription)>,
     /// Whether the sign-in form shows below the Accounts there are.
     adding: bool,
     /// The Recovery key shown was copied a moment ago.
@@ -99,6 +103,7 @@ impl AccountPane {
         // field empty.
         let mut subscriptions = vec![cx.observe_in(&model, window, |this, _, window, cx| {
             this.follow_locked(window, cx);
+            this.follow_aliases(window, cx);
             this.show_drafts(window, cx);
             cx.notify();
         })];
@@ -137,6 +142,7 @@ impl AccountPane {
             code,
             recovery_key,
             unlock: BTreeMap::new(),
+            aliases: BTreeMap::new(),
             adding: false,
             copied: false,
             clearing: None,
@@ -151,6 +157,8 @@ impl AccountPane {
             }),
         };
         this.follow_locked(window, cx);
+        this.follow_aliases(window, cx);
+        this.show_drafts(window, cx);
         this
     }
 
@@ -189,6 +197,11 @@ impl AccountPane {
             self.unlock
                 .iter()
                 .map(|(account, (field, _))| (field, model.unlock_draft(*account).to_owned())),
+        );
+        drafts.extend(
+            self.aliases
+                .iter()
+                .map(|(account, (field, _))| (field, model.alias_draft(*account).to_owned())),
         );
         for (field, draft) in drafts {
             if field.read(cx).value() != draft.as_str() {
@@ -469,6 +482,7 @@ impl AccountPane {
         );
         let mut rows = vec![header];
         rows.extend(self.unlock_row(id, cx));
+        rows.extend(self.alias_row(id, cx));
         rows.extend(self.machines(id, &account.machines, busy, cx));
         rows.extend(self.key_rows(account, cx));
         group(rows, cx)

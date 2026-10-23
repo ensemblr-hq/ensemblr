@@ -405,21 +405,22 @@ impl QuickPanelState {
     }
 
     /// The places the panel offers its Chat: none once the Chat exists or
-    /// is being made, and none while the Machine has no Account.
+    /// is being made, and none while the Machine has fewer than two
+    /// Accounts, when the Chat goes to the Default Account (ADR 0099).
     pub(crate) fn offered_accounts(&self, cx: &gpui::App) -> Vec<AccountChoice> {
         let accounts = self.app.read(cx).accounts();
-        if self.chat.is_some() || self.creating || !accounts.offers_choice() {
+        if self.chat.is_some() || self.creating || !accounts.offers_chat_choice() {
             return Vec::new();
         }
         accounts.choices()
     }
 
-    /// Where the Chat starts: the pick, while the Machine still has it,
+    /// Where the Chat starts: the pick, while the panel still offers it,
     /// else the Default Account.
     pub(crate) fn account(&self, cx: &gpui::App) -> AccountChoice {
         let accounts = self.app.read(cx).accounts();
         self.picked_account
-            .filter(|picked| accounts.choices().contains(picked))
+            .filter(|picked| accounts.offers_chat_choice() && accounts.choices().contains(picked))
             .unwrap_or_else(|| accounts.default_choice())
     }
 
@@ -706,28 +707,29 @@ mod tests {
     }
 
     const WORK: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000a2";
+    const HOME: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000a1";
 
-    /// Signs the panel's app in to one Account, the Default Account.
-    fn sign_in(panel: &Entity<QuickPanelState>, cx: &mut TestAppContext) {
+    /// Signs the panel's app in to the Accounts `ids`, earliest first.
+    fn sign_in(panel: &Entity<QuickPanelState>, ids: &[&str], cx: &mut TestAppContext) {
         let app = panel.read_with(cx, |panel, _| panel.app.clone());
-        app.update(cx, |app, cx| {
-            app.take_in_accounts(
-                &[concierge_client::AccountEntry {
-                    account: WORK.parse().unwrap(),
-                    server: "https://sync.work.example".to_owned(),
-                    email: "ada@work.example".to_owned(),
-                    machines: Vec::new(),
-                    problem: None,
-                    sync: None,
-                    signed_out_elsewhere: false,
-                }],
-                cx,
-            );
-        });
+        let entries: Vec<_> = ids
+            .iter()
+            .map(|id| concierge_client::AccountEntry {
+                account: id.parse().unwrap(),
+                server: format!("https://{id}.example"),
+                email: "ada@example.com".to_owned(),
+                alias: None,
+                machines: Vec::new(),
+                problem: None,
+                sync: None,
+                signed_out_elsewhere: false,
+            })
+            .collect();
+        app.update(cx, |app, cx| app.take_in_accounts(&entries, cx));
     }
 
     #[gpui::test]
-    fn no_account_is_offered_until_the_machine_has_one(cx: &mut TestAppContext) {
+    fn no_account_is_offered_until_the_machine_has_two(cx: &mut TestAppContext) {
         let fake = FakeDaemon::start(|_| refused("unsupported", "not in this test"));
         let (panel, _runtime) = connected_panel(&fake, cx);
         panel.read_with(cx, |panel, cx| {
@@ -735,17 +737,36 @@ mod tests {
             assert_eq!(panel.account(cx), AccountChoice::ThisMachineOnly);
         });
 
-        sign_in(&panel, cx);
+        sign_in(&panel, &[WORK], cx);
+
+        panel.read_with(cx, |panel, cx| {
+            assert_eq!(panel.offered_accounts(cx), []);
+            // The first Account until the daemon names a Default Account.
+            assert_eq!(
+                panel.account(cx),
+                AccountChoice::Account(WORK.parse().unwrap())
+            );
+        });
+
+        sign_in(&panel, &[WORK, HOME], cx);
 
         panel.read_with(cx, |panel, cx| {
             assert_eq!(
                 panel.offered_accounts(cx),
                 [
                     AccountChoice::Account(WORK.parse().unwrap()),
+                    AccountChoice::Account(HOME.parse().unwrap()),
                     AccountChoice::ThisMachineOnly
                 ]
             );
-            // The first Account until the daemon names a Default Account.
+        });
+
+        // A pick made with two Accounts doesn't outlive the chip.
+        panel.update(cx, |panel, cx| {
+            panel.pick_account(AccountChoice::ThisMachineOnly, cx);
+        });
+        sign_in(&panel, &[WORK], cx);
+        panel.read_with(cx, |panel, cx| {
             assert_eq!(
                 panel.account(cx),
                 AccountChoice::Account(WORK.parse().unwrap())
@@ -757,7 +778,7 @@ mod tests {
     fn the_first_question_makes_its_chat_in_the_account_picked_for_it(cx: &mut TestAppContext) {
         let fake = FakeDaemon::start(|_| refused("unsupported", "not in this test"));
         let (panel, _runtime) = connected_panel(&fake, cx);
-        sign_in(&panel, cx);
+        sign_in(&panel, &[WORK, HOME], cx);
 
         panel.update(cx, |panel, cx| {
             panel.pick_account(AccountChoice::ThisMachineOnly, cx);

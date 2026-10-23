@@ -23,6 +23,7 @@ fn known(n: u8, email: &str, server: &str) -> KnownAccount {
         id: account_id(n),
         email: email.to_owned(),
         server: server.to_owned(),
+        alias: None,
     }
 }
 
@@ -84,6 +85,26 @@ fn an_account_is_named_by_its_address_unless_another_shares_it() {
 }
 
 #[test]
+fn an_alias_names_the_account_and_its_detail_keeps_the_address() {
+    let mut aliased = known(2, "ada@work.example", "https://sync.work.example/");
+    aliased.alias = Some("Work".to_owned());
+    let accounts = Accounts::new(
+        vec![
+            known(1, "ada@work.example", "https://sync.home.example"),
+            aliased,
+        ],
+        None,
+    );
+    assert_eq!(accounts.name(work()), "Work");
+    assert_eq!(
+        accounts.detail(work()),
+        "ada@work.example on sync.work.example"
+    );
+    // The other one shares the address, so its server names it.
+    assert_eq!(accounts.name(home()), "sync.home.example");
+}
+
+#[test]
 fn pickers_list_every_account_then_this_machine_only() {
     let accounts = two_accounts();
     assert_eq!(
@@ -105,14 +126,15 @@ fn pickers_list_every_account_then_this_machine_only() {
 }
 
 #[test]
-fn the_composer_offers_an_account_only_before_the_first_message_and_with_an_account() {
+fn the_composer_offers_an_account_only_before_the_first_message_and_with_two_accounts() {
     let accounts = two_accounts();
     assert!(offers_account(true, true, &accounts));
     assert!(!offers_account(false, true, &accounts));
     assert!(!offers_account(true, false, &accounts));
     assert!(!offers_account(true, true, &Accounts::default()));
     let one = Accounts::new(vec![known(1, "a@b.example", "https://s.example")], None);
-    assert!(offers_account(true, true, &one));
+    assert!(!offers_account(true, true, &one));
+    assert!(one.offers_choice());
     assert!(!one.groups_sidebar());
     assert!(accounts.groups_sidebar());
 }
