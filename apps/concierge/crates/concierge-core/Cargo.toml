@@ -14,6 +14,8 @@ croner.workspace = true
 ensemblr-base.workspace = true
 form_urlencoded.workspace = true
 percent-encoding.workspace = true
+
+[dev-dependencies]
 uuid.workspace = true
 
 [lints]

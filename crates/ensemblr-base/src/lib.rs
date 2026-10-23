@@ -19,3 +19,10 @@ pub use host::{HostAdvice, HostPattern, InvalidHostPattern, SHARED_SERVICES};
 pub use id::{AccountId, MachineId, ParseIdError, SessionId};
 pub use model::{InvalidModel, MAX_MODEL_LENGTH, Model};
 pub use thinking::ThinkingLevel;
+
+/// What [`id!`] expands to, so the crate that calls it needs no `uuid` of
+/// its own.
+#[doc(hidden)]
+pub mod __private {
+    pub use uuid::Uuid;
+}

@@ -8,26 +8,25 @@ use std::error::Error;
 use std::fmt;
 
 /// Declares an id type: a UUID with `Display` and `FromStr`, whose parse
-/// error is [`ParseIdError`]. Exported so an app's own ids share it; the
-/// crate that calls it depends on `uuid`.
+/// error is [`ParseIdError`]. Exported so an app's own ids share it.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! id {
     ($(#[$doc:meta])* $name:ident) => {
         $(#[$doc])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-        pub struct $name(::uuid::Uuid);
+        pub struct $name($crate::__private::Uuid);
 
         impl $name {
             /// Wraps a UUID that the daemon generated.
             #[must_use]
-            pub const fn from_uuid(uuid: ::uuid::Uuid) -> Self {
+            pub const fn from_uuid(uuid: $crate::__private::Uuid) -> Self {
                 Self(uuid)
             }
 
             /// The UUID inside.
             #[must_use]
-            pub const fn uuid(self) -> ::uuid::Uuid {
+            pub const fn uuid(self) -> $crate::__private::Uuid {
                 self.0
             }
         }
@@ -43,7 +42,7 @@ macro_rules! id {
             type Err = $crate::ParseIdError;
 
             fn from_str(s: &str) -> ::std::result::Result<Self, Self::Err> {
-                ::uuid::Uuid::try_parse(s)
+                $crate::__private::Uuid::try_parse(s)
                     .map(Self)
                     .map_err(|source| $crate::ParseIdError::new(stringify!($name), source))
             }
