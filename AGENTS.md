@@ -1,20 +1,77 @@
 # AGENTS.md
 
-Concierge is a desktop app for macOS and Linux that gives Claude work outside
-code repositories. A headless Rust daemon owns all behaviour; one GPUI app, on
-macOS and on Linux, is a thin client of it (ADR 0005, 0063).
+This repository holds two desktop apps for macOS and Linux, siblings in one
+private Cargo workspace (ADR 0102):
+
+- **Concierge** gives Claude work outside code repositories. A headless Rust
+  daemon owns all behaviour; one GPUI app, on macOS and on Linux, is a thin
+  client of it (ADR 0005, 0063). It stays private.
+- **Ensemblr** runs coding agents in isolated git worktrees, many at once, and
+  lets the user review and ship their work. It is being rebuilt here in Rust
+  and GPUI (TSC-312), shaped the same way: its daemon owns all behaviour and
+  its GPUI app is a thin client (ADR 0105). Ensemblr and the crates both apps
+  share go public under Apache-2.0 at launch.
 
 Read before designing anything:
 
-- `GLOSSARY.md`: the domain language. Use its terms exactly, in prose and in
-  identifiers (`AccessLevel::FolderAccess`, not `ProjectAccess`), and never the
-  words it lists under _Avoid_.
-- `docs/adr/`: the decisions already made and why. Don't reopen one silently.
-  A new decision, or a change to an old one, gets a new numbered ADR.
-- `docs/plan/`: the implementation phases, one file per phase, each mirrored
-  by an issue in the Linear project Concierge. Linux ships first; macOS work
-  waits for phase 12. Work inside the phase you were given, and update its
-  file and its Linear issue together when the scope changes.
+- The glossaries: `GLOSSARY.md` for Concierge and the terms both apps share,
+  `apps/ensemblr/GLOSSARY.md` for Ensemblr's own. Use their terms exactly, in
+  prose and in identifiers (`AccessLevel::FolderAccess`, not
+  `ProjectAccess`), and never the words they list under _Avoid_. Where a
+  word means something else in each app (Project, say), the entry says so.
+- `docs/adr/`: the decisions already made and why, one numbered sequence for
+  both apps and the shared crates. Don't reopen one silently. A new
+  decision, or a change to an old one, gets the next number.
+- The plans, one file per phase, each file mirrored by a Linear issue. Work
+  inside the phase you were given, and update its file and its issue
+  together when the scope changes.
+  - Concierge: `docs/plan/`, in the Linear project Concierge. Linux ships
+    first; macOS work waits for phase 12.
+  - Ensemblr: `docs/plan/ensemblr/`, in the Linear project Ensemblr Next, a
+    sub-issue of TSC-312 per phase. Its `README.md` holds the rules every
+    phase follows; `PROGRESS.md` says where the work stands and
+    `ASSUMPTIONS.md` logs what was decided without the user.
+
+## Two apps, one workspace
+
+Each crate's place says which side it is on (ADR 0102):
+
+| Place | Holds | Names | `license` |
+| --- | --- | --- | --- |
+| `crates/` | what both apps share: Harness drivers, sandbox, event log, sync | `ensemblr-*` | `Apache-2.0` |
+| `apps/ensemblr/crates/` | Ensemblr's own | `ensemblr-*` | `Apache-2.0` |
+| `apps/concierge/crates/` | Concierge's own | `concierge-*` | `LicenseRef-Proprietary` |
+
+Each app has the same set of its own: `<app>-core` for the domain model, then
+`-protocol`, `-client`, `-daemon`, `-app` and `-cli`. Which of Concierge's
+crates become shared ones, and how, is in ADR 0102; until that work lands,
+all of them live in `apps/concierge/crates/`. There is one `Cargo.lock` and
+one GPUI Kit pin for both apps.
+
+The boundary rule: nothing in `crates/` or `apps/ensemblr/` depends on a
+`concierge-*` crate, not even as a dev or build dependency, and nothing in
+`crates/` depends on one of Ensemblr's own. So the public side stays
+separable at every commit. `just boundaries`, part of `check` and `ci`,
+fails on a crossing edge or a crate whose `license` isn't its side's
+(`scripts/check-crate-boundaries.sh`). Concierge's crates may use the shared
+ones.
+
+Ensemblr is a clean-room build (ADR 0103):
+
+- Ensemblr 0.2, the Electron app in `ensemblr-hq/ensemblr`, describes what
+  to build, never how. Read only its `apps/desktop/docs/**` and
+  `apps/desktop/schemas/*.json`, never
+  `apps/desktop/src/**` or `apps/desktop/resources/**`, and don't port,
+  translate or paraphrase its code. A behaviour its docs leave unclear is
+  decided again, written into the phase file and logged as an assumption.
+- No GPL code enters Ensemblr or the shared crates in any form. Zed's GPL
+  crates (`git`, `git_ui`, `terminal`, `terminal_view`, `buffer_diff`,
+  `editor`, `multi_buffer`, `project`, `fs`, `worktree`, `ui`, `theme`) may be
+  read for ideas, never copied, vendored, ported or depended on. Its
+  Apache-2.0 crates (`gpui`, `sum_tree`, `util`, `collections`) may be
+  dependencies.
+- Check a new dependency's license before adding it: `deny.toml` lists the
+  accepted ones, and one outside that list needs an ADR.
 
 ## Environment
 
@@ -52,7 +109,8 @@ matter:
 | `just setup` | Prepares a fresh checkout: allows `.envrc`, fetches crates. |
 | `just check` | Every gate. Must pass before work is done. |
 | `just signoff` | Runs `just check` on a clean, pushed HEAD and posts it to GitHub as the commit status `just check (Linux)` (or `(macOS)`). Run it before asking for review. |
-| `just ci` | The gates that compile nothing: Nix and Rust formatting, the flake's evaluation, cargo-deny. The only recipe CI runs. |
+| `just ci` | The gates that compile nothing: Nix and Rust formatting, the flake's evaluation, the crate boundaries, cargo-deny. The only recipe CI runs. |
+| `just boundaries` | The boundary rule and each crate's license, from `cargo metadata`; its test on fixtures runs first. Part of `check` and `ci`. |
 | `just flake-check` | `nix flake check --no-build`: evaluates every flake output and checks the home-manager module. Part of `check` and `ci`. |
 | `just package` | Linux: `nix build .#concierge`, the release build Nix users get, into `./result`. |
 | `just appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/Concierge-<version>-x86_64.AppImage`. `just appimage-docker` runs it. |
@@ -111,8 +169,8 @@ The Sync server is the exception (ADR 0070). Pushing a `server-v<version>`
 tag runs `.github/workflows/server-release.yml`, which builds
 `packaging/server/Dockerfile` and pushes the image to the GitHub Container
 Registry. The tag has to match `version` in
-`crates/concierge-server/Cargo.toml`, which the server keeps apart from the
-app's.
+`apps/concierge/crates/concierge-server/Cargo.toml`, which the server keeps
+apart from the app's.
 
 Nix flakes only see files git knows about. After creating a file, `git add`
 it (staging is enough) or `nix develop` won't see it.
@@ -124,8 +182,12 @@ Xcode installed.
 ## Layout
 
 ```
-Cargo.toml                 virtual workspace: shared package fields, deps, lints
-crates/
+Cargo.toml                 virtual workspace for both apps: shared package fields, deps, lints
+crates/                    shared ensemblr-* crates, Apache-2.0 (none yet; phase 2 of TSC-312 adds them)
+apps/ensemblr/
+  GLOSSARY.md              Ensemblr's domain language
+  crates/                  Ensemblr's own ensemblr-* crates, Apache-2.0 (none yet)
+apps/concierge/crates/     Concierge's crates, LicenseRef-Proprietary:
   concierge-core/          domain model from GLOSSARY.md; no I/O, no platform code
   concierge-harness/       what every Harness shares: the event model, the backend and session traits, the process plumbing (ADR 0087)
   concierge-claude/        drives the user's `claude` CLI over stream-json (ADR 0001)
@@ -145,13 +207,16 @@ crates/
   concierge-daemon/        the headless daemon, its dev systemd unit and launchd agent (ADR 0003)
   concierge-cli/           `concierge`, the terminal client (ADR 0003)
   concierge-app/           the GPUI app for Linux and macOS (ADR 0005, 0063)
+scripts/                   the crate boundary check and its test fixtures (ADR 0102)
 nix/                       dev shell, rust-doctor, the Concierge package and its home-manager module
 packaging/linux/           desktop entries, icon and file manager menus the Linux packages install
 packaging/appimage/        the AppImage's AppRun and build scripts (ADR 0024)
 packaging/macos/           the Mac app's Info.plist and its bundle, sign, DMG and notarize scripts (ADR 0067)
 integrations/              KDE's Share menu plugin and the browser extension (ADR 0039)
-docs/adr/                  architecture decision records
-docs/plan/                 implementation phases, mirrored in Linear
+docs/adr/                  architecture decision records, one sequence for both apps
+docs/plan/                 Concierge's implementation phases, mirrored in Linear
+docs/plan/ensemblr/        Ensemblr's implementation phases, mirrored in Linear
+LICENSE-APACHE             the license of crates/ and apps/ensemblr/
 ```
 
 Most crates are still empty stubs whose doc comment states what they own. Put
@@ -160,7 +225,9 @@ instead of stretching one.
 
 ## Architecture rules
 
-These come from the ADRs and are easy to break by accident:
+These come from Concierge's ADRs and are easy to break by accident.
+Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
+`README.md`.
 
 - Behaviour belongs in the daemon. The UIs only present what it tells them.
   If both UIs would need the same logic, it goes in Rust (ADR 0002, 0003).
@@ -195,13 +262,20 @@ These come from the ADRs and are easy to break by accident:
 ## Rust conventions
 
 - Edition 2024, resolver 3. Every crate inherits `version`, `edition`,
-  `rust-version`, `authors` and `publish` from the workspace and sets
+  `rust-version`, `authors` and `publish` from the workspace, sets its
+  side's `license` (see the table above) and sets
   `[lints] workspace = true`. The one exception is `concierge-server`,
   which sets its own `version` because it releases on `server-v<version>`
   tags (ADR 0070).
-- New crates go in `crates/concierge-<name>/`. Declare every dependency,
-  internal or third-party, once in `[workspace.dependencies]`; crates use
-  `name.workspace = true`.
+- New crates go on their side: Concierge's in
+  `apps/concierge/crates/concierge-<name>/`, Ensemblr's in
+  `apps/ensemblr/crates/ensemblr-<name>/`, shared ones in
+  `crates/ensemblr-<name>/`. The first crate in `crates/` or
+  `apps/ensemblr/crates/` adds its glob to the workspace's `members`, and
+  its directory to the sources of `nix/concierge.nix` and
+  `nix/concierge-server.nix`, which need every member's manifest. Declare
+  every dependency, internal or third-party, once in
+  `[workspace.dependencies]`; crates use `name.workspace = true`.
 - Lints: Clippy `pedantic`, `unsafe_code` denied, `unwrap`/`expect` warned
   outside tests. Fix the code first. If a lint is wrong for one site, use
   `#[expect(lint, reason = "...")]`, never a bare `#[allow]`. rust-doctor
@@ -226,7 +300,8 @@ These come from the ADRs and are easy to break by accident:
   folded from the daemon's answers, `state` holds the GPUI entities that keep
   it current, `ui` renders them. View-model tests use `#[gpui::test]`.
 - Tests: unit tests in a `#[cfg(test)] mod tests` beside the code, integration
-  tests in `crates/<crate>/tests/`. Name tests after the behaviour they check.
+  tests in the crate's own `tests/`. Name tests after the behaviour they
+  check.
 - `Cargo.lock` is committed. Release builds keep `overflow-checks` on.
 - The macOS app ships with a Developer ID, the hardened runtime and no App
   Sandbox (ADR 0010); `just bundle` builds it (ADR 0067). Local builds sign
