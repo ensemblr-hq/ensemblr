@@ -16,6 +16,7 @@
   cargo-deny,
   cargo-llvm-cov,
   gh,
+  jq,
   just,
   nixfmt,
   # macOS
@@ -45,6 +46,8 @@ let
     cargo-llvm-cov
     # `just signoff` posts its result to GitHub with it (ADR 0019).
     gh
+    # `just boundaries` reads `cargo metadata` with it (ADR 0102).
+    jq
     just
     nixfmt
   ];

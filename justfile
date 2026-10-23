@@ -21,12 +21,20 @@ setup:
 # CI runs only the gates that compile nothing (ADR 0019). This runs them all,
 # and `just signoff` reports it to the pull request.
 # Every gate.
-check: nix-fmt-check flake-check rust-check
+check: nix-fmt-check flake-check boundaries rust-check
 
 # CI runs this, and nothing else, on every push.
 # The gates that compile nothing: Nix and Rust formatting, the flake's
-# evaluation, cargo-deny.
-ci: nix-fmt-check flake-check rust-fmt-check deny
+# evaluation, the crate boundaries, cargo-deny.
+ci: nix-fmt-check flake-check boundaries rust-fmt-check deny
+
+# ADR 0102: nothing in crates/ or apps/ensemblr/ may depend on Concierge's
+# crates, nor anything in crates/ on Ensemblr's own, and each crate's license
+# says its side. Its test runs first, on fixtures.
+# Check the crate boundaries and the licenses.
+boundaries:
+    scripts/tests/check-crate-boundaries.sh
+    scripts/check-crate-boundaries.sh
 
 # Vouches for HEAD as GitHub has it, so it refuses uncommitted or unpushed
 # work. The escape tests must run a real sandbox, not skip.
