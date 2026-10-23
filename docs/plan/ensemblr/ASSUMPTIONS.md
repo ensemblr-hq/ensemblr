@@ -19,6 +19,30 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-10-24 02:20 · Phase 3 (TSC-315)
+- **Decision:** Concierge's `task` subject stays where it is today (the `events.task` column, `Replicated.task`, `WireEvent.task`). `ensemblr-log` takes a small table layout from each app: Concierge keeps its one `task` column, mapped to the kind `concierge/task`; Ensemblr gets `subject_kind` and `subject` columns from `LOG_V1`. Each app lists the log's migrations in its own `user_version` sequence, with no bookkeeping table, so Concierge's database stays at `user_version` 19 with every table unchanged.
+- **Why:** the subject was never in the envelope JSON, so adding it there would have changed bytes on disk and on the wire. A bookkeeping table would make master refuse the file.
+- **How to undo:** a new ADR and a migration; see ADR 0117.
+- **ADR:** 0117.
+
+### 2026-10-24 02:20 · Phase 3 (TSC-315)
+- **Decision:** Concierge keeps its own `Recorded` and `Replicated` structs, converted to and from `ensemblr_event::Recorded<P>` with `From`/`TryFrom`. Only the subject kind `concierge/task` exists so far; an unknown kind read from an Ensemblr log is an error until phase 16. The plan's `Sequences` type was left out: `Log` numbers one stream under its own Machine id, and Concierge keeps its `Streams`. `ensemblr-log` gained what phase 4 needs: `Table::kind_events`, a stored `machine_id`, and app migrations in the same file.
+- **Why:** type aliases would have meant about 80 call-site edits for no change in behaviour.
+- **How to undo:** an afternoon in `concierge-event` and `concierge-store`.
+- **ADR:** none.
+
+### 2026-10-24 02:20 · Phase 3 (TSC-315)
+- **Decision:** The NixOS VM test now expects the Sync server's 200 with `account_deleted` when one Machine signs the other out, not 204. Master fails `just server-test` the same way since #90.
+- **Why:** the server's answer changed in #90 and the test wasn't updated; the phase's Done list needs `just server-test` green.
+- **How to undo:** revert d7fed3f2.
+- **ADR:** none.
+
+### 2026-10-24 02:20 · Phase 3 (TSC-315)
+- **Decision:** Criterion 0.8.2 (Apache-2.0 OR MIT) was added with only `cargo_bench_support`. The commits before fcbb44fa fail `just doctor`; fcbb44fa clears them, so a bisect across phase 3 can see red there.
+- **Why:** rust-doctor findings surfaced only once the whole phase was assembled.
+- **How to undo:** not needed.
+- **ADR:** none.
+
 ### 2026-10-24 00:25 · Phase 2 (TSC-314)
 - **Decision:** `access.rs` and `host.rs` moved whole into `ensemblr-base`, so `Access`, `GrantNeedsHigherAccess`, `HostAdvice` and `SHARED_SERVICES` live there too and `concierge-core` re-exports them. Core's own ids reuse ensemblr-base's hidden `id!` macro, so there is one `ParseIdError`. `Instructions::FILE_NAME` now takes its value from `ensemblr_base::INSTRUCTIONS_FILE_NAME`. A compile test (`concierge-core/tests/public_names.rs`) imports all 107 former public names through `concierge_core`.
 - **Why:** splitting those files would leave half of one concept in each crate; one error type keeps `concierge-store`'s matches working.
