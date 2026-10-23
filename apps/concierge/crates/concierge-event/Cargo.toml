@@ -13,8 +13,10 @@ base64.workspace = true
 concierge-core.workspace = true
 ensemblr-event.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 uuid = { workspace = true, features = ["serde"] }
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true

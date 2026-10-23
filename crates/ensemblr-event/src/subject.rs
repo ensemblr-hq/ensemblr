@@ -20,21 +20,11 @@ impl SubjectKind {
     /// compile error.
     #[must_use]
     pub const fn new(kind: &'static str) -> Self {
-        let bytes = kind.as_bytes();
-        let mut slash = None;
-        let mut i = 0;
-        while i < bytes.len() {
-            match bytes[i] {
-                b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' => {}
-                b'/' if slash.is_none() => slash = Some(i),
-                _ => panic!("a subject kind is <app>/<thing> in lowercase ASCII"),
-            }
-            i += 1;
-        }
-        match slash {
-            Some(at) if at > 0 && at + 1 < bytes.len() => Self(kind),
-            _ => panic!("a subject kind is <app>/<thing> in lowercase ASCII"),
-        }
+        assert!(
+            spells_a_kind(kind.as_bytes()),
+            "a subject kind is <app>/<thing> in lowercase ASCII"
+        );
+        Self(kind)
     }
 
     /// The kind's name, `<app>/<thing>`.
@@ -49,6 +39,26 @@ impl SubjectKind {
     pub fn find(text: &str, known: &[Self]) -> Option<Self> {
         known.iter().copied().find(|kind| kind.0 == text)
     }
+}
+
+/// Whether `bytes` spell `<app>/<thing>`, both parts non-empty and of
+/// lowercase ASCII letters, digits, `-` and `_`.
+const fn spells_a_kind(bytes: &[u8]) -> bool {
+    let mut rest = bytes;
+    let mut part = 0_usize;
+    let mut slashes = 0_u8;
+    while let [byte, tail @ ..] = rest {
+        match *byte {
+            b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' => part += 1,
+            b'/' if slashes == 0 && part > 0 => {
+                slashes = 1;
+                part = 0;
+            }
+            _ => return false,
+        }
+        rest = tail;
+    }
+    slashes == 1 && part > 0
 }
 
 impl fmt::Display for SubjectKind {
