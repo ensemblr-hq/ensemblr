@@ -6,68 +6,49 @@
 
 use std::error::Error;
 use std::fmt;
-use std::str::FromStr;
 
-use uuid::Uuid;
-
+/// Declares an id type: a UUID with `Display` and `FromStr`, whose parse
+/// error is [`ParseIdError`]. Exported so an app's own ids share it; the
+/// crate that calls it depends on `uuid`.
+#[doc(hidden)]
+#[macro_export]
 macro_rules! id {
     ($(#[$doc:meta])* $name:ident) => {
         $(#[$doc])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-        pub struct $name(Uuid);
+        pub struct $name(::uuid::Uuid);
 
         impl $name {
             /// Wraps a UUID that the daemon generated.
             #[must_use]
-            pub const fn from_uuid(uuid: Uuid) -> Self {
+            pub const fn from_uuid(uuid: ::uuid::Uuid) -> Self {
                 Self(uuid)
             }
 
             /// The UUID inside.
             #[must_use]
-            pub const fn uuid(self) -> Uuid {
+            pub const fn uuid(self) -> ::uuid::Uuid {
                 self.0
             }
         }
 
         /// The UUID in its hyphenated, lowercase form.
-        impl fmt::Display for $name {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                fmt::Display::fmt(&self.0, f)
+        impl ::std::fmt::Display for $name {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                ::std::fmt::Display::fmt(&self.0, f)
             }
         }
 
-        impl FromStr for $name {
-            type Err = ParseIdError;
+        impl ::std::str::FromStr for $name {
+            type Err = $crate::ParseIdError;
 
-            fn from_str(s: &str) -> Result<Self, Self::Err> {
-                Uuid::try_parse(s).map(Self).map_err(|source| ParseIdError {
-                    id: stringify!($name),
-                    source,
-                })
+            fn from_str(s: &str) -> ::std::result::Result<Self, Self::Err> {
+                ::uuid::Uuid::try_parse(s)
+                    .map(Self)
+                    .map_err(|source| $crate::ParseIdError::new(stringify!($name), source))
             }
         }
     };
-}
-
-id! {
-    /// Identifies a Task.
-    TaskId
-}
-
-id! {
-    /// Identifies a Project.
-    ProjectId
-}
-
-id! {
-    /// Identifies an Automation.
-    AutomationId
-}
-
-id! {
-    /// Identifies a Run of an Automation.
-    RunId
 }
 
 id! {
@@ -96,6 +77,16 @@ pub struct ParseIdError {
     source: uuid::Error,
 }
 
+impl ParseIdError {
+    /// The error for `id`, the name of the id type that `source` failed to
+    /// parse as. For the `id!` macro only.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn new(id: &'static str, source: uuid::Error) -> Self {
+        Self { id, source }
+    }
+}
+
 impl fmt::Display for ParseIdError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "not a valid {}", self.id)
@@ -112,23 +103,23 @@ impl Error for ParseIdError {
 mod tests {
     use uuid::Uuid;
 
-    use super::{SessionId, TaskId};
+    use super::{MachineId, SessionId};
 
     const SAMPLE: &str = "67e55044-10b1-426f-9247-bb680e5fe0c8";
 
     #[test]
     fn an_id_survives_a_round_trip_through_its_string_form() {
-        let id: TaskId = SAMPLE.parse().unwrap();
+        let id: MachineId = SAMPLE.parse().unwrap();
 
         assert_eq!(id.to_string(), SAMPLE);
-        assert_eq!(id.to_string().parse::<TaskId>().unwrap(), id);
+        assert_eq!(id.to_string().parse::<MachineId>().unwrap(), id);
     }
 
     #[test]
     fn an_id_wraps_the_uuid_it_was_made_from() {
         let uuid = Uuid::from_u128(7);
 
-        assert_eq!(TaskId::from_uuid(uuid).uuid(), uuid);
+        assert_eq!(MachineId::from_uuid(uuid).uuid(), uuid);
     }
 
     #[test]

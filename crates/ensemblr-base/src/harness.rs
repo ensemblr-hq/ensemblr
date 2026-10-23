@@ -86,6 +86,10 @@ impl fmt::Display for Harness {
     }
 }
 
+/// The file Claude Code reads a directory's standing instructions from.
+/// Codex reads it too where a directory has no `AGENTS.md` (ADR 0090).
+pub const INSTRUCTIONS_FILE_NAME: &str = "CLAUDE.md";
+
 #[cfg(test)]
 mod tests {
     use super::Harness;

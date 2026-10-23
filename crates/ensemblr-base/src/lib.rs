@@ -3,6 +3,8 @@
 //! code.
 
 mod access;
+mod account;
+mod connector;
 mod harness;
 mod host;
 mod id;
@@ -10,10 +12,10 @@ mod model;
 mod thinking;
 
 pub use access::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
-pub use harness::Harness;
+pub use account::{EmailAddress, InvalidEmailAddress};
+pub use connector::{CODEX_APP_PREFIX, ConnectorSetting};
+pub use harness::{Harness, INSTRUCTIONS_FILE_NAME};
 pub use host::{HostAdvice, HostPattern, InvalidHostPattern, SHARED_SERVICES};
-pub use id::{
-    AccountId, AutomationId, MachineId, ParseIdError, ProjectId, RunId, SessionId, TaskId,
-};
+pub use id::{AccountId, MachineId, ParseIdError, SessionId};
 pub use model::{InvalidModel, MAX_MODEL_LENGTH, Model};
 pub use thinking::ThinkingLevel;

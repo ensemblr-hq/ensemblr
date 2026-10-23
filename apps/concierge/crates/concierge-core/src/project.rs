@@ -125,7 +125,7 @@ pub struct Instructions(String);
 
 impl Instructions {
     /// The file in the Project's directory that holds the Instructions.
-    pub const FILE_NAME: &'static str = "CLAUDE.md";
+    pub const FILE_NAME: &'static str = ensemblr_base::INSTRUCTIONS_FILE_NAME;
 
     /// Instructions with the given text.
     #[must_use]
