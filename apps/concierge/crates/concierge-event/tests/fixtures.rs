@@ -47,6 +47,10 @@ fn events_directory() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/events")
 }
 
+fn recorded_directory() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recorded")
+}
+
 /// The fixture `name`, which must exist.
 fn fixture(name: &str) -> String {
     let path = events_directory().join(format!("{name}.json"));
@@ -107,6 +111,77 @@ fn every_fixture_has_a_name_of_its_own_and_none_is_left_over() {
             .map(str::to_owned)
             .collect::<BTreeSet<_>>()
     );
+}
+
+/// One event a real daemon wrote, recorded by `concierge-daemon`'s
+/// `record_event_fixtures`: its payload, its envelope's `machine sequence
+/// hlc task` line, and `{:#?}` of what it decoded to then.
+struct RecordedEvent {
+    name: String,
+    payload: String,
+    envelope: Vec<String>,
+    debug: String,
+}
+
+fn recorded_events() -> Vec<RecordedEvent> {
+    let directory = recorded_directory();
+    let mut names: Vec<String> = fs::read_dir(&directory)
+        .unwrap()
+        .filter_map(|entry| {
+            let path = entry.unwrap().path();
+            let name = path
+                .file_name()?
+                .to_str()?
+                .strip_suffix(".json")?
+                .to_owned();
+            Some(name)
+        })
+        .collect();
+    names.sort();
+    names
+        .into_iter()
+        .map(|name| {
+            let read = |extension: &str| {
+                fs::read_to_string(directory.join(format!("{name}.{extension}"))).unwrap()
+            };
+            RecordedEvent {
+                payload: read("json"),
+                envelope: read("envelope")
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .collect(),
+                debug: read("debug"),
+                name,
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn every_event_a_real_daemon_wrote_reads_back_the_same_and_writes_the_same_bytes() {
+    let recorded = recorded_events();
+    assert!(
+        recorded.len() >= 5,
+        "only {} recorded events",
+        recorded.len()
+    );
+    for event in recorded {
+        let name = &event.name;
+        let decoded = decode_event(&event.payload);
+
+        assert_eq!(
+            format!("{decoded:#?}\n"),
+            event.debug,
+            "{name} reads differently"
+        );
+        let read = decoded.unwrap().unwrap();
+        assert_eq!(encode_event(&read).unwrap(), event.payload, "{name}");
+        let task = read
+            .task()
+            .map_or_else(|| "-".to_owned(), |task| task.to_string());
+        assert_eq!(event.envelope.len(), 4, "{name}");
+        assert_eq!(event.envelope[3], task, "{name} names another Task");
+    }
 }
 
 /// Writes the fixtures into `$CONCIERGE_WRITE_FIXTURES`, an absolute

@@ -1,0 +1,52 @@
+Ok(
+    Some(
+        Automation(
+            Saved(
+                Automation {
+                    id: AutomationId(
+                        01a16aa8-421d-77e3-814d-4a3cb48b8bb2,
+                    ),
+                    name: Name(
+                        "Receipts",
+                    ),
+                    slug: Slug(
+                        "receipts",
+                    ),
+                    definition: TaskDefinition {
+                        prompt: "Sort the new receipts",
+                        project: Some(
+                            ProjectId(
+                                01a16aa8-41b6-721c-9ce5-fbfe5e751bb2,
+                            ),
+                        ),
+                        folders: [],
+                        read_only: [],
+                        access: Access {
+                            level: FolderAccess,
+                            grants: Grants {
+                                browser_control: false,
+                                computer_use: false,
+                            },
+                        },
+                        approval_mode: Auto,
+                    },
+                    trigger: Schedule(
+                        Schedule(
+                            "0 9 * * 1",
+                        ),
+                    ),
+                    machines: RunMachines {
+                        only: Some(
+                            [
+                                MachineId(
+                                    181e755a-b794-42f1-9984-a0864156d75f,
+                                ),
+                            ],
+                        ),
+                    },
+                    enabled: true,
+                },
+            ),
+        ),
+    ),
+)

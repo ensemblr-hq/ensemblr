@@ -1,0 +1,16 @@
+Ok(
+    Some(
+        Activity(
+            Message {
+                task: TaskId(
+                    01a16aa8-41c4-716e-b05c-61c616d70a92,
+                ),
+                author: User,
+                text: "hello",
+                attachments: [],
+                mentions: [],
+                subagent: None,
+            },
+        ),
+    ),
+)

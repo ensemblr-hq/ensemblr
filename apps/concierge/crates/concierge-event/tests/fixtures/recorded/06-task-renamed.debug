@@ -1,0 +1,14 @@
+Ok(
+    Some(
+        Task(
+            Renamed {
+                task: TaskId(
+                    01a16aa8-41c4-716e-b05c-61c616d70a92,
+                ),
+                title: Name(
+                    "hello",
+                ),
+            },
+        ),
+    ),
+)
