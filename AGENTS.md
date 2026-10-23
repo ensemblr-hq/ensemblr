@@ -44,9 +44,10 @@ Each crate's place says which side it is on (ADR 0102):
 
 Each app has the same set of its own: `<app>-core` for the domain model, then
 `-protocol`, `-client`, `-daemon`, `-app` and `-cli`. Which of Concierge's
-crates become shared ones, and how, is in ADR 0102; until that work lands,
-all of them live in `apps/concierge/crates/`. There is one `Cargo.lock` and
-one GPUI Kit pin for both apps.
+crates become shared ones, and how, is in ADR 0102. The domain types both
+apps use, the Harness drivers, the sandbox and dictation already sit in
+`crates/`; the rest of Concierge's crates live in `apps/concierge/crates/`.
+There is one `Cargo.lock` and one GPUI Kit pin for both apps.
 
 The boundary rule: nothing in `crates/` or `apps/ensemblr/` depends on a
 `concierge-*` crate, not even as a dev or build dependency, and nothing in
@@ -122,11 +123,11 @@ matter:
 | `just app` | Builds and runs this platform's UI in the foreground. |
 | `just ui-snapshots` | Linux: renders the Main window's states offscreen to `target/ui-snapshots/*.png`, light and dark. Needs a GPU; CI never runs it. |
 | `just test` | `cargo nextest` plus doctests. |
-| `just coverage` | Line coverage of `concierge-core`, `concierge-harness`, `concierge-claude`, `concierge-store` and `concierge-sandbox`, each from its own tests; under 80% fails (phase 12). `check` and CI never run it. |
-| `just test-live-claude` | `concierge-claude`'s smoke test against the installed, logged-in `claude`. Uses the real API on your account; CI never runs it. |
-| `just test-live-codex` | `concierge-codex`'s smoke test against the installed, signed-in `codex`. Uses your ChatGPT account; CI never runs it. |
-| `just test-live-pi` | `concierge-pi`'s smoke test against the installed `pi` with a provider set up, a real `pi` inside a Pi Task's sandbox, and a Sandboxed Pi Task through the daemon. Uses that provider's account; CI never runs it. |
-| `just test-live-dictation` | Linux: `concierge-dictation`'s smoke test. Downloads the speech model, records five seconds from the microphone and prints the transcript; CI never runs it. |
+| `just coverage` | Line coverage of `concierge-core`, `ensemblr-base`, `ensemblr-harness`, `ensemblr-claude`, `concierge-store` and `ensemblr-sandbox`, each from its own tests; under 80% fails (phase 12). `check` and CI never run it. |
+| `just test-live-claude` | `ensemblr-claude`'s smoke test against the installed, logged-in `claude`. Uses the real API on your account; CI never runs it. |
+| `just test-live-codex` | `ensemblr-codex`'s smoke test against the installed, signed-in `codex`. Uses your ChatGPT account; CI never runs it. |
+| `just test-live-pi` | `ensemblr-pi`'s smoke test against the installed `pi` with a provider set up, a real `pi` inside a Pi Task's sandbox, and a Sandboxed Pi Task through the daemon. Uses that provider's account; CI never runs it. |
+| `just test-live-dictation` | Linux: `ensemblr-dictation`'s smoke test. Downloads the speech model, records five seconds from the microphone and prints the transcript; CI never runs it. |
 | `just test-live-clipboard` | Linux: prints the files on the desktop's clipboard, read from the compositor and from the X server, as the composer's Ctrl+V reads them. Copy files in a file manager first; CI never runs it. |
 | `just clippy` | Clippy on all targets, warnings are errors. |
 | `just doctor` | rust-doctor scan; any warning fails it. |
@@ -183,20 +184,21 @@ Xcode installed.
 
 ```
 Cargo.toml                 virtual workspace for both apps: shared package fields, deps, lints
-crates/                    shared ensemblr-* crates, Apache-2.0 (none yet; phase 2 of TSC-312 adds them)
+crates/                    shared ensemblr-* crates, Apache-2.0:
+  ensemblr-base/           the domain types both apps share: ids, Harness, Model, Thinking level, Access level, Grants, host patterns (ADR 0102)
+  ensemblr-harness/        what every Harness shares: the event model, the backend and session traits, the process plumbing (ADR 0087)
+  ensemblr-claude/         drives the user's `claude` CLI over stream-json (ADR 0001)
+  ensemblr-codex/          drives the user's `codex app-server`, as a Claude Code-shaped session (ADR 0087)
+  ensemblr-pi/             drives the user's `pi --mode rpc`, as a Claude Code-shaped session (ADR 0089)
+  ensemblr-sandbox/        OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018, 0055)
+  ensemblr-dictation/      the Linux app's dictation: PipeWire capture, whisper.cpp (ADR 0027)
 apps/ensemblr/
   GLOSSARY.md              Ensemblr's domain language
   crates/                  Ensemblr's own ensemblr-* crates, Apache-2.0 (none yet)
 apps/concierge/crates/     Concierge's crates, LicenseRef-Proprietary:
-  concierge-core/          domain model from GLOSSARY.md; no I/O, no platform code
-  concierge-harness/       what every Harness shares: the event model, the backend and session traits, the process plumbing (ADR 0087)
-  concierge-claude/        drives the user's `claude` CLI over stream-json (ADR 0001)
-  concierge-codex/         drives the user's `codex app-server`, as a Claude Code-shaped session (ADR 0087)
-  concierge-pi/            drives the user's `pi --mode rpc`, as a Claude Code-shaped session (ADR 0089)
+  concierge-core/          domain model from GLOSSARY.md, re-exporting ensemblr-base's types; no I/O, no platform code
   concierge-event/         the log's events, their HLC and their JSON form (ADR 0011, 0070)
-  concierge-sandbox/       OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018, 0055)
   concierge-computer-use/  Computer use's tools, MCP server and backends (ADR 0008, 0022, 0069)
-  concierge-dictation/    the Linux app's dictation: PipeWire capture, whisper.cpp (ADR 0027)
   concierge-crypto/        end-to-end encryption of events, blobs and Published copies (ADR 0098)
   concierge-store/         SQLite history + full-text search (ADR 0007)
   concierge-sync/          daemon <-> Sync server wire types, and the daemon's client (ADR 0065, 0070)
@@ -233,14 +235,14 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   If both UIs would need the same logic, it goes in Rust (ADR 0002, 0003).
 - The app reaches the daemon only through `concierge-client`. Only
   `concierge-daemon` and `concierge-client` depend on `concierge-protocol`.
-- Only `concierge-claude` parses `claude` stream-json. Never pass `--bare` or
+- Only `ensemblr-claude` parses `claude` stream-json. Never pass `--bare` or
   anything else that narrows where Claude Code reads settings (ADR 0001).
-- Only `concierge-codex` reads Codex's app-server messages; it turns them
-  into `concierge-harness`'s `Event`s, so the daemon has one event model
+- Only `ensemblr-codex` reads Codex's app-server messages; it turns them
+  into `ensemblr-harness`'s `Event`s, so the daemon has one event model
   (ADR 0087). A Task's Harness can change only until its first message
   (ADR 0088).
-- Only `concierge-pi` reads Pi's RPC messages; it turns them into
-  `concierge-harness`'s `Event`s (ADR 0089). Mistral, Gemini, local models and
+- Only `ensemblr-pi` reads Pi's RPC messages; it turns them into
+  `ensemblr-harness`'s `Event`s (ADR 0089). Mistral, Gemini, local models and
   every other provider come through Pi; never add a Harness for one.
 - Never read, store or proxy Claude, Codex or Pi credentials (ADR 0001, 0087,
   0089).
@@ -255,7 +257,7 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 - Which MCP servers a Task gets is decided once, by its Connectors
   (`concierge-daemon`'s `connectors` module, ADR 0056). Off and Ask first
   come from them; don't add a second list of servers to allow or deny.
-- What a level reaches is described once, in `concierge-sandbox`'s `Reach`.
+- What a level reaches is described once, in `ensemblr-sandbox`'s `Reach`.
   Both the OS sandbox and Claude Code's deny rules come from it; don't build
   either from a list of its own.
 
@@ -270,10 +272,10 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 - New crates go on their side: Concierge's in
   `apps/concierge/crates/concierge-<name>/`, Ensemblr's in
   `apps/ensemblr/crates/ensemblr-<name>/`, shared ones in
-  `crates/ensemblr-<name>/`. The first crate in `crates/` or
-  `apps/ensemblr/crates/` adds its glob to the workspace's `members`, and
-  its directory to the sources of `nix/concierge.nix` and
-  `nix/concierge-server.nix`, which need every member's manifest. Declare
+  `crates/ensemblr-<name>/`. The first crate in `apps/ensemblr/crates/`
+  adds its glob to the workspace's `members`, and its directory to the
+  sources of `nix/concierge.nix` and `nix/concierge-server.nix`, which need
+  every member's manifest, as `crates/` already is. Declare
   every dependency, internal or third-party, once in
   `[workspace.dependencies]`; crates use `name.workspace = true`.
 - Lints: Clippy `pedantic`, `unsafe_code` denied, `unwrap`/`expect` warned
