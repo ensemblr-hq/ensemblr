@@ -11,6 +11,9 @@ Changed by [THE-310](https://linear.app/theswisscheese/issue/THE-310)
 (ADR 0097, 0098): a Machine signs in to several Accounts, one per Sync
 server, and the server holds only what the Machines encrypted.
 
+Changed on 2026-10-23 (ADR 0099, 0100): a new Chat asks for its Account only
+once the Machine has two, and the user can give each Account an Alias.
+
 Changed on 2026-10-13: Machines no longer pair and sync peer to peer. They
 sign in to an Account on a Sync server the user runs (ADR 0065). This phase
 builds the server and Accounts; [phase 19](phase-19-sync-through-the-server.md)

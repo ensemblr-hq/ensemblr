@@ -1,8 +1,8 @@
 //! The composer's Account button and its menu: the Machine's Accounts and
 //! This Machine only, the Task's checked, each with the server it syncs
 //! through. The button shows until the first message and only once the
-//! Machine has an Account (ADR 0097); after that the sidebar's groups say
-//! where the Task lives.
+//! Machine has two Accounts (ADR 0097, 0099); after that the sidebar's
+//! groups say where the Task lives.
 
 use std::rc::Rc;
 
@@ -32,7 +32,7 @@ pub(crate) fn account_icon(choice: AccountChoice) -> Icon {
 
 /// The Account `task` goes to with its first message, and the menu that
 /// changes it. Only while the Task has had no message, can be written to,
-/// and the Machine has an Account.
+/// and the Machine has two Accounts.
 pub(crate) fn account_picker(
     task: &Entity<TaskModel>,
     state: &Entity<ComposerState>,

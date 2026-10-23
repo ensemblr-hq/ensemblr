@@ -1,5 +1,7 @@
 # A Machine signs in to several Accounts, and each thing lives in one of them or on This Machine only
 
+Partly superseded by ADR 0099. The Composer and the Quick panel show the Account chip only once the Machine has two Accounts; with one, a new Chat starts in the Default Account. The text below is kept as the record of the earlier decision.
+
 ADR 0065 signed each Machine in to one Account on one Sync server, and ADR 0070 kept that Account in `account.json`. Everything a Machine wrote went to that one server. THE-310 asks for more: a personal server for the user's own Tasks and a work server for working with co-workers, both on the same Machine, with the user deciding what reaches which server and a default for quick Tasks. A Machine numbers its events without gaps, and a server takes them only in that order (ADR 0011, 0073), so a Machine can't hold some of its events back from a server. Where an event goes has to be decided when it is written.
 
 ## Decision

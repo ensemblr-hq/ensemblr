@@ -109,18 +109,10 @@ impl AccountModel {
         text: String,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.unlock_draft(account) == text {
-            return;
+        if self.unlock_draft(account) != text {
+            let action = Action::Unlock(account);
+            self.keep_draft(action, |model| &mut model.unlock_drafts, account, text, cx);
         }
-        self.unlock_drafts.insert(account, text);
-        if self
-            .failure
-            .as_ref()
-            .is_some_and(|failed| failed.action == Action::Unlock(account))
-        {
-            self.failure = None;
-        }
-        cx.notify();
     }
 
     /// Whether Unlock has a key to send for `account` and nothing else is

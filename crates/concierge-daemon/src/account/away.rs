@@ -45,6 +45,7 @@ impl Saved {
             account: self.account_id()?,
             server: self.server.clone(),
             email: self.email.clone(),
+            alias: self.alias.clone(),
             machines: Vec::new(),
             problem: None,
             sync: None,
@@ -255,6 +256,7 @@ impl Accounts {
             wrapped_key: None,
             public_key: None,
             signed_out_elsewhere: true,
+            alias: None,
         };
         if saved.address().is_none() {
             return false;

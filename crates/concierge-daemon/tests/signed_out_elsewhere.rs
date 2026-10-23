@@ -25,6 +25,9 @@ use tokio::time::{sleep, timeout};
 const ADA: &str = "ada@example.com";
 const RENAMED: &str = "Renamed while signed out";
 
+/// The Alias the second Machine gives the Account.
+const ALIAS: &str = "Home";
+
 fn daemon() -> Harness {
     Harness::with(&Fake {
         scenario: &format!("{HANDSHAKE}{REPLY}"),
@@ -119,6 +122,10 @@ impl SignedOut {
         let client = second.client().await;
         let account = server.sign_in(&first, ADA).await.account;
         let machine = this(&server.sign_in(&client, ADA).await);
+        client
+            .set_account_alias(account, Some(ALIAS.to_owned()))
+            .await
+            .unwrap();
         let task = client
             .create_task_with(ApprovalMode::Auto, None, Vec::new())
             .await
@@ -172,8 +179,10 @@ fn refusal(error: ClientError) -> (FailureKind, String) {
 async fn a_machine_signed_out_elsewhere_keeps_its_tasks_and_signing_in_again_sends_what_it_wrote() {
     let out = SignedOut::start().await;
 
-    // Nothing was deleted: the Task, its history and the rename stay.
+    // Nothing was deleted: the Task, its history, the rename and the
+    // Alias stay.
     assert_eq!(title(&out.client, out.task).await.as_deref(), Some(RENAMED));
+    assert_eq!(only(&out.client).await.alias.as_deref(), Some(ALIAS));
     assert_eq!(said_before(&out.client, out.task).await, 1);
     sleep(Duration::from_millis(500)).await;
     assert_ne!(title(&out.first, out.task).await.as_deref(), Some(RENAMED));
@@ -183,6 +192,7 @@ async fn a_machine_signed_out_elsewhere_keeps_its_tasks_and_signing_in_again_sen
     assert_eq!(back.account, out.account);
     assert_eq!(this(&back), out.machine);
     assert!(!back.signed_out_elsewhere);
+    assert_eq!(back.alias.as_deref(), Some(ALIAS));
     until("the rename on the first Machine", || async {
         (title(&out.first, out.task).await.as_deref() == Some(RENAMED)).then_some(())
     })

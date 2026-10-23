@@ -830,8 +830,7 @@ pub enum Request {
     /// when this Machine isn't signed in to `account` and with
     /// [`FailureKind::SyncServer`](crate::FailureKind::SyncServer) when
     /// the server refuses, such as for a Machine not signed in to the
-    /// Account. Answered with
-    /// [`Response::Accounts`](crate::Response::Accounts).
+    /// Account. Answered with [`Response::Accounts`](crate::Response::Accounts).
     SignOutMachine {
         /// The Account.
         #[serde(with = "wire::id")]
@@ -840,6 +839,8 @@ pub enum Request {
         #[serde(with = "wire::id")]
         machine: MachineId,
     },
+    /// Gives an Account an Alias, or takes it away: [`AccountAlias`](crate::AccountAlias).
+    SetAccountAlias(crate::AccountAlias),
     /// About the keys of this Machine's Accounts: [`AccountKeyRequest`](crate::AccountKeyRequest).
     AccountKey(crate::AccountKeyRequest),
     /// The fingerprints of the Accounts in a shared Task (ADR 0098). Answered
@@ -848,9 +849,8 @@ pub enum Request {
     /// Asks whether each Grant can work on this machine. Answered with
     /// [`Response::Grants`](crate::Response::Grants).
     CheckGrants,
-    /// What a new Task starts with when its request leaves it out.
-    /// Answered with
-    /// [`Response::NewTaskDefaults`](crate::Response::NewTaskDefaults).
+    /// What a new Task starts with when its request leaves it out. Answered
+    /// with [`Response::NewTaskDefaults`](crate::Response::NewTaskDefaults).
     NewTaskDefaults,
     /// Changes what a new Task starts with when its request leaves it out
     /// (ADR 0040). Each Grant needs `access` to permit it, or the request

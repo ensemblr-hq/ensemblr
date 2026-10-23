@@ -51,8 +51,8 @@ mod task;
 mod wire;
 
 pub use account::{
-    AccountEntry, AccountKeyRequest, AccountKeyStatus, AccountMachine, AccountsStatus,
-    CollaboratorKey, PendingSignIn, SharedTask, SyncStatus,
+    AccountAlias, AccountEntry, AccountKeyRequest, AccountKeyStatus, AccountMachine,
+    AccountsStatus, CollaboratorKey, PendingSignIn, SharedTask, SyncStatus,
 };
 pub use automation::{
     AutomationInfo, AutomationSpec, RunCause, RunInfo, RunMachinesSpec, RunOutcome, RunState,

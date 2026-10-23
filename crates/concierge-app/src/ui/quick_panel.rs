@@ -270,9 +270,9 @@ impl QuickPanel {
     }
 
     /// The Account picker, until the first question makes the Chat: none
-    /// while the Machine has no Account. Like the Harness picker, a click
-    /// moves to the next place rather than opening a menu the panel would
-    /// clip.
+    /// while the Machine has fewer than two Accounts. Like the Harness
+    /// picker, a click moves to the next place rather than opening a menu
+    /// the panel would clip.
     fn account_picker(&self, cx: &Context<'_, Self>) -> Option<impl IntoElement> {
         let state = self.state.read(cx);
         let offered = state.offered_accounts(cx);

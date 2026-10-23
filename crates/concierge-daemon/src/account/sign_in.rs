@@ -159,6 +159,7 @@ impl Inner {
             wrapped_key: resolved.wrapped,
             public_key: resolved.public,
             signed_out_elsewhere: false,
+            alias: None,
         };
         let account = Account::new(&self, saved).ok_or_else(|| {
             Failure::new(
@@ -220,6 +221,11 @@ impl Inner {
             ));
         }
         let parked = self.unpark(id);
+        // Signing in again where another Machine signed this one out keeps
+        // the Alias the user gave it.
+        if let Some(parked) = &parked {
+            account.set_alias(parked.alias.clone());
+        }
         self.add(Arc::clone(account));
         if self.save().await {
             self.note_stream(account.client().address(), account.email(), stream)

@@ -33,7 +33,7 @@
 //! | Run | [`Run`], identified by [`RunId`] |
 //! | Run machines | [`RunMachines`], [`Automation::machines`], [`Automation::runs_on`] |
 //! | Machine | [`Machine`], identified by [`MachineId`] |
-//! | Account | known by an [`EmailAddress`], identified by [`AccountId`], proven with a [`SignInCode`] |
+//! | Account, Alias | known by an [`EmailAddress`], identified by [`AccountId`], proven with a [`SignInCode`]; its Alias is a [`Name`] |
 //! | A Task's model | [`Model`], [`Task::model`] |
 //! | Thinking level | [`ThinkingLevel`], [`Task::thinking_level`] |
 //! | Share | [`Share`], and the `concierge://share` link [`Share::from_link`] reads |

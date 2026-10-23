@@ -7,6 +7,7 @@
 //! keys (ADR 0098): whether it is locked, its fingerprint, and a Recovery
 //! key waiting to be shown once.
 
+mod alias;
 mod default;
 mod keys;
 
@@ -69,6 +70,8 @@ pub(crate) struct AccountModel {
     recovery_key: String,
     /// What is typed in each Account's field that unlocks it.
     unlock_drafts: BTreeMap<AccountId, String>,
+    /// What is typed in each Account's Alias field, until it is saved.
+    alias_drafts: BTreeMap<AccountId, String>,
     /// Whether the user ticked that they kept the Recovery key shown.
     key_kept: bool,
     /// The Account whose Recovery key shown replaced an old one.
@@ -107,6 +110,7 @@ impl AccountModel {
             keys: Vec::new(),
             recovery_key: String::new(),
             unlock_drafts: BTreeMap::new(),
+            alias_drafts: BTreeMap::new(),
             key_kept: false,
             replaced: None,
             busy: None,
@@ -496,6 +500,9 @@ impl AccountModel {
         match reply {
             Ok(Answer::Accounts { status, keys }) => {
                 self.failure = None;
+                if let Action::SetAlias(account) = action {
+                    self.alias_drafts.remove(&account);
+                }
                 // A new code is on its way, or the old one is spent.
                 self.code.clear();
                 self.take(status, cx);
@@ -564,6 +571,30 @@ impl AccountModel {
     #[cfg(test)]
     pub(crate) const fn is_reading(&self) -> bool {
         self.loading.is_some()
+    }
+}
+
+/// What the fields on each Account's card share.
+impl AccountModel {
+    /// Keeps `text`, typed in `account`'s field, in the drafts `drafts`
+    /// picks. Typing again answers a refusal of `action`.
+    fn keep_draft(
+        &mut self,
+        action: Action,
+        drafts: fn(&mut Self) -> &mut BTreeMap<AccountId, String>,
+        account: AccountId,
+        text: String,
+        cx: &mut Context<'_, Self>,
+    ) {
+        drafts(self).insert(account, text);
+        if self
+            .failure
+            .as_ref()
+            .is_some_and(|failed| failed.action == action)
+        {
+            self.failure = None;
+        }
+        cx.notify();
     }
 }
 

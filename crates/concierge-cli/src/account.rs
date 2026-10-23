@@ -49,8 +49,8 @@ pub(crate) enum AccountCommand {
     /// Unlock an Account this Machine signed in to without its Recovery
     /// key, so it starts syncing.
     Unlock {
-        /// The Account: its email address or its Sync server's host, or the
-        /// start of either.
+        /// The Account: its Alias, its email address or its Sync server's
+        /// host, or the start of one.
         #[arg(value_name = "ACCOUNT")]
         account: String,
         /// The Recovery key. A terminal asks for it when it isn't given.
@@ -61,13 +61,24 @@ pub(crate) enum AccountCommand {
     /// the old one: from then on, only the new one lets a new Machine read
     /// the Account.
     RecoveryKey {
-        /// The Account: its email address or its Sync server's host, or the
-        /// start of either.
+        /// The Account: its Alias, its email address or its Sync server's
+        /// host, or the start of one.
         #[arg(value_name = "ACCOUNT")]
         account: String,
         /// Print the key even when the output isn't a terminal.
         #[arg(long)]
         print_key: bool,
+    },
+    /// Give an Account an Alias: the name this Machine shows it by in
+    /// place of its email address. Leave ALIAS out to take the Alias away.
+    Alias {
+        /// The Account: its Alias, its email address or its Sync server's
+        /// host, or the start of one.
+        #[arg(value_name = "ACCOUNT")]
+        account: String,
+        /// The Alias, such as "Work".
+        #[arg(value_name = "ALIAS")]
+        alias: Option<String>,
     },
     /// Forget the sign-in code that is on its way.
     Cancel,
@@ -100,8 +111,8 @@ pub(crate) enum AccountCommand {
     /// Sign another of an Account's Machines out. Its token stops working
     /// at once.
     SignOutMachine {
-        /// The Account: its email address or its Sync server's host, or the
-        /// start of either.
+        /// The Account: its Alias, its email address or its Sync server's
+        /// host, or the start of one.
         #[arg(value_name = "ACCOUNT")]
         account: String,
         /// The Machine: its id, the start of its id, or its exact name.
@@ -159,6 +170,11 @@ async fn change(client: &Client, command: AccountCommand) -> Result<AccountsStat
         AccountCommand::SignOutMachine { account, machine } => {
             sign_out_machine(client, &account, &machine).await?
         }
+        AccountCommand::Alias { account, alias } => {
+            let current = client.accounts().await?;
+            let account = find_account(&current, &account)?.account;
+            client.set_account_alias(account, alias).await?
+        }
         // `account` handles the others itself.
         _ => client.accounts().await?,
     })
@@ -215,26 +231,33 @@ async fn keys(client: &Client, command: AccountCommand) -> Result<(), CliError> 
     }
 }
 
-/// The Account `wanted` names: an email address or a Sync server's host,
-/// exactly or by its start. An exact match wins over a prefix.
+/// The Account `wanted` names: an Alias, an email address or a Sync
+/// server's host, exactly or by its start. An exact match wins over a
+/// prefix.
 pub(crate) fn find_account<'a>(
     status: &'a AccountsStatus,
     wanted: &str,
 ) -> Result<&'a AccountEntry, CliError> {
-    let wanted = wanted.trim().to_ascii_lowercase();
+    let wanted = wanted.trim().to_lowercase();
     let matching = |exact: bool| -> Vec<&AccountEntry> {
         status
             .accounts
             .iter()
             .filter(|entry| {
-                let email = entry.email.to_ascii_lowercase();
-                let host = server_host(&entry.server).to_ascii_lowercase();
+                let alias = entry.alias.as_deref().map(str::to_lowercase);
+                let names = [
+                    Some(entry.email.to_ascii_lowercase()),
+                    Some(server_host(&entry.server).to_ascii_lowercase()),
+                    alias,
+                ];
                 !wanted.is_empty()
-                    && if exact {
-                        email == wanted || host == wanted
-                    } else {
-                        email.starts_with(&wanted) || host.starts_with(&wanted)
-                    }
+                    && names.iter().flatten().any(|name| {
+                        if exact {
+                            *name == wanted
+                        } else {
+                            name.starts_with(&wanted)
+                        }
+                    })
             })
             .collect()
     };
@@ -248,7 +271,7 @@ pub(crate) fn find_account<'a>(
             "this Machine isn't signed in to any Account".to_owned(),
         )),
         [] => Err(CliError::Usage(format!(
-            "no Account has an email address or Sync server starting with \"{wanted}\":\n{}",
+            "no Account has an Alias, email address or Sync server starting with \"{wanted}\":\n{}",
             listed(&status.accounts)
         ))),
         several => Err(CliError::Usage(format!(
@@ -420,6 +443,9 @@ fn describe(status: &AccountsStatus, now: u64) -> String {
 fn signed_in(account: &AccountEntry, now: u64) -> String {
     let mut text = String::new();
     let _infallible = writeln!(text, "{:<16}{}", "Account", account.email);
+    if let Some(alias) = &account.alias {
+        let _infallible = writeln!(text, "{:<16}{alias}", "Alias");
+    }
     let _infallible = writeln!(text, "{:<16}{}", "Sync server", account.server);
     if let Some(problem) = &account.problem {
         let _infallible = writeln!(text, "{:<16}{problem}", "Problem");
@@ -491,6 +517,7 @@ mod tests {
             account: account_id(n),
             server: server.to_owned(),
             email: email.to_owned(),
+            alias: None,
             machines,
             problem: None,
             sync: None,
@@ -574,6 +601,16 @@ mod tests {
         assert_eq!(id("work"), acme);
         assert_eq!(id("work.acme.test:8470"), acme);
         assert_eq!(id("ada@acme"), acme);
+    }
+
+    #[test]
+    fn an_account_is_found_by_its_alias_or_its_start() {
+        let mut status = two_accounts();
+        status.accounts[1].alias = Some("Büro".to_owned());
+        let id = |wanted: &str| find_account(&status, wanted).unwrap().account;
+        assert_eq!(id("büro"), account_id(2));
+        assert_eq!(id("BÜ"), account_id(2));
+        assert!(describe(&status, 0).contains("Büro"));
     }
 
     #[test]

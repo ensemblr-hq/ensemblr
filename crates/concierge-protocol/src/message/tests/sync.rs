@@ -182,6 +182,7 @@ fn a_signed_in_account_reports_how_syncing_goes() {
         account: "67e55044-10b1-426f-9247-bb680e5fe0c8".parse().unwrap(),
         server: "https://sync.example.com".to_owned(),
         email: "ada@example.com".to_owned(),
+        alias: None,
         machines: Vec::new(),
         problem: None,
         sync: Some(SyncStatus {

@@ -189,6 +189,7 @@ fn signed_in_to_two(app: &Entity<AppState>, cx: &mut TestAppContext) -> [Account
         account: id.parse().unwrap(),
         server: format!("https://sync.{}", email.split('@').nth(1).unwrap_or("x")),
         email: email.to_owned(),
+        alias: None,
         machines: Vec::new(),
         problem: None,
         sync: None,
