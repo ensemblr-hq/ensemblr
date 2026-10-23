@@ -2286,6 +2286,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ensemblr-log"
+version = "0.1.0"
+dependencies = [
+ "ensemblr-base",
+ "ensemblr-event",
+ "rusqlite",
+ "tempfile",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
 name = "ensemblr-pi"
 version = "0.1.0"
 dependencies = [

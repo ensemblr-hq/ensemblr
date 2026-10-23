@@ -1,0 +1,23 @@
+[package]
+name = "ensemblr-log"
+description = "A replicated event log in SQLite both apps share: migrations, own and other Machines' events, subject reads, late-event rebuilds and subscriptions"
+license = "Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+ensemblr-base.workspace = true
+ensemblr-event.workspace = true
+rusqlite.workspace = true
+thiserror.workspace = true
+# The log makes up its Machine id the first time it opens a database.
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
