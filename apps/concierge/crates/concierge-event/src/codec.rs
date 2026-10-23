@@ -38,6 +38,7 @@ pub use question::StoredAnsweredQuestion;
 pub use skill::StoredSkillEvent;
 
 use crate::event::{Event, NoticeRemedy};
+use crate::subject;
 
 pub use ensemblr_event::{Corrupt, from_json, to_json};
 
@@ -399,6 +400,28 @@ pub enum StoredOutputChange {
     Created,
     Changed,
 }
+/// Concierge's events as `ensemblr-event` reads and writes them: through
+/// [`encode_event`] and [`decode_event`], about the Task [`subject::of`]
+/// names.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ConciergeCodec;
+
+impl ensemblr_event::Codec for ConciergeCodec {
+    type Event = Event;
+
+    fn encode(event: &Event) -> Result<String, Corrupt> {
+        encode_event(event)
+    }
+
+    fn decode(json: &str) -> Result<Option<Event>, Corrupt> {
+        decode_event(json)
+    }
+
+    fn subject(event: &Event) -> Option<ensemblr_event::Subject> {
+        subject::of(event)
+    }
+}
+
 /// `event` as the JSON that goes in the log.
 ///
 /// # Errors

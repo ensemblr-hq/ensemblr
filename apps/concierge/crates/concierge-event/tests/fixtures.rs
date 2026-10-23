@@ -16,7 +16,11 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use concierge_event::{decode_event, encode_event};
+use concierge_core::{MachineId, TaskId};
+use concierge_event::{
+    ConciergeCodec, Event, EventId, Hlc, Payload, Replicated, decode_event, encode_event, subject,
+};
+use ensemblr_event::{Codec as _, Recorded};
 
 #[path = "support/every_variant.rs"]
 mod every_variant;
@@ -68,6 +72,12 @@ fn every_event_reads_back_from_its_fixture_and_writes_the_same_bytes() {
             bytes,
             "{name} is written differently"
         );
+        assert_eq!(ConciergeCodec::encode(&event).unwrap(), bytes, "{name}");
+        assert_eq!(
+            Payload::read::<ConciergeCodec>(&bytes),
+            Payload::Known(event.clone()),
+            "{name}"
+        );
         assert_eq!(
             decode_event(&bytes).unwrap(),
             Some(event),
@@ -85,6 +95,13 @@ fn what_the_log_holds_that_is_no_event_keeps_its_bytes_and_reads_as_none() {
         assert_eq!(decode_event(&fixture(name)).unwrap(), None, "{name}");
     }
     assert!(decode_event(&fixture("unknown-value")).is_err());
+    for (name, json) in NOT_EVENTS {
+        assert_eq!(
+            Payload::<Event>::read::<ConciergeCodec>(&fixture(name)),
+            Payload::Unknown(json.to_owned()),
+            "{name}"
+        );
+    }
 }
 
 #[test]
@@ -181,6 +198,31 @@ fn every_event_a_real_daemon_wrote_reads_back_the_same_and_writes_the_same_bytes
             .map_or_else(|| "-".to_owned(), |task| task.to_string());
         assert_eq!(event.envelope.len(), 4, "{name}");
         assert_eq!(event.envelope[3], task, "{name} names another Task");
+        let replicated = replicated(&event);
+        assert_eq!(
+            replicated.task.map(subject::task),
+            subject::of(&read),
+            "{name} is about another subject"
+        );
+        let shared = Recorded::from(replicated.clone());
+        assert_eq!(shared.subject, ConciergeCodec::subject(&read), "{name}");
+        assert_eq!(Replicated::try_from(shared).unwrap(), replicated, "{name}");
+    }
+}
+
+/// `event` as it travels between Machines, from its recorded envelope.
+fn replicated(event: &RecordedEvent) -> Replicated {
+    let [machine, sequence, hlc, task] = event.envelope.as_slice() else {
+        panic!("{} has a broken envelope", event.name);
+    };
+    Replicated {
+        id: EventId {
+            machine: machine.parse::<MachineId>().unwrap(),
+            sequence: sequence.parse().unwrap(),
+        },
+        at: Hlc::from_packed(hlc.parse().unwrap()).unwrap(),
+        task: (task != "-").then(|| task.parse::<TaskId>().unwrap()),
+        payload: event.payload.clone(),
     }
 }
 

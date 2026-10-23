@@ -12,6 +12,11 @@
 //! and [`decode_event`] cover what most callers need; the store also folds
 //! the stored types of [`codec`] into its projections.
 //!
+//! The log's mechanics, the clock, ids, blobs and the envelope, come from
+//! `ensemblr-event` (ADR 0102) and are re-exported here. [`subject`] says
+//! what Concierge's events are about in its terms, and [`ConciergeCodec`]
+//! is this crate's codec for it.
+//!
 //! This crate does no I/O and knows nothing of SQLite, so the server can
 //! read events without the daemon's store.
 
@@ -24,6 +29,7 @@
 )]
 pub mod codec;
 mod event;
+pub mod subject;
 
 // The fixture list's own paths name this crate, as its tests do.
 #[cfg(test)]
@@ -33,11 +39,12 @@ extern crate self as concierge_event;
 mod every_variant;
 
 pub use codec::{
-    BARE_TOMBSTONE, Corrupt, decode_event, encode_event, is_tombstone, tombstone, tombstone_of,
-    tombstoned,
+    BARE_TOMBSTONE, ConciergeCodec, Corrupt, decode_event, encode_event, is_tombstone, tombstone,
+    tombstone_of, tombstoned,
 };
 pub use ensemblr_event::{
-    BlobHash, BlobHasher, BlobRef, BlobSeal, Clock, EventId, Hlc, InvalidBlobHash, SystemClock,
+    BlobHash, BlobHasher, BlobRef, BlobSeal, Clock, EventId, Hlc, InvalidBlobHash, Payload,
+    Subject, SubjectKind, SystemClock,
 };
 pub use event::{
     AnsweredQuestion, Author, AutomationEvent, Event, FileContent, FilesEvent, NoticeRemedy,

@@ -9,7 +9,8 @@ use concierge_core::{
     ProjectId, Run, RunId, RunOutcome, SessionId, Skill, SkillName, Task, TaskId, ThinkingLevel,
 };
 
-use crate::{BlobHash, BlobRef, EventId, Hlc};
+use crate::codec::Corrupt;
+use crate::{BlobHash, BlobRef, EventId, Hlc, subject};
 
 /// Something that happened. The log is the list of these, and everything
 /// else in the store is rebuilt from it.
@@ -828,13 +829,55 @@ pub struct Replicated {
     pub payload: String,
 }
 
+/// The same event in `ensemblr-event`'s envelope, its Task as the subject.
+impl From<Replicated> for ensemblr_event::Recorded<String> {
+    fn from(event: Replicated) -> Self {
+        Self {
+            id: event.id,
+            at: event.at,
+            subject: event.task.map(subject::task),
+            payload: event.payload,
+        }
+    }
+}
+
+/// The same event in Concierge's envelope, which can only say it belongs to
+/// a Task.
+impl TryFrom<ensemblr_event::Recorded<String>> for Replicated {
+    type Error = Corrupt;
+
+    fn try_from(event: ensemblr_event::Recorded<String>) -> Result<Self, Corrupt> {
+        let task = match event.subject {
+            None => None,
+            Some(subject) if subject.kind == subject::TASK => Some(TaskId::from_uuid(subject.id)),
+            Some(subject) => {
+                return Err(Corrupt(format!(
+                    "event {} is about a {}, which Concierge's log doesn't keep",
+                    event.id, subject.kind
+                )));
+            }
+        };
+        Ok(Self {
+            id: event.id,
+            at: event.at,
+            task,
+            payload: event.payload,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
 
+    use concierge_core::{MachineId, TaskId};
+    use uuid::Uuid;
+
     use super::{
-        AutomationEvent, Event, FilesEvent, ProjectEvent, SkillEvent, TaskActivity, TaskEvent,
+        AutomationEvent, Event, FilesEvent, ProjectEvent, Replicated, SkillEvent, TaskActivity,
+        TaskEvent,
     };
+    use crate::{EventId, Hlc};
 
     /// Every kind of event, as `group/kind`.
     const KINDS: [&str; 52] = [
@@ -975,6 +1018,33 @@ mod tests {
             TaskActivity::QuestionsAnswered { .. } => "activity/questions_answered",
             TaskActivity::PermissionAsked { .. } => "activity/permission_asked",
         }
+    }
+
+    #[test]
+    fn concierges_envelope_keeps_only_a_task_as_its_subject() {
+        let id = EventId {
+            machine: MachineId::from_uuid(Uuid::from_u128(1)),
+            sequence: 2,
+        };
+        let task = TaskId::from_uuid(Uuid::from_u128(3));
+        let replicated = Replicated {
+            id,
+            at: Hlc::new(4, 0),
+            task: Some(task),
+            payload: "{}".to_owned(),
+        };
+        let shared = ensemblr_event::Recorded::from(replicated.clone());
+        let elsewhere = ensemblr_event::Recorded {
+            subject: Some(ensemblr_event::Subject {
+                kind: ensemblr_event::SubjectKind::new("concierge/project"),
+                id: Uuid::from_u128(5),
+            }),
+            ..shared.clone()
+        };
+
+        assert_eq!(shared.subject, Some(crate::subject::task(task)));
+        assert_eq!(Replicated::try_from(shared), Ok(replicated));
+        assert!(Replicated::try_from(elsewhere).is_err());
     }
 
     #[test]
