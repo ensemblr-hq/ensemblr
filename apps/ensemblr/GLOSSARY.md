@@ -1,0 +1,140 @@
+# Ensemblr
+
+A desktop app for macOS and Linux that runs coding agents in isolated git worktrees, many at once, and lets the user review and ship their work. It is Concierge's sibling app and shares its core crates (ADR 0102).
+
+Shared terms are defined in the root `GLOSSARY.md` and mean the same here: Machine, Account, Sync server, Harness, Collaborator. Where a word means something else in Concierge, the entry says so. Use these terms exactly in prose and identifiers.
+
+## Language
+
+### Code and workspaces
+
+**Project**:
+A codebase Ensemblr tracks, with one clone per Machine, which Workspaces are cut from. Concierge's Project is a different thing, a group of Tasks; the two never meet in one crate.
+_Avoid_: Repo entry, App folder
+
+**Workspace**:
+One stream of work on a Project: a git worktree with its own branch, sessions, terminals and review path.
+_Avoid_: Tab, Chat, Copy, Checkout
+
+**Base branch**:
+The branch a Workspace merges into. It means the merge target and nothing else.
+_Avoid_: Parent branch, Source branch
+
+**Owned branch**:
+The branch checked out in a Workspace's worktree. A Workspace either cut it fresh or adopted an existing one. It never deletes or renames a branch it didn't cut.
+_Avoid_: Feature branch, Workspace branch
+
+**Board**:
+The view of every Workspace in five columns: Backlog, In progress, In review, Done and Canceled. Backlog also shows tracker issues that no Workspace exists for yet. Nothing on the Board is written back to the tracker.
+_Avoid_: Kanban, Dashboard
+
+**Workspace lease**:
+The right to change a Workspace, held by one Machine at a time and granted by the Sync server (ADR 0113).
+_Avoid_: Lock, Turn lease
+
+**Workspace bundle**:
+The git bundle that carries a Workspace's unpushed commits, uncommitted and untracked files, and checkpoint refs when its lease moves to another Machine.
+_Avoid_: Snapshot, Archive
+
+### Agents
+
+**Harness**:
+As in the root glossary: the agent CLI the daemon drives. In Ensemblr that is Claude Code, Codex or Pi, all equals (ADR 0110).
+_Avoid_: Agent runtime, Runtime, Provider
+
+**Terminal agent**:
+A Harness's TUI, or another agent CLI, running in a dock terminal with the Workspace's control origin. It has no chat tab.
+_Avoid_: Harness (0.2's meaning), TUI harness
+
+**Session**:
+A saved conversation with one Harness in a Workspace, pinned to that Harness for its whole life.
+_Avoid_: Chat, Thread, Conversation
+
+**Chat tab**:
+The tab in the centre region that shows one Session. A Workspace can have any number.
+_Avoid_: Conversation tab, Agent tab
+
+**Session branch**:
+A Session forked from an earlier point of another, keeping the original's history.
+_Avoid_: Fork, Copy
+
+**Orchestrator**:
+A root Session that delegates work to others, at depth 0.
+_Avoid_: Parent, Lead agent
+
+**Manager**:
+A Session at depth 1 that may start and steer only the fresh Leaves it owns.
+_Avoid_: Sub-orchestrator
+
+**Leaf**:
+A Session at depth 2, or any sub-agent whose lineage can't be proven. It does work and delegates nothing.
+_Avoid_: Worker, Child
+
+**Plan Mode**:
+A per-chat mode in which the agent only reads and plans. It fails closed: a call the daemon can't classify is blocked. The plan is saved under `.context/plans/`.
+_Avoid_: Read only (that is a Permission mode)
+
+**AFK**:
+A per-chat mode for when the user is away. Questions are refused with instructions to act on the best reading, and prompts that need a confirmation are approved automatically. It can't be on at the same time as Plan Mode.
+_Avoid_: Autopilot, YOLO
+
+**Delivery loop**:
+What an agent under AFK does with a code change: plan, build, review, open a pull request, watch its checks, and report. It never merges.
+_Avoid_: Pipeline
+
+**Permission mode**:
+How far agents in a Workspace act without asking. There are three:
+
+- **Workspace trusted** (the default): work inside the Workspace runs freely.
+- **Approval required**: every write asks first.
+- **Read only**: nothing writes.
+
+_Avoid_: Access level (Concierge's term), Trust level
+
+**Checkpoint**:
+A private git ref recorded for each turn, under `refs/ensemblr/checkpoints/`, that the user can restore as unstaged changes.
+_Avoid_: Snapshot, Save point
+
+**Attachment**:
+Anything pinned into a message: a file, a folder, a diff, an image, long pasted text, an issue, a review thread, a terminal selection. Attachments keep the order they were added in and are stored by content in `.context/attachments/`.
+_Avoid_: Chip, Upload
+
+**Linked directory**:
+A directory outside the Workspace that one chat may read.
+_Avoid_: Mount, Grant
+
+### Terminals and review
+
+**Dock**:
+The lower region of a Workspace, with its Setup, Run and Terminal tabs.
+_Avoid_: Panel, Console
+
+**Setup script**:
+The command a Project runs in each new Workspace. It is skipped while its fingerprint is unchanged.
+_Avoid_: Install script, Bootstrap
+
+**Run script**:
+A named command from `.ensemblr/settings.toml`, started and stopped from the Dock.
+_Avoid_: Task (Concierge's term), Job
+
+**Compute queue**:
+The app-wide set of slots that every heavy command goes through, from any path.
+_Avoid_: Job queue, Build queue
+
+**Review comment**:
+A comment on a line of a Workspace's diff, written by the user, an agent or a GitHub reviewer.
+_Avoid_: Note, Annotation
+
+### Control
+
+**Control layer**:
+The daemon's loopback server through which agents drive Ensemblr, with the same tools as 0.2 (ADR 0111).
+_Avoid_: API, Agent API
+
+**Origin**:
+Who is calling the Control layer, decided by the token alone. It is an agent's Session, a Workspace's terminals, or the Concierge.
+_Avoid_: Caller identity, Client
+
+**Concierge Bridge**:
+How the Concierge app takes the role of 0.2's built-in Concierge: its daemon holds the Concierge Origin and drives Ensemblr through the Control layer (ADR 0112).
+_Avoid_: Concierge integration, Built-in Concierge

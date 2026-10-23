@@ -1,0 +1,55 @@
+# Phase 18: macOS
+
+- Linear: [TSC-330](https://linear.app/theswisscheese/issue/TSC-330)
+- Milestone: M7 Release
+- Depends on: [phase 17](phase-17-linux-packaging-and-cutover.md)
+- ADRs: 0102, 0106, 0108, 0109, 0116; Concierge ADRs 0002, 0063, 0067, 0068
+- Ensemblr 0.2 ADRs, read for behaviour only: 0028, 0074, 0076
+- Crates and files: `ensemblr-daemon`, `ensemblr-secrets`, `ensemblr-app`, `justfile`, `packaging/`
+
+macOS isn't designed here. Since phase 7 the app has had a native menu bar driven by the one command table, a title bar lined up with the native traffic lights (Concierge ADR 0063), and snapshots with both Linux and macOS chrome, and every phase since has run `just mac-check`. This phase ports what's platform-specific, ships it, and verifies on the real Mac that the menu bar and the traffic lights behave natively.
+
+The Mac is reachable over SSH at `10.24.24.6`. `just mac-check` rsyncs the checkout there (`CONCIERGE_MAC_HOST`, with Nix and Xcode) and runs `just check`. Ensemblr v1 runs without a sandbox (ADR 0109), so it doesn't need Seatbelt.
+
+## Goal
+
+Ensemblr runs on macOS on Apple silicon and Intel, signed and notarized. Its secrets, Open in…, sleep prevention and paths behave like a native Mac app, and it passes the same performance budgets as on Linux.
+
+## Work
+
+- **Paths.**
+  - Follow Concierge's macOS daemon for the store, the socket, the logs and the discovery file from phase 13, whose macOS home needs to be decided here.
+  - The root stays `~/Ensemblr-next` until cutover (ADR 0106).
+  - The daemon starts on demand, as Concierge's does on macOS.
+- **Secrets.** `ensemblr-secrets` gets its Keychain backend. Items are scoped to the app's service name, and there's no fallback file on macOS.
+- **Open in…** (Ensemblr 0.2 ADR 0028). Use Launch Services detection for the curated editors, terminals and Finder, with their real icons.
+- **Caffeinate.** While agents run, hold an `IOPMAssertion` that prevents idle sleep.
+- **Notifications and the quit message.** Use the system's notifications. Quitting the app says that agents keep running, because the daemon owns them (ADR 0105).
+- **Menu bar.** Check the native menu on the real Mac. Every command in the table should appear, have its handler, and show its shortcut where it has one. A chord with more than one meaning gets no menu accelerator, because AppKit claims key equivalents before the window sees them. Commands that don't apply right now are shown disabled.
+- **Traffic lights and title bar.** On the real Mac, check how the title bar lines up with the traffic lights at every window size, in full screen and in Stage Manager.
+- **Font and look.** Use the system font as Concierge does (Concierge ADR 0063). Check light, dark and the accessible colour options on the Mac.
+- **Bundle, signing, notarization** (Concierge ADR 0067).
+  - `just ensemblr-bundle` builds `target/macos/Ensemblr.app` from release binaries.
+  - It signs ad hoc unless `APPLE_SIGNING_IDENTITY` names a Developer ID certificate. Notarizing uses the Infisical-held secrets, as Concierge's release does.
+  - Each channel gets its own bundle id.
+- **Per-arch builds.** Build separate arm64 and x64 artifacts, each a `.dmg` and a `.zip`, with a feed per architecture and channel.
+  - If the new app ships as an update to existing 0.2 Mac installs, the feed name `update-darwin-arm64.json` is frozen (Ensemblr 0.2 ADR 0074). Otherwise, record that it doesn't apply.
+  - A copy installed by Homebrew never updates itself (Ensemblr 0.2 ADR 0076).
+- **Snapshots on macOS.** Run `just ui-snapshots` on the Mac as well, and compare the macOS chrome there with the macOS-chrome snapshots rendered on Linux.
+- **Benchmark on macOS.** Run `just bench` on the Mac over SSH, and record the Mac's hardware in the summary.
+
+## Done when
+
+- **Builds.** `just mac-check` passes. On the Mac, `just ensemblr-bundle` builds `Ensemblr.app`, which starts, opens a Project, runs a fake-harness session, and runs a live session on at least one real Harness.
+- **Menu bar.** On the real Mac, every command in the table appears in the menu bar with a working handler, verified by a test that drives the menu model plus a manual pass recorded in the Linear comment.
+- **Traffic lights.** They line up at every snapshot size and in full screen, with screenshots attached.
+- **Secrets.** Keychain secrets survive a restart and never show up in logs.
+- **Open in….** It lists only installed apps.
+- **Sleep prevention.** `pmset -g assertions` shows the assertion while agents run and doesn't show it otherwise.
+- **Bench on the Mac.** `just bench` on the Mac is within every ADR 0108 budget, with the summary in `docs/plan/ensemblr/bench/phase-18.md`.
+- **Shared gates.** `nix develop -c just check` is green for both apps on Linux.
+- **UI checks.**
+  - Any macOS-only UI went through the `design-taste-frontend` skill.
+  - `just ui-snapshots` covers every view at the minimum size, 1280x800, 1440x900, 1920x1080 and 2560x1440, in light and dark, rendered on Linux and on the Mac.
+- **Isolation.** Tests run in temp dirs on both machines, and nothing touches `~/Ensemblr`, `~/.config/ensemblr`, Concierge's state or the Mac's real Ensemblr 0.2 install.
+- **Linear issue.** TSC-330 is In Review, never Done, with a comment listing what's done, the bench numbers on both machines, the snapshot paths and the assumptions made.

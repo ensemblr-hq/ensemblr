@@ -1,0 +1,84 @@
+# Implementation plan: Ensemblr
+
+How the new Ensemblr gets built, phase by phase. All the work hangs off one issue, [TSC-312](https://linear.app/theswisscheese/issue/TSC-312), in the Linear project [Ensemblr Next](https://linear.app/theswisscheese/project/ensemblr-next-bd756e26264d). Each phase is a sub-issue of TSC-312 and one file in this directory, and the two hold the same content. When a phase's scope changes, update its file and its issue together.
+
+Ensemblr is a clean-room build in Rust: a headless daemon owns all behaviour, and a GPUI app is a thin client of it (ADR 0105). It shares this Cargo workspace with Concierge (ADR 0102). Linux comes first. macOS details are designed in from phase 7, and phase 18 ports, ships and verifies them on a real Mac.
+
+The phases build on the ADRs in `docs/adr/`, from 0102 on, and use the terms in `apps/ensemblr/GLOSSARY.md`. A phase that needs a new decision writes it up as a new ADR, numbered from 0117, before any code depends on it.
+
+## Rules that hold in every phase
+
+- **Speed is the point** (ADR 0108). From phase 5 on, every phase passes `just bench`: 50 fake agents streaming across 10 workspaces, within every budget. A summary goes in [`bench/phase-NN.md`](bench/). A phase that misses a budget isn't done.
+- **The UI is immaculate** (ADR 0116). Every UI change goes through the `design-taste-frontend` skill (app screens) and its findings get fixed. `just ui-snapshots` renders every new view at the minimum size, 1280x800, 1440x900, 1920x1080 and 2560x1440, in light and dark, with both Linux and macOS window chrome.
+- **macOS isn't an afterthought.** Every phase that adds UI or platform code runs `just mac-check`, which rsyncs the checkout to the Mac at `10.24.24.6` and runs `just check` there. Every new UI command goes into the one command table, so the macOS menu bar, the command palette and the shortcuts stay complete.
+- **Clean room** (ADR 0103). Ensemblr 0.2 is a description of behaviour and of files on disk. Read its docs and schemas in `~/Ensemblr/repos/ensemblr/apps/desktop/{docs,schemas}`, never its `src/`. Don't copy its code, UI or performance patterns. Zed is a design reference only, and none of its GPL code comes in.
+- **Isolation** (ADR 0106). Until cutover, the new app uses `~/Ensemblr-next` and its own config folder. Tests run in temp dirs. Nothing touches `~/Ensemblr`, `~/.config/ensemblr` or Concierge's state.
+- **Concierge stays green.** `nix develop -c just check` passes for both apps after every commit.
+- **Git and Linear.** Every commit message carries the phase's TSC id. A finished phase's sub-issue goes to In Review, never Done, with a comment listing what's done, the bench numbers, the snapshot paths and the assumptions made. Nothing gets merged or force-pushed.
+
+## Phases
+
+| # | Phase | Linear | Milestone | Depends on |
+| --- | --- | --- | --- | --- |
+| 1 | [Monorepo layout and the crate guardrail](phase-01-monorepo-layout.md) | [TSC-313](https://linear.app/theswisscheese/issue/TSC-313) | M1 Shared core | |
+| 2 | [Shared crates: ensemblr-base and the renames](phase-02-shared-crates.md) | [TSC-314](https://linear.app/theswisscheese/issue/TSC-314) | M1 Shared core | 1 |
+| 3 | [A shared event log for both apps](phase-03-shared-event-log.md) | [TSC-315](https://linear.app/theswisscheese/issue/TSC-315) | M1 Shared core | 2 |
+| 4 | [Ensemblr daemon: Projects, Workspaces and settings.toml](phase-04-daemon-workspaces.md) | [TSC-316](https://linear.app/theswisscheese/issue/TSC-316) | M2 Daemon core | 3 |
+| 5 | [Fake harness and the 50-agent benchmark](phase-05-benchmark.md) | [TSC-317](https://linear.app/theswisscheese/issue/TSC-317) | M2 Daemon core | 4 |
+| 6 | [Agent sessions on Claude Code, Codex and Pi](phase-06-agent-sessions.md) | [TSC-318](https://linear.app/theswisscheese/issue/TSC-318) | M2 Daemon core | 4, 5 |
+| 7 | [App shell, sidebar and board](phase-07-app-shell-and-board.md) | [TSC-319](https://linear.app/theswisscheese/issue/TSC-319) | M3 App | 4, 5 |
+| 8 | [Timeline and composer](phase-08-timeline-and-composer.md) | [TSC-320](https://linear.app/theswisscheese/issue/TSC-320) | M3 App | 6, 7 |
+| 9 | [Terminals and run scripts](phase-09-terminals.md) | [TSC-321](https://linear.app/theswisscheese/issue/TSC-321) | M3 App | 4, 7 |
+| 10 | [Review, diff and pull requests](phase-10-review-and-prs.md) | [TSC-322](https://linear.app/theswisscheese/issue/TSC-322) | M3 App | 4, 7 |
+| 11 | [Plan Mode, AFK, checkpoints and attachments](phase-11-agent-modes.md) | [TSC-323](https://linear.app/theswisscheese/issue/TSC-323) | M4 Agents and control | 6, 8 |
+| 12 | [Control layer](phase-12-control-layer.md) | [TSC-324](https://linear.app/theswisscheese/issue/TSC-324) | M4 Agents and control | 6, 9 |
+| 13 | [Concierge Bridge](phase-13-concierge-bridge.md) | [TSC-325](https://linear.app/theswisscheese/issue/TSC-325) | M4 Agents and control | 12 |
+| 14 | [Linear, GitHub issues and Infisical](phase-14-integrations.md) | [TSC-326](https://linear.app/theswisscheese/issue/TSC-326) | M5 Integrations and settings | 4, 7, 12 |
+| 15 | [Settings, onboarding and the command palette](phase-15-settings-and-onboarding.md) | [TSC-327](https://linear.app/theswisscheese/issue/TSC-327) | M5 Integrations and settings | 7 |
+| 16 | [Workspaces sync between Machines](phase-16-workspace-sync.md) | [TSC-328](https://linear.app/theswisscheese/issue/TSC-328) | M6 Sync | 3, 6, 10 |
+| 17 | [Linux packaging and cutover](phase-17-linux-packaging-and-cutover.md) | [TSC-329](https://linear.app/theswisscheese/issue/TSC-329) | M7 Release | 4 to 16 |
+| 18 | [macOS](phase-18-macos.md) | [TSC-330](https://linear.app/theswisscheese/issue/TSC-330) | M7 Release | 17 |
+
+Phases 7, 9, 10 and 15 need only the daemon and the shell, so they can run alongside the agent phases. Phase 17 waits for everything else.
+
+```mermaid
+flowchart LR
+  P1[1 Monorepo] --> P2[2 Shared crates]
+  P2 --> P3[3 Event log]
+  P3 --> P4[4 Daemon]
+  P4 --> P5[5 Bench]
+  P4 --> P6[6 Sessions]
+  P5 --> P6
+  P4 --> P7[7 Shell and board]
+  P5 --> P7
+  P6 --> P8[8 Timeline]
+  P7 --> P8
+  P4 --> P9[9 Terminals]
+  P7 --> P9
+  P4 --> P10[10 Review and PRs]
+  P7 --> P10
+  P6 --> P11[11 Agent modes]
+  P8 --> P11
+  P6 --> P12[12 Control layer]
+  P9 --> P12
+  P12 --> P13[13 Concierge Bridge]
+  P4 --> P14[14 Integrations]
+  P7 --> P14
+  P12 --> P14
+  P7 --> P15[15 Settings]
+  P3 --> P16[16 Workspace sync]
+  P6 --> P16
+  P10 --> P16
+  P13 --> P17[17 Linux release]
+  P14 --> P17
+  P15 --> P17
+  P16 --> P17
+  P11 --> P17
+  P17 --> P18[18 macOS]
+```
+
+## Working files
+
+- [`PROGRESS.md`](PROGRESS.md) is the source of truth for where the work stands. Read it first after any interruption or context compaction, and update it after every step.
+- [`ASSUMPTIONS.md`](ASSUMPTIONS.md) records every decision made without the user, for them to review.
+- [`bench/`](bench/) holds one summary per phase, from phase 5 on.
