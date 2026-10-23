@@ -1,0 +1,49 @@
+{
+  "events": [
+    {
+      "hlc": 115343360000065536,
+      "key": "plain",
+      "machine": "00000000-0000-0000-0000-000000000001",
+      "payload": "eyJncm91cCI6InRhc2siLCJraW5kIjoiY3JlYXRlZCIsInRhc2siOnsiaWQiOiIwMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDkiLCJjbGF1ZGVfc2Vzc2lvbiI6IjAwMDAwMDAwLTAwMDAtMDAwMC0wMDAwLTAwMDAwMDAwMDAwYSIsInByb2plY3QiOm51bGwsImZvbGRlcnMiOltdLCJhY2Nlc3MiOnsibGV2ZWwiOiJmb2xkZXJfYWNjZXNzIiwiYnJvd3Nlcl9jb250cm9sIjpmYWxzZSwiY29tcHV0ZXJfdXNlIjpmYWxzZX0sImFwcHJvdmFsX21vZGUiOiJhc2sifX0=",
+      "scope": "00000000-0000-0000-0000-000000000009",
+      "sequence": 1,
+      "starts_task": true,
+      "task": "00000000-0000-0000-0000-000000000009"
+    },
+    {
+      "hlc": 115343360000131072,
+      "key": "plain",
+      "machine": "00000000-0000-0000-0000-000000000001",
+      "payload": "eyJncm91cCI6ImFjdGl2aXR5Iiwia2luZCI6Im1lc3NhZ2UiLCJ0YXNrIjoiMDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDA5IiwiYXV0aG9yIjoidXNlciIsInRleHQiOiJQbGFuIHRoZSB0cmlwIn0=",
+      "scope": "00000000-0000-0000-0000-000000000009",
+      "sequence": 2,
+      "task": "00000000-0000-0000-0000-000000000009"
+    },
+    {
+      "blobs": [
+        "54e6289e14c7b0e7ad9acc2dfc4c1e3d027d0eef7f5c4c3fe7c292761d0e06a6"
+      ],
+      "hlc": 115343360000196608,
+      "key": "plain",
+      "machine": "00000000-0000-0000-0000-000000000001",
+      "payload": "eyJncm91cCI6ImZpbGVzIiwia2luZCI6InNlc3Npb25fc3RvcmVkIiwidGFzayI6IjAwMDAwMDAwLTAwMDAtMDAwMC0wMDAwLTAwMDAwMDAwMDAwOSIsInNlc3Npb24iOiIwMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMGEiLCJwYXJ0IjowLCJibG9iIjp7Imhhc2giOiI1NGU2Mjg5ZTE0YzdiMGU3YWQ5YWNjMmRmYzRjMWUzZDAyN2QwZWVmN2Y1YzRjM2ZlN2MyOTI3NjFkMGUwNmE2Iiwic2l6ZSI6MTB9fQ==",
+      "scope": "00000000-0000-0000-0000-000000000009",
+      "sequence": 3,
+      "task": "00000000-0000-0000-0000-000000000009"
+    },
+    {
+      "hlc": 115343360000262144,
+      "key": "plain",
+      "machine": "00000000-0000-0000-0000-000000000001",
+      "payload": "eyJncm91cCI6InByb2plY3QiLCJraW5kIjoiY3JlYXRlZCIsInByb2plY3QiOnsiaWQiOiIwMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMGIiLCJuYW1lIjoiSm91cm5hbCIsImZvbGRlcnMiOltdfX0=",
+      "sequence": 4
+    },
+    {
+      "hlc": 115343360000327680,
+      "key": "plain",
+      "machine": "00000000-0000-0000-0000-000000000001",
+      "payload": "eyJncm91cCI6ImNhbGVuZGFyIiwia2luZCI6ImJvb2tlZCIsImF0IjoidG9tb3Jyb3cifQ==",
+      "sequence": 5
+    }
+  ]
+}

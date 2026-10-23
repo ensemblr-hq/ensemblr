@@ -9,6 +9,7 @@ mod copy_support;
 mod envelope;
 mod events;
 mod machines;
+mod main_client;
 mod opaque;
 mod published;
 mod rate_limits;
