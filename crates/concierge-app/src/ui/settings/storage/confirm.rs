@@ -1,14 +1,16 @@
 //! The question before anything moves to the trash: every path it takes,
 //! each with its size, and the total, so a bulk action shows what it does
-//! before it runs.
+//! before it runs. Deleting the picked Tasks asks the same way, Task by
+//! Task (ADR 0101).
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use concierge_client::StorageItem;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, Entity, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Window, div, px,
+    AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::WindowExt as _;
 use gpui_component::button::ButtonVariant;
@@ -19,6 +21,7 @@ use super::super::parts::code;
 use crate::model::network::shown_path;
 use crate::model::previews::size;
 use crate::model::storage::Batch;
+use crate::model::storage::bulk::BulkDeletion;
 use crate::state::storage::StorageModel;
 
 /// How wide the question is.
@@ -96,21 +99,104 @@ fn body(
     v_flex()
         .gap_3()
         .children(question.detail.clone())
-        .child(
-            div()
-                .id("trash-paths")
-                .max_h(px(LIST_HEIGHT))
-                .overflow_y_scrollbar()
-                .rounded_lg()
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.muted.opacity(0.5))
-                .child(v_flex().py_1().children(rows)),
-        )
-        .child(
-            div()
-                .text_sm()
-                .text_color(theme.foreground)
-                .child(format!("Total: {}", batch.summary())),
-        )
+        .child(listing(
+            "trash-paths",
+            rows.map(IntoElement::into_any_element),
+            cx,
+        ))
+        .child(total(&batch.summary(), cx))
+}
+
+/// Asks before deleting the Tasks `bulk` names, each with what goes to the
+/// trash with it, and has `model` delete exactly those when the user says
+/// yes. Cancel, Escape or clicking away deletes nothing.
+pub(crate) fn confirm_delete_tasks(
+    bulk: BulkDeletion,
+    model: Entity<StorageModel>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let (title, description) = bulk.question();
+    let bulk = Rc::new(bulk);
+    window.open_alert_dialog(cx, move |alert, _, cx| {
+        let (chosen, model) = (Rc::clone(&bulk), model.clone());
+        alert
+            .confirm()
+            .width(px(WIDTH))
+            .title(title.clone())
+            .description(tasks_body(description.clone(), &bulk, cx))
+            .ok_text("Delete")
+            .ok_variant(ButtonVariant::Danger)
+            .on_ok(move |_, _, cx| {
+                let chosen = BulkDeletion::clone(&chosen);
+                model.update(cx, |model, cx| model.delete_tasks(chosen, cx));
+                true
+            })
+    });
+}
+
+/// What deleting the Tasks does, each Task with what goes with it, and
+/// the total.
+fn tasks_body(description: String, bulk: &BulkDeletion, cx: &App) -> impl IntoElement {
+    let theme = cx.theme();
+    let rows = bulk.tasks.iter().map(|goes| {
+        h_flex()
+            .gap_3()
+            .px_3()
+            .py_1p5()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.foreground)
+                    .child(goes.title.clone()),
+            )
+            .when(goes.deleted, |row| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child("Deleted already"),
+                )
+            })
+            .child(
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(size(goes.size)),
+            )
+            .into_any_element()
+    });
+    v_flex()
+        .gap_3()
+        .child(description)
+        .child(listing("delete-tasks", rows, cx))
+        .child(total(&bulk.summary(), cx))
+}
+
+/// `rows` in a box that scrolls once it is [`LIST_HEIGHT`] tall.
+fn listing(id: &'static str, rows: impl Iterator<Item = AnyElement>, cx: &App) -> impl IntoElement {
+    let theme = cx.theme();
+    div()
+        .id(id)
+        .max_h(px(LIST_HEIGHT))
+        .overflow_y_scrollbar()
+        .rounded_lg()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.muted.opacity(0.5))
+        .child(v_flex().py_1().children(rows))
+}
+
+/// "Total: 3 items, 2.1 MB" under the list.
+fn total(summary: &str, cx: &App) -> impl IntoElement {
+    div()
+        .text_sm()
+        .text_color(cx.theme().foreground)
+        .child(format!("Total: {summary}"))
 }

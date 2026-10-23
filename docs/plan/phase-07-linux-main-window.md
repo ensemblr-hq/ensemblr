@@ -168,6 +168,12 @@ lists the files it made outside its Scratch with checkboxes, unticked. A
 deleted Task with nothing left on disk leaves the list, and a line under it
 says how many are hidden (ADR 0085, THE-296).
 
+Changed on 2026-10-23 (ADR 0101): the Storage section is called "Tasks and
+storage", and its list of Tasks comes right under the totals. Each Task has
+a checkbox, and the picked Tasks are deleted together after one question
+that lists them: a live Task as the sidebar deletes it, a deleted one by
+moving its Scratch and session files to the trash.
+
 Work files stay out of the way (ADR 0057, THE-279): the files a Task makes
 in hidden folders, such as its Scratch's `.work`, or in `node_modules`. The
 turn cards leave them out, and the Outputs panel lists them under the
