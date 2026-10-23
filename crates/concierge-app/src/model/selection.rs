@@ -49,7 +49,8 @@ pub(crate) enum SettingsSection {
     Skills,
     /// The hosts a sandbox may reach below Home access.
     Network,
-    /// What Concierge and its Tasks keep on disk, deleted Tasks included.
+    /// The Tasks, which can be deleted several at once, and what Concierge
+    /// and its Tasks keep on disk, deleted Tasks included (ADR 0101).
     Storage,
     /// The state Concierge, Claude Code and this machine are in.
     Diagnostics,
@@ -82,7 +83,7 @@ impl SettingsSection {
             Self::Connectors => "Connectors",
             Self::Skills => "Skills",
             Self::Network => "Network",
-            Self::Storage => "Storage",
+            Self::Storage => "Tasks and storage",
             Self::Diagnostics => "Diagnostics",
             Self::About => "About",
         }

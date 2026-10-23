@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
 use super::StorageModel;
+use crate::model::storage::bulk::BulkDeletion;
 use crate::model::storage::{ProjectFilter, Shown};
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
@@ -396,4 +397,161 @@ fn a_removal_while_another_runs_says_so(cx: &mut TestAppContext) {
     assert_eq!(fake.requests("remove_from_server").len(), 1);
     // The first removal went through, so the message about the second goes.
     model.read_with(cx, |model, _| assert_eq!(model.refusal(), None));
+}
+
+/// A daemon that measures `report`, answers each `delete_task` with
+/// `delete`, and moves the deleted Task's Scratch and session to the trash.
+fn deleting_daemon(delete: Value) -> FakeDaemon {
+    FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("storage") => storage(&report()),
+        Some("delete_task") => delete.clone(),
+        Some("trash_files") => trashed(
+            &[DELETED_SCRATCH, DELETED_SESSION],
+            6_000,
+            &[],
+            &after_cleanup(),
+        ),
+        _ => refused("unsupported", "not in this test"),
+    })
+}
+
+fn picked(model: &Entity<StorageModel>, cx: &mut TestAppContext) -> Vec<String> {
+    model.read_with(cx, |model, _| {
+        model
+            .selected()
+            .iter()
+            .map(|task| task.id.to_string())
+            .collect()
+    })
+}
+
+#[gpui::test]
+fn a_filter_lets_go_of_the_picked_tasks_it_hides(cx: &mut TestAppContext) {
+    let fake = daemon(|_| refused("unsupported", "not in this test"));
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    model.update(cx, |model, cx| {
+        model.select_all(true, cx);
+        assert_eq!(model.selectable_count(), 2);
+        model.set_shown(Shown::Live, cx);
+    });
+    assert_eq!(picked(&model, cx), [LIVE]);
+
+    model.update(cx, |model, cx| model.set_shown(Shown::All, cx));
+    assert_eq!(picked(&model, cx), [LIVE]);
+
+    model.update(cx, |model, cx| {
+        model.set_selected(DELETED.parse().unwrap(), true, cx);
+        model.set_selected(LIVE.parse().unwrap(), false, cx);
+    });
+    assert_eq!(picked(&model, cx), [DELETED]);
+    model.update(cx, |model, cx| model.select_all(false, cx));
+    assert_eq!(picked(&model, cx), Vec::<String>::new());
+}
+
+#[gpui::test]
+fn deleting_picked_tasks_deletes_the_live_ones_and_trashes_what_the_deleted_ones_left(
+    cx: &mut TestAppContext,
+) {
+    let fake = deleting_daemon(crate::state::fake_daemon::done());
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    let went = model.update(cx, |model, cx| {
+        model.select_all(true, cx);
+        let bulk = BulkDeletion::of(&model.selected());
+        model.delete_tasks(bulk, cx)
+    });
+    assert!(went);
+    trashed_all(&model, cx);
+
+    let deleted = fake.requests("delete_task");
+    assert_eq!(deleted.len(), 1);
+    assert_eq!(deleted[0]["task"], json!(LIVE));
+    assert_eq!(deleted[0].get("trash"), None);
+    let sent = fake.requests("trash_files");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["paths"], json!([DELETED_SCRATCH, DELETED_SESSION]));
+    model.read_with(cx, |model, _| {
+        assert_eq!(
+            model.notice().unwrap().moved.as_deref(),
+            Some("Deleted 1 Task. Moved 2 items (6.0 KB) to the trash.")
+        );
+        assert_eq!(model.refusal(), None);
+        assert_eq!(model.report().unwrap().totals.sum(), 1_400);
+        assert_eq!(model.selected().len(), 0);
+    });
+}
+
+#[gpui::test]
+fn a_task_the_daemon_wont_delete_is_named_and_the_rest_still_goes(cx: &mut TestAppContext) {
+    let fake = deleting_daemon(refused("unknown_task", "There's no such Task."));
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    model.update(cx, |model, cx| {
+        model.select_all(true, cx);
+        let bulk = BulkDeletion::of(&model.selected());
+        model.delete_tasks(bulk, cx);
+    });
+    trashed_all(&model, cx);
+
+    assert_eq!(fake.requests("trash_files").len(), 1);
+    model.read_with(cx, |model, _| {
+        assert_eq!(
+            model.refusal(),
+            Some("Couldn't delete the Task: There's no such Task.")
+        );
+        assert_eq!(
+            model.notice().unwrap().moved.as_deref(),
+            Some("Moved 2 items (6.0 KB) to the trash.")
+        );
+    });
+}
+
+#[gpui::test]
+fn deleting_only_live_tasks_measures_again(cx: &mut TestAppContext) {
+    let fake = deleting_daemon(crate::state::fake_daemon::done());
+    let (_app, model, _runtime) = loaded(&fake, cx);
+    let before = fake.requests("storage").len();
+
+    model.update(cx, |model, cx| {
+        model.set_selected(LIVE.parse().unwrap(), true, cx);
+        let bulk = BulkDeletion::of(&model.selected());
+        model.delete_tasks(bulk, cx);
+    });
+    trashed_all(&model, cx);
+
+    assert_eq!(fake.requests("trash_files").len(), 0);
+    assert_eq!(fake.requests("storage").len(), before + 1);
+    model.read_with(cx, |model, _| {
+        assert_eq!(
+            model.notice().unwrap().moved.as_deref(),
+            Some("Deleted 1 Task.")
+        );
+    });
+}
+
+#[gpui::test]
+fn a_bulk_deletion_while_another_runs_says_so(cx: &mut TestAppContext) {
+    let fake = deleting_daemon(crate::state::fake_daemon::done());
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    let (first, second) = model.update(cx, |model, cx| {
+        model.select_all(true, cx);
+        let bulk = BulkDeletion::of(&model.selected());
+        (
+            model.delete_tasks(bulk.clone(), cx),
+            model.delete_tasks(bulk, cx),
+        )
+    });
+
+    assert!(first);
+    assert!(!second);
+    model.read_with(cx, |model, _| {
+        assert_eq!(
+            model.refusal(),
+            Some(crate::model::publishing::STILL_RUNNING)
+        );
+    });
+    trashed_all(&model, cx);
+    assert_eq!(fake.requests("delete_task").len(), 1);
 }

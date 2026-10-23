@@ -1,5 +1,6 @@
 //! The Storage pane's list of Tasks, live and deleted: the filters and the
-//! sort over it, and each Task's row, which expands to show its files.
+//! sort over it, the row that picks Tasks to delete together, and each
+//! Task's row, with its checkbox, which expands to show its files.
 
 use std::path::Path;
 
@@ -17,6 +18,7 @@ use gpui_component::{
 use super::super::choices::{Pick, picker};
 use super::super::parts::{group, note, section};
 use super::items::{ItemRow, NESTED_INDENT, item_row};
+use super::selection::{CHECKBOX_ROOM, selection_row, task_checkbox};
 use crate::model::previews::size;
 use crate::model::storage::{
     ProjectFilter, Shown, Sort, TASKS_LINE, hidden_line, offers_removal, project_label,
@@ -35,7 +37,7 @@ pub(super) fn tasks(
 ) -> AnyElement {
     let listed = model.read(cx).listed();
     let now = now_ms();
-    let mut rows: Vec<AnyElement> = Vec::new();
+    let mut rows: Vec<AnyElement> = selection_row(model, locked, cx).into_iter().collect();
     for task in listed {
         rows.push(task_row(task, model, now, locked, cx));
         if model.read(cx).is_expanded(task.id) {
@@ -149,9 +151,30 @@ fn project_picker(
     )
 }
 
-/// A Task's row: the chevron, its title over its Project and dates, a
-/// Deleted mark, and its size. A click shows or hides its files.
+/// A Task's row: its checkbox, then the chevron, its title over its
+/// Project and dates, a Deleted mark, and its size. A click past the
+/// checkbox shows or hides its files.
 fn task_row(
+    task: &TaskStorage,
+    model: &Entity<StorageModel>,
+    now: u64,
+    locked: bool,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    // The checkbox sits beside the clickable part, not in it: a checkbox
+    // lets its click through to what holds it.
+    h_flex()
+        .pl_3()
+        .gap_2p5()
+        .hover(|row| row.bg(theme.muted.opacity(0.6)))
+        .child(task_checkbox(task, model, cx))
+        .child(task_summary(task, model, now, locked, cx))
+        .into_any_element()
+}
+
+/// The clickable part of a Task's row, past its checkbox.
+fn task_summary(
     task: &TaskStorage,
     model: &Entity<StorageModel>,
     now: u64,
@@ -165,11 +188,12 @@ fn task_row(
     no_text_selection(
         h_flex()
             .id(SharedString::from(format!("storage-task-{id}")))
+            .flex_1()
+            .min_w_0()
             .gap_2p5()
-            .px_3()
+            .pr_3()
             .py_2()
             .cursor_pointer()
-            .hover(|row| row.bg(theme.muted.opacity(0.6)))
             .on_click(move |_, _, cx| {
                 let _gone = toggled.update(cx, |model, cx| model.toggle(id, cx));
             }),
@@ -284,7 +308,7 @@ fn task_items(
     if task.items.is_empty() {
         return vec![
             div()
-                .pl(gpui::px(12. + NESTED_INDENT))
+                .pl(gpui::px(12. + CHECKBOX_ROOM + NESTED_INDENT))
                 .py_2()
                 .child(note("Nothing on disk.", cx))
                 .into_any_element(),
@@ -299,7 +323,7 @@ fn task_items(
                 model,
                 home,
                 locked,
-                indent: NESTED_INDENT,
+                indent: CHECKBOX_ROOM + NESTED_INDENT,
                 labelled: true,
             };
             item_row(item, &row, cx)

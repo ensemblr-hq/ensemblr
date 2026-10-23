@@ -1,8 +1,10 @@
 //! Settings' Storage section as plain data (ADR 0051): which Tasks the list
 //! shows and in what order, the totals as shares of the whole, what each
 //! item is, what a bulk action takes, and the lines the pane says.
-//! `deletion` is what the question before deleting a Task says goes.
+//! `deletion` is what the question before deleting a Task says goes, and
+//! `bulk` what deleting the Tasks picked in the list does (ADR 0101).
 
+pub(crate) mod bulk;
 pub(crate) mod deletion;
 
 use std::path::PathBuf;
@@ -16,16 +18,16 @@ use crate::model::automations::relative;
 use crate::model::previews::size;
 
 /// The line at the top of the pane.
-pub(crate) const INTRO: &str = "Everything Concierge and its Tasks keep on this computer, deleted \
-     Tasks included. What you remove here goes to the trash.";
+pub(crate) const INTRO: &str = "Your Tasks, and everything Concierge and its Tasks keep on this \
+     computer, deleted Tasks included. Files you remove here go to the trash.";
 
 /// What "Clean up deleted Tasks" takes, and what it leaves.
 pub(crate) const CLEANUP_LINE: &str = "Their Scratch, Claude Code, Codex and Pi session files. Files they \
      made in your Folders or home directory stay: remove those one by one under Tasks.";
 
 /// What the list of Tasks is.
-pub(crate) const TASKS_LINE: &str =
-    "Every live Task, and each deleted Task that still has files on disk, with what it keeps.";
+pub(crate) const TASKS_LINE: &str = "Every live Task, and each deleted Task that still has files \
+     on disk, with what it keeps. Check several to delete them together.";
 
 /// What an orphan is.
 pub(crate) const ORPHANS_LINE: &str =

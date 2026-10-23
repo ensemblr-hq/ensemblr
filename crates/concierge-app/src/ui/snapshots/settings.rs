@@ -3,8 +3,9 @@
 //! the question Defaults asks before every new Task starts at Full access,
 //! Defaults with a default model Claude Code no longer offers, and Network
 //! with hosts a Task refused, with a file it can't change, and with one it
-//! can't read; Storage with live and deleted Tasks, after a cleanup, asking
-//! before one, on a fresh install, and when the daemon can't measure;
+//! can't read; Storage with live and deleted Tasks, with two of them picked,
+//! asking before it deletes them, after a cleanup, asking before one, on a
+//! fresh install, and when the daemon can't measure;
 //! Connectors with one expanded, with one a Task's notice pointed out, and
 //! from a daemon that doesn't know them yet; Account signed out after
 //! another Machine signed this one out, with a server that refused the
@@ -46,7 +47,7 @@ use crate::state::shortcuts;
 use crate::state::storage::StorageModel;
 use crate::ui::main_window::{MainWindow, key_binding};
 use crate::ui::parts::now_ms;
-use crate::ui::settings::{SettingsView, ask_cleanup, confirm_change};
+use crate::ui::settings::{SettingsView, ask_cleanup, ask_delete_selected, confirm_change};
 use account::{open_signing_out, show_account};
 
 /// What the window shows.
@@ -120,6 +121,10 @@ enum Scene {
     NetworkInvalid,
     /// Storage with live and deleted Tasks, one of them expanded.
     Storage,
+    /// Storage with a live and a deleted Task picked to delete together.
+    StorageSelected,
+    /// Storage asking before it deletes the picked Tasks.
+    StorageDeleteTasks,
     /// Storage after "Clean up deleted Tasks", which left one file.
     StorageCleaned,
     /// Storage asking before it cleans up deleted Tasks.
@@ -165,6 +170,8 @@ impl Scene {
                 SettingsSection::Network
             }
             Self::Storage
+            | Self::StorageSelected
+            | Self::StorageDeleteTasks
             | Self::StorageCleaned
             | Self::StorageCleanup
             | Self::StorageEmpty
@@ -214,9 +221,12 @@ impl Scene {
             Self::Network => 1560.,
             Self::NetworkReadOnly => 1240.,
             Self::NetworkInvalid | Self::StorageEmpty => 760.,
-            Self::Storage => 1340.,
+            Self::Storage | Self::StorageSelected => 1400.,
             Self::StorageCleaned => 1440.,
-            Self::StorageCleanup | Self::Connectors | Self::ConnectorsPointed => 1100.,
+            Self::StorageCleanup
+            | Self::StorageDeleteTasks
+            | Self::Connectors
+            | Self::ConnectorsPointed => 1100.,
             Self::StorageFailed | Self::ConnectorsUnsupported => 480.,
             Self::About => 860.,
         }
@@ -450,6 +460,13 @@ fn open_dialogs(
         })
         .unwrap();
     }
+    if matches!(scene, Scene::StorageDeleteTasks) {
+        let model = cx.update(|cx| settings.read(cx).storage_model().cloned().unwrap());
+        cx.update_window(window, |_, window, cx| {
+            ask_delete_selected(model, window, cx);
+        })
+        .unwrap();
+    }
     if matches!(scene, Scene::Confirming) {
         let model = cx.update(|cx| settings.read(cx).defaults_model().cloned().unwrap());
         let change = DefaultsChange::Access(AccessLevel::FullAccess);
@@ -470,6 +487,11 @@ fn show_storage(scene: Scene, model: &Entity<StorageModel>, cx: &mut gpui::App) 
         Scene::StorageCleaned => {
             model.show_outcome(storage::cleanup_outcome(now), cx);
             model.toggle(task_id(3), cx);
+        }
+        Scene::StorageSelected | Scene::StorageDeleteTasks => {
+            model.loaded(storage::report(now), cx);
+            model.set_selected(task_id(1), true, cx);
+            model.set_selected(task_id(2), true, cx);
         }
         _ => {
             model.loaded(storage::report(now), cx);
@@ -675,6 +697,11 @@ fn render_settings() {
         (Scene::NetworkReadOnly, "settings-screen-network-read-only"),
         (Scene::NetworkInvalid, "settings-screen-network-invalid"),
         (Scene::Storage, "settings-screen-storage"),
+        (Scene::StorageSelected, "settings-screen-storage-selected"),
+        (
+            Scene::StorageDeleteTasks,
+            "settings-screen-storage-delete-tasks",
+        ),
         (Scene::StorageCleaned, "settings-screen-storage-cleaned"),
         (Scene::StorageCleanup, "settings-screen-storage-cleanup"),
         (Scene::StorageEmpty, "settings-screen-storage-empty"),

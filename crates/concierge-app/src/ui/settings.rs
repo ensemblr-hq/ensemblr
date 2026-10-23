@@ -25,5 +25,5 @@ mod view;
 #[cfg(test)]
 pub(crate) use defaults::confirm as confirm_change;
 #[cfg(test)]
-pub(crate) use storage::ask_cleanup;
+pub(crate) use storage::{ask_cleanup, ask_delete_selected};
 pub(crate) use view::SettingsView;

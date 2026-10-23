@@ -1,11 +1,13 @@
-//! The Storage pane of Settings (ADR 0051): everything Concierge and its
-//! Tasks keep on disk. The totals at the top, "Clean up deleted Tasks",
-//! the Tasks live and deleted with their files, the orphans and the speech
-//! model. Everything it removes goes to the trash, and only after a
+//! The Tasks and storage pane of Settings (ADR 0051, 0101): the Tasks and
+//! everything Concierge and its Tasks keep on disk. The totals at the top,
+//! the Tasks live and deleted with their files, which can be picked and
+//! deleted together, "Clean up deleted Tasks", the orphans and the speech
+//! model. Every file it removes goes to the trash, and only after a
 //! question that lists it with its size; the daemon does the moving.
 
 mod confirm;
 mod items;
+mod selection;
 mod tasks;
 mod totals;
 
@@ -263,8 +265,8 @@ impl Render for StoragePane {
             .child(self.header(cx))
             .children(self.notices(cx))
             .child(totals::totals(&report.totals, cx))
-            .child(self.cleanup(&report, locked, cx))
             .child(tasks::tasks(&self.model, self.home.as_deref(), locked, cx))
+            .child(self.cleanup(&report, locked, cx))
             .children(self.orphans(&report, locked, cx))
             .children(self.speech_model(&report, locked, cx))
     }
@@ -288,4 +290,16 @@ pub(crate) fn ask_cleanup(model: Entity<StorageModel>, window: &mut Window, cx: 
         .map(|report| report.deleted_task_cleanup().into_iter().cloned().collect())
         .unwrap_or_default();
     ask(cleanup_question(items), model, window, cx);
+}
+
+/// Opens the question before deleting the picked Tasks, as the snapshots
+/// do.
+#[cfg(test)]
+pub(crate) fn ask_delete_selected(
+    model: Entity<StorageModel>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) {
+    let bulk = crate::model::storage::bulk::BulkDeletion::of(&model.read(cx).selected());
+    confirm::confirm_delete_tasks(bulk, model, window, cx);
 }

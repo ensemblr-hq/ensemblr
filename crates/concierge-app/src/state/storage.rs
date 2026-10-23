@@ -3,7 +3,10 @@
 //! the report when the pane opens, when the daemon comes back and when the
 //! user asks, and runs the user's requests to move files to the trash, one
 //! at a time. Each answer carries the report measured again, which takes
-//! the old one's place.
+//! the old one's place. `bulk` keeps the Tasks picked in the list and
+//! deletes them together (ADR 0101).
+
+mod bulk;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -41,6 +44,8 @@ pub(crate) struct StorageModel {
     listing: Listing,
     /// The Tasks whose files show.
     expanded: HashSet<TaskId>,
+    /// The Tasks picked to delete together, all of them in the list.
+    selected: HashSet<TaskId>,
     /// What the last move to the trash did.
     notice: Option<TrashNotice>,
     /// Why the daemon refused the last move to the trash.
@@ -67,6 +72,7 @@ impl StorageModel {
             trash_reports: 0,
             listing: Listing::default(),
             expanded: HashSet::new(),
+            selected: HashSet::new(),
             notice: None,
             refusal: None,
             loading: None,
@@ -212,7 +218,8 @@ impl StorageModel {
         }
     }
 
-    /// Shows `report`, dropping a Project filter none of its Tasks is in.
+    /// Shows `report`, dropping a Project filter none of its Tasks is in,
+    /// and the picked Tasks it no longer lists.
     fn set_report(&mut self, report: StorageReport) {
         let project = self.listing.project;
         if project != ProjectFilter::Any
@@ -223,15 +230,26 @@ impl StorageModel {
             self.listing.project = ProjectFilter::Any;
         }
         self.report = Some(report);
+        self.keep_selection_listed();
     }
 
+    /// Shows the Tasks `shown` admits. The picked Tasks it hides are no
+    /// longer picked.
     pub(crate) fn set_shown(&mut self, shown: Shown, cx: &mut Context<'_, Self>) {
         self.listing.shown = shown;
-        cx.notify();
+        self.filtered(cx);
     }
 
+    /// Shows the Tasks of `project`. The picked Tasks it hides are no
+    /// longer picked.
     pub(crate) fn set_project(&mut self, project: ProjectFilter, cx: &mut Context<'_, Self>) {
         self.listing.project = project;
+        self.filtered(cx);
+    }
+
+    /// Lets go of the picked Tasks a new filter hides, and redraws.
+    fn filtered(&mut self, cx: &mut Context<'_, Self>) {
+        self.keep_selection_listed();
         cx.notify();
     }
 

@@ -42,3 +42,4 @@ Deleting a Task removed its rows from the projections and its Scratch from disk,
 - `PROTOCOL_VERSION` is 18; THE-268 took 17 while this was in flight.
 - Update (ADR 0057): each Task's work folder, `.work` in its Scratch, is an item of its own, which can go to the trash by itself and goes with the Scratch. Work files in the Scratch aren't listed one by one.
 - Update (ADR 0085): a deleted Task with nothing left on disk leaves the list, and the report counts it in `hidden_deleted_tasks`. The history keeps its record.
+- Update (ADR 0101): the section is called "Tasks and storage", and the Tasks in its list can be picked and deleted together. A picked live Task is deleted without its Outputs outside the Scratch; a picked deleted Task gives up what "Clean up deleted Tasks" would take from it.
