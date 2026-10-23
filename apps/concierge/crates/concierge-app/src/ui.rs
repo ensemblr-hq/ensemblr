@@ -2,12 +2,8 @@
 //! clicks back to them.
 
 mod access;
-#[cfg(target_os = "macos")]
-mod appkit;
-pub(crate) mod assets;
 mod attachments;
 pub(crate) mod automation_view;
-mod background_blur;
 mod collaborators;
 mod composer;
 pub(crate) mod computer_use;
@@ -18,7 +14,6 @@ mod folder_mode;
 mod folders;
 mod harness_mark;
 pub(crate) mod main_window;
-mod markdown;
 mod never_ask;
 mod outputs;
 pub(crate) mod overlay;
@@ -35,5 +30,8 @@ pub(crate) mod share_picker;
 #[cfg(test)]
 mod snapshots;
 pub(crate) mod task_view;
-pub(crate) mod theme;
-mod window_frame;
+
+#[cfg(target_os = "macos")]
+use ensemblr_ui::appkit;
+pub(crate) use ensemblr_ui::{assets, theme};
+use ensemblr_ui::{markdown, window_frame};

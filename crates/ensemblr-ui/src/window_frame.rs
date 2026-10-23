@@ -36,12 +36,12 @@ use gpui::{
 };
 use gpui_component::{ActiveTheme as _, WindowExt as _};
 
-use crate::ui::background_blur::{self, Blur};
-use crate::ui::parts::no_text_selection;
+use crate::background_blur::{self, Blur};
+use crate::parts::no_text_selection;
 
 mod stacked;
 
-pub(crate) use self::stacked::over_chrome;
+pub use self::stacked::over_chrome;
 
 /// How far the visible frame sits inside the window's surface, leaving room
 /// for its shadow. gpui-component's dialogs and sheets read it back from the
@@ -54,7 +54,7 @@ const SHADOW_INSET: Pixels = px(24.);
 const SHADOW_BLUR: Pixels = px(7.);
 
 /// How round the frame's corners are.
-pub(crate) const RADIUS: Pixels = px(12.);
+pub const RADIUS: Pixels = px(12.);
 
 /// How wide the nearly opaque rim inside the frame's edge is: one logical
 /// pixel, as far as the blur region's steps stray from a corner's curve.
@@ -98,20 +98,21 @@ pub(crate) fn register_frame(cx: &mut App) {
 
 /// Gives `window` the rounded frame. Call it while building the window's
 /// view, before its first frame.
-pub(crate) fn round(window: &Window, cx: &mut App) {
+pub fn round(window: &Window, cx: &mut App) {
     set_look(window, Look::Rounded, cx);
 }
 
 /// Leaves `window` to its view, which paints its own rounded background:
 /// no frame, and nothing behind it. Call it while building the view.
-pub(crate) fn bare(window: &Window, cx: &mut App) {
+pub fn bare(window: &Window, cx: &mut App) {
     set_look(window, Look::Bare, cx);
 }
 
 /// `color` as translucent chrome paints it: as it is where the compositor
 /// blurs what shows through, and opaque where it doesn't, so text on the
 /// chrome stays readable whatever is behind the window.
-pub(crate) fn see_through(color: Hsla, cx: &App) -> Hsla {
+#[must_use]
+pub fn see_through(color: Hsla, cx: &App) -> Hsla {
     see_through_when(color, background_blur::available(cx))
 }
 
@@ -632,7 +633,7 @@ mod tests {
 
     #[gpui::test]
     fn an_open_dialog_dims_the_framed_window_until_it_closes(cx: &mut TestAppContext) {
-        cx.update(crate::ui::theme::init);
+        cx.update(crate::theme::init);
         let (_, cx) = cx.add_window_view(|window, cx| {
             super::round(window, cx);
             let view = cx.new(|_| Blank);

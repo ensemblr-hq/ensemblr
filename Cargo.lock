@@ -1213,6 +1213,7 @@ dependencies = [
  "concierge-core",
  "dirs 6.0.0",
  "ensemblr-dictation",
+ "ensemblr-ui",
  "futures-util",
  "global-hotkey",
  "gpui-component",
@@ -1233,7 +1234,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tray-icon",
- "wayland-backend",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
@@ -2301,6 +2301,22 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "ensemblr-ui"
+version = "0.1.0"
+dependencies = [
+ "gpui-component",
+ "gpui-kit",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "raw-window-handle",
+ "serde_json",
+ "tracing",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
 ]
 
 [[package]]

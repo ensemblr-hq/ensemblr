@@ -10,11 +10,10 @@ use crate::ui::quick_panel::{
 };
 use concierge_client::{Author, Entry, EntryKind, TaskListEvent, TaskState, Update};
 use concierge_core::Harness;
-use gpui::{AppContext as _, Entity, HeadlessAppContext, px, size};
+use gpui::{AppContext as _, Entity, px, size};
 use gpui_component::{Theme, ThemeMode};
 use std::fs;
 use std::path::Path;
-use std::sync::Arc;
 
 use super::{entry, prompt, task_id, tasks};
 
@@ -69,13 +68,7 @@ fn quick_history() -> Vec<Entry> {
 fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
     let runtime = runtime::start().unwrap();
     let io = Io::new(runtime.handle().clone());
-    let text_system = gpui::platform::current_platform(true).text_system();
-    let mut cx = HeadlessAppContext::with_platform(
-        text_system,
-        Arc::new(crate::ui::assets::Assets),
-        gpui::platform::current_headless_renderer,
-    );
-    cx.update(crate::ui::theme::init);
+    let mut cx = ensemblr_ui::snapshots::headless();
     let app: Entity<AppState> = cx.update(|cx| cx.new(|_| AppState::new(io)));
     cx.update(|cx| {
         app.update(cx, |app, cx| {

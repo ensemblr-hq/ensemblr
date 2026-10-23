@@ -30,6 +30,7 @@ ensemblr-dictation = { path = "crates/ensemblr-dictation" }
 ensemblr-harness = { path = "crates/ensemblr-harness" }
 ensemblr-pi = { path = "crates/ensemblr-pi" }
 ensemblr-sandbox = { path = "crates/ensemblr-sandbox" }
+ensemblr-ui = { path = "crates/ensemblr-ui" }
 # The Sync server's HTTP API and its WebSocket (ADR 0065, 0070), on the
 # hyper, hyper-util and tower already in the tree. `ws` brings the same
 # tokio-tungstenite the daemon's side uses.

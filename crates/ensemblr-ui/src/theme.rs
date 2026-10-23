@@ -19,7 +19,7 @@ use std::rc::Rc;
 use gpui::App;
 use gpui_component::{Theme, ThemeConfig, ThemeRegistry, ThemeSet};
 
-use crate::ui::window_frame;
+use crate::window_frame;
 
 /// Concierge's light and dark themes, in gpui-component's theme format.
 const THEMES: &str = include_str!("theme.json");
@@ -41,27 +41,27 @@ const MONO: &str = "JetBrains Mono";
 /// License 1.1) sits beside it under `assets/fonts/`.
 #[cfg(not(target_os = "macos"))]
 const FONTS: [&[u8]; 9] = [
-    include_bytes!("../../assets/fonts/geist/Geist-Regular.ttf"),
-    include_bytes!("../../assets/fonts/geist/Geist-Italic.ttf"),
-    include_bytes!("../../assets/fonts/geist/Geist-Medium.ttf"),
-    include_bytes!("../../assets/fonts/geist/Geist-SemiBold.ttf"),
-    include_bytes!("../../assets/fonts/geist/Geist-Bold.ttf"),
-    include_bytes!("../../assets/fonts/geist/Geist-BoldItalic.ttf"),
-    include_bytes!("../../assets/fonts/jetbrains-mono/JetBrainsMono-Regular.ttf"),
-    include_bytes!("../../assets/fonts/jetbrains-mono/JetBrainsMono-Medium.ttf"),
-    include_bytes!("../../assets/fonts/jetbrains-mono/JetBrainsMono-Bold.ttf"),
+    include_bytes!("../assets/fonts/geist/Geist-Regular.ttf"),
+    include_bytes!("../assets/fonts/geist/Geist-Italic.ttf"),
+    include_bytes!("../assets/fonts/geist/Geist-Medium.ttf"),
+    include_bytes!("../assets/fonts/geist/Geist-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/geist/Geist-Bold.ttf"),
+    include_bytes!("../assets/fonts/geist/Geist-BoldItalic.ttf"),
+    include_bytes!("../assets/fonts/jetbrains-mono/JetBrainsMono-Regular.ttf"),
+    include_bytes!("../assets/fonts/jetbrains-mono/JetBrainsMono-Medium.ttf"),
+    include_bytes!("../assets/fonts/jetbrains-mono/JetBrainsMono-Bold.ttf"),
 ];
 #[cfg(target_os = "macos")]
 const FONTS: [&[u8]; 3] = [
-    include_bytes!("../../assets/fonts/jetbrains-mono/JetBrainsMono-Regular.ttf"),
-    include_bytes!("../../assets/fonts/jetbrains-mono/JetBrainsMono-Medium.ttf"),
-    include_bytes!("../../assets/fonts/jetbrains-mono/JetBrainsMono-Bold.ttf"),
+    include_bytes!("../assets/fonts/jetbrains-mono/JetBrainsMono-Regular.ttf"),
+    include_bytes!("../assets/fonts/jetbrains-mono/JetBrainsMono-Medium.ttf"),
+    include_bytes!("../assets/fonts/jetbrains-mono/JetBrainsMono-Bold.ttf"),
 ];
 
 /// Sets up gpui-component with Concierge's fonts, themes and window frame.
 /// Call it where `gpui_component::init` would go; follow the desktop's light
 /// or dark with `Theme::sync_system_appearance` as before.
-pub(crate) fn init(cx: &mut App) {
+pub fn init(cx: &mut App) {
     window_frame::register_capture(cx);
     gpui_component::init(cx);
     window_frame::register_frame(cx);

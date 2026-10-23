@@ -16,7 +16,8 @@ use super::see_through;
 /// as it would composited over the chrome: on macOS a thinner fill, where
 /// one gives that pixel. Where none does, as for a light panel on the light
 /// chrome, and on Linux, it is `color` itself.
-pub(crate) fn over_chrome(color: Hsla, cx: &App) -> Hsla {
+#[must_use]
+pub fn over_chrome(color: Hsla, cx: &App) -> Hsla {
     if !cfg!(target_os = "macos") {
         return color;
     }

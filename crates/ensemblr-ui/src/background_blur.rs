@@ -25,7 +25,7 @@ mod window_server {
     use gpui::{App, Bounds, Corners, Global, Pixels, Window};
     use objc2_app_kit::NSWorkspace;
 
-    use crate::ui::appkit::native_window;
+    use crate::appkit::native_window;
 
     /// How far the window server spreads what is behind a window, in points:
     /// enough that text behind the sidebar can't be read through it.

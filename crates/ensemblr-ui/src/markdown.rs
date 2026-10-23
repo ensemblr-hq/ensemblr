@@ -25,7 +25,8 @@ fn style() -> TextViewStyle {
 }
 
 /// Claude's text: [`style`], with its tables drawn by [`tables`].
-pub(crate) struct Claude;
+#[derive(Debug)]
+pub struct Claude;
 
 impl TextViewPlugin for Claude {
     fn setup(self, view: TextView) -> TextView {
@@ -43,7 +44,8 @@ pub(crate) fn tables() -> MarkdownExtensions {
 
 /// The Markdown extensions that draw tables on the surface around them, as
 /// a pane that is its own box does.
-pub(crate) fn pane_tables() -> MarkdownExtensions {
+#[must_use]
+pub fn pane_tables() -> MarkdownExtensions {
     static TABLES: LazyLock<MarkdownExtensions> =
         LazyLock::new(|| table::extensions(Surface::Pane));
     TABLES.clone()

@@ -1,5 +1,5 @@
 //! A Markdown table in Claude's text, as plain data, and how its columns
-//! share the width of the box it is drawn in. Pure: `ui::markdown::table`
+//! share the width of the box it is drawn in. Pure: `markdown::table`
 //! parses the table, measures its words with the real text style and draws
 //! it.
 //!

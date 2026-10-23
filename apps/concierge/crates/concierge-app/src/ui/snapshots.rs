@@ -13,7 +13,6 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use concierge_client::{
     Author, AutomationInfo, AutomationSpec, ClientError, Entry, EntryId, EntryKind,
@@ -495,13 +494,7 @@ fn prompt() -> PermissionPrompt {
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let runtime = runtime::start().unwrap();
     let io = Io::new(runtime.handle().clone());
-    let text_system = gpui::platform::current_platform(true).text_system();
-    let mut cx = HeadlessAppContext::with_platform(
-        text_system,
-        Arc::new(crate::ui::assets::Assets),
-        gpui::platform::current_headless_renderer,
-    );
-    cx.update(crate::ui::theme::init);
+    let mut cx = ensemblr_ui::snapshots::headless();
     let app: Entity<AppState> = cx.update(|cx| cx.new(|_| AppState::new(io)));
     cx.update(|cx| {
         app.update(cx, |app, cx| match scene {
@@ -664,13 +657,7 @@ fn headless_app() -> (
 ) {
     let runtime = runtime::start().unwrap();
     let io = Io::new(runtime.handle().clone());
-    let text_system = gpui::platform::current_platform(true).text_system();
-    let mut cx = HeadlessAppContext::with_platform(
-        text_system,
-        Arc::new(crate::ui::assets::Assets),
-        gpui::platform::current_headless_renderer,
-    );
-    cx.update(crate::ui::theme::init);
+    let mut cx = ensemblr_ui::snapshots::headless();
     let app: Entity<AppState> = cx.update(|cx| cx.new(|_| AppState::new(io)));
     cx.update(|cx| {
         app.update(cx, |app, cx| {

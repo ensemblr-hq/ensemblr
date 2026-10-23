@@ -11,7 +11,8 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 /// The `NSWindow` behind `window`. `None` when it isn't an AppKit one, as in
 /// tests.
-pub(crate) fn native_window(window: &Window) -> Option<Retained<NSWindow>> {
+#[must_use]
+pub fn native_window(window: &Window) -> Option<Retained<NSWindow>> {
     let handle = HasWindowHandle::window_handle(window).ok()?;
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
         return None;

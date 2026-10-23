@@ -16,137 +16,129 @@ use gpui::{AssetSource, Result, SharedString};
 const EXTRA: [(&str, &[u8]); 33] = [
     (
         "icons/claude.svg",
-        include_bytes!("../../assets/icons/claude.svg"),
+        include_bytes!("../assets/icons/claude.svg"),
     ),
     (
         "icons/codex.svg",
-        include_bytes!("../../assets/icons/codex.svg"),
+        include_bytes!("../assets/icons/codex.svg"),
     ),
-    ("icons/pi.svg", include_bytes!("../../assets/icons/pi.svg")),
+    ("icons/pi.svg", include_bytes!("../assets/icons/pi.svg")),
     (
         "icons/file-archive.svg",
-        include_bytes!("../../assets/icons/file-archive.svg"),
+        include_bytes!("../assets/icons/file-archive.svg"),
     ),
     (
         "icons/file-braces.svg",
-        include_bytes!("../../assets/icons/file-braces.svg"),
+        include_bytes!("../assets/icons/file-braces.svg"),
     ),
     (
         "icons/file-code.svg",
-        include_bytes!("../../assets/icons/file-code.svg"),
+        include_bytes!("../assets/icons/file-code.svg"),
     ),
     (
         "icons/file-image.svg",
-        include_bytes!("../../assets/icons/file-image.svg"),
+        include_bytes!("../assets/icons/file-image.svg"),
     ),
     (
         "icons/file-music.svg",
-        include_bytes!("../../assets/icons/file-music.svg"),
+        include_bytes!("../assets/icons/file-music.svg"),
     ),
     (
         "icons/file-pen.svg",
-        include_bytes!("../../assets/icons/file-pen.svg"),
+        include_bytes!("../assets/icons/file-pen.svg"),
     ),
     (
         "icons/file-scan.svg",
-        include_bytes!("../../assets/icons/file-scan.svg"),
+        include_bytes!("../assets/icons/file-scan.svg"),
     ),
     (
         "icons/file-spreadsheet.svg",
-        include_bytes!("../../assets/icons/file-spreadsheet.svg"),
+        include_bytes!("../assets/icons/file-spreadsheet.svg"),
     ),
     (
         "icons/file-type.svg",
-        include_bytes!("../../assets/icons/file-type.svg"),
+        include_bytes!("../assets/icons/file-type.svg"),
     ),
     (
         "icons/file-video-camera.svg",
-        include_bytes!("../../assets/icons/file-video-camera.svg"),
+        include_bytes!("../assets/icons/file-video-camera.svg"),
     ),
     (
         "icons/house.svg",
-        include_bytes!("../../assets/icons/house.svg"),
+        include_bytes!("../assets/icons/house.svg"),
     ),
     (
         "icons/panel-left.svg",
-        include_bytes!("../../assets/icons/panel-left.svg"),
+        include_bytes!("../assets/icons/panel-left.svg"),
     ),
     (
         "icons/panel-right.svg",
-        include_bytes!("../../assets/icons/panel-right.svg"),
+        include_bytes!("../assets/icons/panel-right.svg"),
     ),
     (
         "icons/paperclip.svg",
-        include_bytes!("../../assets/icons/paperclip.svg"),
+        include_bytes!("../assets/icons/paperclip.svg"),
     ),
     (
         "icons/presentation.svg",
-        include_bytes!("../../assets/icons/presentation.svg"),
+        include_bytes!("../assets/icons/presentation.svg"),
     ),
-    (
-        "icons/pin.svg",
-        include_bytes!("../../assets/icons/pin.svg"),
-    ),
+    ("icons/pin.svg", include_bytes!("../assets/icons/pin.svg")),
     (
         "icons/pin-off.svg",
-        include_bytes!("../../assets/icons/pin-off.svg"),
+        include_bytes!("../assets/icons/pin-off.svg"),
     ),
     (
         "icons/pencil.svg",
-        include_bytes!("../../assets/icons/pencil.svg"),
+        include_bytes!("../assets/icons/pencil.svg"),
     ),
     (
         "icons/folder-input.svg",
-        include_bytes!("../../assets/icons/folder-input.svg"),
+        include_bytes!("../assets/icons/folder-input.svg"),
     ),
     (
         "icons/trash.svg",
-        include_bytes!("../../assets/icons/trash.svg"),
+        include_bytes!("../assets/icons/trash.svg"),
     ),
     (
         "icons/message-circle-question-mark.svg",
-        include_bytes!("../../assets/icons/message-circle-question-mark.svg"),
+        include_bytes!("../assets/icons/message-circle-question-mark.svg"),
     ),
     (
         "icons/sticky-note.svg",
-        include_bytes!("../../assets/icons/sticky-note.svg"),
+        include_bytes!("../assets/icons/sticky-note.svg"),
     ),
     (
         "icons/keyboard.svg",
-        include_bytes!("../../assets/icons/keyboard.svg"),
+        include_bytes!("../assets/icons/keyboard.svg"),
     ),
     (
         "icons/app-window.svg",
-        include_bytes!("../../assets/icons/app-window.svg"),
+        include_bytes!("../assets/icons/app-window.svg"),
     ),
-    (
-        "icons/plug.svg",
-        include_bytes!("../../assets/icons/plug.svg"),
-    ),
+    ("icons/plug.svg", include_bytes!("../assets/icons/plug.svg")),
     (
         "icons/folder-plus.svg",
-        include_bytes!("../../assets/icons/folder-plus.svg"),
+        include_bytes!("../assets/icons/folder-plus.svg"),
     ),
     (
         "icons/folder-search.svg",
-        include_bytes!("../../assets/icons/folder-search.svg"),
+        include_bytes!("../assets/icons/folder-search.svg"),
     ),
     (
         "icons/image.svg",
-        include_bytes!("../../assets/icons/image.svg"),
+        include_bytes!("../assets/icons/image.svg"),
     ),
     (
         "icons/shield.svg",
-        include_bytes!("../../assets/icons/shield.svg"),
+        include_bytes!("../assets/icons/shield.svg"),
     ),
-    (
-        "icons/lock.svg",
-        include_bytes!("../../assets/icons/lock.svg"),
-    ),
+    ("icons/lock.svg", include_bytes!("../assets/icons/lock.svg")),
 ];
 
 /// gpui-kit's default assets, with the extra icons in front.
-pub(crate) struct Assets;
+#[derive(Debug)]
+pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {

@@ -14,6 +14,7 @@ concierge-client.workspace = true
 concierge-core.workspace = true
 ensemblr-dictation.workspace = true
 dirs.workspace = true
+ensemblr-ui.workspace = true
 futures-util.workspace = true
 gpui.workspace = true
 # `tree-sitter-markdown` highlights an Automation's prompt in its editor.
@@ -41,7 +42,6 @@ ashpd = { workspace = true, features = ["open_uri", "raw_handle", "wayland"] }
 ksni.workspace = true
 # `process` runs `xdg-open`, which opens a file in its default app.
 tokio = { workspace = true, features = ["process"] }
-wayland-backend.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
 wayland-protocols-wlr.workspace = true
@@ -91,6 +91,8 @@ objc2-service-management.workspace = true
 tray-icon.workspace = true
 
 [dev-dependencies]
+# `snapshots`, the headless app the UI snapshots render in.
+ensemblr-ui = { workspace = true, features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 
