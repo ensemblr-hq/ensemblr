@@ -236,6 +236,10 @@ _Avoid_: Password, Passphrase, Backup code, Seed
 The version of a Project's Instructions or Memory that lost when two Machines changed the same lines. It is kept beside the file, as `CLAUDE.conflict-<machine>.md` for the Instructions, until the user deletes it, and the Project shows a badge while one exists.
 _Avoid_: Backup, Merge file, Duplicate
 
+**Subject**:
+The one thing an event in the synced history is about, by its kind and its id: in Concierge, the Task the event belongs to. Each app names its own kinds, and an event can be about none.
+_Avoid_: Topic, Entity, Aggregate, Owner
+
 ### Sharing
 
 **Published copy**:

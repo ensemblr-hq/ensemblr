@@ -186,6 +186,8 @@ Xcode installed.
 Cargo.toml                 virtual workspace for both apps: shared package fields, deps, lints
 crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-base/           the domain types both apps share: ids, Harness, Model, Thinking level, Access level, Grants, host patterns (ADR 0102)
+  ensemblr-event/          a replicated log's mechanics: event ids, the HLC, Subjects, blob hashes, the envelope, the codec framework (ADR 0011, 0073, 0074, 0117)
+  ensemblr-log/            the log in SQLite: migrations, own and other Machines' events, Subject reads, late-event rebuilds, subscriptions (ADR 0073, 0117)
   ensemblr-harness/        what every Harness shares: the event model, the backend and session traits, the process plumbing (ADR 0087)
   ensemblr-claude/         drives the user's `claude` CLI over stream-json (ADR 0001)
   ensemblr-codex/          drives the user's `codex app-server`, as a Claude Code-shaped session (ADR 0087)
@@ -198,10 +200,10 @@ apps/ensemblr/
   crates/                  Ensemblr's own ensemblr-* crates, Apache-2.0 (none yet)
 apps/concierge/crates/     Concierge's crates, LicenseRef-Proprietary:
   concierge-core/          domain model from GLOSSARY.md, re-exporting ensemblr-base's types; no I/O, no platform code
-  concierge-event/         the log's events, their HLC and their JSON form (ADR 0011, 0070)
+  concierge-event/         Concierge's events and their JSON form, on ensemblr-event (ADR 0011, 0070)
   concierge-computer-use/  Computer use's tools, MCP server and backends (ADR 0008, 0022, 0069)
   concierge-crypto/        end-to-end encryption of events, blobs and Published copies (ADR 0098)
-  concierge-store/         SQLite history + full-text search (ADR 0007)
+  concierge-store/         SQLite history + full-text search, its log on ensemblr-log (ADR 0007)
   concierge-sync/          daemon <-> Sync server wire types, and the daemon's client (ADR 0065, 0070)
   concierge-server/        the Sync server: Accounts, Machines, the log, blobs, turn leases, its CLI (ADR 0065, 0070, 0073-0078)
   concierge-protocol/      daemon <-> client wire types, internal (ADR 0003, 0012)
