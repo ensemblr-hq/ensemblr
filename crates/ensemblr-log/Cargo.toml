@@ -17,7 +17,12 @@ thiserror.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
+criterion.workspace = true
 tempfile.workspace = true
+
+[[bench]]
+name = "log"
+harness = false
 
 [lints]
 workspace = true

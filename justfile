@@ -161,7 +161,7 @@ test:
     cargo nextest run --workspace --locked --no-tests=pass
     cargo test --workspace --locked --doc
 
-coverage_crates := "concierge-core ensemblr-base ensemblr-harness ensemblr-claude concierge-store ensemblr-sandbox"
+coverage_crates := "concierge-core ensemblr-base ensemblr-harness ensemblr-claude concierge-store ensemblr-sandbox ensemblr-event ensemblr-log"
 
 # The release gate (phase 12) holds these crates to 80% of their lines. Runs
 # their own tests once, instrumented, in target/llvm-cov-target, then reports
