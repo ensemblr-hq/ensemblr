@@ -1376,9 +1376,9 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "concierge-core",
+ "ensemblr-event",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "uuid",
 ]
 
@@ -2257,6 +2257,13 @@ dependencies = [
  "tracing",
  "ureq",
  "whisper-rs",
+]
+
+[[package]]
+name = "ensemblr-event"
+version = "0.1.0"
+dependencies = [
+ "sha2 0.10.9",
 ]
 
 [[package]]

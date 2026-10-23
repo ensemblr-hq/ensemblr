@@ -1,0 +1,15 @@
+[package]
+name = "ensemblr-event"
+description = "The mechanics of a replicated event log both apps share: event ids, the hybrid logical clock, blob hashes, the envelope and the codec framework"
+license = "Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+sha2.workspace = true
+
+[lints]
+workspace = true

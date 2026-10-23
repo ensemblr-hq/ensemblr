@@ -11,8 +11,8 @@ use super::{Corrupt, corrupt};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 
-use crate::blob::{BlobHash, BlobRef, BlobSeal};
 use crate::event::{FileContent, FilesEvent, ProjectFile, ProjectFileRoot, ScratchFile};
+use crate::{BlobHash, BlobRef, BlobSeal};
 
 /// A change to the files on the server, as JSON: `{"group":"files",
 /// "kind":"scratch_stored",...}`.

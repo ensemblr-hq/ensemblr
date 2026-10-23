@@ -7,11 +7,11 @@ use concierge_core::{
 use uuid::Uuid;
 
 use super::{StoredEvent, from_json, to_json};
-use crate::blob::{BlobHash, BlobRef, BlobSeal};
 use crate::event::{
     AutomationEvent, Event, FileContent, FilesEvent, NoticeRemedy, ProjectEvent, ProjectFile,
     ProjectFileRoot, ScratchFile, SkillEvent, TaskActivity, TaskEvent,
 };
+use crate::{BlobHash, BlobRef, BlobSeal};
 
 fn task() -> Task {
     let access = Access::new(AccessLevel::FullAccess)

@@ -15,7 +15,6 @@
 //! This crate does no I/O and knows nothing of SQLite, so the server can
 //! read events without the daemon's store.
 
-mod blob;
 #[expect(
     clippy::must_use_candidate,
     clippy::missing_errors_doc,
@@ -25,7 +24,6 @@ mod blob;
 )]
 pub mod codec;
 mod event;
-mod hlc;
 
 // The fixture list's own paths name this crate, as its tests do.
 #[cfg(test)]
@@ -34,14 +32,15 @@ extern crate self as concierge_event;
 #[path = "../tests/support/every_variant.rs"]
 mod every_variant;
 
-pub use blob::{BlobHash, BlobHasher, BlobRef, BlobSeal, InvalidBlobHash};
 pub use codec::{
     BARE_TOMBSTONE, Corrupt, decode_event, encode_event, is_tombstone, tombstone, tombstone_of,
     tombstoned,
+};
+pub use ensemblr_event::{
+    BlobHash, BlobHasher, BlobRef, BlobSeal, Clock, Hlc, InvalidBlobHash, SystemClock,
 };
 pub use event::{
     AnsweredQuestion, Author, AutomationEvent, Event, EventId, FileContent, FilesEvent,
     NoticeRemedy, PermissionOutcome, ProjectEvent, ProjectFile, ProjectFileRoot, Recorded,
     Replicated, ScratchFile, SkillEvent, TaskActivity, TaskEvent,
 };
-pub use hlc::{Clock, Hlc, SystemClock};

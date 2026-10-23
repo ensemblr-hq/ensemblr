@@ -27,6 +27,7 @@ ensemblr-base = { path = "crates/ensemblr-base" }
 ensemblr-claude = { path = "crates/ensemblr-claude" }
 ensemblr-codex = { path = "crates/ensemblr-codex" }
 ensemblr-dictation = { path = "crates/ensemblr-dictation" }
+ensemblr-event = { path = "crates/ensemblr-event" }
 ensemblr-harness = { path = "crates/ensemblr-harness" }
 ensemblr-pi = { path = "crates/ensemblr-pi" }
 ensemblr-sandbox = { path = "crates/ensemblr-sandbox" }

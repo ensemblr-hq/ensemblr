@@ -11,8 +11,7 @@ use concierge_core::{
     ThinkingLevel,
 };
 
-use crate::blob::{BlobHash, BlobRef};
-use crate::hlc::Hlc;
+use crate::{BlobHash, BlobRef, Hlc};
 
 /// Identifies one event across every Machine: the Machine that wrote it and
 /// its place in that Machine's own numbering, which starts at 1 and has no
