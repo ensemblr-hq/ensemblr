@@ -86,6 +86,7 @@ rustPlatform.buildRustPackage {
       ../Cargo.lock
       ../.cargo
       ../apps/concierge/crates
+      ../crates
       ../packaging/linux
     ];
   };

@@ -4,7 +4,7 @@
 use std::error::Error;
 use std::fmt;
 
-use crate::id::AccountId;
+use crate::AccountId;
 
 /// The longest email address there is room for in SMTP's envelope.
 const MAX_ADDRESS: usize = 254;
@@ -227,7 +227,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::{AccountChoice, EmailAddress, InvalidSignInCode, SignInCode};
-    use crate::id::AccountId;
+    use crate::AccountId;
 
     #[test]
     fn an_account_choice_names_its_account_or_this_machine_only() {

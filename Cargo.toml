@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-# crates/* (shared) and apps/ensemblr/crates/* (Ensemblr) join this list
-# with their first crate: Cargo refuses a glob that matches nothing.
-members = ["apps/concierge/crates/*"]
+# apps/ensemblr/crates/* (Ensemblr) joins this list with its first crate:
+# Cargo refuses a glob that matches nothing.
+members = ["apps/concierge/crates/*", "crates/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -29,6 +29,7 @@ concierge-sandbox = { path = "apps/concierge/crates/concierge-sandbox" }
 concierge-server = { path = "apps/concierge/crates/concierge-server" }
 concierge-store = { path = "apps/concierge/crates/concierge-store" }
 concierge-sync = { path = "apps/concierge/crates/concierge-sync" }
+ensemblr-base = { path = "crates/ensemblr-base" }
 # The Sync server's HTTP API and its WebSocket (ADR 0065, 0070), on the
 # hyper, hyper-util and tower already in the tree. `ws` brings the same
 # tokio-tungstenite the daemon's side uses.

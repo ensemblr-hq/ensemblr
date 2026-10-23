@@ -38,19 +38,14 @@
 //! | Thinking level | [`ThinkingLevel`], [`Task::thinking_level`] |
 //! | Share | [`Share`], and the `concierge://share` link [`Share::from_link`] reads |
 
-mod access;
 mod account;
 mod approval;
 mod automation;
 mod connector;
 mod folder;
 mod front_matter;
-mod harness;
-mod host;
-mod id;
 mod machine;
 mod memory;
-mod model;
 mod name;
 mod opening;
 mod output;
@@ -60,9 +55,7 @@ mod share;
 mod skill;
 mod slug;
 mod task;
-mod thinking;
 
-pub use access::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
 pub use account::{
     AccountChoice, EmailAddress, InvalidEmailAddress, InvalidSignInCode, SignInCode,
 };
@@ -77,18 +70,17 @@ pub use connector::{
     ConnectorName, ConnectorOrigin, ConnectorSetting, DEFAULT_CONNECTOR_SETTING,
     InvalidConnectorName, MAX_CONNECTOR_NAME,
 };
+pub use ensemblr_base::{
+    Access, AccessLevel, AccountId, AutomationId, Grant, GrantNeedsHigherAccess, Grants, Harness,
+    HostAdvice, HostPattern, InvalidHostPattern, InvalidModel, MAX_MODEL_LENGTH, MachineId, Model,
+    ParseIdError, ProjectId, RunId, SHARED_SERVICES, SessionId, TaskId, ThinkingLevel,
+};
 pub use folder::{Folder, FolderMode, RelativePath, Scratch};
 pub use front_matter::front_matter_value;
-pub use harness::Harness;
-pub use host::{HostAdvice, HostPattern, InvalidHostPattern, SHARED_SERVICES};
-pub use id::{
-    AccountId, AutomationId, MachineId, ParseIdError, ProjectId, RunId, SessionId, TaskId,
-};
 pub use machine::Machine;
 pub use memory::{
     InvalidMemoryFileName, MAX_MEMORY_FILE_NAME, MEMORY_INDEX, MemoryFileName, index_without,
 };
-pub use model::{InvalidModel, MAX_MODEL_LENGTH, Model};
 pub use name::{BlankName, Name};
 pub use opening::Opening;
 pub use output::{Output, OutputChange, WORK_FOLDER, is_work_file, is_work_folder};
@@ -104,4 +96,3 @@ pub use skill::{
 };
 pub use slug::{InvalidSlug, Slug};
 pub use task::{AccessLevelChange, Restart, Task, TaskKind, WorkingDirectory, WrongProject};
-pub use thinking::ThinkingLevel;

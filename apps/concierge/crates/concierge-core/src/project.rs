@@ -1,8 +1,8 @@
 //! Projects and what their Tasks share: Folders, Instructions and Memory
 //! (ADR 0006).
 
+use crate::ProjectId;
 use crate::folder::{self, Folder, FolderMode};
-use crate::id::ProjectId;
 use crate::name::Name;
 
 /// A named group of Tasks that share Folders, Instructions and Memory.
@@ -151,8 +151,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{Instructions, Project};
+    use crate::ProjectId;
     use crate::folder::{Folder, FolderMode};
-    use crate::id::ProjectId;
     use crate::name::Name;
 
     fn project() -> Project {

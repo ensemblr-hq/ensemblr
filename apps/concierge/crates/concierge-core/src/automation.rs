@@ -3,13 +3,13 @@
 use std::error::Error;
 use std::fmt;
 
-use crate::access::{Access, AccessLevel};
 use crate::approval::ApprovalMode;
 use crate::folder::{self, Folder, FolderMode};
-use crate::id::{AutomationId, MachineId, ProjectId, RunId, SessionId, TaskId};
 use crate::name::Name;
 use crate::slug::Slug;
 use crate::task::Task;
+use crate::{Access, AccessLevel};
+use crate::{AutomationId, MachineId, ProjectId, RunId, SessionId, TaskId};
 
 /// The Access level a new Automation starts with, in every front end. Runs
 /// happen with nobody watching, so it reaches the Automation's Folders and no
@@ -593,11 +593,11 @@ mod tests {
         Automation, BlankPrompt, InvalidWebhookSecret, NoRunMachines, NotARunMachine, RunCause,
         RunIds, RunMachines, Schedule, TaskDefinition, Trigger, TriggerKind, WebhookSecret,
     };
-    use crate::access::{Access, AccessLevel, Grant};
     use crate::approval::ApprovalMode;
     use crate::folder::{Folder, FolderMode};
-    use crate::id::{AutomationId, MachineId, ProjectId, RunId, SessionId, TaskId};
     use crate::name::Name;
+    use crate::{Access, AccessLevel, Grant};
+    use crate::{AutomationId, MachineId, ProjectId, RunId, SessionId, TaskId};
 
     const HOME: MachineId = MachineId::from_uuid(Uuid::from_u128(100));
     const LAPTOP: MachineId = MachineId::from_uuid(Uuid::from_u128(101));

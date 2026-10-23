@@ -18,8 +18,8 @@ rustPlatform.buildRustPackage {
 
   # What nix/concierge.nix reads, less the desktop entries. The workspace
   # needs every crate's manifest to resolve, so the whole of
-  # `apps/concierge/crates` stays, and a change to the app's crates rebuilds
-  # the server too.
+  # `apps/concierge/crates` and `crates` stays, and a change to the app's
+  # crates rebuilds the server too.
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
@@ -27,6 +27,7 @@ rustPlatform.buildRustPackage {
       ../Cargo.lock
       ../.cargo
       ../apps/concierge/crates
+      ../crates
     ];
   };
 

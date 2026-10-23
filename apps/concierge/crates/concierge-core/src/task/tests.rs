@@ -1,13 +1,13 @@
 use uuid::Uuid;
 
 use super::{AccessLevelChange, Task, TaskKind, WorkingDirectory, WrongProject};
-use crate::access::{Access, AccessLevel, Grant};
+use crate::Harness;
 use crate::approval::ApprovalMode;
 use crate::folder::{Folder, FolderMode};
-use crate::harness::Harness;
-use crate::id::{ProjectId, SessionId, TaskId};
 use crate::name::Name;
 use crate::project::Project;
+use crate::{Access, AccessLevel, Grant};
+use crate::{ProjectId, SessionId, TaskId};
 
 const ALL_LEVELS: [AccessLevel; 4] = [
     AccessLevel::Sandboxed,

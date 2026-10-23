@@ -4,14 +4,14 @@
 use std::error::Error;
 use std::fmt;
 
-use crate::access::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
+use crate::Harness;
+use crate::Model;
+use crate::ThinkingLevel;
 use crate::approval::ApprovalMode;
 use crate::folder::{self, Folder, FolderMode};
-use crate::harness::Harness;
-use crate::id::{ProjectId, SessionId, TaskId};
-use crate::model::Model;
 use crate::project::Project;
-use crate::thinking::ThinkingLevel;
+use crate::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
+use crate::{ProjectId, SessionId, TaskId};
 
 /// One piece of work given to Claude: a conversation and whatever it
 /// produces.

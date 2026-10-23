@@ -1,6 +1,6 @@
 //! Machines (ADR 0065).
 
-use crate::id::MachineId;
+use crate::MachineId;
 use crate::name::Name;
 
 /// One computer running Concierge.
@@ -35,7 +35,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::Machine;
-    use crate::id::MachineId;
+    use crate::MachineId;
     use crate::name::Name;
 
     const MAC: MachineId = MachineId::from_uuid(Uuid::from_u128(1));
