@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use concierge_core::ThinkingLevel;
+use ensemblr_base::ThinkingLevel;
 use ensemblr_harness::{DEFAULT_EFFORT_KEY, ModelOption, SlashCommand};
 use serde_json::{Map, Value};
 
@@ -173,7 +173,7 @@ fn text(value: &Value, key: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use concierge_core::ThinkingLevel;
+    use ensemblr_base::ThinkingLevel;
     use ensemblr_harness::ModelOption;
     use serde_json::json;
 

@@ -8,7 +8,7 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use concierge_core::AccessLevel;
+use ensemblr_base::AccessLevel;
 use serde_json::{Value, json};
 use tokio::fs::DirBuilder;
 

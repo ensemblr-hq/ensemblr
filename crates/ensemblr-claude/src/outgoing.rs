@@ -4,7 +4,7 @@
 //! and effort requests, whose shapes are read from that version's handlers
 //! and which the live smoke test sends.
 
-use concierge_core::ThinkingLevel;
+use ensemblr_base::ThinkingLevel;
 use ensemblr_harness::{PermissionDecision, PermissionMode};
 use serde_json::{Map, Value, json};
 
@@ -150,7 +150,7 @@ pub(crate) fn error_answer(request_id: &str, error: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use concierge_core::ThinkingLevel;
+    use ensemblr_base::ThinkingLevel;
     use ensemblr_harness::{PermissionDecision, PermissionMode};
     use serde_json::Value;
 

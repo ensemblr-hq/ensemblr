@@ -1,7 +1,7 @@
 //! What the sandbox's network reaches: the proxy, the forwarded ports, the
 //! init's pipe and its own `127.0.0.1`.
 
-use concierge_core::AccessLevel;
+use ensemblr_base::AccessLevel;
 use ensemblr_sandbox::{HostedProgram, HostedPrograms};
 
 use crate::world::World;

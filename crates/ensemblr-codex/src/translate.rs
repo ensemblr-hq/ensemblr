@@ -31,7 +31,7 @@ mod tests;
 use std::collections::HashMap;
 use std::mem;
 
-use concierge_core::ThinkingLevel;
+use ensemblr_base::ThinkingLevel;
 use ensemblr_harness::{
     AssistantMessage, Event, PermissionDecision, PermissionRequestId, RequestIds, SessionError,
     Turns, collect, try_collect,

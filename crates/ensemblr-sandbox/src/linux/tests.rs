@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use concierge_core::{AccessLevel, Harness};
+use ensemblr_base::{AccessLevel, Harness};
 
 use super::{Mount, arguments, full_arguments, init_ports, mount, mounts, pins};
 use crate::config::Config;

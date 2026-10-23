@@ -1,7 +1,7 @@
 //! What Codex offers and reports, as Claude Code's shapes: its models from
 //! `model/list`, and its MCP servers from `mcpServerStatus/list`.
 
-use concierge_core::ThinkingLevel;
+use ensemblr_base::ThinkingLevel;
 use ensemblr_harness::{
     McpServerConfig, McpServerState, McpServerStatus, McpTool, ModelOption, SessionOptions,
 };
@@ -145,7 +145,7 @@ fn text(value: &Value, key: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use concierge_core::ThinkingLevel;
+    use ensemblr_base::ThinkingLevel;
     use ensemblr_harness::{McpServerConfig, McpServerState};
     use serde_json::json;
 

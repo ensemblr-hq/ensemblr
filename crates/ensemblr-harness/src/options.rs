@@ -7,7 +7,7 @@
 //! field: a text field that is `null` reads as empty, and fields this
 //! crate doesn't read land in `extra`.
 
-use concierge_core::ThinkingLevel;
+use ensemblr_base::ThinkingLevel;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
@@ -192,7 +192,7 @@ mod tests {
 
     #[test]
     fn a_models_default_level_is_the_known_level_its_harness_names() {
-        use concierge_core::ThinkingLevel;
+        use ensemblr_base::ThinkingLevel;
         let named = listed("gpt-6-sol", &json!({"defaultReasoningEffort": "xhigh"}));
         let unknown = listed("gpt-6-sol", &json!({"defaultReasoningEffort": "minimal"}));
         let unsaid = listed("opus", &json!({}));

@@ -8,7 +8,7 @@ use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::thread;
 
-use concierge_core::{AccessLevel, Harness};
+use ensemblr_base::{AccessLevel, Harness};
 use ensemblr_sandbox::{
     Config, Places, Prepared, Reach, Sandbox, ServerException, candidates, claude_projects_entry,
 };

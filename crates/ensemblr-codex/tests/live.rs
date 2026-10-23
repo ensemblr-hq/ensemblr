@@ -12,7 +12,7 @@
 
 use std::time::Duration;
 
-use concierge_core::{SessionId, ThinkingLevel};
+use ensemblr_base::{SessionId, ThinkingLevel};
 use ensemblr_codex::{Codex, CodexBackend, CodexSession, TESTED_VERSIONS};
 use ensemblr_harness::{
     Backend, ContentBlock, Event, LoginStatus, PermissionDecision, PermissionRequest, Session,

@@ -4,7 +4,7 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use concierge_core::{AccessLevel, Grant, Grants, Harness};
+use ensemblr_base::{AccessLevel, Grant, Grants, Harness};
 use tempfile::TempDir;
 
 use super::{BROWSER_CONTROL_HOSTS, Reach, Root, RootKind, Show};

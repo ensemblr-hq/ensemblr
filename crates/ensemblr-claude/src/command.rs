@@ -132,7 +132,7 @@ fn flag(name: &str, value: &OsStr) -> OsString {
 mod tests {
     use std::ffi::OsString;
 
-    use concierge_core::{ConnectorSetting, SessionId, ThinkingLevel};
+    use ensemblr_base::{ConnectorSetting, SessionId, ThinkingLevel};
     use ensemblr_harness::{PermissionMode, SessionStart, SpawnSettings};
     use uuid::Uuid;
 

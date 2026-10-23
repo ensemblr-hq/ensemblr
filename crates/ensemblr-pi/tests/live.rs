@@ -14,7 +14,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use concierge_core::{SessionId, ThinkingLevel};
+use ensemblr_base::{SessionId, ThinkingLevel};
 use ensemblr_harness::{
     Backend, ContentBlock, Event, PermissionDecision, Reply, Session, SessionStart, SpawnSettings,
     StartError, TurnResult,

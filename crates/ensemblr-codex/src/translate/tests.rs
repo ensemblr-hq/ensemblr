@@ -1,7 +1,7 @@
 //! The recorded turns in `tests/fixtures/` through the translator, checked
 //! against the event order the daemon's Task actor relies on.
 
-use concierge_core::ThinkingLevel;
+use ensemblr_base::ThinkingLevel;
 use ensemblr_harness::Turns;
 use ensemblr_harness::{
     ContentBlock, Delta, Event, PermissionDecision, Reply, StreamEvent, UserMessage,

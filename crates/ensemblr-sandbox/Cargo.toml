@@ -9,7 +9,7 @@ publish.workspace = true
 license = "Apache-2.0"
 
 [dependencies]
-concierge-core.workspace = true
+ensemblr-base.workspace = true
 # Tokens for the Connectors' programs the daemon runs on the host.
 getrandom.workspace = true
 # Kills a Connector's program with everything it started.

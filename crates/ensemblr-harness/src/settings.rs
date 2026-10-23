@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::PathBuf;
 
-use concierge_core::{ConnectorSetting, SessionId, ThinkingLevel};
+use ensemblr_base::{ConnectorSetting, SessionId, ThinkingLevel};
 use uuid::Uuid;
 
 /// How a `claude` process starts, apart from which Claude Code session it
@@ -191,7 +191,7 @@ impl fmt::Display for PermissionMode {
 mod tests {
     use std::path::PathBuf;
 
-    use concierge_core::SessionId;
+    use ensemblr_base::SessionId;
     use uuid::Uuid;
 
     use super::{SessionStart, SpawnSettings};

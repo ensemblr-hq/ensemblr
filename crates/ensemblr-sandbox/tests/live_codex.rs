@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use concierge_core::{AccessLevel, Harness};
+use ensemblr_base::{AccessLevel, Harness};
 use ensemblr_sandbox::{Config, Places, Reach, Sandbox, candidates};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};

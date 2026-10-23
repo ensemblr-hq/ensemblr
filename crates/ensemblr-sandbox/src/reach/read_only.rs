@@ -5,7 +5,7 @@ use std::fs;
 use std::iter;
 use std::path::{Path, PathBuf};
 
-use concierge_core::{AccessLevel, Harness};
+use ensemblr_base::{AccessLevel, Harness};
 
 use super::{Builder, Reach, Show};
 use crate::lists::CLAUDE_STATE;

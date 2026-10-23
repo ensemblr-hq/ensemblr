@@ -9,7 +9,7 @@ publish.workspace = true
 license = "Apache-2.0"
 
 [dependencies]
-concierge-core.workspace = true
+ensemblr-base.workspace = true
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true

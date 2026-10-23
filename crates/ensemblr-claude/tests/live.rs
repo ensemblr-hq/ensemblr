@@ -12,7 +12,7 @@
 
 use std::time::Duration;
 
-use concierge_core::ThinkingLevel;
+use ensemblr_base::ThinkingLevel;
 use ensemblr_claude::{Cli, CliBackend, CliSession, TESTED_VERSIONS, is_tested};
 use ensemblr_harness::{
     Backend, ContentBlock, Delta, Event, LoginStatus, PermissionDecision, PermissionMode,

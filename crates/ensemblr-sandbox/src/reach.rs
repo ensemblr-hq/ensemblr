@@ -24,7 +24,7 @@ use std::fs;
 use std::iter;
 use std::path::{Path, PathBuf};
 
-use concierge_core::{AccessLevel, Grant, Grants, Harness};
+use ensemblr_base::{AccessLevel, Grant, Grants, Harness};
 
 use crate::config::Config;
 use crate::lists::{

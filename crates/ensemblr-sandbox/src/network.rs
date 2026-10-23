@@ -1,6 +1,6 @@
 //! Which hosts a sandbox may reach through the daemon's proxy.
 
-pub use concierge_core::{HostPattern, InvalidHostPattern};
+pub use ensemblr_base::{HostPattern, InvalidHostPattern};
 
 /// The ports an allowlist reaches: HTTP and HTTPS.
 pub(crate) const ALLOWLIST_PORTS: [u16; 2] = [80, 443];

@@ -1,7 +1,7 @@
 //! The hosts each harness, each level and Browser control reach below Full
 //! access (ADR 0017, ADR 0087, ADR 0089).
 
-use concierge_core::{AccessLevel, Harness};
+use ensemblr_base::{AccessLevel, Harness};
 
 use crate::config::Config;
 use crate::network::{HostPattern, NetworkPolicy};

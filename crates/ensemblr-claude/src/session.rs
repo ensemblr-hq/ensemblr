@@ -8,7 +8,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use concierge_core::{Model, SessionId, ThinkingLevel};
+use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
     Backend, Event, Exit, GroupLedger, HarnessProcess, LoginStatus, PendingMcpStatus, PendingTitle,
     PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions,

@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use concierge_core::{AccessLevel, Harness};
+use ensemblr_base::{AccessLevel, Harness};
 
 use super::{CERTIFICATES, ancestors, codex_roots, full_profile, profile, quote, regex_escape};
 use crate::config::{Config, ServerException};

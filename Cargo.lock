@@ -2222,7 +2222,7 @@ dependencies = [
 name = "ensemblr-claude"
 version = "0.1.0"
 dependencies = [
- "concierge-core",
+ "ensemblr-base",
  "ensemblr-harness",
  "serde",
  "serde_json",
@@ -2237,7 +2237,7 @@ dependencies = [
 name = "ensemblr-codex"
 version = "0.1.0"
 dependencies = [
- "concierge-core",
+ "ensemblr-base",
  "ensemblr-harness",
  "serde_json",
  "tempfile",
@@ -2262,7 +2262,7 @@ dependencies = [
 name = "ensemblr-harness"
 version = "0.1.0"
 dependencies = [
- "concierge-core",
+ "ensemblr-base",
  "rustix",
  "serde",
  "serde_json",
@@ -2277,7 +2277,7 @@ dependencies = [
 name = "ensemblr-pi"
 version = "0.1.0"
 dependencies = [
- "concierge-core",
+ "ensemblr-base",
  "ensemblr-harness",
  "serde_json",
  "tempfile",
@@ -2289,7 +2289,7 @@ dependencies = [
 name = "ensemblr-sandbox"
 version = "0.1.0"
 dependencies = [
- "concierge-core",
+ "ensemblr-base",
  "getrandom 0.4.3",
  "libc",
  "rustix",

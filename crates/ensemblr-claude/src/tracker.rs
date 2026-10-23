@@ -9,7 +9,7 @@
 //! Claude Code 2.1.292 (`tests/fixtures/session.jsonl`). Nothing here fails
 //! on a missing or unknown field: an entry without a name is skipped.
 
-use concierge_core::ThinkingLevel;
+use ensemblr_base::ThinkingLevel;
 use ensemblr_harness::{
     DEFAULT_EFFORT_KEY, Event, Init, ModelOption, SessionOptions, SlashCommand,
 };
@@ -158,7 +158,7 @@ fn entries<T: for<'de> Deserialize<'de>>(list: Option<&Value>) -> Vec<T> {
 
 #[cfg(test)]
 mod tests {
-    use concierge_core::ThinkingLevel;
+    use ensemblr_base::ThinkingLevel;
     use ensemblr_harness::{Event, SlashCommand};
     use serde_json::{Value, json};
 

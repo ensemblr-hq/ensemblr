@@ -39,7 +39,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use concierge_core::Harness;
+use ensemblr_base::Harness;
 use tokio::process::Command;
 use tokio::time::timeout;
 

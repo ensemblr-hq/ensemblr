@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use concierge_core::Harness;
+use ensemblr_base::Harness;
 
 /// The paths a Task's sandbox is built from.
 #[derive(Debug, Clone, PartialEq, Eq)]

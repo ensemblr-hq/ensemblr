@@ -7,7 +7,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use concierge_core::{SessionId, ThinkingLevel};
+use ensemblr_base::{SessionId, ThinkingLevel};
 
 use crate::error::{SessionError, StartError};
 use crate::event::Event;

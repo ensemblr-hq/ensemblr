@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use concierge_core::ThinkingLevel;
+use ensemblr_base::ThinkingLevel;
 use ensemblr_claude::{Cli, CliBackend, CliSession, is_tested};
 use ensemblr_harness::{
     Backend, CliVersion, Event, GroupLedger, LoginStatus, McpServerConfig, McpServerState,

@@ -230,7 +230,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 
-    use concierge_core::SessionId;
+    use ensemblr_base::SessionId;
     use ensemblr_harness::{
         Backend, Event, Exit, PendingMcpStatus, PendingTitle, PermissionDecision, PermissionMode,
         PermissionRequestId, Session, SessionError, SessionOptions, SessionStart, SpawnSettings,
@@ -321,7 +321,7 @@ mod tests {
 
         fn set_thinking_level(
             &mut self,
-            _level: concierge_core::ThinkingLevel,
+            _level: ensemblr_base::ThinkingLevel,
         ) -> impl Future<Output = Result<(), SessionError>> + Send {
             ready(Ok(()))
         }

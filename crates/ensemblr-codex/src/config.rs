@@ -70,7 +70,7 @@ pub(crate) fn thread_params(
     // where a directory has no `AGENTS.md` (ADR 0090).
     config.insert(
         "project_doc_fallback_filenames".to_owned(),
-        json!([concierge_core::Instructions::FILE_NAME]),
+        json!([ensemblr_base::INSTRUCTIONS_FILE_NAME]),
     );
     config.insert("mcp_servers".to_owned(), Value::Object(mcp_servers));
     params.insert("config".to_owned(), Value::Object(config));
@@ -106,7 +106,7 @@ pub(crate) fn codex_server(server: &Value) -> Option<Value> {
 
 #[cfg(test)]
 mod tests {
-    use concierge_core::{ConnectorSetting, SessionId};
+    use ensemblr_base::{ConnectorSetting, SessionId};
     use ensemblr_harness::{SessionStart, SpawnSettings, Wrapper};
     use serde_json::{Map, json};
 

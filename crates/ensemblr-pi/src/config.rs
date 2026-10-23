@@ -23,7 +23,7 @@ use std::ffi::OsString;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
-use concierge_core::SessionId;
+use ensemblr_base::SessionId;
 use ensemblr_harness::SpawnSettings;
 use serde_json::{Map, Value};
 
@@ -198,7 +198,7 @@ mod tests {
     use std::ffi::OsString;
     use std::path::Path;
 
-    use concierge_core::{SessionId, ThinkingLevel};
+    use ensemblr_base::{SessionId, ThinkingLevel};
     use ensemblr_harness::SpawnSettings;
     use serde_json::json;
 

@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use concierge_core::AccessLevel;
+use ensemblr_base::AccessLevel;
 use serde_json::{Value, json};
 
 use crate::reach::{Reach, Show};

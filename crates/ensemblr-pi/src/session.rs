@@ -12,7 +12,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use concierge_core::{Model, SessionId, ThinkingLevel};
+use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
     Backend, Event, Exit, GroupLedger, HarnessProcess, Outbox, PendingMcpStatus, PendingTitle,
     PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions,
@@ -661,7 +661,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
-    use concierge_core::{SessionId, ThinkingLevel};
+    use ensemblr_base::{SessionId, ThinkingLevel};
     use ensemblr_harness::{Backend, Session, SessionStart, SpawnSettings, StartError};
     use serde_json::json;
 
