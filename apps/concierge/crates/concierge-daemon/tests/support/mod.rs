@@ -1,5 +1,5 @@
 //! A daemon on a temporary socket and database, running the fake `claude`
-//! from phase 2 (`apps/concierge/crates/concierge-claude/tests/support/fake-claude`), and
+//! from phase 2 (`crates/ensemblr-claude/tests/support/fake-claude`), and
 //! helpers to drive it through `concierge-client`.
 #![expect(
     clippy::unwrap_used,
@@ -16,16 +16,16 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use concierge_claude::Cli;
 use concierge_client::{Client, TaskEvent, TaskSubscription, Update};
-use concierge_codex::Codex;
 use concierge_core::{ApprovalMode, ProjectId, TaskId};
 use concierge_daemon::{
     Clock, ComputerUseSetup, Config, Daemon, LoginSource, Notice, Notifier, PowerEvent,
     PowerSource, Triggers, WarmSpareSetup,
 };
-use concierge_pi::Pi;
-use concierge_sandbox::Sandbox;
+use ensemblr_claude::Cli;
+use ensemblr_codex::Codex;
+use ensemblr_pi::Pi;
+use ensemblr_sandbox::Sandbox;
 use serde_json::Value;
 use tempfile::TempDir;
 use tokio::sync::broadcast;
@@ -35,7 +35,7 @@ pub(crate) mod server;
 
 const FAKE_CLAUDE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../concierge-claude/tests/support/fake-claude"
+    "/../../../../crates/ensemblr-claude/tests/support/fake-claude"
 );
 
 /// Just enough of `codex app-server` for a Codex Task's turns; the file

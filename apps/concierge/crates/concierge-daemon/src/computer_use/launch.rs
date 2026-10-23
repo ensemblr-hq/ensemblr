@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use concierge_computer_use::{SERVER_NAME, wire};
 use concierge_core::{AccessLevel, Grant, Task, TaskId};
-use concierge_harness::SpawnSettings;
+use ensemblr_harness::SpawnSettings;
 use serde_json::json;
 
 use super::Broker;
@@ -130,7 +130,7 @@ mod tests {
 
     use concierge_computer_use::FakeBackend;
     use concierge_core::{Access, AccessLevel, ApprovalMode, Grant, SessionId, Task, TaskId};
-    use concierge_harness::SpawnSettings;
+    use ensemblr_harness::SpawnSettings;
     use serde_json::Value;
     use uuid::Uuid;
 

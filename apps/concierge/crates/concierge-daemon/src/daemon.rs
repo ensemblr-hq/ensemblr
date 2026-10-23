@@ -8,10 +8,10 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use concierge_claude::{Cli, CliBackend};
-use concierge_codex::CodexBackend;
-use concierge_pi::PiBackend;
 use concierge_store::StoreError;
+use ensemblr_claude::{Cli, CliBackend};
+use ensemblr_codex::CodexBackend;
+use ensemblr_pi::PiBackend;
 use tokio::net::UnixListener;
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};

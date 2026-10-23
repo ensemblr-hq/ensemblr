@@ -10,7 +10,7 @@
 //! on a missing or unknown field: an entry without a name is skipped.
 
 use concierge_core::ThinkingLevel;
-use concierge_harness::{
+use ensemblr_harness::{
     DEFAULT_EFFORT_KEY, Event, Init, ModelOption, SessionOptions, SlashCommand,
 };
 use serde::Deserialize;
@@ -159,7 +159,7 @@ fn entries<T: for<'de> Deserialize<'de>>(list: Option<&Value>) -> Vec<T> {
 #[cfg(test)]
 mod tests {
     use concierge_core::ThinkingLevel;
-    use concierge_harness::{Event, SlashCommand};
+    use ensemblr_harness::{Event, SlashCommand};
     use serde_json::{Value, json};
 
     use super::Tracker;

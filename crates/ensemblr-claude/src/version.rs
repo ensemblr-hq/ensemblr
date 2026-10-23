@@ -2,7 +2,7 @@
 
 use std::ops::RangeInclusive;
 
-use concierge_harness::CliVersion;
+use ensemblr_harness::CliVersion;
 
 /// The oldest Claude Code release Concierge supports: the first it was
 /// checked against. An older one is offered an update.
@@ -28,7 +28,7 @@ pub fn is_outdated(version: CliVersion) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use concierge_harness::CliVersion;
+    use ensemblr_harness::CliVersion;
 
     use super::{TESTED_VERSIONS, is_outdated, is_tested};
 

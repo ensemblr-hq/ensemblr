@@ -161,7 +161,7 @@ test:
     cargo nextest run --workspace --locked --no-tests=pass
     cargo test --workspace --locked --doc
 
-coverage_crates := "concierge-core concierge-harness concierge-claude concierge-store concierge-sandbox"
+coverage_crates := "concierge-core ensemblr-base ensemblr-harness ensemblr-claude concierge-store ensemblr-sandbox"
 
 # The release gate (phase 12) holds these crates to 80% of their lines. Runs
 # their own tests once, instrumented, in target/llvm-cov-target, then reports
@@ -176,7 +176,7 @@ coverage *args:
         $(printf -- '-p %s ' {{ coverage_crates }})
     status=0
     for crate in {{ coverage_crates }}; do
-        others=$(ls apps/concierge/crates | grep -vx "$crate" | paste -sd '|' -)
+        others=$(basename -a apps/concierge/crates/*/ crates/*/ | grep -vx "$crate" | paste -sd '|' -)
         echo "coverage: $crate"
         cargo llvm-cov report --ignore-filename-regex "crates/($others)/" \
             --fail-under-lines 80 {{ args }} || status=1
@@ -184,30 +184,30 @@ coverage *args:
     exit "$status"
 
 # Uses the real API on your account, so `check` and CI never run it.
-# Smoke-test concierge-claude against the installed, logged-in claude.
+# Smoke-test ensemblr-claude against the installed, logged-in claude.
 test-live-claude:
-    CONCIERGE_LIVE_CLAUDE=1 cargo nextest run -p concierge-claude --locked --test live --no-capture
+    CONCIERGE_LIVE_CLAUDE=1 cargo nextest run -p ensemblr-claude --locked --test live --no-capture
 
 # Uses the real API on your account, so `check` and CI never run it.
-# Smoke-test concierge-codex against the installed, signed-in codex.
+# Smoke-test ensemblr-codex against the installed, signed-in codex.
 test-live-codex:
-    CONCIERGE_LIVE_CODEX=1 cargo nextest run -p concierge-codex --locked --test live --no-capture
+    CONCIERGE_LIVE_CODEX=1 cargo nextest run -p ensemblr-codex --locked --test live --no-capture
 
 # Uses the real API on your account, so `check` and CI never run it.
-# Smoke-test concierge-pi against the installed pi and its providers, then a
+# Smoke-test ensemblr-pi against the installed pi and its providers, then a
 # real pi inside a Pi Task's sandbox, then a Sandboxed Pi Task through the
 # daemon. CONCIERGE_LIVE_PI_MODEL picks the model as <provider>/<id>.
 test-live-pi:
-    CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-pi --locked --test live --no-capture
-    CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-sandbox --locked --test live_pi --no-capture
-    cargo build -p concierge-sandbox --locked --bin concierge-sandbox-init
+    CONCIERGE_LIVE_PI=1 cargo nextest run -p ensemblr-pi --locked --test live --no-capture
+    CONCIERGE_LIVE_PI=1 cargo nextest run -p ensemblr-sandbox --locked --test live_pi --no-capture
+    cargo build -p ensemblr-sandbox --locked --bin concierge-sandbox-init
     CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-daemon --locked --test live_pi --no-capture
 
 # Needs a microphone and downloads the speech model, so `check` and CI never
 # run it. Record five seconds of speech and transcribe it with whisper.cpp.
 [linux]
 test-live-dictation:
-    CONCIERGE_LIVE_DICTATION=1 cargo nextest run -p concierge-dictation --locked --test live --no-capture
+    CONCIERGE_LIVE_DICTATION=1 cargo nextest run -p ensemblr-dictation --locked --test live --no-capture
 
 # Reads the desktop's clipboard, so `check` and CI never run it. Copy some
 # files in a file manager, then run it to see what Ctrl+V in the composer
@@ -235,7 +235,7 @@ concierge *args:
 # Build the daemon and (re)start it as a systemd user unit.
 [linux]
 daemon-start:
-    cargo build -p concierge-daemon -p concierge-sandbox -p concierge-computer-use -p concierge-cli --bins
+    cargo build -p concierge-daemon -p ensemblr-sandbox -p concierge-computer-use -p concierge-cli --bins
     mkdir -p "{{ config_directory() }}/systemd/user"
     sed -e "s|@daemon@|{{ justfile_directory() }}/target/debug/concierge-daemon|" \
         -e "s|^Description=.*|& (development build)|" \
@@ -263,7 +263,7 @@ daemon_log := home_directory() / "Library/Logs/Concierge/daemon.log"
 # Build the daemon and (re)start it as a launchd agent.
 [macos]
 daemon-start:
-    cargo build -p concierge-daemon -p concierge-sandbox -p concierge-computer-use -p concierge-cli --bins
+    cargo build -p concierge-daemon -p ensemblr-sandbox -p concierge-computer-use -p concierge-cli --bins
     mkdir -p "$(dirname "{{ launch_agent }}")"
     sed -e "s|@daemon@|{{ justfile_directory() }}/target/debug/concierge-daemon|" \
         apps/concierge/crates/concierge-daemon/launchd/{{ launchd_label }}.plist > "{{ launch_agent }}"

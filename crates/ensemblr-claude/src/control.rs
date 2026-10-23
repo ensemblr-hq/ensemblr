@@ -8,7 +8,7 @@
 //! 0.3.293 and `claude-agent-sdk-rs` 0.6.4, and checked against Claude Code
 //! 2.1.292 in the recordings under `tests/fixtures/`.
 
-use concierge_harness::{Event, PermissionRequest, PermissionRequestId, QuestionRequest};
+use ensemblr_harness::{Event, PermissionRequest, PermissionRequestId, QuestionRequest};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 

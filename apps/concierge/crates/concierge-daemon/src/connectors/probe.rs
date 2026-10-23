@@ -31,9 +31,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use concierge_claude::{AuthStatus, is_outdated};
 use concierge_core::{ConnectorName, Harness};
-use concierge_harness::{
+use ensemblr_claude::{AuthStatus, is_outdated};
+use ensemblr_harness::{
     Backend as _, McpServerState, McpServerStatus, Session as _, SessionError, SessionStart,
     SpawnSettings, StartError,
 };
@@ -381,7 +381,7 @@ fn settings(directory: &Path, denied: &[ConnectorName]) -> SpawnSettings {
 
 /// The servers `session` reports once none is still starting, or as they
 /// are when [`SETTLE_PATIENCE`] runs out.
-async fn settled<S: concierge_harness::Session>(
+async fn settled<S: ensemblr_harness::Session>(
     session: &mut S,
 ) -> Result<Vec<McpServerStatus>, SessionError> {
     let deadline = Instant::now() + SETTLE_PATIENCE;

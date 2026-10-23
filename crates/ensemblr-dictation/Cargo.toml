@@ -1,12 +1,12 @@
 [package]
-name = "concierge-dictation"
+name = "ensemblr-dictation"
 description = "Dictation for the Linux UI: records the microphone and transcribes it on this machine with whisper.cpp"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 publish.workspace = true
-license = "LicenseRef-Proprietary"
+license = "Apache-2.0"
 
 [dependencies]
 thiserror.workspace = true

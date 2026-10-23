@@ -164,7 +164,7 @@ fn kind_of(tool: &str) -> ActionKind {
     }
 }
 
-/// How `concierge-codex` ends the name of an MCP call it can't tie to one
+/// How `ensemblr-codex` ends the name of an MCP call it can't tie to one
 /// tool: `mcp__<server>__unknown_tool`.
 const UNKNOWN_MCP_TOOL: &str = "__unknown_tool";
 

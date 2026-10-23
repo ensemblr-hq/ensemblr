@@ -4,7 +4,7 @@
 //! Claude Code checks its own credentials and reports only the outcome;
 //! Concierge never reads them (ADR 0001).
 
-use concierge_harness::LoginStatus;
+use ensemblr_harness::LoginStatus;
 use serde::Deserialize;
 
 /// How Claude Code reaches a model.

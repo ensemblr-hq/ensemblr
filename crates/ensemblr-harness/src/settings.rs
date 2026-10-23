@@ -12,7 +12,7 @@ use uuid::Uuid;
 ///
 /// All of it is fixed once the process runs, so a warm spare only fits a
 /// Task whose settings are equal to the ones it was started with
-/// (`concierge-claude`'s `WarmSpare` keys by them).
+/// (`ensemblr-claude`'s `WarmSpare` keys by them).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SpawnSettings {
     /// The working directory: a Project's directory, a Scratch or the home

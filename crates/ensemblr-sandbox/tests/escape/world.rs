@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 
 use concierge_core::{AccessLevel, Harness};
-use concierge_sandbox::{
+use ensemblr_sandbox::{
     Config, Places, Prepared, Reach, Sandbox, ServerException, candidates, claude_projects_entry,
 };
 use tempfile::TempDir;

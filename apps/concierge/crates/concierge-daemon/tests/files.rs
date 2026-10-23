@@ -8,7 +8,7 @@ use std::fs;
 use concierge_client::Client;
 use concierge_core::{AccessLevel, ApprovalMode};
 use concierge_daemon::{Config, Daemon, LoginSource, PowerSource, Triggers};
-use concierge_sandbox::Sandbox;
+use ensemblr_sandbox::Sandbox;
 use tokio::sync::broadcast;
 
 #[tokio::test(flavor = "multi_thread")]

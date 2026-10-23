@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 
 use concierge_core::{CODEX_APP_PREFIX, ConnectorSetting};
-use concierge_harness::{McpServerConfig, McpServerState, McpServerStatus, mcp_tool_prefix};
+use ensemblr_harness::{McpServerConfig, McpServerState, McpServerStatus, mcp_tool_prefix};
 use serde_json::{Map, Value, json};
 
 use crate::options;
@@ -144,7 +144,7 @@ fn push_new(list: &mut Vec<String>, item: &str) {
 #[cfg(test)]
 mod tests {
     use concierge_core::ConnectorSetting;
-    use concierge_harness::{McpServerConfig, McpServerState};
+    use ensemblr_harness::{McpServerConfig, McpServerState};
     use serde_json::{Value, json};
 
     use super::thread_config;

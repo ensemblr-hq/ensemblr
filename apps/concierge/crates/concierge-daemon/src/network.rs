@@ -9,7 +9,7 @@
 
 use concierge_core::HostPattern;
 use concierge_protocol::{Failure, FailureKind, NetworkSettings, ServerException, ServerHosts};
-use concierge_sandbox::{
+use ensemblr_sandbox::{
     CLAUDE_HOSTS, Config, EditError, FOLDER_ACCESS_HOSTS, HostsEdit, SettingsFile, replace_hosts,
 };
 

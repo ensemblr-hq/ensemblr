@@ -1,7 +1,7 @@
 //! "@" in the composer: the files a Task reaches whose path matches what
 //! the user typed (ADR 0026).
 //!
-//! Where to look comes from `concierge-sandbox`'s [`Reach`], the one
+//! Where to look comes from `ensemblr-sandbox`'s [`Reach`], the one
 //! description of what a level reaches: the places it reaches whole, and
 //! which paths in them it shows, given the places the Task's sandbox gets
 //! (`task::launch`). At Full access, which has no sandbox, the list shows
@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use concierge_core::{AccessLevel, TaskId};
 use concierge_protocol::{Failure, FailureKind, FileMatch, Place};
-use concierge_sandbox::{Config, Places, Reach, RootKind};
+use ensemblr_sandbox::{Config, Places, Reach, RootKind};
 
 use crate::registry::{Registry, Shared, internal, unknown_task};
 use crate::task::launch;

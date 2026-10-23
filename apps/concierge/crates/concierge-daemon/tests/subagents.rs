@@ -1,6 +1,6 @@
 //! Subagents driven through `concierge-client`: the fake `claude` plays
 //! what Claude Code 2.1.296 sends for Subagents it starts in the
-//! background (`concierge-claude`'s `subagents.jsonl` recording), and the
+//! background (`ensemblr-claude`'s `subagents.jsonl` recording), and the
 //! Task's history, status and Stop have to follow them.
 
 #[allow(

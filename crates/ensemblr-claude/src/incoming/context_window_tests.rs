@@ -1,7 +1,7 @@
 //! Reading the context window's fill from the recordings in
 //! `tests/fixtures/` and from a compaction recorded live.
 
-use concierge_harness::{
+use ensemblr_harness::{
     AssistantMessage, Compaction, Event, SystemMessage, TurnResult, context_window,
 };
 use serde_json::{Value, json};

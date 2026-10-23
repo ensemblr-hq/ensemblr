@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use concierge_core::{
     Instructions, Project, ProjectId, Task, TaskId, WORK_FOLDER, WorkingDirectory,
 };
-use concierge_sandbox::claude_projects_entry;
+use ensemblr_sandbox::claude_projects_entry;
 use tokio::fs::{DirBuilder, OpenOptions};
 
 /// The history database's file name.
@@ -53,7 +53,7 @@ const CODEX_STATE: &str = "codex";
 const PI: &str = "pi";
 
 /// The directory dictation keeps its speech models in, as
-/// `concierge-dictation` names it under the same data directory.
+/// `ensemblr-dictation` names it under the same data directory.
 const MODELS: &str = "models";
 
 /// Claude Code's state file in the home directory, `.claude.json`, and the
@@ -312,7 +312,7 @@ impl Layout {
     /// Where Concierge's Pi extension is written, which every Pi Task
     /// loads with `-e` (ADR 0089).
     pub(crate) fn pi_extension(&self) -> PathBuf {
-        self.data.join(PI).join(concierge_pi::EXTENSION_FILE)
+        self.data.join(PI).join(ensemblr_pi::EXTENSION_FILE)
     }
 
     /// Writes Concierge's Pi extension at [`Layout::pi_extension`] unless
@@ -325,7 +325,7 @@ impl Layout {
         let path = self.pi_extension();
         let directory = self.data.join(PI);
         private_directory(&directory).await?;
-        let wanted = concierge_pi::EXTENSION.as_bytes();
+        let wanted = ensemblr_pi::EXTENSION.as_bytes();
         // A link there is replaced, never followed.
         let is_file = tokio::fs::symlink_metadata(&path)
             .await

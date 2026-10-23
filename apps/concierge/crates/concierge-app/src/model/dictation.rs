@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use concierge_dictation::DictationError;
+use ensemblr_dictation::DictationError;
 
 /// What the composer asks before the first download.
 pub(crate) const DOWNLOAD_QUESTION: &str =

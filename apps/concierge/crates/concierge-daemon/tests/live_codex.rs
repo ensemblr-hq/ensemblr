@@ -10,7 +10,7 @@
 //! `concierge-sandbox-init` built beside the test binary:
 //!
 //! ```text
-//! cargo build -p concierge-sandbox --bin concierge-sandbox-init
+//! cargo build -p ensemblr-sandbox --bin concierge-sandbox-init
 //! CONCIERGE_LIVE_CODEX=1 cargo nextest run -p concierge-daemon --test live_codex --no-capture
 //! ```
 #![expect(
@@ -24,11 +24,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use concierge_client::{Author, Client, EntryKind, TaskEvent, TaskStatus, TurnOutcome, Update};
-use concierge_codex::Codex;
 use concierge_core::{AccessLevel, ApprovalMode, Harness, TaskId, ThinkingLevel};
 use concierge_daemon::{Config, Daemon};
-use concierge_sandbox::{Sandbox, candidates};
 use concierge_store::Store;
+use ensemblr_codex::Codex;
+use ensemblr_sandbox::{Sandbox, candidates};
 use tempfile::TempDir;
 use tokio::time::timeout;
 

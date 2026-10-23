@@ -41,7 +41,7 @@ let
   # finds them there.
   cargoPackages = [
     "concierge-daemon"
-    "concierge-sandbox"
+    "ensemblr-sandbox"
     "concierge-computer-use"
     "concierge-cli"
     "concierge-app"

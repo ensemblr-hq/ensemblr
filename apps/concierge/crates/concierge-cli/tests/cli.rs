@@ -1,5 +1,5 @@
 //! The `concierge` binary against an in-process daemon running the fake
-//! `claude` from phase 2 (`apps/concierge/crates/concierge-claude/tests/support/fake-claude`).
+//! `claude` from phase 2 (`crates/ensemblr-claude/tests/support/fake-claude`).
 //! Its stdin is never a terminal here, so it never asks anything.
 #![expect(
     clippy::unwrap_used,

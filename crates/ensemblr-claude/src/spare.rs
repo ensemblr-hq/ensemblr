@@ -4,7 +4,7 @@
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use concierge_harness::{
+use ensemblr_harness::{
     Backend, Exit, Session, SessionError, SessionOptions, SessionStart, SpawnSettings, StartError,
 };
 use tokio::task::JoinHandle;
@@ -231,7 +231,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use concierge_core::SessionId;
-    use concierge_harness::{
+    use ensemblr_harness::{
         Backend, Event, Exit, PendingMcpStatus, PendingTitle, PermissionDecision, PermissionMode,
         PermissionRequestId, Session, SessionError, SessionOptions, SessionStart, SpawnSettings,
         StartError,

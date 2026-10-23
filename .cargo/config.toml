@@ -6,9 +6,9 @@ MACOSX_DEPLOYMENT_TARGET = "15.0"
 # GGML_* variable to CMake. Left alone, GGML builds for the build machine's
 # own CPU (-march=native), and a release built on a newer machine crashes on
 # an older one. Instead it targets AVX2, FMA and F16C, which every x86-64
-# laptop and desktop since about 2015 has, and concierge-dictation refuses to
+# laptop and desktop since about 2015 has, and ensemblr-dictation refuses to
 # transcribe on a processor without them: keep `check_support` in
-# apps/concierge/crates/concierge-dictation/src/linux/mod.rs in step. Other architectures
+# crates/ensemblr-dictation/src/linux/mod.rs in step. Other architectures
 # ignore the x86 flags.
 #
 # Every instruction-set flag is pinned, SSE 4.2 and BMI2 included: GGML

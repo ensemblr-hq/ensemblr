@@ -6,8 +6,8 @@
 //! handshake usually supplies before the first message.
 
 use concierge_core::{Model, ThinkingLevel};
-use concierge_harness::{ModelOption as SessionModel, SessionOptions, default_model};
 use concierge_protocol::{ClaudeOptions, CommandOption, Failure, FailureKind, ModelOption};
+use ensemblr_harness::{ModelOption as SessionModel, SessionOptions, default_model};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::watch;
@@ -391,8 +391,8 @@ fn family_and_version(name: &str) -> Option<(String, Vec<u32>)> {
 #[cfg(test)]
 mod tests {
     use concierge_core::ThinkingLevel;
-    use concierge_harness::{ModelOption as SessionModel, SessionOptions};
     use concierge_protocol::{ClaudeOptions, FailureKind};
+    use ensemblr_harness::{ModelOption as SessionModel, SessionOptions};
     use serde_json::{Map, json};
 
     use super::{
@@ -546,7 +546,7 @@ mod tests {
             .collect()
     }
 
-    /// What Codex's `model/list` says, as `concierge-codex` hands it over.
+    /// What Codex's `model/list` says, as `ensemblr-codex` hands it over.
     fn codex() -> SessionOptions {
         SessionOptions {
             models: vec![

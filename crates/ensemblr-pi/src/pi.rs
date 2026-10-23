@@ -5,7 +5,7 @@ use std::fmt;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
-use concierge_harness::{CliError, CliVersion, LocateError, Located, Wrapper, ask};
+use ensemblr_harness::{CliError, CliVersion, LocateError, Located, Wrapper, ask};
 use tokio::process::Command;
 
 /// The binary's name.
@@ -50,7 +50,7 @@ impl fmt::Debug for Pi {
 
 impl Pi {
     /// Finds `pi` the way the user's login shell would, as
-    /// `concierge-claude`'s `Cli::locate` finds `claude`.
+    /// `ensemblr-claude`'s `Cli::locate` finds `claude`.
     ///
     /// # Errors
     ///
@@ -60,7 +60,7 @@ impl Pi {
         let Located {
             program,
             environment,
-        } = concierge_harness::locate_program(PROGRAM).await?;
+        } = ensemblr_harness::locate_program(PROGRAM).await?;
         Ok(Self {
             program,
             environment,
@@ -145,7 +145,7 @@ impl Pi {
     ///
     /// The same as [`Pi::version`].
     pub async fn check_version(&self) -> Result<CliVersion, CliError> {
-        concierge_harness::check_version(self.version(), &TESTED_VERSIONS, "Pi").await
+        ensemblr_harness::check_version(self.version(), &TESTED_VERSIONS, "Pi").await
     }
 }
 
@@ -178,7 +178,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
 
-    use concierge_harness::CliVersion;
+    use ensemblr_harness::CliVersion;
 
     use super::{Pi, TESTED_VERSIONS, parse_version};
 

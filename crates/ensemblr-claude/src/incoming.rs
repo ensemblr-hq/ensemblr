@@ -3,14 +3,14 @@
 //! Shapes checked against Claude Code 2.1.292 (the recordings in
 //! `tests/fixtures/`) and the TypeScript Agent SDK 0.3.293, which was built
 //! against 2.1.293. The types themselves, [`Event`] and the messages it
-//! carries, live in `concierge-harness`: every Harness's events are those.
+//! carries, live in `ensemblr-harness`: every Harness's events are those.
 //!
 //! The protocol drifts between CLI releases, so nothing here fails on
 //! something new. A message type this crate doesn't know, or a known one in
 //! a shape it doesn't expect, arrives as [`Event::Unknown`] with its JSON
 //! intact.
 
-use concierge_harness::{AssistantMessage, Background, CommandOutput, ContentBlock, Event, Init};
+use ensemblr_harness::{AssistantMessage, Background, CommandOutput, ContentBlock, Event, Init};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use concierge_harness::{
+use ensemblr_harness::{
     AssistantError, Background, BackgroundOutcome, CommandOutput, ContentBlock, Delta, Event,
     ResultSubtype, StreamEvent, starts_subagent,
 };

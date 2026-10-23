@@ -17,7 +17,7 @@
 //! and says nothing, so a call's end, and the turn's, withdraw what still
 //! waits for it, as Claude Code's `control_cancel_request` does.
 
-use concierge_harness::{
+use ensemblr_harness::{
     Event, PermissionDecision, PermissionRequest, PermissionRequestId, QuestionRequest,
     SessionError,
 };

@@ -3,8 +3,8 @@
 
 use concierge_core::AskReason;
 use concierge_event::PermissionOutcome;
-use concierge_harness::PermissionRequest;
 use concierge_protocol::{EntryKind, PermissionPrompt, Resolution};
+use ensemblr_harness::PermissionRequest;
 
 use super::{capped, prompt_input, sanitize};
 

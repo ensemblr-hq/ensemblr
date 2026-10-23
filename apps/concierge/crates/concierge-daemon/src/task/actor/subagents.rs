@@ -12,11 +12,11 @@ use std::mem;
 use std::time::Duration;
 
 use concierge_event::TaskActivity;
-use concierge_harness::{
+use concierge_protocol::Update;
+use ensemblr_harness::{
     AssistantMessage, BackgroundEnded, BackgroundOutcome, BackgroundStarted, ContentBlock, Session,
     UserMessage, starts_subagent,
 };
-use concierge_protocol::Update;
 use tokio::time::{Instant, timeout_at};
 
 use super::session::WIND_DOWN;
@@ -414,7 +414,7 @@ impl Actor {
 
 #[cfg(test)]
 mod tests {
-    use concierge_harness::BackgroundStarted;
+    use ensemblr_harness::BackgroundStarted;
     use serde_json::json;
 
     use super::Subagents;

@@ -19,7 +19,7 @@
 //! The settings only Claude Code reads are left out: its settings JSON, its
 //! permission mode, `--add-dir`, `--chrome`.
 
-use concierge_harness::{SessionStart, SpawnSettings};
+use ensemblr_harness::{SessionStart, SpawnSettings};
 use serde_json::{Map, Value, json};
 
 use crate::apps;
@@ -107,7 +107,7 @@ pub(crate) fn codex_server(server: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use concierge_core::{ConnectorSetting, SessionId};
-    use concierge_harness::{SessionStart, SpawnSettings, Wrapper};
+    use ensemblr_harness::{SessionStart, SpawnSettings, Wrapper};
     use serde_json::{Map, json};
 
     use super::{codex_server, sandbox_policy, thread_params};
@@ -129,7 +129,7 @@ mod tests {
             "/nowhere/mcp.json".to_owned(),
         ];
 
-        let servers = concierge_harness::mcp_servers(&configs, "Codex", codex_server).await;
+        let servers = ensemblr_harness::mcp_servers(&configs, "Codex", codex_server).await;
 
         assert_eq!(
             serde_json::Value::Object(servers),

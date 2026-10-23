@@ -22,7 +22,7 @@ use std::time::{Duration, SystemTime};
 
 use concierge_client::{Client, FolderTarget, TaskEvent, TaskListEvent, Update};
 use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
-use concierge_sandbox::claude_projects_entry;
+use ensemblr_sandbox::claude_projects_entry;
 use support::server::{Server, open};
 use support::{HANDSHAKE, Harness, PATIENCE, turn_finished, updates_until};
 use tokio::time::{sleep, timeout};

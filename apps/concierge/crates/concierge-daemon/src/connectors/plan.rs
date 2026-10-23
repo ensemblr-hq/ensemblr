@@ -15,7 +15,7 @@
 //!
 //! The apps of the user's Codex account apply to a Codex Task alone (ADR
 //! 0096). Its plan gives each app's ids the app's effective setting, which
-//! `concierge-codex` turns into the thread's `apps` configuration; Codex
+//! `ensemblr-codex` turns into the thread's `apps` configuration; Codex
 //! reaches them through `chatgpt.com`, which every level reaches already,
 //! so none is let through the sandbox.
 
@@ -26,8 +26,8 @@ use concierge_core::{
     AccessLevel, ConnectorAddress, ConnectorChoices, ConnectorName, ConnectorSetting, Harness,
     HostPattern,
 };
-use concierge_harness::mcp_tool_prefix;
 use concierge_store::{CatalogEntry, CatalogStatus, CatalogTransport};
+use ensemblr_harness::mcp_tool_prefix;
 use serde_json::{Map, Value, json};
 
 use super::applies;

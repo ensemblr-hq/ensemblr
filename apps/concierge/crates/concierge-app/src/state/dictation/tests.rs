@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use concierge_dictation::DictationError;
+use ensemblr_dictation::DictationError;
 use gpui::{AppContext as _, Entity, EntityId, TestAppContext};
 use tempfile::TempDir;
 

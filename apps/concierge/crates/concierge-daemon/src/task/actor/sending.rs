@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use concierge_core::Task;
 use concierge_event::{Author, Event, TaskActivity, TaskEvent};
-use concierge_harness::Session;
 use concierge_protocol::{Failure, FailureKind};
+use ensemblr_harness::Session;
 
 use super::filing::Titling;
 use super::held::unsent_notice;

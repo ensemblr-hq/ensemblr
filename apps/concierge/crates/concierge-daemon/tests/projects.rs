@@ -625,7 +625,7 @@ async fn claude_codes_earlier_memory_comes_in_once_and_a_memory_deleted_since_st
     let harness = Harness::start("");
     let client = harness.client().await;
     let project = client.create_project("Taxes", Vec::new()).await.unwrap();
-    let old = concierge_sandbox::claude_projects_entry(
+    let old = ensemblr_sandbox::claude_projects_entry(
         &harness.home(),
         &harness.project_directory(project.id),
     )

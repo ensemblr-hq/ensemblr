@@ -7,12 +7,12 @@ use std::str::Chars;
 
 use concierge_core::{Access, AccountChoice, Folder, Grant, Grants, Name, TaskId};
 use concierge_event::{Event, EventId, Hlc, NoticeRemedy, Recorded, TaskActivity, TaskEvent};
-use concierge_harness::{AssistantMessage, CommandOutput, ContentBlock, UserMessage};
 use concierge_protocol::{
     Author, Entry, EntryId, EntryKind, Failure, FailureKind, HistoryCursor, HistoryPage,
     PermissionPrompt, TaskInfo, TaskStatus,
 };
 use concierge_store::{Cursor, HistoryPage as StorePage, TaskSummary};
+use ensemblr_harness::{AssistantMessage, CommandOutput, ContentBlock, UserMessage};
 use serde_json::Value;
 
 use super::outputs::Roots;
@@ -573,9 +573,9 @@ mod tests {
 
     use concierge_core::{MachineId, Output, OutputChange, TaskId};
     use concierge_event::{Author, Event, EventId, Hlc, Recorded, TaskActivity};
-    use concierge_harness::{AssistantMessage, ContentBlock, Message, UserContent, UserMessage};
     use concierge_protocol::EntryKind;
     use concierge_store::{Cursor, HistoryPage};
+    use ensemblr_harness::{AssistantMessage, ContentBlock, Message, UserContent, UserMessage};
     use serde_json::{Map, json};
 
     use super::{

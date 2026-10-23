@@ -2,9 +2,9 @@
 //! [`Access`], and saying whether this machine can provide each one
 //! (ADR 0008, ADR 0022).
 
-use concierge_claude::Cli;
 use concierge_core::{Access, AccessLevel, Grant, GrantNeedsHigherAccess};
 use concierge_protocol::{Failure, FailureKind, GrantAvailability, GrantStatus};
+use ensemblr_claude::Cli;
 
 use crate::computer_use::Broker;
 

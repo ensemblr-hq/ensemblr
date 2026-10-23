@@ -17,17 +17,17 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use concierge_claude::{
-    Account, AuthMethod as CliAuthMethod, AuthStatus, Cli, OLDEST_SUPPORTED, SignIn, SignInEnd,
-    SignInMethod as CliSignInMethod, is_outdated,
-};
-use concierge_codex::Codex;
 use concierge_core::Harness;
-use concierge_pi::Pi;
 use concierge_protocol::{
     AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, Failure, FailureKind, SignInMethod,
     SignInProgress,
 };
+use ensemblr_claude::{
+    Account, AuthMethod as CliAuthMethod, AuthStatus, Cli, OLDEST_SUPPORTED, SignIn, SignInEnd,
+    SignInMethod as CliSignInMethod, is_outdated,
+};
+use ensemblr_codex::Codex;
+use ensemblr_pi::Pi;
 use tokio::sync::Mutex;
 
 use crate::config::ClaudeSearch;

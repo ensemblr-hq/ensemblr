@@ -48,15 +48,15 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use concierge_claude::Cli;
-use concierge_codex::Codex;
 use concierge_daemon::{
     ClaudeSearch, ComputerUseSetup, Config, Daemon, DesktopNotifier, RESTART_EXIT_STATUS,
     StartError, WarmSpareSetup,
 };
-use concierge_pi::Pi;
 use concierge_protocol::{LogSink, SocketPathError, default_socket_path};
-use concierge_sandbox::{Sandbox, Unavailable, candidates};
+use ensemblr_claude::Cli;
+use ensemblr_codex::Codex;
+use ensemblr_pi::Pi;
+use ensemblr_sandbox::{Sandbox, Unavailable, candidates};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::filter::Targets;

@@ -1,12 +1,12 @@
 [package]
-name = "concierge-harness"
+name = "ensemblr-harness"
 description = "What every Harness shares: the event model, the backend and session traits, and the process plumbing"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 publish.workspace = true
-license = "LicenseRef-Proprietary"
+license = "Apache-2.0"
 
 [dependencies]
 concierge-core.workspace = true

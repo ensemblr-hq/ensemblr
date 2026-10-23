@@ -19,7 +19,7 @@ use std::time::{Duration, SystemTime};
 
 use concierge_client::{Client, StorageItem, StorageItemKind, StorageReport, TaskStorage};
 use concierge_core::{AccessLevel, ApprovalMode, Harness as TaskHarness, OutputChange, TaskId};
-use concierge_sandbox::claude_projects_entry;
+use ensemblr_sandbox::claude_projects_entry;
 use support::{Fake, HANDSHAKE, Harness, turn_finished, updates_until};
 
 /// A turn whose `claude` writes `report.md` in the Scratch and

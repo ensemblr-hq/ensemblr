@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use concierge_harness::Lines;
+use ensemblr_harness::Lines;
 use serde_json::Value;
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};

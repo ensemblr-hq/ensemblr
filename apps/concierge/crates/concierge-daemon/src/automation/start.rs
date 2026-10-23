@@ -324,7 +324,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let (store, thread) = StoreHandle::open(&directory.path().join("concierge.db")).unwrap();
         let sandboxing = Sandboxing {
-            sandbox: Err(concierge_sandbox::Unavailable {
+            sandbox: Err(ensemblr_sandbox::Unavailable {
                 reason: "none in this test".to_owned(),
                 fix: String::new(),
             }),

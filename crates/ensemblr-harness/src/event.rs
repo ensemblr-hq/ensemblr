@@ -4,7 +4,7 @@
 //! The shapes are Claude Code's stream-json, which the other Harnesses'
 //! crates translate their own protocols into. The recordings they were
 //! checked against (Claude Code 2.1.292, and the TypeScript Agent SDK 0.3.293
-//! built against 2.1.293) live in `concierge-claude`, which reads them.
+//! built against 2.1.293) live in `ensemblr-claude`, which reads them.
 //!
 //! The protocols drift between releases, so nothing here fails on
 //! something new. A message a Harness's crate doesn't know, or a known one in

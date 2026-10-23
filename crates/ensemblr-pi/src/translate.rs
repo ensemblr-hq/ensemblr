@@ -45,12 +45,12 @@ mod tools;
 use std::collections::HashMap;
 use std::mem;
 
-use concierge_harness::{
+use ensemblr_harness::{
     PermissionDecision, PermissionRequestId, RequestIds, SessionError, Turns, collect, try_collect,
 };
 use serde_json::{Value, json};
 
-pub(crate) use concierge_harness::Output;
+pub(crate) use ensemblr_harness::Output;
 pub(crate) use tools::Paths;
 
 use crate::wire::{self, Incoming};

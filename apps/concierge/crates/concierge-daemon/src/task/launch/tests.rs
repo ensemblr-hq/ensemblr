@@ -6,7 +6,7 @@ use concierge_core::{
     Access, AccessLevel, ApprovalMode, Folder, FolderMode, Grant, Harness, MachineId, Name,
     Project, ProjectId, SessionId, Task, TaskId,
 };
-use concierge_sandbox::Unavailable;
+use ensemblr_sandbox::Unavailable;
 use uuid::Uuid;
 
 use super::{

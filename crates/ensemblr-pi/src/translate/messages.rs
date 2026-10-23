@@ -1,6 +1,6 @@
 //! The assistant's messages: what is written, streamed and finished.
 
-use concierge_harness::{ContentBlock, Delta, Event, Message, StreamEvent};
+use ensemblr_harness::{ContentBlock, Delta, Event, Message, StreamEvent};
 use serde_json::{Map, Value, json};
 
 use super::{Open, Output, Translator, Turn, build, text, tools};

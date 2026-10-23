@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
-use concierge_dictation::{Dictation, DictationError, ModelState, Recording};
+use ensemblr_dictation::{Dictation, DictationError, ModelState, Recording};
 use gpui::{App, AppContext as _, Context, Entity, EntityId, EventEmitter, Global, Task};
 
 use crate::model::dictation::{Recovery, recovery};

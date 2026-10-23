@@ -46,14 +46,14 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use concierge_claude::CliSession;
 use concierge_core::{RunId, Task, ThinkingLevel};
 use concierge_event::Hlc;
-use concierge_harness::{Event as ClaudeEvent, PermissionRequestId, QuestionRequest, Session};
 use concierge_protocol::{
     ClaudeOptions, EntryId, PermissionPrompt, QuestionPrompt, TaskStatus, WaitingChange,
 };
 use concierge_store::TaskSharing;
+use ensemblr_claude::CliSession;
+use ensemblr_harness::{Event as ClaudeEvent, PermissionRequestId, QuestionRequest, Session};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;

@@ -4,8 +4,8 @@
 
 use std::collections::HashMap;
 
-use concierge_harness::Turns;
-use concierge_harness::{
+use ensemblr_harness::Turns;
+use ensemblr_harness::{
     ContentBlock, Delta, Event, PermissionDecision, PermissionRequestId, Reply, StreamEvent,
     UserMessage,
 };

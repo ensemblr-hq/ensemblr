@@ -22,7 +22,7 @@ use concierge_client::{
     Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, Harness as TaskHarness, TaskId};
-use concierge_pi::EXTENSION;
+use ensemblr_pi::EXTENSION;
 use support::{Fake, HANDSHAKE, Harness, turn_finished, updates_until};
 
 fn harness() -> Harness {

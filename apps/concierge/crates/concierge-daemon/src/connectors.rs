@@ -26,12 +26,12 @@ use concierge_core::{
     WorkingDirectory,
 };
 use concierge_event::{AutomationEvent, Event, ProjectEvent};
-use concierge_harness::{McpServerConfig, McpServerStatus, mcp_tool_prefix};
 use concierge_protocol::{
     ConnectorChangeSpec, ConnectorScope, ConnectorsReport, Failure, FailureKind,
     NamedConnectorSetting,
 };
 use concierge_store::{CatalogEntry, CatalogTransport, Reader, StoreError, defaults_meta};
+use ensemblr_harness::{McpServerConfig, McpServerStatus, mcp_tool_prefix};
 use serde_json::Value;
 
 pub(crate) use fold::Reporter;
@@ -817,7 +817,7 @@ mod tests {
 
     #[test]
     fn a_server_new_to_a_claude_follows_its_tasks_layers() {
-        use concierge_harness::{McpServerConfig, McpServerState, McpServerStatus};
+        use ensemblr_harness::{McpServerConfig, McpServerState, McpServerStatus};
 
         let reported = |text: &str| McpServerStatus {
             name: text.to_owned(),
@@ -860,8 +860,8 @@ mod tests {
         assert_eq!(launched.undecided(&[reported("linear")]), []);
     }
 
-    fn codex_app(text: &str, id: &str) -> concierge_harness::McpServerStatus {
-        use concierge_harness::{McpServerConfig, McpServerState, McpServerStatus};
+    fn codex_app(text: &str, id: &str) -> ensemblr_harness::McpServerStatus {
+        use ensemblr_harness::{McpServerConfig, McpServerState, McpServerStatus};
 
         McpServerStatus {
             name: format!("Codex {text}"),

@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use concierge_sandbox::{HostedProgram, HostedPrograms, OnStarted, Sandbox};
+use ensemblr_sandbox::{HostedProgram, HostedPrograms, OnStarted, Sandbox};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};

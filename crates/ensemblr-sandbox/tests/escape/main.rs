@@ -23,7 +23,7 @@ use std::process::exit;
 use std::time::Duration;
 
 use concierge_core::AccessLevel;
-use concierge_sandbox::{ATTACHMENTS, Places, Reach, claude_projects_entry};
+use ensemblr_sandbox::{ATTACHMENTS, Places, Reach, claude_projects_entry};
 use serde_json::Value;
 
 mod probes;

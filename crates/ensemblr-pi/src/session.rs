@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use concierge_core::{Model, SessionId, ThinkingLevel};
-use concierge_harness::{
+use ensemblr_harness::{
     Backend, Event, Exit, GroupLedger, HarnessProcess, Outbox, PendingMcpStatus, PendingTitle,
     PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions,
     SessionStart, SpawnSettings, StartError, Turns,
@@ -96,7 +96,7 @@ impl PiBackend {
     /// What a Task's session would offer, read without starting one: the
     /// models Pi lists in `directory`, the one a session that names none
     /// runs on marked `isDefault`, the thinking level it runs each at
-    /// under [`DEFAULT_EFFORT_KEY`](concierge_harness::DEFAULT_EFFORT_KEY),
+    /// under [`DEFAULT_EFFORT_KEY`](ensemblr_harness::DEFAULT_EFFORT_KEY),
     /// and Pi's slash commands. The `pi` it starts takes no message and
     /// keeps no session; it loads none of Concierge's extension and Skills,
     /// and is never moved off its model.
@@ -231,7 +231,7 @@ async fn spawn(
         ("JITI_FS_CACHE".into(), "false".into()),
     ];
     let servers =
-        concierge_harness::mcp_servers(&settings.mcp_configs, "Pi", config::pi_server).await;
+        ensemblr_harness::mcp_servers(&settings.mcp_configs, "Pi", config::pi_server).await;
     if !servers.is_empty() {
         environment.push((
             config::MCP_SERVERS_VARIABLE.into(),
@@ -662,7 +662,7 @@ mod tests {
     use std::path::Path;
 
     use concierge_core::{SessionId, ThinkingLevel};
-    use concierge_harness::{Backend, Session, SessionStart, SpawnSettings, StartError};
+    use ensemblr_harness::{Backend, Session, SessionStart, SpawnSettings, StartError};
     use serde_json::json;
 
     use super::{PiBackend, session_not_found};
@@ -702,7 +702,7 @@ done
 
     /// The `(value, isDefault, default level)` of each model offered.
     fn defaults(
-        models: &[concierge_harness::ModelOption],
+        models: &[ensemblr_harness::ModelOption],
     ) -> Vec<(&str, bool, Option<ThinkingLevel>)> {
         models
             .iter()

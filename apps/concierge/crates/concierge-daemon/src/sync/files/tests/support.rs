@@ -119,7 +119,7 @@ impl Machine {
         let (store, thread) = StoreHandle::open(&data.join("concierge.db")).unwrap();
         let machine = store.machine();
         let sandboxing = Sandboxing {
-            sandbox: Err(concierge_sandbox::Unavailable {
+            sandbox: Err(ensemblr_sandbox::Unavailable {
                 reason: "none in this test".to_owned(),
                 fix: String::new(),
             }),

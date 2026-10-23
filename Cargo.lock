@@ -1211,8 +1211,8 @@ dependencies = [
  "chrono",
  "concierge-client",
  "concierge-core",
- "concierge-dictation",
  "dirs 6.0.0",
+ "ensemblr-dictation",
  "futures-util",
  "global-hotkey",
  "gpui-component",
@@ -1242,31 +1242,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "concierge-claude"
-version = "0.1.0"
-dependencies = [
- "concierge-core",
- "concierge-harness",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
 name = "concierge-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
- "concierge-claude",
  "concierge-client",
  "concierge-core",
  "concierge-daemon",
- "concierge-sandbox",
  "concierge-server",
+ "ensemblr-claude",
+ "ensemblr-sandbox",
  "rustix",
  "serde_json",
  "tempfile",
@@ -1282,18 +1267,6 @@ dependencies = [
  "concierge-protocol",
  "tempfile",
  "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "concierge-codex"
-version = "0.1.0"
-dependencies = [
- "concierge-core",
- "concierge-harness",
- "serde_json",
- "tempfile",
  "tokio",
  "tracing",
 ]
@@ -1359,22 +1332,22 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
- "concierge-claude",
  "concierge-client",
- "concierge-codex",
  "concierge-computer-use",
  "concierge-core",
  "concierge-crypto",
  "concierge-event",
- "concierge-harness",
- "concierge-pi",
  "concierge-protocol",
  "concierge-published",
- "concierge-sandbox",
  "concierge-server",
  "concierge-store",
  "concierge-sync",
  "diffy",
+ "ensemblr-claude",
+ "ensemblr-codex",
+ "ensemblr-harness",
+ "ensemblr-pi",
+ "ensemblr-sandbox",
  "futures-util",
  "getrandom 0.4.3",
  "httparse",
@@ -1398,19 +1371,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "concierge-dictation"
-version = "0.1.0"
-dependencies = [
- "pipewire",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
- "ureq",
- "whisper-rs",
-]
-
-[[package]]
 name = "concierge-event"
 version = "0.1.0"
 dependencies = [
@@ -1420,33 +1380,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "uuid",
-]
-
-[[package]]
-name = "concierge-harness"
-version = "0.1.0"
-dependencies = [
- "concierge-core",
- "rustix",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "concierge-pi"
-version = "0.1.0"
-dependencies = [
- "concierge-core",
- "concierge-harness",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -1469,24 +1402,6 @@ dependencies = [
  "concierge-sync",
  "markdown",
  "serde_json",
-]
-
-[[package]]
-name = "concierge-sandbox"
-version = "0.1.0"
-dependencies = [
- "concierge-core",
- "getrandom 0.4.3",
- "libc",
- "rustix",
- "seccompiler",
- "serde",
- "serde_json",
- "subtle",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -2301,6 +2216,91 @@ name = "ensemblr-base"
 version = "0.1.0"
 dependencies = [
  "uuid",
+]
+
+[[package]]
+name = "ensemblr-claude"
+version = "0.1.0"
+dependencies = [
+ "concierge-core",
+ "ensemblr-harness",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "ensemblr-codex"
+version = "0.1.0"
+dependencies = [
+ "concierge-core",
+ "ensemblr-harness",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "ensemblr-dictation"
+version = "0.1.0"
+dependencies = [
+ "pipewire",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "ureq",
+ "whisper-rs",
+]
+
+[[package]]
+name = "ensemblr-harness"
+version = "0.1.0"
+dependencies = [
+ "concierge-core",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "ensemblr-pi"
+version = "0.1.0"
+dependencies = [
+ "concierge-core",
+ "ensemblr-harness",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "ensemblr-sandbox"
+version = "0.1.0"
+dependencies = [
+ "concierge-core",
+ "getrandom 0.4.3",
+ "libc",
+ "rustix",
+ "seccompiler",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

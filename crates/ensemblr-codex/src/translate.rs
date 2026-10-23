@@ -32,13 +32,13 @@ use std::collections::HashMap;
 use std::mem;
 
 use concierge_core::ThinkingLevel;
-use concierge_harness::{
+use ensemblr_harness::{
     AssistantMessage, Event, PermissionDecision, PermissionRequestId, RequestIds, SessionError,
     Turns, collect, try_collect,
 };
 use serde_json::{Value, json};
 
-pub(crate) use concierge_harness::Output;
+pub(crate) use ensemblr_harness::Output;
 
 use crate::wire::{self, Incoming};
 

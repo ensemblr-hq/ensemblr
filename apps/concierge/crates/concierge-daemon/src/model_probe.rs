@@ -16,7 +16,7 @@
 use std::sync::Arc;
 
 use concierge_core::Harness;
-use concierge_harness::{SessionOptions, StartError};
+use ensemblr_harness::{SessionOptions, StartError};
 
 use crate::describe::describe;
 use crate::registry::Shared;

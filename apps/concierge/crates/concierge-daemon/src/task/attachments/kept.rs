@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use concierge_core::{AccessLevel, TaskId};
 use concierge_protocol::{Failure, FailureKind};
-use concierge_sandbox::{Config, Reach};
+use ensemblr_sandbox::{Config, Reach};
 
 use crate::registry::{Registry, internal, unknown_task};
 use crate::task::launch;

@@ -2,8 +2,8 @@
 //!
 //! A Task runs on a Harness: Claude Code, Codex, Pi, or whichever the
 //! daemon learns next. Each has a crate of its own that drives the
-//! Harness's program in its own protocol (`concierge-claude`,
-//! `concierge-codex`, `concierge-pi`), and
+//! Harness's program in its own protocol (`ensemblr-claude`,
+//! `ensemblr-codex`, `ensemblr-pi`), and
 //! each hands the daemon the same things, which live here so that no
 //! Harness's crate depends on another's:
 //!

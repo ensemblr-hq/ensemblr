@@ -11,9 +11,7 @@
 //! | `subAgentActivity` | `Agent`, whose thread's items name it as their parent |
 //! | `contextCompaction` | the `compact_boundary` system message |
 
-use concierge_harness::{
-    ContentBlock, Event, Message, StreamEvent, SystemMessage, mcp_tool_prefix,
-};
+use ensemblr_harness::{ContentBlock, Event, Message, StreamEvent, SystemMessage, mcp_tool_prefix};
 use serde_json::{Map, Value, json};
 
 use super::{Open, Output, Translator, build, shell, text};
@@ -127,7 +125,7 @@ impl Translator {
         }
         let event = StreamEvent::ContentBlockDelta {
             index: 0,
-            delta: concierge_harness::Delta::Text {
+            delta: ensemblr_harness::Delta::Text {
                 text: delta.to_owned(),
                 extra: Map::new(),
             },

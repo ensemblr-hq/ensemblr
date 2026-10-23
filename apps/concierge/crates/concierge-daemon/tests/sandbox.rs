@@ -3,7 +3,7 @@
 //! Code session in the new sandbox.
 //!
 //! The sandbox here is a stand-in for bubblewrap that writes down its
-//! arguments and runs `claude` unconfined; `concierge-sandbox`'s escape
+//! arguments and runs `claude` unconfined; `ensemblr-sandbox`'s escape
 //! tests run the real one.
 #![cfg(target_os = "linux")]
 

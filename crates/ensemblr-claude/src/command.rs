@@ -8,7 +8,7 @@
 
 use std::ffi::{OsStr, OsString};
 
-use concierge_harness::{SessionStart, SpawnSettings};
+use ensemblr_harness::{SessionStart, SpawnSettings};
 
 use crate::cli::OptionalFlags;
 
@@ -133,7 +133,7 @@ mod tests {
     use std::ffi::OsString;
 
     use concierge_core::{ConnectorSetting, SessionId, ThinkingLevel};
-    use concierge_harness::{PermissionMode, SessionStart, SpawnSettings};
+    use ensemblr_harness::{PermissionMode, SessionStart, SpawnSettings};
     use uuid::Uuid;
 
     use super::arguments;

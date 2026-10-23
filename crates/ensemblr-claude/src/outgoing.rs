@@ -5,7 +5,7 @@
 //! and which the live smoke test sends.
 
 use concierge_core::ThinkingLevel;
-use concierge_harness::{PermissionDecision, PermissionMode};
+use ensemblr_harness::{PermissionDecision, PermissionMode};
 use serde_json::{Map, Value, json};
 
 /// A control request the session sends.
@@ -151,7 +151,7 @@ pub(crate) fn error_answer(request_id: &str, error: &str) -> String {
 #[cfg(test)]
 mod tests {
     use concierge_core::ThinkingLevel;
-    use concierge_harness::{PermissionDecision, PermissionMode};
+    use ensemblr_harness::{PermissionDecision, PermissionMode};
     use serde_json::Value;
 
     use super::{AskedPermission, Request, control_request, permission_answer, user_message};

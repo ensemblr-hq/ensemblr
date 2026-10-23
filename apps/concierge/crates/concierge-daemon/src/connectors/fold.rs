@@ -17,8 +17,8 @@ use std::path::PathBuf;
 
 use concierge_computer_use::SERVER_NAME;
 use concierge_core::{ConnectorName, Harness};
-use concierge_harness::{McpServerConfig, McpServerState, McpServerStatus, McpTool};
 use concierge_store::{CatalogEntry, CatalogKey, CatalogStatus, CatalogTool, CatalogTransport};
+use ensemblr_harness::{McpServerConfig, McpServerState, McpServerStatus, McpTool};
 
 use super::applies::{self, same_directory};
 
@@ -335,8 +335,8 @@ mod tests {
     use std::path::PathBuf;
 
     use concierge_core::{ConnectorName, Harness};
-    use concierge_harness::{McpServerConfig, McpServerState, McpServerStatus, McpTool};
     use concierge_store::{CatalogEntry, CatalogKey, CatalogStatus, CatalogTransport};
+    use ensemblr_harness::{McpServerConfig, McpServerState, McpServerStatus, McpTool};
 
     use super::{Reporter, fold};
 

@@ -2,7 +2,7 @@
 //! `model/list`, and its MCP servers from `mcpServerStatus/list`.
 
 use concierge_core::ThinkingLevel;
-use concierge_harness::{
+use ensemblr_harness::{
     McpServerConfig, McpServerState, McpServerStatus, McpTool, ModelOption, SessionOptions,
 };
 use serde_json::{Map, Value};
@@ -146,7 +146,7 @@ fn text(value: &Value, key: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use concierge_core::ThinkingLevel;
-    use concierge_harness::{McpServerConfig, McpServerState};
+    use ensemblr_harness::{McpServerConfig, McpServerState};
     use serde_json::json;
 
     use super::{mcp_status, models};

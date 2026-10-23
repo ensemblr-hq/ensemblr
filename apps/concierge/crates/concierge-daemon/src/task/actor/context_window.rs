@@ -7,8 +7,8 @@
 //! every Machine syncs with an event per answer. After a restart the Task
 //! has no reading until Claude's next answer.
 
-use concierge_harness::{AssistantMessage, Compaction, SystemMessage, TurnResult, context_window};
 use concierge_protocol::{ContextWindowUsage, Update};
+use ensemblr_harness::{AssistantMessage, Compaction, SystemMessage, TurnResult, context_window};
 
 use super::Actor;
 

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use concierge_core::{AccessLevel, Harness};
 use concierge_protocol::Failure;
-use concierge_sandbox::{Config, Reach};
+use ensemblr_sandbox::{Config, Reach};
 use tokio::time::timeout;
 
 use super::kept::Kept;
@@ -50,7 +50,7 @@ fn places() -> Places {
 /// What Concierge keeps out of reach in `places`, with the data directory
 /// named `data`.
 fn kept(places: &Places, data: &Path) -> Kept {
-    let reachable = concierge_sandbox::Places {
+    let reachable = ensemblr_sandbox::Places {
         home: places.home.clone(),
         harness: Harness::ClaudeCode,
         codex_home: None,

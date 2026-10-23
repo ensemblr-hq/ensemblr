@@ -13,7 +13,7 @@
 //!
 //! ```text
 //! CONCIERGE_LIVE_PI=1 CONCIERGE_LIVE_PI_MODEL=openai-codex/gpt-6-luna \
-//!   cargo nextest run -p concierge-sandbox --test live_pi --no-capture
+//!   cargo nextest run -p ensemblr-sandbox --test live_pi --no-capture
 //! ```
 #![expect(clippy::unwrap_used, reason = "a broken fixture fails the test")]
 
@@ -24,7 +24,7 @@ use std::process::Stdio;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use concierge_core::{AccessLevel, Harness};
-use concierge_sandbox::{Config, Places, Reach, Sandbox, candidates};
+use ensemblr_sandbox::{Config, Places, Reach, Sandbox, candidates};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdout, Command};

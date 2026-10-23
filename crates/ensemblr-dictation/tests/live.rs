@@ -9,7 +9,7 @@ use std::ops::ControlFlow;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use concierge_dictation::{Dictation, DictationError, ModelState};
+use ensemblr_dictation::{Dictation, DictationError, ModelState};
 
 /// How long the test records.
 const RECORD: Duration = Duration::from_secs(5);

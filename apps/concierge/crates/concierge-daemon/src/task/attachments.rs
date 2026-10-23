@@ -7,7 +7,7 @@
 //!
 //! The daemon runs outside the sandbox and the Scratch is the sandbox's
 //! to write, so nothing here follows a link there. The sandbox shows
-//! `attachments/` read-only (`concierge_sandbox::ATTACHMENTS`), and the
+//! `attachments/` read-only (`ensemblr_sandbox::ATTACHMENTS`), and the
 //! copies are made relative to the directory opened without following a
 //! link, so a link put in its place is refused rather than written
 //! through. Each file the user picked is opened once, without waiting on
@@ -34,7 +34,7 @@ use kept::Kept;
 use source::{Scratches, Source, open_source};
 
 /// The directory in a Scratch that holds Attachments.
-pub(crate) const DIRECTORY: &str = concierge_sandbox::ATTACHMENTS;
+pub(crate) const DIRECTORY: &str = ensemblr_sandbox::ATTACHMENTS;
 
 /// The most Attachments one message takes.
 pub(crate) const MAX_COUNT: usize = 20;

@@ -15,11 +15,11 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use concierge_core::{SessionId, ThinkingLevel};
-use concierge_harness::{
+use ensemblr_harness::{
     Backend, ContentBlock, Event, PermissionDecision, Reply, Session, SessionStart, SpawnSettings,
     StartError, TurnResult,
 };
-use concierge_pi::{
+use ensemblr_pi::{
     EXTENSION, EXTENSION_FILE, Pi, PiBackend, PiSession, TESTED_VERSIONS, session_file,
     session_not_found,
 };

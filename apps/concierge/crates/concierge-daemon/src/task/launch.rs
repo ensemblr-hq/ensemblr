@@ -11,10 +11,10 @@ use concierge_computer_use::SERVER_NAME;
 use concierge_core::{
     AccessLevel, ConnectorName, Folder, Grant, Harness, Project, Task, WorkingDirectory,
 };
-use concierge_harness::{PermissionMode, SpawnSettings};
 use concierge_protocol::ModelOption;
-use concierge_sandbox::{HostedPrograms, Unavailable};
 use concierge_store::Reader;
+use ensemblr_harness::{PermissionMode, SpawnSettings};
+use ensemblr_sandbox::{HostedPrograms, Unavailable};
 use serde_json::{Map, Value};
 
 use crate::computer_use::launch::{self as computer_use, Attachment, Registration};
@@ -115,7 +115,7 @@ async fn contained(
     task: &Task,
     mut settings: SpawnSettings,
     plan: Plan,
-    mut reachable: concierge_sandbox::Places,
+    mut reachable: ensemblr_sandbox::Places,
 ) -> Result<Launch, String> {
     // Bubblewrap shows only what exists.
     if settings.state_directory.is_some() {
@@ -175,7 +175,7 @@ async fn prepare_pi(shared: &Shared, task: &Task, sandboxed: bool) -> Result<(),
         .await
         .map_err(|error| format!("Couldn't write Concierge's Pi extension: {error}"))?;
     if sandboxed {
-        let directory = concierge_pi::session_directory(&files::pi_home(shared), task.session());
+        let directory = ensemblr_pi::session_directory(&files::pi_home(shared), task.session());
         tokio::fs::create_dir_all(&directory)
             .await
             .map_err(|error| format!("Couldn't make the directory for Pi's session: {error}"))?;
@@ -312,7 +312,7 @@ async fn guarded(
     task: &Task,
     mut settings: SpawnSettings,
     plan: &Plan,
-    places: concierge_sandbox::Places,
+    places: ensemblr_sandbox::Places,
 ) -> Result<Launch, String> {
     let ComputerUse {
         registration: computer_use,
@@ -471,8 +471,8 @@ fn reachable(
     project_directory: Option<PathBuf>,
     memory: Option<PathBuf>,
     read_only: Vec<PathBuf>,
-) -> concierge_sandbox::Places {
-    concierge_sandbox::Places {
+) -> ensemblr_sandbox::Places {
+    ensemblr_sandbox::Places {
         home: shared.layout.home().to_owned(),
         harness: task.harness(),
         codex_home: shared
@@ -486,7 +486,7 @@ fn reachable(
             .as_ref()
             .map(|backend| backend.pi_home().to_owned()),
         pi_session: (task.harness() == Harness::Pi)
-            .then(|| concierge_pi::session_directory(&files::pi_home(shared), task.session())),
+            .then(|| ensemblr_pi::session_directory(&files::pi_home(shared), task.session())),
         pi_extension: (task.harness() == Harness::Pi).then(|| shared.layout.pi_extension()),
         memory,
         skills: settings.skills.clone(),
@@ -536,7 +536,7 @@ pub(crate) async fn reachable_places(
     shared: &Shared,
     task: &Task,
     project: Option<&Project>,
-) -> Result<concierge_sandbox::Places, String> {
+) -> Result<ensemblr_sandbox::Places, String> {
     let folders = read_folders(shared, task).await?;
     let scratch = shared.layout.scratch(task.id());
     let project_directory = project.map(|project| shared.layout.project_directory(project));

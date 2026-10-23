@@ -11,8 +11,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use concierge_core::ConnectorName;
-use concierge_harness::GroupLedger as _;
-use concierge_sandbox::{HostedProgram, HostedPrograms, OnStarted};
+use ensemblr_harness::GroupLedger as _;
+use ensemblr_sandbox::{HostedProgram, HostedPrograms, OnStarted};
 
 use super::Plan;
 use crate::leftovers::Ledger;

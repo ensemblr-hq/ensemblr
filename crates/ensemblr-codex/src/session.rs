@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use concierge_core::{Model, SessionId, ThinkingLevel};
-use concierge_harness::{
+use ensemblr_harness::{
     Backend, Event, Exit, GroupLedger, HarnessProcess, McpServerStatus, Outbox, PendingMcpStatus,
     PendingTitle, PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError,
     SessionOptions, SessionStart, SpawnSettings, StartError, Turns,
@@ -192,7 +192,7 @@ async fn start_session(
         source,
     })?;
     let mcp_servers =
-        concierge_harness::mcp_servers(&settings.mcp_configs, "Codex", config::codex_server).await;
+        ensemblr_harness::mcp_servers(&settings.mcp_configs, "Codex", config::codex_server).await;
     let mut session = spawn(codex, ledger, settings, start).await?;
     let started = match handshake(&mut session).await {
         Ok(()) => open_thread(&mut session, settings, start, mcp_servers).await,
@@ -698,7 +698,7 @@ mod tests {
     use std::path::Path;
 
     use concierge_core::{SessionId, ThinkingLevel};
-    use concierge_harness::{SessionError, SessionStart, StartError, default_model};
+    use ensemblr_harness::{SessionError, SessionStart, StartError, default_model};
 
     use super::{
         CodexBackend, Step, exited_with, state_arguments, thread_not_found, thread_refused,

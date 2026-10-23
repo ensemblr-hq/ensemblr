@@ -5,7 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use concierge_core::{AccessLevel, Harness};
-use concierge_sandbox::Places;
+use ensemblr_sandbox::Places;
 
 use crate::world::{World, lines, write_file};
 use crate::{LEVELS, ONLY_FULL};

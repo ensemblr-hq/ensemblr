@@ -10,7 +10,7 @@ use std::future::pending;
 use std::mem;
 
 use concierge_core::{AccessLevel, Harness};
-use concierge_harness::{
+use ensemblr_harness::{
     McpServer, McpServerState, McpServerStatus, PendingMcpStatus, Session as _, SessionError,
 };
 

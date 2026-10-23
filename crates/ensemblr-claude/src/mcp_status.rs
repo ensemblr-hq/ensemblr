@@ -6,7 +6,7 @@
 //! and a missing field takes its default. A server's `headers` are never
 //! read, because they hold the bearer tokens it signs in with.
 
-use concierge_harness::{McpServerConfig, McpServerState, McpServerStatus, McpTool};
+use ensemblr_harness::{McpServerConfig, McpServerState, McpServerStatus, McpTool};
 use serde_json::{Map, Value};
 
 /// The servers in the payload of a successful `mcp_status` answer,
@@ -128,7 +128,7 @@ fn text(fields: &Map<String, Value>, key: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use concierge_harness::{McpServerConfig, McpServerState, McpTool};
+    use ensemblr_harness::{McpServerConfig, McpServerState, McpTool};
     use serde_json::json;
 
     use super::servers;

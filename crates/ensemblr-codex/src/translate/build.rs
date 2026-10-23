@@ -1,12 +1,12 @@
 //! The [`Event`]s a Claude Code session would send, built from what Codex
 //! said instead.
 
-use concierge_harness::{
+use ensemblr_harness::{
     AssistantMessage, ContentBlock, Event, Init, McpServer, Message, UserContent, UserMessage,
 };
 use serde_json::{Map, Value, json};
 
-pub(super) use concierge_harness::build::{
+pub(super) use ensemblr_harness::build::{
     Ending, not_signed_in, partial, replay, result, untaken_replay,
 };
 

@@ -8,7 +8,7 @@ use std::process::{Output, Stdio};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::SystemTime;
 
-use concierge_harness::{
+use ensemblr_harness::{
     CliError, CliVersion, LocateError, Located, LoginStatus, Wrapper, find_quickly, locate_program,
     probe,
 };
@@ -170,7 +170,7 @@ impl Cli {
     ///
     /// The same as [`Cli::version`].
     pub async fn check_version(&self) -> Result<CliVersion, CliError> {
-        concierge_harness::check_version(self.version(), &TESTED_VERSIONS, "Claude Code").await
+        ensemblr_harness::check_version(self.version(), &TESTED_VERSIONS, "Claude Code").await
     }
 
     /// Whether the user is logged in, from `claude auth status --json`.
@@ -357,7 +357,7 @@ mod tests {
     use std::ffi::OsString;
     use std::path::PathBuf;
 
-    use concierge_harness::Wrapper;
+    use ensemblr_harness::Wrapper;
 
     use super::{Cli, OptionalFlags};
 

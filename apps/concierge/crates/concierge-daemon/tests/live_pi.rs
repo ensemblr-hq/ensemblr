@@ -12,7 +12,7 @@
 //! built beside the test binary, which `just test-live-pi` does:
 //!
 //! ```text
-//! cargo build -p concierge-sandbox --bin concierge-sandbox-init
+//! cargo build -p ensemblr-sandbox --bin concierge-sandbox-init
 //! CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-daemon --test live_pi --no-capture
 //! ```
 #![expect(
@@ -31,8 +31,8 @@ use concierge_client::{
 };
 use concierge_core::{AccessLevel, ApprovalMode, Harness, TaskId};
 use concierge_daemon::{Config, Daemon};
-use concierge_pi::Pi;
-use concierge_sandbox::{Sandbox, candidates};
+use ensemblr_pi::Pi;
+use ensemblr_sandbox::{Sandbox, candidates};
 use tempfile::TempDir;
 use tokio::time::timeout;
 

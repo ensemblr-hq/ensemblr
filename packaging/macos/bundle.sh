@@ -28,7 +28,7 @@ version=$("$root/packaging/version.sh")
 label=dev.soldunov.concierge.daemon
 
 # The Cargo packages whose binaries ship, and the binaries.
-packages=(concierge-daemon concierge-sandbox concierge-computer-use concierge-cli concierge-app)
+packages=(concierge-daemon ensemblr-sandbox concierge-computer-use concierge-cli concierge-app)
 binaries=(concierge-app concierge-daemon concierge-sandbox-init concierge-computer-use-mcp concierge)
 
 fail() {

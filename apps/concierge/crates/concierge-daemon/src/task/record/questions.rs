@@ -2,11 +2,11 @@
 
 use concierge_core::TaskId;
 use concierge_event::{AnsweredQuestion as StoredQuestion, TaskActivity};
-use concierge_harness::{QuestionRequest, Reply};
 use concierge_protocol::{
     AnsweredQuestion, EntryKind, Question, QuestionOption, QuestionPrompt, QuestionReply,
     plain_label,
 };
+use ensemblr_harness::{QuestionRequest, Reply};
 
 use super::capped;
 
@@ -38,7 +38,7 @@ pub(crate) fn prompt(request: &QuestionRequest) -> QuestionPrompt {
     }
 }
 
-/// A client's reply as `concierge-claude` takes it.
+/// A client's reply as `ensemblr-claude` takes it.
 pub(crate) fn reply(reply: QuestionReply) -> Reply {
     Reply {
         picked: reply.picked,

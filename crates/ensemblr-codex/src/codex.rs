@@ -6,7 +6,7 @@ use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-use concierge_harness::{CliError, CliVersion, LocateError, Located, LoginStatus, Wrapper, ask};
+use ensemblr_harness::{CliError, CliVersion, LocateError, Located, LoginStatus, Wrapper, ask};
 use tokio::process::Command;
 
 /// The binary's name.
@@ -22,7 +22,7 @@ pub const TESTED_VERSIONS: RangeInclusive<CliVersion> =
     OLDEST_SUPPORTED..=CliVersion::new(0, 163, u32::MAX);
 
 /// The user's own `codex` CLI and the environment its processes run with:
-/// the login shell's, as for `claude` (see `concierge-claude`'s `Cli`).
+/// the login shell's, as for `claude` (see `ensemblr-claude`'s `Cli`).
 ///
 /// The variables can be secrets, so `Debug` prints only their names.
 #[derive(Clone, PartialEq, Eq)]
@@ -44,7 +44,7 @@ impl fmt::Debug for Codex {
 
 impl Codex {
     /// Finds `codex` the way the user's login shell would, as
-    /// `concierge-claude`'s `Cli::locate` finds `claude`.
+    /// `ensemblr-claude`'s `Cli::locate` finds `claude`.
     ///
     /// # Errors
     ///
@@ -54,7 +54,7 @@ impl Codex {
         let Located {
             program,
             environment,
-        } = concierge_harness::locate_program(PROGRAM).await?;
+        } = ensemblr_harness::locate_program(PROGRAM).await?;
         Ok(Self {
             program,
             environment,
@@ -129,7 +129,7 @@ impl Codex {
     ///
     /// The same as [`Codex::version`].
     pub async fn check_version(&self) -> Result<CliVersion, CliError> {
-        concierge_harness::check_version(self.version(), &TESTED_VERSIONS, "Codex").await
+        ensemblr_harness::check_version(self.version(), &TESTED_VERSIONS, "Codex").await
     }
 
     /// Whether the user is signed in to Codex, from `codex login status`,
@@ -165,7 +165,7 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
-    use concierge_harness::{CliVersion, LoginStatus};
+    use ensemblr_harness::{CliVersion, LoginStatus};
 
     use super::{Codex, TESTED_VERSIONS, parse_version};
 

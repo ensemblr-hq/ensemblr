@@ -3,11 +3,11 @@
 use std::mem;
 
 use concierge_event::TaskActivity;
-use concierge_harness::{
+use concierge_protocol::{QuestionResolution, Resolution, TurnOutcome, Update};
+use ensemblr_harness::{
     AssistantMessage, Background, ContentBlock, Delta, Event as ClaudeEvent, PartialMessage,
     PermissionRequest, QuestionRequest, ResultSubtype, StreamEvent, TurnResult, UserMessage,
 };
-use concierge_protocol::{QuestionResolution, Resolution, TurnOutcome, Update};
 
 use super::{Actor, Asking, Conversation};
 use crate::task::record;
@@ -234,7 +234,7 @@ impl Actor {
         self.settle_outputs().await;
         let interrupted = self.turn.interrupting;
         // An error subtype fails the turn even when `is_error` is false; one
-        // `concierge-claude` doesn't know ends it as completed.
+        // `ensemblr-claude` doesn't know ends it as completed.
         let outcome = if interrupted {
             TurnOutcome::Interrupted
         } else if result.is_error || result.subtype.is_error() {

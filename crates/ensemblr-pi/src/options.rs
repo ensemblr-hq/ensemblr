@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use concierge_core::ThinkingLevel;
-use concierge_harness::{DEFAULT_EFFORT_KEY, ModelOption, SlashCommand};
+use ensemblr_harness::{DEFAULT_EFFORT_KEY, ModelOption, SlashCommand};
 use serde_json::{Map, Value};
 
 /// Where [`ModelOption::thinking_levels`] reads a model's levels.
@@ -174,7 +174,7 @@ fn text(value: &Value, key: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use concierge_core::ThinkingLevel;
-    use concierge_harness::ModelOption;
+    use ensemblr_harness::ModelOption;
     use serde_json::json;
 
     use super::{commands, is_anthropic, models, split, value, with_defaults};

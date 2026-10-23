@@ -12,11 +12,11 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use concierge_claude::Cli;
 use concierge_client::{
     AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, Client, SignInMethod, SignInProgress,
 };
 use concierge_daemon::{ClaudeSearch, Config, Daemon};
+use ensemblr_claude::Cli;
 use tempfile::TempDir;
 use tokio::time::{sleep, timeout};
 

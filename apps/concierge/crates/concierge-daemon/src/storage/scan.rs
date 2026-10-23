@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use concierge_core::{Harness, OutputChange, ProjectId, TaskId};
 use concierge_protocol::{StorageItem, StorageItemKind, StorageReport, StorageTotals, TaskStorage};
-use concierge_sandbox::{ATTACHMENTS, claude_projects_entry};
+use ensemblr_sandbox::{ATTACHMENTS, claude_projects_entry};
 
 use super::inventory::{Inventory, Known};
 use super::measure::{measure, measure_database};
@@ -374,7 +374,7 @@ fn pi_item(known: &Known, pi_home: &Path) -> Option<StorageItem> {
         return None;
     }
     let deleted = known.deleted.is_some();
-    let path = concierge_pi::session_directory(pi_home, known.task.session());
+    let path = ensemblr_pi::session_directory(pi_home, known.task.session());
     let metadata = fs::symlink_metadata(&path).ok()?;
     Some(StorageItem {
         size: size_of(&path),

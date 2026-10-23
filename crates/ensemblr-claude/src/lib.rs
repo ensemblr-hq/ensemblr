@@ -8,17 +8,17 @@
 //! - [`Cli`] finds the user's `claude` the way their login shell would,
 //!   reads its version and whether they're logged in ([`AuthStatus`]), and
 //!   starts `claude auth login` for them ([`SignIn`]).
-//! - [`CliBackend`] is the [`Backend`](concierge_harness::Backend) over the
-//!   CLI, and [`CliSession`] its [`Session`](concierge_harness::Session).
+//! - [`CliBackend`] is the [`Backend`](ensemblr_harness::Backend) over the
+//!   CLI, and [`CliSession`] its [`Session`](ensemblr_harness::Session).
 //!   A session writes the control protocol's requests, reads `claude`'s
-//!   stdout into [`Event`](concierge_harness::Event)s, and follows the
+//!   stdout into [`Event`](ensemblr_harness::Event)s, and follows the
 //!   models, slash commands and MCP servers Claude Code reports.
 //! - [`WarmSpare`] keeps one process started ahead of time for the next
 //!   Chat.
 //!
 //! The event model, the backend and session traits, the settings a process
 //! starts with and the process plumbing are not Claude Code's alone, so they
-//! live in `concierge-harness`, which `concierge-codex` and `concierge-pi` share.
+//! live in `ensemblr-harness`, which `ensemblr-codex` and `ensemblr-pi` share.
 //!
 //! Message shapes were checked against Claude Code 2.1.292 in live
 //! recordings (`tests/fixtures/`), the TypeScript Agent SDK 0.3.293 (built

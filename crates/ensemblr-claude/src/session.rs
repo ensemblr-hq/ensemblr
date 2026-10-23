@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use concierge_core::{Model, SessionId, ThinkingLevel};
-use concierge_harness::{
+use ensemblr_harness::{
     Backend, Event, Exit, GroupLedger, HarnessProcess, LoginStatus, PendingMcpStatus, PendingTitle,
     PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions,
     SessionStart, SpawnSettings, StartError,

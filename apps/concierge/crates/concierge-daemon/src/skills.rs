@@ -14,11 +14,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use concierge_core::{AccountChoice, Harness, Skill, SkillName, front_matter_value};
 use concierge_event::{Event, SkillEvent};
-use concierge_harness::SKILLS_DIRECTORY;
 use concierge_protocol::{
     ConciergeSkill, Failure, FailureKind, HarnessSkill, HarnessSkills, SkillsList,
 };
 use concierge_store::{Reader, SkillEntry, Thing};
+use ensemblr_harness::SKILLS_DIRECTORY;
 use tokio::sync::Mutex;
 
 use crate::registry::{Registry, Shared, internal};

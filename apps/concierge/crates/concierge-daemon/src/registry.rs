@@ -6,19 +6,19 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use concierge_claude::CliBackend;
-use concierge_codex::CodexBackend;
 use concierge_core::{
     AccessLevel, AccountChoice, Folder, FolderMode, Harness, MachineId, Project, ProjectId, RunId,
     SessionId, Task, TaskId,
 };
 use concierge_event::{Event, Recorded, TaskEvent};
-use concierge_harness::Session as _;
-use concierge_pi::PiBackend;
 use concierge_protocol::{
     Failure, FailureKind, GrantStatus, NewTask, OutputInfo, RequestId, TaskInfo, TaskStatus, Update,
 };
 use concierge_store::{Reader, StoreError, TaskSharing, Thing};
+use ensemblr_claude::CliBackend;
+use ensemblr_codex::CodexBackend;
+use ensemblr_harness::Session as _;
+use ensemblr_pi::PiBackend;
 use tokio::task::JoinSet;
 use uuid::Uuid;
 

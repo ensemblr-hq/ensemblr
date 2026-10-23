@@ -12,11 +12,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use concierge_core::Harness;
-use concierge_harness::{CliVersion, LoginStatus};
 use concierge_protocol::{
     ClaudeAccount, ClaudeCheck, Diagnostics, HarnessCheck, HarnessStatus, LogSink, StorageKind,
     StorageUsage, Support,
 };
+use ensemblr_harness::{CliVersion, LoginStatus};
 use tokio::task::spawn_blocking;
 
 use crate::layout::Layout;
@@ -119,7 +119,7 @@ fn for_report(check: ClaudeCheck) -> ClaudeCheck {
 /// The user's `codex`: its version, and whether `codex login status` says
 /// it is signed in. Codex checks its own credentials (ADR 0087).
 async fn check_codex(shared: &Shared) -> HarnessCheck {
-    let oldest = concierge_codex::OLDEST_SUPPORTED;
+    let oldest = ensemblr_codex::OLDEST_SUPPORTED;
     let Some(backend) = &shared.codex else {
         return missing(Harness::Codex, oldest);
     };
@@ -141,7 +141,7 @@ async fn check_codex(shared: &Shared) -> HarnessCheck {
 /// The user's `pi`: its version, and whether it offers a model Concierge
 /// can use, which is what signed in means for Pi (ADR 0089).
 async fn check_pi(shared: &Shared) -> HarnessCheck {
-    let oldest = concierge_pi::OLDEST_SUPPORTED;
+    let oldest = ensemblr_pi::OLDEST_SUPPORTED;
     let Some(backend) = &shared.pi else {
         return missing(Harness::Pi, oldest);
     };

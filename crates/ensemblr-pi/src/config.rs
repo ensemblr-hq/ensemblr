@@ -24,7 +24,7 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use concierge_core::SessionId;
-use concierge_harness::SpawnSettings;
+use ensemblr_harness::SpawnSettings;
 use serde_json::{Map, Value};
 
 /// The variable the extension reads the Task's own MCP servers from.
@@ -199,7 +199,7 @@ mod tests {
     use std::path::Path;
 
     use concierge_core::{SessionId, ThinkingLevel};
-    use concierge_harness::SpawnSettings;
+    use ensemblr_harness::SpawnSettings;
     use serde_json::json;
 
     use super::{
@@ -227,7 +227,7 @@ mod tests {
             "/nowhere/mcp.json".to_owned(),
         ];
 
-        let servers = concierge_harness::mcp_servers(&configs, "Pi", pi_server).await;
+        let servers = ensemblr_harness::mcp_servers(&configs, "Pi", pi_server).await;
 
         assert_eq!(
             serde_json::Value::Object(servers),

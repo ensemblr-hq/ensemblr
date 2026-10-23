@@ -114,7 +114,7 @@ fn place_in(layout: &Layout, codex_home: &Path, pi_home: &Path, task: &Task) -> 
             }
         }
         Harness::Pi => {
-            let directory = concierge_pi::session_directory(pi_home, task.session());
+            let directory = ensemblr_pi::session_directory(pi_home, task.session());
             Place {
                 path: find_pi_session(&directory, task.session())
                     .unwrap_or_else(|| directory.join(pi_file_name(None, task.session()))),
@@ -144,7 +144,7 @@ pub(crate) fn pi_home(shared: &Shared) -> PathBuf {
 }
 
 /// The file Pi keeps `session` in, in its own `directory`: the newest
-/// `<time>_<session>.jsonl` there, as `concierge_pi::session_file` finds it.
+/// `<time>_<session>.jsonl` there, as `ensemblr_pi::session_file` finds it.
 /// Links aren't looked through.
 fn find_pi_session(directory: &Path, session: SessionId) -> Option<PathBuf> {
     let suffix = format!("_{session}.jsonl");

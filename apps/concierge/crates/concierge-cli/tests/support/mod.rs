@@ -1,5 +1,5 @@
 //! The daemon the `concierge` binary runs against in its tests, with the
-//! fake `claude` from phase 2 (`apps/concierge/crates/concierge-claude/tests/support/fake-claude`).
+//! fake `claude` from phase 2 (`crates/ensemblr-claude/tests/support/fake-claude`).
 
 use std::fmt::Write as _;
 use std::fs;
@@ -8,18 +8,18 @@ use std::path::PathBuf;
 use std::process::{Output, Stdio};
 use std::time::Duration;
 
-use concierge_claude::Cli;
 use concierge_client::{Client, TaskEvent, TaskSubscription, Update};
 use concierge_core::{ApprovalMode, TaskId};
 use concierge_daemon::{Config, Daemon};
-use concierge_sandbox::Sandbox;
+use ensemblr_claude::Cli;
+use ensemblr_sandbox::Sandbox;
 use tempfile::TempDir;
 use tokio::process::Command;
 use tokio::time::timeout;
 
 pub(crate) const FAKE_CLAUDE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../concierge-claude/tests/support/fake-claude"
+    "/../../../../crates/ensemblr-claude/tests/support/fake-claude"
 );
 
 /// Long enough for a slow machine, short enough that a hang fails the test.

@@ -5,12 +5,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use concierge_claude::Cli;
-use concierge_codex::Codex;
 use concierge_computer_use::{Backend, KillSwitch};
-use concierge_pi::Pi;
 use concierge_protocol::LogSink;
-use concierge_sandbox::{Sandbox, Unavailable};
+use ensemblr_claude::Cli;
+use ensemblr_codex::Codex;
+use ensemblr_pi::Pi;
+use ensemblr_sandbox::{Sandbox, Unavailable};
 use tokio::sync::broadcast;
 
 use crate::automation::{Clock, PowerEvent, SystemClock};

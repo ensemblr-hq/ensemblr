@@ -515,7 +515,7 @@ async fn a_link_in_the_way_to_a_codex_rollout_is_refused() {
 
 /// The directory Pi keeps `task`'s session in on `machine` (ADR 0089).
 fn pi_directory(machine: &Machine, task: &Task) -> PathBuf {
-    concierge_pi::session_directory(
+    ensemblr_pi::session_directory(
         &machine.shared.layout.home().join(".pi/agent"),
         task.session(),
     )

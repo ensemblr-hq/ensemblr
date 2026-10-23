@@ -2,7 +2,7 @@
 //! init's pipe and its own `127.0.0.1`.
 
 use concierge_core::AccessLevel;
-use concierge_sandbox::{HostedProgram, HostedPrograms};
+use ensemblr_sandbox::{HostedProgram, HostedPrograms};
 
 use crate::world::World;
 use crate::{ALL, LEVELS, ONLY_FULL};

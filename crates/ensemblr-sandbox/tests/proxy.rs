@@ -6,7 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use concierge_sandbox::{Endpoint, HostPattern, NetworkPolicy, Proxy, ProxyError};
+use ensemblr_sandbox::{Endpoint, HostPattern, NetworkPolicy, Proxy, ProxyError};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UnixStream};

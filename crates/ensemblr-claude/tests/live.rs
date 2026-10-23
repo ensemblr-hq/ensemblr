@@ -12,9 +12,9 @@
 
 use std::time::Duration;
 
-use concierge_claude::{Cli, CliBackend, CliSession, TESTED_VERSIONS, is_tested};
 use concierge_core::ThinkingLevel;
-use concierge_harness::{
+use ensemblr_claude::{Cli, CliBackend, CliSession, TESTED_VERSIONS, is_tested};
+use ensemblr_harness::{
     Backend, ContentBlock, Delta, Event, LoginStatus, PermissionDecision, PermissionMode,
     PermissionRequest, Reply, ResultSubtype, Session, SessionStart, SpawnSettings, StreamEvent,
     TurnResult,

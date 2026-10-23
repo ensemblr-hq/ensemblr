@@ -4,8 +4,8 @@
 
 use concierge_core::{ApprovalMode, AskReason, Decision};
 use concierge_event::TaskActivity;
-use concierge_harness::{PermissionDecision, PermissionRequest, PermissionRequestId, Session};
 use concierge_protocol::{Failure, FailureKind, Resolution, Update};
+use ensemblr_harness::{PermissionDecision, PermissionRequest, PermissionRequestId, Session};
 use serde_json::Value;
 
 use super::{Actor, Slot, Waiting, describe};
@@ -237,7 +237,7 @@ impl Actor {
         if let Err(error) = session.answer_permission(&waiting.id, decision).await {
             self.prompt_ended(waiting, Resolution::Withdrawn).await;
             return Err(match error {
-                concierge_harness::SessionError::UnknownPermissionRequest(_) => unknown(),
+                ensemblr_harness::SessionError::UnknownPermissionRequest(_) => unknown(),
                 other => Failure::new(
                     FailureKind::Internal,
                     format!(

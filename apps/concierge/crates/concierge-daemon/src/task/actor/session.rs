@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use concierge_core::{Harness, Model, SessionId};
 use concierge_event::TaskEvent;
-use concierge_harness::{Event as ClaudeEvent, Exit, Session, SessionStart};
 use concierge_protocol::{TaskStatus, TurnOutcome};
+use ensemblr_harness::{Event as ClaudeEvent, Exit, Session, SessionStart};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout, timeout_at};
 

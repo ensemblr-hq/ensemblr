@@ -2,8 +2,8 @@
 //! against the event order the daemon's Task actor relies on.
 
 use concierge_core::ThinkingLevel;
-use concierge_harness::Turns;
-use concierge_harness::{
+use ensemblr_harness::Turns;
+use ensemblr_harness::{
     ContentBlock, Delta, Event, PermissionDecision, Reply, StreamEvent, UserMessage,
 };
 use serde_json::{Value, json};

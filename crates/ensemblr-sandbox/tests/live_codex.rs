@@ -9,7 +9,7 @@
 //! it. Without that variable, `codex`, or a sandbox on this machine it skips.
 //!
 //! ```text
-//! CONCIERGE_LIVE_CODEX=1 cargo nextest run -p concierge-sandbox --test live_codex --no-capture
+//! CONCIERGE_LIVE_CODEX=1 cargo nextest run -p ensemblr-sandbox --test live_codex --no-capture
 //! ```
 #![expect(clippy::unwrap_used, reason = "a broken fixture fails the test")]
 
@@ -19,7 +19,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use concierge_core::{AccessLevel, Harness};
-use concierge_sandbox::{Config, Places, Reach, Sandbox, candidates};
+use ensemblr_sandbox::{Config, Places, Reach, Sandbox, candidates};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
