@@ -1,0 +1,2 @@
+# Fixtures are byte for byte what an older build wrote; git must never touch them.
+apps/concierge/crates/*/tests/fixtures/** -text

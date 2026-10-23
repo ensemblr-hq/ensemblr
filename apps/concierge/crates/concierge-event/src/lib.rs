@@ -27,6 +27,13 @@ pub mod codec;
 mod event;
 mod hlc;
 
+// The fixture list's own paths name this crate, as its tests do.
+#[cfg(test)]
+extern crate self as concierge_event;
+#[cfg(test)]
+#[path = "../tests/support/every_variant.rs"]
+mod every_variant;
+
 pub use blob::{BlobHash, BlobHasher, BlobRef, BlobSeal, InvalidBlobHash};
 pub use codec::{
     BARE_TOMBSTONE, Corrupt, decode_event, encode_event, is_tombstone, tombstone, tombstone_of,

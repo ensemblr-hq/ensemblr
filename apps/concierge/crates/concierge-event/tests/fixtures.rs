@@ -1,0 +1,135 @@
+//! The bytes the log holds for each event, pinned in `tests/fixtures/`
+//! before the log's mechanics moved to `ensemblr-event` (TSC-315). Every
+//! later version must read each fixture to the same event and write that
+//! event back to the same bytes: Machines running older Concierges hold
+//! them, sign them and compare them (ADR 0011, 0073, 0098).
+//!
+//! The fixtures are written once, by the ignored `write_event_fixtures`,
+//! and only read after that. Never write them again to make a test pass.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "helpers outside #[test] functions fail the test by panicking"
+)]
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use concierge_event::{decode_event, encode_event};
+
+#[path = "support/every_variant.rs"]
+mod every_variant;
+
+use every_variant::every_variant;
+
+/// The JSON of things the log holds that aren't `Event`s, by the name of
+/// their fixture: tombstones, and events from a newer Concierge, of a group
+/// or kind this version doesn't know, or with a value it refuses.
+const NOT_EVENTS: [(&str, &str); 5] = [
+    (
+        "tombstone-task",
+        r#"{"group":"tombstone","task":"00000000-0000-0000-0000-000000000001"}"#,
+    ),
+    ("tombstone-bare", r#"{"group":"tombstone"}"#),
+    ("unknown-group", r#"{"group":"calendar","kind":"x"}"#),
+    (
+        "unknown-kind",
+        r#"{"group":"task","kind":"tagged","task":"00000000-0000-0000-0000-000000000001"}"#,
+    ),
+    (
+        "unknown-value",
+        r#"{"group":"task","kind":"harness_changed","task":"00000000-0000-0000-0000-000000000001","harness":"gemini"}"#,
+    ),
+];
+
+fn events_directory() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/events")
+}
+
+/// The fixture `name`, which must exist.
+fn fixture(name: &str) -> String {
+    let path = events_directory().join(format!("{name}.json"));
+    fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("the fixture {} is missing: {error}", path.display()))
+}
+
+#[test]
+fn every_event_reads_back_from_its_fixture_and_writes_the_same_bytes() {
+    for (name, event) in every_variant() {
+        let bytes = fixture(name);
+
+        assert_eq!(
+            encode_event(&event).unwrap(),
+            bytes,
+            "{name} is written differently"
+        );
+        assert_eq!(
+            decode_event(&bytes).unwrap(),
+            Some(event),
+            "{name} reads back differently"
+        );
+    }
+}
+
+#[test]
+fn what_the_log_holds_that_is_no_event_keeps_its_bytes_and_reads_as_none() {
+    for (name, json) in NOT_EVENTS {
+        assert_eq!(fixture(name), json, "{name}");
+    }
+    for (name, _) in &NOT_EVENTS[..4] {
+        assert_eq!(decode_event(&fixture(name)).unwrap(), None, "{name}");
+    }
+    assert!(decode_event(&fixture("unknown-value")).is_err());
+}
+
+#[test]
+fn every_fixture_has_a_name_of_its_own_and_none_is_left_over() {
+    let names: Vec<&str> = every_variant()
+        .into_iter()
+        .map(|(name, _)| name)
+        .chain(NOT_EVENTS.iter().map(|(name, _)| *name))
+        .collect();
+    let unique: BTreeSet<&str> = names.iter().copied().collect();
+    let on_disk: BTreeSet<String> = fs::read_dir(events_directory())
+        .unwrap()
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            path.file_stem().unwrap().to_str().unwrap().to_owned()
+        })
+        .collect();
+
+    assert_eq!(unique.len(), names.len(), "two fixtures share a name");
+    assert_eq!(
+        on_disk,
+        unique
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<BTreeSet<_>>()
+    );
+}
+
+/// Writes the fixtures into `$CONCIERGE_WRITE_FIXTURES`, an absolute
+/// directory, and does nothing without it. Run once, when the fixtures were
+/// first made: `CONCIERGE_WRITE_FIXTURES=$PWD/apps/concierge/crates/concierge-event/tests/fixtures/events
+/// cargo nextest run -p concierge-event --run-ignored only -E 'test(write_event_fixtures)'`.
+#[test]
+#[ignore = "writes the fixtures, which are made once"]
+fn write_event_fixtures() {
+    let Some(directory) = std::env::var_os("CONCIERGE_WRITE_FIXTURES") else {
+        return;
+    };
+    let directory = PathBuf::from(directory);
+    assert!(directory.is_absolute(), "give an absolute directory");
+    fs::create_dir_all(&directory).unwrap();
+    for (name, event) in every_variant() {
+        fs::write(
+            directory.join(format!("{name}.json")),
+            encode_event(&event).unwrap(),
+        )
+        .unwrap();
+    }
+    for (name, json) in NOT_EVENTS {
+        fs::write(directory.join(format!("{name}.json")), json).unwrap();
+    }
+}

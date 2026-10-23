@@ -1,0 +1,1 @@
+{"group":"activity","kind":"permission_asked","task":"00000000-0000-0000-0000-000000000001","call":"toolu_2","tool":"Bash","reason":"permanent_delete","trigger":"rm -rf build","deleter":"rm","outcome":"allowed_for_task"}
