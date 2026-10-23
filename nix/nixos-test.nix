@@ -2,7 +2,7 @@
 # module configures it, with Mailpit as the SMTP server so the code really
 # travels over SMTP, signed in to with a user and a password that reach the
 # server through `smtpPasswordFile` and systemd's LoadCredential. It signs two
-# Machines in through the HTTP API (crates/concierge-sync/src/wire.rs), then
+# Machines in through the HTTP API (apps/concierge/crates/concierge-sync/src/wire.rs), then
 # switches to a configuration with sign-ups closed, and runs the admin wrapper
 # on the host.
 #

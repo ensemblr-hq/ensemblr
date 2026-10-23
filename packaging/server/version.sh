@@ -1,6 +1,6 @@
 #!/bin/sh
 # Prints the Sync server's version, `version` under [package] in
-# crates/concierge-server/Cargo.toml. The server has a version of its own,
+# apps/concierge/crates/concierge-server/Cargo.toml. The server has a version of its own,
 # apart from the app's: the `server-v<version>` release workflow checks its tag
 # against this and names the Docker image after it.
 set -e
@@ -11,4 +11,4 @@ awk '
         print
         exit
     }
-' "$(dirname "$0")/../../crates/concierge-server/Cargo.toml"
+' "$(dirname "$0")/../../apps/concierge/crates/concierge-server/Cargo.toml"

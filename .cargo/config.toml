@@ -8,7 +8,7 @@ MACOSX_DEPLOYMENT_TARGET = "15.0"
 # an older one. Instead it targets AVX2, FMA and F16C, which every x86-64
 # laptop and desktop since about 2015 has, and concierge-dictation refuses to
 # transcribe on a processor without them: keep `check_support` in
-# crates/concierge-dictation/src/linux/mod.rs in step. Other architectures
+# apps/concierge/crates/concierge-dictation/src/linux/mod.rs in step. Other architectures
 # ignore the x86 flags.
 #
 # Every instruction-set flag is pinned, SSE 4.2 and BMI2 included: GGML

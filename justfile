@@ -168,7 +168,7 @@ coverage *args:
         $(printf -- '-p %s ' {{ coverage_crates }})
     status=0
     for crate in {{ coverage_crates }}; do
-        others=$(ls crates | grep -vx "$crate" | paste -sd '|' -)
+        others=$(ls apps/concierge/crates | grep -vx "$crate" | paste -sd '|' -)
         echo "coverage: $crate"
         cargo llvm-cov report --ignore-filename-regex "crates/($others)/" \
             --fail-under-lines 80 {{ args }} || status=1
@@ -232,7 +232,7 @@ daemon-start:
     sed -e "s|@daemon@|{{ justfile_directory() }}/target/debug/concierge-daemon|" \
         -e "s|^Description=.*|& (development build)|" \
         -e "/^\[Service\]/a Environment=CONCIERGE_LOG=info,concierge_daemon=debug" \
-        crates/concierge-daemon/systemd/concierge-daemon.service \
+        apps/concierge/crates/concierge-daemon/systemd/concierge-daemon.service \
         > "{{ config_directory() }}/systemd/user/concierge-daemon.service"
     systemctl --user daemon-reload
     systemctl --user restart concierge-daemon.service
@@ -258,7 +258,7 @@ daemon-start:
     cargo build -p concierge-daemon -p concierge-sandbox -p concierge-computer-use -p concierge-cli --bins
     mkdir -p "$(dirname "{{ launch_agent }}")"
     sed -e "s|@daemon@|{{ justfile_directory() }}/target/debug/concierge-daemon|" \
-        crates/concierge-daemon/launchd/{{ launchd_label }}.plist > "{{ launch_agent }}"
+        apps/concierge/crates/concierge-daemon/launchd/{{ launchd_label }}.plist > "{{ launch_agent }}"
     plutil -insert EnvironmentVariables.CONCIERGE_LOG -string "info,concierge_daemon=debug" "{{ launch_agent }}"
     plutil -lint -s "{{ launch_agent }}"
     if launchctl print "gui/$(id -u)/{{ launchd_label }}" >/dev/null 2>&1; then \

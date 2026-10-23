@@ -1,5 +1,5 @@
 //! The daemon the `concierge` binary runs against in its tests, with the
-//! fake `claude` from phase 2 (`crates/concierge-claude/tests/support/fake-claude`).
+//! fake `claude` from phase 2 (`apps/concierge/crates/concierge-claude/tests/support/fake-claude`).
 
 use std::fmt::Write as _;
 use std::fs;

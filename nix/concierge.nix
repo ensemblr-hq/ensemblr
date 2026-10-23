@@ -85,7 +85,7 @@ rustPlatform.buildRustPackage {
       ../Cargo.toml
       ../Cargo.lock
       ../.cargo
-      ../crates
+      ../apps/concierge/crates
       ../packaging/linux
     ];
   };
@@ -144,7 +144,7 @@ rustPlatform.buildRustPackage {
   ++ gpuiRuntimeLibraries;
 
   postInstall = ''
-    install -Dm644 crates/concierge-daemon/systemd/concierge-daemon.service \
+    install -Dm644 apps/concierge/crates/concierge-daemon/systemd/concierge-daemon.service \
       $out/lib/systemd/user/concierge-daemon.service
     substituteInPlace $out/lib/systemd/user/concierge-daemon.service \
       --replace-fail @daemon@ $out/bin/concierge-daemon

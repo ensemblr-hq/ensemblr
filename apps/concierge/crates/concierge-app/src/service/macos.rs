@@ -2,7 +2,7 @@
 //! user's GUI domain. The Mac app carries it and registers it with
 //! `SMAppService` (ADR 0067). The binary `just app` builds loads the
 //! development one `just daemon-start` installs in `~/Library/LaunchAgents`
-//! from `crates/concierge-daemon/launchd/`.
+//! from `apps/concierge/crates/concierge-daemon/launchd/`.
 //!
 //! It builds on Linux too, for its tests.
 

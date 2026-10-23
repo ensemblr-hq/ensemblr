@@ -78,7 +78,7 @@ make_icon() {
 # the daemon inside the app instead of a path on this machine.
 make_agent() {
     local plist=$1
-    cp "$root/crates/concierge-daemon/launchd/$label.plist" "$plist"
+    cp "$root/apps/concierge/crates/concierge-daemon/launchd/$label.plist" "$plist"
     plutil -remove ProgramArguments "$plist"
     plutil -insert BundleProgram -string Contents/MacOS/concierge-daemon "$plist"
     plutil -lint -s "$plist"

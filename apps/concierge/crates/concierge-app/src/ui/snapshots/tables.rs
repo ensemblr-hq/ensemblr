@@ -216,7 +216,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
 #[test]
 #[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
 fn render_the_tables() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/ui-snapshots");
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots");
     std::fs::create_dir_all(&directory).unwrap();
     for (scene, name) in [
         (Scene::Main { width: 1280. }, "table-main"),

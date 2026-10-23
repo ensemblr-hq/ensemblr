@@ -13,20 +13,21 @@ const UNIT_TEMPLATE: &str =
 
 /// The app's desktop entry, shared with the Nix package. Its `Exec` lines
 /// name the program bare, so they can be pointed at the AppImage.
-const APP_ENTRY: &str = include_str!("../../../../packaging/linux/dev.soldunov.concierge.desktop");
+const APP_ENTRY: &str =
+    include_str!("../../../../../../packaging/linux/dev.soldunov.concierge.desktop");
 
 /// "Send to Concierge", hidden from menus, which puts the app in Open with
 /// for the files it can share (ADR 0039).
 const SHARE_ENTRY: &str =
-    include_str!("../../../../packaging/linux/dev.soldunov.concierge.share.desktop");
+    include_str!("../../../../../../packaging/linux/dev.soldunov.concierge.share.desktop");
 
 /// The daemon's hidden desktop entry, which the `GlobalShortcuts` portal looks
 /// its app id up in for the Computer use kill switch.
 const DAEMON_ENTRY: &str =
-    include_str!("../../../../packaging/linux/dev.soldunov.concierge.daemon.desktop");
+    include_str!("../../../../../../packaging/linux/dev.soldunov.concierge.daemon.desktop");
 
 /// The app's icon.
-const ICON: &str = include_str!("../../../../packaging/linux/dev.soldunov.concierge.svg");
+const ICON: &str = include_str!("../../../../../../packaging/linux/dev.soldunov.concierge.svg");
 
 /// The program the AppImage starts when it is run with no subcommand.
 const UI_PROGRAM: &str = "concierge-app";

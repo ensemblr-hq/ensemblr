@@ -83,7 +83,7 @@ fn render(scene: Scene, picture: &Path, mode: ThemeMode, path: &Path) {
 #[test]
 #[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
 fn render_the_file_menus() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/ui-snapshots");
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots");
     std::fs::create_dir_all(&directory).unwrap();
     let files = tempfile::tempdir().unwrap();
     let picture = files.path().join("chart.png");

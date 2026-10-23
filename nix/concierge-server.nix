@@ -14,18 +14,19 @@ rustPlatform.buildRustPackage {
   pname = "concierge-server";
   # The server has a version of its own, apart from the app's; the
   # `server-v<version>` tag names it.
-  version = (lib.importTOML ../crates/concierge-server/Cargo.toml).package.version;
+  version = (lib.importTOML ../apps/concierge/crates/concierge-server/Cargo.toml).package.version;
 
   # What nix/concierge.nix reads, less the desktop entries. The workspace
-  # needs every crate's manifest to resolve, so the whole of `crates` stays,
-  # and a change to the app's crates rebuilds the server too.
+  # needs every crate's manifest to resolve, so the whole of
+  # `apps/concierge/crates` stays, and a change to the app's crates rebuilds
+  # the server too.
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
       ../Cargo.toml
       ../Cargo.lock
       ../.cargo
-      ../crates
+      ../apps/concierge/crates
     ];
   };
 

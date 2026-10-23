@@ -1,5 +1,5 @@
 //! A daemon on a temporary socket and database, running the fake `claude`
-//! from phase 2 (`crates/concierge-claude/tests/support/fake-claude`), and
+//! from phase 2 (`apps/concierge/crates/concierge-claude/tests/support/fake-claude`), and
 //! helpers to drive it through `concierge-client`.
 #![expect(
     clippy::unwrap_used,

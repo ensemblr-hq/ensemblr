@@ -1,6 +1,6 @@
 //! The daemon's systemd user unit, which every way of installing Concierge
 //! on Linux sets up: `just daemon-start`, the Nix package, the home-manager
-//! module and the AppImage (`crates/concierge-daemon/systemd/`).
+//! module and the AppImage (`apps/concierge/crates/concierge-daemon/systemd/`).
 
 /// The unit that runs the daemon.
 const UNIT: &str = "concierge-daemon.service";

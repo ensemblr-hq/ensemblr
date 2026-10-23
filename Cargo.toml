@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+# crates/* (shared) and apps/ensemblr/crates/* (Ensemblr) join this list
+# with their first crate: Cargo refuses a glob that matches nothing.
+members = ["apps/concierge/crates/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,23 +12,23 @@ authors = ["Philipp Soldunov"]
 publish = false
 
 [workspace.dependencies]
-concierge-claude = { path = "crates/concierge-claude" }
-concierge-client = { path = "crates/concierge-client" }
-concierge-codex = { path = "crates/concierge-codex" }
-concierge-computer-use = { path = "crates/concierge-computer-use" }
-concierge-core = { path = "crates/concierge-core" }
-concierge-crypto = { path = "crates/concierge-crypto" }
-concierge-daemon = { path = "crates/concierge-daemon" }
-concierge-dictation = { path = "crates/concierge-dictation" }
-concierge-event = { path = "crates/concierge-event" }
-concierge-harness = { path = "crates/concierge-harness" }
-concierge-pi = { path = "crates/concierge-pi" }
-concierge-protocol = { path = "crates/concierge-protocol" }
-concierge-published = { path = "crates/concierge-published" }
-concierge-sandbox = { path = "crates/concierge-sandbox" }
-concierge-server = { path = "crates/concierge-server" }
-concierge-store = { path = "crates/concierge-store" }
-concierge-sync = { path = "crates/concierge-sync" }
+concierge-claude = { path = "apps/concierge/crates/concierge-claude" }
+concierge-client = { path = "apps/concierge/crates/concierge-client" }
+concierge-codex = { path = "apps/concierge/crates/concierge-codex" }
+concierge-computer-use = { path = "apps/concierge/crates/concierge-computer-use" }
+concierge-core = { path = "apps/concierge/crates/concierge-core" }
+concierge-crypto = { path = "apps/concierge/crates/concierge-crypto" }
+concierge-daemon = { path = "apps/concierge/crates/concierge-daemon" }
+concierge-dictation = { path = "apps/concierge/crates/concierge-dictation" }
+concierge-event = { path = "apps/concierge/crates/concierge-event" }
+concierge-harness = { path = "apps/concierge/crates/concierge-harness" }
+concierge-pi = { path = "apps/concierge/crates/concierge-pi" }
+concierge-protocol = { path = "apps/concierge/crates/concierge-protocol" }
+concierge-published = { path = "apps/concierge/crates/concierge-published" }
+concierge-sandbox = { path = "apps/concierge/crates/concierge-sandbox" }
+concierge-server = { path = "apps/concierge/crates/concierge-server" }
+concierge-store = { path = "apps/concierge/crates/concierge-store" }
+concierge-sync = { path = "apps/concierge/crates/concierge-sync" }
 # The Sync server's HTTP API and its WebSocket (ADR 0065, 0070), on the
 # hyper, hyper-util and tower already in the tree. `ws` brings the same
 # tokio-tungstenite the daemon's side uses.

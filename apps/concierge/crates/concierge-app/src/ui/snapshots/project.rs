@@ -169,7 +169,7 @@ fn render(tab: ProjectTab, mode: ThemeMode, path: &Path) {
 #[test]
 #[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
 fn render_the_project_screen() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/ui-snapshots");
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots");
     fs::create_dir_all(&directory).unwrap();
     for tab in ProjectTab::ALL {
         let name = format!("project-{}", tab.label().to_lowercase());

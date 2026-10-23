@@ -250,7 +250,7 @@ mod tests {
     /// in a list in its `[licenses]` table, its allow list and its
     /// exceptions'.
     fn deny_licenses() -> Vec<String> {
-        let deny = include_str!("../../../../deny.toml");
+        let deny = include_str!("../../../../../../deny.toml");
         let table = deny
             .split("\n[licenses]\n")
             .nth(1)

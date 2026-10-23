@@ -8,7 +8,7 @@
 # native messaging host, and on request installs KDE's Share menu plugin.
 #
 # The daemon unit takes its [Service] keys from the one unit template,
-# crates/concierge-daemon/systemd/concierge-daemon.service, so every way of
+# apps/concierge/crates/concierge-daemon/systemd/concierge-daemon.service, so every way of
 # installing Concierge stops and restarts the daemon the same way.
 self:
 {
@@ -31,7 +31,7 @@ let
 
   template = import ./unit-template.nix {
     inherit lib;
-    path = ../crates/concierge-daemon/systemd/concierge-daemon.service;
+    path = ../apps/concierge/crates/concierge-daemon/systemd/concierge-daemon.service;
   };
 
   daemon = "${cfg.package}/bin/concierge-daemon";
