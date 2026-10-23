@@ -19,6 +19,36 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-10-24 00:25 · Phase 2 (TSC-314)
+- **Decision:** `access.rs` and `host.rs` moved whole into `ensemblr-base`, so `Access`, `GrantNeedsHigherAccess`, `HostAdvice` and `SHARED_SERVICES` live there too and `concierge-core` re-exports them. Core's own ids reuse ensemblr-base's hidden `id!` macro, so there is one `ParseIdError`. `Instructions::FILE_NAME` now takes its value from `ensemblr_base::INSTRUCTIONS_FILE_NAME`. A compile test (`concierge-core/tests/public_names.rs`) imports all 107 former public names through `concierge_core`.
+- **Why:** splitting those files would leave half of one concept in each crate; one error type keeps `concierge-store`'s matches working.
+- **How to undo:** move the extra items back into `concierge-core`; an hour.
+- **ADR:** none.
+
+### 2026-10-24 00:25 · Phase 2 (TSC-314)
+- **Decision:** Log targets that come from module paths follow the crate rename (`concierge_claude::…` is now `ensemblr_claude::…`, and the same for the other five). Every other runtime string stayed: binary names such as `concierge-sandbox-init`, the PipeWire node name `concierge-dictation`, `CONCIERGE_*` variables, `concierge::latency`, socket and on-disk paths, `sandbox.json` keys.
+- **Why:** the spec keeps runtime names; module-path targets can't keep the old name without renaming modules back. The default filter is plain INFO and only `concierge_daemon` is named in the docs, so nothing a user set breaks.
+- **How to undo:** set explicit `target:` strings in the six crates' tracing calls; an hour.
+- **ADR:** none.
+
+### 2026-10-24 00:25 · Phase 2 (TSC-314)
+- **Decision:** `pi.svg` moved into `ensemblr-ui` with the other 32 icons, but nothing states its licence (its comment says "from pi.dev"). It has to be confirmed or replaced before the shared crates go public (ADR 0103).
+- **Why:** removing it would change Concierge's pixels in this phase, which the phase forbids.
+- **How to undo:** replace the icon in `crates/ensemblr-ui/assets/`.
+- **ADR:** none.
+
+### 2026-10-24 00:25 · Phase 2 (TSC-314)
+- **Decision:** `ensemblr-ui` was built in a plain copy of the tree and applied as patches, because two builders in one checkout break each other's builds. Its snapshot check rendered the old code three times and the new code twice: 58 files identical, 227 differing only where old renders also differ among themselves, 3 differing only in a dialog's slide-in position; no unexplained difference. The optional `snapshots::directory()` was left out, because two apps writing one directory would overwrite each other. `concierge-app` dropped `wayland-backend`, which only the blur used, and `NSAccessibility` was added to the objc2 features for the reduce-transparency check.
+- **Why:** the renderer isn't deterministic (see phase 1).
+- **How to undo:** not needed.
+- **ADR:** none.
+
+### 2026-10-24 00:25 · Phase 2 (TSC-314)
+- **Decision:** `just check` runs with `NEXTEST_RETRIES=1` when this branch is verified, and the report names every test that needed its retry.
+- **Why:** besides the account flake, full-suite runs under load hit one-off timeouts (`memory_skill` daemon shutdown, `daemon::encryption`, on the Mac `daemon::diagnostics without_a_claude…`) that all pass alone. A plain run is red most of the time, on master too.
+- **How to undo:** drop the variable once the flakes are fixed.
+- **ADR:** none.
+
 ### 2026-10-23 23:10 · Phase 1 (TSC-313)
 - **Decision:** The snapshot gate compares the same file set and the same dimensions, and treats a pixel difference as noise when two renders of the same commit also differ there. "Pixel for pixel" as written can't pass.
 - **Why:** two `just ui-snapshots` runs of one unchanged commit differ in 230 of 288 files: spinner frames, scrollbar fades, a modal's slide-in position, random `/tmp/nix-shell.XXXX` paths and elapsed times. Every difference against the baseline that was inspected is one of those. The comparison scripts are `/tmp/tsc313-tools/compare-snapshots.sh` and `unexplained-diffs.sh` (host ImageMagick, decoded RGBA). The lasting fix is deterministic snapshots (a frozen clock, no animation, fixed paths), which `ensemblr-ui`'s snapshot helper should provide for both apps.
