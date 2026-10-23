@@ -38,7 +38,7 @@ Each crate's place says which side it is on (ADR 0102):
 
 | Place | Holds | Names | `license` |
 | --- | --- | --- | --- |
-| `crates/` | what both apps share: Harness drivers, sandbox, event log, sync | `ensemblr-*` | `Apache-2.0` |
+| `crates/` | what both apps share: Harness drivers, sandbox, event log, sync, the UI's look | `ensemblr-*` | `Apache-2.0` |
 | `apps/ensemblr/crates/` | Ensemblr's own | `ensemblr-*` | `Apache-2.0` |
 | `apps/concierge/crates/` | Concierge's own | `concierge-*` | `LicenseRef-Proprietary` |
 
@@ -192,6 +192,7 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-pi/             drives the user's `pi --mode rpc`, as a Claude Code-shaped session (ADR 0089)
   ensemblr-sandbox/        OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018, 0055)
   ensemblr-dictation/      the Linux app's dictation: PipeWire capture, whisper.cpp (ADR 0027)
+  ensemblr-ui/             the look both apps share: theme and fonts, icons, window frame and blur, Claude's Markdown, small parts (ADR 0102, 0104)
 apps/ensemblr/
   GLOSSARY.md              Ensemblr's domain language
   crates/                  Ensemblr's own ensemblr-* crates, Apache-2.0 (none yet)
@@ -298,6 +299,14 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 - `docs/gpui.md` lists the GPUI and gpui-component quirks found so far
   (window frame, shadows, blur on KWin, theme keys, sizes). Read it before
   changing how the app looks, and add to it when you find another.
+- `ensemblr-ui` holds the look both apps share: the theme and the bundled
+  fonts (`theme::init`), the icons (`assets::Assets`), the window frame and
+  the blur behind translucent chrome, Claude's Markdown and small parts. A
+  view that knows Tasks, Projects, Grants or the Quick panel stays in
+  `concierge-app`, which reaches the shared modules as
+  `crate::ui::{assets, markdown, theme, window_frame}` and
+  `crate::ui::parts`. Snapshot tests open their headless app with
+  `ensemblr_ui::snapshots::headless()` (feature `test-support`).
 - The app keeps behaviour out of its views: `model` holds plain data
   folded from the daemon's answers, `state` holds the GPUI entities that keep
   it current, `ui` renders them. View-model tests use `#[gpui::test]`.

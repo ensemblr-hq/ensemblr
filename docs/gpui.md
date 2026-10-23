@@ -23,7 +23,7 @@ is fixed. On Linux it adds a 20 px padding for its shadow. With an opaque
 window background that padding shows as a black band around the window.
 
 Plugins run in the order they were registered, and the registry is never
-reset. `apps/concierge/crates/concierge-app/src/ui/window_frame.rs` uses that to replace
+reset. `crates/ensemblr-ui/src/window_frame.rs` uses that to replace
 the border: a plugin registered before `gpui_component::init` takes the
 surface of a window that asked for it, and one registered after it drops
 `window_border`'s wrapper and draws its own frame. A plugin can't be
@@ -109,7 +109,7 @@ left the quarter's bottom-right corner round.
 `WindowBackgroundAppearance::Blurred` only speaks KDE's
 `org_kde_kwin_blur`, and KWin 6.7 no longer offers it, so it does nothing
 there. KWin offers `ext_background_effect_manager_v1` instead.
-`apps/concierge/crates/concierge-app/src/ui/background_blur.rs` binds it on GPUI's own
+`crates/ensemblr-ui/src/background_blur.rs` binds it on GPUI's own
 `wl_display` through `wayland-backend`'s guest mode and attaches the effect
 to GPUI's `wl_surface`. Things that matter:
 
@@ -174,7 +174,7 @@ A window move or resize makes it worse: the compositor keeps the release,
 so a selection the press started never ends and follows the pointer until
 the next click.
 
-`no_text_selection` in `apps/concierge/crates/concierge-app/src/ui/parts.rs` claims every
+`no_text_selection` in `crates/ensemblr-ui/src/parts.rs` claims every
 press on an element and its children. The title bar, the sidebar, the
 notices, the Task's header and footer, the Outputs panel and the frame's
 resize bands use it, so only the history starts a selection.
@@ -329,7 +329,7 @@ a trackpad or Shift+wheel, and with a plain mouse wheel looks cut off.
 Its scroll handle is private, so nothing outside can draw one.
 
 So Claude's tables are drawn by Concierge (ADR 0061).
-`apps/concierge/crates/concierge-app/src/ui/markdown/table.rs` registers a
+`crates/ensemblr-ui/src/markdown/table.rs` registers a
 block parser and a block renderer through `MarkdownExtensions`, and every `TextView` of Claude's text takes them
 with `.plugin(markdown::Claude)`. The Question preview takes
 `markdown::pane_tables()` instead, which leaves the table on the pane's
@@ -364,7 +364,7 @@ text again.
 - `TextView::markdown` parses a cell as a whole document, so a cell that
   starts with `-`, `# of users`, `1.`, `> 5 ms` or `<br>` would draw as an
   empty list, a heading, a list, a quote or an HTML block. `inline` in
-  `apps/concierge/crates/concierge-app/src/model/table/inline.rs` escapes the marker at
+  `crates/ensemblr-ui/src/model/table/inline.rs` escapes the marker at
   the start of a line and unescapes the table's `\|`, so a cell stays inline.
   Three backticks that close on the same line are a code span and are left
   alone.
@@ -400,7 +400,7 @@ gone in the flow, after its siblings, not at the parent's top left. A
 `gpui::assets::Assets` only embeds the icons gpui-component's own
 `IconName` uses. An `Icon` built from any other name finds no file and draws
 nothing, without an error. `gpui::assets::AllAssets` embeds all of them,
-close to two thousand. `apps/concierge/crates/concierge-app/src/ui/assets.rs` instead
+close to two thousand. `crates/ensemblr-ui/src/assets.rs` instead
 serves the few extra icons the app uses and falls back to `Assets`; add an
 icon's SVG there when you use a new one.
 
@@ -805,7 +805,7 @@ The app runs on macOS with the same views (ADR 0063). What GPUI does there
 that Linux code doesn't expect:
 
 - `.SystemUIFont` is SF Pro: GPUI's macOS text system resolves it to
-  `.AppleSystemUIFont`. `apps/concierge/crates/concierge-app/src/ui/theme.rs` sets it as
+  `.AppleSystemUIFont`. `crates/ensemblr-ui/src/theme.rs` sets it as
   the UI family on macOS and bundles only JetBrains Mono there.
 - `gpui::layer_shell` and `WindowKind::LayerShell` exist only on Linux with
   Wayland, so shared code can't name their types.
