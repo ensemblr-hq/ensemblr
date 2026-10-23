@@ -1,12 +1,12 @@
 # Progress
 
-**Resume here:** Phase 1 (TSC-313) is in progress: baseline `just check` and `just ui-snapshots` queued (snapshots copied to `/tmp/tsc312-baseline-snapshots/`), then the crate moves. Read [README.md](README.md), then [phase-01-monorepo-layout.md](phase-01-monorepo-layout.md).
+**Resume here:** Phase 1 (TSC-313) is In Review. Phase 2 (TSC-314) is in progress: read [phase-02-shared-crates.md](phase-02-shared-crates.md) and the plan at `/tmp/tsc312/plans/phase-02.md` (if `/tmp` was cleared, the phase file alone is enough). The design language for phase 7 is drafted at `/tmp/tsc312/plans/design-language.md`; copy it into the repo when phase 7 starts.
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
 
 ## Current phase
 
-Phase 1 (TSC-313), In progress.
+Phase 2 (TSC-314), In progress.
 
 ## Linear ids
 
@@ -40,8 +40,8 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 
 | # | Phase | Linear | Status | Note |
 | --- | --- | --- | --- | --- |
-| 1 | Monorepo layout and the crate guardrail | TSC-313 | In progress | |
-| 2 | Shared crates: ensemblr-base and the renames | TSC-314 | Todo | |
+| 1 | Monorepo layout and the crate guardrail | TSC-313 | In Review | 19 crates moved; boundary check in `just check` and `just ci` |
+| 2 | Shared crates: ensemblr-base and the renames | TSC-314 | In progress | |
 | 3 | A shared event log for both apps | TSC-315 | Todo | |
 | 4 | Ensemblr daemon: Projects, Workspaces and settings.toml | TSC-316 | Todo | |
 | 5 | Fake harness and the 50-agent benchmark | TSC-317 | Todo | |
@@ -69,6 +69,7 @@ Anything that stopped a phase: what blocked it, what was tried, and which phase 
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
 
+- 2026-10-23 23:12 · Phase 1 (TSC-313) · moved every Concierge crate to `apps/concierge/crates/`, marked licenses, added `scripts/check-crate-boundaries.sh` and its test, rewrote AGENTS.md; bumped tokio past RUSTSEC-2026-0386 (master fails cargo-deny on it); `just check` green (job 75eab7ab), `just package` green (823c9b8f), `just mac-check` green (3e7853f9); snapshots: same 288 files and sizes, pixel diffs only where two renders of one commit also differ; commits 41539df8..fd0a4852
 - 2026-10-23 21:47 · Plan (TSC-312) · committed the plan, its ADRs renumbered to 0102–0116 after master's 0097–0101 (see ASSUMPTIONS.md); TSC-312 and TSC-313 moved to In Progress; commit d52f753c
 
 <!-- Example:

@@ -19,6 +19,36 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-10-23 23:10 · Phase 1 (TSC-313)
+- **Decision:** The snapshot gate compares the same file set and the same dimensions, and treats a pixel difference as noise when two renders of the same commit also differ there. "Pixel for pixel" as written can't pass.
+- **Why:** two `just ui-snapshots` runs of one unchanged commit differ in 230 of 288 files: spinner frames, scrollbar fades, a modal's slide-in position, random `/tmp/nix-shell.XXXX` paths and elapsed times. Every difference against the baseline that was inspected is one of those. The comparison scripts are `/tmp/tsc313-tools/compare-snapshots.sh` and `unexplained-diffs.sh` (host ImageMagick, decoded RGBA). The lasting fix is deterministic snapshots (a frozen clock, no animation, fixed paths), which `ensemblr-ui`'s snapshot helper should provide for both apps.
+- **How to undo:** nothing to undo; making snapshots deterministic turns the gate back into a strict one.
+- **ADR:** none.
+
+### 2026-10-23 23:10 · Phase 1 (TSC-313)
+- **Decision:** All 19 Concierge crates moved, not the 17 the phase file counts. `members` lists only `apps/concierge/crates/*` until `crates/` and `apps/ensemblr/crates/` have a crate, and the Nix filesets leave those directories out for the same reason. `AGENTS.md` tells the first new crate to add its directory to both.
+- **Why:** Cargo refuses a member glob that matches nothing, and `lib.fileset` fails on a missing path.
+- **How to undo:** nothing to undo; phase 2 adds both.
+- **ADR:** none.
+
+### 2026-10-23 23:10 · Phase 1 (TSC-313)
+- **Decision:** Each crate sets `license` itself rather than inheriting it from the workspace. The boundary check also fails a crate outside `crates/`, `apps/ensemblr/` and `apps/concierge/`, because its side can't be known. `just boundaries` runs in `just ci` as well as `just check`, since it compiles nothing.
+- **Why:** the two sides need different values; a crate in an unknown place would escape the license rule.
+- **How to undo:** `scripts/check-crate-boundaries.sh` and the `justfile`, a few minutes.
+- **ADR:** none.
+
+### 2026-10-23 23:10 · Phase 1 (TSC-313)
+- **Decision:** tokio's lock entry was bumped by hand from 1.53.2 to 1.53.3 (version and checksum), because `cargo update -p tokio --precise` also re-pointed windows-sys in 12 other packages.
+- **Why:** master fails `cargo deny` on RUSTSEC-2026-0386 today, so `just check` was red before any move. A one-crate bump keeps the change reviewable.
+- **How to undo:** revert commit 41539df8.
+- **ADR:** none.
+
+### 2026-10-23 23:10 · Phase 1 (TSC-313)
+- **Decision:** The test `concierge-cli::account a_new_account_shows_its_recovery_key_once_and_another_machine_needs_it` is treated as a known flake. It failed on master's baseline before any move and passes alone 10 times out of 10. A `just check` run that fails only on it is rerun once.
+- **Why:** it is load sensitive and pre-existing; fixing it is Concierge work outside this phase.
+- **How to undo:** nothing to undo; the flake needs its own fix.
+- **ADR:** none.
+
 ### 2026-10-23 21:45 · Plan (TSC-312)
 - **Decision:** The plan's ADRs are renumbered from 0097–0111 to 0102–0116 (old number plus 5), and new ADRs start at 0117 instead of 0112. Every reference in the plan, the ADRs and `apps/ensemblr/GLOSSARY.md` moved with them.
 - **Why:** master already had ADRs 0097–0101 (Accounts, encryption, Aliases, Storage) when the plan was committed. Two ADRs per number would make citations such as `concierge-crypto (ADR 0098)` in `AGENTS.md` ambiguous. Mapping: 0097→0102 sibling apps, 0098→0103 clean room, 0099→0104 mechanisms and policy, 0100→0105 thin client, 0101→0106 isolation, 0102→0107 0.2's files keep working, 0103→0108 performance, 0104→0109 no sandbox, 0105→0110 equal Harnesses, 0106→0111 control layer, 0107→0112 Concierge Bridge, 0108→0113 Workspace sync, 0109→0114 terminals, 0110→0115 English first, 0111→0116 UI.
