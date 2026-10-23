@@ -10,16 +10,16 @@ use crate::catalog::{self, CatalogEntry, CatalogKey};
 use crate::error::StoreError;
 use crate::hashes::{self, KnownHash};
 use crate::keys::{self, SealedKey};
-use crate::projection::{self, hlc, key};
+use crate::projection::{self, key};
 use crate::reader::Reader;
 use crate::removal;
-use crate::replication;
+use crate::replication::{self, TABLE};
 use crate::schema;
 use crate::scope::Entry;
 use crate::seal;
 use crate::streams::{self, Streams};
 use concierge_event::codec::{StoredEvent, to_json};
-use concierge_event::{Clock, Event, EventId, Hlc, Recorded, Replicated, SystemClock};
+use concierge_event::{Clock, Event, EventId, Hlc, Recorded, Replicated, SystemClock, subject};
 
 mod accounts;
 mod copy;
@@ -84,15 +84,9 @@ impl Store {
         let path = path.as_ref().to_owned();
         let mut connection = Connection::open(&path)?;
         schema::prepare(&mut connection)?;
-        streams::ensure_local(&connection, machine(&connection)?)?;
+        streams::ensure_local(&connection, ensemblr_log::machine_id(&connection)?)?;
         projection::rebuild_if_stale(&mut connection)?;
-        let last = connection
-            .query_row("SELECT max(hlc) FROM events", [], |row| {
-                row.get::<_, Option<i64>>(0)
-            })?
-            .map(hlc)
-            .transpose()?
-            .unwrap_or(Hlc::ZERO);
+        let last = ensemblr_log::latest(&connection)?;
         let streams = streams::load(&connection)?;
         Ok(Self {
             connection,
@@ -529,41 +523,16 @@ pub(crate) fn insert_event(
     payload: &str,
     seal: &str,
 ) -> Result<i64, StoreError> {
-    Ok(transaction
-        .prepare_cached(
-            "INSERT INTO events (machine, sequence, hlc, task, payload, seal)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        )?
-        .insert(params![
-            key(machine.uuid()),
-            sequence,
-            at.to_packed(),
-            task,
-            payload,
-            seal
-        ])?)
-}
-
-/// This database's Machine id, made up and saved the first time.
-fn machine(connection: &Connection) -> Result<MachineId, StoreError> {
-    let saved: Option<String> = connection
-        .query_row("SELECT value FROM meta WHERE key = 'machine'", [], |row| {
-            row.get(0)
-        })
-        .optional()?;
-    if let Some(saved) = saved {
-        return saved
-            .parse()
-            .map_err(|error: concierge_core::ParseIdError| StoreError::Corrupt {
-                reason: error.to_string(),
-            });
-    }
-    let machine = MachineId::from_uuid(Uuid::new_v4());
-    connection.execute(
-        "INSERT INTO meta (key, value) VALUES ('machine', ?1)",
-        params![machine.to_string()],
-    )?;
-    Ok(machine)
+    let event = ensemblr_event::Recorded {
+        id: EventId {
+            machine,
+            sequence: u64::try_from(sequence).map_err(|_| StoreError::SequenceExhausted)?,
+        },
+        at,
+        subject: task.map(|task| subject::task(TaskId::from_uuid(Uuid::from_bytes(task)))),
+        payload,
+    };
+    Ok(TABLE.insert_own(transaction, &event, Some(seal))?.position)
 }
 
 #[cfg(test)]

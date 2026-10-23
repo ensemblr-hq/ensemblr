@@ -4,6 +4,7 @@ use std::error::Error;
 use std::fmt;
 
 use concierge_event::{Corrupt, EventId};
+use ensemblr_log::LogError;
 
 /// A store operation that failed.
 #[derive(Debug)]
@@ -110,6 +111,26 @@ impl Error for DatabaseError {
 impl From<rusqlite::Error> for StoreError {
     fn from(error: rusqlite::Error) -> Self {
         Self::Database(DatabaseError(error))
+    }
+}
+
+/// The log's failures are the store's own, with the store's messages.
+impl From<LogError> for StoreError {
+    fn from(error: LogError) -> Self {
+        match error {
+            LogError::Database(error) => Self::Database(DatabaseError(error)),
+            LogError::Corrupt { reason } => Self::Corrupt { reason },
+            LogError::NewerSchema { found, supported } => Self::NewerSchema { found, supported },
+            LogError::Unwritable { reason } => Self::Unwritable { reason },
+            LogError::SequenceExhausted => Self::SequenceExhausted,
+            LogError::ConflictingEvent { id } => Self::ConflictingEvent { id },
+            LogError::EventOutOfSequence { id, expected } => {
+                Self::EventOutOfSequence { id, expected }
+            }
+            other => Self::Corrupt {
+                reason: other.to_string(),
+            },
+        }
     }
 }
 

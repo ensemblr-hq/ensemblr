@@ -1442,6 +1442,8 @@ version = "0.1.0"
 dependencies = [
  "concierge-core",
  "concierge-event",
+ "ensemblr-event",
+ "ensemblr-log",
  "rusqlite",
  "serde",
  "serde_json",

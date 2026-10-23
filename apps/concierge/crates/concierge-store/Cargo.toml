@@ -11,6 +11,8 @@ license = "LicenseRef-Proprietary"
 [dependencies]
 concierge-core.workspace = true
 concierge-event.workspace = true
+ensemblr-event.workspace = true
+ensemblr-log.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 sha2.workspace = true

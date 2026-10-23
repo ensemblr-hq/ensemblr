@@ -15,11 +15,11 @@
 //! again whenever the projections rebuild, so a full rebuild and the rebuild
 //! of one scope read the same lists.
 
+use ensemblr_log::{Projection, ScopeKey};
 use rusqlite::{Transaction, params};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use concierge_event::Hlc;
 use concierge_event::codec::{
     StoredActivity, StoredAutomationEvent, StoredEvent, StoredFilesEvent, StoredProjectEvent,
     StoredSkillEvent, StoredTaskEvent,
@@ -27,7 +27,9 @@ use concierge_event::codec::{
 
 use crate::error::StoreError;
 use crate::places::Owner;
-use crate::projection::{self, hlc, key, readable};
+use crate::projection::{self, key, readable};
+
+pub(crate) use ensemblr_log::Entry;
 
 /// The `kind` `event_scopes` files a Task's events under.
 pub(crate) const TASK_KIND: i64 = 3;
@@ -41,16 +43,6 @@ pub(crate) enum Scope {
     /// A Skill, by [`skill_id`] of its name.
     Skill(Uuid),
     Run(Uuid),
-}
-
-/// Where an event sits in the log: its row on this Machine, and the
-/// (clock, Machine, sequence) that orders it on every Machine.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Entry {
-    pub(crate) position: i64,
-    pub(crate) at: Hlc,
-    pub(crate) machine: Uuid,
-    pub(crate) sequence: i64,
 }
 
 impl Scope {
@@ -193,30 +185,41 @@ fn files_of(event: &StoredFilesEvent) -> Option<Scope> {
     }
 }
 
-/// Whether the log already holds an event of `scope` that sorts after
-/// `entry`. Such an event was applied before `entry`, so folding `entry` on
-/// top of it would reach another result than folding both in log order.
-pub(crate) fn is_late(
-    transaction: &Transaction<'_>,
-    scope: Scope,
-    entry: Entry,
-) -> Result<bool, StoreError> {
-    let (kind, id) = scope.indexed();
-    Ok(transaction
-        .prepare_cached(
-            "SELECT EXISTS (SELECT 1 FROM event_scopes
-             WHERE kind = ?1 AND scope = ?2 AND (hlc, machine, sequence) > (?3, ?4, ?5))",
-        )?
-        .query_row(
-            params![
-                kind,
-                key(id),
-                entry.at.to_packed(),
-                key(entry.machine),
-                entry.sequence
-            ],
-            |row| row.get(0),
-        )?)
+/// The projections, as `ensemblr-log`'s late-event rule folds them: an
+/// event as the fold reads it, the scope [`of`] it, and [`clear`].
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Fold;
+
+impl Projection for Fold {
+    type Event = StoredEvent;
+    type Scope = Scope;
+    type Error = StoreError;
+
+    fn read(&self, payload: &str) -> Option<StoredEvent> {
+        readable(payload).map(|(event, _)| event)
+    }
+
+    fn scope(&self, event: &StoredEvent) -> Option<Scope> {
+        of(event)
+    }
+
+    fn key(&self, scope: Scope) -> ScopeKey {
+        let (kind, id) = scope.indexed();
+        ScopeKey { kind, id }
+    }
+
+    fn apply(
+        &mut self,
+        transaction: &Transaction<'_>,
+        entry: Entry,
+        event: &StoredEvent,
+    ) -> Result<(), StoreError> {
+        projection::apply(transaction, entry.position, entry.at, entry.machine, event)
+    }
+
+    fn clear(&mut self, transaction: &Transaction<'_>, scope: Scope) -> Result<(), StoreError> {
+        clear(transaction, scope)
+    }
 }
 
 /// Files the event at `entry` under `scope`.
@@ -225,47 +228,13 @@ pub(crate) fn record(
     scope: Scope,
     entry: Entry,
 ) -> Result<(), StoreError> {
-    let (kind, id) = scope.indexed();
-    transaction
-        .prepare_cached(
-            "INSERT INTO event_scopes (kind, scope, hlc, machine, sequence, position)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        )?
-        .execute(params![
-            kind,
-            key(id),
-            entry.at.to_packed(),
-            key(entry.machine),
-            entry.sequence,
-            entry.position
-        ])?;
-    Ok(())
+    Ok(ensemblr_log::record(transaction, Fold.key(scope), entry)?)
 }
 
 /// Empties the rows `scope` has in the projections and folds its events
 /// again, in log order.
 pub(crate) fn rebuild(transaction: &Transaction<'_>, scope: Scope) -> Result<(), StoreError> {
-    clear(transaction, scope)?;
-    let (kind, id) = scope.indexed();
-    let mut statement = transaction.prepare_cached(
-        "SELECT events.position, events.hlc, events.payload, events.machine
-         FROM event_scopes JOIN events ON events.position = event_scopes.position
-         WHERE event_scopes.scope = ?1 AND event_scopes.kind = ?2
-         ORDER BY event_scopes.hlc, event_scopes.machine, event_scopes.sequence",
-    )?;
-    let mut rows = statement.query(params![key(id), kind])?;
-    while let Some(row) = rows.next()? {
-        if let Some((event, _)) = readable(&row.get::<_, String>(2)?) {
-            projection::apply(
-                transaction,
-                row.get(0)?,
-                hlc(row.get(1)?)?,
-                Uuid::from_bytes(row.get(3)?),
-                &event,
-            )?;
-        }
-    }
-    Ok(())
+    ensemblr_log::rebuild(transaction, &mut Fold, scope)
 }
 
 /// Forgets what search finds of the Task `task`: the text of each of its

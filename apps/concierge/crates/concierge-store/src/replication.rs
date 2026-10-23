@@ -2,14 +2,24 @@
 //! Machine's events are held here, and this Machine's own events, which
 //! the daemon sends to the Sync server.
 
-use concierge_core::{AccountId, MachineId, TaskId};
-use concierge_event::{EventId, Replicated};
+use std::sync::LazyLock;
+
+use concierge_core::{AccountId, MachineId};
+use concierge_event::{Replicated, subject};
+use ensemblr_log::{Subjects, Table};
 use rusqlite::{Connection, params};
 use uuid::Uuid;
 
 use crate::error::StoreError;
-use crate::projection::{hlc, key};
-use crate::query::sequence_to_sql;
+use crate::projection::key;
+
+/// The log's table: an event's subject is its Task, in the `task` column.
+pub(crate) static TABLE: LazyLock<Table> = LazyLock::new(|| {
+    Table::new(Subjects::Single {
+        column: "task",
+        kind: subject::TASK,
+    })
+});
 
 /// The highest sequence number held of each Machine's events, in Machine
 /// order. The log holds each Machine's events as an unbroken run from 1, so
@@ -18,25 +28,7 @@ use crate::query::sequence_to_sql;
 /// The query steps from one Machine to the next through the index instead
 /// of reading every event.
 pub(crate) fn holds(connection: &Connection) -> Result<Vec<(MachineId, u64)>, StoreError> {
-    let mut statement = connection.prepare_cached(
-        "WITH RECURSIVE machines (machine) AS (
-             SELECT min(machine) FROM events
-             UNION ALL
-             SELECT (SELECT min(machine) FROM events WHERE machine > machines.machine)
-             FROM machines WHERE machines.machine IS NOT NULL
-         )
-         SELECT machine, (SELECT max(sequence) FROM events WHERE events.machine = machines.machine)
-         FROM machines WHERE machine IS NOT NULL",
-    )?;
-    let mut rows = statement.query([])?;
-    let mut holds = Vec::new();
-    while let Some(row) = rows.next()? {
-        holds.push((
-            MachineId::from_uuid(Uuid::from_bytes(row.get(0)?)),
-            sequence(row.get(1)?)?,
-        ));
-    }
-    Ok(holds)
+    Ok(ensemblr_log::holds(connection)?)
 }
 
 /// The highest sequence number held of each Machine whose events came
@@ -67,10 +59,7 @@ pub(crate) fn last_sequence(
     connection: &Connection,
     machine: MachineId,
 ) -> Result<u64, StoreError> {
-    let last: Option<i64> = connection
-        .prepare_cached("SELECT max(sequence) FROM events WHERE machine = ?1")?
-        .query_row(params![key(machine.uuid())], |row| row.get(0))?;
-    last.map_or(Ok(0), sequence)
+    Ok(ensemblr_log::last_sequence(connection, machine)?)
 }
 
 /// `machine`'s events with a sequence number above `after`, in sequence
@@ -83,36 +72,11 @@ pub(crate) fn own_events_after(
     max_events: usize,
     max_bytes: usize,
 ) -> Result<Vec<Replicated>, StoreError> {
-    if max_events == 0 {
-        return Ok(Vec::new());
-    }
-    let limit = i64::try_from(max_events).unwrap_or(i64::MAX);
-    let mut statement = connection.prepare_cached(
-        "SELECT sequence, hlc, task, payload FROM events
-         WHERE machine = ?1 AND sequence > ?2 ORDER BY sequence LIMIT ?3",
-    )?;
-    let mut rows = statement.query(params![key(machine.uuid()), sequence_to_sql(after), limit])?;
-    let mut events = Vec::new();
-    let mut bytes = 0_usize;
-    while let Some(row) = rows.next()? {
-        let payload: String = row.get(3)?;
-        bytes = bytes.saturating_add(payload.len());
-        if !events.is_empty() && bytes > max_bytes {
-            break;
-        }
-        events.push(Replicated {
-            id: EventId {
-                machine,
-                sequence: sequence(row.get(0)?)?,
-            },
-            at: hlc(row.get(1)?)?,
-            task: row
-                .get::<_, Option<[u8; 16]>>(2)?
-                .map(|task| TaskId::from_uuid(Uuid::from_bytes(task))),
-            payload,
-        });
-    }
-    Ok(events)
+    TABLE
+        .events_after(connection, machine, after, max_events, max_bytes)?
+        .into_iter()
+        .map(|event| Ok(Replicated::try_from(event)?))
+        .collect()
 }
 
 fn sequence(number: i64) -> Result<u64, StoreError> {

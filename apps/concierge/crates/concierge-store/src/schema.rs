@@ -515,46 +515,24 @@ const MIGRATIONS: &[&str] = &[
     ",
 ];
 
-/// The schema version this build writes.
-pub(crate) fn latest_version() -> i64 {
-    i64::try_from(MIGRATIONS.len()).unwrap_or(i64::MAX)
-}
-
-/// Sets the connection up and brings the schema to the latest version.
+/// Sets the connection up and brings the schema to the latest version, as
+/// `ensemblr-log` does every log: WAL, every commit synced, and the
+/// migrations past `user_version` in one transaction.
 pub(crate) fn prepare(connection: &mut Connection) -> Result<(), StoreError> {
-    connection.busy_timeout(std::time::Duration::from_secs(5))?;
-    // WAL lets readers carry on while the one writer commits.
-    connection.pragma_update(None, "journal_mode", "WAL")?;
-    // FULL syncs every commit. NORMAL could lose a committed event in a power
-    // cut, and the next one would reuse its sequence number (ADR 0011).
-    connection.pragma_update(None, "synchronous", "FULL")?;
-    migrate(connection)
-}
-
-fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
-    let transaction = connection.transaction()?;
-    let found: i64 = transaction.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    let supported = latest_version();
-    if found > supported {
-        return Err(StoreError::NewerSchema { found, supported });
-    }
-    let applied = usize::try_from(found).map_err(|_| StoreError::Corrupt {
-        reason: format!("negative schema version {found}"),
-    })?;
-    for migration in MIGRATIONS.iter().skip(applied) {
-        transaction.execute_batch(migration)?;
-    }
-    transaction.pragma_update(None, "user_version", supported)?;
-    transaction.commit()?;
-    Ok(())
+    Ok(ensemblr_log::migrate(connection, MIGRATIONS)?)
 }
 
 #[cfg(test)]
 mod tests {
     use rusqlite::Connection;
 
-    use super::{latest_version, prepare};
+    use super::{MIGRATIONS, prepare};
     use crate::error::StoreError;
+
+    /// The schema version this build writes.
+    fn latest_version() -> i64 {
+        i64::try_from(MIGRATIONS.len()).unwrap()
+    }
 
     #[test]
     fn a_new_database_gets_the_latest_schema() {

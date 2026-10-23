@@ -130,10 +130,7 @@ pub(crate) fn fold(
     entry: Entry,
     event: &StoredEvent,
 ) -> Result<(), StoreError> {
-    if let Some(scope) = scope::of(event) {
-        scope::record(transaction, scope, entry)?;
-    }
-    apply(transaction, entry.position, entry.at, entry.machine, event)
+    ensemblr_log::fold_local(transaction, &mut scope::Fold, entry, event)
 }
 
 /// Folds the event at `position`, stamped `at` and recorded by `machine`,

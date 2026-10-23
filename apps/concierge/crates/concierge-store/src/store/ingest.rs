@@ -1,17 +1,15 @@
 //! Taking in the events other Machines wrote (ADR 0073).
 
-use std::collections::{BTreeSet, HashMap};
-
 use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId, TaskId};
-use concierge_event::{Event, EventId, Hlc, Recorded, Replicated};
-use rusqlite::{OptionalExtension as _, Transaction, params};
-
-use concierge_event::codec::StoredEvent;
+use concierge_event::{Event, EventId, Hlc, Recorded, Replicated, subject};
+use ensemblr_log::{Continuity, Rebuilds, Rebuilt};
+use rusqlite::{Transaction, params};
 
 use super::Store;
 use crate::error::StoreError;
 use crate::projection::{self, key};
-use crate::scope::{self, Entry, Scope};
+use crate::replication::TABLE;
+use crate::scope::{Fold, Scope};
 use crate::sharing;
 use crate::streams::{self, Known};
 
@@ -103,14 +101,9 @@ struct Fresh {
 /// What the loop over a batch keeps.
 #[derive(Default)]
 struct Batch {
-    /// The highest sequence number held of each Machine the batch names,
-    /// counting the batch's own events so far.
-    tops: HashMap<MachineId, u64>,
-    /// The things an event arrived late for: their rows are folded again
-    /// once the whole batch is in.
-    late: BTreeSet<Scope>,
-    /// Every thing a new event is about, late or not.
-    touched: BTreeSet<Scope>,
+    /// The things an event arrived late for, whose rows are folded again
+    /// once the whole batch is in, and every thing a new event is about.
+    rebuilds: Rebuilds<Scope>,
     fresh: Vec<Fresh>,
     refused: usize,
 }
@@ -237,18 +230,16 @@ impl Store {
             }
             batch.take(&transaction, &event, source, &mut last, now)?;
         }
-        for scope in &batch.late {
-            scope::rebuild(&transaction, *scope)?;
-        }
+        let rebuilt = std::mem::take(&mut batch.rebuilds).finish(&transaction, &mut Fold)?;
         let mut streams = self.streams.clone();
         if let Some(via) = via {
-            super::moves::follow_moves(&transaction, &mut streams, via, &batch.touched)?;
+            super::moves::follow_moves(&transaction, &mut streams, via, &rebuilt.touched)?;
         }
         transaction.commit()?;
 
         self.last = last;
         self.streams = streams;
-        Ok(batch.finish())
+        Ok(batch.finish(&rebuilt))
     }
 }
 
@@ -315,7 +306,19 @@ impl Batch {
         now: u64,
     ) -> Result<(), StoreError> {
         let id = event.id;
-        if !self.is_new(transaction, event, source)? {
+        let continuity = match source {
+            Source::Account => Continuity::Unbroken,
+            Source::Shared => Continuity::Gaps,
+        };
+        let logged = |subject| ensemblr_event::Recorded {
+            id,
+            at: event.at,
+            subject,
+            payload: event.payload.as_str(),
+        };
+        // Held, conflicting or out of sequence is decided before anything
+        // else, the filter below included.
+        if !ensemblr_log::is_new(transaction, &logged(None), continuity)? {
             return Ok(());
         }
 
@@ -335,34 +338,13 @@ impl Batch {
         let task = readable
             .as_ref()
             .map_or(event.task, |(_, event)| event.task());
-        let sequence = i64::try_from(id.sequence).map_err(|_| StoreError::SequenceExhausted)?;
-        let position = transaction
-            .prepare_cached(
-                "INSERT INTO events (machine, sequence, hlc, task, payload)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-            )?
-            .insert(params![
-                key(id.machine.uuid()),
-                sequence,
-                event.at.to_packed(),
-                task.map(|task| key(task.uuid())),
-                event.payload
-            ])?;
-        *last = last.observe(event.at, now);
-        self.tops.insert(id.machine, id.sequence);
-
-        let entry = Entry {
-            position,
-            at: event.at,
-            machine: id.machine.uuid(),
-            sequence,
-        };
+        let entry = TABLE.insert_new(transaction, last, now, &logged(task.map(subject::task)))?;
         let decoded = match readable {
             Some((stored, decoded)) => {
                 // Asked before the fold: a Task's start is taken only while
                 // the Task is new here.
                 let admitted = sharing::admits(transaction, entry.machine, &stored)?;
-                self.fold(transaction, entry, &stored)?;
+                self.rebuilds.fold(transaction, &mut Fold, entry, &stored)?;
                 admitted.then_some(decoded)
             }
             None => None,
@@ -375,80 +357,7 @@ impl Batch {
         Ok(())
     }
 
-    /// Whether the log lacks `event`: `false` when it holds the very same
-    /// event, an error when it holds another under its number, or when one
-    /// of the Account's own Machines skips a number.
-    fn is_new(
-        &mut self,
-        transaction: &Transaction<'_>,
-        event: &Replicated,
-        source: Source,
-    ) -> Result<bool, StoreError> {
-        let id = event.id;
-        let held: Option<String> = transaction
-            .prepare_cached("SELECT payload FROM events WHERE machine = ?1 AND sequence = ?2")?
-            .query_row(
-                params![
-                    key(id.machine.uuid()),
-                    crate::query::sequence_to_sql(id.sequence)
-                ],
-                |row| row.get(0),
-            )
-            .optional()?;
-        match held {
-            Some(payload) if payload == event.payload => return Ok(false),
-            Some(_) => return Err(StoreError::ConflictingEvent { id }),
-            None => {}
-        }
-        if source == Source::Account {
-            let expected = self
-                .top(transaction, id.machine)?
-                .checked_add(1)
-                .ok_or(StoreError::SequenceExhausted)?;
-            if id.sequence != expected {
-                return Err(StoreError::EventOutOfSequence { id, expected });
-            }
-        }
-        Ok(true)
-    }
-
-    /// Folds the new event at `entry` on top, or marks its scope for a
-    /// rebuild when it sorts before one already applied.
-    fn fold(
-        &mut self,
-        transaction: &Transaction<'_>,
-        entry: Entry,
-        stored: &StoredEvent,
-    ) -> Result<(), StoreError> {
-        let Some(scope) = scope::of(stored) else {
-            return Ok(());
-        };
-        let late = self.late.contains(&scope) || scope::is_late(transaction, scope, entry)?;
-        scope::record(transaction, scope, entry)?;
-        if late {
-            self.late.insert(scope);
-        } else {
-            projection::apply(transaction, entry.position, entry.at, entry.machine, stored)?;
-        }
-        self.touched.insert(scope);
-        Ok(())
-    }
-
-    /// The highest sequence number held of `machine`'s events.
-    fn top(
-        &mut self,
-        transaction: &Transaction<'_>,
-        machine: MachineId,
-    ) -> Result<u64, StoreError> {
-        if let Some(top) = self.tops.get(&machine) {
-            return Ok(*top);
-        }
-        let top = crate::replication::last_sequence(transaction, machine)?;
-        self.tops.insert(machine, top);
-        Ok(top)
-    }
-
-    fn finish(self) -> Ingested {
+    fn finish(self, rebuilt: &Rebuilt<Scope>) -> Ingested {
         let mut recorded: Vec<Recorded> = self
             .fresh
             .iter()
@@ -461,12 +370,12 @@ impl Batch {
             })
             .collect();
         recorded.sort_by_key(|recorded| (recorded.at, recorded.id));
-        let touched = |wanted: fn(&Scope) -> bool| self.touched.iter().any(wanted);
+        let touched = |wanted: fn(&Scope) -> bool| rebuilt.touched.iter().any(wanted);
         Ingested {
             added: self.fresh.len(),
             recorded,
-            rebuilds: self.late.len(),
-            rebuilt_tasks: self
+            rebuilds: rebuilt.late.len(),
+            rebuilt_tasks: rebuilt
                 .late
                 .iter()
                 .filter_map(|scope| match scope {
