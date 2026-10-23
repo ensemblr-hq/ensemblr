@@ -1,0 +1,336 @@
+//! `.ensemblr/settings.toml`, the settings a repository commits, read from
+//! the active worktree and written as Ensemblr 0.2 writes it (ADR 0107;
+//! the guide's chapter 12; `apps/ensemblr/schemas/settings.schema.json`).
+//!
+//! [`parse`] never fails: a key with a problem gets a [`Diagnostic`] and is
+//! skipped, and a file that doesn't parse falls back to defaults with an
+//! error. The writers change `[scripts]` or `[infisical]` only, keep every
+//! other byte, the `#:schema` line and comments included, and refuse a file
+//! that doesn't parse.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::diagnostics::Diagnostic;
+
+/// Where the file is, relative to a worktree.
+pub const FILE: &str = ".ensemblr/settings.toml";
+
+/// The first line of a file the writer creates.
+pub const SCHEMA_LINE: &str = "#:schema https://www.ensemblr.dev/schemas/settings.schema.json";
+
+/// A repository's committed settings, with aliases resolved to their
+/// canonical keys. `None` means the file doesn't set the key; the layers
+/// below it decide ([`crate::layers`]). Keys the schema declares but
+/// nothing reads yet are validated and not kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepoSettings {
+    /// `file_include_globs`: which gitignored files a new worktree gets.
+    /// An empty list declares too, and copies nothing.
+    pub file_include_globs: Option<Vec<String>>,
+    /// `[environment_variables]`, validated and read by nothing yet.
+    pub environment_variables: Option<BTreeMap<String, String>>,
+    /// `[git]`.
+    pub git: GitSettings,
+    /// `[scripts]`.
+    pub scripts: Scripts,
+    /// `[infisical]`, when both of its required keys are there.
+    pub infisical: Option<Infisical>,
+    /// `[linear] teams` (phase 14).
+    pub linear_teams: Option<Vec<String>>,
+    /// `[prompts]`.
+    pub prompts: Prompts,
+}
+
+/// `[git]`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitSettings {
+    /// `branch_from`: what new Workspaces fork from.
+    pub branch_from: Option<String>,
+    /// `branch_prefix`, or its alias `branchPrefix`.
+    pub branch_prefix: Option<String>,
+    /// `remote_origin`; `origin` when unset.
+    pub remote_origin: Option<String>,
+    /// `delete_local_branch_on_archive`; false when unset.
+    pub delete_local_branch_on_archive: Option<bool>,
+    /// `archive_after_merge` (phase 10).
+    pub archive_after_merge: Option<bool>,
+    /// `update_base_after_merge` (phase 10).
+    pub update_base_after_merge: Option<bool>,
+    /// `set_upstream_on_push` (phase 10).
+    pub set_upstream_on_push: Option<bool>,
+    /// `show_upstream_issues` (phase 14).
+    pub show_upstream_issues: Option<bool>,
+}
+
+/// `[scripts]`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Scripts {
+    /// `setup`: runs when a Workspace opens, unless its fingerprint is
+    /// unchanged.
+    pub setup: Option<String>,
+    /// `archive`: runs before a Workspace is archived.
+    pub archive: Option<String>,
+    /// The run scripts, in the file's order. A legacy `run = "…"` string is
+    /// one script named `run`, the default, when no `[scripts.run.<name>]`
+    /// table exists.
+    pub run: Vec<RunScript>,
+    /// `run_mode`.
+    pub run_mode: Option<RunMode>,
+    /// `auto_run_after_setup` (phase 9).
+    pub auto_run_after_setup: Option<bool>,
+}
+
+impl Scripts {
+    /// The default run script: the one marked `default`, else the first.
+    #[must_use]
+    pub fn default_script(&self) -> Option<&RunScript> {
+        self.run
+            .iter()
+            .find(|script| script.default)
+            .or_else(|| self.run.first())
+    }
+}
+
+/// One `[scripts.run.<name>]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunScript {
+    /// Its name, the table's key.
+    pub name: String,
+    /// `command`, never empty.
+    pub command: String,
+    /// `icon`; `play` when unset or not one of the 57.
+    pub icon: RunIcon,
+    /// `default`: at most one script has it.
+    pub default: bool,
+    /// `available_in`; `None` means available everywhere. Declared without
+    /// `local`, the script isn't available on this Machine.
+    pub available_in: Option<Vec<String>>,
+}
+
+/// `run_mode`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunMode {
+    /// Run scripts run side by side.
+    #[default]
+    Concurrent,
+    /// Starting one stops the one running.
+    Nonconcurrent,
+}
+
+/// A run script's icon: one of the schema's 57 names.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RunIcon {
+    /// `activity`
+    Activity,
+    /// `badge-check`
+    BadgeCheck,
+    /// `blocks`
+    Blocks,
+    /// `book-open`
+    BookOpen,
+    /// `box`
+    Box,
+    /// `bug`
+    Bug,
+    /// `calculator`
+    Calculator,
+    /// `cloud`
+    Cloud,
+    /// `code`
+    Code,
+    /// `cog`
+    Cog,
+    /// `component`
+    Component,
+    /// `container`
+    Container,
+    /// `cpu`
+    Cpu,
+    /// `database`
+    Database,
+    /// `download`
+    Download,
+    /// `eye`
+    Eye,
+    /// `file-code`
+    FileCode,
+    /// `flame`
+    Flame,
+    /// `flask-conical`
+    FlaskConical,
+    /// `folder`
+    Folder,
+    /// `gauge`
+    Gauge,
+    /// `git-branch`
+    GitBranch,
+    /// `git-merge`
+    GitMerge,
+    /// `git-pull-request`
+    GitPullRequest,
+    /// `globe`
+    Globe,
+    /// `hammer`
+    Hammer,
+    /// `hard-drive`
+    HardDrive,
+    /// `key`
+    Key,
+    /// `layers`
+    Layers,
+    /// `layout-dashboard`
+    LayoutDashboard,
+    /// `list-checks`
+    ListChecks,
+    /// `lock`
+    Lock,
+    /// `microscope`
+    Microscope,
+    /// `monitor`
+    Monitor,
+    /// `network`
+    Network,
+    /// `package`
+    Package,
+    /// `paintbrush`
+    Paintbrush,
+    /// `palette`
+    Palette,
+    /// `play`
+    #[default]
+    Play,
+    /// `plug`
+    Plug,
+    /// `refresh-cw`
+    RefreshCw,
+    /// `repeat`
+    Repeat,
+    /// `rocket`
+    Rocket,
+    /// `search`
+    Search,
+    /// `send`
+    Send,
+    /// `server`
+    Server,
+    /// `settings`
+    Settings,
+    /// `shield-check`
+    ShieldCheck,
+    /// `smartphone`
+    Smartphone,
+    /// `sparkles`
+    Sparkles,
+    /// `terminal`
+    Terminal,
+    /// `test-tube`
+    TestTube,
+    /// `timer`
+    Timer,
+    /// `trending-up`
+    TrendingUp,
+    /// `upload`
+    Upload,
+    /// `wrench`
+    Wrench,
+    /// `zap`
+    Zap,
+}
+
+/// `[infisical]`: where a Workspace's run scripts and terminals get their
+/// secrets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Infisical {
+    /// `project_id`, required.
+    pub project_id: String,
+    /// `environment`, required.
+    pub environment: String,
+    /// `path`; `/` when unset.
+    pub path: Option<String>,
+    /// `recursive`; false when unset.
+    pub recursive: Option<bool>,
+    /// `site_url`.
+    pub site_url: Option<String>,
+    /// `project_name`, for display.
+    pub project_name: Option<String>,
+}
+
+/// `[prompts]`, each under its canonical key whichever alias the file used.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Prompts {
+    /// `code_review` (`review`, `codeReview`).
+    pub code_review: Option<String>,
+    /// `create_pr` (`createPr`).
+    pub create_pr: Option<String>,
+    /// `fix_errors` (`fix_check_errors`, `fixCheckErrors`, `fixErrors`).
+    pub fix_errors: Option<String>,
+    /// `resolve_conflicts` (`resolveConflicts`).
+    pub resolve_conflicts: Option<String>,
+    /// `branch_rename` (`branch_naming`, `branchNaming`, `branchRename`).
+    pub branch_rename: Option<String>,
+    /// `general`.
+    pub general: Option<String>,
+}
+
+/// A file read, and what was wrong with it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Parsed {
+    /// What it sets.
+    pub settings: RepoSettings,
+    /// One per offending key, in the file's order.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// The settings `text` holds.
+#[must_use]
+#[expect(clippy::unimplemented, reason = "step 0 stub; Builder A implements it")]
+pub fn parse(text: &str) -> Parsed {
+    let _ = text;
+    unimplemented!()
+}
+
+/// Why a writer refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum EditRefused {
+    /// The file doesn't parse, so its bytes are left alone.
+    #[error("the file doesn't parse at line {line}, column {column}")]
+    Unparseable {
+        /// The line, from 1.
+        line: u32,
+        /// The column, from 1.
+        column: u32,
+    },
+}
+
+/// `original` with `[scripts]` replaced by `scripts`, every other byte
+/// kept. Only fields that differ from their defaults are written; a blank
+/// setup or archive command removes its key. `None` starts a new file with
+/// [`SCHEMA_LINE`].
+///
+/// # Errors
+///
+/// [`EditRefused::Unparseable`] when `original` doesn't parse.
+#[expect(clippy::unimplemented, reason = "step 0 stub; Builder A implements it")]
+pub fn edit_scripts(original: Option<&str>, scripts: &Scripts) -> Result<String, EditRefused> {
+    let _ = (original, scripts);
+    unimplemented!()
+}
+
+/// `original` with `[infisical]` replaced by `infisical`, or removed for
+/// `None`, every other byte kept.
+///
+/// # Errors
+///
+/// [`EditRefused::Unparseable`] when `original` doesn't parse.
+#[expect(clippy::unimplemented, reason = "step 0 stub; Builder A implements it")]
+pub fn edit_infisical(
+    original: Option<&str>,
+    infisical: Option<&Infisical>,
+) -> Result<String, EditRefused> {
+    let _ = (original, infisical);
+    unimplemented!()
+}

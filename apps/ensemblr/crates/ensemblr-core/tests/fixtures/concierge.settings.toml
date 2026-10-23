@@ -1,0 +1,60 @@
+#:schema https://www.ensemblr.dev/schemas/settings.schema.json
+
+# Every command enters the Nix dev shell and runs one `just` recipe, so the
+# same line works in fish, bash and zsh, on Linux and on macOS. Platform
+# differences live in the justfile, not here.
+
+[scripts]
+# Builds the dev shell, allows .envrc and fetches crates.
+setup = "nix develop -c just setup"
+
+[scripts.run.check]
+command = "nix develop -c just check"
+icon = "shield-check"
+default = true
+
+[scripts.run.test]
+command = "nix develop -c just test"
+icon = "test-tube"
+
+# Runs `just check` on the pushed HEAD and posts it to the pull request.
+[scripts.run.signoff]
+command = "nix develop -c just signoff"
+icon = "badge-check"
+
+# The GPUI app, on Linux and on macOS.
+[scripts.run.app]
+command = "nix develop -c just app"
+icon = "monitor"
+
+# Linux only: runs `just check` on the Mac over SSH (CONCIERGE_MAC_HOST).
+[scripts.run.mac-check]
+command = "nix develop -c just mac-check"
+icon = "upload"
+
+# Linux only: `just mac-check` on the pushed HEAD, posted as the Mac's
+# signoff.
+[scripts.run.mac-signoff]
+command = "nix develop -c just mac-signoff"
+icon = "badge-check"
+
+# Linux only: checks that HEAD could be released, building nothing. Gets the
+# Apple secrets from Infisical, below.
+[scripts.run.release-check]
+command = "nix develop -c just release-check"
+icon = "list-checks"
+
+# Linux only: builds the AppImage here and the notarized DMG on the Mac, and
+# publishes both as v<version> (ADR 0068).
+[scripts.run.release]
+command = "nix develop -c just release"
+icon = "rocket"
+
+# The Apple signing and notarization secrets `just release` needs. Only run
+# scripts and terminals get them, never an agent's own shell.
+[infisical]
+environment = "dev"
+path = "/"
+project_id = "a79a0de4-2054-4c44-8814-742f5ae80894"
+project_name = "Apple Developer Secrets"
+site_url = "https://infisical.theswisscheese.com"

@@ -1,0 +1,40 @@
+//! The wire between Ensemblr's daemon and its clients over the local
+//! socket (ADR 0105; Concierge ADR 0003, 0012).
+//!
+//! Internal: only `ensemblr-daemon` and `ensemblr-client` depend on this
+//! crate. The app and the CLI go through `ensemblr-client`.
+//!
+//! - Each message is one frame: a 4-byte big-endian length, then that many
+//!   bytes of JSON.
+//! - A connection opens with a handshake in which the client names the
+//!   protocol version it speaks.
+//! - Then the client sends [`ClientFrame`]s, each a [`Request`] with an id,
+//!   and the daemon answers each with a [`ServerFrame::Response`] under the
+//!   same id.
+//! - [`Request::SubscribeWorkspaces`] and [`Request::SubscribeWorkspace`]
+//!   open subscriptions: the summaries of every Workspace, or one
+//!   Workspace's detail, so a client pays only for what it shows
+//!   (ADR 0108). The daemon pushes [`ServerFrame::Update`]s for them,
+//!   coalesced, until [`Request::Unsubscribe`] or a disconnect.
+//!
+//! Whatever a person reads is a code with arguments, never a sentence
+//! ([`Failure`], [`Notice`], ADR 0115). Each code's `Display` is the
+//! English fallback for logs and the CLI.
+
+mod failure;
+mod info;
+mod message;
+mod notice;
+pub mod places;
+mod request;
+mod response;
+
+pub use failure::{Capture, Failure, GhCommand, GitCommand};
+pub use info::{
+    ChangeTotals, DaemonStatus, FileChange, FileStatus, LineCounts, ProjectInfo, SetupState,
+    WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
+};
+pub use message::{ClientFrame, Outcome, RequestId, ServerFrame, Update};
+pub use notice::{KeptBecause, Notice, RefreshSkip};
+pub use request::{NewWorkspace, Request, SourceRequest};
+pub use response::Response;

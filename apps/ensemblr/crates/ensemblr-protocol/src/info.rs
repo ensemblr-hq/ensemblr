@@ -1,0 +1,216 @@
+//! How the daemon describes its Projects and Workspaces.
+
+use std::path::PathBuf;
+
+use ensemblr_core::paths::Places;
+use ensemblr_core::settings::RepoSettings;
+use ensemblr_core::{
+    BaseBranch, BoardColumn, BranchName, Diagnostic, Lifecycle, NameState, Ownership, ProjectId,
+    ProjectName, Source, WorkspaceId, WorkspaceName,
+};
+use serde::{Deserialize, Serialize};
+
+/// The daemon, as `Status` reports it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DaemonStatus {
+    /// Its version, the workspace's `version`.
+    pub version: String,
+    /// Its process id.
+    pub pid: u32,
+    /// Where it keeps everything.
+    pub places: Places,
+}
+
+/// A Project, as this Machine has it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectInfo {
+    /// Its id.
+    pub id: ProjectId,
+    /// Its name.
+    pub name: ProjectName,
+    /// Its GitHub repository, as `owner/repo`.
+    pub remote: Option<String>,
+    /// Its checkout on this Machine.
+    pub path: PathBuf,
+    /// Whether Ensemblr cloned it into `repos/`, rather than opening it in
+    /// place.
+    pub cloned: bool,
+}
+
+/// What is happening to a Workspace right now.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkState {
+    /// Nothing; it is usable.
+    #[default]
+    Ready,
+    /// Its worktree is being made.
+    Creating,
+    /// It is being archived.
+    Archiving,
+    /// It is being restored.
+    Restoring,
+    /// It is being deleted.
+    Deleting,
+    /// It is live, but its worktree is gone; restoring brings it back.
+    Missing,
+}
+
+/// Where a Workspace's setup script stands on this Machine.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum SetupState {
+    /// No layer sets a setup command.
+    NotConfigured,
+    /// It hasn't run since the daemon started, and the Workspace hasn't
+    /// opened yet.
+    #[default]
+    NotRun,
+    /// It is running.
+    Running,
+    /// It finished with exit status 0.
+    Succeeded,
+    /// It didn't run: its fingerprint is unchanged since it last succeeded.
+    Skipped,
+    /// It failed.
+    Failed {
+        /// Its exit status; `None` when a signal ended it or it didn't start.
+        status: Option<i32>,
+    },
+}
+
+/// A Workspace's changes against its Base branch, and how far it is from it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeTotals {
+    /// How many files differ from the merge base.
+    pub files: u32,
+    /// Lines added across them.
+    pub added: u64,
+    /// Lines removed across them.
+    pub removed: u64,
+    /// Commits on the branch that the Base branch hasn't.
+    pub ahead: u32,
+    /// Commits on the Base branch that the branch hasn't.
+    pub behind: u32,
+}
+
+/// One Workspace, as every list shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceSummary {
+    /// Its id.
+    pub id: WorkspaceId,
+    /// Its Project.
+    pub project: ProjectId,
+    /// Its name.
+    pub name: WorkspaceName,
+    /// Where its name stands.
+    pub naming: NameState,
+    /// Its Owned branch.
+    pub branch: BranchName,
+    /// Whether it cut that branch.
+    pub ownership: Ownership,
+    /// Its Base branch, if one is known.
+    pub base: Option<BaseBranch>,
+    /// Its Board column.
+    pub column: BoardColumn,
+    /// Whether it is pinned.
+    pub pinned: bool,
+    /// Whether it is live or archived.
+    pub lifecycle: Lifecycle,
+    /// What is happening to it.
+    pub state: WorkState,
+    /// Its setup script.
+    pub setup: SetupState,
+    /// Its changes, once they have been worked out.
+    pub changes: Option<ChangeTotals>,
+}
+
+/// How a file differs from the merge base.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FileStatus {
+    /// New and tracked.
+    Added,
+    /// Changed.
+    Modified,
+    /// Gone.
+    Deleted,
+    /// Moved, perhaps changed.
+    Renamed {
+        /// Where it was, relative to the worktree, `/`-separated.
+        from: String,
+    },
+    /// New and not tracked, and not ignored.
+    Untracked,
+}
+
+/// Lines added and removed in one file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LineCounts {
+    /// Added.
+    pub added: u64,
+    /// Removed.
+    pub removed: u64,
+}
+
+/// One changed file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileChange {
+    /// Its path, relative to the worktree and `/`-separated; a name that
+    /// isn't UTF-8 is shown lossily.
+    pub path: String,
+    /// How it changed.
+    pub status: FileStatus,
+    /// Its lines; `None` for a binary file or one over 8 MiB.
+    pub lines: Option<LineCounts>,
+}
+
+/// Why a Workspace's watcher isn't watching everything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WatchProblem {
+    /// The system's limit on watches was reached (`ENOSPC`). Changes still
+    /// show after a commit, a ref change, or when the Workspace opens.
+    WatchLimit,
+    /// The watcher failed otherwise.
+    Failed,
+}
+
+/// Whether the daemon watches a Workspace's files.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum WatchState {
+    /// No one has it open.
+    #[default]
+    Closed,
+    /// It watches every directory that isn't ignored.
+    Watching,
+    /// It watches only part of it.
+    Degraded {
+        /// Why.
+        reason: WatchProblem,
+    },
+}
+
+/// One Workspace in full, for a client that shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceDetail {
+    /// What every list shows.
+    pub summary: WorkspaceSummary,
+    /// Its worktree on this Machine.
+    pub path: PathBuf,
+    /// Its `ENSEMBLR_PORT`.
+    pub port: u16,
+    /// What it was created from.
+    pub source: Source,
+    /// Where its setup script's output goes.
+    pub setup_log: PathBuf,
+    /// Its worktree's `.ensemblr/settings.toml`.
+    pub settings: RepoSettings,
+    /// What is wrong with that file.
+    pub settings_diagnostics: Vec<Diagnostic>,
+    /// Its changed files, by path.
+    pub files: Vec<FileChange>,
+    /// Whether its files are watched.
+    pub watch: WatchState,
+}

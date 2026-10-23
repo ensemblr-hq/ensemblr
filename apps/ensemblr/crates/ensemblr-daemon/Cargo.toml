@@ -1,0 +1,43 @@
+[package]
+name = "ensemblr-daemon"
+description = "The headless Ensemblr daemon that owns Projects and Workspaces"
+license = "Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+# Each Builder of phase 4 adds its dependencies under its own heading, so
+# the four patches don't touch the same lines.
+[dependencies]
+# Every part.
+ensemblr-core.workspace = true
+ensemblr-protocol.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = [
+  "fs",
+  "io-util",
+  "macros",
+  "net",
+  "process",
+  "rt",
+  "rt-multi-thread",
+  "signal",
+  "sync",
+  "time",
+] }
+
+# B: the server (main, daemon, socket, connection).
+
+# C: lifecycle (config, spawn, store, state, gh, git CLI, projects,
+# workspaces, ops).
+
+# D: git reads, the watcher, change stats and the hub.
+gix.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

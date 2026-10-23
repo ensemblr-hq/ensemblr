@@ -1,0 +1,56 @@
+//! Ids of Projects and Workspaces. The daemon generates them (UUID v7);
+//! this crate only holds, compares and spells them, so it needs no
+//! randomness.
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+ensemblr_base::id! {
+    /// Identifies a Project.
+    ProjectId
+}
+
+ensemblr_base::id! {
+    /// Identifies a Workspace. Its archive ref, `refs/ensemblr/archived/<id>`,
+    /// and its port are derived from it.
+    WorkspaceId
+}
+
+/// Serde as the hyphenated lowercase string, in events and on the wire.
+macro_rules! as_string {
+    ($($name:ident),*) => {$(
+        impl Serialize for $name {
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.collect_str(self)
+            }
+        }
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                String::deserialize(deserializer)?
+                    .parse()
+                    .map_err(serde::de::Error::custom)
+            }
+        }
+    )*};
+}
+
+as_string!(ProjectId, WorkspaceId);
+
+#[cfg(test)]
+mod tests {
+    use super::WorkspaceId;
+
+    const SAMPLE: &str = "\"0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e\"";
+
+    #[test]
+    fn an_id_is_written_as_its_string() {
+        let id: WorkspaceId = serde_json::from_str(SAMPLE).unwrap();
+
+        assert_eq!(serde_json::to_string(&id).unwrap(), SAMPLE);
+    }
+
+    #[test]
+    fn a_string_that_is_not_an_id_is_refused() {
+        assert!(serde_json::from_str::<WorkspaceId>("\"bach\"").is_err());
+    }
+}

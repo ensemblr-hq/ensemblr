@@ -1,0 +1,206 @@
+//! A Workspace: one stream of work on a Project, in a git worktree with its
+//! own branch.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::branch::{BaseBranch, BranchName};
+use crate::id::{ProjectId, WorkspaceId};
+use crate::name::NameProblem;
+
+/// The longest [`WorkspaceName`], in characters.
+pub const WORKSPACE_NAME_MAX: usize = 64;
+
+/// A Workspace's display name: ASCII letters, digits, spaces, `.`, `_` and
+/// `-`, not starting with a dot, at most [`WORKSPACE_NAME_MAX`] long
+/// (Ensemblr 0.2 ADR 0043 §8). [`crate::naming::display_name`] turns any
+/// label into one.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct WorkspaceName(String);
+
+impl WorkspaceName {
+    /// `name`, if it follows the rule above.
+    ///
+    /// # Errors
+    ///
+    /// The [`NameProblem`] it breaks.
+    pub fn new(name: impl Into<String>) -> Result<Self, NameProblem> {
+        let name = name.into();
+        if name.trim().is_empty() {
+            return Err(NameProblem::Empty);
+        }
+        if name.chars().count() > WORKSPACE_NAME_MAX {
+            return Err(NameProblem::TooLong);
+        }
+        if name.starts_with('.') {
+            return Err(NameProblem::LeadingDot);
+        }
+        let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-');
+        if !name.chars().all(allowed) {
+            return Err(NameProblem::Disallowed);
+        }
+        Ok(Self(name))
+    }
+
+    /// The name.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for WorkspaceName {
+    type Error = NameProblem;
+
+    fn try_from(name: String) -> Result<Self, Self::Error> {
+        Self::new(name)
+    }
+}
+
+impl From<WorkspaceName> for String {
+    fn from(name: WorkspaceName) -> Self {
+        name.0
+    }
+}
+
+impl fmt::Display for WorkspaceName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// A column of the Board. A new Workspace starts In progress.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum BoardColumn {
+    /// Not started.
+    Backlog,
+    /// Being worked on.
+    #[default]
+    InProgress,
+    /// Waiting for review.
+    InReview,
+    /// Finished.
+    Done,
+    /// Given up.
+    Canceled,
+}
+
+/// Whether a Workspace cut its Owned branch or adopted an existing one. It
+/// never deletes or renames a branch it didn't cut (ADR 0043 R3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ownership {
+    /// Created fresh for this Workspace.
+    Cut,
+    /// It existed before.
+    Adopted,
+}
+
+/// The tracker an issue comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Tracker {
+    /// A GitHub issue of the Project's repository.
+    Github {
+        /// Its number.
+        number: u64,
+    },
+    /// A link to an issue elsewhere.
+    Other,
+}
+
+/// What a Workspace was created from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Source {
+    /// Something new, cut from the Project's `branch_from` or its default
+    /// branch.
+    DefaultBranch,
+    /// An existing branch: adopted, or with `duplicate` a new branch cut
+    /// from its tip. The default branch always cuts (ADR 0043 R5).
+    Branch {
+        /// The branch.
+        name: BranchName,
+        /// Whether a new branch was cut from its tip instead.
+        duplicate: bool,
+    },
+    /// A pull request, whose head branch the Workspace adopted.
+    PullRequest {
+        /// Its number.
+        number: u64,
+        /// Its link.
+        url: String,
+        /// Its title.
+        title: String,
+        /// Its head branch.
+        head: BranchName,
+    },
+    /// An issue, for which the Workspace cut a branch.
+    Issue {
+        /// Its title.
+        title: String,
+        /// Its link.
+        url: String,
+        /// Where it is tracked.
+        tracker: Tracker,
+    },
+}
+
+/// Where a Workspace's name stands (Ensemblr 0.2 ADR 0050). A cut
+/// Workspace starts on a generated placeholder; a user rename sets all
+/// three to false, and nothing renames it automatically again.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NameState {
+    /// It still carries the generated placeholder.
+    pub placeholder: bool,
+    /// It carries a name guessed from the first prompt, with no model
+    /// involved.
+    pub provisional: bool,
+    /// An agent named it.
+    pub named: bool,
+}
+
+/// Whether a Workspace's worktree is there, or archived.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Lifecycle {
+    /// It has a worktree.
+    #[default]
+    Live,
+    /// Its worktree was removed and its work kept (§1.6 of the phase plan).
+    Archived,
+}
+
+/// A Workspace as every Machine knows it. Its path, port and setup marker
+/// are local to this Machine, never in the log (ADR 0113).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Workspace {
+    /// Its id.
+    pub id: WorkspaceId,
+    /// The Project it belongs to.
+    pub project: ProjectId,
+    /// Its name.
+    pub name: WorkspaceName,
+    /// Where its name stands.
+    pub naming: NameState,
+    /// Its Owned branch.
+    pub branch: BranchName,
+    /// Whether it cut that branch or adopted it.
+    pub ownership: Ownership,
+    /// The branch it merges into, if one is known. It means the merge
+    /// target and nothing else (ADR 0043 R1).
+    pub base: Option<BaseBranch>,
+    /// What it was created from.
+    pub source: Source,
+    /// Its Board column.
+    pub column: BoardColumn,
+    /// Whether it is pinned.
+    pub pinned: bool,
+    /// Whether it is live or archived.
+    pub lifecycle: Lifecycle,
+}

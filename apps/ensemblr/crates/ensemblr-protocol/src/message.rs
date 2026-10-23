@@ -1,0 +1,97 @@
+//! What goes over a connection once the handshake is done.
+
+use std::fmt;
+
+use ensemblr_core::{ProjectId, WorkspaceId};
+use serde::{Deserialize, Serialize};
+
+use crate::failure::Failure;
+use crate::info::{ProjectInfo, WorkspaceDetail, WorkspaceSummary};
+use crate::request::Request;
+use crate::response::Response;
+
+/// Identifies a request on its connection. The client picks it and never
+/// reuses one on the same connection. A subscription is identified by the
+/// id of the request that opened it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct RequestId(pub u64);
+
+impl fmt::Display for RequestId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, f)
+    }
+}
+
+/// A request from a client.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClientFrame {
+    /// The id its response comes back under.
+    pub id: RequestId,
+    /// What the client asks for.
+    pub request: Request,
+}
+
+/// What the daemon sends.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "frame", rename_all = "snake_case")]
+pub enum ServerFrame {
+    /// The answer to a request.
+    Response {
+        /// The request's id.
+        id: RequestId,
+        /// The answer.
+        outcome: Outcome,
+    },
+    /// Something a subscription covers changed.
+    Update {
+        /// The id of the request that opened the subscription.
+        subscription: RequestId,
+        /// What changed.
+        update: Update,
+    },
+}
+
+/// Whether a request succeeded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// It did.
+    Ok(Response),
+    /// It didn't.
+    Err(Failure),
+}
+
+/// A change a subscription covers. The daemon coalesces them: a client
+/// gets at most one per Workspace per frame, and one that falls behind
+/// gets the latest state, never a backlog (ADR 0108).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Update {
+    /// A Project was added or changed. Summaries subscriptions get it.
+    ProjectChanged {
+        /// The Project as it is now.
+        project: ProjectInfo,
+    },
+    /// A Project was removed. Summaries subscriptions get it.
+    ProjectRemoved {
+        /// The Project.
+        project: ProjectId,
+    },
+    /// A Workspace was created or changed. Summaries subscriptions get it.
+    WorkspaceChanged {
+        /// The Workspace as it is now.
+        summary: WorkspaceSummary,
+    },
+    /// A Workspace was deleted. Both kinds of subscription get it; a detail
+    /// subscription ends with it.
+    WorkspaceRemoved {
+        /// The Workspace.
+        workspace: WorkspaceId,
+    },
+    /// A detail subscription's Workspace changed.
+    Detail {
+        /// The Workspace as it is now.
+        detail: Box<WorkspaceDetail>,
+    },
+}

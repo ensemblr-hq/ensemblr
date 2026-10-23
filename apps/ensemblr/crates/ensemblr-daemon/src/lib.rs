@@ -1,0 +1,43 @@
+//! Ensemblr's headless daemon, one per user (ADR 0105). It owns Projects
+//! and Workspaces; its clients only present what it tells them. It keeps
+//! its state in its own places (ADR 0106) and reads Ensemblr 0.2's files as
+//! they are (ADR 0107).
+//!
+//! [`Daemon::start`] opens the daemon's state and listens on its socket;
+//! `main.rs` wraps it. Its parts reach each other through one `Shared`:
+//!
+//! - the server: `daemon`, `socket`, `connection`, and `outbox`, through
+//!   which every frame reaches a client;
+//! - the lifecycle: `config`, `spawn`, `store`, `state`, `files`,
+//!   `user_config`, `settings`, `gh`, `git::cli`, `projects`, `workspaces`,
+//!   and `ops`, which answers requests;
+//! - what clients see change: `git::read`, `watch`, `stats`, `hub`, and
+//!   `live`, which serves subscriptions.
+
+mod config;
+mod connection;
+mod daemon;
+mod files;
+mod gh;
+mod git;
+mod hub;
+mod live;
+mod ops;
+mod outbox;
+mod projects;
+mod settings;
+mod shared;
+mod socket;
+mod spawn;
+mod state;
+mod stats;
+mod store;
+#[doc(hidden)]
+pub mod testing;
+mod user_config;
+mod watch;
+mod workspaces;
+
+pub use config::Config;
+pub use daemon::Daemon;
+pub use shared::StartError;

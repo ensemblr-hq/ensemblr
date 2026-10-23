@@ -1,0 +1,62 @@
+//! What the daemon answers.
+
+use serde::{Deserialize, Serialize};
+
+use crate::info::{DaemonStatus, ProjectInfo, WorkspaceDetail, WorkspaceSummary};
+use crate::notice::Notice;
+
+/// An answer. [`crate::Request`] says which request gets which.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Response {
+    /// It's done.
+    Done,
+    /// The daemon's status.
+    Status {
+        /// The status.
+        status: DaemonStatus,
+    },
+    /// Every Project, by name.
+    Projects {
+        /// The Projects.
+        projects: Vec<ProjectInfo>,
+    },
+    /// One Project.
+    Project {
+        /// The Project.
+        project: ProjectInfo,
+    },
+    /// Workspaces, by Project and then name.
+    Workspaces {
+        /// The Workspaces.
+        workspaces: Vec<WorkspaceSummary>,
+    },
+    /// One Workspace, after a change, with what didn't go as asked.
+    Workspace {
+        /// The Workspace as it is now.
+        summary: WorkspaceSummary,
+        /// What went differently, in order.
+        notices: Vec<Notice>,
+    },
+    /// A Workspace was archived.
+    Archived {
+        /// The Workspace as it is now.
+        summary: WorkspaceSummary,
+        /// How many bytes removing its worktree freed.
+        bytes_reclaimed: u64,
+        /// What went differently, in order.
+        notices: Vec<Notice>,
+    },
+    /// A summaries subscription opened, with everything as it is now.
+    WorkspacesSubscribed {
+        /// Every Project.
+        projects: Vec<ProjectInfo>,
+        /// Every Workspace, live and archived.
+        workspaces: Vec<WorkspaceSummary>,
+    },
+    /// A detail subscription opened, with the Workspace as it is now.
+    WorkspaceSubscribed {
+        /// The Workspace.
+        detail: Box<WorkspaceDetail>,
+    },
+}

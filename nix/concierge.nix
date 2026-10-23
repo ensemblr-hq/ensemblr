@@ -78,7 +78,8 @@ rustPlatform.buildRustPackage {
   version = (lib.importTOML ../Cargo.toml).workspace.package.version;
 
   # Only what the build reads, so a change to the docs or the Mac app does
-  # not rebuild it.
+  # not rebuild it. Ensemblr's crates are there because the workspace needs
+  # every member's manifest to resolve; nothing builds them.
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
@@ -86,6 +87,7 @@ rustPlatform.buildRustPackage {
       ../Cargo.lock
       ../.cargo
       ../apps/concierge/crates
+      ../apps/ensemblr/crates
       ../crates
       ../packaging/linux
     ];

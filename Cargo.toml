@@ -1,8 +1,6 @@
 [workspace]
 resolver = "3"
-# apps/ensemblr/crates/* (Ensemblr) joins this list with its first crate:
-# Cargo refuses a glob that matches nothing.
-members = ["apps/concierge/crates/*", "crates/*"]
+members = ["apps/concierge/crates/*", "apps/ensemblr/crates/*", "crates/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -25,12 +23,16 @@ concierge-store = { path = "apps/concierge/crates/concierge-store" }
 concierge-sync = { path = "apps/concierge/crates/concierge-sync" }
 ensemblr-base = { path = "crates/ensemblr-base" }
 ensemblr-claude = { path = "crates/ensemblr-claude" }
+ensemblr-client = { path = "apps/ensemblr/crates/ensemblr-client" }
 ensemblr-codex = { path = "crates/ensemblr-codex" }
+ensemblr-core = { path = "apps/ensemblr/crates/ensemblr-core" }
+ensemblr-daemon = { path = "apps/ensemblr/crates/ensemblr-daemon" }
 ensemblr-dictation = { path = "crates/ensemblr-dictation" }
 ensemblr-event = { path = "crates/ensemblr-event" }
 ensemblr-harness = { path = "crates/ensemblr-harness" }
 ensemblr-log = { path = "crates/ensemblr-log" }
 ensemblr-pi = { path = "crates/ensemblr-pi" }
+ensemblr-protocol = { path = "apps/ensemblr/crates/ensemblr-protocol" }
 ensemblr-sandbox = { path = "crates/ensemblr-sandbox" }
 ensemblr-ui = { path = "crates/ensemblr-ui" }
 # The Sync server's HTTP API and its WebSocket (ADR 0065, 0070), on the
@@ -65,6 +67,20 @@ tokio-tungstenite = { version = "0.29.0", default-features = false, features = [
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 # The Sync server's config file. Already in the tree.
 toml = { version = "1.1.7", default-features = false, features = ["parse", "serde", "std"] }
+# Reads `.ensemblr/settings.toml` and rewrites its `[scripts]` and
+# `[infisical]` keeping every other byte, comments included (ADR 0107).
+# Already in the tree, under `toml`.
+toml_edit = { version = "0.25.16", default-features = false, features = ["display", "parse"] }
+# The Ensemblr daemon's git reads: status, branches, merge bases, ahead and
+# behind, tree and blob diffs (phase 4). Writes go through the `git` CLI.
+# Pinned exactly: its API moves between releases. No network, no
+# credentials, no signal handlers; a crate turns on more of it if it needs to.
+gix = { version = "=0.90.0", default-features = false, features = [
+  "blob-diff",
+  "revision",
+  "sha1",
+  "status",
+] }
 # Screenshots in Computer use's tool results and on its socket.
 base64 = "0.22.1"
 # Only what `concierge`'s subcommands and their help need.

@@ -1,0 +1,15 @@
+[package]
+name = "ensemblr-client"
+description = "The client the Ensemblr app and CLI talk to the daemon through"
+license = "Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+ensemblr-protocol.workspace = true
+
+[lints]
+workspace = true

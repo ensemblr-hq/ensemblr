@@ -288,6 +288,34 @@ daemon-stop:
 daemon-logs:
     tail -F "{{ daemon_log }}"
 
+# --- Ensemblr's daemon and CLI (phase 4) ------------------------------------
+
+# Starts the daemon when no socket answers. ENSEMBLR_NEXT_DIRS moves every
+# place under one directory (ADR 0106).
+# Talk to Ensemblr's daemon: `just ensemblr project list`.
+[positional-arguments]
+ensemblr *args:
+    cargo run --quiet -p ensemblr-cli -- "$@"
+
+# Runs this checkout's debug build; `journalctl --user --unit
+# ensemblr-next-daemon.service` follows it. The macOS agent waits for phase 18.
+# Build Ensemblr's daemon and (re)start it as a systemd user unit.
+[linux]
+ensemblr-daemon-start:
+    cargo build -p ensemblr-daemon -p ensemblr-cli --bins
+    mkdir -p "{{ config_directory() }}/systemd/user"
+    sed -e "s|@daemon@|{{ justfile_directory() }}/target/debug/ensemblr-daemon|" \
+        -e "s|^Description=.*|& (development build)|" \
+        apps/ensemblr/crates/ensemblr-daemon/systemd/ensemblr-next-daemon.service \
+        > "{{ config_directory() }}/systemd/user/ensemblr-next-daemon.service"
+    systemctl --user daemon-reload
+    systemctl --user restart ensemblr-next-daemon.service
+
+# Stop Ensemblr's daemon's systemd user unit.
+[linux]
+ensemblr-daemon-stop:
+    systemctl --user stop ensemblr-next-daemon.service
+
 # --- Sync server (ADR 0065) -------------------------------------------------
 
 # Listens on 127.0.0.1:8470 and logs the sign-in codes it would mail instead of

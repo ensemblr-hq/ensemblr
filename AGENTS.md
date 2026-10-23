@@ -138,6 +138,8 @@ matter:
 | `just release-check` | From Linux: checks that HEAD could be released, the Mac's signing and notarization included, and builds nothing. |
 | `just daemon-start` | Builds the daemon and `concierge-sandbox-init` and (re)starts this checkout's debug build as a systemd user unit on Linux, or a launchd agent on macOS. `daemon-stop` and `daemon-logs` go with it; on macOS `daemon-stop` also removes the agent, so it doesn't start at the next login. |
 | `just concierge …` | Runs the `concierge` CLI against the running daemon, e.g. `just concierge chat "hello"`. |
+| `just ensemblr …` | Runs the `ensemblr` CLI, which starts Ensemblr's daemon when no socket answers, e.g. `just ensemblr project list`. `ENSEMBLR_NEXT_DIRS` moves every place under one directory (ADR 0106). |
+| `just ensemblr-daemon-start` | Linux: builds Ensemblr's daemon and (re)starts this checkout's debug build as the systemd user unit `ensemblr-next-daemon.service`; `ensemblr-daemon-stop` stops it. |
 | `just server` | Builds and runs the Sync server from this checkout on `127.0.0.1:8470`, with its config and database in `target/server/`. It logs sign-in codes instead of mailing them. |
 | `just server-image` | Builds the Sync server's Docker image, `concierge-server:dev`, the way the `server-v<version>` workflow does. |
 | `just server-test` | Linux: the NixOS module's VM test. Needs KVM; signs up over SMTP, signs a second Machine in, runs the admin commands. `check` and CI never run it. |
@@ -197,7 +199,13 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-ui/             the look both apps share: theme and fonts, icons, window frame and blur, Claude's Markdown, small parts (ADR 0102, 0104)
 apps/ensemblr/
   GLOSSARY.md              Ensemblr's domain language
-  crates/                  Ensemblr's own ensemblr-* crates, Apache-2.0 (none yet)
+  schemas/                 config.json's and settings.toml's JSON schemas, copied from Ensemblr 0.2 (ADR 0107)
+  crates/                  Ensemblr's own ensemblr-* crates, Apache-2.0:
+    ensemblr-core/         the domain from its GLOSSARY.md, settings.toml, config.json and the places; no I/O (ADR 0106, 0107)
+    ensemblr-protocol/     daemon <-> client wire types, internal (ADR 0105, 0115)
+    ensemblr-client/       the client the app and the CLI use (ADR 0105)
+    ensemblr-daemon/       the headless daemon: Projects, Workspaces, git, the watcher (ADR 0105, 0108, 0113)
+    ensemblr-cli/          `ensemblr`, the terminal client
 apps/concierge/crates/     Concierge's crates, LicenseRef-Proprietary:
   concierge-core/          domain model from GLOSSARY.md, re-exporting ensemblr-base's types; no I/O, no platform code
   concierge-event/         Concierge's events and their JSON form, on ensemblr-event (ADR 0011, 0070)

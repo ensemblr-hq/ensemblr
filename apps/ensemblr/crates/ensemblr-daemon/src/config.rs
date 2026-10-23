@@ -1,0 +1,39 @@
+//! What the daemon runs with: its places, and the `PATH`, programs and git
+//! variables its children get. Tests point every place at a temporary
+//! directory and put a fake `gh` first on `PATH`.
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+use ensemblr_core::paths::Places;
+
+/// The daemon's configuration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Config {
+    /// Where it keeps everything (ADR 0106).
+    pub places: Places,
+    /// The `PATH` every child gets. Phase 9 replaces it with the login
+    /// shell's.
+    pub path: OsString,
+    /// The `git` program.
+    pub git: PathBuf,
+    /// The `gh` program.
+    pub gh: PathBuf,
+    /// Variables every `git` command gets on top, such as tests'
+    /// `GIT_AUTHOR_*`, `GIT_COMMITTER_*` and `GIT_CONFIG_GLOBAL`.
+    pub git_env: Vec<(OsString, OsString)>,
+}
+
+impl Config {
+    /// `places`, with this process's `PATH`, and `git` and `gh` found on it.
+    #[must_use]
+    pub fn new(places: Places) -> Self {
+        Self {
+            places,
+            path: std::env::var_os("PATH").unwrap_or_default(),
+            git: PathBuf::from("git"),
+            gh: PathBuf::from("gh"),
+            git_env: Vec::new(),
+        }
+    }
+}

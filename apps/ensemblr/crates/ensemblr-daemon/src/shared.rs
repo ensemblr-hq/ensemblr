@@ -1,0 +1,98 @@
+//! What every part of the daemon reaches through one `Arc<Shared>`: its
+//! config, the lifecycle's state and what clients see change.
+
+use std::error::Error;
+use std::io;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use crate::config::Config;
+use crate::live::Live;
+use crate::ops;
+use crate::state::State;
+
+/// The daemon's state, shared by every connection and task.
+#[derive(Debug)]
+pub(crate) struct Shared {
+    /// What it runs with.
+    pub(crate) config: Config,
+    /// Projects and Workspaces, the store and the locks.
+    pub(crate) state: State,
+    /// Subscribers, the watcher and change stats.
+    pub(crate) live: Live,
+}
+
+impl Shared {
+    /// Opens the store and starts the watcher, then lets the lifecycle tell
+    /// the hub what it holds. Call it inside a tokio runtime.
+    pub(crate) fn open(config: Config) -> Result<Arc<Self>, StartError> {
+        let state = State::open(&config)?;
+        let live = Live::start(&config)?;
+        let shared = Arc::new(Self {
+            config,
+            state,
+            live,
+        });
+        ops::started(&shared);
+        Ok(shared)
+    }
+
+    /// Stops what the daemon started: setup scripts and the watcher.
+    pub(crate) fn close(&self) {
+        ops::stopping(self);
+        self.live.stop();
+    }
+}
+
+/// Why the daemon couldn't start.
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    /// One of its places is Ensemblr 0.2's or Concierge's (ADR 0106).
+    #[error("{} belongs to Ensemblr 0.2 or Concierge", path.display())]
+    Forbidden {
+        /// The place.
+        path: PathBuf,
+    },
+    /// Another daemon answers on the socket.
+    #[error("another daemon is running on {}", socket.display())]
+    InUse {
+        /// The socket.
+        socket: PathBuf,
+    },
+    /// Something that isn't a socket is where the socket goes.
+    #[error("something that isn't a socket is at {}", socket.display())]
+    Occupied {
+        /// The socket's path.
+        socket: PathBuf,
+    },
+    /// Listening on the socket failed.
+    #[error("couldn't listen on {}", socket.display())]
+    Listen {
+        /// The socket.
+        socket: PathBuf,
+        /// Why.
+        #[source]
+        source: io::Error,
+    },
+    /// A directory the daemon needs couldn't be made ready.
+    #[error("couldn't prepare {}", path.display())]
+    Directory {
+        /// The directory.
+        path: PathBuf,
+        /// Why.
+        #[source]
+        source: io::Error,
+    },
+    /// The store couldn't be opened.
+    #[error("couldn't open the store at {}", path.display())]
+    Store {
+        /// The database.
+        path: PathBuf,
+        /// Why.
+        #[source]
+        source: Box<dyn Error + Send + Sync>,
+    },
+    /// The file watcher couldn't start.
+    #[error("couldn't start the file watcher")]
+    Watch(#[source] Box<dyn Error + Send + Sync>),
+}
