@@ -18,6 +18,8 @@ sha2.workspace = true
 uuid = { workspace = true, features = ["serde", "v4"] }
 
 [dev-dependencies]
+# Reads and writes what a database from `master` held (tests/main_database.rs).
+serde_json.workspace = true
 tempfile.workspace = true
 
 [lints]
