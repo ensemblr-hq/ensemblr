@@ -1,34 +1,15 @@
 //! The events in the log: what they say and how they are identified
 //! (ADR 0011).
 
-use std::fmt;
 use std::path::PathBuf;
 
 use concierge_core::{
     Access, AccountChoice, AccountId, ApprovalMode, AskReason, Automation, AutomationId,
-    ConnectorChoices, EmailAddress, Folder, FolderMode, Harness, MachineId, Model, Name, Output,
-    Project, ProjectId, Run, RunId, RunOutcome, SessionId, Skill, SkillName, Task, TaskId,
-    ThinkingLevel,
+    ConnectorChoices, EmailAddress, Folder, FolderMode, Harness, Model, Name, Output, Project,
+    ProjectId, Run, RunId, RunOutcome, SessionId, Skill, SkillName, Task, TaskId, ThinkingLevel,
 };
 
-use crate::{BlobHash, BlobRef, Hlc};
-
-/// Identifies one event across every Machine: the Machine that wrote it and
-/// its place in that Machine's own numbering, which starts at 1 and has no
-/// gaps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct EventId {
-    /// The Machine that wrote the event.
-    pub machine: MachineId,
-    /// The event's number among the events that Machine wrote.
-    pub sequence: u64,
-}
-
-impl fmt::Display for EventId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}#{}", self.machine, self.sequence)
-    }
-}
+use crate::{BlobHash, BlobRef, EventId, Hlc};
 
 /// Something that happened. The log is the list of these, and everything
 /// else in the store is rebuilt from it.

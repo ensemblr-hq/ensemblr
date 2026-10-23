@@ -37,10 +37,10 @@ pub use codec::{
     tombstoned,
 };
 pub use ensemblr_event::{
-    BlobHash, BlobHasher, BlobRef, BlobSeal, Clock, Hlc, InvalidBlobHash, SystemClock,
+    BlobHash, BlobHasher, BlobRef, BlobSeal, Clock, EventId, Hlc, InvalidBlobHash, SystemClock,
 };
 pub use event::{
-    AnsweredQuestion, Author, AutomationEvent, Event, EventId, FileContent, FilesEvent,
-    NoticeRemedy, PermissionOutcome, ProjectEvent, ProjectFile, ProjectFileRoot, Recorded,
-    Replicated, ScratchFile, SkillEvent, TaskActivity, TaskEvent,
+    AnsweredQuestion, Author, AutomationEvent, Event, FileContent, FilesEvent, NoticeRemedy,
+    PermissionOutcome, ProjectEvent, ProjectFile, ProjectFileRoot, Recorded, Replicated,
+    ScratchFile, SkillEvent, TaskActivity, TaskEvent,
 };

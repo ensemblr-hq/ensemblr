@@ -39,16 +39,7 @@ pub use skill::StoredSkillEvent;
 
 use crate::event::{Event, NoticeRemedy};
 
-/// Stored data that doesn't decode into the domain: bad JSON, or a value
-/// the domain refuses.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Corrupt(pub String);
-
-impl fmt::Display for Corrupt {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
+pub use ensemblr_event::{Corrupt, from_json, to_json};
 
 fn corrupt(what: impl fmt::Display) -> Corrupt {
     Corrupt(what.to_string())
@@ -429,16 +420,6 @@ pub fn encode_event(event: &Event) -> Result<String, Corrupt> {
 /// refuses.
 pub fn decode_event(json: &str) -> Result<Option<Event>, Corrupt> {
     from_json::<StoredEvent>(json)?.to_event()
-}
-
-/// `value` as JSON.
-pub fn to_json<T: Serialize>(value: &T) -> Result<String, Corrupt> {
-    serde_json::to_string(value).map_err(corrupt)
-}
-
-/// `json` read back.
-pub fn from_json<T: for<'de> Deserialize<'de>>(json: &str) -> Result<T, Corrupt> {
-    serde_json::from_str(json).map_err(corrupt)
 }
 
 impl StoredEvent {

@@ -127,7 +127,7 @@ pub struct BlobSeal {
     /// The SHA-256 of the encrypted bytes, which names the blob on the
     /// server.
     pub name: BlobHash,
-    /// The blob's own key: the 32 bytes of a `BlobKey`.
+    /// The blob's own key (ADR 0098).
     pub key: [u8; HASH_LENGTH],
 }
 
