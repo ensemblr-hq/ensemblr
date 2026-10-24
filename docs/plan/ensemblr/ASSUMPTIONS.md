@@ -19,6 +19,30 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-10-24 07:30 · Phase 5 (TSC-317)
+- **Decision:** A Session's record is an event (`SessionOpened` on its Workspace's subject); its timeline is a local `timeline` table written in batches, never one event per delta. There is no `ensemblr/session` subject. Ensemblr has its own `SessionId`, separate from the Harness's. `unread` is a count and stays 0 until phase 6. The protocol is at version 2.
+- **Why:** the phase 5 plan proposed timeline events, the phase 6 plan a local table; following phase 6 now saves redoing it, and ADR 0113 only needs what another Machine needs to carry on.
+- **How to undo:** `ensemblr-daemon`'s `sessions/` and `store` modules.
+- **ADR:** none.
+
+### 2026-10-24 07:30 · Phase 5 (TSC-317)
+- **Decision:** The hub sends at most one update per subscriber every 8 ms (`hub::FRAME`, down from phase 4's 16 ms), and the first change after a quiet spell goes out at once. A subscriber past 256 KiB or 512 pending changes gets one resync instead of a growing queue, and a client that stays behind is retried less often, up to 256 ms apart.
+- **Why:** at 16 ms the p99 would sit near the 20 ms budget; resync keeps a slow client from costing the daemon memory.
+- **How to undo:** `ensemblr-daemon/src/hub/`.
+- **ADR:** none.
+
+### 2026-10-24 07:30 · Phase 5 (TSC-317)
+- **Decision:** The fake Harness runs inside the daemon and is chosen by a `fake/<script>` model id only when `ENSEMBLR_NEXT_FAKE_HARNESS=1`. One token per text delta (about 3,000 deltas a second at full load). Latency stamps (`[[t:N]]`) ride on every fourth text or thinking delta, never on tool input. The bench reports words per second as tokens per second. Its own timers and text count as the daemon's CPU; no Harness output is parsed, so the real drivers' JSON parsing isn't in these numbers.
+- **Why:** reproducible runs without spending tokens; the stamps measure the daemon's own path.
+- **How to undo:** `crates/ensemblr-fake-harness`, `apps/ensemblr/crates/ensemblr-bench`.
+- **ADR:** none.
+
+### 2026-10-24 07:30 · Phase 5 (TSC-317)
+- **Decision:** The bench runs in a temp root under `/var/tmp`, because the forbidden-place guard refuses anything under `~/Ensemblr`, which includes this worktree's `target/`. A miss keeps the root for inspection; the slow-mode gate test (a process-wide lock that makes events back up) sets its own temp root so `just check` leaves nothing behind. Soak growth is the median RSS of the last minute against minutes 5–6. `cargo-flamegraph` and `perf` are in the dev shell for `just bench-profile`.
+- **Why:** the plan's open questions.
+- **How to undo:** `ensemblr-bench` and the `bench*` recipes.
+- **ADR:** none.
+
 ### 2026-10-24 05:20 · Phase 4 (TSC-316)
 - **Decision:** Phase 4 was built by four builders in plain copies of the tree against a frozen contract commit (2fe207a0), then merged in the order core, watcher and hub, lifecycle, socket and CLI, with one integration commit (d501b4e0).
 - **Why:** four builders in one checkout break each other's builds; a frozen contract let them work at once.

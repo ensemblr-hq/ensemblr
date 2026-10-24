@@ -355,6 +355,13 @@ pub enum BenchError {
 /// A [`BenchError`] when it couldn't measure; a missed budget is a
 /// [`Report::misses`] entry, not an error. On any platform but Linux,
 /// always [`BenchError::Setup`].
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(
+        clippy::unused_async,
+        reason = "async for its Linux body; elsewhere it only refuses"
+    )
+)]
 pub async fn run(options: Options) -> Result<Report, BenchError> {
     #[cfg(target_os = "linux")]
     {
