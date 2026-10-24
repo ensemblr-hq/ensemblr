@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::{Holder, Ownership};
 use ensemblr_protocol::{
-    Failure, Notice, RefreshSkip, Request, Response, SetupState, SourceRequest,
+    Failure, NewWorkspace, Notice, RefreshSkip, Request, Response, SetupState, SourceRequest,
 };
 use support::{
     Fixture, LOGIN, add_project, create, git, git_ok, git_out, new_workspace, setup_done,
@@ -395,6 +395,39 @@ async fn an_issue_names_its_workspace_from_its_title() {
     assert_eq!(summary.name.as_str(), "Fix the login page");
     assert_eq!(summary.branch.as_str(), "octocat/fix-the-login-page");
     assert_eq!(missing, Err(Failure::IssueNotFound { number: 13 }));
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_name_given_at_create_names_the_folder_and_a_cut_branch() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+    let named = |source| NewWorkspace {
+        name: Some("Dark mode".to_owned()),
+        ..new_workspace(project.id, source)
+    };
+    let folder = |slug: &str| fixture.places.workspaces().join("demo").join(slug);
+
+    let (cut, _) = create(&daemon, named(SourceRequest::DefaultBranch))
+        .await
+        .unwrap();
+    let (again, _) = create(&daemon, named(SourceRequest::DefaultBranch))
+        .await
+        .unwrap();
+    let (adopted, _) = create(&daemon, named(branch("feature", false)))
+        .await
+        .unwrap();
+
+    assert_eq!(cut.name.as_str(), "Dark mode");
+    assert!(!cut.naming.placeholder);
+    assert_eq!(cut.branch.as_str(), "octocat/dark-mode");
+    assert_eq!(fixture.worktree(&cut), folder("dark-mode"));
+    assert_eq!(again.branch.as_str(), "octocat/dark-mode-2");
+    assert_eq!(fixture.worktree(&again), folder("dark-mode-2"));
+    // An adopted branch keeps its own name; only the folder follows.
+    assert_eq!(adopted.branch.as_str(), "feature");
+    assert_eq!(fixture.worktree(&adopted), folder("dark-mode-3"));
     daemon.close();
 }
 

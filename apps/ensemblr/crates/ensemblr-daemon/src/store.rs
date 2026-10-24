@@ -100,7 +100,8 @@ pub(crate) struct ProjectPlace {
 pub(crate) struct WorkspacePlace {
     /// The worktree.
     pub(crate) path: PathBuf,
-    /// Its folder: the placeholder it was created with.
+    /// Its folder: the slug of the name it was created with, or its
+    /// placeholder.
     pub(crate) slug: String,
     /// Its `ENSEMBLR_PORT`.
     pub(crate) port: u16,

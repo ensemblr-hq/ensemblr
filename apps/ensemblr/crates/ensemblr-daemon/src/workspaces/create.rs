@@ -1,7 +1,8 @@
 //! Creating a Workspace (phase plan §4.4, "Create flow"): resolve the
 //! source, refuse a held branch before git runs, refresh the base, allocate
-//! the placeholder, branch and port, add the worktree, copy the files,
-//! record it, name it from its prompt, and start its setup script.
+//! the folder (the given name's slug, else a placeholder), branch and port,
+//! add the worktree, copy the files, record it, name it from its prompt,
+//! and start its setup script.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -82,7 +83,7 @@ struct Creation {
 /// The worktree a creation made.
 struct Made {
     path: PathBuf,
-    placeholder: String,
+    slug: String,
     branch: BranchName,
     cut: bool,
 }
@@ -145,7 +146,7 @@ async fn plan(
 }
 
 /// Under the Project's git lock: refuses a held branch, allocates the
-/// placeholder and branch, and adds the worktree.
+/// folder and branch, and adds the worktree.
 async fn make(
     shared: &Shared,
     (id, project): (WorkspaceId, ProjectId),
@@ -160,7 +161,16 @@ async fn make(
         refuse_held(shared, branch, &worktrees, root)?;
     }
     let taken = workspaces::taken(shared, project, root, Some(&folder))?;
-    let placeholder = naming::placeholder(id.uuid().as_u64_pair().1, &taken);
+    // A name given here takes the placeholder's place, in the folder and in
+    // a cut branch alike.
+    let slug = plan
+        .explicit
+        .as_ref()
+        .and_then(|name| naming::slug(name.as_str()))
+        .map_or_else(
+            || naming::placeholder(id.uuid().as_u64_pair().1, &taken),
+            |slug| naming::allocate(&slug, &taken),
+        );
     let placing = Placing {
         root,
         remote: &plan.remote,
@@ -168,7 +178,7 @@ async fn make(
         layers: &plan.layers,
         base: plan.base.as_ref(),
         fork_source: plan.fork_source.as_deref(),
-        placeholder: &placeholder,
+        slug: &slug,
     };
     let (branch, placement) = place(
         shared,
@@ -178,7 +188,7 @@ async fn make(
         &mut plan.notices,
     )
     .await?;
-    let path = folder.join(&placeholder);
+    let path = folder.join(&slug);
     if path.exists() {
         return Err(Failure::DestinationExists { path });
     }
@@ -193,7 +203,7 @@ async fn make(
     }
     Ok(Made {
         path,
-        placeholder,
+        slug,
         branch,
         cut,
     })
@@ -225,7 +235,7 @@ async fn finish(
     };
     copy_files::copy_in(shared, root, &made.path, &copy_layers).await;
     let label = resolved.label.as_deref().filter(|_| adopted.is_some());
-    let (name, naming) = name_for(explicit, label, &made.placeholder)?;
+    let (name, naming) = name_for(explicit, label, &made.slug)?;
     let ownership = if made.cut {
         Ownership::Cut
     } else {
@@ -395,13 +405,13 @@ struct Placing<'a> {
     base: Option<&'a BaseBranch>,
     /// What a cut forks from unless its source names a branch.
     fork_source: Option<&'a str>,
-    /// The new Workspace's placeholder, which a cut branch is named after.
-    placeholder: &'a str,
+    /// The new Workspace's folder name, which a cut branch is named after.
+    slug: &'a str,
 }
 
 /// The new Workspace's branch, and how `git worktree add` places it: an
 /// adopted branch as git has it, after refreshing the base; a cut one
-/// named after the placeholder, forked as [`fork_point`] says.
+/// named after the folder, forked as [`fork_point`] says.
 async fn place(
     shared: &Shared,
     plan: &BranchPlan,
@@ -442,7 +452,7 @@ async fn place(
             let fork = fork_point(config, placing, from, duplicate, notices).await?;
             let name = naming::with_prefix(
                 &workspaces::prefix(shared, placing.layers).await,
-                placing.placeholder,
+                placing.slug,
             );
             let branch = BranchName::new(name.clone())
                 .map_err(|_| Failure::InvalidBranchName { branch: name })?;
@@ -548,7 +558,7 @@ fn insert(
     })?;
     let place = WorkspacePlace {
         path: made.path.clone(),
-        slug: made.placeholder.clone(),
+        slug: made.slug.clone(),
         port,
     };
     let workspace = events::fold_workspace(None, id, event).ok_or(Failure::Internal)?;

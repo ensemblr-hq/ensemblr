@@ -191,7 +191,7 @@ async fn the_cli_takes_a_workspace_through_its_life_in_a_clone_of_this_repositor
     let workspace = json(&created);
     let id = workspace["id"].as_str().unwrap().to_owned();
     let branch = workspace["branch"].as_str().unwrap().to_owned();
-    assert!(branch.starts_with("tester/"), "{branch}");
+    assert_eq!(branch, "tester/bach");
     assert!(has_branch(&source, &branch));
     assert_eq!(worktrees(&source), 1);
 
