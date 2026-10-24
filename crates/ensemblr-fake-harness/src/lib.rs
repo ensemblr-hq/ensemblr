@@ -19,17 +19,29 @@
 //!
 //! It sets no policy of its own: which scripts run, and when, is up to the
 //! app that uses it (ADR 0104).
+//!
+//! The pace is ADR 0108's: text and thinking at about 60 tokens a second,
+//! each delta's interval drawn from a seeded stream, so two runs with one
+//! seed play the same events at the same offsets.
 
+mod player;
+mod prose;
+mod rng;
 mod script;
 mod session;
 mod stamp;
+mod words;
 
 use std::collections::BTreeMap;
 use std::future::{Future, ready};
 use std::num::NonZeroU32;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+/// The Harness traits and events this crate implements, for a caller that
+/// drives a fake session without depending on `ensemblr-harness` itself.
+pub use ensemblr_harness as harness;
 use ensemblr_harness::{Backend, SessionStart, SpawnSettings, StartError};
 
 pub use script::{
@@ -50,8 +62,9 @@ pub struct FakeConfig {
     /// The seed of the words and pauses it makes up. Each session derives
     /// its own from it and the order sessions start in.
     pub seed: u64,
-    /// Every how many text, thinking or tool-input deltas it appends a
-    /// latency stamp ([`push_stamp`]). `None` in normal use.
+    /// Every how many text or thinking deltas of a session it appends a
+    /// latency stamp ([`push_stamp`]); never to a tool's input, whose JSON
+    /// a stamp would break. `None` in normal use.
     pub stamp_every: Option<NonZeroU32>,
     /// Slow mode: before it hands out each event, a session holds one lock
     /// shared by every session of the process for this long, so a process
@@ -73,10 +86,13 @@ impl FakeConfig {
     }
 }
 
-/// Starts fake sessions. Cheap to clone; clones share their config.
+/// Starts fake sessions. Cheap to clone; clones share their config and
+/// count the sessions they start together.
 #[derive(Debug, Clone)]
 pub struct FakeBackend {
     config: Arc<FakeConfig>,
+    /// Sessions started so far: each one's seed comes from its place.
+    started: Arc<AtomicU64>,
 }
 
 impl FakeBackend {
@@ -85,6 +101,7 @@ impl FakeBackend {
     pub fn new(config: FakeConfig) -> Self {
         Self {
             config: Arc::new(config),
+            started: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -101,6 +118,9 @@ impl Backend for FakeBackend {
     /// Starts a session on the script `settings.model` names. A name that
     /// isn't one of the scripts fails as a Harness would that exits at
     /// once: [`StartError::Exited`] with code 2.
+    ///
+    /// The session's seed comes from the config's and how many sessions
+    /// started before it, so a run that starts them in one order replays.
     fn start(
         &self,
         settings: &SpawnSettings,
@@ -108,12 +128,19 @@ impl Backend for FakeBackend {
     ) -> impl Future<Output = Result<FakeSession, StartError>> + Send {
         let name = settings.model.as_deref().unwrap_or_default();
         let started = match self.config.scripts.get(name) {
-            Some(script) => Ok(FakeSession::new(
-                start.session_id(),
-                script,
-                &settings.working_directory,
-                Arc::clone(&self.config),
-            )),
+            Some(script) => {
+                let ordinal = self.started.fetch_add(1, Ordering::Relaxed);
+                let config = FakeConfig {
+                    seed: rng::session_seed(self.config.seed, ordinal),
+                    ..FakeConfig::clone(&self.config)
+                };
+                Ok(FakeSession::new(
+                    start.session_id(),
+                    script,
+                    &settings.working_directory,
+                    Arc::new(config),
+                ))
+            }
             None => Err(StartError::Exited {
                 code: Some(2),
                 stderr: format!("no fake script {name:?}"),
@@ -179,5 +206,50 @@ mod tests {
             }
         }
         assert!(matches!(last, Some(Event::Result(result)) if !result.is_error));
+    }
+
+    /// What the first session of a fresh backend on `config` says, and
+    /// what the second says.
+    async fn first_two(config: FakeConfig, start: SessionStart) -> (Vec<Event>, Vec<Event>) {
+        let backend = FakeBackend::new(config);
+        let mut settings = SpawnSettings::new("/tmp");
+        settings.model = Some("mix".to_owned());
+        let mut said = Vec::new();
+        for _ in 0..2 {
+            let mut session = backend.start(&settings, start).await.unwrap();
+            session.send_user_message("go").await.unwrap();
+            let mut events = Vec::new();
+            while let Some(event) = session.next_event().await {
+                let done = matches!(event, Event::Result(_));
+                events.push(event);
+                if done {
+                    break;
+                }
+            }
+            said.push(events);
+        }
+        let second = said.pop().unwrap();
+        (said.pop().unwrap(), second)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn each_session_takes_its_seed_from_the_order_it_started_in() {
+        let script =
+            Script::parse(Path::new("mix.jsonl"), "{\"step\":\"text\",\"tokens\":30}").unwrap();
+        let config = FakeConfig::new(BTreeMap::from([("mix".to_owned(), script)]));
+        let reseeded = FakeConfig {
+            seed: 2,
+            ..config.clone()
+        };
+
+        let start = SessionStart::new_session();
+
+        let (first, second) = first_two(config.clone(), start).await;
+        let (first_again, second_again) = first_two(config, start).await;
+        let (other, _) = first_two(reseeded, start).await;
+
+        assert_ne!(first, second);
+        assert_eq!((&first, &second), (&first_again, &second_again));
+        assert_ne!(first, other);
     }
 }

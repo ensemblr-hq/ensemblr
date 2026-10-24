@@ -1,0 +1,17 @@
+{"step":"script","name":"mix-a","version":1}
+// ADR 0108's mix, written by hand: one turn of about 1,450 tokens and six
+// tool calls, so about 30 s at 60 tokens/s and a call about every 5 s.
+{"step":"thinking","tokens":60}
+{"step":"text","tokens":160}
+{"step":"tool","name":"Read","input":{"file_path":"src/lib.rs"},"result":{"lines":60},"took_ms":150}
+{"step":"text","tokens":220}
+{"step":"tasks","todos":[{"content":"Read the module","status":"completed","active_form":"Reading the module"},{"content":"Write the parser","status":"in_progress","active_form":"Writing the parser"},{"content":"Run the tests","status":"pending","active_form":"Running the tests"}]}
+{"step":"thinking","tokens":40}
+{"step":"text","tokens":260}
+{"step":"tool","name":"Edit","input":{"file_path":"src/parse.rs","old_string":"fn parse() {}","new_string":"fn parse(input: &str) -> Result<Ast, Error> {\n    Parser::new(input).parse()\n}"},"result":"The file src/parse.rs has been updated."}
+{"step":"text","tokens":200}
+{"step":"subagent","description":"Find the callers of parse","steps":[{"step":"tool","name":"Grep","input":{"pattern":"parse\\(","path":"src"},"result":{"lines":12}},{"step":"text","tokens":80}],"summary":"Three callers, all in src/cli.rs."}
+{"step":"text","tokens":260}
+{"step":"tool","name":"Bash","input":{"command":"cargo test -p demo","description":"Run the tests"},"result":{"lines":40},"took_ms":2500}
+{"step":"text","tokens":190}
+{"step":"end"}

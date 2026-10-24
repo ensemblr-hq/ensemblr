@@ -1,53 +1,73 @@
-//! [`FakeSession`]: one session playing one script.
+//! [`FakeSession`]: one session playing one script on its schedule.
 //!
-//! Step 0 of phase 5 ships a stand-in that answers every message at once
-//! with the same short turn (the replay, `Init`, a text block "ok" and a
-//! `Result`), so the daemon can be built against it. Part A replaces it
-//! with the player: the script's steps on their schedule.
+//! The player ([`crate::player`]) says what happens and at which offset
+//! from the turn's start; the session waits for each offset and hands the
+//! event out. [`Session::next_event`] changes nothing before its only
+//! waits end, and an event leaves `ready` only when it is returned, so a
+//! caller may drop that future at any point and lose nothing.
 
 use std::collections::VecDeque;
-use std::future::{Future, ready};
+use std::future::{Future, pending, ready};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ensemblr_base::{SessionId, ThinkingLevel};
-use ensemblr_harness::build::{self, Ending};
 use ensemblr_harness::{
-    AssistantMessage, ContentBlock, Delta, Event, Exit, Init, Message, MessageDelta, ModelOption,
-    PendingMcpStatus, PendingTitle, PermissionDecision, PermissionMode, PermissionRequestId,
-    Session, SessionError, SessionOptions, StreamEvent,
+    Event, Exit, ModelOption, Output, PendingMcpStatus, PendingTitle, PermissionDecision,
+    PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions, Turns,
 };
 use serde_json::Map;
+use tokio::sync::Mutex;
+use tokio::time::{Instant, sleep, sleep_until};
 
 use crate::FakeConfig;
+use crate::player::{Item, Player};
 use crate::script::Script;
+use crate::stamp::monotonic_nanos;
 
-/// How the stand-in's process ends.
+/// Slow mode's lock, one for the whole process: while a session holds it
+/// for its stall, no other session hands out an event.
+static STALL: Mutex<()> = Mutex::const_new(());
+
+/// How a session that didn't crash exits.
 const EXITED: Exit = Exit {
     code: Some(0),
     stderr: String::new(),
 };
 
+/// How many words of a description a title keeps.
+const TITLE_WORDS: usize = 5;
+
 /// A session playing one script. Dropping it ends it.
 #[derive(Debug)]
 pub struct FakeSession {
     id: SessionId,
-    /// The script's name, which is also the model it reports.
-    script: String,
-    cwd: String,
     options: SessionOptions,
-    /// Events made but not handed out yet.
-    ready: VecDeque<Event>,
-    #[expect(dead_code, reason = "step 0: part A's player plays from it")]
     config: Arc<FakeConfig>,
+    player: Player,
+    /// Events due and not handed out yet.
+    ready: VecDeque<Event>,
+    /// The player's next item, taken from it and not due yet.
+    upcoming: Option<Item>,
+    /// When the turn that plays started.
+    start: Instant,
+    /// Messages sent while a turn runs.
+    waiting: Vec<String>,
+    /// How the Harness exited, once it has.
+    exit: Option<Exit>,
 }
 
 impl FakeSession {
     pub(crate) fn new(id: SessionId, script: &Script, cwd: &Path, config: Arc<FakeConfig>) -> Self {
+        let player = Player::new(
+            id.to_string(),
+            Arc::new(script.clone()),
+            cwd.display().to_string(),
+            &config,
+        );
         Self {
             id,
-            script: script.name.clone(),
-            cwd: cwd.display().to_string(),
             options: SessionOptions {
                 models: vec![ModelOption {
                     value: script.name.clone(),
@@ -57,87 +77,64 @@ impl FakeSession {
                 }],
                 commands: Vec::new(),
             },
-            ready: VecDeque::new(),
             config,
+            player,
+            ready: VecDeque::new(),
+            upcoming: None,
+            start: Instant::now(),
+            waiting: Vec::new(),
+            exit: None,
         }
     }
 
-    /// The stand-in's turn on `text`.
-    fn play(&mut self, text: &str) {
-        let session = self.id.to_string();
-        let partial = |event| build::partial(&session, event);
-        let turn = [
-            build::replay(&session, text),
-            Event::Init(Init {
-                session_id: session.clone(),
-                cwd: self.cwd.clone(),
-                model: self.script.clone(),
-                permission_mode: "default".to_owned(),
-                claude_code_version: String::new(),
-                tools: Vec::new(),
-                mcp_servers: Vec::new(),
-                slash_commands: Vec::new(),
-                extra: Map::new(),
-            }),
-            partial(StreamEvent::MessageStart {
-                message: self.message(Vec::new()),
-                extra: Map::new(),
-            }),
-            partial(StreamEvent::ContentBlockStart {
-                index: 0,
-                content_block: ContentBlock::text(""),
-                extra: Map::new(),
-            }),
-            partial(StreamEvent::ContentBlockDelta {
-                index: 0,
-                delta: Delta::Text {
-                    text: "ok".to_owned(),
-                    extra: Map::new(),
-                },
-                extra: Map::new(),
-            }),
-            Event::Assistant(AssistantMessage {
-                message: self.message(vec![ContentBlock::text("ok")]),
-                parent_tool_use_id: None,
-                session_id: session.clone(),
-                error: None,
-                extra: Map::new(),
-            }),
-            partial(StreamEvent::ContentBlockStop {
-                index: 0,
-                extra: Map::new(),
-            }),
-            partial(StreamEvent::MessageDelta {
-                delta: MessageDelta {
-                    stop_reason: Some("end_turn".to_owned()),
-                    extra: Map::new(),
-                },
-                extra: Map::new(),
-            }),
-            partial(StreamEvent::MessageStop { extra: Map::new() }),
-            build::result(
-                &session,
-                Ending {
-                    completed: true,
-                    error: None,
-                    text: Some("ok".to_owned()),
-                    duration_ms: 0,
-                    model: &self.script,
-                    window: None,
-                },
-            ),
-        ];
-        self.ready.extend(turn);
+    /// When the next thing happens: the next item, or a permission request
+    /// timing out. `None` while no turn plays.
+    fn deadline(&mut self) -> Option<Instant> {
+        if self.upcoming.is_none() {
+            self.upcoming = self.player.next();
+        }
+        let at = match &self.upcoming {
+            Some(item) => item.at(),
+            None => self.player.asking_until()?,
+        };
+        self.start.checked_add(at)
     }
 
-    fn message(&self, content: Vec<ContentBlock>) -> Message {
-        Message {
-            id: "msg-1".to_owned(),
-            model: self.script.clone(),
-            content,
-            stop_reason: None,
-            extra: Map::new(),
+    /// The deadline has come: the upcoming item happens, or the permission
+    /// request times out. A turn that ends starts the messages that waited.
+    fn arrive(&mut self) {
+        match self.upcoming.take() {
+            Some(Item::Event(_, event)) => {
+                self.ready.push_back(event);
+                if self.is_idle() {
+                    self.start_waiting(&mut Vec::new());
+                }
+            }
+            Some(Item::Exit(_, exit)) => self.exit = Some(exit),
+            None => self.player.time_out(),
         }
+    }
+}
+
+/// Slow mode: holds the process-wide lock for `stall`.
+async fn hold(stall: Duration) {
+    let _held = STALL.lock().await;
+    sleep(stall).await;
+}
+
+impl Turns for FakeSession {
+    fn is_idle(&self) -> bool {
+        self.exit.is_none() && self.upcoming.is_none() && self.player.is_idle()
+    }
+
+    fn waiting(&mut self) -> &mut Vec<String> {
+        &mut self.waiting
+    }
+
+    fn start_turn(&mut self, text: String, _out: &mut Vec<Output>) {
+        // Taken together, so stamps and deadlines count from one moment.
+        self.start = Instant::now();
+        self.player.start_turn(&text, monotonic_nanos());
     }
 }
 
@@ -147,9 +144,23 @@ impl Session for FakeSession {
     }
 
     async fn next_event(&mut self) -> Option<Event> {
-        match self.ready.pop_front() {
-            Some(event) => Some(event),
-            None => std::future::pending().await,
+        loop {
+            if !self.ready.is_empty() {
+                if let Some(stall) = self.config.stall {
+                    hold(stall).await;
+                }
+                return self.ready.pop_front();
+            }
+            if self.exit.is_some() {
+                return None;
+            }
+            let Some(deadline) = self.deadline() else {
+                return pending().await;
+            };
+            if deadline > Instant::now() {
+                sleep_until(deadline).await;
+            }
+            self.arrive();
         }
     }
 
@@ -157,12 +168,27 @@ impl Session for FakeSession {
         &mut self,
         text: &str,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        self.play(text);
-        ready(Ok(()))
+        let sent = if self.exit.is_some() {
+            Err(SessionError::Exited)
+        } else {
+            // A fake turn writes nothing back to a process.
+            let _nothing_to_write = self.user_message(text);
+            Ok(())
+        };
+        ready(sent)
     }
 
     fn interrupt(&mut self) -> impl Future<Output = Result<(), SessionError>> + Send {
-        ready(Ok(()))
+        let interrupted = if self.exit.is_some() {
+            Err(SessionError::Exited)
+        } else {
+            if self.player.plays() {
+                self.upcoming = None;
+                self.player.interrupt(self.start.elapsed());
+            }
+            Ok(())
+        };
+        ready(interrupted)
     }
 
     fn stop_background(
@@ -197,8 +223,10 @@ impl Session for FakeSession {
         &self.options
     }
 
-    fn request_title(&mut self, _description: &str) -> Result<PendingTitle, SessionError> {
-        Ok(Box::pin(ready(Ok(None))))
+    fn request_title(&mut self, description: &str) -> Result<PendingTitle, SessionError> {
+        let words: Vec<&str> = description.split_whitespace().take(TITLE_WORDS).collect();
+        let title = (!words.is_empty()).then(|| words.join(" "));
+        Ok(Box::pin(ready(Ok(title))))
     }
 
     fn request_mcp_status(&mut self) -> Result<PendingMcpStatus, SessionError> {
@@ -208,20 +236,31 @@ impl Session for FakeSession {
     fn answer_permission(
         &mut self,
         request: &PermissionRequestId,
-        _decision: PermissionDecision,
+        decision: PermissionDecision,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        ready(Err(SessionError::UnknownPermissionRequest(request.clone())))
+        let answered = if self.player.permission() == Some(request) {
+            let allow = matches!(decision, PermissionDecision::Allow { .. });
+            self.player.answer(allow, self.start.elapsed());
+            Ok(())
+        } else {
+            Err(SessionError::UnknownPermissionRequest(request.clone()))
+        };
+        ready(answered)
     }
 
     fn has_exited(&mut self) -> bool {
-        false
+        self.exit.is_some()
     }
 
     fn stop(self) -> impl Future<Output = Result<Exit, SessionError>> + Send {
-        ready(Ok(EXITED))
+        ready(Ok(self.exit.unwrap_or(EXITED)))
     }
 
     fn terminate(self) -> impl Future<Output = Result<Exit, SessionError>> + Send {
-        ready(Ok(EXITED))
+        // Nothing runs that a kill would cut short.
+        self.stop()
     }
 }
+
+#[cfg(test)]
+mod tests;
