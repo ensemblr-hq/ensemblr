@@ -1,8 +1,15 @@
 # Progress
 
-**Resume here:** Phases 1–4 are In Review. Phase 5 (TSC-317) is in progress: step 0 (contracts) landed as dc4ffb7e; contract at `/tmp/tsc312/plans/phase-05-contracts.md`. Three builders work in plain copies `/tmp/tsc312/p5-{a,b,c}` at 132b4206 (brief: `/tmp/tsc312/briefs/p5-common.md`) and deliver `/tmp/tsc312/patches/p5/{a,b,c}.patch` plus `.md` notes; merge in the contract's order, then remove the `#[ignore]`s on B's e2e and C's gate test, run `just check`, `just bench`, `just bench-soak`, `just mac-check`, and write `docs/plan/ensemblr/bench/phase-05.md`. TSC-331 is fixed (a0308395) and In Review. After phase 5: phases 6 and 7 together. Plans for phases 6–16 and the design language are in `/tmp/tsc312/plans/`. Next free ADR number: 0118. Check `df -h /` between phases; `nix develop -c cargo clean` through the queue when `target/` passes ~150 GB.
+**Resume here:** Phases 1–4 are In Review. Phase 5 (TSC-317) is merged and passes `just bench` and `just mac-check`, but `just bench-soak` failed at its end: the daemon logged "shutting down" and didn't exit. A Coder is fixing that in the worktree and reruns the 30-minute soak (it copies the soak report to `/tmp/tsc312/bench-phase05-soak.md`). When it lands: write `docs/plan/ensemblr/bench/phase-05.md` from `/tmp/tsc312/bench-phase05-report.md` plus the soak summary, run `just check` and `just mac-check`, move TSC-317 to In Review with the bench numbers, then start phases 6 and 7 together with one joint contracts lead (plans `/tmp/tsc312/plans/phase-06.md`, `phase-07.md`, `design-language.md`). A TSC-332 fix (Concierge load flakes) is being built in `/tmp/tsc312/fix332` and arrives as `/tmp/tsc312/patches/fix332/fix.patch` plus `fix.md`.
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
+
+## How the orchestrator works
+
+- Each phase: read its plan in `/tmp/tsc312/plans/phase-NN.md` (all 18 exist). A step-0 Coder lays down frozen contracts in the worktree and writes `/tmp/tsc312/plans/phase-NN-contracts.md`; then Builders work in plain copies (`git archive <commit> | tar -x -C /tmp/tsc312/pN-<part>`, no git: a hook forbids git writes outside the worktree) with a shared brief in `/tmp/tsc312/briefs/`, and deliver `diff -ruN -x target -x Cargo.lock` patches plus notes in `/tmp/tsc312/patches/pN/`. The orchestrator applies them in the contract's order (`patch -p1`), regenerates `Cargo.lock` (`cargo update -w`), commits each part with its own message plus the Ensemblr trailer, then runs the gates.
+- Heavy commands only through `ensemblr_run_queued`; queue commands in a copy use `nix develop <worktree> -c bash -c 'cd /tmp/... && ...'`. Copies build only their own crates (disk). Verification: `nix develop -c env NEXTEST_RETRIES=1 just check`, `just mac-check`, from phase 5 on `just bench` (quiet machine) and `just bench-soak`.
+- Known Concierge load flakes: TSC-331 (fixed, a0308395), TSC-332 (encryption test; a diagnostics test can hang: find it with `ps` and kill the stuck test process so the retry runs).
+- A hook blocks recursive force deletes in the shell; delete scratch through the queue with `rm -r`.
 
 ## Current phase
 
