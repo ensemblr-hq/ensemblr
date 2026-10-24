@@ -347,11 +347,18 @@ impl Actor {
             self.claiming = None;
         }
         match claim {
-            Claim::Granted { lease, .. } if self.lease.is_none() && self.is_working() => {
+            Claim::Granted { lease, .. }
+                if keeps_grant(
+                    self.lease.is_some(),
+                    self.is_working(),
+                    self.preparing.is_some(),
+                ) =>
+            {
                 self.lease = Some(lease);
+                self.release_if_idle();
             }
-            // The Task stopped working while it was claimed, or holds one
-            // by now: let this one go.
+            // The Task holds one by now, or a turn being prepared claims its
+            // own: let this one go.
             Claim::Granted { lease, .. } => {
                 tokio::spawn(async move { lease.release().await });
             }
@@ -365,6 +372,15 @@ impl Actor {
     }
 }
 
+/// Whether the Task keeps a lease [`Actor::ensure_lease`] was granted: when
+/// it holds none and no turn being prepared claims its own. One granted
+/// after the turn ended is kept too, so it goes back the way an idle Task's
+/// lease does, once the turn's files and events are on the server, and the
+/// Machine that takes the turn next finds them (ADR 0077).
+const fn keeps_grant(holds_one: bool, working: bool, preparing: bool) -> bool {
+    !holds_one && (working || !preparing)
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -374,7 +390,7 @@ mod tests {
     use concierge_core::TaskId;
     use uuid::Uuid;
 
-    use super::{Parking, Uploads};
+    use super::{Parking, Uploads, keeps_grant};
     use crate::sync::turns::Lease;
 
     fn task() -> TaskId {
@@ -428,6 +444,19 @@ mod tests {
         parking.park(Lease::unreachable(task(), 2));
         assert!(parking.forget(2));
         assert!(parking.take_back().await.is_none());
+    }
+
+    #[test]
+    fn a_lease_granted_after_the_turn_ended_is_kept_until_its_files_are_up() {
+        // Kept while the Task works, and once it stopped: the idle release
+        // then waits for the turn's files and events.
+        assert!(keeps_grant(false, true, false));
+        assert!(keeps_grant(false, false, false));
+        // Let go when the Task holds one already, or when a turn being
+        // prepared claims its own.
+        assert!(!keeps_grant(true, true, false));
+        assert!(!keeps_grant(true, false, false));
+        assert!(!keeps_grant(false, false, true));
     }
 
     #[tokio::test]
