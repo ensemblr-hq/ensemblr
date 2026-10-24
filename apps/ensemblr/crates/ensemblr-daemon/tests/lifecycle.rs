@@ -609,7 +609,6 @@ async fn the_setup_script_gets_the_workspace_variables_and_no_inherited_ones() {
 }
 
 #[tokio::test]
-#[ignore = "needs Builder D's watcher to tick Live::config_changes; un-ignore once D is merged"]
 async fn an_edit_to_config_json_applies_to_the_next_workspace() {
     let fixture = Fixture::new();
     let daemon = fixture.open();

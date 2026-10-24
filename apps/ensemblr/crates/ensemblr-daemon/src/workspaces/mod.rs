@@ -94,23 +94,12 @@ fn git_dirs(worktree: &Path) -> Option<(PathBuf, PathBuf)> {
 
 /// `workspace` got its first detail subscriber: run its setup script unless
 /// its fingerprint is unchanged.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "phase 4: Builder D's live calls it; delete at merge"
-    )
-)]
 pub(crate) fn opened(shared: &Arc<Shared>, workspace: WorkspaceId) {
     setup::start(shared, workspace);
 }
 
 /// `workspace`'s `.ensemblr/settings.toml` may have changed: read it again
 /// and put the Workspace's new detail to the hub.
-#[expect(
-    dead_code,
-    reason = "phase 4: Builder D's live calls it; delete at merge"
-)]
 pub(crate) fn settings_changed(shared: &Arc<Shared>, workspace: WorkspaceId) {
     reread_settings(shared, workspace);
     publish(shared, workspace);

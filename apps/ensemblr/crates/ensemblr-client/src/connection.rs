@@ -104,6 +104,12 @@ impl Connection {
         .map_err(|_| {
             ClientError::Handshake("it didn't answer the handshake in time".to_owned())
         })??;
+        Ok(Self::run(daemon, reader, writer))
+    }
+
+    /// Starts the writer and the reader of a connection whose handshake is
+    /// done.
+    fn run(daemon: String, reader: OwnedReadHalf, writer: OwnedWriteHalf) -> Self {
         let routes = Arc::new(Mutex::new(Routes::default()));
         let (frames, queued) = mpsc::unbounded_channel();
         let outgoing = Outgoing {
@@ -114,13 +120,13 @@ impl Connection {
         // and its reader are.
         tokio::spawn(write(writer, queued, Arc::clone(&routes)));
         let (ended, gone) = watch::channel(false);
-        Ok(Self {
+        Self {
             daemon,
             reader: tokio::spawn(route(reader, Arc::clone(&routes), outgoing.clone(), ended)),
             outgoing,
             routes,
             gone,
-        })
+        }
     }
 
     /// The version of the daemon on the other end, as it said in its welcome.

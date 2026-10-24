@@ -6,13 +6,6 @@
 //! of `HEAD` and its Base branch against the files in its worktree,
 //! untracked ones included and ignored ones left out. Files over
 //! [`LARGEST`] bytes, and binary files, count as changed with no lines.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "live's workers compute these once the lifecycle and the server reach them"
-    )
-)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

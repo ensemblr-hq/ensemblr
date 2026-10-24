@@ -14,13 +14,6 @@
 //! Git's paths are shared by every worktree of a Project, so every watched
 //! path is counted by the registrations that hold it and let go of with
 //! the last.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "live's workers open and close Workspaces once the server reaches them"
-    )
-)]
 
 #[cfg(target_os = "linux")]
 mod linux;

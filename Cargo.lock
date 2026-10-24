@@ -2384,12 +2384,28 @@ dependencies = [
 [[package]]
 name = "ensemblr-cli"
 version = "0.1.0"
+dependencies = [
+ "clap",
+ "ensemblr-client",
+ "ensemblr-core",
+ "ensemblr-daemon",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+]
 
 [[package]]
 name = "ensemblr-client"
 version = "0.1.0"
 dependencies = [
+ "ensemblr-core",
  "ensemblr-protocol",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -2421,14 +2437,25 @@ dependencies = [
 name = "ensemblr-daemon"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "ensemblr-client",
  "ensemblr-core",
+ "ensemblr-event",
+ "ensemblr-log",
  "ensemblr-protocol",
  "gix",
  "notify",
+ "rusqlite",
+ "rustix",
+ "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "tracing-journald",
+ "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]
@@ -2503,6 +2530,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]

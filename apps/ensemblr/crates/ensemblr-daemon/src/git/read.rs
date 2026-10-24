@@ -5,13 +5,6 @@
 //! are the calls the stats and the watcher need, and the tests below run
 //! them against a real repository and worktree. Writes never come here:
 //! they go through the `git` CLI (`git::cli`).
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the change stats call these once the lifecycle and the server do"
-    )
-)]
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

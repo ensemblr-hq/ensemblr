@@ -141,9 +141,12 @@ async fn choose(
     worktrees: &[WorktreeEntry],
     notices: &mut Vec<Notice>,
 ) -> Result<gix::ObjectId, Failure> {
-    let repo = read::open(root).map_err(|error| read_failed(&error))?;
-    let (ahead, behind) = read::ahead_behind(&repo, copies.local, copies.upstream)
-        .map_err(|error| read_failed(&error))?;
+    // gix's Repository isn't Send, so it must not live across the await below.
+    let (ahead, behind) = {
+        let repo = read::open(root).map_err(|error| read_failed(&error))?;
+        read::ahead_behind(&repo, copies.local, copies.upstream)
+            .map_err(|error| read_failed(&error))?
+    };
     if ahead > 0 {
         notices.push(if behind == 0 {
             Notice::ForkedFromLocalBase

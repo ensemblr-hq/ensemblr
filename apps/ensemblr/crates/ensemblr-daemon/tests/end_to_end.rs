@@ -1,22 +1,30 @@
 //! A daemon started by a client that runs where Ensemblr 0.2's variables
 //! are set leaks none of them to what it starts (phase 4 plan §6.1 #14):
 //! no `ENSEMBLR_CONTROL_*` reaches `gh` or the setup script, which get the
-//! Workspace's own `ENSEMBLR_ROOT_PATH` and `ENSEMBLR_PORT` instead.
+//! Workspace's own `ENSEMBLR_ROOT_PATH` and `ENSEMBLR_PORT` instead. And a
+//! client's subscriptions, through the socket, follow a Workspace's summary
+//! and detail until it is deleted.
 #![expect(
     clippy::unwrap_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use ensemblr_client::{NewWorkspace, SetupState, SourceRequest, connect_or_start, places};
+use ensemblr_client::{
+    Client, NewWorkspace, SetupState, SourceRequest, WatchState, WorkspaceDetail, WorkspaceEvent,
+    WorkspaceSubscription, WorkspacesEvent, WorkspacesSubscription, connect_or_start, places,
+};
+use ensemblr_core::WorkspaceId;
 use ensemblr_core::paths::Places;
+use ensemblr_daemon::{Config, Daemon};
 use rustix::process::{Pid, Signal, kill_process};
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 /// Long enough for a slow machine, short enough that a hang fails the test.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -105,7 +113,6 @@ fn value<'a>(dump: &'a str, name: &str) -> Option<&'a str> {
 }
 
 #[test]
-#[ignore = "TSC-316 second pass: needs parts C and D merged"]
 fn an_auto_started_daemon_passes_no_ensemblr_0_2_variable_to_what_it_starts() {
     let directory = tempfile::tempdir().unwrap();
     let bin = directory.path().join("bin");
@@ -203,4 +210,106 @@ async fn the_client_that_starts_the_daemon() {
 
     client.stop().await.unwrap();
     running.0 = None;
+}
+
+/// The next detail `subscription` reports, within [`PATIENCE`].
+async fn next_detail(subscription: &mut WorkspaceSubscription) -> WorkspaceDetail {
+    match timeout(PATIENCE, subscription.next())
+        .await
+        .unwrap()
+        .unwrap()
+    {
+        WorkspaceEvent::Changed(detail) => *detail,
+        other => panic!("expected a detail, got {other:?}"),
+    }
+}
+
+/// Waits, within [`PATIENCE`], for the summaries event `wanted` accepts.
+async fn wait_for(
+    subscription: &mut WorkspacesSubscription,
+    wanted: impl Fn(&WorkspacesEvent) -> bool,
+) {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let event = timeout_at(deadline, subscription.next())
+            .await
+            .unwrap()
+            .unwrap();
+        if wanted(&event) {
+            return;
+        }
+    }
+}
+
+fn changed(event: &WorkspacesEvent, workspace: WorkspaceId) -> bool {
+    matches!(event, WorkspacesEvent::WorkspaceChanged(summary) if summary.id == workspace)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn subscriptions_through_the_socket_follow_a_workspace_until_it_is_deleted() {
+    let directory = tempfile::tempdir().unwrap();
+    let bin = directory.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    fs::write(bin.join("gh"), FAKE_GH).unwrap();
+    fs::set_permissions(bin.join("gh"), fs::Permissions::from_mode(0o755)).unwrap();
+    let source = repository(directory.path());
+    let config = Config {
+        gh: bin.join("gh"),
+        git_env: GIT_ENV
+            .iter()
+            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+            .collect(),
+        ..Config::new(Places::under(&directory.path().join("next")))
+    };
+    let daemon = Daemon::start(config).await.unwrap();
+    let client = Client::connect(daemon.socket(), "subscriptions test")
+        .await
+        .unwrap();
+
+    let mut summaries = client.subscribe_workspaces().await.unwrap();
+    assert_eq!(summaries.workspaces(), []);
+    let project = client.add_project(&source).await.unwrap();
+    let created = client
+        .create_workspace(NewWorkspace {
+            project: project.id,
+            source: SourceRequest::DefaultBranch,
+            base: None,
+            name: None,
+            prompt: None,
+        })
+        .await
+        .unwrap();
+    let id = created.summary.id;
+    wait_for(&mut summaries, |event| changed(event, id)).await;
+
+    // The first detail subscriber opens the Workspace's watcher.
+    let mut detail = client.subscribe_workspace(id).await.unwrap();
+    let mut current = detail.detail().clone();
+    while current.watch != WatchState::Watching {
+        current = next_detail(&mut detail).await;
+    }
+    fs::write(current.path.join("new.txt"), "new\n").unwrap();
+    while !current.files.iter().any(|file| file.path == "new.txt") {
+        current = next_detail(&mut detail).await;
+    }
+    wait_for(&mut summaries, |event| {
+        matches!(event, WorkspacesEvent::WorkspaceChanged(summary)
+            if summary.id == id && summary.changes.is_some_and(|changes| changes.files > 0))
+    })
+    .await;
+
+    client.delete_workspace(id).await.unwrap();
+    loop {
+        match timeout(PATIENCE, detail.next()).await.unwrap().unwrap() {
+            WorkspaceEvent::Removed => break,
+            WorkspaceEvent::Changed(_) => {}
+            other => panic!("expected the removal, got {other:?}"),
+        }
+    }
+    wait_for(&mut summaries, |event| {
+        *event == WorkspacesEvent::WorkspaceRemoved(id)
+    })
+    .await;
+
+    daemon.shutdown().await;
 }

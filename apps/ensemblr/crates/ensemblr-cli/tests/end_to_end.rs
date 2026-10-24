@@ -83,16 +83,16 @@ fn clone_this_repository(destination: &Path) {
         destination,
         &["remote", "set-url", "origin", "/nonexistent/origin.git"],
     );
-    // This repository's own setup enters the Nix dev shell.
+    // This repository's own setup enters the Nix dev shell. `just mac-check`'s
+    // copy has no commit, so its clone is empty and gets the file new.
+    fs::create_dir_all(destination.join(".ensemblr")).unwrap();
     fs::write(
         destination.join(".ensemblr/settings.toml"),
         "[scripts]\nsetup = \"true\"\n",
     )
     .unwrap();
-    git(
-        destination,
-        &["commit", "--all", "--message", "test settings"],
-    );
+    git(destination, &["add", ".ensemblr/settings.toml"]);
+    git(destination, &["commit", "--message", "test settings"]);
     let branch = git(destination, &["branch", "--show-current"]);
     let tracking = format!("refs/remotes/origin/{}", branch.trim());
     git(destination, &["update-ref", &tracking, "HEAD"]);
@@ -165,7 +165,6 @@ fn has_ref(repository: &Path, name: &str) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "TSC-316 second pass: needs parts C and D merged, and a git checkout"]
 async fn the_cli_takes_a_workspace_through_its_life_in_a_clone_of_this_repository() {
     let directory = tempfile::tempdir().unwrap();
     let source = directory.path().join("src");

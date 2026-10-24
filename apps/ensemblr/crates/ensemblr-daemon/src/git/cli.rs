@@ -528,8 +528,22 @@ pub(crate) async fn snapshot(
         Err(error) => return Err(failed(error)),
     }
     succeeded(
+        output(indexed(&["add", "--all", "--", "."]), what).await?,
+        what,
+    )?;
+    // Not `:(exclude).context` on the add: git fails a pathspec that names a
+    // path .gitignore ignores, and many repositories ignore `.context/`.
+    succeeded(
         output(
-            indexed(&["add", "--all", "--", ".", ":(exclude).context"]),
+            indexed(&[
+                "rm",
+                "--cached",
+                "-r",
+                "-q",
+                "--ignore-unmatch",
+                "--",
+                ".context",
+            ]),
             what,
         )
         .await?,

@@ -9,13 +9,6 @@
 //! part on tokio's blocking pool. One worker per Workspace means its watch
 //! and its stats never race. A worker that watches nothing and has nothing
 //! to do goes; the next job starts another.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the lifecycle and the server reach these once they merge"
-    )
-)]
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
@@ -142,7 +135,6 @@ impl Live {
 /// Opens a summaries subscription → `WorkspacesSubscribed`. Live
 /// Workspaces whose changes nobody has worked out yet get them worked out
 /// once.
-#[expect(dead_code, reason = "the server calls it once it merges")]
 pub(crate) fn subscribe_workspaces(shared: &Arc<Shared>, subscriber: Subscriber) -> Response {
     let live = &shared.live;
     live.attach(shared);
@@ -168,7 +160,6 @@ pub(crate) fn subscribe_workspaces(shared: &Arc<Shared>, subscriber: Subscriber)
 /// # Errors
 ///
 /// [`Failure::UnknownWorkspace`], or what `workspaces::git` refuses.
-#[expect(dead_code, reason = "the server calls it once it merges")]
 pub(crate) fn subscribe_workspace(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,

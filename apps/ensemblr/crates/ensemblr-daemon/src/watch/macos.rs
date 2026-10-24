@@ -1,4 +1,4 @@
-//! macOS: one FSEvents stream covers a whole tree, and every path added
+//! macOS: one `FSEvents` stream covers a whole tree, and every path added
 //! restarts it, so a worktree gets one recursive watch and the watcher's
 //! thread drops what git ignores.
 
