@@ -1,12 +1,12 @@
 # Progress
 
-**Resume here:** Phases 1–3 are In Review. Phase 4 (TSC-316) is in progress. Step 0 (contracts) landed as 2fe207a0; the contract is `/tmp/tsc312/plans/phase-04-contracts.md`. Four builders work in plain copies `/tmp/tsc312/p4-{a,b,c,d}` (brief: `/tmp/tsc312/briefs/p4-common.md`) and deliver `/tmp/tsc312/patches/p4/{a,b,c,d}.patch` plus `.md` notes. Merge order: A, D, C, B, then B's end-to-end tests; after each merge delete unfulfilled `expect` lines in lead-owned files, regenerate `Cargo.lock`, run `just check`. If the copies are gone, rebuild the missing parts from the contract. Plans for phases 5–15 (not 13) and the design language are in `/tmp/tsc312/plans/`. Next free ADR number: 0118.
+**Resume here:** Phases 1–4 are In Review. Phase 5 (TSC-317) is in progress: read [phase-05-benchmark.md](phase-05-benchmark.md) and the plan at `/tmp/tsc312/plans/phase-05.md`; its step 0 (contracts) lands first in the worktree, then builders in plain copies `/tmp/tsc312/p5-*`. A side fix for TSC-331 (the account test race) and the create-with-name branch question is in flight as a patch. Plans for phases 6–16 (all but 17, 18) and the design language are in `/tmp/tsc312/plans/`. Next free ADR number: 0118. Check `df -h /` between phases; `nix develop -c cargo clean` through the queue when `target/` passes ~150 GB.
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
 
 ## Current phase
 
-Phase 4 (TSC-316), In progress.
+Phase 5 (TSC-317), In progress.
 
 ## Linear ids
 
@@ -43,8 +43,8 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 1 | Monorepo layout and the crate guardrail | TSC-313 | In Review | 19 crates moved; boundary check in `just check` and `just ci` |
 | 2 | Shared crates: ensemblr-base and the renames | TSC-314 | In Review | `ensemblr-base`, `ensemblr-ui`, six crates renamed |
 | 3 | A shared event log for both apps | TSC-315 | In Review | `ensemblr-event`, `ensemblr-log`; Concierge bytes unchanged; ADR 0117 |
-| 4 | Ensemblr daemon: Projects, Workspaces and settings.toml | TSC-316 | In progress | |
-| 5 | Fake harness and the 50-agent benchmark | TSC-317 | Todo | |
+| 4 | Ensemblr daemon: Projects, Workspaces and settings.toml | TSC-316 | In Review | daemon, protocol, client, CLI; CLI end to end on a temp clone |
+| 5 | Fake harness and the 50-agent benchmark | TSC-317 | In progress | |
 | 6 | Agent sessions on Claude Code, Codex and Pi | TSC-318 | Todo | |
 | 7 | App shell, sidebar and board | TSC-319 | Todo | |
 | 8 | Timeline and composer | TSC-320 | Todo | |
@@ -63,12 +63,14 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 
 Anything that stopped a phase: what blocked it, what was tried, and which phase work moved on to instead.
 
-- None.
+- 2026-10-24 03:40 · The root disk filled (target/ at 441 GB plus scratch copies), failing every build. Freed with `cargo clean` and by deleting finished scratch copies; builders now build only their own crates in copies. Resolved.
+- TSC-331: `concierge-cli`'s account test fails some full `just check` runs on master and here. Worked around with `NEXTEST_RETRIES=1`; a fix is in flight.
 
 ## Log
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
 
+- 2026-10-24 05:20 · Phase 4 (TSC-316) · parts A (core: branch rules, naming, settings.toml and config.json readers and writers, places, folds), D (one watcher, incremental change stats, coalesced hub), C (Projects, Workspace create/copy/setup/rename/archive/restore/delete over local tables and the log), B (socket server with lock, client with auto-start, `ensemblr` CLI, systemd unit) and the integration; CLI end to end on a temp clone; `just check` green but for TSC-331 (5423787a, 4910/4911); `just mac-check` green, 4725 tests (f7de4d05); commits e88e8d41..d501b4e0
 - 2026-10-24 03:10 · Phase 4 (TSC-316) · step 0: five crates scaffolded under `apps/ensemblr/crates/` with frozen contracts (core and protocol types, daemon seams), gix 0.90.0 and toml_edit 0.25.16 pinned, schemas and settings fixtures copied; `just check` green (c4c3f245); commit 2fe207a0
 - 2026-10-24 02:20 · Phase 3 (TSC-315) · `crates/ensemblr-event` (EventId, Hlc, blobs, Subject, `Recorded<P>`, codec framework) and `crates/ensemblr-log` (SQLite log: app migrations, append, idempotent ingest with conflict refusal, subject reads, high-water marks, subscribe); Concierge rebuilt on them with 99+10 byte fixtures, a master-written `main.db` and master wire goldens unchanged; bench: 100k appends in 6.58 s (batches of 100) and 1.13 s (batches of 1,000), one subject of 2,000 read in 1.92 ms; fixed `just server-test` (broken on master since #90); `just check` green with one retry (14d8ebe8), `just server-test` green (e11d9cc9), `just mac-check` green, 4478 tests (75e936e1); commits d8ba7055..d7fed3f2
 - 2026-10-24 00:30 · Phase 2 (TSC-314) · `crates/ensemblr-base` (22 names out of `concierge-core`, re-exported; compile test of all 107 public names), six crates moved and renamed to `crates/ensemblr-{harness,claude,codex,pi,sandbox,dictation}`, `crates/ensemblr-ui` (theme, fonts, icons, window frame and blur, markdown, generic parts, headless snapshot helper); escape tests with `CONCIERGE_REQUIRE_SANDBOX=1` 245 passed; `just package` same binaries; snapshots: no unexplained pixel difference; `just check` green, 4631 tests (f8757f18); `just mac-check` green, 4445 tests (fc140af5); commits 720e0726..af83cb31

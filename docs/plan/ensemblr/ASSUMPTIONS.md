@@ -19,6 +19,48 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-10-24 05:20 · Phase 4 (TSC-316)
+- **Decision:** Phase 4 was built by four builders in plain copies of the tree against a frozen contract commit (2fe207a0), then merged in the order core, watcher and hub, lifecycle, socket and CLI, with one integration commit (d501b4e0).
+- **Why:** four builders in one checkout break each other's builds; a frozen contract let them work at once.
+- **How to undo:** not needed.
+- **ADR:** none.
+
+### 2026-10-24 05:20 · Phase 4 (TSC-316)
+- **Decision:** The client starts the daemon itself when it finds no socket, and the daemon detaches (`setsid`). A lock file beside the socket keeps a second daemon out. `--socket` only connects and never starts one. Concierge's client never auto-starts; the Ensemblr app can switch to systemd or launchd later.
+- **Why:** the plan asks for "starts when the CLI or the app finds no socket"; the CLI is the only client until phase 7.
+- **How to undo:** `ensemblr-client`'s `connect_or_start`; an hour.
+- **ADR:** none.
+
+### 2026-10-24 05:20 · Phase 4 (TSC-316)
+- **Decision:** `config.json` and `settings.toml` are validated by hand, field by field, with a test that every key of the two copied schemas loads; there is no `jsonschema` crate. Phase 4 never writes `config.json`. An unknown `run_mode` falls back and also gets a warning. Problems with `[infisical]`'s required keys are errors, because the whole block is then ignored. A blank setup or archive command at any layer means "no command", so a repository can switch off a user default.
+- **Why:** 0.2 kept its schemas honest the same way, and the per-field fallback rule doesn't fit a whole-document validator.
+- **How to undo:** `ensemblr-core`'s `config` and `settings` modules.
+- **ADR:** none.
+
+### 2026-10-24 05:20 · Phase 4 (TSC-316)
+- **Decision:** Workspace defaults: a new Workspace starts In progress; an issue Workspace cuts a branch named from the issue title; pull requests from forks are refused until phase 10; removing a Project is refused while it has live Workspaces; the per-workspace port (41000–41999) is allocated now because the setup script needs `ENSEMBLR_PORT`. The setup script runs on create, on restore, and when a Workspace gets its first detail subscriber; its fingerprint is stored only after exit 0. The archive script runs best effort.
+- **Why:** the plan's open questions; each is the reading closest to guide 05.
+- **How to undo:** `ensemblr-daemon`'s `workspaces` module.
+- **ADR:** none.
+
+### 2026-10-24 05:20 · Phase 4 (TSC-316)
+- **Decision:** Archive commits the snapshot through a temporary index (copied from the worktree's, so `git add` stays fast), with `--no-gpg-sign` and the author `Ensemblr <ensemblr@localhost>` unless `Config.git_env` names someone; `.context/` is taken out of that index because git refuses an exclude pathspec that names an ignored path. The base branch moves only with `update-ref` and its old value, never while a worktree has it checked out. A fetch that takes over 10 s counts as offline.
+- **Why:** a signing prompt would block archiving, tests have no identity, and the user's index must never change.
+- **How to undo:** `ensemblr-daemon/src/git/cli.rs`.
+- **ADR:** none.
+
+### 2026-10-24 05:20 · Phase 4 (TSC-316)
+- **Decision:** One `notify` watcher serves the whole daemon. On Linux every directory git doesn't ignore gets its own inotify watch; on macOS the worktree root gets one recursive FSEvents watch. Ignore rules come from gix, not the `ignore` crate, so the watcher and the change stats agree. Each Workspace is debounced (100 ms quiet, at most 1 s), and an overflowing queue makes that Workspace rescan. The hub flushes at most every 16 ms per subscriber and keeps only the latest state for a client that is behind.
+- **Why:** one watcher per workspace would hit Linux's limit of 128 inotify instances; inotify can't watch recursively.
+- **How to undo:** `ensemblr-daemon/src/watch/`.
+- **ADR:** none.
+
+### 2026-10-24 05:20 · Phase 4 (TSC-316)
+- **Decision:** `concierge-cli`'s account test (TSC-331) fails both tries in some full runs, on the phase 4 base too, so `just check` for phase 4 is green except that one pre-existing Concierge test. Its cause was found (it reads a stale "needs Recovery key" problem left by the last sync round right after `unlock`, and loses only when the machine is idle) and is fixed separately.
+- **Why:** it is Concierge's test, not phase 4's code.
+- **How to undo:** not needed.
+- **ADR:** none.
+
 ### 2026-10-24 02:20 · Phase 3 (TSC-315)
 - **Decision:** Concierge's `task` subject stays where it is today (the `events.task` column, `Replicated.task`, `WireEvent.task`). `ensemblr-log` takes a small table layout from each app: Concierge keeps its one `task` column, mapped to the kind `concierge/task`; Ensemblr gets `subject_kind` and `subject` columns from `LOG_V1`. Each app lists the log's migrations in its own `user_version` sequence, with no bookkeeping table, so Concierge's database stays at `user_version` 19 with every table unchanged.
 - **Why:** the subject was never in the envelope JSON, so adding it there would have changed bytes on disk and on the wire. A bookkeeping table would make master refuse the file.
