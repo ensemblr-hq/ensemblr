@@ -3,48 +3,763 @@
 //! from `.git/` but `HEAD`, `refs/` and `packed-refs`, debounced per
 //! Workspace. One `notify` watcher, not one per Workspace, so the daemon
 //! never runs out of inotify instances (phase 4, Builder D).
-#![expect(
-    dead_code,
-    clippy::unnecessary_wraps,
-    clippy::unused_self,
-    reason = "step 0 stubs; Builder D implements them"
+//!
+//! The watcher's callback only queues what it hears, into a bounded
+//! channel; a queue that overflows counts as lost events, which means a
+//! rescan. A thread of its own routes each event to the Workspace whose
+//! worktree holds it, drops what git ignores, and waits for each Workspace
+//! to be quiet for [`QUIET`], or [`LONGEST`] at most, before it hands over
+//! a [`Batch`]. The same watcher watches `config.json`'s directory.
+//!
+//! Git's paths are shared by every worktree of a Project, so every watched
+//! path is counted by the registrations that hold it and let go of with
+//! the last.
+#![cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "live's workers open and close Workspaces once the server reaches them"
+    )
 )]
 
-use std::path::PathBuf;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+
+#[cfg(target_os = "linux")]
+use linux as platform;
+#[cfg(target_os = "macos")]
+use macos as platform;
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fmt;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TrySendError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_protocol::WatchProblem;
+use notify::event::{AccessKind, AccessMode};
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
+use tokio::sync::watch;
 
 use crate::git::WorkspaceGit;
+use crate::git::read::{self, Ignores};
+
+/// How long a Workspace has to be quiet before its batch goes.
+const QUIET: Duration = Duration::from_millis(100);
+
+/// The longest a stream of changes holds a batch back.
+const LONGEST: Duration = Duration::from_secs(1);
+
+/// Events the callback may queue before the rest count as lost.
+const QUEUE: usize = 4096;
+
+/// Paths one batch may name before it becomes a rescan.
+const MOST_PATHS: usize = 4096;
 
 /// What changed in one Workspace over one debounce window.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Batch {
-    /// Worktree paths that changed, not ignored.
-    pub(crate) paths: Vec<PathBuf>,
+    /// Worktree paths that changed, relative to it, not ignored.
+    pub(crate) paths: BTreeSet<PathBuf>,
     /// `HEAD`, a branch, a remote-tracking ref or `packed-refs` changed.
     pub(crate) refs: bool,
     /// Events were lost; work everything out again.
     pub(crate) rescan: bool,
+    /// A directory that appeared couldn't be watched.
+    pub(crate) problem: Option<WatchProblem>,
 }
 
+impl Batch {
+    /// Adds what `other` saw.
+    pub(crate) fn merge(&mut self, other: Self) {
+        self.refs |= other.refs;
+        self.rescan |= other.rescan;
+        self.problem = other.problem.or(self.problem);
+        for path in other.paths {
+            self.add(path);
+        }
+    }
+
+    fn add(&mut self, path: PathBuf) {
+        if self.rescan {
+            return;
+        }
+        self.paths.insert(path);
+        if self.paths.len() > MOST_PATHS {
+            self.paths.clear();
+            self.rescan = true;
+        }
+    }
+}
+
+/// Where a Workspace's batches go. It runs on the watcher's thread, so it
+/// must not block.
+pub(crate) type Sink = Box<dyn Fn(Batch) + Send>;
+
 /// The watcher.
-#[derive(Debug, Default)]
-pub(crate) struct Watch {}
+pub(crate) struct Watch {
+    registry: Arc<Mutex<Registry>>,
+}
+
+impl fmt::Debug for Watch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Watch").finish_non_exhaustive()
+    }
+}
 
 impl Watch {
-    /// Starts watching `workspace`'s worktree and git.
+    /// Starts the watcher and its thread, watching `config_dir`, which must
+    /// exist and be canonical, for `config.json`. `ticks` ticks whenever it
+    /// may have changed.
+    pub(crate) fn start(config_dir: &Path, ticks: watch::Sender<u64>) -> notify::Result<Self> {
+        let (events, received) = mpsc::sync_channel(QUEUE);
+        let lost = Arc::new(AtomicBool::new(false));
+        let overflowed = Arc::clone(&lost);
+        let mut watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
+            if let Err(TrySendError::Full(_)) = events.try_send(event) {
+                overflowed.store(true, Ordering::Relaxed);
+            }
+        })?;
+        watcher.watch(config_dir, RecursiveMode::NonRecursive)?;
+        let registry = Arc::new(Mutex::new(Registry {
+            watches: Watches {
+                watcher: Some(watcher),
+                held: HashMap::new(),
+            },
+            workspaces: HashMap::new(),
+            generation: 0,
+        }));
+        let shared = Arc::clone(&registry);
+        let config = config_dir.join(ensemblr_core::config::FILE);
+        thread::Builder::new()
+            .name("ensemblr-watch".to_owned())
+            .spawn(move || {
+                Router {
+                    received,
+                    lost,
+                    registry: shared,
+                    config,
+                    ticks,
+                    pending: HashMap::new(),
+                    repos: HashMap::new(),
+                }
+                .run();
+            })
+            .map_err(notify::Error::io)?;
+        Ok(Self { registry })
+    }
+
+    /// Starts watching `workspace`'s worktree and git, sending its batches
+    /// to `sink`, in place of whatever it watched before. Blocks while it
+    /// walks the worktree.
+    ///
+    /// # Errors
+    ///
+    /// Why it watches only part of it, or nothing: the watch limit, or a
+    /// worktree that can't be read.
     pub(crate) fn open(
         &self,
         workspace: WorkspaceId,
         git: &WorkspaceGit,
+        sink: Sink,
     ) -> Result<(), WatchProblem> {
-        let _ = (workspace, git);
-        Ok(())
+        let real = |path: &Path| path.canonicalize().map_err(|_| WatchProblem::Failed);
+        let worktree = real(&git.worktree)?;
+        let git_dir = real(&git.git_dir)?;
+        let common = real(&git.common_dir)?;
+        let heads = common.join("refs/heads");
+        let remotes = common.join("refs/remotes").join(&git.remote);
+        let mut wanted = vec![
+            (git_dir.clone(), RecursiveMode::NonRecursive),
+            (common.clone(), RecursiveMode::NonRecursive),
+            (heads.clone(), RecursiveMode::Recursive),
+            (remotes.clone(), RecursiveMode::Recursive),
+        ];
+        // Git's paths come first, so they are watched even past the limit.
+        wanted.extend(platform::worktree(&worktree));
+
+        let mut registry = lock(&self.registry);
+        if registry.watches.watcher.is_none() {
+            return Err(WatchProblem::Failed);
+        }
+        registry.close(workspace);
+        registry.generation += 1;
+        let mut registration = Registration {
+            generation: registry.generation,
+            worktree,
+            head: git_dir.join("HEAD"),
+            packed_refs: common.join("packed-refs"),
+            refs: [heads, remotes],
+            holds: HashSet::new(),
+            sink,
+        };
+        let problem = registry.watches.hold(&mut registration.holds, wanted);
+        registry.workspaces.insert(workspace, registration);
+        problem.map_or(Ok(()), Err)
     }
 
-    /// Stops watching `workspace`.
+    /// Stops watching `workspace`. Blocks while it lets go of its watches.
     pub(crate) fn close(&self, workspace: WorkspaceId) {
-        let _ = workspace;
+        lock(&self.registry).close(workspace);
+    }
+
+    /// Whether `workspace` is registered.
+    #[cfg(test)]
+    pub(crate) fn is_open(&self, workspace: WorkspaceId) -> bool {
+        lock(&self.registry).workspaces.contains_key(&workspace)
+    }
+
+    /// Stops the watcher: its thread ends once the watcher is gone.
+    pub(crate) fn stop(&self) {
+        let mut registry = lock(&self.registry);
+        registry.workspaces.clear();
+        registry.watches.held.clear();
+        registry.watches.watcher = None;
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Everything watched, shared by the watcher's thread and the Workspaces'
+/// workers.
+struct Registry {
+    watches: Watches,
+    workspaces: HashMap<WorkspaceId, Registration>,
+    /// Counts registrations, so the thread knows a reopened Workspace.
+    generation: u64,
+}
+
+impl Registry {
+    fn close(&mut self, workspace: WorkspaceId) {
+        if let Some(registration) = self.workspaces.remove(&workspace) {
+            self.watches.release(registration.holds);
+        }
+    }
+
+    /// The open Workspace whose worktree holds `path`, the innermost if
+    /// worktrees nest, and `path` relative to it. Nothing for its root or
+    /// for anything in a `.git` inside it.
+    fn owner(&self, path: &Path) -> Option<(WorkspaceId, PathBuf)> {
+        let (workspace, _, relative) = self
+            .workspaces
+            .iter()
+            .filter_map(|(id, registration)| {
+                let relative = path.strip_prefix(&registration.worktree).ok()?;
+                Some((*id, registration.worktree.as_os_str().len(), relative))
+            })
+            .max_by_key(|(_, depth, _)| *depth)?;
+        let first = relative.components().next()?;
+        (first.as_os_str() != ".git").then(|| (workspace, relative.to_path_buf()))
+    }
+}
+
+/// The watcher, and how many registrations hold each path it watches.
+struct Watches {
+    watcher: Option<RecommendedWatcher>,
+    held: HashMap<PathBuf, usize>,
+}
+
+impl Watches {
+    /// Holds each of `wanted` for one registration, whose holds are
+    /// `holds`, watching each the first time anyone holds it. One it holds
+    /// already is watched again: a directory that was removed and made
+    /// again needs a new watch. A path that isn't there is skipped; the
+    /// watch limit stops it.
+    fn hold(
+        &mut self,
+        holds: &mut HashSet<PathBuf>,
+        wanted: Vec<(PathBuf, RecursiveMode)>,
+    ) -> Option<WatchProblem> {
+        let Self { watcher, held } = self;
+        let watcher = watcher.as_mut()?;
+        let mut paths = watcher.paths_mut();
+        let mut problem = None;
+        for (path, mode) in wanted {
+            let again = holds.contains(&path);
+            if again || !held.contains_key(&path) {
+                match paths.add(&path, mode) {
+                    Ok(()) => {}
+                    Err(error) if matches!(error.kind, notify::ErrorKind::PathNotFound) => continue,
+                    Err(error) if matches!(error.kind, notify::ErrorKind::MaxFilesWatch) => {
+                        problem = Some(WatchProblem::WatchLimit);
+                        break;
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, path = %path.display(), "couldn't watch a directory");
+                        problem.get_or_insert(WatchProblem::Failed);
+                        continue;
+                    }
+                }
+            }
+            if !again {
+                *held.entry(path.clone()).or_insert(0) += 1;
+                holds.insert(path);
+            }
+        }
+        if let Err(error) = paths.commit() {
+            tracing::warn!(%error, "couldn't apply new watches");
+            problem.get_or_insert(WatchProblem::Failed);
+        }
+        problem
+    }
+
+    /// Lets go of `holds`, unwatching each path nobody holds any more.
+    fn release(&mut self, holds: HashSet<PathBuf>) {
+        let Self { watcher, held } = self;
+        let mut unheld = Vec::new();
+        for path in holds {
+            if let Some(count) = held.get_mut(&path) {
+                *count -= 1;
+                if *count == 0 {
+                    held.remove(&path);
+                    unheld.push(path);
+                }
+            }
+        }
+        let Some(watcher) = watcher.as_mut() else {
+            return;
+        };
+        let mut paths = watcher.paths_mut();
+        for path in &unheld {
+            // A directory that is gone took its watch with it.
+            let _gone = paths.remove(path);
+        }
+        if let Err(error) = paths.commit() {
+            tracing::warn!(%error, "couldn't drop watches");
+        }
+    }
+}
+
+/// One open Workspace.
+struct Registration {
+    generation: u64,
+    /// Its worktree, canonical.
+    worktree: PathBuf,
+    /// `<git_dir>/HEAD`.
+    head: PathBuf,
+    /// `<common>/packed-refs`.
+    packed_refs: PathBuf,
+    /// `<common>/refs/heads` and `<common>/refs/remotes/<remote>`.
+    refs: [PathBuf; 2],
+    /// The paths it holds.
+    holds: HashSet<PathBuf>,
+    sink: Sink,
+}
+
+impl Registration {
+    fn is_ref(&self, path: &Path) -> bool {
+        path == self.head
+            || path == self.packed_refs
+            || self.refs.iter().any(|refs| path.starts_with(refs))
+    }
+}
+
+/// What a debounce window is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Key {
+    Config,
+    Workspace(WorkspaceId),
+}
+
+/// Changes waiting to settle.
+struct Pending {
+    first: Instant,
+    last: Instant,
+    batch: Batch,
+}
+
+impl Pending {
+    fn deadline(&self) -> Instant {
+        (self.last + QUIET).min(self.first + LONGEST)
+    }
+}
+
+/// The watcher's thread.
+struct Router {
+    received: Receiver<notify::Result<Event>>,
+    lost: Arc<AtomicBool>,
+    registry: Arc<Mutex<Registry>>,
+    /// `config.json`, canonical.
+    config: PathBuf,
+    ticks: watch::Sender<u64>,
+    pending: HashMap<Key, Pending>,
+    /// Each open Workspace's repository, for its ignore rules, by the
+    /// generation it was opened for. gix's repositories stay on the thread
+    /// that opened them.
+    repos: HashMap<WorkspaceId, (u64, gix::Repository)>,
+}
+
+impl Router {
+    fn run(mut self) {
+        loop {
+            let first = match self.pending.values().map(Pending::deadline).min() {
+                Some(deadline) => self
+                    .received
+                    .recv_timeout(deadline.saturating_duration_since(Instant::now())),
+                None => self
+                    .received
+                    .recv()
+                    .map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            let mut round = Vec::new();
+            match first {
+                Ok(event) => round.extend(keep(event)),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+            round.extend(self.received.try_iter().take(QUEUE).filter_map(keep));
+            let lost =
+                self.lost.swap(false, Ordering::Relaxed) || round.iter().any(Event::need_rescan);
+            let now = Instant::now();
+            self.route(&round, lost, now);
+            self.flush(now);
+        }
+    }
+
+    /// Takes in one round of events.
+    fn route(&mut self, round: &[Event], lost: bool, now: Instant) {
+        let registry = Arc::clone(&self.registry);
+        let mut registry = lock(&registry);
+        let mut refs = HashSet::new();
+        let mut seen: HashMap<WorkspaceId, Vec<PathBuf>> = HashMap::new();
+        for path in round.iter().flat_map(|event| &event.paths) {
+            if *path == self.config {
+                self.touch(Key::Config, now);
+            }
+            refs.extend(
+                registry
+                    .workspaces
+                    .iter()
+                    .filter(|(_, registration)| registration.is_ref(path))
+                    .map(|(id, _)| *id),
+            );
+            if let Some((workspace, relative)) = registry.owner(path) {
+                seen.entry(workspace).or_default().push(relative);
+            }
+        }
+        if lost {
+            self.touch(Key::Config, now);
+            refs.extend(registry.workspaces.keys().copied());
+        }
+        for workspace in refs {
+            let batch = &mut self.touch(Key::Workspace(workspace), now).batch;
+            batch.refs = true;
+            batch.rescan |= lost;
+        }
+        for (workspace, paths) in seen {
+            self.seen(&mut registry, workspace, paths, now);
+        }
+    }
+
+    /// Takes in `paths` that changed in `workspace`'s worktree: drops what
+    /// git ignores and watches directories that appeared.
+    fn seen(
+        &mut self,
+        registry: &mut Registry,
+        workspace: WorkspaceId,
+        paths: Vec<PathBuf>,
+        now: Instant,
+    ) {
+        let Some(registration) = registry.workspaces.get(&workspace) else {
+            return;
+        };
+        let worktree = registration.worktree.clone();
+        let generation = registration.generation;
+        let (kept, directories) = {
+            let repo = self.repo(workspace, generation, &worktree);
+            let mut ignores = repo.and_then(|repo| Ignores::new(repo).ok());
+            let mut kept = Vec::new();
+            let mut directories = Vec::new();
+            for path in paths {
+                let full = worktree.join(&path);
+                let is_dir = fs::symlink_metadata(&full).is_ok_and(|meta| meta.is_dir());
+                if ignores
+                    .as_mut()
+                    .is_some_and(|ignores| ignores.ignores(&path, is_dir))
+                {
+                    continue;
+                }
+                if is_dir {
+                    directories.push(full);
+                }
+                kept.push(path);
+            }
+            (kept, platform::created(repo, &worktree, &directories))
+        };
+        let problem = match registry.workspaces.get_mut(&workspace) {
+            Some(registration) if !directories.is_empty() => {
+                registry.watches.hold(&mut registration.holds, directories)
+            }
+            _ => None,
+        };
+        if kept.is_empty() && problem.is_none() {
+            return;
+        }
+        let batch = &mut self.touch(Key::Workspace(workspace), now).batch;
+        batch.problem = problem.or(batch.problem);
+        for path in kept {
+            batch.add(path);
+        }
+    }
+
+    /// `workspace`'s repository as of `generation`, opened on this thread.
+    fn repo(
+        &mut self,
+        workspace: WorkspaceId,
+        generation: u64,
+        worktree: &Path,
+    ) -> Option<&gix::Repository> {
+        if self
+            .repos
+            .get(&workspace)
+            .is_none_or(|(opened, _)| *opened != generation)
+        {
+            match read::open(worktree) {
+                Ok(repo) => {
+                    self.repos.insert(workspace, (generation, repo));
+                }
+                Err(error) => {
+                    tracing::warn!(%error, %workspace, "couldn't read a Workspace's ignore rules");
+                    self.repos.remove(&workspace);
+                }
+            }
+        }
+        self.repos.get(&workspace).map(|(_, repo)| repo)
+    }
+
+    fn touch(&mut self, key: Key, now: Instant) -> &mut Pending {
+        self.pending
+            .entry(key)
+            .and_modify(|pending| pending.last = now)
+            .or_insert_with(|| Pending {
+                first: now,
+                last: now,
+                batch: Batch::default(),
+            })
+    }
+
+    /// Hands over every batch that has settled by `now`.
+    fn flush(&mut self, now: Instant) {
+        let settled: Vec<Key> = self
+            .pending
+            .iter()
+            .filter(|(_, pending)| pending.deadline() <= now)
+            .map(|(key, _)| *key)
+            .collect();
+        if settled.is_empty() {
+            return;
+        }
+        let registry = lock(&self.registry);
+        for key in settled {
+            let Some(pending) = self.pending.remove(&key) else {
+                continue;
+            };
+            match key {
+                Key::Config => self.ticks.send_modify(|tick| *tick = tick.wrapping_add(1)),
+                Key::Workspace(workspace) => {
+                    if let Some(registration) = registry.workspaces.get(&workspace) {
+                        (registration.sink)(pending.batch);
+                    }
+                }
+            }
+        }
+        self.repos.retain(|workspace, (generation, _)| {
+            registry
+                .workspaces
+                .get(workspace)
+                .is_some_and(|registration| registration.generation == *generation)
+        });
+    }
+}
+
+/// The event, if it can mean a change: reads don't.
+fn keep(event: notify::Result<Event>) -> Option<Event> {
+    match event {
+        Ok(event) if event.need_rescan() => Some(event),
+        Ok(event) => (!matches!(
+            event.kind,
+            EventKind::Access(access) if access != AccessKind::Close(AccessMode::Write)
+        ))
+        .then_some(event),
+        Err(error) => {
+            tracing::warn!(%error, "the file watcher failed");
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use ensemblr_core::WorkspaceId;
+    use tokio::sync::watch;
+
+    use super::{Batch, Watch};
+    use crate::git::WorkspaceGit;
+    use crate::git::read::tests::git;
+    use crate::stats::tests::repo;
+
+    const WITHIN: Duration = Duration::from_secs(5);
+    const QUIET_ENOUGH: Duration = Duration::from_millis(600);
+
+    fn workspace(n: u8) -> WorkspaceId {
+        format!("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d{n:02x}")
+            .parse()
+            .unwrap()
+    }
+
+    struct Watching {
+        watch: Watch,
+        _config: tempfile::TempDir,
+    }
+
+    fn watching() -> Watching {
+        let config = tempfile::tempdir().unwrap();
+        let config_dir = config.path().canonicalize().unwrap();
+        Watching {
+            watch: Watch::start(&config_dir, watch::channel(0).0).unwrap(),
+            _config: config,
+        }
+    }
+
+    fn open(watch: &Watch, id: WorkspaceId, git: &WorkspaceGit) -> mpsc::Receiver<Batch> {
+        let (sender, batches) = mpsc::channel();
+        watch
+            .open(id, git, Box::new(move |batch| sender.send(batch).unwrap()))
+            .unwrap();
+        batches
+    }
+
+    /// The next batch that names `path`, or panics.
+    fn naming(batches: &mpsc::Receiver<Batch>, path: &str) -> Batch {
+        loop {
+            let batch = batches.recv_timeout(WITHIN).expect("no batch came");
+            if batch.paths.contains(Path::new(path)) {
+                return batch;
+            }
+        }
+    }
+
+    #[test]
+    fn editing_a_file_sends_its_path() {
+        let repo = repo("bach");
+        let watching = watching();
+        let batches = open(&watching.watch, workspace(1), &repo.git);
+
+        fs::write(repo.git.worktree.join("a.txt"), "edited\n").unwrap();
+
+        let batch = naming(&batches, "a.txt");
+        assert!(!batch.refs && !batch.rescan);
+    }
+
+    #[test]
+    fn writes_in_ignored_trees_and_git_objects_send_nothing() {
+        let repo = repo("bach");
+        let worktree = &repo.git.worktree;
+        fs::create_dir_all(worktree.join("node_modules/pkg")).unwrap();
+        fs::create_dir_all(worktree.join("target/debug")).unwrap();
+        let watching = watching();
+        let batches = open(&watching.watch, workspace(1), &repo.git);
+
+        fs::write(worktree.join("node_modules/pkg/index.js"), "x\n").unwrap();
+        fs::write(worktree.join("target/debug/out"), "x\n").unwrap();
+        fs::create_dir_all(worktree.join("target/release")).unwrap();
+        fs::create_dir_all(repo.root.join(".git/objects/ff")).unwrap();
+        fs::write(repo.root.join(".git/objects/ff/00"), "x\n").unwrap();
+        fs::write(repo.root.join(".git/index.lock"), "x\n").unwrap();
+
+        assert_eq!(batches.recv_timeout(QUIET_ENOUGH).ok(), None);
+    }
+
+    #[test]
+    fn a_commit_sends_a_ref_batch() {
+        let repo = repo("bach");
+        let watching = watching();
+        let batches = open(&watching.watch, workspace(1), &repo.git);
+
+        fs::write(repo.git.worktree.join("a.txt"), "edited\n").unwrap();
+        git(
+            &repo.git.worktree,
+            &["commit", "--quiet", "--all", "--message", "edit"],
+        );
+
+        while !batches.recv_timeout(WITHIN).expect("no batch came").refs {}
+    }
+
+    #[test]
+    fn a_new_directory_is_seen_and_then_watched() {
+        let repo = repo("bach");
+        let watching = watching();
+        let batches = open(&watching.watch, workspace(1), &repo.git);
+
+        fs::create_dir_all(repo.git.worktree.join("a/b")).unwrap();
+        fs::write(repo.git.worktree.join("a/b/f"), "f\n").unwrap();
+        naming(&batches, "a");
+
+        fs::write(repo.git.worktree.join("a/b/g"), "g\n").unwrap();
+        naming(&batches, "a/b/g");
+    }
+
+    #[test]
+    fn workspaces_of_one_project_share_its_git_directory() {
+        let repo = repo("bach");
+        let other = repo.root.parent().unwrap().join("handel");
+        git(
+            &repo.root,
+            &[
+                "worktree",
+                "add",
+                "--quiet",
+                "-b",
+                "handel",
+                other.to_str().unwrap(),
+                "main",
+            ],
+        );
+        let second = WorkspaceGit {
+            worktree: other,
+            git_dir: repo.root.join(".git/worktrees/handel"),
+            ..repo.git.clone()
+        };
+        let heads = repo.root.join(".git/refs/heads").canonicalize().unwrap();
+        let holders = |watch: &Watch| {
+            super::lock(&watch.registry)
+                .watches
+                .held
+                .get(&heads)
+                .copied()
+        };
+        let watching = watching();
+        let first = open(&watching.watch, workspace(1), &repo.git);
+        let _second = open(&watching.watch, workspace(2), &second);
+        assert_eq!(holders(&watching.watch), Some(2));
+
+        watching.watch.close(workspace(1));
+        assert_eq!(holders(&watching.watch), Some(1));
+        git(
+            &second.worktree,
+            &["commit", "--quiet", "--allow-empty", "--message", "e"],
+        );
+        assert_eq!(
+            first.recv_timeout(QUIET_ENOUGH).ok(),
+            None,
+            "closed means no batches"
+        );
+
+        watching.watch.close(workspace(2));
+        assert_eq!(holders(&watching.watch), None);
     }
 }

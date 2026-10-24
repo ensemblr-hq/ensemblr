@@ -2424,9 +2424,11 @@ dependencies = [
  "ensemblr-core",
  "ensemblr-protocol",
  "gix",
+ "notify",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

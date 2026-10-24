@@ -27,6 +27,7 @@ tokio = { workspace = true, features = [
   "sync",
   "time",
 ] }
+tracing.workspace = true
 
 # B: the server (main, daemon, socket, connection).
 
@@ -35,6 +36,7 @@ tokio = { workspace = true, features = [
 
 # D: git reads, the watcher, change stats and the hub.
 gix.workspace = true
+notify.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

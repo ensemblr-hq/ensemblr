@@ -10,10 +10,6 @@ use ensemblr_core::BaseBranch;
 /// Where a live Workspace's git is, as the lifecycle knows it and the
 /// watcher and the change stats need it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[expect(
-    dead_code,
-    reason = "step 0: the lifecycle makes it, the watcher reads it"
-)]
 pub(crate) struct WorkspaceGit {
     /// The worktree's root.
     pub(crate) worktree: PathBuf,
