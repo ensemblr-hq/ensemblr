@@ -18,6 +18,8 @@ Measured on the reference machine, where the soak is a 10-minute load after the 
 | jemalloc 5.3, default arenas | 0.3% | 40.1 MB | 37.4 MB | 4.5% | 2.1 ms |
 | jemalloc 5.3, one arena | 0.6% | 35.3 MB | 33.5 MB | 4.5% | 2.1 ms |
 
+The full 30-minute soak in one arena, on the commit that made the change, grew 0.1%: 35.0 MB after the warm-up and 35.1 MB in the last minute.
+
 ## Considered options
 
 - **glibc with `MALLOC_ARENA_MAX=2`.** It halved the growth over 10 minutes, but the curve was still climbing, so the 30-minute soak would have missed again. The variable also has to be set by whatever starts the daemon: the client's auto-start, the systemd unit and the launchd agent. Calling `mallopt` from `main` instead needs `unsafe` and does the same thing.
