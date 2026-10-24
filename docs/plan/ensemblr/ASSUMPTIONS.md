@@ -19,6 +19,36 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-10-24 17:10 · Phase 6 (TSC-318)
+- **Decision:** The permission mode belongs to the Workspace, not to each chat tab, and Pi runs all three modes (the shared Pi extension already holds every tool call until the daemon answers), so the phase file's `mode-unsupported` for Pi is dropped. Codex's Read only is enforced by the daemon declining writes.
+- **Why:** ADR 0109 and the glossary make the mode a Workspace's; the Pi driver already supports it.
+- **How to undo:** `ensemblr-core`'s permission decision table and `ensemblr-daemon`'s sessions actor.
+- **ADR:** none.
+
+### 2026-10-24 17:10 · Phase 6 (TSC-318)
+- **Decision:** ADR 0110's Codex questions, answered: the playbook names tools as `mcp__ensemblr__ensemblr_<op>`, Codex's own convention; Codex has native sub-agents on by default (switched off with `features.multi_agent=false` in phase 12); skills use `SKILL.md` as Claude's do; a Codex chat has no redaction in phase 6, as ADR 0110 allows.
+- **Why:** read from the Codex 0.163 app-server schema and `concierge-codex`.
+- **How to undo:** phase 12 revisits the first two.
+- **ADR:** none (ADR 0110 asked for these as Consequences lines; they go there when phase 12 settles the delegation switch).
+
+### 2026-10-24 17:10 · Phase 6 (TSC-318)
+- **Decision:** `Config.harnesses` (and `ENSEMBLR_NEXT_HARNESSES=0` for tests that start the binary) is off in every test, so no test daemon ever starts the user's real `claude`, `codex` or `pi`; a test checks it. A start, resume or branch waits up to 20 s for the first Harness probe instead of failing `harness_unavailable` at startup.
+- **Why:** Claude's catalogue probe runs the user's `SessionStart` hooks and MCP servers.
+- **How to undo:** `ensemblr-daemon`'s `config.rs` and `harnesses.rs`.
+- **ADR:** none.
+
+### 2026-10-24 17:10 · Phase 6 (TSC-318)
+- **Decision:** Smaller calls: unread doesn't count the user's own prompts; summary changes that are only text, context, cost or plan go out at most every 250 ms, state changes the next frame; timeline pages hold at most 500 entries and a read flushes the writer first; a new Harness process's first cost report counts as the Session's whole total when it isn't below what the Session already cost; the latest branch point lives under seq 0 of `branch_points`, so Claude can branch at the first prompt after a restart; cost is stored in micro-dollars.
+- **Why:** each is the plan's default or a bug the live tests found.
+- **How to undo:** `ensemblr-daemon`'s `sessions/` and `hub/`.
+- **ADR:** none.
+
+### 2026-10-24 17:10 · Phase 6 (TSC-318)
+- **Decision:** Pi's live smoke test is logged as a blocker, not faked: the Pi on this machine is set up with an OpenAI provider through a ChatGPT account, which refuses every model (`model_not_found … not supported when using Codex with a ChatGPT account`). Pi's fixture tests pass; its live Approval and Read-only behaviour is unverified until a working provider is set in `ENSEMBLR_LIVE_PI_MODEL`.
+- **Why:** an account limit nobody here can change.
+- **How to undo:** set a provider Pi can use and run its live recipe.
+- **ADR:** none.
+
 ### 2026-10-24 13:00 · Phase 5 (TSC-317)
 - **Decision:** The daemon allocates with jemalloc in one arena (`narenas:1`). glibc grew 9.4–9.7% over the soak against the 5% budget, mimalloc 6.3% at twice the memory, jemalloc with its default arenas 0.3% but about 5 MB more; one arena gives 0.1% at about 1 MB over glibc, with CPU and latency unchanged. A `[profile.dev.package.tikv-jemalloc-sys] opt-level = 3` override lets its `configure` pass in the Nix shell. heaptrack no longer sees the daemon's allocations.
 - **Why:** the live heap was flat; the growth was the allocator keeping freed memory. Budgets can't be loosened (ADR 0108).

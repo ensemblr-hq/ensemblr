@@ -52,7 +52,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 3 | A shared event log for both apps | TSC-315 | In Review | `ensemblr-event`, `ensemblr-log`; Concierge bytes unchanged; ADR 0117 |
 | 4 | Ensemblr daemon: Projects, Workspaces and settings.toml | TSC-316 | In Review | daemon, protocol, client, CLI; CLI end to end on a temp clone |
 | 5 | Fake harness and the 50-agent benchmark | TSC-317 | In Review | p99 2.1 ms, CPU 4.5%, RSS 33 MB, soak +0.1%; ADR 0118 |
-| 6 | Agent sessions on Claude Code, Codex and Pi | TSC-318 | In progress | |
+| 6 | Agent sessions on Claude Code, Codex and Pi | TSC-318 | In Review | Claude Code and Codex live-tested; Pi blocked by its account |
 | 7 | App shell, sidebar and board | TSC-319 | In progress | |
 | 8 | Timeline and composer | TSC-320 | Todo | |
 | 9 | Terminals and run scripts | TSC-321 | Todo | |
@@ -71,6 +71,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 Anything that stopped a phase: what blocked it, what was tried, and which phase work moved on to instead.
 
 - 2026-10-24 03:40 · The root disk filled (target/ at 441 GB plus scratch copies), failing every build. Freed with `cargo clean` and by deleting finished scratch copies; builders now build only their own crates in copies. Resolved.
+- 2026-10-24 17:00 · Phase 6: Pi's live smoke test fails because this machine's Pi uses an OpenAI provider through a ChatGPT account, which refuses every model. Pi's fixture tests pass. Needs a working provider in `ENSEMBLR_LIVE_PI_MODEL` (the user's call). Open.
 - Resolved 2026-10-24 12:40 (jemalloc in one arena, ADR 0118): phase 5's `just bench-soak` missed `soak_rss_growth`: 9.7% against ≤5% (RSS 36.7 → 39.8 MB over 30 minutes). heaptrack shows a flat live heap, so it is glibc's allocator keeping freed memory; `MALLOC_ARENA_MAX=2` halved it but it still rose. Being fixed with a modern allocator for the daemon (ADR 0118). Meanwhile phases 6 and 7's contracts are drafted in a plain copy, as the parts that don't need the fix.
 - TSC-331: `concierge-cli`'s account test failed some full `just check` runs on master and here. It was a daemon bug (a stale "needs Recovery key" problem after unlock), fixed in a0308395. Resolved.
 
@@ -86,6 +87,7 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
 
+- 2026-10-24 17:10 · Phase 6 (TSC-318) · parts A (driver mechanisms; Claude Code, Codex and Pi started by the daemon, Harness picked from the model id), B (session manager, permission modes per Workspace, follow-ups, resume, branch, CLI `session`/`harness`/`model`), C (normalizer for every Harness, timeline paging, throttled summaries); integration ffa2f200 plus fixes for the daemon lock on macOS, live-test waits and Claude branching after a restart; `just check` green, 5203 tests (059300b7); `just mac-check` green, 4987 (75f1d652); bench: p99 2.1 ms, CPU 4.4%, RSS 37.3 MB (+4 MB, the drivers now linked), `bench/phase-06.md`; live: Claude Code and Codex pass, Pi blocked
 - 2026-10-24 14:30 · Phases 6–7 (TSC-318, TSC-319) · joint step 0: protocol v3, Session records, driver mechanism stubs, `ensemblr-app` and `crates/ensemblr-desktop` skeletons, `ensemblr-ui` chrome and snapshot harness, design language in `docs/plan/ensemblr/design-language.md`, ADR 0119; rust-doctor fix moved the shared tokio `Io` into new `crates/ensemblr-runtime` and Concierge onto `ensemblr_ui::chrome` (bc40bb28); `just check` green, 5049 tests (cafd8d33); `just mac-check` green, 4833 tests (9f910f55); commits 6cd47782, bc40bb28. Six builders started in copies at 6cd47782.
 - 2026-10-24 13:00 · Phase 5 (TSC-317) · fake Harness player and scripts (A), the daemon's Sessions with batched timeline writes and 8 ms coalesced feeds (B), `ensemblr-bench` with `just bench`, `bench-soak`, `bench-profile` and the slow-mode gate test (C); fixes: e2e test ordering (e8522e43), shutdown with a held-up store (be29b0a4), jemalloc in one arena (70fb0c57, ADR 0118); `just bench`: ready 31 ms, p99 2.1 ms, CPU 4.5%, RSS 33 MB, idle 0%; soak +0.1%; `just check` green, 5038 tests, no retries (ed7c50e0); `just mac-check` green, 4822 tests (6a842b75); summary in `bench/phase-05.md`
 - 2026-10-24 06:10 · Phase 5 (TSC-317) · step 0: fake Harness script format and parser, latency stamps, metrics counters, the local `timeline` table with batched writes, `fake/<script>` model ids, protocol version 2, `hub::FRAME` = 8 ms; `just check` green, 4931 tests (35cb71fd); commit dc4ffb7e. Side fixes: TSC-331 daemon bug (a0308395); a name given at create now names the folder and a cut branch (132b4206)
