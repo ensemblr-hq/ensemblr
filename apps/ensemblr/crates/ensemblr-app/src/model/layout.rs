@@ -1,3 +1,178 @@
 //! The regions' widths at a window width, and the sidebar and the right
 //! panel taking turns below 1101 px (the design language, §3.1, §3.3;
 //! phase 7, Builder A).
+//!
+//! The content panel sits 6 px in from the frame's right and bottom edges,
+//! and from its left when the sidebar is hidden, with a 1 px edge all
+//! round. Inside it, the centre and the right panel share the width over a
+//! 1 px hairline, and the dock spans both.
+
+/// How far the content panel sits in from the frame (`chrome::PANEL_INSET`).
+const INSET: f32 = ensemblr_ui::chrome::PANEL_INSET;
+
+/// The content panel's two edges.
+const EDGES: f32 = 2.;
+
+/// The hairline between the centre and the right panel.
+const HAIRLINE: f32 = 1.;
+
+/// The narrowest the centre gets: the chat never runs narrower (ADR 0119).
+pub(crate) const CENTRE_MIN: f32 = 520.;
+
+/// The right panel's narrowest and widest.
+const RIGHT_MIN: f32 = 320.;
+const RIGHT_MAX: f32 = 960.;
+
+/// From this window width the right panel takes 40% instead of 30%.
+const RIGHT_WIDE_FROM: f32 = 1920.;
+
+/// The widest the timeline column runs, and its padding each side.
+pub(crate) const TIMELINE_MAX: f32 = 720.;
+const TIMELINE_PADDING: f32 = 24.;
+
+/// The title band, over everything.
+const TITLE_BAND: f32 = ensemblr_ui::title_bar::HEIGHT;
+
+/// The open dock's share of the panel's height, and its least.
+const DOCK_SHARE: f32 = 0.32;
+const DOCK_MIN: f32 = 160.;
+
+/// What an open dock leaves the centre: chat tabs (36), a timeline of at
+/// least 160 above a 96 px composer, and the dock's own tab bar (28).
+const DOCK_LEAVES: f32 = 36. + 160. + 96. + 28.;
+
+/// How wide each region is, in logical pixels, at one window size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Regions {
+    /// The sidebar, when it shows.
+    pub(crate) sidebar: Option<f32>,
+    /// The centre.
+    pub(crate) centre: f32,
+    /// The right panel, when it shows.
+    pub(crate) right_panel: Option<f32>,
+    /// The timeline column inside the centre.
+    pub(crate) timeline: f32,
+    /// The dock's height when it opens, and its tallest.
+    pub(crate) dock_open: f32,
+    pub(crate) dock_max: f32,
+}
+
+/// Whether the sidebar, `sidebar_width` wide, and the narrowest right panel
+/// both fit beside a centre of [`CENTRE_MIN`] in a window `window_width`
+/// wide: from 1101 px with the default 252 px sidebar. Below that, opening
+/// one closes the other.
+pub(crate) fn both_fit(window_width: f32, sidebar_width: f32) -> bool {
+    window_width >= sidebar_width + INSET + EDGES + RIGHT_MIN + HAIRLINE + CENTRE_MIN
+}
+
+/// The regions of a window `window_width` by `window_height`, with the
+/// sidebar `sidebar_width` wide, and the sidebar and the right panel open
+/// as the layout says. When both are open but don't fit, the sidebar shows
+/// and the right panel waits for a wider window.
+pub(crate) fn regions(
+    window_width: f32,
+    window_height: f32,
+    sidebar_width: f32,
+    sidebar_open: bool,
+    right_open: bool,
+) -> Regions {
+    let right_open = right_open && (!sidebar_open || both_fit(window_width, sidebar_width));
+    let sidebar = sidebar_open.then_some(sidebar_width);
+    let left = sidebar.unwrap_or(INSET);
+    let inner = window_width - left - INSET - EDGES;
+    let share = if window_width >= RIGHT_WIDE_FROM {
+        0.4
+    } else {
+        0.3
+    };
+    let right_panel = right_open.then(|| {
+        ((window_width - sidebar.unwrap_or(0.)) * share)
+            .round()
+            .clamp(RIGHT_MIN, RIGHT_MAX)
+    });
+    let centre = right_panel.map_or(inner, |right| inner - right - HAIRLINE);
+    let panel_height = window_height - TITLE_BAND - INSET - EDGES;
+    Regions {
+        sidebar,
+        centre,
+        right_panel,
+        timeline: (centre - 2. * TIMELINE_PADDING).min(TIMELINE_MAX),
+        dock_open: (panel_height * DOCK_SHARE).round().max(DOCK_MIN),
+        dock_max: panel_height - DOCK_LEAVES,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Regions, both_fit, regions};
+    use crate::state::layout::SIDEBAR_WIDTH;
+
+    /// A window's width and height, then its centre, right panel, timeline
+    /// column, open dock and tallest dock.
+    type Row = (f32, f32, f32, Option<f32>, f32, f32, f32);
+
+    /// The design language's §3.3, every region open: one row per window
+    /// size.
+    const TABLE: [Row; 5] = [
+        (960., 600., 700., None, 652., 178., 236.),
+        (1280., 800., 699., Some(320.), 651., 242., 436.),
+        (1440., 900., 823., Some(356.), 720., 274., 536.),
+        (1920., 1080., 992., Some(667.), 720., 332., 716.),
+        (2560., 1440., 1376., Some(923.), 720., 447., 1076.),
+    ];
+
+    #[test]
+    fn every_window_size_has_the_design_languages_regions() {
+        for (width, height, centre, right_panel, timeline, dock_open, dock_max) in TABLE {
+            assert_eq!(
+                regions(width, height, SIDEBAR_WIDTH, true, true),
+                Regions {
+                    sidebar: Some(SIDEBAR_WIDTH),
+                    centre,
+                    right_panel,
+                    timeline,
+                    dock_open,
+                    dock_max,
+                },
+                "{width}×{height}"
+            );
+        }
+    }
+
+    #[test]
+    fn below_1101_the_sidebar_and_the_right_panel_take_turns() {
+        assert!(!both_fit(1100., SIDEBAR_WIDTH));
+        assert!(both_fit(1101., SIDEBAR_WIDTH));
+        // A wider sidebar needs a wider window to share it.
+        assert!(!both_fit(1101., 300.));
+    }
+
+    #[test]
+    fn the_right_panel_alone_leaves_the_minimum_window_a_625_px_centre() {
+        let alone = regions(960., 600., SIDEBAR_WIDTH, false, true);
+        assert_eq!(alone.sidebar, None);
+        assert_eq!(alone.right_panel, Some(320.));
+        assert!((alone.centre - 625.).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_narrow_window_with_both_open_shows_the_sidebar() {
+        let both = regions(1000., 700., SIDEBAR_WIDTH, true, true);
+        assert_eq!(both.sidebar, Some(SIDEBAR_WIDTH));
+        assert_eq!(both.right_panel, None);
+    }
+
+    #[test]
+    fn the_centre_is_never_narrower_than_520_when_both_show() {
+        for width in (1101_u16..=2560).step_by(7) {
+            let shown = regions(f32::from(width), 800., SIDEBAR_WIDTH, true, true);
+            assert!(shown.centre >= super::CENTRE_MIN, "{width}: {shown:?}");
+        }
+    }
+
+    #[test]
+    fn a_hidden_sidebar_insets_the_panel_on_the_left() {
+        let hidden = regions(1280., 800., SIDEBAR_WIDTH, false, false);
+        assert!((hidden.centre - (1280. - 14.)).abs() < f32::EPSILON);
+    }
+}

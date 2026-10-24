@@ -10,8 +10,15 @@ mod shell;
 mod sidebar;
 mod tray;
 
+use std::path::Path;
+
+use ensemblr_ui::snapshots::{Shot, read_manifest, shoot};
+use ensemblr_ui::theme::Look;
 use ensemblr_ui::title_bar::Chrome;
-use gpui::{AnyView, App, Window};
+use gpui::{
+    AnyView, App, AppContext as _, Context, IntoElement, Render, Window, WindowControls, px, size,
+};
+use gpui_component::ThemeMode;
 
 /// Which chromes a scene is rendered in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,10 +56,76 @@ fn scenes() -> Vec<Scene> {
     .collect()
 }
 
+impl Chromes {
+    /// Each chrome, by the name its files end in. Linux draws every control
+    /// its desktop could offer; the Mac draws placeholders where AppKit
+    /// puts the lights.
+    fn each(self) -> Vec<(&'static str, Chrome)> {
+        let linux = Chrome::Linux {
+            controls: WindowControls {
+                fullscreen: true,
+                maximize: true,
+                minimize: true,
+                window_menu: true,
+            },
+            decorated: true,
+        };
+        let mac = Chrome::Mac {
+            full_screen: false,
+            placeholders: true,
+        };
+        match self {
+            Self::Both => vec![("linux", linux), ("mac", mac)],
+            Self::Linux => vec![("linux", linux)],
+        }
+    }
+}
+
+/// The view a scene built, as the window's root: `shoot` notifies it
+/// after the theme changes.
+struct Shown(AnyView);
+
+impl Render for Shown {
+    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+        self.0.clone()
+    }
+}
+
+/// Every scene at each of its sizes, light and dark, in its chromes, into
+/// `target/ui-snapshots/ensemblr/`, each rendered twice and the two the
+/// same; then how many files changed since the last run.
 #[test]
 #[ignore = "renders on the GPU into target/ui-snapshots; run with just ui-snapshots"]
-#[expect(clippy::unimplemented, reason = "phase 7 step 0: Builder A implements")]
 fn render_the_ensemblr_app() {
-    let _ = scenes();
-    unimplemented!("phase 7, Builder A")
+    let dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots/ensemblr");
+    let before = read_manifest(&dir);
+    let (mut taken, mut changed) = (0_usize, 0_usize);
+    for scene in scenes() {
+        for &(size_name, width, height) in scene.sizes {
+            for (mode_name, mode) in [("light", ThemeMode::Light), ("dark", ThemeMode::Dark)] {
+                for (chrome_name, chrome) in scene.chromes.each() {
+                    let name = format!("{}-{size_name}-{mode_name}-{chrome_name}", scene.name);
+                    let shot = Shot {
+                        name: &name,
+                        size: size(px(width), px(height)),
+                        mode,
+                        chrome,
+                    };
+                    let hash = shoot(&dir, &shot, Look::Ensemblr, |window, cx| {
+                        let view = (scene.build)(chrome, window, cx);
+                        cx.new(|_| Shown(view))
+                    });
+                    taken += 1;
+                    if before.get(&format!("{name}.png")) != Some(&hash) {
+                        changed += 1;
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "{taken} snapshots in {}; {changed} changed since the last run",
+        dir.display()
+    );
 }

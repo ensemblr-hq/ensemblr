@@ -4,22 +4,80 @@
 //! panel and, under both, the dock. It keeps one focus handle, so a key
 //! always reaches the window's handlers, cycles the regions with F6 and
 //! closes the nearest layer with Escape.
+//!
+//! - `title_band`: what the band holds, on `ensemblr_ui::title_bar`.
+//! - `centre`: what the centre shows for the connection and the view, and
+//!   its empty, loading and error states.
+//! - `panels`: the right panel and the dock, whose tabs arrive with phases
+//!   10 and 9.
 
+mod centre;
+mod panels;
+mod title_band;
+
+use ensemblr_ui::chrome;
 use ensemblr_ui::title_bar::Chrome;
-use gpui::{AppContext as _, Context, Entity, IntoElement, Render, Window};
+use ensemblr_ui::window_frame;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AppContext as _, Context, DismissEvent, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Subscription,
+    Window, div, px,
+};
+use gpui_component::menu::PopupMenu;
+use gpui_component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 
+use crate::app::window::place_known;
+use crate::command::{CommandId, Ctx, Dismiss, NextRegion, PreviousRegion, handlers, menus};
+use crate::model::layout::{self, Regions};
+use crate::model::{Connection, View};
 use crate::state::app::AppState;
-use crate::state::layout::Layout;
+use crate::state::layout::{Layout, SavedWindow};
 use crate::ui::board::BoardView;
+use crate::ui::history::HistoryView;
+use crate::ui::landing::LandingView;
 use crate::ui::sidebar::Sidebar;
+use panels::Side;
+
+/// A region F6 moves to, in the order it moves (the design language,
+/// §4.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Area {
+    Sidebar,
+    Centre,
+    RightPanel,
+    Dock,
+}
+
+impl Area {
+    const ALL: [Self; 4] = [Self::Sidebar, Self::Centre, Self::RightPanel, Self::Dock];
+
+    const fn index(self) -> usize {
+        self as usize
+    }
+}
 
 /// The Main window's root view.
 pub(crate) struct MainWindow {
     app: Entity<AppState>,
     layout: Entity<Layout>,
     chrome: Chrome,
+    /// The chrome is the real window's, so it follows it (full screen on
+    /// macOS drops the lights' reserve); a snapshot's stays as it was given.
+    follows_window: bool,
     sidebar: Entity<Sidebar>,
     board: Entity<BoardView>,
+    landing: Entity<LandingView>,
+    history: Entity<HistoryView>,
+    /// The window's own focus, where the keyboard goes when nothing else
+    /// has it, so window-scope commands always reach their handlers.
+    focus: FocusHandle,
+    /// Each region's focus, and what had the keyboard there last.
+    areas: [FocusHandle; 4],
+    last: [Option<FocusHandle>; 4],
+    /// The Linux title band's menu, while it is open.
+    main_menu: Option<Entity<PopupMenu>>,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl MainWindow {
@@ -32,15 +90,35 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let _ = window;
+        window_frame::round(window, cx);
         let sidebar = cx.new(|cx| Sidebar::new(app.clone(), layout.clone(), cx));
         let board = cx.new(|cx| BoardView::new(app.clone(), cx));
+        let landing = cx.new(|cx| LandingView::new(app.clone(), layout.clone(), cx));
+        let history = cx.new(|cx| HistoryView::new(app.clone(), cx));
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        let subscriptions = vec![
+            cx.observe(&app, |_, _, cx| cx.notify()),
+            cx.observe(&layout, |_, _, cx| cx.notify()),
+            cx.observe_window_bounds(window, |this, window, cx| this.keep_bounds(window, cx)),
+            // A view that held the keyboard went away: the window takes it
+            // back, so its menu items and keys stay live.
+            cx.on_focus_lost(window, |this, window, cx| this.focus.focus(window, cx)),
+        ];
         Self {
             app,
             layout,
+            follows_window: chrome == Chrome::of(window),
             chrome,
             sidebar,
             board,
+            landing,
+            history,
+            focus,
+            areas: std::array::from_fn(|_| cx.focus_handle()),
+            last: Default::default(),
+            main_menu: None,
+            _subscriptions: subscriptions,
         }
     }
 
@@ -48,11 +126,209 @@ impl MainWindow {
     pub(crate) const fn sidebar(&self) -> &Entity<Sidebar> {
         &self.sidebar
     }
+
+    /// Keeps the window's size, maximized state and, where the platform
+    /// reports one, its place, for the next start.
+    fn keep_bounds(&self, window: &Window, cx: &mut Context<'_, Self>) {
+        let kept = SavedWindow::of(window.window_bounds(), place_known(cx));
+        self.layout.update(cx, |layout, cx| {
+            layout.update(|saved| saved.window = Some(kept), cx);
+        });
+    }
+
+    /// The regions shown now, for a window `window` big.
+    fn regions(&self, window: &Window, cx: &Context<'_, Self>) -> (Regions, bool) {
+        let app = self.app.read(cx);
+        let saved = self.layout.read(cx).saved();
+        // The right panel and the dock belong to one Workspace; the Board
+        // and History take the whole panel.
+        let workspace = app.connection() == Connection::Ready
+            && app.view() == View::Workspace
+            && app.selected().is_some();
+        let size = window.viewport_size();
+        let regions = layout::regions(
+            size.width.as_f32(),
+            size.height.as_f32(),
+            saved.sidebar_width,
+            saved.open.sidebar,
+            saved.open.right_panel && workspace,
+        );
+        (regions, workspace)
+    }
+
+    /// The regions F6 can reach now, in order.
+    fn shown(&self, window: &Window, cx: &Context<'_, Self>) -> Vec<Area> {
+        let (regions, workspace) = self.regions(window, cx);
+        Area::ALL
+            .into_iter()
+            .filter(|area| match area {
+                Area::Sidebar => regions.sidebar.is_some(),
+                Area::Centre => true,
+                Area::RightPanel => regions.right_panel.is_some(),
+                Area::Dock => workspace,
+            })
+            .collect()
+    }
+
+    /// Moves the keyboard `step` regions on, round the shown ones, back to
+    /// what had it last in that region.
+    fn cycle(&mut self, forward: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let shown = self.shown(window, cx);
+        let here = shown
+            .iter()
+            .position(|area| self.areas[area.index()].contains_focused(window, cx));
+        if let Some(here) = here {
+            self.last[shown[here].index()] = window.focused(cx);
+        }
+        let next = match (here, forward) {
+            (Some(here), true) => (here + 1) % shown.len(),
+            (Some(here), false) => (here + shown.len() - 1) % shown.len(),
+            (None, true) => 0,
+            (None, false) => shown.len() - 1,
+        };
+        let area = &self.areas[shown[next].index()];
+        let target = self.last[shown[next].index()]
+            .clone()
+            .filter(|last| area.contains(last, window))
+            .unwrap_or_else(|| area.clone());
+        target.focus(window, cx);
+        cx.notify();
+    }
+
+    /// Escape: closes the nearest open layer the window owns, the title
+    /// band's menu, then a dialog; with nothing open it does nothing
+    /// (the design language, §4.3). Menus, fields and the Board's drag
+    /// close their own first, inside.
+    fn dismiss(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.main_menu.take().is_some() {
+            self.focus.focus(window, cx);
+            cx.notify();
+        } else if window.has_active_dialog(cx) {
+            window.close_dialog(cx);
+        }
+    }
+
+    /// Opens the Linux title band's menu, built from the command table.
+    pub(crate) fn open_main_menu(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true);
+        let focus = self.focus.clone();
+        let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
+            menus::main_menu(menu.action_context(focus), &ctx, window, cx)
+        });
+        cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, _, cx| {
+            this.main_menu = None;
+            cx.notify();
+        })
+        .detach();
+        menu.focus_handle(cx).focus(window, cx);
+        self.main_menu = Some(menu);
+        cx.notify();
+    }
+
+    /// Closes the title band's menu.
+    fn close_main_menu(&mut self, cx: &mut Context<'_, Self>) {
+        if self.main_menu.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The content panel: the centre and the right panel side by side,
+    /// and the dock under both.
+    fn panel(
+        &self,
+        regions: Regions,
+        workspace: bool,
+        ctx: &Ctx,
+        window: &Window,
+        cx: &Context<'_, Self>,
+    ) -> impl IntoElement {
+        v_flex()
+            .size_full()
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .id("centre")
+                            .track_focus(&self.areas[Area::Centre.index()])
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .child(self.centre(ctx, cx)),
+                    )
+                    .when_some(regions.right_panel, |row, width| {
+                        row.child(
+                            panels::hairline(div(), Side::Left, window, cx)
+                                .track_focus(&self.areas[Area::RightPanel.index()])
+                                .w(px(width))
+                                .h_full()
+                                .flex_none()
+                                .child(panels::right_panel(window, cx)),
+                        )
+                    }),
+            )
+            .when(workspace, |column| {
+                column.child(
+                    panels::hairline(div(), Side::Top, window, cx)
+                        .track_focus(&self.areas[Area::Dock.index()])
+                        .flex_none()
+                        .child(panels::dock_bar(cx)),
+                )
+            })
+    }
 }
 
 impl Render for MainWindow {
-    /// Phase 7 step 0 draws nothing; Builder A lays the window out.
-    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
-        gpui::Empty
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        if self.follows_window {
+            self.chrome = Chrome::of(window);
+        }
+        let (regions, workspace) = self.regions(window, cx);
+        let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true);
+        let root = v_flex()
+            .size_full()
+            .track_focus(&self.focus)
+            .text_color(cx.theme().foreground);
+        let root = handlers::attach(root, &ctx, &self.app, &self.layout);
+        let root = handlers::on(
+            root,
+            CommandId::NextRegion,
+            &ctx,
+            cx.listener(|this, _: &NextRegion, window, cx| this.cycle(true, window, cx)),
+        );
+        let root = handlers::on(
+            root,
+            CommandId::PreviousRegion,
+            &ctx,
+            cx.listener(|this, _: &PreviousRegion, window, cx| this.cycle(false, window, cx)),
+        );
+        let root = handlers::on(
+            root,
+            CommandId::Dismiss,
+            &ctx,
+            cx.listener(|this, _: &Dismiss, window, cx| this.dismiss(window, cx)),
+        );
+        root.child(self.title_band(&ctx, window, cx)).child(
+            h_flex()
+                .flex_1()
+                .min_h_0()
+                .when_some(regions.sidebar, |row, width| {
+                    row.child(
+                        div()
+                            .track_focus(&self.areas[Area::Sidebar.index()])
+                            .w(px(width))
+                            .h_full()
+                            .flex_none()
+                            .child(self.sidebar.clone()),
+                    )
+                })
+                .child(chrome::panel(
+                    regions.sidebar.is_none(),
+                    self.panel(regions, workspace, &ctx, window, cx)
+                        .into_any_element(),
+                    cx,
+                )),
+        )
     }
 }

@@ -1,0 +1,147 @@
+# The shell (phase 7)
+
+The Main window's frame: the title band, the four regions, how they share
+the width, what the centre shows before there is anything to show, and the
+keys that move around it. The tokens, type and component states are in
+[`../design-language.md`](../design-language.md) (ADR 0119); this note
+records only the decisions the shell adds and what the taste review changed.
+Phase 7 builds it in `crates/ensemblr-ui` (`title_bar`, `chrome`, `theme`,
+`clock`, `snapshots`) and `apps/ensemblr/crates/ensemblr-app` (`ui/main_window`,
+`ui/landing`, `ui/history`, `model/layout`, `state/layout`, `app/window`).
+
+## Regions
+
+The window keeps the four regions ADR 0116 starts from, inside Concierge's
+frame:
+
+- The title band, 36 tall, on the chrome.
+- The sidebar, 252 wide by default, on the chrome.
+- The content panel, inset 6 from the frame, radius 9, at 0.78. It holds the
+  centre and the right panel side by side, split by a one-device-pixel
+  hairline, and the dock under both.
+- The dock, collapsed to its 28 px tab bar.
+
+The right panel and the dock belong to one Workspace, so they show only
+while a Workspace is open. The Board and History take the whole panel.
+
+Widths follow the design language's §3.3, computed in
+`model::layout::regions` and tested row by row against that table. The
+sidebar and the right panel take turns when the window is narrower than
+the sidebar's width plus 849 px: 1101 px at the default 252. Opening one
+then closes the other. If both were left open in a wider window and the
+window shrinks, the sidebar shows and the right panel waits until there is
+room again; the saved layout keeps both open.
+
+In phase 7 the right panel's tabs (All files, Changes, Checks) and the
+dock's (Setup, Run, Terminal) show disabled with their reason, and the two
+toggles are disabled in the command table. Phases 10 and 9 fill them.
+
+## Title band
+
+Left to right: the traffic lights' reserve on macOS (76 px) or 12 px on
+Linux, the sidebar toggle, on Linux the menu button, the Ensemblr mark,
+the breadcrumb, then the right panel toggle and, on Linux, the window
+controls.
+
+- The breadcrumb is Project / Workspace and the branch in mono. The branch
+  leaves below 1280 px and the Project below 1100 px, so the Workspace's
+  name keeps its room at the minimum window. On the Board and in History the
+  breadcrumb is the view's name. Before a Workspace is open it is the
+  product's name.
+- The mark is a trunk branching into three worktrees, drawn in ink, 16 px
+  (`icons/ensemblr.svg` in `ensemblr-ui`; design language §6 Q8).
+- The Linux menu button opens the menu bar's five menus from the command
+  table (phase 7 Q12). It is a controlled popover, so Escape and the
+  snapshots can open and close it.
+- Search and Open in… wait for the command palette (phase 15) and the
+  editors list. Create PR waits for phase 10. None of them is in the
+  command table yet, so the band leaves them out instead of showing buttons
+  that would do nothing.
+- `TitleBar` takes the platform as a value, `Chrome`, never from a `cfg`.
+  Linux snapshots draw dashed circles where AppKit puts the lights, and
+  `title_bar_leaves_the_traffic_lights_alone` checks that the band's first
+  control starts at 76 px and is centred on the lights' 18 px line.
+
+## Window
+
+960 × 600 at the least, 1280 × 800 on first launch, centred. The size and
+the maximized state are kept in the layout file on every platform, and the
+place only on X11 and macOS: Wayland never tells a client where its window
+is (ADR 0116). The layout file is written half a second after the last
+change, beside itself first and then renamed over the old one, so a crash
+leaves the old layout or the new one.
+
+## What the centre shows
+
+| State | Centre |
+| --- | --- |
+| Connecting | The landing card's frame with flat bars at the real text heights, the same height as the card, so nothing moves when the data lands. No shimmer. |
+| Daemon unreachable | A warning triangle in the failed colour and one sentence in the centre: "Can't reach the Ensemblr daemon." Under it: "Ensemblr keeps trying every few seconds." |
+| Other protocol version | The same block: the running daemon is from another version, and how to restart both. |
+| Connected, no Projects | "No projects yet." and one primary button, Open project…, from the command table. |
+| A Workspace selected | Its landing card. |
+| None selected | One sentence: "Choose a workspace in the sidebar." |
+| Board, History | Their views. |
+
+The landing card is the Workspace's summary while it has no chat: its name,
+its Project, branch and where the branch came from, then what its agents are
+doing, which is its mark and last line. Then four facts: changes against the
+Base branch (and how far ahead or behind), the setup script, the Sessions,
+and the Permission mode. Under them sit Copy branch name and Show on Board.
+The card is as wide as the timeline column will be (720) and sits in the
+middle of the centre. Changes not worked out yet say so instead of showing
+zero.
+
+History lists archived Workspaces newest first in a virtualized list, 44 px
+rows, at most 880 wide: the name over its Project and branch, the changes
+on one right edge, then Restore and Delete.
+
+Both views work out their words when the summaries' revision or the
+selection changes, never in `render`.
+
+## Keys
+
+The shell's own commands, all in the command table:
+
+| Key | Command | What it does |
+| --- | --- | --- |
+| F6 / ⇧F6 | Next region, Previous region | Moves the keyboard round the shown regions: sidebar, centre, right panel, dock. Each region gets back what had the keyboard there last. |
+| Escape | Dismiss | Closes the title band's menu, then a dialog. With nothing open it does nothing. Menus, fields and the Board's drag close their own first. |
+| ⌘B / Ctrl+B | Toggle sidebar | |
+| ⌥⌘B | Toggle right panel | Disabled until phase 10. |
+| ⌃\` | Toggle dock | Disabled until phase 9. |
+
+The window keeps one focus handle and takes the keyboard back whenever focus
+would fall to nothing, so window-scope menu items never grey out because a
+view went away.
+
+## Taste review
+
+The design-taste-frontend skill's app-screen run, adapted to rendered PNGs
+(its browser lint and inspector don't apply to a GPUI window). Two rounds
+over the shell scenes at every size, light and dark, in both chromes.
+
+| Finding | Fix |
+| --- | --- |
+| The landing card's actions shared the title's row, so a long Workspace name was cut short at every size below 1440. | The actions moved under the facts. The name takes the whole row and wraps to two lines before it truncates. |
+| History's rows were as wide as their contents, so the figures and buttons wandered from row to row, and a long name pushed Delete past the panel's edge. | Rows span the list, the name column flexes and truncates, and the changes sit in a fixed column on one right edge. |
+| The loading card was shorter than the card it stands in for once the actions moved. | The skeleton gained the action row, so both are the same height. |
+
+Defended, not changed:
+
+- A lone card in the middle of a 2560 × 1440 centre leaves a lot of panel
+  around it. The design language gives spare width to the panel, not the
+  measure, and the chat and composer fill this space in phase 8.
+- History's breadcrumb and its heading both say History. The band names
+  where the user is in every view; the heading is the view's title.
+- The no-daemon block has no Retry button. The command table has no retry
+  command, and the app retries by itself, which the sentence says.
+
+## Open
+
+- History's Restore and Delete show disabled: the command table has no
+  commands for them yet. They need two Workspace-scope commands, Delete
+  asking first, and the requests in `AppState`.
+- The health popover (scene 6) and the stop-all dialog (scene 13) belong to
+  the sidebar's footer and to quitting, whose APIs aren't frozen. They
+  join `just ui-snapshots` with those parts.
