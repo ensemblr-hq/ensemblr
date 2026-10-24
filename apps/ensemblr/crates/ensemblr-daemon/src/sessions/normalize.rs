@@ -1,7 +1,8 @@
-//! A Harness's events as timeline entries, live blocks and states (phase
-//! 5 seeds it; phase 6 refines the kinds). Pure: it takes each event by
-//! value and moves its strings into what it makes, so a text delta costs
-//! no copy here.
+//! A Harness's events as timeline entries, live blocks, states and the
+//! summary's usage (phase 5 seeds it; phase 6 refines the kinds and reads
+//! all three Harnesses and the fake). Pure: it takes each event by value
+//! and moves its strings into what it makes, so a text delta costs no copy
+//! but the one into the cut an interrupt would leave.
 //!
 //! - Streamed blocks (text, thinking, a tool call's input) are live blocks,
 //!   numbered across the Session; the complete message that follows is the
@@ -10,25 +11,41 @@
 //! - An `Agent` or `Task` call is a tool call and a `SubagentStarted`; its
 //!   background launch says nothing more, and its end is a `SubagentEnded`.
 //!   A `TodoWrite` call is a tool call and a `TaskList`.
-//! - The state goes `Running` with a turn's `Init`, `AwaitingApproval` with a
-//!   permission request, `Idle` with its `Result`. A rate limit fails the
-//!   turn and stays after its `Result`; an interrupted turn ends with a
-//!   `Failure { Interrupted }`.
+//! - The state goes `Running` with a turn's `Init`, which also says what the
+//!   Harness offers, and `Idle` or `Failed` with its `Result`. Permission
+//!   requests, Questions and their withdrawals are the actor's (phase 6, B):
+//!   they never come here.
+//! - A turn fails with a code (ADR 0115): an answer the Harness wrote in
+//!   place of the model's says why (rate limit, billing, sign-in, a dropped
+//!   connection, anything else), a refusal stops the model, and a result
+//!   that ends in an error says nothing more (Pi's untyped errors). The
+//!   failure's entry and state come with the `Result`, a rate limit's reset
+//!   from the last rate-limit report. A limit hit after the main thread
+//!   called a tool reads as an answer (the 0.2 guide), and a Subagent's stays
+//!   in its own entries.
+//! - An interrupted turn, or one that failed, seals the text or thinking it
+//!   was writing as an entry marked `incomplete`; an interrupted one then
+//!   ends with `Failure { Interrupted }` and idles.
 
-use ensemblr_core::permission::AskReason;
+mod usage;
+
 use ensemblr_core::timeline::{
-    EntryKind, SubagentOutcome, TOOL_OUTPUT_MAX, TaskItem, TaskStatus, TurnFailure,
+    EntryKind, SessionNotice, SubagentOutcome, TOOL_OUTPUT_MAX, TaskItem, TaskStatus, TurnFailure,
 };
 use ensemblr_harness::{
     AssistantError, AssistantMessage, Background, BackgroundOutcome, ContentBlock, Delta, Event,
-    StreamEvent, UserMessage, starts_subagent,
+    Init, RateLimit, StreamEvent, SystemMessage, TurnResult, UserMessage, starts_subagent,
 };
 use ensemblr_protocol::{ContextUsage, LiveKind, McpServerInfo, PlanUsage, SessionState};
 use serde::Deserialize;
 use serde_json::Value;
 
+use self::usage::Usage;
+
 /// The tool that writes the agent's task list.
 const TODO_WRITE: &str = "TodoWrite";
+/// The stop reason of a model that refused.
+const REFUSAL: &str = "refusal";
 
 /// What one event makes. The actor applies each in order (phase 6 adds
 /// the last three; the actor takes permission requests, Questions and
@@ -53,7 +70,6 @@ pub(crate) enum Change {
     Kept { branch_point: Option<String> },
     /// The summary's usage fields: each `Some` is new. `cost_micros` is
     /// what the turn that ended added.
-    #[expect(dead_code, reason = "phase 6 step 0: Builder C makes it")]
     Usage {
         context: Option<ContextUsage>,
         cost_micros: Option<u64>,
@@ -61,7 +77,6 @@ pub(crate) enum Change {
     },
     /// What the Harness says it runs and loaded, at a turn's start. `None`
     /// where it doesn't say.
-    #[expect(dead_code, reason = "phase 6 step 0: Builder C makes it")]
     Offered {
         model: Option<String>,
         tools: Option<Vec<String>>,
@@ -78,10 +93,15 @@ pub(crate) struct Normalizer {
     base: u32,
     /// The block being streamed, which the next complete block may end.
     current: Option<(u32, Open)>,
+    /// What the text or thinking block being streamed has said so far: the
+    /// entry an interrupt or a failure leaves of it.
+    cut: String,
     /// The turn was asked to stop.
     interrupted: bool,
-    /// The turn hit a rate limit.
-    rate_limited: bool,
+    /// What the turn running came to so far.
+    turn: Turn,
+    /// What the Harness said about its usage.
+    usage: Usage,
 }
 
 /// What the block being streamed holds.
@@ -90,6 +110,19 @@ enum Open {
     Text,
     Thinking,
     Tool(String),
+}
+
+/// What a turn came to before its result.
+#[derive(Debug, Default, Clone, Copy)]
+struct Turn {
+    /// The main thread called a tool.
+    worked: bool,
+    /// Why it failed, from the first answer that said.
+    failure: Option<TurnFailure>,
+    /// It hit a limit after it worked: it ends as an answer.
+    answered: bool,
+    /// The model refused.
+    refused: bool,
 }
 
 impl Normalizer {
@@ -101,9 +134,9 @@ impl Normalizer {
     /// Adds what `event` makes to `out`.
     pub(crate) fn normalize(&mut self, event: Event, out: &mut Vec<Change>) {
         match event {
-            Event::Init(_) => {
-                self.rate_limited = false;
+            Event::Init(init) => {
                 out.push(Change::State(SessionState::Running));
+                out.push(offered(init));
             }
             // A Subagent's own stream: its complete messages follow.
             Event::Partial(partial) if partial.parent_tool_use_id.is_none() => {
@@ -119,28 +152,9 @@ impl Normalizer {
                 },
                 None,
             )),
-            Event::PermissionRequest(request) => {
-                out.push(entry(
-                    EntryKind::ApprovalRequested {
-                        request: request.id.as_str().to_owned(),
-                        tool: request.tool_name,
-                        input: request.input,
-                        reason: AskReason::ApprovalRequired,
-                    },
-                    None,
-                ));
-                out.push(Change::State(SessionState::AwaitingApproval));
-            }
-            Event::PermissionCancelled(request) => {
-                out.push(entry(
-                    EntryKind::ApprovalWithdrawn {
-                        request: request.to_string(),
-                    },
-                    None,
-                ));
-                out.push(Change::State(SessionState::Running));
-            }
-            Event::Result(_) => self.result(out),
+            Event::System(system) => self.system(&system, out),
+            Event::RateLimit(report) => self.rate_limit(report, out),
+            Event::Result(result) => self.result(&result, out),
             _ => {}
         }
     }
@@ -149,7 +163,7 @@ impl Normalizer {
         match event {
             StreamEvent::MessageStart { .. } => {
                 self.base = self.next_block;
-                self.current = None;
+                self.open(None);
             }
             StreamEvent::ContentBlockStart {
                 index,
@@ -170,7 +184,7 @@ impl Normalizer {
                 };
                 let block = self.block(index);
                 self.next_block = self.next_block.max(block.saturating_add(1));
-                self.current = Some((block, open));
+                self.open(Some((block, open)));
                 out.push(Change::Begin { block, kind });
             }
             StreamEvent::ContentBlockDelta { index, delta, .. } => {
@@ -180,12 +194,15 @@ impl Normalizer {
                     Delta::InputJson { partial_json, .. } => partial_json,
                     _ => return,
                 };
-                if !text.is_empty() {
-                    out.push(Change::Append {
-                        block: self.block(index),
-                        text,
-                    });
+                if text.is_empty() {
+                    return;
                 }
+                let block = self.block(index);
+                if matches!(&self.current, Some((open, Open::Text | Open::Thinking)) if *open == block)
+                {
+                    self.cut.push_str(&text);
+                }
+                out.push(Change::Append { block, text });
             }
             _ => {}
         }
@@ -197,43 +214,72 @@ impl Normalizer {
             .saturating_add(u32::try_from(index).unwrap_or(u32::MAX))
     }
 
+    /// `current` is the block being streamed now.
+    fn open(&mut self, current: Option<(u32, Open)>) {
+        self.current = current;
+        self.cut.clear();
+    }
+
     fn assistant(&mut self, message: AssistantMessage, out: &mut Vec<Change>) {
-        if message.error == Some(AssistantError::RateLimit) {
-            self.rate_limited = true;
-            self.current = None;
-            let failure = TurnFailure::RateLimit { resets_at: None };
-            out.push(entry(EntryKind::Failure { failure }, None));
-            out.push(Change::State(SessionState::Failed { failure }));
-            return;
+        let parent = message.parent_tool_use_id.as_ref();
+        if parent.is_none() {
+            if let Some(context) = self.usage.answered(&message) {
+                out.push(usage(Some(context), None, None));
+            }
+            self.turn.refused |= message.message.stop_reason.as_deref() == Some(REFUSAL);
+            if let Some(error) = &message.error
+                && self.failed(error)
+            {
+                // The Harness's own words stand in for an answer: the
+                // failure's code says it.
+                return;
+            }
         }
-        let parent = message.parent_tool_use_id;
         for block in message.message.content {
             match block {
                 ContentBlock::Text { text, .. } => {
-                    let completes = self.completes(parent.as_ref(), &Open::Text);
-                    out.push(entry_completing(
-                        EntryKind::Text {
-                            text,
-                            incomplete: false,
-                        },
-                        parent.as_ref(),
-                        completes,
-                    ));
+                    let completes = self.completes(parent, &Open::Text);
+                    let incomplete = self.interrupted && completes.is_some();
+                    let kind = EntryKind::Text { text, incomplete };
+                    out.push(entry_completing(kind, parent, completes));
                 }
                 ContentBlock::Thinking { thinking, .. } => {
-                    let completes = self.completes(parent.as_ref(), &Open::Thinking);
+                    let completes = self.completes(parent, &Open::Thinking);
+                    let incomplete = self.interrupted && completes.is_some();
                     let kind = EntryKind::Thinking {
                         text: thinking,
-                        incomplete: false,
+                        incomplete,
                     };
-                    out.push(entry_completing(kind, parent.as_ref(), completes));
+                    out.push(entry_completing(kind, parent, completes));
                 }
                 ContentBlock::ToolUse {
                     id, name, input, ..
-                } => self.tool_use(id, name, input, parent.as_ref(), out),
+                } => self.tool_use(id, name, input, parent, out),
                 _ => {}
             }
         }
+    }
+
+    /// A main-thread answer reported `error`. Whether it fails the turn;
+    /// a limit hit after the turn worked doesn't, and its words stay.
+    fn failed(&mut self, error: &AssistantError) -> bool {
+        let failure = match error {
+            AssistantError::AuthenticationFailed => TurnFailure::NotSignedIn,
+            AssistantError::RateLimit => TurnFailure::RateLimit { resets_at: None },
+            AssistantError::BillingError => TurnFailure::Billing,
+            AssistantError::Disconnected => TurnFailure::Disconnected,
+            _ => TurnFailure::Other,
+        };
+        let limit = matches!(
+            failure,
+            TurnFailure::RateLimit { .. } | TurnFailure::Billing
+        );
+        if limit && self.turn.worked {
+            self.turn.answered = true;
+            return false;
+        }
+        self.turn.failure.get_or_insert(failure);
+        true
     }
 
     /// The live block a complete block of the main thread like `open` ends.
@@ -241,9 +287,9 @@ impl Normalizer {
         if parent.is_some() {
             return None;
         }
-        self.current
-            .take_if(|(_, current)| *current == *open)
-            .map(|(block, _)| block)
+        let (block, _) = self.current.take_if(|(_, current)| *current == *open)?;
+        self.cut.clear();
+        Some(block)
     }
 
     fn tool_use(
@@ -255,6 +301,7 @@ impl Normalizer {
         out: &mut Vec<Change>,
     ) {
         let completes = self.completes(parent, &Open::Tool(call.clone()));
+        self.turn.worked |= parent.is_none();
         let also = if starts_subagent(&tool) {
             let description = input.get("description").and_then(Value::as_str);
             Some(EntryKind::SubagentStarted {
@@ -273,15 +320,116 @@ impl Normalizer {
         }
     }
 
-    fn result(&mut self, out: &mut Vec<Change>) {
-        self.current = None;
-        if std::mem::take(&mut self.interrupted) {
-            let failure = TurnFailure::Interrupted;
-            out.push(entry(EntryKind::Failure { failure }, None));
+    /// A compaction ended: a notice, and the reading it left.
+    fn system(&mut self, system: &SystemMessage, out: &mut Vec<Change>) {
+        let Some(compaction) = system.compaction() else {
+            return;
+        };
+        let notice = SessionNotice::Compacted;
+        out.push(entry(EntryKind::Notice { notice }, None));
+        if let Some(context) = self.usage.compacted(compaction) {
+            out.push(usage(Some(context), None, None));
         }
-        if !std::mem::take(&mut self.rate_limited) {
-            out.push(Change::State(SessionState::Idle));
+    }
+
+    fn rate_limit(&mut self, report: RateLimit, out: &mut Vec<Change>) {
+        if let Some(plan) = self.usage.rate_limit(report) {
+            out.push(usage(None, None, Some(plan)));
         }
+    }
+
+    fn result(&mut self, result: &TurnResult, out: &mut Vec<Change>) {
+        let (context, cost_micros) = self.usage.finished(result);
+        if context.is_some() || cost_micros.is_some() {
+            out.push(usage(context, cost_micros, None));
+        }
+        let interrupted = std::mem::take(&mut self.interrupted);
+        let turn = std::mem::take(&mut self.turn);
+        let failure = if interrupted {
+            Some(TurnFailure::Interrupted)
+        } else {
+            self.failure(turn, result)
+        };
+        let cut = std::mem::take(&mut self.cut);
+        match self.current.take() {
+            Some((block, open @ (Open::Text | Open::Thinking)))
+                if failure.is_some() && !cut.is_empty() =>
+            {
+                let kind = if open == Open::Text {
+                    EntryKind::Text {
+                        text: cut,
+                        incomplete: true,
+                    }
+                } else {
+                    EntryKind::Thinking {
+                        text: cut,
+                        incomplete: true,
+                    }
+                };
+                out.push(entry_completing(kind, None, Some(block)));
+            }
+            _ => {}
+        }
+        let state = match failure {
+            Some(failure) => {
+                out.push(entry(EntryKind::Failure { failure }, None));
+                if interrupted {
+                    SessionState::Idle
+                } else {
+                    SessionState::Failed { failure }
+                }
+            }
+            None => SessionState::Idle,
+        };
+        out.push(Change::State(state));
+    }
+
+    /// Why a turn that came to `turn` and ended with `result` failed, if
+    /// it did. A rate limit resets when the last report said.
+    fn failure(&self, turn: Turn, result: &TurnResult) -> Option<TurnFailure> {
+        if let Some(failure) = turn.failure {
+            return Some(match failure {
+                TurnFailure::RateLimit { .. } => TurnFailure::RateLimit {
+                    resets_at: self.usage.resets_at(),
+                },
+                other => other,
+            });
+        }
+        if turn.answered {
+            return None;
+        }
+        if turn.refused || result.stop_reason.as_deref() == Some(REFUSAL) {
+            return Some(TurnFailure::Refusal);
+        }
+        (result.is_error || result.subtype.is_error()).then_some(TurnFailure::Other)
+    }
+}
+
+/// What a turn's `Init` says the Harness runs and loaded. An empty list is
+/// one the Harness doesn't say, but a Harness that lists its tools lists
+/// its MCP servers too, none included.
+fn offered(init: Init) -> Change {
+    let says_servers = !init.tools.is_empty() || !init.mcp_servers.is_empty();
+    let mcp_servers = init.mcp_servers.into_iter().map(|server| McpServerInfo {
+        name: server.name,
+        status: server.status,
+    });
+    Change::Offered {
+        model: (!init.model.is_empty()).then_some(init.model),
+        mcp_servers: says_servers.then(|| mcp_servers.collect()),
+        tools: (!init.tools.is_empty()).then_some(init.tools),
+    }
+}
+
+fn usage(
+    context: Option<ContextUsage>,
+    cost_micros: Option<u64>,
+    plan: Option<PlanUsage>,
+) -> Change {
+    Change::Usage {
+        context,
+        cost_micros,
+        plan,
     }
 }
 

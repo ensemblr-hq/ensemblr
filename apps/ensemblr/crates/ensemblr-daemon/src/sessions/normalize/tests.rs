@@ -1,5 +1,9 @@
 //! The normalizer on events built by hand in the order the fake makes
-//! them (phase 5 contract, part A's table), which is Claude Code's.
+//! them (phase 5 contract, part A's table), which is Claude Code's; then
+//! on each Harness's recordings (`drivers`) and its failures (`failures`).
+
+mod drivers;
+mod failures;
 
 use ensemblr_core::timeline::{
     EntryKind, SubagentOutcome, TOOL_OUTPUT_MAX, TaskItem, TaskStatus, TurnFailure,
@@ -8,9 +12,9 @@ use ensemblr_harness::build::{self, Ending};
 use ensemblr_harness::{
     AssistantError, AssistantMessage, Background, BackgroundEnded, BackgroundOutcome,
     BackgroundStarted, ContentBlock, Delta, Event, Init, Message, PermissionRequest,
-    PermissionRequestId, StreamEvent, UserContent, UserMessage,
+    PermissionRequestId, RateLimit, StreamEvent, UserContent, UserMessage,
 };
-use ensemblr_protocol::{LiveKind, SessionState};
+use ensemblr_protocol::{LiveKind, PlanUsage, PlanWindow, SessionState};
 use serde_json::{Map, Value, json};
 
 use super::{Change, Normalizer};
@@ -96,6 +100,17 @@ fn assistant(content: Vec<ContentBlock>, parent: Option<&str>) -> Event {
         error: None,
         extra: Map::new(),
     })
+}
+
+/// The answer a Harness writes in place of the model's when `error` ends
+/// the turn, as Claude Code's `<synthetic>` messages.
+fn failing(error: AssistantError, text: &str) -> Event {
+    let Event::Assistant(mut message) = assistant(vec![ContentBlock::text(text)], None) else {
+        unreachable!("assistant makes an assistant message")
+    };
+    message.message.model = "<synthetic>".to_owned();
+    message.error = Some(error);
+    Event::Assistant(message)
 }
 
 fn tool_use(call: &str, tool: &str, input: Value) -> ContentBlock {
@@ -225,6 +240,11 @@ fn streamed_blocks_are_live_until_their_message_ends_them() {
             // The prompt's kept replay: the Session resumes from now on.
             Change::Kept { branch_point: None },
             Change::State(SessionState::Running),
+            Change::Offered {
+                model: Some("e2e".to_owned()),
+                tools: None,
+                mcp_servers: None,
+            },
             Change::Begin {
                 block: 0,
                 kind: LiveKind::Thinking
@@ -461,40 +481,52 @@ fn a_subagent_starts_works_under_its_call_and_ends() {
 }
 
 #[test]
-fn a_rate_limit_fails_the_turn_and_stays_after_its_result() {
+fn a_rate_limit_fails_the_turn_at_its_result_with_the_last_reset() {
     let mut normalizer = Normalizer::default();
-    let Event::Assistant(mut limited) = assistant(
-        vec![ContentBlock::text("API Error: Rate limit reached")],
-        None,
-    ) else {
-        unreachable!()
+    let limited = failing(AssistantError::RateLimit, "API Error: Rate limit reached");
+    let report = RateLimit {
+        status: "rejected".to_owned(),
+        resets_at: Some(1_791_472_200_000),
+        window: Some("five_hour".to_owned()),
+        utilization: Some(1.0),
+        extra: Map::new(),
     };
-    limited.error = Some(AssistantError::RateLimit);
-    let failure = TurnFailure::RateLimit { resets_at: None };
+    let failure = TurnFailure::RateLimit {
+        resets_at: Some(1_791_472_200_000),
+    };
 
     let changes = run(
         &mut normalizer,
-        vec![Event::Assistant(limited), result(false)],
+        vec![Event::RateLimit(report), limited, result(false)],
     );
 
     assert_eq!(
         changes,
         [
+            Change::Usage {
+                context: None,
+                cost_micros: None,
+                plan: Some(PlanUsage {
+                    windows: vec![PlanWindow {
+                        window: "five_hour".to_owned(),
+                        percent: Some(100),
+                        resets_at: Some(1_791_472_200_000),
+                    }]
+                }),
+            },
             entry(EntryKind::Failure { failure }, None, None),
             Change::State(SessionState::Failed { failure }),
         ]
     );
+    // The next turn starts clean.
     assert_eq!(
-        run(&mut normalizer, vec![init(), result(true)]),
-        [
-            Change::State(SessionState::Running),
-            Change::State(SessionState::Idle)
-        ]
+        run(&mut normalizer, vec![result(true)]),
+        [Change::State(SessionState::Idle)]
     );
 }
 
 #[test]
-fn a_permission_request_awaits_approval_until_withdrawn() {
+fn permission_requests_and_their_withdrawals_are_the_actors() {
     let mut normalizer = Normalizer::default();
     let id = PermissionRequestId::new("perm-1".to_owned());
     let request = PermissionRequest {
@@ -518,30 +550,7 @@ fn a_permission_request_awaits_approval_until_withdrawn() {
         ],
     );
 
-    assert_eq!(
-        changes,
-        [
-            entry(
-                EntryKind::ApprovalRequested {
-                    request: "perm-1".to_owned(),
-                    tool: "Bash".to_owned(),
-                    input: json!({"command": "cargo clean"}),
-                    reason: ensemblr_core::permission::AskReason::ApprovalRequired,
-                },
-                None,
-                None
-            ),
-            Change::State(SessionState::AwaitingApproval),
-            entry(
-                EntryKind::ApprovalWithdrawn {
-                    request: "perm-1".to_owned()
-                },
-                None,
-                None
-            ),
-            Change::State(SessionState::Running),
-        ]
-    );
+    assert_eq!(changes, []);
 }
 
 #[test]
