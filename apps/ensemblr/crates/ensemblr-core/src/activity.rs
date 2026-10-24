@@ -89,8 +89,111 @@ pub struct Activity {
 /// the mark and the last line, so the daemon passes them oldest change
 /// first.
 #[must_use]
-#[expect(clippy::unimplemented, reason = "phase 6 step 0: Builder C implements")]
 pub fn fold<'a>(sessions: impl IntoIterator<Item = SessionActivity<'a>>) -> Activity {
-    let _ = sessions.into_iter();
-    unimplemented!("phase 6, Builder C")
+    let mut activity = Activity::default();
+    let mut setter: Option<SessionActivity<'a>> = None;
+    for session in sessions {
+        activity.unread |= session.unread;
+        match session.mark {
+            Mark::Working => activity.running += 1,
+            Mark::NeedsYou { .. } => activity.waiting += 1,
+            Mark::Idle | Mark::Failed { .. } | Mark::Finished => {}
+        }
+        if setter.is_none_or(|setter| session.mark.urgency() >= setter.mark.urgency()) {
+            setter = Some(session);
+        }
+    }
+    if let Some(setter) = setter {
+        activity.mark = setter.mark;
+        activity.last_line = (!setter.last_line.is_empty()).then(|| setter.last_line.to_owned());
+    }
+    activity
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Activity, Mark, NeedsYou, SessionActivity, fold};
+    use crate::timeline::TurnFailure;
+
+    fn session(mark: Mark, last_line: &str) -> SessionActivity<'_> {
+        SessionActivity {
+            mark,
+            unread: false,
+            last_line,
+        }
+    }
+
+    #[test]
+    fn no_sessions_fold_to_idle() {
+        assert_eq!(fold([]), Activity::default());
+    }
+
+    #[test]
+    fn the_most_urgent_session_sets_the_mark_and_the_last_line() {
+        let failure = TurnFailure::Billing;
+        let approval = Mark::NeedsYou {
+            why: NeedsYou::Approval,
+        };
+        let marks = [
+            Mark::Idle,
+            Mark::Finished,
+            Mark::Working,
+            Mark::Failed { failure },
+            approval,
+        ];
+
+        for (urgent, mark) in marks.iter().enumerate() {
+            // The urgent one first, so the others come later.
+            let rest = marks[..urgent].iter().map(|mark| session(*mark, "other"));
+            let folded = fold(std::iter::once(session(*mark, "urgent")).chain(rest));
+            assert_eq!(
+                (folded.mark, folded.last_line.as_deref()),
+                (*mark, Some("urgent"))
+            );
+        }
+        let urgencies: Vec<_> = marks.iter().map(Mark::urgency).collect();
+        assert_eq!(urgencies, [0, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn of_two_sessions_equally_urgent_the_later_one_sets_the_mark() {
+        let question = Mark::NeedsYou {
+            why: NeedsYou::Question,
+        };
+        let approval = Mark::NeedsYou {
+            why: NeedsYou::Approval,
+        };
+
+        let folded = fold([session(question, "Which colour?"), session(approval, "")]);
+
+        // The later one said nothing: no last line, not the earlier one's.
+        assert_eq!((folded.mark, folded.last_line), (approval, None));
+        assert_eq!(folded.waiting, 2);
+    }
+
+    #[test]
+    fn counts_and_unread_take_every_session() {
+        let unread = SessionActivity {
+            unread: true,
+            ..session(Mark::Finished, "Done.")
+        };
+
+        let folded = fold([
+            session(Mark::Working, "Reading"),
+            unread,
+            session(Mark::Working, "Writing"),
+            session(Mark::Idle, ""),
+        ]);
+
+        assert_eq!(
+            folded,
+            Activity {
+                mark: Mark::Working,
+                last_line: Some("Writing".to_owned()),
+                unread: true,
+                running: 2,
+                waiting: 0,
+            }
+        );
+    }
 }

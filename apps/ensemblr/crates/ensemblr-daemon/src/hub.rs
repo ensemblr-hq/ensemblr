@@ -17,10 +17,18 @@
 //! frame. Only a Session's own subscribers get its changes.
 //!
 //! Phase 6 adds each Workspace's [`Activity`], folded from its Sessions'
-//! summaries and kept with its facts like its changes, and the Harnesses'
-//! readiness, which summaries subscribers get as `HarnessesChanged`. A
-//! change of nothing but a last line, usage or cost reaches summaries
-//! subscribers at most four times a second (phase 7, Builder C of phase 6).
+//! summaries as they go out and kept with its facts like its changes, and
+//! the Harnesses' readiness, which summaries subscribers get as
+//! `HarnessesChanged`. A change of nothing but a last line, usage or cost
+//! reaches summaries subscribers at most once per [`QUIET`], four times a
+//! second, and so does the Activity's last line; a state change goes the
+//! next frame. The Activity is status, so it goes to summaries
+//! subscribers only: a detail follower reads it with its next detail.
+//!
+//! A flush is planned for the earliest moment something waiting may go: a
+//! frame after the last flush, or the next quiet moment if only quiet
+//! changes wait. A sooner need plans a sooner flush, and the later plan
+//! does nothing when it wakes.
 #![cfg_attr(
     not(test),
     expect(
@@ -29,6 +37,7 @@
     )
 )]
 
+mod activity;
 pub(crate) mod sessions;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -53,6 +62,10 @@ use sessions::SessionFeed;
 /// one update per frame at 120 Hz.
 pub(crate) const FRAME: Duration = Duration::from_millis(8);
 
+/// The shortest time between two flushes of quiet Session changes: a last
+/// line, the context, the cost or the plan (phase 6).
+pub(crate) const QUIET: Duration = Duration::from_millis(250);
+
 /// Subscribers and what they follow. Cheap to clone: clones share it.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Hub {
@@ -69,8 +82,17 @@ struct State {
     sessions: HashMap<SessionId, Arc<SessionFeed>>,
     /// Every Harness, as the daemon last probed it.
     harnesses: Vec<HarnessInfo>,
-    /// A flush is on its way.
-    scheduled: bool,
+    /// The Sessions whose summary goes out the next frame.
+    loud: BTreeSet<SessionId>,
+    /// The Sessions whose summary changed only quietly: they go out with
+    /// the next quiet flush.
+    quiet: BTreeSet<SessionId>,
+    /// When quiet changes last went out.
+    last_quiet: Option<Instant>,
+    /// When the planned flush runs, and its plan's number.
+    planned: Option<(Instant, u64)>,
+    /// The last plan's number.
+    plans: u64,
     last_flush: Option<Instant>,
 }
 
@@ -82,18 +104,24 @@ struct Facts {
     changes: Option<ChangeTotals>,
     files: Vec<FileChange>,
     watch: WatchState,
+    /// Its agents, folded from its Sessions.
+    activity: Activity,
+    /// Its Sessions, the one whose summary changed last at the end.
+    sessions: Vec<SessionId>,
 }
 
 impl Facts {
     fn summary(&self) -> Option<WorkspaceSummary> {
         let mut summary = self.lifecycle.as_ref()?.summary.clone();
         summary.changes = self.changes;
+        summary.activity.clone_from(&self.activity);
         Some(summary)
     }
 
     fn detail(&self) -> Option<WorkspaceDetail> {
         let mut detail = self.lifecycle.clone()?;
         detail.summary.changes = self.changes;
+        detail.summary.activity.clone_from(&self.activity);
         detail.files.clone_from(&self.files);
         detail.watch = self.watch;
         Some(detail)
@@ -115,6 +143,8 @@ struct Summaries {
     dirty: BTreeSet<Key>,
     /// The Sessions whose summary it has yet to hear.
     sessions: BTreeSet<SessionId>,
+    /// It has yet to hear the Harnesses changed.
+    harnesses: bool,
 }
 
 /// A subscriber to one Workspace's detail.
@@ -148,20 +178,50 @@ impl State {
         }
     }
 
-    fn session_dirty(&mut self, session: SessionId) {
-        for subscriber in &mut self.summaries {
-            subscriber.sessions.insert(session);
-        }
+    /// `session`'s summary goes out the next frame.
+    fn session_loud(&mut self, session: SessionId) {
+        self.quiet.remove(&session);
+        self.loud.insert(session);
+        self.changed_last(session);
     }
 
+    /// Whether anything waits that goes the next frame.
     fn backlog(&self) -> bool {
-        self.summaries
-            .iter()
-            .any(|subscriber| !subscriber.dirty.is_empty() || !subscriber.sessions.is_empty())
+        !self.loud.is_empty()
+            || self.summaries.iter().any(|subscriber| {
+                !subscriber.dirty.is_empty()
+                    || !subscriber.sessions.is_empty()
+                    || subscriber.harnesses
+            })
             || self
                 .followers
                 .iter()
                 .any(|follower| follower.dirty && !follower.done)
+    }
+
+    /// The earliest moment a flush may send what waits, if anything does.
+    fn next_flush(&self) -> Option<Instant> {
+        let now = Instant::now();
+        let frame = self.last_flush.map_or(now, |last| last + FRAME);
+        if self.backlog() {
+            return Some(frame);
+        }
+        let quiet = self.last_quiet.map_or(now, |last| last + QUIET);
+        (!self.quiet.is_empty()).then(|| frame.max(quiet))
+    }
+
+    /// The Sessions due to go out now, every subscriber told of them; the
+    /// quiet ones only once [`QUIET`] has passed since they last went.
+    fn due(&mut self, now: Instant) -> BTreeSet<SessionId> {
+        let mut due = std::mem::take(&mut self.loud);
+        if !self.quiet.is_empty() && self.last_quiet.is_none_or(|last| now >= last + QUIET) {
+            due.append(&mut self.quiet);
+            self.last_quiet = Some(now);
+        }
+        for subscriber in &mut self.summaries {
+            subscriber.sessions.extend(due.iter().copied());
+        }
+        due
     }
 }
 
@@ -174,9 +234,11 @@ impl Hub {
     /// The lifecycle's view of a Workspace, after any change to its record,
     /// state, setup or settings. The hub keeps the `summary.changes`,
     /// `files` and `watch` it was given by [`Hub::put_changes`] and
-    /// [`Hub::put_watch`], whatever `detail` says.
+    /// [`Hub::put_watch`], and the `summary.activity` it folds, whatever
+    /// `detail` says.
     pub(crate) fn put_workspace(&self, mut detail: WorkspaceDetail) {
         detail.summary.changes = None;
+        detail.summary.activity = Activity::default();
         detail.files = Vec::new();
         detail.watch = WatchState::Closed;
         let workspace = detail.summary.id;
@@ -256,17 +318,12 @@ impl Hub {
 
     /// A Workspace's agents, folded from its Sessions' summaries, for
     /// answers the lifecycle builds. Idle until a Session of it changes.
-    ///
-    /// Phase 6 step 0 answers idle; Builder C folds the Sessions
-    /// (`ensemblr_core::activity::fold`), keeps it with the Workspace's
-    /// facts, and sends summaries subscribers the summary when it changes.
-    #[expect(
-        clippy::unused_self,
-        reason = "phase 6 step 0: Builder C reads the facts"
-    )]
     pub(crate) fn activity(&self, workspace: WorkspaceId) -> Activity {
-        let _ = workspace;
-        Activity::default()
+        self.lock()
+            .workspaces
+            .get(&workspace)
+            .map(|facts| facts.activity.clone())
+            .unwrap_or_default()
     }
 
     /// Every Harness, as the daemon last probed it.
@@ -274,13 +331,17 @@ impl Hub {
         self.lock().harnesses.clone()
     }
 
-    /// The Harnesses after a probe.
-    ///
-    /// Phase 6 step 0 keeps them for new summaries subscribers; Builder C
-    /// sends every summaries subscriber `HarnessesChanged` when they
-    /// differ.
+    /// The Harnesses after a probe. Every summaries subscriber hears of
+    /// them when they differ.
     pub(crate) fn put_harnesses(&self, harnesses: Vec<HarnessInfo>) {
-        self.lock().harnesses = harnesses;
+        self.change(|state| {
+            if state.harnesses != harnesses {
+                state.harnesses = harnesses;
+                for subscriber in &mut state.summaries {
+                    subscriber.harnesses = true;
+                }
+            }
+        });
     }
 
     /// A Workspace's latest changes, for answers the lifecycle builds.
@@ -301,14 +362,27 @@ impl Hub {
         self.change(|state| {
             let session = feed.id();
             state.sessions.insert(session, feed);
-            state.session_dirty(session);
+            state.session_loud(session);
         });
     }
 
-    /// A Session's summary changed; its feed tells the hub once until the
-    /// hub reads it again.
+    /// A Session's summary changed, its state or anything else that goes
+    /// the next frame; its feed tells the hub once until the hub reads it
+    /// again.
     pub(crate) fn session_changed(&self, session: SessionId) {
-        self.change(|state| state.session_dirty(session));
+        self.change(|state| state.session_loud(session));
+    }
+
+    /// A Session's summary changed only in its last line, context, cost or
+    /// plan: it goes with the next quiet flush, unless something louder
+    /// sends it sooner.
+    pub(crate) fn session_quietly_changed(&self, session: SessionId) {
+        self.change(|state| {
+            if !state.loud.contains(&session) {
+                state.quiet.insert(session);
+            }
+            state.changed_last(session);
+        });
     }
 
     /// `session`'s feed.
@@ -340,6 +414,7 @@ impl Hub {
             subscriber,
             dirty: BTreeSet::new(),
             sessions: BTreeSet::new(),
+            harnesses: false,
         });
         (projects, workspaces, sessions)
     }
@@ -419,17 +494,25 @@ impl Hub {
         (found, left)
     }
 
-    /// Sends every subscriber what is dirty for it, as it is now.
+    /// Sends every subscriber what is dirty for it, as it is now: first the
+    /// Sessions due go to every summaries subscriber, and the Workspaces
+    /// they belong to fold their Activity again.
     pub(crate) fn flush(&self) {
         let mut guard = self.lock();
         let state = &mut *guard;
-        state.scheduled = false;
-        state.last_flush = Some(Instant::now());
+        let now = Instant::now();
+        state.planned = None;
+        state.last_flush = Some(now);
+        let due = state.due(now);
+        state.fold_activities(&due);
         let projects = &state.projects;
         let workspaces = &state.workspaces;
         let sessions = &state.sessions;
+        let harnesses = &state.harnesses;
         state.summaries.retain_mut(|subscriber| {
-            send_summaries(subscriber, projects, workspaces) && send_sessions(subscriber, sessions)
+            send_summaries(subscriber, projects, workspaces)
+                && send_harnesses(subscriber, harnesses)
+                && send_sessions(subscriber, sessions)
         });
         for follower in &mut state.followers {
             if follower.dirty && !follower.done {
@@ -449,25 +532,36 @@ impl Hub {
         self.schedule(&mut state);
     }
 
-    /// Plans a flush, a frame after the last, if anyone has something
-    /// waiting. Outside a runtime there are no clients, and tests flush by
-    /// hand.
+    /// Plans a flush for the earliest moment what waits may go, unless one
+    /// is planned by then. Outside a runtime there are no clients, and
+    /// tests flush by hand.
     fn schedule(&self, state: &mut State) {
-        if state.scheduled || !state.backlog() {
+        let Some(at) = state.next_flush() else {
+            return;
+        };
+        if state.planned.is_some_and(|(planned, _)| planned <= at) {
             return;
         }
         let Ok(runtime) = Handle::try_current() else {
             return;
         };
-        state.scheduled = true;
-        let at = state
-            .last_flush
-            .map_or_else(Instant::now, |last| last + FRAME);
+        state.plans += 1;
+        let plan = state.plans;
+        state.planned = Some((at, plan));
         let hub = self.clone();
         runtime.spawn(async move {
             tokio::time::sleep_until(at).await;
-            hub.flush();
+            hub.flush_planned(plan);
         });
+    }
+
+    /// Flushes if plan `plan` is still the one planned; a sooner plan, or a
+    /// flush by hand, took its place otherwise.
+    fn flush_planned(&self, plan: u64) {
+        let current = self.lock().planned.map(|(_, current)| current);
+        if current == Some(plan) {
+            self.flush();
+        }
     }
 }
 
@@ -517,10 +611,29 @@ fn send_summaries(
     true
 }
 
+/// Sends `subscriber` the Harnesses if they changed since it last heard.
+/// Answers whether to keep it.
+fn send_harnesses(subscriber: &mut Summaries, harnesses: &[HarnessInfo]) -> bool {
+    if !subscriber.harnesses || !subscriber.dirty.is_empty() {
+        return true;
+    }
+    let update = Update::HarnessesChanged {
+        harnesses: harnesses.to_vec(),
+    };
+    match subscriber.subscriber.send(update) {
+        Delivery::Sent => {
+            subscriber.harnesses = false;
+            true
+        }
+        Delivery::Full => true,
+        Delivery::Closed => false,
+    }
+}
+
 /// Sends `subscriber` the latest summary of each Session dirty for it, in
 /// one update. Answers whether to keep it.
 fn send_sessions(subscriber: &mut Summaries, feeds: &HashMap<SessionId, Arc<SessionFeed>>) -> bool {
-    if subscriber.sessions.is_empty() || !subscriber.dirty.is_empty() {
+    if subscriber.sessions.is_empty() || !subscriber.dirty.is_empty() || subscriber.harnesses {
         // Nothing to say, or its queue filled up with the rest.
         return true;
     }
@@ -566,278 +679,4 @@ fn send_detail(follower: &mut Follower, workspaces: &HashMap<WorkspaceId, Facts>
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
-    use std::path::PathBuf;
-
-    use ensemblr_core::settings::RepoSettings;
-    use ensemblr_core::{
-        BoardColumn, BranchName, Lifecycle, NameState, Ownership, ProjectId, Source, WorkspaceId,
-        WorkspaceName,
-    };
-    use ensemblr_protocol::{
-        ChangeTotals, FileChange, FileStatus, RequestId, ServerFrame, SetupState, Update,
-        WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
-    };
-    use tokio::sync::mpsc;
-
-    use super::Hub;
-    use crate::outbox::{ConnectionId, Outbox, Subscriber};
-
-    pub(crate) fn workspace_id(n: u8) -> WorkspaceId {
-        format!("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d{n:02x}")
-            .parse()
-            .unwrap()
-    }
-
-    fn project_id() -> ProjectId {
-        "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5e00".parse().unwrap()
-    }
-
-    /// A live Workspace as the lifecycle would put it.
-    pub(crate) fn detail(id: WorkspaceId, name: &str) -> WorkspaceDetail {
-        WorkspaceDetail {
-            summary: WorkspaceSummary {
-                id,
-                project: project_id(),
-                name: WorkspaceName::new(name).unwrap(),
-                naming: NameState::default(),
-                branch: BranchName::new(name).unwrap(),
-                ownership: Ownership::Cut,
-                base: None,
-                column: BoardColumn::InProgress,
-                rank: String::new(),
-                pinned: false,
-                lifecycle: Lifecycle::Live,
-                state: WorkState::Ready,
-                setup: SetupState::NotConfigured,
-                changes: None,
-                permission_mode: ensemblr_core::PermissionMode::WorkspaceTrusted,
-                activity: ensemblr_core::activity::Activity::default(),
-            },
-            path: PathBuf::from("/nowhere").join(name),
-            port: 41_000,
-            source: Source::DefaultBranch,
-            setup_log: PathBuf::from("/nowhere/setup.log"),
-            settings: RepoSettings::default(),
-            settings_diagnostics: Vec::new(),
-            files: Vec::new(),
-            watch: WatchState::Closed,
-        }
-    }
-
-    /// A subscriber whose connection queues `room` frames.
-    pub(crate) fn subscriber(
-        connection: u64,
-        subscription: u64,
-        room: usize,
-    ) -> (Subscriber, mpsc::Receiver<ServerFrame>) {
-        let (frames, received) = mpsc::channel(room);
-        let outbox = Outbox::new(ConnectionId(connection), frames);
-        (Subscriber::new(RequestId(subscription), outbox), received)
-    }
-
-    fn updates(received: &mut mpsc::Receiver<ServerFrame>) -> Vec<Update> {
-        std::iter::from_fn(|| received.try_recv().ok())
-            .map(|frame| match frame {
-                ServerFrame::Update { update, .. } => update,
-                ServerFrame::Response { .. } => panic!("a response from the hub"),
-            })
-            .collect()
-    }
-
-    fn totals(added: u64) -> ChangeTotals {
-        ChangeTotals {
-            files: 1,
-            added,
-            ..ChangeTotals::default()
-        }
-    }
-
-    fn file(added: u64) -> FileChange {
-        FileChange {
-            path: "a.txt".to_owned(),
-            status: FileStatus::Modified,
-            lines: Some(ensemblr_protocol::LineCounts { added, removed: 0 }),
-        }
-    }
-
-    #[test]
-    fn many_changes_between_flushes_make_one_update() {
-        let hub = Hub::new();
-        let id = workspace_id(1);
-        hub.put_workspace(detail(id, "bach"));
-        let (subscriber, mut received) = subscriber(1, 1, 16);
-        let (_, workspaces, _) = hub.subscribe_summaries(subscriber);
-        assert_eq!(workspaces.len(), 1);
-
-        for added in 1..=50 {
-            hub.put_changes(id, totals(added), vec![file(added)]);
-        }
-        hub.flush();
-
-        let updates = updates(&mut received);
-        assert_eq!(updates.len(), 1);
-        let Update::WorkspaceChanged { summary } = &updates[0] else {
-            panic!("{updates:?}");
-        };
-        assert_eq!(summary.changes, Some(totals(50)));
-        hub.flush();
-        assert!(updates_are_empty(&mut received));
-    }
-
-    fn updates_are_empty(received: &mut mpsc::Receiver<ServerFrame>) -> bool {
-        updates(received).is_empty()
-    }
-
-    #[test]
-    fn a_full_queue_keeps_the_latest_until_there_is_room() {
-        let hub = Hub::new();
-        let id = workspace_id(1);
-        hub.put_workspace(detail(id, "bach"));
-        let (subscriber, mut received) = subscriber(1, 1, 1);
-        hub.subscribe_detail(id, subscriber).unwrap();
-
-        hub.put_changes(id, totals(1), vec![file(1)]);
-        hub.flush();
-        hub.put_changes(id, totals(2), vec![file(2)]);
-        hub.flush();
-        hub.put_changes(id, totals(3), vec![file(3)]);
-        hub.flush();
-
-        let first = updates(&mut received);
-        assert!(
-            matches!(&first[..], [Update::Detail { detail }] if detail.summary.changes == Some(totals(1)))
-        );
-        hub.flush();
-        let latest = updates(&mut received);
-        assert!(
-            matches!(&latest[..], [Update::Detail { detail }] if detail.files == [file(3)]),
-            "{latest:?}"
-        );
-    }
-
-    #[test]
-    fn a_subscriber_whose_client_has_gone_is_dropped() {
-        let hub = Hub::new();
-        let (subscriber, received) = subscriber(1, 1, 4);
-        hub.subscribe_summaries(subscriber);
-        drop(received);
-
-        hub.put_workspace(detail(workspace_id(1), "bach"));
-        hub.flush();
-
-        assert!(hub.lock().summaries.is_empty());
-        assert_eq!(hub.unsubscribe(ConnectionId(1), RequestId(1)), None);
-    }
-
-    #[test]
-    fn a_follower_gets_details_and_finally_the_removal() {
-        let hub = Hub::new();
-        let id = workspace_id(1);
-        hub.put_workspace(detail(id, "bach"));
-        let (subscriber, mut received) = subscriber(1, 7, 8);
-        let (_, first) = hub.subscribe_detail(id, subscriber).unwrap();
-        assert!(first);
-
-        hub.put_watch(id, WatchState::Watching);
-        hub.flush();
-        hub.remove_workspace(id);
-        hub.flush();
-        hub.put_workspace(detail(id, "bach"));
-        hub.flush();
-
-        let updates = updates(&mut received);
-        assert!(
-            matches!(
-                &updates[..],
-                [Update::Detail { detail }, Update::WorkspaceRemoved { workspace }]
-                    if detail.watch == WatchState::Watching && *workspace == id
-            ),
-            "{updates:?}"
-        );
-        assert_eq!(hub.disconnected(ConnectionId(1)), [id]);
-        assert!(!hub.followed(id));
-    }
-
-    #[test]
-    fn the_lifecycle_cannot_overwrite_what_the_stats_found() {
-        let hub = Hub::new();
-        let id = workspace_id(1);
-        hub.put_changes(id, totals(3), vec![file(3)]);
-        hub.put_watch(id, WatchState::Watching);
-        let mut stale = detail(id, "bach");
-        stale.summary.changes = Some(totals(9));
-        hub.put_workspace(stale);
-
-        assert_eq!(hub.changes(id), Some(totals(3)));
-        assert_eq!(hub.summaries()[0].changes, Some(totals(3)));
-        let (subscriber, _received) = subscriber(1, 1, 1);
-        let (detail, _) = hub.subscribe_detail(id, subscriber).unwrap();
-        assert_eq!(
-            (detail.files, detail.watch),
-            (vec![file(3)], WatchState::Watching)
-        );
-    }
-
-    #[test]
-    fn projects_come_before_their_workspaces_and_unsubscribing_names_the_unfollowed() {
-        let hub = Hub::new();
-        let (summaries, mut received) = subscriber(1, 1, 8);
-        hub.subscribe_summaries(summaries);
-        let id = workspace_id(1);
-        hub.put_workspace(detail(id, "bach"));
-        hub.put_project(ensemblr_protocol::ProjectInfo {
-            id: project_id(),
-            name: ensemblr_core::ProjectName::new("concierge").unwrap(),
-            remote: None,
-            path: PathBuf::from("/nowhere"),
-            cloned: false,
-        });
-        hub.flush();
-        let added = updates(&mut received);
-        assert!(
-            matches!(
-                &added[..],
-                [
-                    Update::ProjectChanged { .. },
-                    Update::WorkspaceChanged { .. }
-                ]
-            ),
-            "{added:?}"
-        );
-
-        hub.remove_project(project_id());
-        hub.flush();
-        let removed = updates(&mut received);
-        assert!(
-            matches!(&removed[..], [Update::ProjectRemoved { .. }]),
-            "{removed:?}"
-        );
-
-        let (one, _first) = subscriber(2, 1, 1);
-        let (two, _second) = subscriber(2, 2, 1);
-        hub.subscribe_detail(id, one).unwrap();
-        assert!(!hub.subscribe_detail(id, two).unwrap().1);
-        assert_eq!(hub.unsubscribe(ConnectionId(2), RequestId(1)), Some(vec![]));
-        assert_eq!(
-            hub.unsubscribe(ConnectionId(2), RequestId(2)),
-            Some(vec![id])
-        );
-        assert_eq!(hub.unsubscribe(ConnectionId(2), RequestId(2)), None);
-    }
-
-    #[test]
-    fn the_hub_keeps_the_harnesses_it_was_given() {
-        let hub = Hub::new();
-        let codex = ensemblr_protocol::HarnessInfo {
-            harness: ensemblr_core::HarnessId::Codex,
-            readiness: ensemblr_protocol::Readiness::NotSignedIn,
-            program: None,
-            can_branch: true,
-        };
-
-        hub.put_harnesses(vec![codex.clone()]);
-
-        assert_eq!(hub.harnesses(), [codex]);
-    }
-}
+pub(crate) mod tests;

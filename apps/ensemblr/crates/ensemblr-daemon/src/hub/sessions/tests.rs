@@ -343,3 +343,99 @@ async fn a_watcher_whose_client_stays_behind_tries_ever_more_slowly() {
     );
     feed.unwatch(|_| true);
 }
+
+#[test]
+fn only_the_latest_detail_stays_pending_after_what_it_reflects() {
+    let (hub, feed) = (Hub::new(), feed());
+    let (subscriber, mut received) = subscriber(1, 1, 8);
+    let (watcher, _) = feed.watch(subscriber);
+    let queued = |text: &str| QueuedMessage {
+        text: text.to_owned(),
+        parked: false,
+    };
+
+    feed.update_detail(|detail| detail.queue.push(queued("one")));
+    feed.entry(&hub, text(1, "x"), None, 10);
+    feed.update_detail(|detail| detail.queue.push(queued("two")));
+    feed.update_detail(|detail| {
+        detail.queue.remove(0);
+    });
+    assert_eq!(watcher.flush(&feed), Flushed::Sent);
+
+    let sent = changes(updates(&mut received).remove(0));
+    assert!(
+        matches!(&sent[..], [SessionChange::Entry { .. }, SessionChange::Detail { detail }]
+            if detail.queue == [queued("two")]),
+        "{sent:?}"
+    );
+}
+
+#[test]
+fn usage_alone_tells_the_hub_quietly_and_the_state_loudly() {
+    let hub = Hub::new();
+    let feed = feed();
+    hub.put_session(Arc::clone(&feed));
+    hub.flush();
+
+    feed.update_summary(&hub, |summary| summary.cost_micros = Some(83_351));
+    let quiet = {
+        let state = hub.lock();
+        (
+            state.quiet.contains(&session()),
+            state.loud.contains(&session()),
+        )
+    };
+    feed.update_summary(&hub, |summary| summary.unread = 2);
+    let loud = {
+        let state = hub.lock();
+        (
+            state.quiet.contains(&session()),
+            state.loud.contains(&session()),
+        )
+    };
+
+    assert_eq!(quiet, (true, false));
+    assert_eq!(loud, (false, true));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_subscriber_gets_a_gap_and_catches_up() {
+    let (hub, feed) = (Hub::new(), feed());
+    // Room for two frames, which the client doesn't read for a while.
+    let (subscriber, mut received) = subscriber(1, 1, 2);
+    let (watcher, start) = feed.watch(subscriber);
+    let mut seen = Folded::from(start);
+    let resyncs = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let counted = Arc::clone(&resyncs);
+    tokio::spawn(deliver(
+        Arc::clone(&watcher),
+        Arc::clone(&feed),
+        move || {
+            counted.fetch_add(1, Ordering::Relaxed);
+        },
+    ));
+    feed.begin(&hub, 0, LiveKind::Text);
+    let mut written = String::new();
+
+    for n in 0..200 {
+        let word = format!("w{n} ");
+        feed.append(&hub, 0, &word);
+        written.push_str(&word);
+        tokio::time::sleep(super::FRAME).await;
+        // The client reads nothing for 150 frames, then keeps up.
+        if n >= 150 {
+            seen.fold(updates(&mut received));
+        }
+    }
+    feed.entry(&hub, text(1, &written), Some(0), 10);
+    tokio::time::sleep(super::BEHIND_MAX * 2).await;
+    seen.fold(updates(&mut received));
+
+    // One gap, and after it nothing repeated or lost.
+    assert_eq!(resyncs.load(Ordering::Relaxed), 1);
+    assert_eq!(seen.completed, [written.clone()]);
+    assert_eq!(seen.view.entries, [text(1, &written)]);
+    assert_eq!(seen.view.live.len(), 0);
+    assert!(matches!(*lock(&watcher.pending), Pending::Clean));
+    feed.unwatch(|_| true);
+}

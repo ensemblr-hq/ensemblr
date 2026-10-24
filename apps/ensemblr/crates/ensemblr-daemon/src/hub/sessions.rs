@@ -19,8 +19,12 @@
 //!   is sent twice or lost.
 //!
 //! The summary reaches every summaries subscriber through the [`Hub`], the
-//! latest value once per frame: a change that alters it tells the hub once,
-//! until the hub reads it again ([`SessionFeed::read_summary`]).
+//! latest value: a change that alters it tells the hub once, until the hub
+//! reads it again ([`SessionFeed::read_summary`]). A change of nothing but
+//! the last line, the context, the cost or the plan tells it as quiet,
+//! which the hub sends at most every [`super::QUIET`]; any other, such as
+//! the state, goes the next frame (phase 6). A watcher's `Detail` changes
+//! keep only the latest one pending.
 //!
 //! Locks: a feed's, then a watcher's. The hub takes a feed's under its own,
 //! so a publisher never holds a feed's while it tells the hub.
@@ -65,6 +69,7 @@ const BEHIND_MAX: Duration = Duration::from_millis(256);
 #[derive(Debug)]
 pub(crate) struct SessionFeed {
     id: SessionId,
+    workspace: WorkspaceId,
     feed: Mutex<Feed>,
 }
 
@@ -74,8 +79,9 @@ struct Feed {
     summary: SessionSummary,
     /// What it waits on and offers, as it is now.
     detail: SessionDetail,
-    /// The hub has been told the summary changed and hasn't read it since.
-    told: bool,
+    /// How the hub has been told the summary changed since it last read
+    /// it.
+    told: Altered,
     /// The latest entries and their weight, oldest first.
     tail: VecDeque<(TimelineEntry, usize)>,
     tail_bytes: usize,
@@ -84,6 +90,74 @@ struct Feed {
     /// The blocks being written, oldest first.
     live: Vec<Live>,
     watchers: Vec<Arc<Watcher>>,
+}
+
+/// How a change altered a Session's summary, least first.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Altered {
+    /// Not at all.
+    #[default]
+    Nothing,
+    /// Only its last line, context, cost or plan: it can wait.
+    Quietly,
+    /// Anything else: its state, unread count, name, queue.
+    Loudly,
+}
+
+impl Altered {
+    /// How `after` differs from `before`.
+    fn between(before: &SessionSummary, after: &SessionSummary) -> Self {
+        // Every field, so a new one is loud until it is listed as quiet.
+        let SessionSummary {
+            id,
+            workspace,
+            harness,
+            model,
+            thinking,
+            name,
+            state,
+            unread,
+            last_line,
+            queued,
+            context,
+            cost_micros,
+            plan,
+        } = after;
+        if (
+            id, workspace, harness, model, thinking, name, state, unread, queued,
+        ) != (
+            &before.id,
+            &before.workspace,
+            &before.harness,
+            &before.model,
+            &before.thinking,
+            &before.name,
+            &before.state,
+            &before.unread,
+            &before.queued,
+        ) {
+            Self::Loudly
+        } else if (last_line, context, cost_micros, plan)
+            != (
+                &before.last_line,
+                &before.context,
+                &before.cost_micros,
+                &before.plan,
+            )
+        {
+            Self::Quietly
+        } else {
+            Self::Nothing
+        }
+    }
+
+    const fn quietly(changed: bool) -> Self {
+        if changed {
+            Self::Quietly
+        } else {
+            Self::Nothing
+        }
+    }
 }
 
 /// A block being written.
@@ -116,10 +190,11 @@ impl SessionFeed {
         };
         Self {
             id,
+            workspace,
             feed: Mutex::new(Feed {
                 summary,
                 detail,
-                told: false,
+                told: Altered::Nothing,
                 tail: VecDeque::new(),
                 tail_bytes: 0,
                 earlier,
@@ -132,6 +207,11 @@ impl SessionFeed {
     /// The Session.
     pub(crate) const fn id(&self) -> SessionId {
         self.id
+    }
+
+    /// Its Workspace.
+    pub(crate) const fn workspace(&self) -> WorkspaceId {
+        self.workspace
     }
 
     /// The Session's summary as it is now.
@@ -147,7 +227,7 @@ impl SessionFeed {
     /// The summary, for the hub: the next change to it tells the hub again.
     pub(crate) fn read_summary(&self) -> SessionSummary {
         let mut feed = lock(&self.feed);
-        feed.told = false;
+        feed.told = Altered::Nothing;
         feed.summary.clone()
     }
 
@@ -169,7 +249,7 @@ impl SessionFeed {
                 },
                 line: 0,
             });
-            false
+            Altered::Nothing
         });
     }
 
@@ -183,7 +263,7 @@ impl SessionFeed {
                 .rev()
                 .find(|live| live.block.block == block)
             else {
-                return false;
+                return Altered::Nothing;
             };
             let start = live.block.text.len();
             live.block.text.push_str(text);
@@ -194,7 +274,7 @@ impl SessionFeed {
                 watcher.push_append(block, text);
             }
             if matches!(live.block.kind, LiveKind::ToolInput { .. }) {
-                return false;
+                return Altered::Nothing;
             }
             let written = live.block.text.get(live.line..).unwrap_or_default().trim();
             let found = if written.is_empty() {
@@ -202,7 +282,7 @@ impl SessionFeed {
             } else {
                 Some(cut(written))
             };
-            set_last_line(&mut feed.summary.last_line, found)
+            Altered::quietly(set_last_line(&mut feed.summary.last_line, found))
         });
     }
 
@@ -233,7 +313,7 @@ impl SessionFeed {
                 watcher.push(change, bytes);
             }
             feed.keep(entry, bytes);
-            changed
+            Altered::quietly(changed)
         });
     }
 
@@ -245,13 +325,15 @@ impl SessionFeed {
     /// Changes the Session's summary as `change` says: its model, name,
     /// queue length, unread count, usage, anything but the last line,
     /// which the entries and live blocks set. A change that alters it goes
-    /// to every watcher and tells the hub (phase 6).
+    /// to every watcher and tells the hub, quietly if it altered only the
+    /// usage (phase 6).
     pub(crate) fn update_summary(&self, hub: &Hub, change: impl FnOnce(&mut SessionSummary)) {
         self.change(hub, |feed| {
             let before = feed.summary.clone();
             change(&mut feed.summary);
-            if feed.summary == before {
-                return false;
+            let altered = Altered::between(&before, &feed.summary);
+            if altered == Altered::Nothing {
+                return altered;
             }
             if !feed.watchers.is_empty() {
                 let bytes = CHANGE_BYTES + feed.summary.last_line.len();
@@ -262,13 +344,13 @@ impl SessionFeed {
                     watcher.push(change, bytes);
                 }
             }
-            true
+            altered
         });
     }
 
     /// Changes what the Session waits on and offers as `change` says. A
-    /// change that alters it goes to every watcher; the summaries never
-    /// carry it (phase 6).
+    /// change that alters it goes to every watcher, replacing one still
+    /// pending there; the summaries never carry it (phase 6).
     pub(crate) fn update_detail(&self, change: impl FnOnce(&mut SessionDetail)) {
         let mut feed = lock(&self.feed);
         let before = feed.detail.clone();
@@ -277,10 +359,7 @@ impl SessionFeed {
             return;
         }
         for watcher in &feed.watchers {
-            let change = SessionChange::Detail {
-                detail: Box::new(feed.detail.clone()),
-            };
-            watcher.push(change, CHANGE_BYTES);
+            watcher.push_detail(&feed.detail);
         }
     }
 
@@ -315,15 +394,24 @@ impl SessionFeed {
     }
 
     /// Runs `change` under the feed's lock, then tells the hub if it
-    /// changed the summary and the hub hasn't been told yet.
-    fn change(&self, hub: &Hub, change: impl FnOnce(&mut Feed) -> bool) {
+    /// altered the summary more than the hub has been told since it last
+    /// read it.
+    fn change(&self, hub: &Hub, change: impl FnOnce(&mut Feed) -> Altered) {
         let tell = {
             let mut guard = lock(&self.feed);
             let feed = &mut *guard;
-            change(feed) && !std::mem::replace(&mut feed.told, true)
+            let altered = change(feed);
+            if altered > feed.told {
+                feed.told = altered;
+                altered
+            } else {
+                Altered::Nothing
+            }
         };
-        if tell {
-            hub.session_changed(self.id);
+        match tell {
+            Altered::Nothing => {}
+            Altered::Quietly => hub.session_quietly_changed(self.id),
+            Altered::Loudly => hub.session_changed(self.id),
         }
     }
 
@@ -467,7 +555,7 @@ impl Watcher {
     /// Adds `text` to block `block`, merged into the last change when that
     /// appends to the same block.
     fn push_append(&self, block: u32, text: &str) {
-        self.add(text.len(), |changes| {
+        self.add(|changes| {
             if let Some(SessionChange::Append {
                 block: last,
                 text: merged,
@@ -481,22 +569,44 @@ impl Watcher {
                     text: text.to_owned(),
                 });
             }
+            text.len()
         });
     }
 
     fn push(&self, change: SessionChange, bytes: usize) {
-        self.add(bytes, |changes| changes.push(change));
+        self.add(|changes| {
+            changes.push(change);
+            bytes
+        });
     }
 
-    /// Adds to the pending changes with `add`, turning them into a resync
-    /// past the bounds, and wakes the task when they were clean.
-    fn add(&self, bytes: usize, add: impl FnOnce(&mut Vec<SessionChange>)) {
+    /// `detail` is the latest: a `Detail` change still pending goes, and
+    /// this one joins the end, after everything it may reflect.
+    fn push_detail(&self, detail: &SessionDetail) {
+        self.add(|changes| {
+            let pending = changes
+                .iter()
+                .rposition(|change| matches!(change, SessionChange::Detail { .. }));
+            if let Some(pending) = pending {
+                changes.remove(pending);
+            }
+            changes.push(SessionChange::Detail {
+                detail: Box::new(detail.clone()),
+            });
+            if pending.is_some() { 0 } else { CHANGE_BYTES }
+        });
+    }
+
+    /// Adds to the pending changes with `add`, which answers what it added
+    /// weighs, turning them into a resync past the bounds, and wakes the
+    /// task when they were clean.
+    fn add(&self, add: impl FnOnce(&mut Vec<SessionChange>) -> usize) {
         let mut pending = lock(&self.pending);
         let wake = match &mut *pending {
             Pending::Resync => false,
             Pending::Clean => {
                 let mut changes = Vec::new();
-                add(&mut changes);
+                let bytes = add(&mut changes);
                 *pending = Pending::Changes { changes, bytes };
                 true
             }
@@ -504,8 +614,7 @@ impl Watcher {
                 changes,
                 bytes: total,
             } => {
-                add(changes);
-                *total += bytes;
+                *total += add(changes);
                 if *total > PENDING_BYTES || changes.len() > PENDING_CHANGES {
                     *pending = Pending::Resync;
                 }
