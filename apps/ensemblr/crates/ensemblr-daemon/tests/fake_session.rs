@@ -114,9 +114,10 @@ async fn play(script: &str) -> Played {
         .unwrap();
     let mut subscription = client.subscribe_session(started.id).await.unwrap();
 
-    let mut states = vec![started.state];
-    states.extend(summary_states(&mut summaries, started.id).await);
+    let states = summary_states(&mut summaries, started.id).await;
     let mut followed = Followed::from(subscription.view().clone());
+    // The answer may trail `SessionsChanged` on the wire, but the view was read after it.
+    followed.states.insert(0, started.state);
     follow(&mut subscription, &mut followed, |followed| {
         ended(followed.view.summary.state)
     })
@@ -155,7 +156,8 @@ async fn summary_states(
 /// A Session subscription's view, folded from its changes.
 struct Followed {
     view: SessionView,
-    /// Every state the subscription saw, the view's first.
+    /// Every state the subscription saw, the view's first; in [`play`],
+    /// after the `StartSession` answer's.
     states: Vec<SessionState>,
     /// Each text or thinking block an entry completed: what its appends
     /// added up to, and the entry's text.
