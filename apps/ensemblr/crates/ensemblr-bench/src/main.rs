@@ -76,6 +76,10 @@ mod linux {
         /// The display's refresh rate, when the machine can't tell.
         #[arg(long)]
         refresh_hz: Option<f64>,
+        /// `ensemblr-app` built with `--features bench`: adds the app's
+        /// measures, in a window on this desktop (phase 7).
+        #[arg(long)]
+        app: Option<PathBuf>,
     }
 
     #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -142,6 +146,7 @@ mod linux {
             keep: cli.keep,
             out: cli.out,
             refresh_hz: cli.refresh_hz,
+            app: cli.app.map(std::path::absolute).transpose()?,
         })
     }
 }

@@ -2,28 +2,24 @@
 //!
 //! KDE Plasma, most wlroots bars and Hyprland's Waybar host it out of the
 //! box. GNOME needs the `AppIndicator` extension; without a host the tray
-//! can't register, and the Main window says so.
+//! can't register, and the app hears [`TrayEvent::Unavailable`].
 
 use std::pin::pin;
 use std::time::Duration;
 
 use ashpd::desktop::settings::{ColorScheme, Settings};
 use futures_util::StreamExt as _;
-use gpui::App;
 use ksni::menu::{MenuItem, StandardItem};
 use ksni::{Handle, Icon, OfflineReason, Status, ToolTip, TrayMethods};
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
+use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::sync::watch;
 
-use super::{ATTENTION_RGB, MENU, TrayEvent, waiting_note};
-use crate::command::UiCommand;
-use crate::mark;
-use crate::runtime::Io;
+use super::{TrayEvent, TrayItem, TraySpec, TrayState};
 
 /// The sizes the tray draws its icon at, in pixels; the panel picks one.
 const ICON_SIZES: [u16; 6] = [16, 22, 24, 32, 48, 64];
 
-/// How much of the icon's side the mark leaves clear on every side.
+/// How much of the icon's side the glyph leaves clear on every side.
 const ICON_MARGIN: f64 = 1. / 16.;
 
 /// The settings portal's namespace and key for Plasma's global theme.
@@ -34,7 +30,14 @@ const LOOK_AND_FEEL: &str = "LookAndFeelPackage";
 /// dark panel.
 const TWILIGHT: &str = "org.kde.breezetwilight.desktop";
 
-/// The colour the tray draws the mark in, one that reads on the panel.
+/// How many times the tray tries to register before it gives up. At login
+/// the app can start before the panel that hosts tray icons.
+const ATTEMPTS: u32 = 6;
+
+/// How long it waits between two attempts.
+const PAUSE: Duration = Duration::from_secs(2);
+
+/// The colour the tray draws the glyph in, one that reads on the panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Glyph {
     /// For a dark panel.
@@ -66,40 +69,31 @@ impl Glyph {
     }
 }
 
-struct ConciergeTray {
+struct TrayIcon {
+    spec: TraySpec,
     events: UnboundedSender<TrayEvent>,
     glyph: Glyph,
-    /// How many Tasks wait for the user.
-    waiting: usize,
+    state: TrayState,
 }
 
-impl ConciergeTray {
+impl TrayIcon {
     fn send(&self, event: TrayEvent) {
         // The app quitting closes the channel; the tray goes with it.
         let _gone = self.events.send(event);
     }
-
-    fn item(label: &str, event: TrayEvent) -> MenuItem<Self> {
-        StandardItem {
-            label: label.to_owned(),
-            activate: Box::new(move |tray: &mut Self| tray.send(event.clone())),
-            ..StandardItem::default()
-        }
-        .into()
-    }
 }
 
-impl ksni::Tray for ConciergeTray {
+impl ksni::Tray for TrayIcon {
     fn id(&self) -> String {
-        "concierge".to_owned()
+        self.spec.id.to_owned()
     }
 
     fn title(&self) -> String {
-        "Concierge".to_owned()
+        self.spec.title.clone()
     }
 
     fn status(&self) -> Status {
-        if self.waiting > 0 {
+        if self.state.attention {
             Status::NeedsAttention
         } else {
             Status::Active
@@ -108,8 +102,8 @@ impl ksni::Tray for ConciergeTray {
 
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
-            title: "Concierge".to_owned(),
-            description: waiting_note(self.waiting).unwrap_or_default(),
+            title: self.spec.title.clone(),
+            description: self.state.tooltip.clone().unwrap_or_default(),
             ..ToolTip::default()
         }
     }
@@ -117,26 +111,37 @@ impl ksni::Tray for ConciergeTray {
     fn icon_pixmap(&self) -> Vec<Icon> {
         ICON_SIZES
             .iter()
-            .map(|&size| icon(self.glyph.rgb(), size))
+            .map(|&size| icon(self.spec.glyph, self.glyph.rgb(), size))
             .collect()
     }
 
     fn attention_icon_pixmap(&self) -> Vec<Icon> {
         ICON_SIZES
             .iter()
-            .map(|&size| icon(ATTENTION_RGB, size))
+            .map(|&size| icon(self.spec.glyph, self.spec.attention_rgb, size))
             .collect()
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
-        self.send(TrayEvent::Command(UiCommand::OpenMain));
+        self.send(TrayEvent::Activated);
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
-        MENU.iter()
-            .map(|entry| match entry {
-                Some((label, event)) => Self::item(label, event.clone()),
-                None => MenuItem::Separator,
+        self.state
+            .menu
+            .iter()
+            .map(|item| match item {
+                TrayItem::Action { id, label, enabled } => {
+                    let id = *id;
+                    StandardItem {
+                        label: plain(label),
+                        enabled: *enabled,
+                        activate: Box::new(move |tray: &mut Self| tray.send(TrayEvent::Picked(id))),
+                        ..StandardItem::default()
+                    }
+                    .into()
+                }
+                TrayItem::Separator => MenuItem::Separator,
             })
             .collect()
     }
@@ -157,43 +162,51 @@ impl ksni::Tray for ConciergeTray {
     }
 }
 
-/// How many times the tray tries to register before it gives up. At login
-/// the app can start before the panel that hosts tray icons.
-const ATTEMPTS: u32 = 6;
-
-/// How long it waits between two attempts.
-const PAUSE: Duration = Duration::from_secs(2);
-
-/// Starts the tray icon on the I/O runtime and hands back what it reports.
-pub(crate) fn start(
-    io: &Io,
-    waiting: watch::Receiver<usize>,
-    _cx: &mut App,
-) -> UnboundedReceiver<TrayEvent> {
-    io.forward(move |events| run(events, waiting))
+/// `label` as the menu shows it: `StatusNotifierItem` menus take an
+/// underscore for an access key, so a name's own underscores are doubled.
+fn plain(label: &str) -> String {
+    label.replace('_', "__")
 }
 
-/// Registers the tray icon, then reports whether it is shown, and asks for
-/// attention while `waiting`, how many Tasks wait for the user, isn't 0.
-/// The icon stays up until the runtime stops. Call it on the tokio runtime.
-async fn run(events: UnboundedSender<TrayEvent>, waiting: watch::Receiver<usize>) {
+/// What the tray icon reports, and the future that registers it and keeps
+/// it up.
+pub(super) fn start(
+    spec: TraySpec,
+    state: watch::Receiver<TrayState>,
+) -> (
+    UnboundedReceiver<TrayEvent>,
+    impl Future<Output = ()> + Send + 'static,
+) {
+    let (events, received) = mpsc::unbounded_channel();
+    (received, run(spec, events, state))
+}
+
+/// Registers the tray icon, then reports whether it is shown, and keeps it
+/// showing what `state` holds. It never ends: the icon stays up until the
+/// runtime it runs on stops.
+async fn run(
+    spec: TraySpec,
+    events: UnboundedSender<TrayEvent>,
+    state: watch::Receiver<TrayState>,
+) {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     for attempt in 1..=ATTEMPTS {
-        let tray = ConciergeTray {
+        let tray = TrayIcon {
+            spec: spec.clone(),
             events: events.clone(),
             glyph: Glyph::for_panel(ColorScheme::NoPreference, &desktop, ""),
-            waiting: *waiting.borrow(),
+            state: state.borrow().clone(),
         };
         match tray.spawn().await {
             Ok(handle) => {
-                tracing::info!("the tray icon is up");
+                tracing::info!(id = spec.id, "the tray icon is up");
                 let _gone = events.send(TrayEvent::Shown);
                 let appearance = async {
                     if let Err(error) = follow_appearance(&handle, &desktop).await {
                         tracing::debug!(%error, "the tray icon can't follow light and dark");
                     }
                 };
-                tokio::join!(appearance, follow_waiting(&handle, waiting.clone()));
+                tokio::join!(appearance, follow_state(&handle, state.clone()));
                 // Holding the handle keeps the icon up until the runtime
                 // stops.
                 std::future::pending::<()>().await;
@@ -219,11 +232,8 @@ enum Change {
 /// Keeps the icon in a colour that reads on the panel as the desktop
 /// switches between light and dark, for as long as the settings portal
 /// reports it. Returns when the portal can't be asked.
-async fn follow_appearance(
-    tray: &Handle<ConciergeTray>,
-    desktop: &str,
-) -> Result<(), ashpd::Error> {
-    // A connection of its own, on tokio, as the global shortcut's.
+async fn follow_appearance(tray: &Handle<TrayIcon>, desktop: &str) -> Result<(), ashpd::Error> {
+    // A connection of its own, on tokio.
     let connection = zbus::Connection::session().await?;
     let settings = Settings::with_connection(connection).await?;
     // Subscribed before reading, so a switch in between isn't missed.
@@ -254,22 +264,22 @@ async fn follow_appearance(
     }
 }
 
-/// Keeps the icon asking for attention while Tasks wait for the user, for
-/// as long as the app reports how many do.
-async fn follow_waiting(tray: &Handle<ConciergeTray>, mut waiting: watch::Receiver<usize>) {
+/// Keeps the icon showing what `state` holds, for as long as the app sends
+/// it.
+async fn follow_state(tray: &Handle<TrayIcon>, mut state: watch::Receiver<TrayState>) {
     loop {
-        let count = *waiting.borrow_and_update();
-        let _gone = tray.update(|item| item.waiting = count).await;
-        if waiting.changed().await.is_err() {
+        let now = state.borrow_and_update().clone();
+        let _gone = tray.update(|item| item.state = now).await;
+        if state.changed().await.is_err() {
             return;
         }
     }
 }
 
-/// The mark in `[red, green, blue]`, its lens cut out, drawn in ARGB32 so
-/// the tray needs no icon theme.
-fn icon([red, green, blue]: [u8; 3], size: u16) -> Icon {
-    let data = mark::cut_out(u32::from(size), ICON_MARGIN)
+/// The glyph in `[red, green, blue]`, drawn in ARGB32 so the tray needs no
+/// icon theme.
+fn icon(glyph: fn(u32, f64) -> Vec<u8>, [red, green, blue]: [u8; 3], size: u16) -> Icon {
+    let data = glyph(u32::from(size), ICON_MARGIN)
         .into_iter()
         .flat_map(|alpha| [alpha, red, green, blue])
         .collect();
@@ -285,7 +295,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_mark_is_light_unless_the_desktop_prefers_light() {
+    fn the_glyph_is_light_unless_the_desktop_prefers_light() {
         let breeze = "org.kde.breeze.desktop";
         assert_eq!(
             Glyph::for_panel(ColorScheme::PreferDark, "KDE", breeze),
@@ -302,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn the_mark_stays_light_on_gnomes_top_bar() {
+    fn the_glyph_stays_light_on_gnomes_top_bar() {
         assert_eq!(
             Glyph::for_panel(ColorScheme::PreferLight, "ubuntu:GNOME", ""),
             Glyph::Light
@@ -310,19 +320,32 @@ mod tests {
     }
 
     #[test]
-    fn the_mark_stays_light_on_breeze_twilights_dark_panel() {
+    fn the_glyph_stays_light_on_breeze_twilights_dark_panel() {
         assert_eq!(
             Glyph::for_panel(ColorScheme::PreferLight, "KDE", TWILIGHT),
             Glyph::Light
         );
     }
 
+    /// A square half covered: its left half opaque.
+    fn half(size: u32, _margin: f64) -> Vec<u8> {
+        (0..size * size)
+            .map(|pixel| if pixel % size < size / 2 { u8::MAX } else { 0 })
+            .collect()
+    }
+
     #[test]
     fn each_icon_is_a_square_of_argb_pixels_in_the_glyphs_colour() {
-        let icon = icon(Glyph::Dark.rgb(), 22);
+        let icon = icon(half, Glyph::Dark.rgb(), 22);
         assert_eq!((icon.width, icon.height), (22, 22));
         assert_eq!(icon.data.len(), 22 * 22 * 4);
         let opaque = icon.data.chunks(4).find(|pixel| pixel[0] == u8::MAX);
         assert_eq!(opaque, Some(&[u8::MAX, 0x1d, 0x1d, 0x1f][..]));
+    }
+
+    #[test]
+    fn a_names_underscores_stay_in_the_menu() {
+        assert_eq!(plain("fix_the_build"), "fix__the__build");
+        assert_eq!(plain("Open Ensemblr"), "Open Ensemblr");
     }
 }

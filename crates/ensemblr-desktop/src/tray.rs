@@ -4,26 +4,29 @@
 //! with a template image (Concierge ADR 0063). Both show the app's
 //! [`TrayState`]: its menu, whether something needs the user, and a
 //! tooltip.
-//!
-//! Phase 7, Builder C moves Concierge's `tray/linux.rs` and `tray/macos.rs`
-//! here behind [`start`].
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 
 use gpui::App;
-use tokio::runtime::Handle;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::watch;
 
 /// What an app's icon is.
 #[derive(Debug, Clone)]
 pub struct TraySpec {
-    /// The icon's id, the app id: `dev.soldunov.concierge`,
-    /// `dev.soldunov.ensemblr-next`.
+    /// The icon's id, which the panel remembers its settings by: Concierge's
+    /// is `concierge`, Ensemblr's its app id.
     pub id: &'static str,
     /// The icon's title, which the tooltip starts with.
     pub title: String,
-    /// The glyph's coverage at `size` × `size`, one alpha byte per pixel,
-    /// row by row; the tray colours it.
-    pub glyph: fn(size: u32) -> Vec<u8>,
+    /// The glyph's coverage in a square `size` pixels wide, leaving `margin`
+    /// of the side clear on every side: one alpha byte per pixel, row by
+    /// row. The tray picks the margin for its platform and colours the
+    /// glyph.
+    pub glyph: fn(size: u32, margin: f64) -> Vec<u8>,
     /// The glyph's colour while [`TrayState::attention`] is on.
     pub attention_rgb: [u8; 3],
 }
@@ -61,26 +64,38 @@ pub struct TrayState {
 pub enum TrayEvent {
     /// The desktop shows the icon.
     Shown,
-    /// The icon couldn't be put up, and why: an app whose window closes
-    /// then quits instead of hiding.
+    /// The icon couldn't be put up, or its host went away, and why: an app
+    /// whose window closes then quits instead of hiding.
     Unavailable(String),
-    /// The user clicked the icon itself.
+    /// The user clicked the icon itself (Linux; on macOS a click opens the
+    /// menu).
     Activated,
     /// The user picked the menu item with this id.
     Picked(u32),
 }
 
 /// Puts up `spec`'s icon showing what `state` holds, and hands back what it
-/// reports. On Linux it runs on `runtime`, trying again while the panel
-/// that hosts icons isn't up yet; on macOS it lives on the main thread, in
-/// a GPUI global. Call it once, from the main thread.
-#[expect(clippy::unimplemented, reason = "phase 7 step 0: Builder C implements")]
+/// reports, and the future that keeps it up: run that on a tokio runtime
+/// for as long as the app runs. On Linux it registers the icon, trying
+/// again while the panel that hosts icons isn't up yet, and never ends; on
+/// macOS the icon lives on the main thread, in a GPUI global, and the
+/// future ends at once. Call it once, from the main thread. The icon keeps
+/// what it shows once `state`'s sender is gone.
 pub fn start(
     spec: TraySpec,
     state: watch::Receiver<TrayState>,
-    runtime: &Handle,
     cx: &mut App,
-) -> UnboundedReceiver<TrayEvent> {
-    let _ = (spec, state, runtime, cx);
-    unimplemented!("phase 7, Builder C")
+) -> (
+    UnboundedReceiver<TrayEvent>,
+    impl Future<Output = ()> + Send + 'static,
+) {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = cx;
+        linux::start(spec, state)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        (macos::start(spec, state, cx), std::future::ready(()))
+    }
 }

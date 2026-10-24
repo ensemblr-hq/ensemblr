@@ -6,9 +6,12 @@
 //! user turned it off, in Settings or the way their desktop removes a
 //! program from those it starts, so installing doesn't write it back. An
 //! entry a desktop switched off in place, with `Hidden=true` or GNOME's
-//! `X-GNOME-Autostart-enabled=false`, is off too, and left as it is.
+//! `X-GNOME-Autostart-enabled=false`, is off too, and left as it is; that
+//! reading of an entry is `ensemblr-desktop`'s (Ensemblr ADR 0105).
 
 use std::fs;
+
+use ensemblr_desktop::login::xdg::switched_off;
 
 use super::render::{self, APP};
 use super::{AppImage, Dirs, Existing, InstallError, read, write};
@@ -67,56 +70,4 @@ pub(crate) fn set(appimage: &AppImage, dirs: &Dirs, on: bool) -> Result<Autostar
         (Autostart::On, true) | (Autostart::Off, false) | (Autostart::Elsewhere { .. }, _) => {}
     }
     state(dirs)
-}
-
-/// Whether a desktop switched the entry off in place: `Hidden=true`, which
-/// the autostart specification says makes it ignored, or GNOME's
-/// `X-GNOME-Autostart-enabled=false`. Only the `[Desktop Entry]` group
-/// counts.
-fn switched_off(text: &str) -> bool {
-    let mut in_entry = false;
-    for line in text.lines().map(str::trim) {
-        if line.starts_with('[') {
-            in_entry = line == "[Desktop Entry]";
-            continue;
-        }
-        let Some((key, value)) = line.split_once('=').filter(|_| in_entry) else {
-            continue;
-        };
-        if matches!(
-            (key.trim(), value.trim()),
-            ("Hidden", "true") | ("X-GNOME-Autostart-enabled", "false")
-        ) {
-            return true;
-        }
-    }
-    false
-}
-
-#[cfg(test)]
-mod tests {
-    use super::switched_off;
-
-    #[test]
-    fn a_desktop_switches_an_entry_off_with_hidden_or_gnomes_key() {
-        let entry = "[Desktop Entry]\nType=Application\nExec=concierge-app --hidden\n";
-
-        assert!(!switched_off(entry));
-        assert!(switched_off(&format!("{entry}Hidden=true\n")));
-        assert!(switched_off(&format!(
-            "{entry}X-GNOME-Autostart-enabled=false\n"
-        )));
-        assert!(!switched_off(&format!("{entry}Hidden=false\n")));
-        assert!(!switched_off(&format!(
-            "{entry}X-GNOME-Autostart-enabled=true\n"
-        )));
-    }
-
-    #[test]
-    fn only_the_desktop_entry_group_switches_it_off() {
-        let entry = "[Desktop Entry]\nExec=concierge-app --hidden\n\n\
-                     [Desktop Action quick-panel]\nHidden=true\n";
-
-        assert!(!switched_off(entry));
-    }
 }

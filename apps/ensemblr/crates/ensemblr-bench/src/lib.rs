@@ -10,9 +10,15 @@
 //! RSS from `/proc`, and answers a [`Report`]. [`Report::misses`] are the
 //! budgets it missed; `main` exits 1 on any.
 //!
+//! With [`Options::app`] (phase 7) it also runs `ensemblr-app`, built with
+//! `--features bench`, in a real window on this desktop while the agents
+//! stream: its cold starts, frame times, input latency and switch time,
+//! and its CPU and RSS, under the app's budgets ([`AppInfo`]).
+//!
 //! Linux only for now; the parts that read `/proc` are
 //! `#[cfg(target_os = "linux")]`, so the workspace still builds on macOS.
 
+mod app;
 #[cfg(target_os = "linux")]
 mod bench;
 #[cfg(target_os = "linux")]
@@ -37,6 +43,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+pub use app::{AppInfo, AppPhase, AppReport, AppStats, AppWindow};
 pub use report::{Info, Machine, ScenarioInfo, Screen};
 
 /// What to run, and where.
@@ -71,6 +78,9 @@ pub struct Options {
     pub out: PathBuf,
     /// The display's refresh rate, when the machine can't say.
     pub refresh_hz: Option<f64>,
+    /// `ensemblr-app` built with `--features bench`, whose measures the run
+    /// adds; `None` measures the daemon alone.
+    pub app: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -92,6 +102,7 @@ impl Default for Options {
             keep: false,
             out: PathBuf::from("target/bench"),
             refresh_hz: None,
+            app: None,
         }
     }
 }
@@ -186,6 +197,23 @@ pub enum Budget {
     DaemonCpuIdle,
     /// The soak's RSS growth after warm-up: at most 5%.
     SoakRssGrowth,
+    /// The app's slowest of five cold starts, spawn to its first
+    /// interactive frame, with the daemon running: at most 500 ms.
+    AppColdStart,
+    /// The app's frame time p99 in its worst stream step: at most 8.3 ms.
+    AppFrameP99,
+    /// Its slowest frame in a stream step: at most 16.7 ms.
+    AppFrameMax,
+    /// A key to the frame that shows it, p99: at most 16 ms.
+    AppInputP99,
+    /// A Workspace switch to the frame that shows it, p99: at most 100 ms.
+    AppSwitchP99,
+    /// The app's mean CPU in its busiest stream step: at most 60%.
+    AppCpuLoad,
+    /// The app's peak RSS over its run: at most 400 MB.
+    AppRssLoad,
+    /// The app and the daemon together over the idle window: at most 1%.
+    AppDaemonCpuIdle,
 }
 
 impl Budget {
@@ -200,6 +228,14 @@ impl Budget {
             Self::DaemonRssLoad => "daemon_rss_load",
             Self::DaemonCpuIdle => "daemon_cpu_idle",
             Self::SoakRssGrowth => "soak_rss_growth",
+            Self::AppColdStart => "app_cold_start",
+            Self::AppFrameP99 => "app_frame_p99",
+            Self::AppFrameMax => "app_frame_max",
+            Self::AppInputP99 => "app_input_p99",
+            Self::AppSwitchP99 => "app_switch_p99",
+            Self::AppCpuLoad => "app_cpu_load",
+            Self::AppRssLoad => "app_rss_load",
+            Self::AppDaemonCpuIdle => "app_daemon_cpu_idle",
         }
     }
 
@@ -211,8 +247,15 @@ impl Budget {
             Self::UpdateLatencyP99 => 20.0,
             Self::DaemonCpuLoad => 50.0,
             Self::DaemonRssLoad => 250.0,
-            Self::DaemonCpuIdle => 1.0,
+            Self::DaemonCpuIdle | Self::AppDaemonCpuIdle => 1.0,
             Self::SoakRssGrowth => 5.0,
+            Self::AppColdStart => 500.0,
+            Self::AppFrameP99 => 8.3,
+            Self::AppFrameMax => 16.7,
+            Self::AppInputP99 => 16.0,
+            Self::AppSwitchP99 => 100.0,
+            Self::AppCpuLoad => 60.0,
+            Self::AppRssLoad => 400.0,
         }
     }
 
@@ -220,9 +263,20 @@ impl Budget {
     #[must_use]
     pub const fn unit(self) -> &'static str {
         match self {
-            Self::DaemonReady | Self::DaemonReadyLoaded | Self::UpdateLatencyP99 => "ms",
-            Self::DaemonCpuLoad | Self::DaemonCpuIdle | Self::SoakRssGrowth => "%",
-            Self::DaemonRssLoad => "MB",
+            Self::DaemonReady
+            | Self::DaemonReadyLoaded
+            | Self::UpdateLatencyP99
+            | Self::AppColdStart
+            | Self::AppFrameP99
+            | Self::AppFrameMax
+            | Self::AppInputP99
+            | Self::AppSwitchP99 => "ms",
+            Self::DaemonCpuLoad
+            | Self::DaemonCpuIdle
+            | Self::SoakRssGrowth
+            | Self::AppCpuLoad
+            | Self::AppDaemonCpuIdle => "%",
+            Self::DaemonRssLoad | Self::AppRssLoad => "MB",
         }
     }
 }
@@ -291,7 +345,7 @@ impl fmt::Display for Miss {
 /// added; `report.md` is [`Report::markdown`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Report {
-    /// The report's format; phase 7 appends the app's measures under it.
+    /// The report's format: 2 since phase 7 added the app's measures.
     pub schema: u32,
     /// The checkout's commit, or `unknown`.
     pub commit: String,
@@ -317,6 +371,8 @@ pub struct Report {
     pub root: Option<PathBuf>,
     /// The flamegraph, when one was asked for.
     pub flamegraph: Option<PathBuf>,
+    /// What the app measured, when [`Options::app`] ran it.
+    pub app: Option<AppInfo>,
 }
 
 impl Report {

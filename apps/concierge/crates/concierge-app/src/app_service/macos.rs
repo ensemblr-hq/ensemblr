@@ -1,7 +1,10 @@
-//! `SMAppService` itself, through `objc2`.
+//! `SMAppService` itself, through `objc2`: the app's login item through
+//! `ensemblr-desktop`'s main-app mechanism (Ensemblr ADR 0105), and the
+//! daemon's launchd agent here.
 
 use std::path::Path;
 
+use ensemblr_desktop::login::main_app::{self, MainApp};
 use objc2::rc::Retained;
 use objc2_foundation::{NSBundle, NSError, NSString};
 use objc2_service_management::{
@@ -14,41 +17,25 @@ use crate::app::APP_ID;
 /// Whether this process is the app started from its bundle, not a binary
 /// cargo built, which has no bundle id.
 pub(crate) fn from_bundle() -> bool {
-    NSBundle::mainBundle()
-        .bundleIdentifier()
-        .is_some_and(|id| id.to_string() == APP_ID)
-}
-
-/// What a registration is for.
-#[derive(Debug, Clone, Copy)]
-enum Kind {
-    /// The app itself, as a login item.
-    MainApp,
-    /// A launchd agent, and whether the app carries its plist.
-    Agent { carried: bool },
+    main_app::from_bundle(APP_ID)
 }
 
 /// One of the app's registrations.
 #[derive(Debug)]
-pub(crate) struct SystemService {
-    service: Retained<SMAppService>,
-    kind: Kind,
+pub(crate) enum SystemService {
+    /// The app itself, as a login item.
+    MainApp(MainApp),
+    /// A launchd agent, and whether the app carries its plist.
+    Agent {
+        service: Retained<SMAppService>,
+        carried: bool,
+    },
 }
 
 impl SystemService {
     /// The app itself, as a login item.
-    #[expect(
-        unsafe_code,
-        reason = "objc2 marks every SMAppService method unsafe; none of them is"
-    )]
     pub(crate) fn main_app() -> Self {
-        // SAFETY: a class method that takes nothing and returns a retained
-        // object; it reads no memory of ours.
-        let service = unsafe { SMAppService::mainAppService() };
-        Self {
-            service,
-            kind: Kind::MainApp,
-        }
+        Self::MainApp(MainApp::new())
     }
 
     /// The agent the app carries in `Contents/Library/LaunchAgents`, by the
@@ -69,10 +56,7 @@ impl SystemService {
         // SAFETY: a class method that copies the string it is given and
         // returns a retained object.
         let service = unsafe { SMAppService::agentServiceWithPlistName(&plist) };
-        Self {
-            service,
-            kind: Kind::Agent { carried },
-        }
+        Self::Agent { service, carried }
     }
 }
 
@@ -82,17 +66,24 @@ impl Registration for SystemService {
         reason = "objc2 marks every SMAppService method unsafe; none of them is"
     )]
     fn status(&self) -> Status {
-        // SAFETY: `self.service` is a live SMAppService; the call takes
-        // nothing.
-        let status = match unsafe { self.service.status() } {
-            SMAppServiceStatus::Enabled => Status::Enabled,
-            SMAppServiceStatus::RequiresApproval => Status::RequiresApproval,
-            SMAppServiceStatus::NotFound => Status::NotFound,
-            _ => Status::NotRegistered,
-        };
-        match self.kind {
-            Kind::MainApp => status,
-            Kind::Agent { carried } => status.of_agent(carried),
+        match self {
+            Self::MainApp(app) => match app.status() {
+                main_app::Status::NotRegistered => Status::NotRegistered,
+                main_app::Status::Enabled => Status::Enabled,
+                main_app::Status::RequiresApproval => Status::RequiresApproval,
+                main_app::Status::NotFound => Status::NotFound,
+            },
+            Self::Agent { service, carried } => {
+                // SAFETY: `service` is a live SMAppService; the call takes
+                // nothing.
+                let status = match unsafe { service.status() } {
+                    SMAppServiceStatus::Enabled => Status::Enabled,
+                    SMAppServiceStatus::RequiresApproval => Status::RequiresApproval,
+                    SMAppServiceStatus::NotFound => Status::NotFound,
+                    _ => Status::NotRegistered,
+                };
+                status.of_agent(*carried)
+            }
         }
     }
 
@@ -101,12 +92,17 @@ impl Registration for SystemService {
         reason = "objc2 marks every SMAppService method unsafe; none of them is"
     )]
     fn register(&self) -> Result<(), String> {
-        // SAFETY: `self.service` is a live SMAppService; the call takes
-        // nothing.
-        match unsafe { self.service.registerAndReturnError() } {
-            Ok(()) => Ok(()),
-            Err(error) if u32::try_from(error.code()) == Ok(kSMErrorAlreadyRegistered) => Ok(()),
-            Err(error) => Err(self.describe(&error)),
+        match self {
+            Self::MainApp(app) => app.register(),
+            // SAFETY: `service` is a live SMAppService; the call takes
+            // nothing.
+            Self::Agent { service, .. } => match unsafe { service.registerAndReturnError() } {
+                Ok(()) => Ok(()),
+                Err(error) if u32::try_from(error.code()) == Ok(kSMErrorAlreadyRegistered) => {
+                    Ok(())
+                }
+                Err(error) => Err(describe(&error)),
+            },
         }
     }
 
@@ -115,30 +111,28 @@ impl Registration for SystemService {
         reason = "objc2 marks every SMAppService method unsafe; none of them is"
     )]
     fn unregister(&self) -> Result<(), String> {
-        // SAFETY: `self.service` is a live SMAppService; the call takes
-        // nothing.
-        unsafe { self.service.unregisterAndReturnError() }.map_err(|error| self.describe(&error))
-    }
-}
-
-impl SystemService {
-    /// What `error` says, as the user reads it: for the daemon's agent, the
-    /// cause behind the system's bare words.
-    #[expect(
-        unsafe_code,
-        reason = "objc2 reads SMAppService's error domain from an extern static"
-    )]
-    fn describe(&self, error: &NSError) -> String {
-        let said = error.localizedDescription().to_string();
-        match self.kind {
-            Kind::MainApp => said,
-            Kind::Agent { .. } => {
-                // SAFETY: the framework defines the constant, which never
-                // changes once the process has loaded it.
-                let domain = unsafe { SMAppServiceErrorDomain };
-                let ours = error.domain().to_string() == domain.to_string();
-                agent_refusal(ours.then(|| error.code()), &said)
+        match self {
+            Self::MainApp(app) => app.unregister(),
+            // SAFETY: `service` is a live SMAppService; the call takes
+            // nothing.
+            Self::Agent { service, .. } => {
+                unsafe { service.unregisterAndReturnError() }.map_err(|error| describe(&error))
             }
         }
     }
+}
+
+/// What `error`, the daemon's agent's, says as the user reads it: the
+/// cause behind the system's bare words.
+#[expect(
+    unsafe_code,
+    reason = "objc2 reads SMAppService's error domain from an extern static"
+)]
+fn describe(error: &NSError) -> String {
+    let said = error.localizedDescription().to_string();
+    // SAFETY: the framework defines the constant, which never changes once
+    // the process has loaded it.
+    let domain = unsafe { SMAppServiceErrorDomain };
+    let ours = error.domain().to_string() == domain.to_string();
+    agent_refusal(ours.then(|| error.code()), &said)
 }

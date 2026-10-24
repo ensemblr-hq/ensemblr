@@ -1,0 +1,386 @@
+//! Running the app (Linux): its cold starts, then the measured run in its
+//! real window, sampled from `/proc`, left open idle until the bench's
+//! idle window ends. The display must be this desktop's, visible and
+//! uncovered: a compositor sends a hidden window no frame callbacks, so
+//! its frames would vanish and look cheap.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::paths;
+use serde::{Deserialize, Serialize};
+use tokio::process::Child;
+use tokio::time::sleep;
+
+use super::{AppInfo, AppPhase, AppReport};
+use crate::BenchError;
+use crate::proc::{Sample, Sampler};
+use crate::setup;
+use crate::stats::{self, float};
+
+/// Cold starts, the first of which warms the caches and isn't counted.
+const COLD_STARTS: usize = 6;
+
+/// How long one cold start may take to report.
+const COLD_PATIENCE: Duration = Duration::from_secs(60);
+
+/// How much longer than its steps the measured run may take to report.
+const RUN_SLACK: Duration = Duration::from_secs(60);
+
+/// How often the report file is looked for.
+const LOOK_EVERY: Duration = Duration::from_millis(250);
+
+/// The fewest frames a second a stream step may draw: half the Working
+/// mark's 8 fps, which runs whenever an agent works. Fewer means the
+/// window wasn't on screen.
+const FEWEST_FRAMES_PER_S: f64 = 4.0;
+
+/// What the app plays.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AppScenario {
+    pub(crate) window: AppSize,
+    pub(crate) refresh_hz: f64,
+    pub(crate) visible_workspace: String,
+    pub(crate) warmup_ms: u64,
+    pub(crate) steps: Vec<AppStep>,
+    pub(crate) stay_open: bool,
+}
+
+/// A window's size, in logical pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AppSize {
+    pub(crate) width: f32,
+    pub(crate) height: f32,
+}
+
+/// One step of the app's scenario.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum AppStep {
+    Stream {
+        label: String,
+        ms: u64,
+    },
+    Typing {
+        ms: u64,
+        keys_per_s: u32,
+    },
+    Switch {
+        count: u32,
+        every_ms: u64,
+        workspaces: Vec<String>,
+    },
+    View {
+        view: AppView,
+    },
+}
+
+/// A view a step shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum AppView {
+    Workspace,
+    Board,
+    History,
+}
+
+/// The measured run's scenario: ADR 0108's 50 agents streaming at
+/// 1920 × 1080, `visible` on screen, then typing, switching round
+/// `workspaces`, and the Board.
+fn measured(visible: WorkspaceId, workspaces: &[WorkspaceId], refresh_hz: f64) -> AppScenario {
+    AppScenario {
+        window: AppSize {
+            width: 1920.,
+            height: 1080.,
+        },
+        refresh_hz,
+        visible_workspace: visible.to_string(),
+        warmup_ms: 3000,
+        steps: vec![
+            AppStep::Stream {
+                label: "stream".to_owned(),
+                ms: 60_000,
+            },
+            AppStep::Typing {
+                ms: 20_000,
+                keys_per_s: 12,
+            },
+            AppStep::Switch {
+                count: 60,
+                every_ms: 500,
+                workspaces: workspaces.iter().map(ToString::to_string).collect(),
+            },
+            AppStep::View {
+                view: AppView::Board,
+            },
+            AppStep::Stream {
+                label: "board".to_owned(),
+                ms: 30_000,
+            },
+        ],
+        stay_open: true,
+    }
+}
+
+/// A cold start's scenario: interactive, then quit.
+fn cold(visible: WorkspaceId, refresh_hz: f64) -> AppScenario {
+    AppScenario {
+        warmup_ms: 0,
+        steps: Vec::new(),
+        stay_open: false,
+        ..measured(visible, &[], refresh_hz)
+    }
+}
+
+/// How long `scenario`'s steps take.
+fn length(scenario: &AppScenario) -> Duration {
+    let ms = scenario.warmup_ms
+        + scenario
+            .steps
+            .iter()
+            .map(|step| match step {
+                AppStep::Stream { ms, .. } | AppStep::Typing { ms, .. } => *ms,
+                AppStep::Switch {
+                    count, every_ms, ..
+                } => u64::from(*count) * every_ms,
+                AppStep::View { .. } => 0,
+            })
+            .sum::<u64>();
+    Duration::from_millis(ms)
+}
+
+/// The app, measured, running idle until the bench's idle window ends.
+#[derive(Debug)]
+pub(crate) struct Running {
+    child: Child,
+    sampler: Sampler,
+    report: AppReport,
+    cold_starts_ms: Vec<f64>,
+}
+
+/// Times the app's cold starts, then plays the measured run with the
+/// agents streaming, and leaves it open.
+pub(crate) async fn start(
+    binary: &Path,
+    root: &Path,
+    workspaces: &[WorkspaceId],
+    refresh_hz: f64,
+) -> Result<Running, BenchError> {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_none() {
+        return Err(BenchError::Setup(
+            "the app's measures need a graphical session: no WAYLAND_DISPLAY or DISPLAY".to_owned(),
+        ));
+    }
+    let visible = *workspaces
+        .first()
+        .ok_or_else(|| BenchError::Setup("no Workspace".to_owned()))?;
+    let mut cold_starts_ms = Vec::new();
+    for run in 0..COLD_STARTS {
+        let started = monotonic_ns();
+        let (mut child, report) = launch(binary, root, &cold(visible, refresh_hz), run)?;
+        let report = wait_for(&report, COLD_PATIENCE, &mut child).await?;
+        // It quits once it reported.
+        let _quit = child.wait().await;
+        let ms = float(report.interactive_at_monotonic_ns.saturating_sub(started)) / 1e6;
+        if run > 0 {
+            cold_starts_ms.push(ms);
+        }
+    }
+    let scenario = measured(visible, workspaces, refresh_hz);
+    let (mut child, file) = launch(binary, root, &scenario, COLD_STARTS)?;
+    let pid = child
+        .id()
+        .ok_or_else(|| BenchError::Run("the app quit as it started".to_owned()))?;
+    let sampler = Sampler::start(pid)?;
+    let report = wait_for(&file, length(&scenario) + RUN_SLACK, &mut child).await?;
+    Ok(Running {
+        child,
+        sampler,
+        report,
+        cold_starts_ms,
+    })
+}
+
+impl Running {
+    /// Quits the app once the bench's idle window, `idle`, is over, and
+    /// works out what its samples show.
+    pub(crate) async fn finish(mut self, idle: (Instant, Instant)) -> Result<AppInfo, BenchError> {
+        let _killed = self.child.start_kill();
+        let _quit = self.child.wait().await;
+        let samples = self.sampler.finish();
+        let ticks = rustix::param::clock_ticks_per_second();
+        let cpu = |window: &[Sample], what: &str| {
+            stats::mean_cpu(window, |sample| sample.daemon_ticks, ticks)
+                .ok_or_else(|| BenchError::Run(format!("no app CPU was measured {what}")))
+        };
+        let mut cpu_by_stream = Vec::new();
+        for phase in &self.report.phases {
+            if let AppPhase::Stream {
+                label,
+                from_ns,
+                to_ns,
+                frames,
+                ..
+            } = phase
+            {
+                let (from, to) = (instant_of(*from_ns), instant_of(*to_ns));
+                let seconds = to.saturating_duration_since(from).as_secs_f64();
+                if float(*frames) < FEWEST_FRAMES_PER_S * seconds {
+                    return Err(BenchError::Run(format!(
+                        "the app drew {frames} frames in {seconds:.0} s of {label}: was its window hidden or covered?"
+                    )));
+                }
+                let window = stats::window(&samples, from, to);
+                cpu_by_stream.push((label.clone(), cpu(window, label)?));
+            }
+        }
+        let rss = stats::max_rss(&samples)
+            .ok_or_else(|| BenchError::Run("no app RSS was measured".to_owned()))?;
+        let cpu_idle = cpu(stats::window(&samples, idle.0, idle.1), "idle")?;
+        Ok(AppInfo {
+            cold_starts_ms: self.cold_starts_ms,
+            report: self.report,
+            cpu_by_stream,
+            rss_peak_mb: float(rss) / 1e6,
+            cpu_idle,
+        })
+    }
+}
+
+/// Spawns the app on `root`'s daemon to play `scenario`, the `run`th
+/// launch: no inherited `ENSEMBLR_*` (ADR 0106), the display kept, its log
+/// in `root`. Answers it and the report file it will write.
+fn launch(
+    binary: &Path,
+    root: &Path,
+    scenario: &AppScenario,
+    run: usize,
+) -> Result<(Child, PathBuf), BenchError> {
+    let scenario_file = root.join(format!("app-scenario-{run}.json"));
+    let report = root.join(format!("app-report-{run}.json"));
+    let json = serde_json::to_string(scenario)
+        .map_err(|error| setup::setup_failed("the app's scenario", &error))?;
+    std::fs::write(&scenario_file, json)
+        .map_err(|error| setup::setup_failed("the app's scenario", &error))?;
+    let log = std::fs::File::create(root.join(format!("app-{run}.log")))
+        .map_err(|error| setup::setup_failed("the app's log", &error))?;
+    let errors = log
+        .try_clone()
+        .map_err(|error| setup::setup_failed("the app's log", &error))?;
+    let mut command = setup::command(binary);
+    command
+        .env(paths::DIRS, root)
+        .arg("--bench")
+        .arg(&scenario_file)
+        .arg("--bench-report")
+        .arg(&report)
+        .stdin(Stdio::null())
+        .stdout(log)
+        .stderr(errors);
+    let child = tokio::process::Command::from(command)
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| setup::setup_failed(&binary.display().to_string(), &error))?;
+    Ok((child, report))
+}
+
+/// The report the app writes to `file`, within `patience`; an error when
+/// the app quits without one.
+async fn wait_for(
+    file: &Path,
+    patience: Duration,
+    child: &mut Child,
+) -> Result<AppReport, BenchError> {
+    let deadline = Instant::now() + patience;
+    loop {
+        if let Ok(text) = std::fs::read_to_string(file) {
+            return serde_json::from_str(&text).map_err(|error| {
+                BenchError::Run(format!("the app's report {}: {error}", file.display()))
+            });
+        }
+        if let Ok(Some(status)) = child.try_wait() {
+            return Err(BenchError::Run(format!(
+                "the app quit ({status}) without a report; its log is beside {}",
+                file.display()
+            )));
+        }
+        if Instant::now() > deadline {
+            return Err(BenchError::Run(format!(
+                "the app didn't report within {} s",
+                patience.as_secs()
+            )));
+        }
+        sleep(LOOK_EVERY).await;
+    }
+}
+
+/// `CLOCK_MONOTONIC` now, in nanoseconds: what the app's report times are
+/// on.
+fn monotonic_ns() -> u64 {
+    let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    u64::try_from(now.tv_sec).unwrap_or(0) * 1_000_000_000 + u64::try_from(now.tv_nsec).unwrap_or(0)
+}
+
+/// The `Instant` of `ns` on `CLOCK_MONOTONIC`.
+fn instant_of(ns: u64) -> Instant {
+    let (now, clock) = (Instant::now(), monotonic_ns());
+    if ns <= clock {
+        now.checked_sub(Duration::from_nanos(clock - ns))
+            .unwrap_or(now)
+    } else {
+        now + Duration::from_nanos(ns - clock)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The JSON both sides' tests read; keep it the same as `ensemblr-app`'s
+    /// (`src/app/bench/report.rs`).
+    const SCENARIO: &str = r#"{"window":{"width":1920.0,"height":1080.0},"refresh_hz":60.0,"visible_workspace":"0192f2a0-7c1e-7d3a-9b4e-000000000001","warmup_ms":3000,"steps":[{"step":"stream","label":"stream","ms":60000},{"step":"typing","ms":20000,"keys_per_s":12},{"step":"switch","count":60,"every_ms":500,"workspaces":["0192f2a0-7c1e-7d3a-9b4e-000000000001","0192f2a0-7c1e-7d3a-9b4e-000000000002"]},{"step":"view","view":"board"},{"step":"stream","label":"board","ms":30000}],"stay_open":true}"#;
+
+    fn workspaces() -> [WorkspaceId; 2] {
+        [
+            "0192f2a0-7c1e-7d3a-9b4e-000000000001".parse().unwrap(),
+            "0192f2a0-7c1e-7d3a-9b4e-000000000002".parse().unwrap(),
+        ]
+    }
+
+    #[test]
+    fn the_measured_run_is_the_scenario_the_app_reads() {
+        let [visible, _] = workspaces();
+        let scenario = measured(visible, &workspaces(), 60.0);
+
+        assert_eq!(serde_json::to_string(&scenario).unwrap(), SCENARIO);
+        assert_eq!(
+            serde_json::from_str::<AppScenario>(SCENARIO).unwrap(),
+            scenario
+        );
+        assert_eq!(
+            length(&scenario),
+            Duration::from_secs(3 + 60 + 20 + 30 + 30)
+        );
+    }
+
+    #[test]
+    fn a_cold_start_only_waits_to_be_interactive() {
+        let [visible, _] = workspaces();
+        let scenario = cold(visible, 144.0);
+
+        assert!(scenario.steps.is_empty() && !scenario.stay_open);
+        assert_eq!(length(&scenario), Duration::ZERO);
+    }
+
+    #[test]
+    fn report_times_come_back_as_instants() {
+        let now = Instant::now();
+        let back = instant_of(monotonic_ns());
+
+        assert!(back.saturating_duration_since(now) < Duration::from_secs(1));
+    }
+}

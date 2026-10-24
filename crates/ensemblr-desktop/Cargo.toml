@@ -13,7 +13,29 @@ publish.workspace = true
 # needs under these headings.
 [dependencies]
 gpui.workspace = true
-tokio = { workspace = true, features = ["rt", "sync"] }
+# `net`, `io-util` and `time`: the single instance's socket.
+tokio = { workspace = true, features = ["io-util", "net", "rt", "sync", "time"] }
+tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The tray's glyph follows the panel's light and dark through the settings
+# portal.
+ashpd.workspace = true
+# The user's autostart folder.
+dirs.workspace = true
+futures-util.workspace = true
+ksni.workspace = true
+zbus.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSBundle", "NSError", "NSString"] }
+objc2-service-management.workspace = true
+tray-icon.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]
 workspace = true

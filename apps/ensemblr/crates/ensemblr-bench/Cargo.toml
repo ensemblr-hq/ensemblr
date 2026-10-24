@@ -20,8 +20,9 @@ ensemblr-client.workspace = true
 ensemblr-core.workspace = true
 # Only its latency stamps and their clock, never its backend.
 ensemblr-fake-harness.workspace = true
-# CLK_TCK, the unit of `/proc/<pid>/stat`'s CPU times.
-rustix = { workspace = true, features = ["param"] }
+# CLK_TCK, the unit of `/proc/<pid>/stat`'s CPU times; CLOCK_MONOTONIC,
+# which the app's report gives its times on.
+rustix = { workspace = true, features = ["param", "time"] }
 serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["process", "rt-multi-thread", "time"] }

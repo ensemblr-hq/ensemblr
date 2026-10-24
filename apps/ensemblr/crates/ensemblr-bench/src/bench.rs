@@ -9,13 +9,15 @@ use ensemblr_client::{Client, DaemonMetrics};
 use serde::Serialize;
 use tokio::time::sleep;
 
+use crate::app::run as app;
 use crate::load::{self, Load, Seen};
 use crate::proc::{Sample, Sampler};
 use crate::profile::{self, Recording};
 use crate::setup::{self, Daemon, Root};
 use crate::stats::{self, float, percentile};
 use crate::{
-    BenchError, Budget, Info, Measure, Miss, Options, Report, Scenario, ScenarioInfo, machine,
+    AppInfo, AppPhase, BenchError, Budget, Info, Measure, Miss, Options, Report, Scenario,
+    ScenarioInfo, machine,
 };
 
 /// How far back the soak's medians reach.
@@ -123,7 +125,7 @@ async fn measure(
     let daemon = Daemon::start(options, root.path()).await?;
     let sampling = Sampler::start(daemon.pid)?;
     let epoch = Instant::now();
-    let loaded = drive(options, scenario, &daemon, &repos).await;
+    let loaded = drive(options, scenario, &daemon, &repos, root.path()).await;
     let samples = sampling.finish();
     let loaded = loaded?;
     let ready = daemon.ready;
@@ -152,6 +154,8 @@ struct Loaded {
     seen: Seen,
     switches: Vec<u64>,
     recording: Option<Recording>,
+    /// What the app measured, when it ran.
+    app: Option<AppInfo>,
 }
 
 async fn metrics(client: &Client) -> Result<DaemonMetrics, BenchError> {
@@ -162,12 +166,14 @@ async fn metrics(client: &Client) -> Result<DaemonMetrics, BenchError> {
 }
 
 /// Creates the Workspaces, starts the Sessions, warms up, measures the
-/// load, then winds down.
+/// load, runs the app while they still stream, then winds down with the
+/// app open.
 async fn drive(
     options: &Options,
     scenario: &Scenario,
     daemon: &Daemon,
     repos: &[PathBuf],
+    root: &Path,
 ) -> Result<Loaded, BenchError> {
     let client = &daemon.client;
     let workspaces = load::workspaces(client, repos, scenario.workspaces_per_project).await?;
@@ -189,7 +195,15 @@ async fn drive(
     let ended = Instant::now();
     let after = metrics(client).await?;
     let switches = load.switch_probe(&workspaces, scenario.switches).await?;
+    let app = match &options.app {
+        Some(binary) => Some(app::start(binary, root, &workspaces, refresh_hz(options)).await?),
+        None => None,
+    };
     let idle = wind_down(&load, scenario).await?;
+    let app = match app {
+        Some(running) => Some(running.finish(idle).await?),
+        None => None,
+    };
     Ok(Loaded {
         load: (started, ended),
         idle,
@@ -198,7 +212,17 @@ async fn drive(
         seen: load.finish().await,
         switches,
         recording,
+        app,
     })
+}
+
+/// The display's refresh rate: the machine's first display's, else what
+/// the options say, else 60 Hz.
+fn refresh_hz(options: &Options) -> f64 {
+    machine::gather(options.refresh_hz)
+        .displays
+        .first()
+        .map_or(60.0, |screen| screen.refresh_hz)
 }
 
 /// Stops the streams, lets the daemon settle, and times the idle window.
@@ -224,7 +248,7 @@ fn report(
     // Read once the measuring is over, so these commands cost it nothing.
     let (commit, dirty) = machine::commit();
     Ok(Report {
-        schema: 1,
+        schema: 2,
         commit,
         dirty,
         started_at,
@@ -236,6 +260,7 @@ fn report(
         rss_series: stats::rss_series(&daemon.samples, daemon.epoch),
         root: None,
         flamegraph: None,
+        app: loaded.app.clone(),
     })
 }
 
@@ -308,7 +333,56 @@ fn measures(soak: bool, daemon: &DaemonSide, loaded: &Loaded) -> Result<Vec<Meas
         Budget::DaemonReadyLoaded,
         duration_ms(daemon.ready_loaded),
     ));
+    if let Some(app) = &loaded.app {
+        measures.extend(app_measures(app, cpu(idle)?));
+    }
     Ok(measures)
+}
+
+/// The app's budgets, measured; `daemon_idle` is the daemon's CPU over the
+/// same idle window.
+fn app_measures(app: &AppInfo, daemon_idle: f64) -> Vec<Measure> {
+    let worst = |values: &mut dyn Iterator<Item = f64>| values.fold(0.0, f64::max);
+    let streams = || {
+        app.report.phases.iter().filter_map(|phase| match phase {
+            AppPhase::Stream { frame_ms, .. } => Some(*frame_ms),
+            _ => None,
+        })
+    };
+    let mut measures = vec![
+        Measure::new(
+            Budget::AppColdStart,
+            worst(&mut app.cold_starts_ms.iter().copied()),
+        ),
+        Measure::new(
+            Budget::AppFrameP99,
+            worst(&mut streams().map(|frames| frames.p99)),
+        ),
+        Measure::new(
+            Budget::AppFrameMax,
+            worst(&mut streams().map(|frames| frames.max)),
+        ),
+    ];
+    for phase in &app.report.phases {
+        match phase {
+            AppPhase::Typing { input_ms, .. } => {
+                measures.push(Measure::new(Budget::AppInputP99, input_ms.p99));
+            }
+            AppPhase::Switch { switch_ms, .. } => {
+                measures.push(Measure::new(Budget::AppSwitchP99, switch_ms.p99));
+            }
+            AppPhase::Stream { .. } => {}
+        }
+    }
+    measures.extend([
+        Measure::new(
+            Budget::AppCpuLoad,
+            worst(&mut app.cpu_by_stream.iter().map(|(_, cpu)| *cpu)),
+        ),
+        Measure::new(Budget::AppRssLoad, app.rss_peak_mb),
+        Measure::new(Budget::AppDaemonCpuIdle, app.cpu_idle + daemon_idle),
+    ]);
+    measures
 }
 
 /// What was measured without a budget.

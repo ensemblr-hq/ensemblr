@@ -3,3 +3,137 @@
 //! (⌘Q) quits the app and leaves the daemon running; Stop all agents and
 //! quit names how many Sessions it stops, asks, sends `Request::Stop`,
 //! then quits.
+//!
+//! Only Stop all agents and quit reaches the daemon. Neither closing nor
+//! Quit sends it anything: its agents keep working with no app open.
+
+use gpui::{App, Window};
+use gpui_component::WindowExt as _;
+use gpui_component::button::ButtonVariant;
+
+use super::notify::Notice;
+use super::{Ensemblr, running_sessions, show_main};
+use crate::strings::tray::{
+    STOP_ALL_BODY, STOP_ALL_OK, quit_with_agents, still_running, stop_all_title,
+};
+
+/// The Main window closed. With no tray to bring it back the app quits;
+/// otherwise it stays, and says so the first time.
+pub(super) fn window_closed(cx: &mut App) {
+    let ensemblr = cx.global::<Ensemblr>();
+    if ensemblr.quitting {
+        return;
+    }
+    // The bench has no tray, and neither has GNOME without its extension.
+    if ensemblr.tray_state.is_none() || ensemblr.tray_shown == Some(false) {
+        quit_now(cx);
+        return;
+    }
+    let layout = ensemblr.layout.clone();
+    if layout.read(cx).saved().told_about_tray {
+        return;
+    }
+    let (summary, body) = still_running(running_sessions(cx));
+    post(summary, body, cx);
+    layout.update(cx, |layout, cx| {
+        layout.update(|saved| saved.told_about_tray = true, cx);
+    });
+}
+
+/// Quit Ensemblr: the app quits, the daemon and its agents don't. While
+/// Sessions run, a notification says how many keep going, and the app
+/// quits once it is raised.
+pub(super) fn quit(cx: &mut App) {
+    let running = running_sessions(cx);
+    let Some(notifier) = cx
+        .global::<Ensemblr>()
+        .notifier
+        .as_ref()
+        .filter(|_| running > 0)
+    else {
+        quit_now(cx);
+        return;
+    };
+    let (summary, body) = quit_with_agents(running);
+    let posted = notifier.post(Notice {
+        summary,
+        body,
+        opens: None,
+    });
+    cx.spawn(async move |cx| {
+        posted.await;
+        cx.update(quit_now);
+    })
+    .detach();
+}
+
+/// Quits, so the windows closing on the way say nothing.
+fn quit_now(cx: &mut App) {
+    cx.global_mut::<Ensemblr>().quitting = true;
+    cx.quit();
+}
+
+/// Stop all agents and quit: asks first, in the Main window, naming how
+/// many Sessions it stops.
+pub(super) fn ask_to_stop_all(cx: &mut App) {
+    if cx.global::<Ensemblr>().app.read(cx).client().is_none() {
+        tracing::warn!("not connected to the daemon, so nothing can be stopped");
+        return;
+    }
+    let running = running_sessions(cx);
+    let Some(main) = show_main(cx) else {
+        return;
+    };
+    if let Err(error) = main.update(cx, |_, window, cx| confirm_stop_all(running, window, cx)) {
+        tracing::warn!(%error, "couldn't ask before stopping every agent");
+    }
+}
+
+/// Opens the question before stopping `running` Sessions and the daemon
+/// in `window`; confirmed, it stops them and quits.
+pub(crate) fn confirm_stop_all(running: u32, window: &mut Window, cx: &mut App) {
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        alert
+            .confirm()
+            .title(stop_all_title(running))
+            .description(STOP_ALL_BODY)
+            .ok_text(STOP_ALL_OK)
+            .ok_variant(ButtonVariant::Danger)
+            .on_ok(|_, _, cx| {
+                cx.defer(stop_all_and_quit);
+                true
+            })
+    });
+}
+
+/// Stops the daemon and every agent, then quits, whatever the daemon
+/// answered.
+fn stop_all_and_quit(cx: &mut App) {
+    let ensemblr = cx.global::<Ensemblr>();
+    let Some(client) = ensemblr.app.read(cx).client().cloned() else {
+        tracing::warn!("the daemon went away before it could be stopped");
+        quit_now(cx);
+        return;
+    };
+    let stopped = ensemblr.io.run(async move { client.stop().await });
+    cx.spawn(async move |cx| {
+        match stopped.await {
+            Some(Ok(())) => tracing::info!("stopped the daemon and every agent"),
+            Some(Err(error)) => tracing::warn!(%error, "the daemon didn't stop"),
+            None => tracing::warn!("the request to stop the daemon was lost"),
+        }
+        cx.update(quit_now);
+    })
+    .detach();
+}
+
+/// Posts a notice that opens nothing; nothing waits for it.
+fn post(summary: String, body: String, cx: &App) {
+    if let Some(notifier) = &cx.global::<Ensemblr>().notifier {
+        drop(notifier.post(Notice {
+            summary,
+            body,
+            opens: None,
+        }));
+    }
+}

@@ -27,6 +27,17 @@ gpui-component.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
+# C: the tray, opening at login and the single instance; the log;
+# CLOCK_MONOTONIC, which the bench's report gives its times on.
+ensemblr-desktop.workspace = true
+rustix = { workspace = true, features = ["time"] }
+tracing-subscriber.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# C: notifications over the session bus, from a task of their own.
+futures-util.workspace = true
+tokio = { workspace = true, features = ["macros", "time"] }
+zbus.workspace = true
 
 [dev-dependencies]
 # `snapshots`, the deterministic headless runner `just ui-snapshots` uses.

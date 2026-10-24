@@ -151,6 +151,9 @@ impl Report {
         for (label, value) in info_rows(&self.info) {
             let _infallible = writeln!(md, "| {label} | {value} |");
         }
+        if let Some(app) = &self.app {
+            app.markdown(&mut md);
+        }
         self.tail(&mut md);
         md
     }
@@ -308,7 +311,7 @@ pub(crate) mod tests {
     /// A report of `measures` on a made-up machine.
     pub(crate) fn report(measures: Vec<Measure>) -> Report {
         Report {
-            schema: 1,
+            schema: 2,
             commit: "abc123".to_owned(),
             dirty: false,
             started_at: "2026-10-24T08:00:00+00:00".to_owned(),
@@ -346,6 +349,7 @@ pub(crate) mod tests {
             rss_series: vec![(0, 30_000_000), (1, 31_000_000)],
             root: None,
             flamegraph: None,
+            app: None,
         }
     }
 

@@ -12,6 +12,9 @@ license = "LicenseRef-Proprietary"
 chrono.workspace = true
 concierge-client.workspace = true
 concierge-core.workspace = true
+# The tray or menu-bar icon, the login item and the single instance's
+# socket, shared with Ensemblr (Ensemblr ADR 0105).
+ensemblr-desktop.workspace = true
 ensemblr-dictation.workspace = true
 dirs.workspace = true
 ensemblr-runtime.workspace = true
@@ -40,7 +43,6 @@ tracing-subscriber.workspace = true
 # `raw_handle` and `wayland` name the window the portal's dialogs belong to.
 # GPUI's own copy turns on `open_uri` and `wayland` already.
 ashpd = { workspace = true, features = ["open_uri", "raw_handle", "wayland"] }
-ksni.workspace = true
 # `process` runs `xdg-open`, which opens a file in its default app.
 tokio = { workspace = true, features = ["process"] }
 wayland-client.workspace = true
@@ -89,7 +91,6 @@ objc2-foundation = { workspace = true, features = [
   "objc2-core-services",
 ] }
 objc2-service-management.workspace = true
-tray-icon.workspace = true
 
 [dev-dependencies]
 # `snapshots`, the headless app the UI snapshots render in.
