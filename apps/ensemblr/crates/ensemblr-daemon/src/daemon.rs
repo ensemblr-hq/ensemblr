@@ -130,6 +130,7 @@ impl Daemon {
             }
         }
         // Last, so a daemon that starts next finds the socket gone.
+        socket::unlock(&self.lock);
         drop(self.lock);
     }
 }
