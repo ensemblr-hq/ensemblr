@@ -12,6 +12,12 @@
 //! leaves them room and draws no controls of its own, and a double click
 //! does what the system setting says: zoom, minimize, or nothing.
 
+// The band's geometry, shared with Ensemblr (ADR 0119).
+use ensemblr_ui::title_bar::HEIGHT;
+#[cfg(target_os = "macos")]
+use ensemblr_ui::title_bar::LEADING_RESERVE;
+#[cfg(target_os = "macos")]
+pub(crate) use ensemblr_ui::title_bar::TRAFFIC_LIGHTS;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, Decorations, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
@@ -25,29 +31,11 @@ use crate::model::tasks;
 use crate::state::app::AppState;
 use crate::ui::parts::{SIDEBAR_GLYPH, brand_mark, no_text_selection};
 
-/// The title bar's height.
-const HEIGHT: f32 = 36.;
-
-/// The side of AppKit's traffic-light buttons, close to minimize to zoom,
-/// and of the space they take, gaps included.
-#[cfg(target_os = "macos")]
-const TRAFFIC_LIGHT_SIZE: f32 = 14.;
-#[cfg(target_os = "macos")]
-const TRAFFIC_LIGHTS_WIDTH: f32 = 52.;
-
-/// Where AppKit puts the traffic lights: as far in from the left as the bar's
-/// own padding, and centred on the bar's height.
-#[cfg(target_os = "macos")]
-pub(crate) const TRAFFIC_LIGHTS: gpui::Point<gpui::Pixels> = gpui::Point {
-    x: px(12.),
-    y: px((HEIGHT - TRAFFIC_LIGHT_SIZE) / 2.),
-};
-
 /// `bar` with its padding on the left: past the traffic lights on macOS,
 /// with as much space again as they keep from the window's edge.
 #[cfg(target_os = "macos")]
 fn leading_padding<E: Styled>(bar: E) -> E {
-    bar.pl(TRAFFIC_LIGHTS.x * 2. + px(TRAFFIC_LIGHTS_WIDTH))
+    bar.pl(px(LEADING_RESERVE))
 }
 
 /// `bar` with its padding on the left.

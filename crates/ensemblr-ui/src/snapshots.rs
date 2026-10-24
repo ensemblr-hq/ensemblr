@@ -9,15 +9,26 @@
 //! scene rendered twice, the two PNGs byte for byte the same, before it is
 //! written and its sha256 recorded in the directory's `manifest.json`.
 
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::fs;
+use std::io::Cursor;
 use std::path::Path;
 use std::sync::Arc;
 
-use gpui::{App, Entity, HeadlessAppContext, Pixels, Render, Size, Window};
-use gpui_component::ThemeMode;
+use gpui::base::Root;
+use gpui::{App, AppContext as _, Entity, HeadlessAppContext, Pixels, Render, Size, Window};
+use gpui_component::{Theme, ThemeMode};
+use sha2::{Digest as _, Sha256};
 
 use crate::assets::Assets;
+use crate::clock;
 use crate::theme::{self, Look};
 use crate::title_bar::Chrome;
+
+/// Where [`shoot`] records each file's sha256, in the snapshots'
+/// directory.
+pub const MANIFEST: &str = "manifest.json";
 
 /// The instant the clock is frozen at in [`shoot`]: a fixed moment of
 /// 2026, so relative times read the same in every run.
@@ -56,15 +67,91 @@ pub struct Shot<'a> {
 ///
 /// When the two renders differ, or the file can't be written: a snapshot
 /// test fails then.
-#[expect(clippy::unimplemented, reason = "phase 7 step 0: Builder A implements")]
 pub fn shoot<V: Render + 'static>(
     dir: &Path,
     shot: &Shot<'_>,
     look: Look,
     build: impl Fn(&mut Window, &mut App) -> Entity<V>,
 ) -> String {
-    let _ = (dir, shot, look, build);
-    unimplemented!("phase 7, Builder A")
+    let png = render(shot, look, &build);
+    let again = render(shot, look, &build);
+    assert!(
+        png == again,
+        "{}: two renders of the same scene differ, so something in it isn't fixed \
+         (the clock, an animation, a task on a real runtime)",
+        shot.name
+    );
+    fs::create_dir_all(dir).unwrap_or_else(|error| fail(shot.name, "make the directory", &error));
+    let file = format!("{}.png", shot.name);
+    fs::write(dir.join(&file), &png)
+        .unwrap_or_else(|error| fail(shot.name, "write the file", &error));
+    let hash = Sha256::digest(&png)
+        .iter()
+        .fold(String::with_capacity(64), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        });
+    let mut manifest = read_manifest(dir);
+    manifest.insert(file, hash.clone());
+    let text = serde_json::to_string_pretty(&manifest)
+        .unwrap_or_else(|error| fail(shot.name, "encode the manifest", &error));
+    let partial = dir.join(format!("{MANIFEST}.partial"));
+    fs::write(&partial, text + "\n")
+        .and_then(|()| fs::rename(&partial, dir.join(MANIFEST)))
+        .unwrap_or_else(|error| fail(shot.name, "write the manifest", &error));
+    hash
+}
+
+/// Stops a snapshot test: `name` couldn't do `what`.
+fn fail(name: &str, what: &str, error: &dyn std::fmt::Display) -> ! {
+    panic!("{name}: couldn't {what}: {error}")
+}
+
+/// The sha256 of every file `dir`'s manifest records, by file name; none
+/// when it has no manifest yet.
+#[must_use]
+pub fn read_manifest(dir: &Path) -> BTreeMap<String, String> {
+    fs::read_to_string(dir.join(MANIFEST))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+/// One render of `shot` in a fresh app: the clock frozen, motion reduced,
+/// the theme in `shot.mode` before the window opens at its final size, and
+/// only the simulated executor running tasks. The PNG's bytes.
+fn render<V: Render + 'static>(
+    shot: &Shot<'_>,
+    look: Look,
+    build: &impl Fn(&mut Window, &mut App) -> Entity<V>,
+) -> Vec<u8> {
+    let mut cx = headless_in(look);
+    cx.update(|cx| {
+        clock::freeze(FROZEN_AT, cx);
+        cx.set_reduce_motion(true);
+        Theme::change(shot.mode, None, cx);
+    });
+    let mut view = None;
+    let window = cx
+        .open_window(shot.size, |window, cx| {
+            let scene = build(window, cx);
+            view = Some(scene.clone());
+            cx.new(|cx| Root::new(scene, window, cx))
+        })
+        .unwrap_or_else(|error| fail(shot.name, "open the window", &error));
+    // A headless window draws again only when a view in it notifies.
+    if let Some(view) = view {
+        cx.update(|cx| view.update(cx, |_, cx| cx.notify()));
+    }
+    cx.run_until_parked();
+    let image = cx
+        .capture_screenshot(window.into())
+        .unwrap_or_else(|error| fail(shot.name, "capture the window", &error));
+    let mut png = Vec::new();
+    image
+        .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap_or_else(|error| fail(shot.name, "encode the PNG", &error));
+    png
 }
 
 /// A headless app that draws as the app does: with the platform's text
@@ -72,12 +159,17 @@ pub fn shoot<V: Render + 'static>(
 /// up. Its windows render on the GPU, offscreen.
 #[must_use]
 pub fn headless() -> HeadlessAppContext {
+    headless_in(Look::Concierge)
+}
+
+/// [`headless`], in `look`.
+fn headless_in(look: Look) -> HeadlessAppContext {
     let text_system = gpui::platform::current_platform(true).text_system();
     let mut cx = HeadlessAppContext::with_platform(
         text_system,
         Arc::new(Assets),
         gpui::platform::current_headless_renderer,
     );
-    cx.update(theme::init);
+    cx.update(|cx| theme::init_with(look, cx));
     cx
 }

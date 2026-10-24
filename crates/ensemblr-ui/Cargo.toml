@@ -9,14 +9,17 @@ publish.workspace = true
 license = "Apache-2.0"
 
 [features]
-# The headless snapshot helper; GPUI's HeadlessAppContext is test-support only.
-test-support = ["gpui/test-support"]
+# The headless snapshot helper; GPUI's HeadlessAppContext is test-support
+# only. It encodes each render as a PNG and records its SHA-256.
+test-support = ["gpui/test-support", "dep:image", "dep:sha2"]
 
 [dependencies]
 gpui.workspace = true
 gpui-component.workspace = true
+image = { workspace = true, optional = true }
 raw-window-handle.workspace = true
 serde_json.workspace = true
+sha2 = { workspace = true, optional = true }
 tracing.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]

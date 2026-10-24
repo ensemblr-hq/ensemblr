@@ -23,7 +23,10 @@ use std::time::Duration;
 
 use concierge_client::SearchHit;
 use concierge_core::{AccountChoice, ProjectId, TaskId};
-use ensemblr_ui::chrome::{raised, raised_edge, raised_fill_color};
+// The content panel and the raised controls, shared with Ensemblr (ADR 0119).
+use ensemblr_ui::chrome::{
+    PANEL_INSET, PANEL_RADIUS, panel, raised, raised_edge, raised_fill_color,
+};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle,
@@ -101,17 +104,6 @@ pub(super) const ROW_HEIGHT: f32 = 28.;
 /// How far a Task row under a Project is indented, so its title lines up
 /// with the Project's name.
 const NESTED_INDENT: f32 = 30.;
-
-/// The gap between the content panel and the frame's right and bottom
-/// edges, so the panel's corners clear the frame's.
-const PANEL_INSET: f32 = 6.;
-
-/// How round the content panel's corners are.
-const PANEL_RADIUS: f32 = 9.;
-
-/// How opaque the content panel is. It lets a little of the blurred desktop
-/// through the chrome; the composer and code blocks on it stay solid.
-const PANEL_OPACITY: f32 = 0.78;
 
 /// What the search box has found.
 enum Search {
@@ -645,32 +637,6 @@ impl MainWindow {
         };
         panel(sidebar_hidden, shown, cx)
     }
-}
-
-/// The panel the window's content sits on. With no sidebar beside it, it
-/// clears the frame's left edge as it clears the right.
-fn panel(sidebar_hidden: bool, content: AnyElement, cx: &App) -> impl IntoElement {
-    div()
-        .flex_1()
-        .h_full()
-        .min_w_0()
-        .when(sidebar_hidden, |panel| panel.pl(px(PANEL_INSET)))
-        .pr(px(PANEL_INSET))
-        .pb(px(PANEL_INSET))
-        .child(
-            div()
-                .size_full()
-                .overflow_hidden()
-                .rounded(px(PANEL_RADIUS))
-                .border_1()
-                .border_color(cx.theme().sidebar_border)
-                // On the chrome: on macOS the two would add up to opaque.
-                .bg(window_frame::over_chrome(
-                    window_frame::see_through(cx.theme().background.opacity(PANEL_OPACITY), cx),
-                    cx,
-                ))
-                .child(content),
-        )
 }
 
 impl Render for MainWindow {
