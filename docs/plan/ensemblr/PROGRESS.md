@@ -66,6 +66,14 @@ Anything that stopped a phase: what blocked it, what was tried, and which phase 
 - 2026-10-24 03:40 · The root disk filled (target/ at 441 GB plus scratch copies), failing every build. Freed with `cargo clean` and by deleting finished scratch copies; builders now build only their own crates in copies. Resolved.
 - TSC-331: `concierge-cli`'s account test failed some full `just check` runs on master and here. It was a daemon bug (a stale "needs Recovery key" problem after unlock), fixed in a0308395. Resolved.
 
+## Follow-ups
+
+Found while planning or building, to fix in a later phase. Remove a line when its fix lands.
+
+- The daemon runs a repo-wide `git worktree prune` (archive, create rollback, restore). Once clones are shared with Ensemblr 0.2 it could make git forget 0.2's worktrees; it should remove only its own entry. Fix before phase 17's cutover; found by the phase 17 plan.
+- Any `git status` the daemon runs through the CLI against a worktree it doesn't own needs `--no-optional-locks`, or it rewrites 0.2's index files. Phase 17.
+- `is_ours` matches inherited `ENSEMBLR_*` names by prefix; under the release prefix it would pass 0.2's control token on. It needs an exact list. Phase 17.
+
 ## Log
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
