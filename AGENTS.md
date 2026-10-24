@@ -140,6 +140,9 @@ matter:
 | `just concierge …` | Runs the `concierge` CLI against the running daemon, e.g. `just concierge chat "hello"`. |
 | `just ensemblr …` | Runs the `ensemblr` CLI, which starts Ensemblr's daemon when no socket answers, e.g. `just ensemblr project list`. `ENSEMBLR_NEXT_DIRS` moves every place under one directory (ADR 0106). |
 | `just ensemblr-daemon-start` | Linux: builds Ensemblr's daemon and (re)starts this checkout's debug build as the systemd user unit `ensemblr-next-daemon.service`; `ensemblr-daemon-stop` stops it. |
+| `just ensemblr-test-live-claude` | Ensemblr's daemon against the installed, logged-in `claude`: a Session answers, resumes after a restart, asks in Approval required, is refused in Read only, and branches. Uses the real API on your account; CI never runs it. |
+| `just ensemblr-test-live-codex` | The same against the installed, signed-in `codex`. Uses your ChatGPT account; CI never runs it. |
+| `just ensemblr-test-live-pi` | The same against the installed `pi`, without the branch; `ENSEMBLR_LIVE_PI_MODEL` names the `<provider>/<id>`. Uses that provider's account; CI never runs it. |
 | `just bench` | Linux: ADR 0108's 50-agent scenario against a release build of Ensemblr's daemon, on the fake Harness, in a temporary root under `/var/tmp`. Writes `target/bench/report.json` and `report.md`; exits 1 naming every missed budget. Needs a quiet machine; CI never runs it. |
 | `just bench-soak` | Linux: `just bench` with a 30-minute load; also fails if the daemon's RSS grows more than 5% after warm-up. Needs a quiet machine; CI never runs it. |
 | `just bench-profile` | Linux: `just bench` on a release build with line tables, with a flamegraph of the daemon under load in `target/bench/flamegraph.svg`. Needs a quiet machine; CI never runs it. |

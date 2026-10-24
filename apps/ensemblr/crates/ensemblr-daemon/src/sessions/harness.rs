@@ -5,11 +5,12 @@
 //! as `dyn`. The daemon holds a [`HarnessBackend`] and a [`HarnessSession`]
 //! instead, enums over each Harness's that hand every call to the one they
 //! hold. Every Harness sends the same [`Event`]s, so nothing outside this
-//! file knows which runs. Phase 5 has the fake only; phase 6 (Builder A)
-//! adds Claude Code, Codex and Pi as variants here, and `harnesses` finds
-//! and probes them.
+//! file knows which runs. Claude Code, Codex and Pi run the user's own
+//! programs, which `harnesses` finds and probes; the fake plays scripts.
 
 use ensemblr_base::ThinkingLevel;
+use ensemblr_claude::{CliBackend, CliSession};
+use ensemblr_codex::{CodexBackend, CodexSession};
 use ensemblr_core::HarnessId;
 use ensemblr_fake_harness::{FakeBackend, FakeSession};
 use ensemblr_harness::{
@@ -17,18 +18,44 @@ use ensemblr_harness::{
     PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions, SessionStart,
     SpawnSettings, StartError,
 };
+use ensemblr_pi::{PiBackend, PiSession};
 
 /// Starts sessions on one Harness.
 #[derive(Debug, Clone)]
 pub(crate) enum HarnessBackend {
+    /// The user's `claude`.
+    ClaudeCode(CliBackend),
+    /// The user's `codex app-server`.
+    Codex(CodexBackend),
+    /// The user's `pi --mode rpc`.
+    Pi(PiBackend),
     /// The fake, under `ENSEMBLR_NEXT_FAKE_HARNESS=1` only.
     Fake(FakeBackend),
+}
+
+/// Runs `$body` on whichever backend `$backend` holds, as `$inner`, and
+/// wraps the session it starts. Each start is boxed: the drivers' are
+/// large futures, which the requests that start a Session would carry.
+macro_rules! starting {
+    ($backend:expr, $inner:ident => $body:expr) => {
+        match $backend {
+            HarnessBackend::ClaudeCode($inner) => {
+                Box::pin($body).await.map(HarnessSession::ClaudeCode)
+            }
+            HarnessBackend::Codex($inner) => Box::pin($body).await.map(HarnessSession::Codex),
+            HarnessBackend::Pi($inner) => Box::pin($body).await.map(HarnessSession::Pi),
+            HarnessBackend::Fake($inner) => $body.await.map(HarnessSession::Fake),
+        }
+    };
 }
 
 impl HarnessBackend {
     /// Which Harness it starts.
     pub(crate) const fn harness(&self) -> HarnessId {
         match self {
+            Self::ClaudeCode(_) => HarnessId::ClaudeCode,
+            Self::Codex(_) => HarnessId::Codex,
+            Self::Pi(_) => HarnessId::Pi,
             Self::Fake(_) => HarnessId::Fake,
         }
     }
@@ -43,12 +70,7 @@ impl HarnessBackend {
         settings: &SpawnSettings,
         start: SessionStart,
     ) -> Result<HarnessSession, StartError> {
-        match self {
-            Self::Fake(backend) => backend
-                .start(settings, start)
-                .await
-                .map(HarnessSession::Fake),
-        }
+        starting!(self, backend => backend.start(settings, start))
     }
 
     /// Starts `new`, a branch of `from` that keeps everything up to and
@@ -66,21 +88,16 @@ impl HarnessBackend {
         at: BranchPoint,
         new: ensemblr_base::SessionId,
     ) -> Result<HarnessSession, StartError> {
-        match self {
-            Self::Fake(backend) => backend
-                .branch(settings, from, at, new)
-                .await
-                .map(HarnessSession::Fake),
-        }
+        starting!(self, backend => backend.branch(settings, from, at, new))
     }
 
-    /// Whether it can branch a session, so the app offers Branch.
-    #[expect(
-        dead_code,
-        reason = "phase 6 step 0: Builder A's `Harnesses::infos` reads it"
-    )]
+    /// Whether it can branch a session, so the app offers Branch: Claude
+    /// Code forks with `--fork-session`, Codex with `thread/fork`; Pi
+    /// can't yet (phase 6 Q6).
     pub(crate) fn can_branch(&self) -> bool {
         match self {
+            Self::ClaudeCode(_) | Self::Codex(_) => true,
+            Self::Pi(_) => false,
             Self::Fake(backend) => backend.config().branches,
         }
     }
@@ -91,6 +108,8 @@ impl HarnessBackend {
     #[expect(dead_code, reason = "phase 6 step 0: Builder B calls it")]
     pub(crate) fn picks_id(&self) -> bool {
         match self {
+            Self::Codex(_) => true,
+            Self::ClaudeCode(_) | Self::Pi(_) => false,
             Self::Fake(backend) => backend.config().picks_id,
         }
     }
@@ -101,6 +120,9 @@ impl HarnessBackend {
     #[expect(dead_code, reason = "phase 6 step 0: Builder B calls it")]
     pub(crate) fn not_found(&self, error: &StartError) -> bool {
         match self {
+            Self::ClaudeCode(_) => ensemblr_claude::session_not_found(error),
+            Self::Codex(_) => ensemblr_codex::thread_not_found(error),
+            Self::Pi(_) => ensemblr_pi::session_not_found(error),
             Self::Fake(_) => ensemblr_fake_harness::session_not_found(error),
         }
     }
@@ -109,6 +131,12 @@ impl HarnessBackend {
 /// A running session on any Harness.
 #[derive(Debug)]
 pub(crate) enum HarnessSession {
+    /// A Claude Code session.
+    ClaudeCode(CliSession),
+    /// A Codex thread.
+    Codex(CodexSession),
+    /// A Pi session.
+    Pi(PiSession),
     /// A fake session.
     Fake(FakeSession),
 }
@@ -117,6 +145,9 @@ pub(crate) enum HarnessSession {
 macro_rules! either {
     ($session:expr, $inner:ident => $body:expr) => {
         match $session {
+            HarnessSession::ClaudeCode($inner) => $body,
+            HarnessSession::Codex($inner) => $body,
+            HarnessSession::Pi($inner) => $body,
             HarnessSession::Fake($inner) => $body,
         }
     };

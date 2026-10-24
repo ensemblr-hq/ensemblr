@@ -1,0 +1,322 @@
+//! Whether a Harness runs here (spec 3): its program found at
+//! config.json's override or on the login shell's `PATH`, its version read
+//! and its sign-in checked, each failure a [`Readiness`] code (ADR 0115).
+//! Pi has no sign-in; whether it offers a model is the catalogue's to say.
+
+use std::io::ErrorKind;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use ensemblr_claude::Cli;
+use ensemblr_codex::Codex;
+use ensemblr_core::HarnessId;
+use ensemblr_core::config::{RepoLayer, RuleMatch, UserConfig};
+use ensemblr_harness::{CliError, CliVersion, LoginStatus};
+use ensemblr_pi::Pi;
+use ensemblr_protocol::Readiness;
+
+/// A Harness's program, found.
+#[derive(Debug, Clone)]
+pub(super) enum Program {
+    /// `claude`.
+    Claude(Cli),
+    /// `codex`.
+    Codex(Codex),
+    /// `pi`.
+    Pi(Pi),
+}
+
+impl Program {
+    /// Where it is.
+    pub(super) fn path(&self) -> &Path {
+        match self {
+            Self::Claude(cli) => cli.program(),
+            Self::Codex(codex) => codex.program(),
+            Self::Pi(pi) => pi.program(),
+        }
+    }
+}
+
+/// What a probe found of one Harness.
+#[derive(Debug, Clone)]
+pub(super) struct Probed {
+    /// Whether it runs.
+    pub(super) readiness: Readiness,
+    /// The program, once found.
+    pub(super) program: Option<Program>,
+}
+
+impl Probed {
+    fn not(readiness: Readiness, program: Option<Program>) -> Self {
+        Self { readiness, program }
+    }
+}
+
+/// The program config.json names for `harness`: `repositoryDefaults`',
+/// unless a rule for every repository names another (the last such rule
+/// wins, as in the layering). The probe runs once for the daemon, not per
+/// Project, so a rule matching some paths only doesn't count.
+pub(super) fn program_override(config: &UserConfig, harness: HarnessId) -> Option<PathBuf> {
+    let named = |layer: &RepoLayer| match harness {
+        HarnessId::ClaudeCode => layer.claude_executable_path.clone(),
+        HarnessId::Codex => layer.codex_executable_path.clone(),
+        HarnessId::Pi => layer.pi_executable_path.clone(),
+        HarnessId::Fake => None,
+    };
+    config
+        .repository_rules
+        .iter()
+        .rev()
+        .filter(|rule| rule.matches == RuleMatch::All)
+        .find_map(|rule| named(&rule.settings))
+        .or_else(|| named(&config.repository_defaults))
+}
+
+/// Finds `harness`'s program, at `at` if config.json names one, reads its
+/// version and checks its sign-in.
+pub(super) async fn probe(harness: HarnessId, at: Option<PathBuf>) -> Probed {
+    let program = match find(harness, at).await {
+        Ok(program) => program,
+        Err(probed) => return probed,
+    };
+    let version = match version(&program).await {
+        Ok(version) => version,
+        Err(error) => {
+            tracing::info!(harness = harness.word(), %error, "couldn't read a Harness's version");
+            let readiness = failed(&error, program.path(), Readiness::VersionUnreadable);
+            return Probed::not(readiness, Some(program));
+        }
+    };
+    if let Err(readiness) = signed_in(&program).await {
+        return Probed::not(readiness, Some(program));
+    }
+    Probed {
+        readiness: Readiness::Ready {
+            version: version.to_string(),
+            untested: !tested(&program, version),
+        },
+        program: Some(program),
+    }
+}
+
+/// The program at `at`, or on the login shell's `PATH`.
+async fn find(harness: HarnessId, at: Option<PathBuf>) -> Result<Program, Probed> {
+    let Some(at) = at else {
+        return locate(harness).await;
+    };
+    match tokio::fs::metadata(&at).await {
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            Err(Probed::not(Readiness::NotInstalled, None))
+        }
+        Ok(metadata) if metadata.is_file() && metadata.permissions().mode() & 0o111 != 0 => {
+            Ok(at_path(harness, at))
+        }
+        _ => Err(Probed::not(Readiness::NotExecutable { path: at }, None)),
+    }
+}
+
+fn at_path(harness: HarnessId, at: PathBuf) -> Program {
+    match harness {
+        HarnessId::Codex => Program::Codex(Codex::at(at)),
+        HarnessId::Pi => Program::Pi(Pi::at(at)),
+        HarnessId::ClaudeCode | HarnessId::Fake => Program::Claude(Cli::at(at)),
+    }
+}
+
+async fn locate(harness: HarnessId) -> Result<Program, Probed> {
+    let located = match harness {
+        HarnessId::Codex => Codex::locate().await.map(Program::Codex),
+        HarnessId::Pi => Pi::locate().await.map(Program::Pi),
+        HarnessId::ClaudeCode | HarnessId::Fake => Cli::locate().await.map(Program::Claude),
+    };
+    located.map_err(|error| {
+        tracing::info!(harness = harness.word(), %error, "a Harness isn't installed");
+        Probed::not(Readiness::NotInstalled, None)
+    })
+}
+
+async fn version(program: &Program) -> Result<CliVersion, CliError> {
+    match program {
+        Program::Claude(cli) => cli.check_version().await,
+        Program::Codex(codex) => codex.check_version().await,
+        Program::Pi(pi) => pi.check_version().await,
+    }
+}
+
+fn tested(program: &Program, version: CliVersion) -> bool {
+    match program {
+        Program::Claude(_) => ensemblr_claude::TESTED_VERSIONS.contains(&version),
+        Program::Codex(_) => ensemblr_codex::TESTED_VERSIONS.contains(&version),
+        Program::Pi(_) => ensemblr_pi::TESTED_VERSIONS.contains(&version),
+    }
+}
+
+/// Whether the user is signed in; Pi has no sign-in to check. A check that
+/// can't be read goes ahead, as Concierge does: the start says if it was
+/// wrong.
+async fn signed_in(program: &Program) -> Result<(), Readiness> {
+    let status = match program {
+        Program::Claude(cli) => cli.login_status().await,
+        Program::Codex(codex) => codex.login_status().await,
+        Program::Pi(_) => return Ok(()),
+    };
+    match status {
+        Ok(LoginStatus::LoggedIn) => Ok(()),
+        Ok(LoginStatus::LoggedOut) => Err(Readiness::NotSignedIn),
+        Err(CliError::Timeout { .. }) => Err(Readiness::ProbeTimedOut),
+        Err(error) => {
+            tracing::warn!(%error, "couldn't check a Harness's sign-in; going ahead");
+            Ok(())
+        }
+    }
+}
+
+/// The code for asking `path` about itself failing as `error` did;
+/// `unreadable` when it ran and said something else.
+fn failed(error: &CliError, path: &Path, unreadable: Readiness) -> Readiness {
+    match error {
+        CliError::Run { source, .. } if source.kind() == ErrorKind::NotFound => {
+            Readiness::NotInstalled
+        }
+        CliError::Run { .. } => Readiness::NotExecutable {
+            path: path.to_owned(),
+        },
+        CliError::Timeout { .. } => Readiness::ProbeTimedOut,
+        CliError::Unexpected { .. } => unreadable,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+
+    use ensemblr_core::HarnessId;
+    use ensemblr_core::config::{RepoLayer, RepoRule, RuleMatch, UserConfig};
+    use ensemblr_protocol::Readiness;
+
+    use super::{probe, program_override};
+
+    /// A program at `directory/name` that runs `script`, executable or not.
+    fn program(directory: &Path, name: &str, script: &str, executable: bool) -> PathBuf {
+        let path = directory.join(name);
+        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        let mode = if executable { 0o755 } else { 0o644 };
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        path
+    }
+
+    /// A `claude` that says `version` and whether it is signed in.
+    fn claude(directory: &Path, version: &str, signed_in: bool) -> PathBuf {
+        let auth = if signed_in {
+            "echo '{\"loggedIn\": true, \"authMethod\": \"claude.ai\"}'"
+        } else {
+            "echo '{\"loggedIn\": false, \"authMethod\": \"none\"}'; exit 1"
+        };
+        let script = format!("case \"$1\" in --version) echo '{version}' ;; auth) {auth} ;; esac");
+        program(directory, "claude", &script, true)
+    }
+
+    #[tokio::test]
+    async fn each_way_a_harness_fails_to_be_ready_has_its_code() {
+        let directory = tempfile::tempdir().unwrap();
+        let here = directory.path();
+        let missing = here.join("nowhere/claude");
+        let unrunnable = program(here, "unrunnable", "exit 0", false);
+        let garbled = program(here, "garbled", "echo 'hello there'", true);
+        let signed_out = claude(&fs_dir(here, "out"), "2.1.309 (Claude Code)", false);
+        let codex_out = program(
+            here,
+            "codex",
+            "case \"$1\" in --version) echo 'codex-cli 0.163.0' ;; login) exit 1 ;; esac",
+            true,
+        );
+
+        let cases = [
+            (HarnessId::ClaudeCode, missing, Readiness::NotInstalled),
+            (
+                HarnessId::Pi,
+                unrunnable.clone(),
+                Readiness::NotExecutable { path: unrunnable },
+            ),
+            (HarnessId::ClaudeCode, garbled, Readiness::VersionUnreadable),
+            (HarnessId::ClaudeCode, signed_out, Readiness::NotSignedIn),
+            (HarnessId::Codex, codex_out, Readiness::NotSignedIn),
+        ];
+        for (harness, at, expected) in cases {
+            let probed = probe(harness, Some(at.clone())).await;
+            assert_eq!(probed.readiness, expected, "{at:?}");
+        }
+    }
+
+    fn fs_dir(here: &Path, name: &str) -> PathBuf {
+        let directory = here.join(name);
+        fs::create_dir_all(&directory).unwrap();
+        directory
+    }
+
+    #[tokio::test]
+    async fn a_signed_in_harness_is_ready_and_says_whether_its_version_was_tested() {
+        let directory = tempfile::tempdir().unwrap();
+        let tested = claude(
+            &fs_dir(directory.path(), "a"),
+            "2.1.295 (Claude Code)",
+            true,
+        );
+        let old = claude(&fs_dir(directory.path(), "b"), "1.0.0 (Claude Code)", true);
+
+        let tested = probe(HarnessId::ClaudeCode, Some(tested)).await;
+        let old = probe(HarnessId::ClaudeCode, Some(old.clone())).await;
+
+        assert_eq!(
+            tested.readiness,
+            Readiness::Ready {
+                version: "2.1.295".to_owned(),
+                untested: false
+            }
+        );
+        assert_eq!(
+            old.readiness,
+            Readiness::Ready {
+                version: "1.0.0".to_owned(),
+                untested: true
+            }
+        );
+    }
+
+    #[test]
+    fn the_override_is_the_defaults_unless_a_rule_for_every_repository_names_one() {
+        let layer = |path: &str| RepoLayer {
+            claude_executable_path: Some(path.into()),
+            ..RepoLayer::default()
+        };
+        let rule = |matches, path| RepoRule {
+            matches,
+            settings: layer(path),
+        };
+        let config = UserConfig {
+            repository_defaults: layer("/defaults/claude"),
+            repository_rules: vec![
+                rule(RuleMatch::All, "/first/claude"),
+                rule(RuleMatch::All, "/last/claude"),
+                rule(RuleMatch::Path("api".to_owned()), "/api/claude"),
+            ],
+            ..UserConfig::default()
+        };
+
+        assert_eq!(
+            program_override(&config, HarnessId::ClaudeCode),
+            Some("/last/claude".into())
+        );
+        assert_eq!(program_override(&config, HarnessId::Codex), None);
+        let defaults = UserConfig {
+            repository_defaults: layer("/defaults/claude"),
+            ..UserConfig::default()
+        };
+        assert_eq!(
+            program_override(&defaults, HarnessId::ClaudeCode),
+            Some("/defaults/claude".into())
+        );
+    }
+}

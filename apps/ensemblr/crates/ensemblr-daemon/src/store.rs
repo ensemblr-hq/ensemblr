@@ -404,10 +404,6 @@ impl Store {
 
     /// Runs `read` on the local tables (phase 6: each part keeps its own
     /// queries beside its code, as `sessions::timeline`'s pages do).
-    #[expect(
-        dead_code,
-        reason = "phase 6 step 0: Builders A, B and C read their tables through it"
-    )]
     pub(crate) fn read<T>(
         &self,
         read: impl FnOnce(&Connection) -> Result<T, StoreError>,

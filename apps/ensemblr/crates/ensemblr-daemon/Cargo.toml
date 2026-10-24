@@ -55,6 +55,11 @@ notify.workspace = true
 ensemblr-base.workspace = true
 ensemblr-harness.workspace = true
 
+# Phase 6, A: the Harnesses the daemon runs (`sessions::harness`).
+ensemblr-claude.workspace = true
+ensemblr-codex.workspace = true
+ensemblr-pi.workspace = true
+
 # The binary's global allocator (ADR 0118).
 tikv-jemallocator.workspace = true
 
