@@ -309,9 +309,15 @@ impl Hub {
         self.stopped.send_replace(true);
     }
 
-    /// Whether the daemon has begun to stop, and a way to wait for it.
+    /// Whether the daemon has begun to stop, and a way to wait for it. Its
+    /// `changed` answers at once when the stop began before it was taken,
+    /// as for an engine that starts while the daemon stops.
     pub(crate) fn stopping(&self) -> watch::Receiver<bool> {
-        self.stopped.subscribe()
+        let mut stopping = self.stopped.subscribe();
+        if *stopping.borrow() {
+            stopping.mark_changed();
+        }
+        stopping
     }
 }
 
@@ -325,6 +331,7 @@ mod tests {
 
     use concierge_core::AccountId;
     use concierge_sync::wire::RunRequestId;
+    use tokio::time::timeout;
     use uuid::Uuid;
 
     use super::{Delivery, FILES_PASS_EVERY, FilesPass, Hub, Lane, Request, TAKEN_KEPT};
@@ -370,6 +377,24 @@ mod tests {
         hub.close_lane(account(1), &lane);
         assert!(!hub.catch_up(account(1), Duration::from_secs(5)).await);
         assert!(!hub.catch_up(account(2), Duration::from_secs(5)).await);
+    }
+
+    #[tokio::test]
+    async fn an_engine_that_starts_waiting_after_the_stop_still_hears_it() {
+        let hub = Hub::default();
+        let mut before = hub.stopping();
+        assert!(!before.has_changed().unwrap());
+
+        hub.stop();
+        let mut after = hub.stopping();
+
+        for stopping in [&mut before, &mut after] {
+            timeout(Duration::from_secs(5), stopping.changed())
+                .await
+                .expect("the stop to be heard")
+                .unwrap();
+            assert!(*stopping.borrow());
+        }
     }
 
     #[test]
