@@ -587,10 +587,15 @@ async fn after_a_removal_the_collaborators_who_stay_read_the_next_epoch_and_both
         .await;
     }
 
-    // Both sides see the same key for each Account in the Task.
+    // Both sides see the same key for each Account in the Task, once Cy's
+    // invitation has reached Bo too: Ada's message can come first.
     let on_ada = three.ada.collaborator_keys(task).await.unwrap();
-    let on_bo = three.bo.collaborator_keys(task).await.unwrap();
     assert_eq!(on_ada.len(), 3, "{on_ada:?}");
+    let on_bo = until("every Account's key at Bo's", || async {
+        let keys = three.bo.collaborator_keys(task).await.ok()?;
+        (keys.len() == on_ada.len()).then_some(keys)
+    })
+    .await;
     for key in &on_ada {
         let theirs = on_bo
             .iter()
