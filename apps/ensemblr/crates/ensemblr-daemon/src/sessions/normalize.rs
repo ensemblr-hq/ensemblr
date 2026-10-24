@@ -68,6 +68,10 @@ pub(crate) enum Change {
     /// from now on (`SessionResumable`), and a branch at that prompt forks
     /// at `branch_point`.
     Kept { branch_point: Option<String> },
+    /// The turn that ended left the conversation at `point`: where a branch
+    /// at the next prompt forks when the Harness names none for it, the
+    /// first prompt after a restart.
+    Tail { point: String },
     /// The summary's usage fields: each `Some` is new. `cost_micros` is
     /// what the turn that ended added.
     Usage {
@@ -339,6 +343,11 @@ impl Normalizer {
     }
 
     fn result(&mut self, result: &TurnResult, out: &mut Vec<Change>) {
+        if let Some(point) = result.branch_point() {
+            out.push(Change::Tail {
+                point: point.to_owned(),
+            });
+        }
         let (context, cost_micros) = self.usage.finished(result);
         if context.is_some() || cost_micros.is_some() {
             out.push(usage(context, cost_micros, None));

@@ -315,6 +315,31 @@ fn a_kept_replay_says_so_with_its_branch_point_and_an_untaken_one_says_nothing()
 }
 
 #[test]
+fn a_result_that_names_where_the_turn_left_the_conversation_keeps_it() {
+    let mut normalizer = Normalizer::default();
+    let mut ended = result(true);
+    if let Event::Result(result) = &mut ended {
+        result.extra.insert(
+            ensemblr_harness::BRANCH_POINT.to_owned(),
+            json!("msg-uuid-9"),
+        );
+    }
+
+    let changes = run(&mut normalizer, vec![ended, result(true)]);
+
+    let tails: Vec<&Change> = changes
+        .iter()
+        .filter(|change| matches!(change, Change::Tail { .. }))
+        .collect();
+    assert_eq!(
+        tails,
+        [&Change::Tail {
+            point: "msg-uuid-9".to_owned()
+        }]
+    );
+}
+
+#[test]
 fn a_tool_call_streams_its_input_then_ends_with_its_result() {
     let mut normalizer = Normalizer::default();
     let input = json!({"file_path": "src/lib.rs"});

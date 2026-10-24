@@ -24,6 +24,11 @@ use crate::shared::Shared;
 use crate::store::StoreError;
 use crate::workspaces;
 
+/// The `seq` under which `branch_points` keeps where a Session's last turn
+/// left the conversation (`Change::Tail`). No entry has it: entries count
+/// from 1.
+pub(super) const TAIL: u64 = 0;
+
 /// Records that a branch at the prompt `point.0` of `session` forks at
 /// `point.1`.
 pub(super) fn put_point(
@@ -42,6 +47,17 @@ pub(super) fn put_point(
 
 fn seq_value(seq: u64) -> Result<i64, StoreError> {
     i64::try_from(seq).map_err(|error| StoreError::Encode(error.to_string()))
+}
+
+/// Where `session`'s last turn left the conversation, if it was kept.
+pub(super) fn tail(sql: &Connection, session: SessionId) -> Result<Option<String>, StoreError> {
+    Ok(sql
+        .query_row(
+            "SELECT point FROM branch_points WHERE session = ?1 AND seq = ?2",
+            params![session.to_string(), seq_value(TAIL)?],
+            |row| row.get(0),
+        )
+        .optional()?)
 }
 
 /// The prompt at `at` of `session`, and where a branch there forks:
@@ -87,7 +103,8 @@ fn turn_before(sql: &Connection, session: SessionId, at: TimelineSeq) -> Result<
     )?)
 }
 
-/// Copies `from`'s rows before `at`, and their branch points, to `to`.
+/// Copies `from`'s rows before `at`, and their prompts' branch points, to
+/// `to`. Its tail isn't the branch's: the branch's is where it forks.
 fn copy(
     sql: &Transaction<'_>,
     from: SessionId,
@@ -103,7 +120,7 @@ fn copy(
     )?;
     sql.execute(
         "INSERT INTO branch_points (session, seq, point)
-         SELECT ?2, seq, point FROM branch_points WHERE session = ?1 AND seq < ?3",
+         SELECT ?2, seq, point FROM branch_points WHERE session = ?1 AND seq > 0 AND seq < ?3",
         params![from, to, at],
     )?;
     Ok(())
@@ -232,8 +249,10 @@ fn open_branch(
         harness_session: record.harness_session,
         branch_of: record.branch_of,
     };
+    let tail = fork.point.clone().map(|point| (TAIL, point));
     workspaces::record(shared, workspace, &opened, |sql| {
-        copy(sql, origin.session, id, origin.at)
+        copy(sql, origin.session, id, origin.at)?;
+        put_point(sql, id, tail.as_ref())
     })?;
     if resumable {
         let event = WorkspaceEvent::SessionResumable { session: id };

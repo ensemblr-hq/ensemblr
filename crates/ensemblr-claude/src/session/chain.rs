@@ -15,9 +15,19 @@ impl Chain {
     /// Stamps a replay with the entry before it, then remembers `event`'s
     /// own if it is a top-level message. A Subagent's messages aren't in
     /// the conversation a fork keeps; a result or a stream event isn't a
-    /// chain entry.
+    /// chain entry. A result is stamped with the last entry too: a branch
+    /// at the next prompt forks there if this process is gone by then, as
+    /// after a restart, when the next process has seen no entry yet.
     pub(super) fn note(&mut self, event: &mut Event) {
         let extra = match event {
+            Event::Result(result) => {
+                if let Some(point) = &self.last {
+                    result
+                        .extra
+                        .insert(BRANCH_POINT.to_owned(), Value::String(point.clone()));
+                }
+                return;
+            }
             Event::Assistant(message) if message.parent_tool_use_id.is_none() => &mut message.extra,
             Event::User(message) if message.parent_tool_use_id.is_none() => {
                 if message.is_replay()
@@ -55,6 +65,7 @@ mod tests {
         match kind.as_str().unwrap() {
             "assistant" => Event::Assistant(serde_json::from_value(value).unwrap()),
             "user" => Event::User(serde_json::from_value(value).unwrap()),
+            "result" => Event::Result(serde_json::from_value(value).unwrap()),
             _ => Event::Unknown(value),
         }
     }
@@ -81,6 +92,7 @@ mod tests {
     fn point(event: &Event) -> Option<&str> {
         match event {
             Event::User(message) => message.branch_point(),
+            Event::Result(result) => result.branch_point(),
             _ => None,
         }
     }
@@ -100,5 +112,21 @@ mod tests {
         assert_eq!(point(&first), None);
         assert_eq!(point(&second), Some("answer-1"));
         assert_eq!(point(&merged), Some("prompt-2"));
+    }
+
+    #[test]
+    fn a_result_names_the_last_top_level_message_for_the_next_prompt() {
+        let result = || event(&json!({"type": "result", "subtype": "success", "session_id": "s"}));
+        let mut chain = Chain::default();
+        let mut before = result();
+        chain.note(&mut before);
+        chain.note(&mut replay("prompt-1"));
+        chain.note(&mut assistant("answer-1", None));
+        chain.note(&mut assistant("subagent", Some("toolu_1")));
+        let mut ended = result();
+        chain.note(&mut ended);
+
+        assert_eq!(point(&before), None);
+        assert_eq!(point(&ended), Some("answer-1"));
     }
 }

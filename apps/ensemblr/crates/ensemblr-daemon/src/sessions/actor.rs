@@ -414,6 +414,7 @@ impl Actor {
                 completes,
             } => self.out.entry(kind, parent_call, completes).await,
             Change::Kept { branch_point } => self.out.kept(branch_point),
+            Change::Tail { point } => self.out.tail(&point),
             Change::Usage {
                 context,
                 cost_micros,
@@ -567,6 +568,7 @@ impl Publisher {
     /// on, and a branch at the first prompt since the last replay forks at
     /// `branch_point`.
     fn kept(&mut self, branch_point: Option<String>) {
+        let branch_point = branch_point.or_else(|| self.last_tail());
         let prompts = std::mem::take(&mut self.unkept);
         let point = prompts.first().copied().zip(branch_point);
         let first = !std::mem::replace(&mut self.resumable, true);
@@ -588,6 +590,32 @@ impl Publisher {
         if let Err(failure) = stored {
             tracing::warn!(session = %id, ?failure, "couldn't record that a Harness kept a prompt");
         }
+    }
+
+    /// Keeps where the conversation stood when a turn ended.
+    fn tail(&self, point: &str) {
+        let tail = (super::branch::TAIL, point.to_owned());
+        let stored = self
+            .shared
+            .state
+            .store()
+            .local(|sql| super::branch::put_point(sql, self.id, Some(&tail)));
+        if let Err(error) = stored {
+            tracing::warn!(session = %self.id, %error, "couldn't keep where a turn ended");
+        }
+    }
+
+    /// Where the conversation stood when the last turn ended, as kept.
+    fn last_tail(&self) -> Option<String> {
+        let read = self
+            .shared
+            .state
+            .store()
+            .read(|sql| super::branch::tail(sql, self.id));
+        read.unwrap_or_else(|error| {
+            tracing::warn!(session = %self.id, %error, "couldn't read where a turn ended");
+            None
+        })
     }
 
     /// Puts `text` at the end of the queue.

@@ -371,6 +371,17 @@ pub struct CommandOutput {
 /// background.
 const ASYNC_LAUNCHED: &str = "async_launched";
 
+impl TurnResult {
+    /// Where a Session branch at the next message forks when the process
+    /// that ran this turn has ended by then: the Harness's id for the last
+    /// message the turn left. Claude Code's driver sets it; `None` on the
+    /// other Harnesses, whose replays always name their point.
+    #[must_use]
+    pub fn branch_point(&self) -> Option<&str> {
+        self.extra.get(BRANCH_POINT).and_then(Value::as_str)
+    }
+}
+
 /// How a turn ended.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(from = "String")]
