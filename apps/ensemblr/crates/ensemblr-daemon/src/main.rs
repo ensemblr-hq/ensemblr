@@ -26,6 +26,7 @@ use std::io::{self, Write as _};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use ensemblr_core::paths::{Places, PlacesError};
 use ensemblr_daemon::{Config, Daemon, FakeEnvError, StartError, fake_from_env};
@@ -44,6 +45,10 @@ const LOG: &str = "ENSEMBLR_NEXT_LOG";
 
 /// The variable that names the file the daemon logs to.
 const LOG_FILE: &str = "ENSEMBLR_NEXT_LOG_FILE";
+
+/// How long work still running once the daemon has shut down may keep it
+/// from exiting.
+const EXIT_GRACE: Duration = Duration::from_secs(1);
 
 /// Why the daemon couldn't run.
 #[derive(Debug, thiserror::Error)]
@@ -85,11 +90,15 @@ fn main() -> ExitCode {
 }
 
 fn run(places: Places, detached: bool) -> Result<(), MainError> {
-    tokio::runtime::Builder::new_multi_thread()
+    let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
-        .map_err(MainError::Runtime)?
-        .block_on(serve(places, detached))
+        .map_err(MainError::Runtime)?;
+    let served = runtime.block_on(serve(places, detached));
+    // Dropping the runtime would wait for its blocking work however long it
+    // takes, a store write the disk holds up included.
+    runtime.shutdown_timeout(EXIT_GRACE);
+    served
 }
 
 async fn serve(places: Places, detached: bool) -> Result<(), MainError> {

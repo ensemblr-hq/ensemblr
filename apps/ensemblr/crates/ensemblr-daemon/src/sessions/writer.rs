@@ -9,7 +9,8 @@
 //! push waits for room, which slows the actor, and in turn the Harness,
 //! rather than dropping entries. A failed write is logged and counted.
 //! Text still being written is never stored, and a daemon that crashes
-//! loses at most a tick of entries.
+//! loses at most a tick of entries. One that stops writes what waits,
+//! unless the disk holds the store up past the daemon's grace for it.
 
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;

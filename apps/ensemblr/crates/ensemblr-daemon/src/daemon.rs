@@ -12,13 +12,18 @@ use ensemblr_protocol::places;
 use tokio::net::UnixListener;
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
 use crate::config::Config;
 use crate::connection::{self, Server};
 use crate::outbox::ConnectionId;
 use crate::shared::{Shared, StartError};
 use crate::socket;
+
+/// How long a stopping daemon waits for the store to take the last
+/// timeline entries. A disk that holds them up longer doesn't keep it
+/// running: what the store hasn't taken by then is lost, as in a crash.
+const STORE_GRACE: Duration = Duration::from_secs(5);
 
 /// A running daemon.
 #[derive(Debug)]
@@ -97,7 +102,8 @@ impl Daemon {
         let _held = asked.wait_for(|asked| *asked).await;
     }
 
-    /// Stops listening, ends every connection, stops what it started, and
+    /// Stops listening, ends every connection, stops what it started,
+    /// giving the store [`STORE_GRACE`] to take the last entries, and
     /// removes the socket.
     pub async fn shutdown(self) {
         tracing::info!("shutting down");
@@ -105,7 +111,16 @@ impl Daemon {
         if let Err(error) = self.acceptor.await {
             tracing::warn!(%error, "the connection acceptor failed");
         }
-        self.shared.close();
+        let shared = Arc::clone(&self.shared);
+        let closing = tokio::task::spawn_blocking(move || shared.close());
+        match timeout(STORE_GRACE, closing).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::error!(%error, "stopping what the daemon started failed"),
+            Err(_) => tracing::warn!(
+                grace = ?STORE_GRACE,
+                "the store didn't take the last timeline entries in time; stopping without them"
+            ),
+        }
         let socket = &self.shared.config.places.socket;
         match fs::remove_file(socket) {
             Ok(()) => {}
