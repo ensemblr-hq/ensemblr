@@ -286,7 +286,12 @@ impl Actor {
         let index = self
             .gate
             .position(request)
-            .filter(|index| matches!(self.gate.pending[*index], Pending::Approval { .. }))
+            .filter(|index| {
+                matches!(
+                    self.gate.pending.get(*index),
+                    Some(Pending::Approval { .. })
+                )
+            })
             .ok_or_else(unknown)?;
         let Pending::Approval { id, key, .. } = self.gate.pending.remove(index) else {
             return Err(unknown());
@@ -318,7 +323,7 @@ impl Actor {
             request: request.to_owned(),
         };
         let index = self.gate.position(request).ok_or_else(unknown)?;
-        let Pending::Question { request: asked, .. } = &self.gate.pending[index] else {
+        let Some(Pending::Question { request: asked, .. }) = self.gate.pending.get(index) else {
             return Err(unknown());
         };
         let (decision, answers, declined) = match answer {

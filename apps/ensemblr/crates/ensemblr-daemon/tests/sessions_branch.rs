@@ -97,7 +97,6 @@ async fn a_branch_at_an_entry_that_isnt_a_prompt_is_refused() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part A: the fake's branches and branch points"]
 async fn a_branch_keeps_history_up_to_the_prompt() {
     let journal = FakeJournal::default();
     let world = World::new(

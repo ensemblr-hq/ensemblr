@@ -173,41 +173,32 @@ fn main() -> ExitCode {
 }
 
 async fn run(target: &Target, command: Command) -> Result<ExitCode, CliError> {
+    let command = match command {
+        Command::Daemon { command } => return daemon_command(target, command).await,
+        command => command,
+    };
+    let client = target.connect().await?;
     match command {
-        Command::Project { command } => {
-            project::project(&target.connect().await?, command).await?;
-        }
-        Command::Workspace { command } => {
-            workspace::workspace(&target.connect().await?, command).await?;
-        }
-        Command::Session { command } => {
-            session::session(&target.connect().await?, command).await?;
-        }
+        Command::Project { command } => project::project(&client, command).await?,
+        Command::Workspace { command } => workspace::workspace(&client, command).await?,
+        Command::Session { command } => session::session(&client, command).await?,
         Command::Harness {
             command: ListCommand::List { json },
-        } => {
-            let harnesses = target.connect().await?.list_harnesses().await?;
-            if json {
-                out(&json::pretty(&harnesses)?)?;
-            } else {
-                out(&session::harness_table(&harnesses))?;
-            }
-        }
+        } => session::harnesses(&client, json).await?,
         Command::Model {
             command: ListCommand::List { json },
-        } => {
-            let catalogue = target.connect().await?.list_models().await?;
-            if json {
-                out(&json::pretty(&catalogue)?)?;
-            } else {
-                out(&session::model_table(&catalogue))?;
-            }
-        }
-        Command::Daemon { command } => match command {
-            DaemonCommand::Start => daemon::start(target).await?,
-            DaemonCommand::Stop => daemon::stop(target).await?,
-            DaemonCommand::Logs { follow } => return daemon::logs(follow),
-        },
+        } => session::models(&client, json).await?,
+        Command::Daemon { .. } => {}
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `ensemblr daemon start|stop|logs`, which need no daemon to answer.
+async fn daemon_command(target: &Target, command: DaemonCommand) -> Result<ExitCode, CliError> {
+    match command {
+        DaemonCommand::Start => daemon::start(target).await?,
+        DaemonCommand::Stop => daemon::stop(target).await?,
+        DaemonCommand::Logs { follow } => return daemon::logs(follow),
     }
     Ok(ExitCode::SUCCESS)
 }

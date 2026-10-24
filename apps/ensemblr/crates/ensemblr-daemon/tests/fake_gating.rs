@@ -50,7 +50,11 @@ fn start(model: &str) -> Request {
 #[tokio::test]
 async fn a_daemon_without_the_fake_refuses_its_models_and_ids_that_name_no_harness() {
     let directory = tempfile::tempdir().unwrap();
-    let daemon = InProcess::open(Config::new(Places::under(directory.path()))).unwrap();
+    let daemon = InProcess::open(Config {
+        harnesses: false,
+        ..Config::new(Places::under(directory.path()))
+    })
+    .unwrap();
 
     let fake = daemon.request(start("fake/e2e")).await;
     let unknown = daemon.request(start("vibe/x")).await;

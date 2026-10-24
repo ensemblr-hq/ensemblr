@@ -17,8 +17,9 @@ use std::process::Command;
 use std::time::Duration;
 
 use ensemblr_client::{
-    Client, NewWorkspace, SetupState, SourceRequest, WatchState, WorkspaceDetail, WorkspaceEvent,
-    WorkspaceSubscription, WorkspacesEvent, WorkspacesSubscription, connect_or_start, places,
+    Client, ClientError, NewWorkspace, SetupState, SourceRequest, WatchState, WorkspaceDetail,
+    WorkspaceEvent, WorkspaceSubscription, WorkspacesEvent, WorkspacesSubscription,
+    connect_or_start, places,
 };
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::paths::Places;
@@ -135,6 +136,8 @@ fn an_auto_started_daemon_passes_no_ensemblr_0_2_variable_to_what_it_starts() {
         .env("ENSEMBLR_CONTROL_TOKEN", "x")
         .env("ENSEMBLR_ROOT_PATH", Path::new(&home).join("Ensemblr"))
         .env("ENSEMBLR_NEXT_DIRS", directory.path().join("next"))
+        // The daemon it starts looks for none of the user's Harnesses.
+        .env("ENSEMBLR_NEXT_HARNESSES", "0")
         .env("PATH", path)
         .env("FAKE_GH_ENV", directory.path().join("gh.env"))
         .env("SETUP_ENV", directory.path().join("setup.env"))
@@ -170,14 +173,7 @@ async fn the_client_that_starts_the_daemon() {
         return;
     };
     let places = places::places().unwrap();
-    let daemon = Path::new(env!("CARGO_BIN_EXE_ensemblr-daemon"));
-    let client = timeout(
-        PATIENCE,
-        connect_or_start(&places, "end-to-end test", daemon),
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    let client = start_daemon(&places).await;
     let pid = client.status().await.unwrap().pid;
     let mut running = Running(Pid::from_raw(i32::try_from(pid).unwrap()));
 
@@ -210,6 +206,29 @@ async fn the_client_that_starts_the_daemon() {
 
     client.stop().await.unwrap();
     running.0 = None;
+}
+
+/// Starts the daemon as a client does and connects to it, within
+/// [`PATIENCE`]. The client gives a daemon it starts 3 s to answer, which
+/// a machine under a whole suite's load can miss; the daemon still comes up.
+async fn start_daemon(places: &Places) -> Client {
+    let daemon = Path::new(env!("CARGO_BIN_EXE_ensemblr-daemon"));
+    let deadline = Instant::now() + PATIENCE;
+    let mut connected = timeout_at(
+        deadline,
+        connect_or_start(places, "end-to-end test", daemon),
+    )
+    .await
+    .unwrap();
+    while matches!(
+        connected,
+        Err(ClientError::NotReady { .. } | ClientError::Unreachable { .. })
+    ) && Instant::now() < deadline
+    {
+        sleep(Duration::from_millis(50)).await;
+        connected = Client::connect(&places.socket, "end-to-end test").await;
+    }
+    connected.unwrap()
 }
 
 /// The next detail `subscription` reports, within [`PATIENCE`].
@@ -259,6 +278,7 @@ async fn subscriptions_through_the_socket_follow_a_workspace_until_it_is_deleted
             .iter()
             .map(|(name, value)| (OsString::from(name), OsString::from(value)))
             .collect(),
+        harnesses: false,
         ..Config::new(Places::under(&directory.path().join("next")))
     };
     let daemon = Daemon::start(config).await.unwrap();

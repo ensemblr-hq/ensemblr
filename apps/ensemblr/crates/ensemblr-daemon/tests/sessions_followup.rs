@@ -162,7 +162,6 @@ async fn a_stop_holds_the_queue() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part A: the fake's `steers` knob"]
 async fn a_steer_the_harness_cant_take_goes_into_the_queue() {
     let world = World::new(
         FakeConfig {
@@ -172,7 +171,8 @@ async fn a_steer_the_harness_cant_take_goes_into_the_queue() {
         None,
     )
     .await;
-    let session = world.open("long", "go").await.id;
+    // A turn that ends by itself, so the queued message goes next.
+    let session = world.open("slow", "go").await.id;
     let mut follow = world.follow(session).await;
     follow
         .until(|view| view.summary.state == SessionState::Running)

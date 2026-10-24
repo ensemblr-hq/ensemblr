@@ -10,6 +10,7 @@ use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{Failure, Response, SessionState};
+use tokio::sync::oneshot;
 
 use super::actor::Command;
 use super::followup;
@@ -22,13 +23,11 @@ pub(super) async fn interrupt(
     shared: &Arc<Shared>,
     session: SessionId,
 ) -> Result<Response, Failure> {
-    if let Some(commands) = shared.sessions.commands(session) {
-        super::command(session, &commands, |done| Command::Interrupt { done }).await?;
-        return Ok(Response::Done);
+    if !told(shared, session, |done| Command::Interrupt { done }).await? {
+        let feed = super::open_feed(shared, session)?;
+        followup::set_parked(shared, Some(session), true)?;
+        followup::publish(shared, &feed);
     }
-    let feed = super::open_feed(shared, session)?;
-    followup::set_parked(shared, Some(session), true)?;
-    followup::publish(shared, &feed);
     Ok(Response::Done)
 }
 
@@ -41,7 +40,7 @@ pub(super) async fn close(shared: &Arc<Shared>, session: SessionId) -> Result<Re
         return Ok(Response::Closed { dropped: 0 });
     }
     if let Some(commands) = shared.sessions.commands(session) {
-        let (done, stopped) = tokio::sync::oneshot::channel();
+        let (done, stopped) = oneshot::channel();
         if commands.send(Command::Close { done }).await.is_ok() {
             let _ended = stopped.await;
         }
@@ -149,14 +148,31 @@ pub(super) async fn mark_read(
     shared: &Arc<Shared>,
     session: SessionId,
 ) -> Result<Response, Failure> {
-    if let Some(commands) = shared.sessions.commands(session) {
-        super::command(session, &commands, |done| Command::MarkRead { done }).await?;
-        return Ok(Response::Done);
+    if !told(shared, session, |done| Command::MarkRead { done }).await? {
+        let (workspace, _) = super::recorded(shared, session)?;
+        read_through(
+            shared,
+            workspace,
+            session,
+            shared.sessions.position(session).seq,
+        )?;
     }
-    let (workspace, _) = super::recorded(shared, session)?;
-    let through = shared.sessions.position(session).seq;
-    read_through(shared, workspace, session, through)?;
     Ok(Response::Done)
+}
+
+/// Tells `session`'s actor the command `make` makes, if it runs; whether
+/// it did.
+async fn told(
+    shared: &Shared,
+    session: SessionId,
+    make: impl FnOnce(oneshot::Sender<Result<(), Failure>>) -> Command,
+) -> Result<bool, Failure> {
+    match shared.sessions.commands(session) {
+        Some(commands) => super::command(session, &commands, make)
+            .await
+            .map(|()| true),
+        None => Ok(false),
+    }
 }
 
 /// Records that the user read `session` through entry `through`, unless

@@ -17,7 +17,8 @@
 //!
 //! It offers the fake Harness only under `ENSEMBLR_NEXT_FAKE_HARNESS=1`
 //! (`fake_from_env`), and refuses to start when the fake's other variables
-//! don't read.
+//! don't read. `ENSEMBLR_NEXT_HARNESSES=0` keeps it from looking for
+//! Claude Code, Codex and Pi, for the tests that start this binary.
 
 use std::env;
 use std::ffi::OsStr;
@@ -28,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
+use ensemblr_core::env::HARNESSES;
 use ensemblr_core::paths::{Places, PlacesError};
 use ensemblr_daemon::{Config, Daemon, FakeEnvError, StartError, fake_from_env};
 use tokio::signal::unix::{SignalKind, signal};
@@ -132,6 +134,7 @@ async fn serve(places: Places, detached: bool) -> Result<(), MainError> {
     }
     let config = Config {
         fake,
+        harnesses: env::var_os(HARNESSES).is_none_or(|value| value != "0"),
         ..Config::new(places)
     };
     let daemon = match Daemon::start(config).await {

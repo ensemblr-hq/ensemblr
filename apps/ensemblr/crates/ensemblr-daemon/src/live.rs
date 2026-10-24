@@ -600,7 +600,11 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn unsubscribing_and_disconnecting_end_subscriptions() {
         let places = tempfile::tempdir().unwrap();
-        let shared = Shared::open(Config::new(Places::under(places.path()))).unwrap();
+        let shared = Shared::open(Config {
+            harnesses: false,
+            ..Config::new(Places::under(places.path()))
+        })
+        .unwrap();
         let id = workspace_id(1);
         shared.live.hub.put_workspace(detail(id, "bach"));
         let (summaries, _one) = subscriber(1, 1, 8);

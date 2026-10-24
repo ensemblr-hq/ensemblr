@@ -16,7 +16,7 @@ use ensemblr_client::{
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
-use ensemblr_daemon::Daemon;
+use ensemblr_daemon::{Config, Daemon};
 use tokio::time::timeout;
 
 use crate::support::Fixture;
@@ -51,7 +51,11 @@ struct World {
 }
 
 async fn start(fixture: &Fixture) -> World {
-    let daemon = Daemon::start(fixture.config()).await.unwrap();
+    let config = Config {
+        harnesses: true,
+        ..fixture.config()
+    };
+    let daemon = Daemon::start(config).await.unwrap();
     let client = Client::connect(daemon.socket(), "live test").await.unwrap();
     World { daemon, client }
 }

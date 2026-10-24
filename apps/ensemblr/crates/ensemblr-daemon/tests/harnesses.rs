@@ -2,7 +2,9 @@
 //! daemon that runs the fake offers only the fake and its scripts as
 //! models; a model no Harness offers is refused; and each way a Harness
 //! fails to run has its code, from fake programs config.json names, so no
-//! test ever runs the user's own `claude`, `codex` or `pi`.
+//! test ever runs the user's own `claude`, `codex` or `pi`. A daemon
+//! configured as the tests' are (`Config::harnesses` off) runs none of
+//! them, not even the ones config.json names.
 #![expect(
     clippy::unwrap_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
@@ -106,8 +108,8 @@ fn program(directory: &Path, name: &str, script: &str, mode: u32) -> PathBuf {
 }
 
 /// A daemon without the fake, whose config.json names `claude`, `codex`
-/// and `pi`.
-fn naming(directory: &Path, claude: &Path, codex: &Path, pi: &Path) -> InProcess {
+/// and `pi`, and which looks for them if `harnesses`.
+fn naming(directory: &Path, [claude, codex, pi]: [&Path; 3], harnesses: bool) -> InProcess {
     let places = Places::under(directory);
     fs::create_dir_all(&places.config_dir).unwrap();
     let config = serde_json::json!({
@@ -119,11 +121,14 @@ fn naming(directory: &Path, claude: &Path, codex: &Path, pi: &Path) -> InProcess
         },
     });
     fs::write(places.config_file(), config.to_string()).unwrap();
-    InProcess::open(Config::new(places)).unwrap()
+    InProcess::open(Config {
+        harnesses,
+        ..Config::new(places)
+    })
+    .unwrap()
 }
 
 #[tokio::test]
-#[ignore = "needs part B: config.json's executable paths"]
 async fn each_way_a_harness_fails_to_run_has_its_code() {
     let directory = tempfile::tempdir().unwrap();
     let bin = directory.path().join("bin");
@@ -138,17 +143,16 @@ async fn each_way_a_harness_fails_to_run_has_its_code() {
     let garbled = program(&bin, "pi", "echo 'not a version'", 0o755);
     let daemon = naming(
         &directory.path().join("a"),
-        &unrunnable,
-        &signed_out,
-        &garbled,
+        [&unrunnable, &signed_out, &garbled],
+        true,
     );
 
     let found = harnesses(&daemon, Request::ProbeHarnesses).await;
+    let nothing = bin.join("nothing");
     let missing = naming(
         &directory.path().join("b"),
-        &bin.join("nothing"),
-        &bin.join("nothing"),
-        &bin.join("nothing"),
+        [&nothing, &nothing, &nothing],
+        true,
     );
     let none = harnesses(&missing, Request::ProbeHarnesses).await;
 
@@ -174,4 +178,29 @@ async fn each_way_a_harness_fails_to_run_has_its_code() {
     );
     daemon.close();
     missing.close();
+}
+
+#[tokio::test]
+async fn a_daemon_configured_for_tests_starts_no_harness() {
+    let directory = tempfile::tempdir().unwrap();
+    let bin = directory.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let ran = directory.path().join("ran");
+    let record = format!("echo \"$0 $*\" >> '{}'", ran.display());
+    let programs = ["claude", "codex", "pi"].map(|name| program(&bin, name, &record, 0o755));
+    let [claude, codex, pi] = &programs;
+    let daemon = naming(&directory.path().join("a"), [claude, codex, pi], false);
+
+    let found = harnesses(&daemon, Request::ProbeHarnesses).await;
+    let started = daemon.request(start("claude-code/opus")).await;
+
+    assert_eq!(found, []);
+    assert_eq!(
+        started,
+        Err(Failure::HarnessUnavailable {
+            harness: HarnessId::ClaudeCode
+        })
+    );
+    assert!(!ran.exists(), "{}", fs::read_to_string(&ran).unwrap());
+    daemon.close();
 }

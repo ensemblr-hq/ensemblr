@@ -52,7 +52,6 @@ async fn a_recorded_session_takes_a_message_after_a_restart() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part A: the fake's journal"]
 async fn a_session_resumes_the_same_conversation_after_a_restart() {
     let journal = FakeJournal::default();
     let config = FakeConfig {
@@ -90,7 +89,6 @@ async fn a_session_resumes_the_same_conversation_after_a_restart() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part A: the fake's journal and `session_not_found`"]
 async fn a_missing_conversation_fails_resume_and_never_starts_fresh() {
     let config = FakeConfig {
         journal: Some(FakeJournal::default()),
@@ -128,7 +126,6 @@ async fn a_missing_conversation_fails_resume_and_never_starts_fresh() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part A: the fake's `picks_id` and journal"]
 async fn a_harness_picked_id_is_recorded_before_the_first_message() {
     let journal = FakeJournal::default();
     let config = FakeConfig {

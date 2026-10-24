@@ -33,7 +33,12 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
         prompt,
     } = new;
     let harnesses = &shared.sessions.harnesses;
-    let choice = harnesses.choose(model.as_deref(), thinking, &shared.state.user_config())?;
+    let config = shared.state.user_config();
+    let asked = model.as_deref().or(config.default_model.as_deref());
+    harnesses
+        .probed(asked.and_then(resolve).map(|(harness, _)| harness))
+        .await;
+    let choice = harnesses.choose(model.as_deref(), thinking, &config)?;
     let harness = choice.harness;
     let backend = harnesses
         .backend(harness)
@@ -175,6 +180,7 @@ async fn reopen(
         return Err(Failure::SessionClosed { session });
     }
     let harness = record.harness;
+    shared.sessions.harnesses.probed(Some(harness)).await;
     let backend = shared
         .sessions
         .harnesses

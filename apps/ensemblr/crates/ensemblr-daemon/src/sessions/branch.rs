@@ -172,6 +172,9 @@ pub(super) async fn branch(
     session: SessionId,
     at: TimelineSeq,
 ) -> Result<Response, Failure> {
+    if let Ok((_, parent)) = super::recorded(shared, session) {
+        shared.sessions.harnesses.probed(Some(parent.harness)).await;
+    }
     let (fork, backend) = fork(shared, session, at)?;
     let harness = fork.parent.harness;
     let launch = Launch {

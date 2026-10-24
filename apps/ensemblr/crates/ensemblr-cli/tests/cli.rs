@@ -89,9 +89,12 @@ async fn daemon_stop_without_a_daemon_says_so() {
 #[tokio::test(flavor = "multi_thread")]
 async fn daemon_start_names_the_running_daemon_and_daemon_stop_stops_it() {
     let directory = tempfile::tempdir().unwrap();
-    let daemon = Daemon::start(Config::new(Places::under(directory.path())))
-        .await
-        .unwrap();
+    let daemon = Daemon::start(Config {
+        harnesses: false,
+        ..Config::new(Places::under(directory.path()))
+    })
+    .await
+    .unwrap();
     let socket = daemon.socket().to_owned();
 
     let started = ensemblr(&socket, &["daemon", "start"]).await;

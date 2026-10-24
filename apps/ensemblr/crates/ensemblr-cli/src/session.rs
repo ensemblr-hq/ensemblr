@@ -6,7 +6,8 @@ use std::fmt::Write as _;
 
 use clap::Subcommand;
 use ensemblr_client::{
-    Client, HarnessInfo, NewSession, Readiness, SessionEvent, SessionState, SessionSummary,
+    Client, HarnessInfo, NewSession, Readiness, SessionChange, SessionEvent, SessionState,
+    SessionSubscription, SessionSummary,
 };
 use ensemblr_core::ThinkingLevel;
 use ensemblr_core::catalogue::Catalogue;
@@ -242,29 +243,22 @@ async fn send(
         client.send_message(id, text).await?
     };
     eprintln!("{}", disposition_text(disposition));
-    let Some(subscription) = subscription.as_mut() else {
-        return Ok(());
-    };
-    if disposition == Disposition::Queue {
-        return Ok(());
+    match subscription.as_mut() {
+        Some(subscription) if disposition != Disposition::Queue => print_turn(subscription).await,
+        _ => Ok(()),
     }
+}
+
+/// Prints what the Session says until its turn ends, or it waits for an
+/// answer.
+async fn print_turn(subscription: &mut SessionSubscription) -> Result<(), CliError> {
     let mut started = false;
     loop {
         match subscription.next().await? {
             SessionEvent::Changes(changes) => {
                 for change in changes {
-                    match change {
-                        ensemblr_client::SessionChange::Entry { entry, .. } => {
-                            started |= !matches!(entry.kind, EntryKind::UserPrompt { .. });
-                            out(&entry_line(&entry))?;
-                        }
-                        ensemblr_client::SessionChange::Summary { summary } => {
-                            started |= !waits_for_nothing(summary.state);
-                            if stops_waiting(summary.state, started) {
-                                return Ok(());
-                            }
-                        }
-                        _ => {}
+                    if print_change(change, &mut started)? {
+                        return Ok(());
                     }
                 }
             }
@@ -275,6 +269,42 @@ async fn send(
             }
             SessionEvent::Disconnected => {}
         }
+    }
+}
+
+/// Prints `change` if it is an entry, and says whether `--wait` is done.
+fn print_change(change: SessionChange, started: &mut bool) -> Result<bool, CliError> {
+    match change {
+        SessionChange::Entry { entry, .. } => {
+            *started |= !matches!(entry.kind, EntryKind::UserPrompt { .. });
+            out(&entry_line(&entry))?;
+            Ok(false)
+        }
+        SessionChange::Summary { summary } => {
+            *started |= !waits_for_nothing(summary.state);
+            Ok(stops_waiting(summary.state, *started))
+        }
+        _ => Ok(false),
+    }
+}
+
+/// `ensemblr harness list`.
+pub(crate) async fn harnesses(client: &Client, json: bool) -> Result<(), CliError> {
+    let harnesses = client.list_harnesses().await?;
+    if json {
+        out(&json::pretty(&harnesses)?)
+    } else {
+        out(&harness_table(&harnesses))
+    }
+}
+
+/// `ensemblr model list`.
+pub(crate) async fn models(client: &Client, json: bool) -> Result<(), CliError> {
+    let catalogue = client.list_models().await?;
+    if json {
+        out(&json::pretty(&catalogue)?)
+    } else {
+        out(&model_table(&catalogue))
     }
 }
 
@@ -362,7 +392,7 @@ fn entry_line(entry: &TimelineEntry) -> String {
 }
 
 /// `harness list`: each Harness and whether it runs.
-pub(crate) fn harness_table(harnesses: &[HarnessInfo]) -> String {
+fn harness_table(harnesses: &[HarnessInfo]) -> String {
     harnesses.iter().fold(String::new(), |mut table, info| {
         let readiness = match &info.readiness {
             Readiness::Ready { version, .. } => format!("ready {}", visible(version)),
@@ -380,7 +410,7 @@ pub(crate) fn harness_table(harnesses: &[HarnessInfo]) -> String {
 }
 
 /// `model list`: each model by provider.
-pub(crate) fn model_table(catalogue: &Catalogue) -> String {
+fn model_table(catalogue: &Catalogue) -> String {
     let lines = catalogue
         .groups
         .iter()

@@ -39,6 +39,11 @@ pub const FAKE_STAMP_EVERY: &str = "ENSEMBLR_NEXT_FAKE_STAMP_EVERY";
 /// lock for the whole daemon. Unset: none.
 pub const FAKE_STALL_MS: &str = "ENSEMBLR_NEXT_FAKE_STALL_MS";
 
+/// `0` keeps the daemon from looking for Claude Code, Codex and Pi (phase
+/// 6): the tests that start its binary set it, so they never run the
+/// user's own agents. Unset or anything else, it looks for them.
+pub const HARNESSES: &str = "ENSEMBLR_NEXT_HARNESSES";
+
 /// Whether `name` is an `ENSEMBLR_*` variable, `ENSEMBLR_NEXT_*` and
 /// `ENSEMBLR_CONTROL_*` included. The daemon removes every one of them from
 /// every process it starts.

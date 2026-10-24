@@ -33,6 +33,7 @@ use ensemblr_fake_harness::FakeBackend;
 use ensemblr_harness::{SessionOptions, SpawnSettings, StartError};
 use ensemblr_pi::PiBackend;
 use ensemblr_protocol::{Failure, HarnessInfo, Readiness};
+use tokio::sync::watch;
 use tokio::time::timeout;
 
 use self::readiness::{Probed, Program};
@@ -52,6 +53,12 @@ const READINESS_TIMEOUT: Duration = Duration::from_secs(90);
 /// `SessionStart` hooks before it answers its handshake.
 const CATALOGUE_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// How long a request that needs a Harness waits for the first probe to
+/// find it, so one sent as the daemon starts isn't refused for that alone.
+/// Finding Claude Code and Codex takes a second or two; Pi also lists its
+/// models.
+const PROBE_PATIENCE: Duration = Duration::from_secs(20);
+
 /// The directory under the daemon's data directory that holds the Pi
 /// extension every Pi session loads.
 const PI_DIRECTORY: &str = "pi";
@@ -69,6 +76,8 @@ pub(crate) struct Harnesses {
     models: Mutex<BTreeMap<HarnessId, Vec<ModelEntry>>>,
     /// One probe at a time: a second waits, then probes again.
     probing: tokio::sync::Mutex<()>,
+    /// Ticks whenever `found` changes, for [`Harnesses::probed`].
+    changed: watch::Sender<()>,
 }
 
 /// One Harness, as the last probe found it.
@@ -94,8 +103,8 @@ pub(crate) struct Choice {
 }
 
 impl Harnesses {
-    /// The fake if `config` turns it on; the others once [`Harnesses::probe`]
-    /// finds them.
+    /// The fake if `config` turns it on; else, unless `config.harnesses` is
+    /// off, the others once [`Harnesses::probe`] finds them.
     pub(crate) fn new(config: &Config) -> Self {
         let (backends, found, models) = match &config.fake {
             Some(fake) => (
@@ -103,6 +112,7 @@ impl Harnesses {
                 BTreeMap::new(),
                 BTreeMap::from([(HarnessId::Fake, catalogue::fake_entries(fake))]),
             ),
+            None if !config.harnesses => (Vec::new(), BTreeMap::new(), BTreeMap::new()),
             None => (
                 Vec::new(),
                 REAL.map(|harness| (harness, Found::unprobed())).into(),
@@ -114,6 +124,35 @@ impl Harnesses {
             found: Mutex::new(found),
             models: Mutex::new(models),
             probing: tokio::sync::Mutex::new(()),
+            changed: watch::Sender::new(()),
+        }
+    }
+
+    /// Waits, at most [`PROBE_PATIENCE`], until the probe has found whether
+    /// `harness` runs, or every Harness with `None`. Without it a message
+    /// sent in the daemon's first seconds, a resume after a restart
+    /// included, would get `harness_unavailable` from a Harness that runs.
+    pub(crate) async fn probed(&self, harness: Option<HarnessId>) {
+        let pending = || {
+            lock(&self.found).iter().any(|(id, found)| {
+                harness.is_none_or(|harness| harness == *id)
+                    && matches!(found.readiness, Readiness::Unprobed)
+            })
+        };
+        // Subscribed before the first look, so no change is missed.
+        let mut changed = self.changed.subscribe();
+        let settled = async {
+            while pending() {
+                if changed.changed().await.is_err() {
+                    return;
+                }
+            }
+        };
+        if timeout(PROBE_PATIENCE, settled).await.is_err() {
+            tracing::warn!(
+                harness = harness.map(HarnessId::word),
+                "the Harnesses' probe is slow; answering without it"
+            );
         }
     }
 
@@ -442,13 +481,18 @@ impl Harnesses {
     /// Records what was found of `harness`, and the backend that runs it,
     /// if it runs.
     fn put(&self, harness: HarnessId, found: Found, backend: Option<HarnessBackend>) {
-        lock(&self.found).insert(harness, found);
-        let mut backends = lock(&self.backends);
-        backends.retain(|running| running.harness() != harness);
-        if let Some(backend) = backend {
-            backends.push(backend);
-            backends.sort_by_key(HarnessBackend::harness);
+        {
+            let mut backends = lock(&self.backends);
+            backends.retain(|running| running.harness() != harness);
+            if let Some(backend) = backend {
+                backends.push(backend);
+                backends.sort_by_key(HarnessBackend::harness);
+            }
         }
+        // `found` last: a waiter that sees the Harness probed finds its
+        // backend already in place.
+        lock(&self.found).insert(harness, found);
+        self.changed.send_replace(());
     }
 }
 

@@ -7,12 +7,13 @@
 //! allowances; this module only decides.
 
 use std::collections::BTreeSet;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::config::UserConfig;
+use crate::paths::lexical;
 
 /// How far a Workspace's agents act without asking. Per Workspace
 /// (phase 6 Q2), written as config.json writes it.
@@ -266,24 +267,9 @@ impl Place<'_> {
         if path.starts_with("~") {
             return false;
         }
-        let path = normal(&self.worktree.join(path));
+        let path = lexical(&self.worktree.join(path));
         path.starts_with(self.worktree) || path.starts_with(self.context)
     }
-}
-
-/// `path` with its `.` and `..` resolved by their names alone.
-fn normal(path: &Path) -> PathBuf {
-    let mut normal = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normal.pop();
-            }
-            other => normal.push(other),
-        }
-    }
-    normal
 }
 
 /// What "Allow for this session" remembers for a call of `tool`: the tool,

@@ -1,5 +1,5 @@
 //! What the daemon runs with: its places, the `PATH`, programs and git
-//! variables its children get, and whether it offers the fake Harness.
+//! variables its children get, and which Harnesses it offers.
 //! Tests point every place at a temporary directory and put a fake `gh`
 //! first on `PATH`.
 
@@ -29,6 +29,12 @@ pub struct Config {
     /// `main.rs` sets it only under `ENSEMBLR_NEXT_FAKE_HARNESS=1`
     /// ([`crate::fake_from_env`]).
     pub fake: Option<FakeConfig>,
+    /// Whether it looks for Claude Code, Codex and Pi (phase 6). `true` in
+    /// [`Config::new`]; tests set it `false`, and `main.rs` under
+    /// `ENSEMBLR_NEXT_HARNESSES=0`, so they never start the user's own
+    /// agents, their hooks or their MCP servers. A daemon that runs the
+    /// fake runs only the fake either way.
+    pub harnesses: bool,
 }
 
 impl Config {
@@ -42,6 +48,7 @@ impl Config {
             gh: PathBuf::from("gh"),
             git_env: Vec::new(),
             fake: None,
+            harnesses: true,
         }
     }
 }

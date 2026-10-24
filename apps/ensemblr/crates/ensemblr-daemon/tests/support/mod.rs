@@ -179,7 +179,8 @@ impl Fixture {
         git(&self.seed, &["push", "--quiet", "origin", "main"]);
     }
 
-    /// The daemon's config: the fake `gh`, `git` with no user config.
+    /// The daemon's config: the fake `gh`, `git` with no user config, and
+    /// none of the user's own Harnesses.
     pub(crate) fn config(&self) -> Config {
         let bin = self.temp.path().join("bin");
         let mut path = OsString::from(bin.as_os_str());
@@ -194,6 +195,7 @@ impl Fixture {
                 .iter()
                 .map(|(name, value)| (OsString::from(name), OsString::from(value)))
                 .collect(),
+            harnesses: false,
             ..Config::new(self.places.clone())
         }
     }

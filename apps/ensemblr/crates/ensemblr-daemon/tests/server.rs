@@ -24,10 +24,18 @@ use tokio::time::timeout;
 /// Long enough for a slow machine, short enough that a hang fails the test.
 const PATIENCE: Duration = Duration::from_secs(10);
 
+/// The config of a daemon on `places`, which looks for no Harness.
+fn config(places: Places) -> Config {
+    Config {
+        harnesses: false,
+        ..Config::new(places)
+    }
+}
+
 /// A daemon on places under a temporary directory.
 async fn daemon() -> (TempDir, Daemon) {
     let directory = tempfile::tempdir().unwrap();
-    let daemon = Daemon::start(Config::new(Places::under(directory.path())))
+    let daemon = Daemon::start(config(Places::under(directory.path())))
         .await
         .unwrap();
     (directory, daemon)
@@ -69,7 +77,7 @@ async fn ask(stream: &mut UnixStream, id: u64, request: Request) -> Outcome {
 }
 
 /// `ensemblr-daemon` on `dirs`, with no inherited `ENSEMBLR_*` but those
-/// in `env`.
+/// in `env`, looking for no Harness.
 fn daemon_process(dirs: &Path, env: &[(&str, &Path)]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ensemblr-daemon"));
     for (name, _) in std::env::vars_os() {
@@ -79,6 +87,7 @@ fn daemon_process(dirs: &Path, env: &[(&str, &Path)]) -> Command {
     }
     command
         .env("ENSEMBLR_NEXT_DIRS", dirs)
+        .env("ENSEMBLR_NEXT_HARNESSES", "0")
         .envs(env.iter().copied());
     command
 }
@@ -87,7 +96,7 @@ fn daemon_process(dirs: &Path, env: &[(&str, &Path)]) -> Command {
 async fn a_second_daemon_on_the_same_socket_is_refused() {
     let (directory, first) = daemon().await;
 
-    let second = Daemon::start(Config::new(Places::under(directory.path()))).await;
+    let second = Daemon::start(config(Places::under(directory.path()))).await;
 
     assert!(
         matches!(&second, Err(StartError::InUse { socket }) if socket == first.socket()),
@@ -235,7 +244,7 @@ async fn a_file_where_the_socket_goes_is_left_alone() {
     fs::create_dir_all(places.socket.parent().unwrap()).unwrap();
     fs::write(&places.socket, "keep me").unwrap();
 
-    let started = Daemon::start(Config::new(places.clone())).await;
+    let started = Daemon::start(config(places.clone())).await;
 
     assert!(
         matches!(started, Err(StartError::Occupied { .. })),
@@ -249,7 +258,7 @@ async fn a_daemon_that_stopped_leaves_room_for_the_next() {
     let (directory, first) = daemon().await;
     first.shutdown().await;
 
-    let second = Daemon::start(Config::new(Places::under(directory.path())))
+    let second = Daemon::start(config(Places::under(directory.path())))
         .await
         .unwrap();
 

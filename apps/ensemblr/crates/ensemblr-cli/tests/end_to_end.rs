@@ -111,6 +111,7 @@ async fn daemon(directory: &Path) -> Daemon {
             .iter()
             .map(|(name, value)| (OsString::from(name), OsString::from(value)))
             .collect(),
+        harnesses: false,
         ..Config::new(Places::under(&directory.join("next")))
     };
     Daemon::start(config).await.unwrap()

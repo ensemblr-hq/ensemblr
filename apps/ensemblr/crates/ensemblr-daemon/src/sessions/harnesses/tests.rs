@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
 
 use ensemblr_base::ThinkingLevel;
 use ensemblr_codex::{Codex, CodexBackend};
@@ -10,7 +12,7 @@ use ensemblr_core::paths::Places;
 use ensemblr_fake_harness::{FakeConfig, Script};
 use ensemblr_protocol::{Failure, Readiness};
 
-use super::{Choice, Found, HarnessBackend, Harnesses};
+use super::{Choice, Found, HarnessBackend, Harnesses, PROBE_PATIENCE};
 use crate::config::Config;
 
 fn config(fake: bool) -> Config {
@@ -196,4 +198,34 @@ fn a_daemon_that_runs_the_fake_offers_only_the_fake_on_its_first_script() {
     assert_eq!(catalogue.groups.len(), 1);
     assert_eq!(catalogue.groups[0].provider, "fake");
     assert_eq!(catalogue.groups[0].models.len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_request_waits_for_the_probe_to_find_its_harness_but_not_past_its_patience() {
+    let harnesses = Arc::new(Harnesses::new(&config(false)));
+    let probing = Arc::clone(&harnesses);
+    let started = tokio::time::Instant::now();
+    let found = Duration::from_secs(2);
+    tokio::spawn(async move {
+        tokio::time::sleep(found).await;
+        let missing = Found {
+            readiness: Readiness::NotInstalled,
+            program: None,
+        };
+        probing.put(HarnessId::ClaudeCode, missing, None);
+    });
+
+    harnesses.probed(Some(HarnessId::ClaudeCode)).await;
+    let claude = started.elapsed();
+    harnesses.probed(Some(HarnessId::Codex)).await;
+    let codex = started.elapsed();
+    harnesses.probed(Some(HarnessId::ClaudeCode)).await;
+    let again = started.elapsed();
+    let fake = Harnesses::new(&config(true));
+    fake.probed(None).await;
+
+    assert_eq!(claude, found);
+    assert_eq!(codex, found + PROBE_PATIENCE);
+    assert_eq!(again, codex);
+    assert_eq!(started.elapsed(), codex);
 }

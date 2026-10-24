@@ -350,7 +350,7 @@ pub fn forbidden(places: &Places, home: &Path) -> Option<PathBuf> {
 
 /// `path` with `.` and `..` resolved by name, without asking the file
 /// system.
-fn lexical(path: &Path) -> PathBuf {
+pub(crate) fn lexical(path: &Path) -> PathBuf {
     path.components()
         .fold(PathBuf::new(), |mut resolved, component| {
             match component {
