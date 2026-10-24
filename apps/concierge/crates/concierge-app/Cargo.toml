@@ -14,6 +14,7 @@ concierge-client.workspace = true
 concierge-core.workspace = true
 ensemblr-dictation.workspace = true
 dirs.workspace = true
+ensemblr-runtime.workspace = true
 ensemblr-ui.workspace = true
 futures-util.workspace = true
 gpui.workspace = true

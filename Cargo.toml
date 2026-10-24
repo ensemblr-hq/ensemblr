@@ -36,6 +36,7 @@ ensemblr-harness = { path = "crates/ensemblr-harness" }
 ensemblr-log = { path = "crates/ensemblr-log" }
 ensemblr-pi = { path = "crates/ensemblr-pi" }
 ensemblr-protocol = { path = "apps/ensemblr/crates/ensemblr-protocol" }
+ensemblr-runtime = { path = "crates/ensemblr-runtime" }
 ensemblr-sandbox = { path = "crates/ensemblr-sandbox" }
 ensemblr-ui = { path = "crates/ensemblr-ui" }
 # The Sync server's HTTP API and its WebSocket (ADR 0065, 0070), on the

@@ -1,0 +1,16 @@
+[package]
+name = "ensemblr-runtime"
+description = "How both apps' UIs run their client's work on a tokio runtime and await it from GPUI"
+license = "Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+tokio = { workspace = true, features = ["rt", "sync"] }
+tracing.workspace = true
+
+[lints]
+workspace = true

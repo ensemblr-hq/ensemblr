@@ -202,6 +202,7 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-ui/             the look both apps share: theme and fonts, icons, window frame and blur, Claude's Markdown, small parts (ADR 0102, 0104)
   ensemblr-fake-harness/   a Harness that plays scripts, for the bench and tests: no tokens spent (ADR 0108)
   ensemblr-desktop/        what keeps an app in reach with no window open: the tray, open at login, the single instance (ADR 0105)
+  ensemblr-runtime/        the UIs' handle on the tokio runtime their client runs on, which GPUI awaits
 apps/ensemblr/
   GLOSSARY.md              Ensemblr's domain language
   bench/scripts/           the fake Harness's scripts, written by hand (ADR 0108)

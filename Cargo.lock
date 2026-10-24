@@ -1271,6 +1271,7 @@ dependencies = [
  "concierge-core",
  "dirs 6.0.0",
  "ensemblr-dictation",
+ "ensemblr-runtime",
  "ensemblr-ui",
  "futures-util",
  "global-hotkey",
@@ -2365,13 +2366,13 @@ version = "0.1.0"
 dependencies = [
  "ensemblr-client",
  "ensemblr-core",
+ "ensemblr-runtime",
  "ensemblr-ui",
  "gpui-component",
  "gpui-kit",
  "serde",
  "serde_json",
  "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -2591,6 +2592,14 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "ensemblr-runtime"
+version = "0.1.0"
+dependencies = [
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

@@ -23,13 +23,14 @@ use std::time::Duration;
 
 use concierge_client::SearchHit;
 use concierge_core::{AccountChoice, ProjectId, TaskId};
+use ensemblr_ui::chrome::{raised, raised_edge, raised_fill_color};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle, Hsla,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle,
     InteractiveElement, IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _,
-    Styled, StyledText, Subscription, Task, Window, actions, div, hsla, px,
+    Styled, StyledText, Subscription, Task, Window, actions, div, px,
 };
-use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::spinner::Spinner;
@@ -698,52 +699,6 @@ impl Render for MainWindow {
             .child(self.notices(cx))
             .children(self.discard_prompt(cx))
             .child(h_flex().flex_1().min_h_0().child(body))
-    }
-}
-
-/// The fill of a control that sits on the translucent chrome, such as New
-/// Chat and the search box: lighter than the chrome in both modes, so it
-/// stands out whatever the blur behind it shows.
-fn raised_fill_color(cx: &App) -> Hsla {
-    if cx.theme().is_dark() {
-        hsla(0., 0., 1., 0.08)
-    } else {
-        hsla(0., 0., 1., 0.62)
-    }
-}
-
-/// `button` raised off the chrome like the search box: the same fill and
-/// edge, lighter under the pointer and when pressed.
-///
-/// The fill and the border are set on the button itself: a custom variant
-/// mixes its colour towards black and draws no border.
-fn raised(button: Button, cx: &App) -> Button {
-    let fill = raised_fill_color(cx);
-    let step = if cx.theme().is_dark() { 0.05 } else { 0.2 };
-    let variant = ButtonCustomVariant::new(cx)
-        .color(fill)
-        .hover(Hsla {
-            a: fill.a + step,
-            ..fill
-        })
-        .active(Hsla {
-            a: fill.a + 2. * step,
-            ..fill
-        })
-        .foreground(cx.theme().sidebar_foreground);
-    button
-        .custom(variant)
-        .bg(fill)
-        .border_1()
-        .border_color(raised_edge(cx))
-}
-
-/// The edge of a raised control: a clear line against the chrome.
-fn raised_edge(cx: &App) -> Hsla {
-    if cx.theme().is_dark() {
-        hsla(0., 0., 1., 0.13)
-    } else {
-        hsla(0., 0., 0., 0.12)
     }
 }
 
