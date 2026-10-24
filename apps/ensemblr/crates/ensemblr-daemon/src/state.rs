@@ -1,22 +1,230 @@
 //! What the lifecycle keeps: the store, the Projects and Workspaces folded
 //! from it, a git-write lock per Project and an operation lock per
 //! Workspace (phase 4, Builder C).
+//!
+//! The records sit behind a std `Mutex` held only for short, synchronous
+//! sections; nothing awaits while holding it. Long operations take the
+//! Workspace's lock, and git writes to one repository the Project's.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use ensemblr_core::config::UserConfig;
+use ensemblr_core::layers::PersonalSettings;
+use ensemblr_core::settings::Parsed;
+use ensemblr_core::{Lifecycle, Project, ProjectId, Workspace, WorkspaceId};
+use ensemblr_protocol::{Failure, SetupState, WorkState};
+use tokio::sync::{Mutex as AsyncMutex, OnceCell, OwnedMutexGuard};
+use tokio::task::AbortHandle;
 
 use crate::config::Config;
+use crate::settings;
 use crate::shared::StartError;
+use crate::store::{ArchiveRow, ProjectPlace, SetupMark, Store, WorkspacePlace};
+use crate::user_config;
 
 /// The lifecycle's state.
 #[derive(Debug)]
-pub(crate) struct State {}
+pub(crate) struct State {
+    store: Mutex<Store>,
+    records: Mutex<Records>,
+    project_locks: Mutex<HashMap<ProjectId, Arc<AsyncMutex<()>>>>,
+    workspace_locks: Mutex<HashMap<WorkspaceId, Arc<AsyncMutex<()>>>>,
+    user_config: Mutex<UserConfig>,
+    /// `gh`'s login, asked once per run.
+    pub(crate) gh_login: OnceCell<Option<String>>,
+    /// The setup scripts running, by Workspace: their process group.
+    setups: Mutex<HashMap<WorkspaceId, Running>>,
+    /// Tasks to stop with the daemon.
+    tasks: Mutex<Vec<AbortHandle>>,
+}
+
+/// A setup script that is running.
+#[derive(Debug)]
+pub(crate) struct Running {
+    /// The process group it leads, once it started.
+    pub(crate) leader: Option<u32>,
+    /// The task waiting for it.
+    pub(crate) task: AbortHandle,
+}
+
+/// Every Project and Workspace this Machine has.
+#[derive(Debug, Default)]
+pub(crate) struct Records {
+    /// By id.
+    pub(crate) projects: BTreeMap<ProjectId, ProjectEntry>,
+    /// By id.
+    pub(crate) workspaces: BTreeMap<WorkspaceId, WorkspaceEntry>,
+}
+
+/// A Project and what this Machine keeps about it.
+#[derive(Debug, Clone)]
+pub(crate) struct ProjectEntry {
+    /// The record.
+    pub(crate) project: Project,
+    /// Its checkout.
+    pub(crate) place: ProjectPlace,
+    /// The user's overrides.
+    pub(crate) personal: PersonalSettings,
+}
+
+/// A Workspace and what this Machine keeps about it.
+#[derive(Debug, Clone)]
+pub(crate) struct WorkspaceEntry {
+    /// The record.
+    pub(crate) workspace: Workspace,
+    /// Its worktree and port.
+    pub(crate) place: WorkspacePlace,
+    /// What is happening to it.
+    pub(crate) work: WorkState,
+    /// Its setup script.
+    pub(crate) setup: SetupState,
+    /// Its worktree's `settings.toml`.
+    pub(crate) settings: Parsed,
+    /// Its last successful setup.
+    pub(crate) mark: Option<SetupMark>,
+    /// Where its archive is.
+    pub(crate) archive: Option<ArchiveRow>,
+}
+
+/// `mutex`'s guard, whether or not a panic poisoned it: every section
+/// leaves the records whole.
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 impl State {
-    /// Opens the store under `config`'s data directory and folds it.
-    #[expect(
-        clippy::unnecessary_wraps,
-        reason = "step 0 stub; Builder C implements it"
-    )]
+    /// Opens the store under `config`'s data directory and folds it, and
+    /// reads `config.json`.
     pub(crate) fn open(config: &Config) -> Result<Self, StartError> {
-        let _ = config;
-        Ok(Self {})
+        // The watcher watches it for config.json, so it must be there.
+        let config_dir = &config.places.config_dir;
+        std::fs::create_dir_all(config_dir).map_err(|source| StartError::Directory {
+            path: config_dir.clone(),
+            source,
+        })?;
+        let path = config.places.database();
+        let store = Store::open(&path).map_err(|source| StartError::Store {
+            path: path.clone(),
+            source: Box::new(source),
+        })?;
+        let contents = store.contents().map_err(|source| StartError::Store {
+            path,
+            source: Box::new(source),
+        })?;
+        let mut records = Records::default();
+        for (id, (project, place, personal)) in contents.projects {
+            let Some(place) = place else {
+                tracing::warn!(%id, "a Project has no place on this Machine; leaving it out");
+                continue;
+            };
+            records.projects.insert(
+                id,
+                ProjectEntry {
+                    project,
+                    place,
+                    personal,
+                },
+            );
+        }
+        let mut marks = contents.marks;
+        let mut archives = contents.archives;
+        for (id, (workspace, place)) in contents.workspaces {
+            let Some(place) = place else {
+                tracing::warn!(%id, "a Workspace has no place on this Machine; leaving it out");
+                continue;
+            };
+            if !records.projects.contains_key(&workspace.project) {
+                continue;
+            }
+            let live = workspace.lifecycle == Lifecycle::Live;
+            let work = if live && !place.path.is_dir() {
+                WorkState::Missing
+            } else {
+                WorkState::Ready
+            };
+            let settings = if work == WorkState::Ready && live {
+                settings::read(&place.path)
+            } else {
+                Parsed::default()
+            };
+            records.workspaces.insert(
+                id,
+                WorkspaceEntry {
+                    workspace,
+                    place,
+                    work,
+                    setup: SetupState::NotRun,
+                    settings,
+                    mark: marks.remove(&id),
+                    archive: archives.remove(&id),
+                },
+            );
+        }
+        Ok(Self {
+            store: Mutex::new(store),
+            records: Mutex::new(records),
+            project_locks: Mutex::default(),
+            workspace_locks: Mutex::default(),
+            user_config: Mutex::new(
+                user_config::read(&config.places.config_file()).unwrap_or_default(),
+            ),
+            gh_login: OnceCell::new(),
+            setups: Mutex::default(),
+            tasks: Mutex::default(),
+        })
+    }
+
+    /// The records, for a short section.
+    pub(crate) fn records(&self) -> MutexGuard<'_, Records> {
+        lock(&self.records)
+    }
+
+    /// The store, for one write.
+    pub(crate) fn store(&self) -> MutexGuard<'_, Store> {
+        lock(&self.store)
+    }
+
+    /// The lock git writes to `project`'s repository take.
+    pub(crate) fn project_lock(&self, project: ProjectId) -> Arc<AsyncMutex<()>> {
+        Arc::clone(lock(&self.project_locks).entry(project).or_default())
+    }
+
+    /// `workspace`'s operation lock, unless another operation holds it.
+    pub(crate) fn workspace_lock(
+        &self,
+        workspace: WorkspaceId,
+    ) -> Result<OwnedMutexGuard<()>, Failure> {
+        let mutex = Arc::clone(lock(&self.workspace_locks).entry(workspace).or_default());
+        mutex
+            .try_lock_owned()
+            .map_err(|_| Failure::WorkspaceBusy { workspace })
+    }
+
+    /// The last good `config.json`.
+    pub(crate) fn user_config(&self) -> UserConfig {
+        lock(&self.user_config).clone()
+    }
+
+    /// A newly read `config.json`.
+    pub(crate) fn set_user_config(&self, config: UserConfig) {
+        *lock(&self.user_config) = config;
+    }
+
+    /// The setup scripts running.
+    pub(crate) fn setups(&self) -> MutexGuard<'_, HashMap<WorkspaceId, Running>> {
+        lock(&self.setups)
+    }
+
+    /// Stops `task` with the daemon.
+    pub(crate) fn keep_task(&self, task: AbortHandle) {
+        lock(&self.tasks).push(task);
+    }
+
+    /// Stops every task kept with [`State::keep_task`].
+    pub(crate) fn stop_tasks(&self) {
+        for task in lock(&self.tasks).drain(..) {
+            task.abort();
+        }
     }
 }

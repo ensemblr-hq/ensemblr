@@ -1,0 +1,31 @@
+#!/bin/sh
+# A stand-in for `gh` in the daemon's lifecycle tests. It keeps its state in
+# the `gh` folder beside the one it is in: `log` gets each call's arguments
+# and `env` the last call's environment; `repo clone <owner/repo> <dest>`
+# clones `remotes/<repo>.git`, `pr view <n>` and `issue view <n>` print
+# `pr-<n>.json` and `issue-<n>.json`, and `api user` prints `login`.
+state="$(cd "$(dirname "$0")/.." && pwd)/gh"
+printf '%s\n' "$*" >> "$state/log"
+env > "$state/env"
+case "$1 $2" in
+"repo clone")
+    repository=${3##*/}
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+        exec git clone --quiet "$state/remotes/${repository%.git}.git" "$4"
+    ;;
+"pr view")
+    if [ -f "$state/pr-$3.json" ]; then exec cat "$state/pr-$3.json"; fi
+    echo "no pull requests found for branch \"$3\"" >&2
+    exit 1
+    ;;
+"issue view")
+    if [ -f "$state/issue-$3.json" ]; then exec cat "$state/issue-$3.json"; fi
+    echo "GraphQL: Could not resolve to an issue or pull request with the number of $3." >&2
+    exit 1
+    ;;
+"api user")
+    exec cat "$state/login"
+    ;;
+esac
+echo "fake gh: unknown command: $*" >&2
+exit 2

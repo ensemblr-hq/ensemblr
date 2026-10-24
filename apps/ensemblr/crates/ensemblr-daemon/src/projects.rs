@@ -1,2 +1,315 @@
 //! Projects: open a checkout in place, clone one into `repos/`, list them,
 //! and forget one, never its files (phase 4, Builder C).
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use ensemblr_core::events::{self, ProjectEvent, WorkspaceEvent, fold_project};
+use ensemblr_core::layers::PersonalSetting;
+use ensemblr_core::naming::{self, Taken};
+use ensemblr_core::paths::{self, Places};
+use ensemblr_core::{Lifecycle, ProjectId, ProjectName};
+use ensemblr_protocol::{Failure, ProjectInfo, Response};
+
+use crate::git::cli;
+use crate::shared::Shared;
+use crate::state::ProjectEntry;
+use crate::store::{self, ProjectPlace};
+use crate::{gh, workspaces};
+
+/// A Project's folder name when nothing usable is left of its name.
+const FALLBACK_SLUG: &str = "project";
+
+/// `entry` as clients see it.
+fn info(entry: &ProjectEntry) -> ProjectInfo {
+    ProjectInfo {
+        id: entry.project.id,
+        name: entry.project.name.clone(),
+        remote: entry.project.remote.clone(),
+        path: entry.place.path.clone(),
+        cloned: entry.place.cloned,
+    }
+}
+
+/// `ListProjects`: by name.
+pub(crate) fn list(shared: &Shared) -> Response {
+    let mut projects: Vec<_> = shared.state.records().projects.values().map(info).collect();
+    projects.sort_by(|one, two| one.name.cmp(&two.name));
+    Response::Projects { projects }
+}
+
+/// Tells the hub every Project, as the daemon starts.
+pub(crate) fn publish_all(shared: &Shared) {
+    let projects: Vec<_> = shared.state.records().projects.values().map(info).collect();
+    for project in projects {
+        shared.live.hub.put_project(project);
+    }
+}
+
+/// `path`, if it is a place Ensemblr Next never touches (ADR 0106).
+fn forbidden(path: &Path) -> Option<PathBuf> {
+    let home = ensemblr_protocol::places::home()?;
+    let places = Places {
+        root: path.to_owned(),
+        config_dir: path.to_owned(),
+        data_dir: path.to_owned(),
+        socket: path.to_owned(),
+    };
+    paths::forbidden(&places, &home)
+}
+
+/// `AddProject`: the checkout at `path`, in place.
+pub(crate) async fn add(shared: &Arc<Shared>, path: PathBuf) -> Result<Response, Failure> {
+    if !path.is_absolute() {
+        return Err(Failure::InvalidRequest {
+            field: "path".to_owned(),
+        });
+    }
+    let real =
+        std::fs::canonicalize(&path).map_err(|_| Failure::NotARepository { path: path.clone() })?;
+    if let Some(path) = forbidden(&real) {
+        return Err(Failure::ForbiddenPlace { path });
+    }
+    let found = cli::discover(&shared.config, &real)
+        .await?
+        .ok_or_else(|| Failure::NotARepository { path: path.clone() })?;
+    if let Some(path) = forbidden(&found.common_dir) {
+        return Err(Failure::ForbiddenPlace { path });
+    }
+    let Some(toplevel) = found.toplevel else {
+        return Err(Failure::NotRepositoryRoot {
+            path,
+            root: found.git_dir,
+        });
+    };
+    if found.git_dir != found.common_dir {
+        let root = found
+            .common_dir
+            .parent()
+            .map_or(found.common_dir.clone(), Path::to_owned);
+        return Err(Failure::NotRepositoryRoot { path, root });
+    }
+    if toplevel != real {
+        return Err(Failure::NotRepositoryRoot {
+            path,
+            root: toplevel,
+        });
+    }
+    if let Some(existing) = shared
+        .state
+        .records()
+        .projects
+        .values()
+        .find(|entry| entry.place.path == real)
+    {
+        return Ok(Response::Project {
+            project: info(existing),
+        });
+    }
+    let remote = cli::remote_url(&shared.config, &real, ensemblr_core::layers::DEFAULT_REMOTE)
+        .await?
+        .as_deref()
+        .and_then(github_repository);
+    register(shared, real, false, remote)
+}
+
+/// `CloneProject`: `gh repo clone` into `<root>/repos/<repo>`.
+pub(crate) async fn clone(shared: &Arc<Shared>, repository: String) -> Result<Response, Failure> {
+    let invalid = || Failure::InvalidRequest {
+        field: "repository".to_owned(),
+    };
+    // `gh` would read a leading dash as an option.
+    if repository.starts_with('-') {
+        return Err(invalid());
+    }
+    let name = repository
+        .trim_end_matches('/')
+        .rsplit(['/', ':'])
+        .next()
+        .map(|name| name.strip_suffix(".git").unwrap_or(name))
+        .filter(|name| {
+            !name.is_empty()
+                && !name.starts_with('.')
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        })
+        .ok_or_else(invalid)?
+        .to_owned();
+    let repos = shared.config.places.repos();
+    let destination = repos.join(&name);
+    if destination.symlink_metadata().is_ok() {
+        return Err(Failure::CloneDestinationExists { path: destination });
+    }
+    std::fs::create_dir_all(&repos).map_err(|error| {
+        tracing::warn!(%error, "couldn't make repos/");
+        Failure::Internal
+    })?;
+    gh::repo_clone(&shared.config, &repository, &destination).await?;
+    let real = std::fs::canonicalize(&destination).map_err(|_| Failure::NotARepository {
+        path: destination.clone(),
+    })?;
+    let remote = github_repository(&repository).or_else(|| {
+        let parts: Vec<_> = repository.split('/').collect();
+        (parts.len() == 2 && !repository.contains(':')).then(|| repository.clone())
+    });
+    register(shared, real, true, remote)
+}
+
+/// `owner/repo` from a GitHub URL, either form.
+fn github_repository(url: &str) -> Option<String> {
+    let rest = url
+        .split_once("github.com")?
+        .1
+        .trim_start_matches([':', '/']);
+    let rest = rest.trim_end_matches('/');
+    let rest = rest.strip_suffix(".git").unwrap_or(rest);
+    let mut parts = rest.split('/');
+    let (owner, repo) = (parts.next()?, parts.next()?);
+    (parts.next().is_none() && !owner.is_empty() && !repo.is_empty())
+        .then(|| format!("{owner}/{repo}"))
+}
+
+/// Records a new Project at `path`.
+fn register(
+    shared: &Shared,
+    path: PathBuf,
+    cloned: bool,
+    remote: Option<String>,
+) -> Result<Response, Failure> {
+    let folder_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(FALLBACK_SLUG)
+        .to_owned();
+    let name = ProjectName::new(folder_name).map_err(|problem| Failure::InvalidName { problem })?;
+    let mut taken = Taken::default();
+    if let Ok(entries) = std::fs::read_dir(shared.config.places.workspaces()) {
+        taken
+            .slugs
+            .extend(entries.filter_map(|entry| entry.ok()?.file_name().into_string().ok()));
+    }
+    taken.slugs.extend(
+        shared
+            .state
+            .records()
+            .projects
+            .values()
+            .map(|entry| entry.place.slug.clone()),
+    );
+    let slug = naming::slug(name.as_str()).unwrap_or_else(|| FALLBACK_SLUG.to_owned());
+    let place = ProjectPlace {
+        path,
+        slug: naming::allocate(&slug, &taken),
+        cloned,
+    };
+    let id = ProjectId::from_uuid(uuid::Uuid::now_v7());
+    let event = ProjectEvent::Registered { name, remote };
+    let project = fold_project(None, id, &event).ok_or(Failure::Internal)?;
+    shared
+        .state
+        .store()
+        .record(events::PROJECT, id.uuid(), &event, |sql| {
+            store::put_project_place(sql, id, &place)
+        })
+        .map_err(|error| workspaces::internal(&error))?;
+    let entry = ProjectEntry {
+        project,
+        place,
+        personal: ensemblr_core::layers::PersonalSettings::default(),
+    };
+    let project = info(&entry);
+    shared.state.records().projects.insert(id, entry);
+    shared.live.hub.put_project(project.clone());
+    Ok(Response::Project { project })
+}
+
+/// `RemoveProject`: refused while it has live Workspaces; its archived
+/// ones are forgotten with it. No file is deleted.
+pub(crate) fn remove(shared: &Shared, project: ProjectId) -> Result<Response, Failure> {
+    let archived: Vec<_> = {
+        let records = shared.state.records();
+        if !records.projects.contains_key(&project) {
+            return Err(Failure::UnknownProject { project });
+        }
+        let ours: Vec<_> = records
+            .workspaces
+            .values()
+            .filter(|entry| entry.workspace.project == project)
+            .collect();
+        let live = ours
+            .iter()
+            .filter(|entry| entry.workspace.lifecycle == Lifecycle::Live)
+            .count();
+        if live > 0 {
+            return Err(Failure::ProjectHasWorkspaces {
+                count: u32::try_from(live).unwrap_or(u32::MAX),
+            });
+        }
+        ours.iter().map(|entry| entry.workspace.id).collect()
+    };
+    for workspace in archived {
+        workspaces::record(
+            shared,
+            workspace,
+            &WorkspaceEvent::Deleted,
+            workspaces::drop_rows(workspace),
+        )?;
+        shared.live.hub.remove_workspace(workspace);
+    }
+    shared
+        .state
+        .store()
+        .record(
+            events::PROJECT,
+            project.uuid(),
+            &ProjectEvent::Removed,
+            |sql| store::drop_project(sql, project),
+        )
+        .map_err(|error| workspaces::internal(&error))?;
+    shared.state.records().projects.remove(&project);
+    shared.live.hub.remove_project(project);
+    Ok(Response::Done)
+}
+
+/// `SetPersonalSetting`.
+pub(crate) fn set_personal(
+    shared: &Shared,
+    project: ProjectId,
+    setting: PersonalSetting,
+) -> Result<Response, Failure> {
+    if !shared.state.records().projects.contains_key(&project) {
+        return Err(Failure::UnknownProject { project });
+    }
+    shared
+        .state
+        .store()
+        .local(|sql| store::put_personal(sql, project, &setting))
+        .map_err(|error| workspaces::internal(&error))?;
+    if let Some(entry) = shared.state.records().projects.get_mut(&project) {
+        entry.personal = entry.personal.with(setting);
+    }
+    Ok(Response::Done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::github_repository;
+
+    #[test]
+    fn a_github_url_names_its_repository() {
+        for url in [
+            "git@github.com:octocat/hello.git",
+            "https://github.com/octocat/hello",
+            "https://github.com/octocat/hello.git/",
+            "ssh://git@github.com/octocat/hello.git",
+        ] {
+            assert_eq!(
+                github_repository(url).as_deref(),
+                Some("octocat/hello"),
+                "{url}"
+            );
+        }
+        assert_eq!(github_repository("/srv/git/hello.git"), None);
+    }
+}

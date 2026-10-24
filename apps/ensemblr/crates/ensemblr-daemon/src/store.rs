@@ -2,3 +2,550 @@
 //! local tables after it in the same file (ADR 0113, 0117). Records go into
 //! the log as events; paths, ports, setup marks, archive locations and
 //! personal overrides into the local tables (phase 4, Builder C).
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+
+use ensemblr_core::events::{self, ProjectEvent, WorkspaceEvent};
+use ensemblr_core::layers::{PersonalSetting, PersonalSettings};
+use ensemblr_core::{Project, ProjectId, Workspace, WorkspaceId};
+use ensemblr_event::{Recorded, Subject, SubjectKind, SystemClock};
+use ensemblr_log::{LOG_V1, Log, LogError, Subjects};
+use rusqlite::{Connection, Transaction, params};
+
+/// The Machine's own tables, never synced (ADR 0113).
+const LOCAL_V1: &str = r"
+CREATE TABLE project_places (
+    project TEXT PRIMARY KEY,
+    path TEXT NOT NULL UNIQUE,
+    slug TEXT NOT NULL UNIQUE,
+    cloned INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE workspace_places (
+    workspace TEXT PRIMARY KEY,
+    path TEXT NOT NULL UNIQUE,
+    slug TEXT NOT NULL,
+    port INTEGER NOT NULL UNIQUE
+) STRICT;
+
+-- Written only when the setup script exits 0; a restore deletes it.
+CREATE TABLE setup_marks (
+    workspace TEXT PRIMARY KEY,
+    command TEXT NOT NULL,
+    fingerprint BLOB NOT NULL,
+    completed_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE archives (
+    workspace TEXT PRIMARY KEY,
+    directory TEXT NOT NULL,
+    snapshot_ref TEXT,
+    branch_deleted INTEGER NOT NULL,
+    files_dir TEXT,
+    bytes_reclaimed INTEGER NOT NULL,
+    archived_at TEXT NOT NULL
+) STRICT;
+
+-- One personal override per row, its value as JSON.
+CREATE TABLE personal_settings (
+    project TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (project, key)
+) STRICT;
+";
+
+/// The store's migrations, in order. Append only.
+const MIGRATIONS: [&str; 2] = [LOG_V1, LOCAL_V1];
+
+/// How many events the startup fold reads at once, so the daemon never
+/// holds a whole history.
+const PAGE: usize = 512;
+
+/// Where a Project's checkout is on this Machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ProjectPlace {
+    /// The checkout's root.
+    pub(crate) path: PathBuf,
+    /// Its folder under `workspaces/`.
+    pub(crate) slug: String,
+    /// Whether Ensemblr cloned it.
+    pub(crate) cloned: bool,
+}
+
+/// Where a Workspace's worktree is on this Machine, and its port.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WorkspacePlace {
+    /// The worktree.
+    pub(crate) path: PathBuf,
+    /// Its folder: the placeholder it was created with.
+    pub(crate) slug: String,
+    /// Its `ENSEMBLR_PORT`.
+    pub(crate) port: u16,
+}
+
+/// The last setup run that exited 0.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SetupMark {
+    /// The command it ran.
+    pub(crate) command: String,
+    /// The fingerprint after it.
+    pub(crate) fingerprint: [u8; 32],
+    /// When it finished, RFC 3339.
+    pub(crate) completed_at: String,
+}
+
+/// Where an archive put what it kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ArchiveRow {
+    /// `archived-contexts/<project>/<workspace>-<timestamp>`.
+    pub(crate) directory: PathBuf,
+    /// `refs/ensemblr/archived/<id>`, unless the branch was deleted.
+    pub(crate) snapshot_ref: Option<String>,
+    /// Whether the cut branch was deleted.
+    pub(crate) branch_deleted: bool,
+    /// Where the gitignored files it kept are.
+    pub(crate) files_dir: Option<PathBuf>,
+    /// What removing the worktree freed.
+    pub(crate) bytes_reclaimed: u64,
+    /// When, RFC 3339.
+    pub(crate) archived_at: String,
+}
+
+/// Everything the store holds, as the daemon starts.
+#[derive(Debug, Default)]
+pub(crate) struct Contents {
+    /// Every Project, its place and its personal overrides.
+    pub(crate) projects: BTreeMap<ProjectId, (Project, Option<ProjectPlace>, PersonalSettings)>,
+    /// Every Workspace and its place.
+    pub(crate) workspaces: BTreeMap<WorkspaceId, (Workspace, Option<WorkspacePlace>)>,
+    /// Setup marks by Workspace.
+    pub(crate) marks: HashMap<WorkspaceId, SetupMark>,
+    /// Archives by Workspace.
+    pub(crate) archives: HashMap<WorkspaceId, ArchiveRow>,
+}
+
+/// Why the store failed.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum StoreError {
+    /// The log failed.
+    #[error(transparent)]
+    Log(#[from] LogError),
+    /// A local table failed.
+    #[error(transparent)]
+    Sql(#[from] rusqlite::Error),
+    /// Something couldn't be written as JSON, or a path as text.
+    #[error("couldn't encode {0}")]
+    Encode(String),
+}
+
+/// The store.
+#[derive(Debug)]
+pub(crate) struct Store {
+    log: Log,
+}
+
+impl Store {
+    /// Opens the database at `path`, making its directory.
+    pub(crate) fn open(path: &Path) -> Result<Self, StoreError> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|error| StoreError::Encode(error.to_string()))?;
+        }
+        let log = Log::open(
+            path,
+            &MIGRATIONS,
+            Subjects::Tagged {
+                known: &events::KINDS,
+            },
+            SystemClock,
+        )?;
+        Ok(Self { log })
+    }
+
+    /// Folds every event and reads every local row.
+    pub(crate) fn contents(&self) -> Result<Contents, StoreError> {
+        let connection = self.log.connection();
+        let mut contents = Contents::default();
+        let mut projects = BTreeMap::new();
+        self.each(events::PROJECT, |event| {
+            let id = ProjectId::from_uuid(event.0);
+            let folded = match ensemblr_event::from_json::<ProjectEvent>(event.1) {
+                Ok(read) => events::fold_project(projects.remove(&id), id, &read),
+                Err(error) => {
+                    tracing::warn!(%error, %id, "skipping an unreadable Project event");
+                    projects.remove(&id)
+                }
+            };
+            if let Some(project) = folded {
+                projects.insert(id, project);
+            }
+        })?;
+        let mut workspaces = BTreeMap::new();
+        self.each(events::WORKSPACE, |event| {
+            let id = WorkspaceId::from_uuid(event.0);
+            let folded = match ensemblr_event::from_json::<WorkspaceEvent>(event.1) {
+                Ok(read) => events::fold_workspace(workspaces.remove(&id), id, &read),
+                Err(error) => {
+                    tracing::warn!(%error, %id, "skipping an unreadable Workspace event");
+                    workspaces.remove(&id)
+                }
+            };
+            if let Some(workspace) = folded {
+                workspaces.insert(id, workspace);
+            }
+        })?;
+        let mut personal = personal_settings(connection)?;
+        let mut project_places: HashMap<ProjectId, ProjectPlace> = places(
+            connection,
+            "SELECT project, path, slug, cloned FROM project_places",
+        )?
+        .into_iter()
+        .filter_map(|(id, path, slug, cloned)| {
+            let place = ProjectPlace {
+                path,
+                slug,
+                cloned: cloned != 0,
+            };
+            Some((id.parse().ok()?, place))
+        })
+        .collect();
+        contents.projects = projects
+            .into_iter()
+            .map(|(id, project)| {
+                let place = project_places.remove(&id);
+                let settings = personal.remove(&id).unwrap_or_default();
+                (id, (project, place, settings))
+            })
+            .collect();
+        let mut workspace_places: HashMap<WorkspaceId, WorkspacePlace> = places(
+            connection,
+            "SELECT workspace, path, slug, port FROM workspace_places",
+        )?
+        .into_iter()
+        .filter_map(|(id, path, slug, port)| {
+            let port = u16::try_from(port).ok()?;
+            Some((id.parse().ok()?, WorkspacePlace { path, slug, port }))
+        })
+        .collect();
+        contents.workspaces = workspaces
+            .into_iter()
+            .map(|(id, workspace)| (id, (workspace, workspace_places.remove(&id))))
+            .collect();
+        contents.marks = setup_marks(connection)?;
+        contents.archives = archives(connection)?;
+        Ok(contents)
+    }
+
+    /// Calls `each` with the subject id and payload of every event of
+    /// `kind`, in log order, a page at a time.
+    fn each(
+        &self,
+        kind: SubjectKind,
+        mut each: impl FnMut((uuid::Uuid, &str)),
+    ) -> Result<(), StoreError> {
+        let connection = self.log.connection();
+        let mut after = None;
+        loop {
+            let page: Vec<Recorded<String>> = self
+                .log
+                .table()
+                .kind_events(connection, kind, after, PAGE)?;
+            for event in &page {
+                if let Some(subject) = event.subject {
+                    each((subject.id, &event.payload));
+                }
+            }
+            match page.last() {
+                Some(last) if page.len() == PAGE => after = Some((last.at, last.id)),
+                _ => return Ok(()),
+            }
+        }
+    }
+
+    /// Appends `event` about the Subject `id` of `kind`, and writes `local`
+    /// in the same transaction.
+    pub(crate) fn record(
+        &mut self,
+        kind: SubjectKind,
+        id: uuid::Uuid,
+        event: &impl serde::Serialize,
+        local: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
+    ) -> Result<(), StoreError> {
+        let payload =
+            ensemblr_event::to_json(event).map_err(|error| StoreError::Encode(error.0))?;
+        self.log.write(|write| {
+            write.append(Some(Subject { kind, id }), &payload, None)?;
+            local(write.sql())
+        })
+    }
+
+    /// Writes only the local tables, in one transaction.
+    pub(crate) fn local(
+        &mut self,
+        work: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
+    ) -> Result<(), StoreError> {
+        self.log.write(|write| work(write.sql()))
+    }
+}
+
+/// `path` as the text a local table keeps.
+pub(crate) fn text(path: &Path) -> Result<&str, StoreError> {
+    path.to_str()
+        .ok_or_else(|| StoreError::Encode(format!("{} as UTF-8", path.display())))
+}
+
+/// Inserts `place` for `project`.
+pub(crate) fn put_project_place(
+    sql: &Transaction<'_>,
+    project: ProjectId,
+    place: &ProjectPlace,
+) -> Result<(), StoreError> {
+    sql.execute(
+        "INSERT INTO project_places (project, path, slug, cloned) VALUES (?1, ?2, ?3, ?4)",
+        params![
+            project.to_string(),
+            text(&place.path)?,
+            place.slug,
+            place.cloned
+        ],
+    )?;
+    Ok(())
+}
+
+/// Forgets `project`'s place and personal overrides.
+pub(crate) fn drop_project(sql: &Transaction<'_>, project: ProjectId) -> Result<(), StoreError> {
+    forget(
+        sql,
+        ("project", &project.to_string()),
+        &["project_places", "personal_settings"],
+    )
+}
+
+/// Inserts `place` for `workspace`.
+pub(crate) fn put_workspace_place(
+    sql: &Transaction<'_>,
+    workspace: WorkspaceId,
+    place: &WorkspacePlace,
+) -> Result<(), StoreError> {
+    sql.execute(
+        "INSERT INTO workspace_places (workspace, path, slug, port) VALUES (?1, ?2, ?3, ?4)",
+        params![
+            workspace.to_string(),
+            text(&place.path)?,
+            place.slug,
+            place.port
+        ],
+    )?;
+    Ok(())
+}
+
+/// Forgets everything this Machine keeps about `workspace`.
+pub(crate) fn drop_workspace(
+    sql: &Transaction<'_>,
+    workspace: WorkspaceId,
+) -> Result<(), StoreError> {
+    forget(
+        sql,
+        ("workspace", &workspace.to_string()),
+        &["workspace_places", "setup_marks", "archives"],
+    )
+}
+
+/// Deletes the rows of `tables` whose `column` is `id`.
+fn forget(
+    sql: &Transaction<'_>,
+    (column, id): (&str, &str),
+    tables: &[&str],
+) -> Result<(), StoreError> {
+    for table in tables {
+        sql.execute(
+            &format!("DELETE FROM {table} WHERE {column} = ?1"),
+            params![id],
+        )?;
+    }
+    Ok(())
+}
+
+/// Sets `workspace`'s setup mark, or clears it with `None`.
+pub(crate) fn put_mark(
+    sql: &Transaction<'_>,
+    workspace: WorkspaceId,
+    mark: Option<&SetupMark>,
+) -> Result<(), StoreError> {
+    let id = workspace.to_string();
+    match mark {
+        Some(mark) => sql.execute(
+            "INSERT OR REPLACE INTO setup_marks (workspace, command, fingerprint, completed_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![
+                id,
+                mark.command,
+                mark.fingerprint.as_slice(),
+                mark.completed_at
+            ],
+        )?,
+        None => sql.execute("DELETE FROM setup_marks WHERE workspace = ?1", params![id])?,
+    };
+    Ok(())
+}
+
+/// Sets `workspace`'s archive row.
+pub(crate) fn put_archive(
+    sql: &Transaction<'_>,
+    workspace: WorkspaceId,
+    row: &ArchiveRow,
+) -> Result<(), StoreError> {
+    let files = row.files_dir.as_deref().map(text).transpose()?;
+    let bytes = i64::try_from(row.bytes_reclaimed).unwrap_or(i64::MAX);
+    sql.execute(
+        "INSERT OR REPLACE INTO archives
+         (workspace, directory, snapshot_ref, branch_deleted, files_dir, bytes_reclaimed, archived_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            workspace.to_string(),
+            text(&row.directory)?,
+            row.snapshot_ref,
+            row.branch_deleted,
+            files,
+            bytes,
+            row.archived_at
+        ],
+    )?;
+    Ok(())
+}
+
+/// Sets one personal override of `project`, or clears it.
+pub(crate) fn put_personal(
+    sql: &Transaction<'_>,
+    project: ProjectId,
+    setting: &PersonalSetting,
+) -> Result<(), StoreError> {
+    let encoded =
+        serde_json::to_value(setting).map_err(|error| StoreError::Encode(error.to_string()))?;
+    let key = encoded
+        .get("key")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| StoreError::Encode("a personal setting's key".to_owned()))?;
+    let value = encoded.get("value").unwrap_or(&serde_json::Value::Null);
+    if value.is_null() {
+        sql.execute(
+            "DELETE FROM personal_settings WHERE project = ?1 AND key = ?2",
+            params![project.to_string(), key],
+        )?;
+    } else {
+        sql.execute(
+            "INSERT OR REPLACE INTO personal_settings (project, key, value) VALUES (?1, ?2, ?3)",
+            params![project.to_string(), key, value.to_string()],
+        )?;
+    }
+    Ok(())
+}
+
+/// `(id, path, slug, number)` of every row `sql` selects from a place
+/// table, a project's `cloned` or a workspace's `port` being the number.
+fn places(
+    connection: &Connection,
+    sql: &str,
+) -> Result<Vec<(String, PathBuf, String, i64)>, StoreError> {
+    let mut statement = connection.prepare(sql)?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get(0)?,
+            PathBuf::from(row.get::<_, String>(1)?),
+            row.get(2)?,
+            row.get(3)?,
+        ))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+fn setup_marks(connection: &Connection) -> Result<HashMap<WorkspaceId, SetupMark>, StoreError> {
+    let mut statement = connection
+        .prepare("SELECT workspace, command, fingerprint, completed_at FROM setup_marks")?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Vec<u8>>(2)?,
+            row.get::<_, String>(3)?,
+        ))
+    })?;
+    let mut marks = HashMap::new();
+    for row in rows {
+        let (id, command, fingerprint, completed_at) = row?;
+        if let (Ok(id), Ok(fingerprint)) = (id.parse(), <[u8; 32]>::try_from(fingerprint)) {
+            marks.insert(
+                id,
+                SetupMark {
+                    command,
+                    fingerprint,
+                    completed_at,
+                },
+            );
+        }
+    }
+    Ok(marks)
+}
+
+fn archives(connection: &Connection) -> Result<HashMap<WorkspaceId, ArchiveRow>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT workspace, directory, snapshot_ref, branch_deleted, files_dir, bytes_reclaimed, archived_at
+         FROM archives",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            ArchiveRow {
+                directory: PathBuf::from(row.get::<_, String>(1)?),
+                snapshot_ref: row.get(2)?,
+                branch_deleted: row.get(3)?,
+                files_dir: row.get::<_, Option<String>>(4)?.map(PathBuf::from),
+                bytes_reclaimed: u64::try_from(row.get::<_, i64>(5)?).unwrap_or(0),
+                archived_at: row.get(6)?,
+            },
+        ))
+    })?;
+    let mut archives = HashMap::new();
+    for row in rows {
+        let (id, archive) = row?;
+        if let Ok(id) = id.parse() {
+            archives.insert(id, archive);
+        }
+    }
+    Ok(archives)
+}
+
+fn personal_settings(
+    connection: &Connection,
+) -> Result<HashMap<ProjectId, PersonalSettings>, StoreError> {
+    let mut statement = connection.prepare("SELECT project, key, value FROM personal_settings")?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    let mut settings: HashMap<ProjectId, PersonalSettings> = HashMap::new();
+    for row in rows {
+        let (id, key, value) = row?;
+        let Ok(id) = id.parse() else { continue };
+        let read = serde_json::from_str::<serde_json::Value>(&value).and_then(|value| {
+            serde_json::from_value::<PersonalSetting>(
+                serde_json::json!({ "key": key, "value": value }),
+            )
+        });
+        match read {
+            Ok(setting) => {
+                let entry = settings.entry(id).or_default();
+                *entry = entry.with(setting);
+            }
+            Err(error) => {
+                tracing::warn!(%error, %id, key, "skipping an unreadable personal setting");
+            }
+        }
+    }
+    Ok(settings)
+}

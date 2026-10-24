@@ -1,15 +1,44 @@
 //! Workspaces: create, adopt or refuse, copy files, run setup, name,
 //! rename, move on the Board, archive, restore and delete (phase 4,
 //! Builder C). What `live` asks of the lifecycle is here too.
-#![expect(dead_code, reason = "step 0: live calls these")]
 
+mod archive;
+mod base;
+mod copy_files;
+mod create;
+mod names;
+mod restore;
+mod setup;
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeSet;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ensemblr_core::WorkspaceId;
-use ensemblr_protocol::Failure;
+use ensemblr_core::env::{WorkspaceVars, workspace_env};
+use ensemblr_core::events::{self, WorkspaceEvent, fold_workspace};
+use ensemblr_core::layers;
+use ensemblr_core::naming::Taken;
+use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
+use ensemblr_protocol::{
+    Failure, Notice, Response, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
+};
+use rusqlite::Transaction;
 
-use crate::git::WorkspaceGit;
+pub(crate) use archive::{archive, delete};
+pub(crate) use create::create;
+pub(crate) use names::{propose_name, rename, set_column, set_pinned};
+pub(crate) use restore::restore;
+pub(crate) use setup::stop_all as stop_setups;
+
+use crate::git::{WorkspaceGit, read};
+use crate::settings::{self, LayerData};
 use crate::shared::Shared;
+use crate::state::WorkspaceEntry;
+use crate::store::StoreError;
+use crate::{gh, store};
 
 /// Where `workspace`'s git is, for the watcher and the change stats.
 ///
@@ -18,18 +47,338 @@ use crate::shared::Shared;
 /// [`Failure::UnknownWorkspace`], or [`Failure::AlreadyArchived`] for one
 /// with no worktree.
 pub(crate) fn git(shared: &Shared, workspace: WorkspaceId) -> Result<WorkspaceGit, Failure> {
-    let _ = shared;
-    Err(Failure::UnknownWorkspace { workspace })
+    let (path, base, live) = {
+        let records = shared.state.records();
+        let entry = records
+            .workspaces
+            .get(&workspace)
+            .ok_or(Failure::UnknownWorkspace { workspace })?;
+        (
+            entry.place.path.clone(),
+            entry.workspace.base.clone(),
+            entry.workspace.lifecycle == Lifecycle::Live && entry.work != WorkState::Missing,
+        )
+    };
+    if !live {
+        return Err(Failure::AlreadyArchived);
+    }
+    let remote = layers::remote(&settings::workspace_layers(shared, workspace)?.layers());
+    git_dirs(&path)
+        .map(|(git_dir, common_dir)| WorkspaceGit {
+            worktree: path,
+            git_dir,
+            common_dir,
+            remote,
+            base,
+        })
+        .ok_or(Failure::AlreadyArchived)
+}
+
+/// The git directory of the worktree at `worktree` and the repository's
+/// shared one, canonicalised, read from its `.git` file and `commondir`.
+fn git_dirs(worktree: &Path) -> Option<(PathBuf, PathBuf)> {
+    let dot_git = worktree.join(".git");
+    let git_dir = if dot_git.is_dir() {
+        dot_git
+    } else {
+        let text = std::fs::read_to_string(&dot_git).ok()?;
+        worktree.join(text.trim().strip_prefix("gitdir:")?.trim())
+    };
+    let git_dir = std::fs::canonicalize(git_dir).ok()?;
+    let common_dir = match std::fs::read_to_string(git_dir.join("commondir")) {
+        Ok(relative) => std::fs::canonicalize(git_dir.join(relative.trim())).ok()?,
+        Err(_) => git_dir.clone(),
+    };
+    Some((git_dir, common_dir))
 }
 
 /// `workspace` got its first detail subscriber: run its setup script unless
 /// its fingerprint is unchanged.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "phase 4: Builder D's live calls it; delete at merge"
+    )
+)]
 pub(crate) fn opened(shared: &Arc<Shared>, workspace: WorkspaceId) {
-    let _ = (shared, workspace);
+    setup::start(shared, workspace);
 }
 
 /// `workspace`'s `.ensemblr/settings.toml` may have changed: read it again
 /// and put the Workspace's new detail to the hub.
+#[expect(
+    dead_code,
+    reason = "phase 4: Builder D's live calls it; delete at merge"
+)]
 pub(crate) fn settings_changed(shared: &Arc<Shared>, workspace: WorkspaceId) {
-    let _ = (shared, workspace);
+    reread_settings(shared, workspace);
+    publish(shared, workspace);
+}
+
+/// Reads `workspace`'s settings file again, if its worktree is there.
+pub(crate) fn reread_settings(shared: &Shared, workspace: WorkspaceId) {
+    let Some(path) = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .filter(|entry| entry.workspace.lifecycle == Lifecycle::Live)
+        .map(|entry| entry.place.path.clone())
+    else {
+        return;
+    };
+    let parsed = settings::read(&path);
+    if let Some(entry) = shared.state.records().workspaces.get_mut(&workspace) {
+        entry.settings = parsed;
+    }
+}
+
+/// `entry` as every list shows it.
+fn summary_of(shared: &Shared, entry: &WorkspaceEntry) -> WorkspaceSummary {
+    let workspace = &entry.workspace;
+    WorkspaceSummary {
+        id: workspace.id,
+        project: workspace.project,
+        name: workspace.name.clone(),
+        naming: workspace.naming,
+        branch: workspace.branch.clone(),
+        ownership: workspace.ownership,
+        base: workspace.base.clone(),
+        column: workspace.column,
+        pinned: workspace.pinned,
+        lifecycle: workspace.lifecycle,
+        state: entry.work,
+        setup: entry.setup,
+        changes: shared.live.hub.changes(workspace.id),
+    }
+}
+
+/// `entry` in full. The hub keeps its own `files`, `watch` and changes.
+fn detail_of(shared: &Shared, entry: &WorkspaceEntry) -> WorkspaceDetail {
+    WorkspaceDetail {
+        summary: summary_of(shared, entry),
+        path: entry.place.path.clone(),
+        port: entry.place.port,
+        source: entry.workspace.source.clone(),
+        setup_log: shared.config.places.setup_log(entry.workspace.id),
+        settings: entry.settings.settings.clone(),
+        settings_diagnostics: entry.settings.diagnostics.clone(),
+        files: Vec::new(),
+        watch: WatchState::Closed,
+    }
+}
+
+/// Puts `workspace`'s detail to the hub.
+pub(crate) fn publish(shared: &Shared, workspace: WorkspaceId) {
+    let detail = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .map(|entry| detail_of(shared, entry));
+    if let Some(detail) = detail {
+        shared.live.hub.put_workspace(detail);
+    }
+}
+
+/// Every Workspace's detail, for the hub as the daemon starts.
+pub(crate) fn publish_all(shared: &Shared) {
+    let details: Vec<_> = shared
+        .state
+        .records()
+        .workspaces
+        .values()
+        .map(|entry| detail_of(shared, entry))
+        .collect();
+    for detail in details {
+        shared.live.hub.put_workspace(detail);
+    }
+}
+
+/// Publishes `workspace` and answers with its summary and `notices`.
+pub(crate) fn answer(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    notices: Vec<Notice>,
+) -> Result<Response, Failure> {
+    publish(shared, workspace);
+    let summary = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .map(|entry| summary_of(shared, entry))
+        .ok_or(Failure::UnknownWorkspace { workspace })?;
+    Ok(Response::Workspace { summary, notices })
+}
+
+/// `ListWorkspaces`: live ones, or archived ones, by Project then name.
+pub(crate) fn list(shared: &Shared, project: Option<ProjectId>, archived: bool) -> Response {
+    let wanted = if archived {
+        Lifecycle::Archived
+    } else {
+        Lifecycle::Live
+    };
+    let mut workspaces: Vec<_> = shared
+        .state
+        .records()
+        .workspaces
+        .values()
+        .filter(|entry| entry.workspace.lifecycle == wanted)
+        .filter(|entry| project.is_none_or(|project| entry.workspace.project == project))
+        .map(|entry| summary_of(shared, entry))
+        .collect();
+    workspaces.sort_by(|one, two| (one.project, &one.name).cmp(&(two.project, &two.name)));
+    Response::Workspaces { workspaces }
+}
+
+/// Sets what is happening to `workspace`, and tells the hub.
+fn set_work(shared: &Shared, workspace: WorkspaceId, work: WorkState) {
+    if let Some(entry) = shared.state.records().workspaces.get_mut(&workspace) {
+        entry.work = work;
+    }
+    publish(shared, workspace);
+}
+
+/// Appends `event` about `workspace`, with `local` in the same
+/// transaction, then folds it into the record.
+pub(crate) fn record(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    event: &WorkspaceEvent,
+    local: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
+) -> Result<(), Failure> {
+    shared
+        .state
+        .store()
+        .record(events::WORKSPACE, workspace.uuid(), event, local)
+        .map_err(|error| internal(&error))?;
+    let mut records = shared.state.records();
+    let folded = records
+        .workspaces
+        .get(&workspace)
+        .and_then(|entry| fold_workspace(Some(entry.workspace.clone()), workspace, event));
+    match folded {
+        Some(folded) => {
+            if let Some(entry) = records.workspaces.get_mut(&workspace) {
+                entry.workspace = folded;
+            }
+        }
+        None => {
+            records.workspaces.remove(&workspace);
+        }
+    }
+    Ok(())
+}
+
+/// Logs `error` and answers [`Failure::Internal`].
+pub(crate) fn internal(error: &dyn std::fmt::Display) -> Failure {
+    tracing::error!(%error, "the store failed");
+    Failure::Internal
+}
+
+/// What new names in `project` must not take: every local branch of the
+/// repository at `root`, every folder in `folder`, the Project's own under
+/// `workspaces/`, and every slug its Workspaces hold.
+fn taken(
+    shared: &Shared,
+    project: ProjectId,
+    root: &Path,
+    folder: Option<&Path>,
+) -> Result<Taken, Failure> {
+    let branches = read::open(root)
+        .and_then(|repo| read::local_branches(&repo))
+        .map_err(|error| {
+            tracing::warn!(%error, "couldn't read the branches");
+            Failure::GitFailed {
+                command: ensemblr_protocol::GitCommand::Read,
+                status: None,
+            }
+        })?;
+    let mut slugs: BTreeSet<String> = folder
+        .and_then(|folder| std::fs::read_dir(folder).ok())
+        .map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    slugs.extend(
+        shared
+            .state
+            .records()
+            .workspaces
+            .values()
+            .filter(|entry| entry.workspace.project == project)
+            .map(|entry| entry.place.slug.clone()),
+    );
+    Ok(Taken {
+        branches: branches.into_iter().collect(),
+        slugs,
+    })
+}
+
+/// The prefix of a new branch under `layers`, asking `gh` for the login
+/// once per run.
+async fn prefix(shared: &Shared, layers: &LayerData) -> String {
+    let login = shared
+        .state
+        .gh_login
+        .get_or_init(|| gh::login(&shared.config))
+        .await;
+    layers::branch_prefix(&layers.layers(), login.as_deref())
+}
+
+/// The reserved variables `workspace`'s processes get.
+fn environment(
+    shared: &Shared,
+    workspace: WorkspaceId,
+) -> Option<(PathBuf, Vec<(&'static str, OsString)>)> {
+    let records = shared.state.records();
+    let entry = records.workspaces.get(&workspace)?;
+    let vars = WorkspaceVars {
+        name: entry.workspace.name.as_str(),
+        path: &entry.place.path,
+        root: &shared.config.places.root,
+        default_branch: entry
+            .workspace
+            .base
+            .as_ref()
+            .map(ensemblr_core::BaseBranch::as_str),
+        port: entry.place.port,
+    };
+    Some((entry.place.path.clone(), workspace_env(&vars)))
+}
+
+/// The folder `project`'s worktrees go in.
+fn project_folder(shared: &Shared, slug: &str) -> PathBuf {
+    shared.config.places.workspaces().join(slug)
+}
+
+/// Whether `path` is somewhere a residue sweep may delete: inside the
+/// root's `workspaces/`, holding no `.git`.
+fn sweepable(shared: &Shared, path: &Path) -> bool {
+    path.starts_with(shared.config.places.workspaces())
+        && path != shared.config.places.workspaces()
+        && !path.join(".git").exists()
+}
+
+/// Removes what is left at `path` after git removed a worktree there, if
+/// [`sweepable`].
+fn sweep(shared: &Shared, path: &Path) {
+    if path.exists()
+        && sweepable(shared, path)
+        && let Err(error) = std::fs::remove_dir_all(path)
+    {
+        tracing::warn!(%error, path = %path.display(), "couldn't clear a worktree's residue");
+    }
+}
+
+/// Forgets a deleted Workspace's local rows in the same transaction as its
+/// `Deleted` event.
+pub(crate) fn drop_rows(
+    workspace: WorkspaceId,
+) -> impl FnOnce(&Transaction<'_>) -> Result<(), StoreError> {
+    move |sql| store::drop_workspace(sql, workspace)
 }

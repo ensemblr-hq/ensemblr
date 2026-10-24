@@ -14,6 +14,7 @@ publish.workspace = true
 # Every part.
 ensemblr-core.workspace = true
 ensemblr-protocol.workspace = true
+rustix = { workspace = true, features = ["fs", "process", "stdio"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = [
   "fs",
@@ -27,12 +28,21 @@ tokio = { workspace = true, features = [
   "sync",
   "time",
 ] }
+serde.workspace = true
+serde_json.workspace = true
 tracing.workspace = true
 
 # B: the server (main, daemon, socket, connection).
+tracing-journald.workspace = true
+tracing-subscriber.workspace = true
 
 # C: lifecycle (config, spawn, store, state, gh, git CLI, projects,
 # workspaces, ops).
+chrono.workspace = true
+ensemblr-event.workspace = true
+ensemblr-log.workspace = true
+rusqlite.workspace = true
+uuid = { workspace = true, features = ["v7"] }
 
 # D: git reads, the watcher, change stats and the hub.
 gix.workspace = true
@@ -40,6 +50,9 @@ notify.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+# B: the server, the client's auto-start and the end-to-end tests.
+ensemblr-client.workspace = true
 
 [lints]
 workspace = true

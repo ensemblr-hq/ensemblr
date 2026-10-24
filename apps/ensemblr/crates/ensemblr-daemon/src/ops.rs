@@ -4,24 +4,96 @@
 
 use std::sync::Arc;
 
+use ensemblr_core::Lifecycle;
 use ensemblr_protocol::{Failure, Request, Response};
 
 use crate::shared::Shared;
+use crate::{projects, settings, user_config, workspaces};
 
 /// The answer to `request`.
-#[expect(clippy::unused_async, reason = "step 0 stub; Builder C implements it")]
 pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
-    let _ = (shared, request);
-    Err(Failure::Unsupported)
+    match request {
+        Request::Status
+        | Request::Stop
+        | Request::SubscribeWorkspaces
+        | Request::SubscribeWorkspace { .. }
+        | Request::Unsubscribe { .. } => Err(Failure::Unsupported),
+        Request::ListProjects => Ok(projects::list(shared)),
+        Request::AddProject { path } => projects::add(shared, path).await,
+        Request::CloneProject { repository } => projects::clone(shared, repository).await,
+        Request::RemoveProject { project } => projects::remove(shared, project),
+        Request::SetPersonalSetting { project, setting } => {
+            projects::set_personal(shared, project, setting)
+        }
+        Request::ListWorkspaces { project, archived } => {
+            Ok(workspaces::list(shared, project, archived))
+        }
+        Request::CreateWorkspace(new) => workspaces::create(shared, new).await,
+        Request::RenameWorkspace {
+            workspace,
+            name,
+            branch,
+        } => workspaces::rename(shared, workspace, name, branch).await,
+        Request::ProposeName { workspace, prompt } => {
+            workspaces::propose_name(shared, workspace, &prompt).await
+        }
+        Request::SetColumn { workspace, column } => {
+            workspaces::set_column(shared, workspace, column)
+        }
+        Request::SetPinned { workspace, pinned } => {
+            workspaces::set_pinned(shared, workspace, pinned)
+        }
+        Request::ArchiveWorkspace { workspace } => workspaces::archive(shared, workspace).await,
+        Request::RestoreWorkspace { workspace } => workspaces::restore(shared, workspace).await,
+        Request::DeleteWorkspace { workspace } => workspaces::delete(shared, workspace).await,
+        Request::WriteScripts { workspace, scripts } => {
+            settings::write_scripts(shared, workspace, &scripts).await
+        }
+        Request::WriteInfisical {
+            workspace,
+            infisical,
+        } => settings::write_infisical(shared, workspace, infisical.as_ref()).await,
+    }
 }
 
 /// Runs once the daemon's state is open: tells the hub every Project and
 /// Workspace, and marks a live Workspace whose worktree is gone `Missing`.
 pub(crate) fn started(shared: &Arc<Shared>) {
-    let _ = (&shared.state, &shared.live.hub);
+    projects::publish_all(shared);
+    workspaces::publish_all(shared);
+    log_strays(shared);
+    user_config::follow(shared);
+}
+
+/// Logs folders under `workspaces/` no Workspace holds, and leaves them
+/// alone: Ensemblr adopts nothing it didn't create (Ensemblr 0.2
+/// ADR 0015).
+fn log_strays(shared: &Shared) {
+    let known: Vec<_> = shared
+        .state
+        .records()
+        .workspaces
+        .values()
+        .filter(|entry| entry.workspace.lifecycle == Lifecycle::Live)
+        .map(|entry| entry.place.path.clone())
+        .collect();
+    let Ok(projects) = std::fs::read_dir(shared.config.places.workspaces()) else {
+        return;
+    };
+    for folder in projects.filter_map(Result::ok) {
+        let Ok(entries) = std::fs::read_dir(folder.path()) else {
+            continue;
+        };
+        for entry in entries.filter_map(Result::ok) {
+            if !known.contains(&entry.path()) {
+                tracing::info!(path = %entry.path().display(), "leaving alone a folder no Workspace holds");
+            }
+        }
+    }
 }
 
 /// Runs as the daemon stops: ends the setup scripts it started.
 pub(crate) fn stopping(shared: &Shared) {
-    let _ = shared;
+    shared.state.stop_tasks();
+    workspaces::stop_setups(shared);
 }

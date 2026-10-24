@@ -1,0 +1,647 @@
+//! Creating Workspaces: cut or adopt, the base refresh, the refused double
+//! checkout, renames and provisional names, and the files a new worktree
+//! gets, against a temporary origin and root clone with the fake `gh`
+//! (phase plan §6.1 #1-8).
+
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of the support module"
+)]
+mod support;
+
+use std::fs;
+use std::time::{Duration, Instant};
+
+use ensemblr_core::layers::PersonalSetting;
+use ensemblr_core::{Holder, Ownership};
+use ensemblr_protocol::{
+    Failure, Notice, RefreshSkip, Request, Response, SetupState, SourceRequest,
+};
+use support::{
+    Fixture, LOGIN, add_project, create, git, git_ok, git_out, new_workspace, setup_done,
+};
+
+fn branch(name: &str, duplicate: bool) -> SourceRequest {
+    SourceRequest::Branch {
+        name: name.to_owned(),
+        duplicate,
+    }
+}
+
+#[tokio::test]
+async fn a_cut_forks_at_the_origin_tip_and_fast_forwards_the_base() {
+    let fixture = Fixture::new();
+    fs::write(fixture.seed.join("later.txt"), "later\n").unwrap();
+    fixture.push_main("later");
+    let origin_tip = git_out(&fixture.origin, &["rev-parse", "main"]);
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+
+    let (summary, notices) = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::DefaultBranch),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(summary.ownership, Ownership::Cut);
+    assert!(summary.naming.placeholder);
+    assert!(
+        summary.branch.as_str().starts_with(&format!("{LOGIN}/")),
+        "{}",
+        summary.branch
+    );
+    assert_eq!(
+        summary.base.as_ref().map(ensemblr_core::BaseBranch::as_str),
+        Some("main")
+    );
+    assert!(
+        !notices
+            .iter()
+            .any(|notice| matches!(notice, Notice::BaseRefreshSkipped { .. })),
+        "{notices:?}"
+    );
+    let worktree = fixture.worktree(&summary);
+    assert!(worktree.starts_with(fixture.places.workspaces().join("demo")));
+    assert_eq!(git_out(&worktree, &["rev-parse", "HEAD"]), origin_tip);
+    assert_eq!(git_out(&fixture.root, &["rev-parse", "main"]), origin_tip);
+    assert_eq!(
+        git_out(&fixture.root, &["rev-parse", "--abbrev-ref", "HEAD"]),
+        "work"
+    );
+    assert_eq!(
+        fs::read_to_string(worktree.join(".context/.gitignore")).unwrap(),
+        "*\n"
+    );
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_base_the_root_clone_has_checked_out_is_not_moved() {
+    let fixture = Fixture::new();
+    git(&fixture.root, &["checkout", "--quiet", "main"]);
+    let local_tip = git_out(&fixture.root, &["rev-parse", "main"]);
+    fs::write(fixture.seed.join("later.txt"), "later\n").unwrap();
+    fixture.push_main("later");
+    let origin_tip = git_out(&fixture.origin, &["rev-parse", "main"]);
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+
+    let (summary, notices) = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::DefaultBranch),
+    )
+    .await
+    .unwrap();
+
+    assert!(notices.contains(&Notice::BaseRefreshSkipped {
+        reason: RefreshSkip::CheckedOut
+    }));
+    assert_eq!(git_out(&fixture.root, &["rev-parse", "main"]), local_tip);
+    assert_eq!(
+        git_out(&fixture.worktree(&summary), &["rev-parse", "HEAD"]),
+        origin_tip
+    );
+    daemon.close();
+}
+
+#[tokio::test]
+async fn creating_works_offline() {
+    let fixture = Fixture::new();
+    let nowhere = fixture.temp.path().join("nowhere.git");
+    git(
+        &fixture.root,
+        &["remote", "set-url", "origin", support::path(&nowhere)],
+    );
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+
+    let (_, notices) = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::DefaultBranch),
+    )
+    .await
+    .unwrap();
+
+    assert!(
+        notices.iter().any(|notice| matches!(
+            notice,
+            Notice::BaseRefreshSkipped {
+                reason: RefreshSkip::Offline | RefreshSkip::FetchFailed
+            }
+        )),
+        "{notices:?}"
+    );
+    daemon.close();
+}
+
+#[tokio::test]
+async fn an_adopted_branch_never_becomes_its_own_base() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+    daemon
+        .request(Request::SetPersonalSetting {
+            project: project.id,
+            setting: PersonalSetting::BranchFrom(Some("feature".to_owned())),
+        })
+        .await
+        .unwrap();
+
+    let (summary, _) = create(&daemon, new_workspace(project.id, branch("feature", false)))
+        .await
+        .unwrap();
+
+    assert_eq!(summary.ownership, Ownership::Adopted);
+    assert_eq!(summary.branch.as_str(), "feature");
+    assert_eq!(
+        summary.base.as_ref().map(ensemblr_core::BaseBranch::as_str),
+        Some("main")
+    );
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_pull_request_tracks_its_head_and_merges_into_its_base() {
+    let fixture = Fixture::new();
+    fixture.pull_request(7, "pr-head", false);
+    fixture.pull_request(8, "fork-head", true);
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+
+    let (summary, _) = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::PullRequest { number: 7 }),
+    )
+    .await
+    .unwrap();
+    let forked = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::PullRequest { number: 8 }),
+    )
+    .await;
+    let missing = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::PullRequest { number: 9 }),
+    )
+    .await;
+
+    assert_eq!(summary.ownership, Ownership::Adopted);
+    assert_eq!(summary.branch.as_str(), "pr-head");
+    assert_eq!(summary.name.as_str(), "Pull request 7");
+    assert_eq!(
+        summary.base.as_ref().map(ensemblr_core::BaseBranch::as_str),
+        Some("main")
+    );
+    let worktree = fixture.worktree(&summary);
+    assert_eq!(
+        git_out(&worktree, &["rev-parse", "--abbrev-ref", "@{upstream}"]),
+        "origin/pr-head"
+    );
+    assert_eq!(forked, Err(Failure::PullRequestFromFork { number: 8 }));
+    assert_eq!(missing, Err(Failure::PullRequestNotFound { number: 9 }));
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_branch_another_worktree_holds_is_refused_unless_duplicated() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+    let (first, _) = create(&daemon, new_workspace(project.id, branch("feature", false)))
+        .await
+        .unwrap();
+
+    let root_held = create(&daemon, new_workspace(project.id, branch("work", false))).await;
+    let workspace_held = create(&daemon, new_workspace(project.id, branch("feature", false))).await;
+    let (duplicate, _) = create(&daemon, new_workspace(project.id, branch("feature", true)))
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        root_held,
+        Err(Failure::BranchCheckedOut {
+            holder: Holder::ProjectRoot,
+            ..
+        })
+    ));
+    assert_eq!(
+        workspace_held,
+        Err(Failure::BranchCheckedOut {
+            branch: first.branch.clone(),
+            holder: Holder::Workspace {
+                workspace: first.id
+            },
+        })
+    );
+    assert_eq!(duplicate.ownership, Ownership::Cut);
+    assert_ne!(duplicate.branch, first.branch);
+    assert_eq!(
+        git_out(&fixture.worktree(&duplicate), &["rev-parse", "HEAD"]),
+        git_out(&fixture.root, &["rev-parse", "feature"])
+    );
+    daemon.close();
+}
+
+#[tokio::test]
+async fn only_a_cut_branch_is_renamed() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+    let (cut, _) = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::DefaultBranch),
+    )
+    .await
+    .unwrap();
+    let (adopted, _) = create(&daemon, new_workspace(project.id, branch("feature", false)))
+        .await
+        .unwrap();
+    let rename = |workspace, name: Option<&str>, branch: Option<&str>| Request::RenameWorkspace {
+        workspace,
+        name: name.map(str::to_owned),
+        branch: branch.map(str::to_owned),
+    };
+
+    let renamed = daemon
+        .request(rename(cut.id, None, Some("octocat/renamed")))
+        .await;
+    let pinned = daemon
+        .request(rename(adopted.id, None, Some("other")))
+        .await;
+    let named = daemon
+        .request(rename(adopted.id, Some("New name"), None))
+        .await;
+
+    let Ok(Response::Workspace { summary, .. }) = renamed else {
+        panic!("{renamed:?}");
+    };
+    assert_eq!(summary.branch.as_str(), "octocat/renamed");
+    assert_eq!(summary.name.as_str(), "renamed");
+    assert!(git_ok(
+        &fixture.root,
+        &["rev-parse", "--verify", "refs/heads/octocat/renamed"]
+    ));
+    assert!(!git_ok(
+        &fixture.root,
+        &[
+            "rev-parse",
+            "--verify",
+            &format!("refs/heads/{}", cut.branch)
+        ]
+    ));
+    assert_eq!(
+        pinned,
+        Err(Failure::BranchPinned {
+            branch: adopted.branch.clone()
+        })
+    );
+    let Ok(Response::Workspace { summary, .. }) = named else {
+        panic!("{named:?}");
+    };
+    assert_eq!(summary.name.as_str(), "New name");
+    assert_eq!(summary.branch.as_str(), "feature");
+    daemon.close();
+}
+
+#[tokio::test]
+async fn the_first_prompt_names_a_cut_workspace_once() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+    let (cut, _) = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::DefaultBranch),
+    )
+    .await
+    .unwrap();
+    let propose = |prompt: &str| Request::ProposeName {
+        workspace: cut.id,
+        prompt: prompt.to_owned(),
+    };
+
+    let first = daemon
+        .request(propose("Add a dark mode toggle"))
+        .await
+        .unwrap();
+    let second = daemon
+        .request(propose("Something else entirely"))
+        .await
+        .unwrap();
+    daemon
+        .request(Request::RenameWorkspace {
+            workspace: cut.id,
+            name: Some("Mine".to_owned()),
+            branch: None,
+        })
+        .await
+        .unwrap();
+    let after_user = daemon.request(propose("Yet another name")).await.unwrap();
+
+    let Response::Workspace { summary, notices } = first else {
+        panic!("{first:?}");
+    };
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(summary.name.as_str(), "Add a dark mode toggle");
+    assert_eq!(summary.branch.as_str(), "octocat/add-a-dark-mode-toggle");
+    assert!(summary.naming.provisional && !summary.naming.named && !summary.naming.placeholder);
+    let Response::Workspace { summary, notices } = second else {
+        panic!("{second:?}");
+    };
+    assert_eq!(notices, [Notice::NameKept]);
+    assert_eq!(summary.name.as_str(), "Add a dark mode toggle");
+    let Response::Workspace { summary, notices } = after_user else {
+        panic!("{after_user:?}");
+    };
+    assert_eq!(notices, [Notice::NameKept]);
+    assert_eq!(summary.name.as_str(), "Mine");
+    // The user's name renamed the cut branch after it, as git has it.
+    assert_eq!(summary.branch.as_str(), "octocat/mine");
+    assert!(git_ok(
+        &fixture.root,
+        &["rev-parse", "--verify", "refs/heads/octocat/mine"]
+    ));
+    assert!(!git_ok(
+        &fixture.root,
+        &[
+            "rev-parse",
+            "--verify",
+            "refs/heads/octocat/add-a-dark-mode-toggle"
+        ]
+    ));
+    daemon.close();
+}
+
+#[tokio::test]
+async fn an_issue_names_its_workspace_from_its_title() {
+    let fixture = Fixture::new();
+    fixture.issue(12, "Fix the login page");
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+
+    let (summary, _) = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::Issue { number: 12 }),
+    )
+    .await
+    .unwrap();
+    let missing = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::Issue { number: 13 }),
+    )
+    .await;
+
+    assert_eq!(summary.ownership, Ownership::Cut);
+    assert_eq!(summary.name.as_str(), "Fix the login page");
+    assert_eq!(summary.branch.as_str(), "octocat/fix-the-login-page");
+    assert_eq!(missing, Err(Failure::IssueNotFound { number: 13 }));
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_new_worktree_gets_only_ignored_env_files_by_default() {
+    let fixture = Fixture::new();
+    fs::write(
+        fixture.root.join(".env.example"),
+        "KEY=changed in the root\n",
+    )
+    .unwrap();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+
+    let (summary, _) = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::DefaultBranch),
+    )
+    .await
+    .unwrap();
+
+    let worktree = fixture.worktree(&summary);
+    assert_eq!(
+        fs::read_to_string(worktree.join(".env.local")).unwrap(),
+        "SECRET=root\n"
+    );
+    assert_eq!(
+        fs::read_to_string(worktree.join(".env.example")).unwrap(),
+        "KEY=example\n"
+    );
+    assert!(!worktree.join("secret.txt").exists());
+    assert!(!worktree.join("node_modules").exists());
+    daemon.close();
+}
+
+#[tokio::test]
+async fn the_first_layer_that_declares_files_to_copy_wins() {
+    let fixture = Fixture::new();
+    fs::create_dir_all(&fixture.places.config_dir).unwrap();
+    fs::write(
+        fixture.places.config_file(),
+        r#"{"schemaVersion": 1, "repositoryDefaults": {"filesToCopy": ["secret.txt"]}}"#,
+    )
+    .unwrap();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+    let copied = |worktree: &std::path::Path| {
+        [
+            "secret.txt",
+            "app.local.yml",
+            "node_modules/pkg/index.js",
+            ".env.local",
+        ]
+        .into_iter()
+        .filter(|file| worktree.join(file).exists())
+        .collect::<Vec<_>>()
+    };
+    let new = || new_workspace(project.id, SourceRequest::DefaultBranch);
+
+    let (from_config, _) = create(&daemon, new()).await.unwrap();
+    daemon
+        .request(Request::SetPersonalSetting {
+            project: project.id,
+            setting: PersonalSetting::FileIncludeGlobs(Some(vec!["*.local.yml".to_owned()])),
+        })
+        .await
+        .unwrap();
+    let (from_personal, _) = create(&daemon, new()).await.unwrap();
+    fixture.write_settings("file_include_globs = [\"node_modules/\"]\n");
+    fixture.push_main("copy node_modules");
+    let (from_committed, _) = create(&daemon, new()).await.unwrap();
+    fs::write(
+        fixture.root.join(".worktreeinclude"),
+        "# legacy\n.env.local\n",
+    )
+    .unwrap();
+    let (from_include, _) = create(&daemon, new()).await.unwrap();
+
+    assert_eq!(copied(&fixture.worktree(&from_config)), ["secret.txt"]);
+    assert_eq!(copied(&fixture.worktree(&from_personal)), ["app.local.yml"]);
+    assert_eq!(
+        copied(&fixture.worktree(&from_committed)),
+        ["node_modules/pkg/index.js"]
+    );
+    assert_eq!(copied(&fixture.worktree(&from_include)), [".env.local"]);
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_project_opens_in_place_once_and_is_removed_without_its_files() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+
+    let again = add_project(&daemon, &fixture.root).await;
+    let inside = daemon
+        .request(Request::AddProject {
+            path: fixture.root.join("node_modules"),
+        })
+        .await;
+    let (live, _) = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::DefaultBranch),
+    )
+    .await
+    .unwrap();
+    let busy = daemon
+        .request(Request::RemoveProject {
+            project: project.id,
+        })
+        .await;
+    daemon
+        .request(Request::DeleteWorkspace { workspace: live.id })
+        .await
+        .unwrap();
+    let removed = daemon
+        .request(Request::RemoveProject {
+            project: project.id,
+        })
+        .await;
+    let projects = daemon.request(Request::ListProjects).await;
+
+    assert_eq!(again, project);
+    assert!(!project.cloned);
+    assert!(
+        matches!(inside, Err(Failure::NotRepositoryRoot { .. })),
+        "{inside:?}"
+    );
+    assert_eq!(busy, Err(Failure::ProjectHasWorkspaces { count: 1 }));
+    assert_eq!(removed, Ok(Response::Done));
+    assert_eq!(
+        projects,
+        Ok(Response::Projects {
+            projects: Vec::new()
+        })
+    );
+    assert!(fixture.root.join(".git").exists());
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_cloned_project_goes_under_repos() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+
+    let cloned = daemon
+        .request(Request::CloneProject {
+            repository: "octocat/demo".to_owned(),
+        })
+        .await;
+    let again = daemon
+        .request(Request::CloneProject {
+            repository: "octocat/demo".to_owned(),
+        })
+        .await;
+
+    let Ok(Response::Project { project }) = cloned else {
+        panic!("{cloned:?}");
+    };
+    assert!(project.cloned);
+    assert_eq!(project.remote.as_deref(), Some("octocat/demo"));
+    assert_eq!(
+        project.path,
+        fs::canonicalize(fixture.places.repos().join("demo")).unwrap()
+    );
+    assert!(project.path.join(".git").exists());
+    assert!(matches!(again, Err(Failure::CloneDestinationExists { .. })));
+    let log = fs::read_to_string(fixture.gh.join("log")).unwrap();
+    assert!(log.contains("repo clone octocat/demo"), "{log}");
+    daemon.close();
+}
+
+#[tokio::test]
+async fn the_setup_script_gets_the_workspace_variables_and_no_inherited_ones() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+
+    let (summary, _) = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::DefaultBranch),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(setup_done(&daemon, summary.id).await, SetupState::Succeeded);
+    assert_eq!(fixture.setup_runs(), 1);
+    let env = fs::read_to_string(&fixture.env_dump).unwrap();
+    let var = |name: &str| {
+        env.lines()
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
+            .map(str::to_owned)
+    };
+    assert!(!env.contains("ENSEMBLR_CONTROL"), "{env}");
+    assert!(!env.contains("ENSEMBLR_NEXT_"), "{env}");
+    assert_eq!(
+        var("ENSEMBLR_ROOT_PATH").as_deref(),
+        fixture.places.root.to_str()
+    );
+    let worktree = fixture.worktree(&summary);
+    assert_eq!(var("ENSEMBLR_WORKSPACE_PATH").as_deref(), worktree.to_str());
+    assert_eq!(
+        var("ENSEMBLR_WORKSPACE_NAME").as_deref(),
+        Some(summary.name.as_str())
+    );
+    assert_eq!(var("ENSEMBLR_DEFAULT_BRANCH").as_deref(), Some("main"));
+    let port: u16 = var("ENSEMBLR_PORT").unwrap().parse().unwrap();
+    assert!((41000..=41999).contains(&port), "{port}");
+    let gh_env = fs::read_to_string(fixture.gh.join("env")).unwrap();
+    assert!(!gh_env.contains("ENSEMBLR_"), "{gh_env}");
+    daemon.close();
+}
+
+#[tokio::test]
+#[ignore = "needs Builder D's watcher to tick Live::config_changes; un-ignore once D is merged"]
+async fn an_edit_to_config_json_applies_to_the_next_workspace() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+    let replacement = fixture.places.config_dir.join("config.json.tmp");
+    fs::write(
+        &replacement,
+        r#"{"schemaVersion": 1, "app": {"git": {"branchPrefixSource": "custom", "branchPrefixCustom": "mine/"}}}"#,
+    )
+    .unwrap();
+
+    fs::rename(&replacement, fixture.places.config_file()).unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let (summary, _) = create(
+            &daemon,
+            new_workspace(project.id, SourceRequest::DefaultBranch),
+        )
+        .await
+        .unwrap();
+        if summary.branch.as_str().starts_with("mine/") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "config.json wasn't read again");
+        daemon
+            .request(Request::DeleteWorkspace {
+                workspace: summary.id,
+            })
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    daemon.close();
+}
