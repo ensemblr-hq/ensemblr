@@ -140,6 +140,9 @@ matter:
 | `just concierge …` | Runs the `concierge` CLI against the running daemon, e.g. `just concierge chat "hello"`. |
 | `just ensemblr …` | Runs the `ensemblr` CLI, which starts Ensemblr's daemon when no socket answers, e.g. `just ensemblr project list`. `ENSEMBLR_NEXT_DIRS` moves every place under one directory (ADR 0106). |
 | `just ensemblr-daemon-start` | Linux: builds Ensemblr's daemon and (re)starts this checkout's debug build as the systemd user unit `ensemblr-next-daemon.service`; `ensemblr-daemon-stop` stops it. |
+| `just bench` | Linux: ADR 0108's 50-agent scenario against a release build of Ensemblr's daemon, on the fake Harness, in a temporary root under `/var/tmp`. Writes `target/bench/report.json` and `report.md`; exits 1 naming every missed budget. Needs a quiet machine; CI never runs it. |
+| `just bench-soak` | Linux: `just bench` with a 30-minute load; also fails if the daemon's RSS grows more than 5% after warm-up. Needs a quiet machine; CI never runs it. |
+| `just bench-profile` | Linux: `just bench` on a release build with line tables, with a flamegraph of the daemon under load in `target/bench/flamegraph.svg`. Needs a quiet machine; CI never runs it. |
 | `just server` | Builds and runs the Sync server from this checkout on `127.0.0.1:8470`, with its config and database in `target/server/`. It logs sign-in codes instead of mailing them. |
 | `just server-image` | Builds the Sync server's Docker image, `concierge-server:dev`, the way the `server-v<version>` workflow does. |
 | `just server-test` | Linux: the NixOS module's VM test. Needs KVM; signs up over SMTP, signs a second Machine in, runs the admin commands. `check` and CI never run it. |
@@ -197,8 +200,10 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-sandbox/        OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018, 0055)
   ensemblr-dictation/      the Linux app's dictation: PipeWire capture, whisper.cpp (ADR 0027)
   ensemblr-ui/             the look both apps share: theme and fonts, icons, window frame and blur, Claude's Markdown, small parts (ADR 0102, 0104)
+  ensemblr-fake-harness/   a Harness that plays scripts, for the bench and tests: no tokens spent (ADR 0108)
 apps/ensemblr/
   GLOSSARY.md              Ensemblr's domain language
+  bench/scripts/           the fake Harness's scripts, written by hand (ADR 0108)
   schemas/                 config.json's and settings.toml's JSON schemas, copied from Ensemblr 0.2 (ADR 0107)
   crates/                  Ensemblr's own ensemblr-* crates, Apache-2.0:
     ensemblr-core/         the domain from its GLOSSARY.md, settings.toml, config.json and the places; no I/O (ADR 0106, 0107)
@@ -206,6 +211,7 @@ apps/ensemblr/
     ensemblr-client/       the client the app and the CLI use (ADR 0105)
     ensemblr-daemon/       the headless daemon: Projects, Workspaces, git, the watcher (ADR 0105, 0108, 0113)
     ensemblr-cli/          `ensemblr`, the terminal client
+    ensemblr-bench/        `just bench`: ADR 0108's scenario against the daemon, measured against its budgets
 apps/concierge/crates/     Concierge's crates, LicenseRef-Proprietary:
   concierge-core/          domain model from GLOSSARY.md, re-exporting ensemblr-base's types; no I/O, no platform code
   concierge-event/         Concierge's events and their JSON form, on ensemblr-event (ADR 0011, 0070)

@@ -12,5 +12,19 @@ publish.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 
+# The run reads `/proc`, so only the report's types build elsewhere.
+[target.'cfg(target_os = "linux")'.dependencies]
+chrono.workspace = true
+clap.workspace = true
+ensemblr-client.workspace = true
+ensemblr-core.workspace = true
+# Only its latency stamps and their clock, never its backend.
+ensemblr-fake-harness.workspace = true
+# CLK_TCK, the unit of `/proc/<pid>/stat`'s CPU times.
+rustix = { workspace = true, features = ["param"] }
+serde_json.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["process", "rt-multi-thread", "time"] }
+
 [lints]
 workspace = true

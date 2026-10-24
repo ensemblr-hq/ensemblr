@@ -316,6 +316,40 @@ ensemblr-daemon-start:
 ensemblr-daemon-stop:
     systemctl --user stop ensemblr-next-daemon.service
 
+# --- Ensemblr's bench (phase 5, ADR 0108) -----------------------------------
+
+# ADR 0108's 50-agent scenario against a release build of the daemon, on the
+# fake Harness, in a temporary root under /var/tmp. Writes target/bench/
+# report.json and report.md. Needs a quiet machine, so `check` and CI never run
+# it. Arguments go to ensemblr-bench: `just bench --keep`, `--scenario gate`.
+# Run the 50-agent benchmark; fails on a missed budget.
+[linux]
+[positional-arguments]
+bench *args:
+    cargo build --release --locked -p ensemblr-daemon -p ensemblr-bench --bins
+    target/release/ensemblr-bench --daemon target/release/ensemblr-daemon \
+        --scripts "{{ justfile_directory() }}/apps/ensemblr/bench/scripts" "$@"
+
+# A 30-minute load after a 5-minute warm-up. Needs a quiet machine, so `check`
+# and CI never run it.
+# Run the benchmark for 30 minutes; fails if the daemon's RSS grows over 5%.
+[linux]
+[positional-arguments]
+bench-soak *args:
+    just bench --soak "$@"
+
+# perf records the daemon for 20 s of the load, cargo-flamegraph draws it; the
+# build is release with line tables (`[profile.profiling]`). Needs a quiet
+# machine, so `check` and CI never run it.
+# Run the benchmark and draw the daemon under load to target/bench/flamegraph.svg.
+[linux]
+[positional-arguments]
+bench-profile *args:
+    cargo build --profile profiling --locked -p ensemblr-daemon -p ensemblr-bench --bins
+    target/profiling/ensemblr-bench --daemon target/profiling/ensemblr-daemon \
+        --scripts "{{ justfile_directory() }}/apps/ensemblr/bench/scripts" \
+        --flamegraph target/bench/flamegraph.svg "$@"
+
 # --- Sync server (ADR 0065) -------------------------------------------------
 
 # Listens on 127.0.0.1:8470 and logs the sign-in codes it would mail instead of

@@ -23,8 +23,10 @@
   resvg,
   # Linux
   bubblewrap,
+  cargo-flamegraph,
   cmake,
   dbus,
+  perf,
   pkg-config,
   fontconfig,
   freetype,
@@ -77,6 +79,10 @@ let
       rustPlatform.bindgenHook
       # whisper-rs-sys builds whisper.cpp from source with CMake.
       cmake
+      # `just bench-profile` records the daemon with perf and draws it with
+      # cargo-flamegraph's `flamegraph` (ADR 0108).
+      cargo-flamegraph
+      perf
     ];
     buildInputs = [
       fontconfig

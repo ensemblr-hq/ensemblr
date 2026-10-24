@@ -13,11 +13,31 @@
 //! Linux only for now; the parts that read `/proc` are
 //! `#[cfg(target_os = "linux")]`, so the workspace still builds on macOS.
 
+#[cfg(target_os = "linux")]
+mod bench;
+#[cfg(target_os = "linux")]
+mod latency;
+#[cfg(target_os = "linux")]
+mod load;
+#[cfg(target_os = "linux")]
+mod machine;
+#[cfg(target_os = "linux")]
+mod proc;
+#[cfg(target_os = "linux")]
+mod profile;
+mod report;
+#[cfg(target_os = "linux")]
+mod setup;
+#[cfg(target_os = "linux")]
+mod stats;
+
 use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::Serialize;
+
+pub use report::{Info, Machine, ScenarioInfo, Screen};
 
 /// What to run, and where.
 #[derive(Debug, Clone)]
@@ -182,6 +202,29 @@ impl Budget {
             Self::SoakRssGrowth => "soak_rss_growth",
         }
     }
+
+    /// Its limit, in [`Budget::unit`]s (ADR 0108).
+    #[must_use]
+    pub const fn limit(self) -> f64 {
+        match self {
+            Self::DaemonReady | Self::DaemonReadyLoaded => 200.0,
+            Self::UpdateLatencyP99 => 20.0,
+            Self::DaemonCpuLoad => 50.0,
+            Self::DaemonRssLoad => 250.0,
+            Self::DaemonCpuIdle => 1.0,
+            Self::SoakRssGrowth => 5.0,
+        }
+    }
+
+    /// `ms`, `%` (of one core, or of growth) or `MB` (10^6 bytes).
+    #[must_use]
+    pub const fn unit(self) -> &'static str {
+        match self {
+            Self::DaemonReady | Self::DaemonReadyLoaded | Self::UpdateLatencyP99 => "ms",
+            Self::DaemonCpuLoad | Self::DaemonCpuIdle | Self::SoakRssGrowth => "%",
+            Self::DaemonRssLoad => "MB",
+        }
+    }
 }
 
 /// One budget, measured.
@@ -198,6 +241,17 @@ pub struct Measure {
 }
 
 impl Measure {
+    /// `budget`, measured at `value` of its unit.
+    #[must_use]
+    pub const fn new(budget: Budget, value: f64) -> Self {
+        Self {
+            budget,
+            value,
+            limit: budget.limit(),
+            unit: budget.unit(),
+        }
+    }
+
     /// Whether it is within its budget.
     #[must_use]
     pub fn passes(&self) -> bool {
@@ -233,14 +287,36 @@ impl fmt::Display for Miss {
     }
 }
 
-/// What a run found. Part C adds the machine, the scenario, the info
-/// table and the RSS series.
+/// What a run found. `report.json` is this, with [`Report::misses`]
+/// added; `report.md` is [`Report::markdown`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Report {
     /// The report's format; phase 7 appends the app's measures under it.
     pub schema: u32,
+    /// The checkout's commit, or `unknown`.
+    pub commit: String,
+    /// Whether the checkout had changes the commit doesn't hold.
+    pub dirty: bool,
+    /// When the run started, RFC 3339 in UTC.
+    pub started_at: String,
+    /// The daemon's build profile: the name of the folder it is in.
+    pub profile: String,
+    /// The machine it ran on.
+    pub machine: Machine,
+    /// What ran.
+    pub scenario: ScenarioInfo,
     /// Each gated budget, measured.
     pub measures: Vec<Measure>,
+    /// What was measured without a budget.
+    pub info: Info,
+    /// The daemon's RSS once a second: seconds since the daemon was
+    /// ready, and bytes.
+    pub rss_series: Vec<(u64, u64)>,
+    /// The temporary root, when it was kept: after a miss, or with
+    /// [`Options::keep`].
+    pub root: Option<PathBuf>,
+    /// The flamegraph, when one was asked for.
+    pub flamegraph: Option<PathBuf>,
 }
 
 impl Report {
@@ -271,41 +347,37 @@ pub enum BenchError {
     Run(String),
 }
 
-/// Runs `options`' scenario and measures it.
+/// Runs `options`' scenario, measures it, and writes `report.json` and
+/// `report.md` into [`Options::out`].
 ///
 /// # Errors
 ///
 /// A [`BenchError`] when it couldn't measure; a missed budget is a
-/// [`Report::misses`] entry, not an error.
-#[expect(clippy::unimplemented, reason = "step 0: part C implements it")]
+/// [`Report::misses`] entry, not an error. On any platform but Linux,
+/// always [`BenchError::Setup`].
 pub async fn run(options: Options) -> Result<Report, BenchError> {
-    drop(options);
-    unimplemented!("part C: the bench")
+    #[cfg(target_os = "linux")]
+    {
+        bench::run(options).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        drop(options);
+        Err(BenchError::Setup("the bench runs on Linux only".to_owned()))
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Budget, Measure, Report};
+    use super::{Budget, Measure};
+    use crate::report::tests::report;
 
     #[test]
     fn a_measure_over_its_limit_is_a_miss() {
-        let report = Report {
-            schema: 1,
-            measures: vec![
-                Measure {
-                    budget: Budget::DaemonCpuLoad,
-                    value: 12.0,
-                    limit: 50.0,
-                    unit: "%",
-                },
-                Measure {
-                    budget: Budget::UpdateLatencyP99,
-                    value: 412.7,
-                    limit: 20.0,
-                    unit: "ms",
-                },
-            ],
-        };
+        let report = report(vec![
+            Measure::new(Budget::DaemonCpuLoad, 12.0),
+            Measure::new(Budget::UpdateLatencyP99, 412.7),
+        ]);
 
         let misses = report.misses();
 

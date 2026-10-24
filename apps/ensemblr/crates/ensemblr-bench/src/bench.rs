@@ -1,0 +1,457 @@
+//! [`crate::run`] on Linux: the root, the daemon and its load, the idle
+//! window, the daemon's restart, then the verdict and the report files.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use ensemblr_client::{Client, DaemonMetrics};
+use serde::Serialize;
+use tokio::time::sleep;
+
+use crate::load::{self, Load, Seen};
+use crate::proc::{Sample, Sampler};
+use crate::profile::{self, Recording};
+use crate::setup::{self, Daemon, Root};
+use crate::stats::{self, float, percentile};
+use crate::{
+    BenchError, Budget, Info, Measure, Miss, Options, Report, Scenario, ScenarioInfo, machine,
+};
+
+/// How far back the soak's medians reach.
+const SOAK_MEDIAN: Duration = Duration::from_mins(1);
+
+/// See [`crate::run`].
+pub(crate) async fn run(options: Options) -> Result<Report, BenchError> {
+    let scenario = scenario(&options)?;
+    fs::create_dir_all(&options.out)
+        .map_err(|error| BenchError::Setup(format!("{}: {error}", options.out.display())))?;
+    let root = Root::create(options.root.as_deref())?;
+    let mut report = match measure_and_report(&options, &scenario, &root).await {
+        Ok(report) => report,
+        Err(error) => return Err(kept(error, &root.keep())),
+    };
+    if !report.misses().is_empty() || options.keep {
+        report.root = Some(root.keep());
+    }
+    write(&report, &options.out)?;
+    Ok(report)
+}
+
+/// Measures, draws the flamegraph, and judges.
+async fn measure_and_report(
+    options: &Options,
+    scenario: &Scenario,
+    root: &Root,
+) -> Result<Report, BenchError> {
+    let started_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let Measured { daemon, mut load } = measure(options, scenario, root).await?;
+    let flamegraph = match (load.recording.take(), &options.flamegraph) {
+        (Some(recording), Some(svg)) => {
+            recording.draw(svg).await?;
+            Some(svg.clone())
+        }
+        _ => None,
+    };
+    let mut report = report(options, scenario, &daemon, &load, started_at)?;
+    report.flamegraph = flamegraph;
+    Ok(report)
+}
+
+/// The scenario `options` ask for, checked.
+fn scenario(options: &Options) -> Result<Scenario, BenchError> {
+    let refuse = |why: &str| Err(BenchError::Setup(why.to_owned()));
+    if !options.scripts.is_absolute() {
+        return refuse("the scripts' directory must be absolute");
+    }
+    if !(options.rate.is_finite() && options.rate > 0.0) {
+        return refuse("the rate must be above 0");
+    }
+    let mut scenario = if options.soak {
+        options.scenario.soak()
+    } else {
+        options.scenario
+    };
+    scenario.load = options.load.unwrap_or(scenario.load);
+    scenario.idle = options.idle.unwrap_or(scenario.idle);
+    if scenario.scripts.is_empty()
+        || scenario.projects * scenario.workspaces_per_project * scenario.sessions_per_workspace
+            == 0
+    {
+        return refuse("the scenario has no Sessions");
+    }
+    if scenario.load.is_zero() || scenario.idle.is_zero() {
+        return refuse("the load and idle windows can't be empty");
+    }
+    Ok(scenario)
+}
+
+/// `error`, saying where its root was kept.
+fn kept(error: BenchError, root: &Path) -> BenchError {
+    let note = |message: String| format!("{message} (its root is kept: {})", root.display());
+    match error {
+        BenchError::Setup(message) => BenchError::Setup(note(message)),
+        BenchError::Run(message) => BenchError::Run(note(message)),
+    }
+}
+
+/// What the daemon's process showed.
+#[derive(Debug)]
+struct DaemonSide {
+    ready: Duration,
+    ready_loaded: Duration,
+    /// When it was first ready, the RSS series' zero.
+    epoch: Instant,
+    samples: Vec<Sample>,
+}
+
+/// What a run measured.
+#[derive(Debug)]
+struct Measured {
+    daemon: DaemonSide,
+    load: Loaded,
+}
+
+/// Sets up, runs the load and the idle window, and restarts the daemon
+/// on the root it left.
+async fn measure(
+    options: &Options,
+    scenario: &Scenario,
+    root: &Root,
+) -> Result<Measured, BenchError> {
+    let repos = setup::repos(root, scenario.projects).await?;
+    let daemon = Daemon::start(options, root.path()).await?;
+    let sampling = Sampler::start(daemon.pid)?;
+    let epoch = Instant::now();
+    let loaded = drive(options, scenario, &daemon, &repos).await;
+    let samples = sampling.finish();
+    let loaded = loaded?;
+    let ready = daemon.ready;
+    daemon.stop().await?;
+    let again = Daemon::start(options, root.path()).await?;
+    let ready_loaded = again.ready;
+    again.stop().await?;
+    Ok(Measured {
+        daemon: DaemonSide {
+            ready,
+            ready_loaded,
+            epoch,
+            samples,
+        },
+        load: loaded,
+    })
+}
+
+/// What the load and idle windows saw.
+#[derive(Debug)]
+struct Loaded {
+    load: (Instant, Instant),
+    idle: (Instant, Instant),
+    before: DaemonMetrics,
+    after: DaemonMetrics,
+    seen: Seen,
+    switches: Vec<u64>,
+    recording: Option<Recording>,
+}
+
+async fn metrics(client: &Client) -> Result<DaemonMetrics, BenchError> {
+    client
+        .metrics()
+        .await
+        .map_err(|error| BenchError::Run(format!("reading the daemon's counters: {error}")))
+}
+
+/// Creates the Workspaces, starts the Sessions, warms up, measures the
+/// load, then winds down.
+async fn drive(
+    options: &Options,
+    scenario: &Scenario,
+    daemon: &Daemon,
+    repos: &[PathBuf],
+) -> Result<Loaded, BenchError> {
+    let client = &daemon.client;
+    let workspaces = load::workspaces(client, repos, scenario.workspaces_per_project).await?;
+    let visible = *workspaces
+        .first()
+        .ok_or_else(|| BenchError::Setup("no Workspace".to_owned()))?;
+    let mut load = Load::open(client, visible).await?;
+    load.start_sessions(&workspaces, scenario).await?;
+    sleep(scenario.warm_up).await;
+    let before = metrics(client).await?;
+    let recording = match options.flamegraph {
+        Some(_) => Some(profile::record(daemon.pid, scenario.load, &options.out)?),
+        None => None,
+    };
+    load.measure(true);
+    let started = Instant::now();
+    sleep(scenario.load).await;
+    load.measure(false);
+    let ended = Instant::now();
+    let after = metrics(client).await?;
+    let switches = load.switch_probe(&workspaces, scenario.switches).await?;
+    let idle = wind_down(&load, scenario).await?;
+    Ok(Loaded {
+        load: (started, ended),
+        idle,
+        before,
+        after,
+        seen: load.finish().await,
+        switches,
+        recording,
+    })
+}
+
+/// Stops the streams, lets the daemon settle, and times the idle window.
+async fn wind_down(load: &Load, scenario: &Scenario) -> Result<(Instant, Instant), BenchError> {
+    load.stop_streams().await?;
+    sleep(scenario.settle).await;
+    load.ensure_settled()?;
+    let started = Instant::now();
+    sleep(scenario.idle).await;
+    let ended = Instant::now();
+    load.ensure_settled()?;
+    Ok((started, ended))
+}
+
+/// The run's report.
+fn report(
+    options: &Options,
+    scenario: &Scenario,
+    daemon: &DaemonSide,
+    loaded: &Loaded,
+    started_at: String,
+) -> Result<Report, BenchError> {
+    // Read once the measuring is over, so these commands cost it nothing.
+    let (commit, dirty) = machine::commit();
+    Ok(Report {
+        schema: 1,
+        commit,
+        dirty,
+        started_at,
+        profile: profile_of(&options.daemon),
+        machine: machine::gather(options.refresh_hz),
+        scenario: scenario_info(options, scenario),
+        measures: measures(options.soak, daemon, loaded)?,
+        info: info(scenario, daemon, loaded),
+        rss_series: stats::rss_series(&daemon.samples, daemon.epoch),
+        root: None,
+        flamegraph: None,
+    })
+}
+
+/// The build profile a binary is from: the folder it is in.
+fn profile_of(binary: &Path) -> String {
+    binary.parent().and_then(Path::file_name).map_or_else(
+        || "unknown".to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+fn scenario_info(options: &Options, scenario: &Scenario) -> ScenarioInfo {
+    let workspaces = scenario.projects * scenario.workspaces_per_project;
+    ScenarioInfo {
+        sessions: workspaces * scenario.sessions_per_workspace,
+        workspaces,
+        projects: scenario.projects,
+        visible_sessions: scenario.sessions_per_workspace,
+        scripts: scenario.scripts.iter().map(ToString::to_string).collect(),
+        rate: options.rate,
+        seed: options.seed,
+        slow: options.slow,
+        soak: options.soak,
+        warm_up_seconds: scenario.warm_up.as_secs(),
+        load_seconds: scenario.load.as_secs(),
+        idle_seconds: scenario.idle.as_secs(),
+    }
+}
+
+/// Milliseconds of `nanos`.
+fn ms(nanos: u64) -> f64 {
+    float(nanos) / 1e6
+}
+
+/// Milliseconds of `duration`.
+fn duration_ms(duration: Duration) -> f64 {
+    duration.as_secs_f64() * 1e3
+}
+
+/// Each gated budget, measured.
+fn measures(soak: bool, daemon: &DaemonSide, loaded: &Loaded) -> Result<Vec<Measure>, BenchError> {
+    let unmeasured = |what: &str| BenchError::Run(format!("no {what} was measured"));
+    let ticks = rustix::param::clock_ticks_per_second();
+    let (load_start, load_end) = loaded.load;
+    let load = stats::window(&daemon.samples, load_start, load_end);
+    let idle = stats::window(&daemon.samples, loaded.idle.0, loaded.idle.1);
+    let mut latency = loaded.seen.latency.samples.clone();
+    latency.sort_unstable();
+    let p99 = percentile(&latency, 990).ok_or_else(|| unmeasured("stamped delta"))?;
+    let cpu = |window: &[Sample]| {
+        stats::mean_cpu(window, |sample| sample.daemon_ticks, ticks)
+            .ok_or_else(|| unmeasured("CPU"))
+    };
+    let rss = stats::max_rss(load).ok_or_else(|| unmeasured("RSS"))?;
+    let mut measures = vec![
+        Measure::new(Budget::DaemonReady, duration_ms(daemon.ready)),
+        Measure::new(Budget::UpdateLatencyP99, ms(p99)),
+        Measure::new(Budget::DaemonCpuLoad, cpu(load)?),
+        Measure::new(Budget::DaemonRssLoad, float(rss) / 1e6),
+        Measure::new(Budget::DaemonCpuIdle, cpu(idle)?),
+    ];
+    if soak {
+        let minute_before = |end: Instant| end.checked_sub(SOAK_MEDIAN).unwrap_or(end);
+        let baseline = stats::window(&daemon.samples, minute_before(load_start), load_start);
+        let last = stats::window(&daemon.samples, minute_before(load_end), load_end);
+        let growth = stats::rss_growth(baseline, last).ok_or_else(|| unmeasured("RSS growth"))?;
+        measures.push(Measure::new(Budget::SoakRssGrowth, growth));
+    }
+    measures.push(Measure::new(
+        Budget::DaemonReadyLoaded,
+        duration_ms(daemon.ready_loaded),
+    ));
+    Ok(measures)
+}
+
+/// What was measured without a budget.
+fn info(scenario: &Scenario, daemon: &DaemonSide, loaded: &Loaded) -> Info {
+    let ticks = rustix::param::clock_ticks_per_second();
+    let load = stats::window(&daemon.samples, loaded.load.0, loaded.load.1);
+    let seconds = loaded.load.1.duration_since(loaded.load.0).as_secs_f64();
+    let per_second = |count: u64| float(count) / seconds;
+    let (before, after) = (&loaded.before, &loaded.after);
+    let rate =
+        |count: fn(&DaemonMetrics) -> u64| per_second(count(after).saturating_sub(count(before)));
+    let seen = &loaded.seen;
+    let mut latency = seen.latency.samples.clone();
+    latency.sort_unstable();
+    let mut switches = loaded.switches.clone();
+    switches.sort_unstable();
+    let visible = f64::from(scenario.sessions_per_workspace);
+    Info {
+        latency_p50_ms: percentile(&latency, 500).map(ms),
+        latency_p95_ms: percentile(&latency, 950).map(ms),
+        latency_max_ms: latency.last().copied().map(ms),
+        latency_samples: u64::try_from(latency.len()).unwrap_or(u64::MAX),
+        latency_negative: seen.latency.negative,
+        events_in_per_s: rate(|metrics| metrics.events_in),
+        deltas_in_per_s: rate(|metrics| metrics.deltas_in),
+        entries_stored_per_s: rate(|metrics| metrics.entries_stored),
+        store_commits_per_s: rate(|metrics| metrics.store_commits),
+        store_failures: after.store_failures,
+        frames_out_per_s: rate(|metrics| metrics.frames_out),
+        bytes_out_per_s: rate(|metrics| metrics.bytes_out),
+        resyncs: after.resyncs.saturating_sub(before.resyncs),
+        sessions_running: after.sessions,
+        client_updates_per_s: per_second(seen.updates),
+        client_disconnects: seen.disconnects,
+        failed_requests: seen.refused,
+        switch_p50_ms: percentile(&switches, 500).map(ms),
+        switch_p99_ms: percentile(&switches, 990).map(ms),
+        words_per_s_per_session: per_second(seen.latency.words) / visible,
+        tool_calls_per_min_per_session: per_second(seen.latency.tool_calls) * 60.0 / visible,
+        daemon_cpu_load_p95_1s: stats::daemon_cpu_p95_of_seconds(load, ticks),
+        bench_cpu_load: stats::mean_cpu(load, |sample| sample.bench_ticks, ticks),
+    }
+}
+
+/// `report.json`: the report with its misses.
+#[derive(Serialize)]
+struct ReportFile<'a> {
+    #[serde(flatten)]
+    report: &'a Report,
+    misses: Vec<Miss>,
+}
+
+/// Writes `report.json` and `report.md` into `out`.
+fn write(report: &Report, out: &Path) -> Result<(), BenchError> {
+    let file = ReportFile {
+        report,
+        misses: report.misses(),
+    };
+    let unwritable = |name: &str, error: &dyn std::fmt::Display| {
+        BenchError::Run(format!("{}: {error}", out.join(name).display()))
+    };
+    let mut json =
+        serde_json::to_string_pretty(&file).map_err(|error| unwritable("report.json", &error))?;
+    json.push('\n');
+    fs::write(out.join("report.json"), json).map_err(|error| unwritable("report.json", &error))?;
+    fs::write(out.join("report.md"), report.markdown())
+        .map_err(|error| unwritable("report.md", &error))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::time::Duration;
+
+    use super::{profile_of, scenario};
+    use crate::{Options, Scenario};
+
+    fn options() -> Options {
+        Options {
+            scripts: "/x/scripts".into(),
+            ..Options::default()
+        }
+    }
+
+    #[test]
+    fn the_soak_and_the_window_overrides_reshape_the_scenario() {
+        let soak = scenario(&Options {
+            soak: true,
+            idle: Some(Duration::from_secs(3)),
+            ..options()
+        })
+        .unwrap();
+
+        assert_eq!(soak.warm_up, Scenario::SOAK_WARM_UP);
+        assert_eq!(soak.load, Scenario::SOAK_LOAD);
+        assert_eq!(soak.idle, Duration::from_secs(3));
+        assert_eq!(scenario(&options()).unwrap(), Scenario::FULL);
+    }
+
+    #[test]
+    fn a_run_that_could_measure_nothing_is_refused() {
+        assert!(scenario(&Options::default()).is_err(), "relative scripts");
+        assert!(
+            scenario(&Options {
+                rate: 0.0,
+                ..options()
+            })
+            .is_err()
+        );
+        assert!(
+            scenario(&Options {
+                rate: f64::NAN,
+                ..options()
+            })
+            .is_err()
+        );
+        let empty = Scenario {
+            sessions_per_workspace: 0,
+            ..Scenario::GATE
+        };
+        assert!(
+            scenario(&Options {
+                scenario: empty,
+                ..options()
+            })
+            .is_err()
+        );
+        assert!(
+            scenario(&Options {
+                load: Some(Duration::ZERO),
+                ..options()
+            })
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn the_profile_is_the_binarys_folder() {
+        assert_eq!(
+            profile_of(Path::new("target/release/ensemblr-daemon")),
+            "release"
+        );
+        assert_eq!(profile_of(Path::new("ensemblr-daemon")), "unknown");
+    }
+}
