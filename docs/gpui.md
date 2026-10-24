@@ -494,6 +494,20 @@ the user asked for, and the switch doesn't move until its owner stores
 that value and draws it again. The Automation page's "Enabled" switch shows
 the value it asked the daemon for until the answer comes.
 
+Show controls under the pointer by visibility, never by display. A `div`
+that is `hidden()` and becomes `flex` through `hover` or `group_hover`
+crashes the window the first time the pointer rests on it: prepaint skips
+the children of an element whose style says `display: none`, then paint
+works the style out again with the pointer inside, finds `display: flex`
+and paints children that were never laid out ("must call prepaint before
+paint", `elements/div.rs` in `gpui-pre-0.3.8`). Snapshots never hover, so
+only a real window shows it. `invisible()` with `group_hover(.., visible)`
+lays the children out every frame and only skips painting them. An
+invisible element registers no mouse listeners either, so clicks go to
+what's under it. Ensemblr's sidebar rows lay their pin and menu glyphs over
+the change stats this way (`glyphs` in
+`apps/ensemblr/crates/ensemblr-app/src/ui/sidebar/rows.rs`).
+
 Dragging a row and clicking it don't clash on one element: once the pointer
 passes the drag threshold the drag starts and the click is dropped. Several
 drop targets can nest, a row inside a section: the innermost one under the

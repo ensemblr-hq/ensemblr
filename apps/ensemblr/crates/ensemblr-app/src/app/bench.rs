@@ -27,8 +27,8 @@ use std::time::{Duration, Instant};
 
 use gpui::base::Root;
 use gpui::{
-    App, AsyncApp, Entity, FrameEvent, FrameTiming, FrameTimingCollector, Keystroke, PresentTiming,
-    WindowHandle,
+    App, AppContext as _, AsyncApp, Entity, FrameEvent, FrameTiming, FrameTimingCollector,
+    Keystroke, PresentTiming, WindowHandle,
 };
 use report::{Phase, Report, Scenario, Stats, Step, ViewName};
 
@@ -302,8 +302,10 @@ async fn typing(
         .iter()
         .map(|key| Keystroke::parse(key).map_err(|error| error.to_string()))
         .collect::<Result<Vec<_>, _>>()?;
+    // Through the window alone: `main.update` would hold the root view, and
+    // a keystroke draws the window first, which renders that view again.
     let in_window = |cx: &mut AsyncApp, act: &dyn Fn(&mut gpui::Window, &mut App)| {
-        cx.update(|cx| main.update(cx, |_, window, cx| act(window, cx)))
+        cx.update_window(main.into(), |_, window, cx| act(window, cx))
             .map_err(|error| error.to_string())
     };
     let view = cx

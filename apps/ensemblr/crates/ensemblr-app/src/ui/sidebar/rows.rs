@@ -376,14 +376,7 @@ fn workspace_row(
         sidebar.app.clone(),
         (sidebar.app.clone(), sidebar.layout.clone()),
     );
-    let stats = (width >= STATS_FROM).then(|| {
-        div()
-            .flex_none()
-            .text_size(px(12.))
-            .text_color(cx.theme().muted_foreground)
-            .group_hover(group.clone(), gpui::Styled::hidden)
-            .child(board_words::changes(summary.changes.as_ref()))
-    });
+    let trailing = trailing(sidebar, summary, pinned, width >= STATS_FROM, &group, cx);
     let hover = cx.theme().sidebar_accent.opacity(0.6);
     let focus = sidebar.focus.clone();
     v_flex()
@@ -428,8 +421,7 @@ fn workspace_row(
                         .font_weight(weight)
                         .child(name),
                 )
-                .children(stats)
-                .child(glyphs(sidebar, id, pinned || summary.pinned, &group, cx)),
+                .child(trailing),
         )
         .child(second_line(summary, cx).pl(px(SLOT + 7.5)))
         .on_click(move |_, window, cx| {
@@ -470,7 +462,42 @@ pub(crate) fn second_line(summary: &ensemblr_client::WorkspaceSummary, cx: &App)
     }
 }
 
-/// The pin and menu glyphs a row shows under the pointer.
+/// A row's end: its change stats, when the sidebar is wide enough, with the
+/// pin and menu glyphs laid over them rather than replacing them, so
+/// hovering changes no layout.
+fn trailing(
+    sidebar: &Sidebar,
+    summary: &ensemblr_client::WorkspaceSummary,
+    pinned: bool,
+    stats: bool,
+    group: &SharedString,
+    cx: &Context<'_, Sidebar>,
+) -> impl IntoElement {
+    div()
+        .relative()
+        .flex_none()
+        .when(stats, |slot| {
+            slot.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(cx.theme().muted_foreground)
+                    .group_hover(group.clone(), gpui::Styled::invisible)
+                    .child(board_words::changes(summary.changes.as_ref())),
+            )
+        })
+        .child(glyphs(
+            sidebar,
+            summary.id,
+            pinned || summary.pinned,
+            group,
+            cx,
+        ))
+}
+
+/// The pin and menu glyphs a row shows under the pointer, over its stats.
+/// They turn visible rather than appear: an element that hover takes out of
+/// `display: none` is painted in a frame that never laid it out, and GPUI
+/// panics ("must call prepaint before paint").
 fn glyphs(
     sidebar: &Sidebar,
     id: WorkspaceId,
@@ -481,10 +508,14 @@ fn glyphs(
     let pin_app = sidebar.app.clone();
     h_flex()
         .id(ElementId::from(SharedString::from(format!("glyphs-{id}"))))
-        .flex_none()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right_0()
+        .items_center()
         .gap_0p5()
-        .hidden()
-        .group_hover(group.clone(), gpui::Styled::flex)
+        .invisible()
+        .group_hover(group.clone(), gpui::Styled::visible)
         .on_click(|_, _, cx| cx.stop_propagation())
         .child(
             Button::new(ElementId::from(SharedString::from(format!("pin-{id}"))))
