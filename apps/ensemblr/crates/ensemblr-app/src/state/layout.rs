@@ -14,6 +14,7 @@ use ensemblr_core::{ProjectId, WorkspaceId};
 use gpui::{Context, Pixels, Task, WindowBounds};
 use serde::{Deserialize, Serialize};
 
+use crate::model::dock::DockTab;
 use crate::model::layout;
 
 /// The default sidebar width (the design language, §3.1).
@@ -43,6 +44,8 @@ pub(crate) struct SavedLayout {
     pub(crate) told_about_tray: bool,
     /// The Main window's size and place, where the platform gives one.
     pub(crate) window: Option<SavedWindow>,
+    /// The dock's open tab in each Workspace (phase 9, Builder C).
+    pub(crate) dock_tabs: BTreeMap<WorkspaceId, DockTab>,
 }
 
 impl Default for SavedLayout {
@@ -59,6 +62,7 @@ impl Default for SavedLayout {
             collapsed: BTreeSet::new(),
             told_about_tray: false,
             window: None,
+            dock_tabs: BTreeMap::new(),
         }
     }
 }

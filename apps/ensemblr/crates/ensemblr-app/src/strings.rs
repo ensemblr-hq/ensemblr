@@ -9,4 +9,5 @@ pub(crate) mod failures;
 pub(crate) mod notices;
 pub(crate) mod shell;
 pub(crate) mod sidebar;
+pub(crate) mod terminals;
 pub(crate) mod tray;

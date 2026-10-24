@@ -12,6 +12,8 @@ use ensemblr_core::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::terminals::Dock;
+
 /// The daemon, as `Status` reports it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DaemonStatus {
@@ -213,8 +215,6 @@ pub struct WorkspaceDetail {
     pub port: u16,
     /// What it was created from.
     pub source: Source,
-    /// Where its setup script's output goes.
-    pub setup_log: PathBuf,
     /// Its worktree's `.ensemblr/settings.toml`.
     pub settings: RepoSettings,
     /// What is wrong with that file.
@@ -223,4 +223,7 @@ pub struct WorkspaceDetail {
     pub files: Vec<FileChange>,
     /// Whether its files are watched.
     pub watch: WatchState,
+    /// Its dock: the terminals and the font they draw in (phase 9). Its
+    /// setup script's output is the setup terminal's.
+    pub dock: Dock,
 }

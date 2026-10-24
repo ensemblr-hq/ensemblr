@@ -63,6 +63,7 @@ pub(crate) fn label(id: CommandId) -> &'static str {
     match id {
         CommandId::MoveToColumn(column) => column_label(column),
         CommandId::OpenWorkspaceById(_) => "Open Workspace",
+        CommandId::Terminal(command) => super::terminals::label(command),
         id => LABELS
             .iter()
             .find(|(listed, _)| *listed == id)

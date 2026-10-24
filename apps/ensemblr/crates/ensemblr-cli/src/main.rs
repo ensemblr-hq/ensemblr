@@ -1,8 +1,9 @@
 //! `ensemblr`, the terminal client of the Ensemblr daemon:
 //! `ensemblr project add|list|remove`, `ensemblr workspace
 //! create|list|rename|mode|archive|restore|delete`, `ensemblr session
-//! list|open|send|stop|close|log|branch|approve|deny`, `ensemblr harness
-//! list`, `ensemblr model list` and `ensemblr daemon start|stop|logs`, with
+//! list|open|send|stop|close|log|branch|approve|deny`, `ensemblr terminal
+//! list|start|stop|snapshot`, `ensemblr harness list`, `ensemblr model
+//! list` and `ensemblr daemon start|stop|logs`, with
 //! `--json` on every listing. It talks to the daemon
 //! through `ensemblr-client` as the app does, and starts the daemon when
 //! none answers.
@@ -16,6 +17,7 @@ mod project;
 mod refs;
 mod render;
 mod session;
+mod terminal;
 mod workspace;
 
 use std::io::{self, ErrorKind, Write as _};
@@ -29,6 +31,7 @@ use ensemblr_core::paths::PlacesError;
 use crate::daemon::DaemonCommand;
 use crate::project::ProjectCommand;
 use crate::session::SessionCommand;
+use crate::terminal::TerminalCommand;
 use crate::workspace::WorkspaceCommand;
 
 /// The name the CLI gives itself in the daemon's log.
@@ -64,6 +67,12 @@ enum Command {
     Session {
         #[command(subcommand)]
         command: SessionCommand,
+    },
+    /// A Workspace's terminals: Shells, setup and run scripts, Terminal
+    /// agents.
+    Terminal {
+        #[command(subcommand)]
+        command: TerminalCommand,
     },
     /// The Harnesses: Claude Code, Codex and Pi, and whether each runs.
     Harness {
@@ -182,6 +191,7 @@ async fn run(target: &Target, command: Command) -> Result<ExitCode, CliError> {
         Command::Project { command } => project::project(&client, command).await?,
         Command::Workspace { command } => workspace::workspace(&client, command).await?,
         Command::Session { command } => session::session(&client, command).await?,
+        Command::Terminal { command } => terminal::terminal(&client, command).await?,
         Command::Harness {
             command: ListCommand::List { json },
         } => session::harnesses(&client, json).await?,

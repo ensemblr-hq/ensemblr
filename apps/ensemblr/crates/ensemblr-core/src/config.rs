@@ -14,6 +14,7 @@ use serde_json::{Map, Value};
 
 use crate::followup::FollowUp;
 use crate::permission::PermissionMode;
+use crate::terminal::TerminalConfig;
 
 use crate::diagnostics::{self, Diagnostic, DiagnosticCode, Node, Notes, ValueKind, child};
 
@@ -43,6 +44,9 @@ pub struct UserConfig {
     pub environment: BTreeMap<String, String>,
     /// `security.permissionMode`, the lowest layer of a Workspace's mode.
     pub permission_mode: Option<PermissionMode>,
+    /// The terminal settings, read from `app.appearance` and
+    /// `app.experimental` (phase 9).
+    pub terminal: TerminalConfig,
 }
 
 /// `app.git`.
@@ -195,7 +199,8 @@ pub fn parse(text: &str) -> Result<Loaded, Unparseable> {
         column: diagnostics::position(error.column()),
     })?;
     let mut reader = Reader::default();
-    let config = reader.root(&raw);
+    let mut config = reader.root(&raw);
+    config.terminal = TerminalConfig::from_raw(&raw);
     Ok(Loaded {
         config,
         raw,

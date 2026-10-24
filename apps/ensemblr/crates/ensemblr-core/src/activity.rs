@@ -33,8 +33,8 @@ pub enum Mark {
     Finished,
 }
 
-/// What an agent waits for the user to do. Phases 10 and 11 add plans,
-/// pull requests and password prompts.
+/// What an agent waits for the user to do. Phases 10 and 11 add plans and
+/// pull requests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NeedsYou {
@@ -42,6 +42,8 @@ pub enum NeedsYou {
     Approval,
     /// Answer Questions.
     Question,
+    /// Type a password: a setup or run script waits at a prompt (phase 9).
+    Password,
 }
 
 impl Mark {

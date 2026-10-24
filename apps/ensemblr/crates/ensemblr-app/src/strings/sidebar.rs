@@ -86,6 +86,7 @@ pub(crate) const fn mark_name(name: MarkName) -> &'static str {
         MarkName::Working => "Working",
         MarkName::NeedsApproval => "Needs you: approval",
         MarkName::NeedsAnswer => "Needs you: a question",
+        MarkName::NeedsPassword => "Needs you: a password",
         MarkName::Failed(failure) => failed(failure),
         MarkName::Finished => "Finished, unread",
     }

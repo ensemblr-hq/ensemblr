@@ -31,14 +31,14 @@ Terminals that cost nothing when you can't see them. The daemon owns every PTY a
    - start-or-stop the default script as a command;
    - an "Open :PORT" action when the script prints a listening address;
    - the archive script runs when a workspace is archived (phase 4's archive calls it).
-6. **Setup script panes**: read-only, fed by phase 4's setup runner. When a password prompt is detected, a masked field appears and the value is never stored (0.2 ADR 0078). Scripts run under a POSIX shell, with the login shell's `PATH` unless `[environment_variables]` sets one.
+6. **Setup script panes**: read-only, fed by phase 4's setup runner. When a password prompt is detected, a masked field appears and the value is never stored (0.2 ADR 0078). Scripts run under a POSIX shell, with the login shell's `PATH` unless an Environment layer sets `PATH`, even to an empty value: `config.json`'s `environment` or the repository's personal variables. `[environment_variables]` in `.ensemblr/settings.toml` does nothing, as in 0.2.
 7. **Environment:** every terminal and script gets `ENSEMBLR_ROOT_PATH`, `ENSEMBLR_WORKSPACE_NAME`, `ENSEMBLR_WORKSPACE_PATH`, `ENSEMBLR_DEFAULT_BRANCH` and `ENSEMBLR_PORT`. Each workspace gets one port from 41000 to 41999, stable while it exists. The names and the range are contracts from guide 07 (ADR 0107).
 8. **Daemon restarts:**
    - closing the app leaves every terminal running;
    - when the daemon stops, interactive terminals save their scrollback to `.context/terminals/`;
    - after a restart, each comes back as read-only history above a fresh shell.
 9. **Secrets:** add the output redactor as an interface now; it's a no-op until phase 14 hands it resolved secret values.
-10. **Terminal agents** (Claude Code, Codex and Vibe running in their own TUIs) start from a command behind a setting that's off by default. Phase 12 adds the control layer's env and MCP config to them.
+10. **Terminal agents** (Claude Code, Codex and Vibe running in their own TUIs) start from a command behind a setting that's off by default, and run in a dock tab. Phase 12 adds the control layer's env and MCP config to them.
 11. **Command table:** add every command this phase creates (toggle dock, new terminal, close terminal, next and previous terminal, run or stop the default script, the per-script run commands, attach selection to chat) to phase 7's table. The macOS menu stays complete and no chord has two meanings.
 12. **Bench:**
     - The scenario gains 10 terminals across its workspaces, printing about 200 lines a second in total, one of them in the visible workspace's dock.

@@ -20,6 +20,9 @@
 //!   starts again ([`resume`]).
 //! - What a Workspace's agents are doing, for the sidebar, the Board and
 //!   the tray ([`activity`]), and the Board's order ([`board`]).
+//! - Terminals: what the dock runs, the frames a client draws them from,
+//!   the input it sends and the detectors that read their output
+//!   ([`terminal`], ADR 0114).
 //!
 //! Pure: no I/O, no async runtime, no platform `cfg`. The types carry serde
 //! derives, because the log's events and the daemon's wire both hold them.
@@ -45,6 +48,7 @@ mod project;
 pub mod resume;
 pub mod session;
 pub mod settings;
+pub mod terminal;
 pub mod timeline;
 pub mod workspace;
 

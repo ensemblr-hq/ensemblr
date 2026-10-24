@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::message::RequestId;
 use crate::session::{NewSession, QuestionAnswer};
+use crate::terminals::TerminalRequest;
 
 /// A request. The comment on each names the [`crate::Response`] it gets.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -281,6 +282,9 @@ pub enum Request {
         /// The id of the request that opened it.
         subscription: RequestId,
     },
+    /// A Workspace's terminals and run scripts (phase 9); its `subscribe`
+    /// opens a subscription.
+    Terminal(TerminalRequest),
 }
 
 /// What to create a Workspace from.

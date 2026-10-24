@@ -15,7 +15,8 @@
 //! [`Client::subscribe_workspaces`] follows every summary, Sessions'
 //! included, [`Client::subscribe_workspace`] one Workspace's detail and
 //! [`Client::subscribe_session`] one Session in full, so a client pays only
-//! for what it shows (ADR 0108). A subscription outlives a dropped
+//! for what it shows (ADR 0108), and [`Client::subscribe_terminal`] the
+//! rows of a terminal on screen (phase 9). A subscription outlives a dropped
 //! connection: it reports `Disconnected`, then reconnects by itself and
 //! starts over with `Resubscribed`. One whose reader falls 1024 updates
 //! behind is dropped and opened again the same way.
@@ -26,6 +27,7 @@ mod error;
 mod session;
 mod start;
 mod subscription;
+mod terminals;
 
 pub use client::{Archived, Changed, Client};
 pub use ensemblr_protocol::{
@@ -38,9 +40,11 @@ pub use ensemblr_protocol::{
     SlashCommandInfo, SourceRequest, TimelinePage, WatchProblem, WatchState, WorkState,
     WorkspaceDetail, WorkspaceSummary, places,
 };
+pub use ensemblr_protocol::{Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp};
 pub use error::ClientError;
 pub use start::{connect_or_start, daemon_program};
 pub use subscription::{
     SessionEvent, SessionSubscription, WorkspaceEvent, WorkspaceSubscription, WorkspacesEvent,
     WorkspacesSubscription,
 };
+pub use terminals::{TerminalEvent, TerminalSubscription};

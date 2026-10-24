@@ -155,11 +155,11 @@ fn detail_of(shared: &Shared, entry: &WorkspaceEntry) -> WorkspaceDetail {
         path: entry.place.path.clone(),
         port: entry.place.port,
         source: entry.workspace.source.clone(),
-        setup_log: shared.config.places.setup_log(entry.workspace.id),
         settings: entry.settings.settings.clone(),
         settings_diagnostics: entry.settings.diagnostics.clone(),
         files: Vec::new(),
         watch: WatchState::Closed,
+        dock: ensemblr_protocol::Dock::default(),
     }
 }
 
@@ -325,7 +325,7 @@ async fn prefix(shared: &Shared, layers: &LayerData) -> String {
 }
 
 /// The reserved variables `workspace`'s processes get.
-fn environment(
+pub(crate) fn environment(
     shared: &Shared,
     workspace: WorkspaceId,
 ) -> Option<(PathBuf, Vec<(&'static str, OsString)>)> {

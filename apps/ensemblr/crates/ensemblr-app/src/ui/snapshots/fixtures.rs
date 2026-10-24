@@ -120,6 +120,9 @@ fn last_line(n: u128, mark: Mark) -> &'static str {
         Mark::NeedsYou {
             why: NeedsYou::Question,
         } => "Which of the two layouts should the Board keep?",
+        Mark::NeedsYou {
+            why: NeedsYou::Password,
+        } => "[sudo] password for you:",
         Mark::Failed {
             failure: TurnFailure::RateLimit { .. },
         } => "Rate limited until 14:05",

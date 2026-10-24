@@ -83,6 +83,7 @@ fn refused(failure: &Failure) -> String {
         | Failure::TurnRunning
         | Failure::UnknownPrompt { .. }
         | Failure::InvalidReply { .. } => session(failure),
+        Failure::Terminal(failure) => super::terminals::failure(failure),
     }
 }
 

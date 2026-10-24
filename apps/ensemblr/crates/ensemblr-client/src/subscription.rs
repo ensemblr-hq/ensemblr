@@ -25,7 +25,7 @@ const RETRY_MAX: Duration = Duration::from_secs(2);
 pub(crate) struct Live {
     connection: Arc<Connection>,
     id: RequestId,
-    updates: mpsc::Receiver<Update>,
+    pub(crate) updates: mpsc::Receiver<Update>,
 }
 
 impl Live {
@@ -50,7 +50,7 @@ impl Drop for Live {
 
 /// Waits a growing pause between attempts while `open` fails in a way
 /// waiting can fix.
-async fn reopen<T, F>(mut open: impl FnMut() -> F) -> Result<T, ClientError>
+pub(crate) async fn reopen<T, F>(mut open: impl FnMut() -> F) -> Result<T, ClientError>
 where
     F: Future<Output = Result<T, ClientError>>,
 {
@@ -190,7 +190,8 @@ impl WorkspacesSubscription {
                     }
                     Update::Detail { .. }
                     | Update::SessionChanges { .. }
-                    | Update::SessionResync { .. } => {}
+                    | Update::SessionResync { .. }
+                    | Update::TerminalFrame { .. } => {}
                 }
             }
             self.live = None;

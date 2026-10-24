@@ -39,6 +39,7 @@
 
 mod activity;
 pub(crate) mod sessions;
+mod terminals;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

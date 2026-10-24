@@ -18,6 +18,7 @@
 pub(crate) mod handlers;
 pub(crate) mod keys;
 pub(crate) mod menus;
+pub(crate) mod terminals;
 
 use ensemblr_core::{BoardColumn, WorkspaceId};
 use gpui::{Action, actions};
@@ -193,6 +194,8 @@ pub(crate) enum CommandId {
     Zoom,
     ShowShortcuts,
     Retry,
+    /// The dock's, the terminals' and the run scripts' (phase 9).
+    Terminal(terminals::TerminalCommand),
 }
 
 /// Where a command shows in a menu.
@@ -214,6 +217,8 @@ pub(crate) enum MenuPlace {
     Archived,
     /// The tray's menu.
     Tray,
+    /// A terminal's context menu (phase 9).
+    Terminal,
 }
 
 /// A command's keys.
@@ -281,11 +286,11 @@ const fn command(
     }
 }
 
-/// The table, in menu order within each place.
+/// Phase 7's table, in menu order within each place.
 ///
 /// `OpenWorkspaceById` isn't listed: it is data, one per item of the menu
 /// that offers it (the tray's), and has no label of its own to show.
-pub(crate) const COMMANDS: &[Command] = &[
+const SHELL_COMMANDS: &[Command] = &[
     // The app menu (macOS); the Linux menu's first group.
     command(
         CommandId::About,
@@ -596,6 +601,44 @@ pub(crate) const COMMANDS: &[Command] = &[
     ),
 ];
 
+/// Every phase's table, each in its own file: one line registers one.
+const TABLES: &[&[Command]] = &[SHELL_COMMANDS, terminals::COMMANDS];
+
+/// How many commands the tables hold together.
+const COUNT: usize = count(TABLES);
+
+/// The tables, one after another.
+const JOINED: [Command; COUNT] = join(TABLES);
+
+/// The table: every command but the data items, in menu order within each
+/// place, a later table's after an earlier one's.
+pub(crate) const COMMANDS: &[Command] = &JOINED;
+
+const fn count(tables: &[&[Command]]) -> usize {
+    let mut total = 0;
+    let mut table = 0;
+    while table < tables.len() {
+        total += tables[table].len();
+        table += 1;
+    }
+    total
+}
+
+const fn join<const N: usize>(tables: &[&[Command]]) -> [Command; N] {
+    let mut joined = [command(CommandId::About, &[], Keys::None, Scope::App); N];
+    let (mut table, mut at) = (0, 0);
+    while table < tables.len() {
+        let mut index = 0;
+        while index < tables[table].len() {
+            joined[at] = tables[table][index];
+            at += 1;
+            index += 1;
+        }
+        table += 1;
+    }
+    joined
+}
+
 /// `id`'s entry in the table.
 pub(crate) fn find(id: CommandId) -> Option<&'static Command> {
     COMMANDS.iter().find(|command| command.id == id)
@@ -618,6 +661,8 @@ pub(crate) struct Ctx {
     pub(crate) needs_you: u32,
     /// The sidebar shows.
     pub(crate) sidebar: bool,
+    /// What the terminal commands depend on (phase 9).
+    pub(crate) terminals: terminals::TerminalCtx,
 }
 
 impl Ctx {
@@ -633,6 +678,7 @@ impl Ctx {
             sessions_running: store.running_sessions(),
             needs_you: store.needs_you(),
             sidebar: layout.open.sidebar,
+            terminals: terminals::TerminalCtx::of(app, layout),
         }
     }
 
@@ -771,6 +817,7 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::OpenWorkspace
         | CommandId::MoveWorkspaceUp
         | CommandId::MoveWorkspaceDown => window(on_selection(false)),
+        CommandId::Terminal(command) => terminals::availability(command, ctx),
     }
 }
 
@@ -835,6 +882,7 @@ pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
             column,
         }),
         CommandId::OpenWorkspaceById(workspace) => Box::new(OpenWorkspaceById { workspace }),
+        CommandId::Terminal(command) => terminals::action(command),
         id => UNIT_ACTIONS
             .iter()
             .find(|(listed, _)| *listed == id)

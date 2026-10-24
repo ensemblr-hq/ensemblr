@@ -10,6 +10,8 @@ use ensemblr_core::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::terminals::TerminalFailure;
+
 /// The `gh` command that failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -353,6 +355,9 @@ pub enum Failure {
     /// again (Ensemblr 0.2 ADR 0050).
     #[error("the Workspace's name is the user's")]
     NotNameable,
+    /// A terminal request failed (phase 9).
+    #[error(transparent)]
+    Terminal(TerminalFailure),
 }
 
 impl From<Refusal> for Failure {

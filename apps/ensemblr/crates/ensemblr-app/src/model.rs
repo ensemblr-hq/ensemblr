@@ -1,14 +1,17 @@
 //! What the UI shows, as plain data folded from the daemon's answers: no
 //! GPUI, no I/O. The types below are what the parts share; each module is
 //! one part's (phase 7: B `workspaces`, `sidebar`, `board`, `status`,
-//! `health`, `switch`; A `layout`; C `tray`).
+//! `health`, `switch`; A `layout`; C `tray`; phase 9: C `terminal`,
+//! `dock`).
 
 pub(crate) mod board;
+pub(crate) mod dock;
 pub(crate) mod health;
 pub(crate) mod layout;
 pub(crate) mod sidebar;
 pub(crate) mod status;
 pub(crate) mod switch;
+pub(crate) mod terminal;
 pub(crate) mod tray;
 pub(crate) mod workspaces;
 

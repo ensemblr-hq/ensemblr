@@ -118,8 +118,22 @@ CREATE TABLE harness_catalogue (
 ) STRICT;
 ";
 
+/// Phase 9: the Shells and Terminal agents that come back after a restart,
+/// one row from start to close; never synced (ADR 0113). Script runs never
+/// come back, so they have none. `kind` is `shell` or `agent:<harness>`.
+const LOCAL_V4: &str = r"
+CREATE TABLE terminals (
+    id TEXT PRIMARY KEY,
+    workspace TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    ordinal INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX terminals_by_workspace ON terminals (workspace);
+";
+
 /// The store's migrations, in order. Append only.
-const MIGRATIONS: [&str; 4] = [LOG_V1, LOCAL_V1, LOCAL_V2, LOCAL_V3];
+const MIGRATIONS: [&str; 5] = [LOG_V1, LOCAL_V1, LOCAL_V2, LOCAL_V3, LOCAL_V4];
 
 /// How many events the startup fold reads at once, so the daemon never
 /// holds a whole history.

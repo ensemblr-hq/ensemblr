@@ -18,7 +18,7 @@ use ensemblr_protocol::handshake::{
 };
 use ensemblr_protocol::{
     ClientFrame, DaemonStatus, Failure, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
-    ServerFrame,
+    ServerFrame, TerminalRequest,
 };
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
@@ -32,6 +32,7 @@ use crate::ops;
 use crate::outbox::{ConnectionId, Outbox, Subscriber};
 use crate::sessions;
 use crate::shared::Shared;
+use crate::terminals;
 
 /// How many frames may wait for a slow client, as Concierge's. Responses
 /// wait for room; updates are coalesced by the hub instead (ADR 0108).
@@ -271,6 +272,7 @@ const fn is_subscription(request: &Request) -> bool {
             | Request::SubscribeWorkspace { .. }
             | Request::SubscribeSession { .. }
             | Request::Unsubscribe { .. }
+            | Request::Terminal(TerminalRequest::Subscribe { .. })
     )
 }
 
@@ -289,6 +291,7 @@ async fn answer(
             status: status(&shared),
         }),
         Request::Stop => Ok(Response::Done),
+        Request::Terminal(request) => terminals::handle(&shared, request).await,
         request => ops::handle(&shared, request).await,
     };
     outbox.respond(id, outcome(answered)).await;
@@ -333,6 +336,12 @@ async fn subscription(
             })
         }
         Request::SubscribeSession { session } => sessions::subscribe(shared, session, subscriber),
+        Request::Terminal(TerminalRequest::Subscribe {
+            terminal,
+            size,
+            cell,
+            palette,
+        }) => terminals::subscribe(shared, terminal, size, cell, palette, subscriber),
         Request::Unsubscribe { subscription } => {
             if live::unsubscribe(shared, outbox.connection(), subscription) {
                 Ok(Response::Done)

@@ -17,6 +17,8 @@
 //!   Harness per Session and turns its events into timeline entries and
 //!   live blocks, `fake`, which reads the fake Harness's switches, and
 //!   `metrics`, the counters `Request::Metrics` reads.
+//! - Terminals (phase 9): `terminals`, the one service that starts the
+//!   dock's Shells, setup and run scripts and Terminal agents.
 
 mod config;
 mod connection;
@@ -39,6 +41,7 @@ mod spawn;
 mod state;
 mod stats;
 mod store;
+mod terminals;
 #[doc(hidden)]
 pub mod testing;
 mod user_config;

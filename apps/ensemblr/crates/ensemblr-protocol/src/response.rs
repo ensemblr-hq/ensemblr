@@ -9,6 +9,7 @@ use crate::harness::HarnessInfo;
 use crate::info::{DaemonStatus, ProjectInfo, WorkspaceDetail, WorkspaceSummary};
 use crate::notice::Notice;
 use crate::session::{DaemonMetrics, SessionSummary, SessionView, TimelinePage};
+use crate::terminals::TerminalResponse;
 
 /// An answer. [`crate::Request`] says which request gets which.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,4 +114,6 @@ pub enum Response {
         /// The counters.
         metrics: DaemonMetrics,
     },
+    /// An answer about terminals (phase 9).
+    Terminal(TerminalResponse),
 }

@@ -1,0 +1,284 @@
+//! [`Client`]'s terminal requests (phase 9): start and stop a Workspace's
+//! terminals, act on one, read its text, and follow the one on screen.
+
+use std::fmt;
+
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::terminal::{CellPx, Frame, GridSize, Palette, Secret, TerminalId};
+use ensemblr_protocol::{
+    Request, Response, StartTerminal, TerminalInfo, TerminalOp, TerminalRequest, TerminalResponse,
+    Update,
+};
+
+use crate::client::Client;
+use crate::error::ClientError;
+use crate::subscription::{Live, reopen};
+
+impl Client {
+    /// Starts a terminal in a live Workspace: a Shell, the setup script, a
+    /// run script or a Terminal agent.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses: a
+    /// script of that kind runs already (`conflict`, naming it), the run
+    /// script is unknown or not offered here, or Terminal agents are off.
+    pub async fn start_terminal(
+        &self,
+        workspace: WorkspaceId,
+        start: StartTerminal,
+    ) -> Result<TerminalInfo, ClientError> {
+        match self
+            .terminal(TerminalRequest::Start { workspace, start })
+            .await?
+        {
+            TerminalResponse::Started { info } => Ok(info),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Stops a terminal; with `close`, its tab goes too.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn stop_terminal(
+        &self,
+        terminal: TerminalId,
+        close: bool,
+    ) -> Result<(), ClientError> {
+        self.done(Request::Terminal(TerminalRequest::Stop { terminal, close }))
+            .await
+    }
+
+    /// A Workspace's terminals, in the dock's order.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn list_terminals(
+        &self,
+        workspace: WorkspaceId,
+    ) -> Result<Vec<TerminalInfo>, ClientError> {
+        match self.terminal(TerminalRequest::List { workspace }).await? {
+            TerminalResponse::List { terminals } => Ok(terminals),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Acts on a terminal: input, a resize, scrolling, the wheel or the
+    /// selection. [`Self::copy_terminal`] and
+    /// [`Self::answer_terminal_prompt`] take the two ops that answer.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses: input
+    /// to a script, to an ended process, a busy one, or a paste too large.
+    pub async fn terminal_op(
+        &self,
+        terminal: TerminalId,
+        op: TerminalOp,
+    ) -> Result<(), ClientError> {
+        self.done(Request::Terminal(TerminalRequest::Op { terminal, op }))
+            .await
+    }
+
+    /// The selected text; `None` when nothing is selected.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn copy_terminal(&self, terminal: TerminalId) -> Result<Option<String>, ClientError> {
+        let op = TerminalOp::Copy;
+        match self.terminal(TerminalRequest::Op { terminal, op }).await? {
+            TerminalResponse::Copied { text } => Ok(text),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Answers the password prompt a script waits at: `false` when the
+    /// prompt closed first, and nothing was sent.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn answer_terminal_prompt(
+        &self,
+        terminal: TerminalId,
+        value: Secret,
+    ) -> Result<bool, ClientError> {
+        let op = TerminalOp::AnswerPrompt { value };
+        match self.terminal(TerminalRequest::Op { terminal, op }).await? {
+            TerminalResponse::Answered { answered } => Ok(answered),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// The last `lines` lines of a terminal as text, with SGR when `ansi`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn read_terminal(
+        &self,
+        terminal: TerminalId,
+        ansi: bool,
+        lines: u32,
+    ) -> Result<String, ClientError> {
+        let request = TerminalRequest::Read {
+            terminal,
+            ansi,
+            lines,
+        };
+        match self.terminal(request).await? {
+            TerminalResponse::Text { text } => Ok(text),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Follows a terminal on screen at `size`: a full frame first, then the
+    /// changed rows, at most one frame per display frame. Show it only
+    /// while it is on screen; dropping the subscription ends it.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn subscribe_terminal(
+        &self,
+        terminal: TerminalId,
+        size: GridSize,
+        cell: CellPx,
+        palette: Option<Palette>,
+    ) -> Result<TerminalSubscription, ClientError> {
+        let view = View {
+            size,
+            cell,
+            palette,
+        };
+        let (live, first) = self.open_terminal_subscription(terminal, view).await?;
+        Ok(TerminalSubscription {
+            client: self.clone(),
+            terminal,
+            view,
+            live: Some(live),
+            first,
+        })
+    }
+
+    /// Opens a terminal subscription on the current connection.
+    async fn open_terminal_subscription(
+        &self,
+        terminal: TerminalId,
+        view: View,
+    ) -> Result<(Live, Box<Frame>), ClientError> {
+        let request = Request::Terminal(TerminalRequest::Subscribe {
+            terminal,
+            size: view.size,
+            cell: view.cell,
+            palette: view.palette,
+        });
+        self.open_subscription(request, |response| match response {
+            Response::Terminal(TerminalResponse::Subscribed { frame }) => Some(frame),
+            _ => None,
+        })
+        .await
+    }
+
+    /// The answer to a terminal request.
+    async fn terminal(&self, request: TerminalRequest) -> Result<TerminalResponse, ClientError> {
+        match self.request(Request::Terminal(request)).await? {
+            Response::Terminal(answer) => Ok(answer),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+}
+
+/// What a subscription asks the daemon for again after a reconnect.
+#[derive(Debug, Clone, Copy)]
+struct View {
+    size: GridSize,
+    cell: CellPx,
+    palette: Option<Palette>,
+}
+
+/// What a [`TerminalSubscription`] reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TerminalEvent {
+    /// The rows that changed since the last frame.
+    Frame(Box<Frame>),
+    /// The connection dropped. The next call to
+    /// [`TerminalSubscription::next`] subscribes again.
+    Disconnected,
+    /// The subscription is back after a dropped connection, starting from
+    /// a full frame.
+    Resubscribed(Box<Frame>),
+}
+
+/// Follows one terminal on screen. Dropping it ends the subscription.
+pub struct TerminalSubscription {
+    client: Client,
+    terminal: TerminalId,
+    view: View,
+    live: Option<Live>,
+    first: Box<Frame>,
+}
+
+impl fmt::Debug for TerminalSubscription {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TerminalSubscription")
+            .field("terminal", &self.terminal)
+            .field("connected", &self.live.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl TerminalSubscription {
+    /// The terminal.
+    #[must_use]
+    pub const fn terminal(&self) -> TerminalId {
+        self.terminal
+    }
+
+    /// The full frame the subscription started with.
+    #[must_use]
+    pub fn first(&self) -> &Frame {
+        &self.first
+    }
+
+    /// Remembers the size and palette the client shows it at now, which a
+    /// resubscription asks for. The resize itself is
+    /// [`TerminalOp::Resize`]; the palette goes with the next
+    /// resubscription.
+    pub const fn remember(&mut self, size: GridSize, cell: CellPx, palette: Option<Palette>) {
+        self.view = View {
+            size,
+            cell,
+            palette,
+        };
+    }
+
+    /// The next frame, reconnecting after a dropped connection with a full
+    /// one. Cancel safe.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] that waiting won't fix: the terminal is gone, or
+    /// the daemon now speaks another protocol version.
+    pub async fn next(&mut self) -> Result<TerminalEvent, ClientError> {
+        if let Some(live) = &mut self.live {
+            while let Some(update) = live.updates.recv().await {
+                if let Update::TerminalFrame { frame } = update {
+                    return Ok(TerminalEvent::Frame(frame));
+                }
+            }
+            self.live = None;
+            return Ok(TerminalEvent::Disconnected);
+        }
+        let (terminal, view) = (self.terminal, self.view);
+        let (live, frame) =
+            reopen(|| self.client.open_terminal_subscription(terminal, view)).await?;
+        self.live = Some(live);
+        self.first.clone_from(&frame);
+        Ok(TerminalEvent::Resubscribed(frame))
+    }
+}

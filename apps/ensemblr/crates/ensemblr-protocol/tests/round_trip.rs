@@ -244,7 +244,6 @@ fn detail() -> WorkspaceDetail {
             name: branch(),
             duplicate: true,
         },
-        setup_log: PathBuf::from("/tmp/data/logs/setup/x.log"),
         settings: RepoSettings::default(),
         settings_diagnostics: vec![Diagnostic {
             severity: Severity::Warning,
@@ -271,6 +270,7 @@ fn detail() -> WorkspaceDetail {
         watch: WatchState::Degraded {
             reason: ensemblr_protocol::WatchProblem::WatchLimit,
         },
+        dock: ensemblr_protocol::Dock::default(),
     }
 }
 
@@ -352,6 +352,8 @@ const fn request_tag(request: &Request) -> &'static str {
         Request::SetPermissionMode { .. } => "set_permission_mode",
         Request::SetBranchName { .. } => "set_branch_name",
         Request::Metrics => "metrics",
+        // Phase 9's, round-tripped in `tests/terminals.rs`.
+        Request::Terminal(_) => "terminal",
         Request::SubscribeSession { .. } => "subscribe_session",
     }
 }
@@ -565,6 +567,7 @@ const fn response_tag(response: &Response) -> &'static str {
         Response::Models { .. } => "models",
         Response::SessionSubscribed { .. } => "session_subscribed",
         Response::Metrics { .. } => "metrics",
+        Response::Terminal(_) => "terminal",
     }
 }
 
@@ -674,6 +677,7 @@ const fn update_tag(update: &Update) -> &'static str {
         Update::SessionsChanged { .. } => "sessions_changed",
         Update::SessionChanges { .. } => "session_changes",
         Update::SessionResync { .. } => "session_resync",
+        Update::TerminalFrame { .. } => "terminal_frame",
     }
 }
 
@@ -760,6 +764,7 @@ const fn failure_tag(failure: &Failure) -> &'static str {
         Failure::UnknownPrompt { .. } => "unknown_prompt",
         Failure::InvalidReply { .. } => "invalid_reply",
         Failure::NotNameable => "not_nameable",
+        Failure::Terminal(_) => "terminal",
     }
 }
 

@@ -33,6 +33,7 @@ pub mod places;
 mod request;
 mod response;
 mod session;
+mod terminals;
 
 pub use failure::{Capture, Failure, GhCommand, GitCommand, ReplyProblem, ResumeProblem};
 pub use handshake::PROTOCOL_VERSION;
@@ -50,4 +51,8 @@ pub use session::{
     PendingApproval, PendingQuestion, PlanUsage, PlanWindow, QuestionAnswer, QuestionReply,
     QueuedMessage, SessionChange, SessionDetail, SessionState, SessionSummary, SessionView,
     SlashCommandInfo, TimelinePage,
+};
+pub use terminals::{
+    Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp, TerminalRequest,
+    TerminalResponse,
 };

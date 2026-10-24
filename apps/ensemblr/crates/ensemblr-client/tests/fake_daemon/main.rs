@@ -147,11 +147,11 @@ fn detail(name: &str) -> Box<WorkspaceDetail> {
         path: PathBuf::from("/tmp/root/workspaces/p").join(name),
         port: 41_001,
         source: Source::DefaultBranch,
-        setup_log: PathBuf::from("/tmp/data/logs/setup/x.log"),
         settings: RepoSettings::default(),
         settings_diagnostics: Vec::new(),
         files: Vec::new(),
         watch: ensemblr_client::WatchState::Watching,
+        dock: ensemblr_client::Dock::default(),
     })
 }
 

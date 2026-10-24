@@ -53,11 +53,11 @@ pub(crate) fn detail(id: WorkspaceId, name: &str) -> WorkspaceDetail {
         path: PathBuf::from("/nowhere").join(name),
         port: 41_000,
         source: Source::DefaultBranch,
-        setup_log: PathBuf::from("/nowhere/setup.log"),
         settings: RepoSettings::default(),
         settings_diagnostics: Vec::new(),
         files: Vec::new(),
         watch: WatchState::Closed,
+        dock: ensemblr_protocol::Dock::default(),
     }
 }
 

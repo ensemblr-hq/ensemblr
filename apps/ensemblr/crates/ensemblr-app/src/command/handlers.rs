@@ -56,6 +56,7 @@ pub(crate) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Enti
     let root = workspace(root, ctx, app);
     let root = archived(root, ctx, app);
     let root = board(root, ctx, app);
+    let root = super::terminals::attach(root, ctx, app, layout);
     window(root, ctx)
 }
 

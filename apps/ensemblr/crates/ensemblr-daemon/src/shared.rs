@@ -13,6 +13,7 @@ use crate::metrics::Metrics;
 use crate::ops;
 use crate::sessions::Sessions;
 use crate::state::State;
+use crate::terminals::Terminals;
 
 /// The daemon's state, shared by every connection and task.
 #[derive(Debug)]
@@ -25,6 +26,12 @@ pub(crate) struct Shared {
     pub(crate) live: Live,
     /// The Sessions with a Harness running.
     pub(crate) sessions: Sessions,
+    /// Every terminal (phase 9).
+    #[expect(
+        dead_code,
+        reason = "phase 9 step 0: Builder A's terminal service reads it"
+    )]
+    pub(crate) terminals: Terminals,
     /// What the daemon has done, for `Request::Metrics`.
     pub(crate) metrics: Metrics,
 }
@@ -36,11 +43,13 @@ impl Shared {
         let state = State::open(&config)?;
         let live = Live::start(&config)?;
         let sessions = Sessions::new(&config);
+        let terminals = Terminals::new(&config);
         let shared = Arc::new(Self {
             config,
             state,
             live,
             sessions,
+            terminals,
             metrics: Metrics::default(),
         });
         ops::started(&shared);

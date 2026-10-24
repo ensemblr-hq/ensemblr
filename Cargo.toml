@@ -38,6 +38,7 @@ ensemblr-pi = { path = "crates/ensemblr-pi" }
 ensemblr-protocol = { path = "apps/ensemblr/crates/ensemblr-protocol" }
 ensemblr-runtime = { path = "crates/ensemblr-runtime" }
 ensemblr-sandbox = { path = "crates/ensemblr-sandbox" }
+ensemblr-terminal = { path = "apps/ensemblr/crates/ensemblr-terminal" }
 ensemblr-ui = { path = "crates/ensemblr-ui" }
 # The Sync server's HTTP API and its WebSocket (ADR 0065, 0070), on the
 # hyper, hyper-util and tower already in the tree. `ws` brings the same
@@ -90,6 +91,14 @@ gix = { version = "=0.90.0", default-features = false, features = [
 # its vendored jemalloc with `configure` and `make`; only the daemon's binary
 # sets it.
 tikv-jemallocator = "0.7.0"
+# The Ensemblr daemon's terminals (phase 9, ADR 0114): a PTY each, and the
+# grid it feeds. alacritty_terminal is pinned exactly, as its grid and damage
+# change between minors; no `serde`.
+alacritty_terminal = { version = "=0.26.0", default-features = false }
+portable-pty = "0.9.0"
+# The user's login shell from the passwd record, for the daemon's terminals,
+# through the nix portable-pty already pulls in.
+nix = { version = "0.28", default-features = false, features = ["user"] }
 # Screenshots in Computer use's tool results and on its socket.
 base64 = "0.22.1"
 # Only what `concierge`'s subcommands and their help need.

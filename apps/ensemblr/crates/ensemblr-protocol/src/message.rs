@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use ensemblr_core::terminal::Frame;
 use ensemblr_core::{ProjectId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
@@ -123,5 +124,11 @@ pub enum Update {
     SessionResync {
         /// The Session as it is now.
         view: Box<SessionView>,
+    },
+    /// A terminal subscription's rows changed, since its last frame
+    /// (phase 9).
+    TerminalFrame {
+        /// What changed.
+        frame: Box<Frame>,
     },
 }

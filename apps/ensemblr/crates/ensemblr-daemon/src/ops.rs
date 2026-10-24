@@ -9,7 +9,7 @@ use ensemblr_core::Lifecycle;
 use ensemblr_protocol::{Failure, Request, Response};
 
 use crate::shared::Shared;
-use crate::{projects, sessions, settings, user_config, workspaces};
+use crate::{projects, sessions, settings, terminals, user_config, workspaces};
 
 /// The answer to `request`.
 pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
@@ -19,7 +19,9 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::SubscribeWorkspaces
         | Request::SubscribeWorkspace { .. }
         | Request::SubscribeSession { .. }
-        | Request::Unsubscribe { .. } => Err(Failure::Unsupported),
+        | Request::Unsubscribe { .. }
+        // The connection sends terminal requests to `terminals` itself.
+        | Request::Terminal(_) => Err(Failure::Unsupported),
         Request::ListProjects => Ok(projects::list(shared)),
         Request::AddProject { path } => projects::add(shared, path).await,
         Request::CloneProject { repository } => projects::clone(shared, repository).await,
@@ -93,6 +95,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     projects::publish_all(shared);
     workspaces::publish_all(shared);
     sessions::started(shared);
+    terminals::started(shared);
     log_strays(shared);
     user_config::follow(shared);
 }
@@ -129,5 +132,6 @@ fn log_strays(shared: &Shared) {
 pub(crate) fn stopping(shared: &Shared) {
     shared.state.stop_tasks();
     workspaces::stop_setups(shared);
+    terminals::stopping(shared);
     sessions::stopping(shared);
 }

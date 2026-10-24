@@ -58,6 +58,7 @@ fn every_id() -> Vec<CommandId> {
         CommandId::Retry,
     ];
     ids.extend(crate::model::board::COLUMNS.map(CommandId::MoveToColumn));
+    ids.extend(super::terminals::TerminalCommand::ALL.map(CommandId::Terminal));
     ids.iter().copied().for_each(exhaustive);
     ids
 }
@@ -113,7 +114,9 @@ const fn exhaustive(id: CommandId) {
         | CommandId::Minimize
         | CommandId::Zoom
         | CommandId::ShowShortcuts
-        | CommandId::Retry => {}
+        | CommandId::Retry
+        // Listed from their own table's `ALL`.
+        | CommandId::Terminal(_) => {}
     }
 }
 
@@ -128,6 +131,7 @@ pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
         sessions_running: 3,
         needs_you: 2,
         sidebar: true,
+        terminals: super::terminals::TerminalCtx::default(),
     };
     vec![
         (
@@ -259,7 +263,7 @@ fn every_command_is_live_somewhere_or_says_why() {
         // The right panel and the dock arrive with phases 10 and 9.
         let later = matches!(
             command.id,
-            CommandId::ToggleRightPanel | CommandId::ToggleDock
+            CommandId::ToggleRightPanel | CommandId::ToggleDock | CommandId::Terminal(_)
         );
         assert!(live || later, "{:?} is never live", command.id);
     }

@@ -8,6 +8,7 @@ mod board;
 pub(crate) mod fixtures;
 mod shell;
 mod sidebar;
+mod terminals;
 mod tray;
 
 use std::path::Path;
@@ -50,6 +51,7 @@ fn scenes() -> Vec<Scene> {
         sidebar::scenes(),
         board::scenes(),
         tray::scenes(),
+        terminals::scenes(),
     ]
     .into_iter()
     .flatten()
