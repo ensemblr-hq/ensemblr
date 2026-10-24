@@ -14,6 +14,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::diagnostics::Diagnostic;
 
+mod edit;
+mod parse;
+
 /// Where the file is, relative to a worktree.
 pub const FILE: &str = ".ensemblr/settings.toml";
 
@@ -241,6 +244,69 @@ pub enum RunIcon {
     Zap,
 }
 
+impl RunIcon {
+    /// Every icon, in the schema's order.
+    pub const ALL: [Self; 57] = [
+        Self::Activity,
+        Self::BadgeCheck,
+        Self::Blocks,
+        Self::BookOpen,
+        Self::Box,
+        Self::Bug,
+        Self::Calculator,
+        Self::Cloud,
+        Self::Code,
+        Self::Cog,
+        Self::Component,
+        Self::Container,
+        Self::Cpu,
+        Self::Database,
+        Self::Download,
+        Self::Eye,
+        Self::FileCode,
+        Self::Flame,
+        Self::FlaskConical,
+        Self::Folder,
+        Self::Gauge,
+        Self::GitBranch,
+        Self::GitMerge,
+        Self::GitPullRequest,
+        Self::Globe,
+        Self::Hammer,
+        Self::HardDrive,
+        Self::Key,
+        Self::Layers,
+        Self::LayoutDashboard,
+        Self::ListChecks,
+        Self::Lock,
+        Self::Microscope,
+        Self::Monitor,
+        Self::Network,
+        Self::Package,
+        Self::Paintbrush,
+        Self::Palette,
+        Self::Play,
+        Self::Plug,
+        Self::RefreshCw,
+        Self::Repeat,
+        Self::Rocket,
+        Self::Search,
+        Self::Send,
+        Self::Server,
+        Self::Settings,
+        Self::ShieldCheck,
+        Self::Smartphone,
+        Self::Sparkles,
+        Self::Terminal,
+        Self::TestTube,
+        Self::Timer,
+        Self::TrendingUp,
+        Self::Upload,
+        Self::Wrench,
+        Self::Zap,
+    ];
+}
+
 /// `[infisical]`: where a Workspace's run scripts and terminals get their
 /// secrets.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -287,10 +353,8 @@ pub struct Parsed {
 
 /// The settings `text` holds.
 #[must_use]
-#[expect(clippy::unimplemented, reason = "step 0 stub; Builder A implements it")]
 pub fn parse(text: &str) -> Parsed {
-    let _ = text;
-    unimplemented!()
+    parse::parse(text)
 }
 
 /// Why a writer refused.
@@ -307,30 +371,30 @@ pub enum EditRefused {
 }
 
 /// `original` with `[scripts]` replaced by `scripts`, every other byte
-/// kept. Only fields that differ from their defaults are written; a blank
-/// setup or archive command removes its key. `None` starts a new file with
-/// [`SCHEMA_LINE`].
+/// kept. Only fields that differ from their defaults are written, unless
+/// the file already spells the same value out; a blank setup or archive
+/// command removes its key. A value that didn't change keeps its bytes, so
+/// writing back what [`parse`] read changes nothing. Existing run scripts
+/// stay where they are and new ones follow the last of them. `None` starts
+/// a new file with [`SCHEMA_LINE`].
 ///
 /// # Errors
 ///
 /// [`EditRefused::Unparseable`] when `original` doesn't parse.
-#[expect(clippy::unimplemented, reason = "step 0 stub; Builder A implements it")]
 pub fn edit_scripts(original: Option<&str>, scripts: &Scripts) -> Result<String, EditRefused> {
-    let _ = (original, scripts);
-    unimplemented!()
+    edit::scripts(original, scripts)
 }
 
 /// `original` with `[infisical]` replaced by `infisical`, or removed for
-/// `None`, every other byte kept.
+/// `None`, every other byte kept, keys this crate doesn't model inside the
+/// block included. `None` starts a new file with [`SCHEMA_LINE`].
 ///
 /// # Errors
 ///
 /// [`EditRefused::Unparseable`] when `original` doesn't parse.
-#[expect(clippy::unimplemented, reason = "step 0 stub; Builder A implements it")]
 pub fn edit_infisical(
     original: Option<&str>,
     infisical: Option<&Infisical>,
 ) -> Result<String, EditRefused> {
-    let _ = (original, infisical);
-    unimplemented!()
+    edit::infisical(original, infisical)
 }

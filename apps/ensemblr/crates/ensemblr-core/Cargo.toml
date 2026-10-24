@@ -16,11 +16,11 @@ ensemblr-base.workspace = true
 serde.workspace = true
 # What config.json holds that this crate doesn't model passes through as is.
 serde_json.workspace = true
+# The setup script's fingerprint.
+sha2.workspace = true
 thiserror.workspace = true
-
-[dev-dependencies]
-# Until the settings writer moves it into [dependencies]: the round trip
-# it builds on.
+# settings.toml: read it, and rewrite `[scripts]` or `[infisical]` keeping
+# every other byte.
 toml_edit.workspace = true
 
 [lints]

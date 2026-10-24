@@ -175,10 +175,23 @@ pub enum BranchPlan {
 /// What creating a Workspace from `source` does, given the Project's
 /// default branch (R5).
 #[must_use]
-#[expect(clippy::unimplemented, reason = "step 0 stub; Builder A implements it")]
 pub fn plan_for(source: &Source, default_branch: Option<&str>) -> BranchPlan {
-    let _ = (source, default_branch);
-    unimplemented!()
+    match source {
+        Source::DefaultBranch | Source::Issue { .. } => BranchPlan::Cut { fork_from: None },
+        Source::Branch { name, duplicate }
+            if *duplicate || default_branch == Some(name.as_str()) =>
+        {
+            BranchPlan::Cut {
+                fork_from: Some(name.as_str().to_owned()),
+            }
+        }
+        Source::Branch { name, .. } => BranchPlan::Adopt {
+            branch: name.clone(),
+        },
+        Source::PullRequest { head, .. } => BranchPlan::Adopt {
+            branch: head.clone(),
+        },
+    }
 }
 
 /// What git knows about the branch a plan adopts.
@@ -214,14 +227,29 @@ pub enum Placement {
 /// # Errors
 ///
 /// [`Refusal::BranchNotFound`] when an adopted branch exists nowhere.
-#[expect(clippy::unimplemented, reason = "step 0 stub; Builder A implements it")]
 pub fn placement(
     plan: &BranchPlan,
     facts: &BranchFacts,
     fork_ref: &str,
 ) -> Result<Placement, Refusal> {
-    let _ = (plan, facts, fork_ref);
-    unimplemented!()
+    match (plan, facts) {
+        (BranchPlan::Cut { .. }, _) => Ok(Placement::Create {
+            fork_ref: fork_ref.to_owned(),
+        }),
+        (BranchPlan::Adopt { .. }, BranchFacts { local: true, .. }) => Ok(Placement::Checkout),
+        (
+            BranchPlan::Adopt { .. },
+            BranchFacts {
+                remote_ref: Some(remote_ref),
+                ..
+            },
+        ) => Ok(Placement::Track {
+            remote_ref: remote_ref.clone(),
+        }),
+        (BranchPlan::Adopt { branch }, _) => Err(Refusal::BranchNotFound {
+            branch: branch.clone(),
+        }),
+    }
 }
 
 /// One entry of `git worktree list --porcelain`.
@@ -255,29 +283,40 @@ pub enum Holder {
 /// which Workspace a worktree path belongs to; `root` is the Project's
 /// checkout. Every path is canonicalised by the caller (R2).
 #[must_use]
-#[expect(clippy::unimplemented, reason = "step 0 stub; Builder A implements it")]
 pub fn holder(
     branch: &BranchName,
     worktrees: &[WorktreeEntry],
     ours: &dyn Fn(&Path) -> Option<WorkspaceId>,
     root: &Path,
 ) -> Option<Holder> {
-    let _ = (branch, worktrees, ours, root);
-    unimplemented!()
+    let entry = worktrees
+        .iter()
+        .find(|entry| entry.branch.as_deref() == Some(branch.as_str()))?;
+    Some(if entry.path == root {
+        Holder::ProjectRoot
+    } else if let Some(workspace) = ours(&entry.path) {
+        Holder::Workspace { workspace }
+    } else {
+        Holder::Elsewhere {
+            path: entry.path.clone(),
+        }
+    })
 }
 
 /// The first of `candidates` that is a branch name and isn't the adopted
 /// branch, compared bare, so `origin/develop` is skipped when `develop` was
 /// adopted (R4).
 #[must_use]
-#[expect(clippy::unimplemented, reason = "step 0 stub; Builder A implements it")]
 pub fn resolve_base<'a>(
     candidates: impl IntoIterator<Item = &'a str>,
     adopted: Option<&BranchName>,
     remote: &str,
 ) -> Option<BaseBranch> {
-    let _ = (candidates.into_iter(), adopted, remote);
-    unimplemented!()
+    let adopted = adopted.map(|branch| bare(branch.as_str(), remote));
+    candidates
+        .into_iter()
+        .filter(|candidate| Some(bare(candidate, remote)) != adopted)
+        .find_map(|candidate| BaseBranch::new(candidate).ok())
 }
 
 /// Whether a Workspace may delete its Owned branch: only one it cut (R3).
@@ -297,18 +336,29 @@ pub enum BranchRename {
 
 /// What renaming `workspace`'s branch does (ADR 0043 §6): a cut branch is
 /// renamed to the new name (`Some`); for an adopted branch a derived name
-/// is dropped (`None`) and an explicit one refused.
+/// is dropped (`None`) and an explicit one refused. Asking for the name it
+/// already has is `None` either way.
 ///
 /// # Errors
 ///
 /// [`Refusal::BranchPinned`] for an explicit rename of an adopted branch.
-#[expect(clippy::unimplemented, reason = "step 0 stub; Builder A implements it")]
 pub fn rename_branch(
     workspace: &Workspace,
     rename: BranchRename,
 ) -> Result<Option<BranchName>, Refusal> {
-    let _ = (workspace, rename);
-    unimplemented!()
+    let (BranchRename::Explicit(name) | BranchRename::Derived(name)) = &rename;
+    if *name == workspace.branch {
+        return Ok(None);
+    }
+    match (workspace.ownership, rename) {
+        (Ownership::Cut, BranchRename::Explicit(name) | BranchRename::Derived(name)) => {
+            Ok(Some(name))
+        }
+        (Ownership::Adopted, BranchRename::Derived(_)) => Ok(None),
+        (Ownership::Adopted, BranchRename::Explicit(_)) => Err(Refusal::BranchPinned {
+            branch: workspace.branch.clone(),
+        }),
+    }
 }
 
 /// Why a branch rule refused. The daemon sends each as its own code
@@ -335,4 +385,394 @@ pub enum Refusal {
         /// The branch.
         branch: BranchName,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::{
+        BranchFacts, BranchPlan, BranchRename, Holder, Placement, Refusal, WorktreeEntry, bare,
+        holder, may_delete_branch, placement, plan_for, rename_branch, resolve_base,
+    };
+    use crate::events::WorkspaceEvent;
+    use crate::{
+        BaseBranch, BoardColumn, BranchName, Lifecycle, NameState, Ownership, Source, Tracker,
+        Workspace, WorkspaceId, WorkspaceName,
+    };
+
+    fn branch(name: &str) -> BranchName {
+        BranchName::new(name).unwrap()
+    }
+
+    fn workspace(ownership: Ownership) -> Workspace {
+        Workspace {
+            id: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6f".parse().unwrap(),
+            project: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e".parse().unwrap(),
+            name: WorkspaceName::new("feature").unwrap(),
+            naming: NameState::default(),
+            branch: branch("feature"),
+            ownership,
+            base: Some(BaseBranch::new("main").unwrap()),
+            source: Source::DefaultBranch,
+            column: BoardColumn::InProgress,
+            pinned: false,
+            lifecycle: Lifecycle::Live,
+        }
+    }
+
+    #[test]
+    fn branch_names_follow_git() {
+        for good in ["main", "octocat/bach", "fix-1.2", "a@b"] {
+            assert!(BranchName::new(good).is_ok(), "{good}");
+        }
+        for bad in [
+            "",
+            "@",
+            "-x",
+            "/x",
+            "x/",
+            "x.",
+            "a..b",
+            "a//b",
+            "a@{b",
+            "a b",
+            "a~b",
+            "a^b",
+            "a:b",
+            "a?b",
+            "a*b",
+            "a[b",
+            "a\\b",
+            ".x",
+            "x/.y",
+            "x.lock",
+            "x/y.lock/z",
+        ] {
+            assert!(BranchName::new(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn bare_strips_the_remote_only() {
+        assert_eq!(bare("origin/develop", "origin"), "develop");
+        assert_eq!(bare("develop", "origin"), "develop");
+        assert_eq!(bare("originals/x", "origin"), "originals/x");
+        assert_eq!(
+            BaseBranch::new("upstream/main").unwrap().bare("upstream"),
+            "main"
+        );
+    }
+
+    // R1: the Base branch is the merge target only; nothing stores a fork point.
+    #[test]
+    fn r1_a_created_event_holds_no_fork_point() {
+        let event = WorkspaceEvent::Created {
+            project: workspace(Ownership::Cut).project,
+            name: WorkspaceName::new("bach").unwrap(),
+            naming: NameState::default(),
+            branch: branch("bach"),
+            ownership: Ownership::Cut,
+            base: Some(BaseBranch::new("main").unwrap()),
+            source: Source::Branch {
+                name: branch("feature"),
+                duplicate: true,
+            },
+            column: BoardColumn::InProgress,
+        };
+
+        let json = serde_json::to_value(event).unwrap();
+        let mut keys: Vec<&str> = json
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+
+        assert_eq!(
+            keys,
+            [
+                "base",
+                "branch",
+                "column",
+                "name",
+                "naming",
+                "ownership",
+                "project",
+                "source",
+                "type"
+            ]
+        );
+    }
+
+    // R2
+    #[test]
+    fn r2_the_holder_of_a_checked_out_branch_is_named() {
+        let root = PathBuf::from("/r/repos/p");
+        let ours_path = PathBuf::from("/r/workspaces/p/bach");
+        let id: WorkspaceId = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6f".parse().unwrap();
+        let worktrees = [
+            WorktreeEntry {
+                path: root.clone(),
+                branch: Some("main".to_owned()),
+            },
+            WorktreeEntry {
+                path: ours_path.clone(),
+                branch: Some("octocat/bach".to_owned()),
+            },
+            WorktreeEntry {
+                path: "/elsewhere".into(),
+                branch: Some("feature".to_owned()),
+            },
+            WorktreeEntry {
+                path: "/detached".into(),
+                branch: None,
+            },
+        ];
+        let ours = |path: &Path| (path == ours_path).then_some(id);
+        let held = |name| holder(&branch(name), &worktrees, &ours, &root);
+
+        assert_eq!(held("main"), Some(Holder::ProjectRoot));
+        assert_eq!(
+            held("octocat/bach"),
+            Some(Holder::Workspace { workspace: id })
+        );
+        assert_eq!(
+            held("feature"),
+            Some(Holder::Elsewhere {
+                path: "/elsewhere".into()
+            })
+        );
+        assert_eq!(held("free"), None);
+    }
+
+    // R3
+    #[test]
+    fn r3_only_a_cut_branch_may_be_deleted_or_renamed() {
+        assert!(may_delete_branch(Ownership::Cut));
+        assert!(!may_delete_branch(Ownership::Adopted));
+        assert!(matches!(
+            rename_branch(
+                &workspace(Ownership::Adopted),
+                BranchRename::Explicit(branch("other"))
+            ),
+            Err(Refusal::BranchPinned { .. })
+        ));
+    }
+
+    // R4
+    #[test]
+    fn r4_base_resolution_skips_the_adopted_branch_by_its_bare_name() {
+        let adopted = branch("develop");
+
+        assert_eq!(
+            resolve_base(
+                ["origin/develop", "develop", "main"],
+                Some(&adopted),
+                "origin"
+            ),
+            Some(BaseBranch::new("main").unwrap())
+        );
+        assert_eq!(
+            resolve_base(["develop"], None, "origin"),
+            Some(BaseBranch::new("develop").unwrap())
+        );
+        assert_eq!(resolve_base(["develop"], Some(&adopted), "origin"), None);
+    }
+
+    #[test]
+    fn base_resolution_skips_a_candidate_that_isnt_a_branch_name() {
+        assert_eq!(
+            resolve_base(["", "a b", "origin/main"], None, "origin"),
+            Some(BaseBranch::new("origin/main").unwrap())
+        );
+    }
+
+    // R5
+    #[test]
+    fn r5_the_default_branch_cuts_another_branch_adopts_an_issue_cuts() {
+        let main = Some("main");
+        let from = |name: &str, duplicate| Source::Branch {
+            name: branch(name),
+            duplicate,
+        };
+
+        assert_eq!(
+            plan_for(&Source::DefaultBranch, main),
+            BranchPlan::Cut { fork_from: None }
+        );
+        assert_eq!(
+            plan_for(&from("main", false), main),
+            BranchPlan::Cut {
+                fork_from: Some("main".to_owned())
+            }
+        );
+        assert_eq!(
+            plan_for(&from("feature", false), main),
+            BranchPlan::Adopt {
+                branch: branch("feature")
+            }
+        );
+        assert_eq!(
+            plan_for(&from("feature", true), main),
+            BranchPlan::Cut {
+                fork_from: Some("feature".to_owned())
+            }
+        );
+        assert_eq!(
+            plan_for(
+                &Source::PullRequest {
+                    number: 7,
+                    url: "https://github.com/o/r/pull/7".to_owned(),
+                    title: "Fix".to_owned(),
+                    head: branch("pr-head"),
+                },
+                main
+            ),
+            BranchPlan::Adopt {
+                branch: branch("pr-head")
+            }
+        );
+        assert_eq!(
+            plan_for(
+                &Source::Issue {
+                    title: "Crash".to_owned(),
+                    url: "https://github.com/o/r/issues/3".to_owned(),
+                    tracker: Tracker::Github { number: 3 },
+                },
+                main
+            ),
+            BranchPlan::Cut { fork_from: None }
+        );
+    }
+
+    #[test]
+    fn without_a_known_default_branch_a_named_branch_adopts() {
+        assert_eq!(
+            plan_for(
+                &Source::Branch {
+                    name: branch("main"),
+                    duplicate: false
+                },
+                None
+            ),
+            BranchPlan::Adopt {
+                branch: branch("main")
+            }
+        );
+    }
+
+    // R6: adopting keeps the branch's own name; only a cut is allocated one.
+    #[test]
+    fn r6_an_adopted_branch_keeps_its_name_without_allocation() {
+        let taken = crate::naming::Taken {
+            branches: ["feature".to_owned()].into(),
+            ..crate::naming::Taken::default()
+        };
+        let plan = plan_for(
+            &Source::Branch {
+                name: branch("feature"),
+                duplicate: false,
+            },
+            Some("main"),
+        );
+
+        assert_eq!(
+            plan,
+            BranchPlan::Adopt {
+                branch: branch("feature")
+            }
+        );
+        assert_eq!(crate::naming::allocate("feature", &taken), "feature-2");
+    }
+
+    // W4
+    #[test]
+    fn w4_placement_creates_then_checks_out_then_tracks_then_refuses() {
+        let cut = BranchPlan::Cut { fork_from: None };
+        let adopt = BranchPlan::Adopt {
+            branch: branch("feature"),
+        };
+        let remote = BranchFacts {
+            local: false,
+            remote_ref: Some("origin/feature".to_owned()),
+        };
+        let both = BranchFacts {
+            local: true,
+            ..remote.clone()
+        };
+
+        assert_eq!(
+            placement(&cut, &both, "origin/main"),
+            Ok(Placement::Create {
+                fork_ref: "origin/main".to_owned()
+            })
+        );
+        assert_eq!(placement(&adopt, &both, "x"), Ok(Placement::Checkout));
+        assert_eq!(
+            placement(&adopt, &remote, "x"),
+            Ok(Placement::Track {
+                remote_ref: "origin/feature".to_owned()
+            })
+        );
+        assert_eq!(
+            placement(&adopt, &BranchFacts::default(), "x"),
+            Err(Refusal::BranchNotFound {
+                branch: branch("feature")
+            })
+        );
+    }
+
+    // N6
+    #[test]
+    fn n6_a_cut_branch_is_renamed_whichever_way_it_is_asked() {
+        let cut = workspace(Ownership::Cut);
+
+        assert_eq!(
+            rename_branch(&cut, BranchRename::Explicit(branch("new"))),
+            Ok(Some(branch("new")))
+        );
+        assert_eq!(
+            rename_branch(&cut, BranchRename::Derived(branch("new"))),
+            Ok(Some(branch("new")))
+        );
+    }
+
+    #[test]
+    fn n6_an_adopted_branch_drops_a_derived_name_and_refuses_an_explicit_one() {
+        let adopted = workspace(Ownership::Adopted);
+
+        assert_eq!(
+            rename_branch(&adopted, BranchRename::Derived(branch("new"))),
+            Ok(None)
+        );
+        assert_eq!(
+            rename_branch(&adopted, BranchRename::Explicit(branch("new"))),
+            Err(Refusal::BranchPinned {
+                branch: branch("feature")
+            })
+        );
+    }
+
+    #[test]
+    fn renaming_to_the_same_name_does_nothing() {
+        for ownership in [Ownership::Cut, Ownership::Adopted] {
+            assert_eq!(
+                rename_branch(
+                    &workspace(ownership),
+                    BranchRename::Explicit(branch("feature"))
+                ),
+                Ok(None)
+            );
+        }
+    }
+
+    #[test]
+    fn a_holder_is_written_tagged_by_kind() {
+        assert_eq!(
+            serde_json::to_value(Holder::ProjectRoot).unwrap(),
+            serde_json::json!({ "kind": "project_root" })
+        );
+    }
 }

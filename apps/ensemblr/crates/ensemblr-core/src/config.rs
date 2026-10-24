@@ -6,11 +6,11 @@
 //! in [`Loaded::raw`]. A `schemaVersion` other than 1 is an error and the
 //! whole file falls back. Phase 4 never writes the file.
 
-use std::path::Path;
+use std::path::{Component, Path};
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
-use crate::diagnostics::Diagnostic;
+use crate::diagnostics::{self, Diagnostic, DiagnosticCode, Node, Notes, ValueKind, child};
 
 /// The file's name, in the config directory.
 pub const FILE: &str = "config.json";
@@ -109,10 +109,28 @@ pub struct RepoRule {
 impl RepoRule {
     /// Whether the rule applies to the repository at `path`.
     #[must_use]
-    #[expect(clippy::unimplemented, reason = "step 0 stub; Builder A implements it")]
     pub fn applies_to(&self, path: &Path) -> bool {
-        let _ = path;
-        unimplemented!()
+        match &self.matches {
+            RuleMatch::All => true,
+            RuleMatch::Nothing => false,
+            RuleMatch::Path(fragment) => {
+                let wanted: Vec<&str> = fragment.split('/').filter(|s| !s.is_empty()).collect();
+                let segments: Vec<String> = path
+                    .components()
+                    .filter_map(|component| match component {
+                        Component::Normal(segment) => Some(segment.to_string_lossy().into_owned()),
+                        _ => None,
+                    })
+                    .collect();
+                !wanted.is_empty()
+                    && segments.windows(wanted.len()).any(|window| {
+                        window
+                            .iter()
+                            .zip(&wanted)
+                            .all(|(segment, wanted)| segment.eq_ignore_ascii_case(wanted))
+                    })
+            }
+        }
     }
 }
 
@@ -143,8 +161,525 @@ pub struct Unparseable {
 /// # Errors
 ///
 /// [`Unparseable`] when `text` isn't JSON.
-#[expect(clippy::unimplemented, reason = "step 0 stub; Builder A implements it")]
 pub fn parse(text: &str) -> Result<Loaded, Unparseable> {
-    let _ = text;
-    unimplemented!()
+    let raw: Value = serde_json::from_str(text).map_err(|error| Unparseable {
+        line: diagnostics::position(error.line()),
+        column: diagnostics::position(error.column()),
+    })?;
+    let mut reader = Reader::default();
+    let config = reader.root(&raw);
+    Ok(Loaded {
+        config,
+        raw,
+        diagnostics: reader.notes.0,
+    })
+}
+
+/// Keys this crate doesn't model, kept in [`Loaded::raw`] as they are.
+const ROOT_PASS_THROUGH: [&str; 5] = ["$schema", "environment", "managed", "security", "ui"];
+const APP_PASS_THROUGH: [&str; 9] = [
+    "appearance",
+    "computeQueue",
+    "concierge",
+    "dictation",
+    "experimental",
+    "general",
+    "models",
+    "onboarding",
+    "providers",
+];
+const APP_GIT_PASS_THROUGH: [&str; 4] = [
+    "archiveAfterMerge",
+    "updateBaseAfterMerge",
+    "setUpstreamOnPush",
+    "coAuthorEnsemblr",
+];
+const REPOSITORY_PASS_THROUGH: [&str; 20] = [
+    "archiveAfterMerge",
+    "updateBaseAfterMerge",
+    "autoRunAfterSetup",
+    "setUpstreamOnPush",
+    "showUpstreamIssues",
+    "runScriptMode",
+    "previewUrls",
+    "previewUrlTemplate",
+    "enterpriseDataPrivacy",
+    "environmentVariables",
+    "spotlightTesting",
+    "ampExecutablePath",
+    "claudeExecutablePath",
+    "codexExecutablePath",
+    "copilotExecutablePath",
+    "geminiExecutablePath",
+    "opencodeExecutablePath",
+    "piExecutablePath",
+    "actionPreferences",
+    "security",
+];
+const SCRIPTS_PASS_THROUGH: [&str; 2] = ["run", "runScripts"];
+
+impl Node for Value {
+    fn text(&self) -> Option<&str> {
+        self.as_str()
+    }
+
+    fn flag(&self) -> Option<bool> {
+        self.as_bool()
+    }
+
+    fn texts(&self) -> Option<Vec<Option<&str>>> {
+        self.as_array()
+            .map(|items| items.iter().map(Value::as_str).collect())
+    }
+}
+
+/// Reads the modelled fields one at a time, noting what fell back.
+#[derive(Debug, Default)]
+struct Reader {
+    notes: Notes,
+}
+
+impl Reader {
+    fn root(&mut self, raw: &Value) -> UserConfig {
+        let Some(root) = raw.as_object() else {
+            self.notes.error(
+                "$",
+                DiagnosticCode::WrongType {
+                    expected: ValueKind::Table,
+                },
+            );
+            return UserConfig::default();
+        };
+        if let Some(found) = root.get("schemaVersion").filter(|found| **found != 1) {
+            self.notes.error(
+                "$.schemaVersion",
+                DiagnosticCode::UnsupportedSchemaVersion {
+                    found: found.clone(),
+                },
+            );
+            return UserConfig::default();
+        }
+        let mut config = UserConfig::default();
+        for (key, value) in root {
+            let path = child("$", key);
+            match key.as_str() {
+                "schemaVersion" => {}
+                "app" => config.git = self.app(&path, value),
+                "repositoryDefaults" => config.repository_defaults = self.layer(&path, value),
+                "repositoryRules" => config.repository_rules = self.rules(&path, value),
+                key if ROOT_PASS_THROUGH.contains(&key) => {}
+                _ => self.notes.unknown(&path),
+            }
+        }
+        config
+    }
+
+    /// `app`, of which only `git` is modelled.
+    fn app(&mut self, path: &str, value: &Value) -> AppGit {
+        let mut git = AppGit::default();
+        for (key, value) in self.object(path, value).into_iter().flatten() {
+            let path = child(path, key);
+            match key.as_str() {
+                "git" => git = self.app_git(&path, value),
+                key if APP_PASS_THROUGH.contains(&key) => {}
+                _ => self.notes.unknown(&path),
+            }
+        }
+        git
+    }
+
+    fn app_git(&mut self, path: &str, value: &Value) -> AppGit {
+        let defaults = AppGit::default();
+        let mut git = AppGit::default();
+        for (key, value) in self.object(path, value).into_iter().flatten() {
+            let path = child(path, key);
+            match key.as_str() {
+                "branchPrefixSource" => {
+                    git.branch_prefix_source = self
+                        .prefix_source(&path, value)
+                        .unwrap_or(defaults.branch_prefix_source);
+                }
+                "branchPrefixCustom" => {
+                    git.branch_prefix_custom = self.notes.string(&path, value).unwrap_or_default();
+                }
+                "renameWorkspaceOnBranch" => {
+                    git.rename_workspace_on_branch = self
+                        .notes
+                        .boolean(&path, value)
+                        .unwrap_or(defaults.rename_workspace_on_branch);
+                }
+                "deleteLocalBranchOnArchive" => {
+                    git.delete_local_branch_on_archive = self
+                        .notes
+                        .boolean(&path, value)
+                        .unwrap_or(defaults.delete_local_branch_on_archive);
+                }
+                key if APP_GIT_PASS_THROUGH.contains(&key) => {}
+                _ => self.notes.unknown(&path),
+            }
+        }
+        git
+    }
+
+    fn prefix_source(&mut self, path: &str, value: &Value) -> Option<BranchPrefixSource> {
+        let source = match self.notes.string(path, value)?.as_str() {
+            "github-username" => BranchPrefixSource::GithubUsername,
+            "custom" => BranchPrefixSource::Custom,
+            "none" => BranchPrefixSource::None,
+            _ => {
+                self.notes.warn(path, DiagnosticCode::InvalidValue);
+                return None;
+            }
+        };
+        Some(source)
+    }
+
+    /// A `repositorySettings` object.
+    fn layer(&mut self, path: &str, value: &Value) -> RepoLayer {
+        let mut layer = RepoLayer::default();
+        for (key, value) in self.object(path, value).into_iter().flatten() {
+            let path = child(path, key);
+            match key.as_str() {
+                "branchFrom" => layer.branch_from = self.nullable_string(&path, value),
+                "branchPrefix" => layer.branch_prefix = self.notes.string(&path, value),
+                "remoteOrigin" => layer.remote_origin = self.nullable_string(&path, value),
+                "deleteLocalBranchOnArchive" => {
+                    layer.delete_local_branch_on_archive = self.notes.boolean(&path, value);
+                }
+                "filesToCopy" => layer.files_to_copy = self.notes.strings(&path, value),
+                "scripts" => {
+                    for (key, value) in self.object(&path, value).into_iter().flatten() {
+                        let path = child(&path, key);
+                        match key.as_str() {
+                            "setup" => layer.setup = self.nullable_string(&path, value),
+                            "archive" => layer.archive = self.nullable_string(&path, value),
+                            key if SCRIPTS_PASS_THROUGH.contains(&key) => {}
+                            _ => self.notes.unknown(&path),
+                        }
+                    }
+                }
+                key if REPOSITORY_PASS_THROUGH.contains(&key) => {}
+                _ => self.notes.unknown(&path),
+            }
+        }
+        layer
+    }
+
+    fn rules(&mut self, path: &str, value: &Value) -> Vec<RepoRule> {
+        let Some(rules) = value.as_array() else {
+            self.notes.wrong_type(path, ValueKind::Array);
+            return Vec::new();
+        };
+        rules
+            .iter()
+            .enumerate()
+            .filter_map(|(index, rule)| self.rule(&diagnostics::item(path, index), rule))
+            .collect()
+    }
+
+    fn rule(&mut self, path: &str, value: &Value) -> Option<RepoRule> {
+        let object = self.object(path, value)?;
+        let mut rule = RepoRule::default();
+        for (key, value) in object {
+            let path = child(path, key);
+            match key.as_str() {
+                "match" => rule.matches = self.rule_match(&path, value),
+                "settings" => rule.settings = self.layer(&path, value),
+                _ => self.notes.unknown(&path),
+            }
+        }
+        Some(rule)
+    }
+
+    /// `match`: empty applies to every repository, one without a usable
+    /// `path` to none.
+    fn rule_match(&mut self, path: &str, value: &Value) -> RuleMatch {
+        let Some(object) = self.object(path, value) else {
+            return RuleMatch::Nothing;
+        };
+        if object.is_empty() {
+            return RuleMatch::All;
+        }
+        let mut matches = RuleMatch::Nothing;
+        for (key, value) in object {
+            let path = child(path, key);
+            match key.as_str() {
+                "path" => match self.notes.string(&path, value) {
+                    Some(fragment) if !fragment.trim_matches('/').is_empty() => {
+                        matches = RuleMatch::Path(fragment);
+                    }
+                    Some(_) => self.notes.warn(&path, DiagnosticCode::EmptyValue),
+                    None => {}
+                },
+                _ => self.notes.unknown(&path),
+            }
+        }
+        if matches == RuleMatch::Nothing && !object.contains_key("path") {
+            self.notes.warn(
+                path,
+                DiagnosticCode::MissingRequired {
+                    key: "path".to_owned(),
+                },
+            );
+        }
+        matches
+    }
+
+    fn object<'a>(&mut self, path: &str, value: &'a Value) -> Option<&'a Map<String, Value>> {
+        let object = value.as_object();
+        if object.is_none() {
+            self.notes.wrong_type(path, ValueKind::Table);
+        }
+        object
+    }
+
+    /// A string, or `null` for unset.
+    fn nullable_string(&mut self, path: &str, value: &Value) -> Option<String> {
+        if value.is_null() {
+            None
+        } else {
+            self.notes.string(path, value)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use serde_json::json;
+
+    use super::{AppGit, BranchPrefixSource, RepoLayer, RepoRule, RuleMatch, Unparseable, parse};
+    use crate::{Diagnostic, DiagnosticCode, Severity, ValueKind};
+
+    fn warning(path: &str, code: DiagnosticCode) -> Diagnostic {
+        Diagnostic {
+            severity: Severity::Warning,
+            path: path.to_owned(),
+            code,
+        }
+    }
+
+    #[test]
+    fn an_empty_object_is_every_default() {
+        let loaded = parse("{}").unwrap();
+
+        assert_eq!(loaded.config, super::UserConfig::default());
+        assert_eq!(loaded.diagnostics, []);
+    }
+
+    #[test]
+    fn the_modelled_fields_are_read() {
+        let loaded = parse(
+            r#"{
+                "$schema": "https://www.ensemblr.dev/schemas/config.schema.json",
+                "schemaVersion": 1,
+                "app": { "git": {
+                    "branchPrefixSource": "custom",
+                    "branchPrefixCustom": "feat/",
+                    "renameWorkspaceOnBranch": false,
+                    "deleteLocalBranchOnArchive": true
+                } },
+                "repositoryDefaults": {
+                    "branchFrom": "develop", "remoteOrigin": null,
+                    "filesToCopy": [".env", ".npmrc"],
+                    "scripts": { "setup": "bun ci", "archive": null }
+                },
+                "repositoryRules": [
+                    { "match": { "path": "api" }, "settings": { "branchPrefix": "api/" } },
+                    { "settings": { "deleteLocalBranchOnArchive": true } }
+                ]
+            }"#,
+        )
+        .unwrap();
+
+        assert_eq!(loaded.diagnostics, []);
+        assert_eq!(
+            loaded.config.git,
+            AppGit {
+                branch_prefix_source: BranchPrefixSource::Custom,
+                branch_prefix_custom: "feat/".to_owned(),
+                rename_workspace_on_branch: false,
+                delete_local_branch_on_archive: true,
+            }
+        );
+        assert_eq!(
+            loaded.config.repository_defaults,
+            RepoLayer {
+                branch_from: Some("develop".to_owned()),
+                files_to_copy: Some(vec![".env".to_owned(), ".npmrc".to_owned()]),
+                setup: Some("bun ci".to_owned()),
+                ..RepoLayer::default()
+            }
+        );
+        assert_eq!(
+            loaded.config.repository_rules,
+            [
+                RepoRule {
+                    matches: RuleMatch::Path("api".to_owned()),
+                    settings: RepoLayer {
+                        branch_prefix: Some("api/".to_owned()),
+                        ..RepoLayer::default()
+                    },
+                },
+                RepoRule {
+                    matches: RuleMatch::All,
+                    settings: RepoLayer {
+                        delete_local_branch_on_archive: Some(true),
+                        ..RepoLayer::default()
+                    },
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn one_bad_field_falls_back_alone() {
+        let loaded = parse(
+            r#"{ "app": { "git": {
+                "branchPrefixSource": "gitlab-username",
+                "branchPrefixCustom": "feat/",
+                "renameWorkspaceOnBranch": "yes"
+            } } }"#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            loaded.config.git,
+            AppGit {
+                branch_prefix_custom: "feat/".to_owned(),
+                ..AppGit::default()
+            }
+        );
+        assert_eq!(
+            loaded.diagnostics,
+            [
+                warning("$.app.git.branchPrefixSource", DiagnosticCode::InvalidValue),
+                warning(
+                    "$.app.git.renameWorkspaceOnBranch",
+                    DiagnosticCode::WrongType {
+                        expected: ValueKind::Boolean
+                    }
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_list_with_a_bad_item_falls_back_whole() {
+        let loaded = parse(r#"{ "repositoryDefaults": { "filesToCopy": [".env", 3] } }"#).unwrap();
+
+        assert_eq!(loaded.config.repository_defaults.files_to_copy, None);
+        assert_eq!(
+            loaded.diagnostics,
+            [warning(
+                "$.repositoryDefaults.filesToCopy[1]",
+                DiagnosticCode::WrongType {
+                    expected: ValueKind::String
+                }
+            )]
+        );
+    }
+
+    #[test]
+    fn an_unknown_key_is_diagnosed_and_kept() {
+        let loaded =
+            parse(r#"{ "theme": "dark", "app": { "git": { "signCommits": true } } }"#).unwrap();
+        // Key order is the file's or sorted, whether or not another crate in
+        // the build turns on serde_json's `preserve_order`.
+        let mut diagnostics = loaded.diagnostics.clone();
+        diagnostics.sort_by(|a, b| a.path.cmp(&b.path));
+
+        assert_eq!(
+            diagnostics,
+            [
+                warning("$.app.git.signCommits", DiagnosticCode::UnknownKey),
+                warning("$.theme", DiagnosticCode::UnknownKey),
+            ]
+        );
+        assert_eq!(loaded.raw["theme"], json!("dark"));
+        assert_eq!(loaded.raw["app"]["git"]["signCommits"], json!(true));
+    }
+
+    #[test]
+    fn what_isnt_modelled_passes_through_undiagnosed() {
+        let loaded = parse(
+            r#"{ "ui": { "anything": 1 }, "app": { "general": { "x": 2 }, "git": { "coAuthorEnsemblr": false } } }"#,
+        )
+        .unwrap();
+
+        assert_eq!(loaded.diagnostics, []);
+        assert_eq!(loaded.raw["ui"]["anything"], json!(1));
+    }
+
+    #[test]
+    fn another_schema_version_falls_back_whole() {
+        let loaded =
+            parse(r#"{ "schemaVersion": 2, "app": { "git": { "branchPrefixSource": "none" } } }"#)
+                .unwrap();
+
+        assert_eq!(loaded.config, super::UserConfig::default());
+        assert_eq!(
+            loaded.diagnostics,
+            [Diagnostic {
+                severity: Severity::Error,
+                path: "$.schemaVersion".to_owned(),
+                code: DiagnosticCode::UnsupportedSchemaVersion { found: json!(2) },
+            }]
+        );
+        assert_eq!(loaded.raw["schemaVersion"], json!(2));
+    }
+
+    #[test]
+    fn text_that_isnt_json_is_unparseable_with_its_position() {
+        assert_eq!(
+            parse("{\n  \"app\": }"),
+            Err(Unparseable {
+                line: 2,
+                column: 10
+            })
+        );
+    }
+
+    #[test]
+    fn a_match_without_a_usable_path_matches_nothing() {
+        let loaded = parse(
+            r#"{ "repositoryRules": [ { "match": { "path": "" } }, { "match": { "other": 1 } }, { "match": {} } ] }"#,
+        )
+        .unwrap();
+        let matches: Vec<&RuleMatch> = loaded
+            .config
+            .repository_rules
+            .iter()
+            .map(|rule| &rule.matches)
+            .collect();
+
+        assert_eq!(
+            matches,
+            [&RuleMatch::Nothing, &RuleMatch::Nothing, &RuleMatch::All]
+        );
+        assert_eq!(loaded.diagnostics.len(), 3, "{:?}", loaded.diagnostics);
+    }
+
+    #[test]
+    fn a_rule_path_matches_on_segment_boundaries_ignoring_case() {
+        let rule = |path: &str| RepoRule {
+            matches: RuleMatch::Path(path.to_owned()),
+            settings: RepoLayer::default(),
+        };
+
+        assert!(rule("api").applies_to(Path::new("/repos/api")));
+        assert!(rule("API").applies_to(Path::new("/repos/api/")));
+        assert!(rule("octocat/api").applies_to(Path::new("/home/u/octocat/api")));
+        assert!(!rule("api").applies_to(Path::new("/repos/legacy-api")));
+        assert!(!rule("octocat/api").applies_to(Path::new("/octocat/x/api")));
+        assert!(RepoRule::default().applies_to(Path::new("/anything")));
+        assert!(
+            !RepoRule {
+                matches: RuleMatch::Nothing,
+                ..RepoRule::default()
+            }
+            .applies_to(Path::new("/anything"))
+        );
+    }
 }

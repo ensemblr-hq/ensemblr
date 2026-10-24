@@ -93,6 +93,113 @@ pub struct Diagnostic {
     pub code: DiagnosticCode,
 }
 
+impl Diagnostic {
+    /// A [`Severity::Warning`] at `path`.
+    pub(crate) fn warning(path: &str, code: DiagnosticCode) -> Self {
+        Self {
+            severity: Severity::Warning,
+            path: path.to_owned(),
+            code,
+        }
+    }
+
+    /// A [`Severity::Error`] at `path`.
+    pub(crate) fn error(path: &str, code: DiagnosticCode) -> Self {
+        Self {
+            severity: Severity::Error,
+            path: path.to_owned(),
+            code,
+        }
+    }
+}
+
+/// The path of `key` inside `parent`: `$.git.branch_prefix`, or
+/// `$.scripts.run["my.script"]` for a key that isn't a bare word.
+pub(crate) fn child(parent: &str, key: &str) -> String {
+    let bare = !key.is_empty()
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '$'));
+    if bare {
+        format!("{parent}.{key}")
+    } else {
+        format!("{parent}[{}]", serde_json::Value::from(key))
+    }
+}
+
+/// The path of item `index` of the list at `parent`.
+pub(crate) fn item(parent: &str, index: usize) -> String {
+    format!("{parent}[{index}]")
+}
+
+/// `value` as a line or column number, saturating.
+pub(crate) fn position(value: usize) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
+
+/// A value in a settings file, TOML or JSON, as [`Notes`] reads it.
+pub(crate) trait Node {
+    /// The value, if it is a string.
+    fn text(&self) -> Option<&str>;
+    /// The value, if it is a boolean.
+    fn flag(&self) -> Option<bool>;
+    /// Each item as [`Node::text`] sees it, if the value is a list.
+    fn texts(&self) -> Option<Vec<Option<&str>>>;
+}
+
+/// What a reader of a settings file noted: one diagnostic per key it
+/// skipped, in the order it read them.
+#[derive(Debug, Default)]
+pub(crate) struct Notes(pub(crate) Vec<Diagnostic>);
+
+impl Notes {
+    /// The string at `path`, or a diagnostic.
+    pub(crate) fn string(&mut self, path: &str, node: &impl Node) -> Option<String> {
+        let text = node.text().map(str::to_owned);
+        self.typed(path, text, ValueKind::String)
+    }
+
+    /// The boolean at `path`, or a diagnostic.
+    pub(crate) fn boolean(&mut self, path: &str, node: &impl Node) -> Option<bool> {
+        self.typed(path, node.flag(), ValueKind::Boolean)
+    }
+
+    /// The list of strings at `path`; one item that isn't a string and the
+    /// whole key is skipped, with a diagnostic at that item.
+    pub(crate) fn strings(&mut self, path: &str, node: &impl Node) -> Option<Vec<String>> {
+        let items = self.typed(path, node.texts(), ValueKind::Array)?;
+        if let Some(bad) = items.iter().position(Option::is_none) {
+            self.wrong_type(&item(path, bad), ValueKind::String);
+            return None;
+        }
+        Some(items.into_iter().flatten().map(str::to_owned).collect())
+    }
+
+    /// `value`, or a [`DiagnosticCode::WrongType`] when it is `None`.
+    fn typed<T>(&mut self, path: &str, value: Option<T>, expected: ValueKind) -> Option<T> {
+        if value.is_none() {
+            self.wrong_type(path, expected);
+        }
+        value
+    }
+
+    pub(crate) fn wrong_type(&mut self, path: &str, expected: ValueKind) {
+        self.warn(path, DiagnosticCode::WrongType { expected });
+    }
+
+    pub(crate) fn unknown(&mut self, path: &str) {
+        self.warn(path, DiagnosticCode::UnknownKey);
+    }
+
+    pub(crate) fn warn(&mut self, path: &str, code: DiagnosticCode) {
+        self.0.push(Diagnostic::warning(path, code));
+    }
+
+    pub(crate) fn error(&mut self, path: &str, code: DiagnosticCode) {
+        self.0.push(Diagnostic::error(path, code));
+    }
+}
+
 impl fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: {}", self.path, self.code)

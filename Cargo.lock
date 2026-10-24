@@ -2412,6 +2412,7 @@ dependencies = [
  "ensemblr-event",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 2.0.21",
  "toml_edit 0.25.16+spec-1.1.0",
 ]

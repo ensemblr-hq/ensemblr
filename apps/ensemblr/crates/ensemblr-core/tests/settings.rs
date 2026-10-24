@@ -1,0 +1,473 @@
+//! `.ensemblr/settings.toml` files with problems, and what the writers do
+//! with files the real fixtures don't cover.
+
+use ensemblr_core::settings::{
+    self, EditRefused, Infisical, RunIcon, RunMode, RunScript, SCHEMA_LINE, Scripts,
+    edit_infisical, edit_scripts,
+};
+use ensemblr_core::{Diagnostic, DiagnosticCode, Severity, ValueKind};
+
+/// Each diagnostic as `(path, code)`.
+fn found(text: &str) -> Vec<(String, DiagnosticCode)> {
+    settings::parse(text)
+        .diagnostics
+        .into_iter()
+        .map(|diagnostic| (diagnostic.path, diagnostic.code))
+        .collect()
+}
+
+fn at(path: &str, code: DiagnosticCode) -> (String, DiagnosticCode) {
+    (path.to_owned(), code)
+}
+
+fn wrong(path: &str, expected: ValueKind) -> (String, DiagnosticCode) {
+    at(path, DiagnosticCode::WrongType { expected })
+}
+
+fn script(name: &str, command: &str) -> RunScript {
+    RunScript {
+        name: name.to_owned(),
+        command: command.to_owned(),
+        icon: RunIcon::Play,
+        default: false,
+        available_in: None,
+    }
+}
+
+#[test]
+fn an_unknown_key_is_diagnosed_where_the_schema_closes_the_block() {
+    let text = r#"
+colour = "blue"
+spotlight_testing = { anything = 1 }
+
+[git]
+branch_prefx = "x/"
+
+[infisical]
+project_id = "p"
+environment = "dev"
+team = "kept"
+
+[linear]
+team = ["THE"]
+
+[prompts]
+reviews = "x"
+
+[scripts]
+build = "x"
+
+[scripts.run.dev]
+command = "bun dev"
+colour = "red"
+"#;
+
+    assert_eq!(
+        found(text),
+        [
+            at("$.colour", DiagnosticCode::UnknownKey),
+            at("$.git.branch_prefx", DiagnosticCode::UnknownKey),
+            at("$.linear.team", DiagnosticCode::UnknownKey),
+            at("$.prompts.reviews", DiagnosticCode::UnknownKey),
+            at("$.scripts.build", DiagnosticCode::UnknownKey),
+            at("$.scripts.run.dev.colour", DiagnosticCode::UnknownKey),
+        ]
+    );
+}
+
+#[test]
+fn a_bad_value_skips_its_key_only() {
+    let text = r#"
+file_include_globs = [".env", 1]
+claude_executable_path = false
+
+[environment_variables]
+NODE_ENV = "test"
+"not a name" = "x"
+PORT = 3000
+
+[git]
+branch_prefix = 3
+branch_from = "develop"
+
+[scripts]
+run_mode = "non-concurrent"
+auto_run_after_setup = "yes"
+
+[scripts.run.dev]
+command = "bun dev"
+icon = "rocket-ship"
+default = "yes"
+available_in = "local"
+"#;
+
+    let parsed = settings::parse(text);
+
+    assert_eq!(
+        found(text),
+        [
+            wrong("$.file_include_globs[1]", ValueKind::String),
+            wrong("$.claude_executable_path", ValueKind::String),
+            at(
+                "$.environment_variables[\"not a name\"]",
+                DiagnosticCode::InvalidValue
+            ),
+            wrong("$.environment_variables.PORT", ValueKind::String),
+            wrong("$.git.branch_prefix", ValueKind::String),
+            at("$.scripts.run_mode", DiagnosticCode::InvalidValue),
+            wrong("$.scripts.auto_run_after_setup", ValueKind::Boolean),
+            at("$.scripts.run.dev.icon", DiagnosticCode::InvalidValue),
+            wrong("$.scripts.run.dev.default", ValueKind::Boolean),
+            wrong("$.scripts.run.dev.available_in", ValueKind::Array),
+        ]
+    );
+    assert!(
+        parsed
+            .diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.severity == Severity::Warning)
+    );
+    let settings = parsed.settings;
+    assert_eq!(settings.file_include_globs, None);
+    assert_eq!(
+        settings.environment_variables,
+        Some([("NODE_ENV".to_owned(), "test".to_owned())].into())
+    );
+    assert_eq!(settings.git.branch_prefix, None);
+    assert_eq!(settings.git.branch_from.as_deref(), Some("develop"));
+    assert_eq!(settings.scripts.run_mode, None);
+    assert_eq!(settings.scripts.run, [script("dev", "bun dev")]);
+}
+
+#[test]
+fn a_block_of_the_wrong_type_is_skipped() {
+    assert_eq!(
+        found("git = \"main\"\nscripts = 1\n"),
+        [
+            wrong("$.git", ValueKind::Table),
+            wrong("$.scripts", ValueKind::Table)
+        ]
+    );
+}
+
+#[test]
+fn a_file_without_scripts_has_none() {
+    let parsed = settings::parse("[git]\nbranch_from = \"develop\"\n");
+
+    assert_eq!(parsed.diagnostics, []);
+    assert_eq!(parsed.settings.scripts, Scripts::default());
+    assert_eq!(parsed.settings.scripts.default_script(), None);
+}
+
+#[test]
+fn the_legacy_run_string_is_one_default_script_named_run() {
+    let parsed = settings::parse("[scripts]\nrun = \"bun run dev\"\n");
+
+    assert_eq!(parsed.diagnostics, []);
+    assert_eq!(
+        parsed.settings.scripts.run,
+        [RunScript {
+            default: true,
+            ..script("run", "bun run dev")
+        }]
+    );
+}
+
+#[test]
+fn a_second_default_is_refused_and_the_first_one_stays() {
+    let text = "[scripts.run.a]\ncommand = \"a\"\ndefault = true\n\n[scripts.run.b]\ncommand = \"b\"\ndefault = true\n";
+    let parsed = settings::parse(text);
+
+    assert_eq!(
+        found(text),
+        [at("$.scripts.run.b.default", DiagnosticCode::SecondDefault)]
+    );
+    assert_eq!(
+        parsed.settings.scripts.run,
+        [
+            RunScript {
+                default: true,
+                ..script("a", "a")
+            },
+            script("b", "b"),
+        ]
+    );
+}
+
+#[test]
+fn without_a_default_the_first_script_is_it() {
+    let parsed =
+        settings::parse("[scripts.run.a]\ncommand = \"a\"\n\n[scripts.run.b]\ncommand = \"b\"\n");
+
+    assert_eq!(parsed.settings.scripts.default_script().unwrap().name, "a");
+}
+
+#[test]
+fn a_script_without_a_command_is_dropped() {
+    let text = r#"
+[scripts.run.missing]
+icon = "play"
+
+[scripts.run.empty]
+command = ""
+
+[scripts.run.number]
+command = 1
+
+[scripts.run.kept]
+command = "bun dev"
+"#;
+
+    assert_eq!(
+        found(text),
+        [
+            at(
+                "$.scripts.run.missing",
+                DiagnosticCode::RunScriptWithoutCommand
+            ),
+            at(
+                "$.scripts.run.empty",
+                DiagnosticCode::RunScriptWithoutCommand
+            ),
+            wrong("$.scripts.run.number.command", ValueKind::String),
+        ]
+    );
+    assert_eq!(
+        settings::parse(text).settings.scripts.run,
+        [script("kept", "bun dev")]
+    );
+}
+
+#[test]
+fn aliases_resolve_without_a_word() {
+    let text = r#"
+open_code_executable_path = "/bin/opencode"
+
+[git]
+branchPrefix = "feat/"
+
+[prompts]
+review = "Check the migrations."
+createPr = "Add a test plan."
+fixCheckErrors = "Fix them."
+resolveConflicts = "Keep ours."
+branch_naming = "Short names."
+"#;
+    let parsed = settings::parse(text);
+    let prompts = parsed.settings.prompts;
+
+    assert_eq!(parsed.diagnostics, []);
+    assert_eq!(parsed.settings.git.branch_prefix.as_deref(), Some("feat/"));
+    assert_eq!(
+        prompts.code_review.as_deref(),
+        Some("Check the migrations.")
+    );
+    assert_eq!(prompts.create_pr.as_deref(), Some("Add a test plan."));
+    assert_eq!(prompts.fix_errors.as_deref(), Some("Fix them."));
+    assert_eq!(prompts.resolve_conflicts.as_deref(), Some("Keep ours."));
+    assert_eq!(prompts.branch_rename.as_deref(), Some("Short names."));
+}
+
+#[test]
+fn infisical_without_a_required_key_is_ignored_with_an_error() {
+    let parsed = settings::parse("[infisical]\nproject_id = \"p\"\npath = \"/app\"\n");
+
+    assert_eq!(parsed.settings.infisical, None);
+    assert_eq!(
+        parsed.diagnostics,
+        [Diagnostic {
+            severity: Severity::Error,
+            path: "$.infisical".to_owned(),
+            code: DiagnosticCode::MissingRequired {
+                key: "environment".to_owned()
+            },
+        }]
+    );
+}
+
+#[test]
+fn an_empty_required_key_ignores_infisical_too() {
+    let parsed = settings::parse("[infisical]\nproject_id = \"\"\nenvironment = \"dev\"\n");
+
+    assert_eq!(parsed.settings.infisical, None);
+    assert_eq!(
+        found("[infisical]\nproject_id = \"\"\nenvironment = \"dev\"\n"),
+        [at("$.infisical.project_id", DiagnosticCode::EmptyValue)]
+    );
+    assert_eq!(parsed.diagnostics[0].severity, Severity::Error);
+}
+
+#[test]
+fn a_file_that_doesnt_parse_gives_defaults_and_one_error() {
+    let parsed = settings::parse("[scripts]\nsetup = \n");
+
+    assert_eq!(parsed.settings, settings::RepoSettings::default());
+    assert_eq!(parsed.diagnostics.len(), 1);
+    let diagnostic = &parsed.diagnostics[0];
+    assert_eq!(diagnostic.severity, Severity::Error);
+    assert_eq!(diagnostic.path, "$");
+    assert!(
+        matches!(diagnostic.code, DiagnosticCode::Unparseable { line: 2, .. }),
+        "{diagnostic:?}"
+    );
+}
+
+#[test]
+fn the_writers_refuse_a_file_that_doesnt_parse() {
+    let broken = "[scripts]\nsetup = \n";
+
+    assert!(matches!(
+        edit_scripts(Some(broken), &Scripts::default()),
+        Err(EditRefused::Unparseable { line: 2, .. })
+    ));
+    assert!(matches!(
+        edit_infisical(Some(broken), None),
+        Err(EditRefused::Unparseable { line: 2, .. })
+    ));
+}
+
+#[test]
+fn a_new_file_starts_with_the_schema_line_and_only_non_defaults() {
+    let scripts = Scripts {
+        setup: Some("bun ci".to_owned()),
+        run: vec![
+            RunScript {
+                default: true,
+                ..script("dev", "bun dev")
+            },
+            RunScript {
+                icon: RunIcon::TestTube,
+                available_in: Some(vec!["local".to_owned()]),
+                ..script("test", "bun test")
+            },
+        ],
+        run_mode: Some(RunMode::Nonconcurrent),
+        ..Scripts::default()
+    };
+
+    let written = edit_scripts(None, &scripts).unwrap();
+
+    assert_eq!(
+        written,
+        format!(
+            "{SCHEMA_LINE}\n\n[scripts]\nsetup = \"bun ci\"\nrun_mode = \"nonconcurrent\"\n\n\
+             [scripts.run.dev]\ncommand = \"bun dev\"\ndefault = true\n\n\
+             [scripts.run.test]\ncommand = \"bun test\"\nicon = \"test-tube\"\navailable_in = [\"local\"]\n"
+        )
+    );
+    assert_eq!(settings::parse(&written).settings.scripts, scripts);
+}
+
+#[test]
+fn a_blank_setup_command_removes_its_key() {
+    let written = edit_scripts(
+        Some("[scripts]\n# Installs.\nsetup = \"bun ci\"\narchive = \"x\"\n"),
+        &Scripts {
+            setup: Some("  ".to_owned()),
+            archive: Some("x".to_owned()),
+            ..Scripts::default()
+        },
+    )
+    .unwrap();
+
+    assert_eq!(written, "[scripts]\narchive = \"x\"\n");
+}
+
+#[test]
+fn a_changed_value_keeps_its_comment() {
+    let written = edit_scripts(
+        Some("[scripts]\n# Installs.\nsetup = \"bun ci\" # fast\n"),
+        &Scripts {
+            setup: Some("bun install".to_owned()),
+            ..Scripts::default()
+        },
+    )
+    .unwrap();
+
+    assert_eq!(
+        written,
+        "[scripts]\n# Installs.\nsetup = \"bun install\" # fast\n"
+    );
+}
+
+#[test]
+fn the_legacy_string_stays_a_string_while_it_can() {
+    let legacy = "[scripts]\nrun = \"bun dev\"\n";
+    let changed = Scripts {
+        run: vec![RunScript {
+            default: true,
+            ..script("run", "bun run dev")
+        }],
+        ..Scripts::default()
+    };
+    let two = Scripts {
+        run: vec![script("dev", "bun dev"), script("test", "bun test")],
+        ..Scripts::default()
+    };
+
+    assert_eq!(
+        edit_scripts(Some(legacy), &changed).unwrap(),
+        "[scripts]\nrun = \"bun run dev\"\n"
+    );
+    let upgraded = edit_scripts(Some(legacy), &two).unwrap();
+    assert_eq!(settings::parse(&upgraded).settings.scripts, two);
+    assert!(!upgraded.contains("run = "), "{upgraded}");
+}
+
+#[test]
+fn scripts_written_into_a_file_without_them_go_before_what_follows_scripts() {
+    let original =
+        "[scripts]\nsetup = \"x\"\n\n[infisical]\nproject_id = \"p\"\nenvironment = \"dev\"\n";
+    let scripts = Scripts {
+        setup: Some("x".to_owned()),
+        run: vec![script("dev", "bun dev")],
+        ..Scripts::default()
+    };
+
+    assert_eq!(
+        edit_scripts(Some(original), &scripts).unwrap(),
+        "[scripts]\nsetup = \"x\"\n\n[scripts.run.dev]\ncommand = \"bun dev\"\n\n[infisical]\nproject_id = \"p\"\nenvironment = \"dev\"\n"
+    );
+}
+
+#[test]
+fn a_new_scripts_block_goes_at_the_end() {
+    let original = "file_include_globs = []\n\n[git]\nbranch_from = \"develop\"\n";
+    let scripts = Scripts {
+        setup: Some("x".to_owned()),
+        ..Scripts::default()
+    };
+
+    assert_eq!(
+        edit_scripts(Some(original), &scripts).unwrap(),
+        format!("{original}\n[scripts]\nsetup = \"x\"\n")
+    );
+    assert_eq!(
+        edit_scripts(Some(original), &Scripts::default()).unwrap(),
+        original
+    );
+}
+
+#[test]
+fn infisical_keeps_the_keys_it_doesnt_model() {
+    let original = "[infisical]\nproject_id = \"p\"\nenvironment = \"dev\"\nteam = \"kept\"\n";
+    let infisical = Infisical {
+        project_id: "q".to_owned(),
+        environment: "dev".to_owned(),
+        path: None,
+        recursive: None,
+        site_url: None,
+        project_name: Some("Secrets".to_owned()),
+    };
+
+    assert_eq!(
+        edit_infisical(Some(original), Some(&infisical)).unwrap(),
+        "[infisical]\nproject_id = \"q\"\nenvironment = \"dev\"\nteam = \"kept\"\nproject_name = \"Secrets\"\n"
+    );
+    assert_eq!(
+        edit_infisical(None, Some(&infisical)).unwrap(),
+        format!(
+            "{SCHEMA_LINE}\n\n[infisical]\nproject_id = \"q\"\nenvironment = \"dev\"\nproject_name = \"Secrets\"\n"
+        )
+    );
+}
