@@ -19,6 +19,341 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-10-24 HH:MM · Wave 3 merge (TSC-312)
+- **Decision:** Each phase keeps its commands in a table of its own, one line in `command::TABLES`, and everything reads them through `command::all()`. Phase 7's table is `command::COMMANDS` again; phase 9's compile-time join is gone.
+- **Why:** phases 9 and 10 joined tables in a const array and phases 8 and 15 chained them through `all()`. One way had to win, and `all()` was already what every reader called after phase 15.
+- **How to undo:** `apps/ensemblr/crates/ensemblr-app/src/command.rs` (`TABLES`, `all`); the readers don't change.
+- **ADR:** none.
+
+### 2026-10-24 HH:MM · Wave 3 merge (TSC-312)
+- **Decision:** The four phases' local migrations run in the order the step 0s merged: phase 9's `terminals` (`LOCAL_V4`), phase 10's review tables (`LOCAL_V5`), phase 15's `local_settings` (`LOCAL_V6`), phase 8's `queued_messages.message` (`LOCAL_V7`).
+- **Why:** each phase added a fifth migration. Nothing has shipped, so the order is free; the tables don't touch each other.
+- **How to undo:** reorder `MIGRATIONS` in `ensemblr-daemon/src/store.rs` before anything ships.
+- **ADR:** none.
+
+### 2026-10-24 HH:MM · Wave 3 merge (TSC-312)
+- **Decision:** The code grammars phases 8 and 10 need are a feature of `ensemblr-ui`, `code-grammars`, which only Ensemblr's app turns on. A build of Concierge alone highlights Markdown and JSON as before. A build of both apps together, as `just ui-snapshots` and `just check` do, unifies Cargo features, so Concierge gets the grammars there too. Its 288 snapshots, rendered twice that way, match two renders of `433d4247` apart from render noise.
+- **Why:** Concierge must not change. Cargo can't keep a feature from one app in a build that holds both, and Concierge's snapshot fixtures have no code blocks in the new languages.
+- **How to undo:** move the list back to `ensemblr-app`'s `gpui-component` line, in `crates/ensemblr-ui/Cargo.toml` and the app's manifest.
+- **ADR:** none.
+
+### 2026-10-24 HH:MM · Wave 3 merge (TSC-312)
+- **Decision:** `ensemblr-terminal` and the daemon don't list `alacritty_terminal`, `portable-pty`, `rustix`, `tracing`, `ensemblr-terminal` or `nix` yet. The workspace declares them, and phase 9's Builder A adds each line with the code that uses it.
+- **Why:** rust-doctor fails a dependency no code uses, and step 0 has no such code.
+- **How to undo:** nothing to undo; part A adds the lines.
+- **ADR:** none.
+
+### 2026-10-24 HH:MM · Wave 3 merge (TSC-312)
+- **Decision:** The View menu's groups run phase 7's (0 to 2), the dock's (3, 4), review's tabs and diff (5, 6), the palette (7), the Settings panes (8), the themes (9), then the chat tabs' items (10). In File, Close Tab (⌘W) and Close Window (⌘⇧W) are the last two groups.
+- **Why:** phases 8, 9, 10 and 15 each took View group 3 and File group 2 or 3 for themselves, which would have mixed unrelated items with no separator.
+- **How to undo:** the group numbers in `command/{chat,settings,review,terminals}.rs`.
+- **ADR:** none.
+
+### 2026-10-24 HH:MM · Wave 3 merge (TSC-312)
+- **Decision:** The daemon routes the terminal, review and settings requests in `ops::answer`, phase 15's front door, which the connection and the in-process test client both call. `PROTOCOL_VERSION` is 4.
+- **Why:** phase 9 routed its requests in the connection, so the in-process client would have missed them, and `ops::handle` is at rust-doctor's complexity limit. The wire changed in all four phases, so the version moves once.
+- **How to undo:** `ensemblr-daemon/src/{ops,connection}.rs`; `ensemblr-protocol/src/handshake.rs`.
+- **ADR:** none.
+
+## Phase 9 (TSC-321)
+
+### 2026-10-24 · Phase 9 (TSC-321)
+- **Decision:** `[environment_variables]` in `.ensemblr/settings.toml` stays inert. The rule that a `PATH` key turns the login `PATH` off applies to `config.json`'s `environment` and the repository's personal variables, and to phase 14's layers when they come.
+- **Why:** 0.2 accepts the table and reads nothing from it (guide 12), and ADR 0107 keeps 0.2's meanings.
+- **How to undo:** add the table as the lowest layer in the daemon's terminal environment builder.
+- **ADR:** none.
+
+### 2026-10-24 · Phase 9 (TSC-321)
+- **Decision:** Scripts run under the first of `/bin/zsh`, `/bin/bash` and `/bin/sh` that exists. On NixOS that is `/bin/sh`.
+- **Why:** guide 07 lists those shells in that order, and committed scripts use `VAR=value cmd`, which fish rejects.
+- **How to undo:** pick the login shell when it is POSIX, in the daemon's terminal service.
+- **ADR:** none.
+
+### 2026-10-24 · Phase 9 (TSC-321)
+- **Decision:** Every Workspace's dock has its Terminal tab, but the shell behind it starts the first time the tab is shown.
+- **Why:** ten Workspaces would otherwise start ten shells nobody looks at.
+- **How to undo:** start a Shell when a Workspace opens, in the app's dock state.
+- **ADR:** none.
+
+### 2026-10-24 · Phase 9 (TSC-321)
+- **Decision:** The setup script's log file and `WorkspaceDetail.setup_log` are gone. Its output lives in the setup terminal, and like 0.2's it doesn't survive a daemon restart.
+- **Why:** one terminal service starts every script (ADR 0114), and the pane is the record.
+- **How to undo:** tee the setup terminal's output to `<data>/logs/setup/<id>.log` again.
+- **ADR:** none.
+
+### 2026-10-24 · Phase 9 (TSC-321)
+- **Decision:** Programs can't write the clipboard through OSC 52.
+- **Why:** a program in a terminal shouldn't be able to replace what the user copied without asking.
+- **How to undo:** turn on `Osc52` in `ensemblr-terminal`'s grid config, behind a setting.
+- **ADR:** none.
+
+### 2026-10-24 · Phase 9 (TSC-321)
+- **Decision:** The italic files of JetBrains Mono Nerd Font aren't bundled; italic cells draw upright.
+- **Why:** they add about 4.8 MB to every build.
+- **How to undo:** add the two files to `ensemblr-ui`'s fonts.
+- **ADR:** none.
+
+### 2026-10-24 · Phase 9 (TSC-321)
+- **Decision:** On macOS, Option composes characters in a terminal, as in Terminal.app; it doesn't act as Meta.
+- **Why:** it is the platform's default, and dead keys keep working.
+- **How to undo:** a setting that maps Option to Alt in the app's key translation.
+- **ADR:** none.
+
+### 2026-10-24 · Phase 9 (TSC-321)
+- **Decision:** `terminalScrollbackMb` counts megabytes of grid cells, turned into lines at the terminal's width (10 MB is about 3,500 lines at 120 columns), not 0.2's raw output bytes.
+- **Why:** the grid keeps cells, not bytes, and this keeps the setting's memory meaning honest.
+- **How to undo:** change the conversion in `ensemblr-terminal`.
+- **ADR:** none.
+
+### 2026-10-24 · Phase 9 (TSC-321)
+- **Decision:** On Linux a finished selection is also copied to the primary selection, and middle-click pastes from it.
+- **Why:** every Linux terminal does this.
+- **How to undo:** drop the `write_to_primary` call in the terminal view.
+- **ADR:** none.
+
+### 2026-10-24 · Phase 9 (TSC-321)
+- **Decision:** Attach selection to chat is in the menus but disabled until phase 8's attachment store works; it calls that store (`attachments::store`, as a terminal selection) and needs no request of its own.
+- **Why:** phase 8's step 0 is merged, but its store is a skeleton until phase 8's part C fills it.
+- **How to undo:** nothing to undo; enable it once the store works.
+- **ADR:** none.
+
+### 2026-10-24 · Phase 9 (TSC-321)
+- **Decision:** A script waiting at a password prompt makes its Workspace Needs you through its Activity (`NeedsYou::Password`), rather than a new `waiting_for_input` field on the summary.
+- **Why:** the sidebar, the Board, the tray and notifications already show Activity, so they all show it with nothing new to read.
+- **How to undo:** add the summary field and drop the variant.
+- **ADR:** none.
+
+### 2026-10-24 · Phase 9 (TSC-321)
+- **Decision:** Stop and Restart send SIGTERM to the terminal's process group, then SIGKILL after 3 s. Closing a Shell and the daemon stopping send SIGHUP first.
+- **Why:** SIGTERM is what a dev server expects from Stop; SIGHUP is what a shell expects when its terminal goes.
+- **How to undo:** change `StopHow` in `ensemblr-terminal`.
+- **ADR:** none.
+
+### 2026-10-24 · Phase 9 (TSC-321)
+- **Decision:** The password prompt is detected from the cursor line's text alone, without checking that the terminal turned echo off.
+- **Why:** 0.2 does the same, and `read -p` prompts echo.
+- **How to undo:** also require ECHO off from the PTY's termios.
+- **ADR:** none.
+
+### 2026-10-24 · Phase 9 (TSC-321)
+- **Decision:** A terminal whose process ended keeps its tab, showing its exit code, with Restart and Close.
+- **Why:** one rule for every kind, and the output stays readable after a crash.
+- **How to undo:** close Shell tabs on exit 0, in the app's dock.
+- **ADR:** none.
+
+### 2026-10-24 · Phase 9 (TSC-321)
+- **Decision:** Terminal agents come back after a daemon restart like Shells, resuming the worktree's latest conversation (`claude --continue`, `codex resume --last`, `vibe --continue`). They run in dock tabs, as the glossary says.
+- **Why:** exact session ids need the control layer, which is phase 12.
+- **How to undo:** stop restoring `agent:*` rows in the daemon's terminal service.
+- **ADR:** none.
+
+### 2026-10-24 · Phase 9 (TSC-321)
+- **Decision:** A paste or typed text over 4 MiB is refused whole with `paste_too_large`.
+- **Why:** 0.2 cut everything past 64 KiB without a word, after the whole paste had crossed to the main process.
+- **How to undo:** change `MAX_PASTE` in core.
+- **ADR:** none.
+
+### 2026-10-24 · Phase 9 (TSC-321)
+- **Decision:** Run or Stop Default Script is Ctrl+Shift+R on Linux and ⌘R on macOS.
+- **Why:** plain Ctrl+R stays a shell's reverse search.
+- **How to undo:** change the chord in the app's terminal commands.
+- **ADR:** none.
+
+### 2026-10-24 · Phase 9 (TSC-321)
+- **Decision:** The dock's open or closed state stays one setting for the window; only its selected tab is kept per Workspace.
+- **Why:** guide 07 remembers the open tab per Workspace, and phase 7 already keeps the dock's state with the other regions.
+- **How to undo:** move `open.dock` into the per-Workspace dock state.
+- **ADR:** none.
+
+### 2026-10-24 · Phase 9 (TSC-321)
+- **Decision:** A terminal grid has at most 1000 columns and 500 rows, and a frame carries at most 2 MiB of rows; the rest follow in the next frames.
+- **Why:** a full screen of truecolor cells at the plan's 1000×1000 can't fit in one 16 MiB frame of JSON.
+- **How to undo:** raise `GridSize::MAX_ROWS` or `FRAME_BUDGET`.
+- **ADR:** none.
+
+## Phase 10 (TSC-322)
+
+**ASSUMPTIONS.md**, phase 10 (the plan's §8 defaults, as decided):
+
+- The code surface draws GPUI list rows and highlights them with gpui-component's tree-sitter
+  highlighter. It isn't built on gpui-component's editor, which has one buffer and one gutter, so it
+  can't show old and new line numbers, a separate parse per side, aligned split columns or threads
+  between lines. The phase file says so.
+- The diff runs on gitoxide's `gix-imara-diff` 0.3.2 (Apache-2.0), through `gix::diff::blob`, and
+  counts as the "imara-diff" ADR 0103 names. Upstream `imara-diff` isn't added: that would be a
+  second copy of the same algorithm.
+- Display and highlighting stop at 1 MiB or 20,000 lines per side. A bigger file opens cut to its
+  first 20,000 lines, with a notice. Diffs and line counts go up to 8 MiB, as phase 4 set. A binary
+  file shows its sizes and nothing else.
+- The PR state is refreshed on a timer only while GitHub's side can change unseen. That reads ADR
+  0108's "nothing polls" as being about local state: every local signal is an event (the watcher, a
+  push seen as the remote-tracking ref moving, a pull request command in a tool call or a terminal
+  line, the Checks tab opening, the window regaining focus). GitHub has no push channel `gh` can
+  reach without a stored token, and Ensemblr 0.2 ADR 0013 forbids storing one. So the daemon keeps
+  one coalesced timer, ADR 0108's other rule: one deadline queue, deadlines rounded to 5 s, at most
+  2 `gh` at once, 30 s while checks run or within 3 minutes of a push, 120 s for an open or draft
+  pull request or a pushed branch without one, and no timer for a branch with no upstream, a merged
+  or closed pull request, an archived Workspace, or a repository off GitHub.
+- Review and Fix errors ship in phase 10, on the same prompt path as the pull request actions.
+  With no chat open, the daemon opens a new Session instead of refusing. Phase 12's
+  `ensemblr_start_review` sends the same brief.
+- Ready to merge opens the summary. A draft offers Mark ready first, and merging one is refused.
+- The warned override is `gh pr merge --admin`. GitHub's policy still decides, and its refusal is a
+  code.
+- Ensemblr's own comments are threads with replies. There is no edit: delete and write again.
+  GitHub's threads are read-only.
+- The PR and Changes actions live under File ▸ Pull Request and File ▸ Changes. The toggles are in
+  View, and the row and thread actions in the panels' own menus.
+- The grammars are bash, CSS, Go, HTML, JavaScript, JSON, Markdown with inline, Python, Rust, TOML,
+  TSX, TypeScript and YAML. SQL is out: its grammar crate pins an older `cc` than the workspace
+  locks. They sit behind `ensemblr-ui`'s `code-grammars` feature, which only the app turns on.
+- ⌘P searches through phase 8's file index, which the composer's `@` needs too. Phase 8 ranks
+  with Concierge's scorer; `nucleo-matcher` arrives with phase 15's palette.
+- The title and description editor is seeded from the open pull request, or starts empty so the
+  agent writes them. `[prompts].create_pr` steers the agent and shows as a hint under the editor. It
+  isn't a template. **Ask the user.**
+- Split view is off by default. It is one app-wide toggle, offered at 900 px of surface width or
+  more.
+- Discarding while an agent runs is allowed. The dialog says how many Sessions are running.
+- Comments can sit on removed lines (the old side) in the app. The Control layer's `lineNumber`
+  stays on the new side, as in 0.2.
+- Images render only inside the Markdown preview. Any other binary file shows its sizes.
+- The close-out runs when a pull request the log recorded as open is seen merged, even after
+  downtime. The first sight of one that was merged before Ensemblr knew it closes nothing out.
+- An `UNKNOWN` mergeability carries the last verdict for the same head commit for at most 10
+  minutes.
+- A personal `[prompts]` override waits for phase 15's settings. Phase 10 reads the committed
+  text.
+
+## Phase 15 (TSC-327)
+
+Each entry under `### 2026-10-24 HH:MM · Phase 15 (TSC-327)`, in the file's fields.
+
+1. **Decision:** The pane the spec calls Providers is labelled Harnesses; the key stays
+   `app.providers`. **Why:** the glossary avoids "provider" for a Harness, and renaming the key
+   would break Ensemblr 0.2's file. **How to undo:** one string in `strings/settings.rs`.
+   **ADR:** none.
+2. **Decision:** Repository → Misc is left out. **Why:** 0.2's docs don't say what it holds.
+   **How to undo:** add a `SettingsPane` variant and a pane module. **ADR:** none.
+3. **Decision:** Settings fills the window under the title band, and its nav takes the sidebar's
+   252 px instead of a second list inside the panel, as Concierge has it. **Why:** at the 960 px
+   minimum a second list would leave about 450 px for the rows. **How to undo:** `ui/settings/view.rs`
+   and the Main window's overlay. **ADR:** none (a departure ADR 0116 allows, recorded in the
+   phase file).
+4. **Decision:** The chords are guide 13's, with Ctrl and Alt on Linux, except: ⌘J stays Jump to
+   Needs You and Queue is ⌥↵; ⌘O opens the primary Open in target and Open Project… has no chord;
+   ⌘W closes a tab and Close Window is ⌘⇧W; Toggle Dock is ⌘⌥J; the tool-call toggle is ⌃O on macOS
+   and Alt+O on Linux, where Ctrl+O is ⌘O's. Shortcuts can't be changed in v1. **Why:** phase 7
+   already gave ⌘J to Jump to Needs You, and a chord can mean one thing per platform only.
+   **How to undo:** the `keys` of each entry in `command.rs` and `command/settings.rs`.
+   **ADR:** none.
+5. **Decision:** Your own `[prompts]` text for a project beats the committed text, for you only;
+   clearing yours falls back to it, then to `config.json`'s rules and defaults. **Why:** guide 12,
+   the `[prompts]` reference ADR 0107 points at, says so; guide 11 says "layered under". **How to
+   undo:** `ensemblr_core::layers::prompts::effective`. **ADR:** none.
+6. **Decision:** `config.json` gains `app.appearance.reduceMotion` and `increaseContrast`
+   (`system`, `on`, `off`; `system` by default), and `codex` joins `roleAssignments[].runtime`.
+   **Why:** the design language asks for both settings and ADR 0107 allows new keys; 0.2 reports
+   them as unknown keys, field by field, until cutover. **How to undo:** the schema copy and
+   `config/spec.rs`. **ADR:** none.
+7. **Decision:** A rewrite of `config.json` keeps unknown keys and the file's indent, but not
+   always its key order: builds that include the app keep it, a daemon built alone sorts. **Why:**
+   GPUI turns serde_json's `preserve_order` on for the whole build; byte-level preservation would
+   need another JSON library. **How to undo:** a `jsonc-parser` based writer in `user_config`.
+   **ADR:** none.
+8. **Decision:** The root directory is kept per Machine in the daemon's `local_settings` table,
+   never in `config.json`. `ENSEMBLR_NEXT_ROOT` and `ENSEMBLR_NEXT_DIRS` win and lock the row, and
+   `~/Ensemblr` is refused until cutover. Changing the root moves and deletes nothing. **Why:**
+   ADR 0106; `config.json` has no root key. **How to undo:** `ensemblr-daemon/src/root.rs` and
+   `store.rs`. **ADR:** none.
+9. **Decision:** App settings have no personal layer; the root, open at login and the primary
+   Open in target are the only per-Machine values outside the file. **Why:** 0.2's personal layer
+   lived in SQLite rows the new app doesn't have. **How to undo:** a layer in
+   `config::resolve`. **ADR:** none.
+10. **Decision:** Settings that nothing reads yet are shown off, with "No effect in this version",
+    and a test keeps the list honest; Ensemblr 0.2's built-in Concierge settings and the
+    one-value dictation language are kept but not shown. **Why:** the spec asks every setting to
+    be reachable and honest. **How to undo:** `INERT` and `HIDDEN` in `config/spec.rs`.
+    **ADR:** none.
+11. **Decision:** The language picker offers System and English. A stored `ru` or `el` stays
+    selected and is sent to agents; the interface stays English. **Why:** ADR 0115 ships English
+    first. **How to undo:** `strings` and the General pane. **ADR:** none.
+12. **Decision:** The diagnostics bundle lists which settings are set and where from, never their
+    values, and counts projects and workspaces without names. It is saved under the data
+    directory and copied. **Why:** it goes into bug reports. **How to undo:**
+    `ensemblr-daemon/src/diagnostics.rs`. **ADR:** none.
+13. **Decision:** Environment files and required environment variables (0.2's Environment pane
+    and setup check 7) aren't in v1. **Why:** the schema has no key for either. **How to undo:**
+    a schema key and a setup check. **ADR:** none.
+14. **Decision:** One density only; `markdownStyle` is the only density-like setting. **Why:**
+    design language §6 Q6. **How to undo:** a new key and theme sizes. **ADR:** none.
+15. **Decision:** In the palette, digits type into the query; bare digits pick only in pickers
+    without an input (the model picker, Open in's menu). Groups are ordered by their best match,
+    with ties broken Commands, Workspaces, Projects, Chats, Files; five rows a group, eight files;
+    an empty query shows Recent. Commands are matched in the app, everything else by the daemon.
+    **Why:** a query can hold digits; the app already has every command's label. **How to undo:**
+    `model/palette.rs` and `ensemblr-daemon/src/palette.rs`. **ADR:** none.
+16. **Decision:** The sidebar footer leaves a slot for sync status, which phase 16 fills. About
+    opens Settings → General → Version. **Why:** sync arrives later; 0.2 kept the version in
+    General. **How to undo:** `ui/sidebar/footer.rs` and the About handler. **ADR:** none.
+17. **Decision:** Increase contrast means borders at 3:1, secondary text at 7:1 and opaque chrome
+    without blur. On Linux the app reads the desktop portal's contrast and animation settings as
+    they change; on macOS it reads them at start and on activation until phase 18. **Why:**
+    opaque chrome is the simplest guarantee and matches macOS's own behaviour. **How to undo:**
+    `ensemblr-ui`'s theme and `ensemblr-desktop`'s `a11y`. **ADR:** none.
+18. **Decision:** The Repository panes show `config.json`'s `repositoryDefaults` and
+    `repositoryRules` read-only, with Open config.json; there is no rules editor in v1. **Why:**
+    the rules are a list keyed by path matches that a form would mangle. **How to undo:** a rules
+    editor in `ui/settings/repo`. **ADR:** none.
+19. **Decision:** The daemon launches Open in targets, with the display variables and activation
+    token the app passes; the executable override in Harnesses writes
+    `repositoryDefaults.<harness>ExecutablePath`. **Why:** the daemon owns behaviour (ADR 0105), and
+    the override is where phase 6 already reads it. **How to undo:** `ensemblr-daemon/src/open_in.rs`.
+    **ADR:** none.
+20. **Decision:** The six code theme ids are four families, each in a dark and a light cut,
+    shipped as gpui-component highlight themes made from the public MIT palettes; One Light is
+    one-dark-pro's light cut. **Why:** the schema says the light ids equal their dark siblings.
+    **How to undo:** `ensemblr-ui/assets/themes/code/`. **ADR:** none.
+21. **Decision:** The wizard's Welcome step asks how to start and Ready does it, after the Harness
+    and GitHub checks; Decide later and Skip setup stay available, and re-running the wizard undoes
+    nothing. The wizard doesn't ask for the root or the language. **Why:** a clone or a new
+    repository needs `gh` first. **How to undo:** `ui/onboarding`. **ADR:** none.
+
+## Phase 8 (TSC-320)
+
+- Paging: a window of 600 top-level rows per open tab, older pages prepended and the far side
+  evicted, `ReadTimeline { after }` coming back down; no `around` and no per-Subagent pages (a
+  page holds every entry; a card's steps are what the window holds). (Q1, Q2.)
+- No Concierge-style turn fold: one collapsed row per tool call, plus ⌃O. (Q3.)
+- Queue is ⌥↵ in the composer; ⌘J stays Jump to Needs you. (Q4.)
+- ⌘W closes a chat tab; Close Window moves to ⌘⇧W. (Q5.)
+- ⌘1–⌘8 open a chat tab and ⌘9 the last one. They are bindings of the Main window's key context,
+  listed in the shortcut reference and in no menu, as phase 15's table asks of a command with no
+  menu place.
+- Stop is ⌘. (Ctrl+. on Linux); Escape never stops. (Q6.)
+- Tab order is the daemon's `rank` (`MoveSession`, `SessionMoved`). (Q7.)
+- A new tab is an app-side draft tab until its first message; closing the last leaves one. (Q8.)
+- Approval and question cards replace the composer; the draft is kept; a waiting approval comes
+  before Questions. (Q9.)
+- Pi's extension tool presentation (`tool-presentation.v1`) is deferred to phase 12 with a generic
+  presenter now. (Q10.)
+- `#` opens one "No issue tracker connected" row until phase 14. (Q11.)
+- Branch from here on a prompt row when the Harness can branch. (Q12.)
+- Thinking collapses to one line with its duration, from the entries' `at`; no `took_ms` on the
+  wire. (Q13.)
+- No partial tool output is shown for any Harness: the harness event model has none; a running
+  tool shows a working mark until its result.
+- A failure row has no Details disclosure: the provider's text stays in the daemon's log.
+- The app doesn't read config.json yet: Ensemblr 0.2's defaults until phase 15's config
+  subscription feeds the preferences.
+- `@` ranks with Concierge's subsequence scorer, not `nucleo-matcher`.
+- SQL code isn't highlighted: tree-sitter-sequel pins `cc` 1.2 against the tree's 1.6.
+- Unclosed fences stay plain while streaming (Q15); no context gauge refresh (Q16); unread clears
+  when the tab is open in a focused window (Q17); drafts don't survive a restart (Q18); no
+  spellcheck (Q19); attachments at `.context/attachments/<sha256>/<name>` (Q20); the Harness shows
+  only in the tab's tooltip and the picker (Q21).
+- Highlighting fallback if the cache spike fails: synchronous under 2 KiB, plain above. (Q14.)
+
 ### 2026-10-24 19:20 · Phase 7 (TSC-319)
 - **Decision:** The look follows ADR 0119: Concierge's frame, translucent blurred chrome, radii and type, with Ensemblr's own dense two-line rows, the Board and status by shape; blue only means "needs you". The minimum window is 960×600; below 1101 px wide the sidebar and the right panel take turns. The JetBrains Mono Nerd Font sits behind an `ensemblr-ui` feature only Ensemblr turns on, so Concierge's binary doesn't grow.
 - **Why:** the user asked mid-run for Concierge's design cues and its blur; the design language records the rest.
