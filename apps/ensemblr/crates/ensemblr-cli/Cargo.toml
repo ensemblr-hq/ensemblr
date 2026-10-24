@@ -12,5 +12,20 @@ publish.workspace = true
 name = "ensemblr"
 path = "src/main.rs"
 
+[dependencies]
+clap.workspace = true
+ensemblr-client.workspace = true
+ensemblr-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "time"] }
+
+[dev-dependencies]
+# The daemon in the tests' own process, as `concierge`'s tests have it.
+ensemblr-daemon.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "process", "rt-multi-thread"] }
+
 [lints]
 workspace = true

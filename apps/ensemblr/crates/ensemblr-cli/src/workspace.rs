@@ -1,0 +1,204 @@
+//! `ensemblr workspace create|list|rename|archive|restore|delete`.
+
+use clap::{ArgGroup, Args, Subcommand};
+use ensemblr_client::{Client, NewWorkspace, SourceRequest};
+
+use crate::refs::{ProjectRef, WorkspaceRef};
+use crate::render::{self, visible};
+use crate::{CliError, json, out};
+
+/// What to do with Workspaces.
+#[derive(Debug, Subcommand)]
+pub(crate) enum WorkspaceCommand {
+    /// Create a Workspace: a worktree on a new branch cut from the Base
+    /// branch, or on an existing branch, pull request or issue.
+    Create(Create),
+    /// List live Workspaces, or archived ones.
+    List {
+        /// Only this Project's.
+        #[arg(long, value_name = "PROJECT")]
+        project: Option<ProjectRef>,
+        /// Archived Workspaces instead of live ones.
+        #[arg(long)]
+        archived: bool,
+        /// Print them as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Rename a Workspace, its branch, or both. Ensemblr won't rename it by
+    /// itself after that.
+    #[command(group(ArgGroup::new("new").required(true).multiple(true).args(["name", "branch"])))]
+    Rename {
+        /// The Workspace: a name, an id, or the start of an id.
+        workspace: WorkspaceRef,
+        /// Its new name.
+        #[arg(long)]
+        name: Option<String>,
+        /// Its branch's new name. An adopted branch keeps its name.
+        #[arg(long, value_name = "BRANCH")]
+        branch: Option<String>,
+    },
+    /// Archive a Workspace: keep its changes and `.context/`, and remove its
+    /// worktree.
+    Archive {
+        /// The Workspace: a name, an id, or the start of an id.
+        workspace: WorkspaceRef,
+    },
+    /// Put an archived Workspace's worktree and changes back.
+    Restore {
+        /// The Workspace: a name, an id, or the start of an id.
+        workspace: WorkspaceRef,
+    },
+    /// Delete a Workspace for good: its archive, worktree and the branch it
+    /// cut. An adopted branch stays.
+    Delete {
+        /// The Workspace: a name, an id, or the start of an id.
+        workspace: WorkspaceRef,
+        /// Yes, delete it; nothing brings it back.
+        #[arg(long, required = true)]
+        yes: bool,
+    },
+}
+
+/// `workspace create`'s arguments.
+#[derive(Debug, Args)]
+pub(crate) struct Create {
+    /// Its Project: a name, an id, or the start of an id.
+    pub(crate) project: ProjectRef,
+    /// Adopt this branch, or with --duplicate cut a new one from it.
+    #[arg(long, value_name = "BRANCH", conflicts_with_all = ["pr", "issue"])]
+    pub(crate) branch: Option<String>,
+    /// Cut a new branch from --branch's tip instead of adopting it.
+    #[arg(long, requires = "branch")]
+    pub(crate) duplicate: bool,
+    /// Adopt this pull request's head branch.
+    #[arg(long, value_name = "NUMBER", conflicts_with = "issue")]
+    pub(crate) pr: Option<u64>,
+    /// Cut a branch for this GitHub issue, named after its title.
+    #[arg(long, value_name = "NUMBER")]
+    pub(crate) issue: Option<u64>,
+    /// Its Base branch, instead of the source's or the Project's.
+    #[arg(long, value_name = "BRANCH")]
+    pub(crate) base: Option<String>,
+    /// Its name, instead of a generated one.
+    #[arg(long)]
+    pub(crate) name: Option<String>,
+    /// The first prompt, which names it until you do.
+    #[arg(long, value_name = "TEXT")]
+    pub(crate) prompt: Option<String>,
+    /// Print the Workspace as JSON.
+    #[arg(long)]
+    pub(crate) json: bool,
+}
+
+/// Carries out a `workspace` command.
+pub(crate) async fn workspace(client: &Client, command: WorkspaceCommand) -> Result<(), CliError> {
+    match command {
+        WorkspaceCommand::Create(arguments) => create(client, arguments).await,
+        WorkspaceCommand::List {
+            project,
+            archived,
+            json,
+        } => {
+            let project = match project {
+                Some(project) => Some(project.resolve(client).await?),
+                None => None,
+            };
+            let workspaces = client.list_workspaces(project, archived).await?;
+            if json {
+                out(&json::pretty(&workspaces)?)
+            } else {
+                let projects = client.list_projects().await?;
+                out(&render::workspace_table(&workspaces, &projects, archived))
+            }
+        }
+        command => change(client, command).await,
+    }
+}
+
+/// Creates a Workspace and prints it.
+async fn create(client: &Client, arguments: Create) -> Result<(), CliError> {
+    let Create {
+        project,
+        branch,
+        duplicate,
+        pr,
+        issue,
+        base,
+        name,
+        prompt,
+        json,
+    } = arguments;
+    let source = match (branch, pr, issue) {
+        (Some(name), _, _) => SourceRequest::Branch { name, duplicate },
+        (None, Some(number), _) => SourceRequest::PullRequest { number },
+        (None, None, Some(number)) => SourceRequest::Issue { number },
+        (None, None, None) => SourceRequest::DefaultBranch,
+    };
+    let new = NewWorkspace {
+        project: project.resolve(client).await?,
+        source,
+        base,
+        name,
+        prompt,
+    };
+    let created = client.create_workspace(new).await?;
+    eprint!("{}", render::notices(&created.notices));
+    if json {
+        return out(&json::pretty(&created.summary)?);
+    }
+    let projects = client.list_projects().await?;
+    out(&render::workspace_table(
+        &[created.summary],
+        &projects,
+        false,
+    ))
+}
+
+/// Renames, archives, restores or deletes a Workspace, and says so on
+/// standard error.
+async fn change(client: &Client, command: WorkspaceCommand) -> Result<(), CliError> {
+    match command {
+        WorkspaceCommand::Rename {
+            workspace,
+            name,
+            branch,
+        } => {
+            let id = workspace.resolve(client).await?;
+            let renamed = client.rename_workspace(id, name, branch).await?;
+            eprint!("{}", render::notices(&renamed.notices));
+            eprintln!(
+                "Renamed to {}, on branch {}.",
+                visible(renamed.summary.name.as_str()),
+                visible(renamed.summary.branch.as_str())
+            );
+        }
+        WorkspaceCommand::Archive { workspace } => {
+            let id = workspace.resolve(client).await?;
+            let archived = client.archive_workspace(id).await?;
+            eprint!("{}", render::notices(&archived.notices));
+            eprintln!(
+                "Archived {}; freed {}.",
+                visible(archived.summary.name.as_str()),
+                render::readable_size(archived.bytes_reclaimed)
+            );
+        }
+        WorkspaceCommand::Restore { workspace } => {
+            let id = workspace.resolve(client).await?;
+            let restored = client.restore_workspace(id).await?;
+            eprint!("{}", render::notices(&restored.notices));
+            eprintln!("Restored {}.", visible(restored.summary.name.as_str()));
+        }
+        WorkspaceCommand::Delete { workspace, yes } => {
+            // clap refuses the command without --yes; this keeps it so.
+            if !yes {
+                return Err(CliError::Usage("deleting needs --yes".to_owned()));
+            }
+            let id = workspace.resolve(client).await?;
+            client.delete_workspace(id).await?;
+            eprintln!("Deleted the Workspace.");
+        }
+        WorkspaceCommand::Create(_) | WorkspaceCommand::List { .. } => {}
+    }
+    Ok(())
+}

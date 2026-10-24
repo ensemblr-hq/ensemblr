@@ -1,11 +1,289 @@
 //! `ensemblr`, the terminal client of the Ensemblr daemon:
 //! `ensemblr project add|list|remove`, `ensemblr workspace
 //! create|list|rename|archive|restore|delete` and `ensemblr daemon
-//! start|stop|logs`, with `--json` on every listing (phase 4, Builder B).
-//! Answers go to standard output, everything else to standard error.
+//! start|stop|logs`, with `--json` on every listing. It talks to the daemon
+//! through `ensemblr-client` as the app does, and starts the daemon when
+//! none answers.
+//!
+//! Answers go to standard output, everything else to standard error. A
+//! usage error exits 2 and sends the daemon nothing; any other failure
+//! exits 1 with the code's English text (ADR 0115).
 
+mod daemon;
+mod project;
+mod refs;
+mod render;
+mod workspace;
+
+use std::io::{self, ErrorKind, Write as _};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
+use clap::{Parser, Subcommand};
+use ensemblr_client::{Client, ClientError, connect_or_start, daemon_program, places};
+use ensemblr_core::paths::PlacesError;
+
+use crate::daemon::DaemonCommand;
+use crate::project::ProjectCommand;
+use crate::workspace::WorkspaceCommand;
+
+/// The name the CLI gives itself in the daemon's log.
+const CLIENT_NAME: &str = concat!("ensemblr-cli ", env!("CARGO_PKG_VERSION"));
+
+/// Drive Ensemblr's daemon: Projects, Workspaces, and the daemon itself.
+#[derive(Debug, Parser)]
+#[command(name = "ensemblr", version)]
+struct Arguments {
+    /// The daemon's socket, instead of `$ENSEMBLR_NEXT_SOCKET` or
+    /// `$XDG_RUNTIME_DIR/ensemblr-next/daemon.sock`. A daemon there isn't
+    /// started; without it, one starts when none answers.
+    #[arg(long, global = true, value_name = "PATH")]
+    socket: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Projects: the git checkouts Ensemblr tracks.
+    Project {
+        #[command(subcommand)]
+        command: ProjectCommand,
+    },
+    /// Workspaces: a worktree and a branch each, for one piece of work.
+    Workspace {
+        #[command(subcommand)]
+        command: WorkspaceCommand,
+    },
+    /// The daemon that owns them.
+    Daemon {
+        #[command(subcommand)]
+        command: DaemonCommand,
+    },
+}
+
+/// Where the daemon is: the `--socket` given, or this process's places.
+#[derive(Debug)]
+pub(crate) struct Target {
+    socket: Option<PathBuf>,
+}
+
+impl Target {
+    /// The socket to connect to.
+    pub(crate) fn socket(&self) -> Result<PathBuf, CliError> {
+        match &self.socket {
+            Some(socket) => Ok(socket.clone()),
+            None => Ok(places::places()?.socket),
+        }
+    }
+
+    /// A client of the daemon, which starts first if no `--socket` was
+    /// given and none answers.
+    pub(crate) async fn connect(&self) -> Result<Client, CliError> {
+        let client = match &self.socket {
+            Some(socket) => Client::connect(socket.clone(), CLIENT_NAME).await?,
+            None => connect_or_start(&places::places()?, CLIENT_NAME, &daemon_program()).await?,
+        };
+        Ok(client)
+    }
+}
+
+/// Why a command failed.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum CliError {
+    #[error(transparent)]
+    Client(#[from] ClientError),
+    #[error("couldn't work out where the daemon is")]
+    Places(#[from] PlacesError),
+    #[error("{0}")]
+    Usage(String),
+    #[error("couldn't read {}", path.display())]
+    Path {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("couldn't run tail")]
+    Tail(#[source] io::Error),
+    #[error("couldn't write the answer")]
+    Output(#[source] io::Error),
+    #[error("couldn't write the answer as JSON")]
+    Json(#[source] serde_json::Error),
+}
+
 fn main() -> ExitCode {
-    ExitCode::FAILURE
+    let arguments = Arguments::parse();
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("ensemblr: couldn't start: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let target = Target {
+        socket: arguments.socket,
+    };
+    let code = match runtime.block_on(run(&target, arguments.command)) {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("ensemblr: {}", render::error_chain(&error));
+            if matches!(error, CliError::Usage(_)) {
+                ExitCode::from(2)
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+    };
+    runtime.shutdown_background();
+    code
+}
+
+async fn run(target: &Target, command: Command) -> Result<ExitCode, CliError> {
+    match command {
+        Command::Project { command } => {
+            project::project(&target.connect().await?, command).await?;
+        }
+        Command::Workspace { command } => {
+            workspace::workspace(&target.connect().await?, command).await?;
+        }
+        Command::Daemon { command } => match command {
+            DaemonCommand::Start => daemon::start(target).await?,
+            DaemonCommand::Stop => daemon::stop(target).await?,
+            DaemonCommand::Logs { follow } => return daemon::logs(follow),
+        },
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Writes an answer to standard output. A reader that stopped reading,
+/// such as `head`, isn't a failure.
+pub(crate) fn out(text: &str) -> Result<(), CliError> {
+    match io::stdout().lock().write_all(text.as_bytes()) {
+        Err(error) if error.kind() != ErrorKind::BrokenPipe => Err(CliError::Output(error)),
+        _ => Ok(()),
+    }
+}
+
+/// `--json`: the daemon's own values, pretty-printed.
+pub(crate) mod json {
+    use serde::Serialize;
+
+    use crate::CliError;
+
+    /// `value` as indented JSON, with a newline at the end.
+    pub(crate) fn pretty(value: &impl Serialize) -> Result<String, CliError> {
+        let mut text = serde_json::to_string_pretty(value).map_err(CliError::Json)?;
+        text.push('\n');
+        Ok(text)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::path::PathBuf;
+
+    use clap::Parser;
+    use clap::error::ErrorKind;
+    use ensemblr_client::{ProjectInfo, SetupState, WorkState, WorkspaceSummary};
+    use ensemblr_core::{
+        BoardColumn, BranchName, Lifecycle, NameState, Ownership, ProjectName, WorkspaceName,
+    };
+
+    use super::{Arguments, Command};
+    use crate::workspace::{Create, WorkspaceCommand};
+
+    /// A Project called `name`.
+    pub(crate) fn project(id: &str, name: &str) -> ProjectInfo {
+        ProjectInfo {
+            id: id.parse().unwrap(),
+            name: ProjectName::new(name).unwrap(),
+            remote: None,
+            path: PathBuf::from("/tmp/root/repos").join(name),
+            cloned: false,
+        }
+    }
+
+    /// A ready Workspace called `name` on `me/<name>`.
+    pub(crate) fn workspace(id: &str, name: &str) -> WorkspaceSummary {
+        WorkspaceSummary {
+            id: id.parse().unwrap(),
+            project: "0192f2a0-7c1e-7d3a-9b4e-ffffffffffff".parse().unwrap(),
+            name: WorkspaceName::new(name).unwrap(),
+            naming: NameState::default(),
+            branch: BranchName::new(format!("me/{name}")).unwrap(),
+            ownership: Ownership::Cut,
+            base: None,
+            column: BoardColumn::InProgress,
+            pinned: false,
+            lifecycle: Lifecycle::Live,
+            state: WorkState::Ready,
+            setup: SetupState::Succeeded,
+            changes: None,
+        }
+    }
+
+    fn parse(arguments: &[&str]) -> Result<Arguments, clap::Error> {
+        Arguments::try_parse_from(std::iter::once("ensemblr").chain(arguments.iter().copied()))
+    }
+
+    #[test]
+    fn deleting_a_workspace_without_yes_is_a_usage_error() {
+        let error = parse(&["workspace", "delete", "bach"]).unwrap_err();
+
+        assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument);
+        assert_eq!(error.exit_code(), 2);
+        assert!(parse(&["workspace", "delete", "bach", "--yes"]).is_ok());
+    }
+
+    #[test]
+    fn a_workspace_has_one_source() {
+        for conflicting in [
+            &["workspace", "create", "p", "--branch", "b", "--pr", "1"][..],
+            &["workspace", "create", "p", "--pr", "1", "--issue", "2"][..],
+            &["workspace", "create", "p", "--duplicate"][..],
+        ] {
+            assert!(parse(conflicting).is_err(), "{conflicting:?}");
+        }
+        let parsed = parse(&["workspace", "create", "p", "--branch", "b", "--duplicate"]).unwrap();
+        assert!(matches!(
+            parsed.command,
+            Command::Workspace {
+                command: WorkspaceCommand::Create(Create {
+                    duplicate: true,
+                    ..
+                })
+            }
+        ));
+    }
+
+    #[test]
+    fn a_rename_names_something_new() {
+        assert!(parse(&["workspace", "rename", "bach"]).is_err());
+        assert!(parse(&["workspace", "rename", "bach", "--branch", "x"]).is_ok());
+    }
+
+    #[test]
+    fn a_project_is_added_from_a_path_or_a_clone_not_both() {
+        assert!(parse(&["project", "add"]).is_err());
+        assert!(parse(&["project", "add", ".", "--clone", "o/r"]).is_err());
+        assert!(parse(&["project", "add", "--clone", "o/r", "--json"]).is_ok());
+    }
+
+    #[test]
+    fn every_listing_takes_json_and_the_socket_goes_anywhere() {
+        assert!(parse(&["project", "list", "--json"]).is_ok());
+        let parsed = parse(&[
+            "workspace",
+            "list",
+            "--archived",
+            "--json",
+            "--socket",
+            "/s",
+        ])
+        .unwrap();
+        assert_eq!(parsed.socket, Some(PathBuf::from("/s")));
+    }
 }

@@ -1,0 +1,466 @@
+//! [`Client`]: every request the daemon answers, as an async method.
+
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use ensemblr_core::layers::PersonalSetting;
+use ensemblr_core::settings::{Infisical, Scripts};
+use ensemblr_core::{BoardColumn, ProjectId, WorkspaceId};
+use ensemblr_protocol::{
+    DaemonStatus, NewWorkspace, Notice, ProjectInfo, Request, Response, WorkspaceDetail,
+    WorkspaceSummary,
+};
+
+use crate::connection::Connection;
+use crate::error::ClientError;
+use crate::subscription::{Live, WorkspaceSubscription, WorkspacesSubscription};
+
+/// A client of the daemon. Cheap to clone; clones share one connection,
+/// which the next call opens again when it drops.
+#[derive(Clone)]
+pub struct Client {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    socket: PathBuf,
+    name: String,
+    connection: tokio::sync::Mutex<Option<Arc<Connection>>>,
+}
+
+impl fmt::Debug for Client {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Client")
+            .field("socket", &self.inner.socket)
+            .field("name", &self.inner.name)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A Workspace after a change, with what went differently from what was
+/// asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Changed {
+    /// The Workspace as it is now.
+    pub summary: WorkspaceSummary,
+    /// What went differently, in order.
+    pub notices: Vec<Notice>,
+}
+
+/// A Workspace that was archived.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Archived {
+    /// The Workspace as it is now.
+    pub summary: WorkspaceSummary,
+    /// How many bytes removing its worktree freed.
+    pub bytes_reclaimed: u64,
+    /// What went differently, in order.
+    pub notices: Vec<Notice>,
+}
+
+impl Client {
+    /// Connects to the daemon at `socket`, introducing this client as
+    /// `name` (`ensemblr-cli 0.1.0`, say) for the daemon's log. It doesn't
+    /// start a daemon; [`crate::connect_or_start`] does.
+    ///
+    /// # Errors
+    ///
+    /// [`ClientError::Unreachable`] when the daemon isn't running,
+    /// [`ClientError::Incompatible`] when it speaks another protocol
+    /// version, and [`ClientError::Handshake`] when whatever answers isn't
+    /// an Ensemblr daemon.
+    pub async fn connect(
+        socket: impl Into<PathBuf>,
+        name: impl Into<String>,
+    ) -> Result<Self, ClientError> {
+        let inner = Inner {
+            socket: socket.into(),
+            name: name.into(),
+            connection: tokio::sync::Mutex::default(),
+        };
+        let client = Self {
+            inner: Arc::new(inner),
+        };
+        let _open = client.connection().await?;
+        Ok(client)
+    }
+
+    /// The socket this client connects to.
+    #[must_use]
+    pub fn socket(&self) -> &Path {
+        &self.inner.socket
+    }
+
+    /// The version of the daemon this client talks to (`0.1.0`), as it said
+    /// in its welcome.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached.
+    pub async fn daemon_version(&self) -> Result<String, ClientError> {
+        Ok(self.connection().await?.daemon_version().to_owned())
+    }
+
+    /// The daemon's version, process and places.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn status(&self) -> Result<DaemonStatus, ClientError> {
+        match self.request(Request::Status).await? {
+            Response::Status { status } => Ok(status),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Asks the daemon to stop, and waits until it has closed this
+    /// connection. It may still be removing its socket.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn stop(&self) -> Result<(), ClientError> {
+        let connection = self.connection().await?;
+        match connection.request(Request::Stop).await? {
+            Response::Done => {}
+            _ => return Err(ClientError::Unexpected),
+        }
+        connection.ended().await;
+        Ok(())
+    }
+
+    /// Every Project, by name.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn list_projects(&self) -> Result<Vec<ProjectInfo>, ClientError> {
+        match self.request(Request::ListProjects).await? {
+            Response::Projects { projects } => Ok(projects),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Opens the checkout at `path` as a Project, in place; opening it
+    /// again returns the same Project.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn add_project(&self, path: impl Into<PathBuf>) -> Result<ProjectInfo, ClientError> {
+        let request = Request::AddProject { path: path.into() };
+        self.project(request).await
+    }
+
+    /// Clones `repository`, `owner/repo` or a URL, into the root's `repos/`
+    /// with `gh`, and opens it as a Project.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn clone_project(
+        &self,
+        repository: impl Into<String>,
+    ) -> Result<ProjectInfo, ClientError> {
+        let request = Request::CloneProject {
+            repository: repository.into(),
+        };
+        self.project(request).await
+    }
+
+    /// Forgets a Project with no live Workspaces; its files stay.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn remove_project(&self, project: ProjectId) -> Result<(), ClientError> {
+        self.done(Request::RemoveProject { project }).await
+    }
+
+    /// Workspaces, of `project` or of all, live or archived, by Project and
+    /// then name.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn list_workspaces(
+        &self,
+        project: Option<ProjectId>,
+        archived: bool,
+    ) -> Result<Vec<WorkspaceSummary>, ClientError> {
+        match self
+            .request(Request::ListWorkspaces { project, archived })
+            .await?
+        {
+            Response::Workspaces { workspaces } => Ok(workspaces),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Creates a Workspace.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn create_workspace(&self, new: NewWorkspace) -> Result<Changed, ClientError> {
+        self.changed(Request::CreateWorkspace(new)).await
+    }
+
+    /// Renames a Workspace, its branch, or both. A user rename stops all
+    /// automatic naming.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn rename_workspace(
+        &self,
+        workspace: WorkspaceId,
+        name: Option<String>,
+        branch: Option<String>,
+    ) -> Result<Changed, ClientError> {
+        let request = Request::RenameWorkspace {
+            workspace,
+            name,
+            branch,
+        };
+        self.changed(request).await
+    }
+
+    /// Names a Workspace provisionally from its first prompt, if it is
+    /// still nameable.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn propose_name(
+        &self,
+        workspace: WorkspaceId,
+        prompt: impl Into<String>,
+    ) -> Result<Changed, ClientError> {
+        let request = Request::ProposeName {
+            workspace,
+            prompt: prompt.into(),
+        };
+        self.changed(request).await
+    }
+
+    /// Moves a Workspace to a Board column.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn set_column(
+        &self,
+        workspace: WorkspaceId,
+        column: BoardColumn,
+    ) -> Result<Changed, ClientError> {
+        self.changed(Request::SetColumn { workspace, column }).await
+    }
+
+    /// Pins or unpins a Workspace.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn set_pinned(
+        &self,
+        workspace: WorkspaceId,
+        pinned: bool,
+    ) -> Result<Changed, ClientError> {
+        self.changed(Request::SetPinned { workspace, pinned }).await
+    }
+
+    /// Archives a Workspace: keeps its work and removes its worktree.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn archive_workspace(&self, workspace: WorkspaceId) -> Result<Archived, ClientError> {
+        match self
+            .request(Request::ArchiveWorkspace { workspace })
+            .await?
+        {
+            Response::Archived {
+                summary,
+                bytes_reclaimed,
+                notices,
+            } => Ok(Archived {
+                summary,
+                bytes_reclaimed,
+                notices,
+            }),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Puts an archived Workspace's worktree back.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn restore_workspace(&self, workspace: WorkspaceId) -> Result<Changed, ClientError> {
+        self.changed(Request::RestoreWorkspace { workspace }).await
+    }
+
+    /// Deletes a Workspace for good: its archive, worktree, cut branch and
+    /// record.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn delete_workspace(&self, workspace: WorkspaceId) -> Result<(), ClientError> {
+        self.done(Request::DeleteWorkspace { workspace }).await
+    }
+
+    /// Writes `[scripts]` into the live Workspace's
+    /// `.ensemblr/settings.toml`, keeping every other byte.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn write_scripts(
+        &self,
+        workspace: WorkspaceId,
+        scripts: Scripts,
+    ) -> Result<Changed, ClientError> {
+        self.changed(Request::WriteScripts { workspace, scripts })
+            .await
+    }
+
+    /// Writes `[infisical]` into the live Workspace's
+    /// `.ensemblr/settings.toml`, or removes it with `None`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn write_infisical(
+        &self,
+        workspace: WorkspaceId,
+        infisical: Option<Infisical>,
+    ) -> Result<Changed, ClientError> {
+        let request = Request::WriteInfisical {
+            workspace,
+            infisical,
+        };
+        self.changed(request).await
+    }
+
+    /// Sets or clears one of the user's personal overrides for a Project,
+    /// kept on this Machine only.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn set_personal_setting(
+        &self,
+        project: ProjectId,
+        setting: PersonalSetting,
+    ) -> Result<(), ClientError> {
+        self.done(Request::SetPersonalSetting { project, setting })
+            .await
+    }
+
+    /// Follows every Project and Workspace summary. The subscription
+    /// survives a dropped connection; see [`WorkspacesSubscription::next`].
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn subscribe_workspaces(&self) -> Result<WorkspacesSubscription, ClientError> {
+        let (live, projects, workspaces) = self.open_workspaces_subscription().await?;
+        Ok(WorkspacesSubscription::new(
+            self.clone(),
+            live,
+            projects,
+            workspaces,
+        ))
+    }
+
+    /// Follows one Workspace's detail. The first subscriber opens it: its
+    /// watcher starts, and its setup script runs unless nothing it depends
+    /// on changed.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn subscribe_workspace(
+        &self,
+        workspace: WorkspaceId,
+    ) -> Result<WorkspaceSubscription, ClientError> {
+        let (live, detail) = self.open_workspace_subscription(workspace).await?;
+        Ok(WorkspaceSubscription::new(
+            self.clone(),
+            workspace,
+            live,
+            detail,
+        ))
+    }
+
+    /// Opens a summaries subscription on the current connection.
+    pub(crate) async fn open_workspaces_subscription(
+        &self,
+    ) -> Result<(Live, Vec<ProjectInfo>, Vec<WorkspaceSummary>), ClientError> {
+        let connection = self.connection().await?;
+        let (id, response, updates) = connection.subscribe(Request::SubscribeWorkspaces).await?;
+        let live = Live::new(connection, id, updates);
+        match response {
+            Response::WorkspacesSubscribed {
+                projects,
+                workspaces,
+            } => Ok((live, projects, workspaces)),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Opens a detail subscription on the current connection.
+    pub(crate) async fn open_workspace_subscription(
+        &self,
+        workspace: WorkspaceId,
+    ) -> Result<(Live, Box<WorkspaceDetail>), ClientError> {
+        let connection = self.connection().await?;
+        let (id, response, updates) = connection
+            .subscribe(Request::SubscribeWorkspace { workspace })
+            .await?;
+        let live = Live::new(connection, id, updates);
+        match response {
+            Response::WorkspaceSubscribed { detail } => Ok((live, detail)),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// The open connection, or a new one if it dropped.
+    pub(crate) async fn connection(&self) -> Result<Arc<Connection>, ClientError> {
+        let mut slot = self.inner.connection.lock().await;
+        if let Some(open) = slot.as_ref().filter(|connection| !connection.is_closed()) {
+            return Ok(Arc::clone(open));
+        }
+        let opened = Connection::open(&self.inner.socket, &self.inner.name).await?;
+        Ok(Arc::clone(slot.insert(Arc::new(opened))))
+    }
+
+    async fn request(&self, request: Request) -> Result<Response, ClientError> {
+        self.connection().await?.request(request).await
+    }
+
+    async fn done(&self, request: Request) -> Result<(), ClientError> {
+        match self.request(request).await? {
+            Response::Done => Ok(()),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    async fn project(&self, request: Request) -> Result<ProjectInfo, ClientError> {
+        match self.request(request).await? {
+            Response::Project { project } => Ok(project),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    async fn changed(&self, request: Request) -> Result<Changed, ClientError> {
+        match self.request(request).await? {
+            Response::Workspace { summary, notices } => Ok(Changed { summary, notices }),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+}

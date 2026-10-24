@@ -2,10 +2,241 @@
 //! session, logs to `places.log_file()` (or journald under systemd),
 //! refuses Ensemblr 0.2's and Concierge's places, registers its signals
 //! before it listens, and shuts down on SIGTERM, SIGINT or a client's
-//! `Stop` (phase 4, Builder B).
+//! `Stop`.
+//!
+//! A client starts it when it finds no socket (`ensemblr-client`'s
+//! `connect_or_start`), with no arguments and its standard streams on
+//! `/dev/null`; `just ensemblr-daemon-start` runs it as a systemd user unit
+//! instead. A second daemon that loses the race for the socket exits 0.
+//!
+//! It logs to the file `ENSEMBLR_NEXT_LOG_FILE` names, an absolute path or
+//! one under `~/`. Without one it logs to the journal when systemd started
+//! it, and to `daemon.log` in its data directory otherwise.
+//! `ENSEMBLR_NEXT_LOG` picks what gets logged, in `tracing`'s target
+//! syntax: `info` (the default), `debug`, or `info,ensemblr_daemon=debug`.
 
+use std::env;
+use std::ffi::OsStr;
+use std::fs::{DirBuilder, OpenOptions};
+use std::io::{self, Write as _};
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use ensemblr_core::paths::{Places, PlacesError};
+use ensemblr_daemon::{Config, Daemon, StartError};
+use tokio::signal::unix::{SignalKind, signal};
+use tracing::level_filters::LevelFilter;
+use tracing_subscriber::filter::Targets;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
+use tracing_subscriber::{Layer, fmt};
+
+/// The syslog identifier of the daemon's journal entries.
+const JOURNAL_IDENTIFIER: &str = "ensemblr-next-daemon";
+
+/// The variable that picks what gets logged.
+const LOG: &str = "ENSEMBLR_NEXT_LOG";
+
+/// The variable that names the file the daemon logs to.
+const LOG_FILE: &str = "ENSEMBLR_NEXT_LOG_FILE";
+
+/// Why the daemon couldn't run.
+#[derive(Debug, thiserror::Error)]
+enum MainError {
+    #[error("couldn't start the async runtime")]
+    Runtime(#[source] io::Error),
+    #[error("couldn't listen for signals")]
+    Signals(#[source] io::Error),
+    #[error(transparent)]
+    Start(#[from] StartError),
+}
+
 fn main() -> ExitCode {
+    if env::args_os()
+        .nth(1)
+        .is_some_and(|argument| argument == "--version")
+    {
+        return print_version();
+    }
+    // A client that starts the daemon leaves it in the client's process
+    // group; a session of its own keeps it running when the client's
+    // terminal goes. Under systemd, or in a shell's foreground, it leads a
+    // process group already and this fails, which is fine.
+    let detached = rustix::process::setsid().is_ok();
+    let places = match ensemblr_protocol::places::places() {
+        Ok(places) => places,
+        Err(error) => return places_failed(&error),
+    };
+    init_logging(&places);
+    match run(places, detached) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!(error = %describe(&error), "the daemon stopped");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(places: Places, detached: bool) -> Result<(), MainError> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(MainError::Runtime)?
+        .block_on(serve(places, detached))
+}
+
+async fn serve(places: Places, detached: bool) -> Result<(), MainError> {
+    // Signals are set up before the socket, so no client can start
+    // anything that a signal would then leave running.
+    let mut terminate = signal(SignalKind::terminate()).map_err(MainError::Signals)?;
+    let mut interrupt = signal(SignalKind::interrupt()).map_err(MainError::Signals)?;
+    if detached {
+        // tokio's handler replaces SIGHUP's default for the rest of the
+        // process, so a hangup no longer ends the daemon.
+        drop(signal(SignalKind::hangup()).map_err(MainError::Signals)?);
+    }
+    let daemon = match Daemon::start(Config::new(places)).await {
+        Ok(daemon) => daemon,
+        Err(StartError::InUse { socket }) => {
+            // Two clients started a daemon at once: the other one serves
+            // them both.
+            tracing::info!(socket = %socket.display(), "another daemon is running; leaving it be");
+            return Ok(());
+        }
+        Err(error) => return Err(error.into()),
+    };
+    tokio::select! {
+        _ = terminate.recv() => tracing::info!("SIGTERM"),
+        _ = interrupt.recv() => tracing::info!("SIGINT"),
+        () = daemon.stopped() => {}
+    }
+    daemon.shutdown().await;
+    Ok(())
+}
+
+/// `ensemblr-daemon --version`, the one argument it takes.
+fn print_version() -> ExitCode {
+    let version = concat!("ensemblr-daemon ", env!("CARGO_PKG_VERSION"));
+    match writeln!(io::stdout().lock(), "{version}") {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("couldn't print the version: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Says why the places couldn't be worked out, before there is a log.
+fn places_failed(error: &PlacesError) -> ExitCode {
+    eprintln!("ensemblr-daemon: couldn't work out where to keep its state: {error}");
     ExitCode::FAILURE
+}
+
+/// Sets up logging: to the file [`LOG_FILE`] names, else the journal under
+/// systemd, else `places.log_file()`, with stderr when a file can't be
+/// opened.
+fn init_logging(places: &Places) {
+    let filter = env::var(LOG)
+        .ok()
+        .and_then(|targets| targets.parse::<Targets>().ok())
+        .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO));
+    let named = env::var_os(LOG_FILE).and_then(|value| {
+        let path = log_file_path(&value, env::var_os("HOME").as_deref().map(Path::new));
+        if path.is_none() {
+            eprintln!("{LOG_FILE} isn't an absolute path or one under ~/; ignoring it");
+        }
+        path
+    });
+    // systemd sets JOURNAL_STREAM for a unit whose output goes to the
+    // journal; write structured entries there instead of plain lines.
+    if named.is_none() && env::var_os("JOURNAL_STREAM").is_some() {
+        match tracing_journald::layer() {
+            Ok(journald) => {
+                tracing_subscriber::registry()
+                    .with(
+                        journald
+                            .with_syslog_identifier(JOURNAL_IDENTIFIER.to_owned())
+                            .with_filter(filter),
+                    )
+                    .init();
+                return;
+            }
+            Err(error) => eprintln!("couldn't reach the journal: {error}"),
+        }
+    }
+    let file = named.unwrap_or_else(|| places.log_file());
+    if let Err(error) = append_output_to(&file) {
+        eprintln!(
+            "couldn't open {}, logging to stderr: {error}",
+            file.display()
+        );
+    }
+    tracing_subscriber::registry()
+        .with(fmt::layer().with_writer(io::stderr).with_filter(filter))
+        .init();
+}
+
+/// The file [`LOG_FILE`] names: an absolute path, or one that starts with
+/// `~/`, under `home`.
+fn log_file_path(value: &OsStr, home: Option<&Path>) -> Option<PathBuf> {
+    let path = Path::new(value);
+    let Ok(rest) = path.strip_prefix("~") else {
+        return path.is_absolute().then(|| path.to_path_buf());
+    };
+    // `~` alone names no file.
+    if rest.as_os_str().is_empty() {
+        return None;
+    }
+    let path = home?.join(rest);
+    path.is_absolute().then_some(path)
+}
+
+/// Appends standard output and standard error, panics included, to `path`,
+/// creating it, and its folder private to the user, when they're missing.
+fn append_output_to(path: &Path) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(folder)?;
+    }
+    let file = OpenOptions::new().create(true).append(true).open(path)?;
+    rustix::stdio::dup2_stdout(&file)?;
+    rustix::stdio::dup2_stderr(&file)?;
+    Ok(())
+}
+
+/// `error` and its sources, one after the other.
+fn describe(error: &dyn std::error::Error) -> String {
+    std::iter::successors(Some(error), |&error| error.source())
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(": ")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::log_file_path;
+
+    #[test]
+    fn the_log_file_is_absolute_or_under_the_home_folder() {
+        let home = Some(Path::new("/home/me"));
+        let path = |value: &str| log_file_path(value.as_ref(), home);
+
+        assert_eq!(
+            path("~/logs/daemon.log"),
+            Some(PathBuf::from("/home/me/logs/daemon.log"))
+        );
+        assert_eq!(
+            path("/var/log/ensemblr.log"),
+            Some(PathBuf::from("/var/log/ensemblr.log"))
+        );
+        for refused in ["", "~", "~/", "daemon.log", "~other/daemon.log"] {
+            assert_eq!(path(refused), None, "{refused:?}");
+        }
+        assert_eq!(log_file_path("~/daemon.log".as_ref(), None), None);
+    }
 }

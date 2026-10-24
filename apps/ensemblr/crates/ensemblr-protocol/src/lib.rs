@@ -22,6 +22,8 @@
 //! English fallback for logs and the CLI.
 
 mod failure;
+pub mod frame;
+pub mod handshake;
 mod info;
 mod message;
 mod notice;
@@ -30,6 +32,7 @@ mod request;
 mod response;
 
 pub use failure::{Capture, Failure, GhCommand, GitCommand};
+pub use handshake::PROTOCOL_VERSION;
 pub use info::{
     ChangeTotals, DaemonStatus, FileChange, FileStatus, LineCounts, ProjectInfo, SetupState,
     WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,

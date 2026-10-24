@@ -1,10 +1,39 @@
 //! The one client the Ensemblr app and the `ensemblr` CLI talk to the
 //! daemon through (ADR 0105; Concierge ADR 0003). Nothing else speaks
-//! `ensemblr-protocol`.
+//! `ensemblr-protocol`, so this crate re-exports the wire's types its
+//! callers need.
 //!
-//! When there is no socket, `connect_or_start` starts the daemon
-//! itself, detached, with this process's `ENSEMBLR_NEXT_*` variables and no
-//! other `ENSEMBLR_*` one, and connects once it answers (phase 4, Builder
-//! B).
+//! A [`Client`] holds one connection to the daemon and opens it again when
+//! it drops: the next call reconnects. A call already in flight when the
+//! connection drops fails with [`ClientError::Disconnected`] and isn't
+//! retried, because the daemon may have acted on it.
+//!
+//! When there is no socket, [`connect_or_start`] starts the daemon itself,
+//! detached, with this process's `ENSEMBLR_NEXT_*` variables and no other
+//! `ENSEMBLR_*` one, and connects once it answers.
+//!
+//! [`Client::subscribe_workspaces`] follows every summary and
+//! [`Client::subscribe_workspace`] one Workspace's detail, so a client pays
+//! only for what it shows (ADR 0108). A subscription outlives a dropped
+//! connection: it reports `Disconnected`, then reconnects by itself and
+//! starts over with `Resubscribed`. One whose reader falls 1024 updates
+//! behind is dropped and opened again the same way.
 
-pub use ensemblr_protocol::places;
+mod client;
+mod connection;
+mod error;
+mod start;
+mod subscription;
+
+pub use client::{Archived, Changed, Client};
+pub use ensemblr_protocol::{
+    Capture, ChangeTotals, DaemonStatus, Failure, FileChange, FileStatus, GhCommand, GitCommand,
+    KeptBecause, LineCounts, NewWorkspace, Notice, PROTOCOL_VERSION, ProjectInfo, RefreshSkip,
+    SetupState, SourceRequest, WatchProblem, WatchState, WorkState, WorkspaceDetail,
+    WorkspaceSummary, places,
+};
+pub use error::ClientError;
+pub use start::{connect_or_start, daemon_program};
+pub use subscription::{
+    WorkspaceEvent, WorkspaceSubscription, WorkspacesEvent, WorkspacesSubscription,
+};
