@@ -13,6 +13,7 @@ use crate::metrics::Metrics;
 use crate::ops;
 use crate::review::Review;
 use crate::sessions::Sessions;
+use crate::settings_ops::Services;
 use crate::state::State;
 use crate::terminals::Terminals;
 
@@ -37,6 +38,13 @@ pub(crate) struct Shared {
     pub(crate) metrics: Metrics,
     /// Review, diff and pull requests (phase 10).
     pub(crate) review: Review,
+    /// Phase 15's services: the config, the setup checks, the palette,
+    /// Open in.
+    #[expect(
+        dead_code,
+        reason = "phase 15 step 0: the first Builder to read a service deletes this"
+    )]
+    pub(crate) settings: Services,
 }
 
 impl Shared {
@@ -48,6 +56,7 @@ impl Shared {
         let sessions = Sessions::new(&config);
         let terminals = Terminals::new(&config);
         let review = Review::new(&config);
+        let settings = Services::new(&config);
         let shared = Arc::new(Self {
             config,
             state,
@@ -56,6 +65,7 @@ impl Shared {
             terminals,
             metrics: Metrics::default(),
             review,
+            settings,
         });
         ops::started(&shared);
         Ok(shared)

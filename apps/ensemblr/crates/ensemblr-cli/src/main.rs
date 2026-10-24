@@ -3,8 +3,9 @@
 //! create|list|rename|mode|archive|restore|delete`, `ensemblr session
 //! list|open|send|stop|close|log|branch|approve|deny`, `ensemblr terminal
 //! list|start|stop|snapshot`, `ensemblr harness list`, `ensemblr model
-//! list`, `ensemblr changes|diff|comment|pr` (phase 10) and `ensemblr
-//! daemon start|stop|logs`, with
+//! list`, `ensemblr changes|diff|comment|pr` (phase 10), `ensemblr daemon
+//! start|stop|logs`, `ensemblr config get|set|path`, `ensemblr setup`,
+//! `ensemblr diagnostics` and `ensemblr open-in`, with
 //! `--json` on every listing. It talks to the daemon
 //! through `ensemblr-client` as the app does, and starts the daemon when
 //! none answers.
@@ -13,6 +14,7 @@
 //! usage error exits 2 and sends the daemon nothing; any other failure
 //! exits 1 with the code's English text (ADR 0115).
 
+mod config;
 mod daemon;
 mod project;
 mod refs;
@@ -20,6 +22,8 @@ mod render;
 mod review;
 mod session;
 mod terminal;
+mod settings;
+mod setup;
 mod workspace;
 
 use std::io::{self, ErrorKind, Write as _};
@@ -95,6 +99,9 @@ enum Command {
     /// Phase 10: `changes`, `diff`, `comment` and `pr`.
     #[command(flatten)]
     Review(ReviewCommand),
+    /// Phase 15's: config, setup, diagnostics, open-in.
+    #[command(flatten)]
+    Settings(settings::SettingsCommand),
 }
 
 /// A listing.
@@ -205,6 +212,7 @@ async fn run(target: &Target, command: Command) -> Result<ExitCode, CliError> {
             command: ListCommand::List { json },
         } => session::models(&client, json).await?,
         Command::Review(command) => return review::review(&client, command).await,
+        Command::Settings(command) => settings::run(&client, command).await?,
         Command::Daemon { .. } => {}
     }
     Ok(ExitCode::SUCCESS)

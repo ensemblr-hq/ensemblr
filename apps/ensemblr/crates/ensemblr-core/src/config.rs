@@ -5,6 +5,10 @@
 //! own and falls back to its own default; everything else is kept as it was
 //! in [`Loaded::raw`]. A `schemaVersion` other than 1 is an error and the
 //! whole file falls back. Phase 4 never writes the file.
+//!
+//! Phase 15 names every key the Settings window shows ([`spec`]), resolves
+//! each one's value and source ([`resolve`]) and changes the file a key at
+//! a time ([`patch`]); the daemon's one writer applies those patches.
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -19,6 +23,9 @@ use crate::terminal::TerminalConfig;
 use crate::diagnostics::{self, Diagnostic, DiagnosticCode, Node, Notes, ValueKind, child};
 
 mod agents;
+pub mod patch;
+pub mod resolve;
+pub mod spec;
 
 /// The file's name, in the config directory.
 pub const FILE: &str = "config.json";

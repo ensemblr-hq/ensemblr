@@ -99,6 +99,9 @@ portable-pty = "0.9.0"
 # The user's login shell from the passwd record, for the daemon's terminals,
 # through the nix portable-pty already pulls in.
 nix = { version = "0.28", default-features = false, features = ["user"] }
+# The command palette's fuzzy matching, in the Ensemblr daemon and app (phase
+# 15), and the daemon's file search (phase 10). MPL-2.0, allowed.
+nucleo-matcher = "0.3.1"
 # Screenshots in Computer use's tool results and on its socket.
 base64 = "0.22.1"
 # Only what `concierge`'s subcommands and their help need.

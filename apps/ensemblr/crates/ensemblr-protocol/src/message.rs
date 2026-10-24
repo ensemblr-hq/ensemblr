@@ -13,6 +13,7 @@ use crate::request::Request;
 use crate::response::Response;
 use crate::review::ReviewUpdate;
 use crate::session::{SessionChange, SessionSummary, SessionView};
+use crate::settings::SettingsUpdate;
 
 /// Identifies a request on its connection. The client picks it and never
 /// reuses one on the same connection. A subscription is identified by the
@@ -134,4 +135,7 @@ pub enum Update {
     },
     /// A review subscription's value changed (phase 10).
     Review(ReviewUpdate),
+    /// Phase 15's: the config and the setup checks changed.
+    #[serde(untagged)]
+    Settings(SettingsUpdate),
 }

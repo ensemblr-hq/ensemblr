@@ -13,6 +13,7 @@ use crate::message::RequestId;
 use crate::review::ReviewRequest;
 use crate::session::{NewSession, QuestionAnswer};
 use crate::terminals::TerminalRequest;
+use crate::settings::SettingsRequest;
 
 /// A request. The comment on each names the [`crate::Response`] it gets.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,10 +31,15 @@ pub enum Request {
         /// The checkout's root.
         path: PathBuf,
     },
-    /// `gh repo clone` into `<root>/repos/<repo-slug>` → `Project`.
+    /// `gh repo clone` into `<root>/repos/<repo-slug>`, or into
+    /// `destination/<repo-slug>` → `Project`.
     CloneProject {
         /// `owner/repo` or a URL.
         repository: String,
+        /// The folder the clone goes in, instead of `<root>/repos/` (phase
+        /// 15: the wizard's Location).
+        #[serde(default)]
+        destination: Option<PathBuf>,
     },
     /// Forget a Project; its files stay. Refused while it has live
     /// Workspaces → `Done`.
@@ -289,6 +295,10 @@ pub enum Request {
     /// Review, diff and pull requests (phase 10): `ReviewRequest` says which
     /// answer each gets.
     Review(ReviewRequest),
+    /// Phase 15's: settings, setup, diagnostics, the palette, Open in, new
+    /// Projects.
+    #[serde(untagged)]
+    Settings(SettingsRequest),
 }
 
 /// What to create a Workspace from.

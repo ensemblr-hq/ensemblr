@@ -18,6 +18,9 @@
 //!   pushes [`ServerFrame::Update`]s for them, coalesced, until
 //!   [`Request::Unsubscribe`] or a disconnect.
 //!
+//! Phase 15's requests, answers, updates, failures and notices are in
+//! [`settings`], each behind one variant of the shared enum.
+//!
 //! Whatever a person reads is a code with arguments, never a sentence
 //! ([`Failure`], [`Notice`], ADR 0115). Each code's `Display` is the
 //! English fallback for logs and the CLI.
@@ -35,6 +38,7 @@ mod response;
 mod review;
 mod session;
 mod terminals;
+pub mod settings;
 
 pub use failure::{Capture, Failure, GhCommand, GitCommand, ReplyProblem, ResumeProblem};
 pub use handshake::PROTOCOL_VERSION;

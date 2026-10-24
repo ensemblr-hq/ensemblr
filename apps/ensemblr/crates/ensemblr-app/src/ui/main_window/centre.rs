@@ -38,6 +38,8 @@ impl MainWindow {
                     no_projects(ctx, cx).into_any_element()
                 }
                 View::Workspace => self.landing.clone().into_any_element(),
+                // Settings and the wizard cover the body, centre and all.
+                View::Settings(_) | View::Onboarding => gpui::Empty.into_any_element(),
             },
         }
     }

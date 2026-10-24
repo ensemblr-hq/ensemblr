@@ -135,8 +135,20 @@ CREATE INDEX terminals_by_workspace ON terminals (workspace);
 /// Phase 10: review's local tables, kept beside the code that reads them.
 const LOCAL_V5: &str = crate::review::LOCAL;
 
+/// This Machine's own settings that aren't `config.json`'s (phase 15
+/// Q11, Q12): `root`, the root the user chose; `open_in.primary`, the Open
+/// in target used last; `gh.last_owner`, the owner Quick start used last.
+const LOCAL_V6: &str = r"
+CREATE TABLE local_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+) STRICT;
+";
+
 /// The store's migrations, in order. Append only.
-const MIGRATIONS: [&str; 6] = [LOG_V1, LOCAL_V1, LOCAL_V2, LOCAL_V3, LOCAL_V4, LOCAL_V5];
+const MIGRATIONS: [&str; 7] = [
+    LOG_V1, LOCAL_V1, LOCAL_V2, LOCAL_V3, LOCAL_V4, LOCAL_V5, LOCAL_V6,
+];
 
 /// How many events the startup fold reads at once, so the daemon never
 /// holds a whole history.
@@ -564,6 +576,50 @@ pub(crate) fn put_archive(
     Ok(())
 }
 
+/// One of `local_settings`' values (phase 15).
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "phase 15 step 0: Builders A and B read the root, the primary target and the last owner"
+    )
+)]
+pub(crate) fn local_setting(
+    connection: &Connection,
+    key: &str,
+) -> Result<Option<String>, StoreError> {
+    let mut statement = connection.prepare("SELECT value FROM local_settings WHERE key = ?1")?;
+    let mut rows = statement.query(params![key])?;
+    Ok(match rows.next()? {
+        Some(row) => Some(row.get(0)?),
+        None => None,
+    })
+}
+
+/// Sets one of `local_settings`' values, or with `None` removes it (phase
+/// 15).
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "phase 15 step 0: Builders A and B write the root, the primary target and the last owner"
+    )
+)]
+pub(crate) fn put_local_setting(
+    sql: &Transaction<'_>,
+    key: &str,
+    value: Option<&str>,
+) -> Result<(), StoreError> {
+    match value {
+        Some(value) => sql.execute(
+            "INSERT OR REPLACE INTO local_settings (key, value) VALUES (?1, ?2)",
+            params![key, value],
+        )?,
+        None => sql.execute("DELETE FROM local_settings WHERE key = ?1", params![key])?,
+    };
+    Ok(())
+}
+
 /// Sets one personal override of `project`, or clears it.
 pub(crate) fn put_personal(
     sql: &Transaction<'_>,
@@ -703,7 +759,25 @@ mod tests {
     use ensemblr_core::SessionId;
     use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 
-    use super::{Store, TimelineRow};
+    use super::{Store, TimelineRow, local_setting, put_local_setting};
+
+    #[test]
+    fn a_local_setting_is_set_replaced_and_removed() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("store.sqlite3")).unwrap();
+        let read = |store: &Store| store.read(|sql| local_setting(sql, "root")).unwrap();
+        assert_eq!(read(&store), None);
+        for value in ["/tmp/a", "/tmp/b"] {
+            store
+                .local(|sql| put_local_setting(sql, "root", Some(value)))
+                .unwrap();
+            assert_eq!(read(&store).as_deref(), Some(value));
+        }
+        store
+            .local(|sql| put_local_setting(sql, "root", None))
+            .unwrap();
+        assert_eq!(read(&store), None);
+    }
 
     #[test]
     fn a_batch_of_timeline_entries_reads_back_in_order() {

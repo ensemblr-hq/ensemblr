@@ -1,27 +1,32 @@
 //! The command table (phase 7, spec item 2; ADR 0116): every command the
 //! app has, once, with its menu places, its keys and its scope. The macOS
 //! menu bar, the Linux title-band menu, the row and card menus, the tray
-//! and, from phase 15, the palette are all built from [`COMMANDS`], and
-//! every key is bound from it (Builder B).
+//! and, from phase 15, the palette are all built from [`all`], and every
+//! key is bound from it (Builder B).
 //!
 //! - An item whose command has no handler where it is shown is disabled,
 //!   never hidden and never dead: [`availability`] says which, and
 //!   [`handlers::on`] attaches a handler exactly when it is
 //!   [`Availability::Live`], so GPUI's `is_action_available`, which AppKit
 //!   asks for every menu item, agrees with it.
-//! - A later phase's commands keep a table of their own, which
-//!   [`COMMANDS`] joins after phase 7's (phase 10's `review`).
+//! - A later phase's commands keep a table of their own, registered in
+//!   `TABLES` after phase 7's [`COMMANDS`] and read through [`all`]
+//!   (phase 9's `terminals`, phase 10's `review`, phase 15's `settings`).
 //! - A command gets a chord in a menu only when that chord means one
 //!   thing app-wide ([`Keys::Global`]): AppKit claims a menu item's key
 //!   equivalent before the view sees the key (Ensemblr 0.2 ADR 0046). A
 //!   chord that means something only in one key context, the Board's
 //!   arrows say, is [`Keys::Context`] and shows in no menu.
+//! - Every command shows in a menu and so in the palette, but a binding: a
+//!   context key with no menu place ([`Command::is_binding`]), which the
+//!   shortcut reference alone lists (phase 15).
 
 pub(crate) mod handlers;
 pub(crate) mod keys;
 pub(crate) mod menus;
 pub(crate) mod terminals;
 pub(crate) mod review;
+pub(crate) mod settings;
 
 use ensemblr_core::{BoardColumn, WorkspaceId};
 use gpui::{Action, actions};
@@ -201,6 +206,8 @@ pub(crate) enum CommandId {
     Terminal(terminals::TerminalCommand),
     /// Phase 10's: review, diff and pull requests (`review`).
     Review(review::ReviewCommand),
+    /// Phase 15's: Settings, the palette, setup, Open in and the rest.
+    Settings(settings::SettingsCommand),
 }
 
 /// Where a command shows in a menu.
@@ -239,6 +246,30 @@ pub(crate) enum Keys {
     /// A chord bound in one key context only (its first field, a GPUI
     /// `key_context`), which no menu shows.
     Context(&'static str, &'static str),
+    /// A chord with no key context that differs by platform, where one
+    /// chord would collide on the other (phase 15: ⌃O on macOS is Alt+O on
+    /// Linux, whose Ctrl+O is ⌘O's).
+    Platform {
+        /// macOS's.
+        mac: &'static str,
+        /// Linux's.
+        linux: &'static str,
+    },
+}
+
+impl Keys {
+    /// The chord this platform binds with no key context, if any.
+    pub(crate) const fn global(self) -> Option<&'static str> {
+        match self {
+            Self::Global(chord) => Some(chord),
+            Self::Platform { mac, linux } => Some(if cfg!(target_os = "macos") {
+                mac
+            } else {
+                linux
+            }),
+            Self::None | Self::Context(..) => None,
+        }
+    }
 }
 
 /// Where a command's handler lives.
@@ -265,6 +296,15 @@ pub(crate) struct Command {
     pub(crate) keys: Keys,
     /// Where its handler lives.
     pub(crate) scope: Scope,
+}
+
+impl Command {
+    /// A binding: a context key with no menu place, which the shortcut
+    /// reference lists and the palette doesn't. Every other command has a
+    /// menu place.
+    pub(crate) const fn is_binding(&self) -> bool {
+        self.places.is_empty() && matches!(self.keys, Keys::Context(..))
+    }
 }
 
 /// The Main window's root key context: a chord bound in it works anywhere
@@ -297,7 +337,7 @@ const fn command(
 ///
 /// `OpenWorkspaceById` isn't listed: it is data, one per item of the menu
 /// that offers it (the tray's), and has no label of its own to show.
-const SHELL_COMMANDS: &[Command] = &[
+pub(crate) const COMMANDS: &[Command] = &[
     // The app menu (macOS); the Linux menu's first group.
     command(
         CommandId::About,
@@ -354,10 +394,11 @@ const SHELL_COMMANDS: &[Command] = &[
         Keys::Global("secondary-n"),
         Scope::App,
     ),
+    // ⌘O is Open in's (phase 15 Q3).
     command(
         CommandId::OpenProject,
         &[(MenuPlace::File, 0)],
-        Keys::Global("secondary-o"),
+        Keys::None,
         Scope::App,
     ),
     command(
@@ -397,10 +438,11 @@ const SHELL_COMMANDS: &[Command] = &[
         Keys::Global("alt-secondary-b"),
         Scope::Window,
     ),
+    // ⌘⌥J, as guide 13 has it (phase 15 Q6).
     command(
         CommandId::ToggleDock,
         &[(MenuPlace::View, 1)],
-        Keys::Global("ctrl-`"),
+        Keys::Global("alt-secondary-j"),
         Scope::Window,
     ),
     command(
@@ -454,13 +496,13 @@ const SHELL_COMMANDS: &[Command] = &[
     ),
     command(
         CommandId::NextRegion,
-        &[],
+        &[(MenuPlace::Window, 1)],
         Keys::Global("f6"),
         Scope::Window,
     ),
     command(
         CommandId::PreviousRegion,
-        &[],
+        &[(MenuPlace::Window, 1)],
         Keys::Global("shift-f6"),
         Scope::Window,
     ),
@@ -608,47 +650,24 @@ const SHELL_COMMANDS: &[Command] = &[
     ),
 ];
 
-/// Every phase's table, each in its own file: one line registers one.
-const TABLES: &[&[Command]] = &[SHELL_COMMANDS, terminals::COMMANDS, review::COMMANDS];
+/// Every table: phase 7's, then each later phase's own, each in its own
+/// file. One line registers one.
+const TABLES: &[&[Command]] = &[
+    COMMANDS,
+    terminals::COMMANDS,
+    review::COMMANDS,
+    settings::COMMANDS,
+];
 
-/// How many commands the tables hold together.
-const COUNT: usize = count(TABLES);
-
-/// The tables, one after another.
-const JOINED: [Command; COUNT] = join(TABLES);
-
-/// The table: every command but the data items, in menu order within each
-/// place, a later table's after an earlier one's.
-pub(crate) const COMMANDS: &[Command] = &JOINED;
-
-const fn count(tables: &[&[Command]]) -> usize {
-    let mut total = 0;
-    let mut table = 0;
-    while table < tables.len() {
-        total += tables[table].len();
-        table += 1;
-    }
-    total
-}
-
-const fn join<const N: usize>(tables: &[&[Command]]) -> [Command; N] {
-    let mut joined = [command(CommandId::About, &[], Keys::None, Scope::App); N];
-    let (mut table, mut at) = (0, 0);
-    while table < tables.len() {
-        let mut index = 0;
-        while index < tables[table].len() {
-            joined[at] = tables[table][index];
-            at += 1;
-            index += 1;
-        }
-        table += 1;
-    }
-    joined
+/// Every command of every table, in table order. Menus, keys, the palette
+/// and the tests read the commands through this, never one table alone.
+pub(crate) fn all() -> impl Iterator<Item = &'static Command> + Clone {
+    TABLES.iter().flat_map(|table| table.iter())
 }
 
 /// `id`'s entry in the table.
 pub(crate) fn find(id: CommandId) -> Option<&'static Command> {
-    COMMANDS.iter().find(|command| command.id == id)
+    all().find(|command| command.id == id)
 }
 
 /// What a command's availability depends on, as plain data.
@@ -829,6 +848,7 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::MoveWorkspaceDown => window(on_selection(false)),
         CommandId::Terminal(command) => terminals::availability(command, ctx),
         CommandId::Review(command) => review::availability(command, ctx),
+        CommandId::Settings(command) => settings::availability(command, ctx),
     }
 }
 
@@ -895,6 +915,7 @@ pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
         CommandId::OpenWorkspaceById(workspace) => Box::new(OpenWorkspaceById { workspace }),
         CommandId::Terminal(command) => terminals::action(command),
         CommandId::Review(command) => review::action(command),
+        CommandId::Settings(command) => settings::action(command),
         id => UNIT_ACTIONS
             .iter()
             .find(|(listed, _)| *listed == id)

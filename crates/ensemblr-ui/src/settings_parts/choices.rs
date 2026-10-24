@@ -1,0 +1,371 @@
+//! The two ways a Settings pane offers one of several choices: radios in a
+//! group's box, and a picker that drops a menu down from a row, its items
+//! drawn by [`choice`] (Concierge's `ui/access.rs`, moved with them).
+//!
+//! gpui-component's `RadioGroup` makes every radio a Tab stop and has no
+//! arrow keys, so the radios here are a list of their own: the list is the
+//! one Tab stop and its focused radio draws the focus ring. Up, Down, Left
+//! and Right move the focus, skipping disabled radios and wrapping; Space
+//! or Enter chooses the focused radio, so passing over a radio that asks
+//! to be confirmed doesn't ask. A click chooses at once.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
+    KeyDownEvent, Keystroke, ParentElement as _, SharedString, Styled as _, Window, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::radio::Radio;
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, ThemeStyled as _, h_flex,
+    v_flex,
+};
+
+use super::{group, note};
+
+/// One choice: its name, the line under it, and whether it can be chosen.
+#[derive(Debug, Clone)]
+pub struct Choice {
+    /// Its name.
+    pub label: SharedString,
+    /// The line under it.
+    pub detail: SharedString,
+    /// It can be chosen.
+    pub enabled: bool,
+}
+
+/// What a choice does when picked: it gets the choice's index.
+type Choose = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+/// The keyboard focus of a list of radios: its one Tab stop, and the radio
+/// the focus ring is on while the list has the keyboard.
+#[derive(Debug)]
+pub struct RadioFocus {
+    handle: FocusHandle,
+    ring: Rc<Cell<Option<usize>>>,
+}
+
+impl RadioFocus {
+    /// A list's focus, with the ring on nothing yet.
+    pub fn new(cx: &App) -> Self {
+        Self {
+            handle: cx.focus_handle(),
+            ring: Rc::default(),
+        }
+    }
+
+    /// The Tab stop, for a test to focus.
+    #[must_use]
+    pub const fn handle(&self) -> &FocusHandle {
+        &self.handle
+    }
+}
+
+/// A list of radios: its id, its focus, the choice checked, and whether
+/// every choice is disabled.
+#[derive(Debug, Clone, Copy)]
+pub struct Radios<'a> {
+    /// Its element id.
+    pub id: &'static str,
+    /// Its focus.
+    pub focus: &'a RadioFocus,
+    /// The choice checked.
+    pub chosen: Option<usize>,
+    /// Every choice is disabled.
+    pub locked: bool,
+}
+
+/// `choices` as radios in a group's box, a hairline between each two.
+/// `choose` runs with the index the user picks: a click, or Space or Enter
+/// on the focused radio.
+pub fn radios(
+    list: Radios<'_>,
+    choices: Vec<Choice>,
+    choose: impl Fn(usize, &mut Window, &mut App) + 'static,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let Radios {
+        id,
+        focus,
+        chosen,
+        locked,
+    } = list;
+    let choose: Choose = Rc::new(choose);
+    let enabled: Vec<bool> = choices
+        .iter()
+        .map(|choice| choice.enabled && !locked)
+        .collect();
+    let focused = focus.handle.is_focused(window);
+    if !focused {
+        // The next time the list gets the keyboard, it starts from the choice.
+        focus.ring.set(None);
+    }
+    let ringed = ring(&enabled, focus.ring.get(), chosen);
+    let rows = choices
+        .into_iter()
+        .enumerate()
+        .map(|(index, choice)| {
+            let choose = choose.clone();
+            let clicked = Rc::clone(&focus.ring);
+            let radio = Radio::new(ElementId::from((id, index)))
+                .label(choice.label)
+                .child(note(choice.detail, cx))
+                .checked(chosen == Some(index))
+                .disabled(!enabled.get(index).copied().unwrap_or(false))
+                .tab_stop(false)
+                .when(focused && ringed == Some(index), |radio| {
+                    radio.focus_ring_style(window, cx)
+                })
+                // The ring follows a click, so Enter after it means this
+                // choice and not one the arrows left the ring on.
+                .on_click(move |_, window, cx| {
+                    clicked.set(Some(index));
+                    choose(index, window, cx);
+                });
+            div().px_3().py_2p5().child(radio).into_any_element()
+        })
+        .collect();
+    let keys = enabled.clone();
+    let moved = Rc::clone(&focus.ring);
+    div()
+        .id(id)
+        .track_focus(&focus.handle.clone().tab_stop(!locked))
+        .on_key_down(move |event: &KeyDownEvent, window, cx| {
+            let Some(key) = radio_key(&event.keystroke) else {
+                return;
+            };
+            cx.stop_propagation();
+            let from = ring(&keys, moved.get(), chosen);
+            match key {
+                RadioKey::Move(forward) => {
+                    if let Some(next) = next_choice(&keys, from, forward) {
+                        moved.set(Some(next));
+                        window.refresh();
+                    }
+                }
+                RadioKey::Pick => {
+                    if let Some(index) = from {
+                        choose(index, window, cx);
+                    }
+                }
+            }
+        })
+        .child(group(rows, cx))
+        .into_any_element()
+}
+
+/// What a key does to a list of radios.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RadioKey {
+    /// Moves the focus forward (Down, Right) or back (Up, Left).
+    Move(bool),
+    /// Chooses the focused radio (Space, Enter).
+    Pick,
+}
+
+fn radio_key(keystroke: &Keystroke) -> Option<RadioKey> {
+    if keystroke.modifiers.number_of_modifiers() > 0 {
+        return None;
+    }
+    match keystroke.key.as_str() {
+        "down" | "right" => Some(RadioKey::Move(true)),
+        "up" | "left" => Some(RadioKey::Move(false)),
+        "space" | "enter" => Some(RadioKey::Pick),
+        _ => None,
+    }
+}
+
+/// The radio the focus ring is on: where the arrows put it, else the one
+/// checked, else the first enabled one. A radio that has since been
+/// disabled can't hold it.
+fn ring(enabled: &[bool], moved: Option<usize>, chosen: Option<usize>) -> Option<usize> {
+    let usable = |index: &usize| enabled.get(*index).copied().unwrap_or(false);
+    moved
+        .filter(usable)
+        .or(chosen.filter(usable))
+        .or_else(|| enabled.iter().position(|enabled| *enabled))
+}
+
+/// The enabled choice after `from`, or before it when not `forward`,
+/// wrapping round the ends. From no choice, the first or last enabled one.
+/// `None` when no other choice is enabled.
+#[must_use]
+pub fn next_choice(enabled: &[bool], from: Option<usize>, forward: bool) -> Option<usize> {
+    let count = enabled.len();
+    if count == 0 {
+        return None;
+    }
+    let start = match (from, forward) {
+        (Some(from), _) => from,
+        (None, true) => count - 1,
+        (None, false) => 0,
+    };
+    (1..=count)
+        .map(|step| {
+            if forward {
+                (start + step) % count
+            } else {
+                (start + count - step % count) % count
+            }
+        })
+        .find(|index| enabled.get(*index).copied().unwrap_or(false))
+        .filter(|index| Some(*index) != from)
+}
+
+/// One item of a [`picker`]'s menu.
+#[derive(Debug, Clone)]
+pub struct Pick {
+    /// Its name.
+    pub label: SharedString,
+    /// The line under it.
+    pub detail: SharedString,
+    /// It is the current one.
+    pub checked: bool,
+}
+
+/// A button showing `shown` that drops down `picks`, each with its line
+/// and the current one checked, as the composer's Model picker does.
+/// `choose` runs with the index of the item picked, the checked one too:
+/// it may stand in for a saved choice that is gone.
+pub fn picker(
+    id: &'static str,
+    shown: impl Into<SharedString>,
+    disabled: bool,
+    picks: Vec<Pick>,
+    choose: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    picker_marked(id, shown, disabled, false, picks, choose)
+}
+
+/// [`picker`], in the theme's warning colour when `warning`: for the one
+/// choice that deserves a second look, such as Never ask.
+pub fn picker_marked(
+    id: &'static str,
+    shown: impl Into<SharedString>,
+    disabled: bool,
+    warning: bool,
+    picks: Vec<Pick>,
+    choose: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let choose: Choose = Rc::new(choose);
+    let button = Button::new(id).small().outline();
+    let button = if warning { button.warning() } else { button };
+    button
+        .max_w_full()
+        .label(shown)
+        .dropdown_caret(true)
+        .disabled(disabled)
+        .dropdown_menu(move |menu, _, _| {
+            // A list of models or Projects can outgrow the window.
+            picks.iter().enumerate().fold(
+                menu.min_w(px(MENU_WIDTH))
+                    .max_w(px(MENU_WIDTH))
+                    .scrollable(true),
+                |menu, (index, pick)| {
+                    let choose = choose.clone();
+                    menu.item(
+                        choice(
+                            MENU_WIDTH,
+                            pick.label.clone(),
+                            pick.detail.clone(),
+                            pick.checked,
+                            false,
+                        )
+                        .on_click(move |_, window, cx| choose(index, window, cx)),
+                    )
+                },
+            )
+        })
+}
+
+/// How wide the menus are, so a reason wraps instead of stretching them.
+pub const MENU_WIDTH: f32 = 340.;
+
+/// How wide the check column is: an extra-small icon.
+const CHECK_WIDTH: f32 = 12.;
+
+/// The space between the check and an item's text.
+const CHECK_GAP: f32 = 8.;
+
+/// How wide an item's own icon is: a small icon.
+const ICON_WIDTH: f32 = 14.;
+
+/// How wide an item's text gets in a menu `width` wide: the menu less its
+/// check column and padding.
+fn text_width(width: f32) -> f32 {
+    width - 40. - CHECK_WIDTH - CHECK_GAP
+}
+
+/// A menu item for a menu `width` wide: its name, and a line under it saying
+/// what it does or why it can't be chosen. The item draws its own check,
+/// beside the name: the menu's check centres on the whole item, between the
+/// two lines.
+pub fn choice(
+    width: f32,
+    title: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
+    checked: bool,
+    disabled: bool,
+) -> PopupMenuItem {
+    choice_with_icon(width, None, title, detail, checked, disabled)
+}
+
+/// A [`choice`] whose title follows `icon`, such as a Harness's mark. The
+/// detail lines up under the title.
+pub fn choice_with_icon(
+    width: f32,
+    icon: Option<Icon>,
+    title: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
+    checked: bool,
+    disabled: bool,
+) -> PopupMenuItem {
+    let (title, detail) = (title.into(), detail.into());
+    // The icon takes its own column, after the check's.
+    let icon_column = if icon.is_some() {
+        ICON_WIDTH + CHECK_GAP
+    } else {
+        0.
+    };
+    let indent = CHECK_WIDTH + CHECK_GAP + icon_column;
+    let text = text_width(width) - icon_column;
+    PopupMenuItem::element(move |_, cx| {
+        let check = if checked {
+            Icon::new(IconName::Check)
+        } else {
+            Icon::empty()
+        };
+        let name = title.clone();
+        v_flex()
+            .debug_selector(move || format!("choice-{name}"))
+            .py_0p5()
+            .gap_0p5()
+            .child(
+                h_flex()
+                    .gap(px(CHECK_GAP))
+                    .child(check.xsmall())
+                    .children(icon.clone().map(Icon::small))
+                    .child(
+                        div()
+                            .w(px(text))
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(title.clone()),
+                    ),
+            )
+            .child(
+                div()
+                    .ml(px(indent))
+                    .w(px(text))
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(detail.clone()),
+            )
+    })
+    .disabled(disabled)
+}

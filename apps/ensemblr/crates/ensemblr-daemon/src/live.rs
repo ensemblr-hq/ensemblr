@@ -28,7 +28,7 @@ use crate::outbox::{ConnectionId, Subscriber};
 use crate::shared::{Shared, StartError};
 use crate::stats::Stats;
 use crate::watch::{Batch, Sink, Watch};
-use crate::{review, sessions, terminals, workspaces};
+use crate::{review, sessions, settings_ops, terminals, workspaces};
 
 /// How many Workspaces nobody has open may have their changes worked out
 /// at once, so a new summaries subscriber doesn't take every core.
@@ -193,7 +193,8 @@ pub(crate) fn unsubscribe(
     let Some(unfollowed) = shared.live.hub.unsubscribe(connection, subscription) else {
         return sessions::unsubscribe(shared, connection, subscription)
             || terminals::unsubscribe(shared, connection, subscription)
-            || review::unsubscribe(shared, connection, subscription);
+            || review::unsubscribe(shared, connection, subscription)
+            || settings_ops::unsubscribe(shared, connection, subscription);
     };
     shared.live.unfollowed(unfollowed);
     true
@@ -205,6 +206,7 @@ pub(crate) fn disconnected(shared: &Arc<Shared>, connection: ConnectionId) {
     sessions::disconnected(shared, connection);
     terminals::disconnected(shared, connection);
     review::disconnected(shared, connection);
+    settings_ops::disconnected(shared, connection);
     let unfollowed = shared.live.hub.disconnected(connection);
     shared.live.unfollowed(unfollowed);
 }

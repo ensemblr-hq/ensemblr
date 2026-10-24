@@ -11,6 +11,7 @@ use crate::notice::Notice;
 use crate::review::ReviewResponse;
 use crate::session::{DaemonMetrics, SessionSummary, SessionView, TimelinePage};
 use crate::terminals::TerminalResponse;
+use crate::settings::SettingsResponse;
 
 /// An answer. [`crate::Request`] says which request gets which.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,4 +120,7 @@ pub enum Response {
     Terminal(TerminalResponse),
     /// An answer to a [`crate::Request::Review`] (phase 10).
     Review(ReviewResponse),
+    /// Phase 15's answers.
+    #[serde(untagged)]
+    Settings(SettingsResponse),
 }

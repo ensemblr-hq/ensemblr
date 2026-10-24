@@ -16,6 +16,8 @@ pub(crate) const fn view(view: View) -> &'static str {
         View::Workspace => "Workspace",
         View::Board => "Board",
         View::History => "History",
+        View::Settings(_) => "Settings",
+        View::Onboarding => "Setup",
     }
 }
 

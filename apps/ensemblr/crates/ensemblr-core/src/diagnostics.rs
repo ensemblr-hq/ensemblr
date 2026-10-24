@@ -79,6 +79,50 @@ pub enum DiagnosticCode {
     /// A second run script marked `default`; only the first one is.
     #[error("another run script is already the default")]
     SecondDefault,
+    /// A number outside the range the key takes (phase 15).
+    #[error("expected a number from {min} to {max}")]
+    OutOfRange {
+        /// The smallest it takes.
+        min: serde_json::Number,
+        /// The largest it takes.
+        max: serde_json::Number,
+    },
+    /// A string that isn't in the format the key takes (phase 15).
+    #[error("expected {format}")]
+    BadFormat {
+        /// The format.
+        format: Format,
+    },
+    /// `managed.locked` locks a key `managed.values` gives no value, so the
+    /// key keeps `app`'s value, locked (phase 15).
+    #[error("locked without a managed value")]
+    LockedWithoutValue,
+    /// A read-only tool that isn't an MCP tool, `mcp__<server>__<tool>`
+    /// (phase 15).
+    #[error("not an MCP tool name")]
+    ToolNotMcp,
+}
+
+/// The format a string key takes (phase 15).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Format {
+    /// An absolute URI.
+    Uri,
+    /// An RFC 3339 date and time.
+    DateTime,
+    /// A variable name: `^[A-Za-z_][A-Za-z0-9_]*$`.
+    EnvName,
+}
+
+impl fmt::Display for Format {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Uri => "a URI",
+            Self::DateTime => "a date and time",
+            Self::EnvName => "a variable name",
+        })
+    }
 }
 
 /// One problem with one key.

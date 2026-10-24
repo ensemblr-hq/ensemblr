@@ -3,7 +3,7 @@
 //! Help), the Linux title-band menu with the same five, and the Workspace
 //! row and card menu. No menu starts or ends with a separator.
 //!
-//! [`entries`] lays a place out from [`COMMANDS`] once, and every menu is
+//! [`entries`] lays a place out from the table ([`super::all`]) once, and every menu is
 //! built from it. Only a command with a global chord, or none, sits in the
 //! menu bar: AppKit claims an item's key before the view sees it, so a
 //! context chord there would win everywhere (Ensemblr 0.2 ADR 0046). A
@@ -15,7 +15,8 @@ use gpui::{App, Context, Menu, MenuItem, OsAction, SharedString, SystemMenuType,
 use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 
-use super::{COMMANDS, CommandId, Ctx, MenuPlace, action, availability, review};
+use super::{CommandId, Ctx, MenuPlace, action, all, availability, review};
+use super::{CommandId, Ctx, MenuPlace, action, all, availability};
 use crate::strings::commands::{self as words, label};
 
 /// One line of a menu, as the table lays it out.
@@ -65,8 +66,7 @@ const fn submenu(id: CommandId) -> Option<&'static str> {
 /// group, the Move to submenu for the columns, and phase 10's two File
 /// submenus.
 pub(crate) fn entries(place: MenuPlace) -> Vec<Entry> {
-    let mut listed: Vec<(u8, &super::Command)> = COMMANDS
-        .iter()
+    let mut listed: Vec<(u8, &super::Command)> = all()
         .filter_map(|command| {
             let (_, at) = command.places.iter().find(|(where_, _)| *where_ == place)?;
             Some((*at, command))

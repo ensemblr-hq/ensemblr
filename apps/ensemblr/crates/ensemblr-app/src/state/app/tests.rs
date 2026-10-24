@@ -155,3 +155,25 @@ fn a_dropped_connection_resubscribes_and_starts_over(cx: &mut TestAppContext) {
         Connection::Ready
     );
 }
+
+#[gpui::test]
+fn settings_cover_the_view_under_them_and_back_returns_to_it(cx: &mut TestAppContext) {
+    use crate::model::settings::Route;
+
+    let app = offline(cx);
+    app.update(cx, |app, cx| {
+        app.select(workspace_id(1), cx);
+        app.show(View::Board, cx);
+        app.show(View::Settings(Route::default()), cx);
+    });
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.view(), View::Settings(Route::default()));
+        assert_eq!(app.target(), None);
+    });
+
+    app.update(cx, AppState::back);
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.view(), View::Board);
+        assert_eq!(app.target(), Some(workspace_id(1)));
+    });
+}

@@ -165,6 +165,7 @@ impl Client {
     ) -> Result<ProjectInfo, ClientError> {
         let request = Request::CloneProject {
             repository: repository.into(),
+            destination: None,
         };
         self.project(request).await
     }

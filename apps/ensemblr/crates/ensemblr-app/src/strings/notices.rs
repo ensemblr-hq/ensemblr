@@ -29,6 +29,7 @@ pub(crate) fn of(notice: &Notice) -> String {
                 .to_owned()
         }
         Notice::NameKept => "The workspace kept its name.".to_owned(),
+        Notice::Settings(notice) => super::settings::notice(notice),
     }
 }
 

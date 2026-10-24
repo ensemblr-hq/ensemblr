@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use ensemblr_core::BoardColumn;
 
-use super::{Availability, COMMANDS, CommandId, Ctx, Keys, MenuPlace, Scope, availability, find};
+use super::{Availability, CommandId, Ctx, Keys, MenuPlace, Scope, all, availability, find};
 use crate::model::View;
 use crate::model::workspaces::testing::workspace_id;
 use crate::strings::commands::{label, reason};
@@ -60,6 +60,7 @@ fn every_id() -> Vec<CommandId> {
     ids.extend(crate::model::board::COLUMNS.map(CommandId::MoveToColumn));
     ids.extend(super::terminals::TerminalCommand::ALL.map(CommandId::Terminal));
     ids.extend(super::review::ReviewCommand::ALL.map(CommandId::Review));
+    ids.extend(super::settings::every_id());
     ids.iter().copied().for_each(exhaustive);
     ids
 }
@@ -116,9 +117,10 @@ const fn exhaustive(id: CommandId) {
         | CommandId::Zoom
         | CommandId::ShowShortcuts
         | CommandId::Retry
-        // Listed from their own table's `ALL`.
+        // Listed from their own table's `ALL` or `every_id`.
         | CommandId::Terminal(_)
-        | CommandId::Review(_) => {}
+        | CommandId::Review(_)
+        | CommandId::Settings(_) => {}
     }
 }
 
@@ -181,7 +183,7 @@ pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
 #[test]
 fn every_command_is_in_the_table_once() {
     let mut counts: BTreeMap<CommandId, usize> = BTreeMap::new();
-    for command in COMMANDS {
+    for command in all() {
         *counts.entry(command.id).or_default() += 1;
     }
     for id in every_id() {
@@ -199,13 +201,24 @@ fn every_command_has_its_words_and_its_action() {
         assert!(!gpui::is_no_action(action.as_ref()), "{id:?} has no action");
         names.insert(action.name());
     }
-    // The five columns share one action.
-    assert_eq!(names.len(), every_id().len() - 4);
+    // A data command's values share one action: the five columns, say.
+    let families: std::collections::BTreeSet<CommandId> =
+        every_id().into_iter().map(family).collect();
+    assert_eq!(names.len(), families.len());
+}
+
+/// The command whose action `id` shares.
+const fn family(id: CommandId) -> CommandId {
+    match id {
+        CommandId::MoveToColumn(_) => CommandId::MoveToColumn(BoardColumn::Backlog),
+        CommandId::Settings(command) => CommandId::Settings(super::settings::family(command)),
+        id => id,
+    }
 }
 
 #[test]
 fn every_command_has_a_label_and_a_place_or_a_key() {
-    for command in COMMANDS {
+    for command in all() {
         assert!(!label(command.id).trim().is_empty(), "{:?}", command.id);
         assert!(
             !command.places.is_empty() || command.keys != Keys::None,
@@ -218,8 +231,8 @@ fn every_command_has_a_label_and_a_place_or_a_key() {
 #[test]
 fn no_two_commands_share_a_global_chord() {
     let mut seen = BTreeMap::new();
-    for command in COMMANDS {
-        if let Keys::Global(chord) = command.keys {
+    for command in all() {
+        if let Some(chord) = command.keys.global() {
             let before = seen.insert(chord, command.id);
             assert!(
                 before.is_none(),
@@ -232,14 +245,8 @@ fn no_two_commands_share_a_global_chord() {
 
 #[test]
 fn no_global_chord_shadows_a_context_chord() {
-    let globals: Vec<&str> = COMMANDS
-        .iter()
-        .filter_map(|command| match command.keys {
-            Keys::Global(chord) => Some(chord),
-            _ => None,
-        })
-        .collect();
-    for command in COMMANDS {
+    let globals: Vec<&str> = all().filter_map(|command| command.keys.global()).collect();
+    for command in all() {
         if let Keys::Context(context, chord) = command.keys {
             assert!(
                 !globals.contains(&chord),
@@ -253,7 +260,7 @@ fn no_global_chord_shadows_a_context_chord() {
 #[test]
 fn every_command_is_live_somewhere_or_says_why() {
     let contexts = contexts();
-    for command in COMMANDS {
+    for command in all() {
         let mut live = false;
         for (name, ctx) in &contexts {
             match availability(command.id, ctx) {
@@ -278,7 +285,7 @@ fn every_command_is_live_somewhere_or_says_why() {
 #[test]
 fn app_commands_are_live_with_no_window() {
     let (_, no_window) = &contexts()[0];
-    for command in COMMANDS {
+    for command in all() {
         let live = availability(command.id, no_window).is_live();
         assert_eq!(live, command.scope == Scope::App, "{:?}", command.id);
     }
@@ -356,7 +363,7 @@ fn live_means_a_handler_is_registered(cx: &mut gpui::TestAppContext) {
             app.update(window, |app, cx| app.show(view, cx));
             window.run_until_parked();
             let ctx = window.update(|_, cx| Ctx::of(app.read(cx), layout.read(cx).saved(), true));
-            for command in COMMANDS {
+            for command in all() {
                 let action = super::action(command.id);
                 let offered = window
                     .cx
@@ -369,5 +376,66 @@ fn live_means_a_handler_is_registered(cx: &mut gpui::TestAppContext) {
                 );
             }
         }
+    }
+}
+
+/// `chord` as one platform binds it: `secondary` is ⌘ on macOS and Ctrl on
+/// Linux, and the modifiers come in one order.
+fn resolved(chord: &str, mac: bool) -> String {
+    let mut parts: Vec<&str> = chord.split('-').collect();
+    let key = parts.pop().unwrap_or_default();
+    let mut modifiers: Vec<&str> = parts
+        .into_iter()
+        .map(|modifier| match modifier {
+            "secondary" if mac => "cmd",
+            "secondary" => "ctrl",
+            modifier => modifier,
+        })
+        .collect();
+    modifiers.sort_unstable();
+    modifiers.push(key);
+    modifiers.join("-")
+}
+
+#[test]
+fn no_chord_collides_on_either_platform() {
+    for mac in [true, false] {
+        let mut seen: BTreeMap<(Option<&str>, String), CommandId> = BTreeMap::new();
+        for command in all() {
+            let (context, chord) = match command.keys {
+                Keys::None => continue,
+                Keys::Platform { mac: chord, .. } if mac => (None, chord),
+                Keys::Global(chord) | Keys::Platform { linux: chord, .. } => (None, chord),
+                Keys::Context(context, chord) => (Some(context), chord),
+            };
+            let key = (context, resolved(chord, mac));
+            let before = seen.insert(key.clone(), command.id);
+            assert!(
+                before.is_none(),
+                "{key:?} is {before:?}'s and {:?}'s on {}",
+                command.id,
+                if mac { "macOS" } else { "Linux" }
+            );
+        }
+        // A chord with no context wins over the same chord in one.
+        for ((context, chord), id) in &seen {
+            if context.is_some() {
+                assert!(
+                    !seen.contains_key(&(None, chord.clone())),
+                    "{chord} shadows {id:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn every_command_has_a_menu_place_unless_it_is_a_binding() {
+    for command in all() {
+        assert!(
+            command.is_binding() || !command.places.is_empty(),
+            "{:?} has no menu place and isn't a context key",
+            command.id
+        );
     }
 }

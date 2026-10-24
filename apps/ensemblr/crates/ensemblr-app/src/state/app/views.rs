@@ -1,0 +1,45 @@
+//! Which view the centre shows, and Settings and the wizard over it
+//! (phase 7; phase 15 adds the views that cover the window).
+
+use gpui::Context;
+
+use super::AppState;
+use crate::model::View;
+
+impl AppState {
+    /// Shows `view` in the centre. Leaving a Workspace stops following its
+    /// detail; coming back follows it again. Settings and the wizard cover
+    /// the view they open over, which stays followed (phase 15).
+    pub(crate) fn show(&mut self, view: View, cx: &mut Context<'_, Self>) {
+        if self.view == view {
+            return;
+        }
+        self.view = view;
+        if view.covers_window() {
+            cx.notify();
+            return;
+        }
+        let under = std::mem::replace(&mut self.under, view);
+        if under == view {
+            cx.notify();
+            return;
+        }
+        if let Some(selected) = self.selected {
+            if view == View::Workspace {
+                self.open(selected, cx);
+            } else {
+                self.close(selected, cx);
+            }
+        }
+        if view == View::Board && self.cursor.is_none() {
+            self.cursor = self.selected;
+        }
+        cx.notify();
+    }
+
+    /// Leaves Settings or the wizard for the view under it (phase 15).
+    pub(crate) fn back(&mut self, cx: &mut Context<'_, Self>) {
+        let under = self.under;
+        self.show(under, cx);
+    }
+}

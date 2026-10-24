@@ -2,13 +2,23 @@
 //! GPUI, no I/O. The types below are what the parts share; each module is
 //! one part's (phase 7: B `workspaces`, `sidebar`, `board`, `status`,
 //! `health`, `switch`; A `layout`; C `tray`; phase 9: C `terminal`,
-//! `dock`; phase 10's C `review`).
+//! `dock`; phase 10's C `review`). Phase 15: the lead's
+//! `settings` with A's `settings/repo` and C's `settings/{panes,rows,root}`;
+//! B `setup`, `palette`, `shortcuts`, `open_in`; C `onboarding`,
+//! `appearance`).
 
+pub(crate) mod appearance;
 pub(crate) mod board;
 pub(crate) mod dock;
 pub(crate) mod health;
 pub(crate) mod layout;
 pub(crate) mod review;
+pub(crate) mod onboarding;
+pub(crate) mod open_in;
+pub(crate) mod palette;
+pub(crate) mod settings;
+pub(crate) mod setup;
+pub(crate) mod shortcuts;
 pub(crate) mod sidebar;
 pub(crate) mod status;
 pub(crate) mod switch;
@@ -27,6 +37,20 @@ pub(crate) enum View {
     Board,
     /// Archived Workspaces.
     History,
+    /// Settings, over the whole window: the sidebar's place holds its nav
+    /// (phase 15).
+    Settings(settings::Route),
+    /// The first-run wizard, over the whole window (phase 15).
+    Onboarding,
+}
+
+impl View {
+    /// Whether it covers the whole window, the sidebar's place included:
+    /// Settings and the wizard. Leaving one goes back to the view under
+    /// it.
+    pub(crate) const fn covers_window(self) -> bool {
+        matches!(self, Self::Settings(_) | Self::Onboarding)
+    }
 }
 
 /// Where the app's connection to the daemon stands.

@@ -25,6 +25,10 @@
 //!   ([`terminal`], ADR 0114).
 //! - Review, diff and pull requests ([`review`], phase 10), and the one
 //!   validated path inside a worktree ([`RepoPath`]).
+//! - Phase 15: every `config.json` key the Settings window shows
+//!   ([`config::spec`]), how a value resolves and a patch applies, the root
+//!   directory's verdict ([`root`]), the setup checks ([`setup`]), and the
+//!   `.desktop` files Open in reads ([`desktop_entry`]).
 //!
 //! Pure: no I/O, no async runtime, no platform `cfg`. The types carry serde
 //! derives, because the log's events and the daemon's wire both hold them.
@@ -34,6 +38,7 @@ pub mod board;
 pub mod branch;
 pub mod catalogue;
 pub mod config;
+pub mod desktop_entry;
 mod diagnostics;
 pub mod env;
 pub mod events;
@@ -50,14 +55,16 @@ mod project;
 mod repo_path;
 pub mod resume;
 pub mod review;
+pub mod root;
 pub mod session;
 pub mod settings;
+pub mod setup;
 pub mod terminal;
 pub mod timeline;
 pub mod workspace;
 
 pub use branch::{BaseBranch, BranchName, Holder, InvalidBranchName, Refusal};
-pub use diagnostics::{Diagnostic, DiagnosticCode, Severity, ValueKind};
+pub use diagnostics::{Diagnostic, DiagnosticCode, Format, Severity, ValueKind};
 pub use ensemblr_base::ThinkingLevel;
 pub use id::{HarnessSessionId, ProjectId, SessionId, WorkspaceId};
 pub use name::NameProblem;

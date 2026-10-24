@@ -5,12 +5,12 @@
 
 use gpui::{App, DummyKeyboardMapper, KeyBinding, KeyBindingContextPredicate};
 
-use super::{COMMANDS, Command, Keys, action};
+use super::{Command, Keys, action, all};
 
 /// Binds every command's keys. The start calls it once, after the menu
 /// bar's.
 pub(crate) fn bind(cx: &mut App) {
-    cx.bind_keys(COMMANDS.iter().filter_map(binding));
+    cx.bind_keys(all().filter_map(binding));
 }
 
 /// `command`'s binding, if it has keys. A chord or a context that doesn't
@@ -19,7 +19,7 @@ pub(crate) fn bind(cx: &mut App) {
 fn binding(command: &Command) -> Option<KeyBinding> {
     let (chord, context) = match command.keys {
         Keys::None => return None,
-        Keys::Global(chord) => (chord, None),
+        Keys::Global(_) | Keys::Platform { .. } => (command.keys.global()?, None),
         Keys::Context(context, chord) => (chord, Some(context)),
     };
     let predicate = match context {
@@ -48,11 +48,11 @@ fn binding(command: &Command) -> Option<KeyBinding> {
 #[cfg(test)]
 mod tests {
     use super::binding;
-    use crate::command::{COMMANDS, Keys};
+    use crate::command::{Keys, all};
 
     #[test]
     fn every_chord_and_context_parses() {
-        for command in COMMANDS {
+        for command in all() {
             if command.keys != Keys::None {
                 assert!(binding(command).is_some(), "{:?}", command.id);
             }

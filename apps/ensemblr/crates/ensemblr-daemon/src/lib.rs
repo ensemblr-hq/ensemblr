@@ -21,10 +21,15 @@
 //!   dock's Shells, setup and run scripts and Terminal agents.
 //! - Review, diff and pull requests (phase 10): `review`, with its own
 //!   subscriptions, records and GitHub monitor.
+//! - Phase 15: `settings_ops`, which routes `Request::Settings` to
+//!   `user_config` (the one writer of `config.json`), `root`,
+//!   `repo_settings`, `setup`, `diagnostics`, `palette`, `open_in` and
+//!   `quick_start`.
 
 mod config;
 mod connection;
 mod daemon;
+mod diagnostics;
 mod fake;
 mod files;
 mod gh;
@@ -32,12 +37,19 @@ mod git;
 mod hub;
 mod live;
 mod metrics;
+mod open_in;
 mod ops;
 mod outbox;
+mod palette;
 mod projects;
 mod review;
+mod quick_start;
+mod repo_settings;
+mod root;
 mod sessions;
 mod settings;
+mod settings_ops;
+mod setup;
 mod shared;
 mod socket;
 mod spawn;

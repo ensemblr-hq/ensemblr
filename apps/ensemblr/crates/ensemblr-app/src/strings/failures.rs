@@ -85,6 +85,7 @@ fn refused(failure: &Failure) -> String {
         | Failure::InvalidReply { .. } => session(failure),
         Failure::Terminal(failure) => super::terminals::failure(failure),
         Failure::Review(failure) => super::review::failure(failure),
+        Failure::Settings(failure) => super::settings::failure(failure),
     }
 }
 

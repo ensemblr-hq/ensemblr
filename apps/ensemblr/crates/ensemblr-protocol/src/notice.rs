@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::settings::SettingsNotice;
+
 /// Why the Base branch wasn't refreshed before a Workspace was created.
 /// Creating went on from the local Base branch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,4 +71,8 @@ pub enum Notice {
     /// The Workspace couldn't be named that way, so it kept its name.
     #[error("the Workspace kept its name")]
     NameKept,
+    /// Phase 15's.
+    #[serde(untagged)]
+    #[error(transparent)]
+    Settings(SettingsNotice),
 }

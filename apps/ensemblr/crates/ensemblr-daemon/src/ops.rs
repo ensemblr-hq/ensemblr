@@ -9,9 +9,11 @@ use ensemblr_core::Lifecycle;
 use ensemblr_protocol::{Failure, Request, Response};
 
 use crate::shared::Shared;
-use crate::{projects, review, sessions, settings, terminals, user_config, workspaces};
+use crate::{
+    projects, review, sessions, settings, settings_ops, terminals, user_config, workspaces,
+};
 
-/// The answer to `request`.
+/// The answer to `request`; [`answer`] routes later phases' first.
 pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
     match request {
         Request::Status
@@ -20,11 +22,16 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::SubscribeWorkspace { .. }
         | Request::SubscribeSession { .. }
         | Request::Unsubscribe { .. }
-        // The connection sends terminal requests to `terminals` itself.
-        | Request::Terminal(_) => Err(Failure::Unsupported),
+        // `answer` routes these.
+        | Request::Terminal(_)
+        | Request::Review(_)
+        | Request::Settings(_) => Err(Failure::Unsupported),
         Request::ListProjects => Ok(projects::list(shared)),
         Request::AddProject { path } => projects::add(shared, path).await,
-        Request::CloneProject { repository } => projects::clone(shared, repository).await,
+        Request::CloneProject {
+            repository,
+            destination,
+        } => projects::clone(shared, repository, destination).await,
         Request::RemoveProject { project } => projects::remove(shared, project),
         Request::SetPersonalSetting { project, setting } => {
             projects::set_personal(shared, project, setting)
@@ -85,7 +92,18 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::SetPermissionMode { .. }
         | Request::SetBranchName { .. }
         | Request::Metrics) => sessions::handle(shared, request).await,
+    }
+}
+
+/// The answer to `request`: later phases' own enums go straight to their
+/// modules, so [`handle`] stays within rust-doctor's complexity; the rest
+/// goes through it.
+pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
+    match request {
+        Request::Terminal(request) => terminals::handle(shared, request).await,
         Request::Review(request) => review::handle(shared, request).await,
+        Request::Settings(request) => settings_ops::handle(shared, request).await,
+        request => handle(shared, request).await,
     }
 }
 
@@ -100,6 +118,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     review::started(shared);
     log_strays(shared);
     user_config::follow(shared);
+    settings_ops::started(shared);
 }
 
 /// Logs folders under `workspaces/` no Workspace holds, and leaves them

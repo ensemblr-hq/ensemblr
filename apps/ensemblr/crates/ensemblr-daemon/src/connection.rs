@@ -32,6 +32,7 @@ use crate::ops;
 use crate::outbox::{ConnectionId, Outbox, Subscriber};
 use crate::review;
 use crate::sessions;
+use crate::settings_ops;
 use crate::shared::Shared;
 use crate::terminals;
 
@@ -275,6 +276,7 @@ const fn is_subscription(request: &Request) -> bool {
             | Request::Unsubscribe { .. }
             | Request::Terminal(TerminalRequest::Subscribe { .. })
     ) || matches!(request, Request::Review(review) if review.subscribes())
+        || matches!(request, Request::Settings(request) if settings_ops::subscribes(request))
 }
 
 /// Answers a request that isn't a subscription's. `Stop` is answered
@@ -292,8 +294,7 @@ async fn answer(
             status: status(&shared),
         }),
         Request::Stop => Ok(Response::Done),
-        Request::Terminal(request) => terminals::handle(&shared, request).await,
-        request => ops::handle(&shared, request).await,
+        request => ops::answer(&shared, request).await,
     };
     outbox.respond(id, outcome(answered)).await;
     if stops {
@@ -344,6 +345,7 @@ async fn subscription(
             palette,
         }) => terminals::subscribe(shared, terminal, size, cell, palette, subscriber),
         Request::Review(request) => review::subscribe(shared, request, subscriber).await,
+        Request::Settings(request) => settings_ops::subscribe(shared, &request, subscriber),
         Request::Unsubscribe { subscription } => {
             if live::unsubscribe(shared, outbox.connection(), subscription) {
                 Ok(Response::Done)

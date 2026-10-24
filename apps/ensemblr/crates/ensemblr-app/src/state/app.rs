@@ -101,6 +101,9 @@ pub(crate) struct AppState {
     connection: Connection,
     store: Store,
     view: View,
+    /// The view Settings or the wizard covers, which leaving them shows
+    /// again (phase 15).
+    under: View,
     selected: Option<WorkspaceId>,
     /// The Board's keyboard selection: on the Board, what commands act on.
     cursor: Option<WorkspaceId>,
@@ -195,6 +198,8 @@ impl AppState {
         let target = match self.view {
             View::Board => self.cursor,
             View::Workspace | View::History => self.selected,
+            // Nothing under Settings or the wizard is acted on.
+            View::Settings(_) | View::Onboarding => None,
         };
         target.filter(|id| self.store.live().any(|workspace| workspace.id == *id))
     }
@@ -205,26 +210,6 @@ impl AppState {
         self.models.get(&workspace)
     }
 
-    /// Shows `view` in the centre. Leaving a Workspace stops following its
-    /// detail; coming back follows it again.
-    pub(crate) fn show(&mut self, view: View, cx: &mut Context<'_, Self>) {
-        if self.view == view {
-            return;
-        }
-        self.view = view;
-        if let Some(selected) = self.selected {
-            if view == View::Workspace {
-                self.open(selected, cx);
-            } else {
-                self.close(selected, cx);
-            }
-        }
-        if view == View::Board && self.cursor.is_none() {
-            self.cursor = self.selected;
-        }
-        cx.notify();
-    }
-
     /// Selects `workspace` and shows it: its summary at once, its detail
     /// once its subscription answers (phase 7 §2.7).
     pub(crate) fn select(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
@@ -233,6 +218,7 @@ impl AppState {
             self.close(previous, cx);
         }
         self.view = View::Workspace;
+        self.under = View::Workspace;
         self.cursor = Some(workspace);
         if let Some(evicted) = self.recent.touch(workspace) {
             self.models.remove(&evicted);
@@ -694,3 +680,4 @@ async fn subscribe(
 
 #[cfg(test)]
 mod tests;
+mod views;

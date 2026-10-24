@@ -13,7 +13,7 @@ use gpui_component::input::{Escape, Input, InputState};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::Sidebar;
-use crate::command::{CommandId, JumpToNeedsYou, Keys, NewWorkspace, ShowBoard, ShowHistory, find};
+use crate::command::{CommandId, JumpToNeedsYou, NewWorkspace, ShowBoard, ShowHistory, find};
 use crate::model::View;
 use crate::model::status::Tone;
 use crate::state::app::AppState;
@@ -29,10 +29,7 @@ const HISTORY_ICON: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox
 
 /// `id`'s global chord, as the keyboard names it.
 pub(crate) fn chord_of(id: CommandId) -> Option<String> {
-    match find(id)?.keys {
-        Keys::Global(keys) => Some(chord(keys)),
-        Keys::None | Keys::Context(..) => None,
-    }
+    find(id)?.keys.global().map(chord)
 }
 
 /// `label`, with `id`'s chord after it in brackets when it has one.

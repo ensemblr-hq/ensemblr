@@ -1,0 +1,334 @@
+//! The setup checks (phase 15 §1.4; Ensemblr 0.2 ADR 0014 as ADR 0110
+//! changes it): what Ensemblr needs on this computer, each with the fixes
+//! the user can copy or open. The app never runs a fix itself, every check
+//! can be retried, and a warning counts as passing. Ensemblr is ready when
+//! at least one Harness is.
+//!
+//! The daemon runs the checks; [`report`] is the pure part: the roles and
+//! the verdict.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::root::{ManagedDir, RootProblem};
+use crate::session::HarnessId;
+
+/// One check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(tag = "check", content = "harness", rename_all = "snake_case")]
+pub enum CheckId {
+    /// `config.json` parses, or there is none.
+    Config,
+    /// The daemon's store opened.
+    Store,
+    /// The root directory can be used.
+    Root,
+    /// The login shell's `PATH` was read.
+    Shell,
+    /// The keyring answers (Linux).
+    Keyring,
+    /// `git` runs.
+    Git,
+    /// `gh` runs.
+    GhInstalled,
+    /// `gh` is signed in to github.com.
+    GhSignedIn,
+    /// A Harness is ready.
+    Harness(HarnessId),
+    /// A Linear account is connected.
+    Linear,
+}
+
+/// Where a check stands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", content = "problem", rename_all = "snake_case")]
+pub enum CheckState {
+    /// Not run yet.
+    Pending,
+    /// Running.
+    Running,
+    /// It passed.
+    Passed,
+    /// It passed, with something to know; it counts as passing.
+    Warning(CheckProblem),
+    /// It failed.
+    Failed(CheckProblem),
+}
+
+impl CheckState {
+    /// Whether it counts as passing: passed, or passed with a warning.
+    #[must_use]
+    pub const fn passes(&self) -> bool {
+        matches!(self, Self::Passed | Self::Warning(_))
+    }
+}
+
+/// How much a check matters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// Ensemblr needs it.
+    Needed,
+    /// One of a group must pass: the Harnesses, while none is ready.
+    OneOf,
+    /// Nice to have: a feature needs it, or another Harness is ready.
+    Optional,
+}
+
+/// What a Harness check found, from its readiness (phase 6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "problem", rename_all = "snake_case")]
+pub enum HarnessProblem {
+    /// No program on `PATH` and no override.
+    NotInstalled,
+    /// The program can't be run.
+    NotExecutable {
+        /// The program.
+        path: PathBuf,
+    },
+    /// Its version couldn't be read.
+    VersionUnreadable,
+    /// It isn't signed in.
+    NotSignedIn,
+    /// It offers no model Ensemblr may run (Pi).
+    NoModels,
+    /// It didn't answer in time.
+    ProbeTimedOut,
+    /// It runs, at a version its driver wasn't tested with: a warning.
+    Untested {
+        /// Its version.
+        version: String,
+    },
+}
+
+/// What a check found wrong, as a code (ADR 0115).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "code", rename_all = "snake_case")]
+pub enum CheckProblem {
+    /// `config.json` doesn't parse.
+    ConfigUnparseable {
+        /// The line, from 1.
+        line: u32,
+        /// The column, from 1.
+        column: u32,
+    },
+    /// The root can't be used.
+    Root {
+        /// Why.
+        problem: RootProblem,
+    },
+    /// The root's managed folders already hold something: a warning.
+    RootShared {
+        /// Which.
+        dirs: Vec<ManagedDir>,
+    },
+    /// The login shell's `PATH` couldn't be read, so children get the
+    /// daemon's own: a warning.
+    ShellFallback,
+    /// Under 1 GB free where the store is: a warning.
+    LowDisk {
+        /// Bytes free.
+        free: u64,
+    },
+    /// The keyring doesn't answer.
+    KeyringUnavailable,
+    /// The user accepted the weaker store instead: a warning.
+    KeyringFallback,
+    /// `git` isn't installed.
+    GitMissing,
+    /// `gh` isn't installed.
+    GhMissing,
+    /// `gh` isn't signed in to github.com.
+    GhSignedOut,
+    /// A Harness isn't ready.
+    Harness {
+        /// What its readiness says.
+        problem: HarnessProblem,
+    },
+    /// No Linear account is connected: a warning.
+    LinearNotConnected,
+    /// Linear accounts need connecting again: a warning.
+    LinearReconnect {
+        /// How many.
+        count: u32,
+    },
+    /// The check's command didn't answer in time.
+    TimedOut,
+    /// The check's command failed.
+    Exited {
+        /// Its exit status, if it exited.
+        status: Option<i32>,
+    },
+}
+
+/// A Settings pane, for a fix that opens one and for the app's routes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SettingsPane {
+    /// You: General.
+    General,
+    /// You: Models.
+    Models,
+    /// You: Harnesses (`app.providers` in the file; phase 15 Q1).
+    Harnesses,
+    /// You: Environment.
+    Environment,
+    /// You: Git.
+    Git,
+    /// You: Appearance.
+    Appearance,
+    /// You: Integrations (phase 14's body).
+    Integrations,
+    /// You: Diagnostics.
+    Diagnostics,
+    /// You: Shortcuts.
+    Shortcuts,
+    /// You: Experimental.
+    Experimental,
+    /// Repository: Environment.
+    RepoEnvironment,
+    /// Repository: Secrets (phase 14's body).
+    RepoSecrets,
+    /// Repository: Git.
+    RepoGit,
+    /// Repository: Scripts.
+    RepoScripts,
+    /// Repository: Settings file.
+    RepoSettingsFile,
+    /// Repository: Actions.
+    RepoActions,
+    /// Repository: Security.
+    RepoSecurity,
+}
+
+impl SettingsPane {
+    /// The You panes, in the nav's order.
+    pub const YOU: [Self; 10] = [
+        Self::General,
+        Self::Models,
+        Self::Harnesses,
+        Self::Environment,
+        Self::Git,
+        Self::Appearance,
+        Self::Integrations,
+        Self::Diagnostics,
+        Self::Shortcuts,
+        Self::Experimental,
+    ];
+
+    /// The Repository panes, in the nav's order.
+    pub const REPO: [Self; 7] = [
+        Self::RepoEnvironment,
+        Self::RepoSecrets,
+        Self::RepoGit,
+        Self::RepoScripts,
+        Self::RepoSettingsFile,
+        Self::RepoActions,
+        Self::RepoSecurity,
+    ];
+
+    /// Whether it is about one Project.
+    #[must_use]
+    pub const fn is_repo(self) -> bool {
+        matches!(
+            self,
+            Self::RepoEnvironment
+                | Self::RepoSecrets
+                | Self::RepoGit
+                | Self::RepoScripts
+                | Self::RepoSettingsFile
+                | Self::RepoActions
+                | Self::RepoSecurity
+        )
+    }
+}
+
+/// A way to fix a check, which the user takes: the app copies, opens or
+/// asks, and never runs anything.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "fix", rename_all = "snake_case")]
+pub enum Fix {
+    /// Copy a command to run in a terminal.
+    Copy {
+        /// The command.
+        command: String,
+    },
+    /// Open a page.
+    OpenUrl {
+        /// Its address.
+        url: String,
+    },
+    /// Open a Settings pane.
+    OpenPane {
+        /// Which.
+        pane: SettingsPane,
+    },
+    /// Open a file.
+    OpenFile {
+        /// Which.
+        path: PathBuf,
+    },
+    /// Pick a Harness's program.
+    ChooseExecutable {
+        /// Which Harness.
+        harness: HarnessId,
+    },
+    /// Pick another root.
+    ChooseRoot,
+}
+
+/// Something a check found, shown under it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "fact", content = "value", rename_all = "snake_case")]
+pub enum Fact {
+    /// A version.
+    Version(String),
+    /// The program that ran.
+    Program(PathBuf),
+    /// A place.
+    Path(PathBuf),
+    /// A size.
+    Bytes(u64),
+    /// A count.
+    Count(u32),
+}
+
+/// One check as it is now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Check {
+    /// Which.
+    pub id: CheckId,
+    /// Where it stands.
+    pub state: CheckState,
+    /// How much it matters, after [`report`].
+    pub role: Role,
+    /// What the user can do, when it didn't pass.
+    pub fixes: Vec<Fix>,
+    /// What it found.
+    pub facts: Vec<Fact>,
+    /// When it last finished, in ms since the epoch.
+    pub checked_at_ms: Option<u64>,
+}
+
+/// Every check and whether Ensemblr is ready.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetupReport {
+    /// At least one Harness check passes (ADR 0110).
+    pub ready: bool,
+    /// The checks, in the order the app shows them.
+    pub checks: Vec<Check>,
+}
+
+/// `checks` with their roles given and the verdict: with a Harness ready,
+/// the others are [`Role::Optional`]; with none, every Harness check is
+/// [`Role::OneOf`]. Nothing but the Harnesses decides `ready`.
+#[must_use]
+#[expect(
+    clippy::unimplemented,
+    reason = "phase 15 step 0: Builder B writes the roles"
+)]
+pub fn report(checks: Vec<Check>) -> SetupReport {
+    drop(checks);
+    unimplemented!("phase 15, Builder B")
+}

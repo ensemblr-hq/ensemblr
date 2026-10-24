@@ -359,6 +359,8 @@ const fn request_tag(request: &Request) -> &'static str {
         // Phase 9's, round-tripped in `tests/terminals.rs`.
         Request::Terminal(_) => "terminal",
         Request::SubscribeSession { .. } => "subscribe_session",
+        // Phase 15's own tags: `settings_round_trip.rs` checks them.
+        Request::Settings(_) => "settings",
     }
 }
 
@@ -381,6 +383,7 @@ fn every_request_reads_back_as_it_was_written() {
             Request::AddProject { path: path() },
             Request::CloneProject {
                 repository: "psoldunov/concierge".to_owned(),
+                destination: Some(path()),
             },
             Request::RemoveProject { project: project() },
             Request::ListWorkspaces {
@@ -574,6 +577,8 @@ const fn response_tag(response: &Response) -> &'static str {
         Response::Metrics { .. } => "metrics",
         Response::Terminal(_) => "terminal",
         Response::Review(_) => "review",
+        // Phase 15's own tags: `settings_round_trip.rs` checks them.
+        Response::Settings(_) => "settings",
     }
 }
 
@@ -686,6 +691,8 @@ const fn update_tag(update: &Update) -> &'static str {
         Update::SessionResync { .. } => "session_resync",
         Update::TerminalFrame { .. } => "terminal_frame",
         Update::Review(_) => "review",
+        // Phase 15's own tags: `settings_round_trip.rs` checks them.
+        Update::Settings(_) => "settings",
     }
 }
 
@@ -777,6 +784,8 @@ const fn failure_tag(failure: &Failure) -> &'static str {
         Failure::NotNameable => "not_nameable",
         Failure::Terminal(_) => "terminal",
         Failure::Review(_) => "review",
+        // Phase 15's own tags: `settings_round_trip.rs` checks them.
+        Failure::Settings(_) => "settings",
     }
 }
 
@@ -892,6 +901,8 @@ const fn notice_tag(notice: &Notice) -> &'static str {
         Notice::ArchiveScriptFailed { .. } => "archive_script_failed",
         Notice::ArchivedChangesNotApplied => "archived_changes_not_applied",
         Notice::NameKept => "name_kept",
+        // Phase 15's own tags: `settings_round_trip.rs` checks them.
+        Notice::Settings(_) => "settings",
     }
 }
 

@@ -36,7 +36,7 @@ impl InProcess {
     ///
     /// The request's [`Failure`].
     pub async fn request(&self, request: Request) -> Result<Response, Failure> {
-        ops::handle(&self.shared, request).await
+        ops::answer(&self.shared, request).await
     }
 
     /// Stops what the daemon started.

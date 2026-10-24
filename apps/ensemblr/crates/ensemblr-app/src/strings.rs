@@ -3,12 +3,22 @@
 //! code, so a new code doesn't compile until it has its words. The tray,
 //! the menus, the palette and the notifications use the same functions.
 
+pub(crate) mod appearance;
 pub(crate) mod board;
 pub(crate) mod commands;
+pub(crate) mod config_diag;
 pub(crate) mod failures;
 pub(crate) mod notices;
 pub(crate) mod review;
+pub(crate) mod onboarding;
+pub(crate) mod open_in;
+pub(crate) mod palette;
+pub(crate) mod repo_settings;
+pub(crate) mod settings;
+pub(crate) mod settings_rows;
+pub(crate) mod setup;
 pub(crate) mod shell;
+pub(crate) mod shortcuts;
 pub(crate) mod sidebar;
 pub(crate) mod terminals;
 pub(crate) mod tray;

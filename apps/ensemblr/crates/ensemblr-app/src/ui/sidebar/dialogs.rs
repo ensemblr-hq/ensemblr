@@ -14,7 +14,7 @@ use gpui_component::button::ButtonVariant;
 use gpui_component::input::{Input, InputState};
 use gpui_component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 
-use crate::command::{COMMANDS, Keys};
+use crate::command::all;
 use crate::state::app::AppState;
 use crate::strings::commands::{chord, label};
 use crate::strings::sidebar as words;
@@ -141,17 +141,16 @@ fn confirm(
 /// Every command with a chord that means one thing app-wide, and its keys.
 pub(crate) fn shortcuts(window: &mut Window, cx: &mut App) {
     window.open_alert_dialog(cx, |alert, _, cx| {
-        let rows = COMMANDS.iter().filter_map(|command| match command.keys {
-            Keys::Global(keys) => Some(
+        let rows = all().filter_map(|command| {
+            command.keys.global().map(|keys| {
                 h_flex()
                     .h(px(26.))
                     .gap_3()
                     .justify_between()
                     .text_sm()
                     .child(label(command.id))
-                    .child(ensemblr_ui::parts::keycap(chord(keys), cx)),
-            ),
-            Keys::None | Keys::Context(..) => None,
+                    .child(ensemblr_ui::parts::keycap(chord(keys), cx))
+            })
         });
         alert
             .width(px(WIDTH))

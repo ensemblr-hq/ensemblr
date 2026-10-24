@@ -10,8 +10,10 @@
 //!   its empty, loading and error states.
 //! - `panels`: the right panel and the dock, whose tabs arrive with phases
 //!   10 and 9.
+//! - `overlay`: Settings and the wizard, which cover the body (phase 15).
 
 mod centre;
+mod overlay;
 mod panels;
 mod title_band;
 
@@ -106,6 +108,8 @@ pub(crate) struct MainWindow {
     last: Areas<Option<FocusHandle>>,
     /// The Linux title band's menu, while it is open.
     main_menu: Option<Entity<PopupMenu>>,
+    /// Settings and the wizard, while one shows (phase 15).
+    overlays: overlay::Overlays,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -152,6 +156,7 @@ impl MainWindow {
             },
             last: Areas::default(),
             main_menu: None,
+            overlays: overlay::Overlays::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -355,6 +360,9 @@ impl Render for MainWindow {
             &ctx,
             cx.listener(|this, _: &Dismiss, window, cx| this.dismiss(window, cx)),
         );
+        if let Some(body) = self.overlay(window, cx) {
+            return root.child(self.title_band(&ctx, window, cx)).child(body);
+        }
         root.child(self.title_band(&ctx, window, cx)).child(
             h_flex()
                 .flex_1()

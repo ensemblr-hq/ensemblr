@@ -57,6 +57,7 @@ pub(crate) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Enti
     let root = archived(root, ctx, app);
     let root = board(root, ctx, app);
     let root = super::terminals::attach(root, ctx, app, layout);
+    let root = super::settings::attach(root, ctx, app, layout);
     window(root, ctx)
 }
 
@@ -337,6 +338,7 @@ pub(crate) fn run(
                 app.set_column(workspace, column, None, handle, cx).detach();
             });
         }
+        CommandId::Settings(command) => super::settings::run(command, app, workspace, window, cx),
         _ => tracing::debug!(?id, "not a Workspace command"),
     }
 }
@@ -457,6 +459,7 @@ pub(crate) fn app_actions(app: &Entity<AppState>, cx: &mut App) {
         let app = open.clone();
         cx.defer(move |cx| open_project(&app, cx));
     });
+    super::settings::app_actions(app, cx);
     let by_id = app.clone();
     cx.on_action(move |action: &OpenWorkspaceById, cx| {
         let (app, workspace) = (by_id.clone(), action.workspace);

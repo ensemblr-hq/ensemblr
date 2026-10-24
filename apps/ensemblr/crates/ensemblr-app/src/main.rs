@@ -20,6 +20,10 @@
 //!   per code (ADR 0115).
 //! - `ui`: the views.
 //! - `runtime`: the tokio runtime the client and the tray run on.
+#![expect(
+    dead_code,
+    reason = "phase 15 step 0: the skeleton's seams are reached as its Builders fill them in; the lead removes this after the last merge"
+)]
 
 mod app;
 mod command;

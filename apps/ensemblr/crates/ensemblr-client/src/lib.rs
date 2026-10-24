@@ -17,6 +17,10 @@
 //! [`Client::subscribe_checks`]), each a [`Feed`] that reconnects the same
 //! way.
 //!
+//! Phase 15's requests and their wire types are in [`settings`]: the
+//! config, the root, the setup checks, the palette, Open in and new
+//! Projects.
+//!
 //! [`Client::subscribe_workspaces`] follows every summary, Sessions'
 //! included, [`Client::subscribe_workspace`] one Workspace's detail and
 //! [`Client::subscribe_session`] one Session in full, so a client pays only
@@ -31,6 +35,7 @@ mod connection;
 mod error;
 mod review;
 mod session;
+pub mod settings;
 mod start;
 mod subscription;
 mod terminals;

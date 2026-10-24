@@ -7,7 +7,8 @@
 //! [`theme::Look`]) where `gpui_component::init` would go, serves
 //! [`assets::Assets`], frames its windows with [`window_frame`], and draws
 //! its title band with [`title_bar`], its content panel and raised controls
-//! with [`chrome`], and reads the time through [`clock`] (phase 7).
+//! with [`chrome`], and reads the time through [`clock`] (phase 7). Both
+//! apps' Settings panes are built from [`settings_parts`] (phase 15).
 
 #[cfg(target_os = "macos")]
 pub mod appkit;
@@ -18,6 +19,7 @@ pub mod clock;
 pub mod markdown;
 mod model;
 pub mod parts;
+pub mod settings_parts;
 #[cfg(feature = "test-support")]
 pub mod snapshots;
 pub mod theme;

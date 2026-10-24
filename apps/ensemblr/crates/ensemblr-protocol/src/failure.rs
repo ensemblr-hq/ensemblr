@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::terminals::TerminalFailure;
 use crate::review::ReviewFailure;
+use crate::settings::SettingsFailure;
 
 /// The `gh` command that failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -362,6 +363,10 @@ pub enum Failure {
     /// A review, diff or pull request code (phase 10).
     #[error(transparent)]
     Review(ReviewFailure),
+    /// Phase 15's.
+    #[serde(untagged)]
+    #[error(transparent)]
+    Settings(SettingsFailure),
 }
 
 impl From<Refusal> for Failure {

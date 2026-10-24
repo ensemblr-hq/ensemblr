@@ -113,8 +113,17 @@ pub(crate) async fn add(shared: &Arc<Shared>, path: PathBuf) -> Result<Response,
     register(shared, real, false, remote)
 }
 
-/// `CloneProject`: `gh repo clone` into `<root>/repos/<repo>`.
-pub(crate) async fn clone(shared: &Arc<Shared>, repository: String) -> Result<Response, Failure> {
+/// `CloneProject`: `gh repo clone` into `<root>/repos/<repo>`, or into
+/// `destination/<repo>` (phase 15, Builder B: the wizard's Location, which
+/// answers `unsupported` until B checks it as the root is checked).
+pub(crate) async fn clone(
+    shared: &Arc<Shared>,
+    repository: String,
+    destination: Option<PathBuf>,
+) -> Result<Response, Failure> {
+    if destination.is_some() {
+        return Err(Failure::Unsupported);
+    }
     let invalid = || Failure::InvalidRequest {
         field: "repository".to_owned(),
     };

@@ -3,13 +3,19 @@
 //! overrides, then `config.json`'s repository rules and defaults, then the
 //! built-in value. A personal value under a committed one is stored but
 //! shadowed. `[scripts]` has no personal layer (Ensemblr 0.2 ADR 0041).
+//! `[prompts]` is the exception: the user's own text outranks the committed
+//! one, for them only ([`prompts`], phase 15 Q8).
 
+pub mod prompts;
+
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use crate::config::{BranchPrefixSource, RepoLayer, UserConfig};
-use crate::settings::RepoSettings;
+use crate::permission::PermissionMode;
+use crate::settings::{Prompts, RepoSettings};
 
 /// The patterns a new worktree copies when no layer declares any.
 pub const BUILT_IN_FILES_TO_COPY: &[&str] = &[".env*"];
@@ -39,6 +45,7 @@ pub enum Provenance {
 /// The user's personal overrides for one Project, kept in this Machine's
 /// local store, never synced (ADR 0113).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PersonalSettings {
     /// Personal files-to-copy patterns.
     pub file_include_globs: Option<Vec<String>>,
@@ -48,6 +55,24 @@ pub struct PersonalSettings {
     pub branch_from: Option<String>,
     /// A personal `delete_local_branch_on_archive`.
     pub delete_local_branch_on_archive: Option<bool>,
+    /// A personal `remote_origin` (phase 15).
+    pub remote_origin: Option<String>,
+    /// A personal `archive_after_merge` (phase 15).
+    pub archive_after_merge: Option<bool>,
+    /// A personal `update_base_after_merge` (phase 15).
+    pub update_base_after_merge: Option<bool>,
+    /// A personal `set_upstream_on_push` (phase 15).
+    pub set_upstream_on_push: Option<bool>,
+    /// A personal `show_upstream_issues` (phase 15).
+    pub show_upstream_issues: Option<bool>,
+    /// Personal variables for this Project's agents, run scripts and
+    /// terminals, over `config.json`'s `environment` (phase 15; phase 9's
+    /// layers). Secret values aren't here: phase 14's store keeps them.
+    pub environment_variables: Option<BTreeMap<String, String>>,
+    /// A personal Permission mode for this Project's Workspaces (phase 15).
+    pub permission_mode: Option<PermissionMode>,
+    /// The user's own `[prompts]`, each over the committed text (phase 15).
+    pub prompts: Prompts,
 }
 
 /// One personal override, set to a value or cleared with `None`.
@@ -62,30 +87,64 @@ pub enum PersonalSetting {
     BranchFrom(Option<String>),
     /// [`PersonalSettings::delete_local_branch_on_archive`].
     DeleteLocalBranchOnArchive(Option<bool>),
+    /// [`PersonalSettings::remote_origin`].
+    RemoteOrigin(Option<String>),
+    /// [`PersonalSettings::archive_after_merge`].
+    ArchiveAfterMerge(Option<bool>),
+    /// [`PersonalSettings::update_base_after_merge`].
+    UpdateBaseAfterMerge(Option<bool>),
+    /// [`PersonalSettings::set_upstream_on_push`].
+    SetUpstreamOnPush(Option<bool>),
+    /// [`PersonalSettings::show_upstream_issues`].
+    ShowUpstreamIssues(Option<bool>),
+    /// [`PersonalSettings::environment_variables`].
+    EnvironmentVariables(Option<BTreeMap<String, String>>),
+    /// [`PersonalSettings::permission_mode`].
+    PermissionMode(Option<PermissionMode>),
+    /// [`Prompts::code_review`] of [`PersonalSettings::prompts`]: one row
+    /// per prompt, so writing one leaves the others.
+    PromptCodeReview(Option<String>),
+    /// [`Prompts::create_pr`].
+    PromptCreatePr(Option<String>),
+    /// [`Prompts::fix_errors`].
+    PromptFixErrors(Option<String>),
+    /// [`Prompts::resolve_conflicts`].
+    PromptResolveConflicts(Option<String>),
+    /// [`Prompts::branch_rename`].
+    PromptBranchRename(Option<String>),
+    /// [`Prompts::general`].
+    PromptGeneral(Option<String>),
 }
 
 impl PersonalSettings {
     /// These settings with `setting` applied.
     #[must_use]
     pub fn with(&self, setting: PersonalSetting) -> Self {
+        let mut next = self.clone();
         match setting {
-            PersonalSetting::FileIncludeGlobs(value) => Self {
-                file_include_globs: value,
-                ..self.clone()
-            },
-            PersonalSetting::BranchPrefix(value) => Self {
-                branch_prefix: value,
-                ..self.clone()
-            },
-            PersonalSetting::BranchFrom(value) => Self {
-                branch_from: value,
-                ..self.clone()
-            },
-            PersonalSetting::DeleteLocalBranchOnArchive(value) => Self {
-                delete_local_branch_on_archive: value,
-                ..self.clone()
-            },
+            PersonalSetting::FileIncludeGlobs(value) => next.file_include_globs = value,
+            PersonalSetting::BranchPrefix(value) => next.branch_prefix = value,
+            PersonalSetting::BranchFrom(value) => next.branch_from = value,
+            PersonalSetting::DeleteLocalBranchOnArchive(value) => {
+                next.delete_local_branch_on_archive = value;
+            }
+            PersonalSetting::RemoteOrigin(value) => next.remote_origin = value,
+            PersonalSetting::ArchiveAfterMerge(value) => next.archive_after_merge = value,
+            PersonalSetting::UpdateBaseAfterMerge(value) => next.update_base_after_merge = value,
+            PersonalSetting::SetUpstreamOnPush(value) => next.set_upstream_on_push = value,
+            PersonalSetting::ShowUpstreamIssues(value) => next.show_upstream_issues = value,
+            PersonalSetting::EnvironmentVariables(value) => next.environment_variables = value,
+            PersonalSetting::PermissionMode(value) => next.permission_mode = value,
+            PersonalSetting::PromptCodeReview(value) => next.prompts.code_review = value,
+            PersonalSetting::PromptCreatePr(value) => next.prompts.create_pr = value,
+            PersonalSetting::PromptFixErrors(value) => next.prompts.fix_errors = value,
+            PersonalSetting::PromptResolveConflicts(value) => {
+                next.prompts.resolve_conflicts = value;
+            }
+            PersonalSetting::PromptBranchRename(value) => next.prompts.branch_rename = value,
+            PersonalSetting::PromptGeneral(value) => next.prompts.general = value,
         }
+        next
     }
 }
 

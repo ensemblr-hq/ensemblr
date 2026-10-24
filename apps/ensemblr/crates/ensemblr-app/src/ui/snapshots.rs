@@ -4,10 +4,17 @@
 //! `target/ui-snapshots/ensemblr/` (phase 7, Builder A runs it; each part
 //! lists its scenes in its own file beside this one).
 
+mod appearance;
 mod board;
 pub(crate) mod fixtures;
 mod review;
+mod onboarding;
+mod open_in;
+mod palette;
+mod repo_settings;
+mod settings;
 mod shell;
+mod shortcuts;
 mod sidebar;
 mod terminals;
 mod tray;
@@ -54,6 +61,15 @@ fn scenes() -> Vec<Scene> {
         tray::scenes(),
         terminals::scenes(),
         review::scenes(),
+        // Phase 15's: C's settings, onboarding and appearance, A's
+        // repo_settings, B's palette, shortcuts and open_in.
+        settings::scenes(),
+        repo_settings::scenes(),
+        onboarding::scenes(),
+        appearance::scenes(),
+        palette::scenes(),
+        shortcuts::scenes(),
+        open_in::scenes(),
     ]
     .into_iter()
     .flatten()

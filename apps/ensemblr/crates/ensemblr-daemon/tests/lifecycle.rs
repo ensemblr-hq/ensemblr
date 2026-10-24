@@ -576,11 +576,13 @@ async fn a_cloned_project_goes_under_repos() {
     let cloned = daemon
         .request(Request::CloneProject {
             repository: "octocat/demo".to_owned(),
+            destination: None,
         })
         .await;
     let again = daemon
         .request(Request::CloneProject {
             repository: "octocat/demo".to_owned(),
+            destination: None,
         })
         .await;
 
