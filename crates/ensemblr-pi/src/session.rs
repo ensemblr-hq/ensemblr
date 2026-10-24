@@ -16,7 +16,7 @@ use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
     Backend, Event, Exit, GroupLedger, HarnessProcess, Outbox, PendingMcpStatus, PendingTitle,
     PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions,
-    SessionStart, SpawnSettings, StartError, Turns,
+    SessionStart, SpawnSettings, StartError, Turns, apply_environment,
 };
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
@@ -106,11 +106,24 @@ impl PiBackend {
     /// The [`StartError`]s of [`Backend::start`], [`StartError::NotLoggedIn`]
     /// included.
     pub async fn offered(&self, directory: &Path) -> Result<SessionOptions, StartError> {
-        let settings = SpawnSettings::new(directory);
+        self.offered_with(&SpawnSettings::new(directory)).await
+    }
+
+    /// [`PiBackend::offered`] in `settings.working_directory`, the process
+    /// run as `settings` say: their
+    /// [`environment`](SpawnSettings::environment) on top, say.
+    ///
+    /// # Errors
+    ///
+    /// As [`PiBackend::offered`].
+    pub async fn offered_with(
+        &self,
+        settings: &SpawnSettings,
+    ) -> Result<SessionOptions, StartError> {
         let arguments = vec!["--mode".into(), "rpc".into(), "--no-session".into()];
         let id = SessionStart::new_session().session_id();
-        let mut session = spawn(self, &settings, id, arguments).await?;
-        let offer = match read_offer(&mut session, &settings).await {
+        let mut session = spawn(self, settings, id, arguments).await?;
+        let offer = match read_offer(&mut session, settings).await {
             Ok(offer) => offer,
             // Dropping the session kills the process.
             Err(Step::Failed(error)) => return Err(error),
@@ -251,6 +264,8 @@ async fn spawn(
         // commands and MCP servers Pi started, as for `claude`.
         .process_group(0)
         .kill_on_drop(true);
+    // The caller's word stands over everything above (phase 6, D1).
+    apply_environment(&mut command, &settings.environment);
     let child = command.spawn().map_err(spawn_error)?;
     let (process, stdout, stdin) = HarnessProcess::attach(child, "pi", backend.ledger.clone())
         .await
@@ -530,6 +545,20 @@ impl Session for PiSession {
         ready(sent)
     }
 
+    /// Adds the message to the run going on (`steer`), which Pi takes in
+    /// once the tool calls in progress finish; with no turn running it
+    /// starts one.
+    async fn steer(&mut self, text: &str) -> Result<(), SessionError> {
+        match self.translator.steer(text) {
+            Some((id, command)) => {
+                self.send_request(id, &command, REQUEST_TIMEOUT)?.await?;
+                self.translator.steered(text);
+                Ok(())
+            }
+            None => self.send_user_message(text).await,
+        }
+    }
+
     /// Aborts the run, and waits until Pi has wound it down.
     async fn interrupt(&mut self) -> Result<(), SessionError> {
         match self.translator.interrupt() {
@@ -679,6 +708,7 @@ mod tests {
         let program = directory.join("pi");
         let script = r#"#!/bin/sh
 echo "$*" >>"$(dirname "$0")/args"
+printf '%s|%s\n' "${PI_SKIP_VERSION_CHECK-unset}" "${PI_PROBE-unset}" >"$(dirname "$0")/env"
 model='{"provider":"anthropic","id":"claude-x","name":"Claude X"}'
 luna='{"provider":"openai","id":"luna","name":"Luna","reasoning":true}'
 sol='{"provider":"openai","id":"sol","name":"Sol","reasoning":false}'
@@ -838,6 +868,71 @@ done
                 .join(format!("sessions/concierge-{}", id()))
                 .is_dir()
         );
+    }
+
+    #[tokio::test]
+    async fn the_sessions_environment_goes_on_top_of_pis_own() {
+        let directory = tempfile::tempdir().unwrap();
+        let backend = PiBackend::new(
+            fake_pi(directory.path()),
+            "/nonexistent/concierge.ts".into(),
+            directory.path().join("pi-home"),
+        );
+        let settings = SpawnSettings {
+            environment: vec![
+                ("PI_SKIP_VERSION_CHECK".into(), None),
+                ("PI_PROBE".into(), Some("set".into())),
+            ],
+            ..SpawnSettings::new(directory.path())
+        };
+
+        let session = backend
+            .start(&settings, SessionStart::New(id()))
+            .await
+            .unwrap();
+
+        let environment = fs::read_to_string(directory.path().join("env")).unwrap();
+        assert_eq!(environment.trim(), "unset|set");
+        session.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_steer_goes_into_the_turn_that_runs_and_starts_one_otherwise() {
+        let directory = tempfile::tempdir().unwrap();
+        let backend = PiBackend::new(
+            fake_pi(directory.path()),
+            "/nonexistent/concierge.ts".into(),
+            directory.path().join("pi-home"),
+        );
+        let mut session = backend
+            .start(
+                &SpawnSettings::new(directory.path()),
+                SessionStart::New(id()),
+            )
+            .await
+            .unwrap();
+
+        session.steer("first").await.unwrap();
+        session.steer("more").await.unwrap();
+
+        let stdin = fs::read_to_string(directory.path().join("stdin")).unwrap();
+        let sent: Vec<(String, String)> = stdin
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .filter(|command| matches!(command["type"].as_str(), Some("prompt" | "steer")))
+            .map(|command| {
+                let text = |field: &str| command[field].as_str().unwrap_or_default().to_owned();
+                (text("type"), text("message"))
+            })
+            .collect();
+        assert_eq!(
+            sent,
+            [
+                ("prompt".to_owned(), "first".to_owned()),
+                ("steer".to_owned(), "more".to_owned())
+            ]
+        );
+        session.stop().await.unwrap();
     }
 
     #[test]

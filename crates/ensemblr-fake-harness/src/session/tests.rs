@@ -4,14 +4,15 @@ use std::path::Path;
 use std::time::Duration;
 
 use ensemblr_harness::{
-    Backend, ContentBlock, Delta, Event, PartialMessage, PermissionDecision, PermissionRequestId,
-    Session, SessionError, SessionStart, SpawnSettings, StreamEvent,
+    Backend, BranchPoint, ContentBlock, Delta, Event, PartialMessage, PermissionDecision,
+    PermissionRequestId, Session, SessionError, SessionStart, SpawnSettings, StartError,
+    StreamEvent,
 };
 use tokio::time::{Instant, timeout};
 
 use super::FakeSession;
 use crate::stamp::{monotonic_nanos, stamps};
-use crate::{FakeBackend, FakeConfig, Script};
+use crate::{FakeBackend, FakeCall, FakeConfig, FakeJournal, Script, session_not_found};
 
 const PROSE: &str = "{\"step\":\"thinking\",\"tokens\":12}\n\
                      {\"step\":\"text\",\"tokens\":40}\n\
@@ -390,4 +391,186 @@ async fn the_model_and_the_title_come_from_the_script_and_the_message() {
     assert_eq!(session.options().models[0].value, "t");
     let servers = session.request_mcp_status().unwrap().await.unwrap();
     assert_eq!(servers.len(), 0);
+}
+
+fn settings() -> SpawnSettings {
+    let mut settings = SpawnSettings::new("/w");
+    settings.model = Some("t".to_owned());
+    settings
+}
+
+/// The replays among `events`: what each says, and its branch point.
+fn replays(events: &[Event]) -> Vec<(String, Option<String>)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            Event::User(user) if user.is_replay() => Some((
+                match &user.message.content[0] {
+                    ContentBlock::Text { text, .. } => text.clone(),
+                    other => panic!("{other:?}"),
+                },
+                user.branch_point().map(str::to_owned),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_fake_that_picks_ids_reports_its_own_and_resumes_by_it() {
+    let journal = FakeJournal::default();
+    let backend = backend(TWO_TURNS, |config| {
+        config.picks_id = true;
+        config.journal = Some(journal.clone());
+    });
+    let asked = SessionStart::new_session();
+
+    let first = start(&backend, asked).await;
+    let resumed = start(&backend, SessionStart::Resume(first.session_id())).await;
+
+    assert_ne!(first.session_id(), asked.session_id());
+    assert_eq!(resumed.session_id(), first.session_id());
+    assert_eq!(
+        journal.calls(),
+        [
+            FakeCall::Start(asked),
+            FakeCall::Start(SessionStart::Resume(first.session_id()))
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn with_a_journal_a_resume_of_a_session_never_started_is_not_found() {
+    let journal = FakeJournal::default();
+    let with = backend(TWO_TURNS, |config| config.journal = Some(journal.clone()));
+    let without = backend(TWO_TURNS, |_| {});
+    let unknown = SessionStart::Resume(SessionStart::new_session().session_id());
+
+    let refused = with.start(&settings(), unknown).await.unwrap_err();
+    let resumed = without.start(&settings(), unknown).await;
+
+    assert!(session_not_found(&refused), "{refused:?}");
+    assert!(!session_not_found(&StartError::NotLoggedIn));
+    assert!(resumed.is_ok());
+    assert_eq!(journal.calls(), [FakeCall::Start(unknown)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_fake_without_branches_refuses_one() {
+    let backend = backend(TWO_TURNS, |_| {});
+    let from = start(&backend, SessionStart::new_session()).await;
+
+    let branched = backend
+        .branch(
+            &settings(),
+            from.session_id(),
+            BranchPoint("p".to_owned()),
+            SessionStart::new_session().session_id(),
+        )
+        .await;
+
+    assert!(matches!(branched, Err(StartError::BranchUnsupported)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_fake_that_branches_names_a_point_on_each_later_prompt_and_branches_there() {
+    let journal = FakeJournal::default();
+    let backend = backend(TWO_TURNS, |config| {
+        config.branches = true;
+        config.journal = Some(journal.clone());
+    });
+    let mut session = start(&backend, SessionStart::new_session()).await;
+    let from = session.session_id();
+
+    session.send_user_message("one").await.unwrap();
+    let mut events = until_result(&mut session).await;
+    session.send_user_message("two").await.unwrap();
+    events.extend(until_result(&mut session).await);
+    let seen = replays(&events);
+    let point = seen[1].1.clone().unwrap();
+    let new = SessionStart::new_session().session_id();
+    let mut branch = backend
+        .branch(&settings(), from, BranchPoint(point.clone()), new)
+        .await
+        .unwrap();
+    branch.send_user_message("three").await.unwrap();
+    let branched = replays(&until_result(&mut branch).await);
+
+    assert_eq!(seen[0], ("one".to_owned(), None));
+    assert_eq!(seen[1].0, "two");
+    assert_eq!(branch.session_id(), new);
+    assert!(branched[0].1.is_some(), "{branched:?}");
+    assert_eq!(
+        journal.calls()[..4],
+        [
+            FakeCall::Start(SessionStart::New(from)),
+            FakeCall::Send {
+                session: from,
+                text: "one".to_owned()
+            },
+            FakeCall::Send {
+                session: from,
+                text: "two".to_owned()
+            },
+            FakeCall::Branch {
+                from,
+                at: point,
+                new
+            },
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_steer_joins_the_turn_that_runs_or_starts_one() {
+    let journal = FakeJournal::default();
+    let backend = backend(PROSE, |config| config.journal = Some(journal.clone()));
+    let mut session = start(&backend, SessionStart::new_session()).await;
+    let id = session.session_id();
+
+    session.steer("first").await.unwrap();
+    let mut events = until(&mut session, |event| matches!(event, Event::Init(_))).await;
+    session.steer("also this").await.unwrap();
+    events.extend(until_result(&mut session).await);
+
+    assert_eq!(
+        replays(&events),
+        [("first".to_owned(), None), ("also this".to_owned(), None)]
+    );
+    let results = events
+        .iter()
+        .filter(|event| matches!(event, Event::Result(_)))
+        .count();
+    assert_eq!(results, 1, "one turn took both");
+    assert_eq!(
+        journal.calls()[1..],
+        [
+            FakeCall::Steer {
+                session: id,
+                text: "first".to_owned()
+            },
+            FakeCall::Steer {
+                session: id,
+                text: "also this".to_owned()
+            },
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_fake_that_cant_steer_refuses_one_while_a_turn_runs() {
+    let backend = backend(PROSE, |config| config.steers = false);
+    let mut session = start(&backend, SessionStart::new_session()).await;
+
+    session.send_user_message("go").await.unwrap();
+    until(&mut session, |event| matches!(event, Event::Init(_))).await;
+    let refused = session.steer("now").await;
+    until_result(&mut session).await;
+    let idle = session.steer("later").await;
+
+    assert!(
+        matches!(refused, Err(SessionError::Refused(_))),
+        "{refused:?}"
+    );
+    assert!(idle.is_ok());
 }

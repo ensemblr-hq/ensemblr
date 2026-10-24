@@ -426,6 +426,42 @@ fn started() -> Value {
 }
 
 #[test]
+fn a_steer_is_replayed_when_pi_adds_it_and_one_pi_never_added_is_untaken() {
+    let mut translator = translator();
+    assert_eq!(translator.steer("idle"), None);
+    translator.user_message("one");
+    let (_, steer) = translator.steer("two").unwrap();
+    translator.steered("two");
+    translator.steered("three");
+    let user = |text: &str| json!({"type": "message_end", "message": {"role": "user", "content": text, "timestamp": 1}});
+
+    let run = events(
+        &mut translator,
+        &[
+            started(),
+            json!({"type": "agent_start"}),
+            user("one"),
+            user("two"),
+            json!({"type": "agent_end", "messages": []}),
+            json!({"type": "agent_settled", "aborted": false}),
+        ],
+    );
+
+    assert_eq!(steer, json!({"id": "2", "type": "steer", "message": "two"}));
+    assert_eq!(
+        run.shape(),
+        [
+            format!("init {MODEL}"),
+            "replay one".to_owned(),
+            "replay two".to_owned(),
+            "untaken replay three".to_owned(),
+            "end failed=false".to_owned()
+        ]
+    );
+    assert!(translator.steer("after").is_none());
+}
+
+#[test]
 fn messages_sent_during_a_turn_start_the_next_one_together() {
     let mut translator = translator();
     let first = translator.user_message("one");

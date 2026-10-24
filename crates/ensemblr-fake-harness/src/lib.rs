@@ -43,7 +43,7 @@ use ensemblr_base::SessionId;
 /// The Harness traits and events this crate implements, for a caller that
 /// drives a fake session without depending on `ensemblr-harness` itself.
 pub use ensemblr_harness as harness;
-use ensemblr_harness::{Backend, SessionStart, SpawnSettings, StartError};
+use ensemblr_harness::{Backend, BranchPoint, SessionStart, SpawnSettings, StartError};
 
 pub use script::{
     OnTimeout, PermissionWait, Script, ScriptError, Step, Subagent, SubagentOutcome, Todo,
@@ -112,21 +112,44 @@ impl FakeConfig {
 /// What a fake backend and its sessions were asked to do, in order. Clones
 /// share it, so a test keeps one and hands a clone to the daemon's config.
 #[derive(Debug, Clone, Default)]
-pub struct FakeJournal(Arc<Mutex<Vec<FakeCall>>>);
+pub struct FakeJournal(Arc<Mutex<Journal>>);
+
+/// The calls, and the sessions that started, which a resume may reopen.
+#[derive(Debug, Default)]
+struct Journal {
+    calls: Vec<FakeCall>,
+    sessions: Vec<SessionId>,
+}
 
 impl FakeJournal {
     /// Everything written down so far.
     #[must_use]
     pub fn calls(&self) -> Vec<FakeCall> {
-        self.0.lock().map(|calls| calls.clone()).unwrap_or_default()
+        self.0
+            .lock()
+            .map(|journal| journal.calls.clone())
+            .unwrap_or_default()
     }
 
     /// Writes `call` down.
-    #[expect(dead_code, reason = "phase 6 step 0: Builder A writes the calls")]
     pub(crate) fn push(&self, call: FakeCall) {
-        if let Ok(mut calls) = self.0.lock() {
-            calls.push(call);
+        if let Ok(mut journal) = self.0.lock() {
+            journal.calls.push(call);
         }
+    }
+
+    /// Writes down that the session `id` started, new, resumed or branched.
+    fn started(&self, id: SessionId) {
+        if let Ok(mut journal) = self.0.lock() {
+            journal.sessions.push(id);
+        }
+    }
+
+    /// Whether the session `id` ever started.
+    fn knows(&self, id: SessionId) -> bool {
+        self.0
+            .lock()
+            .is_ok_and(|journal| journal.sessions.contains(&id))
     }
 }
 
@@ -163,11 +186,13 @@ pub enum FakeCall {
 /// Whether `error` is the fake saying it has no conversation to resume,
 /// as `ensemblr_claude::session_not_found` says for Claude Code.
 #[must_use]
-#[expect(clippy::unimplemented, reason = "phase 6 step 0: Builder A implements")]
 pub fn session_not_found(error: &StartError) -> bool {
-    let _ = error;
-    unimplemented!("phase 6, Builder A")
+    matches!(error, StartError::Exited { stderr, .. } if stderr.starts_with(NOT_FOUND))
 }
+
+/// What the fake says for a resume of a session it never started, in
+/// Claude Code's words.
+const NOT_FOUND: &str = "No conversation found with session ID";
 
 /// Starts fake sessions. Cheap to clone; clones share their config and
 /// count the sessions they start together.
@@ -200,7 +225,8 @@ impl Backend for FakeBackend {
 
     /// Starts a session on the script `settings.model` names. A name that
     /// isn't one of the scripts fails as a Harness would that exits at
-    /// once: [`StartError::Exited`] with code 2.
+    /// once: [`StartError::Exited`] with code 2. With a journal, a resume
+    /// of a session it never started fails as [`session_not_found`] says.
     ///
     /// The session's seed comes from the config's and how many sessions
     /// started before it, so a run that starts them in one order replays.
@@ -209,27 +235,94 @@ impl Backend for FakeBackend {
         settings: &SpawnSettings,
         start: SessionStart,
     ) -> impl Future<Output = Result<FakeSession, StartError>> + Send {
+        self.note(FakeCall::Start(start));
+        ready(match start {
+            SessionStart::New(id) => self.open(settings, self.own(id), false),
+            SessionStart::Resume(id) => self.reopen(settings, id),
+        })
+    }
+
+    /// Starts `new` as a copy of `from` when the config `branches`;
+    /// otherwise [`StartError::BranchUnsupported`].
+    fn branch(
+        &self,
+        settings: &SpawnSettings,
+        from: SessionId,
+        at: BranchPoint,
+        new: SessionId,
+    ) -> impl Future<Output = Result<FakeSession, StartError>> + Send {
+        self.note(FakeCall::Branch {
+            from,
+            at: at.0,
+            new,
+        });
+        ready(if self.config.branches {
+            self.reopen(settings, from)
+                .and_then(|_| self.open(settings, self.own(new), true))
+        } else {
+            Err(StartError::BranchUnsupported)
+        })
+    }
+}
+
+impl FakeBackend {
+    /// Writes `call` down, if the config keeps a journal.
+    fn note(&self, call: FakeCall) {
+        if let Some(journal) = &self.config.journal {
+            journal.push(call);
+        }
+    }
+
+    /// The id a new session gets: a fresh one if the fake picks its own.
+    fn own(&self, id: SessionId) -> SessionId {
+        if self.config.picks_id {
+            SessionStart::new_session().session_id()
+        } else {
+            id
+        }
+    }
+
+    /// Reopens `id`, which must have started before if there is a journal.
+    fn reopen(&self, settings: &SpawnSettings, id: SessionId) -> Result<FakeSession, StartError> {
+        match &self.config.journal {
+            Some(journal) if !journal.knows(id) => Err(StartError::Exited {
+                code: Some(1),
+                stderr: format!("{NOT_FOUND}: {id}\n"),
+            }),
+            _ => self.open(settings, id, true),
+        }
+    }
+
+    /// A session `id` on the script `settings.model` names; `history` if it
+    /// holds a conversation already.
+    fn open(
+        &self,
+        settings: &SpawnSettings,
+        id: SessionId,
+        history: bool,
+    ) -> Result<FakeSession, StartError> {
         let name = settings.model.as_deref().unwrap_or_default();
-        let started = match self.config.scripts.get(name) {
-            Some(script) => {
-                let ordinal = self.started.fetch_add(1, Ordering::Relaxed);
-                let config = FakeConfig {
-                    seed: rng::session_seed(self.config.seed, ordinal),
-                    ..FakeConfig::clone(&self.config)
-                };
-                Ok(FakeSession::new(
-                    start.session_id(),
-                    script,
-                    &settings.working_directory,
-                    Arc::new(config),
-                ))
-            }
-            None => Err(StartError::Exited {
+        let Some(script) = self.config.scripts.get(name) else {
+            return Err(StartError::Exited {
                 code: Some(2),
                 stderr: format!("no fake script {name:?}"),
-            }),
+            });
         };
-        ready(started)
+        let ordinal = self.started.fetch_add(1, Ordering::Relaxed);
+        let config = FakeConfig {
+            seed: rng::session_seed(self.config.seed, ordinal),
+            ..FakeConfig::clone(&self.config)
+        };
+        if let Some(journal) = &self.config.journal {
+            journal.started(id);
+        }
+        Ok(FakeSession::new(
+            id,
+            script,
+            &settings.working_directory,
+            Arc::new(config),
+            history,
+        ))
     }
 }
 

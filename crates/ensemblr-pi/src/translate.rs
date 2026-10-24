@@ -11,7 +11,9 @@
 //!   untaken replay instead: Pi kept no message, so it may have no session
 //!   file to resume.
 //! - Messages sent while a turn runs wait, and start the next turn
-//!   together, one per line. A `prompt` goes out as a follow-up, so one
+//!   together, one per line. A Steer goes into the run (`steer`), and is
+//!   replayed when Pi adds it to the conversation (its user
+//!   `message_end`). A `prompt` goes out as a follow-up, so one
 //!   that meets a run Pi started by itself joins it instead of failing.
 //! - A run Pi starts while no turn runs, such as one an extension's
 //!   command asks for, is a turn of its own: an [`Event::Init`] with no
@@ -42,7 +44,7 @@ mod messages;
 mod tests;
 mod tools;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::mem;
 
 use ensemblr_harness::{
@@ -73,6 +75,8 @@ pub(crate) struct Translator {
     turn: Turn,
     /// Messages sent while a turn runs, for the next turn.
     waiting: Vec<String>,
+    /// Steers Pi took, in order, until it adds each to the conversation.
+    steered: VecDeque<String>,
     /// An interrupt asked for before Pi started the run.
     interrupt_wanted: bool,
     /// Whether this session asked to abort the turn that runs: only then
@@ -134,6 +138,7 @@ impl Translator {
             ids: RequestIds::new(),
             turn: Turn::Idle,
             waiting: Vec::new(),
+            steered: VecDeque::new(),
             interrupt_wanted: false,
             interrupting: false,
             run: Run::default(),
@@ -167,6 +172,21 @@ impl Translator {
         let id = self.ids.issue().to_string();
         let command = wire::command(&id, kind, fields);
         (id, command)
+    }
+
+    /// The `steer` that adds `text` to the turn that runs, or is starting;
+    /// `None` when no turn runs, so the message starts one.
+    pub(crate) fn steer(&mut self, text: &str) -> Option<(String, Value)> {
+        if self.is_idle() {
+            return None;
+        }
+        Some(self.command("steer", json!({"message": text})))
+    }
+
+    /// Pi took the Steer of `text`: it is replayed when Pi adds it to the
+    /// conversation, as Claude Code replays a message sent mid-turn.
+    pub(crate) fn steered(&mut self, text: &str) {
+        self.steered.push_back(text.to_owned());
     }
 
     /// The `abort` that stops the run, if one runs. A turn Pi hasn't
@@ -365,12 +385,20 @@ impl Translator {
         }
     }
 
-    /// The replay of what the user sent, once.
+    /// The replay of what the user sent, once; after it, of each Steer Pi
+    /// took, in order, as Pi adds them to the conversation.
     fn replay(&mut self, out: &mut Vec<Output>) {
-        if let Turn::Running { unreplayed } = &mut self.turn
-            && let Some(sent) = unreplayed.take()
-        {
+        if let Some(sent) = self.unreplayed().or_else(|| self.steered.pop_front()) {
             out.push(Output::Event(build::replay(&self.session, &sent)));
+        }
+    }
+
+    /// What the user sent to start the turn that runs, until it is
+    /// replayed.
+    fn unreplayed(&mut self) -> Option<String> {
+        match &mut self.turn {
+            Turn::Running { unreplayed } => unreplayed.take(),
+            _ => None,
         }
     }
 
@@ -382,7 +410,14 @@ impl Translator {
             Turn::Running { .. } => {}
         }
         self.withdraw(None, out);
-        self.replay(out);
+        if let Some(sent) = self.unreplayed() {
+            out.push(Output::Event(build::replay(&self.session, &sent)));
+        }
+        // Steers Pi never added, such as the ones an abort cleared: taken,
+        // so nothing waits for them, but never kept.
+        for sent in mem::take(&mut self.steered) {
+            out.push(Output::Event(build::untaken_replay(&self.session, &sent)));
+        }
         self.close_open("The turn ended before this call finished.", out);
         let run = mem::take(&mut self.run);
         let duration_ms = run.duration();

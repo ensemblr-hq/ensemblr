@@ -19,6 +19,7 @@
 //! The settings only Claude Code reads are left out: its settings JSON, its
 //! permission mode, `--add-dir`, `--chrome`.
 
+use ensemblr_base::SessionId;
 use ensemblr_harness::{SessionStart, SpawnSettings};
 use serde_json::{Map, Value, json};
 
@@ -78,6 +79,21 @@ pub(crate) fn thread_params(
         params.insert("threadId".to_owned(), id.to_string().into());
     }
     Value::Object(params)
+}
+
+/// The parameters of `thread/fork`: `from` through its turn `at`
+/// (`lastTurnId`, inclusive), with what a resume gets.
+pub(crate) fn fork_params(
+    settings: &SpawnSettings,
+    from: SessionId,
+    at: &str,
+    mcp_servers: Map<String, Value>,
+) -> Value {
+    let mut params = thread_params(settings, SessionStart::Resume(from), mcp_servers);
+    if let Some(params) = params.as_object_mut() {
+        params.insert("lastTurnId".to_owned(), at.into());
+    }
+    params
 }
 
 /// One server of a `--mcp-config` as Codex's `mcp_servers` takes it: a

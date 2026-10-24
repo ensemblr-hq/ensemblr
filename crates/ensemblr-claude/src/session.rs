@@ -1,5 +1,6 @@
 //! [`CliBackend`]: the [`Backend`] over the user's `claude` CLI.
 
+mod chain;
 mod pipes;
 
 use std::future::{Future, ready};
@@ -10,9 +11,9 @@ use std::time::Duration;
 
 use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
-    Backend, Event, Exit, GroupLedger, HarnessProcess, LoginStatus, PendingMcpStatus, PendingTitle,
-    PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions,
-    SessionStart, SpawnSettings, StartError,
+    Backend, BranchPoint, Event, Exit, GroupLedger, HarnessProcess, LoginStatus, PendingMcpStatus,
+    PendingTitle, PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError,
+    SessionOptions, SessionStart, SpawnSettings, StartError, apply_environment,
 };
 use serde_json::Value;
 use tokio::process::ChildStdout;
@@ -21,10 +22,11 @@ use tokio::task::JoinHandle;
 use tokio::time;
 
 use crate::cli::{Cli, OptionalFlags};
-use crate::command;
+use crate::command::{self, Opening};
 use crate::mcp_status;
 use crate::outgoing::{self, Request};
 use crate::tracker::Tracker;
+use chain::Chain;
 use pipes::{Pending, lock};
 
 /// How long a new process gets to answer the `initialize` handshake. Its
@@ -87,7 +89,21 @@ impl Backend for CliBackend {
         settings: &SpawnSettings,
         start: SessionStart,
     ) -> impl Future<Output = Result<CliSession, StartError>> + Send {
-        start_session(&self.cli, self.ledger.clone(), settings, start)
+        start_session(&self.cli, self.ledger.clone(), settings, start.into())
+    }
+
+    /// Resumes `from` as a fork under `new` that keeps the conversation up
+    /// to and including the chain entry `at` (`--fork-session
+    /// --resume-session-at`).
+    fn branch(
+        &self,
+        settings: &SpawnSettings,
+        from: SessionId,
+        at: BranchPoint,
+        new: SessionId,
+    ) -> impl Future<Output = Result<CliSession, StartError>> + Send {
+        let opening = Opening::Fork { from, at, new };
+        start_session(&self.cli, self.ledger.clone(), settings, opening)
     }
 }
 
@@ -95,7 +111,7 @@ async fn start_session(
     cli: &Cli,
     ledger: Option<Arc<dyn GroupLedger>>,
     settings: &SpawnSettings,
-    start: SessionStart,
+    opening: Opening,
 ) -> Result<CliSession, StartError> {
     let directory = &settings.working_directory;
     let usable = match tokio::fs::metadata(directory).await {
@@ -114,8 +130,9 @@ async fn start_session(
         OptionalFlags::default()
     });
     let mut command = cli.command_through(settings.wrapper.as_ref());
+    let session_id = opening.session_id();
     command
-        .args(command::arguments(settings, start, flags))
+        .args(command::arguments(settings, opening, flags))
         .envs(command::ENVIRONMENT)
         .current_dir(directory)
         .stdin(Stdio::piped())
@@ -130,6 +147,7 @@ async fn start_session(
         // own process dies.
         .process_group(0)
         .kill_on_drop(true);
+    apply_environment(&mut command, &settings.environment);
     let spawn_error = |source| StartError::Spawn {
         program: cli.program().to_owned(),
         source,
@@ -138,7 +156,7 @@ async fn start_session(
     let (process, stdout, stdin) = HarnessProcess::attach(child, "claude", ledger)
         .await
         .ok_or_else(|| spawn_error(io::Error::other("claude's pipes weren't set up")))?;
-    let mut session = CliSession::attach(process, stdout, stdin, start.session_id());
+    let mut session = CliSession::attach(process, stdout, stdin, session_id);
 
     let (login, handshake) = tokio::join!(
         cli.login_status(),
@@ -181,6 +199,9 @@ pub struct CliSession {
     requests_sent: u64,
     /// The models and slash commands it offers.
     options: Tracker,
+    /// The conversation's last entry, where a branch at the next prompt
+    /// forks.
+    chain: Chain,
 }
 
 impl CliSession {
@@ -208,6 +229,7 @@ impl CliSession {
             pending,
             requests_sent: 0,
             options: Tracker::default(),
+            chain: Chain::default(),
         }
     }
 
@@ -308,7 +330,8 @@ impl Session for CliSession {
     }
 
     async fn next_event(&mut self) -> Option<Event> {
-        let event = self.events.recv().await?;
+        let mut event = self.events.recv().await?;
+        self.chain.note(&mut event);
         self.options.observe(&event);
         Some(event)
     }
@@ -442,9 +465,13 @@ impl Drop for Forget {
 /// under the id `--resume` named, rather than failing to start for another
 /// reason (phase 6, D8). A daemon that resumes a session fails on it with a
 /// code, and never starts a fresh one in its place.
+///
+/// Claude Code 2.1.309 writes `No conversation found with session ID: <id>`
+/// on stderr and exits 1 (`tests/fixtures/resume-not-found.stderr`).
 #[must_use]
-#[expect(clippy::unimplemented, reason = "phase 6 step 0: Builder A implements")]
 pub fn session_not_found(error: &StartError) -> bool {
-    let _ = error;
-    unimplemented!("phase 6, Builder A")
+    matches!(error, StartError::Exited { stderr, .. } if stderr.contains(NOT_FOUND))
 }
+
+/// What Claude Code says when `--resume` names no conversation it has.
+const NOT_FOUND: &str = "No conversation found with session ID";

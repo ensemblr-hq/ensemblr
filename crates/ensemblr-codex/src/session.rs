@@ -1,5 +1,7 @@
 //! [`CodexBackend`]: the [`Backend`] over the user's `codex app-server`.
 
+#[cfg(test)]
+mod fake_codex;
 mod pipes;
 
 use std::collections::HashMap;
@@ -13,9 +15,10 @@ use std::time::Duration;
 
 use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
-    Backend, Event, Exit, GroupLedger, HarnessProcess, McpServerStatus, Outbox, PendingMcpStatus,
-    PendingTitle, PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError,
-    SessionOptions, SessionStart, SpawnSettings, StartError, Turns,
+    Backend, BranchPoint, Event, Exit, GroupLedger, HarnessProcess, McpServerStatus, Outbox,
+    PendingMcpStatus, PendingTitle, PermissionDecision, PermissionMode, PermissionRequestId,
+    Session, SessionError, SessionOptions, SessionStart, SpawnSettings, StartError, Turns,
+    apply_environment,
 };
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
@@ -82,9 +85,22 @@ impl CodexBackend {
     /// The [`StartError`]s of [`Backend::start`] before the thread,
     /// [`StartError::NotLoggedIn`] included.
     pub async fn offered(&self, directory: &Path) -> Result<SessionOptions, StartError> {
-        let settings = SpawnSettings::new(directory);
-        let start = SessionStart::new_session();
-        let mut session = spawn(&self.codex, self.ledger.clone(), &settings, start).await?;
+        self.offered_with(&SpawnSettings::new(directory)).await
+    }
+
+    /// [`CodexBackend::offered`] in `settings.working_directory`, the
+    /// process run as `settings` say: their
+    /// [`environment`](SpawnSettings::environment) on top, say.
+    ///
+    /// # Errors
+    ///
+    /// As [`CodexBackend::offered`].
+    pub async fn offered_with(
+        &self,
+        settings: &SpawnSettings,
+    ) -> Result<SessionOptions, StartError> {
+        let id = SessionStart::new_session().session_id();
+        let mut session = spawn(&self.codex, self.ledger.clone(), settings, id).await?;
         match handshake(&mut session).await {
             Ok(()) => {}
             // Dropping the session kills the process.
@@ -111,8 +127,8 @@ impl CodexBackend {
     /// [`StartError::Handshake`] when Codex doesn't list its servers.
     pub async fn mcp_servers(&self, directory: &Path) -> Result<Vec<McpServerStatus>, StartError> {
         let settings = SpawnSettings::new(directory);
-        let start = SessionStart::new_session();
-        let mut session = spawn(&self.codex, self.ledger.clone(), &settings, start).await?;
+        let id = SessionStart::new_session().session_id();
+        let mut session = spawn(&self.codex, self.ledger.clone(), &settings, id).await?;
         match handshake(&mut session).await {
             Ok(()) => {}
             // Dropping the session kills the process.
@@ -171,7 +187,76 @@ impl Backend for CodexBackend {
         settings: &SpawnSettings,
         start: SessionStart,
     ) -> impl Future<Output = Result<CodexSession, StartError>> + Send {
-        start_session(&self.codex, self.ledger.clone(), settings, start)
+        let opening = Opening::Thread(start);
+        start_session(&self.codex, self.ledger.clone(), settings, opening)
+    }
+
+    /// Spawns `codex app-server` and forks `from` through the turn `at`
+    /// (`thread/fork`'s `lastTurnId`) into a new thread. Codex names it, as
+    /// it names a new thread: the session's
+    /// [`session_id`](Session::session_id) is Codex's, not `new`. A thread
+    /// `from` Codex doesn't have fails as a resume of one does, which
+    /// [`thread_not_found`] tells apart.
+    fn branch(
+        &self,
+        settings: &SpawnSettings,
+        from: SessionId,
+        at: BranchPoint,
+        new: SessionId,
+    ) -> impl Future<Output = Result<CodexSession, StartError>> + Send {
+        let opening = Opening::Fork {
+            from,
+            at: at.0,
+            new,
+        };
+        start_session(&self.codex, self.ledger.clone(), settings, opening)
+    }
+}
+
+/// The thread a new process holds.
+enum Opening {
+    /// A new thread, or one to resume.
+    Thread(SessionStart),
+    /// A fork of `from` through its turn `at`.
+    Fork {
+        from: SessionId,
+        at: String,
+        /// The id the session holds until Codex names the fork.
+        new: SessionId,
+    },
+}
+
+impl Opening {
+    /// The id the session holds until Codex names its thread.
+    const fn session_id(&self) -> SessionId {
+        match self {
+            Self::Thread(start) => start.session_id(),
+            Self::Fork { new, .. } => *new,
+        }
+    }
+
+    /// Whether it opens a thread Codex already has, which it may not find.
+    const fn reopens(&self) -> bool {
+        !matches!(self, Self::Thread(SessionStart::New(_)))
+    }
+
+    const fn method(&self) -> &'static str {
+        match self {
+            Self::Thread(SessionStart::New(_)) => "thread/start",
+            Self::Thread(SessionStart::Resume(_)) => "thread/resume",
+            Self::Fork { .. } => "thread/fork",
+        }
+    }
+
+    fn params(
+        &self,
+        settings: &SpawnSettings,
+        mcp_servers: serde_json::Map<String, Value>,
+    ) -> Value {
+        match self {
+            Self::Thread(start) => config::thread_params(settings, *start, mcp_servers),
+            Self::Fork { from, at, .. } => config::fork_params(settings, *from, at, mcp_servers),
+        }
     }
 }
 
@@ -179,7 +264,7 @@ async fn start_session(
     codex: &Codex,
     ledger: Option<Arc<dyn GroupLedger>>,
     settings: &SpawnSettings,
-    start: SessionStart,
+    opening: Opening,
 ) -> Result<CodexSession, StartError> {
     let directory = &settings.working_directory;
     let usable = match tokio::fs::metadata(directory).await {
@@ -193,9 +278,9 @@ async fn start_session(
     })?;
     let mcp_servers =
         ensemblr_harness::mcp_servers(&settings.mcp_configs, "Codex", config::codex_server).await;
-    let mut session = spawn(codex, ledger, settings, start).await?;
+    let mut session = spawn(codex, ledger, settings, opening.session_id()).await?;
     let started = match handshake(&mut session).await {
-        Ok(()) => open_thread(&mut session, settings, start, mcp_servers).await,
+        Ok(()) => open_thread(&mut session, settings, &opening, mcp_servers).await,
         Err(step) => Err(step),
     };
     match started {
@@ -228,7 +313,7 @@ async fn spawn(
     codex: &Codex,
     ledger: Option<Arc<dyn GroupLedger>>,
     settings: &SpawnSettings,
-    start: SessionStart,
+    id: SessionId,
 ) -> Result<CodexSession, StartError> {
     let spawn_error = |source| StartError::Spawn {
         program: codex.program().to_owned(),
@@ -248,17 +333,14 @@ async fn spawn(
         // commands and MCP servers Codex started, as for `claude`.
         .process_group(0)
         .kill_on_drop(true);
+    // The caller's word stands over everything above (phase 6, D1).
+    apply_environment(&mut command, &settings.environment);
     let child = command.spawn().map_err(spawn_error)?;
     let (process, stdout, _) = HarnessProcess::attach(child, "codex", ledger)
         .await
         .ok_or_else(|| spawn_error(io::Error::other("codex's pipes weren't set up")))?;
     let translator = Translator::new(settings.effort, config::sandbox_policy(settings));
-    Ok(CodexSession::attach(
-        process,
-        stdout,
-        start.session_id(),
-        translator,
-    ))
+    Ok(CodexSession::attach(process, stdout, id, translator))
 }
 
 /// The flags that keep Codex's databases and logs in `directory`, the
@@ -320,17 +402,14 @@ async fn handshake(session: &mut CodexSession) -> Result<(), Step> {
     Ok(())
 }
 
-/// Starts or resumes the session's thread, which names the session.
+/// Starts, resumes or forks the session's thread, which names the
+/// session.
 async fn open_thread(
     session: &mut CodexSession,
     settings: &SpawnSettings,
-    start: SessionStart,
+    opening: &Opening,
     mcp_servers: serde_json::Map<String, Value>,
 ) -> Result<(), Step> {
-    let method = match start {
-        SessionStart::New(_) => "thread/start",
-        SessionStart::Resume(_) => "thread/resume",
-    };
     // Concierge Skills, beside the user's own, for this process's threads
     // (ADR 0090). A Codex that can't take them still runs the Task.
     if let Some(root) = settings.skill_root() {
@@ -342,10 +421,10 @@ async fn open_thread(
             tracing::warn!(%error, "Codex didn't take Concierge's Skills; going ahead without them");
         }
     }
-    let params = config::thread_params(settings, start, mcp_servers);
-    let answer = match session.call(method, params, THREAD_TIMEOUT).await {
+    let params = opening.params(settings, mcp_servers);
+    let answer = match session.call(opening.method(), params, THREAD_TIMEOUT).await {
         Ok(answer) => answer,
-        Err(error) => return Err(thread_refused(start, error)),
+        Err(error) => return Err(thread_refused(opening.reopens(), error)),
     };
     let thread = answer
         .pointer("/thread/id")
@@ -364,21 +443,27 @@ async fn open_thread(
         .or_else(|| settings.model.clone())
         .unwrap_or_default();
     session.translator.attach(thread, model);
+    // A resumed or forked thread lists its turns; a new one has none.
+    let last_turn = answer
+        .pointer("/thread/turns")
+        .and_then(Value::as_array)
+        .and_then(|turns| turns.last())
+        .and_then(|turn| turn.get("id"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    session.translator.set_previous_turn(last_turn);
     Ok(())
 }
 
-/// How a refused `thread/start` or `thread/resume` fails the start: only
-/// Codex's answer that it has no such thread is a missing session, which
-/// [`thread_not_found`] tells apart. Anything else, a bad configuration
-/// say, fails the start with Codex's message, so nothing reads it as
-/// leave to start the Task's conversation over.
-fn thread_refused(start: SessionStart, error: SessionError) -> Step {
+/// How a refused `thread/start`, `thread/resume` or `thread/fork` fails
+/// the start: only Codex's answer that it has no such thread, for one it
+/// `reopens`, is a missing session, which [`thread_not_found`] tells
+/// apart. Anything else, a bad configuration say, fails the start with
+/// Codex's message, so nothing reads it as leave to start the Task's
+/// conversation over.
+fn thread_refused(reopens: bool, error: SessionError) -> Step {
     match error {
-        SessionError::Refused(why)
-            if matches!(start, SessionStart::Resume(_)) && says_not_found(&why) =>
-        {
-            Step::Exited(Some(why))
-        }
+        SessionError::Refused(why) if reopens && says_not_found(&why) => Step::Exited(Some(why)),
         error => error.into(),
     }
 }
@@ -570,6 +655,20 @@ impl Session for CodexSession {
         ready(sent)
     }
 
+    /// Adds the message to the turn that runs (`turn/steer`), or starts a
+    /// turn on it when none runs. Codex refuses a Steer into a turn it
+    /// can't steer, such as a review or a compaction, or one that has
+    /// ended; the message then isn't sent.
+    async fn steer(&mut self, text: &str) -> Result<(), SessionError> {
+        let Some((id, message)) = self.translator.steer(text)? else {
+            return self.send_user_message(text).await;
+        };
+        self.send_request(id, &message, REQUEST_TIMEOUT)?.await?;
+        let replay = self.translator.steered(text);
+        self.ready.push_back(replay);
+        Ok(())
+    }
+
     async fn interrupt(&mut self) -> Result<(), SessionError> {
         match self.translator.interrupt() {
             Some((id, message)) => self
@@ -698,7 +797,7 @@ mod tests {
     use std::path::Path;
 
     use ensemblr_base::{SessionId, ThinkingLevel};
-    use ensemblr_harness::{SessionError, SessionStart, StartError, default_model};
+    use ensemblr_harness::{SessionError, StartError, default_model};
 
     use super::{
         CodexBackend, Step, exited_with, state_arguments, thread_not_found, thread_refused,
@@ -712,10 +811,7 @@ mod tests {
     #[test]
     fn only_codexs_no_such_thread_is_a_missing_session() {
         let missing = format!("no rollout found for thread id {}", id());
-        let Step::Exited(why) = thread_refused(
-            SessionStart::Resume(id()),
-            SessionError::Refused(missing.clone()),
-        ) else {
+        let Step::Exited(why) = thread_refused(true, SessionError::Refused(missing.clone())) else {
             panic!("a missing thread isn't a failed start")
         };
         assert!(thread_not_found(&exited_with(
@@ -725,7 +821,7 @@ mod tests {
         )));
 
         let other = thread_refused(
-            SessionStart::Resume(id()),
+            true,
             SessionError::Refused("invalid config: mcp_servers".to_owned()),
         );
         let Step::Failed(error) = other else {
@@ -738,7 +834,7 @@ mod tests {
         assert!(!thread_not_found(&error));
         // A new thread is never a missing one, nor a process that died.
         assert!(matches!(
-            thread_refused(SessionStart::New(id()), SessionError::Refused(missing)),
+            thread_refused(false, SessionError::Refused(missing)),
             Step::Failed(_)
         ));
         assert!(!thread_not_found(&exited_with(

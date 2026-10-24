@@ -15,16 +15,16 @@ use std::time::Duration;
 use ensemblr_base::{SessionId, ThinkingLevel};
 use ensemblr_harness::{
     Event, Exit, ModelOption, Output, PendingMcpStatus, PendingTitle, PermissionDecision,
-    PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions, Turns,
+    PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions, Turns, build,
 };
 use serde_json::Map;
 use tokio::sync::Mutex;
 use tokio::time::{Instant, sleep, sleep_until};
 
-use crate::FakeConfig;
 use crate::player::{Item, Player};
 use crate::script::Script;
 use crate::stamp::monotonic_nanos;
+use crate::{FakeCall, FakeConfig};
 
 /// Slow mode's lock, one for the whole process: while a session holds it
 /// for its stall, no other session hands out an event.
@@ -56,10 +56,19 @@ pub struct FakeSession {
     waiting: Vec<String>,
     /// How the Harness exited, once it has.
     exit: Option<Exit>,
+    /// The turns its conversation holds that a branch could fork after;
+    /// a resumed or branched session starts with one.
+    turns: u64,
 }
 
 impl FakeSession {
-    pub(crate) fn new(id: SessionId, script: &Script, cwd: &Path, config: Arc<FakeConfig>) -> Self {
+    pub(crate) fn new(
+        id: SessionId,
+        script: &Script,
+        cwd: &Path,
+        config: Arc<FakeConfig>,
+        history: bool,
+    ) -> Self {
         let player = Player::new(
             id.to_string(),
             Arc::new(script.clone()),
@@ -84,6 +93,14 @@ impl FakeSession {
             start: Instant::now(),
             waiting: Vec::new(),
             exit: None,
+            turns: u64::from(history),
+        }
+    }
+
+    /// Writes `call` down, if the config keeps a journal.
+    fn note(&self, call: FakeCall) {
+        if let Some(journal) = &self.config.journal {
+            journal.push(call);
         }
     }
 
@@ -134,7 +151,13 @@ impl Turns for FakeSession {
     fn start_turn(&mut self, text: String, _out: &mut Vec<Output>) {
         // Taken together, so stamps and deadlines count from one moment.
         self.start = Instant::now();
-        self.player.start_turn(&text, monotonic_nanos());
+        // Where a branch at this prompt forks, when the fake branches: after
+        // the turn before it.
+        let point =
+            (self.config.branches && self.turns > 0).then(|| format!("{}/{}", self.id, self.turns));
+        self.turns += 1;
+        self.player
+            .start_turn(&text, monotonic_nanos(), point.as_deref());
     }
 }
 
@@ -168,6 +191,10 @@ impl Session for FakeSession {
         &mut self,
         text: &str,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.note(FakeCall::Send {
+            session: self.id,
+            text: text.to_owned(),
+        });
         let sent = if self.exit.is_some() {
             Err(SessionError::Exited)
         } else {
@@ -176,6 +203,31 @@ impl Session for FakeSession {
             Ok(())
         };
         ready(sent)
+    }
+
+    /// Takes `text` into the turn that runs, as Claude Code does: its
+    /// replay comes next, and the turn goes on. With `steers` off, a turn
+    /// that runs refuses it; with none running it starts one.
+    fn steer(&mut self, text: &str) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.note(FakeCall::Steer {
+            session: self.id,
+            text: text.to_owned(),
+        });
+        let steered = if self.exit.is_some() {
+            Err(SessionError::Exited)
+        } else if self.is_idle() {
+            let _nothing_to_write = self.user_message(text);
+            Ok(())
+        } else if self.config.steers {
+            self.ready
+                .push_back(build::replay(&self.id.to_string(), text));
+            Ok(())
+        } else {
+            Err(SessionError::Refused(
+                "this turn can't be steered".to_owned(),
+            ))
+        };
+        ready(steered)
     }
 
     fn interrupt(&mut self) -> impl Future<Output = Result<(), SessionError>> + Send {

@@ -4,11 +4,13 @@
 //! holds here or nowhere: nothing narrows what the user's own setup
 //! contributes. Every Task gets their settings, `CLAUDE.md`, skills,
 //! plugins, MCP servers and hooks; Concierge only appends a system prompt
-//! and layers settings on top.
+//! and layers settings on top. Concierge never narrows; Ensemblr may,
+//! through `SpawnSettings::setting_sources` (ADR 0104).
 
 use std::ffi::{OsStr, OsString};
 
-use ensemblr_harness::{SessionStart, SpawnSettings};
+use ensemblr_base::SessionId;
+use ensemblr_harness::{BranchPoint, SessionStart, SpawnSettings};
 
 use crate::cli::OptionalFlags;
 
@@ -54,6 +56,39 @@ pub(crate) const ENVIRONMENT: [(&str, &str); 3] = [
     ("CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR", "1"),
 ];
 
+/// Which conversation a process opens: a new or resumed one, or a branch of
+/// one (`Backend::branch`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Opening {
+    /// A new or resumed session.
+    Start(SessionStart),
+    /// `new`, a copy of `from` up to and including the chain entry `at`.
+    Fork {
+        /// The session branched from.
+        from: SessionId,
+        /// The last entry the branch keeps.
+        at: BranchPoint,
+        /// The branch's id.
+        new: SessionId,
+    },
+}
+
+impl Opening {
+    /// The id of the session the process holds.
+    pub(crate) const fn session_id(&self) -> SessionId {
+        match self {
+            Self::Start(start) => start.session_id(),
+            Self::Fork { new, .. } => *new,
+        }
+    }
+}
+
+impl From<SessionStart> for Opening {
+    fn from(start: SessionStart) -> Self {
+        Self::Start(start)
+    }
+}
+
 /// The arguments after the program name. `flags` says which optional flags
 /// this `claude` has; one would refuse to start with a flag it doesn't
 /// know.
@@ -62,7 +97,7 @@ pub(crate) const ENVIRONMENT: [(&str, &str); 3] = [
 /// a value instead of turning into a flag.
 pub(crate) fn arguments(
     settings: &SpawnSettings,
-    start: SessionStart,
+    opening: impl Into<Opening>,
     flags: OptionalFlags,
 ) -> Vec<OsString> {
     let mut arguments: Vec<OsString> = FIXED_ARGUMENTS.iter().map(OsString::from).collect();
@@ -71,10 +106,21 @@ pub(crate) fn arguments(
     if flags.forward_subagent_text {
         arguments.push("--forward-subagent-text".into());
     }
-    arguments.push(match start {
-        SessionStart::New(id) => format!("--session-id={id}").into(),
-        SessionStart::Resume(id) => format!("--resume={id}").into(),
-    });
+    let session: Vec<OsString> = match opening.into() {
+        Opening::Start(SessionStart::New(id)) => vec![format!("--session-id={id}").into()],
+        Opening::Start(SessionStart::Resume(id)) => vec![format!("--resume={id}").into()],
+        // `--resume-session-at` is hidden in 2.1.309's `--help`: "only
+        // messages up to and including the chain entry with <message.id>".
+        // A `claude` without it exits at once, so a branch fails rather
+        // than keeping the wrong messages.
+        Opening::Fork { from, at, new } => vec![
+            format!("--resume={from}").into(),
+            "--fork-session".into(),
+            format!("--session-id={new}").into(),
+            flag("--resume-session-at", at.0.as_ref()),
+        ],
+    };
+    arguments.extend(session);
     if let Some(mode) = settings.permission_mode {
         arguments.push(format!("--permission-mode={mode}").into());
     }
@@ -83,6 +129,12 @@ pub(crate) fn arguments(
     }
     if let Some(effort) = settings.effort {
         arguments.push(flag("--effort", effort.word().as_ref()));
+    }
+    // Only when the caller narrows on purpose (ADR 0104); Concierge never
+    // does, so its sessions load what an interactive `claude` loads.
+    if let Some(sources) = &settings.setting_sources {
+        let words: Vec<&str> = sources.iter().map(|source| source.as_str()).collect();
+        arguments.push(flag("--setting-sources", words.join(",").as_ref()));
     }
     if let Some(prompt) = &settings.append_system_prompt {
         arguments.push(flag("--append-system-prompt", prompt.as_ref()));
@@ -98,8 +150,9 @@ pub(crate) fn arguments(
     for config in &settings.mcp_configs {
         arguments.push(flag("--mcp-config", config.as_ref()));
     }
-    // Concierge Skills, as a plugin of this session's only: the user's own
-    // skills and plugins load as they always do (ADR 0090).
+    // The caller's plugin dir (Concierge's Skills, Ensemblr's staged
+    // plugin), this session's only: the user's own skills and plugins load
+    // as they always do (ADR 0090).
     if let Some(skills) = &settings.skills {
         arguments.push(flag("--plugin-dir", skills.as_os_str()));
     }
@@ -133,10 +186,12 @@ mod tests {
     use std::ffi::OsString;
 
     use ensemblr_base::{ConnectorSetting, SessionId, ThinkingLevel};
-    use ensemblr_harness::{PermissionMode, SessionStart, SpawnSettings};
+    use ensemblr_harness::{
+        BranchPoint, PermissionMode, SessionStart, SettingSource, SpawnSettings,
+    };
     use uuid::Uuid;
 
-    use super::arguments;
+    use super::{Opening, arguments};
     use crate::cli::OptionalFlags;
 
     /// A `claude` with every optional flag.
@@ -371,5 +426,46 @@ mod tests {
 
         assert!(!strings(&without).contains(&"--forward-subagent-text"));
         assert!(strings(&with).contains(&"--forward-subagent-text"));
+    }
+
+    #[test]
+    fn a_narrower_set_passes_setting_sources() {
+        let built = arguments(
+            &SpawnSettings {
+                effort: Some(ThinkingLevel::High),
+                setting_sources: Some(vec![SettingSource::User, SettingSource::Project]),
+                ..SpawnSettings::new("/home/user")
+            },
+            SessionStart::New(session()),
+            EVERY_FLAG,
+        );
+        let built = strings(&built);
+
+        let effort = built.iter().position(|a| *a == "--effort=high").unwrap();
+        assert_eq!(built[effort + 1], "--setting-sources=user,project");
+    }
+
+    #[test]
+    fn a_branch_resumes_the_session_it_forks_up_to_the_branch_point() {
+        let new = SessionId::from_uuid(Uuid::from_u128(2));
+        let built = arguments(
+            &SpawnSettings::new("/home/user"),
+            Opening::Fork {
+                from: session(),
+                at: BranchPoint("5704ac0f-51c0-4575-b5ec-ff3a8c43ee1b".to_owned()),
+                new,
+            },
+            EVERY_FLAG,
+        );
+
+        assert_eq!(
+            strings(&built)[13..17],
+            [
+                "--resume=00000000-0000-0000-0000-000000000001",
+                "--fork-session",
+                "--session-id=00000000-0000-0000-0000-000000000002",
+                "--resume-session-at=5704ac0f-51c0-4575-b5ec-ff3a8c43ee1b",
+            ]
+        );
     }
 }

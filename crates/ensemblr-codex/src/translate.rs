@@ -8,7 +8,10 @@
 //!   user sent (`turn/started`). Nothing else tells the actor its message
 //!   was taken.
 //! - Messages sent while a turn runs wait, and start the next turn
-//!   together, one per line.
+//!   together, one per line. A Steer goes into the turn that runs
+//!   (`turn/steer`) and is replayed once Codex takes it.
+//! - Each replay names the thread's turn before it as its branch point,
+//!   which `thread/fork` keeps up to.
 //! - A tool call is an assistant `tool_use` before any permission request
 //!   for it (`item/started`), and its result a user `tool_result`
 //!   (`item/completed`). Calls the turn ended without finishing get a
@@ -24,7 +27,10 @@
 mod asks;
 mod build;
 mod items;
+mod limits;
 mod shell;
+#[cfg(test)]
+mod steering_tests;
 #[cfg(test)]
 mod tests;
 
@@ -33,8 +39,8 @@ use std::mem;
 
 use ensemblr_base::ThinkingLevel;
 use ensemblr_harness::{
-    AssistantMessage, Event, PermissionDecision, PermissionRequestId, RequestIds, SessionError,
-    Turns, collect, try_collect,
+    AssistantMessage, BRANCH_POINT, Event, PermissionDecision, PermissionRequestId, RequestIds,
+    SessionError, Turns, collect, try_collect,
 };
 use serde_json::{Value, json};
 
@@ -56,6 +62,9 @@ pub(crate) struct Translator {
     /// The ids of the requests this side sends.
     ids: RequestIds,
     turn: Turn,
+    /// The last turn the thread holds: where a branch at the next prompt
+    /// forks (`thread/fork`'s `lastTurnId`).
+    previous_turn: Option<String>,
     /// Messages sent while a turn runs, for the next turn.
     waiting: Vec<String>,
     /// An interrupt asked for before Codex said which turn runs.
@@ -124,6 +133,7 @@ impl Translator {
             sandbox,
             ids: RequestIds::new(),
             turn: Turn::Idle,
+            previous_turn: None,
             waiting: Vec::new(),
             interrupt_wanted: false,
             interrupting: false,
@@ -144,6 +154,55 @@ impl Translator {
     pub(crate) fn attach(&mut self, thread: String, model: String) {
         self.thread = thread;
         self.model = model;
+    }
+
+    /// The last turn of the thread Codex resumed or forked, from its
+    /// answer's `thread.turns`.
+    pub(crate) fn set_previous_turn(&mut self, turn: Option<String>) {
+        self.previous_turn = turn;
+    }
+
+    /// The `turn/steer` that adds `text` to the turn that runs; `None` when
+    /// no turn runs, so the message starts one as any other does.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Refused`] while Codex hasn't started the turn it was
+    /// asked for: there is nothing to steer yet.
+    pub(crate) fn steer(&mut self, text: &str) -> Result<Option<(u64, Value)>, SessionError> {
+        let turn = match &self.turn {
+            Turn::Idle => return Ok(None),
+            Turn::Starting { .. } => {
+                return Err(SessionError::Refused(
+                    "Codex hasn't started the turn yet".to_owned(),
+                ));
+            }
+            Turn::Running { id } => id.clone(),
+        };
+        let params = json!({
+            "threadId": self.thread,
+            "expectedTurnId": turn,
+            "input": [{"type": "text", "text": text, "text_elements": []}],
+        });
+        Ok(Some(self.request("turn/steer", params)))
+    }
+
+    /// Codex took the Steer of `text` into the turn that runs: its replay,
+    /// as Claude Code replays a message sent mid-turn.
+    pub(crate) fn steered(&self, text: &str) -> Event {
+        self.replay(text)
+    }
+
+    /// The replay of `text`, naming the thread's last turn before it as
+    /// where a branch at it forks.
+    fn replay(&self, text: &str) -> Event {
+        let mut replay = build::replay(&self.thread, text);
+        if let (Event::User(message), Some(turn)) = (&mut replay, &self.previous_turn) {
+            message
+                .extra
+                .insert(BRANCH_POINT.to_owned(), turn.as_str().into());
+        }
+        replay
     }
 
     /// The thread's id.
@@ -252,6 +311,9 @@ impl Translator {
             "item/agentMessage/delta" if main => self.delta(params, out),
             "mcpServer/startupStatus/updated" if main => self.mcp_started(params),
             "serverRequest/resolved" => self.resolved(params, out),
+            "account/rateLimits/updated" => {
+                out.extend(limits::rate_limits(params).into_iter().map(Output::Event));
+            }
             "error" => {
                 let retrying = params.get("willRetry").and_then(Value::as_bool) == Some(true);
                 let message = text(params.pointer("/error/message"));
@@ -386,7 +448,7 @@ impl Translator {
             &self.mcp_servers,
         )));
         if let Some(sent) = sent {
-            out.push(Output::Event(build::replay(&self.thread, &sent)));
+            out.push(Output::Event(self.replay(&sent)));
         }
         if mem::take(&mut self.interrupt_wanted)
             && let Some((_, request)) = self.interrupt()
@@ -403,12 +465,19 @@ impl Translator {
             .get("error")
             .filter(|error| !error.is_null())
             .map(|error| text(error.get("message")).to_owned());
-        if turn.get("error").is_some_and(signed_out) {
+        let failure = turn.get("error").filter(|error| !error.is_null());
+        if failure.is_some_and(signed_out) {
             let message = error.clone().unwrap_or_default();
             out.push(Output::Event(build::not_signed_in(
                 &self.thread,
                 &self.model,
                 &format!("Codex isn't signed in: {message}. Run `codex login`."),
+            )));
+        } else if let Some(kind) = failure.and_then(limits::error_kind) {
+            out.push(Output::Event(build::failed_answer(
+                &self.thread,
+                &self.model,
+                kind,
             )));
         }
         out.push(Output::Event(build::result(
@@ -422,7 +491,14 @@ impl Translator {
                 window: self.window,
             },
         )));
-        self.turn = Turn::Idle;
+        if let Turn::Running { id } = mem::take(&mut self.turn) {
+            let ended = text(turn.get("id"));
+            self.previous_turn = Some(if ended.is_empty() {
+                id
+            } else {
+                ended.to_owned()
+            });
+        }
         self.interrupt_wanted = false;
         self.after_turn(status == "interrupted", out);
     }

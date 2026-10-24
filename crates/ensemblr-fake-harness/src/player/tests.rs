@@ -31,7 +31,7 @@ fn player_with(script: &str, config: &FakeConfig) -> Player {
 /// Plays a turn on "go" until the player stops: the turn ends, or waits
 /// for a permission answer.
 fn turn(player: &mut Player) -> Vec<Item> {
-    player.start_turn("go", 0);
+    player.start_turn("go", 0, None);
     drain(player)
 }
 
@@ -668,7 +668,7 @@ fn a_crash_ends_the_turn_with_the_harness() {
 #[test]
 fn an_interrupt_drops_what_is_left_and_ends_the_turn() {
     let mut player = player("{\"step\":\"text\",\"tokens\":50}");
-    player.start_turn("go", 0);
+    player.start_turn("go", 0, None);
     let started: Vec<Item> = (0..6).filter_map(|_| player.next()).collect();
     assert_eq!(started.len(), 6);
 
@@ -758,7 +758,7 @@ fn stamps_mark_every_nth_delta_with_the_time_it_was_due() {
     );
     let start_ns = 5_000_000_000;
 
-    player.start_turn("go", start_ns);
+    player.start_turn("go", start_ns, None);
     let items = drain(&mut player);
 
     let stamped: Vec<(u64, u64)> = items

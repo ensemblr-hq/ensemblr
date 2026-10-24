@@ -13,6 +13,7 @@ CLI accepted.
 | `not-logged-in.jsonl` | stdout of a session run with an empty `HOME`, so with no login. |
 | `subagents.jsonl` | stdout of a Claude Code 2.1.296 session, recorded on 2026-10-11, that started two Subagents in one message. Both ran in the background: each `Agent` call's result came at once, the turn ended, and each Subagent's `task_notification` then started a turn of its own. |
 | `subagent-stopped.jsonl` | stdout of a 2.1.296 session whose one Subagent was stopped with a `stop_task` control request while its Bash call ran. |
+| `resume-not-found.jsonl`, `resume-not-found.stderr` | stdout and stderr of Claude Code 2.1.309, recorded on 2026-10-24, started with today's flags and `--resume` of an id it never saw, with stdin closed. It exited 1 before the handshake; `session_not_found` matches the stderr. Nothing was edited. |
 
 The sessions ran with the flags `src/command.rs` built at the time: `-p
 --input-format stream-json --output-format stream-json --verbose

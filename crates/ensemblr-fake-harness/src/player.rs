@@ -20,10 +20,10 @@ use std::time::Duration;
 
 use ensemblr_harness::build::{self, Ending};
 use ensemblr_harness::{
-    AssistantError, AssistantMessage, ContentBlock, Event, Exit, Init, Message,
+    AssistantError, AssistantMessage, BRANCH_POINT, ContentBlock, Event, Exit, Init, Message,
     PermissionRequestId, ResultSubtype, StreamEvent,
 };
-use serde_json::Map;
+use serde_json::{Map, Value};
 
 use crate::FakeConfig;
 use crate::rng::Rng;
@@ -179,8 +179,9 @@ impl Player {
     }
 
     /// Starts the next turn on the user's `text`, at `start_ns` on
-    /// `CLOCK_MONOTONIC`. After the last turn comes the first again.
-    pub(crate) fn start_turn(&mut self, text: &str, start_ns: u64) {
+    /// `CLOCK_MONOTONIC`, its replay naming `point` as where a branch at
+    /// it forks. After the last turn comes the first again.
+    pub(crate) fn start_turn(&mut self, text: &str, start_ns: u64, point: Option<&str>) {
         let index = self.next_turn;
         self.next_turn = (index + 1) % self.script.turns.len().max(1);
         self.turn = Some(Turn {
@@ -190,7 +191,12 @@ impl Player {
         });
         self.at = 0;
         self.start_ns = start_ns;
-        self.push(build::replay(&self.session, text));
+        let mut replay = build::replay(&self.session, text);
+        if let (Some(point), Event::User(user)) = (point, &mut replay) {
+            user.extra
+                .insert(BRANCH_POINT.to_owned(), Value::String(point.to_owned()));
+        }
+        self.push(replay);
         self.push(Event::Init(Init {
             session_id: self.session.clone(),
             cwd: self.cwd.clone(),

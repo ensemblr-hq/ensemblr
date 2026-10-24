@@ -2,7 +2,8 @@
 //! said instead.
 
 use ensemblr_harness::{
-    AssistantMessage, ContentBlock, Event, Init, McpServer, Message, UserContent, UserMessage,
+    AssistantError, AssistantMessage, ContentBlock, Event, Init, McpServer, Message, UserContent,
+    UserMessage,
 };
 use serde_json::{Map, Value, json};
 
@@ -38,6 +39,15 @@ pub(super) fn assistant(
         error: None,
         extra: Map::new(),
     }
+}
+
+/// The answer of a turn that failed for `error`, as Claude Code's API
+/// errors arrive: it says nothing, so nothing new shows in a history, and
+/// its error names the kind.
+pub(super) fn failed_answer(session: &str, model: &str, error: AssistantError) -> Event {
+    let mut answer = assistant(session, "", model, None, Vec::new(), None);
+    answer.error = Some(error);
+    Event::Assistant(answer)
 }
 
 /// A tool call: an assistant message with one `tool_use` block.

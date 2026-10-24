@@ -54,8 +54,9 @@ pub struct SpawnSettings {
     /// sandbox never writes the databases every other Codex reads
     /// (ADR 0087).
     pub state_directory: Option<PathBuf>,
-    /// Concierge Skills, which every Harness loads beside its own
-    /// (ADR 0090): a Claude Code plugin directory whose `skills` holds one
+    /// A plugin directory of the caller's, which every Harness loads beside
+    /// its own (Concierge's Skills, ADR 0090; Ensemblr's staged plugin): a
+    /// Claude Code plugin directory whose `skills` holds one
     /// `<name>/SKILL.md` per enabled Skill. Claude Code takes the plugin
     /// with `--plugin-dir`, Codex the `skills` directory as an extra root,
     /// and Pi with `--skill`. `None` gives none.

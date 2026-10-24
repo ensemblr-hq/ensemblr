@@ -154,15 +154,14 @@ fn every_event_type_of_a_session_with_tool_use_a_permission_prompt_and_an_interr
         "control_response",
         "background:started",
         "background:ended",
+        "rate_limit",
     ] {
         assert!(kinds.contains(expected), "no {expected} in {kinds:?}");
     }
-    // The only message type this crate leaves raw on purpose.
-    let unknown: Vec<_> = kinds
-        .iter()
-        .filter(|kind| kind.starts_with("unknown:"))
-        .collect();
-    assert_eq!(unknown, ["unknown:rate_limit_event"]);
+    assert!(
+        !kinds.iter().any(|kind| kind.starts_with("unknown:")),
+        "{kinds:?}"
+    );
     assert!(
         !kinds.iter().any(|kind| kind.ends_with(":other")),
         "{kinds:?}"
@@ -991,4 +990,28 @@ fn only_the_known_error_subtypes_are_errors() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn a_rate_limit_event_says_where_the_account_stands_and_when_its_window_resets() {
+    let Some(Event::RateLimit(limit)) = events(SESSION)
+        .into_iter()
+        .find(|e| matches!(e, Event::RateLimit(_)))
+    else {
+        panic!("no rate limit");
+    };
+
+    assert_eq!(limit.status, "allowed_warning");
+    assert_eq!(limit.resets_at, Some(1_791_594_000_000));
+    assert_eq!(limit.window.as_deref(), Some("seven_day"));
+    assert_eq!(limit.utilization, Some(0.88));
+    assert_eq!(limit.extra["surpassedThreshold"], 0.75);
+    assert!(limit.extra["unifiedWindows"]["five_hour"].is_object());
+}
+
+#[test]
+fn a_rate_limit_event_without_a_status_stays_raw() {
+    let event = parse_event(&json!({"type": "rate_limit_event", "rate_limit_info": {}}));
+
+    assert!(matches!(event, Event::Unknown(_)), "{event:?}");
 }

@@ -10,7 +10,9 @@
 //! a shape it doesn't expect, arrives as [`Event::Unknown`] with its JSON
 //! intact.
 
-use ensemblr_harness::{AssistantMessage, Background, CommandOutput, ContentBlock, Event, Init};
+use ensemblr_harness::{
+    AssistantMessage, Background, CommandOutput, ContentBlock, Event, Init, RateLimit,
+};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
@@ -80,6 +82,7 @@ pub(crate) fn parse_line(line: &str) -> Result<Incoming, NotJson> {
         "user" => typed_event(object, Event::User, None),
         "stream_event" => typed_event(object, Event::Partial, None),
         "result" => typed_event(object, Event::Result, None),
+        "rate_limit_event" => rate_limit(object),
         "control_request" => control::parse_request(Value::Object(object)),
         "control_response" => control::parse_response(Value::Object(object)),
         "control_cancel_request" => control::parse_cancel(Value::Object(object)),
@@ -137,6 +140,35 @@ fn local_command_output(object: Map<String, Value>) -> Incoming {
     }
     tracing::warn!("claude sent a local command's output without its text");
     typed_event(object, Event::System, None)
+}
+
+/// A `rate_limit_event` as [`Event::RateLimit`], from its
+/// `rate_limit_info`: `resetsAt` is in seconds, the event in milliseconds.
+/// What it doesn't read stays in `extra`; one without a status stays raw.
+fn rate_limit(object: Map<String, Value>) -> Incoming {
+    let info = object.get("rate_limit_info").and_then(Value::as_object);
+    let Some(status) = info
+        .and_then(|info| info.get("status"))
+        .and_then(Value::as_str)
+    else {
+        return Incoming::event(Event::Unknown(Value::Object(object)));
+    };
+    let mut extra = info.cloned().unwrap_or_default();
+    let mut take = |key: &str| extra.remove(key);
+    let status = status.to_owned();
+    take("status");
+    let resets_at = take("resetsAt")
+        .and_then(|at| at.as_i64())
+        .and_then(|seconds| seconds.checked_mul(1000));
+    let window = take("rateLimitType").and_then(|window| window.as_str().map(str::to_owned));
+    let utilization = take("utilization").and_then(|used| used.as_f64());
+    Incoming::event(Event::RateLimit(RateLimit {
+        status,
+        resets_at,
+        window,
+        utilization,
+        extra,
+    }))
 }
 
 /// Reads `object` as `T`, or keeps it raw if it doesn't fit. `restore` is a

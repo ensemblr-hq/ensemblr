@@ -15,11 +15,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ensemblr_base::ThinkingLevel;
-use ensemblr_claude::{Cli, CliBackend, CliSession, is_tested};
+use ensemblr_claude::{Cli, CliBackend, CliSession, is_tested, session_not_found};
 use ensemblr_harness::{
-    Backend, CliVersion, Event, GroupLedger, LoginStatus, McpServerConfig, McpServerState,
-    PermissionDecision, PermissionMode, Registration, Reply, Session, SessionError, SessionStart,
-    SpawnSettings, StartError, Wrapper,
+    Backend, BranchPoint, CliVersion, Event, GroupLedger, LoginStatus, McpServerConfig,
+    McpServerState, PermissionDecision, PermissionMode, Registration, Reply, Session, SessionError,
+    SessionStart, SpawnSettings, StartError, Wrapper,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -992,4 +992,123 @@ async fn the_cli_reports_its_version_and_login() {
         logged_out.cli().login_status().await.unwrap(),
         LoginStatus::LoggedOut
     );
+}
+
+#[tokio::test]
+async fn the_sessions_environment_goes_on_top_of_claudes_own() {
+    let fake = Fake::new(&format!("{HANDSHAKE}run env > ../environment\n"));
+    assert!(std::env::var_os("HOME").is_some(), "the test needs a HOME");
+    let settings = SpawnSettings {
+        environment: vec![
+            (
+                "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT".into(),
+                Some("plain".into()),
+            ),
+            ("CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR".into(), None),
+            ("HOME".into(), None),
+            ("ENSEMBLR_SESSION_VARIABLE".into(), Some("set".into())),
+        ],
+        ..fake.settings()
+    };
+
+    let session = fake
+        .backend()
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap();
+    session.stop().await.unwrap();
+
+    let environment = fs::read_to_string(fake.directory.path().join("environment")).unwrap();
+    let lines: Vec<&str> = environment.lines().collect();
+    assert!(lines.contains(&"CLAUDE_CODE_QUESTION_PREVIEW_FORMAT=plain"));
+    assert!(lines.contains(&"ENSEMBLR_SESSION_VARIABLE=set"));
+    assert!(lines.contains(&"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1"));
+    for removed in ["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=", "HOME="] {
+        assert!(
+            !lines.iter().any(|line| line.starts_with(removed)),
+            "{removed} in {lines:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_branch_resumes_the_session_it_forks_under_the_new_id() {
+    let fake = Fake::new(HANDSHAKE);
+    let from = SessionStart::new_session().session_id();
+    let new = SessionStart::new_session().session_id();
+    let at = BranchPoint("5704ac0f-51c0-4575-b5ec-ff3a8c43ee1b".to_owned());
+
+    let session = fake
+        .backend()
+        .branch(&fake.settings(), from, at, new)
+        .await
+        .unwrap();
+    assert_eq!(session.session_id(), new);
+    session.stop().await.unwrap();
+
+    let arguments = fake.arguments();
+    for expected in [
+        format!("--resume={from}"),
+        "--fork-session".to_owned(),
+        format!("--session-id={new}"),
+        "--resume-session-at=5704ac0f-51c0-4575-b5ec-ff3a8c43ee1b".to_owned(),
+    ] {
+        assert!(arguments.contains(&expected), "{expected} in {arguments:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_replayed_prompt_names_the_last_message_before_it_as_its_branch_point() {
+    let fake = Fake::with_environment(
+        &format!(
+            r#"{HANDSHAKE}<
+> {{"type":"assistant","message":{{"content":[{{"type":"text","text":"pong"}}]}},"parent_tool_use_id":null,"uuid":"answer-1"}}
+{}
+<
+"#,
+            result_line()
+        ),
+        &[("FAKE_CLAUDE_REPLAY", "1")],
+    );
+    let mut session = fake.start().await;
+
+    session.send_user_message("ping").await.unwrap();
+    let mut points = Vec::new();
+    loop {
+        match next(&mut session).await.unwrap() {
+            Event::User(user) if user.is_replay() => {
+                points.push(user.branch_point().map(str::to_owned));
+                if points.len() == 2 {
+                    break;
+                }
+            }
+            Event::Result(_) => session.send_user_message("again").await.unwrap(),
+            _ => {}
+        }
+    }
+
+    assert_eq!(points, [None, Some("answer-1".to_owned())]);
+}
+
+#[tokio::test]
+async fn resuming_a_conversation_claude_code_doesnt_have_fails_as_not_found() {
+    // What Claude Code 2.1.309 wrote for `--resume` of an id it never saw.
+    let stdout = include_str!("fixtures/resume-not-found.jsonl").trim();
+    let stderr = include_str!("fixtures/resume-not-found.stderr").trim();
+    let fake = Fake::new(&format!("> {stdout}\nstderr {stderr}\nexit 1\n"));
+    let other = Fake::new("stderr error: unknown option '--frobnicate'\nexit 3\n");
+    let start = SessionStart::Resume(SessionStart::new_session().session_id());
+
+    let missing = fake.backend().start(&fake.settings(), start).await;
+    let failed = other.backend().start(&other.settings(), start).await;
+
+    let Err(missing) = missing else {
+        panic!("{missing:?}")
+    };
+    assert!(session_not_found(&missing), "{missing:?}");
+    let Err(failed) = failed else {
+        panic!("{failed:?}")
+    };
+    assert!(!session_not_found(&failed), "{failed:?}");
+    assert!(!session_not_found(&StartError::NotLoggedIn));
 }
