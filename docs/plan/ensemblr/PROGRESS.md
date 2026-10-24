@@ -71,6 +71,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 Anything that stopped a phase: what blocked it, what was tried, and which phase work moved on to instead.
 
 - 2026-10-24 03:40 · The root disk filled (target/ at 441 GB plus scratch copies), failing every build. Freed with `cargo clean` and by deleting finished scratch copies; builders now build only their own crates in copies. Resolved.
+- 2026-10-24 09:40 · Phase 5's `just bench-soak` misses `soak_rss_growth`: 9.7% against ≤5% (RSS 36.7 → 39.8 MB over 30 minutes). heaptrack shows a flat live heap, so it is glibc's allocator keeping freed memory; `MALLOC_ARENA_MAX=2` halved it but it still rose. Being fixed with a modern allocator for the daemon (ADR 0118). Meanwhile phases 6 and 7's contracts are drafted in a plain copy, as the parts that don't need the fix.
 - TSC-331: `concierge-cli`'s account test failed some full `just check` runs on master and here. It was a daemon bug (a stale "needs Recovery key" problem after unlock), fixed in a0308395. Resolved.
 
 ## Follow-ups
