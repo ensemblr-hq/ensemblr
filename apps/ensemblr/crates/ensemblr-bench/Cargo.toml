@@ -1,0 +1,16 @@
+[package]
+name = "ensemblr-bench"
+description = "ADR 0108's 50-agent scenario against the Ensemblr daemon, measured against its budgets"
+license = "Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -12,9 +12,10 @@
 //! detached, with this process's `ENSEMBLR_NEXT_*` variables and no other
 //! `ENSEMBLR_*` one, and connects once it answers.
 //!
-//! [`Client::subscribe_workspaces`] follows every summary and
-//! [`Client::subscribe_workspace`] one Workspace's detail, so a client pays
-//! only for what it shows (ADR 0108). A subscription outlives a dropped
+//! [`Client::subscribe_workspaces`] follows every summary, Sessions'
+//! included, [`Client::subscribe_workspace`] one Workspace's detail and
+//! [`Client::subscribe_session`] one Session in full, so a client pays only
+//! for what it shows (ADR 0108). A subscription outlives a dropped
 //! connection: it reports `Disconnected`, then reconnects by itself and
 //! starts over with `Resubscribed`. One whose reader falls 1024 updates
 //! behind is dropped and opened again the same way.
@@ -22,18 +23,21 @@
 mod client;
 mod connection;
 mod error;
+mod session;
 mod start;
 mod subscription;
 
 pub use client::{Archived, Changed, Client};
 pub use ensemblr_protocol::{
-    Capture, ChangeTotals, DaemonStatus, Failure, FileChange, FileStatus, GhCommand, GitCommand,
-    KeptBecause, LineCounts, NewWorkspace, Notice, PROTOCOL_VERSION, ProjectInfo, RefreshSkip,
-    SetupState, SourceRequest, WatchProblem, WatchState, WorkState, WorkspaceDetail,
+    Capture, ChangeTotals, DaemonMetrics, DaemonStatus, Failure, FileChange, FileStatus, GhCommand,
+    GitCommand, KeptBecause, LAST_LINE_MAX, LineCounts, LiveBlock, LiveKind, NewWorkspace, Notice,
+    PROTOCOL_VERSION, ProjectInfo, RefreshSkip, SessionChange, SessionState, SessionSummary,
+    SessionView, SetupState, SourceRequest, WatchProblem, WatchState, WorkState, WorkspaceDetail,
     WorkspaceSummary, places,
 };
 pub use error::ClientError;
 pub use start::{connect_or_start, daemon_program};
 pub use subscription::{
-    WorkspaceEvent, WorkspaceSubscription, WorkspacesEvent, WorkspacesSubscription,
+    SessionEvent, SessionSubscription, WorkspaceEvent, WorkspaceSubscription, WorkspacesEvent,
+    WorkspacesSubscription,
 };

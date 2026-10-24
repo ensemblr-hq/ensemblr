@@ -32,8 +32,11 @@ use tokio::time::Instant;
 
 use crate::outbox::{ConnectionId, Delivery, Subscriber};
 
-/// The shortest time between two flushes: one frame at 60 Hz.
-const FRAME: Duration = Duration::from_millis(16);
+/// The shortest time between two flushes, for every feed: the Workspace
+/// feeds here and the Session feeds (phase 5). 8 ms keeps a delta's wait
+/// for its frame well inside ADR 0108's 20 ms p99, and is still at most
+/// one update per frame at 120 Hz.
+pub(crate) const FRAME: Duration = Duration::from_millis(8);
 
 /// Subscribers and what they follow. Cheap to clone: clones share it.
 #[derive(Debug, Clone, Default)]

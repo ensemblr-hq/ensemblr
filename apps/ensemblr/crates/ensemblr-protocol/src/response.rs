@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::info::{DaemonStatus, ProjectInfo, WorkspaceDetail, WorkspaceSummary};
 use crate::notice::Notice;
+use crate::session::{DaemonMetrics, SessionSummary, SessionView};
 
 /// An answer. [`crate::Request`] says which request gets which.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,10 +54,27 @@ pub enum Response {
         projects: Vec<ProjectInfo>,
         /// Every Workspace, live and archived.
         workspaces: Vec<WorkspaceSummary>,
+        /// Every Session.
+        sessions: Vec<SessionSummary>,
     },
     /// A detail subscription opened, with the Workspace as it is now.
     WorkspaceSubscribed {
         /// The Workspace.
         detail: Box<WorkspaceDetail>,
+    },
+    /// A Session was opened and its first message sent.
+    SessionStarted {
+        /// The Session as it is now.
+        summary: SessionSummary,
+    },
+    /// A Session subscription opened, with the Session as it is now.
+    SessionSubscribed {
+        /// The Session.
+        view: Box<SessionView>,
+    },
+    /// The daemon's counters.
+    Metrics {
+        /// The counters.
+        metrics: DaemonMetrics,
     },
 }

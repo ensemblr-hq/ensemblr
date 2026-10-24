@@ -1,6 +1,7 @@
-//! The daemon's answers to every request about Projects and Workspaces.
-//! `Status`, `Stop` and the subscriptions are the connection's and
-//! `live`'s; everything else comes here (phase 4, Builder C).
+//! The daemon's answers to every request about Projects and Workspaces,
+//! and, through `sessions::handle`, about Sessions. `Status`, `Stop` and the
+//! subscriptions are the connection's and `live`'s; everything else comes
+//! here (phase 4, Builder C).
 
 use std::sync::Arc;
 
@@ -8,7 +9,7 @@ use ensemblr_core::Lifecycle;
 use ensemblr_protocol::{Failure, Request, Response};
 
 use crate::shared::Shared;
-use crate::{projects, settings, user_config, workspaces};
+use crate::{projects, sessions, settings, user_config, workspaces};
 
 /// The answer to `request`.
 pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
@@ -17,6 +18,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::Stop
         | Request::SubscribeWorkspaces
         | Request::SubscribeWorkspace { .. }
+        | Request::SubscribeSession { .. }
         | Request::Unsubscribe { .. } => Err(Failure::Unsupported),
         Request::ListProjects => Ok(projects::list(shared)),
         Request::AddProject { path } => projects::add(shared, path).await,
@@ -53,6 +55,10 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
             workspace,
             infisical,
         } => settings::write_infisical(shared, workspace, infisical.as_ref()).await,
+        request @ (Request::StartSession { .. }
+        | Request::SendMessage { .. }
+        | Request::InterruptSession { .. }
+        | Request::Metrics) => sessions::handle(shared, request).await,
     }
 }
 

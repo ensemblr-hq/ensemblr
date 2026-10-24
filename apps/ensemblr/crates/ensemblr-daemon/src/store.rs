@@ -1,14 +1,16 @@
 //! The store: `ensemblr-log`'s log with `LOG_V1` first and the Machine's
 //! local tables after it in the same file (ADR 0113, 0117). Records go into
-//! the log as events; paths, ports, setup marks, archive locations and
-//! personal overrides into the local tables (phase 4, Builder C).
+//! the log as events; paths, ports, setup marks, archive locations,
+//! personal overrides and Session timelines into the local tables (phase 4,
+//! Builder C; the timeline phase 5).
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use ensemblr_core::events::{self, ProjectEvent, WorkspaceEvent};
 use ensemblr_core::layers::{PersonalSetting, PersonalSettings};
-use ensemblr_core::{Project, ProjectId, Workspace, WorkspaceId};
+use ensemblr_core::timeline::TimelineEntry;
+use ensemblr_core::{Project, ProjectId, SessionId, Workspace, WorkspaceId};
 use ensemblr_event::{Recorded, Subject, SubjectKind, SystemClock};
 use ensemblr_log::{LOG_V1, Log, LogError, Subjects};
 use rusqlite::{Connection, Transaction, params};
@@ -56,8 +58,27 @@ CREATE TABLE personal_settings (
 ) STRICT;
 ";
 
+/// Every Session's timeline, an entry per row (phase 6 Q4: local, never
+/// synced; text still being written is never stored). `body` is the
+/// entry's JSON, the other columns what paging and phase 6 look up by.
+/// `harness_ref` is the Harness's id for the message, which phase 6 fills
+/// to branch a Session.
+const LOCAL_V2: &str = r"
+CREATE TABLE timeline (
+    session TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    turn INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    parent_call TEXT,
+    harness_ref TEXT,
+    body TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (session, seq)
+) STRICT, WITHOUT ROWID;
+";
+
 /// The store's migrations, in order. Append only.
-const MIGRATIONS: [&str; 2] = [LOG_V1, LOCAL_V1];
+const MIGRATIONS: [&str; 3] = [LOG_V1, LOCAL_V1, LOCAL_V2];
 
 /// How many events the startup fold reads at once, so the daemon never
 /// holds a whole history.
@@ -124,6 +145,44 @@ pub(crate) struct Contents {
     pub(crate) marks: HashMap<WorkspaceId, SetupMark>,
     /// Archives by Workspace.
     pub(crate) archives: HashMap<WorkspaceId, ArchiveRow>,
+}
+
+/// One timeline entry as its row holds it, encoded once, on the Session's
+/// actor, and written later in a batch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "step 0: part B's actor encodes entries")
+)]
+pub(crate) struct TimelineRow {
+    session: SessionId,
+    seq: i64,
+    turn: u32,
+    kind: &'static str,
+    parent_call: Option<String>,
+    at: i64,
+    body: String,
+}
+
+impl TimelineRow {
+    /// `entry` of `session`, encoded.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "step 0: part B's actor encodes entries")
+    )]
+    pub(crate) fn new(session: SessionId, entry: &TimelineEntry) -> Result<Self, StoreError> {
+        Ok(Self {
+            session,
+            seq: i64::try_from(entry.seq.0)
+                .map_err(|error| StoreError::Encode(error.to_string()))?,
+            turn: entry.turn,
+            kind: entry.kind.code(),
+            parent_call: entry.parent_call.clone(),
+            at: entry.at,
+            body: serde_json::to_string(entry)
+                .map_err(|error| StoreError::Encode(error.to_string()))?,
+        })
+    }
 }
 
 /// Why the store failed.
@@ -278,6 +337,33 @@ impl Store {
         self.log.write(|write| {
             write.append(Some(Subject { kind, id }), &payload, None)?;
             local(write.sql())
+        })
+    }
+
+    /// Appends `rows` to the timeline in one transaction: one commit, so
+    /// one fsync, for a whole batch.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "step 0: part B's writer batches into it")
+    )]
+    pub(crate) fn append_timeline(&mut self, rows: &[TimelineRow]) -> Result<(), StoreError> {
+        self.local(|sql| {
+            let mut insert = sql.prepare_cached(
+                "INSERT INTO timeline (session, seq, turn, kind, parent_call, body, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            for row in rows {
+                insert.execute(params![
+                    row.session.to_string(),
+                    row.seq,
+                    row.turn,
+                    row.kind,
+                    row.parent_call,
+                    row.body,
+                    row.at
+                ])?;
+            }
+            Ok(())
         })
     }
 
@@ -548,4 +634,58 @@ fn personal_settings(
         }
     }
     Ok(settings)
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::SessionId;
+    use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
+
+    use super::{Store, TimelineRow};
+
+    #[test]
+    fn a_batch_of_timeline_entries_reads_back_in_order() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("store.sqlite3")).unwrap();
+        let session: SessionId = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70".parse().unwrap();
+        let entry = |seq, text: &str| TimelineEntry {
+            seq: TimelineSeq(seq),
+            turn: 1,
+            at: 1_700_000_000_000,
+            parent_call: None,
+            kind: EntryKind::Text {
+                text: text.to_owned(),
+            },
+        };
+        let entries = [entry(1, "one"), entry(2, "two")];
+        let rows: Vec<_> = entries
+            .iter()
+            .map(|entry| TimelineRow::new(session, entry).unwrap())
+            .collect();
+
+        store.append_timeline(&rows).unwrap();
+
+        let mut select = store
+            .log
+            .connection()
+            .prepare("SELECT kind, body FROM timeline WHERE session = ?1 ORDER BY seq")
+            .unwrap();
+        let read: Vec<(String, TimelineEntry)> = select
+            .query_map([session.to_string()], |row| {
+                Ok((row.get(0)?, row.get::<_, String>(1)?))
+            })
+            .unwrap()
+            .map(|row| {
+                let (kind, body) = row.unwrap();
+                (kind, serde_json::from_str(&body).unwrap())
+            })
+            .collect();
+        assert_eq!(
+            read,
+            [
+                ("text".to_owned(), entries[0].clone()),
+                ("text".to_owned(), entries[1].clone())
+            ]
+        );
+    }
 }

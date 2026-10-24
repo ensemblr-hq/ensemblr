@@ -8,11 +8,14 @@ rust-version.workspace = true
 authors.workspace = true
 publish.workspace = true
 
-# Each Builder of phase 4 adds its dependencies under its own heading, so
-# the four patches don't touch the same lines.
+# Each Builder adds its dependencies under its own heading, so their
+# patches don't touch the same lines. Phase 5: A the fake (none here), B the
+# sessions layer, C the bench (its dev-dependency below).
 [dependencies]
 # Every part.
 ensemblr-core.workspace = true
+# The fake Harness, which `Config::fake` turns on (phase 5).
+ensemblr-fake-harness.workspace = true
 ensemblr-protocol.workspace = true
 rustix = { workspace = true, features = ["fs", "process", "stdio"] }
 thiserror.workspace = true
@@ -53,6 +56,9 @@ tempfile.workspace = true
 
 # B: the server, the client's auto-start and the end-to-end tests.
 ensemblr-client.workspace = true
+
+# Phase 5, C: the bench's gate test (`tests/bench_gate.rs`) adds
+# `ensemblr-bench.workspace = true` here.
 
 [lints]
 workspace = true

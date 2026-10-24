@@ -4,8 +4,11 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ensemblr_core::{ProjectId, WorkspaceId};
-use ensemblr_protocol::{ProjectInfo, RequestId, Update, WorkspaceDetail, WorkspaceSummary};
+use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
+use ensemblr_protocol::{
+    ProjectInfo, RequestId, SessionChange, SessionSummary, SessionView, Update, WorkspaceDetail,
+    WorkspaceSummary,
+};
 use tokio::sync::mpsc;
 use tokio::time::sleep;
 
@@ -75,6 +78,8 @@ pub enum WorkspacesEvent {
     WorkspaceChanged(WorkspaceSummary),
     /// A Workspace was deleted.
     WorkspaceRemoved(WorkspaceId),
+    /// Sessions were opened or changed: each one's latest summary.
+    SessionsChanged(Vec<SessionSummary>),
     /// The connection dropped, or this client fell too far behind the
     /// updates. The next call to [`WorkspacesSubscription::next`]
     /// subscribes again.
@@ -86,6 +91,8 @@ pub enum WorkspacesEvent {
         projects: Vec<ProjectInfo>,
         /// Every Workspace, live and archived.
         workspaces: Vec<WorkspaceSummary>,
+        /// Every Session.
+        sessions: Vec<SessionSummary>,
     },
 }
 
@@ -96,6 +103,7 @@ pub struct WorkspacesSubscription {
     live: Option<Live>,
     projects: Vec<ProjectInfo>,
     workspaces: Vec<WorkspaceSummary>,
+    sessions: Vec<SessionSummary>,
 }
 
 impl fmt::Debug for WorkspacesSubscription {
@@ -112,12 +120,14 @@ impl WorkspacesSubscription {
         live: Live,
         projects: Vec<ProjectInfo>,
         workspaces: Vec<WorkspaceSummary>,
+        sessions: Vec<SessionSummary>,
     ) -> Self {
         Self {
             client,
             live: Some(live),
             projects,
             workspaces,
+            sessions,
         }
     }
 
@@ -131,6 +141,12 @@ impl WorkspacesSubscription {
     #[must_use]
     pub fn workspaces(&self) -> &[WorkspaceSummary] {
         &self.workspaces
+    }
+
+    /// Every Session when the subscription last started.
+    #[must_use]
+    pub fn sessions(&self) -> &[SessionSummary] {
+        &self.sessions
     }
 
     /// The next change. After a [`WorkspacesEvent::Disconnected`], it waits
@@ -157,20 +173,27 @@ impl WorkspacesSubscription {
                     Update::WorkspaceRemoved { workspace } => {
                         return Ok(WorkspacesEvent::WorkspaceRemoved(workspace));
                     }
-                    Update::Detail { .. } => {}
+                    Update::SessionsChanged { sessions } => {
+                        return Ok(WorkspacesEvent::SessionsChanged(sessions));
+                    }
+                    Update::Detail { .. }
+                    | Update::SessionChanges { .. }
+                    | Update::SessionResync { .. } => {}
                 }
             }
             self.live = None;
             return Ok(WorkspacesEvent::Disconnected);
         }
-        let (live, projects, workspaces) =
+        let (live, projects, workspaces, sessions) =
             reopen(|| self.client.open_workspaces_subscription()).await?;
         self.live = Some(live);
         self.projects.clone_from(&projects);
         self.workspaces.clone_from(&workspaces);
+        self.sessions.clone_from(&sessions);
         Ok(WorkspacesEvent::Resubscribed {
             projects,
             workspaces,
+            sessions,
         })
     }
 }
@@ -264,5 +287,95 @@ impl WorkspaceSubscription {
         self.live = Some(live);
         self.detail.clone_from(&detail);
         Ok(WorkspaceEvent::Resubscribed(detail))
+    }
+}
+
+/// What a [`SessionSubscription`] reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionEvent {
+    /// What changed since the last frame, in order.
+    Changes(Vec<SessionChange>),
+    /// This client fell behind: the Session as it is now, holding every
+    /// change it missed. Changes that follow build on it.
+    Resync(Box<SessionView>),
+    /// The connection dropped, or this client fell too far behind the
+    /// updates. The next call to [`SessionSubscription::next`] subscribes
+    /// again.
+    Disconnected,
+    /// The subscription is back after a dropped connection, starting from
+    /// the Session as it is now.
+    Resubscribed(Box<SessionView>),
+}
+
+/// Follows one Session in full. Dropping it ends the subscription.
+pub struct SessionSubscription {
+    client: Client,
+    session: SessionId,
+    live: Option<Live>,
+    view: Box<SessionView>,
+}
+
+impl fmt::Debug for SessionSubscription {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SessionSubscription")
+            .field("session", &self.session)
+            .field("connected", &self.live.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl SessionSubscription {
+    pub(crate) const fn new(
+        client: Client,
+        session: SessionId,
+        live: Live,
+        view: Box<SessionView>,
+    ) -> Self {
+        Self {
+            client,
+            session,
+            live: Some(live),
+            view,
+        }
+    }
+
+    /// The Session.
+    #[must_use]
+    pub const fn session(&self) -> SessionId {
+        self.session
+    }
+
+    /// The Session when the subscription last started.
+    #[must_use]
+    pub fn view(&self) -> &SessionView {
+        &self.view
+    }
+
+    /// The next frame of changes, reconnecting like
+    /// [`WorkspacesSubscription::next`]. Cancel safe.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] that waiting won't fix: the Session is gone, or the
+    /// daemon now speaks another protocol version.
+    pub async fn next(&mut self) -> Result<SessionEvent, ClientError> {
+        if let Some(live) = &mut self.live {
+            while let Some(update) = live.updates.recv().await {
+                match update {
+                    Update::SessionChanges { changes } => {
+                        return Ok(SessionEvent::Changes(changes));
+                    }
+                    Update::SessionResync { view } => return Ok(SessionEvent::Resync(view)),
+                    _ => {}
+                }
+            }
+            self.live = None;
+            return Ok(SessionEvent::Disconnected);
+        }
+        let session = self.session;
+        let (live, view) = reopen(|| self.client.open_session_subscription(session)).await?;
+        self.live = Some(live);
+        self.view.clone_from(&view);
+        Ok(SessionEvent::Resubscribed(view))
     }
 }

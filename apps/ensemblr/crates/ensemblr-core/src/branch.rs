@@ -418,6 +418,7 @@ mod tests {
             column: BoardColumn::InProgress,
             pinned: false,
             lifecycle: Lifecycle::Live,
+            sessions: std::collections::BTreeMap::new(),
         }
     }
 

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::settings::{Infisical, Scripts};
-use ensemblr_core::{BoardColumn, ProjectId, WorkspaceId};
+use ensemblr_core::{BoardColumn, ProjectId, SessionId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
 use crate::message::RequestId;
@@ -119,9 +119,35 @@ pub enum Request {
         /// The setting.
         setting: PersonalSetting,
     },
-    /// Follow every Project and Workspace summary → `WorkspacesSubscribed`,
-    /// then `project_changed`, `project_removed`, `workspace_changed` and
-    /// `workspace_removed` updates.
+    /// Open a Session in a live Workspace on the Harness `model` names
+    /// (`fake/mix-a`: ADR 0110), and send it `prompt` → `SessionStarted`.
+    StartSession {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// The model id.
+        model: String,
+        /// The first message.
+        prompt: String,
+    },
+    /// Send a Session a message: it starts a turn, or waits for the one
+    /// that runs → `Done`.
+    SendMessage {
+        /// The Session.
+        session: SessionId,
+        /// The message.
+        text: String,
+    },
+    /// Stop the turn a Session runs → `Done`.
+    InterruptSession {
+        /// The Session.
+        session: SessionId,
+    },
+    /// The daemon's counters → `Metrics`.
+    Metrics,
+    /// Follow every Project and Workspace summary and every Session's
+    /// summary → `WorkspacesSubscribed`, then `project_changed`,
+    /// `project_removed`, `workspace_changed`, `workspace_removed` and
+    /// `sessions_changed` updates.
     SubscribeWorkspaces,
     /// Follow one Workspace's detail → `WorkspaceSubscribed`, then `detail`
     /// updates. The first subscriber opens the Workspace: its watcher
@@ -130,6 +156,13 @@ pub enum Request {
     SubscribeWorkspace {
         /// The Workspace.
         workspace: WorkspaceId,
+    },
+    /// Follow one Session in full → `SessionSubscribed`, then
+    /// `session_changes` updates, at most one per frame, or a
+    /// `session_resync` when the client fell behind.
+    SubscribeSession {
+        /// The Session.
+        session: SessionId,
     },
     /// End a subscription → `Done`.
     Unsubscribe {

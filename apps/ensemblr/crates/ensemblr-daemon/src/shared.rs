@@ -1,5 +1,6 @@
 //! What every part of the daemon reaches through one `Arc<Shared>`: its
-//! config, the lifecycle's state and what clients see change.
+//! config, the lifecycle's state, what clients see change, the running
+//! Sessions and the counters.
 
 use std::error::Error;
 use std::io;
@@ -8,7 +9,9 @@ use std::sync::Arc;
 
 use crate::config::Config;
 use crate::live::Live;
+use crate::metrics::Metrics;
 use crate::ops;
+use crate::sessions::Sessions;
 use crate::state::State;
 
 /// The daemon's state, shared by every connection and task.
@@ -20,6 +23,11 @@ pub(crate) struct Shared {
     pub(crate) state: State,
     /// Subscribers, the watcher and change stats.
     pub(crate) live: Live,
+    /// The Sessions with a Harness running.
+    #[expect(dead_code, reason = "step 0: part B's sessions layer reads it")]
+    pub(crate) sessions: Sessions,
+    /// What the daemon has done, for `Request::Metrics`.
+    pub(crate) metrics: Metrics,
 }
 
 impl Shared {
@@ -28,10 +36,13 @@ impl Shared {
     pub(crate) fn open(config: Config) -> Result<Arc<Self>, StartError> {
         let state = State::open(&config)?;
         let live = Live::start(&config)?;
+        let sessions = Sessions::new(&config);
         let shared = Arc::new(Self {
             config,
             state,
             live,
+            sessions,
+            metrics: Metrics::default(),
         });
         ops::started(&shared);
         Ok(shared)

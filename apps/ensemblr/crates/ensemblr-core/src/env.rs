@@ -19,6 +19,26 @@ pub const DEFAULT_BRANCH: &str = "ENSEMBLR_DEFAULT_BRANCH";
 /// The Workspace's port.
 pub const PORT: &str = "ENSEMBLR_PORT";
 
+/// `1` turns the fake Harness on in the daemon (phase 5). Unset, as in a
+/// release build's default config, a `fake/…` model is refused with
+/// `harness_unavailable`. The daemon reads the five below only with it on.
+pub const FAKE_HARNESS: &str = "ENSEMBLR_NEXT_FAKE_HARNESS";
+/// The absolute directory of the fake's `*.jsonl` scripts. Required with
+/// [`FAKE_HARNESS`]; a missing or unparseable one stops the daemon from
+/// starting, naming the file and line.
+pub const FAKE_SCRIPTS: &str = "ENSEMBLR_NEXT_FAKE_SCRIPTS";
+/// How much faster than real time the fake plays, above 0: `2` halves
+/// every duration. Default 1.
+pub const FAKE_RATE: &str = "ENSEMBLR_NEXT_FAKE_RATE";
+/// The seed of the fake's generated text and timing. Default 1.
+pub const FAKE_SEED: &str = "ENSEMBLR_NEXT_FAKE_SEED";
+/// Every how many deltas the fake appends a latency stamp, `[[t:N]]`.
+/// Unset: none.
+pub const FAKE_STAMP_EVERY: &str = "ENSEMBLR_NEXT_FAKE_STAMP_EVERY";
+/// The bench's slow mode: milliseconds every fake event waits, behind one
+/// lock for the whole daemon. Unset: none.
+pub const FAKE_STALL_MS: &str = "ENSEMBLR_NEXT_FAKE_STALL_MS";
+
 /// Whether `name` is an `ENSEMBLR_*` variable, `ENSEMBLR_NEXT_*` and
 /// `ENSEMBLR_CONTROL_*` included. The daemon removes every one of them from
 /// every process it starts.

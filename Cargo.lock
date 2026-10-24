@@ -2367,6 +2367,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ensemblr-bench"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ensemblr-claude"
 version = "0.1.0"
 dependencies = [
@@ -2441,6 +2449,7 @@ dependencies = [
  "ensemblr-client",
  "ensemblr-core",
  "ensemblr-event",
+ "ensemblr-fake-harness",
  "ensemblr-log",
  "ensemblr-protocol",
  "gix",
@@ -2480,6 +2489,20 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "uuid",
+]
+
+[[package]]
+name = "ensemblr-fake-harness"
+version = "0.1.0"
+dependencies = [
+ "ensemblr-base",
+ "ensemblr-harness",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]

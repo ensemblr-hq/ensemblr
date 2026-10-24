@@ -12,19 +12,26 @@
 //!   `user_config`, `settings`, `gh`, `git::cli`, `projects`, `workspaces`,
 //!   and `ops`, which answers requests;
 //! - what clients see change: `git::read`, `watch`, `stats`, `hub`, and
-//!   `live`, which serves subscriptions.
+//!   `live`, which serves subscriptions;
+//! - Sessions (phase 5, which phase 6 extends): `sessions`, which runs a
+//!   Harness per Session and turns its events into timeline entries and
+//!   live blocks, `fake`, which reads the fake Harness's switches, and
+//!   `metrics`, the counters `Request::Metrics` reads.
 
 mod config;
 mod connection;
 mod daemon;
+mod fake;
 mod files;
 mod gh;
 mod git;
 mod hub;
 mod live;
+mod metrics;
 mod ops;
 mod outbox;
 mod projects;
+mod sessions;
 mod settings;
 mod shared;
 mod socket;
@@ -40,4 +47,5 @@ mod workspaces;
 
 pub use config::Config;
 pub use daemon::Daemon;
+pub use fake::{FakeEnvError, fake_from_env};
 pub use shared::StartError;

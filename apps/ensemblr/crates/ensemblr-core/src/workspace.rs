@@ -1,13 +1,15 @@
 //! A Workspace: one stream of work on a Project, in a git worktree with its
 //! own branch.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
 use crate::branch::{BaseBranch, BranchName};
-use crate::id::{ProjectId, WorkspaceId};
+use crate::id::{ProjectId, SessionId, WorkspaceId};
 use crate::name::NameProblem;
+use crate::session::SessionRecord;
 
 /// The longest [`WorkspaceName`], in characters.
 pub const WORKSPACE_NAME_MAX: usize = 64;
@@ -203,4 +205,6 @@ pub struct Workspace {
     pub pinned: bool,
     /// Whether it is live or archived.
     pub lifecycle: Lifecycle,
+    /// Its Sessions, by id.
+    pub sessions: BTreeMap<SessionId, SessionRecord>,
 }

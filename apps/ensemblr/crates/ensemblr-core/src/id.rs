@@ -1,4 +1,4 @@
-//! Ids of Projects and Workspaces. The daemon generates them (UUID v7);
+//! Ids of Projects, Workspaces and Sessions. The daemon generates them (UUID v7);
 //! this crate only holds, compares and spells them, so it needs no
 //! randomness.
 
@@ -13,6 +13,14 @@ ensemblr_base::id! {
     /// Identifies a Workspace. Its archive ref, `refs/ensemblr/archived/<id>`,
     /// and its port are derived from it.
     WorkspaceId
+}
+
+ensemblr_base::id! {
+    /// Identifies a Session: Ensemblr's own id, which outlives any one
+    /// Harness process. The Harness's id for the conversation is
+    /// `ensemblr_base::SessionId`; for the fake, Claude Code and Pi it is
+    /// the same UUID (phase 6 records Codex's own).
+    SessionId
 }
 
 /// Serde as the hyphenated lowercase string, in events and on the wire.
@@ -34,7 +42,7 @@ macro_rules! as_string {
     )*};
 }
 
-as_string!(ProjectId, WorkspaceId);
+as_string!(ProjectId, WorkspaceId, SessionId);
 
 #[cfg(test)]
 mod tests {

@@ -1,0 +1,183 @@
+//! A fake Harness: sessions that play hand-written scripts instead of
+//! calling a model, so a benchmark or a test streams realistic work
+//! without spending tokens (ADR 0108).
+//!
+//! [`FakeBackend`] implements `ensemblr_harness`'s [`Backend`] and its
+//! [`FakeSession`] the [`Session`](ensemblr_harness::Session) trait, so
+//! whatever drives a real Harness drives this one the same way, from
+//! [`Session::next_event`](ensemblr_harness::Session::next_event) on. The
+//! events it makes are the ones Claude Code makes, in Claude Code's order.
+//!
+//! - A [`Script`] is a JSON Lines file of [`Step`]s: text, thinking, tool
+//!   calls, task lists, Subagents, permission requests, a rate limit, a
+//!   crash. [`load_dir`] reads every `*.jsonl` in a directory.
+//! - The session for a script is picked by the model it starts with:
+//!   `SpawnSettings::model` names the script.
+//! - [`FakeConfig`] sets how fast it plays, the seed of the words it makes
+//!   up, the latency stamps it writes into its text ([`stamps`]) and the
+//!   slow mode the benchmark's gate test uses.
+//!
+//! It sets no policy of its own: which scripts run, and when, is up to the
+//! app that uses it (ADR 0104).
+
+mod script;
+mod session;
+mod stamp;
+
+use std::collections::BTreeMap;
+use std::future::{Future, ready};
+use std::num::NonZeroU32;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ensemblr_harness::{Backend, SessionStart, SpawnSettings, StartError};
+
+pub use script::{
+    OnTimeout, PermissionWait, Script, ScriptError, Step, Subagent, SubagentOutcome, Todo,
+    TodoStatus, Tool, ToolOutput, Words, load_dir,
+};
+pub use session::FakeSession;
+pub use stamp::{monotonic_nanos, push_stamp, stamps};
+
+/// How the fake plays.
+#[derive(Debug, Clone)]
+pub struct FakeConfig {
+    /// The scripts, by name: a model names one.
+    pub scripts: Arc<BTreeMap<String, Script>>,
+    /// How much faster than real time it plays, above 0: `2.0` halves every
+    /// duration.
+    pub rate: f64,
+    /// The seed of the words and pauses it makes up. Each session derives
+    /// its own from it and the order sessions start in.
+    pub seed: u64,
+    /// Every how many text, thinking or tool-input deltas it appends a
+    /// latency stamp ([`push_stamp`]). `None` in normal use.
+    pub stamp_every: Option<NonZeroU32>,
+    /// Slow mode: before it hands out each event, a session holds one lock
+    /// shared by every session of the process for this long, so a process
+    /// can't take more than one event per `stall`. `None` in normal use.
+    pub stall: Option<Duration>,
+}
+
+impl FakeConfig {
+    /// `scripts` at real time, seed 1, without stamps or slow mode.
+    #[must_use]
+    pub fn new(scripts: BTreeMap<String, Script>) -> Self {
+        Self {
+            scripts: Arc::new(scripts),
+            rate: 1.0,
+            seed: 1,
+            stamp_every: None,
+            stall: None,
+        }
+    }
+}
+
+/// Starts fake sessions. Cheap to clone; clones share their config.
+#[derive(Debug, Clone)]
+pub struct FakeBackend {
+    config: Arc<FakeConfig>,
+}
+
+impl FakeBackend {
+    /// A backend that plays `config`'s scripts.
+    #[must_use]
+    pub fn new(config: FakeConfig) -> Self {
+        Self {
+            config: Arc::new(config),
+        }
+    }
+
+    /// What it plays.
+    #[must_use]
+    pub fn config(&self) -> &FakeConfig {
+        &self.config
+    }
+}
+
+impl Backend for FakeBackend {
+    type Session = FakeSession;
+
+    /// Starts a session on the script `settings.model` names. A name that
+    /// isn't one of the scripts fails as a Harness would that exits at
+    /// once: [`StartError::Exited`] with code 2.
+    fn start(
+        &self,
+        settings: &SpawnSettings,
+        start: SessionStart,
+    ) -> impl Future<Output = Result<FakeSession, StartError>> + Send {
+        let name = settings.model.as_deref().unwrap_or_default();
+        let started = match self.config.scripts.get(name) {
+            Some(script) => Ok(FakeSession::new(
+                start.session_id(),
+                script,
+                &settings.working_directory,
+                Arc::clone(&self.config),
+            )),
+            None => Err(StartError::Exited {
+                code: Some(2),
+                stderr: format!("no fake script {name:?}"),
+            }),
+        };
+        ready(started)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::path::Path;
+
+    use ensemblr_harness::{Backend, Event, Session, SessionStart, SpawnSettings, StartError};
+
+    use super::{FakeBackend, FakeConfig, Script};
+
+    fn backend() -> FakeBackend {
+        let script = Script::parse(
+            Path::new("e2e.jsonl"),
+            "{\"step\":\"text\",\"literal\":\"ok\"}\n",
+        )
+        .unwrap();
+        FakeBackend::new(FakeConfig::new(BTreeMap::from([(
+            "e2e".to_owned(),
+            script,
+        )])))
+    }
+
+    #[tokio::test]
+    async fn the_model_names_the_script() {
+        let mut settings = SpawnSettings::new("/tmp");
+        settings.model = Some("nope".to_owned());
+
+        let refused = backend()
+            .start(&settings, SessionStart::new_session())
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(StartError::Exited { code: Some(2), .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_message_plays_a_turn_that_ends_in_a_result() {
+        let mut settings = SpawnSettings::new("/tmp");
+        settings.model = Some("e2e".to_owned());
+        let mut session = backend()
+            .start(&settings, SessionStart::new_session())
+            .await
+            .unwrap();
+
+        session.send_user_message("go").await.unwrap();
+
+        let mut last = None;
+        while let Some(event) = session.next_event().await {
+            let done = matches!(event, Event::Result(_));
+            last = Some(event);
+            if done {
+                break;
+            }
+        }
+        assert!(matches!(last, Some(Event::Result(result)) if !result.is_error));
+    }
+}

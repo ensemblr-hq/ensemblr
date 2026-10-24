@@ -22,6 +22,7 @@ concierge-server = { path = "apps/concierge/crates/concierge-server" }
 concierge-store = { path = "apps/concierge/crates/concierge-store" }
 concierge-sync = { path = "apps/concierge/crates/concierge-sync" }
 ensemblr-base = { path = "crates/ensemblr-base" }
+ensemblr-bench = { path = "apps/ensemblr/crates/ensemblr-bench" }
 ensemblr-claude = { path = "crates/ensemblr-claude" }
 ensemblr-client = { path = "apps/ensemblr/crates/ensemblr-client" }
 ensemblr-codex = { path = "crates/ensemblr-codex" }
@@ -29,6 +30,7 @@ ensemblr-core = { path = "apps/ensemblr/crates/ensemblr-core" }
 ensemblr-daemon = { path = "apps/ensemblr/crates/ensemblr-daemon" }
 ensemblr-dictation = { path = "crates/ensemblr-dictation" }
 ensemblr-event = { path = "crates/ensemblr-event" }
+ensemblr-fake-harness = { path = "crates/ensemblr-fake-harness" }
 ensemblr-harness = { path = "crates/ensemblr-harness" }
 ensemblr-log = { path = "crates/ensemblr-log" }
 ensemblr-pi = { path = "crates/ensemblr-pi" }
@@ -274,6 +276,13 @@ zeroize = "1.9.1"
 [profile.release]
 # Integer overflow panics in shipped binaries instead of wrapping silently.
 overflow-checks = true
+
+# `just bench-profile`: a release build with line tables, so a flamegraph of
+# the daemon names its functions and lines (ADR 0108). Its own target
+# directory keeps the release build's cache warm.
+[profile.profiling]
+inherits = "release"
+debug = "line-tables-only"
 
 # The bundled SQLite is C compiled by a build script. Optimise it in debug
 # builds too, or tests and a dev daemon search at a fraction of real speed.

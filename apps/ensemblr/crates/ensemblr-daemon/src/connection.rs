@@ -29,6 +29,7 @@ use tokio::time::timeout;
 use crate::live;
 use crate::ops;
 use crate::outbox::{ConnectionId, Outbox, Subscriber};
+use crate::sessions;
 use crate::shared::Shared;
 
 /// How many frames may wait for a slow client, as Concierge's. Responses
@@ -250,6 +251,7 @@ const fn is_subscription(request: &Request) -> bool {
         request,
         Request::SubscribeWorkspaces
             | Request::SubscribeWorkspace { .. }
+            | Request::SubscribeSession { .. }
             | Request::Unsubscribe { .. }
     )
 }
@@ -312,6 +314,7 @@ async fn subscription(
                 Err(Failure::Internal)
             })
         }
+        Request::SubscribeSession { session } => sessions::subscribe(shared, session, subscriber),
         Request::Unsubscribe { subscription } => {
             if live::unsubscribe(shared, outbox.connection(), subscription) {
                 Ok(Response::Done)

@@ -9,6 +9,7 @@ use crate::failure::Failure;
 use crate::info::{ProjectInfo, WorkspaceDetail, WorkspaceSummary};
 use crate::request::Request;
 use crate::response::Response;
+use crate::session::{SessionChange, SessionSummary, SessionView};
 
 /// Identifies a request on its connection. The client picks it and never
 /// reuses one on the same connection. A subscription is identified by the
@@ -63,8 +64,8 @@ pub enum Outcome {
 }
 
 /// A change a subscription covers. The daemon coalesces them: a client
-/// gets at most one per Workspace per frame, and one that falls behind
-/// gets the latest state, never a backlog (ADR 0108).
+/// gets at most one per Workspace or Session per frame, and one that falls
+/// behind gets the latest state, never a backlog (ADR 0108).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Update {
@@ -93,5 +94,22 @@ pub enum Update {
     Detail {
         /// The Workspace as it is now.
         detail: Box<WorkspaceDetail>,
+    },
+    /// Sessions were opened or changed. Summaries subscriptions get it:
+    /// each Session's latest summary, once per frame at most.
+    SessionsChanged {
+        /// The Sessions that changed, as they are now.
+        sessions: Vec<SessionSummary>,
+    },
+    /// A Session subscription's Session changed, since the last frame.
+    SessionChanges {
+        /// The changes, in order.
+        changes: Vec<SessionChange>,
+    },
+    /// A Session subscriber fell behind: start again from this, which
+    /// holds every change it missed. Changes that follow build on it.
+    SessionResync {
+        /// The Session as it is now.
+        view: Box<SessionView>,
     },
 }

@@ -4,7 +4,9 @@
 
 use std::path::PathBuf;
 
-use ensemblr_core::{BranchName, Holder, NameProblem, ProjectId, Refusal, WorkspaceId};
+use ensemblr_core::{
+    BranchName, HarnessId, Holder, NameProblem, ProjectId, Refusal, SessionId, WorkspaceId,
+};
 use serde::{Deserialize, Serialize};
 
 /// The `gh` command that failed.
@@ -239,6 +241,38 @@ pub enum Failure {
     ForbiddenPlace {
         /// The path.
         path: PathBuf,
+    },
+    /// No such Session.
+    #[error("no Session {session}")]
+    UnknownSession {
+        /// The Session.
+        session: SessionId,
+    },
+    /// The model id names no Harness (ADR 0110).
+    #[error("no Harness runs the model {model:?}")]
+    UnknownModel {
+        /// The model id.
+        model: String,
+    },
+    /// The Harness can't run here: not installed, not signed in, or the
+    /// fake without `ENSEMBLR_NEXT_FAKE_HARNESS=1`.
+    #[error("{} isn't available", harness.word())]
+    HarnessUnavailable {
+        /// The Harness.
+        harness: HarnessId,
+    },
+    /// The Session has no Harness running, so it can't take that: it
+    /// exited, or the daemon restarted since (phase 6 resumes it).
+    #[error("Session {session} isn't running")]
+    SessionNotRunning {
+        /// The Session.
+        session: SessionId,
+    },
+    /// The Harness didn't start; the daemon's log says why.
+    #[error("{} didn't start", harness.word())]
+    HarnessStartFailed {
+        /// The Harness.
+        harness: HarnessId,
     },
 }
 

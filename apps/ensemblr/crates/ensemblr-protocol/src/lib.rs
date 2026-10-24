@@ -11,11 +11,12 @@
 //! - Then the client sends [`ClientFrame`]s, each a [`Request`] with an id,
 //!   and the daemon answers each with a [`ServerFrame::Response`] under the
 //!   same id.
-//! - [`Request::SubscribeWorkspaces`] and [`Request::SubscribeWorkspace`]
-//!   open subscriptions: the summaries of every Workspace, or one
-//!   Workspace's detail, so a client pays only for what it shows
-//!   (ADR 0108). The daemon pushes [`ServerFrame::Update`]s for them,
-//!   coalesced, until [`Request::Unsubscribe`] or a disconnect.
+//! - [`Request::SubscribeWorkspaces`], [`Request::SubscribeWorkspace`] and
+//!   [`Request::SubscribeSession`] open subscriptions: the summaries of
+//!   every Workspace and Session, one Workspace's detail, or one Session in
+//!   full, so a client pays only for what it shows (ADR 0108). The daemon
+//!   pushes [`ServerFrame::Update`]s for them, coalesced, until
+//!   [`Request::Unsubscribe`] or a disconnect.
 //!
 //! Whatever a person reads is a code with arguments, never a sentence
 //! ([`Failure`], [`Notice`], ADR 0115). Each code's `Display` is the
@@ -30,6 +31,7 @@ mod notice;
 pub mod places;
 mod request;
 mod response;
+mod session;
 
 pub use failure::{Capture, Failure, GhCommand, GitCommand};
 pub use handshake::PROTOCOL_VERSION;
@@ -41,3 +43,7 @@ pub use message::{ClientFrame, Outcome, RequestId, ServerFrame, Update};
 pub use notice::{KeptBecause, Notice, RefreshSkip};
 pub use request::{NewWorkspace, Request, SourceRequest};
 pub use response::Response;
+pub use session::{
+    DaemonMetrics, LAST_LINE_MAX, LiveBlock, LiveKind, SessionChange, SessionState, SessionSummary,
+    SessionView,
+};

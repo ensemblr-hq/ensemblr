@@ -1,14 +1,16 @@
-//! What the daemon runs with: its places, and the `PATH`, programs and git
-//! variables its children get. Tests point every place at a temporary
-//! directory and put a fake `gh` first on `PATH`.
+//! What the daemon runs with: its places, the `PATH`, programs and git
+//! variables its children get, and whether it offers the fake Harness.
+//! Tests point every place at a temporary directory and put a fake `gh`
+//! first on `PATH`.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
 
 use ensemblr_core::paths::Places;
+use ensemblr_fake_harness::FakeConfig;
 
 /// The daemon's configuration.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Config {
     /// Where it keeps everything (ADR 0106).
     pub places: Places,
@@ -22,6 +24,11 @@ pub struct Config {
     /// Variables every `git` command gets on top, such as tests'
     /// `GIT_AUTHOR_*`, `GIT_COMMITTER_*` and `GIT_CONFIG_GLOBAL`.
     pub git_env: Vec<(OsString, OsString)>,
+    /// The fake Harness, which runs the `fake/<script>` models (phase 5).
+    /// `None`, the default, refuses them with `harness_unavailable`;
+    /// `main.rs` sets it only under `ENSEMBLR_NEXT_FAKE_HARNESS=1`
+    /// ([`crate::fake_from_env`]).
+    pub fake: Option<FakeConfig>,
 }
 
 impl Config {
@@ -34,6 +41,7 @@ impl Config {
             git: PathBuf::from("git"),
             gh: PathBuf::from("gh"),
             git_env: Vec::new(),
+            fake: None,
         }
     }
 }

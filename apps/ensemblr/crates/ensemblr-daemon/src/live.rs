@@ -150,6 +150,8 @@ pub(crate) fn subscribe_workspaces(shared: &Arc<Shared>, subscriber: Subscriber)
     Response::WorkspacesSubscribed {
         projects,
         workspaces,
+        // Phase 5, part B: every Session's summary.
+        sessions: Vec::new(),
     }
 }
 

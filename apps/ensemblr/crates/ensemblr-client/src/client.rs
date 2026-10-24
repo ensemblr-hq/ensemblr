@@ -8,8 +8,8 @@ use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::settings::{Infisical, Scripts};
 use ensemblr_core::{BoardColumn, ProjectId, WorkspaceId};
 use ensemblr_protocol::{
-    DaemonStatus, NewWorkspace, Notice, ProjectInfo, Request, Response, WorkspaceDetail,
-    WorkspaceSummary,
+    DaemonStatus, NewWorkspace, Notice, ProjectInfo, Request, Response, SessionSummary,
+    WorkspaceDetail, WorkspaceSummary,
 };
 
 use crate::connection::Connection;
@@ -361,19 +361,21 @@ impl Client {
             .await
     }
 
-    /// Follows every Project and Workspace summary. The subscription
-    /// survives a dropped connection; see [`WorkspacesSubscription::next`].
+    /// Follows every Project, Workspace and Session summary. The
+    /// subscription survives a dropped connection; see
+    /// [`WorkspacesSubscription::next`].
     ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn subscribe_workspaces(&self) -> Result<WorkspacesSubscription, ClientError> {
-        let (live, projects, workspaces) = self.open_workspaces_subscription().await?;
+        let (live, projects, workspaces, sessions) = self.open_workspaces_subscription().await?;
         Ok(WorkspacesSubscription::new(
             self.clone(),
             live,
             projects,
             workspaces,
+            sessions,
         ))
     }
 
@@ -400,17 +402,26 @@ impl Client {
     /// Opens a summaries subscription on the current connection.
     pub(crate) async fn open_workspaces_subscription(
         &self,
-    ) -> Result<(Live, Vec<ProjectInfo>, Vec<WorkspaceSummary>), ClientError> {
-        let connection = self.connection().await?;
-        let (id, response, updates) = connection.subscribe(Request::SubscribeWorkspaces).await?;
-        let live = Live::new(connection, id, updates);
-        match response {
-            Response::WorkspacesSubscribed {
-                projects,
-                workspaces,
-            } => Ok((live, projects, workspaces)),
-            _ => Err(ClientError::Unexpected),
-        }
+    ) -> Result<
+        (
+            Live,
+            Vec<ProjectInfo>,
+            Vec<WorkspaceSummary>,
+            Vec<SessionSummary>,
+        ),
+        ClientError,
+    > {
+        let (live, (projects, workspaces, sessions)) = self
+            .open_subscription(Request::SubscribeWorkspaces, |response| match response {
+                Response::WorkspacesSubscribed {
+                    projects,
+                    workspaces,
+                    sessions,
+                } => Some((projects, workspaces, sessions)),
+                _ => None,
+            })
+            .await?;
+        Ok((live, projects, workspaces, sessions))
     }
 
     /// Opens a detail subscription on the current connection.
@@ -418,15 +429,29 @@ impl Client {
         &self,
         workspace: WorkspaceId,
     ) -> Result<(Live, Box<WorkspaceDetail>), ClientError> {
+        self.open_subscription(
+            Request::SubscribeWorkspace { workspace },
+            |response| match response {
+                Response::WorkspaceSubscribed { detail } => Some(detail),
+                _ => None,
+            },
+        )
+        .await
+    }
+
+    /// Opens the subscription `request` asks for on the current
+    /// connection, with what `opened` takes from its answer.
+    pub(crate) async fn open_subscription<T>(
+        &self,
+        request: Request,
+        opened: impl FnOnce(Response) -> Option<T>,
+    ) -> Result<(Live, T), ClientError> {
         let connection = self.connection().await?;
-        let (id, response, updates) = connection
-            .subscribe(Request::SubscribeWorkspace { workspace })
-            .await?;
+        let (id, response, updates) = connection.subscribe(request).await?;
+        // Dropping it on an unexpected answer ends the subscription again.
         let live = Live::new(connection, id, updates);
-        match response {
-            Response::WorkspaceSubscribed { detail } => Ok((live, detail)),
-            _ => Err(ClientError::Unexpected),
-        }
+        let start = opened(response).ok_or(ClientError::Unexpected)?;
+        Ok((live, start))
     }
 
     /// The open connection, or a new one if it dropped.
@@ -439,11 +464,11 @@ impl Client {
         Ok(Arc::clone(slot.insert(Arc::new(opened))))
     }
 
-    async fn request(&self, request: Request) -> Result<Response, ClientError> {
+    pub(crate) async fn request(&self, request: Request) -> Result<Response, ClientError> {
         self.connection().await?.request(request).await
     }
 
-    async fn done(&self, request: Request) -> Result<(), ClientError> {
+    pub(crate) async fn done(&self, request: Request) -> Result<(), ClientError> {
         match self.request(request).await? {
             Response::Done => Ok(()),
             _ => Err(ClientError::Unexpected),

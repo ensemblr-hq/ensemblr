@@ -1,5 +1,6 @@
-//! Every `Request`, `Response`, `Update`, `Failure` and `Notice` variant
-//! reads back as it was written, under the tag its name gives it.
+//! Every `Request`, `Response`, `Update`, `Failure`, `Notice` and
+//! `SessionChange` variant reads back as it was written, under the tag its
+//! name gives it.
 //!
 //! The `tag` functions match without a wildcard, so a new variant doesn't
 //! compile until it has an arm here; give it a sample in the list beside it.
@@ -15,16 +16,20 @@ use std::path::{Path, PathBuf};
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::paths::Places;
 use ensemblr_core::settings::{Infisical, RepoSettings, Scripts};
+use ensemblr_core::timeline::{
+    EntryKind, SubagentOutcome, TaskItem, TaskStatus, TimelineEntry, TimelineSeq, TurnFailure,
+};
 use ensemblr_core::{
-    BaseBranch, BoardColumn, BranchName, Diagnostic, DiagnosticCode, Holder, Lifecycle,
-    NameProblem, NameState, Ownership, ProjectId, ProjectName, Severity, Source, WorkspaceId,
-    WorkspaceName,
+    BaseBranch, BoardColumn, BranchName, Diagnostic, DiagnosticCode, HarnessId, Holder, Lifecycle,
+    NameProblem, NameState, Ownership, ProjectId, ProjectName, SessionId, Severity, Source,
+    WorkspaceId, WorkspaceName,
 };
 use ensemblr_protocol::{
-    Capture, ChangeTotals, ClientFrame, DaemonStatus, Failure, FileChange, FileStatus, GhCommand,
-    GitCommand, KeptBecause, LineCounts, NewWorkspace, Notice, Outcome, ProjectInfo, RefreshSkip,
-    Request, RequestId, Response, ServerFrame, SetupState, SourceRequest, Update, WatchState,
-    WorkState, WorkspaceDetail, WorkspaceSummary,
+    Capture, ChangeTotals, ClientFrame, DaemonMetrics, DaemonStatus, Failure, FileChange,
+    FileStatus, GhCommand, GitCommand, KeptBecause, LineCounts, LiveBlock, LiveKind, NewWorkspace,
+    Notice, Outcome, ProjectInfo, RefreshSkip, Request, RequestId, Response, ServerFrame,
+    SessionChange, SessionState, SessionSummary, SessionView, SetupState, SourceRequest, Update,
+    WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -35,6 +40,53 @@ fn project() -> ProjectId {
 
 fn workspace() -> WorkspaceId {
     "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6f".parse().unwrap()
+}
+
+fn session() -> SessionId {
+    "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70".parse().unwrap()
+}
+
+fn session_summary(state: SessionState) -> SessionSummary {
+    SessionSummary {
+        id: session(),
+        workspace: workspace(),
+        harness: HarnessId::Fake,
+        model: Some("fake/mix-a".to_owned()),
+        state,
+        unread: 2,
+        last_line: "Reading the module".to_owned(),
+    }
+}
+
+fn entry(seq: u64, kind: EntryKind) -> TimelineEntry {
+    TimelineEntry {
+        seq: TimelineSeq(seq),
+        turn: 1,
+        at: 1_700_000_000_000,
+        parent_call: None,
+        kind,
+    }
+}
+
+fn session_view() -> SessionView {
+    SessionView {
+        summary: session_summary(SessionState::Running),
+        entries: vec![entry(
+            1,
+            EntryKind::UserPrompt {
+                text: "go".to_owned(),
+            },
+        )],
+        live: vec![LiveBlock {
+            block: 2,
+            kind: LiveKind::ToolInput {
+                call: "call-1".to_owned(),
+                tool: "Read".to_owned(),
+            },
+            text: "{\"file_pa".to_owned(),
+        }],
+        earlier: true,
+    }
 }
 
 fn branch() -> BranchName {
@@ -168,6 +220,11 @@ const fn request_tag(request: &Request) -> &'static str {
         Request::SubscribeWorkspaces => "subscribe_workspaces",
         Request::SubscribeWorkspace { .. } => "subscribe_workspace",
         Request::Unsubscribe { .. } => "unsubscribe",
+        Request::StartSession { .. } => "start_session",
+        Request::SendMessage { .. } => "send_message",
+        Request::InterruptSession { .. } => "interrupt_session",
+        Request::Metrics => "metrics",
+        Request::SubscribeSession { .. } => "subscribe_session",
     }
 }
 
@@ -252,6 +309,18 @@ fn every_request_reads_back_as_it_was_written() {
             Request::Unsubscribe {
                 subscription: RequestId(3),
             },
+            Request::StartSession {
+                workspace: workspace(),
+                model: "fake/mix-a".to_owned(),
+                prompt: "go".to_owned(),
+            },
+            Request::SendMessage {
+                session: session(),
+                text: "continue".to_owned(),
+            },
+            Request::InterruptSession { session: session() },
+            Request::Metrics,
+            Request::SubscribeSession { session: session() },
         ],
         "type",
         request_tag,
@@ -292,6 +361,9 @@ const fn response_tag(response: &Response) -> &'static str {
         Response::Archived { .. } => "archived",
         Response::WorkspacesSubscribed { .. } => "workspaces_subscribed",
         Response::WorkspaceSubscribed { .. } => "workspace_subscribed",
+        Response::SessionStarted { .. } => "session_started",
+        Response::SessionSubscribed { .. } => "session_subscribed",
+        Response::Metrics { .. } => "metrics",
     }
 }
 
@@ -330,9 +402,29 @@ fn every_response_reads_back_as_it_was_written() {
             Response::WorkspacesSubscribed {
                 projects: vec![project_info()],
                 workspaces: vec![summary()],
+                sessions: vec![session_summary(SessionState::Idle)],
             },
             Response::WorkspaceSubscribed {
                 detail: Box::new(detail()),
+            },
+            Response::SessionStarted {
+                summary: session_summary(SessionState::Starting),
+            },
+            Response::SessionSubscribed {
+                view: Box::new(session_view()),
+            },
+            Response::Metrics {
+                metrics: DaemonMetrics {
+                    events_in: 9,
+                    deltas_in: 7,
+                    entries_stored: 2,
+                    store_commits: 1,
+                    store_failures: 0,
+                    frames_out: 3,
+                    bytes_out: 900,
+                    resyncs: 1,
+                    sessions: 1,
+                },
             },
         ],
         "type",
@@ -347,6 +439,9 @@ const fn update_tag(update: &Update) -> &'static str {
         Update::WorkspaceChanged { .. } => "workspace_changed",
         Update::WorkspaceRemoved { .. } => "workspace_removed",
         Update::Detail { .. } => "detail",
+        Update::SessionsChanged { .. } => "sessions_changed",
+        Update::SessionChanges { .. } => "session_changes",
+        Update::SessionResync { .. } => "session_resync",
     }
 }
 
@@ -364,6 +459,18 @@ fn every_update_reads_back_as_it_was_written() {
             },
             Update::Detail {
                 detail: Box::new(detail()),
+            },
+            Update::SessionsChanged {
+                sessions: vec![session_summary(SessionState::AwaitingApproval)],
+            },
+            Update::SessionChanges {
+                changes: vec![SessionChange::Append {
+                    block: 2,
+                    text: "th\"e".to_owned(),
+                }],
+            },
+            Update::SessionResync {
+                view: Box::new(session_view()),
             },
         ],
         "type",
@@ -404,6 +511,11 @@ const fn failure_tag(failure: &Failure) -> &'static str {
         Failure::NoLiveWorkspace => "no_live_workspace",
         Failure::SettingsUnparseable { .. } => "settings_unparseable",
         Failure::ForbiddenPlace { .. } => "forbidden_place",
+        Failure::UnknownSession { .. } => "unknown_session",
+        Failure::UnknownModel { .. } => "unknown_model",
+        Failure::HarnessUnavailable { .. } => "harness_unavailable",
+        Failure::SessionNotRunning { .. } => "session_not_running",
+        Failure::HarnessStartFailed { .. } => "harness_start_failed",
     }
 }
 
@@ -468,6 +580,17 @@ fn every_failure_reads_back_as_it_was_written() {
             Failure::NoLiveWorkspace,
             Failure::SettingsUnparseable { path: path() },
             Failure::ForbiddenPlace { path: path() },
+            Failure::UnknownSession { session: session() },
+            Failure::UnknownModel {
+                model: "vibe/x".to_owned(),
+            },
+            Failure::HarnessUnavailable {
+                harness: HarnessId::Fake,
+            },
+            Failure::SessionNotRunning { session: session() },
+            Failure::HarnessStartFailed {
+                harness: HarnessId::ClaudeCode,
+            },
         ],
         "code",
         failure_tag,
@@ -507,6 +630,99 @@ fn every_notice_reads_back_as_it_was_written() {
         "code",
         notice_tag,
     );
+}
+
+const fn session_change_tag(change: &SessionChange) -> &'static str {
+    match change {
+        SessionChange::Begin { .. } => "begin",
+        SessionChange::Append { .. } => "append",
+        SessionChange::Entry { .. } => "entry",
+        SessionChange::Summary { .. } => "summary",
+    }
+}
+
+#[test]
+fn every_session_change_reads_back_as_it_was_written() {
+    check_all(
+        &[
+            SessionChange::Begin {
+                block: 4,
+                kind: LiveKind::Thinking,
+            },
+            SessionChange::Append {
+                block: 4,
+                text: "the parser [[t:12]]".to_owned(),
+            },
+            SessionChange::Entry {
+                entry: entry(
+                    5,
+                    EntryKind::TaskList {
+                        items: vec![TaskItem {
+                            content: "Write the parser".to_owned(),
+                            status: TaskStatus::InProgress,
+                            active_form: "Writing the parser".to_owned(),
+                        }],
+                    },
+                ),
+                completes: Some(4),
+            },
+            SessionChange::Summary {
+                summary: session_summary(SessionState::Failed {
+                    failure: TurnFailure::RateLimit { resets_at: None },
+                }),
+            },
+        ],
+        "type",
+        session_change_tag,
+    );
+}
+
+#[test]
+fn every_entry_kind_reads_back_as_it_was_written() {
+    let kinds = [
+        EntryKind::UserPrompt {
+            text: "go".to_owned(),
+        },
+        EntryKind::Text {
+            text: "Done.".to_owned(),
+        },
+        EntryKind::Thinking {
+            text: "Hmm.".to_owned(),
+        },
+        EntryKind::ToolCall {
+            call: "call-1".to_owned(),
+            tool: "Read".to_owned(),
+            input: serde_json::json!({"file_path": "src/lib.rs"}),
+        },
+        EntryKind::ToolResult {
+            call: "call-1".to_owned(),
+            output: "pub fn parse() {}".to_owned(),
+            is_error: false,
+            truncated: true,
+        },
+        EntryKind::SubagentStarted {
+            call: "call-3".to_owned(),
+            description: "Find the callers".to_owned(),
+        },
+        EntryKind::SubagentEnded {
+            call: "call-3".to_owned(),
+            outcome: SubagentOutcome::Completed,
+            summary: "One caller.".to_owned(),
+        },
+        EntryKind::TaskList { items: vec![] },
+        EntryKind::ApprovalRequested {
+            request: "perm-1".to_owned(),
+            tool: "Bash".to_owned(),
+            input: serde_json::json!({"command": "cargo clean"}),
+        },
+        EntryKind::ApprovalWithdrawn {
+            request: "perm-1".to_owned(),
+        },
+        EntryKind::Failure {
+            failure: TurnFailure::Interrupted,
+        },
+    ];
+    check_all(&kinds, "type", EntryKind::code);
 }
 
 #[test]

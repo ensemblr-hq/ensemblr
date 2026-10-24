@@ -1,18 +1,22 @@
 //! What Ensemblr records in the shared log about Projects and Workspaces
-//! (ADR 0113, 0117): whatever another Machine needs to carry on with them.
-//! Paths, ports, setup markers and archive locations stay in the Machine's
-//! local tables.
+//! (ADR 0113, 0117): whatever another Machine needs to carry on with them,
+//! a Workspace's Session records included. Paths, ports, setup markers,
+//! archive locations and Session timelines stay in the Machine's local
+//! tables.
 //!
 //! Each event's Subject is the Project or Workspace it is about, under
 //! [`PROJECT`] or [`WORKSPACE`]; the payload is the event's JSON, tagged by
 //! `type`.
 
+use std::collections::BTreeMap;
+
 use ensemblr_event::SubjectKind;
 use serde::{Deserialize, Serialize};
 
 use crate::branch::{BaseBranch, BranchName};
-use crate::id::{ProjectId, WorkspaceId};
+use crate::id::{ProjectId, SessionId, WorkspaceId};
 use crate::project::{Project, ProjectName};
+use crate::session::{HarnessId, SessionRecord};
 use crate::workspace::{
     BoardColumn, Lifecycle, NameState, Ownership, Source, Workspace, WorkspaceName,
 };
@@ -109,6 +113,15 @@ pub enum WorkspaceEvent {
     Restored,
     /// It was deleted for good.
     Deleted,
+    /// A Session was opened in it, pinned to `harness` (ADR 0110).
+    SessionOpened {
+        /// The Session.
+        session: SessionId,
+        /// Its Harness.
+        harness: HarnessId,
+        /// The model id it was opened with.
+        model: Option<String>,
+    },
 }
 
 impl NamedBy {
@@ -196,6 +209,7 @@ fn created(id: WorkspaceId, event: &WorkspaceEvent) -> Option<Workspace> {
         column: *column,
         pinned: false,
         lifecycle: Lifecycle::Live,
+        sessions: BTreeMap::new(),
     })
 }
 
@@ -229,6 +243,22 @@ fn changed(workspace: Workspace, event: &WorkspaceEvent) -> Workspace {
             lifecycle: Lifecycle::Live,
             ..workspace
         },
+        WorkspaceEvent::SessionOpened {
+            session,
+            harness,
+            model,
+        } => {
+            let mut sessions = workspace.sessions;
+            // A second open of the same Session keeps the first record.
+            sessions.entry(*session).or_insert_with(|| SessionRecord {
+                harness: *harness,
+                model: model.clone(),
+            });
+            Workspace {
+                sessions,
+                ..workspace
+            }
+        }
     }
 }
 
@@ -236,8 +266,8 @@ fn changed(workspace: Workspace, event: &WorkspaceEvent) -> Workspace {
 mod tests {
     use super::{NamedBy, ProjectEvent, WorkspaceEvent, fold_project, fold_workspace};
     use crate::{
-        BaseBranch, BoardColumn, BranchName, Lifecycle, NameState, Ownership, Project, ProjectId,
-        ProjectName, Source, Workspace, WorkspaceId, WorkspaceName,
+        BaseBranch, BoardColumn, BranchName, HarnessId, Lifecycle, NameState, Ownership, Project,
+        ProjectId, ProjectName, SessionRecord, Source, Workspace, WorkspaceId, WorkspaceName,
     };
 
     fn ids() -> (ProjectId, WorkspaceId) {
@@ -376,6 +406,27 @@ mod tests {
         .unwrap();
 
         assert_eq!(workspace.branch.as_str(), "octocat/poulenc");
+    }
+
+    #[test]
+    fn an_opened_session_is_recorded_once() {
+        let session = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70".parse().unwrap();
+        let opened = |model: &str| WorkspaceEvent::SessionOpened {
+            session,
+            harness: HarnessId::Fake,
+            model: Some(model.to_owned()),
+        };
+
+        let workspace = fold(&[created(), opened("fake/mix-a"), opened("fake/mix-b")]).unwrap();
+
+        assert_eq!(
+            workspace.sessions.get(&session),
+            Some(&SessionRecord {
+                harness: HarnessId::Fake,
+                model: Some("fake/mix-a".to_owned()),
+            })
+        );
+        assert_eq!(workspace.sessions.len(), 1);
     }
 
     #[test]
