@@ -28,7 +28,9 @@ use gpui_component::menu::PopupMenu;
 use gpui_component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 
 use crate::app::window::place_known;
-use crate::command::{CommandId, Ctx, Dismiss, NextRegion, PreviousRegion, handlers, menus};
+use crate::command::{
+    CommandId, Ctx, Dismiss, NextRegion, PreviousRegion, WINDOW_CONTEXT, handlers, menus,
+};
 use crate::model::layout::{self, Regions};
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
@@ -51,9 +53,36 @@ enum Area {
 
 impl Area {
     const ALL: [Self; 4] = [Self::Sidebar, Self::Centre, Self::RightPanel, Self::Dock];
+}
 
-    const fn index(self) -> usize {
-        self as usize
+/// One `T` for each [`Area`].
+#[derive(Default)]
+struct Areas<T> {
+    sidebar: T,
+    centre: T,
+    right_panel: T,
+    dock: T,
+}
+
+impl<T> Areas<T> {
+    /// `area`'s.
+    const fn of(&self, area: Area) -> &T {
+        match area {
+            Area::Sidebar => &self.sidebar,
+            Area::Centre => &self.centre,
+            Area::RightPanel => &self.right_panel,
+            Area::Dock => &self.dock,
+        }
+    }
+
+    /// `area`'s, to change.
+    const fn of_mut(&mut self, area: Area) -> &mut T {
+        match area {
+            Area::Sidebar => &mut self.sidebar,
+            Area::Centre => &mut self.centre,
+            Area::RightPanel => &mut self.right_panel,
+            Area::Dock => &mut self.dock,
+        }
     }
 }
 
@@ -73,8 +102,8 @@ pub(crate) struct MainWindow {
     /// has it, so window-scope commands always reach their handlers.
     focus: FocusHandle,
     /// Each region's focus, and what had the keyboard there last.
-    areas: [FocusHandle; 4],
-    last: [Option<FocusHandle>; 4],
+    areas: Areas<FocusHandle>,
+    last: Areas<Option<FocusHandle>>,
     /// The Linux title band's menu, while it is open.
     main_menu: Option<Entity<PopupMenu>>,
     _subscriptions: Vec<Subscription>,
@@ -115,14 +144,21 @@ impl MainWindow {
             landing,
             history,
             focus,
-            areas: std::array::from_fn(|_| cx.focus_handle()),
-            last: Default::default(),
+            areas: Areas {
+                sidebar: cx.focus_handle(),
+                centre: cx.focus_handle(),
+                right_panel: cx.focus_handle(),
+                dock: cx.focus_handle(),
+            },
+            last: Areas::default(),
             main_menu: None,
             _subscriptions: subscriptions,
         }
     }
 
-    /// The sidebar, for the bench to type into its filter.
+    /// The sidebar, for the bench to type into its filter and the scenes
+    /// to open its menus.
+    #[cfg(any(test, feature = "bench"))]
     pub(crate) const fn sidebar(&self) -> &Entity<Sidebar> {
         &self.sidebar
     }
@@ -176,18 +212,25 @@ impl MainWindow {
         let shown = self.shown(window, cx);
         let here = shown
             .iter()
-            .position(|area| self.areas[area.index()].contains_focused(window, cx));
-        if let Some(here) = here {
-            self.last[shown[here].index()] = window.focused(cx);
+            .position(|area| self.areas.of(*area).contains_focused(window, cx));
+        if let Some(&area) = here.and_then(|here| shown.get(here)) {
+            *self.last.of_mut(area) = window.focused(cx);
         }
+        let count = shown.len();
         let next = match (here, forward) {
-            (Some(here), true) => (here + 1) % shown.len(),
-            (Some(here), false) => (here + shown.len() - 1) % shown.len(),
+            (Some(here), true) => here + 1,
+            (Some(here), false) => here + count.saturating_sub(1),
             (None, true) => 0,
-            (None, false) => shown.len() - 1,
+            (None, false) => count.saturating_sub(1),
         };
-        let area = &self.areas[shown[next].index()];
-        let target = self.last[shown[next].index()]
+        // The centre always shows, so `shown` is never empty.
+        let Some(&next) = shown.get(next % count.max(1)) else {
+            return;
+        };
+        let area = self.areas.of(next);
+        let target = self
+            .last
+            .of(next)
             .clone()
             .filter(|last| area.contains(last, window))
             .unwrap_or_else(|| area.clone());
@@ -251,7 +294,7 @@ impl MainWindow {
                     .child(
                         div()
                             .id("centre")
-                            .track_focus(&self.areas[Area::Centre.index()])
+                            .track_focus(self.areas.of(Area::Centre))
                             .flex_1()
                             .min_w_0()
                             .h_full()
@@ -260,7 +303,7 @@ impl MainWindow {
                     .when_some(regions.right_panel, |row, width| {
                         row.child(
                             panels::hairline(div(), Side::Left, window, cx)
-                                .track_focus(&self.areas[Area::RightPanel.index()])
+                                .track_focus(self.areas.of(Area::RightPanel))
                                 .w(px(width))
                                 .h_full()
                                 .flex_none()
@@ -271,7 +314,7 @@ impl MainWindow {
             .when(workspace, |column| {
                 column.child(
                     panels::hairline(div(), Side::Top, window, cx)
-                        .track_focus(&self.areas[Area::Dock.index()])
+                        .track_focus(self.areas.of(Area::Dock))
                         .flex_none()
                         .child(panels::dock_bar(cx)),
                 )
@@ -286,8 +329,11 @@ impl Render for MainWindow {
         }
         let (regions, workspace) = self.regions(window, cx);
         let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true);
+        // Escape and the other window chords are bound in this context, so a
+        // field's, a menu's and a dialog's own keys win inside them.
         let root = v_flex()
             .size_full()
+            .key_context(WINDOW_CONTEXT)
             .track_focus(&self.focus)
             .text_color(cx.theme().foreground);
         let root = handlers::attach(root, &ctx, &self.app, &self.layout);
@@ -316,7 +362,7 @@ impl Render for MainWindow {
                 .when_some(regions.sidebar, |row, width| {
                     row.child(
                         div()
-                            .track_focus(&self.areas[Area::Sidebar.index()])
+                            .track_focus(self.areas.of(Area::Sidebar))
                             .w(px(width))
                             .h_full()
                             .flex_none()

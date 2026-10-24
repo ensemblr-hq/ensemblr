@@ -27,6 +27,8 @@ fn every_id() -> Vec<CommandId> {
         CommandId::PinWorkspace,
         CommandId::RenameWorkspace,
         CommandId::ArchiveWorkspace,
+        CommandId::RestoreWorkspace,
+        CommandId::DeleteWorkspace,
         CommandId::CopyBranchName,
         CommandId::OpenWorkspace,
         CommandId::SelectLeft,
@@ -53,6 +55,7 @@ fn every_id() -> Vec<CommandId> {
         CommandId::Minimize,
         CommandId::Zoom,
         CommandId::ShowShortcuts,
+        CommandId::Retry,
     ];
     ids.extend(crate::model::board::COLUMNS.map(CommandId::MoveToColumn));
     ids.iter().copied().for_each(exhaustive);
@@ -79,6 +82,8 @@ const fn exhaustive(id: CommandId) {
         | CommandId::PinWorkspace
         | CommandId::RenameWorkspace
         | CommandId::ArchiveWorkspace
+        | CommandId::RestoreWorkspace
+        | CommandId::DeleteWorkspace
         | CommandId::CopyBranchName
         | CommandId::OpenWorkspace
         | CommandId::SelectLeft
@@ -107,7 +112,8 @@ const fn exhaustive(id: CommandId) {
         | CommandId::CloseWindow
         | CommandId::Minimize
         | CommandId::Zoom
-        | CommandId::ShowShortcuts => {}
+        | CommandId::ShowShortcuts
+        | CommandId::Retry => {}
     }
 }
 
@@ -291,37 +297,34 @@ fn the_tray_opens_the_window_first_and_quits_last() {
     assert!(find(CommandId::ShowMainWindow).is_some());
 }
 
-/// Opens the Main window on each fixture and checks GPUI offers exactly the
-/// commands `availability` calls live, which is what AppKit asks for each
-/// menu item (`docs/gpui.md` §Menus).
+/// Opens the Main window on each fixture, in each view, and checks GPUI
+/// offers exactly the commands `availability` calls live: `App`'s
+/// `is_action_available`, the window's dispatch path and the global
+/// handlers, which is what AppKit asks for each menu item (`docs/gpui.md`
+/// §Menus).
 #[gpui::test]
-#[ignore = "needs part A: the Main window attaches the handlers"]
 fn live_means_a_handler_is_registered(cx: &mut gpui::TestAppContext) {
     use gpui::AppContext as _;
 
     use crate::state::app::AppState;
     use crate::state::layout::Layout;
     use crate::ui::main_window::MainWindow;
+    use crate::ui::snapshots::fixtures;
 
     cx.update(ensemblr_ui::theme::init);
-    let app = cx.new(|_| {
-        let mut app = AppState::offline();
-        app.fold(crate::state::app::Feed::Event(
-            ensemblr_client::WorkspacesEvent::Resubscribed {
-                projects: vec![crate::model::workspaces::testing::project(1, "ensemblr")],
-                workspaces: (1..=4)
-                    .map(|n| crate::model::workspaces::testing::workspace(n, 1, "Card"))
-                    .collect(),
-                sessions: Vec::new(),
-                harnesses: Vec::new(),
-            },
-        ));
-        app
-    });
-    let layout = cx.new(|_| Layout::in_memory());
+    let chrome = ensemblr_ui::title_bar::Chrome::Linux {
+        controls: gpui::WindowControls::default(),
+        decorated: false,
+    };
+    let states = [
+        ("crowded", fixtures::crowded as fn() -> AppState),
+        ("empty", fixtures::empty),
+        ("connecting", fixtures::connecting),
+        ("unreachable", fixtures::unreachable),
+    ];
+    // The start's own App-scope handlers (`app::start`), as stand-ins: the
+    // eight are global, so GPUI offers them in every state.
     cx.update(|cx| {
-        super::handlers::app_actions(&app, cx);
-        // The start's own App-scope handlers (Builder C), as stand-ins.
         cx.on_action(|_: &super::ShowMainWindow, _| {});
         cx.on_action(|_: &super::OpenAtLogin, _| {});
         cx.on_action(|_: &super::About, _| {});
@@ -331,27 +334,30 @@ fn live_means_a_handler_is_registered(cx: &mut gpui::TestAppContext) {
         cx.on_action(|_: &super::Quit, _| {});
         cx.on_action(|_: &super::StopAllAndQuit, _| {});
     });
-    let chrome = ensemblr_ui::title_bar::Chrome::Linux {
-        controls: gpui::WindowControls::default(),
-        decorated: false,
-    };
-    let (_, window) = cx.add_window_view(|window, cx| {
-        MainWindow::new(app.clone(), layout.clone(), chrome, window, cx)
-    });
-    for view in [View::Workspace, View::Board, View::History] {
-        app.update(window, |app, cx| app.show(view, cx));
-        window.run_until_parked();
-        let ctx = window.update(|_, cx| Ctx::of(app.read(cx), layout.read(cx).saved(), true));
-        for command in COMMANDS {
-            let action = super::action(command.id);
-            let offered =
-                window.update(|window, cx| window.is_action_available(action.as_ref(), cx));
-            assert_eq!(
-                offered,
-                availability(command.id, &ctx).is_live(),
-                "{:?} on {view:?}",
-                command.id
-            );
+    for (name, state) in states {
+        let app = cx.new(|_| state());
+        let layout = cx.new(|_| Layout::in_memory());
+        cx.update(|cx| super::handlers::app_actions(&app, cx));
+        let (_, window) = cx.add_window_view(|window, cx| {
+            MainWindow::new(app.clone(), layout.clone(), chrome, window, cx)
+        });
+        window.update(|window, _| window.activate_window());
+        for view in [View::Workspace, View::Board, View::History] {
+            app.update(window, |app, cx| app.show(view, cx));
+            window.run_until_parked();
+            let ctx = window.update(|_, cx| Ctx::of(app.read(cx), layout.read(cx).saved(), true));
+            for command in COMMANDS {
+                let action = super::action(command.id);
+                let offered = window
+                    .cx
+                    .update(|cx| cx.is_action_available(action.as_ref()));
+                assert_eq!(
+                    offered,
+                    availability(command.id, &ctx).is_live(),
+                    "{:?} on {view:?} in {name}",
+                    command.id
+                );
+            }
         }
     }
 }

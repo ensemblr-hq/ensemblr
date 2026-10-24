@@ -44,16 +44,6 @@ pub(crate) enum Row {
     },
 }
 
-impl Row {
-    /// How tall it is.
-    pub(crate) const fn height(self) -> f32 {
-        match self {
-            Self::PinnedHeader | Self::ProjectHeader { .. } => HEADER_HEIGHT,
-            Self::Workspace { .. } => ROW_HEIGHT,
-        }
-    }
-}
-
 /// Whether `workspace` matches `filter`: its name, branch or Project's
 /// name holds the filter's text, any case. An empty filter matches all.
 pub(crate) fn matches(store: &Store, workspace: &WorkspaceSummary, filter: &str) -> bool {

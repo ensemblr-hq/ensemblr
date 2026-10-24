@@ -1,7 +1,8 @@
 //! The tray scene (phase 7, Builder C; plan §4.1 #15): the tray's menu as
 //! the crowded fixture makes it, drawn as a `PopupMenu` at a fixed
 //! 320×480, light and dark. The native menus are checked by eye and by
-//! `just mac-ui-capture`.
+//! `just mac-ui-capture`. And quitting's (#13): Stop all agents and quit's
+//! question over the crowded window.
 //!
 //! And `just bench-app-headless` (phase 7 §3.3): the CPU cost of
 //! `Window::draw` for every scene, offscreen. A regression guard, not frame
@@ -22,10 +23,12 @@ use gpui::{
 use gpui_component::menu::PopupMenu;
 
 use super::{Chromes, Scene, fixtures};
+use crate::app::quit::confirm_stop_all;
 use crate::app::tray::state;
 use crate::command::{COMMANDS, Ctx, ShowMainWindow, availability};
 use crate::model::tray::tray;
-use crate::state::layout::SavedLayout;
+use crate::state::layout::{Layout, SavedLayout};
+use crate::ui::main_window::MainWindow;
 
 /// The menu's one size.
 const SIZE: [(&str, f32, f32); 1] = [("320x480", 320., 480.)];
@@ -36,12 +39,33 @@ const MENU_WIDTH: f32 = 320. - 2. * INSET;
 
 /// Every tray scene.
 pub(super) fn scenes() -> Vec<Scene> {
-    vec![Scene {
-        name: "tray-menu",
-        sizes: &SIZE,
-        chromes: Chromes::Linux,
-        build: tray_menu,
-    }]
+    vec![
+        Scene {
+            name: "tray-menu",
+            sizes: &SIZE,
+            chromes: Chromes::Linux,
+            build: tray_menu,
+        },
+        Scene {
+            name: "stop-all-dialog",
+            sizes: &ensemblr_ui::snapshots::SIZES,
+            chromes: Chromes::Both,
+            build: stop_all_dialog,
+        },
+    ]
+}
+
+/// The crowded window asking before it stops every agent: the frame dims
+/// behind the question.
+fn stop_all_dialog(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let state = fixtures::crowded();
+    let running = state.store().running_sessions();
+    let app = cx.new(|_| state);
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx));
+    // The dialog lives in the window's root, which exists once this returns.
+    window.defer(cx, move |window, cx| confirm_stop_all(running, window, cx));
+    main.into()
 }
 
 /// The crowded fixture's tray menu, with the Main window open.

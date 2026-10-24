@@ -4,10 +4,13 @@
 
 use std::path::PathBuf;
 
-use ensemblr_client::{ChangeTotals, ClientError, HarnessInfo, Readiness, WorkspacesEvent};
+use ensemblr_client::{
+    ChangeTotals, ClientError, HarnessInfo, Readiness, SessionState, SessionSummary,
+    WorkspaceSummary, WorkspacesEvent,
+};
 use ensemblr_core::activity::{Activity, Mark, NeedsYou};
 use ensemblr_core::timeline::TurnFailure;
-use ensemblr_core::{BoardColumn, HarnessId, WorkspaceId};
+use ensemblr_core::{BoardColumn, HarnessId, Lifecycle, SessionId, WorkspaceId};
 
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::state::app::{AppState, Feed};
@@ -80,19 +83,50 @@ const NAMES: [&str; 50] = [
     "Snapshot harness",
 ];
 
-/// What fifty agents might have said last.
-const LAST_LINES: [&str; 10] = [
+/// Six archived Workspaces, for History.
+const ARCHIVED: [&str; 6] = [
+    "Migrate the settings file",
+    "Old onboarding flow",
+    "Spike on a canvas renderer for the Board that never shipped",
+    "Fix the flaky login test",
+    "Draft pricing tiers",
+    "Remove the legacy exporter",
+];
+
+/// What a working agent might be doing now.
+const WORKING_LINES: [&str; 4] = [
     "Reading crates/ensemblr-app/src/model/sidebar.rs",
     "Running cargo nextest -p ensemblr-daemon",
-    "Wants to write Cargo.toml",
-    "Which of the two layouts should the Board keep?",
-    "Rate limited until 14:05",
-    "Done: 4 files changed, tests pass",
     "Editing ui/board/card.rs",
-    "The build failed: a lifetime in state/app.rs",
     "Searching the docs for uniform_list",
-    "Summarized the diff for review",
 ];
+
+/// What an agent whose turn ended said last.
+const ENDED_LINES: [&str; 3] = [
+    "Done: 4 files changed, tests pass",
+    "Summarized the diff for review",
+    "Opened a pull request against main",
+];
+
+/// What Workspace `n`'s agent said last, as its mark makes believable: a
+/// question for a question, the failure for a failure.
+fn last_line(n: u128, mark: Mark) -> &'static str {
+    let at = usize::try_from(n).unwrap();
+    match mark {
+        Mark::Working => WORKING_LINES[at % WORKING_LINES.len()],
+        Mark::NeedsYou {
+            why: NeedsYou::Approval,
+        } => "Wants to write Cargo.toml",
+        Mark::NeedsYou {
+            why: NeedsYou::Question,
+        } => "Which of the two layouts should the Board keep?",
+        Mark::Failed {
+            failure: TurnFailure::RateLimit { .. },
+        } => "Rate limited until 14:05",
+        Mark::Failed { .. } => "The build failed: a lifetime in state/app.rs",
+        Mark::Finished | Mark::Idle => ENDED_LINES[at % ENDED_LINES.len()],
+    }
+}
 
 /// Workspace `n`'s mark: every kind, two that need the user.
 fn mark(n: u128) -> Mark {
@@ -126,8 +160,8 @@ const fn column(n: u128) -> BoardColumn {
     }
 }
 
-/// The fifty Workspaces, five a Project.
-fn workspaces() -> Vec<ensemblr_client::WorkspaceSummary> {
+/// The fifty live Workspaces, five a Project, then the six archived ones.
+fn workspaces() -> Vec<WorkspaceSummary> {
     (1..=50u128)
         .map(|n| {
             let at = usize::try_from(n - 1).unwrap();
@@ -136,7 +170,7 @@ fn workspaces() -> Vec<ensemblr_client::WorkspaceSummary> {
             summary.activity = Activity {
                 mark,
                 last_line: (mark != Mark::Idle || n % 3 == 0)
-                    .then(|| LAST_LINES[at % LAST_LINES.len()].to_owned()),
+                    .then(|| last_line(n, mark).to_owned()),
                 unread: matches!(mark, Mark::Finished | Mark::NeedsYou { .. }) || n % 11 == 0,
                 running: u32::from(mark == Mark::Working),
                 waiting: u32::from(matches!(mark, Mark::NeedsYou { .. })),
@@ -151,6 +185,55 @@ fn workspaces() -> Vec<ensemblr_client::WorkspaceSummary> {
                 behind: 0,
             });
             summary
+        })
+        .chain((51..=56u128).map(|n| {
+            let at = usize::try_from(n - 51).unwrap();
+            let mut summary = workspace(n, n % 10 + 1, ARCHIVED[at]);
+            summary.lifecycle = Lifecycle::Archived;
+            summary.column = BoardColumn::Done;
+            summary.changes = (n != 53).then(|| ChangeTotals {
+                files: u32::try_from(n % 7 + 1).unwrap(),
+                added: u64::try_from(n * 11 % 300).unwrap(),
+                removed: u64::try_from(n * 7 % 60).unwrap(),
+                ahead: 2,
+                behind: 0,
+            });
+            summary
+        }))
+        .collect()
+}
+
+/// A Session behind each Workspace an agent works or waits in, so the
+/// counts the commands and the stop-all question read agree with the marks.
+fn sessions(workspaces: &[WorkspaceSummary]) -> Vec<SessionSummary> {
+    workspaces
+        .iter()
+        .filter_map(|workspace| {
+            let state = match workspace.activity.mark {
+                Mark::Working => SessionState::Running,
+                Mark::NeedsYou {
+                    why: NeedsYou::Approval,
+                } => SessionState::AwaitingApproval,
+                Mark::NeedsYou {
+                    why: NeedsYou::Question,
+                } => SessionState::AwaitingAnswer,
+                _ => return None,
+            };
+            Some(SessionSummary {
+                id: SessionId::from_uuid(workspace.id.uuid()),
+                workspace: workspace.id,
+                harness: HarnessId::ClaudeCode,
+                model: None,
+                thinking: None,
+                name: None,
+                state,
+                unread: 0,
+                last_line: workspace.activity.last_line.clone().unwrap_or_default(),
+                queued: 0,
+                context: None,
+                cost_micros: None,
+                plan: None,
+            })
         })
         .collect()
 }
@@ -179,25 +262,26 @@ fn harnesses() -> Vec<HarnessInfo> {
 /// The selected Workspace in [`crowded`].
 pub(super) const SELECTED: u128 = 1;
 
-/// 10 Projects and 50 Workspaces, one selected, every mark, two that need
-/// the user, unread rows, long names.
-pub(super) fn crowded() -> AppState {
+/// 10 Projects and 50 live Workspaces, one selected, every mark, two that
+/// need the user, unread rows, long names; their Sessions; and 6 archived.
+pub(crate) fn crowded() -> AppState {
     let mut app = AppState::offline();
+    let workspaces = workspaces();
     app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
         projects: PROJECTS
             .iter()
             .zip(1u128..)
             .map(|(name, n)| project(n, name))
             .collect(),
-        workspaces: workspaces(),
-        sessions: Vec::new(),
+        sessions: sessions(&workspaces),
+        workspaces,
         harnesses: harnesses(),
     }));
     app.selecting(workspace_id(SELECTED))
 }
 
 /// Connected, no Projects.
-pub(super) fn empty() -> AppState {
+pub(crate) fn empty() -> AppState {
     let mut app = AppState::offline();
     app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
         projects: Vec::new(),
@@ -209,12 +293,12 @@ pub(super) fn empty() -> AppState {
 }
 
 /// Still connecting.
-pub(super) fn connecting() -> AppState {
+pub(crate) fn connecting() -> AppState {
     AppState::offline()
 }
 
 /// The daemon can't be reached.
-pub(super) fn unreachable() -> AppState {
+pub(crate) fn unreachable() -> AppState {
     let mut app = AppState::offline();
     app.fold(Feed::Failed(ClientError::Unreachable {
         socket: PathBuf::from("/run/user/1000/ensemblr-next/daemon.sock"),

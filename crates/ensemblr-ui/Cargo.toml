@@ -12,6 +12,10 @@ license = "Apache-2.0"
 # The headless snapshot helper; GPUI's HeadlessAppContext is test-support
 # only. It encodes each render as a PNG and records its SHA-256.
 test-support = ["gpui/test-support", "dep:image", "dep:sha2"]
+# Ensemblr's mono font, the JetBrains Mono Nerd Font (4.8 MB). Only Ensemblr
+# turns it on, so Concierge's binary doesn't carry glyphs it never draws;
+# without it `Look::Ensemblr` sets code in plain JetBrains Mono.
+nerd-font = []
 
 [dependencies]
 gpui.workspace = true

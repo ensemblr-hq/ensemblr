@@ -10,5 +10,5 @@ pub(crate) mod landing;
 pub(crate) mod main_window;
 pub(crate) mod sidebar;
 #[cfg(test)]
-mod snapshots;
+pub(crate) mod snapshots;
 pub(crate) mod status_mark;

@@ -1,5 +1,5 @@
-//! The sidebar scenes (phase 7, Builder B): a Workspace row's menu, from
-//! the command table (plan §4.1 #7).
+//! The sidebar scenes (phase 7, Builder B): the footer's health popover
+//! and a Workspace row's menu, from the command table (plan §4.1 #6, #7).
 
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
@@ -13,12 +13,27 @@ use crate::ui::main_window::MainWindow;
 
 /// Every sidebar scene.
 pub(super) fn scenes() -> Vec<Scene> {
-    vec![Scene {
-        name: "row-menu",
+    let scene = |name, build| Scene {
+        name,
         sizes: &SIZES,
         chromes: Chromes::Both,
-        build: row_menu,
-    }]
+        build,
+    };
+    vec![
+        scene("health-popover", health_popover),
+        scene("row-menu", row_menu),
+    ]
+}
+
+/// The footer's popover open: the daemon ready, Claude Code ready, Codex
+/// not signed in, Pi not installed.
+fn health_popover(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = cx.new(|_| crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx));
+    let sidebar = main.read(cx).sidebar().clone();
+    sidebar.update(cx, |sidebar, cx| sidebar.set_health_open(true, cx));
+    main.into()
 }
 
 /// The crowded sidebar with one row's menu open beside it.

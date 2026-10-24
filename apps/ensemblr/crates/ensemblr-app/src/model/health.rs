@@ -53,6 +53,8 @@ pub(crate) enum Tone {
     Fine,
     /// Something is under way.
     Busy,
+    /// A Harness isn't installed: nothing is wrong while another runs.
+    Absent,
     /// Something needs fixing.
     Problem,
 }
@@ -75,6 +77,7 @@ pub(crate) const fn tone(phrase: Phrase) -> Tone {
     match phrase {
         Phrase::Ready => Tone::Fine,
         Phrase::Checking | Phrase::Connecting => Tone::Busy,
+        Phrase::Harness(_, Problem::NotInstalled) => Tone::Absent,
         Phrase::Unreachable | Phrase::Incompatible | Phrase::NoAgent | Phrase::Harness(..) => {
             Tone::Problem
         }

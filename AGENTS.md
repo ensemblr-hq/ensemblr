@@ -121,7 +121,7 @@ matter:
 | `just notarize FILE` | macOS: notarizes the app or the DMG and staples the ticket. Needs Apple credentials; `packaging/macos/notarize.sh` says which. |
 | `just fmt` | Formats Nix and Rust. |
 | `just app` | Builds and runs this platform's UI in the foreground. |
-| `just ui-snapshots` | Linux: renders the Main window's states offscreen to `target/ui-snapshots/*.png`, light and dark. Needs a GPU; CI never runs it. |
+| `just ui-snapshots` | Linux: renders Concierge's Main window states to `target/ui-snapshots/*.png`, and every Ensemblr scene at five sizes, light and dark, Linux and Mac chrome, to `target/ui-snapshots/ensemblr/`, each twice and byte-compared. Needs a GPU; CI never runs it. |
 | `just test` | `cargo nextest` plus doctests. |
 | `just coverage` | Line coverage of `concierge-core`, `ensemblr-base`, `ensemblr-harness`, `ensemblr-claude`, `concierge-store` and `ensemblr-sandbox`, each from its own tests; under 80% fails (phase 12). `check` and CI never run it. |
 | `just test-live-claude` | `ensemblr-claude`'s smoke test against the installed, logged-in `claude`. Uses the real API on your account; CI never runs it. |
@@ -129,11 +129,12 @@ matter:
 | `just test-live-pi` | `ensemblr-pi`'s smoke test against the installed `pi` with a provider set up, a real `pi` inside a Pi Task's sandbox, and a Sandboxed Pi Task through the daemon. Uses that provider's account; CI never runs it. |
 | `just test-live-dictation` | Linux: `ensemblr-dictation`'s smoke test. Downloads the speech model, records five seconds from the microphone and prints the transcript; CI never runs it. |
 | `just test-live-clipboard` | Linux: prints the files on the desktop's clipboard, read from the compositor and from the X server, as the composer's Ctrl+V reads them. Copy files in a file manager first; CI never runs it. |
-| `just clippy` | Clippy on all targets, warnings are errors. |
+| `just clippy` | Clippy on all targets, warnings are errors; again for `ensemblr-app` with its `bench` feature. |
 | `just doctor` | rust-doctor scan; any warning fails it. |
 | `just deny` | cargo-deny: advisories, licenses, bans, sources. |
 | `just mac-check` | From Linux: rsyncs the checkout to a Mac and runs `just check` there. |
 | `just mac-signoff` | From Linux: `just mac-check` on a clean, pushed HEAD, posted to GitHub as `just check (macOS)`. |
+| `just mac-ui-capture` | From Linux: builds Ensemblr on the Mac, opens it on an empty root and captures the menu bar and the screen into `docs/plan/ensemblr/design/mac/`. Needs a logged-in GUI session on the Mac that allows screen capture over SSH. |
 | `just release` | From Linux: builds the AppImage here and the signed, notarized DMG on the Mac, and publishes both as `v<version>` with `gh` (ADR 0068). Needs the Apple secrets from Infisical. |
 | `just release-check` | From Linux: checks that HEAD could be released, the Mac's signing and notarization included, and builds nothing. |
 | `just daemon-start` | Builds the daemon and `concierge-sandbox-init` and (re)starts this checkout's debug build as a systemd user unit on Linux, or a launchd agent on macOS. `daemon-stop` and `daemon-logs` go with it; on macOS `daemon-stop` also removes the agent, so it doesn't start at the next login. |
@@ -143,9 +144,10 @@ matter:
 | `just ensemblr-test-live-claude` | Ensemblr's daemon against the installed, logged-in `claude`: a Session answers, resumes after a restart, asks in Approval required, is refused in Read only, and branches. Uses the real API on your account; CI never runs it. |
 | `just ensemblr-test-live-codex` | The same against the installed, signed-in `codex`. Uses your ChatGPT account; CI never runs it. |
 | `just ensemblr-test-live-pi` | The same against the installed `pi`, without the branch; `ENSEMBLR_LIVE_PI_MODEL` names the `<provider>/<id>`. Uses that provider's account; CI never runs it. |
-| `just bench` | Linux: ADR 0108's 50-agent scenario against a release build of Ensemblr's daemon, on the fake Harness, in a temporary root under `/var/tmp`. Writes `target/bench/report.json` and `report.md`; exits 1 naming every missed budget. Needs a quiet machine; CI never runs it. |
+| `just bench` | Linux: ADR 0108's 50-agent scenario against a release build of Ensemblr's daemon, on the fake Harness, in a temporary root under `/var/tmp`, and `ensemblr-app` built with `--features bench` in a real window here: cold start, frame time, input latency, Workspace switch, and the app's CPU and RSS. Writes `target/bench/report.json` and `report.md`; exits 1 naming every missed budget. Needs a quiet machine and a visible window; CI never runs it. |
 | `just bench-soak` | Linux: `just bench` with a 30-minute load; also fails if the daemon's RSS grows more than 5% after warm-up. Needs a quiet machine; CI never runs it. |
 | `just bench-profile` | Linux: `just bench` on a release build with line tables, with a flamegraph of the daemon under load in `target/bench/flamegraph.svg`. Needs a quiet machine; CI never runs it. |
+| `just bench-app-headless` | Linux: the CPU cost of `Window::draw` for each Ensemblr scene, offscreen. A regression guard, not frame time, so it has no budget. Needs a GPU; CI never runs it. |
 | `just server` | Builds and runs the Sync server from this checkout on `127.0.0.1:8470`, with its config and database in `target/server/`. It logs sign-in codes instead of mailing them. |
 | `just server-image` | Builds the Sync server's Docker image, `concierge-server:dev`, the way the `server-v<version>` workflow does. |
 | `just server-test` | Linux: the NixOS module's VM test. Needs KVM; signs up over SMTP, signs a second Machine in, runs the admin commands. `check` and CI never run it. |

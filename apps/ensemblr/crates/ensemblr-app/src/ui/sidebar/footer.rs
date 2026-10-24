@@ -70,7 +70,8 @@ pub(super) fn footer(
 }
 
 /// The health mark: a dot when all is well, the working mark while
-/// something is under way, the failed triangle for a problem.
+/// something is under way, the idle ring for a Harness that isn't
+/// installed, the failed triangle for a problem.
 fn mark(tone: Tone, cx: &App) -> AnyElement {
     match tone {
         Tone::Fine => div()
@@ -87,6 +88,7 @@ fn mark(tone: Tone, cx: &App) -> AnyElement {
             )
             .into_any_element(),
         Tone::Busy => status_mark(ensemblr_core::activity::Mark::Working, cx).into_any_element(),
+        Tone::Absent => status_mark(ensemblr_core::activity::Mark::Idle, cx).into_any_element(),
         Tone::Problem => status_mark(
             ensemblr_core::activity::Mark::Failed {
                 failure: ensemblr_core::timeline::TurnFailure::Other,

@@ -5,7 +5,7 @@
 //! lists its scenes in its own file beside this one).
 
 mod board;
-mod fixtures;
+pub(crate) mod fixtures;
 mod shell;
 mod sidebar;
 mod tray;

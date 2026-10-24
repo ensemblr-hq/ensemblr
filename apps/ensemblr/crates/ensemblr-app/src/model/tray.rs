@@ -4,8 +4,8 @@
 //!
 //! The menu is the command table's: its `MenuPlace::Tray` commands in
 //! their groups, a line between groups, and the first group (Open
-//! Ensemblr) followed by every live Workspace an agent runs or waits in,
-//! the ones that wait first, each opening that Workspace.
+//! Ensemblr) followed, under a line, by every live Workspace an agent runs
+//! or waits in, the ones that wait first, each opening that Workspace.
 
 use std::collections::BTreeMap;
 
@@ -59,6 +59,9 @@ pub(crate) fn tray(commands: &[Command], store: &Store) -> Tray {
     let busy = busy(store);
     let waiting =
         u32::try_from(busy.iter().filter(|workspace| waits(workspace)).count()).unwrap_or(u32::MAX);
+    if !busy.is_empty() && !entries.is_empty() {
+        entries.push(Entry::Separator);
+    }
     entries.extend(
         busy.iter()
             .map(|workspace| Entry::Command(CommandId::OpenWorkspaceById(workspace.id))),
@@ -234,6 +237,7 @@ mod tests {
             tray.entries,
             [
                 Entry::Command(CommandId::ShowMainWindow),
+                Entry::Separator,
                 opens(&asking),
                 opens(&working),
                 Entry::Separator,
@@ -258,6 +262,26 @@ mod tests {
             ]
         );
         assert_eq!(tray.waiting, 0);
+    }
+
+    #[test]
+    fn the_real_table_opens_ensemblr_first_and_quits_last() {
+        let tray = tray(
+            crate::command::COMMANDS,
+            &store(vec![workspace(1, running(1))]),
+        );
+
+        assert_eq!(
+            tray.entries.first(),
+            Some(&Entry::Command(CommandId::ShowMainWindow))
+        );
+        assert_eq!(
+            tray.entries[tray.entries.len() - 2..],
+            [
+                Entry::Command(CommandId::Quit),
+                Entry::Command(CommandId::StopAllAndQuit),
+            ]
+        );
     }
 
     #[test]

@@ -10,7 +10,7 @@ use crate::command::{CommandId, DisabledReason};
 
 /// What each command is called, but the columns' and the tray's data
 /// items. A test holds that every command has its words here.
-const LABELS: [(CommandId, &str); 42] = [
+const LABELS: [(CommandId, &str); 45] = [
     (CommandId::NewWorkspace, "New Workspace"),
     (CommandId::OpenProject, "Open Project…"),
     (CommandId::ShowBoard, "Board"),
@@ -27,6 +27,8 @@ const LABELS: [(CommandId, &str); 42] = [
     (CommandId::PinWorkspace, "Pin"),
     (CommandId::RenameWorkspace, "Rename…"),
     (CommandId::ArchiveWorkspace, "Archive…"),
+    (CommandId::RestoreWorkspace, "Restore"),
+    (CommandId::DeleteWorkspace, "Delete…"),
     (CommandId::CopyBranchName, "Copy Branch Name"),
     (CommandId::OpenWorkspace, "Open"),
     (CommandId::SelectLeft, "Select Left"),
@@ -53,6 +55,7 @@ const LABELS: [(CommandId, &str); 42] = [
     (CommandId::Minimize, "Minimize"),
     (CommandId::Zoom, "Zoom"),
     (CommandId::ShowShortcuts, "Keyboard Shortcuts"),
+    (CommandId::Retry, "Retry Connecting"),
 ];
 
 /// What `id` is called in every menu.
@@ -124,7 +127,7 @@ pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
         DisabledReason::NotOnBoard => "Works on the Board.",
         DisabledReason::NotYet => "Arrives in a later version.",
         DisabledReason::NothingWaits => "No agent is waiting for you.",
-        DisabledReason::NothingRuns => "No agent is running.",
+        DisabledReason::Connected => "Ensemblr is connected to its daemon.",
     }
 }
 

@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use ensemblr_client::{
-    Client, ClientError, NewWorkspace, SourceRequest, WorkspaceSummary, WorkspacesEvent,
+    Client, ClientError, NewWorkspace, Notice, SourceRequest, WorkspaceSummary, WorkspacesEvent,
     connect_or_start, daemon_program,
 };
 use ensemblr_core::paths::Places;
@@ -36,13 +36,22 @@ use crate::model::{Connection, View};
 use crate::runtime::Io;
 use crate::state::layout::SavedLayout;
 use crate::state::workspace::WorkspaceModel;
-use crate::strings::failures;
+use crate::strings::{failures, notices};
 
 /// How the app introduces itself to the daemon.
 const CLIENT_NAME: &str = concat!("ensemblr-app ", env!("CARGO_PKG_VERSION"));
 
 /// How long the app waits before trying the daemon again.
 const RETRY: Duration = Duration::from_secs(2);
+
+/// What a request brings back: the Workspace as it is now, when the
+/// answer carries it, and what went differently from what was asked.
+type Answer = (Option<WorkspaceSummary>, Vec<Notice>);
+
+/// A Workspace's change as a request's [`Answer`].
+fn changed(changed: ensemblr_client::Changed) -> Answer {
+    (Some(changed.summary), changed.notices)
+}
 
 /// What the pump hands the app.
 #[derive(Debug)]
@@ -131,6 +140,7 @@ impl AppState {
     }
 
     /// The state with no daemon: connecting, nothing known.
+    #[cfg(test)]
     pub(crate) fn offline() -> Self {
         Self::default()
     }
@@ -190,6 +200,7 @@ impl AppState {
     }
 
     /// A cached Workspace's model.
+    #[cfg(test)]
     pub(crate) fn model(&self, workspace: WorkspaceId) -> Option<&Entity<WorkspaceModel>> {
         self.models.get(&workspace)
     }
@@ -396,8 +407,8 @@ impl AppState {
     }
 
     /// Runs `work` on the client on the I/O runtime; its summary, when it
-    /// has one, goes into the store at once, and a refusal is said in
-    /// `window`. Nothing runs while disconnected.
+    /// has one, goes into the store at once, and its notices or a refusal
+    /// are said in `window`. Nothing runs while disconnected.
     fn request<F>(
         &self,
         work: impl FnOnce(Client) -> F,
@@ -405,7 +416,7 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) -> Task<bool>
     where
-        F: Future<Output = Result<Option<WorkspaceSummary>, ClientError>> + Send + 'static,
+        F: Future<Output = Result<Answer, ClientError>> + Send + 'static,
     {
         let (Some(client), Some(io)) = (&self.client, &self.io) else {
             return Task::ready(false);
@@ -414,11 +425,14 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             let outcome = running.await.unwrap_or(Err(ClientError::Disconnected));
             this.update(cx, |app, cx| match outcome {
-                Ok(summary) => {
+                Ok((summary, notices)) => {
                     if let Some(summary) = summary {
                         app.changed =
                             Some(app.store.apply(WorkspacesEvent::WorkspaceChanged(summary)));
                         cx.notify();
+                    }
+                    if let Some(window) = window {
+                        told(window, &notices, cx);
                     }
                     true
                 }
@@ -448,7 +462,7 @@ impl AppState {
                 client
                     .set_column(workspace, column, before)
                     .await
-                    .map(|changed| Some(changed.summary))
+                    .map(changed)
             },
             window,
             cx,
@@ -464,12 +478,7 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
         self.request(
-            move |client| async move {
-                client
-                    .set_pinned(workspace, pinned)
-                    .await
-                    .map(|changed| Some(changed.summary))
-            },
+            move |client| async move { client.set_pinned(workspace, pinned).await.map(changed) },
             window,
             cx,
         )
@@ -489,7 +498,7 @@ impl AppState {
                 client
                     .rename_workspace(workspace, Some(name), None)
                     .await
-                    .map(|changed| Some(changed.summary))
+                    .map(changed)
             },
             window,
             cx,
@@ -508,7 +517,40 @@ impl AppState {
                 client
                     .archive_workspace(workspace)
                     .await
-                    .map(|archived| Some(archived.summary))
+                    .map(|archived| (Some(archived.summary), archived.notices))
+            },
+            window,
+            cx,
+        )
+    }
+
+    /// Puts archived `workspace`'s worktree back.
+    pub(crate) fn restore(
+        &self,
+        workspace: WorkspaceId,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<bool> {
+        self.request(
+            move |client| async move { client.restore_workspace(workspace).await.map(changed) },
+            window,
+            cx,
+        )
+    }
+
+    /// Deletes `workspace` for good; the summaries say it's gone.
+    pub(crate) fn delete(
+        &self,
+        workspace: WorkspaceId,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<bool> {
+        self.request(
+            move |client| async move {
+                client
+                    .delete_workspace(workspace)
+                    .await
+                    .map(|()| (None, Vec::new()))
             },
             window,
             cx,
@@ -531,12 +573,7 @@ impl AppState {
             prompt: None,
         };
         let created = self.request(
-            move |client| async move {
-                client
-                    .create_workspace(new)
-                    .await
-                    .map(|changed| Some(changed.summary))
-            },
+            move |client| async move { client.create_workspace(new).await.map(changed) },
             window,
             cx,
         );
@@ -568,7 +605,7 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
         self.request(
-            move |client| async move { client.add_project(path).await.map(|_| None) },
+            move |client| async move { client.add_project(path).await.map(|_| (None, Vec::new())) },
             window,
             cx,
         )
@@ -581,6 +618,19 @@ fn refused(window: AnyWindowHandle, error: &ClientError, cx: &mut gpui::App) {
     let text = failures::of(error);
     let _closed = window.update(cx, |_, window, cx| {
         window.push_notification(Notification::error(text), cx);
+    });
+}
+
+/// Says in `window`, a toast each, what went differently from what was
+/// asked.
+fn told(window: AnyWindowHandle, said: &[Notice], cx: &mut gpui::App) {
+    if said.is_empty() {
+        return;
+    }
+    let _closed = window.update(cx, |_, window, cx| {
+        for notice in said {
+            window.push_notification(Notification::info(notices::of(notice)), cx);
+        }
     });
 }
 

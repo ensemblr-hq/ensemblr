@@ -12,7 +12,7 @@
 //! UI text is set in Geist, bundled, on Linux, and in the system font, SF
 //! Pro, on macOS. Code and paths are set in the bundled `JetBrains Mono` on
 //! both; Ensemblr's is its Nerd Font build, whose glyphs terminals need
-//! (ADR 0116).
+//! (ADR 0116), behind the `nerd-font` feature only Ensemblr turns on.
 //!
 //! `overlay` is transparent: gpui-component's dialogs paint it over the
 //! whole surface, the window's shadow included. The window frame dims the
@@ -72,11 +72,15 @@ const MONO_FONTS: [&[u8]; 3] = [
 ];
 
 /// [`NERD_MONO`], in the two weights code and terminals use (the design
-/// language, §2.7).
+/// language, §2.7), with the `nerd-font` feature.
+#[cfg(feature = "nerd-font")]
 const NERD_FONTS: [&[u8]; 2] = [
     include_bytes!("../assets/fonts/jetbrains-mono-nerd/JetBrainsMonoNerdFontMono-Regular.ttf"),
     include_bytes!("../assets/fonts/jetbrains-mono-nerd/JetBrainsMonoNerdFontMono-Bold.ttf"),
 ];
+
+/// Ensemblr's mono font is set: the feature's on.
+const NERD: bool = cfg!(feature = "nerd-font");
 
 /// Which app's look a window wears. Both share the frame, fonts and
 /// rhythm; Ensemblr's palette changes what the design language's §2.6
@@ -103,17 +107,20 @@ impl Look {
     /// The family its code and paths are set in.
     const fn mono(self) -> &'static str {
         match self {
-            Self::Concierge => MONO,
-            Self::Ensemblr => NERD_MONO,
+            Self::Ensemblr if NERD => NERD_MONO,
+            Self::Concierge | Self::Ensemblr => MONO,
         }
     }
 
     /// The fonts it bundles, the UI's first.
     fn fonts(self) -> impl Iterator<Item = &'static [u8]> {
+        #[cfg(feature = "nerd-font")]
         let mono: &[&[u8]] = match self {
             Self::Concierge => &MONO_FONTS,
             Self::Ensemblr => &NERD_FONTS,
         };
+        #[cfg(not(feature = "nerd-font"))]
+        let mono: &[&[u8]] = &MONO_FONTS;
         SANS_FONTS.iter().chain(mono).copied()
     }
 }

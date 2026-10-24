@@ -23,7 +23,7 @@ use crate::model::layout::TIMELINE_MAX;
 use crate::model::workspaces::Store;
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
-use crate::strings::{commands, shell};
+use crate::strings::shell;
 use crate::ui::status_mark::status_mark;
 
 /// The card's padding.
@@ -264,6 +264,7 @@ fn header(card: &Card, cx: &App) -> impl IntoElement {
                         .font_family(mono)
                         .child(card.branch.clone()),
                 )
+                .child(div().flex_none().child("·"))
                 .child(div().flex_none().child(card.source.clone())),
         )
         .child(
@@ -295,18 +296,25 @@ fn header(card: &Card, cx: &App) -> impl IntoElement {
 
 /// The card's two actions: copy the branch's name, and show the Board.
 fn actions(ctx: &Ctx) -> impl IntoElement {
-    let button = |id: &'static str, command: CommandId| {
+    let button = |id: &'static str, label: &'static str, command: CommandId| {
         Button::new(id)
             .small()
-            .label(commands::label(command))
+            .label(label)
             .disabled(!command::availability(command, ctx).is_live())
             .on_click(move |_, window, cx| window.dispatch_action(command::action(command), cx))
     };
     h_flex()
         .flex_none()
         .gap_2()
-        .child(button("landing-copy-branch", CommandId::CopyBranchName).outline())
-        .child(button("landing-board", CommandId::ShowBoard).ghost())
+        .child(
+            button(
+                "landing-copy-branch",
+                shell::COPY_BRANCH,
+                CommandId::CopyBranchName,
+            )
+            .outline(),
+        )
+        .child(button("landing-board", shell::SHOW_ON_BOARD, CommandId::ShowBoard).ghost())
 }
 
 /// The facts, one to a row: the label on the left, the value after it.

@@ -33,12 +33,6 @@ pub(crate) const OPEN_PROJECT: &str = "Open project…";
 pub(crate) const OPEN_PROJECT_PROMPT: &str = "Open";
 /// A filter that matches nothing.
 pub(crate) const NO_MATCHES: &str = "No workspaces match.";
-/// The block error when the daemon can't be reached.
-pub(crate) const NO_DAEMON: &str = "Ensemblr's daemon isn't running. The app keeps trying.";
-/// The block error when it is another version.
-pub(crate) const OTHER_DAEMON: &str = "The daemon running is another version of Ensemblr.";
-/// Their action.
-pub(crate) const RETRY: &str = "Retry";
 /// The footer's help button.
 pub(crate) const SHORTCUTS: &str = "Keyboard shortcuts";
 
@@ -58,6 +52,15 @@ pub(crate) const ARCHIVE_BODY: &str =
     "Its worktree is removed and its work is kept: History can restore it.";
 /// Its button.
 pub(crate) const ARCHIVE: &str = "Archive";
+/// The delete dialog's title.
+pub(crate) fn delete_title(name: &str) -> String {
+    format!("Delete {name}?")
+}
+/// Its body.
+pub(crate) const DELETE_BODY: &str =
+    "Its archived work, its worktree and the branch it made go for good.";
+/// Its button.
+pub(crate) const DELETE: &str = "Delete";
 /// Cancel, in every dialog.
 pub(crate) const CANCEL: &str = "Cancel";
 

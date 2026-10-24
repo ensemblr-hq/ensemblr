@@ -48,11 +48,13 @@ impl Recent {
     }
 
     /// Whether `workspace` is cached.
+    #[cfg(test)]
     pub(crate) fn contains(&self, workspace: WorkspaceId) -> bool {
         self.order.contains(&workspace)
     }
 
     /// The cached Workspaces, the latest first.
+    #[cfg(test)]
     pub(crate) fn iter(&self) -> impl Iterator<Item = WorkspaceId> + '_ {
         self.order.iter().copied()
     }

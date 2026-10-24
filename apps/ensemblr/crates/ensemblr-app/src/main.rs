@@ -20,13 +20,6 @@
 //!   per code (ADR 0115).
 //! - `ui`: the views.
 //! - `runtime`: the tokio runtime the client and the tray run on.
-//!
-//! Phase 7's contracts (`/tmp/tsc312/plans/phase-07-contracts.md` while it
-//! is built) say which Builder owns which file.
-#![expect(
-    dead_code,
-    reason = "phase 7 step 0: the skeleton the Builders fill; the lead removes this once all three are merged"
-)]
 
 mod app;
 mod command;

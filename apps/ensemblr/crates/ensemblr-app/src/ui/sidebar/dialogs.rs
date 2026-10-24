@@ -1,11 +1,14 @@
 //! The dialogs a Workspace's commands open: Rename… with its name ready to
-//! edit, Archive… naming what it removes and keeps, and the keyboard
-//! shortcuts. Cancel, Escape or a click outside does nothing; the frame
-//! dims the window behind them (`docs/gpui.md` §Dialogs).
+//! edit, Archive… naming what it removes and keeps, Delete… naming what
+//! goes for good, and the keyboard shortcuts. Cancel, Escape or a click
+//! outside does nothing; the frame dims the window behind them
+//! (`docs/gpui.md` §Dialogs).
 
 use ensemblr_client::WorkspaceSummary;
+use ensemblr_core::WorkspaceId;
 use gpui::{
-    App, AppContext as _, Entity, IntoElement, ParentElement as _, Styled as _, Window, div, px,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _,
+    Styled as _, Task, Window, div, px,
 };
 use gpui_component::button::ButtonVariant;
 use gpui_component::input::{Input, InputState};
@@ -60,6 +63,20 @@ pub(crate) fn rename(
     });
 }
 
+/// What a confirmation says, in `strings::sidebar`'s words.
+struct Confirm {
+    /// Its title, naming the Workspace.
+    title: fn(&str) -> String,
+    /// What follows.
+    body: &'static str,
+    /// Its red button.
+    ok: &'static str,
+}
+
+/// The request a confirmed dialog sends.
+type Request =
+    fn(&AppState, WorkspaceId, Option<AnyWindowHandle>, &mut Context<'_, AppState>) -> Task<bool>;
+
 /// Asks before archiving `workspace`, then archives it.
 pub(crate) fn archive(
     app: Entity<AppState>,
@@ -67,21 +84,55 @@ pub(crate) fn archive(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let asks = Confirm {
+        title: words::archive_title,
+        body: words::ARCHIVE_BODY,
+        ok: words::ARCHIVE,
+    };
+    confirm(app, workspace, &asks, AppState::archive, window, cx);
+}
+
+/// Asks before deleting archived `workspace` for good, then deletes it.
+pub(crate) fn delete(
+    app: Entity<AppState>,
+    workspace: &WorkspaceSummary,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let asks = Confirm {
+        title: words::delete_title,
+        body: words::DELETE_BODY,
+        ok: words::DELETE,
+    };
+    confirm(app, workspace, &asks, AppState::delete, window, cx);
+}
+
+/// Asks what `asks` says about `workspace`, its button red, and sends
+/// `request` once the user confirms.
+fn confirm(
+    app: Entity<AppState>,
+    workspace: &WorkspaceSummary,
+    asks: &Confirm,
+    request: Request,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let id = workspace.id;
-    let title = words::archive_title(workspace.name.as_str());
+    let title = (asks.title)(workspace.name.as_str());
+    let (body, ok) = (asks.body, asks.ok);
     window.open_alert_dialog(cx, move |alert, _, _| {
         let app = app.clone();
         alert
             .confirm()
             .width(px(WIDTH))
             .title(title.clone())
-            .description(words::ARCHIVE_BODY)
-            .ok_text(words::ARCHIVE)
+            .description(body)
+            .ok_text(ok)
             .ok_variant(ButtonVariant::Danger)
             .cancel_text(words::CANCEL)
             .on_ok(move |_, window, cx| {
                 let handle = Some(window.window_handle());
-                app.update(cx, |app, cx| app.archive(id, handle, cx).detach());
+                app.update(cx, |app, cx| request(app, id, handle, cx).detach());
                 true
             })
     });

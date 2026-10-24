@@ -62,6 +62,10 @@ actions!(
         RenameWorkspace,
         /// Archives the selected Workspace, after asking.
         ArchiveWorkspace,
+        /// Puts an archived Workspace's worktree back: History's rows.
+        RestoreWorkspace,
+        /// Deletes an archived Workspace for good, after asking.
+        DeleteWorkspace,
         /// Copies the selected Workspace's branch name.
         CopyBranchName,
         /// Opens the selected card or row.
@@ -115,6 +119,8 @@ actions!(
         Zoom,
         /// Shows the keyboard shortcuts.
         ShowShortcuts,
+        /// Connects to the daemon again now, rather than at the next try.
+        Retry,
     ]
 );
 
@@ -156,6 +162,8 @@ pub(crate) enum CommandId {
     PinWorkspace,
     RenameWorkspace,
     ArchiveWorkspace,
+    RestoreWorkspace,
+    DeleteWorkspace,
     CopyBranchName,
     OpenWorkspace,
     SelectLeft,
@@ -184,6 +192,7 @@ pub(crate) enum CommandId {
     Minimize,
     Zoom,
     ShowShortcuts,
+    Retry,
 }
 
 /// Where a command shows in a menu.
@@ -193,8 +202,6 @@ pub(crate) enum MenuPlace {
     App,
     /// File.
     File,
-    /// Edit.
-    Edit,
     /// View.
     View,
     /// Window.
@@ -203,6 +210,8 @@ pub(crate) enum MenuPlace {
     Help,
     /// A Workspace row's and a card's context menu.
     Workspace,
+    /// An archived Workspace's row in History.
+    Archived,
     /// The tray's menu.
     Tray,
 }
@@ -340,8 +349,14 @@ pub(crate) const COMMANDS: &[Command] = &[
         Scope::App,
     ),
     command(
-        CommandId::CloseWindow,
+        CommandId::Retry,
         &[(MenuPlace::File, 1)],
+        Keys::None,
+        Scope::Window,
+    ),
+    command(
+        CommandId::CloseWindow,
+        &[(MenuPlace::File, 2)],
         Keys::Global("secondary-w"),
         Scope::Window,
     ),
@@ -511,6 +526,19 @@ pub(crate) const COMMANDS: &[Command] = &[
         Keys::None,
         Scope::Workspace,
     ),
+    // An archived Workspace's row.
+    command(
+        CommandId::RestoreWorkspace,
+        &[(MenuPlace::Archived, 0)],
+        Keys::None,
+        Scope::Workspace,
+    ),
+    command(
+        CommandId::DeleteWorkspace,
+        &[(MenuPlace::Archived, 0)],
+        Keys::None,
+        Scope::Workspace,
+    ),
     // The Board's keys.
     command(
         CommandId::SelectLeft,
@@ -650,8 +678,8 @@ pub(crate) enum DisabledReason {
     NotYet,
     /// No Workspace waits for the user.
     NothingWaits,
-    /// Nothing runs.
-    NothingRuns,
+    /// The daemon is connected already.
+    Connected,
 }
 
 /// Whether `id` can run in `ctx`: one arm per command.
@@ -714,6 +742,11 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         CommandId::ToggleRightPanel | CommandId::ToggleDock => {
             window(Disabled(DisabledReason::NotYet))
         }
+        CommandId::Retry => window(if ctx.connected {
+            Disabled(DisabledReason::Connected)
+        } else {
+            Live
+        }),
         CommandId::JumpToNeedsYou => window(if ctx.needs_you > 0 {
             Live
         } else {
@@ -731,6 +764,8 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         CommandId::PinWorkspace
         | CommandId::RenameWorkspace
         | CommandId::ArchiveWorkspace
+        | CommandId::RestoreWorkspace
+        | CommandId::DeleteWorkspace
         | CommandId::MoveToColumn(_) => window(on_selection(true)),
         CommandId::CopyBranchName
         | CommandId::OpenWorkspace
@@ -744,7 +779,7 @@ type Build = fn() -> Box<dyn Action>;
 
 /// Each command's unit action, built when asked for. A test holds that
 /// every command but the two data ones is here.
-const UNIT_ACTIONS: [(CommandId, Build); 42] = [
+const UNIT_ACTIONS: [(CommandId, Build); 45] = [
     (CommandId::NewWorkspace, || Box::new(NewWorkspace)),
     (CommandId::OpenProject, || Box::new(OpenProject)),
     (CommandId::ShowBoard, || Box::new(ShowBoard)),
@@ -761,6 +796,8 @@ const UNIT_ACTIONS: [(CommandId, Build); 42] = [
     (CommandId::PinWorkspace, || Box::new(PinWorkspace)),
     (CommandId::RenameWorkspace, || Box::new(RenameWorkspace)),
     (CommandId::ArchiveWorkspace, || Box::new(ArchiveWorkspace)),
+    (CommandId::RestoreWorkspace, || Box::new(RestoreWorkspace)),
+    (CommandId::DeleteWorkspace, || Box::new(DeleteWorkspace)),
     (CommandId::CopyBranchName, || Box::new(CopyBranchName)),
     (CommandId::OpenWorkspace, || Box::new(OpenWorkspace)),
     (CommandId::SelectLeft, || Box::new(SelectLeft)),
@@ -787,6 +824,7 @@ const UNIT_ACTIONS: [(CommandId, Build); 42] = [
     (CommandId::Minimize, || Box::new(Minimize)),
     (CommandId::Zoom, || Box::new(Zoom)),
     (CommandId::ShowShortcuts, || Box::new(ShowShortcuts)),
+    (CommandId::Retry, || Box::new(Retry)),
 ];
 
 /// The action `id` dispatches.

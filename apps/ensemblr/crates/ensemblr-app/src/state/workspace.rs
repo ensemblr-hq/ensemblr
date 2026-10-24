@@ -55,18 +55,21 @@ impl WorkspaceModel {
         }
     }
 
-    /// Its Workspace.
-    pub(crate) const fn workspace(&self) -> WorkspaceId {
-        self.workspace
-    }
-
     /// The last detail, fresh or not.
+    #[expect(
+        dead_code,
+        reason = "phase 8's timeline shows it; phase 7 keeps it warm across a switch"
+    )]
     pub(crate) fn detail(&self) -> Option<&WorkspaceDetail> {
         self.detail.as_deref()
     }
 
     /// The detail shown is the one before the switch: the fresh one is on
     /// its way.
+    #[expect(
+        dead_code,
+        reason = "phase 8's timeline marks a stale detail; phase 7 shows none"
+    )]
     pub(crate) const fn is_stale(&self) -> bool {
         self.detail.is_some() && !self.fresh
     }

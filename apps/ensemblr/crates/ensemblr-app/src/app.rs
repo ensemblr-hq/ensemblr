@@ -47,8 +47,8 @@ use crate::command::{
     self, About, HideApp, HideOthers, OpenAtLogin as ToggleOpenAtLogin, Quit, ShowAll,
     ShowMainWindow, StopAllAndQuit,
 };
+use crate::model::Connection;
 use crate::model::tray::Tray;
-use crate::model::{Connection, View};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
@@ -337,19 +337,6 @@ fn show_main(cx: &mut App) -> Option<WindowHandle<Root>> {
     cx.global_mut::<Ensemblr>().main = Some(main);
     tray::refresh(cx);
     Some(main)
-}
-
-/// Shows `workspace` in the Main window: a tray item's and a
-/// notification's click.
-fn open_workspace(workspace: WorkspaceId, cx: &mut App) {
-    if show_main(cx).is_none() {
-        return;
-    }
-    let app = cx.global::<Ensemblr>().app.clone();
-    app.update(cx, |app, cx| {
-        app.show(View::Workspace, cx);
-        app.select(workspace, cx);
-    });
 }
 
 /// What follows a change in the app's state: the tray, and the

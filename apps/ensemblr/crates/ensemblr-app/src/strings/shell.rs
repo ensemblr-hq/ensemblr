@@ -10,9 +10,6 @@ use crate::model::View;
 /// The product's name, beside its mark when nothing else is named.
 pub(crate) const PRODUCT: &str = "Ensemblr";
 
-/// The accessible name of the mark in the title band.
-pub(crate) const MARK: &str = "Ensemblr";
-
 /// What the breadcrumb calls a view that isn't one Workspace.
 pub(crate) const fn view(view: View) -> &'static str {
     match view {
@@ -37,6 +34,15 @@ pub(crate) const DOCK_TABS: [&str; 3] = ["Setup", "Run", "Terminal"];
 
 /// The centre with no Projects.
 pub(crate) const NO_PROJECTS: &str = "No projects yet.";
+/// Its one action.
+pub(crate) const OPEN_PROJECT: &str = "Open project…";
+
+/// The failure's action: connect again now.
+pub(crate) const RETRY: &str = "Retry";
+
+/// The landing card's actions.
+pub(crate) const COPY_BRANCH: &str = "Copy branch name";
+pub(crate) const SHOW_ON_BOARD: &str = "Show on Board";
 
 /// The centre with Projects but nothing selected.
 pub(crate) const NOTHING_SELECTED: &str = "Choose a workspace in the sidebar.";
@@ -50,7 +56,6 @@ pub(crate) const INCOMPATIBLE: &str = "The running daemon is from another versio
 pub(crate) const INCOMPATIBLE_NEXT: &str = "Quit Ensemblr and stop its daemon, then open it again.";
 
 /// The landing card's rows.
-pub(crate) const BRANCH: &str = "Branch";
 pub(crate) const CHANGES: &str = "Changes";
 pub(crate) const SETUP: &str = "Setup";
 pub(crate) const AGENTS: &str = "Agents";
@@ -156,10 +161,6 @@ pub(crate) fn archived(count: usize) -> String {
 
 /// History with nothing archived.
 pub(crate) const NOTHING_ARCHIVED: &str = "Nothing archived yet. An archived workspace keeps its branch and its work, and comes back from here.";
-
-/// History's row actions.
-pub(crate) const RESTORE: &str = "Restore";
-pub(crate) const DELETE: &str = "Delete";
 
 #[cfg(test)]
 mod tests {

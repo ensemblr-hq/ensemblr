@@ -14,9 +14,12 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 
-use crate::command::DisabledReason;
+use crate::command::menus::{Entry, entries};
+use crate::command::{Availability, CommandId, Ctx, MenuPlace, availability, handlers};
+use crate::model::Connection;
 use crate::model::workspaces::Store;
 use crate::state::app::AppState;
+use crate::state::layout::SavedLayout;
 use crate::strings::{commands, shell};
 
 /// A row's height: two lines (the design language, §2.8).
@@ -62,11 +65,19 @@ pub(crate) fn rows(store: &Store) -> Vec<Row> {
     rows
 }
 
+/// What History's rows were made for: the summaries' revision and the
+/// connection, which the rows' actions follow.
+fn made_for(app: &AppState) -> (u64, Connection) {
+    (app.store().revision(), app.connection())
+}
+
 /// History's view.
 pub(crate) struct HistoryView {
     app: Entity<AppState>,
-    rows: Rc<Vec<Row>>,
-    made_for: Option<u64>,
+    rows: Rc<[Row]>,
+    /// The summaries' revision and the connection the rows were made for:
+    /// the actions follow the connection.
+    made_for: Option<(u64, Connection)>,
     _subscription: Subscription,
 }
 
@@ -74,26 +85,28 @@ impl HistoryView {
     /// History of `app`'s Workspaces, following it.
     pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
         let subscription = cx.observe(&app, |this, _, cx| this.refresh(cx));
-        let mut view = Self {
+        let state = app.read(cx);
+        let (made_for, rows) = (made_for(state), rows(state.store()).into());
+        Self {
             app,
-            rows: Rc::default(),
-            made_for: None,
+            rows,
+            made_for: Some(made_for),
             _subscription: subscription,
-        };
-        view.refresh(cx);
-        view
+        }
     }
 
-    /// Works the rows out again if the summaries changed.
+    /// Works the rows out again if the summaries or the connection changed.
     fn refresh(&mut self, cx: &mut Context<'_, Self>) {
-        let store = self.app.read(cx).store();
-        if self.made_for == Some(store.revision()) {
+        let app = self.app.read(cx);
+        let made_for = made_for(app);
+        if self.made_for == Some(made_for) {
             return;
         }
-        self.made_for = Some(store.revision());
-        let rows = rows(store);
-        if *self.rows != rows {
-            self.rows = Rc::new(rows);
+        let connection_changed = self.made_for.map(|(_, was)| was) != Some(made_for.1);
+        self.made_for = Some(made_for);
+        let rows = rows(app.store());
+        if *self.rows != *rows || connection_changed {
+            self.rows = Rc::from(rows);
             cx.notify();
         }
     }
@@ -102,6 +115,10 @@ impl HistoryView {
 impl Render for HistoryView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let rows = Rc::clone(&self.rows);
+        // Restore and Delete don't depend on the layout, only on the
+        // connection and the row's Workspace.
+        let ctx = Ctx::of(self.app.read(cx), &SavedLayout::default(), true);
+        let app = self.app.clone();
         let count = rows.len();
         let muted = cx.theme().muted_foreground;
         v_flex().size_full().items_center().px_6().child(
@@ -141,7 +158,11 @@ impl Render for HistoryView {
                 .when(count > 0, |column| {
                     column.child(
                         uniform_list("history", count, move |range, _, cx| {
-                            rows[range].iter().map(|row| history_row(row, cx)).collect()
+                            rows.get(range)
+                                .unwrap_or_default()
+                                .iter()
+                                .map(|row| history_row(row, &ctx, &app, cx))
+                                .collect()
                         })
                         .flex_1()
                         .pb_4(),
@@ -152,10 +173,9 @@ impl Render for HistoryView {
 }
 
 /// One archived Workspace: its name over its Project and branch, what it
-/// had changed, and its two actions.
-fn history_row(row: &Row, cx: &App) -> impl IntoElement + use<> {
+/// had changed, and its actions from the command table.
+fn history_row(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl IntoElement + use<> {
     let muted = cx.theme().muted_foreground;
-    let id: SharedString = row.id.to_string().into();
     h_flex()
         .w_full()
         .h(px(ROW))
@@ -201,23 +221,36 @@ fn history_row(row: &Row, cx: &App) -> impl IntoElement + use<> {
                 .child(row.changes.clone().unwrap_or_else(|| "—".into())),
         )
         .child(
-            h_flex()
-                .flex_none()
-                .gap_1()
-                .child(waiting(format!("restore-{id}"), shell::RESTORE))
-                .child(waiting(format!("delete-{id}"), shell::DELETE)),
+            h_flex().flex_none().gap_1().children(
+                entries(MenuPlace::Archived)
+                    .into_iter()
+                    .filter_map(|entry| match entry {
+                        Entry::Command(id) => Some(action(id, row.id, ctx, app)),
+                        _ => None,
+                    }),
+            ),
         )
 }
 
-/// A row action. Restoring and deleting have no command in the table yet,
-/// so they show disabled, with the reason (ADR 0116).
-fn waiting(id: String, label: &'static str) -> Button {
-    Button::new(SharedString::from(id))
-        .ghost()
+/// One of a row's actions, run on its own Workspace; one that can't run now
+/// shows disabled, with the reason (ADR 0116). Delete stays a neutral ghost
+/// here: six red labels down the list would make red a texture, so its
+/// dialog is the one place it fills red.
+fn action(id: CommandId, workspace: WorkspaceId, ctx: &Ctx, app: &Entity<AppState>) -> Button {
+    let label = commands::label(id);
+    let button = Button::new(SharedString::from(format!("{id:?}-{workspace}")))
         .small()
-        .label(label)
-        .disabled(true)
-        .tooltip(commands::reason(DisabledReason::NotYet))
+        .ghost()
+        .label(label);
+    match availability(id, &ctx.for_workspace(workspace)) {
+        Availability::Live => {
+            let app = app.clone();
+            button.on_click(move |_, window, cx| handlers::run(id, &app, workspace, window, cx))
+        }
+        Availability::Disabled(why) => button
+            .disabled(true)
+            .tooltip(shell::disabled(label, commands::reason(why))),
+    }
 }
 
 #[cfg(test)]

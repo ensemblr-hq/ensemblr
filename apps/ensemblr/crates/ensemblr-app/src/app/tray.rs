@@ -8,7 +8,7 @@ use gpui::App;
 use tokio::sync::watch;
 
 use super::window::APP_ID;
-use super::{Ensemblr, open_workspace, quit, show_main};
+use super::{Ensemblr, quit, show_main};
 use crate::command::{self, CommandId, Ctx};
 use crate::model::tray::{self as tray_model, Entry, Tray};
 use crate::model::workspaces::Store;
@@ -126,7 +126,6 @@ fn run_command(id: CommandId, cx: &mut App) {
         CommandId::ShowMainWindow => {
             show_main(cx);
         }
-        CommandId::OpenWorkspaceById(workspace) => open_workspace(workspace, cx),
         CommandId::Quit => quit::quit(cx),
         CommandId::StopAllAndQuit => quit::ask_to_stop_all(cx),
         id => cx.dispatch_action(command::action(id).as_ref()),

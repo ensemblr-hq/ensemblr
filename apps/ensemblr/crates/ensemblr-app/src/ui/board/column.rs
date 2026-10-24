@@ -126,7 +126,14 @@ fn well(
                 return well;
             }
             if shown.is_empty() {
-                return well.child(empty(kind, cx));
+                // With a filter or a facet, an empty well says nothing matched.
+                let filtered = !view.filter_text.trim().is_empty() || view.facet.is_some();
+                let says = if filtered {
+                    words::NO_MATCHES
+                } else {
+                    words::empty(kind)
+                };
+                return well.child(empty(says, cx));
             }
             let total = shown.len();
             let list = uniform_list(
@@ -194,7 +201,7 @@ fn header(
 }
 
 /// An empty well's one sentence in a dashed box.
-fn empty(kind: BoardColumn, cx: &Context<'_, BoardView>) -> impl IntoElement {
+fn empty(says: &'static str, cx: &Context<'_, BoardView>) -> impl IntoElement {
     div().px(px(INSET)).child(
         div()
             .h(px(EMPTY_HEIGHT))
@@ -207,6 +214,6 @@ fn empty(kind: BoardColumn, cx: &Context<'_, BoardView>) -> impl IntoElement {
             .border_color(cx.theme().input)
             .text_size(px(12.))
             .text_color(cx.theme().muted_foreground)
-            .child(words::empty(kind)),
+            .child(says),
     )
 }

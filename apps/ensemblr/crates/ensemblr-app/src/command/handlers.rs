@@ -15,12 +15,12 @@ use gpui::{
 };
 
 use super::{
-    ArchiveWorkspace, CardMenu, CloseWindow, CommandId, CopyBranchName, Ctx, JumpToNeedsYou,
-    Minimize, MoveCardDown, MoveCardLeft, MoveCardRight, MoveCardUp, MoveToColumn,
+    ArchiveWorkspace, CardMenu, CloseWindow, CommandId, CopyBranchName, Ctx, DeleteWorkspace,
+    JumpToNeedsYou, Minimize, MoveCardDown, MoveCardLeft, MoveCardRight, MoveCardUp, MoveToColumn,
     MoveWorkspaceDown, MoveWorkspaceUp, NewWorkspace, NextWorkspace, OpenProject, OpenWorkspace,
-    OpenWorkspaceById, PinWorkspace, PreviousWorkspace, RenameWorkspace, SearchWorkspaces,
-    SelectDown, SelectLeft, SelectRight, SelectUp, ShowBoard, ShowHistory, ShowMainWindow,
-    ShowShortcuts, ToggleDock, ToggleRightPanel, ToggleSidebar, Zoom, availability,
+    OpenWorkspaceById, PinWorkspace, PreviousWorkspace, RenameWorkspace, RestoreWorkspace, Retry,
+    SearchWorkspaces, SelectDown, SelectLeft, SelectRight, SelectUp, ShowBoard, ShowHistory,
+    ShowMainWindow, ShowShortcuts, ToggleDock, ToggleRightPanel, ToggleSidebar, Zoom, availability,
 };
 use crate::model::View;
 use crate::model::board::Direction;
@@ -54,12 +54,17 @@ pub(crate) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Enti
     let root = sidebar_order(root, ctx, app, layout);
     let root = regions(root, ctx, layout, app);
     let root = workspace(root, ctx, app);
+    let root = archived(root, ctx, app);
     let root = board(root, ctx, app);
     window(root, ctx)
 }
 
-/// Board, History, Needs you, Next and Previous.
+/// Board, History, Needs you, Next and Previous, and Retry.
 fn views(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Entity<Layout>) -> Div {
+    let retry = app.clone();
+    let root = on(root, CommandId::Retry, ctx, move |_: &Retry, _, cx| {
+        retry.update(cx, AppState::retry);
+    });
     let (a, b, c, d) = (app.clone(), app.clone(), app.clone(), app.clone());
     let (l1, l2, l3) = (layout.clone(), layout.clone(), layout.clone());
     let root = on(
@@ -266,8 +271,36 @@ fn workspace(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
     })
 }
 
-/// Runs a Workspace command on `workspace`: the menus' items and the keys'
-/// handlers both come here.
+/// What acts on an archived Workspace: restore, delete. History's rows run
+/// them on their own Workspace; these take the target, as every Workspace
+/// command's action does.
+fn archived(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
+    let a = app.clone();
+    let root = on(
+        root,
+        CommandId::RestoreWorkspace,
+        ctx,
+        move |_: &RestoreWorkspace, window, cx| {
+            if let Some(workspace) = a.read(cx).target() {
+                run(CommandId::RestoreWorkspace, &a, workspace, window, cx);
+            }
+        },
+    );
+    let a = app.clone();
+    on(
+        root,
+        CommandId::DeleteWorkspace,
+        ctx,
+        move |_: &DeleteWorkspace, window, cx| {
+            if let Some(workspace) = a.read(cx).target() {
+                run(CommandId::DeleteWorkspace, &a, workspace, window, cx);
+            }
+        },
+    )
+}
+
+/// Runs a Workspace command on `workspace`: the menus' items, History's
+/// buttons and the keys' handlers all come here.
 pub(crate) fn run(
     id: CommandId,
     app: &Entity<AppState>,
@@ -289,6 +322,10 @@ pub(crate) fn run(
         }
         CommandId::RenameWorkspace => dialogs::rename(app.clone(), &summary, window, cx),
         CommandId::ArchiveWorkspace => dialogs::archive(app.clone(), &summary, window, cx),
+        CommandId::RestoreWorkspace => {
+            app.update(cx, |app, cx| app.restore(workspace, handle, cx).detach());
+        }
+        CommandId::DeleteWorkspace => dialogs::delete(app.clone(), &summary, window, cx),
         CommandId::CopyBranchName => {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 summary.branch.as_str().to_owned(),

@@ -76,9 +76,9 @@ leaves the old layout or the new one.
 | State | Centre |
 | --- | --- |
 | Connecting | The landing card's frame with flat bars at the real text heights, the same height as the card, so nothing moves when the data lands. No shimmer. |
-| Daemon unreachable | A warning triangle in the failed colour and one sentence in the centre: "Can't reach the Ensemblr daemon." Under it: "Ensemblr keeps trying every few seconds." |
-| Other protocol version | The same block: the running daemon is from another version, and how to restart both. |
-| Connected, no Projects | "No projects yet." and one primary button, Open project…, from the command table. |
+| Daemon unreachable | The failed mark and one sentence in the centre: "Can't reach the Ensemblr daemon." Under it: "Ensemblr keeps trying every few seconds.", then Retry, a text button that runs the command table's Retry Connecting. The sidebar shows no second error; its footer names the problem. |
+| Other protocol version | The same block: the running daemon is from another version, and how to restart both. Retry is the way back once the user has restarted the daemon, since the app stops trying on its own. |
+| Connected, no Projects | "No projects yet." and one primary button, Open project…, which runs the command table's Open Project. The sidebar says nothing more on this view; on the Board and in History it says "No projects yet." with its own Open project… link. |
 | A Workspace selected | Its landing card. |
 | None selected | One sentence: "Choose a workspace in the sidebar." |
 | Board, History | Their views. |
@@ -94,7 +94,9 @@ zero.
 
 History lists archived Workspaces newest first in a virtualized list, 44 px
 rows, at most 880 wide: the name over its Project and branch, the changes
-on one right edge, then Restore and Delete.
+on one right edge, then Restore and Delete…, which come from the command
+table's archived-row place and run on their row's Workspace. Delete asks
+first, and only its dialog's button is red.
 
 Both views work out their words when the summaries' revision or the
 selection changes, never in `render`.
@@ -127,6 +129,20 @@ over the shell scenes at every size, light and dark, in both chromes.
 | History's rows were as wide as their contents, so the figures and buttons wandered from row to row, and a long name pushed Delete past the panel's edge. | Rows span the list, the name column flexes and truncates, and the changes sit in a fixed column on one right edge. |
 | The loading card was shorter than the card it stands in for once the actions moved. | The skeleton gained the action row, so both are the same height. |
 
+A third round ran after the sidebar, the Board and quitting were merged, on
+every scene with the real views and fixtures:
+
+| Finding | Fix |
+| --- | --- |
+| With no daemon the window said so three times: a block in the sidebar, a block in the centre, and the footer. The two blocks used different icons and words, and each had its own Retry. | The centre keeps the one block, with the failed mark and Retry; the sidebar shows nothing in its list, and the footer still names the problem. |
+| With no Project the sidebar and the centre both said "No projects yet." with an Open project… action, and the two buttons were cased differently. | On the Workspace view only the centre says it. Buttons inside views use sentence case ("Open project…", "Copy branch name", "Show on Board"); Title Case stays in the menus. |
+| The centre's Retry stretched to the width of its sentence and its label sat in the middle. | Retry is as wide as its label and starts on the sentence's left edge. |
+| The landing card's branch ran straight into where it came from: "…-per-change new branch". | A middle dot sets the source apart, as it does the Project. |
+| Six red "Delete…" labels down History made red a texture. | Delete… is a neutral ghost like Restore; its confirmation fills red and names the Workspace. |
+| The health popover drew Pi, which isn't installed, with the failed triangle, the same mark as Codex, which needs signing in. | A Harness that isn't installed takes the idle ring. Only a problem the user can fix is red. |
+| The tray menu ran Open Ensemblr straight into the busy Workspaces, so it read as one more of them. | A line now separates Open Ensemblr from the Workspaces. |
+| In the fixtures an idle row said "Running cargo nextest", a finished one asked a question, and a working one was rate limited. | Each fixture's last line now matches its mark. |
+
 Defended, not changed:
 
 - A lone card in the middle of a 2560 × 1440 centre leaves a lot of panel
@@ -134,14 +150,15 @@ Defended, not changed:
   measure, and the chat and composer fill this space in phase 8.
 - History's breadcrumb and its heading both say History. The band names
   where the user is in every view; the heading is the view's title.
-- The no-daemon block has no Retry button. The command table has no retry
-  command, and the app retries by itself, which the sentence says.
+- The Mac chrome scenes show Linux key names ("Ctrl+J"). The snapshots
+  render on Linux, and the keycaps follow the platform the app runs on, not
+  the chrome; the Mac build shows ⌘J.
+- At 960 the Board scrolls sideways with Done and Canceled past the edge,
+  as the design language's §3.4 table says.
 
 ## Open
 
-- History's Restore and Delete show disabled: the command table has no
-  commands for them yet. They need two Workspace-scope commands, Delete
-  asking first, and the requests in `AppState`.
-- The health popover (scene 6) and the stop-all dialog (scene 13) belong to
-  the sidebar's footer and to quitting, whose APIs aren't frozen. They
-  join `just ui-snapshots` with those parts.
+- The native tray menus show no status mark, so a Workspace that waits
+  differs from one that works only by its place at the top and the icon's
+  colour.
+- The error block has no "last good" time: the summaries carry no time yet.

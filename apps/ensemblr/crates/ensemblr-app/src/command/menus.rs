@@ -235,22 +235,6 @@ pub(crate) fn workspace_items(
     menu
 }
 
-/// `menu` with `workspace`'s row and card menu, its items dispatching
-/// their actions. The sidebar and the Board open [`workspace_items`]
-/// instead, which knows the pin and runs each item on its own Workspace.
-pub(crate) fn workspace_menu(
-    menu: PopupMenu,
-    ctx: &Ctx,
-    workspace: WorkspaceId,
-    window: &mut Window,
-    cx: &mut Context<'_, PopupMenu>,
-) -> PopupMenu {
-    let run: Run = std::rc::Rc::new(|id, _, window, cx| {
-        window.dispatch_action(action(id), cx);
-    });
-    workspace_items(menu, ctx, workspace, false, &run, window, cx)
-}
-
 #[cfg(test)]
 mod tests {
     use gpui::MenuItem;
@@ -295,6 +279,7 @@ mod tests {
             MenuPlace::Window,
             MenuPlace::Help,
             MenuPlace::Workspace,
+            MenuPlace::Archived,
             MenuPlace::Tray,
         ];
         for place in places {

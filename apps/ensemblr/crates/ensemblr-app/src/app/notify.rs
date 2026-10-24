@@ -18,7 +18,8 @@ pub(super) use macos::Notifier;
 use ensemblr_core::WorkspaceId;
 use gpui::App;
 
-use super::{Ensemblr, open_workspace};
+use super::Ensemblr;
+use crate::command::OpenWorkspaceById;
 use crate::model::tray as tray_model;
 use crate::runtime::Io;
 use crate::strings;
@@ -41,7 +42,8 @@ pub(super) fn start(io: &Io, cx: &mut App) {
     cx.global_mut::<Ensemblr>().notifier = Some(notifier);
     cx.spawn(async move |cx| {
         while let Some(workspace) = clicks.recv().await {
-            cx.update(|cx| open_workspace(workspace, cx));
+            // `command::handlers::app_actions` handles it, as for the tray.
+            cx.update(|cx| cx.dispatch_action(&OpenWorkspaceById { workspace }));
         }
     })
     .detach();

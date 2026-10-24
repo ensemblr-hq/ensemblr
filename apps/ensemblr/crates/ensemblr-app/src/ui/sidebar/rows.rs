@@ -14,7 +14,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::Sidebar;
-use crate::command::{CommandId, OpenProject};
+use crate::command::{self, CommandId, OpenProject};
 use crate::model::sidebar::{HEADER_HEIGHT, ROW_HEIGHT, Row, workspaces_of};
 use crate::model::status::{self, Weight};
 use crate::model::{Connection, View};
@@ -30,20 +30,21 @@ const STATS_FROM: f32 = 252.;
 const SLOT: f32 = 14.;
 
 /// What shows instead of the list, if anything: a skeleton while
-/// connecting, a block error with no daemon, the empty sidebar, or no
-/// match.
+/// connecting, the empty sidebar, or no match. With no daemon the centre
+/// says what failed, with Retry, and the footer names it; on the Workspace
+/// view the centre says there is no Project, with its button. The sidebar
+/// doesn't say either again.
 pub(super) fn body(
     sidebar: &Sidebar,
     app: &AppState,
     cx: &Context<'_, Sidebar>,
 ) -> Option<AnyElement> {
     if app.store().projects().next().is_none() {
-        return Some(match app.connection() {
-            Connection::Connecting => skeleton(cx),
-            Connection::Unreachable => error(words::NO_DAEMON, cx),
-            Connection::Incompatible => error(words::OTHER_DAEMON, cx),
-            Connection::Ready => empty(cx),
-        });
+        return match app.connection() {
+            Connection::Connecting => Some(skeleton(cx)),
+            Connection::Unreachable | Connection::Incompatible => None,
+            Connection::Ready => (app.view() != View::Workspace).then(|| empty(cx)),
+        };
     }
     (sidebar.rows.is_empty() && !sidebar.filter_text.trim().is_empty())
         .then(|| quiet(words::NO_MATCHES, cx))
@@ -89,40 +90,6 @@ fn skeleton(cx: &App) -> AnyElement {
         .child(header(80.))
         .child(row(116., 140.))
         .child(row(98., 160.))
-        .into_any_element()
-}
-
-/// The block error: the failed mark, one sentence, Retry.
-fn error(text: &'static str, cx: &Context<'_, Sidebar>) -> AnyElement {
-    v_flex()
-        .gap_2()
-        .px_2()
-        .pt_2()
-        .child(
-            h_flex()
-                .items_start()
-                .gap_2()
-                .text_sm()
-                .text_color(cx.theme().sidebar_foreground)
-                .child(div().pt(px(3.)).child(status_mark(
-                    ensemblr_core::activity::Mark::Failed {
-                        failure: ensemblr_core::timeline::TurnFailure::Disconnected,
-                    },
-                    cx,
-                )))
-                .child(div().flex_1().min_w_0().child(text)),
-        )
-        .child(
-            h_flex().pl(px(SLOT + 8.)).child(
-                Button::new("retry")
-                    .small()
-                    .text()
-                    .label(words::RETRY)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.app.update(cx, AppState::retry);
-                    })),
-            ),
-        )
         .into_any_element()
 }
 
@@ -530,13 +497,7 @@ fn glyphs(
                 })
                 .tooltip(crate::strings::commands::pin(pinned))
                 .on_click(move |_, window, cx| {
-                    crate::command::handlers::run(
-                        CommandId::PinWorkspace,
-                        &pin_app,
-                        id,
-                        window,
-                        cx,
-                    );
+                    command::handlers::run(CommandId::PinWorkspace, &pin_app, id, window, cx);
                 }),
         )
         .child(

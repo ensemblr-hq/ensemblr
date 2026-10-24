@@ -131,13 +131,13 @@ notarize file:
     packaging/macos/notarize.sh "{{ file }}"
 
 # Needs a GPU, so `check` and CI never run it.
-# Render the Main window's states (Automation list, editor and Run history,
-# and Settings included), the Quick panel, the Access level and Grant menus,
-# and Computer use's consent prompt and overlay, light and dark, to
-# target/ui-snapshots/.
+# Render Concierge's Main window states to target/ui-snapshots/, and every
+# Ensemblr scene at five sizes, light and dark, in both chromes, to
+# target/ui-snapshots/ensemblr/ (each rendered twice and compared).
 [linux]
 ui-snapshots:
-    cargo nextest run -p concierge-app --locked --run-ignored ignored-only
+    cargo nextest run -p concierge-app -p ensemblr-app --locked --run-ignored ignored-only \
+        -E 'package(concierge-app) | test(render_the_ensemblr_app)'
 
 # --- Rust -------------------------------------------------------------------
 
@@ -149,6 +149,7 @@ rust-fmt-check:
 
 clippy:
     cargo clippy --workspace --all-targets --locked -- -D warnings
+    cargo clippy -p ensemblr-app --all-targets --locked --features bench -- -D warnings
 
 # rust-doctor's scan of the whole workspace; any warning fails it.
 doctor *args:
@@ -340,15 +341,18 @@ ensemblr-test-live-pi:
 # --- Ensemblr's bench (phase 5, ADR 0108) -----------------------------------
 
 # ADR 0108's 50-agent scenario against a release build of the daemon, on the
-# fake Harness, in a temporary root under /var/tmp. Writes target/bench/
-# report.json and report.md. Needs a quiet machine, so `check` and CI never run
-# it. Arguments go to ensemblr-bench: `just bench --keep`, `--scenario gate`.
+# fake Harness, in a temporary root under /var/tmp, and the app in a real
+# window on this desktop (keep it visible). Writes target/bench/report.json and
+# report.md. Needs a quiet machine and a graphical session, so `check` and CI
+# never run it. Arguments go to ensemblr-bench: `just bench --keep`.
 # Run the 50-agent benchmark; fails on a missed budget.
 [linux]
 [positional-arguments]
 bench *args:
     cargo build --release --locked -p ensemblr-daemon -p ensemblr-bench --bins
+    cargo build --release --locked -p ensemblr-app --features bench
     target/release/ensemblr-bench --daemon target/release/ensemblr-daemon \
+        --app target/release/ensemblr-app \
         --scripts "{{ justfile_directory() }}/apps/ensemblr/bench/scripts" "$@"
 
 # A 30-minute load after a 5-minute warm-up. Needs a quiet machine, so `check`
@@ -370,6 +374,14 @@ bench-profile *args:
     target/profiling/ensemblr-bench --daemon target/profiling/ensemblr-daemon \
         --scripts "{{ justfile_directory() }}/apps/ensemblr/bench/scripts" \
         --flamegraph target/bench/flamegraph.svg "$@"
+
+# Offscreen there is no vsync, present or compositor, so this is a regression
+# guard with no budget. Needs a GPU, so `check` and CI never run it.
+# Print the CPU cost of Window::draw for every Ensemblr scene, offscreen.
+[linux]
+bench-app-headless:
+    cargo nextest run -p ensemblr-app --release --locked --run-ignored ignored-only \
+        -E 'test(offscreen_draw_cost)' --no-capture
 
 # --- Sync server (ADR 0065) -------------------------------------------------
 
@@ -433,6 +445,33 @@ mac-signoff: require-pushed
         -f state=success -f context="just check (macOS)" \
         -f description="Passed on {{ mac_host }} over SSH"
     @echo "mac-signoff: marked $(git rev-parse HEAD) as passing just check (macOS)"
+
+# Needs a logged-in GUI session on the Mac that lets SSH capture the screen;
+# without one `screencapture` fails, and that goes in ASSUMPTIONS.md.
+# Capture Ensemblr's menu bar and screen on the Mac into docs/plan/ensemblr/design/mac/.
+[linux]
+mac-ui-capture:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rsync -a --delete --filter=':- .gitignore' --exclude=.git ./ {{ mac_host }}:{{ mac_dir }}/
+    ssh {{ mac_host }} "bash -lc 'cd {{ mac_dir }} && (test -d .git || git init -q) && git add -A && /nix/var/nix/profiles/default/bin/nix develop -c cargo build --release --locked -p ensemblr-daemon -p ensemblr-app'"
+    ssh {{ mac_host }} bash -s <<'EOF'
+    set -euo pipefail
+    out={{ mac_dir }}/target/mac-ui-capture
+    rm -rf "$out" && mkdir -p "$out/root"
+    bin={{ mac_dir }}/target/release
+    clean="env -u ENSEMBLR_CONTROL_URL -u ENSEMBLR_CONTROL_TOKEN ENSEMBLR_NEXT_DIRS=$out/root"
+    launchctl asuser "$(id -u)" $clean "$bin/ensemblr-daemon" >"$out/daemon.log" 2>&1 &
+    sleep 2
+    launchctl asuser "$(id -u)" $clean "$bin/ensemblr-app" >"$out/app.log" 2>&1 &
+    sleep 6
+    screencapture -x "$out/screen.png"
+    screencapture -x -R 0,0,1728,40 "$out/menu-bar.png"
+    pkill -f "$bin/ensemblr-app" || true
+    pkill -f "$bin/ensemblr-daemon" || true
+    EOF
+    mkdir -p docs/plan/ensemblr/design/mac
+    scp "{{ mac_host }}:{{ mac_dir }}/target/mac-ui-capture/*.png" docs/plan/ensemblr/design/mac/
 
 # --- Releases (ADR 0068) ----------------------------------------------------
 

@@ -137,3 +137,61 @@ fn post(summary: String, body: String, cx: &App) {
         }));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::paths::Places;
+    use ensemblr_desktop::login::OpenAtLogin;
+    use gpui::{AppContext as _, TestAppContext};
+    use serde_json::json;
+
+    use super::*;
+    use crate::model::tray::Tray;
+    use crate::runtime::{self, Io};
+    use crate::state::app::AppState;
+    use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+    use crate::state::layout::Layout;
+
+    #[gpui::test]
+    fn quit_leaves_the_daemon_and_stop_all_stops_it(cx: &mut TestAppContext) {
+        let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+            Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
+            _ => done(),
+        });
+        FakeDaemon::allow(cx);
+        let runtime = runtime::start().unwrap();
+        let io = Io::new(runtime.handle().clone());
+        let root = tempfile::tempdir().unwrap();
+        let places = Places {
+            socket: fake.socket().to_owned(),
+            ..Places::under(root.path())
+        };
+        let app = cx.new(|cx| AppState::connect(&io, places, cx));
+        let layout = cx.new(|_| Layout::in_memory());
+        cx.update(|cx| {
+            cx.set_global(Ensemblr {
+                io: io.clone(),
+                app: app.clone(),
+                layout,
+                main: None,
+                tray_shown: None,
+                tray_state: None,
+                tray: Tray::default(),
+                tray_key: None,
+                notifier: None,
+                needing: None,
+                login: None,
+                open_at_login: OpenAtLogin::NOTHING,
+                quitting: false,
+            });
+        });
+        wait_until(cx, |cx| app.read_with(cx, |app, _| app.client().is_some()));
+
+        cx.update(quit);
+        cx.run_until_parked();
+        assert_eq!(fake.requests("stop"), Vec::<serde_json::Value>::new());
+
+        cx.update(stop_all_and_quit);
+        wait_until(cx, |_| !fake.requests("stop").is_empty());
+    }
+}
