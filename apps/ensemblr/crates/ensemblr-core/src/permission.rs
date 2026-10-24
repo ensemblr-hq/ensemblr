@@ -7,7 +7,7 @@
 //! allowances; this module only decides.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -43,7 +43,9 @@ impl PermissionMode {
 /// Claude Code name (every driver reports Claude's names, ADR 0087, 0089).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolClass {
-    /// Reads files: `Read`, `Grep`, `Glob`, `LS`, `NotebookRead`.
+    /// Reads files: `Read`, `Grep`, `Glob`, `LS`, `NotebookRead`; or
+    /// touches only the agent's own state, as `TodoWrite` and
+    /// `ExitPlanMode` do.
     Read,
     /// Writes these files: `Edit`, `Write`, `MultiEdit`, `NotebookEdit`.
     Write {
@@ -123,36 +125,178 @@ pub enum ApprovalAnswer {
     Deny,
 }
 
+/// The control-layer operations that always ask, whatever the mode (ADR
+/// 0109): merging, changing the app's settings, removing a Project,
+/// moving the root, and deleting an archive for good. Phase 12's ports
+/// enforce them; this is their list.
+pub const ALWAYS_ASK: [&str; 5] = [
+    "merge_pull_request",
+    "write_app_settings",
+    "remove_project",
+    "set_root_directory",
+    "delete_archive",
+];
+
+/// Tools that read files.
+const READS: [&str; 5] = ["Read", "Grep", "Glob", "LS", "NotebookRead"];
+/// Tools that touch only the agent's own state: its task list, its plan
+/// mode, a background shell's output, MCP resources. They write nothing,
+/// so they count as reads.
+const OWN_STATE: [&str; 7] = [
+    "TodoWrite",
+    "TodoRead",
+    "ExitPlanMode",
+    "EnterPlanMode",
+    "BashOutput",
+    "ListMcpResourcesTool",
+    "ReadMcpResourceTool",
+];
+/// Tools that write the file their input names.
+const WRITES: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
+/// Tools besides `Bash` that start or stop processes.
+const PROCESSES: [&str; 3] = ["Monitor", "KillShell", "EnterWorktree"];
+/// The input keys a write names its file under: Claude Code's, Codex's
+/// and Pi's as their drivers report them, then a notebook's.
+const PATH_KEYS: [&str; 3] = ["file_path", "notebook_path", "path"];
+
 /// What `tool` called with `input` does.
 #[must_use]
-#[expect(clippy::unimplemented, reason = "phase 6 step 0: Builder B implements")]
 pub fn classify(tool: &str, input: &Value) -> ToolClass {
-    let _ = (tool, input);
-    unimplemented!("phase 6, Builder B")
+    if READS.contains(&tool) || OWN_STATE.contains(&tool) {
+        ToolClass::Read
+    } else if WRITES.contains(&tool) {
+        let paths = PATH_KEYS
+            .iter()
+            .find_map(|key| input.get(*key).and_then(Value::as_str))
+            .map(PathBuf::from);
+        ToolClass::Write {
+            paths: paths.into_iter().collect(),
+        }
+    } else if tool == "Bash" {
+        let command = input.get("command").and_then(Value::as_str);
+        ToolClass::Shell {
+            program: command.and_then(program),
+        }
+    } else if PROCESSES.contains(&tool) {
+        ToolClass::Shell { program: None }
+    } else if matches!(tool, "Agent" | "Task") {
+        ToolClass::Subagent
+    } else if matches!(tool, "WebFetch" | "WebSearch") {
+        ToolClass::Web
+    } else if let Some((server, tool)) = tool
+        .strip_prefix("mcp__")
+        .and_then(|rest| rest.split_once("__"))
+        .filter(|(server, tool)| !server.is_empty() && !tool.is_empty())
+    {
+        ToolClass::Mcp {
+            server: server.to_owned(),
+            tool: tool.to_owned(),
+        }
+    } else {
+        ToolClass::Other
+    }
+}
+
+/// The program a shell command runs first: its first word after any
+/// `NAME=value` assignments, without its directory. `None` for a command
+/// with none.
+fn program(command: &str) -> Option<String> {
+    let word = command
+        .split_whitespace()
+        .find(|word| !is_assignment(word))?;
+    let name = word.rsplit('/').next().unwrap_or(word);
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// Whether `word` sets a variable for the command after it.
+fn is_assignment(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, _)| {
+        !name.is_empty()
+            && name
+                .chars()
+                .all(|character| character == '_' || character.is_ascii_alphanumeric())
+            && !name.starts_with(|character: char| character.is_ascii_digit())
+    })
 }
 
 /// The answer to a call of `class` in a Workspace at `place` under `mode`.
-/// A key of `allowed` ([`allowance_key`]) turns an Ask into an Allow; Read
+/// `allowed` holds the Session's allowances that match the call: the
+/// daemon looks up the call's [`allowance_key`], since `class` doesn't
+/// carry the tool's name. Any key in it turns an Ask into an Allow; Read
 /// only never consults it.
+///
+/// | Class | Workspace trusted | Approval required | Read only |
+/// |---|---|---|---|
+/// | Read, Web | Allow | Allow | Allow |
+/// | Write inside the worktree or `.context/` | Allow | Ask | Refuse |
+/// | Write outside them | Ask (outside) | Ask | Refuse |
+/// | Shell, MCP, Subagent, other | Allow | Ask | Refuse |
+///
+/// A write that names no path, or a path under `~`, counts as outside.
 #[must_use]
-#[expect(clippy::unimplemented, reason = "phase 6 step 0: Builder B implements")]
 pub fn decide(
     mode: PermissionMode,
     class: &ToolClass,
     place: &Place<'_>,
     allowed: &BTreeSet<String>,
 ) -> Decision {
-    let _ = (mode, class, place, allowed);
-    unimplemented!("phase 6, Builder B")
+    let asked = match (mode, class) {
+        (_, ToolClass::Read | ToolClass::Web) => return Decision::Allow,
+        (PermissionMode::ReadOnly, _) => return Decision::Refuse(RefuseReason::ReadOnly),
+        (PermissionMode::ApprovalRequired, _) => AskReason::ApprovalRequired,
+        (PermissionMode::WorkspaceTrusted, ToolClass::Write { paths }) => {
+            if !paths.is_empty() && paths.iter().all(|path| place.holds(path)) {
+                return Decision::Allow;
+            }
+            AskReason::OutsideWorkspace
+        }
+        (PermissionMode::WorkspaceTrusted, _) => return Decision::Allow,
+    };
+    if allowed.is_empty() {
+        Decision::Ask(asked)
+    } else {
+        Decision::Allow
+    }
+}
+
+impl Place<'_> {
+    /// Whether `path`, relative to the worktree unless absolute, is inside
+    /// the worktree or its `.context/`, read without touching the disk.
+    fn holds(&self, path: &Path) -> bool {
+        if path.starts_with("~") {
+            return false;
+        }
+        let path = normal(&self.worktree.join(path));
+        path.starts_with(self.worktree) || path.starts_with(self.context)
+    }
+}
+
+/// `path` with its `.` and `..` resolved by their names alone.
+fn normal(path: &Path) -> PathBuf {
+    let mut normal = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                normal.pop();
+            }
+            other => normal.push(other),
+        }
+    }
+    normal
 }
 
 /// What "Allow for this session" remembers for a call of `tool`: the tool,
-/// or for `Bash` the tool and its program (`Bash:git`, phase 6 Q11).
+/// or for `Bash` the tool and its program (`Bash:git`, phase 6 Q11). An
+/// MCP tool is its full name, `mcp__<server>__<tool>`.
 #[must_use]
-#[expect(clippy::unimplemented, reason = "phase 6 step 0: Builder B implements")]
 pub fn allowance_key(tool: &str, class: &ToolClass) -> String {
-    let _ = (tool, class);
-    unimplemented!("phase 6, Builder B")
+    match class {
+        ToolClass::Shell {
+            program: Some(program),
+        } => format!("{tool}:{program}"),
+        _ => tool.to_owned(),
+    }
 }
 
 /// The mode a Workspace of the Project at `project` runs in: its own
@@ -160,12 +304,24 @@ pub fn allowance_key(tool: &str, class: &ToolClass) -> String {
 /// `repositoryRules` entry's, else `repositoryDefaults`', else config.json's
 /// `security.permissionMode`, else Workspace trusted.
 #[must_use]
-#[expect(clippy::unimplemented, reason = "phase 6 step 0: Builder B implements")]
 pub fn effective_mode(
     workspace: Option<PermissionMode>,
     config: &UserConfig,
     project: &Path,
 ) -> PermissionMode {
-    let _ = (workspace, config, project);
-    unimplemented!("phase 6, Builder B")
+    workspace
+        .or_else(|| {
+            config
+                .repository_rules
+                .iter()
+                .rev()
+                .filter(|rule| rule.applies_to(project))
+                .find_map(|rule| rule.settings.permission_mode)
+        })
+        .or(config.repository_defaults.permission_mode)
+        .or(config.permission_mode)
+        .unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests;

@@ -80,7 +80,6 @@ impl HarnessBackend {
     ///
     /// Why it didn't start; `StartError::BranchUnsupported` from a Harness
     /// that can't branch.
-    #[expect(dead_code, reason = "phase 6 step 0: Builder B calls it")]
     pub(crate) async fn branch(
         &self,
         settings: &SpawnSettings,
@@ -105,7 +104,6 @@ impl HarnessBackend {
     /// Whether it picks its sessions' ids itself (Codex): the daemon
     /// records the id `Session::session_id` reports before the first
     /// message (Concierge ADR 0087).
-    #[expect(dead_code, reason = "phase 6 step 0: Builder B calls it")]
     pub(crate) fn picks_id(&self) -> bool {
         match self {
             Self::Codex(_) => true,
@@ -117,7 +115,6 @@ impl HarnessBackend {
     /// Whether `error`, from starting a resumed session, is the Harness
     /// saying it has no such conversation (spec 5's `resume_failed`
     /// `not_found`).
-    #[expect(dead_code, reason = "phase 6 step 0: Builder B calls it")]
     pub(crate) fn not_found(&self, error: &StartError) -> bool {
         match self {
             Self::ClaudeCode(_) => ensemblr_claude::session_not_found(error),

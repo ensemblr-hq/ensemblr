@@ -1,7 +1,8 @@
-//! `ensemblr workspace create|list|rename|archive|restore|delete`.
+//! `ensemblr workspace create|list|rename|mode|archive|restore|delete`.
 
-use clap::{ArgGroup, Args, Subcommand};
+use clap::{ArgGroup, Args, Subcommand, ValueEnum};
 use ensemblr_client::{Client, NewWorkspace, SourceRequest};
+use ensemblr_core::PermissionMode;
 
 use crate::refs::{ProjectRef, WorkspaceRef};
 use crate::render::{self, visible};
@@ -38,6 +39,14 @@ pub(crate) enum WorkspaceCommand {
         #[arg(long, value_name = "BRANCH")]
         branch: Option<String>,
     },
+    /// Set how far a Workspace's agents act without asking.
+    Mode {
+        /// The Workspace: a name, an id, or the start of an id.
+        workspace: WorkspaceRef,
+        /// `trusted` acts inside the Workspace, `approval` asks for every
+        /// write, `read-only` refuses writes, `default` takes config.json's.
+        mode: Mode,
+    },
     /// Archive a Workspace: keep its changes and `.context/`, and remove its
     /// worktree.
     Archive {
@@ -58,6 +67,30 @@ pub(crate) enum WorkspaceCommand {
         #[arg(long, required = true)]
         yes: bool,
     },
+}
+
+/// A Permission mode, as the command line names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Mode {
+    /// Workspace trusted.
+    Trusted,
+    /// Approval required.
+    Approval,
+    /// Read only.
+    ReadOnly,
+    /// config.json's.
+    Default,
+}
+
+impl Mode {
+    const fn permission_mode(self) -> Option<PermissionMode> {
+        match self {
+            Self::Trusted => Some(PermissionMode::WorkspaceTrusted),
+            Self::Approval => Some(PermissionMode::ApprovalRequired),
+            Self::ReadOnly => Some(PermissionMode::ReadOnly),
+            Self::Default => None,
+        }
+    }
 }
 
 /// `workspace create`'s arguments.
@@ -172,6 +205,17 @@ async fn change(client: &Client, command: WorkspaceCommand) -> Result<(), CliErr
                 visible(renamed.summary.name.as_str()),
                 visible(renamed.summary.branch.as_str())
             );
+        }
+        WorkspaceCommand::Mode { workspace, mode } => {
+            let id = workspace.resolve(client).await?;
+            let changed = client
+                .set_permission_mode(id, mode.permission_mode())
+                .await?;
+            let word = serde_json::to_value(changed.summary.permission_mode)
+                .ok()
+                .and_then(|value| value.as_str().map(str::to_owned))
+                .unwrap_or_default();
+            eprintln!("{} is {word} now.", visible(changed.summary.name.as_str()));
         }
         WorkspaceCommand::Archive { workspace } => {
             let id = workspace.resolve(client).await?;

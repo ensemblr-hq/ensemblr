@@ -8,7 +8,9 @@
 
 use std::collections::BTreeSet;
 
+use ensemblr_core::PermissionMode;
 use ensemblr_core::config::{self, BranchPrefixSource};
+use ensemblr_core::followup::FollowUp;
 use ensemblr_core::settings::{self, RunIcon};
 use ensemblr_core::{Diagnostic, DiagnosticCode, Severity};
 use serde_json::{Map, Value, json};
@@ -239,10 +241,20 @@ fn every_key_the_config_schema_declares_loads_without_a_diagnostic() {
     let loaded = config::parse(&example.to_string()).unwrap();
 
     assert_eq!(loaded.diagnostics, [], "{example:#}");
-    let defaults = loaded.config.repository_defaults;
+    let config = loaded.config;
+    let defaults = config.repository_defaults;
     assert!(defaults.branch_from.is_some() && defaults.files_to_copy.is_some());
     assert!(defaults.setup.is_some() && defaults.archive.is_some());
-    assert_eq!(loaded.config.repository_rules.len(), 1);
+    assert!(defaults.permission_mode.is_some() && defaults.environment_variables.is_some());
+    assert!(defaults.claude_executable_path.is_some());
+    assert!(defaults.codex_executable_path.is_some() && defaults.pi_executable_path.is_some());
+    assert_eq!(config.repository_rules.len(), 1);
+    assert_eq!(config.follow_up, FollowUp::Steer);
+    assert_eq!(config.default_model.as_deref(), Some("x"));
+    assert_eq!(
+        config.permission_mode,
+        Some(PermissionMode::WorkspaceTrusted)
+    );
 }
 
 #[test]
@@ -252,6 +264,13 @@ fn every_block_the_config_reads_rejects_a_stranger_as_the_schema_does() {
         ("$", ""),
         ("$.app", "/app"),
         ("$.app.git", "/app/git"),
+        ("$.app.general", "/app/general"),
+        ("$.app.models", "/app/models"),
+        ("$.security", "/security"),
+        (
+            "$.repositoryDefaults.security",
+            "/repositoryDefaults/security",
+        ),
         ("$.repositoryDefaults", "/repositoryDefaults"),
         (
             "$.repositoryDefaults.scripts",
@@ -280,6 +299,16 @@ fn every_block_the_config_reads_rejects_a_stranger_as_the_schema_does() {
         &schema,
         resolve(&schema["properties"]["app"], &schema),
         &resolve(&schema["properties"]["app"], &schema)["properties"]["git"],
+        resolve(
+            &resolve(&schema["properties"]["app"], &schema)["properties"]["general"],
+            &schema,
+        ),
+        resolve(
+            &resolve(&schema["properties"]["app"], &schema)["properties"]["models"],
+            &schema,
+        ),
+        &schema["properties"]["security"],
+        &schema["$defs"]["repositorySettings"]["properties"]["security"],
         resolve(&schema["properties"]["repositoryDefaults"], &schema),
         &schema["$defs"]["repositorySettings"]["properties"]["scripts"],
         &schema["$defs"]["repositoryRule"],
@@ -311,4 +340,50 @@ fn every_branch_prefix_source_the_config_schema_names_loads() {
             BranchPrefixSource::None
         ]
     );
+}
+
+#[test]
+fn an_environment_takes_any_variable_name_as_the_schema_does() {
+    let schema = schema(CONFIG);
+    let mut example = example(&schema, &schema);
+    example["environment"][STRANGER] = json!("x");
+    example["repositoryDefaults"]["environmentVariables"][STRANGER] = json!("y");
+
+    let loaded = config::parse(&example.to_string()).unwrap();
+
+    assert_eq!(loaded.diagnostics, []);
+    assert_eq!(loaded.config.environment[STRANGER], "x");
+}
+
+#[test]
+fn every_follow_up_behaviour_and_permission_mode_the_config_schema_names_loads() {
+    let schema = schema(CONFIG);
+    let general = resolve(
+        &resolve(&schema["properties"]["app"], &schema)["properties"]["general"],
+        &schema,
+    );
+    let behaviours: Vec<FollowUp> = names(&general["properties"]["followUpBehavior"]["enum"])
+        .iter()
+        .map(|word| {
+            let text = json!({ "app": { "general": { "followUpBehavior": word } } }).to_string();
+            let loaded = config::parse(&text).unwrap();
+            assert_eq!(loaded.diagnostics, [], "{word}");
+            loaded.config.follow_up
+        })
+        .collect();
+    let modes: Vec<Option<PermissionMode>> = names(&schema["$defs"]["permissionMode"]["enum"])
+        .iter()
+        .map(|word| {
+            let text = json!({ "security": { "permissionMode": word } }).to_string();
+            let loaded = config::parse(&text).unwrap();
+            assert_eq!(loaded.diagnostics, [], "{word}");
+            loaded.config.permission_mode
+        })
+        .collect();
+
+    assert_eq!(
+        behaviours,
+        [FollowUp::Steer, FollowUp::Queue, FollowUp::Block]
+    );
+    assert_eq!(modes, PermissionMode::ALL.map(Some));
 }

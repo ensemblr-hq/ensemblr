@@ -19,10 +19,11 @@ use std::path::Path;
 use std::time::Duration;
 
 use ensemblr_client::{
-    Client, ClientError, Failure, LiveBlock, NewWorkspace, SessionChange, SessionEvent,
-    SessionState, SessionSubscription, SessionView, SourceRequest, WorkspacesEvent,
-    WorkspacesSubscription,
+    Client, LiveBlock, NewWorkspace, SessionChange, SessionEvent, SessionState,
+    SessionSubscription, SessionView, SourceRequest, WorkspacesEvent, WorkspacesSubscription,
 };
+use ensemblr_core::followup::Disposition;
+use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::timeline::{
     EntryKind, SubagentOutcome, TaskItem, TaskStatus, TimelineEntry, TurnFailure,
 };
@@ -47,13 +48,18 @@ struct World {
 
 /// The daemon's config: the fixture's, with the bench's scripts at rate 50.
 fn config(fixture: &Fixture) -> Config {
+    config_at(fixture, 50.0)
+}
+
+/// The daemon's config: the fixture's, with the bench's scripts at `rate`.
+fn config_at(fixture: &Fixture, rate: f64) -> Config {
     let scripts = ensemblr_fake_harness::load_dir(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/scripts"),
     )
     .unwrap();
     Config {
         fake: Some(FakeConfig {
-            rate: 50.0,
+            rate,
             ..FakeConfig::new(scripts)
         }),
         ..fixture.config()
@@ -61,8 +67,13 @@ fn config(fixture: &Fixture) -> Config {
 }
 
 async fn world() -> World {
+    world_at(50.0).await
+}
+
+/// [`world`] with the fake at `rate`.
+async fn world_at(rate: f64) -> World {
     let fixture = Fixture::new();
-    let daemon = Daemon::start(config(&fixture)).await.unwrap();
+    let daemon = Daemon::start(config_at(&fixture, rate)).await.unwrap();
     let client = Client::connect(daemon.socket(), "fake session test")
         .await
         .unwrap();
@@ -100,12 +111,21 @@ struct Played {
 /// Plays `script` in a new Workspace, until the Session's turn ends, and
 /// stops the daemon.
 async fn play(script: &str) -> Played {
+    play_in(script, None, 50.0).await
+}
+
+/// Plays `script` at `rate` in a new Workspace of Permission mode `mode`,
+/// until the Session's turn ends, and stops the daemon.
+async fn play_in(script: &str, mode: Option<PermissionMode>, rate: f64) -> Played {
     let World {
         fixture,
         daemon,
         client,
         workspace,
-    } = world().await;
+    } = world_at(rate).await;
+    if mode.is_some() {
+        client.set_permission_mode(workspace, mode).await.unwrap();
+    }
     let mut summaries = client.subscribe_workspaces().await.unwrap();
 
     let started = client
@@ -286,7 +306,7 @@ async fn a_session_runs_a_turn_through_the_daemon_and_its_entries_are_stored() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_second_message_runs_the_next_turn_and_a_restarted_daemon_shows_the_session_idle() {
+async fn a_second_message_runs_the_next_turn_and_a_restarted_daemon_resumes_the_session() {
     let World {
         fixture,
         daemon,
@@ -368,19 +388,43 @@ async fn a_second_message_runs_the_next_turn_and_a_restarted_daemon_shows_the_se
         restored,
         Some((SessionState::Idle, Some("fake/e2e".to_owned())))
     );
-    let refused = client.send_message(id, "hello").await;
-    assert!(
-        matches!(
-            refused,
-            Err(ClientError::Daemon(Failure::SessionNotRunning { session })) if session == id
-        ),
-        "{refused:?}"
-    );
-    let view = client.subscribe_session(id).await.unwrap().view().clone();
-    assert_eq!((view.earlier, view.entries.len()), (true, 0));
-    assert_eq!(stored(&fixture, id).len(), followed.view.entries.len());
+    let before = stored(&fixture, id).len();
+    assert_eq!(before, followed.view.entries.len());
+    let resumed = resume(&client, id, before).await;
     drop((summaries, client));
     daemon.shutdown().await;
+    assert_eq!(stored(&fixture, id).len(), before + resumed);
+}
+
+/// Sends `session`, which `before` entries hold and whose Harness doesn't
+/// run, a message, and checks it runs a third turn after them. How many
+/// entries the turn added.
+async fn resume(client: &Client, session: SessionId, before: usize) -> usize {
+    let mut subscription = client.subscribe_session(session).await.unwrap();
+    let view = subscription.view().clone();
+    assert_eq!((view.earlier, view.entries.len()), (true, 0));
+    let mut resumed = Followed::from(view);
+
+    let sent = client.send_message(session, "hello").await.unwrap();
+
+    assert_eq!(sent, Disposition::Start);
+    follow(&mut subscription, &mut resumed, |followed| {
+        followed.view.entries.len() > 1 && ended(followed.view.summary.state)
+    })
+    .await;
+    let first = &resumed.view.entries[0];
+    assert_eq!(
+        (&first.kind, first.seq.0, first.turn),
+        (
+            &EntryKind::UserPrompt {
+                text: "hello".to_owned(),
+                steered: false
+            },
+            u64::try_from(before).unwrap() + 1,
+            3
+        )
+    );
+    resumed.view.entries.len()
 }
 
 /// `text` as a main-thread entry's kind.
@@ -545,7 +589,8 @@ async fn a_rate_limit_fails_the_turn() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unanswered_permission_request_is_withdrawn() {
-    let played = play("permission").await;
+    // Slow enough that the request waits long enough to be seen.
+    let played = play_in("permission", Some(PermissionMode::ApprovalRequired), 5.0).await;
 
     let kinds = kinds(&played);
     let requested = kinds.iter().position(|kind| {

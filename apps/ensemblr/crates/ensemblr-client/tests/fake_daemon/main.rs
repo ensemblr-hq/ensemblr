@@ -7,6 +7,7 @@
 )]
 
 mod connection;
+mod sessions;
 mod start;
 
 use std::path::PathBuf;

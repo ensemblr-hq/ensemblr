@@ -1,0 +1,198 @@
+//! A message sent while a turn runs (spec 8; plan §5.1 #10): it Steers
+//! into the turn, waits in the Session's queue and goes one per turn, or is
+//! refused, as config.json's `followUpBehavior` says. The queue outlives a
+//! restart, held, and a stop holds it.
+
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of the support module"
+)]
+mod support;
+
+use ensemblr_client::{ClientError, Failure, QueuedMessage, SessionState};
+use ensemblr_core::followup::Disposition;
+use ensemblr_core::timeline::{EntryKind, SessionNotice, TurnFailure};
+use ensemblr_fake_harness::FakeConfig;
+use support::sessions::{World, fake, follow_up, prompts};
+
+/// Slow enough that a message sent at once arrives while the turn runs.
+const RATE: f64 = 2.0;
+
+fn queued(texts: &[&str], parked: bool) -> Vec<QueuedMessage> {
+    texts
+        .iter()
+        .map(|text| QueuedMessage {
+            text: (*text).to_owned(),
+            parked,
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_steer_goes_into_the_turn_that_runs() {
+    let world = World::new(fake(RATE), None).await;
+    let session = world.open("long", "go").await.id;
+    let mut follow = world.follow(session).await;
+    follow
+        .until(|view| view.summary.state == SessionState::Running)
+        .await;
+
+    let sent = world
+        .client
+        .send_message(session, "also this")
+        .await
+        .unwrap();
+
+    assert_eq!(sent, Disposition::Steer);
+    follow.until(|view| prompts(&view.entries).len() == 2).await;
+    assert_eq!(
+        prompts(&follow.view.entries),
+        [("go", false, 1), ("also this", true, 1)]
+    );
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn queued_messages_wait_and_go_one_per_turn() {
+    let world = World::new(fake(RATE), Some(&follow_up("queue"))).await;
+    let session = world.open("slow", "go").await.id;
+    let mut follow = world.follow(session).await;
+    follow
+        .until(|view| view.summary.state == SessionState::Running)
+        .await;
+
+    let second = world.client.send_message(session, "second").await.unwrap();
+    let third = world.client.send_message(session, "third").await.unwrap();
+
+    assert_eq!((second, third), (Disposition::Queue, Disposition::Queue));
+    follow.until(|view| view.summary.queued == 2).await;
+    assert_eq!(
+        follow.view.detail.queue,
+        queued(&["second", "third"], false)
+    );
+    follow
+        .until(|view| prompts(&view.entries).len() == 3 && view.summary.queued == 0)
+        .await;
+    follow.until_idle().await;
+    assert_eq!(
+        prompts(&follow.view.entries),
+        [("go", false, 1), ("second", false, 2), ("third", false, 3)]
+    );
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn block_refuses_a_message_while_a_turn_runs_but_a_steer_goes_in() {
+    let world = World::new(fake(RATE), Some(&follow_up("block"))).await;
+    let session = world.open("long", "go").await.id;
+    let mut follow = world.follow(session).await;
+    follow
+        .until(|view| view.summary.state == SessionState::Running)
+        .await;
+
+    let refused = world.client.send_message(session, "not now").await;
+    let steered = world.client.steer(session, "but this").await.unwrap();
+
+    assert!(
+        matches!(refused, Err(ClientError::Daemon(Failure::TurnRunning))),
+        "{refused:?}"
+    );
+    assert_eq!(steered, Disposition::Steer);
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queue_outlives_a_restart_held_and_goes_once_resumed() {
+    let mut world = World::new(fake(RATE), Some(&follow_up("queue"))).await;
+    let session = world.open("long", "go").await.id;
+    let mut follow = world.follow(session).await;
+    follow
+        .until(|view| view.summary.state == SessionState::Running)
+        .await;
+    world.client.send_message(session, "later").await.unwrap();
+    drop(follow);
+
+    world.restart(None).await;
+
+    let summaries = world.client.subscribe_workspaces().await.unwrap();
+    let summary = support::sessions::session_in(summaries.sessions(), session).unwrap();
+    assert_eq!((summary.state, summary.queued), (SessionState::Idle, 1));
+    let mut follow = world.follow(session).await;
+    assert_eq!(follow.view.detail.queue, queued(&["later"], true));
+    world.client.resume_queue(session).await.unwrap();
+    follow
+        .until(|view| !prompts(&view.entries).is_empty() && view.summary.queued == 0)
+        .await;
+    assert_eq!(prompts(&follow.view.entries), [("later", false, 2)]);
+    drop(summaries);
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_holds_the_queue() {
+    let world = World::new(fake(RATE), Some(&follow_up("queue"))).await;
+    let session = world.open("long", "go").await.id;
+    let mut follow = world.follow(session).await;
+    follow
+        .until(|view| view.summary.state == SessionState::Running)
+        .await;
+    world.client.send_message(session, "later").await.unwrap();
+
+    world.client.interrupt_session(session).await.unwrap();
+
+    follow.until_idle().await;
+    let interrupted = EntryKind::Failure {
+        failure: TurnFailure::Interrupted,
+    };
+    assert!(
+        follow.kinds().contains(&&interrupted),
+        "{:#?}",
+        follow.view.entries
+    );
+    assert_eq!(follow.view.detail.queue, queued(&["later"], true));
+    assert_eq!(prompts(&follow.view.entries).len(), 1);
+    world
+        .client
+        .edit_queue(session, vec!["sooner".to_owned(), "later".to_owned()])
+        .await
+        .unwrap();
+    follow.until(|view| view.summary.queued == 2).await;
+    assert_eq!(follow.view.detail.queue, queued(&["sooner", "later"], true));
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs part A: the fake's `steers` knob"]
+async fn a_steer_the_harness_cant_take_goes_into_the_queue() {
+    let world = World::new(
+        FakeConfig {
+            steers: false,
+            ..fake(RATE)
+        },
+        None,
+    )
+    .await;
+    let session = world.open("long", "go").await.id;
+    let mut follow = world.follow(session).await;
+    follow
+        .until(|view| view.summary.state == SessionState::Running)
+        .await;
+
+    let sent = world.client.steer(session, "now").await.unwrap();
+
+    assert_eq!(sent, Disposition::Queue);
+    let notice = EntryKind::Notice {
+        notice: SessionNotice::SteerQueued,
+    };
+    follow
+        .until(|view| view.entries.iter().any(|entry| entry.kind == notice))
+        .await;
+    follow
+        .until(|view| prompts(&view.entries).len() == 2 && view.summary.queued == 0)
+        .await;
+    assert_eq!(
+        prompts(&follow.view.entries),
+        [("go", false, 1), ("now", false, 2)]
+    );
+    world.shutdown().await;
+}

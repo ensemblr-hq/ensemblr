@@ -1,7 +1,9 @@
 //! `ensemblr`, the terminal client of the Ensemblr daemon:
 //! `ensemblr project add|list|remove`, `ensemblr workspace
-//! create|list|rename|archive|restore|delete` and `ensemblr daemon
-//! start|stop|logs`, with `--json` on every listing. It talks to the daemon
+//! create|list|rename|mode|archive|restore|delete`, `ensemblr session
+//! list|open|send|stop|close|log|branch|approve|deny`, `ensemblr harness
+//! list`, `ensemblr model list` and `ensemblr daemon start|stop|logs`, with
+//! `--json` on every listing. It talks to the daemon
 //! through `ensemblr-client` as the app does, and starts the daemon when
 //! none answers.
 //!
@@ -13,6 +15,7 @@ mod daemon;
 mod project;
 mod refs;
 mod render;
+mod session;
 mod workspace;
 
 use std::io::{self, ErrorKind, Write as _};
@@ -25,12 +28,14 @@ use ensemblr_core::paths::PlacesError;
 
 use crate::daemon::DaemonCommand;
 use crate::project::ProjectCommand;
+use crate::session::SessionCommand;
 use crate::workspace::WorkspaceCommand;
 
 /// The name the CLI gives itself in the daemon's log.
 const CLIENT_NAME: &str = concat!("ensemblr-cli ", env!("CARGO_PKG_VERSION"));
 
-/// Drive Ensemblr's daemon: Projects, Workspaces, and the daemon itself.
+/// Drive Ensemblr's daemon: Projects, Workspaces, their agent Sessions,
+/// and the daemon itself.
 #[derive(Debug, Parser)]
 #[command(name = "ensemblr", version)]
 struct Arguments {
@@ -55,10 +60,36 @@ enum Command {
         #[command(subcommand)]
         command: WorkspaceCommand,
     },
+    /// Agent Sessions: a chat with Claude Code, Codex or Pi in a Workspace.
+    Session {
+        #[command(subcommand)]
+        command: SessionCommand,
+    },
+    /// The Harnesses: Claude Code, Codex and Pi, and whether each runs.
+    Harness {
+        #[command(subcommand)]
+        command: ListCommand,
+    },
+    /// The models the Harnesses offer.
+    Model {
+        #[command(subcommand)]
+        command: ListCommand,
+    },
     /// The daemon that owns them.
     Daemon {
         #[command(subcommand)]
         command: DaemonCommand,
+    },
+}
+
+/// A listing.
+#[derive(Debug, Subcommand)]
+enum ListCommand {
+    /// List them.
+    List {
+        /// Print them as JSON.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -148,6 +179,29 @@ async fn run(target: &Target, command: Command) -> Result<ExitCode, CliError> {
         }
         Command::Workspace { command } => {
             workspace::workspace(&target.connect().await?, command).await?;
+        }
+        Command::Session { command } => {
+            session::session(&target.connect().await?, command).await?;
+        }
+        Command::Harness {
+            command: ListCommand::List { json },
+        } => {
+            let harnesses = target.connect().await?.list_harnesses().await?;
+            if json {
+                out(&json::pretty(&harnesses)?)?;
+            } else {
+                out(&session::harness_table(&harnesses))?;
+            }
+        }
+        Command::Model {
+            command: ListCommand::List { json },
+        } => {
+            let catalogue = target.connect().await?.list_models().await?;
+            if json {
+                out(&json::pretty(&catalogue)?)?;
+            } else {
+                out(&session::model_table(&catalogue))?;
+            }
         }
         Command::Daemon { command } => match command {
             DaemonCommand::Start => daemon::start(target).await?,
@@ -273,6 +327,42 @@ pub(crate) mod tests {
         assert!(parse(&["project", "add"]).is_err());
         assert!(parse(&["project", "add", ".", "--clone", "o/r"]).is_err());
         assert!(parse(&["project", "add", "--clone", "o/r", "--json"]).is_ok());
+    }
+
+    #[test]
+    fn the_session_commands_take_their_arguments() {
+        for good in [
+            &[
+                "session",
+                "open",
+                "bach",
+                "--model",
+                "opus",
+                "--thinking",
+                "high",
+                "-m",
+                "hi",
+            ][..],
+            &["session", "send", "s", "more", "--steer", "--wait"][..],
+            &["session", "log", "s", "--before", "40", "--json"][..],
+            &["session", "branch", "s", "7"][..],
+            &["session", "approve", "s", "perm-1", "--for-session"][..],
+            &["session", "deny", "s", "perm-1"][..],
+            &["workspace", "mode", "bach", "read-only"][..],
+            &["workspace", "mode", "bach", "default"][..],
+            &["harness", "list", "--json"][..],
+            &["model", "list"][..],
+        ] {
+            assert!(parse(good).is_ok(), "{good:?}");
+        }
+        for bad in [
+            &["session", "open", "bach", "--thinking", "ultra"][..],
+            &["session", "deny", "s", "perm-1", "--for-session"][..],
+            &["session", "branch", "s", "seven"][..],
+            &["workspace", "mode", "bach", "yolo"][..],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

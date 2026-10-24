@@ -17,6 +17,8 @@ use crate::permission::PermissionMode;
 
 use crate::diagnostics::{self, Diagnostic, DiagnosticCode, Node, Notes, ValueKind, child};
 
+mod agents;
+
 /// The file's name, in the config directory.
 pub const FILE: &str = "config.json";
 
@@ -30,7 +32,7 @@ pub struct UserConfig {
     /// `repositoryRules`, in the file's order; a later match overrides an
     /// earlier one, and all of them outrank `repositoryDefaults`.
     pub repository_rules: Vec<RepoRule>,
-    /// `app.general.followUpBehavior` (phase 6; Builder B reads it).
+    /// `app.general.followUpBehavior`.
     pub follow_up: FollowUp,
     /// `app.models.defaultModel`: the model id new Sessions open on.
     pub default_model: Option<String>,
@@ -98,7 +100,7 @@ pub struct RepoLayer {
     pub setup: Option<String>,
     /// `scripts.archive`.
     pub archive: Option<String>,
-    /// `security.permissionMode` (phase 6; Builder B reads it).
+    /// `security.permissionMode`.
     pub permission_mode: Option<PermissionMode>,
     /// `environmentVariables`.
     pub environment_variables: Option<BTreeMap<String, String>>,
@@ -202,15 +204,13 @@ pub fn parse(text: &str) -> Result<Loaded, Unparseable> {
 }
 
 /// Keys this crate doesn't model, kept in [`Loaded::raw`] as they are.
-const ROOT_PASS_THROUGH: [&str; 5] = ["$schema", "environment", "managed", "security", "ui"];
-const APP_PASS_THROUGH: [&str; 9] = [
+const ROOT_PASS_THROUGH: [&str; 3] = ["$schema", "managed", "ui"];
+const APP_PASS_THROUGH: [&str; 7] = [
     "appearance",
     "computeQueue",
     "concierge",
     "dictation",
     "experimental",
-    "general",
-    "models",
     "onboarding",
     "providers",
 ];
@@ -220,7 +220,7 @@ const APP_GIT_PASS_THROUGH: [&str; 4] = [
     "setUpstreamOnPush",
     "coAuthorEnsemblr",
 ];
-const REPOSITORY_PASS_THROUGH: [&str; 20] = [
+const REPOSITORY_PASS_THROUGH: [&str; 15] = [
     "archiveAfterMerge",
     "updateBaseAfterMerge",
     "autoRunAfterSetup",
@@ -230,17 +230,12 @@ const REPOSITORY_PASS_THROUGH: [&str; 20] = [
     "previewUrls",
     "previewUrlTemplate",
     "enterpriseDataPrivacy",
-    "environmentVariables",
     "spotlightTesting",
     "ampExecutablePath",
-    "claudeExecutablePath",
-    "codexExecutablePath",
     "copilotExecutablePath",
     "geminiExecutablePath",
     "opencodeExecutablePath",
-    "piExecutablePath",
     "actionPreferences",
-    "security",
 ];
 const SCRIPTS_PASS_THROUGH: [&str; 2] = ["run", "runScripts"];
 
@@ -290,9 +285,13 @@ impl Reader {
             let path = child("$", key);
             match key.as_str() {
                 "schemaVersion" => {}
-                "app" => config.git = self.app(&path, value),
+                "app" => self.app(&path, value, &mut config),
                 "repositoryDefaults" => config.repository_defaults = self.layer(&path, value),
                 "repositoryRules" => config.repository_rules = self.rules(&path, value),
+                "environment" => {
+                    config.environment = self.environment(&path, value).unwrap_or_default();
+                }
+                "security" => config.permission_mode = self.security(&path, value),
                 key if ROOT_PASS_THROUGH.contains(&key) => {}
                 _ => self.notes.unknown(&path),
             }
@@ -300,18 +299,18 @@ impl Reader {
         config
     }
 
-    /// `app`, of which only `git` is modelled.
-    fn app(&mut self, path: &str, value: &Value) -> AppGit {
-        let mut git = AppGit::default();
+    /// `app`, of which `git`, `general` and `models` are modelled.
+    fn app(&mut self, path: &str, value: &Value, config: &mut UserConfig) {
         for (key, value) in self.object(path, value).into_iter().flatten() {
             let path = child(path, key);
             match key.as_str() {
-                "git" => git = self.app_git(&path, value),
+                "git" => config.git = self.app_git(&path, value),
+                "general" => self.general(&path, value, config),
+                "models" => self.models(&path, value, config),
                 key if APP_PASS_THROUGH.contains(&key) => {}
                 _ => self.notes.unknown(&path),
             }
         }
-        git
     }
 
     fn app_git(&mut self, path: &str, value: &Value) -> AppGit {
@@ -383,6 +382,9 @@ impl Reader {
                             _ => self.notes.unknown(&path),
                         }
                     }
+                }
+                key if agents::LAYER_KEYS.contains(&key) => {
+                    self.agent_layer(&path, key, value, &mut layer);
                 }
                 key if REPOSITORY_PASS_THROUGH.contains(&key) => {}
                 _ => self.notes.unknown(&path),
@@ -630,7 +632,7 @@ mod tests {
     #[test]
     fn what_isnt_modelled_passes_through_undiagnosed() {
         let loaded = parse(
-            r#"{ "ui": { "anything": 1 }, "app": { "general": { "x": 2 }, "git": { "coAuthorEnsemblr": false } } }"#,
+            r#"{ "ui": { "anything": 1 }, "app": { "appearance": { "x": 2 }, "git": { "coAuthorEnsemblr": false } } }"#,
         )
         .unwrap();
 

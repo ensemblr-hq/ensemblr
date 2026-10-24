@@ -6,8 +6,8 @@ use std::convert::Infallible;
 use std::fmt::Display;
 use std::str::FromStr;
 
-use ensemblr_client::{Client, ProjectInfo, WorkspaceSummary};
-use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_client::{Client, ProjectInfo, SessionSummary, WorkspaceSummary};
+use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
 
 use crate::CliError;
 
@@ -65,6 +65,34 @@ impl WorkspaceRef {
     }
 }
 
+/// A Session as the user typed it: its tab's name, its id, or the start
+/// of its id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SessionRef(String);
+
+impl FromStr for SessionRef {
+    type Err = Infallible;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        Ok(Self(text.trim().to_owned()))
+    }
+}
+
+impl SessionRef {
+    /// The Session this names, in any Workspace.
+    pub(crate) async fn resolve(&self, client: &Client) -> Result<SessionId, CliError> {
+        let summaries = client.subscribe_workspaces().await?;
+        self.pick(summaries.sessions())
+    }
+
+    fn pick(&self, sessions: &[SessionSummary]) -> Result<SessionId, CliError> {
+        let candidates = sessions
+            .iter()
+            .map(|session| (session.id, session.name.as_deref().unwrap_or_default()));
+        pick(&self.0, candidates, "Session", "ensemblr session list")
+    }
+}
+
 /// The one id among `candidates` whose name is `typed`, ignoring case, or
 /// else whose id starts with it.
 fn pick<'a, Id>(
@@ -109,7 +137,10 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{ProjectRef, WorkspaceRef};
+    use ensemblr_client::{SessionState, SessionSummary};
+    use ensemblr_core::HarnessId;
+
+    use super::{ProjectRef, SessionRef, WorkspaceRef};
     use crate::CliError;
     use crate::tests::{project, workspace};
 
@@ -149,5 +180,32 @@ mod tests {
             .pick(&workspaces)
             .unwrap();
         assert_eq!(picked, workspaces[1].id);
+    }
+
+    #[test]
+    fn a_session_is_named_by_its_tab_or_its_id() {
+        let workspace = "0190f0e2-6c1e-7b1a-9f00-0000000000ff".parse().unwrap();
+        let session = |id: &str, name: Option<&str>| SessionSummary {
+            name: name.map(str::to_owned),
+            ..SessionSummary::new(
+                id.parse().unwrap(),
+                workspace,
+                HarnessId::Fake,
+                None,
+                SessionState::Idle,
+            )
+        };
+        let sessions = [
+            session("0190f0e2-6c1e-7b1a-9f00-0000000000b1", Some("Parser")),
+            session("0190f0e2-6c1e-7b1a-9f00-0000000000b2", None),
+        ];
+        let pick = |typed: &str| typed.parse::<SessionRef>().unwrap().pick(&sessions);
+
+        assert_eq!(pick("parser").unwrap(), sessions[0].id);
+        assert_eq!(
+            pick("0190f0e2-6c1e-7b1a-9f00-0000000000b2").unwrap(),
+            sessions[1].id
+        );
+        assert!(matches!(pick("0190"), Err(CliError::Usage(_))));
     }
 }

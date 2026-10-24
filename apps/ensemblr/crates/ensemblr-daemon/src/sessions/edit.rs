@@ -1,0 +1,221 @@
+//! The requests that change a Session's record or stop it: stop the turn,
+//! close, move to another model or thinking level, rename, mark read. Each
+//! records its event and puts the change in the Session's summary; a
+//! running Session's Harness is told through its actor.
+
+use std::sync::Arc;
+
+use ensemblr_base::ThinkingLevel;
+use ensemblr_core::events::WorkspaceEvent;
+use ensemblr_core::timeline::TimelineSeq;
+use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_protocol::{Failure, Response, SessionState};
+
+use super::actor::Command;
+use super::followup;
+use crate::shared::Shared;
+use crate::workspaces;
+
+/// `InterruptSession`: stops the turn and holds the queue. A Session that
+/// isn't running has no turn to stop.
+pub(super) async fn interrupt(
+    shared: &Arc<Shared>,
+    session: SessionId,
+) -> Result<Response, Failure> {
+    if let Some(commands) = shared.sessions.commands(session) {
+        super::command(session, &commands, |done| Command::Interrupt { done }).await?;
+        return Ok(Response::Done);
+    }
+    let feed = super::open_feed(shared, session)?;
+    followup::set_parked(shared, Some(session), true)?;
+    followup::publish(shared, &feed);
+    Ok(Response::Done)
+}
+
+/// `CloseSession`: stops the Harness, records the Session closed, and
+/// drops its queue → `Closed` with how many messages went. Closing a
+/// closed Session drops nothing.
+pub(super) async fn close(shared: &Arc<Shared>, session: SessionId) -> Result<Response, Failure> {
+    let (workspace, record) = super::recorded(shared, session)?;
+    if record.closed {
+        return Ok(Response::Closed { dropped: 0 });
+    }
+    if let Some(commands) = shared.sessions.commands(session) {
+        let (done, stopped) = tokio::sync::oneshot::channel();
+        if commands.send(Command::Close { done }).await.is_ok() {
+            let _ended = stopped.await;
+        }
+    }
+    let event = WorkspaceEvent::SessionClosed { session };
+    workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+    let dropped = followup::clear(shared, session)?;
+    if let Some(feed) = shared.live.hub.session(session) {
+        followup::publish(shared, &feed);
+        feed.set_state(&shared.live.hub, SessionState::Closed);
+    }
+    Ok(Response::Closed { dropped })
+}
+
+/// `SetSessionModel`: another model of the same Harness → `Session`.
+pub(super) async fn set_model(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    model: Option<String>,
+) -> Result<Response, Failure> {
+    let (workspace, record) = open_record(shared, session)?;
+    let told = match &model {
+        Some(wanted) => {
+            let choice = shared
+                .sessions
+                .harnesses
+                .choose(Some(wanted), None, &shared.state.user_config())
+                .map_err(|failure| match failure {
+                    Failure::HarnessUnavailable { harness } if harness != record.harness => {
+                        Failure::ModelOnOtherHarness {
+                            model: wanted.clone(),
+                            harness,
+                        }
+                    }
+                    failure => failure,
+                })?;
+            if choice.harness != record.harness {
+                return Err(Failure::ModelOnOtherHarness {
+                    model: wanted.clone(),
+                    harness: choice.harness,
+                });
+            }
+            choice.harness_model
+        }
+        None => None,
+    };
+    if let Some(commands) = shared.sessions.commands(session) {
+        super::command(session, &commands, |done| Command::Model {
+            model: told,
+            done,
+        })
+        .await?;
+    }
+    let event = WorkspaceEvent::SessionModelChanged {
+        session,
+        model: model.clone(),
+    };
+    changed(shared, workspace, session, &event, |summary| {
+        summary.model = model;
+    })
+}
+
+/// `SetSessionThinking` → `Session`. A running Harness is told a level;
+/// `None` takes the model's default from its next start.
+pub(super) async fn set_thinking(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    thinking: Option<ThinkingLevel>,
+) -> Result<Response, Failure> {
+    let (workspace, _) = open_record(shared, session)?;
+    if let (Some(level), Some(commands)) = (thinking, shared.sessions.commands(session)) {
+        super::command(session, &commands, |done| Command::Thinking { level, done }).await?;
+    }
+    let event = WorkspaceEvent::SessionThinkingChanged { session, thinking };
+    changed(shared, workspace, session, &event, |summary| {
+        summary.thinking = thinking;
+    })
+}
+
+/// `RenameSession` → `Session`.
+pub(super) fn rename(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    name: &str,
+) -> Result<Response, Failure> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Failure::InvalidRequest {
+            field: "name".to_owned(),
+        });
+    }
+    let (workspace, _) = open_record(shared, session)?;
+    let name = name.to_owned();
+    let event = WorkspaceEvent::SessionRenamed {
+        session,
+        name: name.clone(),
+    };
+    changed(shared, workspace, session, &event, |summary| {
+        summary.name = Some(name);
+    })
+}
+
+/// `MarkRead`: the read marker moves to the latest entry → `Done`.
+pub(super) async fn mark_read(
+    shared: &Arc<Shared>,
+    session: SessionId,
+) -> Result<Response, Failure> {
+    if let Some(commands) = shared.sessions.commands(session) {
+        super::command(session, &commands, |done| Command::MarkRead { done }).await?;
+        return Ok(Response::Done);
+    }
+    let (workspace, _) = super::recorded(shared, session)?;
+    let through = shared.sessions.position(session).seq;
+    read_through(shared, workspace, session, through)?;
+    Ok(Response::Done)
+}
+
+/// Records that the user read `session` through entry `through`, unless
+/// the marker is there already, and clears its unread count.
+pub(super) fn read_through(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    session: SessionId,
+    through: u64,
+) -> Result<(), Failure> {
+    let marked = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .and_then(|entry| entry.workspace.sessions.get(&session))
+        .map(|record| record.read_through);
+    if marked.is_some_and(|marked| marked.0 < through) {
+        let event = WorkspaceEvent::SessionRead {
+            session,
+            through: TimelineSeq(through),
+        };
+        workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+    }
+    if let Some(feed) = shared.live.hub.session(session) {
+        feed.update_summary(&shared.live.hub, |summary| summary.unread = 0);
+    }
+    Ok(())
+}
+
+/// `session`'s record, unless it was closed.
+fn open_record(
+    shared: &Shared,
+    session: SessionId,
+) -> Result<(WorkspaceId, ensemblr_core::SessionRecord), Failure> {
+    let (workspace, record) = super::recorded(shared, session)?;
+    if record.closed {
+        return Err(Failure::SessionClosed { session });
+    }
+    Ok((workspace, record))
+}
+
+/// Records `event` about `session`, puts `change` into its summary, and
+/// answers the summary.
+fn changed(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    session: SessionId,
+    event: &WorkspaceEvent,
+    change: impl FnOnce(&mut ensemblr_protocol::SessionSummary),
+) -> Result<Response, Failure> {
+    workspaces::record(shared, workspace, event, |_| Ok(()))?;
+    let feed = shared
+        .live
+        .hub
+        .session(session)
+        .ok_or(Failure::UnknownSession { session })?;
+    feed.update_summary(&shared.live.hub, change);
+    Ok(Response::Session {
+        summary: feed.summary(),
+    })
+}

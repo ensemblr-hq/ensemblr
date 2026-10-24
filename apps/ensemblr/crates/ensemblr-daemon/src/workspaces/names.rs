@@ -219,13 +219,37 @@ pub(super) fn change(
 /// `SetBranchName`: names the branch as an agent would, through
 /// `ensemblr_core::branch::rename_branch` gated by its `may_name`;
 /// `not_nameable` once the user renamed the Workspace (phase 6, spec 11).
+///
+/// The branch takes `name` as given, and the Workspace's name follows its
+/// last segment, as it follows a user's branch rename. Once an agent named
+/// it, nothing renames it automatically again.
 pub(crate) async fn set_branch_name(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     name: String,
 ) -> Result<Response, Failure> {
-    let _ = (shared, workspace, name);
-    Err(Failure::Unsupported)
+    let _held = shared.state.workspace_lock(workspace)?;
+    let (current, root) = current(shared, workspace)?;
+    if !naming::may_name(&current) {
+        return Err(Failure::NotNameable);
+    }
+    let asked =
+        BranchName::new(name.trim()).map_err(|_| Failure::InvalidBranchName { branch: name })?;
+    let new_branch = branch::rename_branch(&current, BranchRename::Explicit(asked.clone()))?;
+    if let Some(new_branch) = &new_branch {
+        rename_in_git(shared, &current, &root, new_branch).await?;
+    }
+    let last = asked.as_str().rsplit('/').next().unwrap_or_default();
+    let event = WorkspaceEvent::Named {
+        name: naming::display_name(last),
+        branch: new_branch.clone(),
+        by: NamedBy::Agent,
+    };
+    workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+    if new_branch.is_some() {
+        branch_moved(shared, workspace);
+    }
+    workspaces::answer(shared, workspace, Vec::new())
 }
 
 /// `SetPinned`.

@@ -283,7 +283,6 @@ impl Harnesses {
     /// A live session of `harness` reported `options`: they replace its
     /// catalogue entry, keeping the defaults an earlier report named
     /// (Concierge ADR 0094).
-    #[expect(dead_code, reason = "phase 6 step 0: Builder B calls it")]
     pub(crate) fn offered(&self, harness: HarnessId, options: &SessionOptions) {
         if options.models.is_empty() {
             return;

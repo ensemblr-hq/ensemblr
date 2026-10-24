@@ -22,9 +22,80 @@ pub enum Opening {
 /// How to start `record` again. `own` is the id the daemon gave its
 /// Harness, used when the record names none; `picks_id` says the Harness
 /// picks its own ids (Codex).
+///
+/// A conversation the Harness kept, or a thread a Harness that picks ids
+/// named, only resumes. One the daemon named but nothing proves kept
+/// starts new under its id, or resumes if the Harness says the id is
+/// taken. Only a Harness that picks ids and never named one starts fresh.
 #[must_use]
-#[expect(clippy::unimplemented, reason = "phase 6 step 0: Builder B implements")]
 pub fn opening(record: &SessionRecord, own: HarnessSessionId, picks_id: bool) -> Opening {
-    let _ = (record, own, picks_id);
-    unimplemented!("phase 6, Builder B")
+    match record.harness_session {
+        Some(id) if record.resumable || picks_id => Opening::Resume(id),
+        Some(id) => Opening::NewElseResume(id),
+        None if picks_id => Opening::Fresh,
+        None if record.resumable => Opening::Resume(own),
+        None => Opening::NewElseResume(own),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Opening, opening};
+    use crate::id::HarnessSessionId;
+    use crate::session::{HarnessId, SessionRecord};
+
+    fn id(n: u8) -> HarnessSessionId {
+        format!("0192f2a0-7c1e-7d3a-9b4e-0000000000{n:02}")
+            .parse()
+            .unwrap()
+    }
+
+    fn record(harness_session: Option<HarnessSessionId>, resumable: bool) -> SessionRecord {
+        SessionRecord {
+            harness_session,
+            resumable,
+            ..SessionRecord::opened(HarnessId::ClaudeCode, None)
+        }
+    }
+
+    #[test]
+    fn a_kept_conversation_only_resumes() {
+        assert_eq!(
+            opening(&record(Some(id(1)), true), id(2), false),
+            Opening::Resume(id(1))
+        );
+        assert_eq!(
+            opening(&record(Some(id(1)), true), id(2), true),
+            Opening::Resume(id(1))
+        );
+        assert_eq!(
+            opening(&record(None, true), id(2), false),
+            Opening::Resume(id(2))
+        );
+    }
+
+    #[test]
+    fn a_named_thread_of_a_harness_that_picks_ids_only_resumes() {
+        assert_eq!(
+            opening(&record(Some(id(1)), false), id(2), true),
+            Opening::Resume(id(1))
+        );
+    }
+
+    #[test]
+    fn an_unproven_conversation_starts_new_under_its_id_else_resumes() {
+        assert_eq!(
+            opening(&record(Some(id(1)), false), id(2), false),
+            Opening::NewElseResume(id(1))
+        );
+        assert_eq!(
+            opening(&record(None, false), id(2), false),
+            Opening::NewElseResume(id(2))
+        );
+    }
+
+    #[test]
+    fn only_a_harness_that_picks_ids_and_named_none_starts_fresh() {
+        assert_eq!(opening(&record(None, false), id(2), true), Opening::Fresh);
+    }
 }
