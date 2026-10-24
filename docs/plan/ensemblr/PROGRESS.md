@@ -53,7 +53,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 4 | Ensemblr daemon: Projects, Workspaces and settings.toml | TSC-316 | In Review | daemon, protocol, client, CLI; CLI end to end on a temp clone |
 | 5 | Fake harness and the 50-agent benchmark | TSC-317 | In Review | p99 2.1 ms, CPU 4.5%, RSS 33 MB, soak +0.1%; ADR 0118 |
 | 6 | Agent sessions on Claude Code, Codex and Pi | TSC-318 | In Review | Claude Code and Codex live-tested; Pi blocked by its account |
-| 7 | App shell, sidebar and board | TSC-319 | In progress | |
+| 7 | App shell, sidebar and board | TSC-319 | In Review | app budgets met (frame p99 3.8 ms); no Mac GUI capture |
 | 8 | Timeline and composer | TSC-320 | Todo | |
 | 9 | Terminals and run scripts | TSC-321 | Todo | |
 | 10 | Review, diff and pull requests | TSC-322 | Todo | |
@@ -79,6 +79,9 @@ Anything that stopped a phase: what blocked it, what was tried, and which phase 
 
 Found while planning or building, to fix in a later phase. Remove a line when its fix lands.
 
+- The Board at 1280×800 shows Done (5) and Canceled (2) with their counts but no cards. Collapsed columns need an affordance or their cards. Phase 15's taste pass, or the next UI phase.
+- Launch the app on the Mac once by hand and compare the menu bar and traffic lights with the snapshots (SSH can't reach the GUI session). Phase 18.
+
 - The daemon runs a repo-wide `git worktree prune` (archive, create rollback, restore). Once clones are shared with Ensemblr 0.2 it could make git forget 0.2's worktrees; it should remove only its own entry. Fix before phase 17's cutover; found by the phase 17 plan.
 - Any `git status` the daemon runs through the CLI against a worktree it doesn't own needs `--no-optional-locks`, or it rewrites 0.2's index files. Phase 17.
 - `is_ours` matches inherited `ENSEMBLR_*` names by prefix; under the release prefix it would pass 0.2's control token on. It needs an exact list. Phase 17.
@@ -87,6 +90,7 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
 
+- 2026-10-24 19:20 · Phase 7 (TSC-319) · parts B (sidebar, Board with ranks, command table, strings), A (title band for both chromes, Ensemblr look, main window regions, landing, History), C (`crates/ensemblr-desktop`: tray, login, single instance; quit flow; app bench) and integration 2c57efca + 1e3ee0ca; `just check` green, 5337 tests (3417bdab); `just mac-check` green, 5109 (3f22c178); 272 deterministic snapshots in `/tmp/tsc312/snapshots/phase-07/`; bench: frame p99 3.8 ms, max 5.1 ms, input p99 9.4 ms, switch 9.2 ms, cold start 136 ms, app CPU 24.7%, RSS 141 MB, `bench/phase-07.md`
 - 2026-10-24 17:10 · Phase 6 (TSC-318) · parts A (driver mechanisms; Claude Code, Codex and Pi started by the daemon, Harness picked from the model id), B (session manager, permission modes per Workspace, follow-ups, resume, branch, CLI `session`/`harness`/`model`), C (normalizer for every Harness, timeline paging, throttled summaries); integration ffa2f200 plus fixes for the daemon lock on macOS, live-test waits and Claude branching after a restart; `just check` green, 5203 tests (059300b7); `just mac-check` green, 4987 (75f1d652); bench: p99 2.1 ms, CPU 4.4%, RSS 37.3 MB (+4 MB, the drivers now linked), `bench/phase-06.md`; live: Claude Code and Codex pass, Pi blocked
 - 2026-10-24 14:30 · Phases 6–7 (TSC-318, TSC-319) · joint step 0: protocol v3, Session records, driver mechanism stubs, `ensemblr-app` and `crates/ensemblr-desktop` skeletons, `ensemblr-ui` chrome and snapshot harness, design language in `docs/plan/ensemblr/design-language.md`, ADR 0119; rust-doctor fix moved the shared tokio `Io` into new `crates/ensemblr-runtime` and Concierge onto `ensemblr_ui::chrome` (bc40bb28); `just check` green, 5049 tests (cafd8d33); `just mac-check` green, 4833 tests (9f910f55); commits 6cd47782, bc40bb28. Six builders started in copies at 6cd47782.
 - 2026-10-24 13:00 · Phase 5 (TSC-317) · fake Harness player and scripts (A), the daemon's Sessions with batched timeline writes and 8 ms coalesced feeds (B), `ensemblr-bench` with `just bench`, `bench-soak`, `bench-profile` and the slow-mode gate test (C); fixes: e2e test ordering (e8522e43), shutdown with a held-up store (be29b0a4), jemalloc in one arena (70fb0c57, ADR 0118); `just bench`: ready 31 ms, p99 2.1 ms, CPU 4.5%, RSS 33 MB, idle 0%; soak +0.1%; `just check` green, 5038 tests, no retries (ed7c50e0); `just mac-check` green, 4822 tests (6a842b75); summary in `bench/phase-05.md`

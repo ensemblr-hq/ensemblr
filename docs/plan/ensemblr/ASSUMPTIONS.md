@@ -19,6 +19,24 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-10-24 19:20 · Phase 7 (TSC-319)
+- **Decision:** The look follows ADR 0119: Concierge's frame, translucent blurred chrome, radii and type, with Ensemblr's own dense two-line rows, the Board and status by shape; blue only means "needs you". The minimum window is 960×600; below 1101 px wide the sidebar and the right panel take turns. The JetBrains Mono Nerd Font sits behind an `ensemblr-ui` feature only Ensemblr turns on, so Concierge's binary doesn't grow.
+- **Why:** the user asked mid-run for Concierge's design cues and its blur; the design language records the rest.
+- **How to undo:** `crates/ensemblr-ui` theme and chrome, `docs/plan/ensemblr/design-language.md`, ADR 0119.
+- **ADR:** 0119.
+
+### 2026-10-24 19:20 · Phase 7 (TSC-319)
+- **Decision:** History rows get Restore and Delete… in their own menu (Delete asks first, and its button in the row is neutral; only the dialog is red), and File gets Retry Connecting, which works only while disconnected. The tray, the quit flow and open at login live in the shared `crates/ensemblr-desktop`, with Concierge's tray, socket and autostart as thin adapters over it. ⌘Q is a standard quit and the daemon keeps the agents running. The app's frame check counts 4 frames a second while streaming, because the app draws only when something changes.
+- **Why:** the contract had no commands for them, and a disabled button with no way to act is a dead end.
+- **How to undo:** `ensemblr-app`'s command table and handlers.
+- **ADR:** none.
+
+### 2026-10-24 19:20 · Phase 7 (TSC-319)
+- **Decision:** The Mac check of the real menu bar and traffic lights is not done: over SSH the Mac refuses to start or capture GUI apps (`launchctl asuser`: "Could not switch to audit session"; `screencapture` can't read the display). `just mac-check` passes, and the macOS-chrome snapshots render on Linux with placeholders where the lights sit (they show "Ctrl+J" where the Mac build shows ⌘J). Someone at the Mac needs to launch `just app` and compare once; phase 18 owns it.
+- **Why:** the Mac's session doesn't allow it, and faking it is ruled out.
+- **How to undo:** n/a.
+- **ADR:** none.
+
 ### 2026-10-24 17:10 · Phase 6 (TSC-318)
 - **Decision:** The permission mode belongs to the Workspace, not to each chat tab, and Pi runs all three modes (the shared Pi extension already holds every tool call until the daemon answers), so the phase file's `mode-unsupported` for Pi is dropped. Codex's Read only is enforced by the daemon declining writes.
 - **Why:** ADR 0109 and the glossary make the mode a Workspace's; the Pi driver already supports it.
