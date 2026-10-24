@@ -6,6 +6,7 @@
 
 mod board;
 pub(crate) mod fixtures;
+mod review;
 mod shell;
 mod sidebar;
 mod terminals;
@@ -52,6 +53,7 @@ fn scenes() -> Vec<Scene> {
         board::scenes(),
         tray::scenes(),
         terminals::scenes(),
+        review::scenes(),
     ]
     .into_iter()
     .flatten()

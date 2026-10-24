@@ -145,6 +145,7 @@ fn summary_of(shared: &Shared, entry: &WorkspaceEntry) -> WorkspaceSummary {
         changes: shared.live.hub.changes(workspace.id),
         permission_mode: sessions::mode_of(shared, entry),
         activity: shared.live.hub.activity(workspace.id),
+        pr: shared.live.hub.pr(workspace.id),
     }
 }
 

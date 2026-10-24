@@ -19,6 +19,7 @@ use crate::branch::{BaseBranch, BranchName};
 use crate::id::{HarnessSessionId, ProjectId, SessionId, WorkspaceId};
 use crate::permission::PermissionMode;
 use crate::project::{Project, ProjectName};
+use crate::review::ReviewEvent;
 use crate::session::{BranchOrigin, HarnessId, SessionRecord};
 use crate::timeline::TimelineSeq;
 use crate::workspace::{
@@ -191,6 +192,9 @@ pub enum WorkspaceEvent {
         /// The mode; `None` goes back to config.json's.
         mode: Option<PermissionMode>,
     },
+    /// Something happened to its review (phase 10), folded apart from the
+    /// record ([`crate::review::ReviewState`]): the record ignores it.
+    Review(ReviewEvent),
 }
 
 impl NamedBy {
@@ -287,7 +291,9 @@ fn created(id: WorkspaceId, event: &WorkspaceEvent) -> Option<Workspace> {
 /// `workspace` after any event but `Deleted`.
 fn changed(workspace: Workspace, event: &WorkspaceEvent) -> Workspace {
     match event {
-        WorkspaceEvent::Created { .. } | WorkspaceEvent::Deleted => workspace,
+        WorkspaceEvent::Created { .. } | WorkspaceEvent::Deleted | WorkspaceEvent::Review(_) => {
+            workspace
+        }
         WorkspaceEvent::Named { name, branch, by } => Workspace {
             name: name.clone().unwrap_or(workspace.name),
             branch: branch.clone().unwrap_or(workspace.branch),

@@ -319,6 +319,7 @@ pub(crate) mod testing {
             changes: None,
             permission_mode: PermissionMode::default(),
             activity: Activity::default(),
+            pr: None,
         }
     }
 }

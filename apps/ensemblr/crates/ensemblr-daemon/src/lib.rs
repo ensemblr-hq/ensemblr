@@ -19,6 +19,8 @@
 //!   `metrics`, the counters `Request::Metrics` reads.
 //! - Terminals (phase 9): `terminals`, the one service that starts the
 //!   dock's Shells, setup and run scripts and Terminal agents.
+//! - Review, diff and pull requests (phase 10): `review`, with its own
+//!   subscriptions, records and GitHub monitor.
 
 mod config;
 mod connection;
@@ -33,6 +35,7 @@ mod metrics;
 mod ops;
 mod outbox;
 mod projects;
+mod review;
 mod sessions;
 mod settings;
 mod shared;

@@ -138,6 +138,7 @@ fn summary(name: &str) -> WorkspaceSummary {
         changes: None,
         permission_mode: ensemblr_core::PermissionMode::WorkspaceTrusted,
         activity: ensemblr_core::activity::Activity::default(),
+        pr: None,
     }
 }
 

@@ -10,6 +10,7 @@ use ensemblr_core::{BoardColumn, ProjectId, SessionId, ThinkingLevel, WorkspaceI
 use serde::{Deserialize, Serialize};
 
 use crate::message::RequestId;
+use crate::review::ReviewRequest;
 use crate::session::{NewSession, QuestionAnswer};
 use crate::terminals::TerminalRequest;
 
@@ -285,6 +286,9 @@ pub enum Request {
     /// A Workspace's terminals and run scripts (phase 9); its `subscribe`
     /// opens a subscription.
     Terminal(TerminalRequest),
+    /// Review, diff and pull requests (phase 10): `ReviewRequest` says which
+    /// answer each gets.
+    Review(ReviewRequest),
 }
 
 /// What to create a Workspace from.

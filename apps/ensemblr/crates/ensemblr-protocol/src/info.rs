@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use ensemblr_core::activity::Activity;
 use ensemblr_core::paths::Places;
 use ensemblr_core::permission::PermissionMode;
+use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{
     BaseBranch, BoardColumn, BranchName, Diagnostic, Lifecycle, NameState, Ownership, ProjectId,
@@ -135,6 +136,10 @@ pub struct WorkspaceSummary {
     /// What its agents are doing, folded from its Sessions. Its last line
     /// changes at most four times a second (phase 7).
     pub activity: Activity,
+    /// Its pull request's pill, so the sidebar, the title band and the
+    /// Checks tab agree; `None` with no pull request (phase 10).
+    #[serde(default)]
+    pub pr: Option<PrPill>,
 }
 
 /// How a file differs from the merge base.

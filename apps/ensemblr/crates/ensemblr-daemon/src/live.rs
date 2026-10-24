@@ -28,7 +28,7 @@ use crate::outbox::{ConnectionId, Subscriber};
 use crate::shared::{Shared, StartError};
 use crate::stats::Stats;
 use crate::watch::{Batch, Sink, Watch};
-use crate::{sessions, terminals, workspaces};
+use crate::{review, sessions, terminals, workspaces};
 
 /// How many Workspaces nobody has open may have their changes worked out
 /// at once, so a new summaries subscriber doesn't take every core.
@@ -192,7 +192,8 @@ pub(crate) fn unsubscribe(
     shared.live.attach(shared);
     let Some(unfollowed) = shared.live.hub.unsubscribe(connection, subscription) else {
         return sessions::unsubscribe(shared, connection, subscription)
-            || terminals::unsubscribe(shared, connection, subscription);
+            || terminals::unsubscribe(shared, connection, subscription)
+            || review::unsubscribe(shared, connection, subscription);
     };
     shared.live.unfollowed(unfollowed);
     true
@@ -203,6 +204,7 @@ pub(crate) fn disconnected(shared: &Arc<Shared>, connection: ConnectionId) {
     shared.live.attach(shared);
     sessions::disconnected(shared, connection);
     terminals::disconnected(shared, connection);
+    review::disconnected(shared, connection);
     let unfollowed = shared.live.hub.disconnected(connection);
     shared.live.unfollowed(unfollowed);
 }
@@ -329,7 +331,8 @@ impl Worker {
         if recompute || (watched && self.stats.is_none()) {
             self.recompute(git).await;
         } else if watched && !plan.batch.paths.is_empty() {
-            self.update(git, plan.batch.paths).await;
+            // Phase 10's review reads the batch after the stats took it.
+            self.update(git, plan.batch.paths.clone()).await;
         }
         if let Some(shared) = self.inner.shared() {
             if plan.opened && watched {
@@ -338,6 +341,7 @@ impl Worker {
             if settings {
                 workspaces::settings_changed(&shared, self.workspace);
             }
+            review::worktree_changed(&shared, self.workspace, self.stats.as_ref(), &plan.batch);
         }
     }
 

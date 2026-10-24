@@ -2,7 +2,7 @@
 
 - Linear: [TSC-322](https://linear.app/theswisscheese/issue/TSC-322)
 - Milestone: M3 App
-- Depends on: [phase 4](phase-04-daemon-workspaces.md), [phase 7](phase-07-app-shell-and-board.md)
+- Depends on: [phase 4](phase-04-daemon-workspaces.md), [phase 6](phase-06-agent-sessions.md), [phase 7](phase-07-app-shell-and-board.md), [phase 8](phase-08-timeline-and-composer.md) (agent actions need Sessions; Add to chat needs the composer's Attachments)
 - ADRs: 0103, 0105, 0107, 0108, 0115, 0116
 - Ensemblr 0.2 ADRs, read for behaviour only: 0013, 0023, 0027, 0035, 0043, 0082 (merge close-out), 0086
 - Crates: `ensemblr-core`, `ensemblr-daemon`, `ensemblr-protocol`, `ensemblr-client`, `ensemblr-app`, `ensemblr-ui`
@@ -15,7 +15,7 @@ From inside the app, the user sees what a workspace changed, leaves comments, an
 
 ## Work
 
-- **File index and watcher (daemon).** Watch directories only. Never descend into `.git`, `node_modules` or gitignored directories, and coalesce bursts of events. All files lists the workspace's files with fuzzy search (⌘P), served in pages, with **Attach to chat** on any file.
+- **File index and watcher (daemon).** Watch directories only. Never descend into `.git`, `node_modules` or gitignored directories, and coalesce bursts of events. All files lists the workspace's files, ignored ones dimmed, served in pages, with **Attach to chat** on any file. ⌘P fuzzy-searches them through the file index phase 8 builds for the composer's `@`.
 - **Changes.**
   - Compute status with `gix`, covering the six statuses guide 08 lists.
   - The source menu picks **All changes** (against the merge base with the base branch), **Uncommitted changes**, or a single commit.
@@ -23,7 +23,7 @@ From inside the app, the user sees what a workspace changed, leaves comments, an
   - **Discard changes** and **Discard all uncommitted changes** confirm with counts.
 - **Diffs (daemon).** The daemon computes diffs with `imara-diff` (histogram), caches them by blob pair, and sends hunks in pages. Word-level highlights are computed only for hunks on screen.
 - **One code surface (app).** A single component shows a file or a diff: split or unified, wrap, hidden characters, and **File** mode.
-  - It's read-only and built on `gpui-component`'s editor with tree-sitter highlighting.
+  - It's read-only. Its rows are GPUI list rows highlighted by `gpui-component`'s tree-sitter highlighter, not `gpui-component`'s editor: the editor holds one buffer with one gutter, so it can't show old and new line numbers, a separate parse per side, aligned split columns or threads between lines.
   - Rows are virtualized, and highlighting runs off the UI thread with its results cached by content hash.
   - A file over the size limit opens truncated, with a notice. Record the limit you choose in ASSUMPTIONS.md.
 - **Markdown preview.** It shows a frontmatter band, resolves relative links, and badges any file outside the workspace as **Outside workspace**.

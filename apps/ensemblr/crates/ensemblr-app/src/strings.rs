@@ -7,6 +7,7 @@ pub(crate) mod board;
 pub(crate) mod commands;
 pub(crate) mod failures;
 pub(crate) mod notices;
+pub(crate) mod review;
 pub(crate) mod shell;
 pub(crate) mod sidebar;
 pub(crate) mod terminals;

@@ -53,8 +53,9 @@ struct Ran {
     stderr: String,
 }
 
-/// `git` in `dir`, with `defaults` under `Config::git_env`.
-fn git(config: &Config, dir: &Path, defaults: &[(&str, &str)]) -> Command {
+/// `git` in `dir`, with `defaults` under `Config::git_env` (phase 10's
+/// commands start here too, through `review::run`).
+pub(crate) fn git(config: &Config, dir: &Path, defaults: &[(&str, &str)]) -> Command {
     let mut command = spawn::command(config, &config.git);
     for name in ELSEWHERE {
         command.env_remove(name);

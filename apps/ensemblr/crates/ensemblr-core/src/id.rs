@@ -2,8 +2,6 @@
 //! this crate only holds, compares and spells them, so it needs no
 //! randomness.
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
 ensemblr_base::id! {
     /// Identifies a Project.
     ProjectId
@@ -45,24 +43,27 @@ impl HarnessSessionId {
     }
 }
 
-/// Serde as the hyphenated lowercase string, in events and on the wire.
+/// Serde as the hyphenated lowercase string, in events and on the wire
+/// (phase 10's review ids use it too).
 macro_rules! as_string {
     ($($name:ident),*) => {$(
-        impl Serialize for $name {
-            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        impl ::serde::Serialize for $name {
+            fn serialize<S: ::serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
                 serializer.collect_str(self)
             }
         }
 
-        impl<'de> Deserialize<'de> for $name {
-            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-                String::deserialize(deserializer)?
+        impl<'de> ::serde::Deserialize<'de> for $name {
+            fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                <String as ::serde::Deserialize>::deserialize(deserializer)?
                     .parse()
-                    .map_err(serde::de::Error::custom)
+                    .map_err(::serde::de::Error::custom)
             }
         }
     )*};
 }
+
+pub(crate) use as_string;
 
 as_string!(ProjectId, WorkspaceId, SessionId, HarnessSessionId);
 

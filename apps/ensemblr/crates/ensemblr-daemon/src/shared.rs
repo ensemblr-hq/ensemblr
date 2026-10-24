@@ -11,6 +11,7 @@ use crate::config::Config;
 use crate::live::Live;
 use crate::metrics::Metrics;
 use crate::ops;
+use crate::review::Review;
 use crate::sessions::Sessions;
 use crate::state::State;
 use crate::terminals::Terminals;
@@ -34,6 +35,8 @@ pub(crate) struct Shared {
     pub(crate) terminals: Terminals,
     /// What the daemon has done, for `Request::Metrics`.
     pub(crate) metrics: Metrics,
+    /// Review, diff and pull requests (phase 10).
+    pub(crate) review: Review,
 }
 
 impl Shared {
@@ -44,6 +47,7 @@ impl Shared {
         let live = Live::start(&config)?;
         let sessions = Sessions::new(&config);
         let terminals = Terminals::new(&config);
+        let review = Review::new(&config);
         let shared = Arc::new(Self {
             config,
             state,
@@ -51,6 +55,7 @@ impl Shared {
             sessions,
             terminals,
             metrics: Metrics::default(),
+            review,
         });
         ops::started(&shared);
         Ok(shared)

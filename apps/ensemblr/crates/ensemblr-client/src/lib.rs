@@ -12,6 +12,11 @@
 //! detached, with this process's `ENSEMBLR_NEXT_*` variables and no other
 //! `ENSEMBLR_*` one, and connects once it answers.
 //!
+//! Phase 10's review requests are in `review`: three more subscriptions
+//! ([`Client::subscribe_changes`], [`Client::subscribe_review`],
+//! [`Client::subscribe_checks`]), each a [`Feed`] that reconnects the same
+//! way.
+//!
 //! [`Client::subscribe_workspaces`] follows every summary, Sessions'
 //! included, [`Client::subscribe_workspace`] one Workspace's detail and
 //! [`Client::subscribe_session`] one Session in full, so a client pays only
@@ -24,6 +29,7 @@
 mod client;
 mod connection;
 mod error;
+mod review;
 mod session;
 mod start;
 mod subscription;
@@ -41,7 +47,18 @@ pub use ensemblr_protocol::{
     WorkspaceDetail, WorkspaceSummary, places,
 };
 pub use ensemblr_protocol::{Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp};
+pub use ensemblr_protocol::{
+    ChangeList, ChangesProblem, ChecksView, CommentView, CommitInfo, ConflictDiff, ConflictKind,
+    ConflictList, DiffKey, DirEntry, DirEntryKind, DirListing, DiscardPreview, DiscardScope,
+    DiscardToken, DocumentSelection, FileDiff, FileRef, GitOperation, GitStatusView, GithubThreads,
+    HunkWords, LineWords, MergeRefusal, NewComment, PushRejection, RefreshFailure, RefreshProblem,
+    ReviewFailure, ReviewGh, ReviewGit, ReviewView, SideText, TextAnswer, TextMeta, TextRef,
+};
 pub use error::ClientError;
+pub use review::{
+    ActionSent, ChangesFeed, ChecksFeed, Discarded, Documents, Feed, FeedEvent, Resolved,
+    ReviewFeed,
+};
 pub use start::{connect_or_start, daemon_program};
 pub use subscription::{
     SessionEvent, SessionSubscription, WorkspaceEvent, WorkspaceSubscription, WorkspacesEvent,

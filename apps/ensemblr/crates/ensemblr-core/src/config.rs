@@ -47,10 +47,19 @@ pub struct UserConfig {
     /// The terminal settings, read from `app.appearance` and
     /// `app.experimental` (phase 9).
     pub terminal: TerminalConfig,
+    /// `app.models.reviewModel`: the model the Review action opens its
+    /// Session on; `None` takes `default_model` (phase 10).
+    pub review_model: Option<String>,
+    /// `app.models.reviewThinkingLevel`; `None` takes `default_thinking`.
+    pub review_thinking: Option<ThinkingLevel>,
 }
 
 /// `app.git`.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "config.json's own switches, a field each"
+)]
 pub struct AppGit {
     /// `branchPrefixSource`.
     pub branch_prefix_source: BranchPrefixSource,
@@ -60,6 +69,15 @@ pub struct AppGit {
     pub rename_workspace_on_branch: bool,
     /// `deleteLocalBranchOnArchive`, the lowest layer of that setting.
     pub delete_local_branch_on_archive: bool,
+    /// `archiveAfterMerge`, the lowest layer of that setting (phase 10).
+    pub archive_after_merge: bool,
+    /// `updateBaseAfterMerge`, the lowest layer of that setting (phase 10).
+    pub update_base_after_merge: bool,
+    /// `setUpstreamOnPush`, the lowest layer of that setting (phase 10).
+    pub set_upstream_on_push: bool,
+    /// `coAuthorEnsemblr`: commit prompts ask for Ensemblr's co-author
+    /// trailer (phase 10).
+    pub co_author_ensemblr: bool,
 }
 
 impl Default for AppGit {
@@ -70,6 +88,10 @@ impl Default for AppGit {
             branch_prefix_custom: String::new(),
             rename_workspace_on_branch: true,
             delete_local_branch_on_archive: false,
+            archive_after_merge: false,
+            update_base_after_merge: true,
+            set_upstream_on_push: true,
+            co_author_ensemblr: true,
         }
     }
 }
@@ -114,6 +136,12 @@ pub struct RepoLayer {
     pub codex_executable_path: Option<PathBuf>,
     /// `piExecutablePath`.
     pub pi_executable_path: Option<PathBuf>,
+    /// `archiveAfterMerge` (phase 10).
+    pub archive_after_merge: Option<bool>,
+    /// `updateBaseAfterMerge` (phase 10).
+    pub update_base_after_merge: Option<bool>,
+    /// `setUpstreamOnPush` (phase 10).
+    pub set_upstream_on_push: Option<bool>,
 }
 
 /// Which repositories a rule applies to.
@@ -534,6 +562,7 @@ mod tests {
                 branch_prefix_custom: "feat/".to_owned(),
                 rename_workspace_on_branch: false,
                 delete_local_branch_on_archive: true,
+                ..AppGit::default()
             }
         );
         assert_eq!(

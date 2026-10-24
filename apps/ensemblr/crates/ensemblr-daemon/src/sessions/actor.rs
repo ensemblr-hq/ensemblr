@@ -554,6 +554,7 @@ impl Publisher {
                 0
             }
         };
+        crate::review::entry_seen(&self.shared, self.workspace, &entry.kind);
         let hub = &self.shared.live.hub;
         let read = matches!(entry.kind, EntryKind::UserPrompt { .. });
         self.feed.entry(hub, entry, completes, bytes);

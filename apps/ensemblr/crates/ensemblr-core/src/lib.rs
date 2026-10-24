@@ -23,6 +23,8 @@
 //! - Terminals: what the dock runs, the frames a client draws them from,
 //!   the input it sends and the detectors that read their output
 //!   ([`terminal`], ADR 0114).
+//! - Review, diff and pull requests ([`review`], phase 10), and the one
+//!   validated path inside a worktree ([`RepoPath`]).
 //!
 //! Pure: no I/O, no async runtime, no platform `cfg`. The types carry serde
 //! derives, because the log's events and the daemon's wire both hold them.
@@ -45,7 +47,9 @@ pub mod paths;
 pub mod permission;
 pub mod port;
 mod project;
+mod repo_path;
 pub mod resume;
+pub mod review;
 pub mod session;
 pub mod settings;
 pub mod terminal;
@@ -59,6 +63,7 @@ pub use id::{HarnessSessionId, ProjectId, SessionId, WorkspaceId};
 pub use name::NameProblem;
 pub use permission::PermissionMode;
 pub use project::{Project, ProjectName};
+pub use repo_path::{PathProblem, RepoPath};
 pub use session::{BranchOrigin, HarnessId, SessionRecord};
 pub use workspace::{
     BoardColumn, Lifecycle, NameState, Ownership, Source, Tracker, Workspace, WorkspaceName,

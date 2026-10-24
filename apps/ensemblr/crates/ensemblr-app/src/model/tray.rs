@@ -186,6 +186,7 @@ mod tests {
             changes: None,
             permission_mode: PermissionMode::WorkspaceTrusted,
             activity,
+            pr: None,
         }
     }
 

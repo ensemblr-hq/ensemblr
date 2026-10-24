@@ -133,6 +133,9 @@ httparse = "1.10.1"
 # Reads `.gitignore` files while the composer's "@" walks the places a Task
 # reaches (ADR 0026). Already in the tree through GPUI.
 ignore = "0.4.33"
+# Ensemblr's code surface: how many columns a character takes when it wraps
+# long lines (phase 10). Already in the tree through GPUI.
+unicode-width = "0.2.2"
 # Watches the Folder of an Automation with a watched-Folder Trigger: inotify on
 # Linux. Default features, so macOS gets FSEvents; GPUI Component turns them on
 # anyway.

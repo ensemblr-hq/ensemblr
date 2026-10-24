@@ -247,3 +247,32 @@ fn summaries_subscribers_hear_of_the_harnesses_only_when_they_change() {
     );
     assert_eq!(hub.harnesses(), [info(Readiness::NotSignedIn)]);
 }
+
+#[test]
+fn a_pull_request_pill_reaches_summaries_and_answers() {
+    use ensemblr_core::review::pr::PrPill;
+
+    let hub = Hub::new();
+    let id = workspace_id(1);
+    hub.put_workspace(detail(id, "bach"));
+    hub.flush();
+    let (summaries, mut received) = subscriber(1, 1, 16);
+    hub.subscribe_summaries(summaries);
+
+    hub.put_pr(id, Some(PrPill::Checking));
+    hub.put_pr(id, Some(PrPill::Checking));
+    hub.flush();
+
+    let pills: Vec<_> = updates(&mut received)
+        .into_iter()
+        .filter_map(|update| match update {
+            Update::WorkspaceChanged { summary } => Some(summary.pr),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(pills, [Some(PrPill::Checking)]);
+    assert_eq!(hub.pr(id), Some(PrPill::Checking));
+    // The lifecycle's view of the Workspace doesn't reset it.
+    hub.put_workspace(detail(id, "bach"));
+    assert_eq!(hub.summaries()[0].pr, Some(PrPill::Checking));
+}

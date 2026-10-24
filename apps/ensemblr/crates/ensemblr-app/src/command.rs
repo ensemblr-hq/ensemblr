@@ -9,6 +9,8 @@
 //!   [`handlers::on`] attaches a handler exactly when it is
 //!   [`Availability::Live`], so GPUI's `is_action_available`, which AppKit
 //!   asks for every menu item, agrees with it.
+//! - A later phase's commands keep a table of their own, which
+//!   [`COMMANDS`] joins after phase 7's (phase 10's `review`).
 //! - A command gets a chord in a menu only when that chord means one
 //!   thing app-wide ([`Keys::Global`]): AppKit claims a menu item's key
 //!   equivalent before the view sees the key (Ensemblr 0.2 ADR 0046). A
@@ -19,6 +21,7 @@ pub(crate) mod handlers;
 pub(crate) mod keys;
 pub(crate) mod menus;
 pub(crate) mod terminals;
+pub(crate) mod review;
 
 use ensemblr_core::{BoardColumn, WorkspaceId};
 use gpui::{Action, actions};
@@ -196,6 +199,8 @@ pub(crate) enum CommandId {
     Retry,
     /// The dock's, the terminals' and the run scripts' (phase 9).
     Terminal(terminals::TerminalCommand),
+    /// Phase 10's: review, diff and pull requests (`review`).
+    Review(review::ReviewCommand),
 }
 
 /// Where a command shows in a menu.
@@ -219,6 +224,8 @@ pub(crate) enum MenuPlace {
     Tray,
     /// A terminal's context menu (phase 9).
     Terminal,
+    /// The right panel's and the code surface's own menus (phase 10).
+    Review(review::ReviewPlace),
 }
 
 /// A command's keys.
@@ -361,7 +368,7 @@ const SHELL_COMMANDS: &[Command] = &[
     ),
     command(
         CommandId::CloseWindow,
-        &[(MenuPlace::File, 2)],
+        &[(MenuPlace::File, 9)],
         Keys::Global("secondary-w"),
         Scope::Window,
     ),
@@ -602,7 +609,7 @@ const SHELL_COMMANDS: &[Command] = &[
 ];
 
 /// Every phase's table, each in its own file: one line registers one.
-const TABLES: &[&[Command]] = &[SHELL_COMMANDS, terminals::COMMANDS];
+const TABLES: &[&[Command]] = &[SHELL_COMMANDS, terminals::COMMANDS, review::COMMANDS];
 
 /// How many commands the tables hold together.
 const COUNT: usize = count(TABLES);
@@ -663,6 +670,8 @@ pub(crate) struct Ctx {
     pub(crate) sidebar: bool,
     /// What the terminal commands depend on (phase 9).
     pub(crate) terminals: terminals::TerminalCtx,
+    /// What phase 10's commands depend on.
+    pub(crate) review: review::Facts,
 }
 
 impl Ctx {
@@ -679,6 +688,7 @@ impl Ctx {
             needs_you: store.needs_you(),
             sidebar: layout.open.sidebar,
             terminals: terminals::TerminalCtx::of(app, layout),
+            review: review::Facts::of(app),
         }
     }
 
@@ -818,6 +828,7 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::MoveWorkspaceUp
         | CommandId::MoveWorkspaceDown => window(on_selection(false)),
         CommandId::Terminal(command) => terminals::availability(command, ctx),
+        CommandId::Review(command) => review::availability(command, ctx),
     }
 }
 
@@ -883,6 +894,7 @@ pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
         }),
         CommandId::OpenWorkspaceById(workspace) => Box::new(OpenWorkspaceById { workspace }),
         CommandId::Terminal(command) => terminals::action(command),
+        CommandId::Review(command) => review::action(command),
         id => UNIT_ACTIONS
             .iter()
             .find(|(listed, _)| *listed == id)

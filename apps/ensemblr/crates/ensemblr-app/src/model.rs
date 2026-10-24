@@ -2,12 +2,13 @@
 //! GPUI, no I/O. The types below are what the parts share; each module is
 //! one part's (phase 7: B `workspaces`, `sidebar`, `board`, `status`,
 //! `health`, `switch`; A `layout`; C `tray`; phase 9: C `terminal`,
-//! `dock`).
+//! `dock`; phase 10's C `review`).
 
 pub(crate) mod board;
 pub(crate) mod dock;
 pub(crate) mod health;
 pub(crate) mod layout;
+pub(crate) mod review;
 pub(crate) mod sidebar;
 pub(crate) mod status;
 pub(crate) mod switch;

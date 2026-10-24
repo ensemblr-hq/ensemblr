@@ -40,6 +40,12 @@ impl Live {
             updates,
         }
     }
+
+    /// The next update, or `None` once the connection dropped (phase 10's
+    /// feeds read it).
+    pub(crate) async fn recv(&mut self) -> Option<Update> {
+        self.updates.recv().await
+    }
 }
 
 impl Drop for Live {
@@ -191,7 +197,8 @@ impl WorkspacesSubscription {
                     Update::Detail { .. }
                     | Update::SessionChanges { .. }
                     | Update::SessionResync { .. }
-                    | Update::TerminalFrame { .. } => {}
+                    | Update::TerminalFrame { .. }
+                    | Update::Review(_) => {}
                 }
             }
             self.live = None;

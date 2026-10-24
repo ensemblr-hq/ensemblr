@@ -46,6 +46,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use ensemblr_core::activity::Activity;
+use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
 use ensemblr_protocol::{
     ChangeTotals, FileChange, HarnessInfo, ProjectInfo, RequestId, SessionSummary, Update,
@@ -107,6 +108,8 @@ struct Facts {
     watch: WatchState,
     /// Its agents, folded from its Sessions.
     activity: Activity,
+    /// Its pull request's pill (phase 10).
+    pr: Option<PrPill>,
     /// Its Sessions, the one whose summary changed last at the end.
     sessions: Vec<SessionId>,
 }
@@ -116,6 +119,7 @@ impl Facts {
         let mut summary = self.lifecycle.as_ref()?.summary.clone();
         summary.changes = self.changes;
         summary.activity.clone_from(&self.activity);
+        summary.pr = self.pr;
         Some(summary)
     }
 
@@ -123,6 +127,7 @@ impl Facts {
         let mut detail = self.lifecycle.clone()?;
         detail.summary.changes = self.changes;
         detail.summary.activity.clone_from(&self.activity);
+        detail.summary.pr = self.pr;
         detail.files.clone_from(&self.files);
         detail.watch = self.watch;
         Some(detail)
@@ -240,6 +245,7 @@ impl Hub {
     pub(crate) fn put_workspace(&self, mut detail: WorkspaceDetail) {
         detail.summary.changes = None;
         detail.summary.activity = Activity::default();
+        detail.summary.pr = None;
         detail.files = Vec::new();
         detail.watch = WatchState::Closed;
         let workspace = detail.summary.id;
@@ -315,6 +321,28 @@ impl Hub {
                 }
             }
         });
+    }
+
+    /// A Workspace's pull request's pill (phase 10's PR monitor puts it):
+    /// every summaries subscriber hears of a change.
+    pub(crate) fn put_pr(&self, workspace: WorkspaceId, pr: Option<PrPill>) {
+        self.change(|state| {
+            let facts = state.workspaces.entry(workspace).or_default();
+            if facts.pr != pr {
+                facts.pr = pr;
+                if facts.lifecycle.is_some() {
+                    state.workspace_changed(workspace, true);
+                }
+            }
+        });
+    }
+
+    /// A Workspace's pull request's pill, for answers the lifecycle builds.
+    pub(crate) fn pr(&self, workspace: WorkspaceId) -> Option<PrPill> {
+        self.lock()
+            .workspaces
+            .get(&workspace)
+            .and_then(|facts| facts.pr)
     }
 
     /// A Workspace's agents, folded from its Sessions' summaries, for

@@ -19,6 +19,7 @@ use ensemblr_core::followup::Disposition;
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::paths::Places;
 use ensemblr_core::permission::{ApprovalAnswer, AskReason, PermissionMode, RefuseReason};
+use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::settings::{Infisical, RepoSettings, Scripts};
 use ensemblr_core::timeline::{
     EntryKind, QuestionChoice, QuestionItem, SessionNotice, SubagentOutcome, TaskItem, TaskStatus,
@@ -35,9 +36,10 @@ use ensemblr_protocol::{
     LiveKind, McpServerInfo, NewSession, NewWorkspace, Notice, Outcome, PendingApproval,
     PendingQuestion, PlanUsage, PlanWindow, ProjectInfo, QuestionAnswer, QuestionReply,
     QueuedMessage, Readiness, RefreshSkip, ReplyProblem, Request, RequestId, Response,
-    ResumeProblem, ServerFrame, SessionChange, SessionDetail, SessionState, SessionSummary,
-    SessionView, SetupState, SlashCommandInfo, SourceRequest, TimelinePage, Update, WatchState,
-    WorkState, WorkspaceDetail, WorkspaceSummary,
+    ResumeProblem, ReviewFailure, ReviewRequest, ReviewResponse, ReviewUpdate, ServerFrame,
+    SessionChange, SessionDetail, SessionState, SessionSummary, SessionView, SetupState,
+    SlashCommandInfo, SourceRequest, TimelinePage, Update, WatchState, WorkState, WorkspaceDetail,
+    WorkspaceSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -232,6 +234,7 @@ fn summary() -> WorkspaceSummary {
             running: 2,
             waiting: 1,
         },
+        pr: Some(PrPill::Checking),
     }
 }
 
@@ -332,6 +335,7 @@ const fn request_tag(request: &Request) -> &'static str {
         Request::SubscribeWorkspaces => "subscribe_workspaces",
         Request::SubscribeWorkspace { .. } => "subscribe_workspace",
         Request::Unsubscribe { .. } => "unsubscribe",
+        Request::Review(_) => "review",
         Request::StartSession(_) => "start_session",
         Request::SendMessage { .. } => "send_message",
         Request::InterruptSession { .. } => "interrupt_session",
@@ -440,6 +444,7 @@ fn every_request_reads_back_as_it_was_written() {
             Request::Unsubscribe {
                 subscription: RequestId(3),
             },
+            Request::Review(ReviewRequest::AppFocused { workspace: None }),
             Request::StartSession(NewSession {
                 workspace: workspace(),
                 model: Some("fake/mix-a".to_owned()),
@@ -568,6 +573,7 @@ const fn response_tag(response: &Response) -> &'static str {
         Response::SessionSubscribed { .. } => "session_subscribed",
         Response::Metrics { .. } => "metrics",
         Response::Terminal(_) => "terminal",
+        Response::Review(_) => "review",
     }
 }
 
@@ -660,6 +666,7 @@ fn every_response_reads_back_as_it_was_written() {
                     sessions: 1,
                 },
             },
+            Response::Review(ReviewResponse::Pushed { set_upstream: true }),
         ],
         "type",
         response_tag,
@@ -678,6 +685,7 @@ const fn update_tag(update: &Update) -> &'static str {
         Update::SessionChanges { .. } => "session_changes",
         Update::SessionResync { .. } => "session_resync",
         Update::TerminalFrame { .. } => "terminal_frame",
+        Update::Review(_) => "review",
     }
 }
 
@@ -711,6 +719,9 @@ fn every_update_reads_back_as_it_was_written() {
             Update::SessionResync {
                 view: Box::new(session_view()),
             },
+            Update::Review(ReviewUpdate::Review {
+                view: Box::default(),
+            }),
         ],
         "type",
         update_tag,
@@ -765,6 +776,7 @@ const fn failure_tag(failure: &Failure) -> &'static str {
         Failure::InvalidReply { .. } => "invalid_reply",
         Failure::NotNameable => "not_nameable",
         Failure::Terminal(_) => "terminal",
+        Failure::Review(_) => "review",
     }
 }
 
@@ -863,6 +875,7 @@ fn every_failure_reads_back_as_it_was_written() {
                 problem: ReplyProblem::OneAnswer,
             },
             Failure::NotNameable,
+            Failure::Review(ReviewFailure::DiscardStale),
         ],
         "code",
         failure_tag,

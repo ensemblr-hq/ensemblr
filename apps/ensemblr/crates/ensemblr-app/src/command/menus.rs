@@ -15,7 +15,7 @@ use gpui::{App, Context, Menu, MenuItem, OsAction, SharedString, SystemMenuType,
 use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 
-use super::{COMMANDS, CommandId, Ctx, MenuPlace, action, availability};
+use super::{COMMANDS, CommandId, Ctx, MenuPlace, action, availability, review};
 use crate::strings::commands::{self as words, label};
 
 /// One line of a menu, as the table lays it out.
@@ -27,7 +27,8 @@ pub(crate) enum Entry {
     Separator,
     /// The Services submenu (macOS).
     Services,
-    /// A submenu of commands: `Move to ▸`.
+    /// A submenu of commands: `Move to ▸`, and File's `Pull Request ▸` and
+    /// `Changes ▸` (phase 10).
     Submenu(&'static str, Vec<CommandId>),
 }
 
@@ -50,9 +51,19 @@ const fn on_linux(id: CommandId) -> bool {
     )
 }
 
+/// The submenu `id` sits in, if any.
+const fn submenu(id: CommandId) -> Option<&'static str> {
+    match id {
+        CommandId::MoveToColumn(_) => Some(words::MOVE_TO),
+        CommandId::Review(command) => review::submenu(command),
+        _ => None,
+    }
+}
+
 /// `place`'s lines from the table: its commands in order, a separator
 /// between groups, the Services submenu before the app menu's Hide
-/// group, and the Move to submenu for the columns.
+/// group, the Move to submenu for the columns, and phase 10's two File
+/// submenus.
 pub(crate) fn entries(place: MenuPlace) -> Vec<Entry> {
     let mut listed: Vec<(u8, &super::Command)> = COMMANDS
         .iter()
@@ -74,12 +85,12 @@ pub(crate) fn entries(place: MenuPlace) -> Vec<Entry> {
             entries.push(Entry::Separator);
         }
         group = Some(at);
-        match command.id {
-            CommandId::MoveToColumn(_) => match entries.last_mut() {
-                Some(Entry::Submenu(_, columns)) => columns.push(command.id),
-                _ => entries.push(Entry::Submenu(words::MOVE_TO, vec![command.id])),
+        match submenu(command.id) {
+            Some(name) => match entries.last_mut() {
+                Some(Entry::Submenu(open, ids)) if *open == name => ids.push(command.id),
+                _ => entries.push(Entry::Submenu(name, vec![command.id])),
             },
-            id => entries.push(Entry::Command(id)),
+            None => entries.push(Entry::Command(command.id)),
         }
     }
     entries
@@ -92,7 +103,7 @@ pub(crate) fn bar(open_at_login: bool) -> Vec<Menu> {
             let items = place.map_or_else(edit, |place| {
                 entries(place)
                     .into_iter()
-                    .filter_map(|entry| bar_item(&entry, open_at_login))
+                    .map(|entry| bar_item(&entry, open_at_login))
                     .collect()
             });
             Menu::new(*name).items(items)
@@ -114,20 +125,26 @@ fn edit() -> Vec<MenuItem> {
 }
 
 /// One line of the menu bar.
-fn bar_item(entry: &Entry, open_at_login: bool) -> Option<MenuItem> {
-    Some(match entry {
-        Entry::Command(id) => MenuItem::Action {
-            name: label(*id).into(),
-            action: action(*id),
-            os_action: None,
-            checked: *id == CommandId::OpenAtLogin && open_at_login,
-            disabled: false,
-        },
+fn bar_item(entry: &Entry, open_at_login: bool) -> MenuItem {
+    match entry {
+        Entry::Command(id) => bar_action(*id, open_at_login),
         Entry::Separator => MenuItem::separator(),
         Entry::Services => MenuItem::os_submenu(words::MENU_SERVICES, SystemMenuType::Services),
-        // The Workspace menu's submenu, which the bar doesn't have.
-        Entry::Submenu(..) => return None,
-    })
+        Entry::Submenu(name, ids) => MenuItem::submenu(
+            Menu::new(*name).items(ids.iter().map(|id| bar_action(*id, open_at_login))),
+        ),
+    }
+}
+
+/// A command in the menu bar.
+fn bar_action(id: CommandId, open_at_login: bool) -> MenuItem {
+    MenuItem::Action {
+        name: label(id).into(),
+        action: action(id),
+        os_action: None,
+        checked: id == CommandId::OpenAtLogin && open_at_login,
+        disabled: false,
+    }
 }
 
 /// Sets the macOS menu bar, with Open at Login checked when `open_at_login`
@@ -148,8 +165,8 @@ pub(crate) fn main_menu(
 ) -> PopupMenu {
     BAR.iter().fold(menu, |menu, &(name, place)| {
         let ctx = ctx.clone();
-        menu.submenu(name, window, cx, move |menu, _, _| match place {
-            Some(place) => in_app_items(menu, place, &ctx),
+        menu.submenu(name, window, cx, move |menu, window, cx| match place {
+            Some(place) => in_app_items(menu, place, &ctx, window, cx),
             None => edit_items(menu),
         })
     })
@@ -158,18 +175,30 @@ pub(crate) fn main_menu(
 /// A place's commands in an in-app menu: each dispatches its action, so
 /// the menu shows its global chord; disabled ones say why nowhere but
 /// the palette (phase 15).
-fn in_app_items(menu: PopupMenu, place: MenuPlace, ctx: &Ctx) -> PopupMenu {
+fn in_app_items(
+    menu: PopupMenu,
+    place: MenuPlace,
+    ctx: &Ctx,
+    window: &mut Window,
+    cx: &mut Context<'_, PopupMenu>,
+) -> PopupMenu {
+    let item = |id: CommandId, ctx: &Ctx| {
+        PopupMenuItem::new(label(id))
+            .action(action(id))
+            .disabled(!availability(id, ctx).is_live())
+    };
     let mut menu = menu;
     for entry in entries(place) {
         menu = match entry {
-            Entry::Command(id) if on_linux(id) => {
-                let item = PopupMenuItem::new(label(id))
-                    .action(action(id))
-                    .disabled(!availability(id, ctx).is_live());
-                menu.item(item)
-            }
+            Entry::Command(id) if on_linux(id) => menu.item(item(id, ctx)),
             Entry::Separator => menu.separator(),
-            Entry::Command(_) | Entry::Services | Entry::Submenu(..) => menu,
+            Entry::Submenu(name, ids) => {
+                let ctx = ctx.clone();
+                menu.submenu(name, window, cx, move |menu, _, _| {
+                    ids.iter().fold(menu, |menu, id| menu.item(item(*id, &ctx)))
+                })
+            }
+            Entry::Command(_) | Entry::Services => menu,
         };
     }
     menu
@@ -240,6 +269,7 @@ mod tests {
     use gpui::MenuItem;
 
     use super::{BAR, Entry, bar, entries};
+    use crate::command::review::ReviewPlace;
     use crate::command::{CommandId, Keys, MenuPlace, find};
 
     #[test]
@@ -281,6 +311,9 @@ mod tests {
             MenuPlace::Workspace,
             MenuPlace::Archived,
             MenuPlace::Tray,
+            MenuPlace::Review(ReviewPlace::FileRow),
+            MenuPlace::Review(ReviewPlace::ChangeRow),
+            MenuPlace::Review(ReviewPlace::Thread),
         ];
         for place in places {
             let entries = entries(place);
@@ -320,6 +353,26 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn file_holds_the_pull_request_and_changes_submenus_before_close_window() {
+        let file = entries(MenuPlace::File);
+        let submenus: Vec<(&str, usize)> = file
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Submenu(name, ids) => Some((*name, ids.len())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(submenus, [("Pull Request", 11), ("Changes", 5)]);
+        assert_eq!(file.last(), Some(&Entry::Command(CommandId::CloseWindow)));
+        assert!(
+            bar(false)[1]
+                .items
+                .iter()
+                .any(|item| matches!(item, MenuItem::Submenu(_)))
+        );
     }
 
     #[test]

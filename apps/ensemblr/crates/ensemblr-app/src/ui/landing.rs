@@ -440,6 +440,7 @@ pub(crate) mod tests {
             }),
             permission_mode: ensemblr_core::permission::PermissionMode::default(),
             activity: Activity::default(),
+            pr: None,
         }
     }
 

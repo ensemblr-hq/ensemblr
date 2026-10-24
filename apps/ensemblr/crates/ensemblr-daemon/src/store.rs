@@ -132,8 +132,11 @@ CREATE TABLE terminals (
 CREATE INDEX terminals_by_workspace ON terminals (workspace);
 ";
 
+/// Phase 10: review's local tables, kept beside the code that reads them.
+const LOCAL_V5: &str = crate::review::LOCAL;
+
 /// The store's migrations, in order. Append only.
-const MIGRATIONS: [&str; 5] = [LOG_V1, LOCAL_V1, LOCAL_V2, LOCAL_V3, LOCAL_V4];
+const MIGRATIONS: [&str; 6] = [LOG_V1, LOCAL_V1, LOCAL_V2, LOCAL_V3, LOCAL_V4, LOCAL_V5];
 
 /// How many events the startup fold reads at once, so the daemon never
 /// holds a whole history.
@@ -351,8 +354,9 @@ impl Store {
     }
 
     /// Calls `each` with the subject id and payload of every event of
-    /// `kind`, in log order, a page at a time.
-    fn each(
+    /// `kind`, in log order, a page at a time (phase 10's review records
+    /// fold their own events through it).
+    pub(crate) fn each(
         &self,
         kind: SubjectKind,
         mut each: impl FnMut((uuid::Uuid, &str)),

@@ -1,0 +1,309 @@
+//! A pull request as `gh` reports it, and the rules that read it: whether
+//! its checks still run, its pill, when it is due a close-out, and how
+//! often the daemon asks GitHub again (Builder B; guide 08 §Checks,
+//! Ensemblr 0.2 ADR 0035). Times are milliseconds since the Unix epoch.
+#![expect(
+    clippy::unimplemented,
+    reason = "step 0: Builder B writes these; delete this with the last stub"
+)]
+
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use super::CommitId;
+use super::anchor::Side;
+use super::comment::Document;
+use crate::{BranchName, RepoPath};
+
+/// How long an empty check list still counts as checking after checks were
+/// last seen on the pull request, and after a push.
+pub const CHECKS_EXPECTED_MS: i64 = 3 * 60 * 1000;
+
+/// How long a `mergeable: UNKNOWN` carries the last verdict for the same
+/// head commit.
+pub const CARRY_MERGEABLE_MS: i64 = 10 * 60 * 1000;
+
+/// How often a pull request whose checks run is asked about again.
+pub const FAST: Duration = Duration::from_secs(30);
+
+/// How often any other open pull request, or a pushed branch with none
+/// yet, is asked about again.
+pub const SLOW: Duration = Duration::from_secs(120);
+
+/// A Workspace's pull request.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PrRef {
+    /// Its number.
+    pub number: u64,
+    /// Its page.
+    pub url: String,
+    /// Its head branch.
+    pub head: BranchName,
+    /// The branch it merges into, as GitHub names it (`main`).
+    pub base: BranchName,
+}
+
+/// Where a pull request stands.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum PrState {
+    /// A draft.
+    Draft,
+    /// Open for review.
+    Open,
+    /// Merged.
+    Merged {
+        /// When.
+        at: i64,
+    },
+    /// Closed without merging.
+    Closed,
+}
+
+/// Where one check stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckState {
+    /// It passed.
+    Pass,
+    /// It failed.
+    Fail,
+    /// It is queued or running.
+    Pending,
+    /// It was skipped.
+    Skipped,
+    /// It was cancelled.
+    Cancelled,
+}
+
+/// One check.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Check {
+    /// Its name.
+    pub name: String,
+    /// Where it stands.
+    pub state: CheckState,
+    /// Whether branch protection requires it; `None` until the merge
+    /// preview asks.
+    pub required: Option<bool>,
+    /// Its details page.
+    pub link: Option<String>,
+    /// Its workflow, for GitHub Actions.
+    pub workflow: Option<String>,
+}
+
+/// Whether GitHub can merge it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mergeable {
+    /// It can.
+    Mergeable,
+    /// It conflicts with its base.
+    Conflicting,
+    /// GitHub hasn't worked it out yet.
+    #[default]
+    Unknown,
+}
+
+/// GitHub's `mergeStateStatus`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeStateStatus {
+    /// The head is behind the base.
+    Behind,
+    /// Blocked: a review or a required check is missing.
+    Blocked,
+    /// Mergeable and passing.
+    Clean,
+    /// It conflicts.
+    Dirty,
+    /// A draft.
+    Draft,
+    /// Mergeable, with passing commit status and pre-receive hooks.
+    HasHooks,
+    /// Not worked out yet.
+    #[default]
+    Unknown,
+    /// Mergeable, with non-passing commit status: counts as checking.
+    Unstable,
+}
+
+/// The review decision on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewDecision {
+    /// Approved.
+    Approved,
+    /// Changes were requested.
+    ChangesRequested,
+    /// A review is required.
+    ReviewRequired,
+}
+
+/// A pull request as the last refresh saw it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrSnapshot {
+    /// Which.
+    pub pr: PrRef,
+    /// Where it stands.
+    pub state: PrState,
+    /// Its title.
+    pub title: String,
+    /// Its description.
+    pub body: String,
+    /// Its head commit.
+    pub head: CommitId,
+    /// Whether GitHub can merge it, carried over an `Unknown`
+    /// ([`carry_mergeable`]).
+    pub mergeable: Mergeable,
+    /// GitHub's merge state.
+    pub merge_state: MergeStateStatus,
+    /// Its review decision.
+    pub review_decision: Option<ReviewDecision>,
+    /// Its checks.
+    pub checks: Vec<Check>,
+    /// How many comments and reviews it has, which says when its threads
+    /// are worth reading again.
+    pub comments: u32,
+    /// When GitHub last changed it.
+    pub updated_at: i64,
+}
+
+/// What every list shows of a Workspace's pull request (the design
+/// language, §2.3). No pull request shows nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrPill {
+    /// A draft: neutral.
+    Draft,
+    /// Open: neutral.
+    Open,
+    /// Its checks run: neutral, with the Working mark.
+    Checking,
+    /// A check failed: Failed.
+    Failing,
+    /// Ready to merge: Needs you.
+    Ready,
+    /// Merged: Finished.
+    Merged,
+    /// Closed.
+    Closed,
+}
+
+/// A GitHub review comment, read-only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GithubComment {
+    /// Its author's login.
+    pub login: String,
+    /// What it says, Markdown.
+    pub body: String,
+    /// It, on GitHub.
+    pub url: String,
+    /// When.
+    pub at: i64,
+}
+
+/// A GitHub review thread, read-only: shown in Checks, and inline when its
+/// line can be placed (relocated from the pull request's head).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GithubThread {
+    /// The file; `None` for a comment on the whole pull request.
+    pub path: Option<RepoPath>,
+    /// Its line at the head, 0-based.
+    pub line: Option<u32>,
+    /// Its line where it was written.
+    pub original_line: Option<u32>,
+    /// The side.
+    pub side: Side,
+    /// Whether it is resolved on GitHub.
+    pub resolved: bool,
+    /// Whether GitHub calls it outdated: not shown inline.
+    pub outdated: bool,
+    /// Its comments, oldest first.
+    pub comments: Vec<GithubComment>,
+}
+
+/// What the refresh timer knows of one Workspace ([`tier`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts, each a yes or no"
+)]
+pub struct TierFacts {
+    /// Its remote is GitHub.
+    pub github: bool,
+    /// Its branch has an upstream.
+    pub upstream: bool,
+    /// It is archived.
+    pub archived: bool,
+    /// Its pull request's state, if it has one.
+    pub state: Option<PrState>,
+    /// Its checks run ([`checking`]).
+    pub checking: bool,
+    /// When its branch was last pushed, as the remote-tracking ref moving
+    /// showed it.
+    pub pushed_at: Option<i64>,
+    /// Now.
+    pub now: i64,
+}
+
+/// The last mergeability verdict, for [`carry_mergeable`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Carried {
+    /// The head it was for.
+    pub head: CommitId,
+    /// The verdict.
+    pub mergeable: Mergeable,
+    /// When it was seen.
+    pub at: i64,
+}
+
+/// Whether `snapshot`'s checks still run: one is pending, the merge state
+/// is `Unstable`, or the list is empty within [`CHECKS_EXPECTED_MS`] of
+/// checks last being seen on it (`last_checks_seen`). A repository that
+/// never reported a check is never held back.
+#[must_use]
+pub fn checking(snapshot: &PrSnapshot, last_checks_seen: Option<i64>, now: i64) -> bool {
+    unimplemented!("{snapshot:?} {last_checks_seen:?} {now}")
+}
+
+/// `next`'s mergeability: an `Unknown` carries `previous` for the same head
+/// for at most [`CARRY_MERGEABLE_MS`].
+#[must_use]
+pub fn carry_mergeable(previous: Option<&Carried>, next: &PrSnapshot, now: i64) -> Mergeable {
+    unimplemented!("{previous:?} {next:?} {now}")
+}
+
+/// The pill `snapshot` shows; `None` with no pull request.
+#[must_use]
+pub fn pill(snapshot: Option<&PrSnapshot>, checking: bool) -> Option<PrPill> {
+    unimplemented!("{snapshot:?} {checking}")
+}
+
+/// Whether seeing `observed` closes a pull request out, given the state
+/// the log recorded for it last. A first-ever sight of a merged one closes
+/// nothing out (a fresh install must not close out old work); one recorded
+/// open and now merged does, after any downtime.
+#[must_use]
+pub fn close_out_due(recorded: Option<&PrState>, observed: &PrState) -> bool {
+    unimplemented!("{recorded:?} {observed:?}")
+}
+
+/// How long until the daemon asks GitHub about a Workspace again: [`FAST`]
+/// while its checks run or within [`CHECKS_EXPECTED_MS`] of a push, [`SLOW`]
+/// for an open or draft pull request and for a pushed branch with none
+/// yet, and `None`, no timer at all, for a branch with no upstream, a
+/// merged or closed pull request, an archived Workspace or a remote that
+/// isn't GitHub.
+#[must_use]
+pub fn tier(facts: &TierFacts) -> Option<Duration> {
+    unimplemented!("{facts:?}")
+}
+
+/// `thread` as a document for a chat, as
+/// [`super::comment::thread_document`] writes Ensemblr's own.
+#[must_use]
+pub fn github_thread_document(thread: &GithubThread) -> Document {
+    unimplemented!("{thread:?}")
+}

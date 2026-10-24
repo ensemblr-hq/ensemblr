@@ -3,7 +3,8 @@
 //! create|list|rename|mode|archive|restore|delete`, `ensemblr session
 //! list|open|send|stop|close|log|branch|approve|deny`, `ensemblr terminal
 //! list|start|stop|snapshot`, `ensemblr harness list`, `ensemblr model
-//! list` and `ensemblr daemon start|stop|logs`, with
+//! list`, `ensemblr changes|diff|comment|pr` (phase 10) and `ensemblr
+//! daemon start|stop|logs`, with
 //! `--json` on every listing. It talks to the daemon
 //! through `ensemblr-client` as the app does, and starts the daemon when
 //! none answers.
@@ -16,6 +17,7 @@ mod daemon;
 mod project;
 mod refs;
 mod render;
+mod review;
 mod session;
 mod terminal;
 mod workspace;
@@ -30,6 +32,7 @@ use ensemblr_core::paths::PlacesError;
 
 use crate::daemon::DaemonCommand;
 use crate::project::ProjectCommand;
+use crate::review::ReviewCommand;
 use crate::session::SessionCommand;
 use crate::terminal::TerminalCommand;
 use crate::workspace::WorkspaceCommand;
@@ -89,6 +92,9 @@ enum Command {
         #[command(subcommand)]
         command: DaemonCommand,
     },
+    /// Phase 10: `changes`, `diff`, `comment` and `pr`.
+    #[command(flatten)]
+    Review(ReviewCommand),
 }
 
 /// A listing.
@@ -198,6 +204,7 @@ async fn run(target: &Target, command: Command) -> Result<ExitCode, CliError> {
         Command::Model {
             command: ListCommand::List { json },
         } => session::models(&client, json).await?,
+        Command::Review(command) => return review::review(&client, command).await,
         Command::Daemon { .. } => {}
     }
     Ok(ExitCode::SUCCESS)
@@ -280,6 +287,7 @@ pub(crate) mod tests {
             changes: None,
             permission_mode: ensemblr_core::PermissionMode::WorkspaceTrusted,
             activity: ensemblr_core::activity::Activity::default(),
+            pr: None,
         }
     }
 

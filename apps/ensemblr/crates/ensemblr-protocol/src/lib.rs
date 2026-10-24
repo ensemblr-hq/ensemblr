@@ -32,6 +32,7 @@ mod notice;
 pub mod places;
 mod request;
 mod response;
+mod review;
 mod session;
 mod terminals;
 
@@ -46,6 +47,7 @@ pub use message::{ClientFrame, Outcome, RequestId, ServerFrame, Update};
 pub use notice::{KeptBecause, Notice, RefreshSkip};
 pub use request::{NewWorkspace, Request, SourceRequest};
 pub use response::Response;
+pub use review::*;
 pub use session::{
     ContextUsage, DaemonMetrics, LAST_LINE_MAX, LiveBlock, LiveKind, McpServerInfo, NewSession,
     PendingApproval, PendingQuestion, PlanUsage, PlanWindow, QuestionAnswer, QuestionReply,

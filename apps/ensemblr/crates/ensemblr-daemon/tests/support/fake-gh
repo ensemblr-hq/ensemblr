@@ -4,6 +4,7 @@
 # and `env` the last call's environment; `repo clone <owner/repo> <dest>`
 # clones `remotes/<repo>.git`, `pr view <n>` and `issue view <n>` print
 # `pr-<n>.json` and `issue-<n>.json`, and `api user` prints `login`.
+# Anything else goes to `more` in the same folder, if a test put one there.
 state="$(cd "$(dirname "$0")/.." && pwd)/gh"
 printf '%s\n' "$*" >> "$state/log"
 env > "$state/env"
@@ -27,5 +28,7 @@ case "$1 $2" in
     exec cat "$state/login"
     ;;
 esac
+# A later phase's commands: phase 10's tests put its pull request fake here.
+if [ -x "$state/more" ]; then exec "$state/more" "$@"; fi
 echo "fake gh: unknown command: $*" >&2
 exit 2

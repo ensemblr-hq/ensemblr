@@ -105,7 +105,7 @@ pub struct Layers<'a> {
 impl Layers<'_> {
     /// The first of `config.json`'s layers that sets a key: the last
     /// matching rule, then `repositoryDefaults`.
-    fn user<T>(&self, key: impl Fn(&RepoLayer) -> Option<T>) -> Option<(T, Provenance)> {
+    pub(crate) fn user<T>(&self, key: impl Fn(&RepoLayer) -> Option<T>) -> Option<(T, Provenance)> {
         self.config
             .repository_rules
             .iter()

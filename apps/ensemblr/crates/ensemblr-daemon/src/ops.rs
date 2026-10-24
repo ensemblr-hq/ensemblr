@@ -9,7 +9,7 @@ use ensemblr_core::Lifecycle;
 use ensemblr_protocol::{Failure, Request, Response};
 
 use crate::shared::Shared;
-use crate::{projects, sessions, settings, terminals, user_config, workspaces};
+use crate::{projects, review, sessions, settings, terminals, user_config, workspaces};
 
 /// The answer to `request`.
 pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
@@ -85,6 +85,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::SetPermissionMode { .. }
         | Request::SetBranchName { .. }
         | Request::Metrics) => sessions::handle(shared, request).await,
+        Request::Review(request) => review::handle(shared, request).await,
     }
 }
 
@@ -96,6 +97,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     workspaces::publish_all(shared);
     sessions::started(shared);
     terminals::started(shared);
+    review::started(shared);
     log_strays(shared);
     user_config::follow(shared);
 }
@@ -134,4 +136,5 @@ pub(crate) fn stopping(shared: &Shared) {
     workspaces::stop_setups(shared);
     terminals::stopping(shared);
     sessions::stopping(shared);
+    review::stopping(shared);
 }

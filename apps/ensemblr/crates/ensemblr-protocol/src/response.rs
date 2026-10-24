@@ -8,6 +8,7 @@ use ensemblr_core::followup::Disposition;
 use crate::harness::HarnessInfo;
 use crate::info::{DaemonStatus, ProjectInfo, WorkspaceDetail, WorkspaceSummary};
 use crate::notice::Notice;
+use crate::review::ReviewResponse;
 use crate::session::{DaemonMetrics, SessionSummary, SessionView, TimelinePage};
 use crate::terminals::TerminalResponse;
 
@@ -116,4 +117,6 @@ pub enum Response {
     },
     /// An answer about terminals (phase 9).
     Terminal(TerminalResponse),
+    /// An answer to a [`crate::Request::Review`] (phase 10).
+    Review(ReviewResponse),
 }

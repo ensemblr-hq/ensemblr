@@ -11,6 +11,7 @@ use crate::harness::HarnessInfo;
 use crate::info::{ProjectInfo, WorkspaceDetail, WorkspaceSummary};
 use crate::request::Request;
 use crate::response::Response;
+use crate::review::ReviewUpdate;
 use crate::session::{SessionChange, SessionSummary, SessionView};
 
 /// Identifies a request on its connection. The client picks it and never
@@ -131,4 +132,6 @@ pub enum Update {
         /// What changed.
         frame: Box<Frame>,
     },
+    /// A review subscription's value changed (phase 10).
+    Review(ReviewUpdate),
 }
