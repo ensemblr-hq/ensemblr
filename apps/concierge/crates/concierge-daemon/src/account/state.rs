@@ -297,7 +297,16 @@ impl Account {
 
     /// What the clients see of the Account.
     pub(super) fn view(&self) -> AccountEntry {
+        let locked = self.keys().is_none();
         let known = lock(&self.known);
+        // A round that found the Account locked says so until the next one
+        // ends, which after an unlock can be a whole first pull away.
+        let sync = known.sync.clone().map(|sync| SyncStatus {
+            problem: sync
+                .problem
+                .filter(|problem| locked || problem != keys::LOCKED),
+            ..sync
+        });
         AccountEntry {
             account: self.id,
             server: self.saved.server.clone(),
@@ -317,8 +326,8 @@ impl Account {
             problem: known
                 .problem
                 .clone()
-                .or_else(|| self.keys().is_none().then(|| keys::LOCKED.to_owned())),
-            sync: known.sync.clone(),
+                .or_else(|| locked.then(|| keys::LOCKED.to_owned())),
+            sync,
             signed_out_elsewhere: false,
         }
     }

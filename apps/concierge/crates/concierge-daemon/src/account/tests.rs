@@ -5,14 +5,14 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId};
-use concierge_protocol::{AccountsStatus, FailureKind};
+use concierge_protocol::{AccountsStatus, FailureKind, SyncStatus};
 use concierge_sync::client::{ServerAddress, SyncClient, SyncError};
 use concierge_sync::wire::{ErrorBody, ErrorKind, MachineToken};
 use tokio::time::{sleep, timeout};
 
 use super::saved::{self, Saved, SecretText};
 use super::sign_in::machine_name;
-use super::{Accounts, Pending, explain, now};
+use super::{Accounts, LOCKED, Pending, explain, now};
 use crate::store::StoreHandle;
 use stand_in::{Answer, StandIn};
 
@@ -52,17 +52,22 @@ struct Rig {
 
 impl Rig {
     async fn new(server: Option<&str>) -> Self {
+        Self::with(server.map(signed_in)).await
+    }
+
+    /// The rig with `saved` in `accounts.json`, if it is given.
+    async fn with(saved: Option<Saved>) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("accounts.json");
         let (store, thread) = StoreHandle::open(&directory.path().join("concierge.db")).unwrap();
-        if let Some(server) = server {
+        if let Some(saved) = saved {
             let stream: MachineId = THIS.parse().unwrap();
             let id = account();
             store
                 .with(move |store| store.add_stream_as(stream, id))
                 .await
                 .unwrap();
-            saved::write(&file, &[signed_in(server)]).unwrap();
+            saved::write(&file, &[saved]).unwrap();
         }
         Self {
             accounts: Accounts::load(file, store),
@@ -590,4 +595,38 @@ async fn signing_in_again_retires_a_stream_left_from_a_list_that_couldnt_be_read
         .unwrap();
     assert!(stream.is_some_and(|stream| stream != left));
     accounts.stop();
+}
+
+#[tokio::test]
+async fn an_unlocked_account_no_longer_says_the_last_round_found_it_locked() {
+    let key = concierge_crypto::AccountKey::from_bytes([7; 32]);
+    let recovery = concierge_crypto::RecoveryKey::generate().unwrap();
+    let wrapped = concierge_crypto::wrap(&key, &recovery).unwrap().to_base64();
+    let rig = Rig::with(Some(Saved {
+        key: None,
+        wrapped_key: Some(wrapped),
+        ..signed_in(NOWHERE)
+    }))
+    .await;
+    let locked = rig.accounts.get(account()).unwrap();
+    // What the sync round that found the Account locked left.
+    locked.set_sync(SyncStatus {
+        last_synced: None,
+        problem: Some(LOCKED.to_owned()),
+        unsent: 0,
+    });
+    assert_eq!(
+        locked.view().sync.and_then(|sync| sync.problem).as_deref(),
+        Some(LOCKED)
+    );
+
+    rig.accounts
+        .unlock(account(), &recovery.to_string())
+        .await
+        .unwrap();
+
+    let entry = locked.view();
+    assert_eq!(entry.problem, None);
+    assert_eq!(entry.sync.and_then(|sync| sync.problem), None);
+    rig.accounts.stop();
 }
