@@ -19,6 +19,24 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-10-24 13:00 · Phase 5 (TSC-317)
+- **Decision:** The daemon allocates with jemalloc in one arena (`narenas:1`). glibc grew 9.4–9.7% over the soak against the 5% budget, mimalloc 6.3% at twice the memory, jemalloc with its default arenas 0.3% but about 5 MB more; one arena gives 0.1% at about 1 MB over glibc, with CPU and latency unchanged. A `[profile.dev.package.tikv-jemalloc-sys] opt-level = 3` override lets its `configure` pass in the Nix shell. heaptrack no longer sees the daemon's allocations.
+- **Why:** the live heap was flat; the growth was the allocator keeping freed memory. Budgets can't be loosened (ADR 0108).
+- **How to undo:** drop the `#[global_allocator]` in `ensemblr-daemon/src/main.rs`; see ADR 0118.
+- **ADR:** 0118.
+
+### 2026-10-24 13:00 · Phase 5 (TSC-317)
+- **Decision:** A stopping daemon gives its store 5 s to write the timeline entries still waiting, then logs a warning and exits without them, as a crash would; the runtime shuts down with a 1 s timeout.
+- **Why:** during the first soak a slow disk held a commit and shutdown waited forever.
+- **How to undo:** `ensemblr-daemon`'s `daemon.rs`, `main.rs`, `sessions/writer.rs`.
+- **ADR:** none.
+
+### 2026-10-24 13:00 · Phases 4–5 (TSC-331, TSC-332)
+- **Decision:** Three Concierge daemon bugs that only showed as flaky tests were fixed on this branch, each with a unit test, in commits of their own: an unlocked Account kept showing "needs Recovery key" until the next full pull (a0308395); an engine that started while the daemon stopped never heard the stop, so shutdown hung (a9e8b605); a lease granted after its turn ended was released before the transcript reached the server, against ADR 0077 (13962f47). One test was also made to wait for an invitation it raced (804b2819).
+- **Why:** they kept `just check` red under load on master too, and they are real bugs a user can hit. This changes Concierge's behaviour only where it was wrong.
+- **How to undo:** revert the four commits; each is self-contained.
+- **ADR:** none.
+
 ### 2026-10-24 07:30 · Phase 5 (TSC-317)
 - **Decision:** A Session's record is an event (`SessionOpened` on its Workspace's subject); its timeline is a local `timeline` table written in batches, never one event per delta. There is no `ensemblr/session` subject. Ensemblr has its own `SessionId`, separate from the Harness's. `unread` is a count and stays 0 until phase 6. The protocol is at version 2.
 - **Why:** the phase 5 plan proposed timeline events, the phase 6 plan a local table; following phase 6 now saves redoing it, and ADR 0113 only needs what another Machine needs to carry on.

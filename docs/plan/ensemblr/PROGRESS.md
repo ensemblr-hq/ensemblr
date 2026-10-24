@@ -1,6 +1,6 @@
 # Progress
 
-**Resume here:** Phases 1–4 are In Review. Phase 5 (TSC-317) passes `just bench` and `just mac-check`, and the soak now exits cleanly (be29b0a4), but `soak_rss_growth` is 9.7% against ≤5%: a Coder is giving the daemon a modern allocator (mimalloc first) in the worktree and records ADR 0118; it overwrites `/tmp/tsc312/bench-phase05-report.md` and `/tmp/tsc312/bench-phase05-soak.md`. When the soak passes: write `docs/plan/ensemblr/bench/phase-05.md` from those two files, `just check`, move TSC-317 to In Review. Meanwhile phases 6 and 7's joint step 0 is drafted in the plain copy `/tmp/tsc312/p67-lead` (base `p67-base` at 34bd0629) and arrives as `/tmp/tsc312/patches/p67/step0.patch` plus `step0.md`, with contracts in `/tmp/tsc312/plans/phase-0{6,7}-contracts.md`; it also writes ADR 0119 (design language) and copies the design doc into `docs/plan/ensemblr/`. Apply it once phase 5 is In Review, then fan out three builders per phase. TSC-331 and TSC-332 (Concierge daemon bugs found by flaky tests) are fixed and In Review. Next free ADR number after those two: 0120.
+**Resume here:** Phases 1–5 are In Review. Phases 6 (TSC-318) and 7 (TSC-319) are in progress: their joint step 0 (`/tmp/tsc312/patches/p67/step0.patch`, contracts in `/tmp/tsc312/plans/phase-0{6,7}-contracts.md`) is being applied and checked in the worktree; then three builders per phase work in plain copies `/tmp/tsc312/p6-{a,b,c}` and `/tmp/tsc312/p7-{a,b,c}` and merge in the contracts' order (phase 6: A, B, C; phase 7: B, A, C). Phase 7 is UI: taste skill on every view, `just ui-snapshots` at every size, light and dark, both chromes; `just mac-check`. Then `just bench` with the app's frame timing. Next free ADR number: 0120 (0119 is the design language, in the step 0 patch).
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
 
@@ -13,7 +13,7 @@ This file is the source of truth for where the work stands. Read it first after 
 
 ## Current phase
 
-Phase 5 (TSC-317), In progress.
+Phases 6 (TSC-318) and 7 (TSC-319), In progress.
 
 ## Linear ids
 
@@ -51,9 +51,9 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 2 | Shared crates: ensemblr-base and the renames | TSC-314 | In Review | `ensemblr-base`, `ensemblr-ui`, six crates renamed |
 | 3 | A shared event log for both apps | TSC-315 | In Review | `ensemblr-event`, `ensemblr-log`; Concierge bytes unchanged; ADR 0117 |
 | 4 | Ensemblr daemon: Projects, Workspaces and settings.toml | TSC-316 | In Review | daemon, protocol, client, CLI; CLI end to end on a temp clone |
-| 5 | Fake harness and the 50-agent benchmark | TSC-317 | In progress | |
-| 6 | Agent sessions on Claude Code, Codex and Pi | TSC-318 | Todo | |
-| 7 | App shell, sidebar and board | TSC-319 | Todo | |
+| 5 | Fake harness and the 50-agent benchmark | TSC-317 | In Review | p99 2.1 ms, CPU 4.5%, RSS 33 MB, soak +0.1%; ADR 0118 |
+| 6 | Agent sessions on Claude Code, Codex and Pi | TSC-318 | In progress | |
+| 7 | App shell, sidebar and board | TSC-319 | In progress | |
 | 8 | Timeline and composer | TSC-320 | Todo | |
 | 9 | Terminals and run scripts | TSC-321 | Todo | |
 | 10 | Review, diff and pull requests | TSC-322 | Todo | |
@@ -71,7 +71,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 Anything that stopped a phase: what blocked it, what was tried, and which phase work moved on to instead.
 
 - 2026-10-24 03:40 · The root disk filled (target/ at 441 GB plus scratch copies), failing every build. Freed with `cargo clean` and by deleting finished scratch copies; builders now build only their own crates in copies. Resolved.
-- 2026-10-24 09:40 · Phase 5's `just bench-soak` misses `soak_rss_growth`: 9.7% against ≤5% (RSS 36.7 → 39.8 MB over 30 minutes). heaptrack shows a flat live heap, so it is glibc's allocator keeping freed memory; `MALLOC_ARENA_MAX=2` halved it but it still rose. Being fixed with a modern allocator for the daemon (ADR 0118). Meanwhile phases 6 and 7's contracts are drafted in a plain copy, as the parts that don't need the fix.
+- Resolved 2026-10-24 12:40 (jemalloc in one arena, ADR 0118): phase 5's `just bench-soak` missed `soak_rss_growth`: 9.7% against ≤5% (RSS 36.7 → 39.8 MB over 30 minutes). heaptrack shows a flat live heap, so it is glibc's allocator keeping freed memory; `MALLOC_ARENA_MAX=2` halved it but it still rose. Being fixed with a modern allocator for the daemon (ADR 0118). Meanwhile phases 6 and 7's contracts are drafted in a plain copy, as the parts that don't need the fix.
 - TSC-331: `concierge-cli`'s account test failed some full `just check` runs on master and here. It was a daemon bug (a stale "needs Recovery key" problem after unlock), fixed in a0308395. Resolved.
 
 ## Follow-ups
@@ -86,6 +86,7 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
 
+- 2026-10-24 13:00 · Phase 5 (TSC-317) · fake Harness player and scripts (A), the daemon's Sessions with batched timeline writes and 8 ms coalesced feeds (B), `ensemblr-bench` with `just bench`, `bench-soak`, `bench-profile` and the slow-mode gate test (C); fixes: e2e test ordering (e8522e43), shutdown with a held-up store (be29b0a4), jemalloc in one arena (70fb0c57, ADR 0118); `just bench`: ready 31 ms, p99 2.1 ms, CPU 4.5%, RSS 33 MB, idle 0%; soak +0.1%; `just check` green, 5038 tests, no retries (ed7c50e0); `just mac-check` green, 4822 tests (6a842b75); summary in `bench/phase-05.md`
 - 2026-10-24 06:10 · Phase 5 (TSC-317) · step 0: fake Harness script format and parser, latency stamps, metrics counters, the local `timeline` table with batched writes, `fake/<script>` model ids, protocol version 2, `hub::FRAME` = 8 ms; `just check` green, 4931 tests (35cb71fd); commit dc4ffb7e. Side fixes: TSC-331 daemon bug (a0308395); a name given at create now names the folder and a cut branch (132b4206)
 - 2026-10-24 05:20 · Phase 4 (TSC-316) · parts A (core: branch rules, naming, settings.toml and config.json readers and writers, places, folds), D (one watcher, incremental change stats, coalesced hub), C (Projects, Workspace create/copy/setup/rename/archive/restore/delete over local tables and the log), B (socket server with lock, client with auto-start, `ensemblr` CLI, systemd unit) and the integration; CLI end to end on a temp clone; `just check` green but for TSC-331 (5423787a, 4910/4911); `just mac-check` green, 4725 tests (f7de4d05); commits e88e8d41..d501b4e0
 - 2026-10-24 03:10 · Phase 4 (TSC-316) · step 0: five crates scaffolded under `apps/ensemblr/crates/` with frozen contracts (core and protocol types, daemon seams), gix 0.90.0 and toml_edit 0.25.16 pinned, schemas and settings fixtures copied; `just check` green (c4c3f245); commit 2fe207a0
