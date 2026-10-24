@@ -1,0 +1,559 @@
+//! Session feeds (phase 5; phase 6 extends them): what the daemon holds of
+//! each Session for its clients, and the clients that follow one in full.
+//!
+//! A [`SessionFeed`] keeps a Session's summary, the tail of its timeline
+//! and the blocks still being written, never its whole transcript (ADR
+//! 0108). The Session's actor changes it, and each change goes to the feed's
+//! [`Watcher`]s, the subscribers that follow the Session in full:
+//!
+//! - A watcher keeps the changes it hasn't sent yet, merging consecutive
+//!   appends to one block. A publisher only locks it and adds to it; it
+//!   never awaits a client.
+//! - [`deliver`], one task per watcher, sends them at most once per
+//!   [`FRAME`], the first change after a quiet spell at once. While nothing
+//!   is pending it waits for a notification, never on a timer.
+//! - A watcher whose pending changes pass [`PENDING_BYTES`] or
+//!   [`PENDING_CHANGES`], or whose client's queue is full, drops them and
+//!   gets one `SessionResync` instead, built under the feed's lock: it holds
+//!   every change dropped, and the changes after it build on it, so nothing
+//!   is sent twice or lost.
+//!
+//! The summary reaches every summaries subscriber through the [`Hub`], the
+//! latest value once per frame: a change that alters it tells the hub once,
+//! until the hub reads it again ([`SessionFeed::read_summary`]).
+//!
+//! Locks: a feed's, then a watcher's. The hub takes a feed's under its own,
+//! so a publisher never holds a feed's while it tells the hub.
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use ensemblr_core::timeline::{EntryKind, TimelineEntry};
+use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId};
+use ensemblr_protocol::{
+    LAST_LINE_MAX, LiveBlock, LiveKind, SessionChange, SessionState, SessionSummary, SessionView,
+    Update,
+};
+use tokio::sync::Notify;
+use tokio::time::{Instant, sleep_until};
+
+use super::{FRAME, Hub};
+use crate::outbox::{Delivery, Subscriber};
+use crate::state::lock;
+
+/// The most a watcher's pending changes may weigh before it gets a resync
+/// instead.
+pub(crate) const PENDING_BYTES: usize = 256 * 1024;
+/// The most changes a watcher may have pending before it gets a resync
+/// instead.
+pub(crate) const PENDING_CHANGES: usize = 512;
+/// The most entries a feed keeps; older ones are in the store (phase 8
+/// pages them).
+const TAIL_ENTRIES: usize = 64;
+/// The most a feed's entries may weigh, as their JSON.
+const TAIL_BYTES: usize = 256 * 1024;
+/// What a change that carries no text counts for in a watcher's pending
+/// bytes.
+const CHANGE_BYTES: usize = 64;
+/// The longest a watcher whose client stays behind waits between tries.
+const BEHIND_MAX: Duration = Duration::from_millis(256);
+
+/// One Session as the daemon publishes it. Shared between the hub, the
+/// Session's actor and its watchers' tasks.
+#[derive(Debug)]
+pub(crate) struct SessionFeed {
+    id: SessionId,
+    feed: Mutex<Feed>,
+}
+
+#[derive(Debug)]
+struct Feed {
+    id: SessionId,
+    workspace: WorkspaceId,
+    harness: HarnessId,
+    model: Option<String>,
+    state: SessionState,
+    /// The summary's last line.
+    last_line: String,
+    /// The hub has been told the summary changed and hasn't read it since.
+    told: bool,
+    /// The latest entries and their weight, oldest first.
+    tail: VecDeque<(TimelineEntry, usize)>,
+    tail_bytes: usize,
+    /// Entries left the tail, or were there before the daemon started.
+    earlier: bool,
+    /// The blocks being written, oldest first.
+    live: Vec<Live>,
+    watchers: Vec<Arc<Watcher>>,
+}
+
+/// A block being written.
+#[derive(Debug)]
+struct Live {
+    block: LiveBlock,
+    /// Where its last line starts in its text, so finding the last line
+    /// costs the delta, not the block.
+    line: usize,
+}
+
+impl SessionFeed {
+    /// A feed with an empty timeline. `earlier` says older entries may be
+    /// in the store, as for a Session recorded before the daemon started.
+    pub(crate) fn new(
+        id: SessionId,
+        workspace: WorkspaceId,
+        record: SessionRecord,
+        state: SessionState,
+        earlier: bool,
+    ) -> Self {
+        Self {
+            id,
+            feed: Mutex::new(Feed {
+                id,
+                workspace,
+                harness: record.harness,
+                model: record.model,
+                state,
+                last_line: String::new(),
+                told: false,
+                tail: VecDeque::new(),
+                tail_bytes: 0,
+                earlier,
+                live: Vec::new(),
+                watchers: Vec::new(),
+            }),
+        }
+    }
+
+    /// The Session.
+    pub(crate) const fn id(&self) -> SessionId {
+        self.id
+    }
+
+    /// The Session's summary as it is now.
+    pub(crate) fn summary(&self) -> SessionSummary {
+        lock(&self.feed).summary()
+    }
+
+    /// The summary, for the hub: the next change to it tells the hub again.
+    pub(crate) fn read_summary(&self) -> SessionSummary {
+        let mut feed = lock(&self.feed);
+        feed.told = false;
+        feed.summary()
+    }
+
+    /// A live block starts.
+    pub(crate) fn begin(&self, hub: &Hub, block: u32, kind: LiveKind) {
+        self.change(hub, |feed| {
+            for watcher in &feed.watchers {
+                let begin = SessionChange::Begin {
+                    block,
+                    kind: kind.clone(),
+                };
+                watcher.push(begin, CHANGE_BYTES);
+            }
+            feed.live.push(Live {
+                block: LiveBlock {
+                    block,
+                    kind,
+                    text: String::new(),
+                },
+                line: 0,
+            });
+            false
+        });
+    }
+
+    /// `text` is added to live block `block`. A block that isn't live
+    /// takes nothing.
+    pub(crate) fn append(&self, hub: &Hub, block: u32, text: &str) {
+        self.change(hub, |feed| {
+            let Some(live) = feed
+                .live
+                .iter_mut()
+                .rev()
+                .find(|live| live.block.block == block)
+            else {
+                return false;
+            };
+            let start = live.block.text.len();
+            live.block.text.push_str(text);
+            if let Some(newline) = text.rfind('\n') {
+                live.line = start + newline + 1;
+            }
+            for watcher in &feed.watchers {
+                watcher.push_append(block, text);
+            }
+            if matches!(live.block.kind, LiveKind::ToolInput { .. }) {
+                return false;
+            }
+            let written = live.block.text[live.line..].trim();
+            let found = if written.is_empty() {
+                last_line(&live.block.text)
+            } else {
+                Some(cut(written))
+            };
+            set_last_line(&mut feed.last_line, found)
+        });
+    }
+
+    /// `entry` joins the timeline, ending live block `completes`. `bytes`
+    /// is what it weighs, as its JSON.
+    pub(crate) fn entry(
+        &self,
+        hub: &Hub,
+        entry: TimelineEntry,
+        completes: Option<u32>,
+        bytes: usize,
+    ) {
+        self.change(hub, |feed| {
+            if let Some(block) = completes {
+                feed.live.retain(|live| live.block.block != block);
+            }
+            let changed = match &entry.kind {
+                EntryKind::Text { text } | EntryKind::Thinking { text } => {
+                    set_last_line(&mut feed.last_line, last_line(text))
+                }
+                _ => false,
+            };
+            for watcher in &feed.watchers {
+                let change = SessionChange::Entry {
+                    entry: entry.clone(),
+                    completes,
+                };
+                watcher.push(change, bytes);
+            }
+            feed.keep(entry, bytes);
+            changed
+        });
+    }
+
+    /// The Session's state changed.
+    pub(crate) fn set_state(&self, hub: &Hub, state: SessionState) {
+        self.change(hub, |feed| {
+            if feed.state == state {
+                return false;
+            }
+            feed.state = state;
+            if !feed.watchers.is_empty() {
+                let summary = feed.summary();
+                let bytes = CHANGE_BYTES + summary.last_line.len();
+                for watcher in &feed.watchers {
+                    let change = SessionChange::Summary {
+                        summary: summary.clone(),
+                    };
+                    watcher.push(change, bytes);
+                }
+            }
+            true
+        });
+    }
+
+    /// The turn ended: blocks no entry completed, an interrupted turn's
+    /// say, go. A client drops its own once the Session stops running.
+    pub(crate) fn end_turn(&self) {
+        lock(&self.feed).live.clear();
+    }
+
+    /// Adds a watcher for `subscriber`, and answers the view it starts
+    /// from. Changes after it go to the watcher.
+    pub(crate) fn watch(&self, subscriber: Subscriber) -> (Arc<Watcher>, SessionView) {
+        let mut feed = lock(&self.feed);
+        let watcher = Arc::new(Watcher::new(subscriber));
+        feed.watchers.push(Arc::clone(&watcher));
+        (watcher, feed.view())
+    }
+
+    /// Removes the watchers whose subscriber is `leaving`, and ends their
+    /// tasks. Whether there was one.
+    pub(crate) fn unwatch(&self, leaving: impl Fn(&Subscriber) -> bool) -> bool {
+        let mut feed = lock(&self.feed);
+        let before = feed.watchers.len();
+        feed.watchers.retain(|watcher| {
+            let stays = !leaving(&watcher.subscriber);
+            if !stays {
+                watcher.end();
+            }
+            stays
+        });
+        before != feed.watchers.len()
+    }
+
+    /// Runs `change` under the feed's lock, then tells the hub if it
+    /// changed the summary and the hub hasn't been told yet.
+    fn change(&self, hub: &Hub, change: impl FnOnce(&mut Feed) -> bool) {
+        let tell = {
+            let mut guard = lock(&self.feed);
+            let feed = &mut *guard;
+            change(feed) && !std::mem::replace(&mut feed.told, true)
+        };
+        if tell {
+            hub.session_changed(self.id);
+        }
+    }
+
+    /// Sends `watcher` the feed as it is now, under the feed's lock.
+    fn resync(&self, watcher: &Watcher) -> Flushed {
+        let feed = lock(&self.feed);
+        let view = Box::new(feed.view());
+        let mut pending = lock(&watcher.pending);
+        match watcher.subscriber.send(Update::SessionResync { view }) {
+            Delivery::Sent => {
+                *pending = Pending::Clean;
+                Flushed::Resynced
+            }
+            Delivery::Full => Flushed::Behind,
+            Delivery::Closed => Flushed::Gone,
+        }
+    }
+}
+
+impl Feed {
+    fn summary(&self) -> SessionSummary {
+        SessionSummary {
+            id: self.id,
+            workspace: self.workspace,
+            harness: self.harness,
+            model: self.model.clone(),
+            state: self.state,
+            unread: 0,
+            last_line: self.last_line.clone(),
+        }
+    }
+
+    fn view(&self) -> SessionView {
+        SessionView {
+            summary: self.summary(),
+            entries: self.tail.iter().map(|(entry, _)| entry.clone()).collect(),
+            live: self.live.iter().map(|live| live.block.clone()).collect(),
+            earlier: self.earlier,
+        }
+    }
+
+    /// Adds `entry` to the tail, dropping the oldest past its bounds.
+    fn keep(&mut self, entry: TimelineEntry, bytes: usize) {
+        self.tail.push_back((entry, bytes));
+        self.tail_bytes += bytes;
+        while self.tail.len() > TAIL_ENTRIES
+            || (self.tail_bytes > TAIL_BYTES && self.tail.len() > 1)
+        {
+            if let Some((_, gone)) = self.tail.pop_front() {
+                self.tail_bytes -= gone;
+                self.earlier = true;
+            }
+        }
+    }
+}
+
+/// The last line of `text` with something on it, trimmed and cut to
+/// [`LAST_LINE_MAX`] characters.
+fn last_line(text: &str) -> Option<&str> {
+    text.rsplit('\n')
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(cut)
+}
+
+/// The start of `line`, at most [`LAST_LINE_MAX`] characters. A summary
+/// shows the start of the line, so it stops changing once the line is
+/// that long.
+fn cut(line: &str) -> &str {
+    match line.char_indices().nth(LAST_LINE_MAX) {
+        Some((end, _)) => line[..end].trim_end(),
+        None => line,
+    }
+}
+
+/// Sets `last_line` to `line` if there is one; whether that changed it.
+fn set_last_line(last_line: &mut String, line: Option<&str>) -> bool {
+    match line {
+        Some(line) if line != last_line => {
+            last_line.clear();
+            last_line.push_str(line);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// A subscriber that follows one Session in full.
+#[derive(Debug)]
+pub(crate) struct Watcher {
+    subscriber: Subscriber,
+    pending: Mutex<Pending>,
+    /// Something became pending, or the watcher ended.
+    wake: Notify,
+    ended: AtomicBool,
+    /// How many times its task woke, for the no-timer test.
+    #[cfg(test)]
+    wakes: std::sync::atomic::AtomicU64,
+}
+
+/// What a watcher hasn't sent yet.
+#[derive(Debug, Default)]
+enum Pending {
+    /// Nothing.
+    #[default]
+    Clean,
+    /// These changes, weighing `bytes`.
+    Changes {
+        changes: Vec<SessionChange>,
+        bytes: usize,
+    },
+    /// More than it may keep: a resync replaces them.
+    Resync,
+}
+
+/// What a flush did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Flushed {
+    /// There was nothing to send.
+    Nothing,
+    /// The pending changes went.
+    Sent,
+    /// A resync went.
+    Resynced,
+    /// The client's queue was full; a resync goes next.
+    Behind,
+    /// The client has gone.
+    Gone,
+}
+
+impl Watcher {
+    fn new(subscriber: Subscriber) -> Self {
+        Self {
+            subscriber,
+            pending: Mutex::default(),
+            wake: Notify::new(),
+            ended: AtomicBool::new(false),
+            #[cfg(test)]
+            wakes: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    fn end(&self) {
+        self.ended.store(true, Ordering::Release);
+        self.wake.notify_one();
+    }
+
+    fn has_ended(&self) -> bool {
+        self.ended.load(Ordering::Acquire)
+    }
+
+    /// Adds `text` to block `block`, merged into the last change when that
+    /// appends to the same block.
+    fn push_append(&self, block: u32, text: &str) {
+        self.add(text.len(), |changes| {
+            if let Some(SessionChange::Append {
+                block: last,
+                text: merged,
+            }) = changes.last_mut()
+                && *last == block
+            {
+                merged.push_str(text);
+            } else {
+                changes.push(SessionChange::Append {
+                    block,
+                    text: text.to_owned(),
+                });
+            }
+        });
+    }
+
+    fn push(&self, change: SessionChange, bytes: usize) {
+        self.add(bytes, |changes| changes.push(change));
+    }
+
+    /// Adds to the pending changes with `add`, turning them into a resync
+    /// past the bounds, and wakes the task when they were clean.
+    fn add(&self, bytes: usize, add: impl FnOnce(&mut Vec<SessionChange>)) {
+        let mut pending = lock(&self.pending);
+        let wake = match &mut *pending {
+            Pending::Resync => false,
+            Pending::Clean => {
+                let mut changes = Vec::new();
+                add(&mut changes);
+                *pending = Pending::Changes { changes, bytes };
+                true
+            }
+            Pending::Changes {
+                changes,
+                bytes: total,
+            } => {
+                add(changes);
+                *total += bytes;
+                if *total > PENDING_BYTES || changes.len() > PENDING_CHANGES {
+                    *pending = Pending::Resync;
+                }
+                false
+            }
+        };
+        drop(pending);
+        if wake {
+            self.wake.notify_one();
+        }
+    }
+
+    /// Sends what is pending: the changes, or a resync from `feed`.
+    pub(crate) fn flush(&self, feed: &SessionFeed) -> Flushed {
+        {
+            let mut pending = lock(&self.pending);
+            match std::mem::take(&mut *pending) {
+                Pending::Clean => return Flushed::Nothing,
+                Pending::Changes { changes, .. } => {
+                    return match self.subscriber.send(Update::SessionChanges { changes }) {
+                        Delivery::Sent => Flushed::Sent,
+                        // The changes are gone with the update: a resync
+                        // holds them.
+                        Delivery::Full => {
+                            *pending = Pending::Resync;
+                            Flushed::Behind
+                        }
+                        Delivery::Closed => Flushed::Gone,
+                    };
+                }
+                Pending::Resync => *pending = Pending::Resync,
+            }
+        }
+        feed.resync(self)
+    }
+}
+
+/// Sends `watcher` what becomes pending for it, at most once per
+/// [`FRAME`], until it ends or its client goes. While its client's queue
+/// stays full it tries again ever more slowly, up to [`BEHIND_MAX`] apart,
+/// so a stalled client doesn't cost a resync's view every frame.
+/// `resynced` counts each resync.
+pub(crate) async fn deliver(watcher: Arc<Watcher>, feed: Arc<SessionFeed>, resynced: impl Fn()) {
+    let mut last: Option<Instant> = None;
+    let mut wait = FRAME;
+    loop {
+        watcher.wake.notified().await;
+        #[cfg(test)]
+        watcher.wakes.fetch_add(1, Ordering::Relaxed);
+        if let Some(last) = last {
+            sleep_until(last + wait).await;
+        }
+        if watcher.has_ended() {
+            return;
+        }
+        last = Some(Instant::now());
+        let flushed = watcher.flush(&feed);
+        wait = if flushed == Flushed::Behind {
+            watcher.wake.notify_one();
+            (wait * 2).min(BEHIND_MAX)
+        } else {
+            FRAME
+        };
+        match flushed {
+            Flushed::Resynced => resynced(),
+            Flushed::Gone => return,
+            Flushed::Nothing | Flushed::Sent | Flushed::Behind => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

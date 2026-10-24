@@ -2370,8 +2370,17 @@ dependencies = [
 name = "ensemblr-bench"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "clap",
+ "ensemblr-client",
+ "ensemblr-core",
+ "ensemblr-fake-harness",
+ "rustix",
  "serde",
+ "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
@@ -2446,10 +2455,13 @@ name = "ensemblr-daemon"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "ensemblr-base",
+ "ensemblr-bench",
  "ensemblr-client",
  "ensemblr-core",
  "ensemblr-event",
  "ensemblr-fake-harness",
+ "ensemblr-harness",
  "ensemblr-log",
  "ensemblr-protocol",
  "gix",

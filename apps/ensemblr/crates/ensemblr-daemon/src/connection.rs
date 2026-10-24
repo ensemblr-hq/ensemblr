@@ -12,7 +12,7 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ensemblr_protocol::frame::{FrameError, read_message, write_message};
+use ensemblr_protocol::frame::{FrameError, read_message, write_frame, write_message};
 use ensemblr_protocol::handshake::{
     HANDSHAKE_TIMEOUT, Hello, HelloReply, NOT_A_CLIENT, PROTOCOL_MISMATCH,
 };
@@ -27,6 +27,7 @@ use tokio::task::JoinSet;
 use tokio::time::timeout;
 
 use crate::live;
+use crate::metrics::{Metrics, add};
 use crate::ops;
 use crate::outbox::{ConnectionId, Outbox, Subscriber};
 use crate::sessions;
@@ -80,7 +81,7 @@ pub(crate) async fn serve(stream: UnixStream, server: Server, connection: Connec
     let (frames, outgoing) = mpsc::channel(OUTBOX_CAPACITY);
     let outbox = Outbox::new(connection, frames);
     let (closing, closed) = oneshot::channel();
-    let sender = tokio::spawn(send_frames(writer, outgoing, closed));
+    let sender = tokio::spawn(send_frames(writer, outgoing, closed, Arc::clone(&shared)));
     let (lane, queued) = mpsc::channel(MAX_IN_FLIGHT);
     let subscriptions = tokio::spawn(subscribe_in_order(
         Arc::clone(&shared),
@@ -200,19 +201,22 @@ async fn reject(writer: &mut OwnedWriteHalf, reason: &str) {
 }
 
 /// Writes queued frames until the connection closes, then what was still
-/// queued, for at most [`DRAIN`]: a `Stop`'s `Done`, say.
+/// queued, for at most [`DRAIN`]: a `Stop`'s `Done`, say. Counts the
+/// update frames in `shared`'s metrics.
 async fn send_frames(
     mut writer: OwnedWriteHalf,
     mut outgoing: mpsc::Receiver<ServerFrame>,
     closing: oneshot::Receiver<()>,
+    shared: Arc<Shared>,
 ) {
+    let metrics = &shared.metrics;
     let mut closing = pin!(closing);
     loop {
         tokio::select! {
             biased;
             frame = outgoing.recv() => match frame {
                 Some(frame) => {
-                    if !write(&mut writer, &frame).await {
+                    if !write(&mut writer, &frame, metrics).await {
                         return;
                     }
                 }
@@ -224,7 +228,7 @@ async fn send_frames(
     outgoing.close();
     let drain = async {
         while let Some(frame) = outgoing.recv().await {
-            if !write(&mut writer, &frame).await {
+            if !write(&mut writer, &frame, metrics).await {
                 return;
             }
         }
@@ -235,9 +239,23 @@ async fn send_frames(
 }
 
 /// Writes one frame; whether the client is still there.
-async fn write(writer: &mut OwnedWriteHalf, frame: &ServerFrame) -> bool {
-    match write_message(writer, frame).await {
-        Ok(()) => true,
+async fn write(writer: &mut OwnedWriteHalf, frame: &ServerFrame, metrics: &Metrics) -> bool {
+    let body = match serde_json::to_vec(frame) {
+        Ok(body) => body,
+        Err(error) => {
+            tracing::error!(%error, "couldn't encode a frame; closing the connection");
+            return false;
+        }
+    };
+    match write_frame(writer, &body).await {
+        Ok(()) => {
+            if matches!(frame, ServerFrame::Update { .. }) {
+                add(&metrics.frames_out, 1);
+                // The body and its 4-byte length.
+                add(&metrics.bytes_out, body.len() as u64 + 4);
+            }
+            true
+        }
         Err(error) => {
             tracing::debug!(%error, "couldn't write to a client; closing its connection");
             false

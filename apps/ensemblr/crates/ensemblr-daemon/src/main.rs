@@ -14,6 +14,10 @@
 //! it, and to `daemon.log` in its data directory otherwise.
 //! `ENSEMBLR_NEXT_LOG` picks what gets logged, in `tracing`'s target
 //! syntax: `info` (the default), `debug`, or `info,ensemblr_daemon=debug`.
+//!
+//! It offers the fake Harness only under `ENSEMBLR_NEXT_FAKE_HARNESS=1`
+//! (`fake_from_env`), and refuses to start when the fake's other variables
+//! don't read.
 
 use std::env;
 use std::ffi::OsStr;
@@ -24,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use ensemblr_core::paths::{Places, PlacesError};
-use ensemblr_daemon::{Config, Daemon, StartError};
+use ensemblr_daemon::{Config, Daemon, FakeEnvError, StartError, fake_from_env};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::filter::Targets;
@@ -50,6 +54,8 @@ enum MainError {
     Signals(#[source] io::Error),
     #[error(transparent)]
     Start(#[from] StartError),
+    #[error(transparent)]
+    Fake(#[from] FakeEnvError),
 }
 
 fn main() -> ExitCode {
@@ -96,7 +102,15 @@ async fn serve(places: Places, detached: bool) -> Result<(), MainError> {
         // process, so a hangup no longer ends the daemon.
         drop(signal(SignalKind::hangup()).map_err(MainError::Signals)?);
     }
-    let daemon = match Daemon::start(Config::new(places)).await {
+    let fake = fake_from_env(|name| env::var_os(name))?;
+    if fake.is_some() {
+        tracing::info!("the fake Harness is on");
+    }
+    let config = Config {
+        fake,
+        ..Config::new(places)
+    };
+    let daemon = match Daemon::start(config).await {
         Ok(daemon) => daemon,
         Err(StartError::InUse { socket }) => {
             // Two clients started a daemon at once: the other one serves

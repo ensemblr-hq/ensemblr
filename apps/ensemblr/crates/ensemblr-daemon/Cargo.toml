@@ -51,14 +51,20 @@ uuid = { workspace = true, features = ["v7"] }
 gix.workspace = true
 notify.workspace = true
 
+# B: Sessions (phase 5), the Harness traits and the Harness's session ids.
+ensemblr-base.workspace = true
+ensemblr-harness.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true
+# B: paused time in the Session feeds' tests (phase 5).
+tokio = { workspace = true, features = ["test-util"] }
 
 # B: the server, the client's auto-start and the end-to-end tests.
 ensemblr-client.workspace = true
 
-# Phase 5, C: the bench's gate test (`tests/bench_gate.rs`) adds
-# `ensemblr-bench.workspace = true` here.
+# Phase 5, C: the bench's gate test (`tests/bench_gate.rs`).
+ensemblr-bench.workspace = true
 
 [lints]
 workspace = true

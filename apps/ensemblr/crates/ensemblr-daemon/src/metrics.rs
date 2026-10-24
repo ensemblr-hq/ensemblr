@@ -22,10 +22,6 @@ pub(crate) struct Metrics {
 }
 
 /// Adds `n` to `counter`. Only totals are read, so no ordering is needed.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "step 0: part B counts what it does")
-)]
 pub(crate) fn add(counter: &AtomicU64, n: u64) {
     counter.fetch_add(n, Ordering::Relaxed);
 }

@@ -24,7 +24,6 @@ pub(crate) struct Shared {
     /// Subscribers, the watcher and change stats.
     pub(crate) live: Live,
     /// The Sessions with a Harness running.
-    #[expect(dead_code, reason = "step 0: part B's sessions layer reads it")]
     pub(crate) sessions: Sessions,
     /// What the daemon has done, for `Request::Metrics`.
     pub(crate) metrics: Metrics,

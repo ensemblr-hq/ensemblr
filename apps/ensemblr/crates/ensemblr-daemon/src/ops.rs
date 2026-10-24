@@ -45,9 +45,15 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         Request::SetPinned { workspace, pinned } => {
             workspaces::set_pinned(shared, workspace, pinned)
         }
-        Request::ArchiveWorkspace { workspace } => workspaces::archive(shared, workspace).await,
+        Request::ArchiveWorkspace { workspace } => {
+            sessions::keep_running(shared, workspace);
+            workspaces::archive(shared, workspace).await
+        }
         Request::RestoreWorkspace { workspace } => workspaces::restore(shared, workspace).await,
-        Request::DeleteWorkspace { workspace } => workspaces::delete(shared, workspace).await,
+        Request::DeleteWorkspace { workspace } => {
+            sessions::keep_running(shared, workspace);
+            workspaces::delete(shared, workspace).await
+        }
         Request::WriteScripts { workspace, scripts } => {
             settings::write_scripts(shared, workspace, &scripts).await
         }
@@ -62,11 +68,13 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
     }
 }
 
-/// Runs once the daemon's state is open: tells the hub every Project and
-/// Workspace, and marks a live Workspace whose worktree is gone `Missing`.
+/// Runs once the daemon's state is open: tells the hub every Project,
+/// Workspace and Session, and marks a live Workspace whose worktree is gone
+/// `Missing`.
 pub(crate) fn started(shared: &Arc<Shared>) {
     projects::publish_all(shared);
     workspaces::publish_all(shared);
+    sessions::started(shared);
     log_strays(shared);
     user_config::follow(shared);
 }
@@ -98,8 +106,10 @@ fn log_strays(shared: &Shared) {
     }
 }
 
-/// Runs as the daemon stops: ends the setup scripts it started.
+/// Runs as the daemon stops: ends the setup scripts and the Sessions it
+/// started, and writes what the Sessions left to store.
 pub(crate) fn stopping(shared: &Shared) {
     shared.state.stop_tasks();
     workspaces::stop_setups(shared);
+    sessions::stopping(shared);
 }

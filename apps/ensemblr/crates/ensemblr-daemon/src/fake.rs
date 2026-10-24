@@ -2,9 +2,16 @@
 //! `ENSEMBLR_NEXT_FAKE_HARNESS=1`, so a release build's default config
 //! never does. The variables are `ensemblr_core::env::FAKE_*`.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
+use std::num::NonZeroU32;
+use std::path::PathBuf;
+use std::str::FromStr;
+use std::time::Duration;
 
-use ensemblr_fake_harness::{FakeConfig, ScriptError};
+use ensemblr_core::env::{
+    FAKE_HARNESS, FAKE_RATE, FAKE_SCRIPTS, FAKE_SEED, FAKE_STALL_MS, FAKE_STAMP_EVERY,
+};
+use ensemblr_fake_harness::{FakeConfig, ScriptError, load_dir};
 
 /// Why the fake's variables can't be used. The daemon doesn't start on
 /// one: a benchmark that silently ran without its fake would measure
@@ -34,10 +41,46 @@ pub enum FakeEnvError {
 /// # Errors
 ///
 /// A [`FakeEnvError`] when the switch is on and the rest doesn't read.
-#[expect(clippy::unimplemented, reason = "step 0: part B reads them")]
 pub fn fake_from_env(
     var: impl Fn(&str) -> Option<OsString>,
 ) -> Result<Option<FakeConfig>, FakeEnvError> {
-    drop(var);
-    unimplemented!("phase 5, part B")
+    if var(FAKE_HARNESS).as_deref() != Some(OsStr::new("1")) {
+        return Ok(None);
+    }
+    let scripts = var(FAKE_SCRIPTS)
+        .map(PathBuf::from)
+        .filter(|scripts| scripts.is_absolute())
+        .ok_or(FakeEnvError::Scripts)?;
+    let mut config = FakeConfig::new(load_dir(&scripts)?);
+    if let Some(rate) = read(&var, FAKE_RATE, |rate: &f64| {
+        rate.is_finite() && *rate > 0.0
+    })? {
+        config.rate = rate;
+    }
+    if let Some(seed) = read(&var, FAKE_SEED, |_: &u64| true)? {
+        config.seed = seed;
+    }
+    config.stamp_every = read(&var, FAKE_STAMP_EVERY, |_: &NonZeroU32| true)?;
+    config.stall = read(&var, FAKE_STALL_MS, |_: &u64| true)?.map(Duration::from_millis);
+    Ok(Some(config))
+}
+
+/// `variable`'s value as a `T` that `valid` takes, or `None` when it is
+/// unset.
+fn read<T: FromStr>(
+    var: &impl Fn(&str) -> Option<OsString>,
+    variable: &'static str,
+    valid: impl Fn(&T) -> bool,
+) -> Result<Option<T>, FakeEnvError> {
+    let Some(value) = var(variable) else {
+        return Ok(None);
+    };
+    let text = value.to_string_lossy();
+    match text.parse::<T>() {
+        Ok(parsed) if valid(&parsed) => Ok(Some(parsed)),
+        _ => Err(FakeEnvError::Invalid {
+            variable,
+            value: text.into_owned(),
+        }),
+    }
 }

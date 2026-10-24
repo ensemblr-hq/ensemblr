@@ -28,7 +28,7 @@ use crate::outbox::{ConnectionId, Subscriber};
 use crate::shared::{Shared, StartError};
 use crate::stats::Stats;
 use crate::watch::{Batch, Sink, Watch};
-use crate::workspaces;
+use crate::{sessions, workspaces};
 
 /// How many Workspaces nobody has open may have their changes worked out
 /// at once, so a new summaries subscriber doesn't take every core.
@@ -132,13 +132,13 @@ impl Live {
     }
 }
 
-/// Opens a summaries subscription → `WorkspacesSubscribed`. Live
-/// Workspaces whose changes nobody has worked out yet get them worked out
-/// once.
+/// Opens a summaries subscription → `WorkspacesSubscribed`, Sessions'
+/// summaries included. Live Workspaces whose changes nobody has worked out
+/// yet get them worked out once.
 pub(crate) fn subscribe_workspaces(shared: &Arc<Shared>, subscriber: Subscriber) -> Response {
     let live = &shared.live;
     live.attach(shared);
-    let (projects, workspaces) = live.hub.subscribe_summaries(subscriber);
+    let (projects, workspaces, sessions) = live.hub.subscribe_summaries(subscriber);
     for summary in &workspaces {
         if summary.lifecycle == Lifecycle::Live
             && summary.changes.is_none()
@@ -150,8 +150,7 @@ pub(crate) fn subscribe_workspaces(shared: &Arc<Shared>, subscriber: Subscriber)
     Response::WorkspacesSubscribed {
         projects,
         workspaces,
-        // Phase 5, part B: every Session's summary.
-        sessions: Vec::new(),
+        sessions,
     }
 }
 
@@ -182,7 +181,8 @@ pub(crate) fn subscribe_workspace(
     })
 }
 
-/// Ends `subscription` on `connection`. Whether there was one.
+/// Ends `subscription` on `connection`, a Session subscription's
+/// included. Whether there was one.
 pub(crate) fn unsubscribe(
     shared: &Arc<Shared>,
     connection: ConnectionId,
@@ -190,7 +190,7 @@ pub(crate) fn unsubscribe(
 ) -> bool {
     shared.live.attach(shared);
     let Some(unfollowed) = shared.live.hub.unsubscribe(connection, subscription) else {
-        return false;
+        return sessions::unsubscribe(shared, connection, subscription);
     };
     shared.live.unfollowed(unfollowed);
     true
@@ -199,6 +199,7 @@ pub(crate) fn unsubscribe(
 /// Ends every subscription of `connection`, which has gone.
 pub(crate) fn disconnected(shared: &Arc<Shared>, connection: ConnectionId) {
     shared.live.attach(shared);
+    sessions::disconnected(shared, connection);
     let unfollowed = shared.live.hub.disconnected(connection);
     shared.live.unfollowed(unfollowed);
 }

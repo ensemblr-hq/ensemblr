@@ -10,6 +10,11 @@
 //! update. A subscriber whose queue is full keeps what is dirty for the
 //! next flush, which comes a frame later while anyone is behind; one whose
 //! client has gone gets nothing more.
+//!
+//! Sessions (phase 5) publish through their own feeds ([`sessions`]): the
+//! hub registers each and sends every summaries subscriber the latest
+//! summary of each Session that changed, in one `SessionsChanged` per
+//! frame. Only a Session's own subscribers get its changes.
 #![cfg_attr(
     not(test),
     expect(
@@ -18,19 +23,22 @@
     )
 )]
 
+pub(crate) mod sessions;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
 use ensemblr_protocol::{
-    ChangeTotals, FileChange, ProjectInfo, RequestId, Update, WatchState, WorkspaceDetail,
-    WorkspaceSummary,
+    ChangeTotals, FileChange, ProjectInfo, RequestId, SessionSummary, Update, WatchState,
+    WorkspaceDetail, WorkspaceSummary,
 };
 use tokio::runtime::Handle;
 use tokio::time::Instant;
 
 use crate::outbox::{ConnectionId, Delivery, Subscriber};
+use sessions::SessionFeed;
 
 /// The shortest time between two flushes, for every feed: the Workspace
 /// feeds here and the Session feeds (phase 5). 8 ms keeps a delta's wait
@@ -50,6 +58,8 @@ struct State {
     workspaces: HashMap<WorkspaceId, Facts>,
     summaries: Vec<Summaries>,
     followers: Vec<Follower>,
+    /// Every Session's feed.
+    sessions: HashMap<SessionId, Arc<SessionFeed>>,
     /// A flush is on its way.
     scheduled: bool,
     last_flush: Option<Instant>,
@@ -94,6 +104,8 @@ enum Key {
 struct Summaries {
     subscriber: Subscriber,
     dirty: BTreeSet<Key>,
+    /// The Sessions whose summary it has yet to hear.
+    sessions: BTreeSet<SessionId>,
 }
 
 /// A subscriber to one Workspace's detail.
@@ -127,10 +139,16 @@ impl State {
         }
     }
 
+    fn session_dirty(&mut self, session: SessionId) {
+        for subscriber in &mut self.summaries {
+            subscriber.sessions.insert(session);
+        }
+    }
+
     fn backlog(&self) -> bool {
         self.summaries
             .iter()
-            .any(|subscriber| !subscriber.dirty.is_empty())
+            .any(|subscriber| !subscriber.dirty.is_empty() || !subscriber.sessions.is_empty())
             || self
                 .followers
                 .iter()
@@ -240,20 +258,52 @@ impl Hub {
         summaries(&self.lock())
     }
 
+    /// A Session opened, or was found recorded as the daemon started.
+    pub(crate) fn put_session(&self, feed: Arc<SessionFeed>) {
+        self.change(|state| {
+            let session = feed.id();
+            state.sessions.insert(session, feed);
+            state.session_dirty(session);
+        });
+    }
+
+    /// A Session's summary changed; its feed tells the hub once until the
+    /// hub reads it again.
+    pub(crate) fn session_changed(&self, session: SessionId) {
+        self.change(|state| state.session_dirty(session));
+    }
+
+    /// `session`'s feed.
+    pub(crate) fn session(&self, session: SessionId) -> Option<Arc<SessionFeed>> {
+        self.lock().sessions.get(&session).cloned()
+    }
+
+    /// Every Session's feed.
+    pub(crate) fn session_feeds(&self) -> Vec<Arc<SessionFeed>> {
+        self.lock().sessions.values().cloned().collect()
+    }
+
     /// Adds a subscriber to every summary. Answers what it starts from:
-    /// every Project and every Workspace.
+    /// every Project, every Workspace and every Session.
     pub(crate) fn subscribe_summaries(
         &self,
         subscriber: Subscriber,
-    ) -> (Vec<ProjectInfo>, Vec<WorkspaceSummary>) {
+    ) -> (Vec<ProjectInfo>, Vec<WorkspaceSummary>, Vec<SessionSummary>) {
         let mut state = self.lock();
         let projects = state.projects.values().cloned().collect();
         let workspaces = summaries(&state);
+        let mut sessions: Vec<_> = state
+            .sessions
+            .values()
+            .map(|feed| feed.read_summary())
+            .collect();
+        sessions.sort_unstable_by_key(|summary| summary.id);
         state.summaries.push(Summaries {
             subscriber,
             dirty: BTreeSet::new(),
+            sessions: BTreeSet::new(),
         });
-        (projects, workspaces)
+        (projects, workspaces, sessions)
     }
 
     /// Adds a subscriber to `workspace`'s detail. Answers the detail it
@@ -339,9 +389,10 @@ impl Hub {
         state.last_flush = Some(Instant::now());
         let projects = &state.projects;
         let workspaces = &state.workspaces;
-        state
-            .summaries
-            .retain_mut(|subscriber| send_summaries(subscriber, projects, workspaces));
+        let sessions = &state.sessions;
+        state.summaries.retain_mut(|subscriber| {
+            send_summaries(subscriber, projects, workspaces) && send_sessions(subscriber, sessions)
+        });
         for follower in &mut state.followers {
             if follower.dirty && !follower.done {
                 send_detail(follower, workspaces);
@@ -426,6 +477,32 @@ fn send_summaries(
         }
     }
     true
+}
+
+/// Sends `subscriber` the latest summary of each Session dirty for it, in
+/// one update. Answers whether to keep it.
+fn send_sessions(subscriber: &mut Summaries, feeds: &HashMap<SessionId, Arc<SessionFeed>>) -> bool {
+    if subscriber.sessions.is_empty() || !subscriber.dirty.is_empty() {
+        // Nothing to say, or its queue filled up with the rest.
+        return true;
+    }
+    let sessions = subscriber
+        .sessions
+        .iter()
+        .filter_map(|session| feeds.get(session))
+        .map(|feed| feed.read_summary())
+        .collect();
+    match subscriber
+        .subscriber
+        .send(Update::SessionsChanged { sessions })
+    {
+        Delivery::Sent => {
+            subscriber.sessions.clear();
+            true
+        }
+        Delivery::Full => true,
+        Delivery::Closed => false,
+    }
 }
 
 /// Sends `follower` its Workspace's detail, or that it was removed.
@@ -549,7 +626,7 @@ pub(crate) mod tests {
         let id = workspace_id(1);
         hub.put_workspace(detail(id, "bach"));
         let (subscriber, mut received) = subscriber(1, 1, 16);
-        let (_, workspaces) = hub.subscribe_summaries(subscriber);
+        let (_, workspaces, _) = hub.subscribe_summaries(subscriber);
         assert_eq!(workspaces.len(), 1);
 
         for added in 1..=50 {

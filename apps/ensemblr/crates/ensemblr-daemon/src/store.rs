@@ -151,10 +151,6 @@ pub(crate) struct Contents {
 /// One timeline entry as its row holds it, encoded once, on the Session's
 /// actor, and written later in a batch.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "step 0: part B's actor encodes entries")
-)]
 pub(crate) struct TimelineRow {
     session: SessionId,
     seq: i64,
@@ -167,10 +163,6 @@ pub(crate) struct TimelineRow {
 
 impl TimelineRow {
     /// `entry` of `session`, encoded.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "step 0: part B's actor encodes entries")
-    )]
     pub(crate) fn new(session: SessionId, entry: &TimelineEntry) -> Result<Self, StoreError> {
         Ok(Self {
             session,
@@ -183,6 +175,11 @@ impl TimelineRow {
             body: serde_json::to_string(entry)
                 .map_err(|error| StoreError::Encode(error.to_string()))?,
         })
+    }
+
+    /// What the entry weighs, as its JSON.
+    pub(crate) const fn bytes(&self) -> usize {
+        self.body.len()
     }
 }
 
@@ -343,10 +340,6 @@ impl Store {
 
     /// Appends `rows` to the timeline in one transaction: one commit, so
     /// one fsync, for a whole batch.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "step 0: part B's writer batches into it")
-    )]
     pub(crate) fn append_timeline(&mut self, rows: &[TimelineRow]) -> Result<(), StoreError> {
         self.local(|sql| {
             let mut insert = sql.prepare_cached(
