@@ -1,1 +1,166 @@
-//! The sidebar's words: the nav, the rows' accessible names, the footer's health phrases (phase 7, Builder B).
+//! The sidebar's words: the nav, the rows' accessible names, the footer's
+//! health phrases, and the dialogs its rows open (phase 7, Builder B).
+
+use ensemblr_core::HarnessId;
+use ensemblr_core::timeline::TurnFailure;
+
+use crate::model::health::{Line, Phrase, Problem};
+use crate::model::status::MarkName;
+
+/// The raised button at the top.
+pub(crate) const NEW_WORKSPACE: &str = "New workspace";
+/// The search button's tooltip.
+pub(crate) const SEARCH: &str = "Search workspaces";
+/// The filter field's placeholder.
+pub(crate) const FILTER_PLACEHOLDER: &str = "Filter workspaces";
+/// The nav's rows.
+pub(crate) const BOARD: &str = "Board";
+/// History.
+pub(crate) const HISTORY: &str = "History";
+/// Needs you.
+pub(crate) const NEEDS_YOU: &str = "Needs you";
+/// The pinned group's header.
+pub(crate) const PINNED: &str = "Pinned";
+/// A Project header's + button.
+pub(crate) const NEW_IN_PROJECT: &str = "New workspace in this project";
+/// A row's menu button.
+pub(crate) const ROW_MENU: &str = "More";
+/// The empty sidebar.
+pub(crate) const NO_PROJECTS: &str = "No projects yet.";
+/// Its action.
+pub(crate) const OPEN_PROJECT: &str = "Open project…";
+/// The folder picker's button.
+pub(crate) const OPEN_PROJECT_PROMPT: &str = "Open";
+/// A filter that matches nothing.
+pub(crate) const NO_MATCHES: &str = "No workspaces match.";
+/// The block error when the daemon can't be reached.
+pub(crate) const NO_DAEMON: &str = "Ensemblr's daemon isn't running. The app keeps trying.";
+/// The block error when it is another version.
+pub(crate) const OTHER_DAEMON: &str = "The daemon running is another version of Ensemblr.";
+/// Their action.
+pub(crate) const RETRY: &str = "Retry";
+/// The footer's help button.
+pub(crate) const SHORTCUTS: &str = "Keyboard shortcuts";
+
+/// The rename dialog.
+pub(crate) const RENAME_TITLE: &str = "Rename workspace";
+/// Its button.
+pub(crate) const RENAME: &str = "Rename";
+/// Its note: what follows the name.
+pub(crate) const RENAME_NOTE: &str = "A branch this workspace made follows the new name.";
+
+/// The archive dialog's title.
+pub(crate) fn archive_title(name: &str) -> String {
+    format!("Archive {name}?")
+}
+/// Its body.
+pub(crate) const ARCHIVE_BODY: &str =
+    "Its worktree is removed and its work is kept: History can restore it.";
+/// Its button.
+pub(crate) const ARCHIVE: &str = "Archive";
+/// Cancel, in every dialog.
+pub(crate) const CANCEL: &str = "Cancel";
+
+/// The shortcuts dialog's title.
+pub(crate) const SHORTCUTS_TITLE: &str = "Keyboard shortcuts";
+/// Its close button.
+pub(crate) const CLOSE: &str = "Close";
+
+/// A Harness's name.
+pub(crate) const fn harness(harness: HarnessId) -> &'static str {
+    match harness {
+        HarnessId::ClaudeCode => "Claude Code",
+        HarnessId::Codex => "Codex",
+        HarnessId::Pi => "Pi",
+        HarnessId::Fake => "The test agent",
+    }
+}
+
+/// What a mark says to a screen reader and in its tooltip.
+pub(crate) const fn mark_name(name: MarkName) -> &'static str {
+    match name {
+        MarkName::Idle => "Idle",
+        MarkName::Working => "Working",
+        MarkName::NeedsApproval => "Needs you: approval",
+        MarkName::NeedsAnswer => "Needs you: a question",
+        MarkName::Failed(failure) => failed(failure),
+        MarkName::Finished => "Finished, unread",
+    }
+}
+
+/// Why the last turn failed, as a mark says it.
+const fn failed(failure: TurnFailure) -> &'static str {
+    match failure {
+        TurnFailure::RateLimit { .. } => "Failed: rate limited",
+        TurnFailure::Refusal => "Failed: the model refused",
+        TurnFailure::Crash { .. } => "Failed: the agent crashed",
+        TurnFailure::Disconnected => "Failed: lost its connection",
+        TurnFailure::Billing => "Failed: billing",
+        TurnFailure::Interrupted => "Stopped",
+        TurnFailure::NotSignedIn => "Failed: not signed in",
+        TurnFailure::Other => "Failed",
+    }
+}
+
+/// A row's accessible name, unread said aloud.
+pub(crate) fn row_name(name: &str, mark: MarkName, unread: bool) -> String {
+    let mark = mark_name(mark);
+    if unread {
+        format!("{name}, {mark}, unread")
+    } else {
+        format!("{name}, {mark}")
+    }
+}
+
+/// The footer's phrase and each popover line's.
+pub(crate) fn health(phrase: Phrase) -> String {
+    match phrase {
+        Phrase::Ready => "Ready".to_owned(),
+        Phrase::Checking => "Checking agents".to_owned(),
+        Phrase::Connecting => "Connecting".to_owned(),
+        Phrase::Unreachable => "Daemon not running".to_owned(),
+        Phrase::Incompatible => "Daemon needs a restart".to_owned(),
+        Phrase::NoAgent => "No agent installed".to_owned(),
+        Phrase::Harness(which, problem) => format!("{} {}", harness(which), problem_words(problem)),
+    }
+}
+
+/// A Harness's problem, after its name.
+const fn problem_words(problem: Problem) -> &'static str {
+    match problem {
+        Problem::NotInstalled => "not installed",
+        Problem::NotExecutable => "can't run",
+        Problem::VersionUnreadable => "gave no version",
+        Problem::NotSignedIn => "not signed in",
+        Problem::NoModels => "offers no model",
+        Problem::TimedOut => "didn't answer",
+    }
+}
+
+/// What a popover line is about.
+pub(crate) const fn line(line: Line) -> &'static str {
+    match line {
+        Line::Daemon => "Daemon",
+        Line::Harness(which) => harness(which),
+    }
+}
+
+/// A popover line's state, after its subject.
+pub(crate) fn line_state(phrase: Phrase) -> String {
+    match phrase {
+        Phrase::Ready => "Ready".to_owned(),
+        Phrase::Checking => "Checking".to_owned(),
+        Phrase::Connecting => "Connecting".to_owned(),
+        Phrase::Unreachable => "Not running".to_owned(),
+        Phrase::Incompatible => "Another version".to_owned(),
+        Phrase::NoAgent => "None installed".to_owned(),
+        Phrase::Harness(_, problem) => {
+            let words = problem_words(problem);
+            let mut first = words.chars();
+            first
+                .next()
+                .map(|letter| letter.to_uppercase().chain(first).collect())
+                .unwrap_or_default()
+        }
+    }
+}

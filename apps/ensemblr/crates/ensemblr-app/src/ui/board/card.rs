@@ -1,0 +1,244 @@
+//! A Board card, 80 px on an 88 px pitch (the design language, §3.4): the
+//! mark and the name, the agent's last line, then the Project and the
+//! change stats. A card that needs the user wears the one blue as its
+//! border; nothing else changes a card's frame. The keyboard's selection
+//! adds the 7% ink and the ring.
+
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::activity::Mark;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, AppContext as _, BoxShadow, Context, ElementId, FontWeight,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Point, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px,
+};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+
+use super::BoardView;
+use super::column::{HEADER, INSET};
+use crate::model::board::{CARD_HEIGHT, PITCH};
+use crate::model::status::{self, Tone, Weight};
+use crate::state::board::DraggedCard;
+use crate::strings::board as words;
+use crate::ui::status_mark::{color, status_mark};
+
+/// Where the name starts, past the mark.
+const NAME_INDENT: f32 = 12. + 8.;
+
+/// What a card shows, read from the store.
+struct Face {
+    name: SharedString,
+    mark: Mark,
+    unread: bool,
+    second: gpui::Div,
+    project: SharedString,
+    stats: String,
+}
+
+fn face(view: &BoardView, id: WorkspaceId, cx: &App) -> Option<Face> {
+    let store = view.app.read(cx).store();
+    let summary = store.workspace(id)?;
+    Some(Face {
+        name: summary.name.as_str().to_owned().into(),
+        mark: summary.activity.mark,
+        unread: summary.activity.unread,
+        second: crate::ui::sidebar::rows::second_line(summary, cx),
+        project: store
+            .project(summary.project)
+            .map(|project| project.name.as_str().to_owned())
+            .unwrap_or_default()
+            .into(),
+        stats: words::changes(summary.changes.as_ref()),
+    })
+}
+
+/// A card's surface: three lines inside an 80 px frame.
+fn surface(face: Face, cx: &App) -> gpui::Div {
+    let needs = matches!(face.mark, Mark::NeedsYou { .. });
+    let weight = match status::weight(face.unread) {
+        Weight::Read => FontWeight::MEDIUM,
+        Weight::Unread => FontWeight::SEMIBOLD,
+    };
+    v_flex()
+        .h(px(CARD_HEIGHT))
+        .justify_center()
+        .gap(px(3.))
+        .px_3()
+        .rounded_lg()
+        .border_1()
+        .border_color(if needs {
+            color(Tone::Needs, cx)
+        } else {
+            cx.theme().border
+        })
+        .bg(cx.theme().background)
+        .text_color(cx.theme().foreground)
+        .child(
+            h_flex().gap_2().child(status_mark(face.mark, cx)).child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .font_weight(weight)
+                    .child(face.name.clone()),
+            ),
+        )
+        .child(face.second.pl(px(NAME_INDENT)))
+        .child(
+            h_flex()
+                .pl(px(NAME_INDENT))
+                .gap_2()
+                .justify_between()
+                .text_size(px(12.))
+                .text_color(cx.theme().muted_foreground)
+                .child(div().min_w_0().truncate().child(face.project.clone()))
+                .child(div().flex_none().child(face.stats.clone())),
+        )
+}
+
+/// Card `id` in its list: a click selects it, a double click opens it, a
+/// right click opens its menu, and it drags to another place.
+pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView>) -> AnyElement {
+    let Some(face) = face(view, id, cx) else {
+        return div().h(px(PITCH)).into_any_element();
+    };
+    let app = view.app.read(cx);
+    let selected = app.cursor() == Some(id);
+    let from = app
+        .store()
+        .workspace(id)
+        .map(|summary| summary.column)
+        .unwrap_or_default();
+    let dragged = DraggedCard {
+        workspace: id,
+        from,
+        name: face.name.clone(),
+    };
+    let ring = cx.theme().ring;
+    let bounds = view.cursor_bounds.clone();
+    let board = cx.entity().downgrade();
+    let focus = view.focus.clone();
+    let drag_focus = view.focus.clone();
+    div()
+        .h(px(PITCH))
+        .child(
+            surface(face, cx)
+                .id(ElementId::from(SharedString::from(format!("card-{id}"))))
+                .cursor_pointer()
+                .hover(|style| style.border_color(cx.theme().input))
+                .when(selected, |card| {
+                    card.bg(cx.theme().background.blend(cx.theme().sidebar_accent))
+                        // Inside the card, so its neighbours can't clip it.
+                        .shadow(vec![BoxShadow {
+                            color: ring,
+                            offset: point(px(0.), px(0.)),
+                            blur_radius: px(0.),
+                            spread_radius: px(2.),
+                            inset: true,
+                        }])
+                        .child(
+                            canvas(
+                                move |area, _, cx| {
+                                    // A menu asked for from the keyboard waits for this.
+                                    if bounds.replace(Some(area)).is_none() {
+                                        let _gone = board.update(cx, |_, cx| cx.notify());
+                                    }
+                                },
+                                |_, (), _, _| {},
+                            )
+                            .absolute()
+                            .size_full(),
+                        )
+                })
+                .on_click(
+                    cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                        window.focus(&focus, cx);
+                        if event.click_count() >= 2 {
+                            this.app.update(cx, |app, cx| app.select(id, cx));
+                        } else {
+                            this.app.update(cx, |app, cx| app.set_cursor(Some(id), cx));
+                        }
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                        this.open_menu(id, event.position, window, cx);
+                    }),
+                )
+                .on_drag(dragged, move |dragged, _, window, cx| {
+                    // The Board takes the keyboard, so Escape reaches it.
+                    window.focus(&drag_focus, cx);
+                    cx.new(|_| dragged.clone())
+                }),
+        )
+        .into_any_element()
+}
+
+/// Where a dragged card would land: a dashed box of a card's size.
+pub(super) fn placeholder(cx: &App) -> AnyElement {
+    div()
+        .h(px(PITCH))
+        .child(
+            div()
+                .h(px(CARD_HEIGHT))
+                .rounded_lg()
+                .border_1()
+                .border_dashed()
+                .border_color(cx.theme().input),
+        )
+        .into_any_element()
+}
+
+/// The lifted card a snapshot draws over its placeholder, a little off it,
+/// as a drag's preview would be.
+pub(super) fn lifted(view: &BoardView, cx: &App) -> AnyElement {
+    let Some(spot) = view.state.over else {
+        return div().into_any_element();
+    };
+    let Some(face) = face(view, spot.workspace, cx) else {
+        return div().into_any_element();
+    };
+    let width = crate::model::board::COLUMNS
+        .iter()
+        .zip(super::column::widths(view))
+        .find_map(|(kind, width)| (*kind == spot.column).then_some(width))
+        .flatten()
+        .unwrap_or(LIFTED_WIDTH + 2. * INSET)
+        - 2. * INSET;
+    let index = f32::from(u16::try_from(spot.index).unwrap_or(u16::MAX));
+    let left = super::column::left_of(view, spot.column) + INSET + LIFT.x;
+    let top = super::toolbar::HEIGHT + HEADER + index * PITCH + LIFT.y;
+    div()
+        .absolute()
+        .left(px(left))
+        .top(px(top))
+        .w(px(width))
+        .child(surface(face, cx).shadow_lg())
+        .into_any_element()
+}
+
+/// How far a lifted card sits off its placeholder.
+const LIFT: Point<f32> = Point { x: 18., y: 14. };
+
+/// A lifted card's width.
+const LIFTED_WIDTH: f32 = 240.;
+
+impl Render for DraggedCard {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        div()
+            .w(px(LIFTED_WIDTH))
+            .px_3()
+            .py_2()
+            .rounded_lg()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().background)
+            .shadow_lg()
+            .truncate()
+            .text_sm()
+            .font_weight(FontWeight::MEDIUM)
+            .child(self.name.clone())
+    }
+}

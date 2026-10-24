@@ -6,8 +6,11 @@
 
 use std::collections::BTreeMap;
 
-use ensemblr_client::{HarnessInfo, ProjectInfo, SessionState, SessionSummary, WorkspaceSummary};
-use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
+use ensemblr_client::{
+    HarnessInfo, ProjectInfo, SessionState, SessionSummary, WorkspaceSummary, WorkspacesEvent,
+};
+use ensemblr_core::activity::Mark;
+use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};
 
 /// The summaries, as the daemon last sent them.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -74,5 +77,349 @@ impl Store {
             )
         });
         u32::try_from(running.count()).unwrap_or(u32::MAX)
+    }
+}
+
+/// Everything at once, as a subscription starts from.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Everything {
+    /// Every Project.
+    pub(crate) projects: Vec<ProjectInfo>,
+    /// Every Workspace, live and archived.
+    pub(crate) workspaces: Vec<WorkspaceSummary>,
+    /// Every Session.
+    pub(crate) sessions: Vec<SessionSummary>,
+    /// Every Harness.
+    pub(crate) harnesses: Vec<HarnessInfo>,
+}
+
+/// What one change did to the store, so a view redoes only what it must.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Changed {
+    /// Nothing: the store holds that already.
+    Nothing,
+    /// One Workspace's summary changed in place: its row and card, and
+    /// nothing around them.
+    Workspace(WorkspaceId),
+    /// Something rows and cards are made of changed: one added, removed,
+    /// renamed, moved, pinned or archived, or a Project.
+    Structure,
+    /// Sessions or Harnesses: the footer and the counts.
+    Other,
+}
+
+impl Store {
+    /// Holds `everything` instead of what it held.
+    pub(crate) fn reset(&mut self, everything: Everything) -> Changed {
+        let next = Self {
+            revision: self.revision,
+            projects: everything
+                .projects
+                .into_iter()
+                .map(|project| (project.id, project))
+                .collect(),
+            workspaces: everything
+                .workspaces
+                .into_iter()
+                .map(|workspace| (workspace.id, workspace))
+                .collect(),
+            sessions: everything
+                .sessions
+                .into_iter()
+                .map(|session| (session.id, session))
+                .collect(),
+            harnesses: everything.harnesses,
+        };
+        if next == *self {
+            return Changed::Nothing;
+        }
+        *self = Self {
+            revision: self.revision + 1,
+            ..next
+        };
+        Changed::Structure
+    }
+
+    /// Folds one event of the summaries subscription in. A dropped
+    /// connection changes nothing here: the store keeps what it last knew
+    /// until the subscription starts over.
+    pub(crate) fn apply(&mut self, event: WorkspacesEvent) -> Changed {
+        let changed = match event {
+            WorkspacesEvent::ProjectChanged(project) => {
+                if self.projects.get(&project.id) == Some(&project) {
+                    Changed::Nothing
+                } else {
+                    self.projects.insert(project.id, project);
+                    Changed::Structure
+                }
+            }
+            WorkspacesEvent::ProjectRemoved(project) => {
+                if self.projects.remove(&project).is_some() {
+                    Changed::Structure
+                } else {
+                    Changed::Nothing
+                }
+            }
+            WorkspacesEvent::WorkspaceChanged(summary) => self.workspace_changed(summary),
+            WorkspacesEvent::WorkspaceRemoved(workspace) => {
+                if self.workspaces.remove(&workspace).is_some() {
+                    Changed::Structure
+                } else {
+                    Changed::Nothing
+                }
+            }
+            WorkspacesEvent::SessionsChanged(sessions) => {
+                let mut changed = Changed::Nothing;
+                for session in sessions {
+                    if self.sessions.get(&session.id) != Some(&session) {
+                        self.sessions.insert(session.id, session);
+                        changed = Changed::Other;
+                    }
+                }
+                changed
+            }
+            WorkspacesEvent::HarnessesChanged(harnesses) => {
+                if self.harnesses == harnesses {
+                    Changed::Nothing
+                } else {
+                    self.harnesses = harnesses;
+                    Changed::Other
+                }
+            }
+            WorkspacesEvent::Disconnected => Changed::Nothing,
+            WorkspacesEvent::Resubscribed {
+                projects,
+                workspaces,
+                sessions,
+                harnesses,
+            } => {
+                return self.reset(Everything {
+                    projects,
+                    workspaces,
+                    sessions,
+                    harnesses,
+                });
+            }
+        };
+        if changed != Changed::Nothing {
+            self.revision += 1;
+        }
+        changed
+    }
+
+    /// One Workspace's new summary: in place when only what its row shows
+    /// inside itself changed (its mark, last line, unread, stats).
+    fn workspace_changed(&mut self, summary: WorkspaceSummary) -> Changed {
+        let changed = match self.workspaces.get(&summary.id) {
+            Some(old) if *old == summary => return Changed::Nothing,
+            Some(old) if same_place(old, &summary) => Changed::Workspace(summary.id),
+            _ => Changed::Structure,
+        };
+        self.workspaces.insert(summary.id, summary);
+        changed
+    }
+
+    /// The live Workspaces, by id.
+    pub(crate) fn live(&self) -> impl Iterator<Item = &WorkspaceSummary> {
+        self.workspaces
+            .values()
+            .filter(|workspace| workspace.lifecycle == Lifecycle::Live)
+    }
+
+    /// The live Workspaces that wait for the user, by id.
+    pub(crate) fn needing_you(&self) -> impl Iterator<Item = &WorkspaceSummary> {
+        self.live()
+            .filter(|workspace| matches!(workspace.activity.mark, Mark::NeedsYou { .. }))
+    }
+
+    /// How many live Workspaces wait for the user.
+    pub(crate) fn needs_you(&self) -> u32 {
+        u32::try_from(self.needing_you().count()).unwrap_or(u32::MAX)
+    }
+}
+
+/// Whether `one` and `two` sit in the same place in every list: the same
+/// Project, name, pin, lifecycle, column and rank, so only the inside of
+/// their row and card differs.
+fn same_place(one: &WorkspaceSummary, two: &WorkspaceSummary) -> bool {
+    one.project == two.project
+        && one.name == two.name
+        && one.branch == two.branch
+        && one.pinned == two.pinned
+        && one.lifecycle == two.lifecycle
+        && one.column == two.column
+        && one.rank == two.rank
+}
+
+/// Summaries with fixed ids and literal paths, for the model's tests and
+/// the snapshots' fixtures (phase 7 §4.2 rule 4).
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::path::PathBuf;
+
+    use ensemblr_client::{ProjectInfo, SetupState, WorkState, WorkspaceSummary};
+    use ensemblr_core::activity::Activity;
+    use ensemblr_core::{
+        BoardColumn, BranchName, Lifecycle, NameState, Ownership, PermissionMode, ProjectId,
+        ProjectName, WorkspaceId, WorkspaceName,
+    };
+
+    /// The Project numbered `n`.
+    pub(crate) fn project_id(n: u128) -> ProjectId {
+        ProjectId::from_uuid(uuid::Uuid::from_u128(
+            0x0192_0000_0000_7000_8000_0000_0000_0000 + n,
+        ))
+    }
+
+    /// The Workspace numbered `n`: ids sort by `n`, as creation does.
+    pub(crate) fn workspace_id(n: u128) -> WorkspaceId {
+        WorkspaceId::from_uuid(uuid::Uuid::from_u128(
+            0x0193_0000_0000_7000_8000_0000_0000_0000 + n,
+        ))
+    }
+
+    /// Project `n`, called `name`.
+    pub(crate) fn project(n: u128, name: &str) -> ProjectInfo {
+        ProjectInfo {
+            id: project_id(n),
+            name: ProjectName::new(name).unwrap(),
+            remote: Some(format!("you/{name}")),
+            path: PathBuf::from(format!("/home/you/code/{name}")),
+            cloned: false,
+        }
+    }
+
+    /// Workspace `n` of Project `project`, called `name`, idle, In
+    /// progress, never moved.
+    pub(crate) fn workspace(n: u128, project: u128, name: &str) -> WorkspaceSummary {
+        let slug: String = name
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_lowercase()
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        WorkspaceSummary {
+            id: workspace_id(n),
+            project: project_id(project),
+            name: WorkspaceName::new(name).unwrap(),
+            naming: NameState::default(),
+            branch: BranchName::new(format!("you/{slug}")).unwrap(),
+            ownership: Ownership::Cut,
+            base: None,
+            column: BoardColumn::InProgress,
+            rank: String::new(),
+            pinned: false,
+            lifecycle: Lifecycle::Live,
+            state: WorkState::Ready,
+            setup: SetupState::NotRun,
+            changes: None,
+            permission_mode: PermissionMode::default(),
+            activity: Activity::default(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::WorkspacesEvent;
+    use ensemblr_core::activity::{Activity, Mark, NeedsYou};
+
+    use super::testing::{project, workspace, workspace_id};
+    use super::{Changed, Everything, Store};
+
+    fn store() -> Store {
+        let mut store = Store::default();
+        store.reset(Everything {
+            projects: vec![project(1, "ensemblr")],
+            workspaces: vec![
+                workspace(1, 1, "Sidebar rows"),
+                workspace(2, 1, "Board drag"),
+            ],
+            ..Everything::default()
+        });
+        store
+    }
+
+    #[test]
+    fn a_new_last_line_changes_one_workspace_in_place() {
+        let mut store = store();
+        let revision = store.revision();
+        let mut changed = workspace(1, 1, "Sidebar rows");
+        changed.activity = Activity {
+            mark: Mark::Working,
+            last_line: Some("Reading model/sidebar.rs".to_owned()),
+            ..Activity::default()
+        };
+
+        let result = store.apply(WorkspacesEvent::WorkspaceChanged(changed));
+
+        assert_eq!(result, Changed::Workspace(workspace_id(1)));
+        assert_eq!(store.revision(), revision + 1);
+    }
+
+    #[test]
+    fn a_rename_or_a_new_workspace_changes_the_structure() {
+        let mut store = store();
+        assert_eq!(
+            store.apply(WorkspacesEvent::WorkspaceChanged(workspace(
+                1, 1, "Renamed"
+            ))),
+            Changed::Structure
+        );
+        assert_eq!(
+            store.apply(WorkspacesEvent::WorkspaceChanged(workspace(3, 1, "Third"))),
+            Changed::Structure
+        );
+        assert_eq!(
+            store.apply(WorkspacesEvent::WorkspaceRemoved(workspace_id(2))),
+            Changed::Structure
+        );
+        assert_eq!(store.workspaces().count(), 2);
+    }
+
+    #[test]
+    fn the_same_summary_again_changes_nothing() {
+        let mut store = store();
+        let revision = store.revision();
+        assert_eq!(
+            store.apply(WorkspacesEvent::WorkspaceChanged(workspace(
+                1,
+                1,
+                "Sidebar rows"
+            ))),
+            Changed::Nothing
+        );
+        assert_eq!(store.apply(WorkspacesEvent::Disconnected), Changed::Nothing);
+        assert_eq!(store.revision(), revision);
+    }
+
+    #[test]
+    fn resubscribing_starts_over_from_what_the_daemon_has_now() {
+        let mut store = store();
+
+        let result = store.apply(WorkspacesEvent::Resubscribed {
+            projects: vec![project(1, "ensemblr")],
+            workspaces: vec![workspace(2, 1, "Board drag")],
+            sessions: Vec::new(),
+            harnesses: Vec::new(),
+        });
+
+        assert_eq!(result, Changed::Structure);
+        assert!(store.workspace(workspace_id(1)).is_none());
+    }
+
+    #[test]
+    fn needs_you_counts_live_workspaces_that_wait() {
+        let mut store = store();
+        let mut waiting = workspace(2, 1, "Board drag");
+        waiting.activity.mark = Mark::NeedsYou {
+            why: NeedsYou::Question,
+        };
+        store.apply(WorkspacesEvent::WorkspaceChanged(waiting));
+        assert_eq!(store.needs_you(), 1);
     }
 }

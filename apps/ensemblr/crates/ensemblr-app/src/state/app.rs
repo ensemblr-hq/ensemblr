@@ -3,41 +3,145 @@
 //!
 //! [`AppState::connect`] follows every summary through the client on the
 //! I/O runtime, reconnecting as the client does, and applies each change
-//! through one entry point, so views, tests and snapshots see the same
-//! thing; [`AppState::offline`] is the same state with no daemon, for
-//! snapshots and view tests, which feed it fixtures (Concierge's pattern).
+//! through one entry point, [`AppState::receive`], so views, tests and
+//! snapshots see the same thing; [`AppState::offline`] is the same state
+//! with no daemon, for snapshots and view tests, which feed it fixtures
+//! (Concierge's pattern).
+//!
+//! Selecting a Workspace keeps its model in a small cache
+//! (`model::switch`), so switching back builds nothing, and follows the
+//! detail of the one Workspace on screen only (ADR 0108).
 
-use ensemblr_client::Client;
-use ensemblr_core::WorkspaceId;
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use ensemblr_client::{
+    Client, ClientError, NewWorkspace, SourceRequest, WorkspaceSummary, WorkspacesEvent,
+    connect_or_start, daemon_program,
+};
 use ensemblr_core::paths::Places;
-use gpui::Context;
+use ensemblr_core::{BoardColumn, ProjectId, WorkspaceId};
+use gpui::{AnyWindowHandle, AppContext as _, Context, Entity, EventEmitter, Task};
+use gpui_component::WindowExt as _;
+use gpui_component::notification::Notification;
+use tokio::sync::mpsc::UnboundedSender;
 
-use crate::model::workspaces::Store;
+use crate::model::board::Direction;
+use crate::model::sidebar;
+use crate::model::switch::Recent;
+use crate::model::workspaces::{Changed, Everything, Store};
 use crate::model::{Connection, View};
 use crate::runtime::Io;
+use crate::state::layout::SavedLayout;
+use crate::state::workspace::WorkspaceModel;
+use crate::strings::failures;
+
+/// How the app introduces itself to the daemon.
+const CLIENT_NAME: &str = concat!("ensemblr-app ", env!("CARGO_PKG_VERSION"));
+
+/// How long the app waits before trying the daemon again.
+const RETRY: Duration = Duration::from_secs(2);
+
+/// What the pump hands the app.
+#[derive(Debug)]
+pub(crate) enum Feed {
+    /// Connected and subscribed: everything, as it is now.
+    Connected {
+        /// The client, for requests.
+        client: Client,
+        /// Every summary.
+        everything: Everything,
+    },
+    /// One change.
+    Event(WorkspacesEvent),
+    /// Connecting failed, or the subscription ended; why.
+    Failed(ClientError),
+}
+
+/// What a command asks a view to do that needs the view itself: the
+/// views subscribe, as commands' handlers sit on the window's root.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Ask {
+    /// Focus the sidebar's filter.
+    SearchWorkspaces,
+    /// Move the Board's selection.
+    Select(Direction),
+    /// Move the Board's selected card.
+    Move(Direction),
+    /// Open the Board's selected card's menu.
+    CardMenu,
+    /// Draw a card lifted over a column, as a drag would: the snapshots'
+    /// way to show one, as no pointer drags there.
+    #[cfg(test)]
+    ShowDrag {
+        /// The card.
+        workspace: WorkspaceId,
+        /// The column it is over.
+        column: BoardColumn,
+        /// Where its placeholder goes.
+        index: usize,
+    },
+}
 
 /// The app's state.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct AppState {
     client: Option<Client>,
     connection: Connection,
     store: Store,
     view: View,
     selected: Option<WorkspaceId>,
+    /// The Board's keyboard selection: on the Board, what commands act on.
+    cursor: Option<WorkspaceId>,
+    /// What the last change did, for the views that splice their rows.
+    changed: Option<Changed>,
+    io: Option<Io>,
+    places: Option<Places>,
+    pump: Option<Task<()>>,
+    recent: Recent,
+    models: BTreeMap<WorkspaceId, Entity<WorkspaceModel>>,
 }
+
+impl fmt::Debug for AppState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AppState")
+            .field("connection", &self.connection)
+            .field("view", &self.view)
+            .field("selected", &self.selected)
+            .field("revision", &self.store.revision())
+            .finish_non_exhaustive()
+    }
+}
+
+impl EventEmitter<Ask> for AppState {}
 
 impl AppState {
     /// Connects to the daemon at `places`, starting it if no socket
     /// answers, and follows every summary.
-    #[expect(clippy::unimplemented, reason = "phase 7 step 0: Builder B implements")]
     pub(crate) fn connect(io: &Io, places: Places, cx: &mut Context<'_, Self>) -> Self {
-        let _ = (io, places, cx);
-        unimplemented!("phase 7, Builder B")
+        let mut state = Self {
+            io: Some(io.clone()),
+            places: Some(places),
+            ..Self::default()
+        };
+        state.follow(cx);
+        state
     }
 
     /// The state with no daemon: connecting, nothing known.
     pub(crate) fn offline() -> Self {
         Self::default()
+    }
+
+    /// The state with `workspace` selected, for fixtures, which have no
+    /// GPUI context to select it with.
+    #[cfg(test)]
+    pub(crate) fn selecting(mut self, workspace: WorkspaceId) -> Self {
+        self.selected = Some(workspace);
+        self.cursor = Some(workspace);
+        self
     }
 
     /// The client, once connected.
@@ -65,19 +169,478 @@ impl AppState {
         self.selected
     }
 
-    /// Shows `view` in the centre.
+    /// The Board's keyboard selection.
+    pub(crate) const fn cursor(&self) -> Option<WorkspaceId> {
+        self.cursor
+    }
+
+    /// What the last change did.
+    pub(crate) const fn last_change(&self) -> Option<Changed> {
+        self.changed
+    }
+
+    /// The Workspace commands act on: the Board's selection on the Board,
+    /// the selected one elsewhere; only a live one.
+    pub(crate) fn target(&self) -> Option<WorkspaceId> {
+        let target = match self.view {
+            View::Board => self.cursor,
+            View::Workspace | View::History => self.selected,
+        };
+        target.filter(|id| self.store.live().any(|workspace| workspace.id == *id))
+    }
+
+    /// A cached Workspace's model.
+    pub(crate) fn model(&self, workspace: WorkspaceId) -> Option<&Entity<WorkspaceModel>> {
+        self.models.get(&workspace)
+    }
+
+    /// Shows `view` in the centre. Leaving a Workspace stops following its
+    /// detail; coming back follows it again.
     pub(crate) fn show(&mut self, view: View, cx: &mut Context<'_, Self>) {
-        if self.view != view {
-            self.view = view;
-            cx.notify();
+        if self.view == view {
+            return;
         }
+        self.view = view;
+        if let Some(selected) = self.selected {
+            if view == View::Workspace {
+                self.open(selected, cx);
+            } else {
+                self.close(selected, cx);
+            }
+        }
+        if view == View::Board && self.cursor.is_none() {
+            self.cursor = self.selected;
+        }
+        cx.notify();
     }
 
     /// Selects `workspace` and shows it: its summary at once, its detail
     /// once its subscription answers (phase 7 §2.7).
-    #[expect(clippy::unimplemented, reason = "phase 7 step 0: Builder B implements")]
     pub(crate) fn select(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
-        let _ = (workspace, cx);
-        unimplemented!("phase 7, Builder B")
+        let previous = self.selected.replace(workspace);
+        if let Some(previous) = previous.filter(|previous| *previous != workspace) {
+            self.close(previous, cx);
+        }
+        self.view = View::Workspace;
+        self.cursor = Some(workspace);
+        if let Some(evicted) = self.recent.touch(workspace) {
+            self.models.remove(&evicted);
+        }
+        self.models
+            .entry(workspace)
+            .or_insert_with(|| cx.new(|_| WorkspaceModel::new(workspace)));
+        self.open(workspace, cx);
+        cx.notify();
+    }
+
+    /// Moves the Board's selection to `workspace`.
+    pub(crate) fn set_cursor(
+        &mut self,
+        workspace: Option<WorkspaceId>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.cursor != workspace {
+            self.cursor = workspace;
+            cx.notify();
+        }
+    }
+
+    /// Follows `workspace`'s detail, when connected.
+    fn open(&self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
+        let (Some(client), Some(io), Some(model)) =
+            (&self.client, &self.io, self.models.get(&workspace))
+        else {
+            return;
+        };
+        let (client, io) = (client.clone(), io.clone());
+        model.update(cx, |model, cx| model.open(client, &io, cx));
+    }
+
+    /// Stops following `workspace`'s detail; its model keeps the last one.
+    fn close(&self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
+        if let Some(model) = self.models.get(&workspace) {
+            model.update(cx, WorkspaceModel::close);
+        }
+    }
+
+    /// Starts following the daemon, or starts over: right away, rather
+    /// than at the next retry.
+    pub(crate) fn retry(&mut self, cx: &mut Context<'_, Self>) {
+        if self.io.is_none() {
+            return;
+        }
+        self.connection = Connection::Connecting;
+        cx.notify();
+        self.follow(cx);
+    }
+
+    /// Runs the pump that follows every summary, in place of one already
+    /// running: dropping its task drops the channel, and the pump stops.
+    fn follow(&mut self, cx: &mut Context<'_, Self>) {
+        let (Some(io), Some(places)) = (&self.io, &self.places) else {
+            return;
+        };
+        let places = places.clone();
+        let mut feed = io.forward(move |sender| follow_summaries(sender, places));
+        self.pump = Some(cx.spawn(async move |this, cx| {
+            while let Some(feed) = feed.recv().await {
+                if this.update(cx, |app, cx| app.receive(feed, cx)).is_err() {
+                    return;
+                }
+            }
+        }));
+    }
+
+    /// Applies one feed: the one entry point every change goes through.
+    pub(crate) fn receive(&mut self, feed: Feed, cx: &mut Context<'_, Self>) {
+        let changed = self.fold(feed);
+        if let Some(selected) = self.selected
+            && self.connection == Connection::Ready
+        {
+            // A new client after a failure: the detail follows it too.
+            self.open_if_shown(selected, cx);
+        }
+        if changed != Changed::Nothing || self.changed.is_none() {
+            self.changed = Some(changed);
+        }
+        cx.notify();
+    }
+
+    /// The feed folded in, without a GPUI context: fixtures use it.
+    pub(crate) fn fold(&mut self, feed: Feed) -> Changed {
+        let changed = match feed {
+            Feed::Connected { client, everything } => {
+                self.client = Some(client);
+                self.connection = Connection::Ready;
+                self.store.reset(everything)
+            }
+            Feed::Event(event) => {
+                match &event {
+                    WorkspacesEvent::Disconnected => self.connection = Connection::Connecting,
+                    WorkspacesEvent::Resubscribed { .. } => self.connection = Connection::Ready,
+                    _ => {}
+                }
+                self.store.apply(event)
+            }
+            Feed::Failed(error) => {
+                self.connection = if matches!(error, ClientError::Incompatible { .. }) {
+                    Connection::Incompatible
+                } else {
+                    Connection::Unreachable
+                };
+                Changed::Nothing
+            }
+        };
+        self.forget_the_gone();
+        changed
+    }
+
+    /// Follows `workspace`'s detail again if it is on screen and its
+    /// follow ended with the old client.
+    fn open_if_shown(&self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
+        let following = self
+            .models
+            .get(&workspace)
+            .is_some_and(|model| model.read(cx).is_following());
+        if self.view == View::Workspace && !following {
+            self.open(workspace, cx);
+        }
+    }
+
+    /// Drops the selection, the Board's and the cache of Workspaces that
+    /// are no longer there.
+    fn forget_the_gone(&mut self) {
+        let store = &self.store;
+        let gone = |id: &WorkspaceId| store.workspace(*id).is_none();
+        if self.selected.as_ref().is_some_and(gone) {
+            self.selected = None;
+        }
+        if self.cursor.as_ref().is_some_and(gone) {
+            self.cursor = None;
+        }
+        let dropped: Vec<WorkspaceId> = self.models.keys().copied().filter(|id| gone(id)).collect();
+        for id in dropped {
+            self.models.remove(&id);
+            self.recent.forget(id);
+        }
+    }
+
+    /// Selects the next or previous Workspace in the sidebar's order.
+    pub(crate) fn step(&mut self, layout: &SavedLayout, forward: bool, cx: &mut Context<'_, Self>) {
+        let order = sidebar::order(&self.store, layout);
+        if let Some(next) = sidebar::step(&order, self.selected, forward) {
+            self.select(next, cx);
+        }
+    }
+
+    /// Selects the first Workspace that waits for the user, in the
+    /// sidebar's order.
+    pub(crate) fn jump_to_needs_you(&mut self, layout: &SavedLayout, cx: &mut Context<'_, Self>) {
+        let waiting: Vec<WorkspaceId> = self.store.needing_you().map(|w| w.id).collect();
+        let first = sidebar::order(&self.store, layout)
+            .into_iter()
+            .find(|id| waiting.contains(id));
+        if let Some(first) = first {
+            self.select(first, cx);
+        }
+    }
+
+    /// The Project a new Workspace goes in: the selected Workspace's, else
+    /// the first.
+    pub(crate) fn project_for_new(&self, layout: &SavedLayout) -> Option<ProjectId> {
+        self.target()
+            .or(self.selected)
+            .and_then(|id| self.store.workspace(id))
+            .map(|workspace| workspace.project)
+            .or_else(|| sidebar::projects(&self.store, layout).first().copied())
+    }
+
+    /// Runs `work` on the client on the I/O runtime; its summary, when it
+    /// has one, goes into the store at once, and a refusal is said in
+    /// `window`. Nothing runs while disconnected.
+    fn request<F>(
+        &self,
+        work: impl FnOnce(Client) -> F,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<bool>
+    where
+        F: Future<Output = Result<Option<WorkspaceSummary>, ClientError>> + Send + 'static,
+    {
+        let (Some(client), Some(io)) = (&self.client, &self.io) else {
+            return Task::ready(false);
+        };
+        let running = io.run(work(client.clone()));
+        cx.spawn(async move |this, cx| {
+            let outcome = running.await.unwrap_or(Err(ClientError::Disconnected));
+            this.update(cx, |app, cx| match outcome {
+                Ok(summary) => {
+                    if let Some(summary) = summary {
+                        app.changed =
+                            Some(app.store.apply(WorkspacesEvent::WorkspaceChanged(summary)));
+                        cx.notify();
+                    }
+                    true
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "the daemon refused");
+                    if let Some(window) = window {
+                        refused(window, &error, cx);
+                    }
+                    false
+                }
+            })
+            .unwrap_or(false)
+        })
+    }
+
+    /// Moves `workspace` to `column`, before `before` there or last.
+    pub(crate) fn set_column(
+        &self,
+        workspace: WorkspaceId,
+        column: BoardColumn,
+        before: Option<WorkspaceId>,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<bool> {
+        self.request(
+            move |client| async move {
+                client
+                    .set_column(workspace, column, before)
+                    .await
+                    .map(|changed| Some(changed.summary))
+            },
+            window,
+            cx,
+        )
+    }
+
+    /// Pins or unpins `workspace`.
+    pub(crate) fn set_pinned(
+        &self,
+        workspace: WorkspaceId,
+        pinned: bool,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<bool> {
+        self.request(
+            move |client| async move {
+                client
+                    .set_pinned(workspace, pinned)
+                    .await
+                    .map(|changed| Some(changed.summary))
+            },
+            window,
+            cx,
+        )
+    }
+
+    /// Renames `workspace` as the user does: its branch follows when the
+    /// Workspace cut it (ADR 0043 §6).
+    pub(crate) fn rename(
+        &self,
+        workspace: WorkspaceId,
+        name: String,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<bool> {
+        self.request(
+            move |client| async move {
+                client
+                    .rename_workspace(workspace, Some(name), None)
+                    .await
+                    .map(|changed| Some(changed.summary))
+            },
+            window,
+            cx,
+        )
+    }
+
+    /// Archives `workspace`: keeps its work, removes its worktree.
+    pub(crate) fn archive(
+        &self,
+        workspace: WorkspaceId,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<bool> {
+        self.request(
+            move |client| async move {
+                client
+                    .archive_workspace(workspace)
+                    .await
+                    .map(|archived| Some(archived.summary))
+            },
+            window,
+            cx,
+        )
+    }
+
+    /// Creates a Workspace in `project` from its default branch (phase 7
+    /// Q4) and selects it.
+    pub(crate) fn create_workspace(
+        &self,
+        project: ProjectId,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<bool> {
+        let new = NewWorkspace {
+            project,
+            source: SourceRequest::DefaultBranch,
+            base: None,
+            name: None,
+            prompt: None,
+        };
+        let created = self.request(
+            move |client| async move {
+                client
+                    .create_workspace(new)
+                    .await
+                    .map(|changed| Some(changed.summary))
+            },
+            window,
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            if !created.await {
+                return false;
+            }
+            // The newest live Workspace of the Project is the one made.
+            this.update(cx, |app, cx| {
+                let newest = app
+                    .store
+                    .live()
+                    .filter(|workspace| workspace.project == project)
+                    .map(|workspace| workspace.id)
+                    .max();
+                if let Some(newest) = newest {
+                    app.select(newest, cx);
+                }
+            })
+            .is_ok()
+        })
+    }
+
+    /// Opens the checkout at `path` as a Project.
+    pub(crate) fn add_project(
+        &self,
+        path: PathBuf,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<bool> {
+        self.request(
+            move |client| async move { client.add_project(path).await.map(|_| None) },
+            window,
+            cx,
+        )
     }
 }
+
+/// Says in `window`, in a toast, why the daemon refused or couldn't be
+/// reached. A closed window hears nothing.
+fn refused(window: AnyWindowHandle, error: &ClientError, cx: &mut gpui::App) {
+    let text = failures::of(error);
+    let _closed = window.update(cx, |_, window, cx| {
+        window.push_notification(Notification::error(text), cx);
+    });
+}
+
+/// Connects, then follows every summary until nobody listens. While the
+/// daemon can't be reached it tries again every [`RETRY`].
+async fn follow_summaries(sender: UnboundedSender<Feed>, places: Places) {
+    // Waiting on the daemon is cancel safe, so stop the moment nobody
+    // listens rather than at the next thing to send.
+    tokio::select! {
+        () = sender.closed() => {}
+        () = pump(&sender, &places) => {}
+    }
+}
+
+async fn pump(sender: &UnboundedSender<Feed>, places: &Places) {
+    let (client, mut subscription) = loop {
+        match subscribe(places).await {
+            Ok(connected) => break connected,
+            Err(error) => {
+                let retry = !matches!(error, ClientError::Incompatible { .. });
+                if sender.send(Feed::Failed(error)).is_err() || !retry {
+                    return;
+                }
+                tokio::time::sleep(RETRY).await;
+            }
+        }
+    };
+    let connected = Feed::Connected {
+        client,
+        everything: Everything {
+            projects: subscription.projects().to_vec(),
+            workspaces: subscription.workspaces().to_vec(),
+            sessions: subscription.sessions().to_vec(),
+            harnesses: subscription.harnesses().to_vec(),
+        },
+    };
+    if sender.send(connected).is_err() {
+        return;
+    }
+    loop {
+        let feed = match subscription.next().await {
+            Ok(event) => Feed::Event(event),
+            Err(error) => {
+                let _gone = sender.send(Feed::Failed(error));
+                return;
+            }
+        };
+        if sender.send(feed).is_err() {
+            return;
+        }
+    }
+}
+
+async fn subscribe(
+    places: &Places,
+) -> Result<(Client, ensemblr_client::WorkspacesSubscription), ClientError> {
+    let client = connect_or_start(places, CLIENT_NAME, &daemon_program()).await?;
+    let subscription = client.subscribe_workspaces().await?;
+    Ok((client, subscription))
+}
+
+#[cfg(test)]
+mod tests;

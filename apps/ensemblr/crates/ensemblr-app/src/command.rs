@@ -22,7 +22,7 @@ pub(crate) mod menus;
 use ensemblr_core::{BoardColumn, WorkspaceId};
 use gpui::{Action, actions};
 
-use crate::model::View;
+use crate::model::{Connection, View};
 use crate::state::app::AppState;
 use crate::state::layout::SavedLayout;
 
@@ -246,10 +246,332 @@ pub(crate) struct Command {
     pub(crate) scope: Scope,
 }
 
+/// The Main window's root key context: a chord bound in it works anywhere
+/// in the window, yet a field or a menu inside binds the same key first
+/// (the shell's Escape).
+pub(crate) const WINDOW_CONTEXT: &str = "EnsemblrWindow";
+
+/// The Board's key context.
+pub(crate) const BOARD_CONTEXT: &str = "Board";
+
+/// The sidebar's list's key context.
+pub(crate) const SIDEBAR_CONTEXT: &str = "Sidebar";
+
+/// A shorthand for the table's entries.
+const fn command(
+    id: CommandId,
+    places: &'static [(MenuPlace, u8)],
+    keys: Keys,
+    scope: Scope,
+) -> Command {
+    Command {
+        id,
+        places,
+        keys,
+        scope,
+    }
+}
+
 /// The table, in menu order within each place.
 ///
-/// Phase 7 step 0 leaves it empty; Builder B writes it.
-pub(crate) const COMMANDS: &[Command] = &[];
+/// `OpenWorkspaceById` isn't listed: it is data, one per item of the menu
+/// that offers it (the tray's), and has no label of its own to show.
+pub(crate) const COMMANDS: &[Command] = &[
+    // The app menu (macOS); the Linux menu's first group.
+    command(
+        CommandId::About,
+        &[(MenuPlace::App, 0)],
+        Keys::None,
+        Scope::App,
+    ),
+    command(
+        CommandId::OpenAtLogin,
+        &[(MenuPlace::App, 1)],
+        Keys::None,
+        Scope::App,
+    ),
+    command(
+        CommandId::HideApp,
+        &[(MenuPlace::App, 3)],
+        Keys::Global("cmd-h"),
+        Scope::App,
+    ),
+    command(
+        CommandId::HideOthers,
+        &[(MenuPlace::App, 3)],
+        Keys::Global("alt-cmd-h"),
+        Scope::App,
+    ),
+    command(
+        CommandId::ShowAll,
+        &[(MenuPlace::App, 3)],
+        Keys::None,
+        Scope::App,
+    ),
+    command(
+        CommandId::Quit,
+        &[(MenuPlace::App, 4), (MenuPlace::Tray, 2)],
+        Keys::Global("secondary-q"),
+        Scope::App,
+    ),
+    command(
+        CommandId::StopAllAndQuit,
+        &[(MenuPlace::App, 4), (MenuPlace::Tray, 2)],
+        Keys::None,
+        Scope::App,
+    ),
+    command(
+        CommandId::ShowMainWindow,
+        &[(MenuPlace::Tray, 0)],
+        Keys::None,
+        Scope::App,
+    ),
+    // File.
+    command(
+        CommandId::NewWorkspace,
+        &[(MenuPlace::File, 0)],
+        Keys::Global("secondary-n"),
+        Scope::App,
+    ),
+    command(
+        CommandId::OpenProject,
+        &[(MenuPlace::File, 0)],
+        Keys::Global("secondary-o"),
+        Scope::App,
+    ),
+    command(
+        CommandId::CloseWindow,
+        &[(MenuPlace::File, 1)],
+        Keys::Global("secondary-w"),
+        Scope::Window,
+    ),
+    // View.
+    command(
+        CommandId::ShowBoard,
+        &[(MenuPlace::View, 0)],
+        Keys::None,
+        Scope::Window,
+    ),
+    command(
+        CommandId::ShowHistory,
+        &[(MenuPlace::View, 0)],
+        Keys::None,
+        Scope::Window,
+    ),
+    command(
+        CommandId::ToggleSidebar,
+        &[(MenuPlace::View, 1)],
+        Keys::Global("secondary-b"),
+        Scope::Window,
+    ),
+    command(
+        CommandId::ToggleRightPanel,
+        &[(MenuPlace::View, 1)],
+        Keys::Global("alt-secondary-b"),
+        Scope::Window,
+    ),
+    command(
+        CommandId::ToggleDock,
+        &[(MenuPlace::View, 1)],
+        Keys::Global("ctrl-`"),
+        Scope::Window,
+    ),
+    command(
+        CommandId::NextWorkspace,
+        &[(MenuPlace::View, 2)],
+        Keys::Global("alt-secondary-down"),
+        Scope::Window,
+    ),
+    command(
+        CommandId::PreviousWorkspace,
+        &[(MenuPlace::View, 2)],
+        Keys::Global("alt-secondary-up"),
+        Scope::Window,
+    ),
+    command(
+        CommandId::JumpToNeedsYou,
+        &[(MenuPlace::View, 2)],
+        Keys::Global("secondary-j"),
+        Scope::Window,
+    ),
+    command(
+        CommandId::SearchWorkspaces,
+        &[(MenuPlace::View, 2)],
+        Keys::None,
+        Scope::Window,
+    ),
+    command(
+        CommandId::MoveWorkspaceUp,
+        &[],
+        Keys::Context(SIDEBAR_CONTEXT, "alt-up"),
+        Scope::Workspace,
+    ),
+    command(
+        CommandId::MoveWorkspaceDown,
+        &[],
+        Keys::Context(SIDEBAR_CONTEXT, "alt-down"),
+        Scope::Workspace,
+    ),
+    // Window.
+    command(
+        CommandId::Minimize,
+        &[(MenuPlace::Window, 0)],
+        Keys::Global("cmd-m"),
+        Scope::Window,
+    ),
+    command(
+        CommandId::Zoom,
+        &[(MenuPlace::Window, 0)],
+        Keys::None,
+        Scope::Window,
+    ),
+    command(
+        CommandId::NextRegion,
+        &[],
+        Keys::Global("f6"),
+        Scope::Window,
+    ),
+    command(
+        CommandId::PreviousRegion,
+        &[],
+        Keys::Global("shift-f6"),
+        Scope::Window,
+    ),
+    command(
+        CommandId::Dismiss,
+        &[],
+        Keys::Context(WINDOW_CONTEXT, "escape"),
+        Scope::Window,
+    ),
+    // Help.
+    command(
+        CommandId::ShowShortcuts,
+        &[(MenuPlace::Help, 0)],
+        Keys::Global("secondary-/"),
+        Scope::Window,
+    ),
+    // A Workspace's row and card menu.
+    command(
+        CommandId::OpenWorkspace,
+        &[(MenuPlace::Workspace, 0)],
+        Keys::Context(BOARD_CONTEXT, "enter"),
+        Scope::Workspace,
+    ),
+    command(
+        CommandId::PinWorkspace,
+        &[(MenuPlace::Workspace, 1)],
+        Keys::None,
+        Scope::Workspace,
+    ),
+    command(
+        CommandId::RenameWorkspace,
+        &[(MenuPlace::Workspace, 1)],
+        Keys::None,
+        Scope::Workspace,
+    ),
+    command(
+        CommandId::CopyBranchName,
+        &[(MenuPlace::Workspace, 1)],
+        Keys::None,
+        Scope::Workspace,
+    ),
+    command(
+        CommandId::MoveToColumn(BoardColumn::Backlog),
+        &[(MenuPlace::Workspace, 2)],
+        Keys::None,
+        Scope::Workspace,
+    ),
+    command(
+        CommandId::MoveToColumn(BoardColumn::InProgress),
+        &[(MenuPlace::Workspace, 2)],
+        Keys::None,
+        Scope::Workspace,
+    ),
+    command(
+        CommandId::MoveToColumn(BoardColumn::InReview),
+        &[(MenuPlace::Workspace, 2)],
+        Keys::None,
+        Scope::Workspace,
+    ),
+    command(
+        CommandId::MoveToColumn(BoardColumn::Done),
+        &[(MenuPlace::Workspace, 2)],
+        Keys::None,
+        Scope::Workspace,
+    ),
+    command(
+        CommandId::MoveToColumn(BoardColumn::Canceled),
+        &[(MenuPlace::Workspace, 2)],
+        Keys::None,
+        Scope::Workspace,
+    ),
+    command(
+        CommandId::ArchiveWorkspace,
+        &[(MenuPlace::Workspace, 3)],
+        Keys::None,
+        Scope::Workspace,
+    ),
+    // The Board's keys.
+    command(
+        CommandId::SelectLeft,
+        &[],
+        Keys::Context(BOARD_CONTEXT, "left"),
+        Scope::Window,
+    ),
+    command(
+        CommandId::SelectRight,
+        &[],
+        Keys::Context(BOARD_CONTEXT, "right"),
+        Scope::Window,
+    ),
+    command(
+        CommandId::SelectUp,
+        &[],
+        Keys::Context(BOARD_CONTEXT, "up"),
+        Scope::Window,
+    ),
+    command(
+        CommandId::SelectDown,
+        &[],
+        Keys::Context(BOARD_CONTEXT, "down"),
+        Scope::Window,
+    ),
+    command(
+        CommandId::MoveCardLeft,
+        &[],
+        Keys::Context(BOARD_CONTEXT, "alt-left"),
+        Scope::Workspace,
+    ),
+    command(
+        CommandId::MoveCardRight,
+        &[],
+        Keys::Context(BOARD_CONTEXT, "alt-right"),
+        Scope::Workspace,
+    ),
+    command(
+        CommandId::MoveCardUp,
+        &[],
+        Keys::Context(BOARD_CONTEXT, "alt-up"),
+        Scope::Workspace,
+    ),
+    command(
+        CommandId::MoveCardDown,
+        &[],
+        Keys::Context(BOARD_CONTEXT, "alt-down"),
+        Scope::Workspace,
+    ),
+    command(
+        CommandId::CardMenu,
+        &[],
+        Keys::Context(BOARD_CONTEXT, "shift-f10"),
+        Scope::Workspace,
+    ),
+];
+
+/// `id`'s entry in the table.
+pub(crate) fn find(id: CommandId) -> Option<&'static Command> {
+    COMMANDS.iter().find(|command| command.id == id)
+}
 
 /// What a command's availability depends on, as plain data.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -273,10 +595,26 @@ pub(crate) struct Ctx {
 impl Ctx {
     /// The context `app` and `layout` make, with the Main window open or
     /// not.
-    #[expect(clippy::unimplemented, reason = "phase 7 step 0: Builder B implements")]
     pub(crate) fn of(app: &AppState, layout: &SavedLayout, window_open: bool) -> Self {
-        let _ = (app, layout, window_open);
-        unimplemented!("phase 7, Builder B")
+        let store = app.store();
+        Self {
+            window_open,
+            connected: app.connection() == Connection::Ready,
+            selected: app.target(),
+            view: app.view(),
+            sessions_running: store.running_sessions(),
+            needs_you: store.needs_you(),
+            sidebar: layout.open.sidebar,
+        }
+    }
+
+    /// The context of one Workspace's menu: as `self`, with `workspace`
+    /// the one commands act on.
+    pub(crate) fn for_workspace(&self, workspace: WorkspaceId) -> Self {
+        Self {
+            selected: Some(workspace),
+            ..self.clone()
+        }
     }
 }
 
@@ -317,15 +655,160 @@ pub(crate) enum DisabledReason {
 }
 
 /// Whether `id` can run in `ctx`: one arm per command.
-#[expect(clippy::unimplemented, reason = "phase 7 step 0: Builder B implements")]
+///
+/// An App-scope command is always live: its handler is global, so GPUI
+/// offers it with no window and whatever the state; run where it can't do
+/// its work, it says why.
 pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
-    let _ = (id, ctx);
-    unimplemented!("phase 7, Builder B")
+    use Availability::{Disabled, Live};
+    let window = |live: Availability| {
+        if ctx.window_open {
+            live
+        } else {
+            Disabled(DisabledReason::NoWindow)
+        }
+    };
+    let selected = || ctx.selected.is_some();
+    let on_selection = |needs_daemon: bool| {
+        if !selected() {
+            Disabled(DisabledReason::NothingSelected)
+        } else if needs_daemon && !ctx.connected {
+            Disabled(DisabledReason::Disconnected)
+        } else {
+            Live
+        }
+    };
+    let on_board = |live: Availability| {
+        if ctx.view == View::Board {
+            live
+        } else {
+            Disabled(DisabledReason::NotOnBoard)
+        }
+    };
+    match id {
+        CommandId::NewWorkspace
+        | CommandId::OpenProject
+        | CommandId::OpenWorkspaceById(_)
+        | CommandId::ShowMainWindow
+        | CommandId::OpenAtLogin
+        | CommandId::About
+        | CommandId::HideApp
+        | CommandId::HideOthers
+        | CommandId::ShowAll
+        | CommandId::Quit
+        | CommandId::StopAllAndQuit => Live,
+        CommandId::ShowBoard
+        | CommandId::ShowHistory
+        | CommandId::NextWorkspace
+        | CommandId::PreviousWorkspace
+        | CommandId::ToggleSidebar
+        | CommandId::SearchWorkspaces
+        | CommandId::NextRegion
+        | CommandId::PreviousRegion
+        | CommandId::Dismiss
+        | CommandId::CloseWindow
+        | CommandId::Minimize
+        | CommandId::Zoom
+        | CommandId::ShowShortcuts => window(Live),
+        // The right panel comes with phase 10, the dock with phase 9.
+        CommandId::ToggleRightPanel | CommandId::ToggleDock => {
+            window(Disabled(DisabledReason::NotYet))
+        }
+        CommandId::JumpToNeedsYou => window(if ctx.needs_you > 0 {
+            Live
+        } else {
+            Disabled(DisabledReason::NothingWaits)
+        }),
+        CommandId::SelectLeft
+        | CommandId::SelectRight
+        | CommandId::SelectUp
+        | CommandId::SelectDown => window(on_board(Live)),
+        CommandId::MoveCardLeft
+        | CommandId::MoveCardRight
+        | CommandId::MoveCardUp
+        | CommandId::MoveCardDown => window(on_board(on_selection(true))),
+        CommandId::CardMenu => window(on_board(on_selection(false))),
+        CommandId::PinWorkspace
+        | CommandId::RenameWorkspace
+        | CommandId::ArchiveWorkspace
+        | CommandId::MoveToColumn(_) => window(on_selection(true)),
+        CommandId::CopyBranchName
+        | CommandId::OpenWorkspace
+        | CommandId::MoveWorkspaceUp
+        | CommandId::MoveWorkspaceDown => window(on_selection(false)),
+    }
 }
 
+/// Builds one unit action.
+type Build = fn() -> Box<dyn Action>;
+
+/// Each command's unit action, built when asked for. A test holds that
+/// every command but the two data ones is here.
+const UNIT_ACTIONS: [(CommandId, Build); 42] = [
+    (CommandId::NewWorkspace, || Box::new(NewWorkspace)),
+    (CommandId::OpenProject, || Box::new(OpenProject)),
+    (CommandId::ShowBoard, || Box::new(ShowBoard)),
+    (CommandId::ShowHistory, || Box::new(ShowHistory)),
+    (CommandId::JumpToNeedsYou, || Box::new(JumpToNeedsYou)),
+    (CommandId::NextWorkspace, || Box::new(NextWorkspace)),
+    (CommandId::PreviousWorkspace, || Box::new(PreviousWorkspace)),
+    (CommandId::MoveWorkspaceDown, || Box::new(MoveWorkspaceDown)),
+    (CommandId::MoveWorkspaceUp, || Box::new(MoveWorkspaceUp)),
+    (CommandId::ToggleSidebar, || Box::new(ToggleSidebar)),
+    (CommandId::ToggleRightPanel, || Box::new(ToggleRightPanel)),
+    (CommandId::ToggleDock, || Box::new(ToggleDock)),
+    (CommandId::SearchWorkspaces, || Box::new(SearchWorkspaces)),
+    (CommandId::PinWorkspace, || Box::new(PinWorkspace)),
+    (CommandId::RenameWorkspace, || Box::new(RenameWorkspace)),
+    (CommandId::ArchiveWorkspace, || Box::new(ArchiveWorkspace)),
+    (CommandId::CopyBranchName, || Box::new(CopyBranchName)),
+    (CommandId::OpenWorkspace, || Box::new(OpenWorkspace)),
+    (CommandId::SelectLeft, || Box::new(SelectLeft)),
+    (CommandId::SelectRight, || Box::new(SelectRight)),
+    (CommandId::SelectUp, || Box::new(SelectUp)),
+    (CommandId::SelectDown, || Box::new(SelectDown)),
+    (CommandId::MoveCardLeft, || Box::new(MoveCardLeft)),
+    (CommandId::MoveCardRight, || Box::new(MoveCardRight)),
+    (CommandId::MoveCardUp, || Box::new(MoveCardUp)),
+    (CommandId::MoveCardDown, || Box::new(MoveCardDown)),
+    (CommandId::CardMenu, || Box::new(CardMenu)),
+    (CommandId::NextRegion, || Box::new(NextRegion)),
+    (CommandId::PreviousRegion, || Box::new(PreviousRegion)),
+    (CommandId::Dismiss, || Box::new(Dismiss)),
+    (CommandId::ShowMainWindow, || Box::new(ShowMainWindow)),
+    (CommandId::OpenAtLogin, || Box::new(OpenAtLogin)),
+    (CommandId::About, || Box::new(About)),
+    (CommandId::HideApp, || Box::new(HideApp)),
+    (CommandId::HideOthers, || Box::new(HideOthers)),
+    (CommandId::ShowAll, || Box::new(ShowAll)),
+    (CommandId::Quit, || Box::new(Quit)),
+    (CommandId::StopAllAndQuit, || Box::new(StopAllAndQuit)),
+    (CommandId::CloseWindow, || Box::new(CloseWindow)),
+    (CommandId::Minimize, || Box::new(Minimize)),
+    (CommandId::Zoom, || Box::new(Zoom)),
+    (CommandId::ShowShortcuts, || Box::new(ShowShortcuts)),
+];
+
 /// The action `id` dispatches.
-#[expect(clippy::unimplemented, reason = "phase 7 step 0: Builder B implements")]
 pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
-    let _ = id;
-    unimplemented!("phase 7, Builder B")
+    match id {
+        CommandId::MoveToColumn(column) => Box::new(MoveToColumn {
+            workspace: None,
+            column,
+        }),
+        CommandId::OpenWorkspaceById(workspace) => Box::new(OpenWorkspaceById { workspace }),
+        id => UNIT_ACTIONS
+            .iter()
+            .find(|(listed, _)| *listed == id)
+            .map_or_else(
+                || {
+                    tracing::error!(?id, "a command with no action");
+                    Box::new(gpui::NoAction) as Box<dyn Action>
+                },
+                |(_, build)| build(),
+            ),
+    }
 }
+
+#[cfg(test)]
+mod tests;

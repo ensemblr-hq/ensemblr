@@ -1,1 +1,252 @@
-//! What each daemon failure code says to the user (phase 7, Builder B).
+//! What each daemon failure code says to the user (phase 7, Builder B): one
+//! arm per code (ADR 0115), so a new code doesn't compile until it has its
+//! words. The daemon's own `Display` is for logs only. [`refused`] sorts
+//! the codes by what they are about, and each group words its own.
+
+use ensemblr_client::{ClientError, Failure};
+use ensemblr_core::NameProblem;
+
+use crate::strings::sidebar::harness;
+
+/// What a code a group doesn't expect says: never shown while [`refused`]
+/// sorts the codes right, which a test holds.
+const ANY: &str = "Ensemblr's daemon refused that.";
+
+/// What a request that failed says, in a toast.
+pub(crate) fn of(error: &ClientError) -> String {
+    match error {
+        ClientError::Unreachable { .. }
+        | ClientError::Disconnected
+        | ClientError::Handshake(_)
+        | ClientError::Protocol(_)
+        | ClientError::Unexpected => {
+            "Ensemblr lost its daemon. It's reconnecting; try again in a moment.".to_owned()
+        }
+        ClientError::Incompatible { .. } => "The daemon running is another version. Quit \
+                                             Ensemblr and stop the daemon so the matching one \
+                                             starts."
+            .to_owned(),
+        ClientError::Spawn { .. }
+        | ClientError::DaemonFailed { .. }
+        | ClientError::NotReady { .. } => {
+            "Ensemblr couldn't start its daemon. Its log says why.".to_owned()
+        }
+        ClientError::Daemon(failure) => refused(failure),
+    }
+}
+
+/// What a refusal says: every code, sorted by what it is about.
+fn refused(failure: &Failure) -> String {
+    match failure {
+        Failure::InvalidRequest { .. }
+        | Failure::Unsupported
+        | Failure::UnknownSubscription
+        | Failure::Internal
+        | Failure::UnknownProject { .. }
+        | Failure::UnknownWorkspace { .. }
+        | Failure::WorkspaceBusy { .. }
+        | Failure::NoLiveWorkspace
+        | Failure::AlreadyArchived
+        | Failure::NotArchived
+        | Failure::CaptureFailed { .. }
+        | Failure::ProjectHasWorkspaces { .. } => request(failure),
+        Failure::NotARepository { .. }
+        | Failure::NotRepositoryRoot { .. }
+        | Failure::CloneDestinationExists { .. }
+        | Failure::DestinationExists { .. }
+        | Failure::SettingsUnparseable { .. }
+        | Failure::ForbiddenPlace { .. } => place(failure),
+        Failure::GhUnavailable
+        | Failure::GhFailed { .. }
+        | Failure::GitFailed { .. }
+        | Failure::BranchNotFound { .. }
+        | Failure::BranchCheckedOut { .. }
+        | Failure::BranchExists { .. }
+        | Failure::BranchPinned { .. }
+        | Failure::InvalidBranchName { .. }
+        | Failure::InvalidName { .. }
+        | Failure::BaseBranchMissing
+        | Failure::PullRequestNotFound { .. }
+        | Failure::PullRequestFromFork { .. }
+        | Failure::IssueNotFound { .. }
+        | Failure::NotNameable => git(failure),
+        Failure::UnknownSession { .. }
+        | Failure::SessionClosed { .. }
+        | Failure::UnknownModel { .. }
+        | Failure::HarnessUnavailable { .. }
+        | Failure::SessionNotRunning { .. }
+        | Failure::HarnessStartFailed { .. }
+        | Failure::ModelOnOtherHarness { .. }
+        | Failure::BranchUnsupported { .. }
+        | Failure::BranchPointMissing { .. }
+        | Failure::ResumeFailed { .. }
+        | Failure::TurnRunning
+        | Failure::UnknownPrompt { .. }
+        | Failure::InvalidReply { .. } => session(failure),
+    }
+}
+
+/// A request the daemon couldn't take, or a Workspace or Project it can't
+/// act on now.
+fn request(failure: &Failure) -> String {
+    match failure {
+        Failure::InvalidRequest { .. } | Failure::Unsupported | Failure::UnknownSubscription => {
+            "Ensemblr's daemon didn't take that request. Update the app and the daemon together."
+                .to_owned()
+        }
+        Failure::Internal => "Something went wrong in the daemon. Its log says what.".to_owned(),
+        Failure::UnknownProject { .. } => "That project is no longer there.".to_owned(),
+        Failure::UnknownWorkspace { .. } => "That workspace is no longer there.".to_owned(),
+        Failure::WorkspaceBusy { .. } => {
+            "That workspace is busy with something else. Try again when it's done.".to_owned()
+        }
+        Failure::NoLiveWorkspace => "That workspace has no worktree.".to_owned(),
+        Failure::AlreadyArchived => "That workspace is archived already.".to_owned(),
+        Failure::NotArchived => "That workspace isn't archived.".to_owned(),
+        Failure::CaptureFailed { .. } => {
+            "The workspace's work couldn't be kept, so nothing was removed.".to_owned()
+        }
+        Failure::ProjectHasWorkspaces { count } => {
+            format!("The project still has {count} live workspaces.")
+        }
+        _ => ANY.to_owned(),
+    }
+}
+
+/// A place on disk that doesn't suit.
+fn place(failure: &Failure) -> String {
+    match failure {
+        Failure::NotARepository { path } => format!("{} isn't a git repository.", path.display()),
+        Failure::NotRepositoryRoot { root, .. } => {
+            format!("Open the checkout's root instead: {}.", root.display())
+        }
+        Failure::CloneDestinationExists { path } | Failure::DestinationExists { path } => {
+            format!("{} exists already.", path.display())
+        }
+        Failure::SettingsUnparseable { path } => format!("{} doesn't parse.", path.display()),
+        Failure::ForbiddenPlace { path } => {
+            format!("{} belongs to Ensemblr 0.2 or Concierge.", path.display())
+        }
+        _ => ANY.to_owned(),
+    }
+}
+
+/// git, GitHub, branches and names.
+fn git(failure: &Failure) -> String {
+    match failure {
+        Failure::GhUnavailable => {
+            "The GitHub CLI, gh, isn't installed or isn't signed in.".to_owned()
+        }
+        Failure::GhFailed { .. } => {
+            "The GitHub CLI failed. Run gh auth status to see why.".to_owned()
+        }
+        Failure::GitFailed { .. } => "git failed. The daemon's log has its output.".to_owned(),
+        Failure::BranchNotFound { branch } => format!("There's no branch {branch}."),
+        Failure::BranchCheckedOut { branch, .. } => {
+            format!("{branch} is checked out in another worktree.")
+        }
+        Failure::BranchExists { branch } => format!("A branch {branch} exists already."),
+        Failure::BranchPinned { branch } => {
+            format!("{branch} wasn't made by this workspace, so it keeps its name.")
+        }
+        Failure::InvalidBranchName { branch } => format!("{branch} isn't a valid branch name."),
+        Failure::InvalidName { problem } => name_problem(*problem).to_owned(),
+        Failure::BaseBranchMissing => "The project has no base branch to start from.".to_owned(),
+        Failure::PullRequestNotFound { number } => format!("There's no pull request #{number}."),
+        Failure::PullRequestFromFork { number } => {
+            format!("Pull request #{number} comes from a fork, which a workspace can't adopt.")
+        }
+        Failure::IssueNotFound { number } => format!("There's no issue #{number}."),
+        Failure::NotNameable => {
+            "You named that workspace, so agents leave its name alone.".to_owned()
+        }
+        _ => ANY.to_owned(),
+    }
+}
+
+/// Agents and their chats.
+fn session(failure: &Failure) -> String {
+    match failure {
+        Failure::UnknownSession { .. } | Failure::SessionClosed { .. } => {
+            "That chat is closed.".to_owned()
+        }
+        Failure::UnknownModel { model } => format!("No agent runs the model {model}."),
+        Failure::HarnessUnavailable { harness: which } => {
+            format!("{} isn't available.", harness(*which))
+        }
+        Failure::SessionNotRunning { .. } => "That chat isn't running.".to_owned(),
+        Failure::HarnessStartFailed { harness: which } => {
+            format!("{} didn't start.", harness(*which))
+        }
+        Failure::ModelOnOtherHarness {
+            model,
+            harness: which,
+        } => format!("{model} runs on {}.", harness(*which)),
+        Failure::BranchUnsupported { harness: which } => {
+            format!("{} can't branch a chat.", harness(*which))
+        }
+        Failure::BranchPointMissing { .. } => "There's no prompt there to branch at.".to_owned(),
+        Failure::ResumeFailed { harness: which, .. } => {
+            format!("{} couldn't resume the chat.", harness(*which))
+        }
+        Failure::TurnRunning => "Wait for the agent to finish its turn.".to_owned(),
+        Failure::UnknownPrompt { .. } => "That question was answered already.".to_owned(),
+        Failure::InvalidReply { .. } => "Those answers don't fit the questions.".to_owned(),
+        _ => ANY.to_owned(),
+    }
+}
+
+/// Why a name was refused.
+const fn name_problem(problem: NameProblem) -> &'static str {
+    match problem {
+        NameProblem::Empty => "A name can't be empty.",
+        NameProblem::TooLong => "That name is too long: 64 characters at most.",
+        NameProblem::LeadingDot => "A name can't start with a dot.",
+        NameProblem::Disallowed => {
+            "Use letters, digits, spaces, dots, dashes and underscores in a name."
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use ensemblr_client::{Failure, GitCommand};
+    use ensemblr_core::{BranchName, HarnessId, NameProblem, SessionId, WorkspaceId};
+
+    use super::{ANY, refused};
+
+    #[test]
+    fn every_group_words_the_codes_sent_to_it() {
+        let branch = BranchName::new("you/rows").unwrap();
+        let session = SessionId::from_uuid(uuid::Uuid::from_u128(1));
+        let failures = [
+            Failure::Internal,
+            Failure::UnknownWorkspace {
+                workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(2)),
+            },
+            Failure::ProjectHasWorkspaces { count: 3 },
+            Failure::NotARepository {
+                path: PathBuf::from("/home/you/code/notes"),
+            },
+            Failure::GitFailed {
+                command: GitCommand::Fetch,
+                status: Some(128),
+            },
+            Failure::BranchExists { branch },
+            Failure::InvalidName {
+                problem: NameProblem::TooLong,
+            },
+            Failure::NotNameable,
+            Failure::SessionClosed { session },
+            Failure::HarnessUnavailable {
+                harness: HarnessId::Codex,
+            },
+            Failure::TurnRunning,
+        ];
+        for failure in failures {
+            assert_ne!(refused(&failure), ANY, "{failure:?}");
+        }
+    }
+}

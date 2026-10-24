@@ -1,19 +1,187 @@
 //! Each command's label and each reason one is disabled (phase 7,
 //! Builder B). The menu bar, the in-app menus, the tray and the palette
-//! show these.
+//! show these. The labels are a table rather than one arm per command, as
+//! forty-odd arms make a function rust-doctor calls too complex; the
+//! command tests hold that none is missing.
+
+use ensemblr_core::BoardColumn;
 
 use crate::command::{CommandId, DisabledReason};
 
+/// What each command is called, but the columns' and the tray's data
+/// items. A test holds that every command has its words here.
+const LABELS: [(CommandId, &str); 42] = [
+    (CommandId::NewWorkspace, "New Workspace"),
+    (CommandId::OpenProject, "Open Project…"),
+    (CommandId::ShowBoard, "Board"),
+    (CommandId::ShowHistory, "History"),
+    (CommandId::JumpToNeedsYou, "Jump to Needs You"),
+    (CommandId::NextWorkspace, "Next Workspace"),
+    (CommandId::PreviousWorkspace, "Previous Workspace"),
+    (CommandId::MoveWorkspaceDown, "Move Workspace Down"),
+    (CommandId::MoveWorkspaceUp, "Move Workspace Up"),
+    (CommandId::ToggleSidebar, "Toggle Sidebar"),
+    (CommandId::ToggleRightPanel, "Toggle Right Panel"),
+    (CommandId::ToggleDock, "Toggle Dock"),
+    (CommandId::SearchWorkspaces, "Search Workspaces"),
+    (CommandId::PinWorkspace, "Pin"),
+    (CommandId::RenameWorkspace, "Rename…"),
+    (CommandId::ArchiveWorkspace, "Archive…"),
+    (CommandId::CopyBranchName, "Copy Branch Name"),
+    (CommandId::OpenWorkspace, "Open"),
+    (CommandId::SelectLeft, "Select Left"),
+    (CommandId::SelectRight, "Select Right"),
+    (CommandId::SelectUp, "Select Up"),
+    (CommandId::SelectDown, "Select Down"),
+    (CommandId::MoveCardLeft, "Move Card Left"),
+    (CommandId::MoveCardRight, "Move Card Right"),
+    (CommandId::MoveCardUp, "Move Card Up"),
+    (CommandId::MoveCardDown, "Move Card Down"),
+    (CommandId::CardMenu, "Card Menu"),
+    (CommandId::NextRegion, "Next Region"),
+    (CommandId::PreviousRegion, "Previous Region"),
+    (CommandId::Dismiss, "Close"),
+    (CommandId::ShowMainWindow, "Open Ensemblr"),
+    (CommandId::OpenAtLogin, "Open at Login"),
+    (CommandId::About, "About Ensemblr"),
+    (CommandId::HideApp, "Hide Ensemblr"),
+    (CommandId::HideOthers, "Hide Others"),
+    (CommandId::ShowAll, "Show All"),
+    (CommandId::Quit, "Quit Ensemblr"),
+    (CommandId::StopAllAndQuit, "Stop All Agents and Quit…"),
+    (CommandId::CloseWindow, "Close Window"),
+    (CommandId::Minimize, "Minimize"),
+    (CommandId::Zoom, "Zoom"),
+    (CommandId::ShowShortcuts, "Keyboard Shortcuts"),
+];
+
 /// What `id` is called in every menu.
-#[expect(clippy::unimplemented, reason = "phase 7 step 0: Builder B implements")]
 pub(crate) fn label(id: CommandId) -> &'static str {
-    let _ = id;
-    unimplemented!("phase 7, Builder B")
+    match id {
+        CommandId::MoveToColumn(column) => column_label(column),
+        CommandId::OpenWorkspaceById(_) => "Open Workspace",
+        id => LABELS
+            .iter()
+            .find(|(listed, _)| *listed == id)
+            .map_or("", |(_, label)| label),
+    }
+}
+
+/// `PinWorkspace` in a menu for one Workspace, which says which way it
+/// goes.
+pub(crate) const fn pin(pinned: bool) -> &'static str {
+    if pinned { "Unpin" } else { "Pin" }
+}
+
+/// The submenu the five `MoveToColumn` items sit in.
+pub(crate) const MOVE_TO: &str = "Move to";
+
+/// The menu bar's menus, and the Linux title-band menu's submenus.
+pub(crate) const MENU_FILE: &str = "File";
+/// Edit.
+pub(crate) const MENU_EDIT: &str = "Edit";
+/// View.
+pub(crate) const MENU_VIEW: &str = "View";
+/// Window.
+pub(crate) const MENU_WINDOW: &str = "Window";
+/// Help.
+pub(crate) const MENU_HELP: &str = "Help";
+/// The app menu: the app's name.
+pub(crate) const MENU_APP: &str = "Ensemblr";
+/// macOS's Services submenu.
+pub(crate) const MENU_SERVICES: &str = "Services";
+
+/// Edit's items, which macOS's text fields answer themselves.
+pub(crate) const UNDO: &str = "Undo";
+/// Redo.
+pub(crate) const REDO: &str = "Redo";
+/// Cut.
+pub(crate) const CUT: &str = "Cut";
+/// Copy.
+pub(crate) const COPY: &str = "Copy";
+/// Paste.
+pub(crate) const PASTE: &str = "Paste";
+/// Select All.
+pub(crate) const SELECT_ALL: &str = "Select All";
+
+/// A Board column, as a menu item.
+const fn column_label(column: BoardColumn) -> &'static str {
+    match column {
+        BoardColumn::Backlog => "Backlog",
+        BoardColumn::InProgress => "In Progress",
+        BoardColumn::InReview => "In Review",
+        BoardColumn::Done => "Done",
+        BoardColumn::Canceled => "Canceled",
+    }
 }
 
 /// Why a command is disabled, for its tooltip and the palette.
-#[expect(clippy::unimplemented, reason = "phase 7 step 0: Builder B implements")]
-pub(crate) fn reason(reason: DisabledReason) -> &'static str {
-    let _ = reason;
-    unimplemented!("phase 7, Builder B")
+pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
+    match reason {
+        DisabledReason::Disconnected => "Ensemblr isn't connected to its daemon.",
+        DisabledReason::NothingSelected => "Select a workspace first.",
+        DisabledReason::NoWindow => "Open the Ensemblr window first.",
+        DisabledReason::NotOnBoard => "Works on the Board.",
+        DisabledReason::NotYet => "Arrives in a later version.",
+        DisabledReason::NothingWaits => "No agent is waiting for you.",
+        DisabledReason::NothingRuns => "No agent is running.",
+    }
+}
+
+/// A chord as the keyboard in front of the user names it: `⌥⌘↓` on macOS,
+/// `Ctrl+Alt+Down` on Linux.
+pub(crate) fn chord(chord: &str) -> String {
+    let mac = cfg!(target_os = "macos");
+    let mut parts: Vec<&str> = chord.split('-').collect();
+    let key = key_name(parts.pop().unwrap_or_default(), mac);
+    // macOS's order is Control, Option, Shift, Command; Linux's the same.
+    let order = ["ctrl", "alt", "shift", "secondary", "cmd"];
+    let held: Vec<&str> = order
+        .iter()
+        .filter(|modifier| parts.contains(modifier))
+        .map(|modifier| modifier_name(modifier, mac))
+        .collect();
+    if mac {
+        held.concat() + &key
+    } else {
+        held.into_iter()
+            .map(str::to_owned)
+            .chain(std::iter::once(key))
+            .collect::<Vec<_>>()
+            .join("+")
+    }
+}
+
+/// A modifier's name or glyph.
+const fn modifier_name(modifier: &str, mac: bool) -> &'static str {
+    match (modifier.as_bytes(), mac) {
+        (b"ctrl", true) => "\u{2303}",
+        (b"alt", true) => "\u{2325}",
+        (b"shift", true) => "\u{21e7}",
+        (b"secondary" | b"cmd", true) => "\u{2318}",
+        (b"ctrl" | b"secondary", false) => "Ctrl",
+        (b"alt", false) => "Alt",
+        (b"shift", false) => "Shift",
+        _ => "Super",
+    }
+}
+
+/// A key's name or glyph.
+fn key_name(key: &str, mac: bool) -> String {
+    let named = match (key, mac) {
+        ("up", true) => "\u{2191}",
+        ("down", true) => "\u{2193}",
+        ("left", true) => "\u{2190}",
+        ("right", true) => "\u{2192}",
+        ("enter", true) => "\u{21a9}",
+        ("escape", true) => "\u{238b}",
+        ("up", false) => "Up",
+        ("down", false) => "Down",
+        ("left", false) => "Left",
+        ("right", false) => "Right",
+        ("enter", false) => "Enter",
+        ("escape", false) => "Esc",
+        _ => return key.to_uppercase(),
+    };
+    named.to_owned()
 }

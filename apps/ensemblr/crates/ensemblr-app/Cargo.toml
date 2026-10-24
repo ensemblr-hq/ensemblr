@@ -32,6 +32,8 @@ tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
 # `snapshots`, the deterministic headless runner `just ui-snapshots` uses.
 ensemblr-ui = { workspace = true, features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
+# B: fixed ids for the fixtures.
+uuid.workspace = true
 
 [lints]
 workspace = true

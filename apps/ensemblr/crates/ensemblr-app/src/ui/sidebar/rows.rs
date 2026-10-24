@@ -1,0 +1,584 @@
+//! The sidebar's list: Project headers, the pinned group and Workspace
+//! rows (two lines, 44 px: the mark, the name, the change stats, then the
+//! agent's last line), and what shows instead while connecting, without a
+//! daemon, with no Project or when the filter matches nothing.
+
+use ensemblr_core::{ProjectId, WorkspaceId};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, AppContext as _, Context, ElementId, FontWeight, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+
+use super::Sidebar;
+use crate::command::{CommandId, OpenProject};
+use crate::model::sidebar::{HEADER_HEIGHT, ROW_HEIGHT, Row, workspaces_of};
+use crate::model::status::{self, Weight};
+use crate::model::{Connection, View};
+use crate::state::app::AppState;
+use crate::strings::{board as board_words, sidebar as words};
+use crate::ui::status_mark::status_mark;
+
+/// Below this width the change stats leave the rows (the design language,
+/// §3.1).
+const STATS_FROM: f32 = 252.;
+
+/// The slot a header's chevron and a row's mark sit in, so names line up.
+const SLOT: f32 = 14.;
+
+/// What shows instead of the list, if anything: a skeleton while
+/// connecting, a block error with no daemon, the empty sidebar, or no
+/// match.
+pub(super) fn body(
+    sidebar: &Sidebar,
+    app: &AppState,
+    cx: &Context<'_, Sidebar>,
+) -> Option<AnyElement> {
+    if app.store().projects().next().is_none() {
+        return Some(match app.connection() {
+            Connection::Connecting => skeleton(cx),
+            Connection::Unreachable => error(words::NO_DAEMON, cx),
+            Connection::Incompatible => error(words::OTHER_DAEMON, cx),
+            Connection::Ready => empty(cx),
+        });
+    }
+    (sidebar.rows.is_empty() && !sidebar.filter_text.trim().is_empty())
+        .then(|| quiet(words::NO_MATCHES, cx))
+}
+
+/// The final layout with flat bars at real heights: no shimmer, no shift
+/// once the rows arrive (the design language, §4.1).
+fn skeleton(cx: &App) -> AnyElement {
+    let bar = |width: f32, height: f32| {
+        div()
+            .w(px(width))
+            .h(px(height))
+            .rounded_sm()
+            .bg(cx.theme().sidebar_accent)
+    };
+    let header = |width| {
+        h_flex()
+            .h(px(HEADER_HEIGHT))
+            .gap_2()
+            .px_2()
+            .child(bar(SLOT, 10.))
+            .child(bar(width, 10.))
+    };
+    let row = |width, last| {
+        v_flex()
+            .h(px(ROW_HEIGHT))
+            .justify_center()
+            .gap_1p5()
+            .px_2()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(bar(SLOT - 2., 10.))
+                    .child(bar(width, 10.)),
+            )
+            .child(div().pl(px(SLOT + 8.)).child(bar(last, 8.)))
+    };
+    v_flex()
+        .child(header(96.))
+        .child(row(132., 168.))
+        .child(row(104., 150.))
+        .child(row(120., 172.))
+        .child(header(80.))
+        .child(row(116., 140.))
+        .child(row(98., 160.))
+        .into_any_element()
+}
+
+/// The block error: the failed mark, one sentence, Retry.
+fn error(text: &'static str, cx: &Context<'_, Sidebar>) -> AnyElement {
+    v_flex()
+        .gap_2()
+        .px_2()
+        .pt_2()
+        .child(
+            h_flex()
+                .items_start()
+                .gap_2()
+                .text_sm()
+                .text_color(cx.theme().sidebar_foreground)
+                .child(div().pt(px(3.)).child(status_mark(
+                    ensemblr_core::activity::Mark::Failed {
+                        failure: ensemblr_core::timeline::TurnFailure::Disconnected,
+                    },
+                    cx,
+                )))
+                .child(div().flex_1().min_w_0().child(text)),
+        )
+        .child(
+            h_flex().pl(px(SLOT + 8.)).child(
+                Button::new("retry")
+                    .small()
+                    .text()
+                    .label(words::RETRY)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.app.update(cx, AppState::retry);
+                    })),
+            ),
+        )
+        .into_any_element()
+}
+
+/// No Project yet: one sentence and the one thing to do.
+fn empty(cx: &Context<'_, Sidebar>) -> AnyElement {
+    v_flex()
+        .gap_1()
+        .px_2()
+        .pt_2()
+        .text_sm()
+        .text_color(cx.theme().muted_foreground)
+        .child(words::NO_PROJECTS)
+        .child(
+            h_flex().child(
+                Button::new("open-project")
+                    .small()
+                    .text()
+                    .label(words::OPEN_PROJECT)
+                    .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenProject), cx)),
+            ),
+        )
+        .into_any_element()
+}
+
+/// A sentence where the rows would be.
+fn quiet(text: &'static str, cx: &App) -> AnyElement {
+    div()
+        .px_2()
+        .pt_2()
+        .text_sm()
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
+        .into_any_element()
+}
+
+/// Row `ix` of the list.
+pub(super) fn row(
+    sidebar: &mut Sidebar,
+    ix: usize,
+    width: f32,
+    cx: &mut Context<'_, Sidebar>,
+) -> AnyElement {
+    match sidebar.rows.get(ix).copied() {
+        Some(Row::PinnedHeader) => pinned_header(cx),
+        Some(Row::ProjectHeader {
+            id,
+            count,
+            collapsed,
+        }) => project_header(sidebar, id, count, collapsed, cx),
+        Some(Row::Workspace { id, pinned }) => workspace_row(sidebar, id, pinned, width, cx),
+        None => div().into_any_element(),
+    }
+}
+
+/// A header's frame.
+fn header(id: ElementId, cx: &App) -> gpui::Stateful<gpui::Div> {
+    h_flex()
+        .id(id)
+        .h(px(HEADER_HEIGHT))
+        .gap_2()
+        .px_2()
+        .rounded_md()
+        .text_sm()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(cx.theme().sidebar_foreground)
+}
+
+/// The pinned group's header.
+fn pinned_header(cx: &App) -> AnyElement {
+    header(ElementId::from("pinned"), cx)
+        .child(
+            div().flex_none().w(px(SLOT)).flex().justify_center().child(
+                Icon::new(gpui::assets::IconName::Pin)
+                    .size(px(13.))
+                    .text_color(cx.theme().muted_foreground),
+            ),
+        )
+        .child(div().flex_1().min_w_0().truncate().child(words::PINNED))
+        .into_any_element()
+}
+
+/// A Project being dragged to another place in the sidebar.
+#[derive(Debug, Clone)]
+struct DraggedProject {
+    id: ProjectId,
+    name: SharedString,
+}
+
+impl Render for DraggedProject {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        preview(self.name.clone(), cx)
+    }
+}
+
+/// A Workspace row being dragged to another place in its Project.
+#[derive(Debug, Clone)]
+struct DraggedRow {
+    id: WorkspaceId,
+    project: ProjectId,
+    name: SharedString,
+}
+
+impl Render for DraggedRow {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        preview(self.name.clone(), cx)
+    }
+}
+
+/// What follows the pointer while a row is dragged: its name.
+fn preview(name: SharedString, cx: &App) -> impl IntoElement {
+    div()
+        .max_w(px(220.))
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .truncate()
+        .text_sm()
+        .bg(cx.theme().popover)
+        .text_color(cx.theme().popover_foreground)
+        .border_1()
+        .border_color(cx.theme().border)
+        .shadow_md()
+        .child(name)
+}
+
+/// A Project's header: the chevron, its name and count, and + on hover.
+/// A click folds it; dragging it orders the Projects.
+fn project_header(
+    sidebar: &Sidebar,
+    id: ProjectId,
+    count: u32,
+    collapsed: bool,
+    cx: &Context<'_, Sidebar>,
+) -> AnyElement {
+    let app = sidebar.app.read(cx);
+    let name: SharedString = app
+        .store()
+        .project(id)
+        .map(|project| project.name.as_str().to_owned())
+        .unwrap_or_default()
+        .into();
+    let group: SharedString = format!("project-{id}").into();
+    let chevron = if collapsed {
+        IconName::ChevronRight
+    } else {
+        IconName::ChevronDown
+    };
+    let layout = sidebar.layout.clone();
+    let (fold, reorder) = (layout.clone(), layout);
+    let creator = sidebar.app.clone();
+    header(
+        ElementId::from(SharedString::from(format!("project-{id}"))),
+        cx,
+    )
+    .group(group.clone())
+    .cursor_pointer()
+    .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
+    .child(
+        div().flex_none().w(px(SLOT)).flex().justify_center().child(
+            Icon::new(chevron)
+                .size(px(14.))
+                .text_color(cx.theme().muted_foreground),
+        ),
+    )
+    .child(div().flex_1().min_w_0().truncate().child(name.clone()))
+    .child(
+        div()
+            .flex_none()
+            .text_size(px(12.))
+            .font_weight(FontWeight::NORMAL)
+            .text_color(cx.theme().muted_foreground)
+            .group_hover(group.clone(), gpui::Styled::invisible)
+            .child(count.to_string()),
+    )
+    .child(
+        div()
+            .id(ElementId::from(SharedString::from(format!(
+                "project-new-{id}"
+            ))))
+            .flex_none()
+            .invisible()
+            .group_hover(group, gpui::Styled::visible)
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(
+                Button::new(ElementId::from(SharedString::from(format!(
+                    "project-add-{id}"
+                ))))
+                .ghost()
+                .xsmall()
+                .icon(IconName::Plus)
+                .tooltip(words::NEW_IN_PROJECT)
+                .on_click(move |_, window, cx| {
+                    let handle = Some(window.window_handle());
+                    creator.update(cx, |app, cx| app.create_workspace(id, handle, cx).detach());
+                }),
+            ),
+    )
+    .on_click(move |_, _, cx| {
+        fold.update(cx, |layout, cx| {
+            layout.update(
+                |saved| {
+                    if !saved.collapsed.remove(&id) {
+                        saved.collapsed.insert(id);
+                    }
+                },
+                cx,
+            );
+        });
+    })
+    .on_drag(DraggedProject { id, name }, |dragged, _, _, cx| {
+        cx.new(|_| dragged.clone())
+    })
+    .drag_over::<DraggedProject>(|style, _, _, cx| style.bg(cx.theme().sidebar_accent))
+    .on_drop(move |dragged: &DraggedProject, _, cx| {
+        reorder_projects(&reorder, dragged.id, id, cx);
+    })
+    .into_any_element()
+}
+
+/// Puts Project `moved` where `onto` is in the user's order.
+fn reorder_projects(
+    layout: &gpui::Entity<crate::state::layout::Layout>,
+    moved: ProjectId,
+    onto: ProjectId,
+    cx: &mut App,
+) {
+    if moved == onto {
+        return;
+    }
+    layout.update(cx, |layout, cx| {
+        layout.update(
+            |saved| {
+                let order = &mut saved.project_order;
+                for project in [moved, onto] {
+                    if !order.contains(&project) {
+                        order.push(project);
+                    }
+                }
+                order.retain(|project| *project != moved);
+                let at = order
+                    .iter()
+                    .position(|project| *project == onto)
+                    .unwrap_or(order.len());
+                order.insert(at, moved);
+            },
+            cx,
+        );
+    });
+}
+
+/// A Workspace's row: its mark, its name (bolder while unread), its change
+/// stats (pin and menu on hover), then its agent's last line. A click
+/// selects it, a right click opens its menu, dragging orders it within its
+/// Project.
+fn workspace_row(
+    sidebar: &Sidebar,
+    id: WorkspaceId,
+    pinned: bool,
+    width: f32,
+    cx: &Context<'_, Sidebar>,
+) -> AnyElement {
+    let app = sidebar.app.read(cx);
+    let Some(summary) = app.store().workspace(id) else {
+        return div().h(px(ROW_HEIGHT)).into_any_element();
+    };
+    let selected = app.view() == View::Workspace && app.selected() == Some(id);
+    // The row a menu is open for keeps the pointer's fill meanwhile.
+    let targeted = sidebar.menu_for == Some(id);
+    let activity = &summary.activity;
+    let weight = match status::weight(activity.unread) {
+        Weight::Read => FontWeight::MEDIUM,
+        Weight::Unread => FontWeight::SEMIBOLD,
+    };
+    let name: SharedString = summary.name.as_str().to_owned().into();
+    let accessible: SharedString =
+        words::row_name(&name, status::name(&activity.mark), activity.unread).into();
+    let group: SharedString = format!("row-{id}").into();
+    let dragged = DraggedRow {
+        id,
+        project: summary.project,
+        name: name.clone(),
+    };
+    let (select, reorder) = (
+        sidebar.app.clone(),
+        (sidebar.app.clone(), sidebar.layout.clone()),
+    );
+    let stats = (width >= STATS_FROM).then(|| {
+        div()
+            .flex_none()
+            .text_size(px(12.))
+            .text_color(cx.theme().muted_foreground)
+            .group_hover(group.clone(), gpui::Styled::hidden)
+            .child(board_words::changes(summary.changes.as_ref()))
+    });
+    let hover = cx.theme().sidebar_accent.opacity(0.6);
+    let focus = sidebar.focus.clone();
+    v_flex()
+        .id(ElementId::from(SharedString::from(format!(
+            "workspace-{id}"
+        ))))
+        .group(group.clone())
+        .w_full()
+        .h(px(ROW_HEIGHT))
+        .justify_center()
+        .gap_0p5()
+        .px_2()
+        .rounded_md()
+        .cursor_pointer()
+        .text_color(cx.theme().sidebar_foreground)
+        .when(selected, |row| row.bg(cx.theme().sidebar_accent))
+        .when(!selected && targeted, |row| row.bg(hover))
+        .when(!selected, |row| row.hover(|style| style.bg(hover)))
+        .child(
+            h_flex()
+                .w_full()
+                .gap_2()
+                .child(
+                    div()
+                        .id(ElementId::from(SharedString::from(format!("mark-{id}"))))
+                        .flex_none()
+                        .w(px(SLOT))
+                        .flex()
+                        .justify_center()
+                        .tooltip(move |window, cx| {
+                            gpui_component::tooltip::Tooltip::new(accessible.clone())
+                                .build(window, cx)
+                        })
+                        .child(status_mark(activity.mark, cx)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_sm()
+                        .font_weight(weight)
+                        .child(name),
+                )
+                .children(stats)
+                .child(glyphs(sidebar, id, pinned || summary.pinned, &group, cx)),
+        )
+        .child(second_line(summary, cx).pl(px(SLOT + 7.5)))
+        .on_click(move |_, window, cx| {
+            // The list takes the keyboard, for its own keys (⌥↑, ⌥↓).
+            window.focus(&focus, cx);
+            select.update(cx, |app, cx| app.select(id, cx));
+        })
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                this.open_menu(id, event.position, window, cx);
+            }),
+        )
+        .when(!pinned, |row| {
+            row.on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+                .drag_over::<DraggedRow>(|style, _, _, cx| style.bg(cx.theme().sidebar_accent))
+                .on_drop(move |dragged: &DraggedRow, _, cx| {
+                    let (app, layout) = &reorder;
+                    reorder_row(app, layout, dragged, id, cx);
+                })
+        })
+        .into_any_element()
+}
+
+/// A row's or a card's second line: the agent's last line, or, before an
+/// agent has said anything, the branch, in the code face.
+pub(crate) fn second_line(summary: &ensemblr_client::WorkspaceSummary, cx: &App) -> gpui::Div {
+    let line = div()
+        .w_full()
+        .truncate()
+        .text_size(px(12.))
+        .text_color(cx.theme().muted_foreground);
+    match &summary.activity.last_line {
+        Some(said) => line.child(said.clone()),
+        None => line
+            .font_family(cx.theme().mono_font_family.clone())
+            .child(summary.branch.as_str().to_owned()),
+    }
+}
+
+/// The pin and menu glyphs a row shows under the pointer.
+fn glyphs(
+    sidebar: &Sidebar,
+    id: WorkspaceId,
+    pinned: bool,
+    group: &SharedString,
+    cx: &Context<'_, Sidebar>,
+) -> impl IntoElement {
+    let pin_app = sidebar.app.clone();
+    h_flex()
+        .id(ElementId::from(SharedString::from(format!("glyphs-{id}"))))
+        .flex_none()
+        .gap_0p5()
+        .hidden()
+        .group_hover(group.clone(), gpui::Styled::flex)
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .child(
+            Button::new(ElementId::from(SharedString::from(format!("pin-{id}"))))
+                .ghost()
+                .xsmall()
+                .icon(if pinned {
+                    gpui::assets::IconName::PinOff
+                } else {
+                    gpui::assets::IconName::Pin
+                })
+                .tooltip(crate::strings::commands::pin(pinned))
+                .on_click(move |_, window, cx| {
+                    crate::command::handlers::run(
+                        CommandId::PinWorkspace,
+                        &pin_app,
+                        id,
+                        window,
+                        cx,
+                    );
+                }),
+        )
+        .child(
+            Button::new(ElementId::from(SharedString::from(format!("menu-{id}"))))
+                .ghost()
+                .xsmall()
+                .icon(IconName::Ellipsis)
+                .tooltip(words::ROW_MENU)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let at = window.mouse_position();
+                    this.open_menu(id, at, window, cx);
+                })),
+        )
+}
+
+/// Puts `dragged` where `onto` is in its Project's order.
+fn reorder_row(
+    app: &gpui::Entity<AppState>,
+    layout: &gpui::Entity<crate::state::layout::Layout>,
+    dragged: &DraggedRow,
+    onto: WorkspaceId,
+    cx: &mut App,
+) {
+    let Some(project) = app.read(cx).store().workspace(onto).map(|w| w.project) else {
+        return;
+    };
+    if project != dragged.project || dragged.id == onto {
+        return;
+    }
+    let mut order = workspaces_of(app.read(cx).store(), layout.read(cx).saved(), project);
+    order.retain(|id| *id != dragged.id);
+    let at = order
+        .iter()
+        .position(|id| *id == onto)
+        .unwrap_or(order.len());
+    order.insert(at, dragged.id);
+    layout.update(cx, |layout, cx| {
+        layout.update(
+            |saved| {
+                saved.workspace_order.insert(project, order);
+            },
+            cx,
+        );
+    });
+}

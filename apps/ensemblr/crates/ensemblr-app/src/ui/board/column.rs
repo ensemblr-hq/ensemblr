@@ -1,0 +1,212 @@
+//! The Board's five wells: sunken, `radius.lg`, 12 apart, full height, each
+//! a drop target. An expanded one lists its cards in a `uniform_list` on an
+//! 88 px pitch; a collapsed one, 132 wide, shows its name and count and
+//! still takes a drop. An empty one says so in a 38 px dashed box.
+
+use ensemblr_core::BoardColumn;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, Context, DragMoveEvent, ElementId, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    UniformListScrollHandle, div, px, uniform_list,
+};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+
+use super::BoardView;
+use super::card;
+use crate::model::board::{
+    COLLAPSED, COLUMNS, Column, GAP, PADDING, drop_index, expanded, expanded_width, is_expanded,
+};
+use crate::state::board::DraggedCard;
+use crate::strings::board as words;
+
+/// A well's header.
+pub(super) const HEADER: f32 = 36.;
+
+/// Inside a well, around its cards.
+pub(super) const INSET: f32 = 8.;
+
+/// An empty well's dashed box.
+const EMPTY_HEIGHT: f32 = 38.;
+
+/// How wide each well is: `None` collapsed.
+pub(super) fn widths(view: &BoardView) -> [Option<f32>; 5] {
+    let inner = view.width.get();
+    let base = expanded(inner);
+    let opened_extra = view.opened.is_some_and(|column| !is_expanded(column, base));
+    let width = expanded_width(inner, base + u8::from(opened_extra));
+    COLUMNS.map(|kind| (is_expanded(kind, base) || view.opened == Some(kind)).then_some(width))
+}
+
+/// Where `column`'s well starts, from the Board's left edge.
+pub(super) fn left_of(view: &BoardView, column: BoardColumn) -> f32 {
+    COLUMNS
+        .iter()
+        .zip(widths(view))
+        .take_while(|(kind, _)| **kind != column)
+        .map(|(_, width)| width.unwrap_or(COLLAPSED) + GAP)
+        .sum::<f32>()
+        + PADDING
+}
+
+/// The five wells, side by side, scrolling sideways when even three
+/// expanded ones don't fit.
+pub(super) fn columns(view: &BoardView, cx: &Context<'_, BoardView>) -> impl IntoElement {
+    let widths = widths(view);
+    h_flex()
+        .id("board-columns")
+        .flex_1()
+        .min_h_0()
+        .items_start()
+        .gap(px(GAP))
+        .px(px(PADDING))
+        .pb(px(PADDING))
+        .overflow_x_scroll()
+        .children(
+            view.columns
+                .iter()
+                .zip(&view.scrolls)
+                .zip(widths)
+                .map(|((column, scroll), width)| well(view, column, scroll, width, cx)),
+        )
+}
+
+/// One well: expanded at `width`, or collapsed.
+fn well(
+    view: &BoardView,
+    column: &Column,
+    scroll: &UniformListScrollHandle,
+    width: Option<f32>,
+    cx: &Context<'_, BoardView>,
+) -> AnyElement {
+    let kind = column.kind;
+    let shown = view.state.shown(&view.columns, kind);
+    let count = column.cards.len();
+    let collapsed = width.is_none();
+    let id = ElementId::from(SharedString::from(format!("well-{kind:?}")));
+    let tracked = scroll.clone();
+    let scroll = scroll.clone();
+    let drop_target = cx.theme().drop_target;
+    v_flex()
+        .id(id)
+        .flex_none()
+        .w(px(width.unwrap_or(COLLAPSED)))
+        .h_full()
+        .rounded(cx.theme().radius_lg)
+        .bg(cx.theme().muted)
+        .drag_over::<DraggedCard>(move |style, _, _, _| style.bg(drop_target))
+        .on_drag_move(
+            cx.listener(move |this, event: &DragMoveEvent<DraggedCard>, _, cx| {
+                if !event.bounds.contains(&event.event.position) {
+                    return;
+                }
+                let dragged = event.drag(cx).workspace;
+                let offset = scroll.0.borrow().base_handle.offset().y;
+                let y = f32::from(event.event.position.y - event.bounds.top() - offset)
+                    - HEADER
+                    - INSET;
+                let others = this
+                    .state
+                    .shown(&this.columns, kind)
+                    .iter()
+                    .filter(|card| card.is_some_and(|id| id != dragged))
+                    .count();
+                let index = if collapsed {
+                    others
+                } else {
+                    drop_index(y, others)
+                };
+                this.drag_over(dragged, kind, index, cx);
+            }),
+        )
+        .on_drop(cx.listener(|this, _: &DraggedCard, window, cx| this.dropped(window, cx)))
+        .child(header(kind, count, collapsed, cx))
+        .map(|well| {
+            if collapsed {
+                return well;
+            }
+            if shown.is_empty() {
+                return well.child(empty(kind, cx));
+            }
+            let total = shown.len();
+            let list = uniform_list(
+                ElementId::from(SharedString::from(format!("cards-{kind:?}"))),
+                total,
+                cx.processor(
+                    move |this: &mut BoardView, range: std::ops::Range<usize>, _, cx| {
+                        let shown = this.state.shown(&this.columns, kind);
+                        range
+                            .filter_map(|index| shown.get(index).copied())
+                            .map(|card| match card {
+                                Some(id) => card::card(this, id, cx),
+                                None => card::placeholder(cx),
+                            })
+                            .collect::<Vec<_>>()
+                    },
+                ),
+            )
+            .track_scroll(&tracked)
+            .flex_1()
+            .px(px(INSET));
+            well.child(list)
+        })
+        .into_any_element()
+}
+
+/// A well's header: its name and count; a click on a collapsed one opens
+/// it.
+fn header(
+    kind: BoardColumn,
+    count: usize,
+    collapsed: bool,
+    cx: &Context<'_, BoardView>,
+) -> impl IntoElement {
+    h_flex()
+        .id(ElementId::from(SharedString::from(format!(
+            "well-head-{kind:?}"
+        ))))
+        .flex_none()
+        .h(px(HEADER))
+        .gap_2()
+        .px_3()
+        .text_sm()
+        .text_color(cx.theme().foreground)
+        .when(collapsed, gpui::Styled::cursor_pointer)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if collapsed || this.opened == Some(kind) {
+                this.toggle_opened(kind, cx);
+            }
+        }))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(words::column(kind)),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(12.))
+                .text_color(cx.theme().muted_foreground)
+                .child(count.to_string()),
+        )
+}
+
+/// An empty well's one sentence in a dashed box.
+fn empty(kind: BoardColumn, cx: &Context<'_, BoardView>) -> impl IntoElement {
+    div().px(px(INSET)).child(
+        div()
+            .h(px(EMPTY_HEIGHT))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_lg()
+            .border_1()
+            .border_dashed()
+            .border_color(cx.theme().input)
+            .text_size(px(12.))
+            .text_color(cx.theme().muted_foreground)
+            .child(words::empty(kind)),
+    )
+}

@@ -1,0 +1,184 @@
+//! The sidebar's top: New workspace and search, raised off the chrome as
+//! Concierge's are, the filter field while searching, then Board, History
+//! and Needs you, the one row with colour (the design language, §3.5).
+
+use ensemblr_core::activity::{Mark, NeedsYou};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Action, AnyElement, App, Context, ElementId, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px,
+};
+use gpui_component::button::Button;
+use gpui_component::input::{Escape, Input, InputState};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+
+use super::Sidebar;
+use crate::command::{CommandId, JumpToNeedsYou, Keys, NewWorkspace, ShowBoard, ShowHistory, find};
+use crate::model::View;
+use crate::model::status::Tone;
+use crate::state::app::AppState;
+use crate::strings::commands::chord;
+use crate::strings::sidebar as words;
+use crate::ui::status_mark::{color, status_mark};
+
+/// A nav row's height (Concierge's `ROW_HEIGHT`).
+pub(crate) const NAV_HEIGHT: f32 = 28.;
+
+/// Lucide's `history`, which gpui-kit's bundle leaves out (ISC licence).
+const HISTORY_ICON: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>"##;
+
+/// `id`'s global chord, as the keyboard names it.
+pub(crate) fn chord_of(id: CommandId) -> Option<String> {
+    match find(id)?.keys {
+        Keys::Global(keys) => Some(chord(keys)),
+        Keys::None | Keys::Context(..) => None,
+    }
+}
+
+/// `label`, with `id`'s chord after it in brackets when it has one.
+fn with_chord(label: &str, id: CommandId) -> String {
+    chord_of(id).map_or_else(|| label.to_owned(), |keys| format!("{label} ({keys})"))
+}
+
+/// New workspace and search, and the filter while searching.
+pub(super) fn top(
+    sidebar: &Sidebar,
+    filter: &Entity<InputState>,
+    cx: &Context<'_, Sidebar>,
+) -> impl IntoElement {
+    let new = ensemblr_ui::chrome::raised(Button::new("new-workspace"), cx)
+        .flex_1()
+        .icon(IconName::Plus)
+        .label(words::NEW_WORKSPACE)
+        .tooltip(with_chord(words::NEW_WORKSPACE, CommandId::NewWorkspace))
+        .on_click(|_, window, cx| window.dispatch_action(NewWorkspace.boxed_clone(), cx));
+    let search = ensemblr_ui::chrome::raised(Button::new("search-workspaces"), cx)
+        .icon(IconName::Search)
+        .tooltip(words::SEARCH)
+        .when(sidebar.searching, |button| {
+            button.bg(cx.theme().sidebar_accent)
+        })
+        .on_click(cx.listener(|this, _, window, cx| {
+            if this.searching {
+                this.clear_filter(window, cx);
+            } else {
+                this.focus_filter(window, cx);
+            }
+        }));
+    v_flex()
+        .flex_none()
+        .gap_2()
+        .px_2p5()
+        .pt_1()
+        .pb_2()
+        .child(h_flex().gap_1().child(new).child(search))
+        .when(sidebar.searching, |top| {
+            top.child(
+                div()
+                    .on_action(
+                        cx.listener(|this, _: &Escape, window, cx| this.clear_filter(window, cx)),
+                    )
+                    .child(
+                        Input::new(filter)
+                            .bg(ensemblr_ui::chrome::raised_fill_color(cx))
+                            .border_color(ensemblr_ui::chrome::raised_edge(cx))
+                            .cleanable(true)
+                            .prefix(Icon::new(IconName::Search).small()),
+                    ),
+            )
+        })
+}
+
+/// Board, History and, while any waits, Needs you.
+pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
+    let view = app.view();
+    let waiting = app.store().needs_you();
+    let history = Icon::default().data(HISTORY_ICON);
+    v_flex()
+        .flex_none()
+        .px_1p5()
+        .pb_2()
+        .child(nav_row(
+            "nav-board",
+            Icon::new(IconName::LayoutDashboard),
+            words::BOARD,
+            view == View::Board,
+            ShowBoard.boxed_clone(),
+            cx,
+        ))
+        .child(nav_row(
+            "nav-history",
+            history,
+            words::HISTORY,
+            view == View::History,
+            ShowHistory.boxed_clone(),
+            cx,
+        ))
+        .when(waiting > 0, |nav| nav.child(needs_you(waiting, cx)))
+}
+
+/// One nav row: a 16 px icon and its label, the 7% pill when it shows.
+fn nav_row(
+    id: &'static str,
+    icon: Icon,
+    label: &'static str,
+    active: bool,
+    action: Box<dyn Action>,
+    cx: &App,
+) -> AnyElement {
+    row(id, active, action, cx)
+        .child(icon.size(px(16.)).text_color(cx.theme().muted_foreground))
+        .child(div().flex_1().min_w_0().truncate().child(label))
+        .into_any_element()
+}
+
+/// Needs you: the diamond, the count in the needs colour, and ⌘J.
+fn needs_you(count: u32, cx: &App) -> AnyElement {
+    let mark = Mark::NeedsYou {
+        why: NeedsYou::Approval,
+    };
+    row("nav-needs-you", false, JumpToNeedsYou.boxed_clone(), cx)
+        .child(
+            div()
+                .flex_none()
+                .w(px(16.))
+                .flex()
+                .justify_center()
+                .child(status_mark(mark, cx)),
+        )
+        .child(div().flex_1().min_w_0().truncate().child(words::NEEDS_YOU))
+        .child(
+            div()
+                .flex_none()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(color(Tone::Needs, cx))
+                .child(count.to_string()),
+        )
+        .when_some(chord_of(CommandId::JumpToNeedsYou), |row, keys| {
+            row.child(ensemblr_ui::parts::keycap(keys, cx))
+        })
+        .into_any_element()
+}
+
+/// A nav row's frame, which dispatches `action` when clicked.
+fn row(
+    id: &'static str,
+    active: bool,
+    action: Box<dyn Action>,
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    h_flex()
+        .id(ElementId::from(id))
+        .h(px(NAV_HEIGHT))
+        .gap_2()
+        .px_2()
+        .rounded_md()
+        .cursor_pointer()
+        .text_sm()
+        .text_color(cx.theme().sidebar_foreground)
+        .when(active, |row| row.bg(cx.theme().sidebar_accent))
+        .when(!active, |row| {
+            row.hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
+        })
+        .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+}
