@@ -4,6 +4,7 @@
 
 mod archive;
 mod base;
+mod board;
 mod copy_files;
 mod create;
 mod names;
@@ -28,8 +29,9 @@ use ensemblr_protocol::{
 use rusqlite::Transaction;
 
 pub(crate) use archive::{archive, delete};
+pub(crate) use board::set_column;
 pub(crate) use create::create;
-pub(crate) use names::{propose_name, rename, set_column, set_pinned};
+pub(crate) use names::{propose_name, rename, set_branch_name, set_pinned};
 pub(crate) use restore::restore;
 pub(crate) use setup::stop_all as stop_setups;
 
@@ -38,7 +40,7 @@ use crate::settings::{self, LayerData};
 use crate::shared::Shared;
 use crate::state::WorkspaceEntry;
 use crate::store::StoreError;
-use crate::{gh, store};
+use crate::{gh, sessions, store};
 
 /// Where `workspace`'s git is, for the watcher and the change stats.
 ///
@@ -135,11 +137,14 @@ fn summary_of(shared: &Shared, entry: &WorkspaceEntry) -> WorkspaceSummary {
         ownership: workspace.ownership,
         base: workspace.base.clone(),
         column: workspace.column,
+        rank: workspace.rank.clone(),
         pinned: workspace.pinned,
         lifecycle: workspace.lifecycle,
         state: entry.work,
         setup: entry.setup,
         changes: shared.live.hub.changes(workspace.id),
+        permission_mode: sessions::mode_of(shared, entry),
+        activity: shared.live.hub.activity(workspace.id),
     }
 }
 

@@ -8,7 +8,7 @@
 
 ## Goal
 
-The GPUI app's frame, designed fresh in Concierge's visual language (ADR 0116): the window and its title bar on Linux and macOS, the sidebar of Projects and Workspaces, and the board. One command table drives the native macOS menu bar, the in-app menus and, from phase 15, the command palette. The frame stays inside ADR 0108's frame budgets with 50 agents streaming.
+The GPUI app's frame, designed fresh in Concierge's visual language (ADR 0116, 0119; the values are in [`design-language.md`](design-language.md)): the window and its title bar on Linux and macOS, the sidebar of Projects and Workspaces, and the board. One command table drives the native macOS menu bar, the in-app menus and, from phase 15, the command palette. The frame stays inside ADR 0108's frame budgets with 50 agents streaming.
 
 ## Work
 

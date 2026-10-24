@@ -218,7 +218,8 @@ impl Followed {
             SessionChange::Entry { entry, completes } => {
                 let position = live.iter().position(|live| Some(live.block) == completes);
                 if let Some(appended) = position.map(|position| live.remove(position).text)
-                    && let EntryKind::Text { text } | EntryKind::Thinking { text } = &entry.kind
+                    && let EntryKind::Text { text, .. } | EntryKind::Thinking { text, .. } =
+                        &entry.kind
                 {
                     self.completed.push((appended, text.clone()));
                 }
@@ -228,6 +229,7 @@ impl Followed {
                 self.states.push(summary.state);
                 self.view.summary = summary;
             }
+            SessionChange::Detail { detail } => self.view.detail = *detail,
         }
     }
 }
@@ -250,8 +252,8 @@ fn stored(fixture: &Fixture, session: SessionId) -> Vec<TimelineEntry> {
 fn in_order(states: &[SessionState]) -> bool {
     let rank = |state: &SessionState| match state {
         SessionState::Starting => 0,
-        SessionState::Running | SessionState::AwaitingApproval => 1,
-        SessionState::Idle | SessionState::Failed { .. } => 2,
+        SessionState::Running | SessionState::AwaitingApproval | SessionState::AwaitingAnswer => 1,
+        SessionState::Idle | SessionState::Failed { .. } | SessionState::Closed => 2,
     };
     states
         .windows(2)
@@ -270,7 +272,8 @@ async fn a_session_runs_a_turn_through_the_daemon_and_its_entries_are_stored() {
         entries.first().map(|entry| (&entry.kind, entry.turn)),
         Some((
             &EntryKind::UserPrompt {
-                text: "go".to_owned()
+                text: "go".to_owned(),
+                steered: false,
             },
             1
         ))
@@ -318,7 +321,7 @@ async fn a_second_message_runs_the_next_turn_and_a_restarted_daemon_shows_the_se
         .entries
         .iter()
         .filter_map(|entry| match &entry.kind {
-            EntryKind::UserPrompt { text } => Some((text.as_str(), entry.turn)),
+            EntryKind::UserPrompt { text, .. } => Some((text.as_str(), entry.turn)),
             _ => None,
         })
         .collect();
@@ -384,6 +387,7 @@ async fn a_second_message_runs_the_next_turn_and_a_restarted_daemon_shows_the_se
 fn text(text: &str) -> EntryKind {
     EntryKind::Text {
         text: text.to_owned(),
+        incomplete: false,
     }
 }
 
@@ -416,12 +420,14 @@ async fn the_e2e_script_reads_back_entry_for_entry() {
         (
             EntryKind::UserPrompt {
                 text: "go".to_owned(),
+                steered: false,
             },
             None,
         ),
         (
             EntryKind::Thinking {
                 text: "The user wants the parser.".to_owned(),
+                incomplete: false,
             },
             None,
         ),
@@ -531,9 +537,9 @@ async fn a_rate_limit_fails_the_turn() {
         Some(&&EntryKind::Failure { failure })
     );
     assert!(
-        !kinds(&played)
-            .iter()
-            .any(|kind| matches!(kind, EntryKind::Text { text } if text.starts_with("API Error")))
+        !kinds(&played).iter().any(
+            |kind| matches!(kind, EntryKind::Text { text, .. } if text.starts_with("API Error"))
+        )
     );
 }
 
@@ -548,6 +554,7 @@ async fn an_unanswered_permission_request_is_withdrawn() {
                 request: "perm-1".to_owned(),
                 tool: "Bash".to_owned(),
                 input: json!({"command": "cargo clean", "description": "Clean the build"}),
+                reason: ensemblr_core::permission::AskReason::ApprovalRequired,
             }
     });
     let withdrawn = kinds.iter().position(|kind| {

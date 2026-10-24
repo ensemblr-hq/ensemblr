@@ -31,10 +31,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ensemblr_core::timeline::{EntryKind, TimelineEntry};
-use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId};
+use ensemblr_core::{SessionId, SessionRecord, WorkspaceId};
 use ensemblr_protocol::{
-    LAST_LINE_MAX, LiveBlock, LiveKind, SessionChange, SessionState, SessionSummary, SessionView,
-    Update,
+    LAST_LINE_MAX, LiveBlock, LiveKind, SessionChange, SessionDetail, SessionState, SessionSummary,
+    SessionView, Update,
 };
 use tokio::sync::Notify;
 use tokio::time::{Instant, sleep_until};
@@ -70,13 +70,10 @@ pub(crate) struct SessionFeed {
 
 #[derive(Debug)]
 struct Feed {
-    id: SessionId,
-    workspace: WorkspaceId,
-    harness: HarnessId,
-    model: Option<String>,
-    state: SessionState,
-    /// The summary's last line.
-    last_line: String,
+    /// The Session's summary as it is now.
+    summary: SessionSummary,
+    /// What it waits on and offers, as it is now.
+    detail: SessionDetail,
     /// The hub has been told the summary changed and hasn't read it since.
     told: bool,
     /// The latest entries and their weight, oldest first.
@@ -108,15 +105,20 @@ impl SessionFeed {
         state: SessionState,
         earlier: bool,
     ) -> Self {
+        let summary = SessionSummary {
+            thinking: record.thinking,
+            name: record.name,
+            ..SessionSummary::new(id, workspace, record.harness, record.model, state)
+        };
+        let detail = SessionDetail {
+            branch_of: record.branch_of,
+            ..SessionDetail::default()
+        };
         Self {
             id,
             feed: Mutex::new(Feed {
-                id,
-                workspace,
-                harness: record.harness,
-                model: record.model,
-                state,
-                last_line: String::new(),
+                summary,
+                detail,
                 told: false,
                 tail: VecDeque::new(),
                 tail_bytes: 0,
@@ -134,14 +136,19 @@ impl SessionFeed {
 
     /// The Session's summary as it is now.
     pub(crate) fn summary(&self) -> SessionSummary {
-        lock(&self.feed).summary()
+        lock(&self.feed).summary.clone()
+    }
+
+    /// What the Session waits on and offers, as it is now.
+    pub(crate) fn detail(&self) -> SessionDetail {
+        lock(&self.feed).detail.clone()
     }
 
     /// The summary, for the hub: the next change to it tells the hub again.
     pub(crate) fn read_summary(&self) -> SessionSummary {
         let mut feed = lock(&self.feed);
         feed.told = false;
-        feed.summary()
+        feed.summary.clone()
     }
 
     /// A live block starts.
@@ -195,7 +202,7 @@ impl SessionFeed {
             } else {
                 Some(cut(written))
             };
-            set_last_line(&mut feed.last_line, found)
+            set_last_line(&mut feed.summary.last_line, found)
         });
     }
 
@@ -213,8 +220,8 @@ impl SessionFeed {
                 feed.live.retain(|live| live.block.block != block);
             }
             let changed = match &entry.kind {
-                EntryKind::Text { text } | EntryKind::Thinking { text } => {
-                    set_last_line(&mut feed.last_line, last_line(text))
+                EntryKind::Text { text, .. } | EntryKind::Thinking { text, .. } => {
+                    set_last_line(&mut feed.summary.last_line, last_line(text))
                 }
                 _ => false,
             };
@@ -232,23 +239,49 @@ impl SessionFeed {
 
     /// The Session's state changed.
     pub(crate) fn set_state(&self, hub: &Hub, state: SessionState) {
+        self.update_summary(hub, |summary| summary.state = state);
+    }
+
+    /// Changes the Session's summary as `change` says: its model, name,
+    /// queue length, unread count, usage, anything but the last line,
+    /// which the entries and live blocks set. A change that alters it goes
+    /// to every watcher and tells the hub (phase 6).
+    pub(crate) fn update_summary(&self, hub: &Hub, change: impl FnOnce(&mut SessionSummary)) {
         self.change(hub, |feed| {
-            if feed.state == state {
+            let before = feed.summary.clone();
+            change(&mut feed.summary);
+            if feed.summary == before {
                 return false;
             }
-            feed.state = state;
             if !feed.watchers.is_empty() {
-                let summary = feed.summary();
-                let bytes = CHANGE_BYTES + summary.last_line.len();
+                let bytes = CHANGE_BYTES + feed.summary.last_line.len();
                 for watcher in &feed.watchers {
                     let change = SessionChange::Summary {
-                        summary: summary.clone(),
+                        summary: feed.summary.clone(),
                     };
                     watcher.push(change, bytes);
                 }
             }
             true
         });
+    }
+
+    /// Changes what the Session waits on and offers as `change` says. A
+    /// change that alters it goes to every watcher; the summaries never
+    /// carry it (phase 6).
+    pub(crate) fn update_detail(&self, change: impl FnOnce(&mut SessionDetail)) {
+        let mut feed = lock(&self.feed);
+        let before = feed.detail.clone();
+        change(&mut feed.detail);
+        if feed.detail == before {
+            return;
+        }
+        for watcher in &feed.watchers {
+            let change = SessionChange::Detail {
+                detail: Box::new(feed.detail.clone()),
+            };
+            watcher.push(change, CHANGE_BYTES);
+        }
     }
 
     /// The turn ended: blocks no entry completed, an interrupted turn's
@@ -311,21 +344,10 @@ impl SessionFeed {
 }
 
 impl Feed {
-    fn summary(&self) -> SessionSummary {
-        SessionSummary {
-            id: self.id,
-            workspace: self.workspace,
-            harness: self.harness,
-            model: self.model.clone(),
-            state: self.state,
-            unread: 0,
-            last_line: self.last_line.clone(),
-        }
-    }
-
     fn view(&self) -> SessionView {
         SessionView {
-            summary: self.summary(),
+            summary: self.summary.clone(),
+            detail: self.detail.clone(),
             entries: self.tail.iter().map(|(entry, _)| entry.clone()).collect(),
             live: self.live.iter().map(|live| live.block.clone()).collect(),
             earlier: self.earlier,

@@ -26,6 +26,12 @@ use ensemblr_protocol::{
 };
 use tempfile::TempDir;
 
+// Phase 6: each part's own helpers, so their patches don't touch the same
+// lines. B the Sessions' (a daemon on the fake, its journal), C the
+// timeline's and the feeds'.
+pub(crate) mod sessions;
+pub(crate) mod timeline;
+
 /// The fake `gh`.
 const FAKE_GH: &str = include_str!("fake-gh");
 

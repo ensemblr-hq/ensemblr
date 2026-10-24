@@ -1,13 +1,14 @@
 //! Naming a Workspace: a user rename, which renames only a branch the
 //! Workspace cut (ADR 0043 §6), the provisional name from the first prompt
-//! (Ensemblr 0.2 ADR 0050), and its Board column and pin.
+//! (Ensemblr 0.2 ADR 0050), an agent's branch name (phase 6's
+//! `SetBranchName`), and its pin. Its Board column is `board`'s.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use ensemblr_core::branch::{self, BranchRename};
 use ensemblr_core::events::{NamedBy, WorkspaceEvent};
-use ensemblr_core::{BoardColumn, BranchName, Workspace, WorkspaceId, WorkspaceName, naming};
+use ensemblr_core::{BranchName, Workspace, WorkspaceId, WorkspaceName, naming};
 use ensemblr_protocol::{Failure, Notice, Response};
 
 use super::base;
@@ -202,7 +203,7 @@ pub(super) async fn provisional(
 
 /// Records the event `change` makes of the Workspace's record, if any,
 /// and answers.
-fn change(
+pub(super) fn change(
     shared: &Shared,
     workspace: WorkspaceId,
     change: impl FnOnce(&Workspace) -> Option<WorkspaceEvent>,
@@ -215,15 +216,16 @@ fn change(
     workspaces::answer(shared, workspace, Vec::new())
 }
 
-/// `SetColumn`.
-pub(crate) fn set_column(
+/// `SetBranchName`: names the branch as an agent would, through
+/// `ensemblr_core::branch::rename_branch` gated by its `may_name`;
+/// `not_nameable` once the user renamed the Workspace (phase 6, spec 11).
+pub(crate) async fn set_branch_name(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
-    column: BoardColumn,
+    name: String,
 ) -> Result<Response, Failure> {
-    change(shared, workspace, |current| {
-        (current.column != column).then_some(WorkspaceEvent::ColumnChanged { column })
-    })
+    let _ = (shared, workspace, name);
+    Err(Failure::Unsupported)
 }
 
 /// `SetPinned`.

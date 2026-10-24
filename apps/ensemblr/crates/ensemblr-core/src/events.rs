@@ -13,10 +13,14 @@ use std::collections::BTreeMap;
 use ensemblr_event::SubjectKind;
 use serde::{Deserialize, Serialize};
 
+use ensemblr_base::ThinkingLevel;
+
 use crate::branch::{BaseBranch, BranchName};
-use crate::id::{ProjectId, SessionId, WorkspaceId};
+use crate::id::{HarnessSessionId, ProjectId, SessionId, WorkspaceId};
+use crate::permission::PermissionMode;
 use crate::project::{Project, ProjectName};
-use crate::session::{HarnessId, SessionRecord};
+use crate::session::{BranchOrigin, HarnessId, SessionRecord};
+use crate::timeline::TimelineSeq;
 use crate::workspace::{
     BoardColumn, Lifecycle, NameState, Ownership, Source, Workspace, WorkspaceName,
 };
@@ -94,10 +98,13 @@ pub enum WorkspaceEvent {
         /// The new one.
         base: Option<BaseBranch>,
     },
-    /// It moved to another Board column.
+    /// It moved to another Board column, or to another place in its own.
     ColumnChanged {
         /// The new column.
         column: BoardColumn,
+        /// Its place there ([`crate::board`]); empty in phase 4's events.
+        #[serde(default)]
+        rank: String,
     },
     /// It was pinned or unpinned.
     PinChanged {
@@ -121,6 +128,68 @@ pub enum WorkspaceEvent {
         harness: HarnessId,
         /// The model id it was opened with.
         model: Option<String>,
+        /// The thinking level it was opened with.
+        #[serde(default)]
+        thinking: Option<ThinkingLevel>,
+        /// The Harness's id for its conversation, when the daemon picked
+        /// it: Claude Code, Pi, the fake, and every branch's.
+        #[serde(default)]
+        harness_session: Option<HarnessSessionId>,
+        /// The Session it was branched from.
+        #[serde(default)]
+        branch_of: Option<BranchOrigin>,
+    },
+    /// The Harness picked its id for a Session's conversation: Codex's
+    /// thread, recorded before the first message (Concierge ADR 0087).
+    SessionHarnessStarted {
+        /// The Session.
+        session: SessionId,
+        /// The Harness's id.
+        harness_session: HarnessSessionId,
+    },
+    /// The Harness kept a message of the Session, so a restart resumes it.
+    SessionResumable {
+        /// The Session.
+        session: SessionId,
+    },
+    /// A Session's chat tab was named.
+    SessionRenamed {
+        /// The Session.
+        session: SessionId,
+        /// Its name.
+        name: String,
+    },
+    /// A Session moved to another model of its Harness.
+    SessionModelChanged {
+        /// The Session.
+        session: SessionId,
+        /// The model id; `None` for the Harness's default.
+        model: Option<String>,
+    },
+    /// A Session's thinking level changed.
+    SessionThinkingChanged {
+        /// The Session.
+        session: SessionId,
+        /// The level; `None` for the model's default.
+        thinking: Option<ThinkingLevel>,
+    },
+    /// The user read a Session up to an entry (phase 6 Q3: unread is
+    /// recorded; whether it runs isn't).
+    SessionRead {
+        /// The Session.
+        session: SessionId,
+        /// The last entry read.
+        through: TimelineSeq,
+    },
+    /// A Session was closed: its Harness doesn't run again.
+    SessionClosed {
+        /// The Session.
+        session: SessionId,
+    },
+    /// The Workspace's own Permission mode changed (ADR 0109; phase 6 Q2).
+    PermissionModeChanged {
+        /// The mode; `None` goes back to config.json's.
+        mode: Option<PermissionMode>,
     },
 }
 
@@ -207,9 +276,11 @@ fn created(id: WorkspaceId, event: &WorkspaceEvent) -> Option<Workspace> {
         base: base.clone(),
         source: source.clone(),
         column: *column,
+        rank: String::new(),
         pinned: false,
         lifecycle: Lifecycle::Live,
         sessions: BTreeMap::new(),
+        permission_mode: None,
     })
 }
 
@@ -227,8 +298,9 @@ fn changed(workspace: Workspace, event: &WorkspaceEvent) -> Workspace {
             base: base.clone(),
             ..workspace
         },
-        WorkspaceEvent::ColumnChanged { column } => Workspace {
+        WorkspaceEvent::ColumnChanged { column, rank } => Workspace {
             column: *column,
+            rank: rank.clone(),
             ..workspace
         },
         WorkspaceEvent::PinChanged { pinned } => Workspace {
@@ -243,28 +315,79 @@ fn changed(workspace: Workspace, event: &WorkspaceEvent) -> Workspace {
             lifecycle: Lifecycle::Live,
             ..workspace
         },
+        WorkspaceEvent::PermissionModeChanged { mode } => Workspace {
+            permission_mode: *mode,
+            ..workspace
+        },
         WorkspaceEvent::SessionOpened {
             session,
             harness,
             model,
+            thinking,
+            harness_session,
+            branch_of,
         } => {
             let mut sessions = workspace.sessions;
             // A second open of the same Session keeps the first record.
             sessions.entry(*session).or_insert_with(|| SessionRecord {
-                harness: *harness,
-                model: model.clone(),
+                thinking: *thinking,
+                harness_session: *harness_session,
+                branch_of: *branch_of,
+                ..SessionRecord::opened(*harness, model.clone())
             });
             Workspace {
                 sessions,
                 ..workspace
             }
         }
+        session_event => Workspace {
+            sessions: session_changed(workspace.sessions, session_event),
+            ..workspace
+        },
     }
+}
+
+/// `sessions` after one of the `Session*` events that follow its open. An
+/// event about a Session that wasn't opened changes nothing.
+fn session_changed(
+    mut sessions: BTreeMap<SessionId, SessionRecord>,
+    event: &WorkspaceEvent,
+) -> BTreeMap<SessionId, SessionRecord> {
+    let (WorkspaceEvent::SessionHarnessStarted { session, .. }
+    | WorkspaceEvent::SessionResumable { session }
+    | WorkspaceEvent::SessionRenamed { session, .. }
+    | WorkspaceEvent::SessionModelChanged { session, .. }
+    | WorkspaceEvent::SessionThinkingChanged { session, .. }
+    | WorkspaceEvent::SessionRead { session, .. }
+    | WorkspaceEvent::SessionClosed { session }) = event
+    else {
+        return sessions;
+    };
+    let Some(record) = sessions.get_mut(session) else {
+        return sessions;
+    };
+    match event {
+        WorkspaceEvent::SessionHarnessStarted {
+            harness_session, ..
+        } => record.harness_session = Some(*harness_session),
+        WorkspaceEvent::SessionResumable { .. } => record.resumable = true,
+        WorkspaceEvent::SessionRenamed { name, .. } => record.name = Some(name.clone()),
+        WorkspaceEvent::SessionModelChanged { model, .. } => record.model.clone_from(model),
+        WorkspaceEvent::SessionThinkingChanged { thinking, .. } => record.thinking = *thinking,
+        WorkspaceEvent::SessionRead { through, .. } => {
+            record.read_through = record.read_through.max(*through);
+        }
+        WorkspaceEvent::SessionClosed { .. } => record.closed = true,
+        _ => {}
+    }
+    sessions
 }
 
 #[cfg(test)]
 mod tests {
     use super::{NamedBy, ProjectEvent, WorkspaceEvent, fold_project, fold_workspace};
+    use crate::permission::PermissionMode;
+    use crate::timeline::TimelineSeq;
     use crate::{
         BaseBranch, BoardColumn, BranchName, HarnessId, Lifecycle, NameState, Ownership, Project,
         ProjectId, ProjectName, SessionRecord, Source, Workspace, WorkspaceId, WorkspaceName,
@@ -353,6 +476,7 @@ mod tests {
             created(),
             WorkspaceEvent::ColumnChanged {
                 column: BoardColumn::InReview,
+                rank: "V".to_owned(),
             },
             WorkspaceEvent::PinChanged { pinned: true },
             WorkspaceEvent::BaseChanged { base: None },
@@ -360,6 +484,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(workspace.column, BoardColumn::InReview);
+        assert_eq!(workspace.rank, "V");
         assert!(workspace.pinned);
         assert_eq!(workspace.base, None);
     }
@@ -415,18 +540,70 @@ mod tests {
             session,
             harness: HarnessId::Fake,
             model: Some(model.to_owned()),
+            thinking: None,
+            harness_session: None,
+            branch_of: None,
         };
 
         let workspace = fold(&[created(), opened("fake/mix-a"), opened("fake/mix-b")]).unwrap();
 
         assert_eq!(
             workspace.sessions.get(&session),
-            Some(&SessionRecord {
-                harness: HarnessId::Fake,
-                model: Some("fake/mix-a".to_owned()),
-            })
+            Some(&SessionRecord::opened(
+                HarnessId::Fake,
+                Some("fake/mix-a".to_owned())
+            ))
         );
         assert_eq!(workspace.sessions.len(), 1);
+    }
+
+    #[test]
+    fn a_sessions_later_events_change_its_record() {
+        let session = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70".parse().unwrap();
+        let thread = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap();
+        let opened = WorkspaceEvent::SessionOpened {
+            session,
+            harness: HarnessId::Codex,
+            model: None,
+            thinking: None,
+            harness_session: None,
+            branch_of: None,
+        };
+
+        let workspace = fold(&[
+            created(),
+            opened,
+            WorkspaceEvent::SessionHarnessStarted {
+                session,
+                harness_session: thread,
+            },
+            WorkspaceEvent::SessionResumable { session },
+            WorkspaceEvent::SessionRenamed {
+                session,
+                name: "Parser".to_owned(),
+            },
+            WorkspaceEvent::SessionRead {
+                session,
+                through: TimelineSeq(7),
+            },
+            WorkspaceEvent::SessionRead {
+                session,
+                through: TimelineSeq(3),
+            },
+            WorkspaceEvent::SessionClosed { session },
+            WorkspaceEvent::PermissionModeChanged {
+                mode: Some(PermissionMode::ReadOnly),
+            },
+        ])
+        .unwrap();
+
+        let record = &workspace.sessions[&session];
+        assert_eq!(record.harness_session, Some(thread));
+        assert!(record.resumable);
+        assert_eq!(record.name.as_deref(), Some("Parser"));
+        assert_eq!(record.read_through, TimelineSeq(7));
+        assert!(record.closed);
+        assert_eq!(workspace.permission_mode, Some(PermissionMode::ReadOnly));
     }
 
     #[test]

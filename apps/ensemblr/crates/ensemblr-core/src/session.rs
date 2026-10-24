@@ -2,7 +2,11 @@
 //! and the record every Machine keeps of it (ADR 0113). What a Session
 //! said lives in its timeline ([`crate::timeline`]), a local table.
 
+use ensemblr_base::ThinkingLevel;
 use serde::{Deserialize, Serialize};
+
+use crate::id::{HarnessSessionId, SessionId};
+use crate::timeline::TimelineSeq;
 
 /// The Harness a Session runs on, pinned for its whole life. `Fake` is
 /// the scripted Harness the benchmark and the tests drive (phase 5); the
@@ -53,19 +57,79 @@ pub fn resolve(model: &str) -> Option<(HarnessId, &str)> {
 }
 
 /// A Session as every Machine knows it, folded from its Workspace's
-/// events ([`crate::events::WorkspaceEvent::SessionOpened`]). Whether it
-/// runs, and what it said, are this Machine's.
+/// events ([`crate::events::WorkspaceEvent::SessionOpened`] and the
+/// `Session*` events after it). Whether it runs, and what it said, are this
+/// Machine's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionRecord {
     /// Its Harness.
     pub harness: HarnessId,
-    /// The model id it was opened with, `fake/mix-a` say.
+    /// The model id it runs on now, `fake/mix-a` say. `None`: the
+    /// Harness's own default.
     pub model: Option<String>,
+    /// Its thinking level now. `None`: the Harness's own default.
+    pub thinking: Option<ThinkingLevel>,
+    /// The Harness's id for its conversation, once known: from the open for
+    /// Claude Code, Pi and the fake, which take the daemon's; from the
+    /// Harness for Codex, which picks its own (Concierge ADR 0087).
+    pub harness_session: Option<HarnessSessionId>,
+    /// The Harness kept a message of it, so a restart resumes it and never
+    /// starts it fresh.
+    pub resumable: bool,
+    /// The Session it was branched from, and where.
+    pub branch_of: Option<BranchOrigin>,
+    /// Its chat tab's name, once it has one.
+    pub name: Option<String>,
+    /// The last entry the user has read, so the unread count is what
+    /// follows it.
+    pub read_through: TimelineSeq,
+    /// It was closed: its Harness doesn't run again.
+    pub closed: bool,
+}
+
+impl SessionRecord {
+    /// A Session just opened on `harness` with `model`: nothing else known.
+    #[must_use]
+    pub const fn opened(harness: HarnessId, model: Option<String>) -> Self {
+        Self {
+            harness,
+            model,
+            thinking: None,
+            harness_session: None,
+            resumable: false,
+            branch_of: None,
+            name: None,
+            read_through: TimelineSeq(0),
+            closed: false,
+        }
+    }
+}
+
+/// Where a Session branch came from: its Session, and the user prompt it
+/// was branched at, which it doesn't hold (spec 6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BranchOrigin {
+    /// The Session it was branched from.
+    pub session: SessionId,
+    /// The prompt it was branched at: the branch keeps everything before it.
+    pub at: TimelineSeq,
 }
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_base::ThinkingLevel;
+
     use super::{HarnessId, resolve};
+
+    #[test]
+    fn a_thinking_level_is_written_as_its_word() {
+        for level in ThinkingLevel::ALL {
+            assert_eq!(
+                serde_json::to_value(level).unwrap(),
+                serde_json::json!(level.word())
+            );
+        }
+    }
 
     #[test]
     fn a_model_id_names_its_harness_before_the_slash() {

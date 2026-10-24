@@ -35,10 +35,11 @@ mod words;
 use std::collections::BTreeMap;
 use std::future::{Future, ready};
 use std::num::NonZeroU32;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ensemblr_base::SessionId;
 /// The Harness traits and events this crate implements, for a caller that
 /// drives a fake session without depending on `ensemblr-harness` itself.
 pub use ensemblr_harness as harness;
@@ -70,10 +71,28 @@ pub struct FakeConfig {
     /// shared by every session of the process for this long, so a process
     /// can't take more than one event per `stall`. `None` in normal use.
     pub stall: Option<Duration>,
+    /// It picks its sessions' ids itself, as Codex does: a new session
+    /// ignores the id it was started with and reports a fresh one in
+    /// `session_id` (phase 6). `false` takes the daemon's, as Claude Code
+    /// does.
+    pub picks_id: bool,
+    /// It can branch a session (`Backend::branch`). `false` answers
+    /// `StartError::BranchUnsupported`, as Pi does.
+    pub branches: bool,
+    /// It takes a Steer into the turn that runs. `false` refuses one with
+    /// `SessionError::Refused` while a turn runs, as Codex does for a turn
+    /// it can't steer.
+    pub steers: bool,
+    /// Where it writes down every start, branch, message and Steer, for a
+    /// test to read back. A resume of an id the journal never saw started
+    /// fails as Claude Code does for a conversation it doesn't have
+    /// ([`session_not_found`]); without a journal every resume works.
+    pub journal: Option<FakeJournal>,
 }
 
 impl FakeConfig {
-    /// `scripts` at real time, seed 1, without stamps or slow mode.
+    /// `scripts` at real time, seed 1, without stamps or slow mode, taking
+    /// the daemon's ids, without branches, taking Steers, with no journal.
     #[must_use]
     pub fn new(scripts: BTreeMap<String, Script>) -> Self {
         Self {
@@ -82,8 +101,72 @@ impl FakeConfig {
             seed: 1,
             stamp_every: None,
             stall: None,
+            picks_id: false,
+            branches: false,
+            steers: true,
+            journal: None,
         }
     }
+}
+
+/// What a fake backend and its sessions were asked to do, in order. Clones
+/// share it, so a test keeps one and hands a clone to the daemon's config.
+#[derive(Debug, Clone, Default)]
+pub struct FakeJournal(Arc<Mutex<Vec<FakeCall>>>);
+
+impl FakeJournal {
+    /// Everything written down so far.
+    #[must_use]
+    pub fn calls(&self) -> Vec<FakeCall> {
+        self.0.lock().map(|calls| calls.clone()).unwrap_or_default()
+    }
+
+    /// Writes `call` down.
+    #[expect(dead_code, reason = "phase 6 step 0: Builder A writes the calls")]
+    pub(crate) fn push(&self, call: FakeCall) {
+        if let Ok(mut calls) = self.0.lock() {
+            calls.push(call);
+        }
+    }
+}
+
+/// One thing a fake was asked to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FakeCall {
+    /// `Backend::start`, new or resumed.
+    Start(SessionStart),
+    /// `Backend::branch`.
+    Branch {
+        /// The session branched from.
+        from: SessionId,
+        /// Where.
+        at: String,
+        /// The branch's id.
+        new: SessionId,
+    },
+    /// `Session::send_user_message`.
+    Send {
+        /// The session.
+        session: SessionId,
+        /// The message.
+        text: String,
+    },
+    /// `Session::steer`.
+    Steer {
+        /// The session.
+        session: SessionId,
+        /// The message.
+        text: String,
+    },
+}
+
+/// Whether `error` is the fake saying it has no conversation to resume,
+/// as `ensemblr_claude::session_not_found` says for Claude Code.
+#[must_use]
+#[expect(clippy::unimplemented, reason = "phase 6 step 0: Builder A implements")]
+pub fn session_not_found(error: &StartError) -> bool {
+    let _ = error;
+    unimplemented!("phase 6, Builder A")
 }
 
 /// Starts fake sessions. Cheap to clone; clones share their config and

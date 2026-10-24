@@ -151,6 +151,7 @@ pub(crate) fn subscribe_workspaces(shared: &Arc<Shared>, subscriber: Subscriber)
         projects,
         workspaces,
         sessions,
+        harnesses: live.hub.harnesses(),
     }
 }
 

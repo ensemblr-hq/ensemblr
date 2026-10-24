@@ -18,7 +18,7 @@ use ensemblr_core::paths::Places;
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_daemon::testing::InProcess;
 use ensemblr_daemon::{Config, FakeEnvError, fake_from_env};
-use ensemblr_protocol::{Failure, Request};
+use ensemblr_protocol::{Failure, NewSession, Request};
 
 /// The scripts the daemon's tests and the bench play.
 fn scripts() -> String {
@@ -39,11 +39,12 @@ fn vars<'a>(set: &'a [(&'static str, String)]) -> impl Fn(&str) -> Option<OsStri
 }
 
 fn start(model: &str) -> Request {
-    Request::StartSession {
+    Request::StartSession(NewSession {
         workspace: WorkspaceId::from_uuid(uuid::Uuid::now_v7()),
-        model: model.to_owned(),
-        prompt: "go".to_owned(),
-    }
+        model: Some(model.to_owned()),
+        thinking: None,
+        prompt: Some("go".to_owned()),
+    })
 }
 
 #[tokio::test]
@@ -77,6 +78,7 @@ async fn a_daemon_without_the_fake_refuses_its_models_and_ids_that_name_no_harne
     let message = Request::SendMessage {
         session,
         text: "hello".to_owned(),
+        steer: false,
     };
     assert_eq!(
         daemon.request(message).await,

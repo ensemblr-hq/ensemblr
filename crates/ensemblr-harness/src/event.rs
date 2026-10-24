@@ -67,6 +67,9 @@ pub enum Event {
     /// Claude Code withdrew a permission request, or Questions, it no
     /// longer needs answered, for example because the turn was interrupted.
     PermissionCancelled(PermissionRequestId),
+    /// Where the account stands against its usage limits. Drivers whose
+    /// Harness reports none never send it.
+    RateLimit(RateLimit),
     /// A message this crate doesn't understand, kept as it arrived. A
     /// control request the session turned down for Claude Code arrives
     /// here too, for the record.
@@ -183,6 +186,9 @@ pub enum AssistantError {
     ServerError,
     /// The answer ran out of output tokens.
     MaxOutputTokens,
+    /// The Harness lost its connection to the provider mid-answer (Codex's
+    /// `responseStreamDisconnected` and `httpConnectionFailed`).
+    Disconnected,
     /// Anything else, under the name the CLI gave it.
     Other(String),
 }
@@ -255,10 +261,42 @@ impl UserMessage {
     pub fn was_kept(&self) -> bool {
         self.extra.get(UNTAKEN) != Some(&Value::Bool(true))
     }
+
+    /// Where a Session branch at this replayed message forks: the Harness's
+    /// id for the last message it holds before this one, which the branch
+    /// keeps up to and including ([`Backend::branch`](crate::Backend::branch)).
+    /// Claude Code's driver sets it to the `uuid` of the last top-level
+    /// message before the replay, Codex's to the previous turn's id. `None`
+    /// on the first message, and on a Harness that can't branch.
+    #[must_use]
+    pub fn branch_point(&self) -> Option<&str> {
+        self.extra.get(BRANCH_POINT).and_then(Value::as_str)
+    }
 }
 
 /// The key that marks a replay of a message the Harness never kept.
 pub(crate) const UNTAKEN: &str = "conciergeUntaken";
+
+/// The key a driver puts a replay's [`UserMessage::branch_point`] under.
+pub const BRANCH_POINT: &str = "branchPoint";
+
+/// What a Harness reports about its account's usage limits (Claude Code's
+/// `rate_limit_event`, Codex's `account/rateLimits/updated`). The daemon
+/// shows the plan's usage, and the reset time of a limit a turn hit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RateLimit {
+    /// The Harness's word for where the account stands: `allowed`,
+    /// `allowed_warning`, `rejected`.
+    pub status: String,
+    /// When the window resets, in milliseconds since the Unix epoch.
+    pub resets_at: Option<i64>,
+    /// Which window: `five_hour`, `seven_day` and the like.
+    pub window: Option<String>,
+    /// How much of the window is used, from 0 to 1.
+    pub utilization: Option<f64>,
+    /// Everything else the report held.
+    pub extra: Map<String, Value>,
+}
 
 /// A piece of an assistant message still being written.
 #[derive(Debug, Clone, PartialEq, Deserialize)]

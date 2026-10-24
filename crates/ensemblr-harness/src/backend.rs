@@ -30,7 +30,31 @@ pub trait Backend: Send + Sync {
         settings: &SpawnSettings,
         start: SessionStart,
     ) -> impl Future<Output = Result<Self::Session, StartError>> + Send;
+
+    /// Starts `new`, a branch of the session `from` that keeps everything
+    /// up to and including `at`, and nothing after it (a Session branch,
+    /// ADR 0110). It's ready when it returns, like [`Backend::start`]; a
+    /// Harness that picks its own ids reports the branch's in
+    /// [`Session::session_id`].
+    ///
+    /// A Harness that can't branch answers
+    /// [`StartError::BranchUnsupported`], the default.
+    fn branch(
+        &self,
+        settings: &SpawnSettings,
+        from: SessionId,
+        at: BranchPoint,
+        new: SessionId,
+    ) -> impl Future<Output = Result<Self::Session, StartError>> + Send {
+        let _ = (settings, from, at, new);
+        std::future::ready(Err(StartError::BranchUnsupported))
+    }
 }
+
+/// Where a session branch forks: a replay's
+/// [`UserMessage::branch_point`](crate::UserMessage::branch_point).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BranchPoint(pub String);
 
 /// One running Claude Code session: the conversation behind a Task.
 ///
@@ -52,6 +76,17 @@ pub trait Session: Send + Sized {
         &mut self,
         text: &str,
     ) -> impl Future<Output = Result<(), SessionError>> + Send;
+
+    /// Sends a message into the turn in progress, so the agent takes it
+    /// into account before the turn ends (a Steer); with no turn running it
+    /// starts one, as [`Session::send_user_message`] does. The default is
+    /// [`Session::send_user_message`]: Claude Code merges a message sent
+    /// mid-turn into the turn by itself. A Harness that can't take one into
+    /// the turn running answers [`SessionError::Refused`], and the message
+    /// isn't sent.
+    fn steer(&mut self, text: &str) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.send_user_message(text)
+    }
 
     /// Stops the turn in progress. Its [`Event::Result`] still arrives.
     /// Claude Code stops every Subagent and every shell command it runs in

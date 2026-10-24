@@ -41,7 +41,7 @@ mod version;
 
 pub use auth::{Account, AuthMethod, AuthStatus};
 pub use cli::{Build, Cli};
-pub use session::{CliBackend, CliSession};
+pub use session::{CliBackend, CliSession, session_not_found};
 pub use sign_in::{SignIn, SignInEnd, SignInMethod};
 pub use spare::WarmSpare;
 pub use version::{OLDEST_SUPPORTED, TESTED_VERSIONS, is_outdated, is_tested};

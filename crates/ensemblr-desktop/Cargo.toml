@@ -1,0 +1,19 @@
+[package]
+name = "ensemblr-desktop"
+description = "What keeps both apps in reach with no window open: the tray or menu-bar icon, opening at login, and the single instance"
+license = "Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+# Phase 7, Builder C moves Concierge's tray (ksni on Linux, tray-icon on
+# macOS), open-at-login and single-instance code here and adds what it
+# needs under these headings.
+[dependencies]
+gpui.workspace = true
+tokio = { workspace = true, features = ["rt", "sync"] }
+
+[lints]
+workspace = true

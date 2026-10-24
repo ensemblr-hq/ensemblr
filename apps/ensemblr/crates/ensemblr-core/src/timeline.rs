@@ -3,10 +3,16 @@
 //! sends it to clients; text still being written is never an entry, only
 //! a live block on the wire (ADR 0108).
 //!
-//! Phase 5 seeds these kinds; phase 6 refines them.
+//! Phase 5 seeded these kinds; phase 6 refined them, append only: an entry
+//! is never changed once written. A tool call and its result are two
+//! entries, paired by the call's id; the fields phase 6 added default when
+//! a phase 5 row is read. Where a branch at a user prompt forks is the
+//! daemon's own table (`branch_points`), not part of the entry.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use crate::permission::{ApprovalAnswer, AskReason, RefuseReason};
 
 /// An entry's place in its Session's timeline, from 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -34,18 +40,28 @@ pub struct TimelineEntry {
 pub enum EntryKind {
     /// What the user sent.
     UserPrompt {
-        /// The prompt.
+        /// The prompt, as the user wrote it: never the turn's preamble.
         text: String,
+        /// It was sent into the turn that ran (Steer), rather than
+        /// starting one.
+        #[serde(default)]
+        steered: bool,
     },
     /// A finished block of the answer.
     Text {
         /// The text.
         text: String,
+        /// The turn was stopped while this was being written: it is cut off.
+        #[serde(default)]
+        incomplete: bool,
     },
     /// A finished thinking block.
     Thinking {
         /// The thinking.
         text: String,
+        /// The turn was stopped while this was being written.
+        #[serde(default)]
+        incomplete: bool,
     },
     /// A tool call, with its whole input.
     ToolCall {
@@ -88,26 +104,101 @@ pub enum EntryKind {
         /// The tasks, in order.
         items: Vec<TaskItem>,
     },
-    /// The Harness asks before running a tool. Phase 5 never answers;
-    /// phase 6 does.
+    /// The daemon asks the user before a tool runs: the Workspace's
+    /// Permission mode didn't settle it (ADR 0109).
     ApprovalRequested {
-        /// The request's id.
+        /// The request's id, as the Harness gave it.
         request: String,
         /// The tool.
         tool: String,
         /// Its input.
         input: Value,
+        /// Why the user is asked.
+        #[serde(default)]
+        reason: AskReason,
     },
     /// The Harness withdrew its request.
     ApprovalWithdrawn {
         /// The request's id.
         request: String,
     },
+    /// The user answered a request.
+    ApprovalAnswered {
+        /// The request's id.
+        request: String,
+        /// The answer.
+        answer: ApprovalAnswer,
+    },
+    /// The daemon refused a tool call without asking: the Permission mode
+    /// doesn't allow it.
+    ToolRefused {
+        /// The request's id.
+        request: String,
+        /// The tool.
+        tool: String,
+        /// Why.
+        reason: RefuseReason,
+    },
+    /// The agent asks the user Questions and waits.
+    QuestionAsked {
+        /// The request's id.
+        request: String,
+        /// The Questions, in order.
+        questions: Vec<QuestionItem>,
+    },
+    /// The user answered the Questions, or declined to.
+    QuestionAnswered {
+        /// The request's id.
+        request: String,
+        /// Each Question's answer as the agent got it, in order; `None`
+        /// for one left unanswered.
+        answers: Vec<Option<String>>,
+        /// The user declined to answer.
+        declined: bool,
+    },
+    /// Something happened to the Session that isn't the agent's work.
+    Notice {
+        /// What.
+        notice: SessionNotice,
+    },
     /// The turn failed, or was interrupted.
     Failure {
         /// Why.
         failure: TurnFailure,
     },
+}
+
+/// One Question the agent asks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionItem {
+    /// Its short label, possibly empty.
+    pub header: String,
+    /// The Question.
+    pub question: String,
+    /// More than one option may be picked.
+    pub multi_select: bool,
+    /// The options offered, in order; the user may also answer in their
+    /// own words.
+    pub options: Vec<QuestionChoice>,
+}
+
+/// One option of a Question.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionChoice {
+    /// What it says.
+    pub label: String,
+    /// What it means, possibly empty.
+    pub description: String,
+}
+
+/// What a [`EntryKind::Notice`] says (ADR 0115: a code).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "code", rename_all = "snake_case")]
+pub enum SessionNotice {
+    /// The Harness compacted the conversation to free its context window.
+    Compacted,
+    /// A Steer the Harness couldn't take went into the queue instead.
+    SteerQueued,
 }
 
 /// The most of a tool's output an entry keeps, in bytes (16 KiB). Cut on a
@@ -129,6 +220,11 @@ impl EntryKind {
             Self::TaskList { .. } => "task_list",
             Self::ApprovalRequested { .. } => "approval_requested",
             Self::ApprovalWithdrawn { .. } => "approval_withdrawn",
+            Self::ApprovalAnswered { .. } => "approval_answered",
+            Self::ToolRefused { .. } => "tool_refused",
+            Self::QuestionAsked { .. } => "question_asked",
+            Self::QuestionAnswered { .. } => "question_answered",
+            Self::Notice { .. } => "notice",
             Self::Failure { .. } => "failure",
         }
     }
@@ -229,6 +325,24 @@ mod tests {
         assert_eq!(
             serde_json::from_value::<TimelineEntry>(json).unwrap(),
             entry
+        );
+    }
+
+    #[test]
+    fn a_phase_5_entry_reads_with_the_fields_phase_6_added_defaulted() {
+        let row = json!({
+            "seq": 1, "turn": 1, "at": 0, "parent_call": null,
+            "kind": {"type": "text", "text": "Done."},
+        });
+
+        let entry = serde_json::from_value::<TimelineEntry>(row).unwrap();
+
+        assert_eq!(
+            entry.kind,
+            EntryKind::Text {
+                text: "Done.".to_owned(),
+                incomplete: false
+            }
         );
     }
 }

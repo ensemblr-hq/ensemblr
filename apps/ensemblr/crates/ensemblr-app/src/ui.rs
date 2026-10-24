@@ -1,0 +1,14 @@
+//! The views. Each renders what `state` holds and sends clicks back; none
+//! decides anything (ADR 0105). Each module is one part's (phase 7: A
+//! `main_window`, `landing`, `history`, `snapshots`; B `sidebar`, `board`,
+//! `status_mark`), and a part's private views go in its own module's
+//! directory.
+
+pub(crate) mod board;
+pub(crate) mod history;
+pub(crate) mod landing;
+pub(crate) mod main_window;
+pub(crate) mod sidebar;
+#[cfg(test)]
+mod snapshots;
+pub(crate) mod status_mark;

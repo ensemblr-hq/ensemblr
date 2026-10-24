@@ -5,16 +5,17 @@
 //! as `dyn`. The daemon holds a [`HarnessBackend`] and a [`HarnessSession`]
 //! instead, enums over each Harness's that hand every call to the one they
 //! hold. Every Harness sends the same [`Event`]s, so nothing outside this
-//! file knows which runs. Phase 5 has the fake only; phase 6 adds Claude
-//! Code, Codex and Pi as variants here.
+//! file knows which runs. Phase 5 has the fake only; phase 6 (Builder A)
+//! adds Claude Code, Codex and Pi as variants here, and `harnesses` finds
+//! and probes them.
 
 use ensemblr_base::ThinkingLevel;
 use ensemblr_core::HarnessId;
 use ensemblr_fake_harness::{FakeBackend, FakeSession};
 use ensemblr_harness::{
-    Backend, Event, Exit, PendingMcpStatus, PendingTitle, PermissionDecision, PermissionMode,
-    PermissionRequestId, Session, SessionError, SessionOptions, SessionStart, SpawnSettings,
-    StartError,
+    Backend, BranchPoint, Event, Exit, PendingMcpStatus, PendingTitle, PermissionDecision,
+    PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions, SessionStart,
+    SpawnSettings, StartError,
 };
 
 /// Starts sessions on one Harness.
@@ -49,6 +50,60 @@ impl HarnessBackend {
                 .map(HarnessSession::Fake),
         }
     }
+
+    /// Starts `new`, a branch of `from` that keeps everything up to and
+    /// including `at` (`Backend::branch`).
+    ///
+    /// # Errors
+    ///
+    /// Why it didn't start; `StartError::BranchUnsupported` from a Harness
+    /// that can't branch.
+    #[expect(dead_code, reason = "phase 6 step 0: Builder B calls it")]
+    pub(crate) async fn branch(
+        &self,
+        settings: &SpawnSettings,
+        from: ensemblr_base::SessionId,
+        at: BranchPoint,
+        new: ensemblr_base::SessionId,
+    ) -> Result<HarnessSession, StartError> {
+        match self {
+            Self::Fake(backend) => backend
+                .branch(settings, from, at, new)
+                .await
+                .map(HarnessSession::Fake),
+        }
+    }
+
+    /// Whether it can branch a session, so the app offers Branch.
+    #[expect(
+        dead_code,
+        reason = "phase 6 step 0: Builder A's `Harnesses::infos` reads it"
+    )]
+    pub(crate) fn can_branch(&self) -> bool {
+        match self {
+            Self::Fake(backend) => backend.config().branches,
+        }
+    }
+
+    /// Whether it picks its sessions' ids itself (Codex): the daemon
+    /// records the id `Session::session_id` reports before the first
+    /// message (Concierge ADR 0087).
+    #[expect(dead_code, reason = "phase 6 step 0: Builder B calls it")]
+    pub(crate) fn picks_id(&self) -> bool {
+        match self {
+            Self::Fake(backend) => backend.config().picks_id,
+        }
+    }
+
+    /// Whether `error`, from starting a resumed session, is the Harness
+    /// saying it has no such conversation (spec 5's `resume_failed`
+    /// `not_found`).
+    #[expect(dead_code, reason = "phase 6 step 0: Builder B calls it")]
+    pub(crate) fn not_found(&self, error: &StartError) -> bool {
+        match self {
+            Self::Fake(_) => ensemblr_fake_harness::session_not_found(error),
+        }
+    }
 }
 
 /// A running session on any Harness.
@@ -78,6 +133,10 @@ impl Session for HarnessSession {
 
     async fn send_user_message(&mut self, text: &str) -> Result<(), SessionError> {
         either!(self, session => session.send_user_message(text).await)
+    }
+
+    async fn steer(&mut self, text: &str) -> Result<(), SessionError> {
+        either!(self, session => session.steer(text).await)
     }
 
     async fn interrupt(&mut self) -> Result<(), SessionError> {

@@ -1,0 +1,100 @@
+//! The content panel and the raised controls on the chrome, Concierge's
+//! (`concierge-app`'s `ui/main_window.rs`), shared so both apps look like
+//! one family (the design language, §3.1; ADR 0119).
+//!
+//! The frame paints the chrome behind the title band and the sidebar; the
+//! work sits on one panel inset from it, which lets a little of the blur
+//! through. Controls on the chrome are raised off it.
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{AnyElement, App, Hsla, IntoElement, ParentElement as _, Styled as _, div, hsla, px};
+use gpui_component::ActiveTheme as _;
+use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+
+use crate::window_frame;
+
+/// The gap between the content panel and the frame's right and bottom
+/// edges, so the panel's corners clear the frame's.
+pub const PANEL_INSET: f32 = 6.;
+
+/// How round the content panel's corners are.
+pub const PANEL_RADIUS: f32 = 9.;
+
+/// How opaque the content panel is. It lets a little of the blurred
+/// desktop through the chrome; what sits on it stays solid.
+pub const PANEL_OPACITY: f32 = 0.78;
+
+/// The panel the window's content sits on. With no sidebar beside it, it
+/// clears the frame's left edge as it clears the right.
+pub fn panel(sidebar_hidden: bool, content: AnyElement, cx: &App) -> impl IntoElement {
+    div()
+        .flex_1()
+        .h_full()
+        .min_w_0()
+        .when(sidebar_hidden, |panel| panel.pl(px(PANEL_INSET)))
+        .pr(px(PANEL_INSET))
+        .pb(px(PANEL_INSET))
+        .child(
+            div()
+                .size_full()
+                .overflow_hidden()
+                .rounded(px(PANEL_RADIUS))
+                .border_1()
+                .border_color(cx.theme().sidebar_border)
+                // On the chrome: on macOS the two would add up to opaque.
+                .bg(window_frame::over_chrome(
+                    window_frame::see_through(cx.theme().background.opacity(PANEL_OPACITY), cx),
+                    cx,
+                ))
+                .child(content),
+        )
+}
+
+/// The fill of a control that sits on the translucent chrome, such as a
+/// New button and the search box: lighter than the chrome in both modes,
+/// so it stands out whatever the blur behind it shows.
+#[must_use]
+pub fn raised_fill_color(cx: &App) -> Hsla {
+    if cx.theme().is_dark() {
+        hsla(0., 0., 1., 0.08)
+    } else {
+        hsla(0., 0., 1., 0.62)
+    }
+}
+
+/// `button` raised off the chrome like the search box: the same fill and
+/// edge, lighter under the pointer and when pressed.
+///
+/// The fill and the border are set on the button itself: a custom variant
+/// mixes its colour towards black and draws no border.
+#[must_use]
+pub fn raised(button: Button, cx: &App) -> Button {
+    let fill = raised_fill_color(cx);
+    let step = if cx.theme().is_dark() { 0.05 } else { 0.2 };
+    let variant = ButtonCustomVariant::new(cx)
+        .color(fill)
+        .hover(Hsla {
+            a: fill.a + step,
+            ..fill
+        })
+        .active(Hsla {
+            a: fill.a + 2. * step,
+            ..fill
+        })
+        .foreground(cx.theme().sidebar_foreground);
+    button
+        .custom(variant)
+        .bg(fill)
+        .border_1()
+        .border_color(raised_edge(cx))
+}
+
+/// The edge of a raised control: a clear line against the chrome.
+#[must_use]
+pub fn raised_edge(cx: &App) -> Hsla {
+    if cx.theme().is_dark() {
+        hsla(0., 0., 1., 0.13)
+    } else {
+        hsla(0., 0., 0., 0.12)
+    }
+}

@@ -145,6 +145,23 @@ impl Places {
         self.data_dir.join("daemon.log")
     }
 
+    /// The app's own view state: what is open, the sidebar's order and
+    /// collapse, the window's size (ADR 0105: the app keeps only view
+    /// state).
+    #[must_use]
+    pub fn app_layout(&self) -> PathBuf {
+        self.data_dir.join("app").join("layout.json")
+    }
+
+    /// The directory of the app's single-instance socket and lock, beside
+    /// the daemon's socket (phase 7 Q15).
+    #[must_use]
+    pub fn app_instance_dir(&self) -> PathBuf {
+        self.socket
+            .parent()
+            .map_or_else(|| self.data_dir.clone(), Path::to_path_buf)
+    }
+
     /// The output of `workspace`'s setup script.
     #[must_use]
     pub fn setup_log(&self, workspace: WorkspaceId) -> PathBuf {

@@ -13,23 +13,31 @@ use std::collections::BTreeSet;
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 
+use ensemblr_core::activity::{Activity, Mark, NeedsYou};
+use ensemblr_core::catalogue::{Catalogue, ModelEntry, ProviderGroup};
+use ensemblr_core::followup::Disposition;
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::paths::Places;
+use ensemblr_core::permission::{ApprovalAnswer, AskReason, PermissionMode, RefuseReason};
 use ensemblr_core::settings::{Infisical, RepoSettings, Scripts};
 use ensemblr_core::timeline::{
-    EntryKind, SubagentOutcome, TaskItem, TaskStatus, TimelineEntry, TimelineSeq, TurnFailure,
+    EntryKind, QuestionChoice, QuestionItem, SessionNotice, SubagentOutcome, TaskItem, TaskStatus,
+    TimelineEntry, TimelineSeq, TurnFailure,
 };
 use ensemblr_core::{
-    BaseBranch, BoardColumn, BranchName, Diagnostic, DiagnosticCode, HarnessId, Holder, Lifecycle,
-    NameProblem, NameState, Ownership, ProjectId, ProjectName, SessionId, Severity, Source,
-    WorkspaceId, WorkspaceName,
+    BaseBranch, BoardColumn, BranchName, BranchOrigin, Diagnostic, DiagnosticCode, HarnessId,
+    Holder, Lifecycle, NameProblem, NameState, Ownership, ProjectId, ProjectName, SessionId,
+    Severity, Source, ThinkingLevel, WorkspaceId, WorkspaceName,
 };
 use ensemblr_protocol::{
-    Capture, ChangeTotals, ClientFrame, DaemonMetrics, DaemonStatus, Failure, FileChange,
-    FileStatus, GhCommand, GitCommand, KeptBecause, LineCounts, LiveBlock, LiveKind, NewWorkspace,
-    Notice, Outcome, ProjectInfo, RefreshSkip, Request, RequestId, Response, ServerFrame,
-    SessionChange, SessionState, SessionSummary, SessionView, SetupState, SourceRequest, Update,
-    WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
+    Capture, ChangeTotals, ClientFrame, ContextUsage, DaemonMetrics, DaemonStatus, Failure,
+    FileChange, FileStatus, GhCommand, GitCommand, HarnessInfo, KeptBecause, LineCounts, LiveBlock,
+    LiveKind, McpServerInfo, NewSession, NewWorkspace, Notice, Outcome, PendingApproval,
+    PendingQuestion, PlanUsage, PlanWindow, ProjectInfo, QuestionAnswer, QuestionReply,
+    QueuedMessage, Readiness, RefreshSkip, ReplyProblem, Request, RequestId, Response,
+    ResumeProblem, ServerFrame, SessionChange, SessionDetail, SessionState, SessionSummary,
+    SessionView, SetupState, SlashCommandInfo, SourceRequest, TimelinePage, Update, WatchState,
+    WorkState, WorkspaceDetail, WorkspaceSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -48,13 +56,30 @@ fn session() -> SessionId {
 
 fn session_summary(state: SessionState) -> SessionSummary {
     SessionSummary {
-        id: session(),
-        workspace: workspace(),
-        harness: HarnessId::Fake,
-        model: Some("fake/mix-a".to_owned()),
-        state,
+        thinking: Some(ThinkingLevel::Xhigh),
+        name: Some("Parser".to_owned()),
         unread: 2,
         last_line: "Reading the module".to_owned(),
+        queued: 1,
+        context: Some(ContextUsage {
+            used: 12_000,
+            window: 200_000,
+        }),
+        cost_micros: Some(41_500),
+        plan: Some(PlanUsage {
+            windows: vec![PlanWindow {
+                window: "five_hour".to_owned(),
+                percent: Some(40),
+                resets_at: Some(1_700_000_360_000),
+            }],
+        }),
+        ..SessionSummary::new(
+            session(),
+            workspace(),
+            HarnessId::Fake,
+            Some("fake/mix-a".to_owned()),
+            state,
+        )
     }
 }
 
@@ -68,13 +93,77 @@ fn entry(seq: u64, kind: EntryKind) -> TimelineEntry {
     }
 }
 
+fn model() -> ModelEntry {
+    ModelEntry {
+        id: "mix-a".to_owned(),
+        harness: HarnessId::Fake,
+        provider: "fake".to_owned(),
+        display_name: "Mix A".to_owned(),
+        levels: vec![ThinkingLevel::Low, ThinkingLevel::High],
+        default_level: Some(ThinkingLevel::High),
+        is_default: true,
+        context_window: Some(200_000),
+    }
+}
+
+fn question() -> QuestionItem {
+    QuestionItem {
+        header: "Scope".to_owned(),
+        question: "Which module?".to_owned(),
+        multi_select: false,
+        options: vec![QuestionChoice {
+            label: "parser".to_owned(),
+            description: String::new(),
+        }],
+    }
+}
+
+fn session_detail() -> SessionDetail {
+    SessionDetail {
+        approvals: vec![PendingApproval {
+            request: "perm-1".to_owned(),
+            tool: "Bash".to_owned(),
+            input: serde_json::json!({"command": "cargo clean"}),
+            reason: AskReason::OutsideWorkspace,
+            parent_call: Some("call-3".to_owned()),
+        }],
+        questions: vec![PendingQuestion {
+            request: "perm-2".to_owned(),
+            questions: vec![question()],
+            parent_call: None,
+        }],
+        queue: vec![QueuedMessage {
+            text: "and the tests".to_owned(),
+            parked: true,
+        }],
+        models: vec![model()],
+        commands: vec![SlashCommandInfo {
+            name: "review".to_owned(),
+            description: "Review the diff".to_owned(),
+        }],
+        tools: Some(vec!["Read".to_owned()]),
+        mcp_servers: Some(vec![McpServerInfo {
+            name: "ensemblr".to_owned(),
+            status: "connected".to_owned(),
+        }]),
+        mode: PermissionMode::ApprovalRequired,
+        branch_of: Some(BranchOrigin {
+            session: session(),
+            at: TimelineSeq(4),
+        }),
+        can_branch: true,
+    }
+}
+
 fn session_view() -> SessionView {
     SessionView {
         summary: session_summary(SessionState::Running),
+        detail: session_detail(),
         entries: vec![entry(
             1,
             EntryKind::UserPrompt {
                 text: "go".to_owned(),
+                steered: false,
             },
         )],
         live: vec![LiveBlock {
@@ -121,6 +210,7 @@ fn summary() -> WorkspaceSummary {
         ownership: Ownership::Cut,
         base: Some(BaseBranch::new("main").unwrap()),
         column: BoardColumn::InProgress,
+        rank: "V".to_owned(),
         pinned: false,
         lifecycle: Lifecycle::Live,
         state: WorkState::Ready,
@@ -132,6 +222,16 @@ fn summary() -> WorkspaceSummary {
             ahead: 1,
             behind: 0,
         }),
+        permission_mode: PermissionMode::WorkspaceTrusted,
+        activity: Activity {
+            mark: Mark::NeedsYou {
+                why: NeedsYou::Approval,
+            },
+            last_line: Some("May I run cargo clean?".to_owned()),
+            unread: true,
+            running: 2,
+            waiting: 1,
+        },
     }
 }
 
@@ -171,6 +271,18 @@ fn detail() -> WorkspaceDetail {
         watch: WatchState::Degraded {
             reason: ensemblr_protocol::WatchProblem::WatchLimit,
         },
+    }
+}
+
+fn harness() -> HarnessInfo {
+    HarnessInfo {
+        harness: HarnessId::Codex,
+        readiness: Readiness::Ready {
+            version: "0.163.0".to_owned(),
+            untested: false,
+        },
+        program: Some(PathBuf::from("/usr/bin/codex")),
+        can_branch: true,
     }
 }
 
@@ -220,9 +332,25 @@ const fn request_tag(request: &Request) -> &'static str {
         Request::SubscribeWorkspaces => "subscribe_workspaces",
         Request::SubscribeWorkspace { .. } => "subscribe_workspace",
         Request::Unsubscribe { .. } => "unsubscribe",
-        Request::StartSession { .. } => "start_session",
+        Request::StartSession(_) => "start_session",
         Request::SendMessage { .. } => "send_message",
         Request::InterruptSession { .. } => "interrupt_session",
+        Request::CloseSession { .. } => "close_session",
+        Request::BranchSession { .. } => "branch_session",
+        Request::SetSessionModel { .. } => "set_session_model",
+        Request::SetSessionThinking { .. } => "set_session_thinking",
+        Request::RenameSession { .. } => "rename_session",
+        Request::MarkRead { .. } => "mark_read",
+        Request::AnswerApproval { .. } => "answer_approval",
+        Request::AnswerQuestion { .. } => "answer_question",
+        Request::EditQueue { .. } => "edit_queue",
+        Request::ResumeQueue { .. } => "resume_queue",
+        Request::ReadTimeline { .. } => "read_timeline",
+        Request::ListHarnesses => "list_harnesses",
+        Request::ProbeHarnesses => "probe_harnesses",
+        Request::ListModels => "list_models",
+        Request::SetPermissionMode { .. } => "set_permission_mode",
+        Request::SetBranchName { .. } => "set_branch_name",
         Request::Metrics => "metrics",
         Request::SubscribeSession { .. } => "subscribe_session",
     }
@@ -266,6 +394,7 @@ fn every_request_reads_back_as_it_was_written() {
             Request::SetColumn {
                 workspace: workspace(),
                 column: BoardColumn::InReview,
+                before: Some(workspace()),
             },
             Request::SetPinned {
                 workspace: workspace(),
@@ -309,18 +438,84 @@ fn every_request_reads_back_as_it_was_written() {
             Request::Unsubscribe {
                 subscription: RequestId(3),
             },
-            Request::StartSession {
+            Request::StartSession(NewSession {
                 workspace: workspace(),
-                model: "fake/mix-a".to_owned(),
-                prompt: "go".to_owned(),
-            },
+                model: Some("fake/mix-a".to_owned()),
+                thinking: Some(ThinkingLevel::Low),
+                prompt: Some("go".to_owned()),
+            }),
             Request::SendMessage {
                 session: session(),
                 text: "continue".to_owned(),
+                steer: true,
             },
             Request::InterruptSession { session: session() },
             Request::Metrics,
             Request::SubscribeSession { session: session() },
+        ],
+        "type",
+        request_tag,
+    );
+}
+
+#[test]
+fn every_phase_6_request_reads_back_as_it_was_written() {
+    check_all(
+        &[
+            Request::CloseSession { session: session() },
+            Request::BranchSession {
+                session: session(),
+                at: TimelineSeq(4),
+            },
+            Request::SetSessionModel {
+                session: session(),
+                model: None,
+            },
+            Request::SetSessionThinking {
+                session: session(),
+                thinking: Some(ThinkingLevel::Max),
+            },
+            Request::RenameSession {
+                session: session(),
+                name: "Parser".to_owned(),
+            },
+            Request::MarkRead { session: session() },
+            Request::AnswerApproval {
+                session: session(),
+                request: "perm-1".to_owned(),
+                answer: ApprovalAnswer::AllowForSession,
+            },
+            Request::AnswerQuestion {
+                session: session(),
+                request: "perm-2".to_owned(),
+                answer: QuestionAnswer::Replies {
+                    replies: vec![QuestionReply {
+                        picked: vec!["parser".to_owned()],
+                        ..QuestionReply::default()
+                    }],
+                },
+            },
+            Request::EditQueue {
+                session: session(),
+                queue: vec!["and the tests".to_owned()],
+            },
+            Request::ResumeQueue { session: session() },
+            Request::ReadTimeline {
+                session: session(),
+                before: Some(TimelineSeq(101)),
+                limit: 100,
+            },
+            Request::ListHarnesses,
+            Request::ProbeHarnesses,
+            Request::ListModels,
+            Request::SetPermissionMode {
+                workspace: workspace(),
+                mode: Some(PermissionMode::ReadOnly),
+            },
+            Request::SetBranchName {
+                workspace: workspace(),
+                name: "me/parser".to_owned(),
+            },
         ],
         "type",
         request_tag,
@@ -362,6 +557,12 @@ const fn response_tag(response: &Response) -> &'static str {
         Response::WorkspacesSubscribed { .. } => "workspaces_subscribed",
         Response::WorkspaceSubscribed { .. } => "workspace_subscribed",
         Response::SessionStarted { .. } => "session_started",
+        Response::Session { .. } => "session",
+        Response::Sent { .. } => "sent",
+        Response::Closed { .. } => "closed",
+        Response::Timeline { .. } => "timeline",
+        Response::Harnesses { .. } => "harnesses",
+        Response::Models { .. } => "models",
         Response::SessionSubscribed { .. } => "session_subscribed",
         Response::Metrics { .. } => "metrics",
     }
@@ -403,12 +604,42 @@ fn every_response_reads_back_as_it_was_written() {
                 projects: vec![project_info()],
                 workspaces: vec![summary()],
                 sessions: vec![session_summary(SessionState::Idle)],
+                harnesses: vec![harness()],
             },
             Response::WorkspaceSubscribed {
                 detail: Box::new(detail()),
             },
             Response::SessionStarted {
                 summary: session_summary(SessionState::Starting),
+            },
+            Response::Session {
+                summary: session_summary(SessionState::AwaitingAnswer),
+            },
+            Response::Sent {
+                disposition: Disposition::Queue,
+            },
+            Response::Closed { dropped: 2 },
+            Response::Timeline {
+                page: TimelinePage {
+                    entries: vec![entry(
+                        1,
+                        EntryKind::Notice {
+                            notice: SessionNotice::Compacted,
+                        },
+                    )],
+                    more: true,
+                },
+            },
+            Response::Harnesses {
+                harnesses: vec![harness()],
+            },
+            Response::Models {
+                catalogue: Catalogue {
+                    groups: vec![ProviderGroup {
+                        provider: "fake".to_owned(),
+                        models: vec![model()],
+                    }],
+                },
             },
             Response::SessionSubscribed {
                 view: Box::new(session_view()),
@@ -439,6 +670,7 @@ const fn update_tag(update: &Update) -> &'static str {
         Update::WorkspaceChanged { .. } => "workspace_changed",
         Update::WorkspaceRemoved { .. } => "workspace_removed",
         Update::Detail { .. } => "detail",
+        Update::HarnessesChanged { .. } => "harnesses_changed",
         Update::SessionsChanged { .. } => "sessions_changed",
         Update::SessionChanges { .. } => "session_changes",
         Update::SessionResync { .. } => "session_resync",
@@ -459,6 +691,9 @@ fn every_update_reads_back_as_it_was_written() {
             },
             Update::Detail {
                 detail: Box::new(detail()),
+            },
+            Update::HarnessesChanged {
+                harnesses: vec![harness()],
             },
             Update::SessionsChanged {
                 sessions: vec![session_summary(SessionState::AwaitingApproval)],
@@ -516,6 +751,15 @@ const fn failure_tag(failure: &Failure) -> &'static str {
         Failure::HarnessUnavailable { .. } => "harness_unavailable",
         Failure::SessionNotRunning { .. } => "session_not_running",
         Failure::HarnessStartFailed { .. } => "harness_start_failed",
+        Failure::SessionClosed { .. } => "session_closed",
+        Failure::ModelOnOtherHarness { .. } => "model_on_other_harness",
+        Failure::BranchUnsupported { .. } => "branch_unsupported",
+        Failure::BranchPointMissing { .. } => "branch_point_missing",
+        Failure::ResumeFailed { .. } => "resume_failed",
+        Failure::TurnRunning => "turn_running",
+        Failure::UnknownPrompt { .. } => "unknown_prompt",
+        Failure::InvalidReply { .. } => "invalid_reply",
+        Failure::NotNameable => "not_nameable",
     }
 }
 
@@ -591,6 +835,29 @@ fn every_failure_reads_back_as_it_was_written() {
             Failure::HarnessStartFailed {
                 harness: HarnessId::ClaudeCode,
             },
+            Failure::SessionClosed { session: session() },
+            Failure::ModelOnOtherHarness {
+                model: "gpt-5".to_owned(),
+                harness: HarnessId::Codex,
+            },
+            Failure::BranchUnsupported {
+                harness: HarnessId::Pi,
+            },
+            Failure::BranchPointMissing {
+                seq: TimelineSeq(3),
+            },
+            Failure::ResumeFailed {
+                harness: HarnessId::ClaudeCode,
+                reason: ResumeProblem::NotFound,
+            },
+            Failure::TurnRunning,
+            Failure::UnknownPrompt {
+                request: "perm-9".to_owned(),
+            },
+            Failure::InvalidReply {
+                problem: ReplyProblem::OneAnswer,
+            },
+            Failure::NotNameable,
         ],
         "code",
         failure_tag,
@@ -638,6 +905,7 @@ const fn session_change_tag(change: &SessionChange) -> &'static str {
         SessionChange::Append { .. } => "append",
         SessionChange::Entry { .. } => "entry",
         SessionChange::Summary { .. } => "summary",
+        SessionChange::Detail { .. } => "detail",
     }
 }
 
@@ -671,6 +939,9 @@ fn every_session_change_reads_back_as_it_was_written() {
                     failure: TurnFailure::RateLimit { resets_at: None },
                 }),
             },
+            SessionChange::Detail {
+                detail: Box::new(session_detail()),
+            },
         ],
         "type",
         session_change_tag,
@@ -682,12 +953,15 @@ fn every_entry_kind_reads_back_as_it_was_written() {
     let kinds = [
         EntryKind::UserPrompt {
             text: "go".to_owned(),
+            steered: true,
         },
         EntryKind::Text {
             text: "Done.".to_owned(),
+            incomplete: true,
         },
         EntryKind::Thinking {
             text: "Hmm.".to_owned(),
+            incomplete: false,
         },
         EntryKind::ToolCall {
             call: "call-1".to_owned(),
@@ -714,9 +988,31 @@ fn every_entry_kind_reads_back_as_it_was_written() {
             request: "perm-1".to_owned(),
             tool: "Bash".to_owned(),
             input: serde_json::json!({"command": "cargo clean"}),
+            reason: AskReason::ApprovalRequired,
         },
         EntryKind::ApprovalWithdrawn {
             request: "perm-1".to_owned(),
+        },
+        EntryKind::ApprovalAnswered {
+            request: "perm-1".to_owned(),
+            answer: ApprovalAnswer::Deny,
+        },
+        EntryKind::ToolRefused {
+            request: "perm-3".to_owned(),
+            tool: "Write".to_owned(),
+            reason: RefuseReason::ReadOnly,
+        },
+        EntryKind::QuestionAsked {
+            request: "perm-2".to_owned(),
+            questions: vec![question()],
+        },
+        EntryKind::QuestionAnswered {
+            request: "perm-2".to_owned(),
+            answers: vec![Some("parser".to_owned())],
+            declined: false,
+        },
+        EntryKind::Notice {
+            notice: SessionNotice::SteerQueued,
         },
         EntryKind::Failure {
             failure: TurnFailure::Interrupted,
@@ -760,5 +1056,64 @@ fn frames_carry_their_id_and_their_outcome() {
         },
         "frame",
         "update",
+    );
+}
+
+#[test]
+fn a_phase_5_start_and_send_still_read() {
+    let start: Request = serde_json::from_value(serde_json::json!({
+        "type": "start_session", "workspace": workspace(), "model": "fake/mix-a", "prompt": "go",
+    }))
+    .unwrap();
+    let send: Request = serde_json::from_value(serde_json::json!({
+        "type": "send_message", "session": session(), "text": "continue",
+    }))
+    .unwrap();
+    let column: Request = serde_json::from_value(serde_json::json!({
+        "type": "set_column", "workspace": workspace(), "column": "done",
+    }))
+    .unwrap();
+
+    assert_eq!(
+        start,
+        Request::StartSession(NewSession {
+            workspace: workspace(),
+            model: Some("fake/mix-a".to_owned()),
+            thinking: None,
+            prompt: Some("go".to_owned()),
+        })
+    );
+    assert!(matches!(send, Request::SendMessage { steer: false, .. }));
+    assert!(matches!(column, Request::SetColumn { before: None, .. }));
+}
+
+#[test]
+fn every_readiness_reads_back_as_it_was_written() {
+    let tag = |readiness: &Readiness| match readiness {
+        Readiness::Ready { .. } => "ready",
+        Readiness::Unprobed => "unprobed",
+        Readiness::NotInstalled => "not_installed",
+        Readiness::NotExecutable { .. } => "not_executable",
+        Readiness::VersionUnreadable => "version_unreadable",
+        Readiness::NotSignedIn => "not_signed_in",
+        Readiness::NoModels => "no_models",
+        Readiness::ProbeTimedOut => "probe_timed_out",
+    };
+    check_all(
+        &[
+            Readiness::Ready {
+                version: "2.1.309".to_owned(),
+                untested: true,
+            },
+            Readiness::Unprobed,
+            Readiness::NotInstalled,
+            Readiness::NotExecutable { path: path() },
+            Readiness::VersionUnreadable,
+            Readiness::NotSignedIn,
+            Readiness::NoModels,
+            Readiness::ProbeTimedOut,
+        ],
+        "state",
+        tag,
     );
 }

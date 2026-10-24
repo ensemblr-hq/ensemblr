@@ -77,8 +77,49 @@ CREATE TABLE timeline (
 ) STRICT, WITHOUT ROWID;
 ";
 
+/// Phase 6's local tables. `queued_messages` is a Session's follow-up
+/// queue, in order (spec 8: it survives a restart, held); `parked` holds
+/// the whole queue. `session_allowances` is what "Allow for this session"
+/// remembers ([`ensemblr_core::permission::allowance_key`]).
+/// `branch_points` says where a branch at the user prompt `seq` forks: the
+/// Harness's point from the prompt's kept replay
+/// (`ensemblr_harness::UserMessage::branch_point`); `timeline.harness_ref`
+/// stays unused, since the replay comes after the prompt's row.
+/// `harness_catalogue` is each Harness's last model list and slash
+/// commands, as JSON, so models are offered before a Session runs
+/// (Concierge ADR 0094).
+const LOCAL_V3: &str = r"
+CREATE TABLE queued_messages (
+    session TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    parked INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (session, position)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE branch_points (
+    session TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    point TEXT NOT NULL,
+    PRIMARY KEY (session, seq)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE session_allowances (
+    session TEXT NOT NULL,
+    key TEXT NOT NULL,
+    PRIMARY KEY (session, key)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE harness_catalogue (
+    harness TEXT PRIMARY KEY,
+    models TEXT NOT NULL,
+    commands TEXT NOT NULL,
+    probed_at INTEGER NOT NULL
+) STRICT;
+";
+
 /// The store's migrations, in order. Append only.
-const MIGRATIONS: [&str; 3] = [LOG_V1, LOCAL_V1, LOCAL_V2];
+const MIGRATIONS: [&str; 4] = [LOG_V1, LOCAL_V1, LOCAL_V2, LOCAL_V3];
 
 /// How many events the startup fold reads at once, so the daemon never
 /// holds a whole history.
@@ -359,6 +400,19 @@ impl Store {
             }
             Ok(())
         })
+    }
+
+    /// Runs `read` on the local tables (phase 6: each part keeps its own
+    /// queries beside its code, as `sessions::timeline`'s pages do).
+    #[expect(
+        dead_code,
+        reason = "phase 6 step 0: Builders A, B and C read their tables through it"
+    )]
+    pub(crate) fn read<T>(
+        &self,
+        read: impl FnOnce(&Connection) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        read(self.log.connection())
     }
 
     /// Writes only the local tables, in one transaction.
@@ -649,6 +703,7 @@ mod tests {
             parent_call: None,
             kind: EntryKind::Text {
                 text: text.to_owned(),
+                incomplete: false,
             },
         };
         let entries = [entry(1, "one"), entry(2, "two")];

@@ -437,3 +437,14 @@ impl Drop for Forget {
         lock(&self.pending).controls.remove(&self.id);
     }
 }
+
+/// Whether `error` is Claude Code saying it has no conversation to resume
+/// under the id `--resume` named, rather than failing to start for another
+/// reason (phase 6, D8). A daemon that resumes a session fails on it with a
+/// code, and never starts a fresh one in its place.
+#[must_use]
+#[expect(clippy::unimplemented, reason = "phase 6 step 0: Builder A implements")]
+pub fn session_not_found(error: &StartError) -> bool {
+    let _ = error;
+    unimplemented!("phase 6, Builder A")
+}

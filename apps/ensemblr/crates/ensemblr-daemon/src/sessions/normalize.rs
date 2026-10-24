@@ -15,6 +15,7 @@
 //!   turn and stays after its `Result`; an interrupted turn ends with a
 //!   `Failure { Interrupted }`.
 
+use ensemblr_core::permission::AskReason;
 use ensemblr_core::timeline::{
     EntryKind, SubagentOutcome, TOOL_OUTPUT_MAX, TaskItem, TaskStatus, TurnFailure,
 };
@@ -22,14 +23,16 @@ use ensemblr_harness::{
     AssistantError, AssistantMessage, Background, BackgroundOutcome, ContentBlock, Delta, Event,
     StreamEvent, UserMessage, starts_subagent,
 };
-use ensemblr_protocol::{LiveKind, SessionState};
+use ensemblr_protocol::{ContextUsage, LiveKind, McpServerInfo, PlanUsage, SessionState};
 use serde::Deserialize;
 use serde_json::Value;
 
 /// The tool that writes the agent's task list.
 const TODO_WRITE: &str = "TodoWrite";
 
-/// What one event makes.
+/// What one event makes. The actor applies each in order (phase 6 adds
+/// the last three; the actor takes permission requests, Questions and
+/// their withdrawals itself and never passes them here).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Change {
     /// A live block starts.
@@ -44,6 +47,26 @@ pub(crate) enum Change {
     },
     /// The Session's state.
     State(SessionState),
+    /// The Harness kept the user message it replayed: the Session resumes
+    /// from now on (`SessionResumable`), and a branch at that prompt forks
+    /// at `branch_point`.
+    Kept { branch_point: Option<String> },
+    /// The summary's usage fields: each `Some` is new. `cost_micros` is
+    /// what the turn that ended added.
+    #[expect(dead_code, reason = "phase 6 step 0: Builder C makes it")]
+    Usage {
+        context: Option<ContextUsage>,
+        cost_micros: Option<u64>,
+        plan: Option<PlanUsage>,
+    },
+    /// What the Harness says it runs and loaded, at a turn's start. `None`
+    /// where it doesn't say.
+    #[expect(dead_code, reason = "phase 6 step 0: Builder C makes it")]
+    Offered {
+        model: Option<String>,
+        tools: Option<Vec<String>>,
+        mcp_servers: Option<Vec<McpServerInfo>>,
+    },
 }
 
 /// Turns one Session's events into [`Change`]s.
@@ -102,6 +125,7 @@ impl Normalizer {
                         request: request.id.as_str().to_owned(),
                         tool: request.tool_name,
                         input: request.input,
+                        reason: AskReason::ApprovalRequired,
                     },
                     None,
                 ));
@@ -188,14 +212,20 @@ impl Normalizer {
                 ContentBlock::Text { text, .. } => {
                     let completes = self.completes(parent.as_ref(), &Open::Text);
                     out.push(entry_completing(
-                        EntryKind::Text { text },
+                        EntryKind::Text {
+                            text,
+                            incomplete: false,
+                        },
                         parent.as_ref(),
                         completes,
                     ));
                 }
                 ContentBlock::Thinking { thinking, .. } => {
                     let completes = self.completes(parent.as_ref(), &Open::Thinking);
-                    let kind = EntryKind::Thinking { text: thinking };
+                    let kind = EntryKind::Thinking {
+                        text: thinking,
+                        incomplete: false,
+                    };
                     out.push(entry_completing(kind, parent.as_ref(), completes));
                 }
                 ContentBlock::ToolUse {
@@ -256,9 +286,17 @@ impl Normalizer {
 }
 
 /// A user message's tool results. The prompt's replay is recorded when it
-/// is sent, and a Subagent's launch says nothing yet.
+/// is sent, so it says only that the Harness kept it; a Subagent's launch
+/// says nothing yet.
 fn user(message: UserMessage, out: &mut Vec<Change>) {
-    if message.is_replay() || message.launched_in_background() {
+    if message.is_replay() {
+        if message.was_kept() {
+            let branch_point = message.branch_point().map(str::to_owned);
+            out.push(Change::Kept { branch_point });
+        }
+        return;
+    }
+    if message.launched_in_background() {
         return;
     }
     let parent = message.parent_tool_use_id;

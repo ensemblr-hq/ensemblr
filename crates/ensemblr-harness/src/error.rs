@@ -55,6 +55,9 @@ pub enum StartError {
     /// The process started but didn't answer the protocol handshake.
     #[error("claude didn't finish starting")]
     Handshake(#[source] SessionError),
+    /// The Harness can't branch a session ([`Backend::branch`](crate::Backend::branch)).
+    #[error("this Harness can't branch a session")]
+    BranchUnsupported,
 }
 
 fn exit_summary(code: Option<i32>, stderr: &str) -> String {

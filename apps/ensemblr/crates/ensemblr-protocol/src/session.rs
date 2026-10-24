@@ -2,9 +2,12 @@
 //! the changes a Session's own subscribers get, coalesced per frame, and
 //! what one starts from or catches up with (ADR 0108).
 
-use ensemblr_core::timeline::{TimelineEntry, TurnFailure};
-use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
+use ensemblr_core::catalogue::ModelEntry;
+use ensemblr_core::permission::{AskReason, PermissionMode};
+use ensemblr_core::timeline::{QuestionItem, TimelineEntry, TurnFailure};
+use ensemblr_core::{BranchOrigin, HarnessId, SessionId, ThinkingLevel, WorkspaceId};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// The longest [`SessionSummary::last_line`], in characters.
 pub const LAST_LINE_MAX: usize = 120;
@@ -19,16 +22,84 @@ pub struct SessionSummary {
     pub workspace: WorkspaceId,
     /// Its Harness.
     pub harness: HarnessId,
-    /// The model id it was opened with.
+    /// The model id it runs on now; `None` for its Harness's default.
     pub model: Option<String>,
+    /// Its thinking level now; `None` for its model's default.
+    pub thinking: Option<ThinkingLevel>,
+    /// Its chat tab's name, once it has one.
+    pub name: Option<String>,
     /// What it is doing.
     pub state: SessionState,
-    /// How many entries arrived since the user last read it. Phase 5
-    /// leaves it 0; phase 6 records reading.
+    /// How many entries arrived since the user last read it
+    /// (`Request::MarkRead`).
     pub unread: u32,
     /// The last line of what it said, at most [`LAST_LINE_MAX`]
     /// characters.
     pub last_line: String,
+    /// How many messages wait in its queue (spec 8).
+    pub queued: u32,
+    /// How full its context window is, where its Harness says (spec 9).
+    pub context: Option<ContextUsage>,
+    /// What its turns have cost so far, in millionths of a US dollar,
+    /// where its Harness says.
+    pub cost_micros: Option<u64>,
+    /// Its account's usage limits, where its Harness reports them.
+    pub plan: Option<PlanUsage>,
+}
+
+impl SessionSummary {
+    /// A Session of `workspace` on `harness` that has said nothing yet.
+    #[must_use]
+    pub const fn new(
+        id: SessionId,
+        workspace: WorkspaceId,
+        harness: HarnessId,
+        model: Option<String>,
+        state: SessionState,
+    ) -> Self {
+        Self {
+            id,
+            workspace,
+            harness,
+            model,
+            thinking: None,
+            name: None,
+            state,
+            unread: 0,
+            last_line: String::new(),
+            queued: 0,
+            context: None,
+            cost_micros: None,
+            plan: None,
+        }
+    }
+}
+
+/// How full a Session's context window is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextUsage {
+    /// Tokens in it.
+    pub used: u64,
+    /// Tokens it holds.
+    pub window: u64,
+}
+
+/// Where an account stands against its usage limits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanUsage {
+    /// Each window the Harness reported, as it named them.
+    pub windows: Vec<PlanWindow>,
+}
+
+/// One usage window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanWindow {
+    /// The Harness's name for it: `five_hour`, `seven_day`.
+    pub window: String,
+    /// How much of it is used, in percent, where the Harness says.
+    pub percent: Option<u8>,
+    /// When it resets, in milliseconds since the Unix epoch.
+    pub resets_at: Option<i64>,
 }
 
 /// What a Session is doing.
@@ -41,14 +112,18 @@ pub enum SessionState {
     Running,
     /// A turn waits for the user to answer a permission request.
     AwaitingApproval,
+    /// A turn waits for the user to answer Questions.
+    AwaitingAnswer,
     /// No turn runs; it takes a message.
     Idle,
-    /// Its last turn failed, or its Harness exited. A Session whose
-    /// Harness is still there takes a message again.
+    /// Its last turn failed, or its Harness exited. It takes a message
+    /// again: a Harness that exited starts again, resumed.
     Failed {
         /// Why.
         failure: TurnFailure,
     },
+    /// It was closed, and takes no message.
+    Closed,
 }
 
 /// One change to a Session, for its subscribers. A frame carries a list
@@ -81,6 +156,11 @@ pub enum SessionChange {
     Summary {
         /// The summary as it is now.
         summary: SessionSummary,
+    },
+    /// What the Session waits on or offers changed: its latest value.
+    Detail {
+        /// The detail as it is now.
+        detail: Box<SessionDetail>,
     },
 }
 
@@ -118,6 +198,8 @@ pub struct LiveBlock {
 pub struct SessionView {
     /// Its summary.
     pub summary: SessionSummary,
+    /// What it waits on and offers.
+    pub detail: SessionDetail,
     /// The latest entries the daemon holds in memory, oldest first.
     pub entries: Vec<TimelineEntry>,
     /// The blocks still being written, oldest first.
@@ -125,6 +207,137 @@ pub struct SessionView {
     /// Whether older entries exist than `entries` holds; phase 8 pages
     /// them from the store.
     pub earlier: bool,
+}
+
+/// What a Session waits on and offers, for the client that shows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionDetail {
+    /// The permission requests waiting for the user, oldest first.
+    pub approvals: Vec<PendingApproval>,
+    /// The Questions waiting for the user, oldest first.
+    pub questions: Vec<PendingQuestion>,
+    /// The messages waiting to be sent, in the order they go.
+    pub queue: Vec<QueuedMessage>,
+    /// The models its Harness offers, which it may move to.
+    pub models: Vec<ModelEntry>,
+    /// The slash commands it offers, where its Harness says.
+    pub commands: Vec<SlashCommandInfo>,
+    /// The tools it loaded; `None` where its Harness doesn't say (spec 3).
+    pub tools: Option<Vec<String>>,
+    /// The MCP servers it loaded; `None` where its Harness doesn't say.
+    pub mcp_servers: Option<Vec<McpServerInfo>>,
+    /// Its Workspace's Permission mode now.
+    pub mode: PermissionMode,
+    /// The Session it was branched from.
+    pub branch_of: Option<BranchOrigin>,
+    /// Its Harness can branch it.
+    pub can_branch: bool,
+}
+
+/// A permission request waiting for the user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingApproval {
+    /// Its id, which `Request::AnswerApproval` names.
+    pub request: String,
+    /// The tool.
+    pub tool: String,
+    /// Its input.
+    pub input: Value,
+    /// Why the user is asked.
+    pub reason: AskReason,
+    /// The Subagent call it comes from, for a Subagent's request.
+    pub parent_call: Option<String>,
+}
+
+/// Questions waiting for the user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingQuestion {
+    /// Its id, which `Request::AnswerQuestion` names.
+    pub request: String,
+    /// The Questions, in order.
+    pub questions: Vec<QuestionItem>,
+    /// The Subagent call it comes from.
+    pub parent_call: Option<String>,
+}
+
+/// A message waiting in a Session's queue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueuedMessage {
+    /// The message.
+    pub text: String,
+    /// The queue is held: a stop, a failed send or a restart parked it,
+    /// and `Request::ResumeQueue` lets it go again.
+    pub parked: bool,
+}
+
+/// A slash command a Session offers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlashCommandInfo {
+    /// Its name, without the slash.
+    pub name: String,
+    /// What it does, as the Harness says.
+    pub description: String,
+}
+
+/// An MCP server a Session loaded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpServerInfo {
+    /// Its name.
+    pub name: String,
+    /// Its Harness's word for its state: `connected`, `failed`,
+    /// `needs-auth`, `pending`.
+    pub status: String,
+}
+
+/// What a Session is opened with (`Request::StartSession`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewSession {
+    /// Its Workspace, which must be live.
+    pub workspace: WorkspaceId,
+    /// The model id; its Harness follows from it (ADR 0110). `None` takes
+    /// config.json's `app.models.defaultModel`, else the first Ready
+    /// Harness's default.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// The thinking level; `None` takes config.json's, else the model's.
+    #[serde(default)]
+    pub thinking: Option<ThinkingLevel>,
+    /// The first message, sent once it is open.
+    #[serde(default)]
+    pub prompt: Option<String>,
+}
+
+/// One page of a Session's timeline (`Request::ReadTimeline`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimelinePage {
+    /// The entries, oldest first.
+    pub entries: Vec<TimelineEntry>,
+    /// Older entries exist than the page holds.
+    pub more: bool,
+}
+
+/// The user's answer to Questions (`Request::AnswerQuestion`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum QuestionAnswer {
+    /// One reply per Question, in order.
+    Replies {
+        /// The replies.
+        replies: Vec<QuestionReply>,
+    },
+    /// The user declined to answer.
+    Decline,
+}
+
+/// The reply to one Question.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionReply {
+    /// The labels of the options picked.
+    pub picked: Vec<String>,
+    /// An answer in the user's own words.
+    pub other: Option<String>,
+    /// Notes on the choice.
+    pub notes: Option<String>,
 }
 
 /// What the daemon has done since it started: counters a client reads

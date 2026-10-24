@@ -6,9 +6,14 @@
 //! in [`Loaded::raw`]. A `schemaVersion` other than 1 is an error and the
 //! whole file falls back. Phase 4 never writes the file.
 
-use std::path::{Component, Path};
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
 
+use ensemblr_base::ThinkingLevel;
 use serde_json::{Map, Value};
+
+use crate::followup::FollowUp;
+use crate::permission::PermissionMode;
 
 use crate::diagnostics::{self, Diagnostic, DiagnosticCode, Node, Notes, ValueKind, child};
 
@@ -25,6 +30,17 @@ pub struct UserConfig {
     /// `repositoryRules`, in the file's order; a later match overrides an
     /// earlier one, and all of them outrank `repositoryDefaults`.
     pub repository_rules: Vec<RepoRule>,
+    /// `app.general.followUpBehavior` (phase 6; Builder B reads it).
+    pub follow_up: FollowUp,
+    /// `app.models.defaultModel`: the model id new Sessions open on.
+    pub default_model: Option<String>,
+    /// `app.models.defaultThinkingLevel`.
+    pub default_thinking: Option<ThinkingLevel>,
+    /// `environment`: what every agent Session, run script and terminal
+    /// gets, by name.
+    pub environment: BTreeMap<String, String>,
+    /// `security.permissionMode`, the lowest layer of a Workspace's mode.
+    pub permission_mode: Option<PermissionMode>,
 }
 
 /// `app.git`.
@@ -82,6 +98,16 @@ pub struct RepoLayer {
     pub setup: Option<String>,
     /// `scripts.archive`.
     pub archive: Option<String>,
+    /// `security.permissionMode` (phase 6; Builder B reads it).
+    pub permission_mode: Option<PermissionMode>,
+    /// `environmentVariables`.
+    pub environment_variables: Option<BTreeMap<String, String>>,
+    /// `claudeExecutablePath`: the `claude` to run instead of `PATH`'s.
+    pub claude_executable_path: Option<PathBuf>,
+    /// `codexExecutablePath`.
+    pub codex_executable_path: Option<PathBuf>,
+    /// `piExecutablePath`.
+    pub pi_executable_path: Option<PathBuf>,
 }
 
 /// Which repositories a rule applies to.

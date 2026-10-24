@@ -15,6 +15,12 @@
 //! hub registers each and sends every summaries subscriber the latest
 //! summary of each Session that changed, in one `SessionsChanged` per
 //! frame. Only a Session's own subscribers get its changes.
+//!
+//! Phase 6 adds each Workspace's [`Activity`], folded from its Sessions'
+//! summaries and kept with its facts like its changes, and the Harnesses'
+//! readiness, which summaries subscribers get as `HarnessesChanged`. A
+//! change of nothing but a last line, usage or cost reaches summaries
+//! subscribers at most four times a second (phase 7, Builder C of phase 6).
 #![cfg_attr(
     not(test),
     expect(
@@ -29,10 +35,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use ensemblr_core::activity::Activity;
 use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
 use ensemblr_protocol::{
-    ChangeTotals, FileChange, ProjectInfo, RequestId, SessionSummary, Update, WatchState,
-    WorkspaceDetail, WorkspaceSummary,
+    ChangeTotals, FileChange, HarnessInfo, ProjectInfo, RequestId, SessionSummary, Update,
+    WatchState, WorkspaceDetail, WorkspaceSummary,
 };
 use tokio::runtime::Handle;
 use tokio::time::Instant;
@@ -60,6 +67,8 @@ struct State {
     followers: Vec<Follower>,
     /// Every Session's feed.
     sessions: HashMap<SessionId, Arc<SessionFeed>>,
+    /// Every Harness, as the daemon last probed it.
+    harnesses: Vec<HarnessInfo>,
     /// A flush is on its way.
     scheduled: bool,
     last_flush: Option<Instant>,
@@ -243,6 +252,35 @@ impl Hub {
                 }
             }
         });
+    }
+
+    /// A Workspace's agents, folded from its Sessions' summaries, for
+    /// answers the lifecycle builds. Idle until a Session of it changes.
+    ///
+    /// Phase 6 step 0 answers idle; Builder C folds the Sessions
+    /// (`ensemblr_core::activity::fold`), keeps it with the Workspace's
+    /// facts, and sends summaries subscribers the summary when it changes.
+    #[expect(
+        clippy::unused_self,
+        reason = "phase 6 step 0: Builder C reads the facts"
+    )]
+    pub(crate) fn activity(&self, workspace: WorkspaceId) -> Activity {
+        let _ = workspace;
+        Activity::default()
+    }
+
+    /// Every Harness, as the daemon last probed it.
+    pub(crate) fn harnesses(&self) -> Vec<HarnessInfo> {
+        self.lock().harnesses.clone()
+    }
+
+    /// The Harnesses after a probe.
+    ///
+    /// Phase 6 step 0 keeps them for new summaries subscribers; Builder C
+    /// sends every summaries subscriber `HarnessesChanged` when they
+    /// differ.
+    pub(crate) fn put_harnesses(&self, harnesses: Vec<HarnessInfo>) {
+        self.lock().harnesses = harnesses;
     }
 
     /// A Workspace's latest changes, for answers the lifecycle builds.
@@ -567,11 +605,14 @@ pub(crate) mod tests {
                 ownership: Ownership::Cut,
                 base: None,
                 column: BoardColumn::InProgress,
+                rank: String::new(),
                 pinned: false,
                 lifecycle: Lifecycle::Live,
                 state: WorkState::Ready,
                 setup: SetupState::NotConfigured,
                 changes: None,
+                permission_mode: ensemblr_core::PermissionMode::WorkspaceTrusted,
+                activity: ensemblr_core::activity::Activity::default(),
             },
             path: PathBuf::from("/nowhere").join(name),
             port: 41_000,
@@ -783,5 +824,20 @@ pub(crate) mod tests {
             Some(vec![id])
         );
         assert_eq!(hub.unsubscribe(ConnectionId(2), RequestId(2)), None);
+    }
+
+    #[test]
+    fn the_hub_keeps_the_harnesses_it_was_given() {
+        let hub = Hub::new();
+        let codex = ensemblr_protocol::HarnessInfo {
+            harness: ensemblr_core::HarnessId::Codex,
+            readiness: ensemblr_protocol::Readiness::NotSignedIn,
+            program: None,
+            can_branch: true,
+        };
+
+        hub.put_harnesses(vec![codex.clone()]);
+
+        assert_eq!(hub.harnesses(), [codex]);
     }
 }

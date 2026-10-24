@@ -177,6 +177,8 @@ mod tests {
             skills: Some("/data/skills".into()),
             // Only Codex reads it.
             codex_apps: vec![("connector_76".to_owned(), ConnectorSetting::Off)],
+            environment: vec![("ENSEMBLR_CONTROL_TOKEN".into(), None)],
+            setting_sources: None,
         }
     }
 

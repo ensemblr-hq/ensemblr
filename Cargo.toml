@@ -28,6 +28,7 @@ ensemblr-client = { path = "apps/ensemblr/crates/ensemblr-client" }
 ensemblr-codex = { path = "crates/ensemblr-codex" }
 ensemblr-core = { path = "apps/ensemblr/crates/ensemblr-core" }
 ensemblr-daemon = { path = "apps/ensemblr/crates/ensemblr-daemon" }
+ensemblr-desktop = { path = "crates/ensemblr-desktop" }
 ensemblr-dictation = { path = "crates/ensemblr-dictation" }
 ensemblr-event = { path = "crates/ensemblr-event" }
 ensemblr-fake-harness = { path = "crates/ensemblr-fake-harness" }

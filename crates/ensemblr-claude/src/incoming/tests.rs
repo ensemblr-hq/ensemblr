@@ -75,6 +75,7 @@ fn event_kind(event: &Event) -> String {
         Event::PermissionRequest(_) => "permission_request".to_owned(),
         Event::Question(_) => "question".to_owned(),
         Event::PermissionCancelled(_) => "permission_cancelled".to_owned(),
+        Event::RateLimit(_) => "rate_limit".to_owned(),
         Event::Unknown(raw) => format!("unknown:{}", raw["type"].as_str().unwrap_or("?")),
     }
 }

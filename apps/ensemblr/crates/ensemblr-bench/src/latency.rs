@@ -46,7 +46,9 @@ impl Latency {
                 SessionChange::Entry { entry, .. } => {
                     self.entry(session, entry, arrival, measuring);
                 }
-                SessionChange::Begin { .. } | SessionChange::Summary { .. } => {}
+                SessionChange::Begin { .. }
+                | SessionChange::Summary { .. }
+                | SessionChange::Detail { .. } => {}
             }
         }
     }
@@ -62,7 +64,7 @@ impl Latency {
         measuring: bool,
     ) {
         for entry in &view.entries {
-            if let EntryKind::Text { text } | EntryKind::Thinking { text } = &entry.kind {
+            if let EntryKind::Text { text, .. } | EntryKind::Thinking { text, .. } = &entry.kind {
                 self.stamps(session, text, arrival, measuring);
             }
         }
@@ -74,7 +76,7 @@ impl Latency {
     fn entry(&mut self, session: SessionId, entry: &TimelineEntry, arrival: u64, measuring: bool) {
         let own = entry.parent_call.is_none();
         match &entry.kind {
-            EntryKind::Text { text } | EntryKind::Thinking { text } => {
+            EntryKind::Text { text, .. } | EntryKind::Thinking { text, .. } => {
                 self.stamps(session, text, arrival, measuring);
                 if measuring && own {
                     self.words += words(text);
@@ -115,7 +117,8 @@ fn words(text: &str) -> u64 {
 #[cfg(test)]
 mod tests {
     use ensemblr_client::{
-        LiveBlock, LiveKind, SessionChange, SessionState, SessionSummary, SessionView,
+        LiveBlock, LiveKind, SessionChange, SessionDetail, SessionState, SessionSummary,
+        SessionView,
     };
     use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
     use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
@@ -149,6 +152,7 @@ mod tests {
     fn text(text: &str) -> EntryKind {
         EntryKind::Text {
             text: text.to_owned(),
+            incomplete: false,
         }
     }
 
@@ -201,17 +205,16 @@ mod tests {
         let mut latency = Latency::default();
         latency.changes(session(), &[append("a [[t:100]]")], 1_000, true);
         let view = SessionView {
-            summary: SessionSummary {
-                id: session(),
-                workspace: "01890a5d-ac96-774b-bcce-b302099a8058"
+            summary: SessionSummary::new(
+                session(),
+                "01890a5d-ac96-774b-bcce-b302099a8058"
                     .parse::<WorkspaceId>()
                     .unwrap(),
-                harness: HarnessId::Fake,
-                model: None,
-                state: SessionState::Running,
-                unread: 0,
-                last_line: String::new(),
-            },
+                HarnessId::Fake,
+                None,
+                SessionState::Running,
+            ),
+            detail: SessionDetail::default(),
             entries: vec![TimelineEntry {
                 seq: TimelineSeq(1),
                 turn: 1,

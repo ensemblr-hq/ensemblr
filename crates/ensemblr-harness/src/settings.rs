@@ -64,6 +64,53 @@ pub struct SpawnSettings {
     /// id (ADR 0096). Only Codex reads it; an app it doesn't name keeps
     /// what Codex gives it.
     pub codex_apps: Vec<(String, ConnectorSetting)>,
+    /// Variables the process gets on top of everything else, applied last
+    /// by every driver ([`apply_environment`]): `Some` sets one, `None`
+    /// removes it. Empty changes nothing.
+    pub environment: Vec<(OsString, Option<OsString>)>,
+    /// Which of Claude Code's setting sources it loads (ADR 0104): `None`,
+    /// the default, passes no flag, so it loads what an interactive
+    /// `claude` loads. Only Claude Code reads it.
+    pub setting_sources: Option<Vec<SettingSource>>,
+}
+
+/// One of the places Claude Code reads settings from, as
+/// `--setting-sources` names them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SettingSource {
+    /// The user's own, `~/.claude/settings.json`.
+    User,
+    /// The project's, `.claude/settings.json`.
+    Project,
+    /// The project's local ones, `.claude/settings.local.json`.
+    Local,
+}
+
+impl SettingSource {
+    /// The word `--setting-sources` takes.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Project => "project",
+            Self::Local => "local",
+        }
+    }
+}
+
+/// Applies `environment` to `command`, in order: `Some` sets a variable,
+/// `None` removes it. Every driver calls it last, after its own variables,
+/// so the caller's word stands.
+pub fn apply_environment(
+    command: &mut tokio::process::Command,
+    environment: &[(OsString, Option<OsString>)],
+) {
+    for (name, value) in environment {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
 }
 
 impl SpawnSettings {
@@ -85,6 +132,8 @@ impl SpawnSettings {
             state_directory: None,
             skills: None,
             codex_apps: Vec::new(),
+            environment: Vec::new(),
+            setting_sources: None,
         }
     }
 

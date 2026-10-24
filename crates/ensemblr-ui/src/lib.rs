@@ -3,17 +3,23 @@
 //! translucent chrome, Claude's Markdown, and small parts the views share.
 //!
 //! Nothing here knows a Task, a Project or any other app's model. An app
-//! calls [`theme::init`] where `gpui_component::init` would go, serves
-//! [`assets::Assets`], and frames its windows with [`window_frame`].
+//! calls [`theme::init`] (or [`theme::init_with`] for Ensemblr's
+//! [`theme::Look`]) where `gpui_component::init` would go, serves
+//! [`assets::Assets`], frames its windows with [`window_frame`], and draws
+//! its title band with [`title_bar`], its content panel and raised controls
+//! with [`chrome`], and reads the time through [`clock`] (phase 7).
 
 #[cfg(target_os = "macos")]
 pub mod appkit;
 pub mod assets;
 mod background_blur;
+pub mod chrome;
+pub mod clock;
 pub mod markdown;
 mod model;
 pub mod parts;
 #[cfg(feature = "test-support")]
 pub mod snapshots;
 pub mod theme;
+pub mod title_bar;
 pub mod window_frame;

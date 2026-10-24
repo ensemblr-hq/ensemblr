@@ -58,10 +58,32 @@ const FONTS: [&[u8]; 3] = [
     include_bytes!("../assets/fonts/jetbrains-mono/JetBrainsMono-Bold.ttf"),
 ];
 
+/// Which app's look a window wears. Both share the frame, fonts and
+/// rhythm; Ensemblr's palette changes what the design language's §2.6
+/// lists (ADR 0119).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Look {
+    /// Concierge's palette, its amber accent.
+    #[default]
+    Concierge,
+    /// Ensemblr's: no brand colour on the chrome, blue only for needs you,
+    /// the chrome's tint floors raised.
+    Ensemblr,
+}
+
 /// Sets up gpui-component with Concierge's fonts, themes and window frame.
 /// Call it where `gpui_component::init` would go; follow the desktop's light
 /// or dark with `Theme::sync_system_appearance` as before.
 pub fn init(cx: &mut App) {
+    init_with(Look::Concierge, cx);
+}
+
+/// Sets up gpui-component as [`init`] does, in `look`'s palette.
+///
+/// Phase 7 step 0 gives Ensemblr Concierge's palette; Builder A adds
+/// `theme/ensemblr.json` and the Nerd Font.
+pub fn init_with(look: Look, cx: &mut App) {
+    let _ = look;
     window_frame::register_capture(cx);
     gpui_component::init(cx);
     window_frame::register_frame(cx);

@@ -22,7 +22,7 @@ The daemon runs agent sessions in Workspaces on Claude Code, Codex and Pi as equ
    - start, send, steer, stop and close;
    - the cwd is the workspace's worktree.
 
-   Tab records (name, Harness, model, thinking level, permission mode, unread, running) are `ensemblr/workspace` events. Per-session runtime state stays local.
+   Tab records (name, Harness, model, thinking level, how far the user has read) are `ensemblr/workspace` events. The permission mode is the Workspace's, an event too (ADR 0109). Whether a Session runs, and every other piece of per-session runtime state, stays local (phase 6 Q2, Q3).
 3. Readiness and discovery for each Harness:
    - the executable from `PATH`, or from the override in `config.json`;
    - a readiness probe with a code for each failure (ADR 0115);
@@ -36,7 +36,7 @@ The daemon runs agent sessions in Workspaces on Claude Code, Codex and Pi as equ
    - **Approval required:** asks for every write;
    - **Read only:** refuses writes.
 
-   Pending approvals are daemon state with Allow / Allow for this session / Deny. Pi has no native permission requests, so it runs only in Workspace trusted until phase 12's Pi extension adds the gate. The other two modes answer `mode-unsupported` for Pi.
+   Pending approvals are daemon state with Allow / Allow for this session / Deny. The shared Pi driver's extension already sends every tool call to the daemon as a permission request, so Pi runs all three modes, as Claude Code and Codex do (phase 6 Q1).
 8. Follow-up behaviour Steer / Queue / Block, from `config.json`. Queued messages are daemon state and survive an app restart.
 9. Context usage and plan usage or cost where the Harness reports them, sent as summary fields so they cost the app nothing for hidden workspaces.
 10. Failure rows as codes:
@@ -53,7 +53,7 @@ The daemon runs agent sessions in Workspaces on Claude Code, Codex and Pi as equ
 - `nix develop -c just check` is green for both apps, and Concierge is unchanged.
 - The three live recipes pass on this machine. A recipe that can't run, for example because a CLI isn't signed in, is logged with its reason, and its unit tests with recorded fixture streams pass instead.
 - A session started from the CLI on each Harness survives a daemon restart and resumes in the same conversation.
-- Approval required and Read only behave as specified on Claude Code and Codex. Pi refuses them with `mode-unsupported`.
+- Approval required and Read only behave as specified on Claude Code, Codex and Pi.
 - `nix develop -c just bench` is within every ADR 0108 budget. The summary is committed as `docs/plan/ensemblr/bench/phase-06.md`, with the comparison against phase 5.
 - `nix develop -c just mac-check` is green, or the Mac being unreachable is logged.
 - Tests used temp dirs only (ADR 0106).

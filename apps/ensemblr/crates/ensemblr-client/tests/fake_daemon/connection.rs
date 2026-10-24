@@ -22,6 +22,7 @@ async fn updates_that_arrive_before_the_subscribe_response_are_delivered() {
                 projects: vec![project("p")],
                 workspaces: Vec::new(),
                 sessions: Vec::new(),
+                harnesses: Vec::new(),
             },
         )
         .await;
@@ -239,6 +240,7 @@ async fn a_subscription_that_falls_too_far_behind_is_dropped_and_resubscribed() 
                 projects: Vec::new(),
                 workspaces: Vec::new(),
                 sessions: Vec::new(),
+                harnesses: Vec::new(),
             },
         )
         .await;
@@ -278,6 +280,7 @@ async fn a_subscription_that_falls_too_far_behind_is_dropped_and_resubscribed() 
                 projects: vec![project("again")],
                 workspaces: vec![summary("again")],
                 sessions: Vec::new(),
+                harnesses: Vec::new(),
             },
         )
         .await;
@@ -289,6 +292,7 @@ async fn a_subscription_that_falls_too_far_behind_is_dropped_and_resubscribed() 
             projects: vec![project("again")],
             workspaces: vec![summary("again")],
             sessions: Vec::new(),
+            harnesses: Vec::new(),
         }
     );
 }

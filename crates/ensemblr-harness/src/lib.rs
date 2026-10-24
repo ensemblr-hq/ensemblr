@@ -51,13 +51,13 @@ mod settings;
 mod translate;
 mod version;
 
-pub use backend::{Backend, Exit, PendingMcpStatus, PendingTitle, Session};
+pub use backend::{Backend, BranchPoint, Exit, PendingMcpStatus, PendingTitle, Session};
 pub use context_window::{Compaction, context_window};
 pub use error::{CliError, LocateError, SessionError, StartError};
 pub use event::{
-    AssistantError, AssistantMessage, Background, BackgroundEnded, BackgroundOutcome,
+    AssistantError, AssistantMessage, BRANCH_POINT, Background, BackgroundEnded, BackgroundOutcome,
     BackgroundStarted, CommandOutput, ContentBlock, Delta, Event, Init, McpServer, Message,
-    MessageDelta, PartialMessage, ResultSubtype, StreamEvent, SystemMessage, TurnResult,
+    MessageDelta, PartialMessage, RateLimit, ResultSubtype, StreamEvent, SystemMessage, TurnResult,
     UserContent, UserMessage, starts_subagent,
 };
 pub use ledger::{GroupLedger, Registration};
@@ -72,6 +72,9 @@ pub use process::{HarnessProcess, Lines};
 pub use question::{
     Answers, DECLINED, Question, QuestionOption, QuestionRequest, Reply, ReplyError,
 };
-pub use settings::{PermissionMode, SKILLS_DIRECTORY, SessionStart, SpawnSettings, Wrapper};
+pub use settings::{
+    PermissionMode, SKILLS_DIRECTORY, SessionStart, SettingSource, SpawnSettings, Wrapper,
+    apply_environment,
+};
 pub use translate::{Outbox, Output, RequestIds, Turns, collect, deliver, try_collect};
 pub use version::{CliVersion, ParseVersionError};

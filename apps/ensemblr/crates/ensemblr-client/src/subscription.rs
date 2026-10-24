@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
 use ensemblr_protocol::{
-    ProjectInfo, RequestId, SessionChange, SessionSummary, SessionView, Update, WorkspaceDetail,
-    WorkspaceSummary,
+    HarnessInfo, ProjectInfo, RequestId, SessionChange, SessionSummary, SessionView, Update,
+    WorkspaceDetail, WorkspaceSummary,
 };
 use tokio::sync::mpsc;
 use tokio::time::sleep;
@@ -80,6 +80,8 @@ pub enum WorkspacesEvent {
     WorkspaceRemoved(WorkspaceId),
     /// Sessions were opened or changed: each one's latest summary.
     SessionsChanged(Vec<SessionSummary>),
+    /// A Harness's readiness changed: every Harness as it is now.
+    HarnessesChanged(Vec<HarnessInfo>),
     /// The connection dropped, or this client fell too far behind the
     /// updates. The next call to [`WorkspacesSubscription::next`]
     /// subscribes again.
@@ -93,7 +95,18 @@ pub enum WorkspacesEvent {
         workspaces: Vec<WorkspaceSummary>,
         /// Every Session.
         sessions: Vec<SessionSummary>,
+        /// Every Harness.
+        harnesses: Vec<HarnessInfo>,
     },
+}
+
+/// Everything a summaries subscription starts from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Summaries {
+    pub(crate) projects: Vec<ProjectInfo>,
+    pub(crate) workspaces: Vec<WorkspaceSummary>,
+    pub(crate) sessions: Vec<SessionSummary>,
+    pub(crate) harnesses: Vec<HarnessInfo>,
 }
 
 /// Follows every Project and Workspace summary. Dropping it ends the
@@ -101,9 +114,7 @@ pub enum WorkspacesEvent {
 pub struct WorkspacesSubscription {
     client: Client,
     live: Option<Live>,
-    projects: Vec<ProjectInfo>,
-    workspaces: Vec<WorkspaceSummary>,
-    sessions: Vec<SessionSummary>,
+    start: Summaries,
 }
 
 impl fmt::Debug for WorkspacesSubscription {
@@ -115,38 +126,36 @@ impl fmt::Debug for WorkspacesSubscription {
 }
 
 impl WorkspacesSubscription {
-    pub(crate) const fn new(
-        client: Client,
-        live: Live,
-        projects: Vec<ProjectInfo>,
-        workspaces: Vec<WorkspaceSummary>,
-        sessions: Vec<SessionSummary>,
-    ) -> Self {
+    pub(crate) const fn new(client: Client, live: Live, start: Summaries) -> Self {
         Self {
             client,
             live: Some(live),
-            projects,
-            workspaces,
-            sessions,
+            start,
         }
     }
 
     /// Every Project when the subscription last started.
     #[must_use]
     pub fn projects(&self) -> &[ProjectInfo] {
-        &self.projects
+        &self.start.projects
     }
 
     /// Every Workspace when the subscription last started.
     #[must_use]
     pub fn workspaces(&self) -> &[WorkspaceSummary] {
-        &self.workspaces
+        &self.start.workspaces
     }
 
     /// Every Session when the subscription last started.
     #[must_use]
     pub fn sessions(&self) -> &[SessionSummary] {
-        &self.sessions
+        &self.start.sessions
+    }
+
+    /// Every Harness when the subscription last started.
+    #[must_use]
+    pub fn harnesses(&self) -> &[HarnessInfo] {
+        &self.start.harnesses
     }
 
     /// The next change. After a [`WorkspacesEvent::Disconnected`], it waits
@@ -176,6 +185,9 @@ impl WorkspacesSubscription {
                     Update::SessionsChanged { sessions } => {
                         return Ok(WorkspacesEvent::SessionsChanged(sessions));
                     }
+                    Update::HarnessesChanged { harnesses } => {
+                        return Ok(WorkspacesEvent::HarnessesChanged(harnesses));
+                    }
                     Update::Detail { .. }
                     | Update::SessionChanges { .. }
                     | Update::SessionResync { .. } => {}
@@ -184,16 +196,20 @@ impl WorkspacesSubscription {
             self.live = None;
             return Ok(WorkspacesEvent::Disconnected);
         }
-        let (live, projects, workspaces, sessions) =
-            reopen(|| self.client.open_workspaces_subscription()).await?;
+        let (live, start) = reopen(|| self.client.open_workspaces_subscription()).await?;
         self.live = Some(live);
-        self.projects.clone_from(&projects);
-        self.workspaces.clone_from(&workspaces);
-        self.sessions.clone_from(&sessions);
+        self.start.clone_from(&start);
+        let Summaries {
+            projects,
+            workspaces,
+            sessions,
+            harnesses,
+        } = start;
         Ok(WorkspacesEvent::Resubscribed {
             projects,
             workspaces,
             sessions,
+            harnesses,
         })
     }
 }

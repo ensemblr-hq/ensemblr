@@ -23,6 +23,28 @@ ensemblr_base::id! {
     SessionId
 }
 
+ensemblr_base::id! {
+    /// The Harness's own id for a Session's conversation: what Claude Code
+    /// takes as `--session-id` and `--resume`, Pi as `--session-id`, and
+    /// Codex picks as its thread id (Concierge ADR 0087, 0089). The same
+    /// UUID as `ensemblr_base::SessionId`, which the drivers take.
+    HarnessSessionId
+}
+
+impl HarnessSessionId {
+    /// The drivers' type for it.
+    #[must_use]
+    pub const fn to_base(self) -> ensemblr_base::SessionId {
+        ensemblr_base::SessionId::from_uuid(self.uuid())
+    }
+
+    /// It, from the drivers' type.
+    #[must_use]
+    pub const fn of(id: ensemblr_base::SessionId) -> Self {
+        Self::from_uuid(id.uuid())
+    }
+}
+
 /// Serde as the hyphenated lowercase string, in events and on the wire.
 macro_rules! as_string {
     ($($name:ident),*) => {$(
@@ -42,7 +64,7 @@ macro_rules! as_string {
     )*};
 }
 
-as_string!(ProjectId, WorkspaceId, SessionId);
+as_string!(ProjectId, WorkspaceId, SessionId, HarnessSessionId);
 
 #[cfg(test)]
 mod tests {

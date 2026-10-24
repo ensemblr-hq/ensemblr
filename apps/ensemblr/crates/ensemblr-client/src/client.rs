@@ -8,13 +8,13 @@ use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::settings::{Infisical, Scripts};
 use ensemblr_core::{BoardColumn, ProjectId, WorkspaceId};
 use ensemblr_protocol::{
-    DaemonStatus, NewWorkspace, Notice, ProjectInfo, Request, Response, SessionSummary,
-    WorkspaceDetail, WorkspaceSummary,
+    DaemonStatus, NewWorkspace, Notice, ProjectInfo, Request, Response, WorkspaceDetail,
+    WorkspaceSummary,
 };
 
 use crate::connection::Connection;
 use crate::error::ClientError;
-use crate::subscription::{Live, WorkspaceSubscription, WorkspacesSubscription};
+use crate::subscription::{Live, Summaries, WorkspaceSubscription, WorkspacesSubscription};
 
 /// A client of the daemon. Cheap to clone; clones share one connection,
 /// which the next call opens again when it drops.
@@ -245,7 +245,8 @@ impl Client {
         self.changed(request).await
     }
 
-    /// Moves a Workspace to a Board column.
+    /// Moves a Workspace to a Board column, before the card `before` or
+    /// at the column's end.
     ///
     /// # Errors
     ///
@@ -254,8 +255,14 @@ impl Client {
         &self,
         workspace: WorkspaceId,
         column: BoardColumn,
+        before: Option<WorkspaceId>,
     ) -> Result<Changed, ClientError> {
-        self.changed(Request::SetColumn { workspace, column }).await
+        self.changed(Request::SetColumn {
+            workspace,
+            column,
+            before,
+        })
+        .await
     }
 
     /// Pins or unpins a Workspace.
@@ -369,14 +376,8 @@ impl Client {
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn subscribe_workspaces(&self) -> Result<WorkspacesSubscription, ClientError> {
-        let (live, projects, workspaces, sessions) = self.open_workspaces_subscription().await?;
-        Ok(WorkspacesSubscription::new(
-            self.clone(),
-            live,
-            projects,
-            workspaces,
-            sessions,
-        ))
+        let (live, start) = self.open_workspaces_subscription().await?;
+        Ok(WorkspacesSubscription::new(self.clone(), live, start))
     }
 
     /// Follows one Workspace's detail. The first subscriber opens it: its
@@ -402,26 +403,22 @@ impl Client {
     /// Opens a summaries subscription on the current connection.
     pub(crate) async fn open_workspaces_subscription(
         &self,
-    ) -> Result<
-        (
-            Live,
-            Vec<ProjectInfo>,
-            Vec<WorkspaceSummary>,
-            Vec<SessionSummary>,
-        ),
-        ClientError,
-    > {
-        let (live, (projects, workspaces, sessions)) = self
-            .open_subscription(Request::SubscribeWorkspaces, |response| match response {
-                Response::WorkspacesSubscribed {
-                    projects,
-                    workspaces,
-                    sessions,
-                } => Some((projects, workspaces, sessions)),
-                _ => None,
-            })
-            .await?;
-        Ok((live, projects, workspaces, sessions))
+    ) -> Result<(Live, Summaries), ClientError> {
+        self.open_subscription(Request::SubscribeWorkspaces, |response| match response {
+            Response::WorkspacesSubscribed {
+                projects,
+                workspaces,
+                sessions,
+                harnesses,
+            } => Some(Summaries {
+                projects,
+                workspaces,
+                sessions,
+                harnesses,
+            }),
+            _ => None,
+        })
+        .await
     }
 
     /// Opens a detail subscription on the current connection.
@@ -482,7 +479,7 @@ impl Client {
         }
     }
 
-    async fn changed(&self, request: Request) -> Result<Changed, ClientError> {
+    pub(crate) async fn changed(&self, request: Request) -> Result<Changed, ClientError> {
         match self.request(request).await? {
             Response::Workspace { summary, notices } => Ok(Changed { summary, notices }),
             _ => Err(ClientError::Unexpected),

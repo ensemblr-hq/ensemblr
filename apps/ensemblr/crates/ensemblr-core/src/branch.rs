@@ -416,9 +416,11 @@ mod tests {
             base: Some(BaseBranch::new("main").unwrap()),
             source: Source::DefaultBranch,
             column: BoardColumn::InProgress,
+            rank: String::new(),
             pinned: false,
             lifecycle: Lifecycle::Live,
             sessions: std::collections::BTreeMap::new(),
+            permission_mode: None,
         }
     }
 

@@ -39,9 +39,11 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         Request::ProposeName { workspace, prompt } => {
             workspaces::propose_name(shared, workspace, &prompt).await
         }
-        Request::SetColumn { workspace, column } => {
-            workspaces::set_column(shared, workspace, column)
-        }
+        Request::SetColumn {
+            workspace,
+            column,
+            before,
+        } => workspaces::set_column(shared, workspace, column, before),
         Request::SetPinned { workspace, pinned } => {
             workspaces::set_pinned(shared, workspace, pinned)
         }
@@ -61,9 +63,25 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
             workspace,
             infisical,
         } => settings::write_infisical(shared, workspace, infisical.as_ref()).await,
-        request @ (Request::StartSession { .. }
+        request @ (Request::StartSession(_)
         | Request::SendMessage { .. }
         | Request::InterruptSession { .. }
+        | Request::CloseSession { .. }
+        | Request::BranchSession { .. }
+        | Request::SetSessionModel { .. }
+        | Request::SetSessionThinking { .. }
+        | Request::RenameSession { .. }
+        | Request::MarkRead { .. }
+        | Request::AnswerApproval { .. }
+        | Request::AnswerQuestion { .. }
+        | Request::EditQueue { .. }
+        | Request::ResumeQueue { .. }
+        | Request::ReadTimeline { .. }
+        | Request::ListHarnesses
+        | Request::ProbeHarnesses
+        | Request::ListModels
+        | Request::SetPermissionMode { .. }
+        | Request::SetBranchName { .. }
         | Request::Metrics) => sessions::handle(shared, request).await,
     }
 }

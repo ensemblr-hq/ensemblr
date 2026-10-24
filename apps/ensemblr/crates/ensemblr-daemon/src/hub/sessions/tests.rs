@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 use ensemblr_core::{HarnessId, SessionId, SessionRecord};
-use ensemblr_protocol::{LiveKind, ServerFrame, SessionChange, SessionState, SessionView, Update};
+use ensemblr_protocol::{
+    LiveKind, QueuedMessage, ServerFrame, SessionChange, SessionState, SessionView, Update,
+};
 use tokio::sync::mpsc;
 
 use super::{Flushed, Pending, SessionFeed, deliver};
@@ -23,10 +25,7 @@ fn feed() -> Arc<SessionFeed> {
     Arc::new(SessionFeed::new(
         session(),
         workspace_id(1),
-        SessionRecord {
-            harness: HarnessId::Fake,
-            model: Some("fake/e2e".to_owned()),
-        },
+        SessionRecord::opened(HarnessId::Fake, Some("fake/e2e".to_owned())),
         SessionState::Running,
         false,
     ))
@@ -40,6 +39,7 @@ fn text(seq: u64, text: &str) -> TimelineEntry {
         parent_call: None,
         kind: EntryKind::Text {
             text: text.to_owned(),
+            incomplete: false,
         },
     }
 }
@@ -86,6 +86,31 @@ fn consecutive_appends_to_one_block_merge_into_one_change() {
         .collect();
     assert_eq!(appends, [(0, "one two"), (1, "a"), (1, "bc")]);
     assert_eq!(sent.len(), 6, "{sent:?}");
+}
+
+#[test]
+fn a_summary_or_detail_change_reaches_watchers_only_when_it_changes_something() {
+    let (hub, feed) = (Hub::new(), feed());
+    let (subscriber, mut received) = subscriber(1, 1, 8);
+    let (watcher, _) = feed.watch(subscriber);
+
+    feed.update_summary(&hub, |summary| summary.queued = 1);
+    feed.update_summary(&hub, |summary| summary.queued = 1);
+    let queued = QueuedMessage {
+        text: "and the tests".to_owned(),
+        parked: false,
+    };
+    feed.update_detail(|detail| detail.queue.push(queued.clone()));
+    feed.update_detail(|_| {});
+    assert_eq!(watcher.flush(&feed), Flushed::Sent);
+
+    let sent = changes(updates(&mut received).remove(0));
+    assert!(
+        matches!(&sent[..], [SessionChange::Summary { summary }, SessionChange::Detail { detail }]
+            if summary.queued == 1 && detail.queue == [queued.clone()]),
+        "{sent:?}"
+    );
+    assert_eq!(feed.detail().queue, [queued]);
 }
 
 #[test]
@@ -183,6 +208,7 @@ impl Folded {
                 self.view.entries.push(entry);
             }
             SessionChange::Summary { summary } => self.view.summary = summary,
+            SessionChange::Detail { detail } => self.view.detail = *detail,
         }
     }
 }

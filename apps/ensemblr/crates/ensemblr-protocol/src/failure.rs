@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 
+use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{
     BranchName, HarnessId, Holder, NameProblem, ProjectId, Refusal, SessionId, WorkspaceId,
 };
@@ -63,6 +64,29 @@ pub enum Capture {
     Snapshot,
     /// The gitignored files the Workspace copied in.
     Files,
+}
+
+/// Why a recorded Session couldn't be resumed (spec 5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResumeProblem {
+    /// The Harness has no such conversation.
+    NotFound,
+    /// The Harness wouldn't resume it, for another reason; the daemon's
+    /// log says which.
+    Refused,
+}
+
+/// What was wrong with the replies to Questions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReplyProblem {
+    /// Not one reply per Question.
+    Count,
+    /// A picked label isn't one of its Question's options.
+    UnknownOption,
+    /// A Question that takes one answer got more.
+    OneAnswer,
 }
 
 /// Why a request failed.
@@ -274,6 +298,61 @@ pub enum Failure {
         /// The Harness.
         harness: HarnessId,
     },
+    /// The Session was closed.
+    #[error("Session {session} is closed")]
+    SessionClosed {
+        /// The Session.
+        session: SessionId,
+    },
+    /// A Session stays on its Harness for life, and that model runs on
+    /// another (ADR 0110).
+    #[error("{model:?} runs on {}", harness.word())]
+    ModelOnOtherHarness {
+        /// The model id.
+        model: String,
+        /// The Harness it runs on.
+        harness: HarnessId,
+    },
+    /// The Harness can't branch a Session (spec 6).
+    #[error("{} can't branch a Session", harness.word())]
+    BranchUnsupported {
+        /// The Harness.
+        harness: HarnessId,
+    },
+    /// The entry isn't a user prompt of the Session.
+    #[error("entry {} isn't a prompt to branch at", seq.0)]
+    BranchPointMissing {
+        /// The entry.
+        seq: TimelineSeq,
+    },
+    /// The Session couldn't be resumed, so nothing started: it never
+    /// starts a fresh conversation in its place (spec 5).
+    #[error("{} couldn't resume the Session ({reason:?})", harness.word())]
+    ResumeFailed {
+        /// The Harness.
+        harness: HarnessId,
+        /// Why.
+        reason: ResumeProblem,
+    },
+    /// A turn runs, and the Workspace blocks follow-ups (spec 8).
+    #[error("a turn runs")]
+    TurnRunning,
+    /// No such permission request or Questions wait.
+    #[error("no request {request:?} waits for an answer")]
+    UnknownPrompt {
+        /// The request's id.
+        request: String,
+    },
+    /// The replies don't fit the Questions.
+    #[error("the replies don't fit the Questions ({problem:?})")]
+    InvalidReply {
+        /// How.
+        problem: ReplyProblem,
+    },
+    /// The user named the Workspace, so nothing renames it automatically
+    /// again (Ensemblr 0.2 ADR 0050).
+    #[error("the Workspace's name is the user's")]
+    NotNameable,
 }
 
 impl From<Refusal> for Failure {

@@ -201,6 +201,7 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-dictation/      the Linux app's dictation: PipeWire capture, whisper.cpp (ADR 0027)
   ensemblr-ui/             the look both apps share: theme and fonts, icons, window frame and blur, Claude's Markdown, small parts (ADR 0102, 0104)
   ensemblr-fake-harness/   a Harness that plays scripts, for the bench and tests: no tokens spent (ADR 0108)
+  ensemblr-desktop/        what keeps an app in reach with no window open: the tray, open at login, the single instance (ADR 0105)
 apps/ensemblr/
   GLOSSARY.md              Ensemblr's domain language
   bench/scripts/           the fake Harness's scripts, written by hand (ADR 0108)
@@ -211,6 +212,7 @@ apps/ensemblr/
     ensemblr-client/       the client the app and the CLI use (ADR 0105)
     ensemblr-daemon/       the headless daemon: Projects, Workspaces, git, the watcher (ADR 0105, 0108, 0113)
     ensemblr-cli/          `ensemblr`, the terminal client
+    ensemblr-app/          the GPUI app for Linux and macOS, a thin client of the daemon (ADR 0105, 0116, 0119)
     ensemblr-bench/        `just bench`: ADR 0108's scenario against the daemon, measured against its budgets
 apps/concierge/crates/     Concierge's crates, LicenseRef-Proprietary:
   concierge-core/          domain model from GLOSSARY.md, re-exporting ensemblr-base's types; no I/O, no platform code
@@ -252,8 +254,11 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   If both UIs would need the same logic, it goes in Rust (ADR 0002, 0003).
 - The app reaches the daemon only through `concierge-client`. Only
   `concierge-daemon` and `concierge-client` depend on `concierge-protocol`.
-- Only `ensemblr-claude` parses `claude` stream-json. Never pass `--bare` or
-  anything else that narrows where Claude Code reads settings (ADR 0001).
+- Only `ensemblr-claude` parses `claude` stream-json. Concierge never passes
+  `--bare` or anything else that narrows where Claude Code reads settings
+  (ADR 0001); Ensemblr may narrow them only through
+  `SpawnSettings::setting_sources`, and passes `None` until it decides to
+  (ADR 0104).
 - Only `ensemblr-codex` reads Codex's app-server messages; it turns them
   into `ensemblr-harness`'s `Event`s, so the daemon has one event model
   (ADR 0087). A Task's Harness can change only until its first message
@@ -316,8 +321,11 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   (window frame, shadows, blur on KWin, theme keys, sizes). Read it before
   changing how the app looks, and add to it when you find another.
 - `ensemblr-ui` holds the look both apps share: the theme and the bundled
-  fonts (`theme::init`), the icons (`assets::Assets`), the window frame and
-  the blur behind translucent chrome, Claude's Markdown and small parts. A
+  fonts (`theme::init`, `theme::init_with` for Ensemblr's look), the icons
+  (`assets::Assets`), the window frame and the blur behind translucent
+  chrome, the title band (`title_bar`), the content panel and raised
+  controls (`chrome`), the clock views read (`clock`), Claude's Markdown and
+  small parts (ADR 0119). A
   view that knows Tasks, Projects, Grants or the Quick panel stays in
   `concierge-app`, which reaches the shared modules as
   `crate::ui::{assets, markdown, theme, window_frame}` and

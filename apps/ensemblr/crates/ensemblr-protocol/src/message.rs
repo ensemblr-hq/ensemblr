@@ -6,6 +6,7 @@ use ensemblr_core::{ProjectId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
 use crate::failure::Failure;
+use crate::harness::HarnessInfo;
 use crate::info::{ProjectInfo, WorkspaceDetail, WorkspaceSummary};
 use crate::request::Request;
 use crate::response::Response;
@@ -56,6 +57,10 @@ pub enum ServerFrame {
 /// Whether a request succeeded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "an outcome lives only while its one frame is encoded or decoded, never in a collection"
+)]
 pub enum Outcome {
     /// It did.
     Ok(Response),
@@ -95,8 +100,15 @@ pub enum Update {
         /// The Workspace as it is now.
         detail: Box<WorkspaceDetail>,
     },
+    /// A Harness's readiness changed. Summaries subscriptions get it.
+    HarnessesChanged {
+        /// Every Harness, as it is now.
+        harnesses: Vec<HarnessInfo>,
+    },
     /// Sessions were opened or changed. Summaries subscriptions get it:
-    /// each Session's latest summary, once per frame at most.
+    /// each Session's latest summary, once per frame at most, and a change
+    /// of nothing but its last line, usage or cost at most four times a
+    /// second (phase 7).
     SessionsChanged {
         /// The Sessions that changed, as they are now.
         sessions: Vec<SessionSummary>,

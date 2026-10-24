@@ -3,11 +3,14 @@
 use std::path::PathBuf;
 
 use ensemblr_core::layers::PersonalSetting;
+use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::settings::{Infisical, Scripts};
-use ensemblr_core::{BoardColumn, ProjectId, SessionId, WorkspaceId};
+use ensemblr_core::timeline::TimelineSeq;
+use ensemblr_core::{BoardColumn, ProjectId, SessionId, ThinkingLevel, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
 use crate::message::RequestId;
+use crate::session::{NewSession, QuestionAnswer};
 
 /// A request. The comment on each names the [`crate::Response`] it gets.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,12 +67,17 @@ pub enum Request {
         /// The prompt.
         prompt: String,
     },
-    /// Move a Workspace to a Board column → `Workspace`.
+    /// Move a Workspace to a Board column, or to another place in its own,
+    /// before the card `before` or at the column's end → `Workspace`
+    /// (phase 7: the Board's order is the daemon's).
     SetColumn {
         /// The Workspace.
         workspace: WorkspaceId,
         /// The column.
         column: BoardColumn,
+        /// The card it goes before; `None` puts it last.
+        #[serde(default)]
+        before: Option<WorkspaceId>,
     },
     /// Pin or unpin a Workspace → `Workspace`.
     SetPinned {
@@ -119,28 +127,132 @@ pub enum Request {
         /// The setting.
         setting: PersonalSetting,
     },
-    /// Open a Session in a live Workspace on the Harness `model` names
-    /// (`fake/mix-a`: ADR 0110), and send it `prompt` → `SessionStarted`.
-    StartSession {
-        /// The Workspace.
-        workspace: WorkspaceId,
-        /// The model id.
-        model: String,
-        /// The first message.
-        prompt: String,
-    },
-    /// Send a Session a message: it starts a turn, or waits for the one
-    /// that runs → `Done`.
+    /// Open a Session in a live Workspace on the Harness its model runs on
+    /// (ADR 0110), and send it its first message if it has one →
+    /// `SessionStarted`.
+    StartSession(NewSession),
+    /// Send a Session a message: it starts a turn, or, while one runs,
+    /// does what config.json's `followUpBehavior` says, or Steers with
+    /// `steer` → `Sent`. A recorded Session whose Harness doesn't run
+    /// starts it again, resumed (spec 5).
     SendMessage {
         /// The Session.
         session: SessionId,
         /// The message.
         text: String,
+        /// Send it into the turn that runs, whatever the behaviour says.
+        #[serde(default)]
+        steer: bool,
     },
-    /// Stop the turn a Session runs → `Done`.
+    /// Stop the turn a Session runs; its queue is held → `Done`.
     InterruptSession {
         /// The Session.
         session: SessionId,
+    },
+    /// Close a Session: its Harness stops and its queue is dropped →
+    /// `Closed`.
+    CloseSession {
+        /// The Session.
+        session: SessionId,
+    },
+    /// Branch a Session at one of its user prompts: a new Session that
+    /// keeps everything before it → `SessionStarted`, or
+    /// `branch_unsupported`.
+    BranchSession {
+        /// The Session.
+        session: SessionId,
+        /// The prompt's entry.
+        at: TimelineSeq,
+    },
+    /// Move a Session to another model of its Harness → `Session`.
+    SetSessionModel {
+        /// The Session.
+        session: SessionId,
+        /// The model id; `None` for the Harness's default.
+        model: Option<String>,
+    },
+    /// Change a Session's thinking level → `Session`.
+    SetSessionThinking {
+        /// The Session.
+        session: SessionId,
+        /// The level; `None` for the model's default.
+        thinking: Option<ThinkingLevel>,
+    },
+    /// Name a Session's chat tab → `Session`.
+    RenameSession {
+        /// The Session.
+        session: SessionId,
+        /// Its name.
+        name: String,
+    },
+    /// The user has read a Session up to its latest entry → `Done`.
+    MarkRead {
+        /// The Session.
+        session: SessionId,
+    },
+    /// Answer a permission request → `Done`.
+    AnswerApproval {
+        /// The Session.
+        session: SessionId,
+        /// The request's id.
+        request: String,
+        /// The answer.
+        answer: ApprovalAnswer,
+    },
+    /// Answer Questions, or decline to → `Done`.
+    AnswerQuestion {
+        /// The Session.
+        session: SessionId,
+        /// The request's id.
+        request: String,
+        /// The answer.
+        answer: QuestionAnswer,
+    },
+    /// Replace a Session's queue: reorder, edit and remove at once →
+    /// `Done`.
+    EditQueue {
+        /// The Session.
+        session: SessionId,
+        /// The messages, in the order they go.
+        queue: Vec<String>,
+    },
+    /// Let a held queue go again → `Done`.
+    ResumeQueue {
+        /// The Session.
+        session: SessionId,
+    },
+    /// A page of a Session's timeline, newest last: the `limit` entries
+    /// before `before`, or the latest → `Timeline`.
+    ReadTimeline {
+        /// The Session.
+        session: SessionId,
+        /// Entries before this one; `None` for the latest.
+        before: Option<TimelineSeq>,
+        /// The most entries, at most 500.
+        limit: u32,
+    },
+    /// Each Harness and whether it runs → `Harnesses`.
+    ListHarnesses,
+    /// Ask each Harness again, then → `Harnesses`.
+    ProbeHarnesses,
+    /// Every model the Ready Harnesses offer → `Models`.
+    ListModels,
+    /// Set a Workspace's own Permission mode, or with `None` go back to
+    /// config.json's → `Workspace`.
+    SetPermissionMode {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// The mode.
+        mode: Option<PermissionMode>,
+    },
+    /// Name a Workspace's branch as an agent would (phase 12's
+    /// `ensemblr_set_branch_name`): refused with `not_nameable` once the
+    /// user renamed it → `Workspace`.
+    SetBranchName {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// The name.
+        name: String,
     },
     /// The daemon's counters → `Metrics`.
     Metrics,

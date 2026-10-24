@@ -2,9 +2,13 @@
 
 use serde::{Deserialize, Serialize};
 
+use ensemblr_core::catalogue::Catalogue;
+use ensemblr_core::followup::Disposition;
+
+use crate::harness::HarnessInfo;
 use crate::info::{DaemonStatus, ProjectInfo, WorkspaceDetail, WorkspaceSummary};
 use crate::notice::Notice;
-use crate::session::{DaemonMetrics, SessionSummary, SessionView};
+use crate::session::{DaemonMetrics, SessionSummary, SessionView, TimelinePage};
 
 /// An answer. [`crate::Request`] says which request gets which.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,16 +60,48 @@ pub enum Response {
         workspaces: Vec<WorkspaceSummary>,
         /// Every Session.
         sessions: Vec<SessionSummary>,
+        /// Every Harness.
+        harnesses: Vec<HarnessInfo>,
     },
     /// A detail subscription opened, with the Workspace as it is now.
     WorkspaceSubscribed {
         /// The Workspace.
         detail: Box<WorkspaceDetail>,
     },
-    /// A Session was opened and its first message sent.
+    /// A Session was opened, or branched, and its first message sent.
     SessionStarted {
         /// The Session as it is now.
         summary: SessionSummary,
+    },
+    /// A Session, after a change.
+    Session {
+        /// The Session as it is now.
+        summary: SessionSummary,
+    },
+    /// A message was taken.
+    Sent {
+        /// What the daemon did with it.
+        disposition: Disposition,
+    },
+    /// A Session was closed.
+    Closed {
+        /// How many queued messages went with it.
+        dropped: u32,
+    },
+    /// A page of a Session's timeline.
+    Timeline {
+        /// The page.
+        page: TimelinePage,
+    },
+    /// Every Harness.
+    Harnesses {
+        /// The Harnesses, in the daemon's order.
+        harnesses: Vec<HarnessInfo>,
+    },
+    /// The model catalogue.
+    Models {
+        /// The catalogue.
+        catalogue: Catalogue,
     },
     /// A Session subscription opened, with the Session as it is now.
     SessionSubscribed {

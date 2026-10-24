@@ -222,6 +222,8 @@ fn streamed_blocks_are_live_until_their_message_ends_them() {
     assert_eq!(
         changes,
         [
+            // The prompt's kept replay: the Session resumes from now on.
+            Change::Kept { branch_point: None },
             Change::State(SessionState::Running),
             Change::Begin {
                 block: 0,
@@ -230,7 +232,8 @@ fn streamed_blocks_are_live_until_their_message_ends_them() {
             append(0, "Hm."),
             entry(
                 EntryKind::Thinking {
-                    text: "Hm.".to_owned()
+                    text: "Hm.".to_owned(),
+                    incomplete: false,
                 },
                 None,
                 Some(0)
@@ -243,7 +246,8 @@ fn streamed_blocks_are_live_until_their_message_ends_them() {
             append(1, "read."),
             entry(
                 EntryKind::Text {
-                    text: "I'll read.".to_owned()
+                    text: "I'll read.".to_owned(),
+                    incomplete: false,
                 },
                 None,
                 Some(1)
@@ -255,13 +259,38 @@ fn streamed_blocks_are_live_until_their_message_ends_them() {
             append(2, "Done."),
             entry(
                 EntryKind::Text {
-                    text: "Done.".to_owned()
+                    text: "Done.".to_owned(),
+                    incomplete: false,
                 },
                 None,
                 Some(2)
             ),
             Change::State(SessionState::Idle),
         ]
+    );
+}
+
+#[test]
+fn a_kept_replay_says_so_with_its_branch_point_and_an_untaken_one_says_nothing() {
+    let mut normalizer = Normalizer::default();
+    let mut kept = build::replay(SESSION, "go");
+    if let Event::User(message) = &mut kept {
+        message.extra.insert(
+            ensemblr_harness::BRANCH_POINT.to_owned(),
+            json!("msg-uuid-7"),
+        );
+    }
+
+    let changes = run(
+        &mut normalizer,
+        vec![kept, build::untaken_replay(SESSION, "again")],
+    );
+
+    assert_eq!(
+        changes,
+        [Change::Kept {
+            branch_point: Some("msg-uuid-7".to_owned())
+        }]
     );
 }
 
@@ -496,7 +525,8 @@ fn a_permission_request_awaits_approval_until_withdrawn() {
                 EntryKind::ApprovalRequested {
                     request: "perm-1".to_owned(),
                     tool: "Bash".to_owned(),
-                    input: json!({"command": "cargo clean"})
+                    input: json!({"command": "cargo clean"}),
+                    reason: ensemblr_core::permission::AskReason::ApprovalRequired,
                 },
                 None,
                 None

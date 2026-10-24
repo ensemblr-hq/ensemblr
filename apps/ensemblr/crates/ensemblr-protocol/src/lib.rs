@@ -25,6 +25,7 @@
 mod failure;
 pub mod frame;
 pub mod handshake;
+mod harness;
 mod info;
 mod message;
 mod notice;
@@ -33,8 +34,9 @@ mod request;
 mod response;
 mod session;
 
-pub use failure::{Capture, Failure, GhCommand, GitCommand};
+pub use failure::{Capture, Failure, GhCommand, GitCommand, ReplyProblem, ResumeProblem};
 pub use handshake::PROTOCOL_VERSION;
+pub use harness::{HarnessInfo, Readiness};
 pub use info::{
     ChangeTotals, DaemonStatus, FileChange, FileStatus, LineCounts, ProjectInfo, SetupState,
     WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
@@ -44,6 +46,8 @@ pub use notice::{KeptBecause, Notice, RefreshSkip};
 pub use request::{NewWorkspace, Request, SourceRequest};
 pub use response::Response;
 pub use session::{
-    DaemonMetrics, LAST_LINE_MAX, LiveBlock, LiveKind, SessionChange, SessionState, SessionSummary,
-    SessionView,
+    ContextUsage, DaemonMetrics, LAST_LINE_MAX, LiveBlock, LiveKind, McpServerInfo, NewSession,
+    PendingApproval, PendingQuestion, PlanUsage, PlanWindow, QuestionAnswer, QuestionReply,
+    QueuedMessage, SessionChange, SessionDetail, SessionState, SessionSummary, SessionView,
+    SlashCommandInfo, TimelinePage,
 };

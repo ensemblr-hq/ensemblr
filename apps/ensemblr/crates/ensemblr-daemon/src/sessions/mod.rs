@@ -8,20 +8,25 @@
 //! same path as every other Harness: nothing outside the Harness enum
 //! knows it is fake.
 //!
-//! The layout phase 6 extends:
+//! The layout (phase 5, which phase 6 extends; the phase 6 contracts say
+//! which Builder owns each file):
 //!
-//! - this file: [`Sessions`], the requests ([`handle`], [`subscribe`]) and
-//!   the daemon's start and stop;
-//! - `harness`: the enums over each Harness's backend and session;
-//! - `actor`: one task per running Session;
-//! - `normalize`: events into entries, live blocks and states, pure;
-//! - `writer`: entries into the store, a batch per tick;
+//! - this file: [`Sessions`], the requests ([`handle`] and its parts,
+//!   [`subscribe`]), the daemon's start and stop (B);
+//! - `actor`: one task per running Session (B);
+//! - `harness`: the enums over each Harness's backend and session (A);
+//! - `harnesses`: which Harnesses run here, their readiness and models (A);
+//! - `normalize`: events into entries, live blocks and states, pure (C);
+//! - `writer`: entries into the store, a batch per tick (C);
+//! - `timeline`: pages of a timeline from the store (C);
 //! - `crate::hub::sessions`: each Session's feed and its subscribers,
-//!   coalesced per frame and bounded.
+//!   coalesced per frame and bounded (C).
 
 mod actor;
 mod harness;
+mod harnesses;
 mod normalize;
+mod timeline;
 mod writer;
 
 use std::collections::HashMap;
@@ -29,30 +34,30 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use ensemblr_core::events::WorkspaceEvent;
-use ensemblr_core::session::resolve;
-use ensemblr_core::{HarnessId, Lifecycle, SessionId, SessionRecord, WorkspaceId};
-use ensemblr_fake_harness::FakeBackend;
+use ensemblr_core::followup::Disposition;
+use ensemblr_core::permission::PermissionMode;
+use ensemblr_core::{HarnessSessionId, Lifecycle, SessionId, SessionRecord, WorkspaceId};
 use ensemblr_harness::{SessionStart, SpawnSettings};
-use ensemblr_protocol::{Failure, Request, RequestId, Response, SessionState};
+use ensemblr_protocol::{Failure, NewSession, Request, RequestId, Response, SessionState};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 
 use self::actor::Command;
-use self::harness::HarnessBackend;
+use self::harnesses::Harnesses;
 use self::writer::EntryWriter;
 use crate::config::Config;
 use crate::hub::sessions::{SessionFeed, deliver};
 use crate::metrics::add;
 use crate::outbox::{ConnectionId, Subscriber};
 use crate::shared::Shared;
-use crate::state::lock;
+use crate::state::{WorkspaceEntry, lock};
 use crate::workspaces;
 
 /// The Sessions this daemon runs.
 #[derive(Debug)]
 pub(crate) struct Sessions {
     /// The Harnesses it offers.
-    backends: Vec<HarnessBackend>,
+    harnesses: Harnesses,
     /// The Sessions with a Harness running, by id.
     running: Mutex<HashMap<SessionId, Running>>,
     /// Where entries wait for the store.
@@ -69,21 +74,11 @@ struct Running {
 impl Sessions {
     /// None running; the fake offered if `config` turns it on.
     pub(crate) fn new(config: &Config) -> Self {
-        let fake = config
-            .fake
-            .clone()
-            .map(|fake| HarnessBackend::Fake(FakeBackend::new(fake)));
         Self {
-            backends: fake.into_iter().collect(),
+            harnesses: Harnesses::new(config),
             running: Mutex::default(),
             writer: Arc::new(EntryWriter::new()),
         }
-    }
-
-    fn backend(&self, harness: HarnessId) -> Option<&HarnessBackend> {
-        self.backends
-            .iter()
-            .find(|backend| backend.harness() == harness)
     }
 
     fn commands(&self, session: SessionId) -> Option<mpsc::Sender<Command>> {
@@ -93,55 +88,127 @@ impl Sessions {
     }
 }
 
-/// Answers `StartSession`, `SendMessage`, `InterruptSession` and
-/// `Metrics`; `ops::handle` sends them here.
+/// Answers every Session request, the Harnesses' and models' and the two
+/// Workspace requests phase 6 adds; `ops::handle` sends them here. Each
+/// group goes to its own part, so no function grows past what rust-doctor
+/// allows.
 pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
     match request {
-        Request::StartSession {
-            workspace,
-            model,
-            prompt,
-        } => start(shared, workspace, model, prompt).await,
-        Request::SendMessage { session, text } => {
-            ask(shared, session, |done| Command::Send { text, done }).await
-        }
-        Request::InterruptSession { session } => {
-            ask(shared, session, |done| Command::Interrupt { done }).await
-        }
         Request::Metrics => Ok(Response::Metrics {
             metrics: shared.metrics.snapshot(),
+        }),
+        Request::ReadTimeline {
+            session,
+            before,
+            limit,
+        } => timeline::read(shared, session, before, limit).await,
+        request @ (Request::ListHarnesses | Request::ProbeHarnesses | Request::ListModels) => {
+            harness_requests(shared, request).await
+        }
+        request @ (Request::SetPermissionMode { .. } | Request::SetBranchName { .. }) => {
+            workspace_requests(shared, request).await
+        }
+        request => session_requests(shared, request).await,
+    }
+}
+
+/// `ListHarnesses`, `ProbeHarnesses` and `ListModels`.
+async fn harness_requests(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
+    let harnesses = &shared.sessions.harnesses;
+    match request {
+        Request::ListHarnesses => Ok(Response::Harnesses {
+            harnesses: harnesses.infos(),
+        }),
+        Request::ProbeHarnesses => {
+            harnesses.probe(shared).await;
+            Ok(Response::Harnesses {
+                harnesses: harnesses.infos(),
+            })
+        }
+        Request::ListModels => Ok(Response::Models {
+            catalogue: harnesses.catalogue(),
         }),
         _ => Err(Failure::Unsupported),
     }
 }
 
-/// Opens a Session in `workspace` on the Harness `model` names, records
-/// it, and sends it `prompt` → `SessionStarted`.
-async fn start(
-    shared: &Arc<Shared>,
-    workspace: WorkspaceId,
-    model: String,
-    prompt: String,
-) -> Result<Response, Failure> {
-    let (harness, script) = resolve(&model)
-        .map(|(harness, script)| (harness, script.to_owned()))
-        .ok_or_else(|| Failure::UnknownModel {
-            model: model.clone(),
-        })?;
+/// `SetPermissionMode` and `SetBranchName`.
+///
+/// Phase 6 step 0 answers `unsupported` for the mode; Builder B records
+/// `PermissionModeChanged` and answers the Workspace.
+async fn workspace_requests(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
+    match request {
+        Request::SetBranchName { workspace, name } => {
+            workspaces::set_branch_name(shared, workspace, name).await
+        }
+        _ => Err(Failure::Unsupported),
+    }
+}
+
+/// The requests about one Session.
+///
+/// Phase 6 step 0 answers phase 5's three as phase 5 did, and
+/// `unsupported` for the rest; Builder B implements them.
+async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
+    match request {
+        Request::StartSession(new) => start(shared, new).await,
+        Request::SendMessage { session, text, .. } => {
+            ask(shared, session, |done| Command::Send { text, done }).await?;
+            Ok(Response::Sent {
+                disposition: Disposition::Start,
+            })
+        }
+        Request::InterruptSession { session } => {
+            ask(shared, session, |done| Command::Interrupt { done }).await
+        }
+        _ => Err(Failure::Unsupported),
+    }
+}
+
+/// The Permission mode `entry`'s agents run in now, for its summary.
+///
+/// Phase 6 step 0 takes the Workspace's own, or Workspace trusted; Builder
+/// B layers config.json under it (`ensemblr_core::permission::effective_mode`).
+pub(crate) fn mode_of(shared: &Shared, entry: &WorkspaceEntry) -> PermissionMode {
+    let _ = shared;
+    entry.workspace.permission_mode.unwrap_or_default()
+}
+
+/// Opens a Session as `new` says, records it, and sends it its first
+/// message → `SessionStarted`.
+async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Response, Failure> {
+    let NewSession {
+        workspace,
+        model,
+        thinking,
+        prompt,
+    } = new;
+    let choice = shared.sessions.harnesses.choose(
+        model.as_deref(),
+        thinking,
+        &shared.state.user_config(),
+    )?;
+    let harness = choice.harness;
     let backend = shared
         .sessions
+        .harnesses
         .backend(harness)
         .ok_or(Failure::HarnessUnavailable { harness })?;
     let worktree = worktree(shared, workspace)?;
     let id = SessionId::from_uuid(uuid::Uuid::now_v7());
+    let own = HarnessSessionId::from_uuid(id.uuid());
     let record = SessionRecord {
-        harness,
-        model: Some(model),
+        thinking: choice.thinking,
+        harness_session: Some(own),
+        ..SessionRecord::opened(harness, choice.model.clone())
     };
     let opened = WorkspaceEvent::SessionOpened {
         session: id,
         harness,
         model: record.model.clone(),
+        thinking: record.thinking,
+        harness_session: record.harness_session,
+        branch_of: None,
     };
     workspaces::record(shared, workspace, &opened, |_| Ok(()))?;
     let hub = &shared.live.hub;
@@ -154,10 +221,11 @@ async fn start(
     ));
     hub.put_session(Arc::clone(&feed));
     let settings = SpawnSettings {
-        model: Some(script),
+        model: choice.harness_model,
+        effort: choice.thinking,
         ..SpawnSettings::new(worktree)
     };
-    let start = SessionStart::New(ensemblr_base::SessionId::from_uuid(id.uuid()));
+    let start = SessionStart::New(own.to_base());
     let session = match backend.start(&settings, start).await {
         Ok(session) => session,
         Err(error) => {
@@ -167,7 +235,9 @@ async fn start(
         }
     };
     let commands = actor::spawn(shared, id, session, Arc::clone(&feed));
-    command(id, &commands, |done| Command::Send { text: prompt, done }).await?;
+    if let Some(text) = prompt {
+        command(id, &commands, |done| Command::Send { text, done }).await?;
+    }
     Ok(Response::SessionStarted {
         summary: feed.summary(),
     })
@@ -260,12 +330,15 @@ pub(crate) fn disconnected(shared: &Shared, connection: ConnectionId) {
     }
 }
 
-/// Runs once the daemon's state is open: starts the store writer, and
-/// tells the hub of every recorded Session. None of those runs: they show
-/// as idle, and phase 6 resumes them.
+/// Runs once the daemon's state is open: starts the store writer, probes
+/// the Harnesses in the background, and tells the hub of every recorded
+/// Session. None of those runs: they show as idle, and the next message
+/// resumes one (spec 5).
 pub(crate) fn started(shared: &Arc<Shared>) {
     let writer = Arc::clone(&shared.sessions.writer);
     tokio::spawn(writer::run(writer, Arc::downgrade(shared)));
+    let probing = Arc::clone(shared);
+    tokio::spawn(async move { probing.sessions.harnesses.probe(&probing).await });
     let recorded: Vec<_> = shared
         .state
         .records()

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::branch::{BaseBranch, BranchName};
 use crate::id::{ProjectId, SessionId, WorkspaceId};
 use crate::name::NameProblem;
+use crate::permission::PermissionMode;
 use crate::session::SessionRecord;
 
 /// The longest [`WorkspaceName`], in characters.
@@ -201,10 +202,16 @@ pub struct Workspace {
     pub source: Source,
     /// Its Board column.
     pub column: BoardColumn,
+    /// Its place in that column ([`crate::board`]); empty until it is
+    /// moved.
+    pub rank: String,
     /// Whether it is pinned.
     pub pinned: bool,
     /// Whether it is live or archived.
     pub lifecycle: Lifecycle,
     /// Its Sessions, by id.
     pub sessions: BTreeMap<SessionId, SessionRecord>,
+    /// Its own Permission mode; `None` takes config.json's
+    /// ([`crate::permission::effective_mode`]).
+    pub permission_mode: Option<PermissionMode>,
 }

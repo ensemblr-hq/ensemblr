@@ -2,7 +2,9 @@
 
 use std::path::PathBuf;
 
+use ensemblr_core::activity::Activity;
 use ensemblr_core::paths::Places;
+use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{
     BaseBranch, BoardColumn, BranchName, Diagnostic, Lifecycle, NameState, Ownership, ProjectId,
@@ -113,6 +115,9 @@ pub struct WorkspaceSummary {
     pub base: Option<BaseBranch>,
     /// Its Board column.
     pub column: BoardColumn,
+    /// Its place in that column: cards sort by `(rank, id)`
+    /// (`ensemblr_core::board`).
+    pub rank: String,
     /// Whether it is pinned.
     pub pinned: bool,
     /// Whether it is live or archived.
@@ -123,6 +128,11 @@ pub struct WorkspaceSummary {
     pub setup: SetupState,
     /// Its changes, once they have been worked out.
     pub changes: Option<ChangeTotals>,
+    /// The Permission mode its agents run in now.
+    pub permission_mode: PermissionMode,
+    /// What its agents are doing, folded from its Sessions. Its last line
+    /// changes at most four times a second (phase 7).
+    pub activity: Activity,
 }
 
 /// How a file differs from the merge base.

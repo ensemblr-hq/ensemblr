@@ -217,11 +217,14 @@ pub(crate) mod tests {
             ownership: Ownership::Cut,
             base: None,
             column: BoardColumn::InProgress,
+            rank: String::new(),
             pinned: false,
             lifecycle: Lifecycle::Live,
             state: WorkState::Ready,
             setup: SetupState::Succeeded,
             changes: None,
+            permission_mode: ensemblr_core::PermissionMode::WorkspaceTrusted,
+            activity: ensemblr_core::activity::Activity::default(),
         }
     }
 

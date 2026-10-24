@@ -29,11 +29,14 @@ mod subscription;
 
 pub use client::{Archived, Changed, Client};
 pub use ensemblr_protocol::{
-    Capture, ChangeTotals, DaemonMetrics, DaemonStatus, Failure, FileChange, FileStatus, GhCommand,
-    GitCommand, KeptBecause, LAST_LINE_MAX, LineCounts, LiveBlock, LiveKind, NewWorkspace, Notice,
-    PROTOCOL_VERSION, ProjectInfo, RefreshSkip, SessionChange, SessionState, SessionSummary,
-    SessionView, SetupState, SourceRequest, WatchProblem, WatchState, WorkState, WorkspaceDetail,
-    WorkspaceSummary, places,
+    Capture, ChangeTotals, ContextUsage, DaemonMetrics, DaemonStatus, Failure, FileChange,
+    FileStatus, GhCommand, GitCommand, HarnessInfo, KeptBecause, LAST_LINE_MAX, LineCounts,
+    LiveBlock, LiveKind, McpServerInfo, NewSession, NewWorkspace, Notice, PROTOCOL_VERSION,
+    PendingApproval, PendingQuestion, PlanUsage, PlanWindow, ProjectInfo, QuestionAnswer,
+    QuestionReply, QueuedMessage, Readiness, RefreshSkip, ReplyProblem, ResumeProblem,
+    SessionChange, SessionDetail, SessionState, SessionSummary, SessionView, SetupState,
+    SlashCommandInfo, SourceRequest, TimelinePage, WatchProblem, WatchState, WorkState,
+    WorkspaceDetail, WorkspaceSummary, places,
 };
 pub use error::ClientError;
 pub use start::{connect_or_start, daemon_program};

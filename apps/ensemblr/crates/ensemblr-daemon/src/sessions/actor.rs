@@ -154,7 +154,10 @@ impl Actor {
     /// Records `text` as the prompt, then sends it.
     async fn send(&mut self, text: String) -> Result<(), Failure> {
         let turn = self.out.prompted();
-        let kind = EntryKind::UserPrompt { text: text.clone() };
+        let kind = EntryKind::UserPrompt {
+            text: text.clone(),
+            steered: false,
+        };
         self.out.record(turn, kind, None, None).await;
         self.session
             .send_user_message(&text)
@@ -198,6 +201,10 @@ impl Publisher {
                 parent_call,
                 completes,
             } => self.record(self.turn, kind, parent_call, completes).await,
+            // Phase 6 step 0: Builder B records `SessionResumable` and the
+            // branch point, and puts the usage and what the Harness offers
+            // into the summary and the detail.
+            Change::Kept { .. } | Change::Usage { .. } | Change::Offered { .. } => {}
         }
     }
 

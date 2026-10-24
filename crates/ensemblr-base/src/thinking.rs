@@ -8,7 +8,14 @@ use std::fmt;
 /// The levels are ordered from the quickest to the most thorough, and not
 /// every model offers all of them: [`ThinkingLevel::closest_supported`]
 /// picks the one a model does.
+///
+/// With the `serde` feature it is written as its [`ThinkingLevel::word`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(rename_all = "lowercase")
+)]
 pub enum ThinkingLevel {
     /// The quickest answers.
     Low,

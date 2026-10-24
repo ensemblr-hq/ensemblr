@@ -2360,9 +2360,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
+name = "ensemblr-app"
+version = "0.1.0"
+dependencies = [
+ "ensemblr-client",
+ "ensemblr-core",
+ "ensemblr-ui",
+ "gpui-component",
+ "gpui-kit",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "ensemblr-base"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "uuid",
 ]
 
@@ -2478,6 +2494,14 @@ dependencies = [
  "tracing-journald",
  "tracing-subscriber",
  "uuid",
+]
+
+[[package]]
+name = "ensemblr-desktop"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "tokio",
 ]
 
 [[package]]
@@ -4333,6 +4357,7 @@ dependencies = [
  "gpui-pre-sum-tree",
  "gpui-pre-util",
  "gpui-pre-util-macros",
+ "hdrhistogram",
  "heapless 0.9.3",
  "image",
  "inventory",
@@ -4925,6 +4950,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a596f1b20ed2cc5ecac41a164aaebc7258057060f06c0cf7a2ba3991ee7990fb"
 dependencies = [
  "hashbrown 0.17.1",
+]
+
+[[package]]
+name = "hdrhistogram"
+version = "7.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f49d1053f4708f0af3cf9fc5bffc7e68a914a3c45becb231c80068c9c3f78bea"
+dependencies = [
+ "byteorder",
+ "num-traits",
 ]
 
 [[package]]
