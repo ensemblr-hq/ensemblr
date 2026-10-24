@@ -125,6 +125,14 @@ _Avoid_: Job queue, Build queue
 A comment on a line of a Workspace's diff, written by the user, an agent or a GitHub reviewer.
 _Avoid_: Note, Annotation
 
+**Viewed mark**:
+The mark a user puts on a file in Changes once they have read it. It holds only while the file's content is what they saw.
+_Avoid_: Seen, Reviewed
+
+**Close-out**:
+What follows a Workspace's merged pull request, once: its card moves to Done, its linked issue closes, the local Base branch fast-forwards, and the Workspace is archived if the setting says so.
+_Avoid_: Cleanup, Post-merge
+
 ### Control
 
 **Control layer**:

@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use ensemblr_core::BoardColumn;
 
-use super::{Availability, CommandId, Ctx, Keys, MenuPlace, Scope, all, availability, find};
 use super::chat::ChatTabCommand;
+use super::{Availability, CommandId, Ctx, Keys, MenuPlace, Scope, all, availability, find};
 use crate::model::View;
 use crate::model::workspaces::testing::workspace_id;
 use crate::strings::commands::{label, reason};

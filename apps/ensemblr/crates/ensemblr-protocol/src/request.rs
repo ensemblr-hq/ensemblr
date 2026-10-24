@@ -15,8 +15,8 @@ use crate::chat_tab::ChatTabRequest;
 use crate::message::RequestId;
 use crate::review::ReviewRequest;
 use crate::session::{NewSession, QuestionAnswer};
-use crate::terminals::TerminalRequest;
 use crate::settings::SettingsRequest;
+use crate::terminals::TerminalRequest;
 
 /// A request. The comment on each names the [`crate::Response`] it gets.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

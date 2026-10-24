@@ -8,16 +8,16 @@
 //! own module's directory.
 
 pub(crate) mod board;
-pub(crate) mod dock;
 pub(crate) mod chat;
+pub(crate) mod dock;
 pub(crate) mod history;
 pub(crate) mod landing;
 pub(crate) mod main_window;
-pub(crate) mod review;
 pub(crate) mod onboarding;
 pub(crate) mod open_in;
 pub(crate) mod palette;
 pub(crate) mod projects;
+pub(crate) mod review;
 pub(crate) mod settings;
 pub(crate) mod setup;
 pub(crate) mod shortcuts;

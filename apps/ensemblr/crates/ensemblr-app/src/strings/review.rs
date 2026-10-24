@@ -99,6 +99,28 @@ pub(crate) fn failure(failure: &ReviewFailure) -> String {
         ReviewFailure::DiscardStale => {
             "The files changed since you looked. Check what will be discarded again.".to_owned()
         }
+        ReviewFailure::NotGithub
+        | ReviewFailure::GhNotAuthenticated
+        | ReviewFailure::GhRateLimited { .. }
+        | ReviewFailure::NoPullRequest
+        | ReviewFailure::PullRequestIsDraft
+        | ReviewFailure::PullRequestNotOpen { .. }
+        | ReviewFailure::HeadMoved { .. }
+        | ReviewFailure::ChecksBlockMerge { .. }
+        | ReviewFailure::MergeConflicts
+        | ReviewFailure::MergeRefused { .. }
+        | ReviewFailure::NoUpstream
+        | ReviewFailure::PushRejected { .. }
+        | ReviewFailure::NothingToPush
+        | ReviewFailure::Git { .. }
+        | ReviewFailure::Gh { .. } => remote(failure),
+    }
+}
+
+/// [`failure`]'s words for GitHub's, git's and the pull request's codes,
+/// split off so neither match grows past rust-doctor's complexity limit.
+fn remote(failure: &ReviewFailure) -> String {
+    match failure {
         ReviewFailure::NotGithub => "This repository isn't on GitHub.".to_owned(),
         ReviewFailure::GhNotAuthenticated => {
             "GitHub's CLI isn't signed in. Run gh auth login, then try again.".to_owned()
@@ -128,6 +150,19 @@ pub(crate) fn failure(failure: &ReviewFailure) -> String {
         ReviewFailure::NothingToPush => "There's nothing new to push.".to_owned(),
         ReviewFailure::Git { .. } => "Git failed. Ensemblr's log says why.".to_owned(),
         ReviewFailure::Gh { .. } => "GitHub's CLI failed. Ensemblr's log says why.".to_owned(),
+        ReviewFailure::InvalidPath { .. }
+        | ReviewFailure::NotAFile { .. }
+        | ReviewFailure::NotADirectory { .. }
+        | ReviewFailure::FileUnreadable { .. }
+        | ReviewFailure::TextGone { .. }
+        | ReviewFailure::UnknownCommit { .. }
+        | ReviewFailure::UnknownComment { .. }
+        | ReviewFailure::UnknownTodo { .. }
+        | ReviewFailure::EmptyBody
+        | ReviewFailure::BodyTooLong { .. }
+        | ReviewFailure::TooManyComments { .. }
+        | ReviewFailure::LineOutOfRange { .. }
+        | ReviewFailure::DiscardStale => self::failure(failure),
     }
 }
 

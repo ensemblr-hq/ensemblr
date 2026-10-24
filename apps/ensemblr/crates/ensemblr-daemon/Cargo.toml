@@ -63,9 +63,8 @@ ensemblr-pi.workspace = true
 # The binary's global allocator (ADR 0118).
 tikv-jemallocator.workspace = true
 
-# Phase 9, A: the terminals, and the login shell from the passwd record.
-ensemblr-terminal.workspace = true
-nix.workspace = true
+# Phase 9, A adds `ensemblr-terminal` (the terminals) and `nix` (the login
+# shell from the passwd record) with the code that uses them.
 
 [dev-dependencies]
 tempfile.workspace = true

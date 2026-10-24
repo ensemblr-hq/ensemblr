@@ -138,7 +138,7 @@ const fn id(command: SettingsCommand) -> CommandId {
 const fn pane(pane: SettingsPane) -> Command {
     command(
         id(SettingsCommand::OpenSettingsPane(pane)),
-        &[(MenuPlace::View, 4)],
+        &[(MenuPlace::View, 8)],
         Keys::None,
         Scope::App,
     )
@@ -148,7 +148,7 @@ const fn pane(pane: SettingsPane) -> Command {
 const fn theme(theme: ThemeChoice) -> Command {
     command(
         id(SettingsCommand::SetTheme(theme)),
-        &[(MenuPlace::View, 5)],
+        &[(MenuPlace::View, 9)],
         Keys::None,
         Scope::Window,
     )
@@ -190,7 +190,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     ),
     command(
         id(SettingsCommand::ShowPalette),
-        &[(MenuPlace::View, 3)],
+        &[(MenuPlace::View, 7)],
         Keys::Global("secondary-k"),
         Scope::Window,
     ),

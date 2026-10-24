@@ -217,6 +217,7 @@ apps/ensemblr/
     ensemblr-protocol/     daemon <-> client wire types, internal (ADR 0105, 0115)
     ensemblr-client/       the client the app and the CLI use (ADR 0105)
     ensemblr-daemon/       the headless daemon: Projects, Workspaces, git, the watcher (ADR 0105, 0108, 0113)
+    ensemblr-terminal/     the daemon's terminals: a PTY and an alacritty_terminal grid each, and frames of the rows that changed (ADR 0114)
     ensemblr-cli/          `ensemblr`, the terminal client
     ensemblr-app/          the GPUI app for Linux and macOS, a thin client of the daemon (ADR 0105, 0116, 0119)
     ensemblr-bench/        `just bench`: ADR 0108's scenario against the daemon, measured against its budgets
@@ -288,6 +289,10 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 - What a level reaches is described once, in `ensemblr-sandbox`'s `Reach`.
   Both the OS sandbox and Claude Code's deny rules come from it; don't build
   either from a list of its own.
+- Only `ensemblr-terminal` uses `portable-pty` and `alacritty_terminal`, and
+  every terminal, setup and run script and Terminal agent starts through the
+  daemon's `terminals` module, never through `spawn::command`, whose quieting
+  variables mustn't reach a terminal (ADR 0114).
 
 ## Rust conventions
 
@@ -340,6 +345,12 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 - The app keeps behaviour out of its views: `model` holds plain data
   folded from the daemon's answers, `state` holds the GPUI entities that keep
   it current, `ui` renders them. View-model tests use `#[gpui::test]`.
+- Ensemblr's Main window embeds each region, and the chat tabs each of their
+  parts, as a `.cached` view (`main_window::region`): a view that shows
+  something must notify itself when it changes.
+- Ensemblr's command table is one table per phase, each in its own file and
+  one line in `command::TABLES`; read the commands through `command::all()`,
+  never one table alone.
 - Tests: unit tests in a `#[cfg(test)] mod tests` beside the code, integration
   tests in the crate's own `tests/`. Name tests after the behaviour they
   check.

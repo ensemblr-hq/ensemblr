@@ -240,6 +240,25 @@ impl Budget {
             Self::DaemonRssLoad => "daemon_rss_load",
             Self::DaemonCpuIdle => "daemon_cpu_idle",
             Self::SoakRssGrowth => "soak_rss_growth",
+            Self::AppColdStart
+            | Self::AppFrameP99
+            | Self::AppFrameMax
+            | Self::AppInputP99
+            | Self::AppSwitchP99
+            | Self::AppCpuLoad
+            | Self::AppRssLoad
+            | Self::AppDaemonCpuIdle
+            | Self::AppTranscriptFirstPaint
+            | Self::AppFlingFrameP99
+            | Self::AppFlingFrameMax
+            | Self::AppComposerInputP99 => self.app_id(),
+        }
+    }
+
+    /// [`Budget::id`] of the app's budgets, split off so neither match
+    /// grows past rust-doctor's complexity limit.
+    const fn app_id(self) -> &'static str {
+        match self {
             Self::AppColdStart => "app_cold_start",
             Self::AppFrameP99 => "app_frame_p99",
             Self::AppFrameMax => "app_frame_max",
@@ -252,6 +271,13 @@ impl Budget {
             Self::AppFlingFrameP99 => "app_fling_frame_p99",
             Self::AppFlingFrameMax => "app_fling_frame_max",
             Self::AppComposerInputP99 => "app_composer_input_p99",
+            Self::DaemonReady
+            | Self::DaemonReadyLoaded
+            | Self::UpdateLatencyP99
+            | Self::DaemonCpuLoad
+            | Self::DaemonRssLoad
+            | Self::DaemonCpuIdle
+            | Self::SoakRssGrowth => self.id(),
         }
     }
 

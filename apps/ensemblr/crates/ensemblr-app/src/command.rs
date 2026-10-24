@@ -25,9 +25,9 @@ pub(crate) mod chat;
 pub(crate) mod handlers;
 pub(crate) mod keys;
 pub(crate) mod menus;
-pub(crate) mod terminals;
 pub(crate) mod review;
 pub(crate) mod settings;
+pub(crate) mod terminals;
 
 use ensemblr_core::{BoardColumn, WorkspaceId};
 use gpui::{Action, actions};
@@ -778,6 +778,18 @@ pub(crate) enum DisabledReason {
 /// offers it with no window and whatever the state; run where it can't do
 /// its work, it says why.
 pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
+    match id {
+        CommandId::Terminal(command) => terminals::availability(command, ctx),
+        CommandId::Review(command) => review::availability(command, ctx),
+        CommandId::Settings(command) => settings::availability(command, ctx),
+        CommandId::ChatTab(id) => chat::availability(id, ctx),
+        id => shell_availability(id, ctx),
+    }
+}
+
+/// [`availability`] of phase 7's own commands, apart from the later
+/// tables' so neither grows past rust-doctor's complexity limit.
+fn shell_availability(id: CommandId, ctx: &Ctx) -> Availability {
     use Availability::{Disabled, Live};
     let window = |live: Availability| {
         if ctx.window_open {
@@ -861,10 +873,10 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::OpenWorkspace
         | CommandId::MoveWorkspaceUp
         | CommandId::MoveWorkspaceDown => window(on_selection(false)),
-        CommandId::Terminal(command) => terminals::availability(command, ctx),
-        CommandId::Review(command) => review::availability(command, ctx),
-        CommandId::Settings(command) => settings::availability(command, ctx),
-        CommandId::ChatTab(id) => chat::availability(id, ctx),
+        CommandId::Terminal(_)
+        | CommandId::Review(_)
+        | CommandId::Settings(_)
+        | CommandId::ChatTab(_) => availability(id, ctx),
     }
 }
 

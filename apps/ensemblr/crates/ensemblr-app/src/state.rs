@@ -10,14 +10,9 @@
 pub(crate) mod app;
 pub(crate) mod appearance;
 pub(crate) mod board;
-pub(crate) mod dock;
 pub(crate) mod chat;
-#[cfg(test)]
-pub(crate) mod fake_daemon;
-pub(crate) mod layout;
-pub(crate) mod terminal;
-pub(crate) mod review;
 pub(crate) mod config;
+pub(crate) mod dock;
 #[cfg(test)]
 pub(crate) mod fake_daemon;
 pub(crate) mod layout;
@@ -26,5 +21,7 @@ pub(crate) mod open_in;
 pub(crate) mod palette;
 pub(crate) mod prefs;
 pub(crate) mod repo_settings;
+pub(crate) mod review;
 pub(crate) mod setup;
+pub(crate) mod terminal;
 pub(crate) mod workspace;

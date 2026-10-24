@@ -21,9 +21,9 @@ mod refs;
 mod render;
 mod review;
 mod session;
-mod terminal;
 mod settings;
 mod setup;
+mod terminal;
 mod workspace;
 
 use std::io::{self, ErrorKind, Write as _};
@@ -201,21 +201,28 @@ async fn run(target: &Target, command: Command) -> Result<ExitCode, CliError> {
     };
     let client = target.connect().await?;
     match command {
-        Command::Project { command } => project::project(&client, command).await?,
-        Command::Workspace { command } => workspace::workspace(&client, command).await?,
-        Command::Session { command } => session::session(&client, command).await?,
-        Command::Terminal { command } => terminal::terminal(&client, command).await?,
+        Command::Review(command) => review::review(&client, command).await,
+        command => answer(&client, command).await.map(|()| ExitCode::SUCCESS),
+    }
+}
+
+/// A command whose output is its whole answer, so it exits 0 once done.
+async fn answer(client: &Client, command: Command) -> Result<(), CliError> {
+    match command {
+        Command::Project { command } => project::project(client, command).await,
+        Command::Workspace { command } => workspace::workspace(client, command).await,
+        Command::Session { command } => session::session(client, command).await,
+        Command::Terminal { command } => terminal::terminal(client, command).await,
         Command::Harness {
             command: ListCommand::List { json },
-        } => session::harnesses(&client, json).await?,
+        } => session::harnesses(client, json).await,
         Command::Model {
             command: ListCommand::List { json },
-        } => session::models(&client, json).await?,
-        Command::Review(command) => return review::review(&client, command).await,
-        Command::Settings(command) => settings::run(&client, command).await?,
-        Command::Daemon { .. } => {}
+        } => session::models(client, json).await,
+        Command::Settings(command) => settings::run(client, command).await,
+        // `run` answers these itself.
+        Command::Review(_) | Command::Daemon { .. } => Ok(()),
     }
-    Ok(ExitCode::SUCCESS)
 }
 
 /// `ensemblr daemon start|stop|logs`, which need no daemon to answer.

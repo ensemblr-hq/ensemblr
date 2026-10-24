@@ -38,8 +38,8 @@ mod request;
 mod response;
 mod review;
 mod session;
-mod terminals;
 pub mod settings;
+mod terminals;
 
 pub use chat_tab::{
     AttachmentProblem, AttachmentSource, ChatTabRequest, ChatTabResponse, FileMatch, IndexState,

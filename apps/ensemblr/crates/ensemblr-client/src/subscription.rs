@@ -41,16 +41,8 @@ impl Live {
         }
     }
 
-    /// The next update, or `None` once the connection dropped (phase 10's
-    /// feeds read it).
-    pub(crate) async fn recv(&mut self) -> Option<Update> {
-        self.updates.recv().await
-    }
-}
-
-impl Live {
-    /// The next update, or `None` once the connection drops (phase 15's
-    /// subscriptions read through it).
+    /// The next update, or `None` once the connection drops (phase 10's
+    /// feeds and phase 15's subscriptions read through it).
     pub(crate) async fn recv(&mut self) -> Option<Update> {
         self.updates.recv().await
     }

@@ -16,6 +16,26 @@ test-support = ["gpui/test-support", "dep:image", "dep:sha2"]
 # turns it on, so Concierge's binary doesn't carry glyphs it never draws;
 # without it `Look::Ensemblr` sets code in plain JetBrains Mono.
 nerd-font = []
+# The tree-sitter grammars Ensemblr highlights code with: phase 8's
+# timeline and phase 10's code surface (phase 10 Q11). Only Ensemblr turns
+# them on, so a build of Concierge alone highlights Markdown and JSON, as
+# before. `tree-sitter` itself brings JSON. SQL's grammar pins `cc` 1.2,
+# below the 1.6 the workspace locks, so it's left out.
+code-grammars = [
+  "gpui-component/tree-sitter-bash",
+  "gpui-component/tree-sitter-css",
+  "gpui-component/tree-sitter-go",
+  "gpui-component/tree-sitter-html",
+  "gpui-component/tree-sitter-javascript",
+  "gpui-component/tree-sitter-markdown",
+  "gpui-component/tree-sitter-markdown-inline",
+  "gpui-component/tree-sitter-python",
+  "gpui-component/tree-sitter-rust",
+  "gpui-component/tree-sitter-toml",
+  "gpui-component/tree-sitter-tsx",
+  "gpui-component/tree-sitter-typescript",
+  "gpui-component/tree-sitter-yaml",
+]
 
 [dependencies]
 gpui.workspace = true

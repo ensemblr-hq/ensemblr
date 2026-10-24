@@ -10,10 +10,10 @@ use ensemblr_core::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::terminals::TerminalFailure;
+use crate::chat_tab::AttachmentProblem;
 use crate::review::ReviewFailure;
 use crate::settings::SettingsFailure;
-use crate::chat_tab::AttachmentProblem;
+use crate::terminals::TerminalFailure;
 
 /// The `gh` command that failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -495,7 +495,10 @@ impl Client {
         self.review_done(ReviewRequest::RemoveTodo { workspace, todo })
             .await
     }
+}
 
+/// The pull request's requests: refresh, push, the actions, merge.
+impl Client {
     /// Asks GitHub about the pull request now.
     ///
     /// # Errors

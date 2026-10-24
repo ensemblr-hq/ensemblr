@@ -13,7 +13,9 @@ pub(crate) mod handlers;
 
 use gpui::{Action, actions};
 
-use super::{Availability, Command, CommandId, Ctx, DisabledReason, Keys, MenuPlace, Scope};
+use super::{
+    Availability, Command, CommandId, Ctx, DisabledReason, Keys, MenuPlace, Scope, WINDOW_CONTEXT,
+};
 use crate::model::View;
 use crate::model::chat::failure::Recovery;
 
@@ -116,9 +118,14 @@ const fn command(id: ChatTabCommand, places: &'static [(MenuPlace, u8)], keys: K
     }
 }
 
-/// The ⌘1–⌘8 entries.
+/// The ⌘1–⌘8 entries: bindings on the Main window's root, as phase 15's
+/// table asks of a command with no menu place.
 const fn go_to(index: u8, chord: &'static str) -> Command {
-    command(ChatTabCommand::GoToTab(index), &[], Keys::Global(chord))
+    command(
+        ChatTabCommand::GoToTab(index),
+        &[],
+        Keys::Context(WINDOW_CONTEXT, chord),
+    )
 }
 
 /// The chat tabs' table, in menu order within each place (phase 8 Q4–Q6:
@@ -137,7 +144,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     ),
     command(
         ChatTabCommand::CloseTab,
-        &[(MenuPlace::File, 2)],
+        &[(MenuPlace::File, 8)],
         Keys::Global("secondary-w"),
     ),
     // Edit.
@@ -150,17 +157,21 @@ pub(crate) const COMMANDS: &[Command] = &[
     // View.
     command(
         ChatTabCommand::FocusComposer,
-        &[(MenuPlace::View, 3)],
+        &[(MenuPlace::View, 10)],
         Keys::Global("secondary-l"),
     ),
     command(
         ChatTabCommand::CollapseToolCalls,
-        &[(MenuPlace::View, 3)],
-        Keys::Global("ctrl-o"),
+        &[(MenuPlace::View, 10)],
+        // Ctrl+O is ⌘O's on Linux (Open in), so there it is Alt+O.
+        Keys::Platform {
+            mac: "ctrl-o",
+            linux: "alt-o",
+        },
     ),
     command(
         ChatTabCommand::TogglePreview,
-        &[(MenuPlace::View, 3)],
+        &[(MenuPlace::View, 10)],
         Keys::None,
     ),
     // Window.
@@ -211,7 +222,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     command(
         ChatTabCommand::GoToLastTab,
         &[],
-        Keys::Global("secondary-9"),
+        Keys::Context(WINDOW_CONTEXT, "secondary-9"),
     ),
 ];
 

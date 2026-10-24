@@ -53,7 +53,6 @@ pub use ensemblr_protocol::{
     SessionState, SessionSummary, SessionView, SetupState, SlashCommandInfo, SourceRequest,
     TimelinePage, WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, places,
 };
-pub use ensemblr_protocol::{Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp};
 pub use ensemblr_protocol::{
     ChangeList, ChangesProblem, ChecksView, CommentView, CommitInfo, ConflictDiff, ConflictKind,
     ConflictList, DiffKey, DirEntry, DirEntryKind, DirListing, DiscardPreview, DiscardScope,
@@ -61,6 +60,7 @@ pub use ensemblr_protocol::{
     HunkWords, LineWords, MergeRefusal, NewComment, PushRejection, RefreshFailure, RefreshProblem,
     ReviewFailure, ReviewGh, ReviewGit, ReviewView, SideText, TextAnswer, TextMeta, TextRef,
 };
+pub use ensemblr_protocol::{Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp};
 pub use error::ClientError;
 pub use review::{
     ActionSent, ChangesFeed, ChecksFeed, Discarded, Documents, Feed, FeedEvent, Resolved,

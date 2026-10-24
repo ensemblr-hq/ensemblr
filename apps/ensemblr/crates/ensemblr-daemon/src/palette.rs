@@ -1,7 +1,8 @@
 //! The command palette's matches (phase 15 §1.8, §2.5, Builder B):
 //! `nucleo-matcher` over Workspaces (name, then branch; the better of the
 //! two), Projects and Sessions by name, and one Workspace's files from
-//! phase 10's file index, reused rather than asked again. One matcher is
+//! phase 8's file index (`files::index`), reused rather than asked again.
+//! One matcher is
 //! reused and nothing is allocated per item; the answer carries ids, scores
 //! and positions, as the app has every label.
 

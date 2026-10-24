@@ -9,14 +9,14 @@
 
 pub(crate) mod appearance;
 pub(crate) mod board;
-pub(crate) mod dock;
 pub(crate) mod chat;
+pub(crate) mod dock;
 pub(crate) mod health;
 pub(crate) mod layout;
-pub(crate) mod review;
 pub(crate) mod onboarding;
 pub(crate) mod open_in;
 pub(crate) mod palette;
+pub(crate) mod review;
 pub(crate) mod settings;
 pub(crate) mod setup;
 pub(crate) mod shortcuts;
