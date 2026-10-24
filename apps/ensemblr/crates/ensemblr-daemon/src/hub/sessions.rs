@@ -189,7 +189,7 @@ impl SessionFeed {
             if matches!(live.block.kind, LiveKind::ToolInput { .. }) {
                 return false;
             }
-            let written = live.block.text[live.line..].trim();
+            let written = live.block.text.get(live.line..).unwrap_or_default().trim();
             let found = if written.is_empty() {
                 last_line(&live.block.text)
             } else {
@@ -361,7 +361,7 @@ fn last_line(text: &str) -> Option<&str> {
 /// that long.
 fn cut(line: &str) -> &str {
     match line.char_indices().nth(LAST_LINE_MAX) {
-        Some((end, _)) => line[..end].trim_end(),
+        Some((end, _)) => line.get(..end).unwrap_or(line).trim_end(),
         None => line,
     }
 }
