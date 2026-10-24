@@ -37,6 +37,21 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
 
+/// jemalloc, not the system's malloc: glibc's kept growing the daemon's RSS
+/// over a long run while its live heap stayed flat (ADR 0118).
+#[global_allocator]
+static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
+/// jemalloc's options, which it reads from this symbol when it starts: one
+/// arena for every thread. Its default, an arena per thread for tokio's
+/// worker per core, held 4 MB more under load (ADR 0118).
+#[expect(
+    unsafe_code,
+    reason = "jemalloc finds its options under this exported C name"
+)]
+#[unsafe(export_name = "_rjem_malloc_conf")]
+static MALLOC_CONF: &[u8; 10] = b"narenas:1\0";
+
 /// The syslog identifier of the daemon's journal entries.
 const JOURNAL_IDENTIFIER: &str = "ensemblr-next-daemon";
 

@@ -83,6 +83,11 @@ gix = { version = "=0.90.0", default-features = false, features = [
   "sha1",
   "status",
 ] }
+# The Ensemblr daemon's global allocator, so its RSS stays flat over a long
+# run where glibc's malloc keeps freed memory in its arenas (ADR 0118). Builds
+# its vendored jemalloc with `configure` and `make`; only the daemon's binary
+# sets it.
+tikv-jemallocator = "0.7.0"
 # Screenshots in Computer use's tool results and on its socket.
 base64 = "0.22.1"
 # Only what `concierge`'s subcommands and their help need.
@@ -287,6 +292,13 @@ debug = "line-tables-only"
 # The bundled SQLite is C compiled by a build script. Optimise it in debug
 # builds too, or tests and a dev daemon search at a fraction of real speed.
 [profile.dev.package.libsqlite3-sys]
+opt-level = 3
+
+# jemalloc's `configure` probes with -Werror, and at -O0 the Nix shell's
+# _FORTIFY_SOURCE warns, so a debug build fails "cannot determine return type
+# of strerror_r". Optimised, its probes pass and debug daemons allocate at
+# real speed (ADR 0118).
+[profile.dev.package.tikv-jemalloc-sys]
 opt-level = 3
 
 [workspace.lints.rust]
