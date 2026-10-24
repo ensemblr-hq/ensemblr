@@ -1,6 +1,6 @@
 # Progress
 
-**Resume here:** Phases 1–5 are In Review. Phase 6 (TSC-318): parts A, B, C are committed (f7734235..163b5540); a Coder is integrating in the worktree (Config.harnesses switch so tests never start real Harnesses, ignores removed, probe wait, `just check`, `just bench` → `bench/phase-06.md`, `just mac-check`, one run of each live Harness test). Phase 7 (TSC-319): all three parts are done as patches `/tmp/tsc312/patches/p7/{a,b,c}.patch` with notes `{a,b,c}.md` (contract `/tmp/tsc312/plans/phase-07-contracts.md`, merge order B, A, C); merge them after phase 6's integration lands, with a phase 7 integrator: copy the two Nerd Font files listed in `a.md`, set `.key_context(command::WINDOW_CONTEXT)` on the main window root, remove the `live_means_a_handler_is_registered` ignore, apply C's justfile/AGENTS.md text, `just ui-snapshots` (look at the PNGs: the empty-state scene must not show a project in the sidebar), taste review, `just check`, `just bench` with the app's numbers → `bench/phase-07.md`, `just mac-check` + a Mac screencapture if the session allows. Part A's 131 snapshots are in `/tmp/tsc312/snapshots/p7-a/`, part B's in `/tmp/tsc312/p7-b-render/target/ui-snapshots/ensemblr/`. After 7: phases 9, 10, 15 (beside 6 if not done); after 6+7: phase 8. Next free ADR: 0120.
+**Resume here:** Phases 1–7 are In Review. Wave 3 is in progress: phases 8 (TSC-320), 9 (TSC-321), 10 (TSC-322) and 15 (TSC-327). Each has a step-0 lead in a plain copy `/tmp/tsc312/w3-<NN>-lead/` (base `/tmp/tsc312/w3-base/` at 433d4247, brief `/tmp/tsc312/briefs/wave3-step0.md`) delivering `/tmp/tsc312/patches/w3/<NN>-step0.patch` plus notes, and contracts `/tmp/tsc312/plans/phase-<NN>-contracts.md`. Next: merge the four step-0 patches in the worktree (they each touch shared enums by one line; bump `PROTOCOL_VERSION` once to 4; number their ADRs from 0120), run `just check`, then three builders per phase in copies, then integrate each phase in turn (one writer in the worktree at a time). After wave 3: phase 11 (needs 6, 8), 12 (needs 6, 9), 16 (needs 3, 6, 10). Next free ADR: 0120.
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
 
@@ -13,7 +13,7 @@ This file is the source of truth for where the work stands. Read it first after 
 
 ## Current phase
 
-Phases 6 (TSC-318) and 7 (TSC-319), In progress.
+Phases 8, 9, 10 and 15, In progress (step 0).
 
 ## Linear ids
 
@@ -54,14 +54,14 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 5 | Fake harness and the 50-agent benchmark | TSC-317 | In Review | p99 2.1 ms, CPU 4.5%, RSS 33 MB, soak +0.1%; ADR 0118 |
 | 6 | Agent sessions on Claude Code, Codex and Pi | TSC-318 | In Review | Claude Code and Codex live-tested; Pi blocked by its account |
 | 7 | App shell, sidebar and board | TSC-319 | In Review | app budgets met (frame p99 3.8 ms); no Mac GUI capture |
-| 8 | Timeline and composer | TSC-320 | Todo | |
-| 9 | Terminals and run scripts | TSC-321 | Todo | |
-| 10 | Review, diff and pull requests | TSC-322 | Todo | |
+| 8 | Timeline and composer | TSC-320 | In progress | |
+| 9 | Terminals and run scripts | TSC-321 | In progress | |
+| 10 | Review, diff and pull requests | TSC-322 | In progress | |
 | 11 | Plan Mode, AFK, checkpoints and attachments | TSC-323 | Todo | |
 | 12 | Control layer | TSC-324 | Todo | |
 | 13 | Concierge Bridge | TSC-325 | Todo | |
 | 14 | Linear, GitHub issues and Infisical | TSC-326 | Todo | |
-| 15 | Settings, onboarding and the command palette | TSC-327 | Todo | |
+| 15 | Settings, onboarding and the command palette | TSC-327 | In progress | |
 | 16 | Workspaces sync between Machines | TSC-328 | Todo | |
 | 17 | Linux packaging and cutover | TSC-329 | Todo | |
 | 18 | macOS | TSC-330 | Todo | |
