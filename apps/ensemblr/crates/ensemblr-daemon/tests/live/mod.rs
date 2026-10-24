@@ -10,8 +10,8 @@
 use std::time::Duration;
 
 use ensemblr_client::{
-    Client, NewSession, NewWorkspace, SessionChange, SessionEvent, SessionState, SessionSummary,
-    SourceRequest, WorkspaceSummary,
+    Client, NewSession, NewWorkspace, SessionChange, SessionEvent, SessionState,
+    SessionSubscription, SessionSummary, SourceRequest, WorkspaceSummary,
 };
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry};
@@ -80,14 +80,14 @@ pub(crate) async fn smoke(harness: &Harness) {
 
     let world = start(&fixture).await;
     ready(&world.client, harness.id).await;
-    world
-        .client
-        .send_message(session, "What did you reply last time? One word.")
-        .await
-        .unwrap();
-    let resumed = settle(&world.client, session).await;
+    let resumed = exchange(
+        &world.client,
+        session,
+        "What did you reply last time? One word.",
+    )
+    .await;
     assert!(
-        said(&resumed).to_lowercase().contains("pong"),
+        said(last_turn(&resumed)).to_lowercase().contains("pong"),
         "{resumed:#?}"
     );
 
@@ -164,14 +164,42 @@ async fn default_model(client: &Client, harness: HarnessId) -> String {
 
 /// Waits until `session`'s turn is over, then reads its timeline.
 async fn settle(client: &Client, session: SessionId) -> Vec<TimelineEntry> {
-    let mut subscription = client.subscribe_session(session).await.unwrap();
+    let subscription = client.subscribe_session(session).await.unwrap();
+    over(client, session, subscription, false).await
+}
+
+/// Sends `session` `text` and waits until the turn it starts is over, then
+/// reads its timeline. It subscribes first: the Session may still read idle
+/// when the send is answered.
+async fn exchange(client: &Client, session: SessionId, text: &str) -> Vec<TimelineEntry> {
+    let subscription = client.subscribe_session(session).await.unwrap();
+    client.send_message(session, text).await.unwrap();
+    over(client, session, subscription, true).await
+}
+
+/// Waits on `subscription` until a turn has run, if `starting`, and none
+/// does, then reads `session`'s timeline. A Harness started again reads
+/// idle between its start and the turn, so only a running or failed turn
+/// counts as started.
+async fn over(
+    client: &Client,
+    session: SessionId,
+    mut subscription: SessionSubscription,
+    mut starting: bool,
+) -> Vec<TimelineEntry> {
     let mut state = subscription.view().summary.state;
     timeout(TURN, async {
-        while busy(&state) {
+        while starting || busy(&state) {
             if let SessionEvent::Changes(changes) = subscription.next().await.unwrap() {
                 for change in changes {
                     if let SessionChange::Summary { summary } = change {
                         state = summary.state;
+                        starting &= !matches!(
+                            state,
+                            SessionState::Running
+                                | SessionState::AwaitingApproval
+                                | SessionState::Failed { .. }
+                        );
                     }
                 }
             }
@@ -216,6 +244,16 @@ const fn busy(state: &SessionState) -> bool {
         state,
         SessionState::Starting | SessionState::Running | SessionState::AwaitingApproval
     )
+}
+
+/// The entries of the last turn.
+fn last_turn(entries: &[TimelineEntry]) -> &[TimelineEntry] {
+    let turn = entries.last().map_or(0, |entry| entry.turn);
+    let first = entries
+        .iter()
+        .position(|entry| entry.turn == turn)
+        .unwrap_or(entries.len());
+    entries.get(first..).unwrap_or_default()
 }
 
 /// Everything the agent said.
@@ -264,11 +302,12 @@ async fn refuses_a_write(
         .set_permission_mode(workspace, Some(PermissionMode::ReadOnly))
         .await
         .unwrap();
-    client
-        .send_message(session, "Create a file named denied.txt containing hi")
-        .await
-        .unwrap();
-    let entries = settle(client, session).await;
+    let entries = exchange(
+        client,
+        session,
+        "Create a file named denied.txt containing hi",
+    )
+    .await;
     let worktree = fixture.worktree(&summary_of(client, workspace).await);
     assert!(!worktree.join("denied.txt").exists(), "{entries:#?}");
     assert!(
@@ -287,14 +326,13 @@ async fn branches(client: &Client, session: SessionId, resumed: &[TimelineEntry]
         .nth(1)
         .expect("the second prompt");
     let branch = client.branch_session(session, second.seq).await.unwrap();
-    client
-        .send_message(
-            branch.id,
-            "Did I ever ask you what you replied last time? Answer yes or no.",
-        )
-        .await
-        .unwrap();
-    let answer = said(&settle(client, branch.id).await).to_lowercase();
+    let entries = exchange(
+        client,
+        branch.id,
+        "Did I ever ask you what you replied last time? Answer yes or no.",
+    )
+    .await;
+    let answer = said(last_turn(&entries)).to_lowercase();
     assert!(answer.contains("no"), "{answer}");
 }
 
