@@ -187,6 +187,13 @@ pub enum WorkspaceEvent {
         /// The Session.
         session: SessionId,
     },
+    /// A Session's chat tab moved among its Workspace's (phase 8).
+    SessionMoved {
+        /// The Session.
+        session: SessionId,
+        /// Its place now ([`crate::board::rank_between`]).
+        rank: String,
+    },
     /// The Workspace's own Permission mode changed (ADR 0109; phase 6 Q2).
     PermissionModeChanged {
         /// The mode; `None` goes back to config.json's.
@@ -365,7 +372,8 @@ fn session_changed(
     | WorkspaceEvent::SessionModelChanged { session, .. }
     | WorkspaceEvent::SessionThinkingChanged { session, .. }
     | WorkspaceEvent::SessionRead { session, .. }
-    | WorkspaceEvent::SessionClosed { session }) = event
+    | WorkspaceEvent::SessionClosed { session }
+    | WorkspaceEvent::SessionMoved { session, .. }) = event
     else {
         return sessions;
     };
@@ -384,6 +392,7 @@ fn session_changed(
             record.read_through = record.read_through.max(*through);
         }
         WorkspaceEvent::SessionClosed { .. } => record.closed = true,
+        WorkspaceEvent::SessionMoved { rank, .. } => record.rank.clone_from(rank),
         _ => {}
     }
     sessions
@@ -596,6 +605,10 @@ mod tests {
                 session,
                 through: TimelineSeq(3),
             },
+            WorkspaceEvent::SessionMoved {
+                session,
+                rank: "V".to_owned(),
+            },
             WorkspaceEvent::SessionClosed { session },
             WorkspaceEvent::PermissionModeChanged {
                 mode: Some(PermissionMode::ReadOnly),
@@ -608,6 +621,7 @@ mod tests {
         assert!(record.resumable);
         assert_eq!(record.name.as_deref(), Some("Parser"));
         assert_eq!(record.read_through, TimelineSeq(7));
+        assert_eq!(record.rank, "V");
         assert!(record.closed);
         assert_eq!(workspace.permission_mode, Some(PermissionMode::ReadOnly));
     }

@@ -137,7 +137,7 @@ async fn open(
             workspace,
             model: Some(model),
             thinking: None,
-            prompt: Some(prompt.to_owned()),
+            prompt: Some(ensemblr_core::message::Message::text(prompt)),
         })
         .await
         .unwrap();

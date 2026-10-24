@@ -1,7 +1,8 @@
-//! What the centre shows: the selected Workspace's landing card, the Board
-//! or History, and, before there is anything to show, the empty, loading
-//! and error states (the design language, §4.1): the frame stays, and one
-//! sentence says what is going on, with the one thing to do next.
+//! What the centre shows: the selected Workspace's chat tabs (phase 8),
+//! the Board or History, each a cached region, and, before there is
+//! anything to show, the empty, loading and error states (the design
+//! language, §4.1): the frame stays, and one sentence says what is going
+//! on, with the one thing to do next.
 
 use ensemblr_core::activity::Mark;
 use ensemblr_core::timeline::TurnFailure;
@@ -11,7 +12,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 
-use super::MainWindow;
+use super::{MainWindow, region};
 use crate::command::{self, CommandId, Ctx};
 use crate::model::{Connection, View};
 use crate::strings::shell;
@@ -32,12 +33,12 @@ impl MainWindow {
                 failure(shell::INCOMPATIBLE, shell::INCOMPATIBLE_NEXT, ctx, cx).into_any_element()
             }
             Connection::Ready => match app.view() {
-                View::Board => self.board.clone().into_any_element(),
-                View::History => self.history.clone().into_any_element(),
+                View::Board => region(self.board.clone()),
+                View::History => region(self.history.clone()),
                 View::Workspace if app.store().projects().next().is_none() => {
                     no_projects(ctx, cx).into_any_element()
                 }
-                View::Workspace => self.landing.clone().into_any_element(),
+                View::Workspace => region(self.chat.clone()),
                 // Settings and the wizard cover the body, centre and all.
                 View::Settings(_) | View::Onboarding => gpui::Empty.into_any_element(),
             },

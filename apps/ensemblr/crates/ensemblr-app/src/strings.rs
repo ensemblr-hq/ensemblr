@@ -5,6 +5,7 @@
 
 pub(crate) mod appearance;
 pub(crate) mod board;
+pub(crate) mod chat;
 pub(crate) mod commands;
 pub(crate) mod config_diag;
 pub(crate) mod failures;

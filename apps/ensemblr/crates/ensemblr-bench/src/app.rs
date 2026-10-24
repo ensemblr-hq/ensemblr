@@ -79,6 +79,40 @@ impl AppInfo {
                     "Switch",
                     format!("{switches} switches, {} ms", stats(switch_ms)),
                 ),
+                AppPhase::OpenTranscript {
+                    repeats,
+                    first_paint_ms,
+                    any_paint_ms,
+                    ..
+                } => row(
+                    "Open transcript",
+                    format!(
+                        "{repeats} opens, first paint {} ms, any paint p99 {:.1} ms",
+                        stats(first_paint_ms),
+                        any_paint_ms.p99
+                    ),
+                ),
+                AppPhase::Fling {
+                    frames,
+                    frame_ms,
+                    skeleton_frames,
+                    pages_fetched,
+                    cached_entries_max,
+                    ..
+                } => row(
+                    "Fling",
+                    format!(
+                        "{frames} frames, frame {} ms, {skeleton_frames} with a skeleton, \
+                         {pages_fetched} pages, at most {cached_entries_max} entries held",
+                        stats(frame_ms)
+                    ),
+                ),
+                AppPhase::ComposerTyping {
+                    label,
+                    keys,
+                    input_ms,
+                    ..
+                } => row(label, format!("{keys} keys, {} ms", stats(input_ms))),
             }
         }
         for (label, cpu) in &self.cpu_by_stream {
@@ -170,6 +204,53 @@ pub enum AppPhase {
         /// Switch to the present of the first frame drawn after it.
         switch_ms: AppStats,
     },
+    /// A long transcript opened cold, again and again (phase 8).
+    OpenTranscript {
+        /// When it started.
+        from_ns: u64,
+        /// When it ended.
+        to_ns: u64,
+        /// Opens made.
+        repeats: u64,
+        /// Select to the present of the first frame whose rows in view all
+        /// show their content.
+        first_paint_ms: AppStats,
+        /// Select to the first present after it.
+        any_paint_ms: AppStats,
+    },
+    /// Flinging up through the long transcript (phase 8).
+    Fling {
+        /// When it started.
+        from_ns: u64,
+        /// When it ended.
+        to_ns: u64,
+        /// Frames drawn and presented.
+        frames: u64,
+        /// Draw plus present per frame.
+        frame_ms: AppStats,
+        /// Frames that showed a row still parsing or a page still loading.
+        skeleton_frames: u64,
+        /// Older pages read.
+        pages_fetched: u64,
+        /// Asking for a page to having it, where any was read.
+        page_ms: Option<AppStats>,
+        /// The most entries the tab held at once.
+        cached_entries_max: u64,
+    },
+    /// Keys into the composer while the visible Workspace's Sessions
+    /// stream (phase 8).
+    ComposerTyping {
+        /// The step's label.
+        label: String,
+        /// When it started.
+        from_ns: u64,
+        /// When it ended.
+        to_ns: u64,
+        /// Keys sent.
+        keys: u64,
+        /// Dispatch to present.
+        input_ms: AppStats,
+    },
 }
 
 /// A distribution, ms.
@@ -207,15 +288,19 @@ mod tests {
         assert!(serde_json::from_str::<AppReport>(&extra).is_err());
     }
 
-    #[test]
-    fn the_markdown_lists_each_phase_and_says_what_isnt_counted() {
-        let info = AppInfo {
+    fn info(report: AppReport) -> AppInfo {
+        AppInfo {
             cold_starts_ms: vec![312.0, 298.4],
-            report: serde_json::from_str(REPORT).unwrap(),
+            report,
             cpu_by_stream: vec![("stream".to_owned(), 21.5)],
             rss_peak_mb: 182.25,
             cpu_idle: 0.12,
-        };
+        }
+    }
+
+    #[test]
+    fn the_markdown_lists_each_phase_and_says_what_isnt_counted() {
+        let info = info(serde_json::from_str(REPORT).unwrap());
         let mut md = String::new();
 
         info.markdown(&mut md);
@@ -227,5 +312,27 @@ mod tests {
         );
         assert!(md.contains("| App CPU, stream | 21.5 % |"), "{md}");
         assert!(md.contains("synthetic"), "{md}");
+    }
+
+    /// Phase 8's phases, as the app writes them; keep them the same as
+    /// `ensemblr-app`'s `PHASE_8` (`src/app/bench/report.rs`).
+    const PHASE_8: &str = r#"[{"measure":"open_transcript","from_ns":7,"to_ns":8,"repeats":20,"first_paint_ms":{"p50":60.0,"p99":120.0,"max":130.0},"any_paint_ms":{"p50":8.0,"p99":12.0,"max":14.0}},{"measure":"fling","from_ns":9,"to_ns":10,"frames":600,"frame_ms":{"p50":2.0,"p99":6.0,"max":12.0},"skeleton_frames":3,"pages_fetched":19,"page_ms":{"p50":3.0,"p99":5.0,"max":6.0},"cached_entries_max":600},{"measure":"composer_typing","label":"typing-long-draft","from_ns":11,"to_ns":12,"keys":120,"input_ms":{"p50":4.0,"p99":9.0,"max":13.0}}]"#;
+
+    #[test]
+    fn phase_8_s_phases_read_back_and_show_in_the_markdown() {
+        let phases: Vec<AppPhase> = serde_json::from_str(PHASE_8).unwrap();
+        let mut info = info(serde_json::from_str(REPORT).unwrap());
+        info.report.phases = phases;
+        let mut md = String::new();
+
+        info.markdown(&mut md);
+
+        assert_eq!(serde_json::to_string(&info.report.phases).unwrap(), PHASE_8);
+        assert!(
+            md.contains("| Open transcript | 20 opens, first paint p50 60.0"),
+            "{md}"
+        );
+        assert!(md.contains("19 pages, at most 600 entries held |"), "{md}");
+        assert!(md.contains("| typing-long-draft | 120 keys,"), "{md}");
     }
 }

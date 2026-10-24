@@ -4,7 +4,7 @@
 //! refuses fields it doesn't know, so the two can't drift apart quietly,
 //! and each side's test reads the same JSON.
 
-use ensemblr_core::WorkspaceId;
+use ensemblr_core::{SessionId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
 /// What to play.
@@ -70,6 +70,37 @@ pub(crate) enum Step {
     View {
         /// `workspace`, `board` or `history`.
         view: ViewName,
+    },
+    /// Opens a long Session's tab cold `repeat` times, measuring each to
+    /// the first frame whose rows in view all show their content (phase 8).
+    OpenTranscript {
+        /// The Session, in the visible Workspace.
+        session: SessionId,
+        /// How many opens.
+        repeat: u32,
+    },
+    /// Flings up through a long Session's timeline from its newest entry,
+    /// a synthetic wheel event a frame (phase 8).
+    Fling {
+        /// The Session, in the visible Workspace.
+        session: SessionId,
+        /// How fast.
+        px_per_s: u32,
+        /// For how long.
+        ms: u64,
+    },
+    /// Types into the composer of the visible Workspace's open tab while
+    /// its Sessions stream, measuring each key to the frame that shows it
+    /// (phase 8).
+    ComposerTyping {
+        /// What the report calls it.
+        label: String,
+        /// For how long.
+        ms: u64,
+        /// How fast.
+        keys_per_s: u32,
+        /// Characters put in the draft first.
+        prefill_chars: u32,
     },
 }
 
@@ -157,6 +188,54 @@ pub(crate) enum Phase {
         /// after it.
         switch_ms: Stats,
     },
+    /// A long transcript opened cold, again and again (phase 8).
+    OpenTranscript {
+        /// When it started.
+        from_ns: u64,
+        /// When it ended.
+        to_ns: u64,
+        /// Opens made.
+        repeats: u64,
+        /// From the select to the end of presenting the first frame whose
+        /// rows in view all show their content: no skeleton, no older page
+        /// loading in view, every parse committed.
+        first_paint_ms: Stats,
+        /// From the select to the end of the first present after it.
+        any_paint_ms: Stats,
+    },
+    /// Flinging up through the long transcript (phase 8).
+    Fling {
+        /// When it started.
+        from_ns: u64,
+        /// When it ended.
+        to_ns: u64,
+        /// Frames drawn and presented.
+        frames: u64,
+        /// Each frame's draw and present.
+        frame_ms: Stats,
+        /// Frames that showed a row still parsing or a page still loading.
+        skeleton_frames: u64,
+        /// Older pages read.
+        pages_fetched: u64,
+        /// From asking for a page to having it, where any was read.
+        page_ms: Option<Stats>,
+        /// The most entries the tab held at once.
+        cached_entries_max: u64,
+    },
+    /// Keys into the composer (phase 8).
+    ComposerTyping {
+        /// The step's label.
+        label: String,
+        /// When it started.
+        from_ns: u64,
+        /// When it ended.
+        to_ns: u64,
+        /// Keys sent.
+        keys: u64,
+        /// From a key's dispatch to the end of presenting the frame that
+        /// shows it.
+        input_ms: Stats,
+    },
 }
 
 /// A distribution, in milliseconds.
@@ -192,7 +271,7 @@ mod tests {
 
     /// The JSON both sides' tests read: a full run's scenario and report.
     /// Keep it the same as `ensemblr-bench`'s.
-    const SCENARIO: &str = r#"{"window":{"width":1920.0,"height":1080.0},"refresh_hz":60.0,"visible_workspace":"0192f2a0-7c1e-7d3a-9b4e-000000000001","warmup_ms":3000,"steps":[{"step":"stream","label":"stream","ms":60000},{"step":"typing","ms":20000,"keys_per_s":12},{"step":"switch","count":60,"every_ms":500,"workspaces":["0192f2a0-7c1e-7d3a-9b4e-000000000001","0192f2a0-7c1e-7d3a-9b4e-000000000002"]},{"step":"view","view":"board"},{"step":"stream","label":"board","ms":30000}],"stay_open":true}"#;
+    const SCENARIO: &str = r#"{"window":{"width":1920.0,"height":1080.0},"refresh_hz":60.0,"visible_workspace":"0192f2a0-7c1e-7d3a-9b4e-000000000001","warmup_ms":3000,"steps":[{"step":"stream","label":"stream","ms":60000},{"step":"typing","ms":20000,"keys_per_s":12},{"step":"composer_typing","label":"typing-composer","ms":20000,"keys_per_s":12,"prefill_chars":0},{"step":"composer_typing","label":"typing-long-draft","ms":10000,"keys_per_s":12,"prefill_chars":4000},{"step":"switch","count":60,"every_ms":500,"workspaces":["0192f2a0-7c1e-7d3a-9b4e-000000000001","0192f2a0-7c1e-7d3a-9b4e-000000000002"]},{"step":"view","view":"board"},{"step":"stream","label":"board","ms":30000}],"stay_open":true}"#;
     const REPORT: &str = r#"{"interactive_at_monotonic_ns":1200000000,"window":{"width":1920.0,"height":1080.0,"scale":1.0},"phases":[{"measure":"stream","label":"stream","from_ns":1,"to_ns":2,"frames":3600,"frame_ms":{"p50":1.5,"p99":4.0,"max":9.0},"dirty_to_present_ms":{"p50":2.0,"p99":5.0,"max":11.0},"dropped":0},{"measure":"typing","from_ns":3,"to_ns":4,"keys":240,"input_ms":{"p50":3.0,"p99":7.5,"max":12.0}},{"measure":"switch","from_ns":5,"to_ns":6,"switches":60,"switch_ms":{"p50":12.0,"p99":30.0,"max":41.0}}]}"#;
 
     #[test]
@@ -202,7 +281,7 @@ mod tests {
 
         assert_eq!(serde_json::to_string(&scenario).unwrap(), SCENARIO);
         assert_eq!(serde_json::to_string(&report).unwrap(), REPORT);
-        assert_eq!(scenario.steps.len(), 5);
+        assert_eq!(scenario.steps.len(), 7);
     }
 
     #[test]
@@ -212,6 +291,20 @@ mod tests {
 
         assert!(serde_json::from_str::<Scenario>(&extra_step).is_err());
         assert!(serde_json::from_str::<Report>(&extra_phase).is_err());
+    }
+
+    /// Phase 8's steps and phases; keep `PHASE_8` the same as
+    /// `ensemblr-bench`'s (`src/app.rs`).
+    const STEPS_8: &str = r#"[{"step":"open_transcript","session":"0192f2a0-7c1e-7d3a-9b4e-0000000000c1","repeat":20},{"step":"fling","session":"0192f2a0-7c1e-7d3a-9b4e-0000000000c1","px_per_s":6000,"ms":10000}]"#;
+    const PHASE_8: &str = r#"[{"measure":"open_transcript","from_ns":7,"to_ns":8,"repeats":20,"first_paint_ms":{"p50":60.0,"p99":120.0,"max":130.0},"any_paint_ms":{"p50":8.0,"p99":12.0,"max":14.0}},{"measure":"fling","from_ns":9,"to_ns":10,"frames":600,"frame_ms":{"p50":2.0,"p99":6.0,"max":12.0},"skeleton_frames":3,"pages_fetched":19,"page_ms":{"p50":3.0,"p99":5.0,"max":6.0},"cached_entries_max":600},{"measure":"composer_typing","label":"typing-long-draft","from_ns":11,"to_ns":12,"keys":120,"input_ms":{"p50":4.0,"p99":9.0,"max":13.0}}]"#;
+
+    #[test]
+    fn phase_8_s_steps_and_phases_are_the_json_the_bench_writes_and_reads() {
+        let steps: Vec<Step> = serde_json::from_str(STEPS_8).unwrap();
+        let phases: Vec<Phase> = serde_json::from_str(PHASE_8).unwrap();
+
+        assert_eq!(serde_json::to_string(&steps).unwrap(), STEPS_8);
+        assert_eq!(serde_json::to_string(&phases).unwrap(), PHASE_8);
     }
 
     #[test]

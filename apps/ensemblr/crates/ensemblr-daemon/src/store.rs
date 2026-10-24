@@ -145,9 +145,16 @@ CREATE TABLE local_settings (
 ) STRICT;
 ";
 
+/// Phase 8's: a queued message keeps its attachments, as the JSON of its
+/// `ensemblr_core::message::Message`; a phase 6 row's is NULL, its text
+/// alone.
+const LOCAL_V7: &str = r"
+ALTER TABLE queued_messages ADD COLUMN message TEXT;
+";
+
 /// The store's migrations, in order. Append only.
-const MIGRATIONS: [&str; 7] = [
-    LOG_V1, LOCAL_V1, LOCAL_V2, LOCAL_V3, LOCAL_V4, LOCAL_V5, LOCAL_V6,
+const MIGRATIONS: [&str; 8] = [
+    LOG_V1, LOCAL_V1, LOCAL_V2, LOCAL_V3, LOCAL_V4, LOCAL_V5, LOCAL_V6, LOCAL_V7,
 ];
 
 /// How many events the startup fold reads at once, so the daemon never

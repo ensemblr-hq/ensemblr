@@ -30,6 +30,7 @@
 //! starts over with `Resubscribed`. One whose reader falls 1024 updates
 //! behind is dropped and opened again the same way.
 
+mod chat_tab;
 mod client;
 mod connection;
 mod error;
@@ -40,16 +41,17 @@ mod start;
 mod subscription;
 mod terminals;
 
+pub use chat_tab::FileMatches;
 pub use client::{Archived, Changed, Client};
 pub use ensemblr_protocol::{
-    Capture, ChangeTotals, ContextUsage, DaemonMetrics, DaemonStatus, Failure, FileChange,
-    FileStatus, GhCommand, GitCommand, HarnessInfo, KeptBecause, LAST_LINE_MAX, LineCounts,
-    LiveBlock, LiveKind, McpServerInfo, NewSession, NewWorkspace, Notice, PROTOCOL_VERSION,
-    PendingApproval, PendingQuestion, PlanUsage, PlanWindow, ProjectInfo, QuestionAnswer,
-    QuestionReply, QueuedMessage, Readiness, RefreshSkip, ReplyProblem, ResumeProblem,
-    SessionChange, SessionDetail, SessionState, SessionSummary, SessionView, SetupState,
-    SlashCommandInfo, SourceRequest, TimelinePage, WatchProblem, WatchState, WorkState,
-    WorkspaceDetail, WorkspaceSummary, places,
+    AttachmentProblem, AttachmentSource, Capture, ChangeTotals, ContextUsage, DaemonMetrics,
+    DaemonStatus, Failure, FileChange, FileMatch, FileStatus, GhCommand, GitCommand, HarnessInfo,
+    IndexState, KeptBecause, LAST_LINE_MAX, LineCounts, LiveBlock, LiveKind, McpServerInfo,
+    NewSession, NewWorkspace, Notice, PROTOCOL_VERSION, PendingApproval, PendingQuestion,
+    PlanUsage, PlanWindow, ProjectInfo, QuestionAnswer, QuestionReply, QueuedMessage, Readiness,
+    RefreshSkip, ReplyProblem, ResumeProblem, SEARCH_MAX, SessionChange, SessionDetail,
+    SessionState, SessionSummary, SessionView, SetupState, SlashCommandInfo, SourceRequest,
+    TimelinePage, WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, places,
 };
 pub use ensemblr_protocol::{Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp};
 pub use ensemblr_protocol::{

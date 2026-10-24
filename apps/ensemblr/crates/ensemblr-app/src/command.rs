@@ -21,6 +21,7 @@
 //!   context key with no menu place ([`Command::is_binding`]), which the
 //!   shortcut reference alone lists (phase 15).
 
+pub(crate) mod chat;
 pub(crate) mod handlers;
 pub(crate) mod keys;
 pub(crate) mod menus;
@@ -31,6 +32,7 @@ pub(crate) mod settings;
 use ensemblr_core::{BoardColumn, WorkspaceId};
 use gpui::{Action, actions};
 
+use crate::model::chat::ChatCtx;
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
 use crate::state::layout::SavedLayout;
@@ -208,6 +210,8 @@ pub(crate) enum CommandId {
     Review(review::ReviewCommand),
     /// Phase 15's: Settings, the palette, setup, Open in and the rest.
     Settings(settings::SettingsCommand),
+    /// The chat tabs' commands (phase 8, `command::chat`).
+    ChatTab(chat::ChatTabCommand),
 }
 
 /// Where a command shows in a menu.
@@ -217,6 +221,8 @@ pub(crate) enum MenuPlace {
     App,
     /// File.
     File,
+    /// Edit, after the text fields' own items (phase 8).
+    Edit,
     /// View.
     View,
     /// Window.
@@ -407,10 +413,11 @@ pub(crate) const COMMANDS: &[Command] = &[
         Keys::None,
         Scope::Window,
     ),
+    // ⌘W closes a chat tab (phase 8 Q5); Close Window ends File.
     command(
         CommandId::CloseWindow,
         &[(MenuPlace::File, 9)],
-        Keys::Global("secondary-w"),
+        Keys::Global("secondary-shift-w"),
         Scope::Window,
     ),
     // View.
@@ -657,6 +664,7 @@ const TABLES: &[&[Command]] = &[
     terminals::COMMANDS,
     review::COMMANDS,
     settings::COMMANDS,
+    chat::COMMANDS,
 ];
 
 /// Every command of every table, in table order. Menus, keys, the palette
@@ -691,6 +699,8 @@ pub(crate) struct Ctx {
     pub(crate) terminals: terminals::TerminalCtx,
     /// What phase 10's commands depend on.
     pub(crate) review: review::Facts,
+    /// The selected Workspace's chat tabs (phase 8).
+    pub(crate) chat: ChatCtx,
 }
 
 impl Ctx {
@@ -708,6 +718,7 @@ impl Ctx {
             sidebar: layout.open.sidebar,
             terminals: terminals::TerminalCtx::of(app, layout),
             review: review::Facts::of(app),
+            chat: ChatCtx::of(store, app.chat(), app.selected()),
         }
     }
 
@@ -755,6 +766,10 @@ pub(crate) enum DisabledReason {
     NothingWaits,
     /// The daemon is connected already.
     Connected,
+    /// It works in a Workspace's chat tabs, which aren't shown (phase 8).
+    NoChatTabs,
+    /// No turn runs in the open chat tab (phase 8).
+    NoTurn,
 }
 
 /// Whether `id` can run in `ctx`: one arm per command.
@@ -849,6 +864,7 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         CommandId::Terminal(command) => terminals::availability(command, ctx),
         CommandId::Review(command) => review::availability(command, ctx),
         CommandId::Settings(command) => settings::availability(command, ctx),
+        CommandId::ChatTab(id) => chat::availability(id, ctx),
     }
 }
 
@@ -916,6 +932,7 @@ pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
         CommandId::Terminal(command) => terminals::action(command),
         CommandId::Review(command) => review::action(command),
         CommandId::Settings(command) => settings::action(command),
+        CommandId::ChatTab(id) => chat::action(id),
         id => UNIT_ACTIONS
             .iter()
             .find(|(listed, _)| *listed == id)

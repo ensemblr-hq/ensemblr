@@ -3,7 +3,8 @@
 
 use super::{FakeDaemon, within};
 use ensemblr_client::{Client, ClientError, Failure, HarnessInfo, Readiness, WorkspacesEvent};
-use ensemblr_core::followup::Disposition;
+use ensemblr_core::followup::{Disposition, SendHow};
+use ensemblr_core::message::Message;
 use ensemblr_core::{HarnessId, SessionId};
 use ensemblr_protocol::{Request, Response, Update};
 
@@ -51,17 +52,17 @@ async fn a_message_and_a_steer_say_what_the_daemon_did_with_them() {
     let (asked, (sent, steered, refused, dropped)) =
         within(async { tokio::join!(server, client) }).await;
 
-    let message = |text: &str, steer| Request::SendMessage {
+    let message = |text: &str, how| Request::SendMessage {
         session: session_id(),
-        text: text.to_owned(),
-        steer,
+        message: Message::text(text),
+        how,
     };
     assert_eq!(
         asked,
         [
-            message("later", false),
-            message("now", true),
-            message("blocked", false),
+            message("later", SendHow::Auto),
+            message("now", SendHow::Steer),
+            message("blocked", SendHow::Auto),
             Request::CloseSession {
                 session: session_id()
             },

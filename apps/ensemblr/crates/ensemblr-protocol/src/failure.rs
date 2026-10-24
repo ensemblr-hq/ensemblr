@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::terminals::TerminalFailure;
 use crate::review::ReviewFailure;
 use crate::settings::SettingsFailure;
+use crate::chat_tab::AttachmentProblem;
 
 /// The `gh` command that failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -352,6 +353,12 @@ pub enum Failure {
     InvalidReply {
         /// How.
         problem: ReplyProblem,
+    },
+    /// An attachment couldn't be stored (phase 8).
+    #[error("the attachment couldn't be stored ({problem:?})")]
+    Attachment {
+        /// Why.
+        problem: AttachmentProblem,
     },
     /// The user named the Workspace, so nothing renames it automatically
     /// again (Ensemblr 0.2 ADR 0050).

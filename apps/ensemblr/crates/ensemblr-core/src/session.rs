@@ -85,6 +85,11 @@ pub struct SessionRecord {
     pub read_through: TimelineSeq,
     /// It was closed: its Harness doesn't run again.
     pub closed: bool,
+    /// Its chat tab's place among its Workspace's: a rank as the Board's
+    /// ([`crate::board::rank_between`]); tabs sort by `(rank, id)`, so the
+    /// empty rank of a tab never moved sorts first, by creation (phase 8).
+    #[serde(default)]
+    pub rank: String,
 }
 
 impl SessionRecord {
@@ -101,6 +106,7 @@ impl SessionRecord {
             name: None,
             read_through: TimelineSeq(0),
             closed: false,
+            rank: String::new(),
         }
     }
 }

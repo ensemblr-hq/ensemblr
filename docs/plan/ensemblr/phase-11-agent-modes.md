@@ -31,11 +31,7 @@ Unattended work is safe. Plan Mode can't write and fails closed. AFK carries a c
 - **Checkpoints** (Ensemblr 0.2 ADR 0012).
   - At the start of each turn the daemon writes one private ref, `refs/ensemblr/checkpoints/<workspace-id>/<turn-id>`. It snapshots the tree, untracked files included, through a temporary index, so the user's index is untouched.
   - Restoring puts the files back as unstaged changes and never edits a Harness's session files. Keep every Harness's own checkpoint feature switched off.
-- **Attachments** (Ensemblr 0.2 ADRs 0036, 0047, 0067, 0079).
-  - A draft holds one ordered list. The app owns the draft, and the daemon stores the files.
-  - Files are content-addressed under `.context/attachments/<sha256>.<ext>`, named by their sniffed format and never refused for it.
-  - A paste over 5,000 characters becomes a stored-text chip in the tray.
-  - Attachments go to the Harness as `<attached_file>` blocks.
+- **Attachments** (Ensemblr 0.2 ADRs 0036, 0047, 0067, 0079). Phase 8 built them, since phases 9 and 10 attach to the composer first: the ordered list in the draft, the daemon's store at `.context/attachments/<sha256>/<name>` (the name keeps a terminal pane's, so equal bytes from two panes stay two attachments), names from the sniffed format, the tray for pastes over 5,000 characters, and `<attached_file>` blocks. What is left here: attaching a folder from the file picker, and attachments coming back with a synced Workspace (phase 16).
 - **Linked directories.** A per-chat read grant, stored in the daemon and passed to the Harness as an added directory.
 - **Caffeinate.** While any agent runs, hold a sleep inhibitor through logind's `Inhibit` over D-Bus. macOS gets the same in phase 18.
 - **Compute queue** (Ensemblr 0.2 ADR 0082, compute queue).
@@ -43,8 +39,8 @@ Unattended work is safe. Plan Mode can't write and fails closed. AFK carries a c
   - It's enforced on every path: Claude Code's Bash hook, Codex's approvals, Pi's hook, and, from phase 12, `write_terminal`.
   - Logs go to `.context/compute-queue/`, and ending a session cancels its jobs.
 - **UI.**
-  - The Plan Mode toggle, the review bar, the AFK chip, the checkpoint restore menu, the attachments tray and the compute-queue panel.
-  - Every new action goes into the command table so the macOS menu bar stays complete: both toggles, restore checkpoint, and attach file or folder.
+  - The Plan Mode toggle, the review bar, the AFK chip, the checkpoint restore menu and the compute-queue panel.
+  - Every new action goes into the command table so the macOS menu bar stays complete: both toggles, restore checkpoint, and attach folder (phase 8 has Attach File).
 - **Benchmark.** With 50 fake agents streaming and every tool call going through the classifier, a classification takes under 1 ms at p99. Creating a checkpoint on a repo the size of this one takes under 50 ms at p99.
 
 ## Done when

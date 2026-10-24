@@ -5,11 +5,12 @@
 //! `dock`; phase 10's C `review`). Phase 15: the lead's
 //! `settings` with A's `settings/repo` and C's `settings/{panes,rows,root}`;
 //! B `setup`, `palette`, `shortcuts`, `open_in`; C `onboarding`,
-//! `appearance`).
+//! `appearance`. Phase 8: `chat`, the chat tabs).
 
 pub(crate) mod appearance;
 pub(crate) mod board;
 pub(crate) mod dock;
+pub(crate) mod chat;
 pub(crate) mod health;
 pub(crate) mod layout;
 pub(crate) mod review;

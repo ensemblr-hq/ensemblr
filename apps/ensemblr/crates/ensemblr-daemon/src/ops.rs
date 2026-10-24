@@ -91,7 +91,8 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::ListModels
         | Request::SetPermissionMode { .. }
         | Request::SetBranchName { .. }
-        | Request::Metrics) => sessions::handle(shared, request).await,
+        | Request::Metrics
+        | Request::ChatTab(_)) => sessions::handle(shared, request).await,
     }
 }
 

@@ -214,6 +214,18 @@ pub enum Budget {
     AppRssLoad,
     /// The app and the daemon together over the idle window: at most 1%.
     AppDaemonCpuIdle,
+    /// Opening the 10,000-entry transcript cold to the first frame whose
+    /// rows in view all show their content, worst of the repeats: at most
+    /// 150 ms (phase 8).
+    AppTranscriptFirstPaint,
+    /// Frame time p99 while flinging through it: at most 8.3 ms.
+    AppFlingFrameP99,
+    /// Its slowest frame while flinging: at most 16.7 ms.
+    AppFlingFrameMax,
+    /// A key into the composer to the frame that shows it, p99, while the
+    /// visible Workspace's Sessions stream, the worst composer step: at
+    /// most 16 ms.
+    AppComposerInputP99,
 }
 
 impl Budget {
@@ -236,6 +248,10 @@ impl Budget {
             Self::AppCpuLoad => "app_cpu_load",
             Self::AppRssLoad => "app_rss_load",
             Self::AppDaemonCpuIdle => "app_daemon_cpu_idle",
+            Self::AppTranscriptFirstPaint => "app_transcript_first_paint",
+            Self::AppFlingFrameP99 => "app_fling_frame_p99",
+            Self::AppFlingFrameMax => "app_fling_frame_max",
+            Self::AppComposerInputP99 => "app_composer_input_p99",
         }
     }
 
@@ -250,9 +266,10 @@ impl Budget {
             Self::DaemonCpuIdle | Self::AppDaemonCpuIdle => 1.0,
             Self::SoakRssGrowth => 5.0,
             Self::AppColdStart => 500.0,
-            Self::AppFrameP99 => 8.3,
-            Self::AppFrameMax => 16.7,
-            Self::AppInputP99 => 16.0,
+            Self::AppFrameP99 | Self::AppFlingFrameP99 => 8.3,
+            Self::AppFrameMax | Self::AppFlingFrameMax => 16.7,
+            Self::AppInputP99 | Self::AppComposerInputP99 => 16.0,
+            Self::AppTranscriptFirstPaint => 150.0,
             Self::AppSwitchP99 => 100.0,
             Self::AppCpuLoad => 60.0,
             Self::AppRssLoad => 400.0,
@@ -270,7 +287,11 @@ impl Budget {
             | Self::AppFrameP99
             | Self::AppFrameMax
             | Self::AppInputP99
-            | Self::AppSwitchP99 => "ms",
+            | Self::AppSwitchP99
+            | Self::AppTranscriptFirstPaint
+            | Self::AppFlingFrameP99
+            | Self::AppFlingFrameMax
+            | Self::AppComposerInputP99 => "ms",
             Self::DaemonCpuLoad
             | Self::DaemonCpuIdle
             | Self::SoakRssGrowth

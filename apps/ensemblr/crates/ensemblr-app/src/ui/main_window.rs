@@ -1,9 +1,16 @@
 //! The Main window (phase 7, Builder A; the design language, §3): the
 //! title band over the sidebar and the content panel, which holds the
-//! centre (the landing card, the Board or History in phase 7), the right
-//! panel and, under both, the dock. It keeps one focus handle, so a key
-//! always reaches the window's handlers, cycles the regions with F6 and
-//! closes the nearest layer with Escape.
+//! centre (the selected Workspace's chat tabs from phase 8, the Board or
+//! History), the right panel and, under both, the dock. It keeps one focus
+//! handle, so a key always reaches the window's handlers, cycles the
+//! regions with F6 and closes the nearest layer with Escape.
+//!
+//! Each region is its own view, embedded with `.cached(..)` ([`region`]):
+//! GPUI draws the whole window on any notify, and while an agent streams
+//! that is every frame, so a region draws again only when its own view
+//! notifies (phase 8, the plan's §3.5; the input-latency budget rests on
+//! it). A region view must therefore notify itself whenever what it shows
+//! changes; none may count on this window drawing it.
 //!
 //! - `title_band`: what the band holds, on `ensemblr_ui::title_bar`.
 //! - `centre`: what the centre shows for the connection and the view, and
@@ -15,6 +22,8 @@
 mod centre;
 mod overlay;
 mod panels;
+#[cfg(test)]
+mod tests;
 mod title_band;
 
 use ensemblr_ui::chrome;
@@ -22,14 +31,15 @@ use ensemblr_ui::title_bar::Chrome;
 use ensemblr_ui::window_frame;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AppContext as _, Context, DismissEvent, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Subscription,
-    Window, div, px,
+    AnyElement, AnyView, AppContext as _, Context, DismissEvent, Entity, FocusHandle,
+    Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StyleRefinement, Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::menu::PopupMenu;
 use gpui_component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 
 use crate::app::window::place_known;
+use crate::command::chat::handlers as chat_handlers;
 use crate::command::{
     CommandId, Ctx, Dismiss, NextRegion, PreviousRegion, WINDOW_CONTEXT, handlers, menus,
 };
@@ -38,8 +48,8 @@ use crate::model::{Connection, View};
 use crate::state::app::AppState;
 use crate::state::layout::{Layout, SavedWindow};
 use crate::ui::board::BoardView;
+use crate::ui::chat::view::ChatTabsView;
 use crate::ui::history::HistoryView;
-use crate::ui::landing::LandingView;
 use crate::ui::sidebar::Sidebar;
 use panels::Side;
 
@@ -98,7 +108,7 @@ pub(crate) struct MainWindow {
     follows_window: bool,
     sidebar: Entity<Sidebar>,
     board: Entity<BoardView>,
-    landing: Entity<LandingView>,
+    chat: Entity<ChatTabsView>,
     history: Entity<HistoryView>,
     /// The window's own focus, where the keyboard goes when nothing else
     /// has it, so window-scope commands always reach their handlers.
@@ -126,7 +136,7 @@ impl MainWindow {
         window_frame::round(window, cx);
         let sidebar = cx.new(|cx| Sidebar::new(app.clone(), layout.clone(), cx));
         let board = cx.new(|cx| BoardView::new(app.clone(), cx));
-        let landing = cx.new(|cx| LandingView::new(app.clone(), layout.clone(), cx));
+        let chat = cx.new(|cx| ChatTabsView::new(app.clone(), layout.clone(), cx));
         let history = cx.new(|cx| HistoryView::new(app.clone(), cx));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
@@ -145,7 +155,7 @@ impl MainWindow {
             chrome,
             sidebar,
             board,
-            landing,
+            chat,
             history,
             focus,
             areas: Areas {
@@ -166,6 +176,13 @@ impl MainWindow {
     #[cfg(any(test, feature = "bench"))]
     pub(crate) const fn sidebar(&self) -> &Entity<Sidebar> {
         &self.sidebar
+    }
+
+    /// The chat tabs, for the bench to open a transcript and type into the
+    /// composer (phase 8).
+    #[cfg(any(test, feature = "bench"))]
+    pub(crate) const fn chat(&self) -> &Entity<ChatTabsView> {
+        &self.chat
     }
 
     /// Keeps the window's size, maximized state and, where the platform
@@ -342,6 +359,7 @@ impl Render for MainWindow {
             .track_focus(&self.focus)
             .text_color(cx.theme().foreground);
         let root = handlers::attach(root, &ctx, &self.app, &self.layout);
+        let root = chat_handlers::attach(root, &ctx, &self.chat);
         let root = handlers::on(
             root,
             CommandId::NextRegion,
@@ -374,7 +392,7 @@ impl Render for MainWindow {
                             .w(px(width))
                             .h_full()
                             .flex_none()
-                            .child(self.sidebar.clone()),
+                            .child(region(self.sidebar.clone())),
                     )
                 })
                 .child(chrome::panel(
@@ -385,4 +403,11 @@ impl Render for MainWindow {
                 )),
         )
     }
+}
+
+/// `view` as a region: drawn again only when it notifies (phase 8).
+pub(super) fn region(view: impl Into<AnyView>) -> AnyElement {
+    view.into()
+        .cached(StyleRefinement::default().size_full())
+        .into_any_element()
 }

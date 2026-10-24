@@ -290,13 +290,7 @@ async fn a_session_runs_a_turn_through_the_daemon_and_its_entries_are_stored() {
     let entries = &played.followed.view.entries;
     assert_eq!(
         entries.first().map(|entry| (&entry.kind, entry.turn)),
-        Some((
-            &EntryKind::UserPrompt {
-                text: "go".to_owned(),
-                steered: false,
-            },
-            1
-        ))
+        Some((&prompt("go"), 1))
     );
     for (appended, text) in &played.followed.completed {
         assert_eq!(appended, text);
@@ -415,16 +409,19 @@ async fn resume(client: &Client, session: SessionId, before: usize) -> usize {
     let first = &resumed.view.entries[0];
     assert_eq!(
         (&first.kind, first.seq.0, first.turn),
-        (
-            &EntryKind::UserPrompt {
-                text: "hello".to_owned(),
-                steered: false
-            },
-            u64::try_from(before).unwrap() + 1,
-            3
-        )
+        (&prompt("hello"), u64::try_from(before).unwrap() + 1, 3)
     );
     resumed.view.entries.len()
+}
+
+/// The user's prompt `text`, sent as a turn, with no attachments.
+fn prompt(text: &str) -> EntryKind {
+    EntryKind::UserPrompt {
+        text: text.to_owned(),
+        steered: false,
+        tokens: Vec::new(),
+        tray: Vec::new(),
+    }
 }
 
 /// `text` as a main-thread entry's kind.
@@ -461,13 +458,7 @@ async fn the_e2e_script_reads_back_entry_for_entry() {
         truncated: false,
     };
     let expected = [
-        (
-            EntryKind::UserPrompt {
-                text: "go".to_owned(),
-                steered: false,
-            },
-            None,
-        ),
+        (prompt("go"), None),
         (
             EntryKind::Thinking {
                 text: "The user wants the parser.".to_owned(),

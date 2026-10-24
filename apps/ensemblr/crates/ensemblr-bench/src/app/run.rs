@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::paths;
+use ensemblr_core::{SessionId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 use tokio::process::Child;
 use tokio::time::sleep;
@@ -77,6 +77,25 @@ pub(crate) enum AppStep {
     View {
         view: AppView,
     },
+    /// Opens the long Session's tab cold `repeat` times (phase 8).
+    OpenTranscript {
+        session: String,
+        repeat: u32,
+    },
+    /// Flings up through the long Session's timeline (phase 8).
+    Fling {
+        session: String,
+        px_per_s: u32,
+        ms: u64,
+    },
+    /// Types into the composer of the visible Workspace's tab while its
+    /// Sessions stream, with `prefill_chars` in the draft first (phase 8).
+    ComposerTyping {
+        label: String,
+        ms: u64,
+        keys_per_s: u32,
+        prefill_chars: u32,
+    },
 }
 
 /// A view a step shows.
@@ -89,9 +108,29 @@ pub(crate) enum AppView {
 }
 
 /// The measured run's scenario: ADR 0108's 50 agents streaming at
-/// 1920 × 1080, `visible` on screen, then typing, switching round
-/// `workspaces`, and the Board.
-fn measured(visible: WorkspaceId, workspaces: &[WorkspaceId], refresh_hz: f64) -> AppScenario {
+/// 1920 × 1080, `visible` on screen, then typing into the sidebar's
+/// filter and the composer, the `long` transcript opened and flung
+/// through where setup made one (phase 8), switching round `workspaces`,
+/// and the Board.
+fn measured(
+    visible: WorkspaceId,
+    workspaces: &[WorkspaceId],
+    long: Option<SessionId>,
+    refresh_hz: f64,
+) -> AppScenario {
+    let transcript = long.into_iter().flat_map(|long| {
+        [
+            AppStep::OpenTranscript {
+                session: long.to_string(),
+                repeat: 20,
+            },
+            AppStep::Fling {
+                session: long.to_string(),
+                px_per_s: 6000,
+                ms: 10_000,
+            },
+        ]
+    });
     AppScenario {
         window: AppSize {
             width: 1920.,
@@ -109,6 +148,22 @@ fn measured(visible: WorkspaceId, workspaces: &[WorkspaceId], refresh_hz: f64) -
                 ms: 20_000,
                 keys_per_s: 12,
             },
+            AppStep::ComposerTyping {
+                label: "typing-composer".to_owned(),
+                ms: 20_000,
+                keys_per_s: 12,
+                prefill_chars: 0,
+            },
+            AppStep::ComposerTyping {
+                label: "typing-long-draft".to_owned(),
+                ms: 10_000,
+                keys_per_s: 12,
+                prefill_chars: 4000,
+            },
+        ]
+        .into_iter()
+        .chain(transcript)
+        .chain([
             AppStep::Switch {
                 count: 60,
                 every_ms: 500,
@@ -121,7 +176,8 @@ fn measured(visible: WorkspaceId, workspaces: &[WorkspaceId], refresh_hz: f64) -
                 label: "board".to_owned(),
                 ms: 30_000,
             },
-        ],
+        ])
+        .collect(),
         stay_open: true,
     }
 }
@@ -132,7 +188,7 @@ fn cold(visible: WorkspaceId, refresh_hz: f64) -> AppScenario {
         warmup_ms: 0,
         steps: Vec::new(),
         stay_open: false,
-        ..measured(visible, &[], refresh_hz)
+        ..measured(visible, &[], None, refresh_hz)
     }
 }
 
@@ -143,10 +199,15 @@ fn length(scenario: &AppScenario) -> Duration {
             .steps
             .iter()
             .map(|step| match step {
-                AppStep::Stream { ms, .. } | AppStep::Typing { ms, .. } => *ms,
+                AppStep::Stream { ms, .. }
+                | AppStep::Typing { ms, .. }
+                | AppStep::Fling { ms, .. }
+                | AppStep::ComposerTyping { ms, .. } => *ms,
                 AppStep::Switch {
                     count, every_ms, ..
                 } => u64::from(*count) * every_ms,
+                // Each open waits for its first paint, well under a second.
+                AppStep::OpenTranscript { repeat, .. } => u64::from(*repeat) * 1000,
                 AppStep::View { .. } => 0,
             })
             .sum::<u64>();
@@ -190,7 +251,7 @@ pub(crate) async fn start(
             cold_starts_ms.push(ms);
         }
     }
-    let scenario = measured(visible, workspaces, refresh_hz);
+    let scenario = measured(visible, workspaces, None, refresh_hz);
     let (mut child, file) = launch(binary, root, &scenario, COLD_STARTS)?;
     let pid = child
         .id()
@@ -342,7 +403,7 @@ mod tests {
 
     /// The JSON both sides' tests read; keep it the same as `ensemblr-app`'s
     /// (`src/app/bench/report.rs`).
-    const SCENARIO: &str = r#"{"window":{"width":1920.0,"height":1080.0},"refresh_hz":60.0,"visible_workspace":"0192f2a0-7c1e-7d3a-9b4e-000000000001","warmup_ms":3000,"steps":[{"step":"stream","label":"stream","ms":60000},{"step":"typing","ms":20000,"keys_per_s":12},{"step":"switch","count":60,"every_ms":500,"workspaces":["0192f2a0-7c1e-7d3a-9b4e-000000000001","0192f2a0-7c1e-7d3a-9b4e-000000000002"]},{"step":"view","view":"board"},{"step":"stream","label":"board","ms":30000}],"stay_open":true}"#;
+    const SCENARIO: &str = r#"{"window":{"width":1920.0,"height":1080.0},"refresh_hz":60.0,"visible_workspace":"0192f2a0-7c1e-7d3a-9b4e-000000000001","warmup_ms":3000,"steps":[{"step":"stream","label":"stream","ms":60000},{"step":"typing","ms":20000,"keys_per_s":12},{"step":"composer_typing","label":"typing-composer","ms":20000,"keys_per_s":12,"prefill_chars":0},{"step":"composer_typing","label":"typing-long-draft","ms":10000,"keys_per_s":12,"prefill_chars":4000},{"step":"switch","count":60,"every_ms":500,"workspaces":["0192f2a0-7c1e-7d3a-9b4e-000000000001","0192f2a0-7c1e-7d3a-9b4e-000000000002"]},{"step":"view","view":"board"},{"step":"stream","label":"board","ms":30000}],"stay_open":true}"#;
 
     fn workspaces() -> [WorkspaceId; 2] {
         [
@@ -354,7 +415,7 @@ mod tests {
     #[test]
     fn the_measured_run_is_the_scenario_the_app_reads() {
         let [visible, _] = workspaces();
-        let scenario = measured(visible, &workspaces(), 60.0);
+        let scenario = measured(visible, &workspaces(), None, 60.0);
 
         assert_eq!(serde_json::to_string(&scenario).unwrap(), SCENARIO);
         assert_eq!(
@@ -363,7 +424,7 @@ mod tests {
         );
         assert_eq!(
             length(&scenario),
-            Duration::from_secs(3 + 60 + 20 + 30 + 30)
+            Duration::from_secs(3 + 60 + 20 + 20 + 10 + 30 + 30)
         );
     }
 

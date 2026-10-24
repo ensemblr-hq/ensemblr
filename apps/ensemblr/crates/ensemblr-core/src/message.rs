@@ -1,0 +1,237 @@
+//! What the user sends a Session: their text with attachments in place,
+//! and stored text pinned before it (phase 8; Ensemblr 0.2 ADR 0047,
+//! 0067), and the prompt the Harness reads from it.
+//!
+//! The composer's draft is text plus tokens: each token covers the bytes
+//! of the text its chip shows, as `gpui-component`'s inline tokens do. The
+//! prompt puts the tray's attachments first, then the text with each
+//! token's bytes replaced by its attachment, in place. An attachment goes
+//! in as a reference the agent reads, never as its bytes.
+
+use std::fmt::Write as _;
+use std::ops::Range;
+
+use serde::{Deserialize, Serialize};
+
+use crate::attachment::Attachment;
+
+/// A message from the user.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Message {
+    /// What they wrote, each token's own text in its place.
+    pub text: String,
+    /// The attachments in the text, in order.
+    #[serde(default)]
+    pub tokens: Vec<Token>,
+    /// The stored text above the draft, in the order it was added.
+    #[serde(default)]
+    pub tray: Vec<Attachment>,
+}
+
+/// One attachment in a message's text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Token {
+    /// The bytes of [`Message::text`] its chip covers: never empty, on
+    /// character boundaries.
+    pub range: Range<u32>,
+    /// What it is.
+    pub attachment: Attachment,
+}
+
+/// Why a message's tokens don't fit its text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageProblem {
+    /// A token's range is empty, past the text's end, or cuts a character.
+    TokenRange,
+    /// Two tokens overlap, or aren't in the text's order.
+    TokenOverlap,
+}
+
+impl Message {
+    /// A message of `text` alone.
+    #[must_use]
+    pub fn text(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            ..Self::default()
+        }
+    }
+
+    /// Whether it says nothing: no text but blanks, and no attachment.
+    #[must_use]
+    pub fn is_blank(&self) -> bool {
+        self.text.trim().is_empty() && self.tokens.is_empty() && self.tray.is_empty()
+    }
+
+    /// Checks its tokens against its text: each range non-empty, inside the
+    /// text and on character boundaries, in order, none overlapping.
+    ///
+    /// # Errors
+    ///
+    /// The first [`MessageProblem`] found.
+    pub fn check(&self) -> Result<(), MessageProblem> {
+        let mut end = 0;
+        for token in &self.tokens {
+            let range = byte_range(&token.range);
+            if range.is_empty() || self.text.get(range.clone()).is_none() {
+                return Err(MessageProblem::TokenRange);
+            }
+            if range.start < end {
+                return Err(MessageProblem::TokenOverlap);
+            }
+            end = range.end;
+        }
+        Ok(())
+    }
+
+    /// The prompt the Harness reads: the tray's attachments, one a line,
+    /// then a blank line and the text with each token replaced by its
+    /// attachment. A token that doesn't [`check`](Self::check) is left as
+    /// its text.
+    #[must_use]
+    pub fn compose(&self) -> String {
+        let mut prompt = String::with_capacity(self.text.len());
+        for attachment in &self.tray {
+            prompt.push_str(&block(attachment));
+            prompt.push('\n');
+        }
+        if !self.tray.is_empty() && !self.text.is_empty() {
+            prompt.push('\n');
+        }
+        let mut copied = 0;
+        for token in &self.tokens {
+            let range = byte_range(&token.range);
+            let fits = range.start >= copied && !range.is_empty();
+            let (Some(before), Some(_)) = (
+                self.text.get(copied..range.start).filter(|_| fits),
+                self.text.get(range.clone()),
+            ) else {
+                continue;
+            };
+            prompt.push_str(before);
+            prompt.push_str(&block(&token.attachment));
+            copied = range.end;
+        }
+        prompt.push_str(self.text.get(copied..).unwrap_or_default());
+        prompt
+    }
+}
+
+/// `attachment` as the prompt names it:
+/// `<attached_file path="…" kind="…" name="…"/>`.
+#[must_use]
+pub fn block(attachment: &Attachment) -> String {
+    let mut block = String::from("<attached_file path=\"");
+    escape(&attachment.path.to_string_lossy(), &mut block);
+    let _infallible = write!(block, "\" kind=\"{}\" name=\"", attachment.kind.word());
+    escape(&attachment.name, &mut block);
+    block.push_str("\"/>");
+    block
+}
+
+/// `range` as byte offsets.
+fn byte_range(range: &Range<u32>) -> Range<usize> {
+    let at = |offset: u32| usize::try_from(offset).unwrap_or(usize::MAX);
+    at(range.start)..at(range.end)
+}
+
+/// `text` into `out` as an XML attribute's value.
+fn escape(text: &str, out: &mut String) {
+    for character in text.chars() {
+        match character {
+            '&' => out.push_str("&amp;"),
+            '"' => out.push_str("&quot;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            other => out.push(other),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::{Message, MessageProblem, Token};
+    use crate::attachment::{Attachment, AttachmentKind};
+
+    fn attachment(kind: AttachmentKind, name: &str, path: &str) -> Attachment {
+        Attachment {
+            kind,
+            name: name.to_owned(),
+            path: PathBuf::from(path),
+            bytes: 10,
+            preview: None,
+        }
+    }
+
+    fn token(range: std::ops::Range<u32>, name: &str) -> Token {
+        Token {
+            range,
+            attachment: attachment(AttachmentKind::File, name, &format!("src/{name}")),
+        }
+    }
+
+    #[test]
+    fn compose_puts_the_tray_first_and_each_token_in_place() {
+        let message = Message {
+            text: "compare lib.rs with \"a<b\".rs please".to_owned(),
+            tokens: vec![token(8..14, "lib.rs"), token(20..28, "a<b\".rs")],
+            tray: vec![attachment(
+                AttachmentKind::Text,
+                "Pasted text.txt",
+                ".context/attachments/ab/Pasted text.txt",
+            )],
+        };
+
+        assert_eq!(message.check(), Ok(()));
+        assert_eq!(
+            message.compose(),
+            "<attached_file path=\".context/attachments/ab/Pasted text.txt\" kind=\"text\" \
+             name=\"Pasted text.txt\"/>\n\ncompare <attached_file path=\"src/lib.rs\" \
+             kind=\"file\" name=\"lib.rs\"/> with <attached_file path=\"src/a&lt;b&quot;.rs\" \
+             kind=\"file\" name=\"a&lt;b&quot;.rs\"/> please"
+        );
+    }
+
+    #[test]
+    fn a_message_of_text_alone_is_its_text() {
+        assert_eq!(Message::text("go on").compose(), "go on");
+        assert!(Message::text(" \n").is_blank());
+        assert!(!Message::text("go").is_blank());
+    }
+
+    #[test]
+    fn tokens_that_dont_fit_the_text_are_refused() {
+        let text = "héllo world".to_owned();
+        let at = |tokens: Vec<Token>| Message {
+            text: text.clone(),
+            tokens,
+            tray: Vec::new(),
+        };
+
+        assert_eq!(
+            at(vec![token(0..0, "x")]).check(),
+            Err(MessageProblem::TokenRange)
+        );
+        assert_eq!(
+            at(vec![token(1..2, "é")]).check(),
+            Err(MessageProblem::TokenRange)
+        );
+        assert_eq!(
+            at(vec![token(7..40, "w")]).check(),
+            Err(MessageProblem::TokenRange)
+        );
+        assert_eq!(
+            at(vec![token(7..12, "world"), token(0..6, "héllo")]).check(),
+            Err(MessageProblem::TokenOverlap)
+        );
+        assert_eq!(
+            at(vec![token(0..6, "héllo"), token(7..12, "world")]).check(),
+            Ok(())
+        );
+        // A bad token composes as its text rather than cutting the prompt.
+        assert_eq!(at(vec![token(1..2, "é")]).compose(), text);
+    }
+}

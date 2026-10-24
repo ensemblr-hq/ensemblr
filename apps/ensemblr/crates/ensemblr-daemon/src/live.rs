@@ -327,6 +327,9 @@ impl Worker {
                 .put_watch(self.workspace, WatchState::Degraded { reason });
         }
         let settings = watched && touches_settings(&plan.batch);
+        if watched && let Some(shared) = self.inner.shared() {
+            shared.files.changed(self.workspace, &plan.batch);
+        }
         let Some(git) = self.git.clone() else {
             return;
         };
@@ -381,6 +384,9 @@ impl Worker {
         }
         self.watched = None;
         self.stats = None;
+        if let Some(shared) = self.inner.shared() {
+            shared.files.forget(workspace);
+        }
         self.inner.hub.put_watch(workspace, WatchState::Closed);
     }
 

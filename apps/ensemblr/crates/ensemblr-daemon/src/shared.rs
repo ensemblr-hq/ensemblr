@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::config::Config;
+use crate::files::index::Indexes;
 use crate::live::Live;
 use crate::metrics::Metrics;
 use crate::ops;
@@ -34,6 +35,8 @@ pub(crate) struct Shared {
         reason = "phase 9 step 0: Builder A's terminal service reads it"
     )]
     pub(crate) terminals: Terminals,
+    /// Each open Workspace's file index (phase 8).
+    pub(crate) files: Indexes,
     /// What the daemon has done, for `Request::Metrics`.
     pub(crate) metrics: Metrics,
     /// Review, diff and pull requests (phase 10).
@@ -63,6 +66,7 @@ impl Shared {
             live,
             sessions,
             terminals,
+            files: Indexes::default(),
             metrics: Metrics::default(),
             review,
             settings,

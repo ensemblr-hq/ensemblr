@@ -3,7 +3,7 @@
 //! Help), the Linux title-band menu with the same five, and the Workspace
 //! row and card menu. No menu starts or ends with a separator.
 //!
-//! [`entries`] lays a place out from the table ([`super::all`]) once, and every menu is
+//! [`entries`] lays a place out from [`super::all`] once, and every menu is
 //! built from it. Only a command with a global chord, or none, sits in the
 //! menu bar: AppKit claims an item's key before the view sees it, so a
 //! context chord there would win everywhere (Ensemblr 0.2 ADR 0046). A
@@ -16,7 +16,6 @@ use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 
 use super::{CommandId, Ctx, MenuPlace, action, all, availability, review};
-use super::{CommandId, Ctx, MenuPlace, action, all, availability};
 use crate::strings::commands::{self as words, label};
 
 /// One line of a menu, as the table lays it out.
@@ -111,9 +110,10 @@ pub(crate) fn bar(open_at_login: bool) -> Vec<Menu> {
         .collect()
 }
 
-/// Edit: what text fields answer.
+/// Edit: what text fields answer, then the table's own Edit commands
+/// (phase 8's Send and Stop).
 fn edit() -> Vec<MenuItem> {
-    vec![
+    let mut items = vec![
         MenuItem::os_action(words::UNDO, Undo, OsAction::Undo),
         MenuItem::os_action(words::REDO, Redo, OsAction::Redo),
         MenuItem::separator(),
@@ -121,7 +121,13 @@ fn edit() -> Vec<MenuItem> {
         MenuItem::os_action(words::COPY, Copy, OsAction::Copy),
         MenuItem::os_action(words::PASTE, Paste, OsAction::Paste),
         MenuItem::os_action(words::SELECT_ALL, SelectAll, OsAction::SelectAll),
-    ]
+    ];
+    let table = entries(MenuPlace::Edit);
+    if !table.is_empty() {
+        items.push(MenuItem::separator());
+        items.extend(table.iter().map(|entry| bar_item(entry, false)));
+    }
+    items
 }
 
 /// One line of the menu bar.
@@ -167,7 +173,13 @@ pub(crate) fn main_menu(
         let ctx = ctx.clone();
         menu.submenu(name, window, cx, move |menu, window, cx| match place {
             Some(place) => in_app_items(menu, place, &ctx, window, cx),
-            None => edit_items(menu),
+            None => in_app_items(
+                edit_items(menu).separator(),
+                MenuPlace::Edit,
+                &ctx,
+                window,
+                cx,
+            ),
         })
     })
 }
@@ -305,6 +317,7 @@ mod tests {
         let places = [
             MenuPlace::App,
             MenuPlace::File,
+            MenuPlace::Edit,
             MenuPlace::View,
             MenuPlace::Window,
             MenuPlace::Help,

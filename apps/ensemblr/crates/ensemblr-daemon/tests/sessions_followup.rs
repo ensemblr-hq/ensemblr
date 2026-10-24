@@ -11,6 +11,7 @@ mod support;
 
 use ensemblr_client::{ClientError, Failure, QueuedMessage, SessionState};
 use ensemblr_core::followup::Disposition;
+use ensemblr_core::message::Message;
 use ensemblr_core::timeline::{EntryKind, SessionNotice, TurnFailure};
 use ensemblr_fake_harness::FakeConfig;
 use support::sessions::{World, fake, follow_up, prompts};
@@ -22,7 +23,7 @@ fn queued(texts: &[&str], parked: bool) -> Vec<QueuedMessage> {
     texts
         .iter()
         .map(|text| QueuedMessage {
-            text: (*text).to_owned(),
+            message: Message::text(*text),
             parked,
         })
         .collect()
@@ -153,7 +154,10 @@ async fn a_stop_holds_the_queue() {
     assert_eq!(prompts(&follow.view.entries).len(), 1);
     world
         .client
-        .edit_queue(session, vec!["sooner".to_owned(), "later".to_owned()])
+        .edit_queue(
+            session,
+            vec![Message::text("sooner"), Message::text("later")],
+        )
         .await
         .unwrap();
     follow.until(|view| view.summary.queued == 2).await;

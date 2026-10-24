@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use ensemblr_core::catalogue::Catalogue;
 use ensemblr_core::followup::Disposition;
 
+use crate::chat_tab::ChatTabResponse;
 use crate::harness::HarnessInfo;
 use crate::info::{DaemonStatus, ProjectInfo, WorkspaceDetail, WorkspaceSummary};
 use crate::notice::Notice;
@@ -96,6 +97,8 @@ pub enum Response {
         /// The page.
         page: TimelinePage,
     },
+    /// A chat tab's answer (phase 8).
+    ChatTab(ChatTabResponse),
     /// Every Harness.
     Harnesses {
         /// The Harnesses, in the daemon's order.

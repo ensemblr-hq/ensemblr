@@ -43,7 +43,7 @@ fn start(model: &str) -> Request {
         workspace: WorkspaceId::from_uuid(uuid::Uuid::now_v7()),
         model: Some(model.to_owned()),
         thinking: None,
-        prompt: Some("go".to_owned()),
+        prompt: Some(ensemblr_core::message::Message::text("go")),
     })
 }
 
@@ -81,8 +81,8 @@ async fn a_daemon_without_the_fake_refuses_its_models_and_ids_that_name_no_harne
     let session = SessionId::from_uuid(uuid::Uuid::now_v7());
     let message = Request::SendMessage {
         session,
-        text: "hello".to_owned(),
-        steer: false,
+        message: ensemblr_core::message::Message::text("hello"),
+        how: ensemblr_core::followup::SendHow::Auto,
     };
     assert_eq!(
         daemon.request(message).await,

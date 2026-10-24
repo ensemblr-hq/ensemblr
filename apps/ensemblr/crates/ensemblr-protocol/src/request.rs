@@ -2,13 +2,16 @@
 
 use std::path::PathBuf;
 
+use ensemblr_core::followup::SendHow;
 use ensemblr_core::layers::PersonalSetting;
+use ensemblr_core::message::Message;
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::settings::{Infisical, Scripts};
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{BoardColumn, ProjectId, SessionId, ThinkingLevel, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
+use crate::chat_tab::ChatTabRequest;
 use crate::message::RequestId;
 use crate::review::ReviewRequest;
 use crate::session::{NewSession, QuestionAnswer};
@@ -140,17 +143,19 @@ pub enum Request {
     /// `SessionStarted`.
     StartSession(NewSession),
     /// Send a Session a message: it starts a turn, or, while one runs,
-    /// does what config.json's `followUpBehavior` says, or Steers with
-    /// `steer` → `Sent`. A recorded Session whose Harness doesn't run
-    /// starts it again, resumed (spec 5).
+    /// does what config.json's `followUpBehavior` says, unless `how` asks
+    /// for a Steer or the queue → `Sent`. A recorded Session whose Harness
+    /// doesn't run starts it again, resumed (spec 5). A message whose
+    /// tokens don't fit its text is refused as `invalid_request` (field
+    /// `message`).
     SendMessage {
         /// The Session.
         session: SessionId,
-        /// The message.
-        text: String,
-        /// Send it into the turn that runs, whatever the behaviour says.
+        /// The message, with its attachments (phase 8).
+        message: Message,
+        /// What it does while a turn runs.
         #[serde(default)]
-        steer: bool,
+        how: SendHow,
     },
     /// Stop the turn a Session runs; its queue is held → `Done`.
     InterruptSession {
@@ -222,7 +227,7 @@ pub enum Request {
         /// The Session.
         session: SessionId,
         /// The messages, in the order they go.
-        queue: Vec<String>,
+        queue: Vec<Message>,
     },
     /// Let a held queue go again → `Done`.
     ResumeQueue {
@@ -230,15 +235,23 @@ pub enum Request {
         session: SessionId,
     },
     /// A page of a Session's timeline, newest last: the `limit` entries
-    /// before `before`, or the latest → `Timeline`.
+    /// before `before`, the `limit` after `after` (phase 8: a window
+    /// coming back down), or the latest → `Timeline`. Both is
+    /// `invalid_request`.
     ReadTimeline {
         /// The Session.
         session: SessionId,
         /// Entries before this one; `None` for the latest.
         before: Option<TimelineSeq>,
+        /// Entries after this one.
+        #[serde(default)]
+        after: Option<TimelineSeq>,
         /// The most entries, at most 500.
         limit: u32,
     },
+    /// A chat tab's requests: attachments, the `@` file search, its place
+    /// (phase 8) → see [`ChatTabRequest`].
+    ChatTab(ChatTabRequest),
     /// Each Harness and whether it runs → `Harnesses`.
     ListHarnesses,
     /// Ask each Harness again, then → `Harnesses`.

@@ -24,9 +24,10 @@ ensemblr-runtime.workspace = true
 # Its mono font is the Nerd Font build (ADR 0116), which Concierge leaves out.
 ensemblr-ui = { workspace = true, features = ["nerd-font"] }
 gpui.workspace = true
-# Phase 10 Q11's grammars for the code surface (phase 8's Markdown code
-# blocks use the same set); `tree-sitter` itself brings JSON. SQL's grammar
-# pins `cc` to 1.2, below the 1.6 the workspace locks, so it's left out.
+# Phase 8: code in the timeline is highlighted by gpui-component's
+# tree-sitter grammars, off the UI thread; the languages phase 10's diffs
+# read too (phase 10 Q11). JSON comes with `tree-sitter` itself. SQL's
+# grammar pins `cc` 1.2, which the tree's 1.6 doesn't allow: left out.
 gpui-component = { workspace = true, features = [
   "tree-sitter-bash",
   "tree-sitter-css",

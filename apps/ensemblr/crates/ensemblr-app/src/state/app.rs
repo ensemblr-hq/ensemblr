@@ -29,6 +29,7 @@ use gpui_component::notification::Notification;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::board::Direction;
+use crate::model::chat::ChatTabs;
 use crate::model::sidebar;
 use crate::model::switch::Recent;
 use crate::model::workspaces::{Changed, Everything, Store};
@@ -114,6 +115,8 @@ pub(crate) struct AppState {
     pump: Option<Task<()>>,
     recent: Recent,
     models: BTreeMap<WorkspaceId, Entity<WorkspaceModel>>,
+    /// Every Workspace's chat tabs and drafts (phase 8).
+    chat: ChatTabs,
 }
 
 impl fmt::Debug for AppState {
@@ -678,6 +681,7 @@ async fn subscribe(
     Ok((client, subscription))
 }
 
+mod chat;
 #[cfg(test)]
 mod tests;
 mod views;

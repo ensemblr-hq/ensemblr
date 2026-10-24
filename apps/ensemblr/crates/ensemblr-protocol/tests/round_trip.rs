@@ -14,9 +14,11 @@ use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 
 use ensemblr_core::activity::{Activity, Mark, NeedsYou};
+use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::catalogue::{Catalogue, ModelEntry, ProviderGroup};
-use ensemblr_core::followup::Disposition;
+use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::layers::PersonalSetting;
+use ensemblr_core::message::{Message, Token};
 use ensemblr_core::paths::Places;
 use ensemblr_core::permission::{ApprovalAnswer, AskReason, PermissionMode, RefuseReason};
 use ensemblr_core::review::pr::PrPill;
@@ -31,8 +33,9 @@ use ensemblr_core::{
     Severity, Source, ThinkingLevel, WorkspaceId, WorkspaceName,
 };
 use ensemblr_protocol::{
-    Capture, ChangeTotals, ClientFrame, ContextUsage, DaemonMetrics, DaemonStatus, Failure,
-    FileChange, FileStatus, GhCommand, GitCommand, HarnessInfo, KeptBecause, LineCounts, LiveBlock,
+    AttachmentProblem, AttachmentSource, Capture, ChangeTotals, ChatTabRequest, ChatTabResponse,
+    ClientFrame, ContextUsage, DaemonMetrics, DaemonStatus, Failure, FileChange, FileMatch,
+    FileStatus, GhCommand, GitCommand, HarnessInfo, IndexState, KeptBecause, LineCounts, LiveBlock,
     LiveKind, McpServerInfo, NewSession, NewWorkspace, Notice, Outcome, PendingApproval,
     PendingQuestion, PlanUsage, PlanWindow, ProjectInfo, QuestionAnswer, QuestionReply,
     QueuedMessage, Readiness, RefreshSkip, ReplyProblem, Request, RequestId, Response,
@@ -135,7 +138,7 @@ fn session_detail() -> SessionDetail {
             parent_call: None,
         }],
         queue: vec![QueuedMessage {
-            text: "and the tests".to_owned(),
+            message: message(),
             parked: true,
         }],
         models: vec![model()],
@@ -166,6 +169,8 @@ fn session_view() -> SessionView {
             EntryKind::UserPrompt {
                 text: "go".to_owned(),
                 steered: false,
+                tokens: Vec::new(),
+                tray: Vec::new(),
             },
         )],
         live: vec![LiveBlock {
@@ -289,6 +294,28 @@ fn harness() -> HarnessInfo {
     }
 }
 
+fn attachment(kind: AttachmentKind, name: &str) -> Attachment {
+    Attachment {
+        kind,
+        name: name.to_owned(),
+        path: PathBuf::from(format!(".context/attachments/ab12/{name}")),
+        bytes: 2048,
+        preview: (kind == AttachmentKind::Text).then(|| "fn main() {\n    run();".to_owned()),
+    }
+}
+
+/// A message with a token and a tray (phase 8).
+fn message() -> Message {
+    Message {
+        text: "compare shot.png with the paste".to_owned(),
+        tokens: vec![Token {
+            range: 8..16,
+            attachment: attachment(AttachmentKind::Image, "shot.png"),
+        }],
+        tray: vec![attachment(AttachmentKind::Text, "Pasted text.txt")],
+    }
+}
+
 /// Writes `value`, checks its `field` is `tag`, and reads it back.
 fn round_trip<T>(value: &T, field: &str, tag: &str)
 where
@@ -361,6 +388,7 @@ const fn request_tag(request: &Request) -> &'static str {
         Request::SubscribeSession { .. } => "subscribe_session",
         // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Request::Settings(_) => "settings",
+        Request::ChatTab(_) => "chat_tab",
     }
 }
 
@@ -452,12 +480,12 @@ fn every_request_reads_back_as_it_was_written() {
                 workspace: workspace(),
                 model: Some("fake/mix-a".to_owned()),
                 thinking: Some(ThinkingLevel::Low),
-                prompt: Some("go".to_owned()),
+                prompt: Some(Message::text("go")),
             }),
             Request::SendMessage {
                 session: session(),
-                text: "continue".to_owned(),
-                steer: true,
+                message: message(),
+                how: SendHow::Steer,
             },
             Request::InterruptSession { session: session() },
             Request::Metrics,
@@ -507,12 +535,13 @@ fn every_phase_6_request_reads_back_as_it_was_written() {
             },
             Request::EditQueue {
                 session: session(),
-                queue: vec!["and the tests".to_owned()],
+                queue: vec![message(), Message::text("and the docs")],
             },
             Request::ResumeQueue { session: session() },
             Request::ReadTimeline {
                 session: session(),
                 before: Some(TimelineSeq(101)),
+                after: None,
                 limit: 100,
             },
             Request::ListHarnesses,
@@ -579,6 +608,7 @@ const fn response_tag(response: &Response) -> &'static str {
         Response::Review(_) => "review",
         // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Response::Settings(_) => "settings",
+        Response::ChatTab(_) => "chat_tab",
     }
 }
 
@@ -642,8 +672,12 @@ fn every_response_reads_back_as_it_was_written() {
                         },
                     )],
                     more: true,
+                    more_after: true,
                 },
             },
+            Response::ChatTab(ChatTabResponse::Attached {
+                attachment: attachment(AttachmentKind::Image, "shot.png"),
+            }),
             Response::Harnesses {
                 harnesses: vec![harness()],
             },
@@ -781,6 +815,7 @@ const fn failure_tag(failure: &Failure) -> &'static str {
         Failure::TurnRunning => "turn_running",
         Failure::UnknownPrompt { .. } => "unknown_prompt",
         Failure::InvalidReply { .. } => "invalid_reply",
+        Failure::Attachment { .. } => "attachment",
         Failure::NotNameable => "not_nameable",
         Failure::Terminal(_) => "terminal",
         Failure::Review(_) => "review",
@@ -981,8 +1016,10 @@ fn every_session_change_reads_back_as_it_was_written() {
 fn every_entry_kind_reads_back_as_it_was_written() {
     let kinds = [
         EntryKind::UserPrompt {
-            text: "go".to_owned(),
+            text: message().text,
             steered: true,
+            tokens: message().tokens,
+            tray: message().tray,
         },
         EntryKind::Text {
             text: "Done.".to_owned(),
@@ -1088,18 +1125,33 @@ fn frames_carry_their_id_and_their_outcome() {
     );
 }
 
+/// Phase 8 made the first prompt and a sent message a `Message`, which a
+/// client on the old version never sends (the handshake refuses it); what
+/// is left out of the new shapes still reads with its default.
 #[test]
-fn a_phase_5_start_and_send_still_read() {
+fn what_phase_8_added_defaults_when_left_out() {
     let start: Request = serde_json::from_value(serde_json::json!({
-        "type": "start_session", "workspace": workspace(), "model": "fake/mix-a", "prompt": "go",
+        "type": "start_session", "workspace": workspace(), "model": "fake/mix-a",
+        "prompt": {"text": "go"},
     }))
     .unwrap();
     let send: Request = serde_json::from_value(serde_json::json!({
-        "type": "send_message", "session": session(), "text": "continue",
+        "type": "send_message", "session": session(), "message": {"text": "continue"},
+    }))
+    .unwrap();
+    let read: Request = serde_json::from_value(serde_json::json!({
+        "type": "read_timeline", "session": session(), "before": null, "limit": 100,
     }))
     .unwrap();
     let column: Request = serde_json::from_value(serde_json::json!({
         "type": "set_column", "workspace": workspace(), "column": "done",
+    }))
+    .unwrap();
+    let page: TimelinePage =
+        serde_json::from_value(serde_json::json!({"entries": [], "more": true})).unwrap();
+    let prompt: TimelineEntry = serde_json::from_value(serde_json::json!({
+        "seq": 1, "turn": 1, "at": 0, "parent_call": null,
+        "kind": {"type": "user_prompt", "text": "go"},
     }))
     .unwrap();
 
@@ -1109,11 +1161,109 @@ fn a_phase_5_start_and_send_still_read() {
             workspace: workspace(),
             model: Some("fake/mix-a".to_owned()),
             thinking: None,
-            prompt: Some("go".to_owned()),
+            prompt: Some(Message::text("go")),
         })
     );
-    assert!(matches!(send, Request::SendMessage { steer: false, .. }));
+    assert_eq!(
+        send,
+        Request::SendMessage {
+            session: session(),
+            message: Message::text("continue"),
+            how: SendHow::Auto,
+        }
+    );
+    assert!(matches!(read, Request::ReadTimeline { after: None, .. }));
     assert!(matches!(column, Request::SetColumn { before: None, .. }));
+    assert!(!page.more_after);
+    assert_eq!(
+        prompt.kind,
+        EntryKind::UserPrompt {
+            text: "go".to_owned(),
+            steered: false,
+            tokens: Vec::new(),
+            tray: Vec::new(),
+        }
+    );
+}
+
+const fn chat_tab_tag(request: &ChatTabRequest) -> &'static str {
+    match request {
+        ChatTabRequest::StoreAttachment { .. } => "store_attachment",
+        ChatTabRequest::SearchFiles { .. } => "search_files",
+        ChatTabRequest::MoveSession { .. } => "move_session",
+    }
+}
+
+#[test]
+fn every_chat_tab_request_and_answer_reads_back_as_it_was_written() {
+    let requests = [
+        ChatTabRequest::StoreAttachment {
+            workspace: workspace(),
+            source: AttachmentSource::Workspace {
+                path: PathBuf::from("src/lib.rs"),
+            },
+        },
+        ChatTabRequest::SearchFiles {
+            workspace: workspace(),
+            query: "libr".to_owned(),
+            limit: 50,
+        },
+        ChatTabRequest::MoveSession {
+            session: session(),
+            before: None,
+        },
+    ];
+    for request in requests {
+        let tag = chat_tab_tag(&request);
+        let request = Request::ChatTab(request);
+        round_trip(&request, "type", "chat_tab");
+        round_trip(&request, "chat_tab", tag);
+    }
+    let sources = [
+        (
+            AttachmentSource::External {
+                path: PathBuf::from("/tmp/paste-1.png"),
+                remove_after: true,
+            },
+            "external",
+        ),
+        (
+            AttachmentSource::Text {
+                text: "cargo test\n".to_owned(),
+                kind: AttachmentKind::TerminalSelection,
+                name: "Run · dev-server.txt".to_owned(),
+            },
+            "text",
+        ),
+    ];
+    for (source, tag) in sources {
+        round_trip(&source, "from", tag);
+    }
+    let matches = Response::ChatTab(ChatTabResponse::FileMatches {
+        matches: vec![FileMatch {
+            path: PathBuf::from("src/lib.rs"),
+            dir: false,
+            positions: vec![4, 5, 6],
+        }],
+        state: IndexState::Capped { cap: 200_000 },
+    });
+    round_trip(&matches, "chat_tab", "file_matches");
+    round_trip(
+        &AttachmentProblem::Unreadable {
+            path: PathBuf::from("/tmp/gone.png"),
+        },
+        "problem",
+        "unreadable",
+    );
+    round_trip(&IndexState::Building, "state", "building");
+    let refused = Failure::Attachment {
+        problem: AttachmentProblem::TooLarge {
+            bytes: 60_000_000,
+            cap: 52_428_800,
+        },
+    };
+    assert_eq!(failure_tag(&refused), "attachment");
+    round_trip(&refused, "code", "attachment");
 }
 
 #[test]

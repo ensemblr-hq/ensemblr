@@ -371,8 +371,25 @@ fn app_measures(app: &AppInfo, daemon_idle: f64) -> Vec<Measure> {
             AppPhase::Switch { switch_ms, .. } => {
                 measures.push(Measure::new(Budget::AppSwitchP99, switch_ms.p99));
             }
-            AppPhase::Stream { .. } => {}
+            AppPhase::OpenTranscript { first_paint_ms, .. } => {
+                measures.push(Measure::new(
+                    Budget::AppTranscriptFirstPaint,
+                    first_paint_ms.max,
+                ));
+            }
+            AppPhase::Fling { frame_ms, .. } => {
+                measures.push(Measure::new(Budget::AppFlingFrameP99, frame_ms.p99));
+                measures.push(Measure::new(Budget::AppFlingFrameMax, frame_ms.max));
+            }
+            AppPhase::Stream { .. } | AppPhase::ComposerTyping { .. } => {}
         }
+    }
+    let composing = app.report.phases.iter().filter_map(|phase| match phase {
+        AppPhase::ComposerTyping { input_ms, .. } => Some(input_ms.p99),
+        _ => None,
+    });
+    if let Some(p99) = composing.reduce(f64::max) {
+        measures.push(Measure::new(Budget::AppComposerInputP99, p99));
     }
     measures.extend([
         Measure::new(

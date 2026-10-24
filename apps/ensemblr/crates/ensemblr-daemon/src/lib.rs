@@ -25,7 +25,11 @@
 //!   `user_config` (the one writer of `config.json`), `root`,
 //!   `repo_settings`, `setup`, `diagnostics`, `palette`, `open_in` and
 //!   `quick_start`.
+//! - The chat tab (phase 8): `chat_tab`, which routes its requests, and
+//!   `attachments`, the store; the file index is `files::index`.
 
+mod attachments;
+mod chat_tab;
 mod config;
 mod connection;
 mod daemon;

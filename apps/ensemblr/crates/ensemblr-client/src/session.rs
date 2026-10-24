@@ -3,7 +3,8 @@
 //! models behind them.
 
 use ensemblr_core::catalogue::Catalogue;
-use ensemblr_core::followup::Disposition;
+use ensemblr_core::followup::{Disposition, SendHow};
+use ensemblr_core::message::Message;
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{SessionId, ThinkingLevel, WorkspaceId};
@@ -33,7 +34,7 @@ impl Client {
             workspace,
             model: Some(model.into()),
             thinking: None,
-            prompt: Some(prompt.into()),
+            prompt: Some(Message::text(prompt)),
         })
         .await
     }
@@ -58,7 +59,7 @@ impl Client {
         session: SessionId,
         text: impl Into<String>,
     ) -> Result<Disposition, ClientError> {
-        self.sent(session, text.into(), false).await
+        self.send(session, Message::text(text), SendHow::Auto).await
     }
 
     /// Sends a message into the turn a Session runs, whatever the
@@ -72,7 +73,8 @@ impl Client {
         session: SessionId,
         text: impl Into<String>,
     ) -> Result<Disposition, ClientError> {
-        self.sent(session, text.into(), true).await
+        self.send(session, Message::text(text), SendHow::Steer)
+            .await
     }
 
     /// Stops the turn a Session runs.
@@ -209,7 +211,7 @@ impl Client {
     pub async fn edit_queue(
         &self,
         session: SessionId,
-        queue: Vec<String>,
+        queue: Vec<Message>,
     ) -> Result<(), ClientError> {
         self.done(Request::EditQueue { session, queue }).await
     }
@@ -238,6 +240,7 @@ impl Client {
         let request = Request::ReadTimeline {
             session,
             before,
+            after: None,
             limit,
         };
         match self.request(request).await? {
@@ -355,26 +358,9 @@ impl Client {
         }
     }
 
-    async fn session(&self, request: Request) -> Result<SessionSummary, ClientError> {
+    pub(crate) async fn session(&self, request: Request) -> Result<SessionSummary, ClientError> {
         match self.request(request).await? {
             Response::Session { summary } => Ok(summary),
-            _ => Err(ClientError::Unexpected),
-        }
-    }
-
-    async fn sent(
-        &self,
-        session: SessionId,
-        text: String,
-        steer: bool,
-    ) -> Result<Disposition, ClientError> {
-        let request = Request::SendMessage {
-            session,
-            text,
-            steer,
-        };
-        match self.request(request).await? {
-            Response::Sent { disposition } => Ok(disposition),
             _ => Err(ClientError::Unexpected),
         }
     }

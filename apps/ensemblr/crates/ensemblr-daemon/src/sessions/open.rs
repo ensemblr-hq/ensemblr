@@ -7,6 +7,8 @@
 use std::sync::Arc;
 
 use ensemblr_core::events::WorkspaceEvent;
+use ensemblr_core::followup::SendHow;
+use ensemblr_core::message::Message;
 use ensemblr_core::resume::{Opening, opening};
 use ensemblr_core::session::resolve;
 use ensemblr_core::{HarnessSessionId, SessionId, SessionRecord, WorkspaceId};
@@ -32,6 +34,9 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
         thinking,
         prompt,
     } = new;
+    if let Some(message) = &prompt {
+        checked(message)?;
+    }
     let harnesses = &shared.sessions.harnesses;
     let config = shared.state.user_config();
     let asked = model.as_deref().or(config.default_model.as_deref());
@@ -97,8 +102,8 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
         can_branch: backend.can_branch(),
     };
     let commands = actor::spawn(shared, &spawn, session, Arc::clone(&feed));
-    if let Some(text) = prompt {
-        deliver(shared, workspace, id, &commands, text, false).await?;
+    if let Some(message) = prompt {
+        deliver(shared, workspace, id, &commands, message, SendHow::Auto).await?;
     }
     Ok(Response::SessionStarted {
         summary: feed.summary(),
@@ -125,13 +130,22 @@ fn named(
 pub(super) async fn send(
     shared: &Arc<Shared>,
     session: SessionId,
-    text: String,
-    steer: bool,
+    message: Message,
+    how: SendHow,
 ) -> Result<Response, Failure> {
+    checked(&message)?;
     let commands = running(shared, session).await?;
     let (workspace, _) = super::recorded(shared, session)?;
-    let disposition = deliver(shared, workspace, session, &commands, text, steer).await?;
+    let disposition = deliver(shared, workspace, session, &commands, message, how).await?;
     Ok(Response::Sent { disposition })
+}
+
+/// Refuses a message whose tokens don't fit its text, before anything
+/// starts: the prompt is composed by cutting the text at them.
+pub(super) fn checked(message: &Message) -> Result<(), Failure> {
+    message.check().map_err(|_| Failure::InvalidRequest {
+        field: "message".to_owned(),
+    })
 }
 
 /// Names the Session, and the Workspace, from the user's message if they
@@ -142,13 +156,13 @@ async fn deliver(
     workspace: WorkspaceId,
     session: SessionId,
     commands: &mpsc::Sender<Command>,
-    text: String,
-    steer: bool,
+    message: Message,
+    how: SendHow,
 ) -> Result<ensemblr_core::followup::Disposition, Failure> {
-    naming::first_message(shared, workspace, session, &text);
+    naming::first_message(shared, workspace, session, &message.text);
     super::command(session, commands, |done| Command::Send {
-        text,
-        steer,
+        message,
+        how,
         done,
     })
     .await

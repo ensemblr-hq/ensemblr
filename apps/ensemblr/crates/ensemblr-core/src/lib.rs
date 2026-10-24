@@ -18,6 +18,8 @@
 //!   Permission mode answers a tool call ([`permission`], ADR 0109), what a
 //!   follow-up message does ([`followup`]), and how a recorded Session
 //!   starts again ([`resume`]).
+//! - What the user sends a Session: a [`message`] with its attachments in
+//!   place, and the [`attachment`]s the daemon stores by content (phase 8).
 //! - What a Workspace's agents are doing, for the sidebar, the Board and
 //!   the tray ([`activity`]), and the Board's order ([`board`]).
 //! - Terminals: what the dock runs, the frames a client draws them from,
@@ -34,6 +36,7 @@
 //! derives, because the log's events and the daemon's wire both hold them.
 
 pub mod activity;
+pub mod attachment;
 pub mod board;
 pub mod branch;
 pub mod catalogue;
@@ -46,6 +49,7 @@ pub mod fingerprint;
 pub mod followup;
 mod id;
 pub mod layers;
+pub mod message;
 mod name;
 pub mod naming;
 pub mod paths;

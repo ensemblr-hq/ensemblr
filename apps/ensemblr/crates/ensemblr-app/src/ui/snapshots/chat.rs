@@ -1,0 +1,19 @@
+//! The chat tabs' scenes (phase 8, the plan's §5): each part lists its own
+//! in its file here: `timeline` (B: T1–T8, A1–A3), `composer` (C: C1–C8),
+//! `tabs` (C: B1–B2), from `fixtures` (B: a Session's rows of every kind,
+//! its detail and live tail, as `SessionTimeline::with_rows` takes them).
+
+mod composer;
+pub(crate) mod fixtures;
+mod tabs;
+mod timeline;
+
+use super::Scene;
+
+/// Every chat tab scene.
+pub(super) fn scenes() -> Vec<Scene> {
+    [timeline::scenes(), composer::scenes(), tabs::scenes()]
+        .into_iter()
+        .flatten()
+        .collect()
+}

@@ -1,10 +1,12 @@
 //! A Session's timeline read back from the store, a page at a time
 //! (phase 6, Builder C; ADR 0108): `ReadTimeline` answers the entries
-//! before a point, or the latest, newest last, from one indexed query on
-//! `timeline`'s key, so a 10,000-entry transcript's first page is one
-//! query of 100 rows and the daemon never holds more than a page of it.
-//! Entries the writer still holds are in the page too: the read writes
-//! them first.
+//! before a point, after one (phase 8, for a window coming back down), or
+//! the latest, newest last, from one indexed query on `timeline`'s key,
+//! so a 10,000-entry transcript's first page is one query of 100 rows and
+//! the daemon never holds more than a page of it. Whether entries lie
+//! past the page on either side is one more row of the key each. Entries
+//! the writer still holds are in the page too: the read writes them
+//! first.
 
 use std::sync::Arc;
 
@@ -24,6 +26,48 @@ pub(crate) const PAGE_MAX: u32 = 500;
 const PAGE: &str =
     "SELECT body FROM timeline WHERE session = ?1 AND seq < ?2 ORDER BY seq DESC LIMIT ?3";
 
+/// A page after a point, oldest first: the same range read forwards.
+const PAGE_AFTER: &str =
+    "SELECT body FROM timeline WHERE session = ?1 AND seq > ?2 ORDER BY seq ASC LIMIT ?3";
+
+/// Whether an entry follows a point.
+const ANY_AFTER: &str = "SELECT EXISTS (SELECT 1 FROM timeline WHERE session = ?1 AND seq > ?2)";
+
+/// Whether an entry precedes a point.
+const ANY_BEFORE: &str = "SELECT EXISTS (SELECT 1 FROM timeline WHERE session = ?1 AND seq < ?2)";
+
+/// Which page `ReadTimeline` asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Page {
+    /// The latest.
+    Latest,
+    /// The entries before this one.
+    Before(TimelineSeq),
+    /// The entries after this one.
+    After(TimelineSeq),
+}
+
+impl Page {
+    /// The page `before` and `after` ask for.
+    ///
+    /// # Errors
+    ///
+    /// `invalid_request` when both are set.
+    pub(crate) fn of(
+        before: Option<TimelineSeq>,
+        after: Option<TimelineSeq>,
+    ) -> Result<Self, Failure> {
+        match (before, after) {
+            (None, None) => Ok(Self::Latest),
+            (Some(before), None) => Ok(Self::Before(before)),
+            (None, Some(after)) => Ok(Self::After(after)),
+            (Some(_), Some(_)) => Err(Failure::InvalidRequest {
+                field: "after".to_owned(),
+            }),
+        }
+    }
+}
+
 /// `ReadTimeline` → `Timeline`.
 ///
 /// # Errors
@@ -32,7 +76,7 @@ const PAGE: &str =
 pub(crate) async fn read(
     shared: &Arc<Shared>,
     session: SessionId,
-    before: Option<TimelineSeq>,
+    at: Page,
     limit: u32,
 ) -> Result<Response, Failure> {
     if limit == 0 || limit > PAGE_MAX {
@@ -49,7 +93,7 @@ pub(crate) async fn read(
         reading
             .state
             .store()
-            .read(|sql| page(sql, session, before, limit))
+            .read(|sql| page(sql, session, at, limit))
     })
     .await;
     match answer {
@@ -65,19 +109,64 @@ pub(crate) async fn read(
     }
 }
 
-/// `session`'s latest `limit` entries before `before`, oldest first, and
-/// whether older ones exist. A row that doesn't read, as one a newer
-/// daemon wrote, is left out and logged.
+/// `session`'s page `at`, at most `limit` entries, oldest first, and
+/// whether entries lie past it on each side. A row that doesn't read, as
+/// one a newer daemon wrote, is left out and logged.
 fn page(
     sql: &Connection,
     session: SessionId,
-    before: Option<TimelineSeq>,
+    at: Page,
     limit: u32,
 ) -> Result<TimelinePage, StoreError> {
-    let before = before.map_or(i64::MAX, |seq| i64::try_from(seq.0).unwrap_or(i64::MAX));
-    let mut select = sql.prepare_cached(PAGE)?;
+    let seq = |seq: TimelineSeq| i64::try_from(seq.0).unwrap_or(i64::MAX);
+    let (query, from) = match at {
+        Page::Latest => (PAGE, i64::MAX),
+        Page::Before(before) => (PAGE, seq(before)),
+        Page::After(after) => (PAGE_AFTER, seq(after)),
+    };
+    let mut entries = rows(sql, session, query, from, limit)?;
+    // One row past the page, read in the query's direction, says whether
+    // more lie that way.
+    let beyond = entries.len() > limit as usize;
+    entries.truncate(limit as usize);
+    if !matches!(at, Page::After(_)) {
+        entries.reverse();
+    }
+    let any = |query: &str, from: Option<&TimelineEntry>| -> Result<bool, StoreError> {
+        let Some(from) = from else {
+            return Ok(false);
+        };
+        let mut select = sql.prepare_cached(query)?;
+        Ok(
+            select.query_row(params![session.to_string(), seq(from.seq)], |row| {
+                row.get(0)
+            })?,
+        )
+    };
+    let (more, more_after) = match at {
+        Page::Latest => (beyond, false),
+        Page::Before(_) => (beyond, any(ANY_AFTER, entries.last())?),
+        Page::After(_) => (any(ANY_BEFORE, entries.first())?, beyond),
+    };
+    Ok(TimelinePage {
+        entries,
+        more,
+        more_after,
+    })
+}
+
+/// Up to `limit + 1` entries of `session` from `from`, as `query` reads
+/// them.
+fn rows(
+    sql: &Connection,
+    session: SessionId,
+    query: &str,
+    from: i64,
+    limit: u32,
+) -> Result<Vec<TimelineEntry>, StoreError> {
+    let mut select = sql.prepare_cached(query)?;
     let rows = select.query_map(
-        params![session.to_string(), before, i64::from(limit) + 1],
+        params![session.to_string(), from, i64::from(limit) + 1],
         |row| row.get::<_, String>(0),
     )?;
     let mut entries = Vec::new();
@@ -90,10 +179,7 @@ fn page(
             }
         }
     }
-    let more = entries.len() > limit as usize;
-    entries.truncate(limit as usize);
-    entries.reverse();
-    Ok(TimelinePage { entries, more })
+    Ok(entries)
 }
 
 #[cfg(test)]
@@ -102,7 +188,7 @@ mod tests {
     use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
     use ensemblr_protocol::TimelinePage;
 
-    use super::{PAGE, page};
+    use super::{PAGE, Page, page};
     use crate::store::{Store, TimelineRow};
 
     fn session(n: u8) -> SessionId {
@@ -137,9 +223,13 @@ mod tests {
     }
 
     fn read(store: &Store, before: Option<u64>, limit: u32) -> TimelinePage {
-        store
-            .read(|sql| page(sql, session(1), before.map(TimelineSeq), limit))
-            .unwrap()
+        let at = before.map_or(Page::Latest, |seq| Page::Before(TimelineSeq(seq)));
+        store.read(|sql| page(sql, session(1), at, limit)).unwrap()
+    }
+
+    fn read_after(store: &Store, after: u64, limit: u32) -> TimelinePage {
+        let at = Page::After(TimelineSeq(after));
+        store.read(|sql| page(sql, session(1), at, limit)).unwrap()
     }
 
     fn seqs(page: &TimelinePage) -> Vec<u64> {
@@ -179,6 +269,42 @@ mod tests {
         assert_eq!((seqs(&latest), latest.more), (vec![4, 5, 6], true));
         assert_eq!((seqs(&first), first.more), (vec![1, 2, 3], false));
         assert_eq!(seqs(&read(&store, Some(1), 3)), Vec::<u64>::new());
+    }
+
+    #[test]
+    fn pages_come_back_down_after_a_point_and_say_whats_on_each_side() {
+        let (_dir, store) = store(7);
+
+        let middle = read_after(&store, 2, 3);
+        let last = read_after(&store, 5, 3);
+        let past = read_after(&store, 7, 3);
+        let earlier = read(&store, Some(4), 2);
+
+        assert_eq!(
+            (seqs(&middle), middle.more, middle.more_after),
+            (vec![3, 4, 5], true, true)
+        );
+        assert_eq!(
+            (seqs(&last), last.more, last.more_after),
+            (vec![6, 7], true, false)
+        );
+        assert_eq!(
+            (seqs(&past), past.more, past.more_after),
+            (vec![], false, false)
+        );
+        assert_eq!((seqs(&earlier), earlier.more_after), (vec![2, 3], true));
+        assert!(!read(&store, None, 3).more_after);
+    }
+
+    #[test]
+    fn a_page_asked_both_before_and_after_a_point_is_refused() {
+        let at = Page::of(Some(TimelineSeq(9)), Some(TimelineSeq(2)));
+
+        assert!(matches!(
+            at,
+            Err(ensemblr_protocol::Failure::InvalidRequest { .. })
+        ));
+        assert_eq!(Page::of(None, None), Ok(Page::Latest));
     }
 
     #[test]

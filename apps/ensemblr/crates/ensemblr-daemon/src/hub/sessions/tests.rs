@@ -97,7 +97,7 @@ fn a_summary_or_detail_change_reaches_watchers_only_when_it_changes_something() 
     feed.update_summary(&hub, |summary| summary.queued = 1);
     feed.update_summary(&hub, |summary| summary.queued = 1);
     let queued = QueuedMessage {
-        text: "and the tests".to_owned(),
+        message: ensemblr_core::message::Message::text("and the tests"),
         parked: false,
     };
     feed.update_detail(|detail| detail.queue.push(queued.clone()));
@@ -350,7 +350,7 @@ fn only_the_latest_detail_stays_pending_after_what_it_reflects() {
     let (subscriber, mut received) = subscriber(1, 1, 8);
     let (watcher, _) = feed.watch(subscriber);
     let queued = |text: &str| QueuedMessage {
-        text: text.to_owned(),
+        message: ensemblr_core::message::Message::text(text),
         parked: false,
     };
 

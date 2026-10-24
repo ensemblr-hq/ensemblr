@@ -228,7 +228,9 @@ pub(crate) fn prompts(entries: &[TimelineEntry]) -> Vec<(&str, bool, u32)> {
     entries
         .iter()
         .filter_map(|entry| match &entry.kind {
-            EntryKind::UserPrompt { text, steered } => Some((text.as_str(), *steered, entry.turn)),
+            EntryKind::UserPrompt { text, steered, .. } => {
+                Some((text.as_str(), *steered, entry.turn))
+            }
             _ => None,
         })
         .collect()

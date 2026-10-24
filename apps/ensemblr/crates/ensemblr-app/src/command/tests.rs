@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use ensemblr_core::BoardColumn;
 
 use super::{Availability, CommandId, Ctx, Keys, MenuPlace, Scope, all, availability, find};
+use super::chat::ChatTabCommand;
 use crate::model::View;
 use crate::model::workspaces::testing::workspace_id;
 use crate::strings::commands::{label, reason};
@@ -61,6 +62,8 @@ fn every_id() -> Vec<CommandId> {
     ids.extend(super::terminals::TerminalCommand::ALL.map(CommandId::Terminal));
     ids.extend(super::review::ReviewCommand::ALL.map(CommandId::Review));
     ids.extend(super::settings::every_id());
+    // Phase 8's table has no `ALL`; `command::chat`'s own test counts it.
+    ids.extend(super::chat::COMMANDS.iter().map(|command| command.id));
     ids.iter().copied().for_each(exhaustive);
     ids
 }
@@ -117,10 +120,11 @@ const fn exhaustive(id: CommandId) {
         | CommandId::Zoom
         | CommandId::ShowShortcuts
         | CommandId::Retry
-        // Listed from their own table's `ALL` or `every_id`.
+        // Listed from their own table's `ALL`, `every_id` or `COMMANDS`.
         | CommandId::Terminal(_)
         | CommandId::Review(_)
-        | CommandId::Settings(_) => {}
+        | CommandId::Settings(_)
+        | CommandId::ChatTab(_) => {}
     }
 }
 
@@ -137,6 +141,7 @@ pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
         sidebar: true,
         terminals: super::terminals::TerminalCtx::default(),
         review: super::review::Facts::default(),
+        chat: crate::model::chat::ChatCtx::default(),
     };
     vec![
         (
@@ -212,6 +217,9 @@ const fn family(id: CommandId) -> CommandId {
     match id {
         CommandId::MoveToColumn(_) => CommandId::MoveToColumn(BoardColumn::Backlog),
         CommandId::Settings(command) => CommandId::Settings(super::settings::family(command)),
+        CommandId::ChatTab(ChatTabCommand::GoToTab(_)) => {
+            CommandId::ChatTab(ChatTabCommand::GoToTab(1))
+        }
         id => id,
     }
 }
@@ -270,13 +278,15 @@ fn every_command_is_live_somewhere_or_says_why() {
                 }
             }
         }
-        // The right panel and the dock arrive with phases 10 and 9.
+        // The right panel and the dock arrive with phases 10 and 9; Stop
+        // needs a running turn, which `command::chat`'s own test sets up.
         let later = matches!(
             command.id,
             CommandId::ToggleRightPanel
                 | CommandId::ToggleDock
                 | CommandId::Terminal(_)
                 | CommandId::Review(_)
+                | CommandId::ChatTab(ChatTabCommand::Stop)
         );
         assert!(live || later, "{:?} is never live", command.id);
     }

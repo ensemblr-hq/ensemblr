@@ -1,6 +1,9 @@
 //! Files the daemon writes: atomically, through a temporary file in the same
 //! directory, synced and renamed with the original's mode; and the size of
-//! a tree, for the bytes an archive reclaims (phase 4, Builder C).
+//! a tree, for the bytes an archive reclaims (phase 4, Builder C); and,
+//! in `index`, each open Workspace's file index (phase 8).
+
+pub(crate) mod index;
 
 use std::fs::{self, File};
 use std::io::{self, Write as _};

@@ -86,6 +86,7 @@ fn refused(failure: &Failure) -> String {
         Failure::Terminal(failure) => super::terminals::failure(failure),
         Failure::Review(failure) => super::review::failure(failure),
         Failure::Settings(failure) => super::settings::failure(failure),
+        Failure::Attachment { problem } => super::chat::attachment(problem),
     }
 }
 

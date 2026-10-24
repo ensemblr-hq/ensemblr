@@ -229,6 +229,7 @@ fn sessions(workspaces: &[WorkspaceSummary]) -> Vec<SessionSummary> {
                 model: None,
                 thinking: None,
                 name: None,
+                rank: String::new(),
                 state,
                 unread: 0,
                 last_line: workspace.activity.last_line.clone().unwrap_or_default(),

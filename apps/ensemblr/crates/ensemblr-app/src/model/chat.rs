@@ -1,0 +1,216 @@
+//! The chat tabs' plain data (phase 8): no GPUI, no I/O. Each module is
+//! one part's (the phase 8 contracts):
+//!
+//! - `timeline` (A): a tab's window of entries, its rows and the live
+//!   tail, folded from the Session's feed and pages;
+//! - `failure` (B): what each failure offers to do about it;
+//! - `composer` (C): the composer's rules, such as which popup the text at
+//!   the caret opens;
+//! - `draft` (C): a tab's draft;
+//! - `tabs` (C): a Workspace's tabs: their order, what fits the strip,
+//!   going to one.
+//!
+//! The types here are what the parts share. [`ChatTabs`] is the app's own
+//! state of every Workspace's tabs, kept in `AppState` (Concierge ADR 0043,
+//! ADR 0105): which is open, the draft tabs and each tab's draft. A draft
+//! is saved on every keystroke without a notify, so typing redraws nothing
+//! but the composer.
+
+pub(crate) mod composer;
+pub(crate) mod draft;
+pub(crate) mod failure;
+pub(crate) mod tabs;
+pub(crate) mod timeline;
+
+use std::collections::HashMap;
+
+use ensemblr_client::{SessionDetail, SessionState};
+use ensemblr_core::followup::FollowUp;
+use ensemblr_core::{SessionId, WorkspaceId};
+
+use crate::model::workspaces::Store;
+
+/// A chat tab: one Session's, or a draft tab that has no Session until its
+/// first message is sent (phase 8 Q8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum TabKey {
+    /// A Session's tab.
+    Session(SessionId),
+    /// A draft tab, numbered once for the app's run.
+    Draft(u32),
+}
+
+/// config.json's `app.general.sendShortcut`: which key sends; the other
+/// breaks the line, as ⇧↵ always does.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum SendKey {
+    /// ↵ sends.
+    #[default]
+    Enter,
+    /// ⌘↵ (Ctrl+↵ on Linux) sends.
+    ModEnter,
+}
+
+/// config.json's `app.general.toolCallCollapse`: how a tool call shows
+/// until its row is toggled.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum ToolCalls {
+    /// One line.
+    #[default]
+    Collapsed,
+    /// Its arguments and output.
+    Expanded,
+}
+
+/// What config.json says about chat tabs, with Ensemblr 0.2's defaults
+/// (its `config.schema.json`) until phase 15's config subscription fills
+/// it in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Preferences {
+    /// `app.general.sendShortcut`.
+    pub(crate) send_with: SendKey,
+    /// `app.general.followUpBehavior`: what Send does while a turn runs,
+    /// for its tooltip (the daemon decides).
+    pub(crate) follow_up: FollowUp,
+    /// `app.general.toolCallCollapse`.
+    pub(crate) tool_calls: ToolCalls,
+    /// `app.general.desktopNotifications` and `notificationSound`.
+    pub(crate) notifications: Notifications,
+    /// `app.general.autoConvertLongText`.
+    pub(crate) auto_convert_long_text: bool,
+    /// `app.general.alwaysShowContextUsage`: else the gauge shows past 70%.
+    pub(crate) always_show_context: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            send_with: SendKey::Enter,
+            follow_up: FollowUp::Steer,
+            tool_calls: ToolCalls::Collapsed,
+            notifications: Notifications {
+                desktop: true,
+                sound: true,
+            },
+            auto_convert_long_text: true,
+            always_show_context: true,
+        }
+    }
+}
+
+/// Whether a Session's turn ending, failing or needing the user raises a
+/// desktop notification, and whether it makes a sound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Notifications {
+    /// `app.general.desktopNotifications`.
+    pub(crate) desktop: bool,
+    /// `app.general.notificationSound`.
+    pub(crate) sound: bool,
+}
+
+/// Every Workspace's chat tabs, as the app keeps them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct ChatTabs {
+    /// What config.json says about them.
+    pub(crate) preferences: Preferences,
+    /// Each Workspace's: which is open, and its draft tabs.
+    pub(crate) workspaces: HashMap<WorkspaceId, tabs::WorkspaceTabs>,
+    /// Each tab's draft.
+    pub(crate) drafts: HashMap<TabKey, draft::Draft>,
+}
+
+/// What the chat tab commands' availability depends on (`command::chat`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ChatCtx {
+    /// The selected Workspace's open tab.
+    pub(crate) active: Option<TabKey>,
+    /// Its Session runs a turn or waits for the user: Stop stops it.
+    pub(crate) running: bool,
+}
+
+impl ChatCtx {
+    /// The context of `workspace`'s tabs in `tabs`, its Sessions' state
+    /// from `store`.
+    pub(crate) fn of(store: &Store, tabs: &ChatTabs, workspace: Option<WorkspaceId>) -> Self {
+        let active = workspace
+            .and_then(|workspace| tabs.workspaces.get(&workspace))
+            .and_then(|tabs| tabs.active);
+        let running = match active {
+            Some(TabKey::Session(session)) => store.sessions.get(&session).is_some_and(|session| {
+                matches!(
+                    session.state,
+                    SessionState::Starting
+                        | SessionState::Running
+                        | SessionState::AwaitingApproval
+                        | SessionState::AwaitingAnswer
+                )
+            }),
+            _ => false,
+        };
+        Self { active, running }
+    }
+}
+
+/// What the composer's place under a tab's timeline shows: the composer,
+/// or a card that replaces it while the agent waits for the user (DL
+/// §4.1; phase 8 Q9). The draft stays in [`ChatTabs::drafts`] meanwhile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Slot {
+    /// The composer.
+    Composer,
+    /// The oldest permission request, `index` of `of` waiting, one at a
+    /// time.
+    Approval {
+        /// Which, from 0.
+        index: usize,
+        /// How many wait.
+        of: usize,
+    },
+    /// The Questions waiting.
+    Question,
+}
+
+/// What the slot shows for a Session waiting on `detail`: a permission
+/// request first, as it holds a tool, then Questions, else the composer.
+pub(crate) const fn slot(detail: &SessionDetail) -> Slot {
+    if !detail.approvals.is_empty() {
+        Slot::Approval {
+            index: 0,
+            of: detail.approvals.len(),
+        }
+    } else if !detail.questions.is_empty() {
+        Slot::Question
+    } else {
+        Slot::Composer
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::{PendingApproval, PendingQuestion, SessionDetail};
+    use ensemblr_core::permission::AskReason;
+
+    use super::{Slot, slot};
+
+    #[test]
+    fn a_waiting_approval_comes_before_questions_and_both_before_the_composer() {
+        let approval = || PendingApproval {
+            request: "perm-1".to_owned(),
+            tool: "Bash".to_owned(),
+            input: serde_json::json!({"command": "git push"}),
+            reason: AskReason::ApprovalRequired,
+            parent_call: None,
+        };
+        let question = PendingQuestion {
+            request: "perm-2".to_owned(),
+            questions: Vec::new(),
+            parent_call: None,
+        };
+        let mut detail = SessionDetail::default();
+        assert_eq!(slot(&detail), Slot::Composer);
+        detail.questions.push(question);
+        assert_eq!(slot(&detail), Slot::Question);
+        detail.approvals.extend([approval(), approval()]);
+        assert_eq!(slot(&detail), Slot::Approval { index: 0, of: 2 });
+    }
+}

@@ -19,6 +19,8 @@
 //! steps' windows and after them, while the window stays open idle.
 
 mod report;
+mod transcript;
+mod typing;
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -208,6 +210,10 @@ async fn play(
                 cx.update(|cx| app.update(cx, |app, cx| app.show(view, cx)));
                 None
             }
+            step @ (Step::OpenTranscript { .. } | Step::Fling { .. }) => {
+                Some(transcript::play(step, app, main, &mut frames, cx).await?)
+            }
+            step @ Step::ComposerTyping { .. } => Some(typing::play(step, main, cx).await?),
         };
         phases.extend(phase);
     }

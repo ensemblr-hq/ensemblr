@@ -11,7 +11,8 @@ use std::sync::Arc;
 
 use ensemblr_base::ThinkingLevel;
 use ensemblr_core::events::WorkspaceEvent;
-use ensemblr_core::followup::{Disposition, on_message};
+use ensemblr_core::followup::{Disposition, SendHow, on_message};
+use ensemblr_core::message::Message;
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::timeline::{EntryKind, SessionNotice, TimelineEntry, TimelineSeq, TurnFailure};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
@@ -43,8 +44,8 @@ pub(crate) type Reply<T> = oneshot::Sender<Result<T, Failure>>;
 pub(crate) enum Command {
     /// A message from the user: a turn, a Steer, the queue, or refused.
     Send {
-        text: String,
-        steer: bool,
+        message: Message,
+        how: SendHow,
         done: Reply<Disposition>,
     },
     /// Stop the turn it runs, and hold its queue.
@@ -232,8 +233,8 @@ impl Actor {
 
     async fn command(&mut self, command: Command) {
         match command {
-            Command::Send { text, steer, done } => {
-                let _gone = done.send(self.message(text, steer).await);
+            Command::Send { message, how, done } => {
+                let _gone = done.send(self.message(message, how).await);
             }
             Command::Interrupt { done } => {
                 let _gone = done.send(self.interrupt().await);
@@ -271,30 +272,32 @@ impl Actor {
         }
     }
 
-    /// The user's message, as the follow-up behaviour says.
-    async fn message(&mut self, text: String, steer: bool) -> Result<Disposition, Failure> {
+    /// The user's message, as the follow-up behaviour says, unless `how`
+    /// asks otherwise.
+    async fn message(&mut self, message: Message, how: SendHow) -> Result<Disposition, Failure> {
         let mode = self.out.shared.state.user_config().follow_up;
-        match on_message(self.out.turn_open, mode, steer) {
+        match on_message(self.out.turn_open, mode, how) {
             Disposition::Start => {
-                self.start_turn(text).await?;
+                self.start_turn(message).await?;
                 Ok(Disposition::Start)
             }
-            Disposition::Steer => self.steer(text).await,
+            Disposition::Steer => self.steer(message).await,
             Disposition::Queue => {
-                self.out.enqueue(&text)?;
+                self.out.enqueue(&message)?;
                 Ok(Disposition::Queue)
             }
             Disposition::Refuse => Err(Failure::TurnRunning),
         }
     }
 
-    /// Records `text` as the prompt of a new turn, then sends it. A send
-    /// that fails holds the queue.
-    async fn start_turn(&mut self, text: String) -> Result<(), Failure> {
+    /// Records `message` as the prompt of a new turn, then sends the
+    /// Harness its prompt, attachments in place. A send that fails holds
+    /// the queue.
+    async fn start_turn(&mut self, message: Message) -> Result<(), Failure> {
         self.out.turn += 1;
         self.out.turn_open = true;
-        let sent = self.session.send_user_message(&text).await;
-        self.out.prompt(text, false).await;
+        let sent = self.session.send_user_message(&message.compose()).await;
+        self.out.prompt(message, false).await;
         if let Err(error) = sent {
             tracing::warn!(session = %self.out.id, %error, "couldn't send a Session a message");
             self.out.turn_open = false;
@@ -306,18 +309,18 @@ impl Actor {
         Ok(())
     }
 
-    /// Sends `text` into the turn that runs. A Harness that can't take it
-    /// now (Codex in a turn it can't steer) gets it as the next turn, with
-    /// a notice that says so.
-    async fn steer(&mut self, text: String) -> Result<Disposition, Failure> {
-        match self.session.steer(&text).await {
+    /// Sends `message` into the turn that runs. A Harness that can't take
+    /// it now (Codex in a turn it can't steer) gets it as the next turn,
+    /// with a notice that says so.
+    async fn steer(&mut self, message: Message) -> Result<Disposition, Failure> {
+        match self.session.steer(&message.compose()).await {
             Ok(()) => {
-                self.out.prompt(text, true).await;
+                self.out.prompt(message, true).await;
                 Ok(Disposition::Steer)
             }
             Err(SessionError::Refused(reason)) => {
                 tracing::info!(session = %self.out.id, %reason, "a Steer went into the queue");
-                self.out.enqueue(&text)?;
+                self.out.enqueue(&message)?;
                 let notice = SessionNotice::SteerQueued;
                 self.out.record(EntryKind::Notice { notice }, None).await;
                 Ok(Disposition::Queue)
@@ -360,9 +363,9 @@ impl Actor {
             return;
         }
         match followup::take_next(&self.out.shared, self.out.id) {
-            Ok(Some(text)) => {
+            Ok(Some(message)) => {
                 self.out.publish_queue();
-                let _failed = self.start_turn(text).await;
+                let _failed = self.start_turn(message).await;
             }
             Ok(None) => {}
             Err(failure) => {
@@ -510,10 +513,17 @@ impl Publisher {
             .unwrap_or_default()
     }
 
-    /// Records the user's prompt in the turn that runs now.
-    async fn prompt(&mut self, text: String, steered: bool) {
-        self.record(EntryKind::UserPrompt { text, steered }, None)
-            .await;
+    /// Records the user's prompt in the turn that runs now: as they wrote
+    /// it, with its attachments, never the composed prompt.
+    async fn prompt(&mut self, message: Message, steered: bool) {
+        let Message { text, tokens, tray } = message;
+        let kind = EntryKind::UserPrompt {
+            text,
+            steered,
+            tokens,
+            tray,
+        };
+        self.record(kind, None).await;
         self.unkept.push(self.seq);
     }
 
@@ -619,9 +629,9 @@ impl Publisher {
         })
     }
 
-    /// Puts `text` at the end of the queue.
-    fn enqueue(&self, text: &str) -> Result<(), Failure> {
-        followup::push(&self.shared, self.id, text)?;
+    /// Puts `message` at the end of the queue.
+    fn enqueue(&self, message: &Message) -> Result<(), Failure> {
+        followup::push(&self.shared, self.id, message)?;
         self.publish_queue();
         Ok(())
     }

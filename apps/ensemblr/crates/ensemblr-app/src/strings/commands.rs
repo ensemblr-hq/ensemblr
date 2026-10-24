@@ -66,6 +66,7 @@ pub(crate) fn label(id: CommandId) -> &'static str {
         CommandId::Terminal(command) => super::terminals::label(command),
         CommandId::Review(command) => super::review::label(command),
         CommandId::Settings(command) => super::settings::label(command),
+        CommandId::ChatTab(id) => super::chat::label(id),
         id => LABELS
             .iter()
             .find(|(listed, _)| *listed == id)
@@ -131,6 +132,8 @@ pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
         DisabledReason::NotYet => "Arrives in a later version.",
         DisabledReason::NothingWaits => "No agent is waiting for you.",
         DisabledReason::Connected => "Ensemblr is connected to its daemon.",
+        DisabledReason::NoChatTabs => "Works in a workspace's chat tabs.",
+        DisabledReason::NoTurn => "No turn is running in this tab.",
     }
 }
 

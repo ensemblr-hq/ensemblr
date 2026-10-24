@@ -25,6 +25,7 @@
 //! ([`Failure`], [`Notice`], ADR 0115). Each code's `Display` is the
 //! English fallback for logs and the CLI.
 
+mod chat_tab;
 mod failure;
 pub mod frame;
 pub mod handshake;
@@ -40,6 +41,10 @@ mod session;
 mod terminals;
 pub mod settings;
 
+pub use chat_tab::{
+    AttachmentProblem, AttachmentSource, ChatTabRequest, ChatTabResponse, FileMatch, IndexState,
+    SEARCH_MAX,
+};
 pub use failure::{Capture, Failure, GhCommand, GitCommand, ReplyProblem, ResumeProblem};
 pub use handshake::PROTOCOL_VERSION;
 pub use harness::{HarnessInfo, Readiness};

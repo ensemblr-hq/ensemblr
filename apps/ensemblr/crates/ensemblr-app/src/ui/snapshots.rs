@@ -6,6 +6,7 @@
 
 mod appearance;
 mod board;
+mod chat;
 pub(crate) mod fixtures;
 mod review;
 mod onboarding;
@@ -70,6 +71,7 @@ fn scenes() -> Vec<Scene> {
         palette::scenes(),
         shortcuts::scenes(),
         open_in::scenes(),
+        chat::scenes(),
     ]
     .into_iter()
     .flatten()

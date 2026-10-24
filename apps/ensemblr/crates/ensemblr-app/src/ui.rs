@@ -3,11 +3,13 @@
 //! `main_window`, `landing`, `history`, `snapshots`; B `sidebar`, `board`,
 //! `status_mark`; phase 9: C `dock`, `terminal`; phase 10's C `review`;
 //! phase 15: A and C `settings`, as its module says; C
-//! `onboarding`; B `palette`, `shortcuts`, `open_in`, `setup`, `projects`),
-//! and a part's private views go in its own module's directory.
+//! `onboarding`; B `palette`, `shortcuts`, `open_in`, `setup`, `projects`;
+//! phase 8: `chat`, the chat tabs), and a part's private views go in its
+//! own module's directory.
 
 pub(crate) mod board;
 pub(crate) mod dock;
+pub(crate) mod chat;
 pub(crate) mod history;
 pub(crate) mod landing;
 pub(crate) mod main_window;

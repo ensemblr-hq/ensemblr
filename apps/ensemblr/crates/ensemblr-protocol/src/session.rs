@@ -3,6 +3,7 @@
 //! what one starts from or catches up with (ADR 0108).
 
 use ensemblr_core::catalogue::ModelEntry;
+use ensemblr_core::message::Message;
 use ensemblr_core::permission::{AskReason, PermissionMode};
 use ensemblr_core::timeline::{QuestionItem, TimelineEntry, TurnFailure};
 use ensemblr_core::{BranchOrigin, HarnessId, SessionId, ThinkingLevel, WorkspaceId};
@@ -45,6 +46,10 @@ pub struct SessionSummary {
     pub cost_micros: Option<u64>,
     /// Its account's usage limits, where its Harness reports them.
     pub plan: Option<PlanUsage>,
+    /// Its chat tab's place among its Workspace's: tabs sort by `(rank,
+    /// id)` (phase 8, `ensemblr_core::SessionRecord::rank`).
+    #[serde(default)]
+    pub rank: String,
 }
 
 impl SessionSummary {
@@ -71,6 +76,7 @@ impl SessionSummary {
             context: None,
             cost_micros: None,
             plan: None,
+            rank: String::new(),
         }
     }
 }
@@ -263,8 +269,8 @@ pub struct PendingQuestion {
 /// A message waiting in a Session's queue.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QueuedMessage {
-    /// The message.
-    pub text: String,
+    /// The message, with its attachments (phase 8).
+    pub message: Message,
     /// The queue is held: a stop, a failed send or a restart parked it,
     /// and `Request::ResumeQueue` lets it go again.
     pub parked: bool,
@@ -302,18 +308,24 @@ pub struct NewSession {
     /// The thinking level; `None` takes config.json's, else the model's.
     #[serde(default)]
     pub thinking: Option<ThinkingLevel>,
-    /// The first message, sent once it is open.
+    /// The first message, sent once it is open, with its attachments
+    /// (phase 8).
     #[serde(default)]
-    pub prompt: Option<String>,
+    pub prompt: Option<Message>,
 }
 
 /// One page of a Session's timeline (`Request::ReadTimeline`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TimelinePage {
-    /// The entries, oldest first.
+    /// The entries, oldest first: every entry in the range, a Subagent's
+    /// own among them (`parent_call`).
     pub entries: Vec<TimelineEntry>,
     /// Older entries exist than the page holds.
     pub more: bool,
+    /// Newer entries exist than the page holds (phase 8): never for the
+    /// latest page.
+    #[serde(default)]
+    pub more_after: bool,
 }
 
 /// The user's answer to Questions (`Request::AnswerQuestion`).

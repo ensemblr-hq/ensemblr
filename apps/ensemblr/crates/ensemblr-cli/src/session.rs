@@ -140,7 +140,7 @@ pub(crate) async fn session(client: &Client, command: SessionCommand) -> Result<
                 workspace: workspace.resolve(client).await?,
                 model,
                 thinking,
-                prompt: message,
+                prompt: message.map(ensemblr_core::message::Message::text),
             };
             let summary = client.open_session(new).await?;
             if json {

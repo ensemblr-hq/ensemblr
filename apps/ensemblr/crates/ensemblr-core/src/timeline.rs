@@ -12,6 +12,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::attachment::Attachment;
+use crate::message::Token;
 use crate::permission::{ApprovalAnswer, AskReason, RefuseReason};
 
 /// An entry's place in its Session's timeline, from 1.
@@ -40,12 +42,19 @@ pub struct TimelineEntry {
 pub enum EntryKind {
     /// What the user sent.
     UserPrompt {
-        /// The prompt, as the user wrote it: never the turn's preamble.
+        /// The prompt, as the user wrote it: never the turn's preamble,
+        /// each attachment's own text in its place.
         text: String,
         /// It was sent into the turn that ran (Steer), rather than
         /// starting one.
         #[serde(default)]
         steered: bool,
+        /// The attachments in `text`, in order (phase 8).
+        #[serde(default)]
+        tokens: Vec<Token>,
+        /// The stored text pinned above it (phase 8).
+        #[serde(default)]
+        tray: Vec<Attachment>,
     },
     /// A finished block of the answer.
     Text {

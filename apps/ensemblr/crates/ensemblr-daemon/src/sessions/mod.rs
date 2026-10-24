@@ -26,7 +26,9 @@
 //! - `harnesses`: which Harnesses run here, their readiness and models (A);
 //! - `normalize`: events into entries, live blocks and states, pure (C);
 //! - `writer`: entries into the store, a batch per tick (C);
-//! - `timeline`: pages of a timeline from the store (C);
+//! - `timeline`: pages of a timeline from the store (C; phase 8 pages
+//!   after a point too);
+//! - `tabs`: the chat tabs' order, `MoveSession` (phase 8, A);
 //! - `crate::hub::sessions`: each Session's feed and its subscribers,
 //!   coalesced per frame and bounded (C).
 
@@ -41,6 +43,7 @@ mod launch;
 mod naming;
 mod normalize;
 mod open;
+pub(crate) mod tabs;
 mod timeline;
 mod writer;
 
@@ -177,8 +180,10 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         Request::ReadTimeline {
             session,
             before,
+            after,
             limit,
-        } => timeline::read(shared, session, before, limit).await,
+        } => timeline::read(shared, session, timeline::Page::of(before, after)?, limit).await,
+        Request::ChatTab(request) => crate::chat_tab::handle(shared, request).await,
         request @ (Request::ListHarnesses | Request::ProbeHarnesses | Request::ListModels) => {
             harness_requests(shared, request).await
         }
@@ -262,9 +267,9 @@ async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Resp
         Request::StartSession(new) => open::start(shared, new).await,
         Request::SendMessage {
             session,
-            text,
-            steer,
-        } => open::send(shared, session, text, steer).await,
+            message,
+            how,
+        } => open::send(shared, session, message, how).await,
         Request::InterruptSession { session } => edit::interrupt(shared, session).await,
         Request::CloseSession { session } => edit::close(shared, session).await,
         Request::BranchSession { session, at } => branch::branch(shared, session, at).await,
