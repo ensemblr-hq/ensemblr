@@ -314,6 +314,20 @@ typographic family. Static TTFs are what is known to work. An element's
 `font_family("monospace")` goes through fontconfig; use
 `cx.theme().mono_font_family` to get the bundled mono.
 
+## Fonts
+
+The first line GPUI shapes in a font it hasn't matched before (a family,
+weight and style) costs a frame on Linux. cosmic-text works out the font's
+fallback order once, and to do it opens every face installed whose weight
+differs from the font's, to see whether it's a variable font that covers it.
+That took about 9 ms on the bench's machine and made the frame that opened
+the dock 15 to 22 ms long; prewarmed, the dock's worst frame is 6 ms.
+`TextSystem::prewarm_fonts` does the matching for the fonts it's given: call
+it on the background executor before the font is first drawn, as
+`ensemblr-app`'s `ui::terminal::prewarm` does for the terminal font and its
+bold and italic. It holds the text system's lock while it runs, so a frame
+that shapes text in the meantime waits for it.
+
 ## Markdown tables
 
 gpui-base lays a table out one of two ways, chosen in `render_table`

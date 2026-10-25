@@ -26,9 +26,9 @@ use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::terminal::{Input, MAX_PASTE, TerminalFont};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, ClipboardItem, Context, ElementInputHandler, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, Keystroke, MouseButton, ParentElement as _, Render, Styled as _, Subscription,
-    Window, canvas, div,
+    App, AppContext as _, ClipboardItem, Context, ElementInputHandler, Entity, FocusHandle, Font,
+    FontStyle, FontWeight, InteractiveElement as _, IntoElement, Keystroke, MouseButton,
+    ParentElement as _, Render, Styled as _, Subscription, Window, canvas, div,
 };
 use gpui_component::menu::ContextMenuExt as _;
 use gpui_component::notification::Notification;
@@ -200,6 +200,33 @@ pub(crate) fn copy(model: &Entity<TerminalModel>, cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// Readies the text system for `font`, bold and italic too, off the UI
+/// thread, so the frame a terminal first shows in doesn't match it: that
+/// opens every font face installed, about 9 ms on the bench's machine
+/// (`docs/gpui.md` §Fonts).
+pub(crate) fn prewarm(font: &TerminalFont, cx: &App) {
+    let regular = Face::new(&font.family, font.size).font;
+    let bold = Font {
+        weight: FontWeight::BOLD,
+        ..regular.clone()
+    };
+    let fonts = [
+        regular.clone(),
+        Font {
+            style: FontStyle::Italic,
+            ..regular
+        },
+        bold.clone(),
+        Font {
+            style: FontStyle::Italic,
+            ..bold
+        },
+    ];
+    let text = cx.text_system().clone();
+    cx.background_spawn(async move { text.prewarm_fonts(&fonts) })
+        .detach();
 }
 
 /// Attaches `model`'s selection to `chat`'s open tab, as a terminal

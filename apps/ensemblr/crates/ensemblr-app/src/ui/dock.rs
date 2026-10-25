@@ -64,6 +64,8 @@ pub(crate) struct DockView {
     /// The dock and tab it last drew: `AppState` notifies for every
     /// summary, and only a change of these redraws it.
     seen: Option<(DockFacts, Shown)>,
+    /// The terminal font family the text system was readied for.
+    warmed: Option<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -91,6 +93,7 @@ impl DockView {
             terminal: None,
             prompt: None,
             seen: None,
+            warmed: None,
             _subscriptions: subscriptions,
         };
         view.refresh(window, cx);
@@ -150,6 +153,12 @@ impl DockView {
         let shown = self.shown(cx);
         if current == model && shown == self.seen {
             return;
+        }
+        if let Some((facts, _)) = &shown
+            && self.warmed.as_ref() != Some(&facts.dock.font.family)
+        {
+            self.warmed = Some(facts.dock.font.family.clone());
+            terminal::prewarm(&facts.dock.font, cx);
         }
         if current != model {
             let font = shown
