@@ -150,7 +150,7 @@ fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement 
         .flex_none()
         .gap_0p5()
         .when(diff, |bar| {
-            bar.child(choice("surface-unified", words::UNIFIED, !prefs.split, ReviewCommand::ToggleSplit, review))
+            bar.child(choice("surface-unified", words::UNIFIED, !split_on, ReviewCommand::ToggleSplit, review))
                 .child(
                     choice("surface-split", words::SPLIT, split_on, ReviewCommand::ToggleSplit, review)
                         .disabled(!doc.can_split())
