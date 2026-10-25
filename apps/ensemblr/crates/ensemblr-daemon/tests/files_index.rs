@@ -136,7 +136,7 @@ async fn the_index_follows_the_watcher() {
         .unwrap();
     // The watcher opens after the subscription answers, and macOS's takes
     // its time: a file written before it watches is never reported.
-    let mut watch = following.detail().watch.clone();
+    let mut watch = following.detail().watch;
     while watch != WatchState::Watching {
         match timeout(PATIENCE, following.next()).await.unwrap().unwrap() {
             WorkspaceEvent::Changed(detail) => watch = detail.watch,
