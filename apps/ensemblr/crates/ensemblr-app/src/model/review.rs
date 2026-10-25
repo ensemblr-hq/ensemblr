@@ -4,5 +4,30 @@
 //! `ensemblr_core::review::rows`, with tabs expanded, hidden characters,
 //! wrap segments and thread rows), the Checks sections, the merge dialog's
 //! sections, a Markdown document's frontmatter and links, and a file's
-//! language. No GPUI, no I/O. C declares its own submodules here
-//! (`model/review/*.rs`).
+//! language. No GPUI, no I/O.
+
+pub(crate) mod changes;
+pub(crate) mod checks;
+pub(crate) mod diff_rows;
+pub(crate) mod files;
+pub(crate) mod language;
+pub(crate) mod markdown_doc;
+pub(crate) mod merge;
+pub(crate) mod text;
+
+/// The right panel's three tabs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub(crate) enum PanelTab {
+    /// The worktree's files.
+    AllFiles,
+    /// What changed.
+    #[default]
+    Changes,
+    /// The pull request, its checks, the comments and todos.
+    Checks,
+}
+
+impl PanelTab {
+    /// Every tab, in the strip's order.
+    pub(crate) const ALL: [Self; 3] = [Self::AllFiles, Self::Changes, Self::Checks];
+}

@@ -1,0 +1,401 @@
+//! What the review views ask the daemon to do, for the shown Workspace:
+//! each runs on the I/O runtime; a refusal is said in a toast in the
+//! window that asked, in the strings module's words (ADR 0115), and what
+//! went well is said once, quietly. Nothing runs while disconnected.
+
+use std::future::Future;
+
+use ensemblr_client::{
+    Client, ClientError, DiscardPreview, DiscardScope, DiscardToken, DocumentSelection, NewComment,
+};
+use ensemblr_core::RepoPath;
+use ensemblr_core::followup::Disposition;
+use ensemblr_core::review::merge::{MergeMethod, MergeOutcome, MergePreview};
+use ensemblr_core::review::prompts::PromptAction;
+use ensemblr_core::review::{CommentId, CommitId, TodoId};
+use gpui::{AnyWindowHandle, App, Context, Task};
+use gpui_component::WindowExt as _;
+use gpui_component::notification::Notification;
+
+use super::{ReviewState, ToChat};
+use crate::strings::failures;
+use crate::strings::review::said;
+
+impl ReviewState {
+    /// Runs `work` on the client for the shown Workspace and hands back its
+    /// answer; `Err(Disconnected)` with no client or no Workspace.
+    pub(crate) fn call<T, F>(
+        &self,
+        work: impl FnOnce(Client, ensemblr_core::WorkspaceId) -> F,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<T, ClientError>>
+    where
+        T: Send + 'static,
+        F: Future<Output = Result<T, ClientError>> + Send + 'static,
+    {
+        self.call_in(self.shown.workspace, work, cx)
+    }
+
+    /// Runs `work` on the client for `workspace`, as [`Self::call`] does.
+    pub(crate) fn call_in<T, F>(
+        &self,
+        workspace: Option<ensemblr_core::WorkspaceId>,
+        work: impl FnOnce(Client, ensemblr_core::WorkspaceId) -> F,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<T, ClientError>>
+    where
+        T: Send + 'static,
+        F: Future<Output = Result<T, ClientError>> + Send + 'static,
+    {
+        let app = self.app.read(cx);
+        let (Some(client), Some(io), Some(workspace)) = (app.client(), app.io(), workspace) else {
+            return Task::ready(Err(ClientError::Disconnected));
+        };
+        let running = io.run(work(client.clone(), workspace));
+        cx.background_executor()
+            .spawn(async move { running.await.unwrap_or(Err(ClientError::Disconnected)) })
+    }
+
+    /// Runs `work` as [`Self::call`] does, then `done` with its answer; a
+    /// refusal is said in `window`.
+    pub(crate) fn run<T, F>(
+        &self,
+        work: impl FnOnce(Client, ensemblr_core::WorkspaceId) -> F,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+        done: impl FnOnce(&mut Self, T, Option<AnyWindowHandle>, &mut Context<'_, Self>) + 'static,
+    ) where
+        T: Send + 'static,
+        F: Future<Output = Result<T, ClientError>> + Send + 'static,
+    {
+        let answer = self.call(work, cx);
+        cx.spawn(async move |this, cx| {
+            let answer = answer.await;
+            let _gone = this.update(cx, |state, cx| match answer {
+                Ok(value) => done(state, value, window, cx),
+                Err(error) => {
+                    tracing::warn!(%error, "the daemon refused a review request");
+                    if let Some(window) = window {
+                        toast(window, Notification::error(failures::of(&error)), cx);
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Marks `path` viewed as it is now, or takes the mark off.
+    pub(crate) fn set_viewed(
+        &self,
+        path: RepoPath,
+        viewed: bool,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.run(
+            move |client, workspace| async move { client.set_viewed(workspace, path, viewed).await },
+            window,
+            cx,
+            |_, (), _, _| {},
+        );
+    }
+
+    /// What discarding `scope` would do.
+    pub(crate) fn preview_discard(
+        &self,
+        scope: DiscardScope,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<DiscardPreview, ClientError>> {
+        self.call(
+            move |client, workspace| async move { client.preview_discard(workspace, scope).await },
+            cx,
+        )
+    }
+
+    /// Discards `scope`, if nothing changed since the preview `token` came
+    /// from.
+    pub(crate) fn discard(
+        &self,
+        scope: DiscardScope,
+        token: DiscardToken,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<ensemblr_client::Discarded, ClientError>> {
+        self.call(
+            move |client, workspace| async move { client.discard(workspace, scope, token).await },
+            cx,
+        )
+    }
+
+    /// Pushes the branch.
+    pub(crate) fn push(&self, window: Option<AnyWindowHandle>, cx: &mut Context<'_, Self>) {
+        self.run(
+            |client, workspace| async move { client.push(workspace).await },
+            window,
+            cx,
+            |_, set_upstream, window, cx| {
+                if let Some(window) = window {
+                    toast(window, Notification::info(said::pushed(set_upstream)), cx);
+                }
+            },
+        );
+    }
+
+    /// Sends the chat in front `action`'s prompt, or a new Session.
+    pub(crate) fn send_action(
+        &self,
+        action: PromptAction,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let session = self.chat;
+        let asked = said::asked(&action);
+        self.run(
+            move |client, workspace| async move {
+                client.send_action(workspace, session, action).await
+            },
+            window,
+            cx,
+            move |_, sent, window, cx| {
+                let Some(window) = window else { return };
+                let note = if sent.disposition == Disposition::Refuse {
+                    Notification::error(said::REFUSED_WHILE_BUSY)
+                } else {
+                    Notification::info(asked)
+                };
+                toast(window, note, cx);
+            },
+        );
+    }
+
+    /// Opens GitHub's compare page for the branch.
+    pub(crate) fn compare(&self, window: Option<AnyWindowHandle>, cx: &mut Context<'_, Self>) {
+        self.run(
+            |client, workspace| async move { client.compare_url(workspace).await },
+            window,
+            cx,
+            |_, url, _, cx| cx.open_url(&url),
+        );
+    }
+
+    /// Takes the pull request out of draft.
+    pub(crate) fn mark_ready(&self, window: Option<AnyWindowHandle>, cx: &mut Context<'_, Self>) {
+        self.run(
+            |client, workspace| async move { client.mark_ready(workspace).await },
+            window,
+            cx,
+            |_, (), _, _| {},
+        );
+    }
+
+    /// Asks GitHub about the pull request now.
+    pub(crate) fn refresh(&self, window: Option<AnyWindowHandle>, cx: &mut Context<'_, Self>) {
+        self.run(
+            |client, workspace| async move { client.refresh_pull_request(workspace).await },
+            window,
+            cx,
+            |_, (), _, _| {},
+        );
+    }
+
+    /// The merge dialog's summary.
+    pub(crate) fn preview_merge(
+        &self,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<Box<MergePreview>, ClientError>> {
+        self.call(
+            |client, workspace| async move { client.preview_merge(workspace).await },
+            cx,
+        )
+    }
+
+    /// Merges the pull request against the head the summary showed.
+    pub(crate) fn merge(
+        &self,
+        method: MergeMethod,
+        override_checks: bool,
+        head: CommitId,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<MergeOutcome, ClientError>> {
+        self.call(
+            move |client, workspace| async move {
+                client
+                    .merge_pull_request(workspace, method, override_checks, head)
+                    .await
+            },
+            cx,
+        )
+    }
+
+    /// Writes one comment, as the user.
+    pub(crate) fn add_comment(
+        &self,
+        comment: NewComment,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<Vec<CommentId>, ClientError>> {
+        self.call(
+            move |client, workspace| async move {
+                client.add_comments(workspace, vec![comment]).await
+            },
+            cx,
+        )
+    }
+
+    /// Replies to `comment`.
+    pub(crate) fn reply(
+        &self,
+        comment: CommentId,
+        body: String,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<ensemblr_core::review::ReplyId, ClientError>> {
+        self.call(
+            move |client, workspace| async move {
+                client.reply_to_comment(workspace, comment, body).await
+            },
+            cx,
+        )
+    }
+
+    /// Resolves `comment`, or reopens it.
+    pub(crate) fn set_resolved(
+        &self,
+        comment: CommentId,
+        resolved: bool,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.run(
+            move |client, workspace| async move {
+                client
+                    .set_resolved(workspace, vec![comment], resolved)
+                    .await
+            },
+            window,
+            cx,
+            |_, _, _, _| {},
+        );
+    }
+
+    /// Deletes `comment` with its thread.
+    pub(crate) fn delete_comment(
+        &self,
+        comment: CommentId,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.run(
+            move |client, workspace| async move { client.delete_comment(workspace, comment).await },
+            window,
+            cx,
+            |_, (), _, _| {},
+        );
+    }
+
+    /// Writes `selection` out as documents and hands them to the chat in
+    /// front; says when Add all to chat capped at ten.
+    pub(crate) fn to_chat(
+        &self,
+        selection: DocumentSelection,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.run(
+            move |client, workspace| async move {
+                let documents = client.render_documents(workspace, selection).await?;
+                Ok((workspace, documents))
+            },
+            window,
+            cx,
+            |_, (workspace, rendered), window, cx| {
+                if let (Some(window), Some(of)) = (window, rendered.capped) {
+                    toast(window, Notification::info(said::capped(of)), cx);
+                }
+                if rendered.documents.is_empty() {
+                    if let Some(window) = window {
+                        toast(window, Notification::info(said::NOTHING_TO_ATTACH), cx);
+                    }
+                    return;
+                }
+                cx.emit(ToChat::Documents {
+                    workspace,
+                    documents: rendered.documents,
+                });
+            },
+        );
+    }
+
+    /// Hands `paths` to the chat in front.
+    pub(crate) fn paths_to_chat(&self, paths: Vec<RepoPath>, cx: &mut Context<'_, Self>) {
+        if let Some(workspace) = self.shown.workspace
+            && !paths.is_empty()
+        {
+            cx.emit(ToChat::Paths { workspace, paths });
+        }
+    }
+
+    /// Adds a todo.
+    pub(crate) fn add_todo(
+        &self,
+        text: String,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.run(
+            move |client, workspace| async move { client.add_todo(workspace, text).await },
+            window,
+            cx,
+            |_, _, _, _| {},
+        );
+    }
+
+    /// Ticks or unticks a todo.
+    pub(crate) fn set_todo_done(
+        &self,
+        todo: TodoId,
+        done: bool,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.run(
+            move |client, workspace| async move { client.set_todo_done(workspace, todo, done).await },
+            window,
+            cx,
+            |_, (), _, _| {},
+        );
+    }
+
+    /// Removes a todo.
+    pub(crate) fn remove_todo(
+        &self,
+        todo: TodoId,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.run(
+            move |client, workspace| async move { client.remove_todo(workspace, todo).await },
+            window,
+            cx,
+            |_, (), _, _| {},
+        );
+    }
+
+    /// The window became active, showing the Workspace on screen: a hint
+    /// for the daemon to refresh its pull request.
+    pub(crate) fn app_focused(&self, cx: &mut Context<'_, Self>) {
+        let app = self.app.read(cx);
+        let (Some(client), Some(io)) = (app.client().cloned(), app.io()) else {
+            return;
+        };
+        let workspace = self.shown.workspace;
+        // `run` spawns at once and a dropped tokio handle doesn't cancel.
+        drop(io.run(async move {
+            if let Err(error) = client.app_focused(workspace).await {
+                tracing::debug!(%error, "the daemon didn't take the focus hint");
+            }
+        }));
+    }
+}
+
+/// `note`, in a toast in `window`; a closed window hears nothing.
+pub(crate) fn toast(window: AnyWindowHandle, note: Notification, cx: &mut App) {
+    let _closed = window.update(cx, |_, window, cx| window.push_notification(note, cx));
+}

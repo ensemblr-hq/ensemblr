@@ -1,0 +1,306 @@
+//! A line row (plan §3.2): the gutter, old and new numbers and the sign,
+//! fixed while the text scrolls sideways under one shared offset; the
+//! text in the mono face on its line's tint, its syntax colours, changed
+//! words and hidden characters laid over each other. A split row is two
+//! of these, old on the left. A gap row opens its lines 20 at a time.
+
+use ensemblr_core::review::anchor::Side;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Div, ElementId, Entity, HighlightStyle, Hsla, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, SharedString, Styled as _, StyledText, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{ActiveTheme as _, Sizable as _, h_flex};
+
+use super::{CodeSurface, runs};
+use crate::model::review::diff_rows::{Kind, Piece};
+use crate::model::review::text::{Drawn, MAX_COLUMNS};
+use crate::state::review::Prefs;
+use crate::state::review::code_doc::interact::Open;
+use crate::state::review::code_doc::{CodeDoc, LINE};
+use crate::strings::review::surface as words;
+use crate::ui::review::palette::DiffColors;
+use crate::ui::review::parts::tnum;
+
+/// A line number's column.
+pub(super) const NUMBER: f32 = 44.;
+
+/// The sign's column.
+pub(super) const SIGN: f32 = 16.;
+
+/// A gap row's height.
+pub(super) const GAP: f32 = 28.;
+
+/// The text area's left padding.
+pub(super) const PAD: f32 = 4.;
+
+/// What a row is drawn with.
+pub(super) struct Paint<'a> {
+    pub(super) doc: &'a CodeDoc,
+    pub(super) prefs: Prefs,
+    pub(super) colors: DiffColors,
+    pub(super) mono: SharedString,
+}
+
+/// The tint under a line of `kind`.
+fn line_tint(kind: Kind, colors: &DiffColors) -> Option<Hsla> {
+    match kind {
+        Kind::Removed => Some(colors.remove_line),
+        Kind::Added => Some(colors.add_line),
+        Kind::Context | Kind::Plain => None,
+    }
+}
+
+/// A gutter's number: 1-based, on a piece's first row only.
+fn number(line: Option<u32>, first: bool, cx: &App) -> Div {
+    div()
+        .w(px(NUMBER))
+        .flex_none()
+        .pr_2()
+        .text_right()
+        .text_size(px(12.))
+        .font_features(tnum())
+        .text_color(cx.theme().muted_foreground)
+        .children(line.filter(|_| first).map(|line| (line + 1).to_string()))
+}
+
+/// A sign's column.
+fn sign(kind: Kind, first: bool, colors: &DiffColors) -> Div {
+    let (sign, color) = match kind {
+        Kind::Removed => ("\u{2212}", colors.remove),
+        Kind::Added => ("+", colors.add),
+        Kind::Context | Kind::Plain => ("", colors.add),
+    };
+    div()
+        .w(px(SIGN))
+        .flex_none()
+        .text_color(color)
+        .when(first, |column| column.child(sign))
+}
+
+/// `piece` of `side`'s text as styled runs.
+pub(super) fn text(paint: &Paint<'_>, side: Side, piece: &Piece, cx: &App) -> StyledText {
+    let Some(lines) = paint.doc.lines(side) else {
+        return StyledText::new("");
+    };
+    let raw = lines.line(piece.line);
+    let max = if piece.cut.is_some() {
+        u32::MAX
+    } else {
+        MAX_COLUMNS
+    };
+    let drawn = Drawn::of(raw, lines.ending(piece.line), paint.prefs.hidden, max);
+    let syntax: Vec<_> = paint
+        .doc
+        .colours(side)
+        .map(|colours| {
+            colours
+                .line(piece.line)
+                .iter()
+                .map(|(range, style)| (drawn.map_range(range.clone()), *style))
+                .collect()
+        })
+        .unwrap_or_default();
+    let word_tint = match piece.kind {
+        Kind::Removed => Some(paint.colors.remove_word),
+        Kind::Added => Some(paint.colors.add_word),
+        Kind::Context | Kind::Plain => None,
+    };
+    let words: Vec<_> = word_tint
+        .map(|tint| {
+            paint
+                .doc
+                .words(side, piece.line)
+                .iter()
+                .map(|range| {
+                    let style = HighlightStyle {
+                        background_color: Some(tint),
+                        ..HighlightStyle::default()
+                    };
+                    (drawn.map_range(range.clone()), style)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let dim = HighlightStyle {
+        color: Some(cx.theme().muted_foreground.opacity(0.7)),
+        ..HighlightStyle::default()
+    };
+    let marks: Vec<_> = drawn
+        .marks
+        .iter()
+        .map(|range| (range.clone(), dim))
+        .collect();
+    let runs = runs::merge(drawn.text.len(), &[&syntax, &words, &marks]);
+    match &piece.cut {
+        None => StyledText::new(drawn.text).with_highlights(runs),
+        Some(cut) => {
+            let text = drawn.text[cut.clone()].to_owned();
+            let shifted = runs
+                .into_iter()
+                .filter_map(|(range, style)| {
+                    let (start, end) = (range.start.max(cut.start), range.end.min(cut.end));
+                    (start < end).then(|| (start - cut.start..end - cut.start, style))
+                })
+                .collect::<Vec<_>>();
+            StyledText::new(text).with_highlights(shifted)
+        }
+    }
+}
+
+/// The text column: clipped, scrolled sideways by the shared offset.
+fn text_column(paint: &Paint<'_>, side: Side, piece: &Piece, cx: &App) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .overflow_hidden()
+        .pl(px(PAD))
+        .child(
+            div()
+                .ml(px(-paint.doc.offset()))
+                .whitespace_nowrap()
+                .child(text(paint, side, piece, cx)),
+        )
+}
+
+/// A unified row: both numbers, the sign, the text.
+pub(super) fn unified(
+    paint: &Paint<'_>,
+    surface: &Entity<CodeSurface>,
+    old: Option<u32>,
+    new: Option<u32>,
+    piece: &Piece,
+    cx: &App,
+) -> AnyElement {
+    let side = if piece.kind == Kind::Removed {
+        Side::Old
+    } else {
+        Side::New
+    };
+    let line = if side == Side::Old { old } else { new };
+    let diff = paint.doc.content_is_diff();
+    let numbers = h_flex()
+        .h_full()
+        .flex_none()
+        .when(diff, |gutter| gutter.child(number(old, piece.first, cx)))
+        .child(number(new, piece.first, cx))
+        .when(diff, |gutter| {
+            gutter.child(sign(piece.kind, piece.first, &paint.colors))
+        });
+    let gutter = comment_target(numbers, surface, side, line);
+    line_frame(paint, piece.kind)
+        .child(gutter)
+        .child(text_column(paint, side, piece, cx))
+        .into_any_element()
+}
+
+/// A split row: old on the left, new on the right, a hairline between.
+pub(super) fn split(
+    paint: &Paint<'_>,
+    surface: &Entity<CodeSurface>,
+    left: Option<&Piece>,
+    right: Option<&Piece>,
+    cx: &App,
+) -> AnyElement {
+    let half = |side: Side, piece: Option<&Piece>, cx: &App| {
+        let Some(piece) = piece else {
+            return div()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .bg(cx.theme().muted.opacity(0.35));
+        };
+        let gutter = h_flex()
+            .h_full()
+            .flex_none()
+            .child(number(Some(piece.line), piece.first, cx))
+            .child(sign(piece.kind, piece.first, &paint.colors));
+        h_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .when_some(line_tint(piece.kind, &paint.colors), Div::bg)
+            .child(comment_target(gutter, surface, side, Some(piece.line)))
+            .child(text_column(paint, side, piece, cx))
+    };
+    h_flex()
+        .h(px(LINE))
+        .w_full()
+        .font_family(paint.mono.clone())
+        .text_size(px(13.))
+        .child(half(Side::Old, left, cx))
+        .child(div().w(px(1.)).h_full().flex_none().bg(cx.theme().border))
+        .child(half(Side::New, right, cx))
+        .into_any_element()
+}
+
+/// A line row's frame: its height, face and tint.
+fn line_frame(paint: &Paint<'_>, kind: Kind) -> Div {
+    h_flex()
+        .h(px(LINE))
+        .w_full()
+        .font_family(paint.mono.clone())
+        .text_size(px(13.))
+        .when_some(line_tint(kind, &paint.colors), Div::bg)
+}
+
+/// A gutter a press on opens the composer on `line` of `side`.
+fn comment_target(
+    gutter: Div,
+    surface: &Entity<CodeSurface>,
+    side: Side,
+    line: Option<u32>,
+) -> AnyElement {
+    let Some(line) = line else {
+        return gutter.into_any_element();
+    };
+    let surface = surface.clone();
+    gutter
+        .cursor_pointer()
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            cx.stop_propagation();
+            let surface = surface.clone();
+            window.defer(cx, move |window, cx| {
+                surface.update(cx, |surface, cx| {
+                    surface.comment_at(Some((side, line)), window, cx);
+                });
+            });
+        })
+        .into_any_element()
+}
+
+/// A gap row: its hidden lines, opened 20 at a time from either end or
+/// all at once, app-side.
+pub(super) fn gap(
+    doc: &Entity<CodeDoc>,
+    key: u32,
+    old: &std::ops::Range<u32>,
+    cx: &App,
+) -> AnyElement {
+    let hidden = old.end.saturating_sub(old.start);
+    let open = |id: &'static str, label: SharedString, how: Open| {
+        let doc = doc.clone();
+        Button::new(SharedString::from(format!("{id}-{key}")))
+            .ghost()
+            .xsmall()
+            .label(label)
+            .on_click(move |_, _, cx| doc.update(cx, |doc, cx| doc.open_gap(key, how, cx)))
+    };
+    h_flex()
+        .id(ElementId::from(SharedString::from(format!("gap-{key}"))))
+        .h(px(GAP))
+        .w_full()
+        .pl(px(NUMBER))
+        .gap_1()
+        .bg(cx.theme().muted)
+        .text_size(px(12.))
+        .text_color(cx.theme().muted_foreground)
+        .when(old.start > 0, |row| {
+            row.child(open("gap-up", words::GAP_UP.into(), Open::Up))
+        })
+        .child(open("gap-down", words::GAP_DOWN.into(), Open::Down))
+        .child(open("gap-all", words::gap_all(hidden).into(), Open::All))
+        .into_any_element()
+}

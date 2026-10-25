@@ -1,8 +1,8 @@
 //! Builder C: the review side of the Main window (plan §3.1): the shown
-//! Workspace's Changes, Review and Checks feeds (Checks only while its tab
-//! shows), the source and the panel's tab, the code surface's documents,
-//! the highlight and text caches. C declares its own submodules here
-//! (`state/review/*.rs`).
+//! Workspace's Changes and Review feeds, its Checks feed while that tab
+//! shows, each Workspace's panel tab and source, the code surface's
+//! app-wide toggles, the pull request's title and description as the user
+//! writes them, and the document the code surface's commands act on.
 //!
 //! Two seams meet phase 8, which builds the chat tabs and the composer in
 //! the same wave, and the orchestrator joins them at the wave-3 merge:
@@ -17,16 +17,31 @@
 //!
 //! A file or a diff opens as a preview tab: [`ReviewState::open`] emits
 //! [`Preview`], and phase 8's tab strip hosts C's code surface for it
-//! (phase 12's `open_tab file|diff` asks for the same).
-#![expect(dead_code, reason = "step 0: Builder C and phase 8 reach these")]
+//! (`ui::review::code_surface::CodeSurface::new`), as phase 12's
+//! `open_tab file|diff` will ask. [`KeepPreview`] asks the strip to keep
+//! the preview tab as a tab of its own (⌘⇧O).
 
-use ensemblr_client::FileRef;
+pub(crate) mod actions;
+pub(crate) mod code_doc;
+pub(crate) mod follow;
+pub(crate) mod highlight;
+pub(crate) mod text_cache;
+
+use std::collections::{BTreeSet, HashMap};
+
+use ensemblr_client::{ChangeList, ChecksView, CommitInfo, FileRef, ReviewView};
 use ensemblr_core::review::DiffSource;
 use ensemblr_core::review::comment::Document;
 use ensemblr_core::{RepoPath, SessionId, WorkspaceId};
-use gpui::{Context, Entity, EventEmitter};
+use gpui::{App, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 
+use crate::model::review::PanelTab;
+use crate::model::review::changes::Grouping;
+use crate::model::review::files::FileTree;
+use crate::model::{Connection, View};
 use crate::state::app::AppState;
+use crate::state::layout::Layout;
+use code_doc::CodeDoc;
 
 /// Something for the chat in front to attach.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,21 +90,170 @@ pub(crate) enum Preview {
     },
 }
 
+impl Preview {
+    /// Its Workspace.
+    pub(crate) const fn workspace(&self) -> WorkspaceId {
+        match self {
+            Self::File { workspace, .. }
+            | Self::Diff { workspace, .. }
+            | Self::Conflict { workspace, .. } => *workspace,
+        }
+    }
+}
+
+/// The user asked to keep the preview tab in front as a tab of its own
+/// (⌘⇧O): phase 8's tab strip listens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct KeepPreview;
+
+/// A comment thread, Ensemblr's or GitHub's: what a thread's commands act
+/// on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ThreadRef {
+    /// One of Ensemblr's.
+    Local(ensemblr_core::review::CommentId),
+    /// One of GitHub's, by its first comment's link.
+    Github(String),
+}
+
+/// How one Workspace's panel is set; remembered while the app runs (view
+/// state, ADR 0105).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PanelView {
+    /// The tab that shows.
+    pub(crate) tab: PanelTab,
+    /// What Changes compares.
+    pub(crate) source: DiffSource,
+    /// Flat or by folder.
+    pub(crate) grouping: Grouping,
+    /// The closed folders of the folder layout.
+    pub(crate) collapsed: BTreeSet<RepoPath>,
+    /// All files' tree.
+    pub(crate) tree: FileTree,
+    /// The Changes row the keyboard is on.
+    pub(crate) cursor: Option<RepoPath>,
+}
+
+/// The code surface's toggles, app-wide (phase 10 Q14).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "five independent toggles, each on or off"
+)]
+pub(crate) struct Prefs {
+    /// Old and new side by side, where the surface is wide enough.
+    pub(crate) split: bool,
+    /// Long lines wrap.
+    pub(crate) wrap: bool,
+    /// Tabs, trailing spaces and line ends show.
+    pub(crate) hidden: bool,
+    /// File mode: the whole file around the changes.
+    pub(crate) whole: bool,
+    /// A Markdown file shows its source, not its preview.
+    pub(crate) source: bool,
+}
+
+/// The pull request's title and description, as the user writes them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct PrDraft {
+    /// The title.
+    pub(crate) title: String,
+    /// The description.
+    pub(crate) body: String,
+    /// The user changed the title since it was seeded.
+    pub(crate) title_touched: bool,
+    /// The user changed the description since it was seeded.
+    pub(crate) body_touched: bool,
+    /// The pull request it was seeded from, if any.
+    pub(crate) seeded: Option<u64>,
+}
+
+/// What the feeds last said about the shown Workspace.
+#[derive(Debug, Default)]
+pub(crate) struct Shown {
+    /// The Workspace, while one shows.
+    pub(crate) workspace: Option<WorkspaceId>,
+    /// Its change list for the source shown.
+    pub(crate) changes: Option<ChangeList>,
+    /// Its comments and todos.
+    pub(crate) review: Box<ReviewView>,
+    /// Its Checks tab, while that follows.
+    pub(crate) checks: Option<Box<ChecksView>>,
+    /// The branch's commits, for the source menu.
+    pub(crate) commits: Vec<CommitInfo>,
+    /// Bumps on every change, so the views know when to lay out again.
+    pub(crate) revision: u64,
+}
+
+/// The feeds that run for the shown Workspace.
+#[derive(Default)]
+struct Follows {
+    changes: Option<(DiffSource, Task<()>)>,
+    review: Option<Task<()>>,
+    checks: Option<Task<()>>,
+}
+
 /// The review side of one Main window.
 pub(crate) struct ReviewState {
     app: Entity<AppState>,
+    /// The Main window's layout: whether the right panel is open decides
+    /// whether Checks is followed. None until `laid_out_by`.
+    layout: Option<Entity<Layout>>,
     /// The chat agent actions go to.
     chat: Option<SessionId>,
+    views: HashMap<WorkspaceId, PanelView>,
+    shown: Shown,
+    follows: Follows,
+    prefs: Prefs,
+    drafts: HashMap<WorkspaceId, PrDraft>,
+    /// The document the code surface's commands act on: the last one
+    /// focused.
+    active: Option<WeakEntity<CodeDoc>>,
+    /// The thread the thread commands act on: the last one pointed at.
+    thread: Option<ThreadRef>,
+    subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<ToChat> for ReviewState {}
 
 impl EventEmitter<Preview> for ReviewState {}
 
+impl EventEmitter<KeepPreview> for ReviewState {}
+
 impl ReviewState {
     /// The review side for `app`'s selection.
-    pub(crate) const fn new(app: Entity<AppState>, _cx: &mut Context<'_, Self>) -> Self {
-        Self { app, chat: None }
+    pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
+        let subscriptions = vec![cx.observe(&app, |this, _, cx| this.reconcile(cx))];
+        let mut state = Self {
+            app,
+            layout: None,
+            chat: None,
+            views: HashMap::new(),
+            shown: Shown::default(),
+            follows: Follows::default(),
+            prefs: Prefs::default(),
+            drafts: HashMap::new(),
+            active: None,
+            thread: None,
+            subscriptions,
+        };
+        state.reconcile(cx);
+        state
+    }
+
+    /// Follows the Main window's `layout`: Checks is followed only while
+    /// the right panel is open on its tab.
+    #[must_use]
+    pub(crate) fn laid_out_by(
+        mut self,
+        layout: Entity<Layout>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        self.subscriptions
+            .push(cx.observe(&layout, |this, _, cx| this.reconcile(cx)));
+        self.layout = Some(layout);
+        self.reconcile(cx);
+        self
     }
 
     /// The chat agent actions go to: phase 8's tab strip sets it.
@@ -101,12 +265,246 @@ impl ReviewState {
         self.chat = session;
     }
 
+    /// The chat agent actions go to.
+    pub(crate) const fn chat_target(&self) -> Option<SessionId> {
+        self.chat
+    }
+
     /// Opens `preview` in a preview tab.
-    #[expect(
-        clippy::unused_self,
-        reason = "step 0: Builder C keeps the tab it opened"
-    )]
     pub(crate) fn open(&mut self, preview: Preview, cx: &mut Context<'_, Self>) {
+        if let Preview::Diff { path, .. } | Preview::Conflict { path, .. } = &preview
+            && let Some(view) = self.views.get_mut(&preview.workspace())
+        {
+            view.cursor = Some(path.clone());
+        }
         cx.emit(preview);
+        cx.notify();
+    }
+
+    /// The app's state.
+    pub(crate) const fn app(&self) -> &Entity<AppState> {
+        &self.app
+    }
+
+    /// The Workspace the panel shows: the selected one, on the Workspace
+    /// view, connected.
+    pub(crate) fn shown_workspace(app: &AppState) -> Option<WorkspaceId> {
+        (app.connection() == Connection::Ready && app.view() == View::Workspace)
+            .then(|| app.target())
+            .flatten()
+    }
+
+    /// The shown Workspace's data.
+    pub(crate) const fn shown(&self) -> &Shown {
+        &self.shown
+    }
+
+    /// The shown Workspace's panel; its default before it was set.
+    pub(crate) fn view(&self) -> PanelView {
+        self.shown
+            .workspace
+            .and_then(|workspace| self.views.get(&workspace))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// `workspace`'s panel, to change; then the feeds follow it.
+    pub(crate) fn update_view(
+        &mut self,
+        workspace: WorkspaceId,
+        change: impl FnOnce(&mut PanelView),
+        cx: &mut Context<'_, Self>,
+    ) {
+        change(self.views.entry(workspace).or_default());
+        self.reconcile(cx);
+        self.shown.revision += 1;
+        cx.notify();
+    }
+
+    /// Shows `tab` in the shown Workspace's panel, opening the panel.
+    pub(crate) fn show_tab(
+        &mut self,
+        tab: PanelTab,
+        width: gpui::Pixels,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(workspace) = self.shown.workspace else {
+            return;
+        };
+        if let Some(layout) = self.layout.clone().filter(|_| !self.panel_open(cx)) {
+            layout.update(cx, |layout, cx| {
+                layout.toggle(crate::state::layout::Region::RightPanel, width, cx);
+            });
+        }
+        self.update_view(workspace, |view| view.tab = tab, cx);
+    }
+
+    /// The code surface's toggles.
+    pub(crate) const fn prefs(&self) -> Prefs {
+        self.prefs
+    }
+
+    /// Changes the code surface's toggles.
+    pub(crate) fn set_prefs(
+        &mut self,
+        change: impl FnOnce(&mut Prefs),
+        cx: &mut Context<'_, Self>,
+    ) {
+        change(&mut self.prefs);
+        cx.notify();
+    }
+
+    /// The shown Workspace's pull request draft, seeded from its pull
+    /// request when that changed.
+    pub(crate) fn draft(&self) -> PrDraft {
+        self.shown
+            .workspace
+            .and_then(|workspace| self.drafts.get(&workspace))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Changes the shown Workspace's pull request draft.
+    pub(crate) fn set_draft(&mut self, change: impl FnOnce(&mut PrDraft)) {
+        if let Some(workspace) = self.shown.workspace {
+            change(self.drafts.entry(workspace).or_default());
+        }
+    }
+
+    /// The document the code surface's commands act on.
+    pub(crate) fn active(&self) -> Option<Entity<CodeDoc>> {
+        self.active.as_ref().and_then(WeakEntity::upgrade)
+    }
+
+    /// Makes `doc` the one the code surface's commands act on.
+    pub(crate) fn set_active(&mut self, doc: &Entity<CodeDoc>) {
+        self.active = Some(doc.downgrade());
+    }
+
+    /// The thread the thread commands act on.
+    pub(crate) const fn thread(&self) -> Option<&ThreadRef> {
+        self.thread.as_ref()
+    }
+
+    /// Makes `thread` the one the thread commands act on.
+    pub(crate) fn set_thread(&mut self, thread: ThreadRef) {
+        self.thread = Some(thread);
+    }
+
+    /// The layout the panel follows, if it follows one.
+    pub(crate) const fn layout(&self) -> Option<&Entity<Layout>> {
+        self.layout.as_ref()
+    }
+
+    /// Whether the right panel is open in the layout.
+    fn panel_open(&self, cx: &App) -> bool {
+        self.layout
+            .as_ref()
+            .is_some_and(|layout| layout.read(cx).saved().open.right_panel)
+    }
+
+    /// Starts and stops the feeds for what shows now: Changes and Review
+    /// while a Workspace shows, Checks while its tab shows too.
+    fn reconcile(&mut self, cx: &mut Context<'_, Self>) {
+        let workspace = Self::shown_workspace(self.app.read(cx));
+        if workspace != self.shown.workspace {
+            self.follows = Follows::default();
+            self.shown = Shown {
+                workspace,
+                revision: self.shown.revision + 1,
+                ..Shown::default()
+            };
+            seed_tree(&mut self.views, workspace);
+            cx.notify();
+        }
+        let Some(workspace) = workspace else {
+            return;
+        };
+        let view = self.views.get(&workspace).cloned().unwrap_or_default();
+        self.follow_changes(workspace, view.source, cx);
+        self.follow_review(workspace, cx);
+        let checks = self.panel_open(cx) && view.tab == PanelTab::Checks;
+        self.follow_checks(workspace, checks, cx);
+        if view.tab == PanelTab::AllFiles && !view.tree.has(None) {
+            self.list_directory(workspace, None, 0, cx);
+        }
+    }
+
+    /// Takes in a change list, from the feed or a fixture.
+    pub(crate) fn receive_changes(&mut self, list: ChangeList, cx: &mut Context<'_, Self>) {
+        let refresh = self.view().tab == PanelTab::AllFiles;
+        self.shown.changes = Some(list);
+        self.shown.revision += 1;
+        if refresh && let Some(workspace) = self.shown.workspace {
+            // The worktree changed: what All files lists may have too.
+            self.relist(workspace, cx);
+        }
+        cx.notify();
+    }
+
+    /// Takes in the comments and todos.
+    pub(crate) fn receive_review(&mut self, review: Box<ReviewView>, cx: &mut Context<'_, Self>) {
+        self.shown.review = review;
+        self.shown.revision += 1;
+        cx.notify();
+    }
+
+    /// Takes in the Checks tab, seeding the draft from a pull request it
+    /// hasn't seen.
+    pub(crate) fn receive_checks(&mut self, checks: Box<ChecksView>, cx: &mut Context<'_, Self>) {
+        if let (Some(workspace), Some(pr)) = (self.shown.workspace, &checks.pr) {
+            let draft = self.drafts.entry(workspace).or_default();
+            if draft.seeded != Some(pr.pr.number) {
+                *draft = PrDraft {
+                    title: pr.title.clone(),
+                    body: pr.body.clone(),
+                    seeded: Some(pr.pr.number),
+                    ..PrDraft::default()
+                };
+            }
+        }
+        self.shown.checks = Some(checks);
+        self.shown.revision += 1;
+        cx.notify();
+    }
+
+    /// Takes in the branch's commits.
+    pub(crate) fn receive_commits(&mut self, commits: Vec<CommitInfo>, cx: &mut Context<'_, Self>) {
+        self.shown.commits = commits;
+        cx.notify();
+    }
+
+    /// Takes in a page of a directory.
+    pub(crate) fn receive_listing(
+        &mut self,
+        workspace: WorkspaceId,
+        listing: ensemblr_client::DirListing,
+        offset: u32,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.views
+            .entry(workspace)
+            .or_default()
+            .tree
+            .receive(listing, offset);
+        self.shown.revision += 1;
+        cx.notify();
+    }
+
+    /// Shows `workspace` with nothing following it: what snapshots and
+    /// view tests start from, as the feeds' answers would.
+    #[cfg(test)]
+    pub(crate) fn show_offline(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
+        self.shown.workspace = Some(workspace);
+        self.shown.revision += 1;
+        cx.notify();
+    }
+}
+
+/// A Workspace shown for the first time has no tree yet: nothing to seed
+/// but its entry.
+fn seed_tree(views: &mut HashMap<WorkspaceId, PanelView>, workspace: Option<WorkspaceId>) {
+    if let Some(workspace) = workspace {
+        views.entry(workspace).or_default();
     }
 }

@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use ensemblr_core::BoardColumn;
 
 use super::chat::ChatTabCommand;
+use super::review::ReviewCommand;
 use super::{Availability, CommandId, Ctx, Keys, MenuPlace, Scope, all, availability, find};
 use crate::model::View;
 use crate::model::workspaces::testing::workspace_id;
@@ -60,7 +61,7 @@ fn every_id() -> Vec<CommandId> {
     ];
     ids.extend(crate::model::board::COLUMNS.map(CommandId::MoveToColumn));
     ids.extend(super::terminals::TerminalCommand::ALL.map(CommandId::Terminal));
-    ids.extend(super::review::ReviewCommand::ALL.map(CommandId::Review));
+    ids.extend(ReviewCommand::ALL.map(CommandId::Review));
     ids.extend(super::settings::every_id());
     // Phase 8's table has no `ALL`; `command::chat`'s own test counts it.
     ids.extend(super::chat::COMMANDS.iter().map(|command| command.id));
@@ -278,14 +279,16 @@ fn every_command_is_live_somewhere_or_says_why() {
                 }
             }
         }
-        // The right panel arrives with phase 10; Stop needs a running
-        // turn and the terminals a Workspace's dock, which `command::chat`'s
-        // and `command::terminals`' own tests set up.
+        // Stop needs a running turn and the terminals a Workspace's dock,
+        // which `command::chat`'s and `command::terminals`' own tests set
+        // up; Mark Ready, Merge and Fix Errors need a pull request, which
+        // `command::review`'s does.
         let later = matches!(
             command.id,
-            CommandId::ToggleRightPanel
-                | CommandId::Terminal(_)
-                | CommandId::Review(_)
+            CommandId::Terminal(_)
+                | CommandId::Review(
+                    ReviewCommand::MarkPrReady | ReviewCommand::MergePr | ReviewCommand::FixErrors
+                )
                 | CommandId::ChatTab(ChatTabCommand::Stop)
         );
         assert!(live || later, "{:?} is never live", command.id);

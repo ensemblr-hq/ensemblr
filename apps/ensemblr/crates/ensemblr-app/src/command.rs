@@ -776,6 +776,8 @@ pub(crate) enum DisabledReason {
     NoTurn,
     /// Why a terminal command can't run (phase 9, `terminals`).
     Terminal(terminals::TerminalReason),
+    /// Why a review command can't run (phase 10).
+    Review(review::ReviewReason),
 }
 
 /// Whether `id` can run in `ctx`: one arm per command.
@@ -835,6 +837,7 @@ fn shell_availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::StopAllAndQuit => Live,
         CommandId::ShowBoard
         | CommandId::ShowHistory
+        | CommandId::ToggleRightPanel
         | CommandId::NextWorkspace
         | CommandId::PreviousWorkspace
         | CommandId::ToggleSidebar
@@ -846,8 +849,6 @@ fn shell_availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::Minimize
         | CommandId::Zoom
         | CommandId::ShowShortcuts => window(Live),
-        // The right panel comes with phase 10.
-        CommandId::ToggleRightPanel => window(Disabled(DisabledReason::NotYet)),
         // The dock shows under a Workspace's view (phase 9).
         CommandId::ToggleDock => window(terminals::dock_shown(ctx)),
         CommandId::Retry => window(if ctx.connected {

@@ -9,9 +9,12 @@
 //! the row and thread actions in the panels' own menus
 //! ([`ReviewPlace`]).
 
+use ensemblr_core::review::pr::PrPill;
 use gpui::{Action, actions};
 
 use super::{Availability, Command, CommandId, Ctx, DisabledReason, Keys, MenuPlace, Scope};
+use crate::model::View;
+use crate::state::app::AppState;
 use crate::strings::review as words;
 
 actions!(
@@ -209,15 +212,44 @@ pub(crate) const CODE_SURFACE_CONTEXT: &str = "CodeSurface";
 /// The comment composer's key context.
 pub(crate) const COMPOSER_CONTEXT: &str = "CommentComposer";
 
-/// What the selected Workspace's summary says, for [`availability`]: C
-/// adds what it needs (the pill, the changes, the panel's tab).
+/// Why a review command is disabled: `strings::review::reason` words it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReviewReason {
+    /// The branch has no pull request.
+    NoPullRequest,
+    /// The branch has an open pull request already.
+    PullRequestOpen,
+    /// The pull request isn't a draft.
+    NotDraft,
+    /// The pull request is a draft.
+    Draft,
+    /// The pull request is merged or closed.
+    NotOpen,
+    /// No check is failing.
+    NoFailingChecks,
+    /// The Workspace changed nothing.
+    NoChanges,
+}
+
+/// What the target Workspace's summary says, for [`availability`]. What
+/// only the panel knows (a row, a thread, the document in front) isn't
+/// here: a command that acts on one acts on the panel's current one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Facts {}
+pub(crate) struct Facts {
+    /// Its pull request's pill; `None` with no pull request.
+    pub(crate) pr: Option<PrPill>,
+    /// How many files it changed; `None` before the daemon counted.
+    pub(crate) files: Option<u32>,
+}
 
 impl Facts {
-    /// The facts `app` holds for its selection.
-    pub(crate) fn of(_app: &crate::state::app::AppState) -> Self {
-        Self::default()
+    /// The facts `app` holds for its target.
+    pub(crate) fn of(app: &AppState) -> Self {
+        let summary = app.target().and_then(|id| app.store().workspace(id));
+        Self {
+            pr: summary.and_then(|summary| summary.pr),
+            files: summary.and_then(|summary| summary.changes.as_ref().map(|totals| totals.files)),
+        }
     }
 }
 
@@ -520,10 +552,85 @@ pub(crate) const fn submenu(command: ReviewCommand) -> Option<&'static str> {
     }
 }
 
-/// Whether `command` can run in `ctx`. Step 0: none yet.
-pub(crate) const fn availability(command: ReviewCommand, ctx: &Ctx) -> Availability {
-    let _ = (command, ctx);
-    Availability::Disabled(DisabledReason::NotYet)
+/// Whether `command` can run in `ctx`: in the Main window, on a shown
+/// Workspace, connected; then what its pull request and changes allow.
+/// The code surface's toggles are app-wide preferences, live whenever the
+/// window is open.
+pub(crate) fn availability(command: ReviewCommand, ctx: &Ctx) -> Availability {
+    use Availability::{Disabled, Live};
+    if !ctx.window_open {
+        return Disabled(DisabledReason::NoWindow);
+    }
+    if toggle(command) {
+        return Live;
+    }
+    if ctx.view != View::Workspace || ctx.selected.is_none() {
+        return Disabled(DisabledReason::NothingSelected);
+    }
+    if !ctx.connected {
+        return Disabled(DisabledReason::Disconnected);
+    }
+    match pull_request(command, ctx.review.pr) {
+        Some(reason) => Disabled(DisabledReason::Review(reason)),
+        None if needs_changes(command) && ctx.review.files == Some(0) => {
+            Disabled(DisabledReason::Review(ReviewReason::NoChanges))
+        }
+        None => Live,
+    }
+}
+
+/// The code surface's toggles.
+const fn toggle(command: ReviewCommand) -> bool {
+    matches!(
+        command,
+        ReviewCommand::ToggleSplit
+            | ReviewCommand::ToggleWrap
+            | ReviewCommand::ToggleHiddenChars
+            | ReviewCommand::ToggleFileMode
+            | ReviewCommand::ToggleMarkdownSource
+    )
+}
+
+/// The commands that act on a change.
+const fn needs_changes(command: ReviewCommand) -> bool {
+    matches!(
+        command,
+        ReviewCommand::DiscardAllUncommitted
+            | ReviewCommand::DiscardFile
+            | ReviewCommand::OpenDiff
+            | ReviewCommand::AttachDiffToChat
+            | ReviewCommand::ToggleViewed
+    )
+}
+
+/// Why `pr` keeps `command` from running, if it does.
+const fn pull_request(command: ReviewCommand, pr: Option<PrPill>) -> Option<ReviewReason> {
+    let open = matches!(
+        pr,
+        Some(PrPill::Open | PrPill::Checking | PrPill::Failing | PrPill::Ready)
+    );
+    match (command, pr) {
+        (ReviewCommand::CreateDraftPr | ReviewCommand::CreatePrManually, _) if open => {
+            Some(ReviewReason::PullRequestOpen)
+        }
+        (ReviewCommand::CreateDraftPr | ReviewCommand::CreatePrManually, _)
+        | (ReviewCommand::MarkPrReady, Some(PrPill::Draft))
+        | (ReviewCommand::FixErrors, Some(PrPill::Failing)) => None,
+        (ReviewCommand::MergePr, _) if open => None,
+        (ReviewCommand::MarkPrReady | ReviewCommand::MergePr | ReviewCommand::FixErrors, None) => {
+            Some(ReviewReason::NoPullRequest)
+        }
+        (
+            ReviewCommand::MarkPrReady | ReviewCommand::MergePr | ReviewCommand::FixErrors,
+            Some(PrPill::Merged | PrPill::Closed),
+        ) => Some(ReviewReason::NotOpen),
+        (ReviewCommand::MergePr | ReviewCommand::FixErrors, Some(PrPill::Draft)) => {
+            Some(ReviewReason::Draft)
+        }
+        (ReviewCommand::MarkPrReady, Some(_)) => Some(ReviewReason::NotDraft),
+        (ReviewCommand::FixErrors, Some(_)) => Some(ReviewReason::NoFailingChecks),
+        _ => None,
+    }
 }
 
 /// Builds one action.
@@ -611,9 +718,69 @@ pub(crate) fn action(command: ReviewCommand) -> Box<dyn Action> {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{ACTIONS, COMMANDS, ReviewCommand};
-    use crate::command::CommandId;
+    use ensemblr_core::review::pr::PrPill;
+
+    use super::{ACTIONS, COMMANDS, Facts, ReviewCommand, ReviewReason, availability};
+    use crate::command::tests::contexts;
+    use crate::command::{Availability, CommandId, Ctx, DisabledReason};
     use crate::strings::review::label;
+
+    #[test]
+    fn the_pull_request_commands_follow_its_pill() {
+        let contexts = contexts();
+        let selected = &contexts[3].1;
+        let with = |pr: Option<PrPill>, files: Option<u32>| Ctx {
+            review: Facts { pr, files },
+            ..selected.clone()
+        };
+        let why = |reason| Availability::Disabled(DisabledReason::Review(reason));
+        let draft = with(Some(PrPill::Draft), Some(3));
+        assert!(availability(ReviewCommand::MarkPrReady, &draft).is_live());
+        assert_eq!(
+            availability(ReviewCommand::MergePr, &draft),
+            why(ReviewReason::Draft)
+        );
+        let ready = with(Some(PrPill::Ready), Some(3));
+        assert!(availability(ReviewCommand::MergePr, &ready).is_live());
+        assert_eq!(
+            availability(ReviewCommand::MarkPrReady, &ready),
+            why(ReviewReason::NotDraft)
+        );
+        assert_eq!(
+            availability(ReviewCommand::FixErrors, &ready),
+            why(ReviewReason::NoFailingChecks)
+        );
+        assert_eq!(
+            availability(ReviewCommand::CreateDraftPr, &ready),
+            why(ReviewReason::PullRequestOpen)
+        );
+        let failing = with(Some(PrPill::Failing), Some(3));
+        assert!(availability(ReviewCommand::FixErrors, &failing).is_live());
+        let merged = with(Some(PrPill::Merged), Some(3));
+        assert_eq!(
+            availability(ReviewCommand::MergePr, &merged),
+            why(ReviewReason::NotOpen)
+        );
+        assert!(availability(ReviewCommand::CreateDraftPr, &merged).is_live());
+        let none = with(None, Some(0));
+        assert_eq!(
+            availability(ReviewCommand::MergePr, &none),
+            why(ReviewReason::NoPullRequest)
+        );
+        assert_eq!(
+            availability(ReviewCommand::DiscardAllUncommitted, &none),
+            why(ReviewReason::NoChanges)
+        );
+    }
+
+    #[test]
+    fn the_toggles_are_live_wherever_the_window_is_open() {
+        let contexts = contexts();
+        let (nothing, no_window) = (&contexts[4].1, &contexts[0].1);
+        assert!(availability(ReviewCommand::ToggleSplit, nothing).is_live());
+        assert!(!availability(ReviewCommand::ToggleSplit, no_window).is_live());
+        assert!(!availability(ReviewCommand::PushBranch, nothing).is_live());
+    }
 
     #[test]
     fn every_command_is_in_the_table_once_with_its_action_and_words() {

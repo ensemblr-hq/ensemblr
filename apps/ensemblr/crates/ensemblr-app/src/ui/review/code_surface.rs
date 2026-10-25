@@ -1,0 +1,454 @@
+//! The code surface (plan §3.2; DL §2.4): one component that shows a
+//! diff, a conflict or a file, read-only. Its rows are a GPUI `list` with
+//! a uniform height hint, so only the rows on screen are built and the
+//! scrollbar is right from the first frame; threads, the composer and
+//! wrapped pieces replace the hint once measured. The gutter stays put
+//! while the text scrolls sideways under one shared offset; split pairs
+//! old and new from 900 px; wrap cuts by columns; File mode is the whole
+//! file. A Markdown file shows its preview unless Source is on.
+//!
+//! Phase 8's tab strip hosts one for each preview tab
+//! ([`CodeSurface::new`]); the snapshots build one from a fixture document.
+
+pub(crate) mod header;
+mod row;
+mod runs;
+mod thread;
+
+use ensemblr_core::review::anchor::Side;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable, Font,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    ParentElement as _, Pixels, Point, Render, ScrollDelta, ScrollWheelEvent, Styled as _,
+    Subscription, Window, canvas, div, list, px, relative,
+};
+use gpui_component::ActiveTheme as _;
+use gpui_component::menu::PopupMenuItem;
+use gpui_component::v_flex;
+
+use super::{markdown_preview, menus, parts};
+use crate::command::review::CODE_SURFACE_CONTEXT;
+use crate::model::review::diff_rows::DiffRow;
+use crate::model::review::language;
+use crate::model::review::text::MAX_COLUMNS;
+use crate::state::review::code_doc::{CodeDoc, Content};
+use crate::state::review::{Preview, ReviewState, ThreadRef};
+use crate::strings::review::surface as words;
+use crate::ui::sidebar::menu::OpenMenu;
+use row::{NUMBER, PAD, Paint, SIGN};
+
+/// The code surface.
+pub(crate) struct CodeSurface {
+    review: Entity<ReviewState>,
+    doc: Entity<CodeDoc>,
+    menu: Option<OpenMenu>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl CodeSurface {
+    /// The surface for `preview`, read through `review`.
+    pub(crate) fn new(
+        review: Entity<ReviewState>,
+        preview: Preview,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let doc = cx.new(|cx| CodeDoc::new(review.clone(), preview, cx));
+        Self::showing(review, doc, cx)
+    }
+
+    /// The surface showing `doc`.
+    pub(crate) fn showing(
+        review: Entity<ReviewState>,
+        doc: Entity<CodeDoc>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let subscriptions = vec![
+            cx.observe(&doc, |_, _, cx| cx.notify()),
+            cx.observe(&review, |_, _, cx| cx.notify()),
+        ];
+        let weak = doc.downgrade();
+        doc.read(cx).list().set_scroll_handler(move |event, _, cx| {
+            let _gone = weak.update(cx, |doc, cx| doc.scrolled(event.visible_range.clone(), cx));
+        });
+        review.update(cx, |review, _| review.set_active(&doc));
+        Self {
+            review,
+            doc,
+            menu: None,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// Its document.
+    pub(crate) const fn doc(&self) -> &Entity<CodeDoc> {
+        &self.doc
+    }
+
+    /// Opens the composer on `at`.
+    pub(crate) fn comment_at(
+        &mut self,
+        at: Option<(Side, u32)>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.review
+            .update(cx, |review, _| review.set_active(&self.doc));
+        self.doc
+            .update(cx, |doc, cx| doc.start_comment(at, window, cx));
+    }
+
+    /// Closes the composer.
+    pub(crate) fn cancel_comment(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.doc
+            .update(cx, |doc, cx| doc.cancel_comment(window, cx));
+    }
+
+    /// Posts the comment.
+    pub(crate) fn submit_comment(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.doc
+            .update(cx, |doc, cx| doc.submit_comment(window, cx));
+    }
+
+    /// Opens `thread`'s menu at `at`.
+    pub(crate) fn open_thread_menu(
+        &mut self,
+        thread: ThreadRef,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let review = self.review.clone();
+        review.update(cx, |review, _| review.set_thread(thread.clone()));
+        self.menu = Some(OpenMenu::open(
+            at,
+            window,
+            cx,
+            move |menu, _, cx| menus::thread(menu, &review, thread, cx),
+            close_menu,
+        ));
+        cx.notify();
+    }
+
+    /// Opens row `row`'s menu: comment on its line, copy it, copy its hunk.
+    fn open_row_menu(
+        &mut self,
+        row: usize,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let doc = self.doc.read(cx);
+        let (line, hunk, place) = (doc.line_text(row), doc.hunk_text(row), doc.line_of(row));
+        let surface = cx.entity().downgrade();
+        self.menu = Some(OpenMenu::open(
+            at,
+            window,
+            cx,
+            move |menu, _, _| {
+                let surface = surface.clone();
+                menu.item(
+                    PopupMenuItem::new(words::COMMENT_HERE)
+                        .disabled(place.is_none())
+                        .on_click(move |_, window, cx| {
+                            let _gone = surface
+                                .update(cx, |surface, cx| surface.comment_at(place, window, cx));
+                        }),
+                )
+                .separator()
+                .item(
+                    PopupMenuItem::new(words::COPY_LINE)
+                        .disabled(line.is_none())
+                        .on_click({
+                            let line = line.clone();
+                            move |_, _, cx| copy(line.clone(), cx)
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new(words::COPY_HUNK)
+                        .disabled(hunk.is_none())
+                        .on_click({
+                            let hunk = hunk.clone();
+                            move |_, _, cx| copy(hunk.clone(), cx)
+                        }),
+                )
+            },
+            close_menu,
+        ));
+        cx.notify();
+    }
+
+    /// Keys the rows answer while the surface has the keyboard: ↑ and ↓
+    /// move the row the keyboard is on.
+    fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<'_, Self>) {
+        let step: isize = match event.keystroke.key.as_str() {
+            "up" => -1,
+            "down" => 1,
+            "pageup" => -20,
+            "pagedown" => 20,
+            _ => return,
+        };
+        self.doc.update(cx, |doc, cx| {
+            let row = doc.cursor().saturating_add_signed(step);
+            doc.set_cursor(row, cx);
+        });
+        cx.stop_propagation();
+    }
+
+    /// Where threads and the composer line up in `doc`'s rows.
+    fn under(doc: &CodeDoc, split: bool) -> Under {
+        let unified = if doc.content_is_diff() {
+            2. * NUMBER + SIGN + PAD
+        } else {
+            NUMBER + PAD
+        };
+        Under {
+            split: split && doc.content_is_diff() && doc.can_split(),
+            unified,
+        }
+    }
+
+    /// The rows' list.
+    fn rows(&self, window: &Window, cx: &mut Context<'_, Self>) -> AnyElement {
+        let (surface, doc, review) = (cx.entity(), self.doc.clone(), self.review.clone());
+        let mono = cx.theme().mono_font_family.clone();
+        let focused = self.doc.read(cx).focus().is_focused(window);
+        list(self.doc.read(cx).list().clone(), move |index, _, cx| {
+            let cx: &App = cx;
+            let state = doc.read(cx);
+            let Some(row) = state.rows().get(index).cloned() else {
+                return gpui::Empty.into_any_element();
+            };
+            let paint = Paint {
+                doc: state,
+                prefs: review.read(cx).prefs(),
+                colors: super::palette::colors(cx),
+                mono: mono.clone(),
+            };
+            let under = Self::under(state, paint.prefs.split);
+            let cursor = focused && state.cursor() == index;
+            let element = match &row {
+                DiffRow::Line { old, new, piece } => {
+                    row::unified(&paint, &surface, *old, *new, piece, cx)
+                }
+                DiffRow::Split { left, right } => {
+                    row::split(&paint, &surface, left.as_ref(), right.as_ref(), cx)
+                }
+                DiffRow::Gap { key, old, .. } => row::gap(&doc, *key, old, cx),
+                DiffRow::Thread(note) => thread::thread(&surface, &review, *note, under, cx),
+                DiffRow::Composer { .. } => match state.composer() {
+                    Some(composer) => thread::composer(&surface, composer, under, cx),
+                    None => gpui::Empty.into_any_element(),
+                },
+            };
+            let pressed = surface.clone();
+            let ring = ring(cx);
+            div()
+                .w_full()
+                .when(cursor, |row| row.shadow(vec![ring]))
+                .child(element)
+                .on_mouse_down(
+                    MouseButton::Right,
+                    move |event: &MouseDownEvent, window, cx| {
+                        let at = event.position;
+                        pressed.update(cx, |surface, cx| {
+                            surface.open_row_menu(index, at, window, cx);
+                        });
+                    },
+                )
+                .into_any_element()
+        })
+        .size_full()
+        .into_any_element()
+    }
+
+    /// Measures the surface: its width and the columns a side holds, for
+    /// split and wrap.
+    fn measure(&self, cx: &Context<'_, Self>) -> AnyElement {
+        let doc = self.doc.downgrade();
+        let mono = cx.theme().mono_font_family.clone();
+        canvas(
+            move |bounds, window, cx| {
+                let font = Font {
+                    family: mono,
+                    ..Font::default()
+                };
+                let id = window.text_system().resolve_font(&font);
+                let advance = window
+                    .text_system()
+                    .advance(id, px(13.), 'm')
+                    .map_or(8., |size| size.width.as_f32())
+                    .max(1.);
+                let width = bounds.size.width.as_f32();
+                let columns = |text: f32| {
+                    let fits = ((text - PAD) / advance).floor().max(1.);
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        clippy::cast_sign_loss,
+                        reason = "a column count, floored and at least one"
+                    )]
+                    let fits = fits.min(f32::from(u16::MAX)) as u32;
+                    fits.min(MAX_COLUMNS)
+                };
+                let unified = columns(width - 2. * NUMBER - SIGN);
+                let split = columns((width - 1.) / 2. - NUMBER - SIGN);
+                let _gone = doc.update(cx, |doc, cx| {
+                    doc.set_geometry(width, advance, (unified, split), cx);
+                });
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .into_any_element()
+    }
+
+    /// The body under the header.
+    fn body(&self, window: &Window, cx: &mut Context<'_, Self>) -> AnyElement {
+        let doc = self.doc.read(cx);
+        let prefs = self.review.read(cx).prefs();
+        match doc.content() {
+            Content::Loading => return parts::quiet(words::LOADING, cx).pt_3().into_any_element(),
+            Content::Failed(why) => return parts::quiet(why.clone(), cx).pt_3().into_any_element(),
+            Content::File { .. } if language::is_markdown(&doc.title()) && !prefs.source => {
+                return markdown_preview::preview(&self.review, doc, cx);
+            }
+            _ => {}
+        }
+        if doc.rows().is_empty() {
+            let empty = if doc.content_is_diff() {
+                words::NO_DIFF
+            } else {
+                words::EMPTY_FILE
+            };
+            return parts::quiet(empty, cx).pt_3().into_any_element();
+        }
+        self.rows(window, cx)
+    }
+}
+
+/// How wide one side's text area is.
+fn text_area(doc: &CodeDoc, split: bool) -> f32 {
+    if split {
+        (doc.width() - 1.) / 2. - NUMBER - SIGN - PAD
+    } else {
+        doc.width() - CodeSurface::under(doc, false).unified
+    }
+}
+
+/// The ring on the row the keyboard is on: inside it, so neighbours can't
+/// clip it (DL §4.2).
+fn ring(cx: &App) -> gpui::BoxShadow {
+    gpui::BoxShadow {
+        color: cx.theme().ring,
+        offset: gpui::point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(2.),
+        inset: true,
+    }
+}
+
+/// Copies `text`, when there is any.
+fn copy(text: Option<String>, cx: &mut App) {
+    if let Some(text) = text {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+    }
+}
+
+/// Forgets a closed menu.
+fn close_menu(surface: &mut CodeSurface, cx: &mut Context<'_, CodeSurface>) {
+    surface.menu = None;
+    cx.notify();
+}
+
+impl Focusable for CodeSurface {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.doc.read(cx).focus().clone()
+    }
+}
+
+/// Where a thread or the composer sits: under its line's text column,
+/// and in split view under its own side's half.
+#[derive(Clone, Copy)]
+pub(super) struct Under {
+    split: bool,
+    /// The text column's indent in a unified row.
+    unified: f32,
+}
+
+impl Under {
+    /// The frame of a card about a line on `side`.
+    pub(super) fn frame(self, side: Side) -> gpui::Div {
+        let frame = div().pr_3().py_1();
+        if !self.split {
+            return frame.pl(px(self.unified));
+        }
+        let frame = frame.w(relative(0.5)).pl(px(NUMBER + SIGN + PAD));
+        match side {
+            Side::Old => frame,
+            Side::New => frame.ml(relative(0.5)),
+        }
+    }
+}
+
+impl Render for CodeSurface {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let doc = self.doc.read(cx);
+        let focus = doc.focus().clone();
+        let header = header::header(doc, &self.review, window, cx);
+        let notices = header::notices(doc, &self.review, cx);
+        let (review, active) = (self.review.clone(), self.doc.clone());
+        let (scrolled, scroll_review) = (self.doc.clone(), self.review.clone());
+        v_flex()
+            .size_full()
+            .bg(cx.theme().background)
+            .key_context(CODE_SURFACE_CONTEXT)
+            .track_focus(&focus)
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                window.focus(&focus, cx);
+                review.update(cx, |review, _| review.set_active(&active));
+            })
+            .on_key_down(cx.listener(Self::key))
+            .on_scroll_wheel(move |event: &ScrollWheelEvent, _, cx| {
+                let delta = match event.delta {
+                    ScrollDelta::Pixels(delta) => delta.x.as_f32(),
+                    ScrollDelta::Lines(lines) => lines.x * 20.,
+                };
+                let shift = if event.modifiers.shift {
+                    match event.delta {
+                        ScrollDelta::Pixels(delta) => delta.y.as_f32(),
+                        ScrollDelta::Lines(lines) => lines.y * 20.,
+                    }
+                } else {
+                    0.
+                };
+                let delta = if delta.abs() > f32::EPSILON {
+                    delta
+                } else {
+                    shift
+                };
+                if delta.abs() > f32::EPSILON {
+                    let prefs = scroll_review.read(cx).prefs();
+                    scrolled.update(cx, |doc, cx| {
+                        if !prefs.wrap {
+                            let area = text_area(doc, prefs.split && doc.can_split());
+                            doc.scroll_x(delta, doc.widest_px(), area, cx);
+                        }
+                    });
+                }
+            })
+            .child(header)
+            .children(notices)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.body(window, cx))
+                    .child(self.measure(cx)),
+            )
+            .children(self.menu.as_ref().map(OpenMenu::render))
+    }
+}

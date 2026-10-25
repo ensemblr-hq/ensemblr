@@ -47,10 +47,12 @@ use crate::model::layout::{self, Regions};
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
 use crate::state::layout::{Layout, SavedWindow};
+use crate::state::review::ReviewState;
 use crate::ui::board::BoardView;
 use crate::ui::chat::view::ChatTabsView;
 use crate::ui::dock::{self, DockView};
 use crate::ui::history::HistoryView;
+use crate::ui::review::RightPanel;
 use crate::ui::sidebar::Sidebar;
 use panels::Side;
 
@@ -113,6 +115,10 @@ pub(crate) struct MainWindow {
     history: Entity<HistoryView>,
     /// The dock, under the centre and the right panel (phase 9).
     dock: Entity<DockView>,
+    /// The review side: the shown Workspace's changes, comments and pull
+    /// request (phase 10), and the right panel that shows them.
+    review: Entity<ReviewState>,
+    right_panel: Entity<RightPanel>,
     /// The window's own focus, where the keyboard goes when nothing else
     /// has it, so window-scope commands always reach their handlers.
     focus: FocusHandle,
@@ -142,6 +148,8 @@ impl MainWindow {
         let chat = cx.new(|cx| ChatTabsView::new(app.clone(), &layout, cx));
         let history = cx.new(|cx| HistoryView::new(app.clone(), cx));
         let dock = cx.new(|cx| DockView::new(app.clone(), layout.clone(), window, cx));
+        let review = cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout.clone(), cx));
+        let right_panel = cx.new(|cx| RightPanel::new(review.clone(), cx));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let subscriptions = vec![
@@ -151,6 +159,12 @@ impl MainWindow {
             // A view that held the keyboard went away: the window takes it
             // back, so its menu items and keys stay live.
             cx.on_focus_lost(window, |this, window, cx| this.focus.focus(window, cx)),
+            // The window came forward: the daemon may want to ask GitHub.
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    this.review.update(cx, |review, cx| review.app_focused(cx));
+                }
+            }),
         ];
         Self {
             app,
@@ -162,6 +176,8 @@ impl MainWindow {
             chat,
             history,
             dock,
+            review,
+            right_panel,
             focus,
             areas: Areas {
                 sidebar: cx.focus_handle(),
@@ -195,6 +211,13 @@ impl MainWindow {
     #[cfg(test)]
     pub(crate) const fn dock(&self) -> &Entity<DockView> {
         &self.dock
+    }
+
+    /// The review side, for the bench to open a diff and the scenes to fill
+    /// the right panel (phase 10).
+    #[cfg(any(test, feature = "bench"))]
+    pub(crate) const fn review(&self) -> &Entity<ReviewState> {
+        &self.review
     }
 
     /// Keeps the window's size, maximized state and, where the platform
@@ -341,7 +364,7 @@ impl MainWindow {
                                 .w(px(width))
                                 .h_full()
                                 .flex_none()
-                                .child(panels::right_panel(window, cx)),
+                                .child(region(self.right_panel.clone())),
                         )
                     }),
             )
@@ -382,6 +405,7 @@ impl Render for MainWindow {
             .text_color(cx.theme().foreground);
         let root = handlers::attach(root, &ctx, &self.app, &self.layout);
         let root = chat_handlers::attach(root, &ctx, &self.chat);
+        let root = crate::ui::review::commands::attach(root, &ctx, &self.review);
         let root = dock::attach(root, &ctx, &self.dock, &self.chat);
         let root = handlers::on(
             root,

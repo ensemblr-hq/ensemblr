@@ -1,0 +1,270 @@
+//! Go to File, ⌘P (plan §1.2, §3.3): a field and the best matches from
+//! phase 8's file index (`Client::search_files`), asked 30 ms after the
+//! last keystroke, in a virtualized list of 32 px rows with the matched
+//! characters set in semibold. ↑ and ↓ move; Enter opens the file; with
+//! the command key it attaches the file to the chat. It is a dialog, so it
+//! opens over whatever the window shows and Escape closes it.
+
+use std::ops::Range;
+use std::time::Duration;
+
+use ensemblr_client::{FileMatch, IndexState, SEARCH_MAX};
+use ensemblr_core::RepoPath;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, FontWeight, HighlightStyle,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Task,
+    UniformListScrollHandle, Window, div, px, uniform_list,
+};
+use gpui_component::input::{Input, InputEvent, InputState, MoveDown, MoveUp};
+use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
+
+use super::{commands, parts};
+use crate::command::review::ReviewCommand;
+use crate::state::review::ReviewState;
+use crate::strings::review::panel as words;
+
+/// How long typing rests before the index is asked.
+const DEBOUNCE: Duration = Duration::from_millis(30);
+
+/// A match's row (DL §2.8: palette rows).
+const ROW: f32 = 32.;
+
+/// The palette's width (DL §4.1), and its most rows on screen.
+const WIDTH: f32 = 640.;
+const VISIBLE: f32 = 10.;
+
+/// Go to File.
+pub(crate) struct FileSearch {
+    review: Entity<ReviewState>,
+    input: Entity<InputState>,
+    matches: Vec<FileMatch>,
+    state: Option<IndexState>,
+    selected: usize,
+    scroll: UniformListScrollHandle,
+    searching: Option<Task<()>>,
+    _subscriptions: Vec<Subscription>,
+}
+
+/// Opens Go to File over the window.
+pub(crate) fn open(review: Entity<ReviewState>, window: &mut Window, cx: &mut App) {
+    let view = cx.new(|cx| FileSearch::new(review, window, cx));
+    let top = window.viewport_size().height * 0.15;
+    window.open_dialog(cx, move |dialog, _, _| {
+        dialog
+            .width(px(WIDTH))
+            .margin_top(top)
+            .close_button(false)
+            .child(view.clone())
+    });
+}
+
+impl FileSearch {
+    pub(crate) fn new(
+        review: Entity<ReviewState>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(words::SEARCH_PLACEHOLDER));
+        input.update(cx, |input, cx| input.focus(window, cx));
+        let subscriptions = vec![cx.subscribe_in(
+            &input,
+            window,
+            |this, input, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => {
+                    let query = input.read(cx).value().to_string();
+                    this.search(query, cx);
+                }
+                InputEvent::PressEnter { secondary, .. } => this.choose(*secondary, window, cx),
+                InputEvent::Focus | InputEvent::Blur => {}
+            },
+        )];
+        Self {
+            review,
+            input,
+            matches: Vec::new(),
+            state: None,
+            selected: 0,
+            scroll: UniformListScrollHandle::new(),
+            searching: None,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// The field, for the snapshots to type in.
+    #[cfg(test)]
+    pub(crate) const fn input(&self) -> &Entity<InputState> {
+        &self.input
+    }
+
+    /// Asks the index for `query` once typing rests; a newer keystroke
+    /// drops the older ask.
+    fn search(&mut self, query: String, cx: &mut Context<'_, Self>) {
+        let timer = cx.background_executor().timer(DEBOUNCE);
+        let review = self.review.clone();
+        self.searching = Some(cx.spawn(async move |this, cx| {
+            timer.await;
+            let asked = review.update(cx, |review, cx| {
+                review.call(
+                    move |client, workspace| async move {
+                        client.search_files(workspace, query, SEARCH_MAX).await
+                    },
+                    cx,
+                )
+            });
+            let Ok(found) = asked.await else { return };
+            let _gone = this.update(cx, |search, cx| {
+                search.receive(found.matches, found.state, cx);
+            });
+        }));
+    }
+
+    /// Shows `matches`.
+    pub(crate) fn receive(
+        &mut self,
+        matches: Vec<FileMatch>,
+        state: IndexState,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.matches = matches;
+        self.state = Some(state);
+        self.selected = 0;
+        cx.notify();
+    }
+
+    /// Moves the selection by `step`.
+    fn step(&mut self, step: isize, cx: &mut Context<'_, Self>) {
+        if self.matches.is_empty() {
+            return;
+        }
+        let last = self.matches.len() - 1;
+        self.selected = self.selected.saturating_add_signed(step).min(last);
+        self.scroll
+            .scroll_to_item(self.selected, gpui::ScrollStrategy::Top);
+        cx.notify();
+    }
+
+    /// Opens the selected file, or attaches it to the chat.
+    fn choose(&mut self, attach: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(found) = self.matches.get(self.selected) else {
+            return;
+        };
+        let Some(path) = repo_path(&found.path) else {
+            return;
+        };
+        let command = match (attach, found.dir) {
+            (true, _) => ReviewCommand::AttachToChat,
+            (false, true) => return,
+            (false, false) => ReviewCommand::OpenFile,
+        };
+        window.close_dialog(cx);
+        commands::on_file(command, &self.review, path, window, cx);
+    }
+
+    fn rows(&self, range: Range<usize>, cx: &mut Context<'_, Self>) -> Vec<AnyElement> {
+        range
+            .filter_map(|index| self.matches.get(index).map(|found| (index, found)))
+            .map(|(index, found)| self.row(index, found, cx))
+            .collect()
+    }
+
+    fn row(&self, index: usize, found: &FileMatch, cx: &mut Context<'_, Self>) -> AnyElement {
+        let text = found.path.display().to_string();
+        let bold = HighlightStyle {
+            font_weight: Some(FontWeight::SEMIBOLD),
+            color: Some(cx.theme().foreground),
+            ..HighlightStyle::default()
+        };
+        let highlights: Vec<(Range<usize>, HighlightStyle)> = text
+            .char_indices()
+            .enumerate()
+            .filter(|(at, _)| {
+                found
+                    .positions
+                    .contains(&u32::try_from(*at).unwrap_or(u32::MAX))
+            })
+            .map(|(_, (byte, character))| (byte..byte + character.len_utf8(), bold))
+            .collect();
+        let icon = if found.dir {
+            IconName::Folder
+        } else {
+            IconName::File
+        };
+        h_flex()
+            .id(ElementId::from(SharedString::from(format!("found-{text}"))))
+            .h(px(ROW))
+            .w_full()
+            .px_3()
+            .gap_2()
+            .rounded_md()
+            .text_size(px(13.))
+            .text_color(cx.theme().muted_foreground)
+            .when(index == self.selected, |row| {
+                row.bg(parts::selected_fill(cx))
+            })
+            .hover(|style| style.bg(parts::hover_fill(cx)))
+            .cursor_pointer()
+            .child(Icon::new(icon).size_3p5())
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(StyledText::new(text).with_highlights(highlights)),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.selected = index;
+                this.choose(false, window, cx);
+            }))
+            .into_any_element()
+    }
+}
+
+/// `path` as a repository path.
+fn repo_path(path: &std::path::Path) -> Option<RepoPath> {
+    RepoPath::parse(&path.to_string_lossy()).ok()
+}
+
+impl Render for FileSearch {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let shown = self.matches.len();
+        let rows = f32::from(u16::try_from(shown.max(1)).unwrap_or(u16::MAX));
+        let height = px(ROW * VISIBLE.min(rows));
+        let note = match (&self.state, shown) {
+            (Some(IndexState::Building), _) => Some(words::INDEXING),
+            (Some(_), 0) if !self.input.read(cx).value().is_empty() => Some(words::NO_MATCH),
+            _ => None,
+        };
+        v_flex()
+            .gap_2()
+            .capture_action(cx.listener(|this, _: &MoveUp, _, cx| {
+                this.step(-1, cx);
+                cx.stop_propagation();
+            }))
+            .capture_action(cx.listener(|this, _: &MoveDown, _, cx| {
+                this.step(1, cx);
+                cx.stop_propagation();
+            }))
+            .child(Input::new(&self.input))
+            .when(shown > 0, |body| {
+                body.child(
+                    uniform_list(
+                        "found",
+                        shown,
+                        cx.processor(|this: &mut Self, range: Range<usize>, _, cx| {
+                            this.rows(range, cx)
+                        }),
+                    )
+                    .track_scroll(&self.scroll)
+                    .h(height),
+                )
+            })
+            .children(note.map(|note| parts::quiet(note, cx).px_0()))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(words::search_hint()),
+            )
+    }
+}

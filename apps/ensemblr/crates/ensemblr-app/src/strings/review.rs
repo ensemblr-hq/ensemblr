@@ -1,12 +1,64 @@
-//! Phase 10's words (Builder C): its commands' labels, its submenus, and
-//! what each review failure code says (ADR 0115). One arm per code, so a
-//! new code doesn't compile until it has its words. Step 0 wrote first
-//! drafts; C owns the wording.
+//! Phase 10's words (Builder C): its commands' labels, its submenus, why a
+//! command is disabled, and what each review failure code says (ADR
+//! 0115). One arm per code, so a new code doesn't compile until it has its
+//! words. The views' own words are in the submodules:
+//!
+//! - `panel`: the right panel's tabs, All files, Changes and ⌘P;
+//! - `checks`: the Checks tab and the pull request;
+//! - `surface`: the code surface, its threads and the conflict view;
+//! - `dialogs`: the merge and discard dialogs and what a merge did;
+//! - `said`: the toasts an action leaves.
+
+pub(crate) mod checks;
+pub(crate) mod dialogs;
+pub(crate) mod panel;
+pub(crate) mod said;
+pub(crate) mod surface;
 
 use ensemblr_client::{MergeRefusal, PushRejection, ReviewFailure};
 use ensemblr_core::PathProblem;
 
-use crate::command::review::ReviewCommand;
+use crate::command::review::{ReviewCommand, ReviewReason};
+
+/// Why a review command is disabled.
+pub(crate) const fn reason(reason: ReviewReason) -> &'static str {
+    match reason {
+        ReviewReason::NoPullRequest => "This branch has no pull request yet.",
+        ReviewReason::PullRequestOpen => "The branch has an open pull request already.",
+        ReviewReason::NotDraft => "The pull request isn't a draft.",
+        ReviewReason::Draft => "The pull request is a draft. Mark it ready first.",
+        ReviewReason::NotOpen => "The pull request is merged or closed.",
+        ReviewReason::NoFailingChecks => "No check is failing.",
+        ReviewReason::NoChanges => "This Workspace has no changes.",
+    }
+}
+
+/// Bytes in the units a file's size reads in: `812 B`, `14.2 KB`, `3.1 MB`.
+pub(crate) fn size(bytes: u64) -> String {
+    const KB: f64 = 1024.;
+    #[expect(clippy::cast_precision_loss, reason = "a size shown to one decimal")]
+    let value = bytes as f64;
+    if value < KB {
+        format!("{bytes} B")
+    } else if value < KB * KB {
+        format!("{:.1} KB", value / KB)
+    } else {
+        format!("{:.1} MB", value / KB / KB)
+    }
+}
+
+/// How long ago `then` was, at `now` (both milliseconds since the Unix
+/// epoch): "just now", "4 min ago", "2 h ago", "3 days ago".
+pub(crate) fn ago(then: i64, now: i64) -> String {
+    let minutes = (now - then).max(0) / 60_000;
+    match minutes {
+        0 => "just now".to_owned(),
+        1..60 => format!("{minutes} min ago"),
+        60..1440 => format!("{} h ago", minutes / 60),
+        1440..2880 => "yesterday".to_owned(),
+        _ => format!("{} days ago", minutes / 1440),
+    }
+}
 
 /// File's submenu of pull request actions.
 pub(crate) const MENU_PULL_REQUEST: &str = "Pull Request";

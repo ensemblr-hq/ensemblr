@@ -1,0 +1,523 @@
+//! What each review command does (plan §3.4): the root's handlers, the
+//! panels' buttons and their row and thread menus all come here, so a
+//! command does one thing wherever it is picked. A command that acts on a
+//! file acts on the document in front, else the Changes row the keyboard
+//! is on; one that acts on a thread, on the thread last pointed at.
+
+use ensemblr_client::{DiscardScope, DocumentSelection, FileRef};
+use ensemblr_core::RepoPath;
+use ensemblr_core::review::ChangeStatus;
+use ensemblr_core::review::pr::{CheckState, PrState};
+use ensemblr_core::review::prompts::PromptAction;
+use gpui::{Action, App, ClipboardItem, Div, Entity, Window};
+
+use super::{dialogs, file_search};
+use crate::command::handlers::on;
+use crate::command::review::{self as table, ReviewCommand};
+use crate::command::{CommandId, Ctx};
+use crate::model::review::PanelTab;
+use crate::state::review::{KeepPreview, Preview, ReviewState, ThreadRef};
+
+/// Runs `command` from the root, a button or a menu.
+pub(crate) fn run(
+    command: ReviewCommand,
+    review: &Entity<ReviewState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if pull_request(command, review, window, cx) || surface(command, review, window, cx) {
+        return;
+    }
+    match command {
+        ReviewCommand::SearchFiles => file_search::open(review.clone(), window, cx),
+        ReviewCommand::KeepPreviewTabOpen => review.update(cx, |_, cx| cx.emit(KeepPreview)),
+        ReviewCommand::DiscardAllUncommitted => {
+            dialogs::discard(
+                review.clone(),
+                DiscardScope::AllUncommitted,
+                None,
+                window,
+                cx,
+            );
+        }
+        ReviewCommand::AddAllCommentsToChat => {
+            let handle = Some(window.window_handle());
+            review.update(cx, |review, cx| {
+                review.to_chat(DocumentSelection::AllUnresolved, handle, cx);
+            });
+        }
+        ReviewCommand::ShowAllFiles => show(review, PanelTab::AllFiles, window, cx),
+        ReviewCommand::ShowChanges => show(review, PanelTab::Changes, window, cx),
+        ReviewCommand::ShowChecks => show(review, PanelTab::Checks, window, cx),
+        ReviewCommand::ShowUncommitted => {
+            if let Some(workspace) = review.read(cx).shown().workspace {
+                review.update(cx, |review, cx| {
+                    review.update_view(
+                        workspace,
+                        |view| view.source = ensemblr_core::review::DiffSource::Uncommitted,
+                        cx,
+                    );
+                });
+            }
+            show(review, PanelTab::Changes, window, cx);
+        }
+        ReviewCommand::OpenDiff
+        | ReviewCommand::OpenFile
+        | ReviewCommand::AttachToChat
+        | ReviewCommand::AttachDiffToChat
+        | ReviewCommand::DiscardFile
+        | ReviewCommand::CopyPath
+        | ReviewCommand::ToggleViewed => {
+            if let Some(path) = current_file(review, cx) {
+                on_file(command, review, path, window, cx);
+            }
+        }
+        ReviewCommand::AddCommentToChat
+        | ReviewCommand::ResolveComment
+        | ReviewCommand::ReplyToComment
+        | ReviewCommand::DeleteComment
+        | ReviewCommand::OpenOnGithub => {
+            if let Some(thread) = review.read(cx).thread().cloned() {
+                on_thread(command, review, &thread, window, cx);
+            }
+        }
+        _ => tracing::debug!(?command, "not a panel command"),
+    }
+}
+
+/// Shows `tab`, opening the panel.
+fn show(review: &Entity<ReviewState>, tab: PanelTab, window: &Window, cx: &mut App) {
+    let width = window.viewport_size().width;
+    review.update(cx, |review, cx| review.show_tab(tab, width, cx));
+}
+
+/// The pull request's commands; whether `command` was one.
+fn pull_request(
+    command: ReviewCommand,
+    review: &Entity<ReviewState>,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    let handle = Some(window.window_handle());
+    let send = |action: PromptAction, cx: &mut App| {
+        review.update(cx, |review, cx| review.send_action(action, handle, cx));
+    };
+    match command {
+        ReviewCommand::PushBranch => review.update(cx, |review, cx| review.push(handle, cx)),
+        ReviewCommand::CommitAndPush => send(PromptAction::CommitAndPush, cx),
+        ReviewCommand::CreateOrUpdatePr => send(create_or_update(review, cx), cx),
+        ReviewCommand::CreateDraftPr => {
+            let draft = review.read(cx).draft();
+            send(
+                PromptAction::CreatePr {
+                    draft: true,
+                    title: draft.title,
+                    body: draft.body,
+                },
+                cx,
+            );
+        }
+        ReviewCommand::CreatePrManually => {
+            review.update(cx, |review, cx| review.compare(handle, cx));
+        }
+        ReviewCommand::MarkPrReady => review.update(cx, |review, cx| review.mark_ready(handle, cx)),
+        ReviewCommand::MergePr => dialogs::merge(review.clone(), window, cx),
+        ReviewCommand::ResolveConflicts => resolve_conflicts(review, window, cx),
+        ReviewCommand::FixErrors => fix_errors(review, window, cx),
+        ReviewCommand::ReviewChanges => send(PromptAction::Review, cx),
+        ReviewCommand::RefreshChecks => review.update(cx, |review, cx| review.refresh(handle, cx)),
+        _ => return false,
+    }
+    true
+}
+
+/// Create PR with no open pull request, Update PR with one: the editor's
+/// words, the ones the user didn't touch seeded from the pull request.
+fn create_or_update(review: &Entity<ReviewState>, cx: &App) -> PromptAction {
+    let state = review.read(cx);
+    let draft = state.draft();
+    let open = state
+        .shown()
+        .checks
+        .as_ref()
+        .and_then(|checks| checks.pr.as_ref())
+        .is_some_and(|pr| matches!(pr.state, PrState::Draft | PrState::Open))
+        || state
+            .shown()
+            .workspace
+            .and_then(|workspace| state.app().read(cx).store().workspace(workspace))
+            .and_then(|summary| summary.pr)
+            .is_some_and(|pill| {
+                !matches!(
+                    pill,
+                    ensemblr_core::review::pr::PrPill::Merged
+                        | ensemblr_core::review::pr::PrPill::Closed
+                )
+            });
+    if open {
+        PromptAction::UpdatePr {
+            title: draft.title,
+            body: draft.body,
+            title_touched: draft.title_touched,
+            body_touched: draft.body_touched,
+            force_with_lease: state
+                .shown()
+                .checks
+                .as_ref()
+                .is_some_and(|checks| checks.git.behind > 0 && checks.git.unpushed > 0),
+        }
+    } else {
+        PromptAction::CreatePr {
+            draft: false,
+            title: draft.title,
+            body: draft.body,
+        }
+    }
+}
+
+/// Asks the agent to resolve the conflicts the daemon lists now.
+fn resolve_conflicts(review: &Entity<ReviewState>, window: &Window, cx: &mut App) {
+    let handle = Some(window.window_handle());
+    let listed = review.update(cx, |review, cx| {
+        review.call(
+            |client, workspace| async move { client.list_conflicts(workspace).await },
+            cx,
+        )
+    });
+    let review = review.clone();
+    cx.spawn(async move |cx| {
+        let Ok(conflicts) = listed.await else { return };
+        let files: Vec<RepoPath> = conflicts
+            .in_progress
+            .into_iter()
+            .chain(conflicts.against_base)
+            .collect();
+        review.update(cx, |review, cx| {
+            if files.is_empty() {
+                if let Some(handle) = handle {
+                    crate::state::review::actions::toast(
+                        handle,
+                        gpui_component::notification::Notification::info(
+                            crate::strings::review::said::NOTHING_CONFLICTS,
+                        ),
+                        cx,
+                    );
+                }
+                return;
+            }
+            review.send_action(PromptAction::ResolveConflicts { files }, handle, cx);
+        });
+    })
+    .detach();
+}
+
+/// Asks the agent to fix the checks that fail now.
+fn fix_errors(review: &Entity<ReviewState>, window: &Window, cx: &mut App) {
+    let handle = Some(window.window_handle());
+    let read = review.update(cx, |review, cx| {
+        review.call(
+            |client, workspace| async move {
+                let feed = client.subscribe_checks(workspace).await?;
+                Ok(feed.start().clone())
+            },
+            cx,
+        )
+    });
+    let review = review.clone();
+    cx.spawn(async move |cx| {
+        let Ok(checks) = read.await else { return };
+        let failing = checks
+            .pr
+            .map(|pr| pr.checks)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|check| matches!(check.state, CheckState::Fail | CheckState::Cancelled))
+            .collect();
+        review.update(cx, |review, cx| {
+            review.send_action(PromptAction::FixErrors { failing }, handle, cx);
+        });
+    })
+    .detach();
+}
+
+/// The code surface's commands; whether `command` was one.
+fn surface(
+    command: ReviewCommand,
+    review: &Entity<ReviewState>,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    let toggle = |change: fn(&mut crate::state::review::Prefs), cx: &mut App| {
+        review.update(cx, |review, cx| review.set_prefs(change, cx));
+    };
+    let doc = review.read(cx).active();
+    match command {
+        ReviewCommand::ToggleSplit => toggle(|prefs| prefs.split = !prefs.split, cx),
+        ReviewCommand::ToggleWrap => toggle(|prefs| prefs.wrap = !prefs.wrap, cx),
+        ReviewCommand::ToggleHiddenChars => toggle(|prefs| prefs.hidden = !prefs.hidden, cx),
+        ReviewCommand::ToggleFileMode => toggle(|prefs| prefs.whole = !prefs.whole, cx),
+        ReviewCommand::ToggleMarkdownSource => toggle(|prefs| prefs.source = !prefs.source, cx),
+        ReviewCommand::NextChange | ReviewCommand::PreviousChange => {
+            let forward = command == ReviewCommand::NextChange;
+            if let Some(doc) = doc {
+                doc.update(cx, |doc, cx| doc.step_change(forward, cx));
+            }
+        }
+        ReviewCommand::AddComment => {
+            if let Some(doc) = doc {
+                doc.update(cx, |doc, cx| {
+                    let at = doc.line_of(doc.cursor());
+                    doc.start_comment(at, window, cx);
+                });
+            }
+        }
+        ReviewCommand::SubmitComment => {
+            if let Some(doc) = doc {
+                doc.update(cx, |doc, cx| doc.submit_comment(window, cx));
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// The file the file commands act on: the document in front's, else the
+/// Changes row the keyboard is on.
+fn current_file(review: &Entity<ReviewState>, cx: &App) -> Option<RepoPath> {
+    let state = review.read(cx);
+    let shown = state.shown().workspace?;
+    state
+        .active()
+        .filter(|doc| doc.read(cx).workspace() == shown)
+        .and_then(|doc| doc.read(cx).path().cloned())
+        .or_else(|| state.view().cursor)
+}
+
+/// Runs a file command on `path`.
+pub(crate) fn on_file(
+    command: ReviewCommand,
+    review: &Entity<ReviewState>,
+    path: RepoPath,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let handle = Some(window.window_handle());
+    let state = review.read(cx);
+    let Some(workspace) = state.shown().workspace else {
+        return;
+    };
+    let source = state.view().source;
+    let changed = state
+        .shown()
+        .changes
+        .as_ref()
+        .and_then(|list| list.files.iter().find(|file| file.path == path).cloned());
+    let viewed = state
+        .shown()
+        .changes
+        .as_ref()
+        .is_some_and(|list| list.viewed.contains(&path));
+    match command {
+        ReviewCommand::OpenDiff => {
+            let preview = if changed.is_some_and(|file| file.status == ChangeStatus::Conflicted) {
+                Preview::Conflict { workspace, path }
+            } else {
+                Preview::Diff {
+                    workspace,
+                    source,
+                    path,
+                }
+            };
+            review.update(cx, |review, cx| review.open(preview, cx));
+        }
+        ReviewCommand::OpenFile => review.update(cx, |review, cx| {
+            review.open(
+                Preview::File {
+                    workspace,
+                    file: FileRef::Workspace { path },
+                },
+                cx,
+            );
+        }),
+        ReviewCommand::AttachToChat => {
+            review.update(cx, |review, cx| review.paths_to_chat(vec![path], cx));
+        }
+        ReviewCommand::AttachDiffToChat => review.update(cx, |review, cx| {
+            review.to_chat(DocumentSelection::Diff { source, path }, handle, cx);
+        }),
+        ReviewCommand::DiscardFile => {
+            let name = path.to_string();
+            dialogs::discard(
+                review.clone(),
+                DiscardScope::Files { paths: vec![path] },
+                Some(&name),
+                window,
+                cx,
+            );
+        }
+        ReviewCommand::CopyPath => {
+            cx.write_to_clipboard(ClipboardItem::new_string(path.to_string()));
+        }
+        ReviewCommand::ToggleViewed => {
+            review.update(cx, |review, cx| {
+                review.set_viewed(path, !viewed, handle, cx);
+            });
+        }
+        _ => tracing::debug!(?command, "not a file command"),
+    }
+}
+
+/// Runs a thread command on `thread`.
+pub(crate) fn on_thread(
+    command: ReviewCommand,
+    review: &Entity<ReviewState>,
+    thread: &ThreadRef,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let handle = Some(window.window_handle());
+    match (command, thread) {
+        (ReviewCommand::AddCommentToChat, ThreadRef::Local(id)) => {
+            review.update(cx, |review, cx| {
+                review.to_chat(
+                    DocumentSelection::Comments {
+                        comments: vec![*id],
+                    },
+                    handle,
+                    cx,
+                );
+            });
+        }
+        (ReviewCommand::AddCommentToChat, ThreadRef::Github(url)) => {
+            let urls = vec![url.clone()];
+            review.update(cx, |review, cx| {
+                review.to_chat(DocumentSelection::Github { urls }, handle, cx);
+            });
+        }
+        (ReviewCommand::ResolveComment, ThreadRef::Local(id)) => {
+            let resolved = review
+                .read(cx)
+                .shown()
+                .review
+                .comments
+                .iter()
+                .any(|view| view.comment.id == *id && view.comment.resolved.is_some());
+            review.update(cx, |review, cx| {
+                review.set_resolved(*id, !resolved, handle, cx);
+            });
+        }
+        (ReviewCommand::ReplyToComment, ThreadRef::Local(id)) => {
+            dialogs::reply(review.clone(), *id, window, cx);
+        }
+        (ReviewCommand::DeleteComment, ThreadRef::Local(id)) => {
+            dialogs::delete_comment(review.clone(), *id, window, cx);
+        }
+        (ReviewCommand::OpenOnGithub, ThreadRef::Github(url)) => cx.open_url(url),
+        _ => tracing::debug!(?command, "not for this thread"),
+    }
+}
+
+/// Attaches one command's handler.
+type Bind = fn(Div, &Ctx, &Entity<ReviewState>, ReviewCommand) -> Div;
+
+/// `root` with `A`'s handler for `command` when it is live in `ctx`: each
+/// runs through [`run`].
+fn bind<A: Action>(
+    root: Div,
+    ctx: &Ctx,
+    review: &Entity<ReviewState>,
+    command: ReviewCommand,
+) -> Div {
+    let review = review.clone();
+    on(
+        root,
+        CommandId::Review(command),
+        ctx,
+        move |_: &A, window, cx| run(command, &review, window, cx),
+    )
+}
+
+/// Each command's handler, by its action.
+const BINDS: [(ReviewCommand, Bind); 40] = [
+    (ReviewCommand::SearchFiles, bind::<table::SearchFiles>),
+    (
+        ReviewCommand::KeepPreviewTabOpen,
+        bind::<table::KeepPreviewTabOpen>,
+    ),
+    (ReviewCommand::PushBranch, bind::<table::PushBranch>),
+    (ReviewCommand::CommitAndPush, bind::<table::CommitAndPush>),
+    (
+        ReviewCommand::CreateOrUpdatePr,
+        bind::<table::CreateOrUpdatePr>,
+    ),
+    (ReviewCommand::CreateDraftPr, bind::<table::CreateDraftPr>),
+    (
+        ReviewCommand::CreatePrManually,
+        bind::<table::CreatePrManually>,
+    ),
+    (ReviewCommand::MarkPrReady, bind::<table::MarkPrReady>),
+    (ReviewCommand::MergePr, bind::<table::MergePr>),
+    (
+        ReviewCommand::ResolveConflicts,
+        bind::<table::ResolveConflicts>,
+    ),
+    (ReviewCommand::FixErrors, bind::<table::FixErrors>),
+    (ReviewCommand::ReviewChanges, bind::<table::ReviewChanges>),
+    (ReviewCommand::RefreshChecks, bind::<table::RefreshChecks>),
+    (
+        ReviewCommand::DiscardAllUncommitted,
+        bind::<table::DiscardAllUncommitted>,
+    ),
+    (
+        ReviewCommand::AddAllCommentsToChat,
+        bind::<table::AddAllCommentsToChat>,
+    ),
+    (ReviewCommand::ShowAllFiles, bind::<table::ShowAllFiles>),
+    (ReviewCommand::ShowChanges, bind::<table::ShowChanges>),
+    (ReviewCommand::ShowChecks, bind::<table::ShowChecks>),
+    (
+        ReviewCommand::ShowUncommitted,
+        bind::<table::ShowUncommitted>,
+    ),
+    (ReviewCommand::ToggleSplit, bind::<table::ToggleSplit>),
+    (ReviewCommand::ToggleWrap, bind::<table::ToggleWrap>),
+    (
+        ReviewCommand::ToggleHiddenChars,
+        bind::<table::ToggleHiddenChars>,
+    ),
+    (ReviewCommand::ToggleFileMode, bind::<table::ToggleFileMode>),
+    (
+        ReviewCommand::ToggleMarkdownSource,
+        bind::<table::ToggleMarkdownSource>,
+    ),
+    (ReviewCommand::ToggleViewed, bind::<table::ToggleViewed>),
+    (ReviewCommand::NextChange, bind::<table::NextChange>),
+    (ReviewCommand::PreviousChange, bind::<table::PreviousChange>),
+    (ReviewCommand::AddComment, bind::<table::AddComment>),
+    (ReviewCommand::SubmitComment, bind::<table::SubmitComment>),
+    (ReviewCommand::OpenDiff, bind::<table::OpenDiff>),
+    (ReviewCommand::OpenFile, bind::<table::OpenFile>),
+    (ReviewCommand::AttachToChat, bind::<table::AttachToChat>),
+    (
+        ReviewCommand::AttachDiffToChat,
+        bind::<table::AttachDiffToChat>,
+    ),
+    (ReviewCommand::DiscardFile, bind::<table::DiscardFile>),
+    (ReviewCommand::CopyPath, bind::<table::CopyPath>),
+    (
+        ReviewCommand::AddCommentToChat,
+        bind::<table::AddCommentToChat>,
+    ),
+    (ReviewCommand::ResolveComment, bind::<table::ResolveComment>),
+    (ReviewCommand::ReplyToComment, bind::<table::ReplyToComment>),
+    (ReviewCommand::DeleteComment, bind::<table::DeleteComment>),
+    (ReviewCommand::OpenOnGithub, bind::<table::OpenOnGithub>),
+];
+
+/// `root`, the Main window's, with every review command's handler that is
+/// live in `ctx`.
+pub(crate) fn attach(root: Div, ctx: &Ctx, review: &Entity<ReviewState>) -> Div {
+    BINDS.iter().fold(root, |root, (command, bind)| {
+        bind(root, ctx, review, *command)
+    })
+}
