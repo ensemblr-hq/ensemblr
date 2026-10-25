@@ -12,7 +12,7 @@ use ensemblr_core::review::rows::{FILE_MODE, GAP_STEP};
 use gpui::{AppContext as _, Context, Window};
 use gpui_component::input::TextareaState;
 
-use super::{CodeDoc, Composer, Content, index};
+use super::{CodeDoc, Composer, Content, slot_mut};
 use crate::model::review::diff_rows::{self, DiffRow, Kind, Piece};
 use crate::state::review::actions::toast;
 use crate::strings::{failures, review::surface as words};
@@ -258,7 +258,7 @@ impl CodeDoc {
                         .iter()
                         .map(|range| range.start as usize..range.end as usize)
                         .collect();
-                    self.words[index(side)].insert(line.line, ranges);
+                    slot_mut(&mut self.words, side).insert(line.line, ranges);
                 }
             }
         }

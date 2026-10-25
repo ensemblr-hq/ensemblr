@@ -197,22 +197,12 @@ async fn drive(
     root: &Path,
 ) -> Result<Loaded, BenchError> {
     let client = &daemon.client;
-    let workspaces = load::workspaces(client, repos, scenario.workspaces_per_project).await?;
-    let visible = *workspaces
-        .first()
-        .ok_or_else(|| BenchError::Setup("no Workspace".to_owned()))?;
-    if options.app.is_some() {
-        diff_fixture(client, visible, root).await?;
-    }
-    let mut load = Load::open(client, visible).await?;
-    load.start_sessions(&workspaces, scenario).await?;
-    let printers_started = Instant::now();
-    let printing = if options.printer.is_some() {
-        &workspaces[..]
-    } else {
-        &[]
-    };
-    let printers = Printers::start(client, printing).await?;
+    let Underway {
+        workspaces,
+        mut load,
+        printers,
+        printers_started,
+    } = start(options, scenario, client, repos, root).await?;
     sleep(scenario.warm_up).await;
     let before = metrics(client).await?;
     let recording = match options.flamegraph {
@@ -231,7 +221,15 @@ async fn drive(
     let after = metrics(client).await?;
     let switches = load.switch_probe(&workspaces, scenario.switches).await?;
     let app = match &options.app {
-        Some(binary) => Some(app::start(binary, root, &workspaces, refresh_hz(options)).await?),
+        Some(binary) => Some(
+            app::start(
+                binary,
+                root,
+                &workspaces,
+                (refresh_hz(options), options.soak),
+            )
+            .await?,
+        ),
         None => None,
     };
     let terminals = printers.count();
@@ -253,6 +251,50 @@ async fn drive(
         terminals,
         printers_started,
         pty_ticks: (pty_before, pty_after),
+    })
+}
+
+/// What [`start`] started.
+struct Underway {
+    /// The Workspaces, the visible one first.
+    workspaces: Vec<WorkspaceId>,
+    load: Load,
+    printers: Printers,
+    /// When the printers started.
+    printers_started: Instant,
+}
+
+/// Creates the Workspaces, with the diff fixture in the visible one when
+/// the app is measured, starts their Sessions and, given a printer, their
+/// printers.
+async fn start(
+    options: &Options,
+    scenario: &Scenario,
+    client: &Client,
+    repos: &[PathBuf],
+    root: &Path,
+) -> Result<Underway, BenchError> {
+    let workspaces = load::workspaces(client, repos, scenario.workspaces_per_project).await?;
+    let visible = *workspaces
+        .first()
+        .ok_or_else(|| BenchError::Setup("no Workspace".to_owned()))?;
+    if options.app.is_some() {
+        diff_fixture(client, visible, root).await?;
+    }
+    let mut load = Load::open(client, visible).await?;
+    load.start_sessions(&workspaces, scenario).await?;
+    let printers_started = Instant::now();
+    let printing = if options.printer.is_some() {
+        &workspaces[..]
+    } else {
+        &[]
+    };
+    let printers = Printers::start(client, printing).await?;
+    Ok(Underway {
+        workspaces,
+        load,
+        printers,
+        printers_started,
     })
 }
 
@@ -494,6 +536,10 @@ fn app_measures(app: &AppInfo, daemon_idle: f64) -> Vec<Measure> {
     if let Some(p99) = composing.reduce(f64::max) {
         measures.push(Measure::new(Budget::AppComposerInputP99, p99));
     }
+    measures.extend(
+        app.rss_growth
+            .map(|growth| Measure::new(Budget::AppSoakRssGrowth, growth)),
+    );
     measures.extend([
         Measure::new(
             Budget::AppCpuLoad,

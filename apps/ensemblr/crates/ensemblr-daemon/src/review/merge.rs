@@ -96,7 +96,7 @@ async fn close_github_issue(config: &Config, issue: &LinkedIssue) -> IssueCloseO
     if let Ok(ran) = run::gh(config, None, view, ReviewGh::IssueClose).await
         && ran.succeeded()
         && serde_json::from_slice::<serde_json::Value>(&ran.stdout)
-            .is_ok_and(|issue| issue["state"] == "CLOSED")
+            .is_ok_and(|issue| issue.get("state").is_some_and(|state| state == "CLOSED"))
     {
         return IssueCloseOut::AlreadyDone;
     }

@@ -163,6 +163,15 @@ impl TabsModel {
         cx.notify();
     }
 
+    /// Closes the tab in front: a preview tab while one is, else the chat's.
+    pub(crate) fn close_front(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some(at) = self.previews.shown() {
+            self.close_preview(at, cx);
+        } else if let Some(active) = self.active() {
+            self.close(active, cx);
+        }
+    }
+
     /// Closes the `at`th preview tab.
     pub(crate) fn close_preview(&mut self, at: usize, cx: &mut Context<'_, Self>) {
         self.previews.close(at);

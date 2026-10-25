@@ -362,9 +362,10 @@ bench *args:
         --app target/release/ensemblr-app \
         --scripts "{{ justfile_directory() }}/apps/ensemblr/bench/scripts" "$@"
 
-# A 30-minute load after a 5-minute warm-up. Needs a quiet machine, so `check`
-# and CI never run it.
-# Run the benchmark for 30 minutes; fails if the daemon's RSS grows over 5%.
+# A 30-minute load after a 5-minute warm-up, then the app plays a minute of use
+# again and again for about 36 minutes. Needs a quiet machine, so `check` and
+# CI never run it.
+# Run the benchmark for 30 minutes; fails if the daemon's or the app's RSS grows over 5%.
 [linux]
 [positional-arguments]
 bench-soak *args:

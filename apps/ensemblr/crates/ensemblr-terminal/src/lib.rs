@@ -563,7 +563,7 @@ impl Inner {
         loop {
             match reader.read(&mut buffer) {
                 Ok(0) => break,
-                Ok(read) => self.step(|emu| emu.feed(&buffer[..read])),
+                Ok(read) => self.step(|emu| emu.feed(buffer.get(..read).unwrap_or_default())),
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
                 Err(_) => break,
             }

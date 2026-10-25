@@ -1,6 +1,6 @@
 //! Small pieces the review views share: the status pill (DL §2.3), a
 //! panel row's frame, a section heading, change stats, a status letter,
-//! the pull request's pill and mark.
+//! the pull request's pill and mark, and a tab that follows the review.
 
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::review::pr::PrPill;
@@ -8,12 +8,13 @@ use ensemblr_core::review::{ChangeStatus, Lines};
 use ensemblr_core::timeline::TurnFailure;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, Div, FontFeatures, FontWeight, Hsla, ParentElement as _, SharedString, Styled as _, div,
-    px, rgb,
+    App, Context, Div, Entity, FontFeatures, FontWeight, Hsla, ParentElement as _, SharedString,
+    Styled as _, Subscription, div, px, rgb,
 };
 use gpui_component::{ActiveTheme as _, h_flex};
 
 use super::palette;
+use crate::state::review::ReviewState;
 use crate::strings::review::{checks as checks_words, panel as words};
 
 /// A file row's, a check's and a heading's height (DL §2.8).
@@ -225,4 +226,22 @@ pub(crate) fn selected_fill(cx: &App) -> Hsla {
 /// The fill of a row under the pointer.
 pub(crate) fn hover_fill(cx: &App) -> Hsla {
     cx.theme().list_hover
+}
+
+/// A tab of `review`, made by `make` with the subscription that lays it
+/// out again with `relayout` and redraws it whenever `review` changes;
+/// laid out once now.
+pub(crate) fn tab<T: 'static>(
+    review: Entity<ReviewState>,
+    relayout: fn(&mut T, &App),
+    cx: &mut Context<'_, T>,
+    make: impl FnOnce(Entity<ReviewState>, Vec<Subscription>) -> T,
+) -> T {
+    let subscriptions = vec![cx.observe(&review, move |tab, _, cx| {
+        relayout(tab, cx);
+        cx.notify();
+    })];
+    let mut tab = make(review, subscriptions);
+    relayout(&mut tab, cx);
+    tab
 }

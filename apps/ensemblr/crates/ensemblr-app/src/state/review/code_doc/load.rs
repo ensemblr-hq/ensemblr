@@ -1,0 +1,324 @@
+//! How a document comes to show something: what the preview names is read
+//! (its texts held by content, so one the app holds isn't asked for), a
+//! conflict's markers too, and each side is coloured.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use ensemblr_client::{ClientError, ConflictKind, FileDiff, FileRef, TextAnswer, TextRef};
+use ensemblr_core::review::ContentHash;
+use ensemblr_core::review::anchor::Side;
+use ensemblr_core::{RepoPath, WorkspaceId};
+use gpui::{AppContext as _, Context};
+
+use super::{CodeDoc, Content, SideDoc, slot_mut};
+use crate::model::review::diff_rows;
+use crate::model::review::language;
+use crate::model::review::text::Lines;
+use crate::state::review::Preview;
+use crate::state::review::highlight::{self, HighlightCache, Key};
+use crate::state::review::text_cache::TextCache;
+use crate::strings::failures;
+
+impl CodeDoc {
+    /// Reads what the preview names.
+    pub(super) fn load(&mut self, cx: &mut Context<'_, Self>) {
+        let workspace = Some(self.workspace());
+        let preview = self.preview.clone();
+        let have = match self.path() {
+            Some(path) if !self.retried => self.held(path, cx),
+            _ => Vec::new(),
+        };
+        let read = self.review.update(cx, |review, cx| {
+            review.call_in(
+                workspace,
+                move |client, workspace| read(client, workspace, preview, have),
+                cx,
+            )
+        });
+        self.tasks.push(cx.spawn(async move |this, cx| {
+            let read = read.await;
+            let _gone = this.update(cx, |doc, cx| match read {
+                Ok(content) => doc.take(content, cx),
+                Err(error) => doc.receive(Content::Failed(failures::of(&error).into()), cx),
+            });
+        }));
+    }
+
+    /// The sides of `path` whose texts the app holds already, so the
+    /// answer leaves them out.
+    fn held(&self, path: &RepoPath, cx: &mut Context<'_, Self>) -> Vec<ContentHash> {
+        let hashes: Vec<ContentHash> = self
+            .review
+            .read(cx)
+            .shown()
+            .changes
+            .as_ref()
+            .and_then(|list| list.files.iter().find(|file| &file.path == path))
+            .map(|file| file.old.into_iter().chain(file.new).collect())
+            .unwrap_or_default();
+        hashes
+            .into_iter()
+            .filter(|hash| TextCache::has(*hash, cx))
+            .collect()
+    }
+
+    /// Takes in what was read: its texts go to the cache, and its sides
+    /// come from there.
+    fn take(&mut self, read: Read, cx: &mut Context<'_, Self>) {
+        let content = match read {
+            Read::Diff {
+                diff,
+                conflict,
+                markers,
+            } => {
+                for side in &diff.texts {
+                    TextCache::put(side.hash, Arc::from(side.text.as_str()), cx);
+                }
+                let mut content = diff_content(diff, conflict, markers);
+                let mut gone = false;
+                if let Content::Diff { old, new, .. } = &mut content {
+                    for side in [old, new] {
+                        side.lines = side
+                            .meta
+                            .hash
+                            .and_then(|hash| TextCache::get(hash, cx))
+                            .map(Lines::new);
+                        gone |=
+                            side.lines.is_none() && side.meta.hash.is_some() && !side.meta.binary;
+                    }
+                }
+                if gone && !self.retried {
+                    // A text the app said it held left its cache meanwhile.
+                    self.retried = true;
+                    self.load(cx);
+                    return;
+                }
+                content
+            }
+            Read::File { answer, root } => {
+                let lines = answer
+                    .text
+                    .as_deref()
+                    .map(|text| Lines::new(Arc::from(text)));
+                Content::File {
+                    answer,
+                    lines,
+                    root,
+                }
+            }
+        };
+        self.receive(content, cx);
+    }
+
+    /// Reads a conflict's worktree file with its markers, for File mode.
+    fn read_markers(&mut self, hash: ContentHash, cx: &mut Context<'_, Self>) {
+        if let Some(text) = TextCache::get(hash, cx) {
+            self.markers = Some(Lines::new(text));
+            return;
+        }
+        let workspace = Some(self.workspace());
+        let read = self.review.update(cx, |review, cx| {
+            review.call_in(
+                workspace,
+                move |client, workspace| async move {
+                    client.read_text(workspace, TextRef::Blob { hash }).await
+                },
+                cx,
+            )
+        });
+        self.tasks.push(cx.spawn(async move |this, cx| {
+            let Ok(answer) = read.await else { return };
+            let _gone = this.update(cx, |doc, cx| {
+                if let Some(text) = answer.text {
+                    let text: Arc<str> = Arc::from(text);
+                    TextCache::put(hash, Arc::clone(&text), cx);
+                    doc.markers = Some(Lines::new(text));
+                    doc.relayout(cx);
+                }
+            });
+        }));
+    }
+
+    /// Shows `content`: its colours start, its rows lay out.
+    pub(crate) fn receive(&mut self, content: Content, cx: &mut Context<'_, Self>) {
+        if let Content::Diff {
+            markers: Some(hash),
+            ..
+        } = &content
+        {
+            let hash = *hash;
+            self.content = content;
+            self.read_markers(hash, cx);
+        } else {
+            self.content = content;
+        }
+        self.widest = [Side::Old, Side::New]
+            .into_iter()
+            .filter_map(|side| self.lines(side).map(diff_rows::widest))
+            .max()
+            .unwrap_or(0)
+            .min(crate::model::review::text::MAX_COLUMNS);
+        self.colours = [None, None];
+        self.words = [HashMap::new(), HashMap::new()];
+        self.asked.clear();
+        self.colour(cx);
+        self.relayout(cx);
+        cx.notify();
+    }
+
+    /// Colours each side that has a grammar and isn't over the display
+    /// cap: from the cache, or on the background executor.
+    fn colour(&mut self, cx: &mut Context<'_, Self>) {
+        let language = language::of(&self.title());
+        for side in [Side::Old, Side::New] {
+            let Some((hash, lines)) = self.colourable(side) else {
+                continue;
+            };
+            let key = Key::of(hash, language, cx);
+            if !key.worth_it() {
+                return;
+            }
+            if let Some(kept) = HighlightCache::get(&key, cx) {
+                *slot_mut(&mut self.colours, side) = Some(kept);
+                continue;
+            }
+            let theme = highlight::theme(cx);
+            if self.sync {
+                let coloured = Arc::new(highlight::highlight(&lines, language, &theme));
+                HighlightCache::put(key, Arc::clone(&coloured), cx);
+                *slot_mut(&mut self.colours, side) = Some(coloured);
+                continue;
+            }
+            let work =
+                cx.background_spawn(async move { highlight::highlight(&lines, language, &theme) });
+            self.tasks.push(cx.spawn(async move |this, cx| {
+                let coloured = Arc::new(work.await);
+                let _gone = this.update(cx, |doc, cx| {
+                    HighlightCache::put(key, Arc::clone(&coloured), cx);
+                    *slot_mut(&mut doc.colours, side) = Some(coloured);
+                    cx.notify();
+                });
+            }));
+        }
+    }
+
+    /// `side`'s content and text, when it may be coloured.
+    fn colourable(&self, side: Side) -> Option<(ContentHash, Lines)> {
+        match (&self.content, side) {
+            (Content::Diff { old, .. }, Side::Old) => coloured_side(old),
+            (Content::Diff { new, .. }, Side::New) => coloured_side(new),
+            (Content::File { answer, lines, .. }, Side::New) if !answer.truncated => {
+                Some((answer.hash, lines.clone()?))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// A diff side's content and text, when it may be coloured.
+fn coloured_side(side: &SideDoc) -> Option<(ContentHash, Lines)> {
+    if side.meta.truncated || side.meta.binary {
+        return None;
+    }
+    Some((side.meta.hash?, side.lines.clone()?))
+}
+
+/// What a read brought back.
+enum Read {
+    Diff {
+        diff: Box<FileDiff>,
+        conflict: Option<ConflictKind>,
+        markers: Option<ContentHash>,
+    },
+    File {
+        answer: Box<TextAnswer>,
+        root: Option<PathBuf>,
+    },
+}
+
+/// Reads `preview` in `workspace`, leaving out the texts in `have`.
+async fn read(
+    client: ensemblr_client::Client,
+    workspace: WorkspaceId,
+    preview: Preview,
+    have: Vec<ContentHash>,
+) -> Result<Read, ClientError> {
+    match preview {
+        Preview::Diff { source, path, .. } => {
+            let diff = client.read_file_diff(workspace, source, path, have).await?;
+            Ok(Read::Diff {
+                diff,
+                conflict: None,
+                markers: None,
+            })
+        }
+        Preview::Conflict { path, .. } => {
+            let conflict = client.read_conflict(workspace, path, have).await?;
+            Ok(Read::Diff {
+                markers: conflict.worktree,
+                conflict: Some(conflict.kind),
+                diff: Box::new(conflict.diff),
+            })
+        }
+        Preview::File { file, .. } => {
+            let markdown = match &file {
+                FileRef::Workspace { path } if language::is_markdown(path.as_str()) => {
+                    Some(path.clone())
+                }
+                _ => None,
+            };
+            let answer = client.read_text(workspace, TextRef::File { file }).await?;
+            let root = match markdown {
+                Some(path) => root_of(&client, workspace, &path).await,
+                None => None,
+            };
+            Ok(Read::File { answer, root })
+        }
+    }
+}
+
+/// Where the worktree is on this Machine: the document's own path less
+/// its repository path, asked as a path the daemon resolves.
+async fn root_of(
+    client: &ensemblr_client::Client,
+    workspace: WorkspaceId,
+    path: &RepoPath,
+) -> Option<PathBuf> {
+    let file = FileRef::External {
+        path: PathBuf::from(path.as_str()),
+    };
+    let answer = client
+        .read_text(workspace, TextRef::File { file })
+        .await
+        .ok()?;
+    let resolved = answer.resolved?;
+    let mut root = resolved.as_path();
+    for _ in path.as_str().split('/') {
+        root = root.parent()?;
+    }
+    Some(root.to_path_buf())
+}
+
+/// A diff's content, its texts not yet taken in.
+fn diff_content(
+    diff: Box<FileDiff>,
+    conflict: Option<ConflictKind>,
+    markers: Option<ContentHash>,
+) -> Content {
+    let (old, new) = (diff.old, diff.new);
+    Content::Diff {
+        diff,
+        old: SideDoc {
+            meta: old,
+            lines: None,
+        },
+        new: SideDoc {
+            meta: new,
+            lines: None,
+        },
+        conflict,
+        markers,
+    }
+}

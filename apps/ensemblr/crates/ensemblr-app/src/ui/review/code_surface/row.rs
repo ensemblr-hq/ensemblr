@@ -136,7 +136,7 @@ pub(super) fn text(paint: &Paint<'_>, side: Side, piece: &Piece, cx: &App) -> St
     match &piece.cut {
         None => StyledText::new(drawn.text).with_highlights(runs),
         Some(cut) => {
-            let text = drawn.text[cut.clone()].to_owned();
+            let text = drawn.text.get(cut.clone()).unwrap_or_default().to_owned();
             let shifted = runs
                 .into_iter()
                 .filter_map(|(range, style)| {

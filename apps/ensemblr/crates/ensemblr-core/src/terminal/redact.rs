@@ -66,15 +66,19 @@ impl Redactor {
         let mut keep = None;
         while let Some((start, length, mask)) = self.earliest(&text, at, newline) {
             // A longer value may start here and end in the next chunk.
-            if self.could_start(&text[start..], length + 1) {
+            if text
+                .get(start..)
+                .is_some_and(|rest| self.could_start(rest, length + 1))
+            {
                 keep = Some(start);
                 break;
             }
-            out.extend_from_slice(&text[at..start]);
+            out.extend_from_slice(text.get(at..start).unwrap_or_default());
             match mask {
                 Mask::Value(index) => {
+                    let name = self.values.get(index).map_or("", |(name, _)| name.as_str());
                     out.extend_from_slice(b"[redacted:");
-                    out.extend_from_slice(self.values[index].0.as_bytes());
+                    out.extend_from_slice(name.as_bytes());
                     out.push(b']');
                 }
                 Mask::Echo => out.extend_from_slice(ECHO_MASK.as_bytes()),
@@ -82,12 +86,14 @@ impl Redactor {
             at = start + length;
         }
         let keep = keep.unwrap_or_else(|| {
-            let rest = &text[at..];
-            at + (0..rest.len())
-                .find(|start| self.could_start(&rest[*start..], 1))
-                .unwrap_or(rest.len())
+            (at..text.len())
+                .find(|start| {
+                    text.get(*start..)
+                        .is_some_and(|rest| self.could_start(rest, 1))
+                })
+                .unwrap_or(text.len())
         });
-        out.extend_from_slice(&text[at..keep]);
+        out.extend_from_slice(text.get(at..keep).unwrap_or_default());
         if newline.is_some_and(|newline| newline < keep) {
             self.echo = None;
         }
@@ -121,7 +127,7 @@ impl Redactor {
         values
             .chain(echo)
             .filter_map(|(value, mask)| {
-                let start = at + find(&text[at..], value)?;
+                let start = at + find(text.get(at..)?, value)?;
                 let ends_in_time = mask != Mask::Echo
                     || newline.is_none_or(|newline| start + value.len() <= newline);
                 ends_in_time.then_some((start, value.len(), mask))

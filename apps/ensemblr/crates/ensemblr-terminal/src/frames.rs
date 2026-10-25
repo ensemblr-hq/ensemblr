@@ -136,13 +136,14 @@ impl Emulator {
         }
         let seen = self.seen();
         let index = self.slots.iter().position(|slot| slot.id == id)?;
-        let pending = mem::take(&mut self.slots[index].pending);
-        if matches!(pending, Pending::Clean) && self.slots[index].seen == Some(seen) {
+        let slot = self.slots.get_mut(index)?;
+        let pending = mem::take(&mut slot.pending);
+        if matches!(pending, Pending::Clean) && slot.seen == Some(seen) {
             return None;
         }
         let full = matches!(pending, Pending::Full);
         let (rows, later) = self.rows(&pending);
-        let slot = &mut self.slots[index];
+        let slot = self.slots.get_mut(index)?;
         slot.seen = Some(seen);
         if let Some(later) = later {
             slot.pending = Pending::Lines(later);
@@ -383,7 +384,8 @@ impl RowBuilder {
         }
         self.starts.push((start, column, width));
         if let Some(run) = self.runs.last_mut() {
-            run.text.push_str(&self.text[start..]);
+            run.text
+                .push_str(self.text.get(start..).unwrap_or_default());
         }
         if let Some(link) = cell.hyperlink() {
             match self.links.last_mut() {
@@ -411,10 +413,13 @@ impl RowBuilder {
                     .take_while(|(at, ..)| *at < range.end)
                     .last()
                     .map_or(start.1, |(_, column, width)| column + width);
+                let Some(url) = self.text.get(range) else {
+                    continue;
+                };
                 self.links.push(LinkSpan {
                     start: start.1,
                     end,
-                    url: self.text[range].to_owned(),
+                    url: url.to_owned(),
                 });
             }
         }

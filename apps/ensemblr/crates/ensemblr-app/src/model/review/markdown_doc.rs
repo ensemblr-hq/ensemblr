@@ -34,13 +34,12 @@ pub(crate) fn split(text: &str) -> Split<'_> {
         offset += line.len();
         let bare = line.trim_end_matches(['\n', '\r']);
         if bare == "---" || bare == "..." {
-            return if entries.is_empty() {
-                whole
-            } else {
-                Split {
+            return match text.get(offset..) {
+                Some(body) if !entries.is_empty() => Split {
                     frontmatter: entries,
-                    body: &text[offset..],
-                }
+                    body,
+                },
+                _ => whole,
             };
         }
         let Some((key, value)) = bare.split_once(':') else {
@@ -119,18 +118,14 @@ pub(crate) fn rewrite_images(
 ) -> String {
     let mut out = String::with_capacity(body.len());
     let mut rest = body;
-    while let Some(start) = rest.find("![") {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 2..];
+    while let Some((before, after)) = rest.split_once("![") {
         let Some((alt, tail)) = after.split_once("](") else {
-            out.push_str(&rest[start..]);
-            return out;
+            break;
         };
-        let Some(close) = tail.find(')') else {
-            out.push_str(&rest[start..]);
-            return out;
+        let Some((inner, next)) = tail.split_once(')') else {
+            break;
         };
-        let inner = &tail[..close];
+        out.push_str(before);
         let destination = inner.split_whitespace().next().unwrap_or_default();
         match (resolve(document, destination), root) {
             (Target::Web(url), _) => {
@@ -143,7 +138,7 @@ pub(crate) fn rewrite_images(
                 let _ = write!(out, "*{alt}*");
             }
         }
-        rest = &tail[close + 1..];
+        rest = next;
     }
     out.push_str(rest);
     out

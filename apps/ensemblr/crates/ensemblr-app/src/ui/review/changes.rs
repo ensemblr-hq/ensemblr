@@ -50,20 +50,14 @@ pub(crate) struct ChangesTab {
 impl ChangesTab {
     /// The tab for `review`.
     pub(crate) fn new(review: Entity<ReviewState>, cx: &mut Context<'_, Self>) -> Self {
-        let subscriptions = vec![cx.observe(&review, |this, _, cx| {
-            this.relayout(cx);
-            cx.notify();
-        })];
-        let mut tab = Self {
+        parts::tab(review, Self::relayout, cx, |review, subscriptions| Self {
             review,
             rows: Vec::new(),
             laid: None,
             scroll: UniformListScrollHandle::new(),
             menu: None,
             _subscriptions: subscriptions,
-        };
-        tab.relayout(cx);
-        tab
+        })
     }
 
     /// How many rows it lays out.
@@ -129,7 +123,10 @@ impl ChangesTab {
             DiffSource::Commit { commit } => commits
                 .iter()
                 .find(|info| info.id == commit)
-                .map_or_else(|| commit.to_string()[..7].to_owned(), words::commit)
+                .map_or_else(
+                    || commit.to_string().chars().take(7).collect(),
+                    words::commit,
+                )
                 .into(),
         };
         let review = self.review.clone();

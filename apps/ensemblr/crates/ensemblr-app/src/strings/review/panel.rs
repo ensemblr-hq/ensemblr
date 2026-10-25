@@ -26,14 +26,14 @@ pub(crate) const COMMITS: &str = "Commits";
 /// A commit in the source menu: its first line, cut short.
 pub(crate) fn commit(commit: &CommitInfo) -> String {
     const MOST: usize = 56;
-    let short = commit.id.to_string();
+    let short: String = commit.id.to_string().chars().take(7).collect();
     let subject: String = commit.subject.chars().take(MOST).collect();
     let cut = if commit.subject.chars().count() > MOST {
         "…"
     } else {
         ""
     };
-    format!("{} {subject}{cut}", &short[..7.min(short.len())])
+    format!("{short} {subject}{cut}")
 }
 
 /// Flat or by folder.

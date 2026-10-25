@@ -262,6 +262,113 @@ fn diff_steps() -> [AppStep; 4] {
     ]
 }
 
+/// How many times the soak plays [`soak_cycle`], about 45 s each, so its
+/// 30 minutes after the warm-up are covered with room to spare.
+const SOAK_CYCLES: usize = 48;
+
+/// The app's soak warm-up, whose last minute is the baseline.
+const SOAK_WARM_UP: Duration = Duration::from_mins(5);
+
+/// How far back the soak's medians reach.
+const SOAK_MEDIAN: Duration = Duration::from_mins(1);
+
+/// The soak's run (`--soak`): [`soak_cycle`] again and again for about 36
+/// minutes, so what each step holds either comes back or shows as growth.
+fn soaked(
+    visible: WorkspaceId,
+    workspaces: &[WorkspaceId],
+    fixtures: (Option<SessionId>, bool),
+    refresh_hz: f64,
+) -> AppScenario {
+    let cycle = soak_cycle(visible, workspaces, fixtures);
+    AppScenario {
+        steps: (0..SOAK_CYCLES).flat_map(|_| cycle.clone()).collect(),
+        ..measured(visible, workspaces, fixtures, refresh_hz)
+    }
+}
+
+/// Under a minute of use: stream, the dock, the composer, the long transcript
+/// and the big diffs where setup made them, a round of switches that ends
+/// on `visible`, and the Board.
+fn soak_cycle(
+    visible: WorkspaceId,
+    workspaces: &[WorkspaceId],
+    (long, diff): (Option<SessionId>, bool),
+) -> Vec<AppStep> {
+    let stream = |label: &str, ms| AppStep::Stream {
+        label: label.to_owned(),
+        ms,
+    };
+    let dock = |open| AppStep::Dock {
+        open,
+        tab: AppDockTab::Run,
+    };
+    let view = |view| AppStep::View { view };
+    let mut round: Vec<String> = workspaces
+        .iter()
+        .filter(|workspace| **workspace != visible)
+        .map(ToString::to_string)
+        .collect();
+    round.push(visible.to_string());
+    let mut steps = vec![
+        stream("soak-stream", 10_000),
+        dock(true),
+        stream("soak-dock-open", 5_000),
+        dock(false),
+        AppStep::ComposerTyping {
+            label: "soak-composer".to_owned(),
+            ms: 5_000,
+            keys_per_s: 12,
+            prefill_chars: 0,
+        },
+    ];
+    steps.extend(long.into_iter().flat_map(|long| {
+        [
+            AppStep::OpenTranscript {
+                session: long.to_string(),
+                repeat: 5,
+            },
+            AppStep::Fling {
+                session: long.to_string(),
+                px_per_s: 6000,
+                ms: 3_000,
+            },
+        ]
+    }));
+    steps.extend(
+        diff.then(|| {
+            [
+                AppStep::DiffOpen {
+                    label: "soak-diff-open".to_owned(),
+                    files: crate::diff::BIG.map(str::to_owned).to_vec(),
+                    count: 4,
+                    cold: true,
+                },
+                AppStep::DiffScroll {
+                    label: "soak-diff-scroll".to_owned(),
+                    file: crate::diff::BIG[0].to_owned(),
+                    ms: 5_000,
+                    px_per_s: 3000,
+                    split: false,
+                },
+            ]
+        })
+        .into_iter()
+        .flatten(),
+    );
+    steps.extend([
+        AppStep::Switch {
+            count: u32::try_from(round.len() * 2).unwrap_or(u32::MAX),
+            every_ms: 500,
+            workspaces: round,
+        },
+        view(AppView::Board),
+        stream("soak-board", 5_000),
+        view(AppView::Workspace),
+    ]);
+    steps
+}
+
 /// A cold start's scenario: interactive, then quit.
 fn cold(visible: WorkspaceId, refresh_hz: f64) -> AppScenario {
     AppScenario {
@@ -304,6 +411,8 @@ pub(crate) struct Running {
     sampler: Sampler,
     report: AppReport,
     cold_starts_ms: Vec<f64>,
+    /// It played the soak.
+    soak: bool,
 }
 
 /// Times the app's cold starts, then plays the measured run with the
@@ -312,7 +421,7 @@ pub(crate) async fn start(
     binary: &Path,
     root: &Path,
     workspaces: &[WorkspaceId],
-    refresh_hz: f64,
+    (refresh_hz, soak): (f64, bool),
 ) -> Result<Running, BenchError> {
     if std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_none() {
         return Err(BenchError::Setup(
@@ -335,7 +444,11 @@ pub(crate) async fn start(
         }
     }
     let fixtures = (setup::long_session(root), crate::diff::present(root));
-    let scenario = measured(visible, workspaces, fixtures, refresh_hz);
+    let scenario = if soak {
+        soaked(visible, workspaces, fixtures, refresh_hz)
+    } else {
+        measured(visible, workspaces, fixtures, refresh_hz)
+    };
     let (mut child, file) = launch(binary, root, &scenario, COLD_STARTS)?;
     let pid = child
         .id()
@@ -347,6 +460,7 @@ pub(crate) async fn start(
         sampler,
         report,
         cold_starts_ms,
+        soak,
     })
 }
 
@@ -399,6 +513,11 @@ impl Running {
             stats::window(&samples, hidden.0, hidden.1),
             "with the terminals hidden",
         )?;
+        let (rss_growth, rss_series) = if self.soak {
+            soak_growth(&self.report, &samples)
+        } else {
+            (None, Vec::new())
+        };
         Ok(AppInfo {
             cold_starts_ms: self.cold_starts_ms,
             report: self.report,
@@ -406,8 +525,40 @@ impl Running {
             rss_peak_mb: float(rss) / 1e6,
             cpu_idle,
             cpu_hidden_terminals,
+            rss_growth,
+            rss_series,
         })
     }
+}
+
+/// The soak's RSS growth, the last minute of its steps against the minute
+/// before its warm-up ended, and its RSS once a second; none without steps.
+fn soak_growth(report: &AppReport, samples: &[Sample]) -> (Option<f64>, Vec<(u64, u64)>) {
+    let bounds = |phase: &AppPhase| match phase {
+        AppPhase::Stream { from_ns, to_ns, .. }
+        | AppPhase::Typing { from_ns, to_ns, .. }
+        | AppPhase::Switch { from_ns, to_ns, .. }
+        | AppPhase::OpenTranscript { from_ns, to_ns, .. }
+        | AppPhase::Fling { from_ns, to_ns, .. }
+        | AppPhase::ComposerTyping { from_ns, to_ns, .. }
+        | AppPhase::TerminalsHidden { from_ns, to_ns, .. }
+        | AppPhase::DiffOpen { from_ns, to_ns, .. }
+        | AppPhase::DiffScroll { from_ns, to_ns, .. } => (*from_ns, *to_ns),
+    };
+    let (Some(first), Some(last)) = (
+        report.phases.first().map(bounds),
+        report.phases.last().map(bounds),
+    ) else {
+        return (None, Vec::new());
+    };
+    let (from, to) = (instant_of(first.0), instant_of(last.1));
+    let warm = from + SOAK_WARM_UP;
+    let before = |end: Instant| end.checked_sub(SOAK_MEDIAN).unwrap_or(end);
+    let growth = stats::rss_growth(
+        stats::window(samples, before(warm), warm),
+        stats::window(samples, before(to), to),
+    );
+    (growth, stats::rss_series(samples, from))
 }
 
 /// Spawns the app on `root`'s daemon to play `scenario`, the `run`th
@@ -540,6 +691,28 @@ mod tests {
             length(&scenario),
             Duration::from_secs(3 + 60 + 30 + 15 + 20 + 20 + 10 + 30 + 30 + 30 + 30 + 30 + 15)
         );
+    }
+
+    #[test]
+    fn the_soak_repeats_a_minute_of_use_that_ends_on_the_visible_workspace() {
+        let [visible, other] = workspaces();
+        let long: SessionId = "0192f2a0-7c1e-7d3a-9b4e-0000000000c1".parse().unwrap();
+        let scenario = soaked(visible, &[visible, other], (Some(long), true), 60.0);
+        let cycle = soak_cycle(visible, &[visible, other], (Some(long), true));
+
+        assert_eq!(scenario.steps.len(), cycle.len() * SOAK_CYCLES);
+        let Some(AppStep::Switch {
+            count, workspaces, ..
+        }) = cycle
+            .iter()
+            .find(|step| matches!(step, AppStep::Switch { .. }))
+        else {
+            panic!("no switches");
+        };
+        assert_eq!(workspaces, &[other.to_string(), visible.to_string()]);
+        assert_eq!(*count, 4, "twice round, ending on the visible one");
+        let minutes = length(&scenario).as_secs_f64() / 60.0;
+        assert!((30.0..45.0).contains(&minutes), "{minutes}");
     }
 
     #[test]

@@ -108,10 +108,19 @@ const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
 /// Indexed colour `index`'s value.
 pub(crate) fn indexed(index: u8, palette: &Palette) -> [u8; 3] {
     match index {
-        0..=15 => palette.ansi[usize::from(index)],
+        0..=15 => palette
+            .ansi
+            .get(usize::from(index))
+            .copied()
+            .unwrap_or_default(),
         16..=231 => {
             let at = index - 16;
-            let level = |step: u8| LEVELS[usize::from(step % 6)];
+            let level = |step: u8| {
+                LEVELS
+                    .get(usize::from(step % 6))
+                    .copied()
+                    .unwrap_or_default()
+            };
             [level(at / 36), level(at / 6), level(at)]
         }
         232..=255 => {

@@ -160,7 +160,12 @@ fn nearest(
 /// tie.
 fn search(anchor: &Anchor, hash: LineHash, near: u32, lines: &[&str]) -> Placement {
     let hashes: Vec<LineHash> = lines.iter().map(|text| LineHash::of(text)).collect();
-    let candidates: Vec<usize> = (0..hashes.len()).filter(|&at| hashes[at] == hash).collect();
+    let candidates: Vec<usize> = hashes
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| **line == hash)
+        .map(|(at, _)| at)
+        .collect();
     let near = usize::try_from(near).unwrap_or(usize::MAX);
     let best = match candidates.as_slice() {
         [only] => Some(*only),

@@ -119,8 +119,10 @@ fn stages(repo: &Repository, path: &RepoPath) -> gix::Result<[Option<ObjectId>; 
     let mut stages = [None; 3];
     for entry in index.entries() {
         let stage = usize::try_from(entry.stage_raw()).unwrap_or(0);
-        if (1..=3).contains(&stage) && entry.path(&index) == path.as_str().as_bytes() {
-            stages[stage - 1] = Some(entry.id);
+        if let Some(slot) = stage.checked_sub(1).and_then(|at| stages.get_mut(at))
+            && entry.path(&index) == path.as_str().as_bytes()
+        {
+            *slot = Some(entry.id);
         }
     }
     Ok(stages)

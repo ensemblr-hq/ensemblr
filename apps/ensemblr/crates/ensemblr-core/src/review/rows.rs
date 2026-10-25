@@ -216,18 +216,19 @@ pub fn split(rows: &[Row]) -> Vec<SplitRow> {
                     .iter()
                     .take_while(|row| matches!(row, Row::Removed { .. }))
                     .count();
-                let added = rest[removed..]
+                let (left, after) = rest.split_at_checked(removed).unwrap_or_default();
+                let added = after
                     .iter()
                     .take_while(|row| matches!(row, Row::Added { .. }))
                     .count();
-                let (left, right) = rest[..removed + added].split_at(removed);
+                let (right, after) = after.split_at_checked(added).unwrap_or_default();
                 for pair in 0..removed.max(added) {
                     paired.push(SplitRow::Lines {
                         left: left.get(pair).and_then(cell),
                         right: right.get(pair).and_then(cell),
                     });
                 }
-                rest = &rest[removed + added..];
+                rest = after;
             }
         }
     }

@@ -107,14 +107,13 @@ pub(crate) fn ordered(checks: &[Check]) -> Vec<usize> {
         CheckState::Pass => 2,
         CheckState::Skipped => 3,
     };
-    let mut order: Vec<usize> = (0..checks.len()).collect();
-    order.sort_by(|a, b| {
-        let (a, b) = (&checks[*a], &checks[*b]);
+    let mut order: Vec<(usize, &Check)> = checks.iter().enumerate().collect();
+    order.sort_by(|(_, a), (_, b)| {
         rank(a.state)
             .cmp(&rank(b.state))
             .then_with(|| a.name.cmp(&b.name))
     });
-    order
+    order.into_iter().map(|(index, _)| index).collect()
 }
 
 /// What to do next with `checks`' pull request.

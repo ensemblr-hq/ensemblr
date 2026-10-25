@@ -75,8 +75,11 @@ pub(crate) fn rows(
             .get(index)
             .is_some_and(|file| viewed.contains(&file.path)),
     };
-    let (conflicts, changes): (Vec<usize>, Vec<usize>) = (0..list.files.len())
-        .partition(|index| list.files[*index].status == ChangeStatus::Conflicted);
+    let (conflicts, changes): (Vec<usize>, Vec<usize>) = (0..list.files.len()).partition(|index| {
+        list.files
+            .get(*index)
+            .is_some_and(|file| file.status == ChangeStatus::Conflicted)
+    });
     let mut rows = Vec::new();
     if !conflicts.is_empty() {
         rows.push(heading(Group::Conflicts, &conflicts));
@@ -149,7 +152,10 @@ impl Tree {
     fn of(files: &[ChangedFile], indices: &[usize]) -> Self {
         let mut root = Self::default();
         for &index in indices {
-            let path = files[index].path.as_str();
+            let Some(file) = files.get(index) else {
+                continue;
+            };
+            let path = file.path.as_str();
             let mut node = &mut root;
             if let Some((folders, _)) = path.rsplit_once('/') {
                 for folder in folders.split('/') {

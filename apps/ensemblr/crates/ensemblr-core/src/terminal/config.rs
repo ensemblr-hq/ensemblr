@@ -66,30 +66,34 @@ impl TerminalConfig {
     /// is missing or invalid at its default.
     #[must_use]
     pub fn from_raw(raw: &Value) -> Self {
-        let appearance = &raw["app"]["appearance"];
         let defaults = Self::default();
-        let within = |value: &Value, range: RangeInclusive<u16>| {
+        let within = |value: Option<&Value>, range: RangeInclusive<u16>| {
             value
-                .as_u64()
+                .and_then(Value::as_u64)
                 .and_then(|value| u16::try_from(value).ok())
                 .filter(|value| range.contains(value))
         };
         let sizes = u16::from(*FONT_SIZES.start())..=u16::from(*FONT_SIZES.end());
         Self {
-            scrollback_mb: within(&appearance["terminalScrollbackMb"], SCROLLBACK_MB)
-                .unwrap_or(defaults.scrollback_mb),
+            scrollback_mb: within(
+                raw.pointer("/app/appearance/terminalScrollbackMb"),
+                SCROLLBACK_MB,
+            )
+            .unwrap_or(defaults.scrollback_mb),
             font: TerminalFont {
-                family: appearance["terminalFont"]
-                    .as_str()
+                family: raw
+                    .pointer("/app/appearance/terminalFont")
+                    .and_then(Value::as_str)
                     .map(str::trim)
                     .filter(|family| !family.is_empty())
                     .map_or(defaults.font.family, str::to_owned),
-                size: within(&appearance["terminalFontSize"], sizes)
+                size: within(raw.pointer("/app/appearance/terminalFontSize"), sizes)
                     .and_then(|size| u8::try_from(size).ok())
                     .unwrap_or(defaults.font.size),
             },
-            tui_harnesses: raw["app"]["experimental"]["tuiHarnesses"]
-                .as_bool()
+            tui_harnesses: raw
+                .pointer("/app/experimental/tuiHarnesses")
+                .and_then(Value::as_bool)
                 .unwrap_or(defaults.tui_harnesses),
         }
     }

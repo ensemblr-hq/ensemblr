@@ -16,7 +16,7 @@ use gpui::{
 use gpui_component::input::{InputEvent, InputState, TextareaState};
 use gpui_component::v_flex;
 
-use super::menus;
+use super::{menus, parts};
 use crate::model::review::checks::{self, ChecksRow};
 use crate::state::review::{ReviewState, ThreadRef};
 use crate::strings::review::checks as words;
@@ -48,11 +48,7 @@ pub(crate) struct ChecksTab {
 impl ChecksTab {
     /// The tab for `review`.
     pub(crate) fn new(review: Entity<ReviewState>, cx: &mut Context<'_, Self>) -> Self {
-        let subscriptions = vec![cx.observe(&review, |this, _, cx| {
-            this.relayout(cx);
-            cx.notify();
-        })];
-        let mut tab = Self {
+        parts::tab(review, Self::relayout, cx, |review, subscriptions| Self {
             review,
             rows: Vec::new(),
             laid: None,
@@ -60,9 +56,7 @@ impl ChecksTab {
             fields: None,
             menu: None,
             subscriptions,
-        };
-        tab.relayout(cx);
-        tab
+        })
     }
 
     /// Opens `thread`'s menu at `at`.

@@ -85,7 +85,9 @@ impl Lines {
         else {
             return 0..0;
         };
-        let raw = &self.text[start..next];
+        let Some(raw) = self.text.get(start..next) else {
+            return 0..0;
+        };
         let body = raw
             .strip_suffix('\n')
             .map_or(raw, |raw| raw.strip_suffix('\r').unwrap_or(raw));
@@ -94,7 +96,7 @@ impl Lines {
 
     /// Line `line`, its line end left out; empty past the end.
     pub(crate) fn line(&self, line: u32) -> &str {
-        &self.text[self.span(line)]
+        self.text.get(self.span(line)).unwrap_or_default()
     }
 
     /// How line `line` ends.
@@ -103,14 +105,13 @@ impl Lines {
         let Some(&next) = self.starts.get(index + 1) else {
             return Ending::None;
         };
-        let text = self.text.as_bytes();
-        match (
-            next.checked_sub(2).map(|at| text[at]),
-            next.checked_sub(1).map(|at| text[at]),
-        ) {
-            (Some(b'\r'), Some(b'\n')) => Ending::CrLf,
-            (_, Some(b'\n')) => Ending::Lf,
-            _ => Ending::None,
+        let head = self.text.as_bytes().get(..next).unwrap_or_default();
+        if head.ends_with(b"\r\n") {
+            Ending::CrLf
+        } else if head.ends_with(b"\n") {
+            Ending::Lf
+        } else {
+            Ending::None
         }
     }
 }

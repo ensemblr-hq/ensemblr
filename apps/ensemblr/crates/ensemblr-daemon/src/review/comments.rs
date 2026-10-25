@@ -510,15 +510,22 @@ async fn view(shared: &Arc<Shared>, workspace: WorkspaceId) -> ReviewView {
 
 /// Sends `workspace`'s review to its followers, if it has any.
 pub(in crate::review) async fn put(shared: &Arc<Shared>, workspace: WorkspaceId) {
-    let topic = Topic::Review(workspace);
-    if !shared.review.feeds.followed(&topic) {
-        return;
-    }
-    let view = view(shared, workspace).await;
-    shared.review.feeds.put(
-        topic,
+    let review = move || async move {
         ReviewUpdate::Review {
-            view: Box::new(view),
-        },
-    );
+            view: Box::new(view(shared, workspace).await),
+        }
+    };
+    put_followed(shared, Topic::Review(workspace), review).await;
+}
+
+/// Sends `topic`'s followers what `update` builds, built only if it has any.
+// A closure, not a future: a future argument is held twice while awaited.
+pub(in crate::review) async fn put_followed<F: Future<Output = ReviewUpdate>>(
+    shared: &Shared,
+    topic: Topic,
+    update: impl FnOnce() -> F,
+) {
+    if shared.review.feeds.followed(&topic) {
+        shared.review.feeds.put(topic, update().await);
+    }
 }

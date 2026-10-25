@@ -130,8 +130,10 @@ fn a_resize_reaches_the_program() {
 fn a_background_process_holding_the_pty_doesnt_keep_a_script_running() {
     let temp = tempfile::tempdir().unwrap();
     let pid_file = temp.path().join("pid");
+    // The job ignores the hangup the shell's exit sends its group, so it
+    // stays and holds the PTY whatever the timing.
     let program = script(&format!(
-        "sleep 60 & echo $! > '{}'; exit 0",
+        "(trap '' HUP; exec sleep 60) & echo $! > '{}'; exit 0",
         pid_file.display()
     ));
     let terminal = Terminal::spawn(spec(temp.path(), program, true), quiet()).unwrap();

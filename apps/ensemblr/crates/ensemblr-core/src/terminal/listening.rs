@@ -33,16 +33,15 @@ impl Scanner {
     pub fn feed(&mut self, bytes: &[u8]) -> Option<u16> {
         // An address that starts in the carry ends in the chunk's head.
         let head = bytes.get(..LONGEST).unwrap_or(bytes);
-        let mut joined = [0; CARRY + LONGEST];
-        let length = self.carry.len() + head.len();
-        joined[..self.carry.len()].copy_from_slice(&self.carry);
-        joined[self.carry.len()..length].copy_from_slice(head);
-        let found = first_port(&joined[..length]).or_else(|| first_port(bytes));
+        let carried = self.carry.len();
+        self.carry.extend_from_slice(head);
+        let found = first_port(&self.carry).or_else(|| first_port(bytes));
+        self.carry.truncate(carried);
         if found.is_some() {
             self.carry.clear();
-        } else if bytes.len() >= CARRY {
+        } else if let Some(tail) = bytes.last_chunk::<CARRY>() {
             self.carry.clear();
-            self.carry.extend_from_slice(&bytes[bytes.len() - CARRY..]);
+            self.carry.extend_from_slice(tail);
         } else {
             self.carry.extend_from_slice(bytes);
             let excess = self.carry.len().saturating_sub(CARRY);
@@ -63,13 +62,17 @@ fn first_port(text: &[u8]) -> Option<u16> {
 
 /// The port of the address whose colon is at `colon`, if it is one.
 fn port_at(text: &[u8], colon: usize) -> Option<u16> {
-    let before = &text[..colon];
+    let before = text.get(..colon)?;
     if !HOSTS.iter().any(|host| {
-        before.len() >= host.len() && before[before.len() - host.len()..].eq_ignore_ascii_case(host)
+        before
+            .len()
+            .checked_sub(host.len())
+            .and_then(|start| before.get(start..))
+            .is_some_and(|end| end.eq_ignore_ascii_case(host))
     }) {
         return None;
     }
-    let after = &text[colon + 1..];
+    let after = text.get(colon + 1..)?;
     let digits = after
         .iter()
         .take(6)
@@ -80,6 +83,9 @@ fn port_at(text: &[u8], colon: usize) -> Option<u16> {
     if !(2..=5).contains(&digits) || end.is_ascii_alphanumeric() || end == b'_' {
         return None;
     }
-    let port: u32 = std::str::from_utf8(&after[..digits]).ok()?.parse().ok()?;
+    let port: u32 = std::str::from_utf8(after.get(..digits)?)
+        .ok()?
+        .parse()
+        .ok()?;
     u16::try_from(port).ok().filter(|port| *port > 0)
 }

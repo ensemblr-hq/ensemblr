@@ -33,6 +33,13 @@ pub struct AppInfo {
     /// Its mean CPU over the bench's hidden window, the printers printing
     /// and none of them shown, % of one core (phase 9).
     pub cpu_hidden_terminals: f64,
+    /// In the soak, how much its median RSS in the last minute exceeds
+    /// that in the minute before its warm-up ended, in % (phase 10).
+    pub rss_growth: Option<f64>,
+    /// In the soak, its RSS once a second: seconds since its first step,
+    /// and bytes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rss_series: Vec<(u64, u64)>,
 }
 
 impl AppInfo {
@@ -62,6 +69,9 @@ impl AppInfo {
             row(&format!("App CPU, {label}"), format!("{cpu:.1} %"));
         }
         row("App RSS peak", format!("{:.1} MB", self.rss_peak_mb));
+        if let Some(growth) = self.rss_growth {
+            row("App RSS growth in the soak", format!("{growth:.1} %"));
+        }
         row("App CPU idle", format!("{:.2} %", self.cpu_idle));
         row(
             "App CPU, terminals hidden",
@@ -394,6 +404,8 @@ mod tests {
             rss_peak_mb: 182.25,
             cpu_idle: 0.12,
             cpu_hidden_terminals: 0.15,
+            rss_growth: None,
+            rss_series: Vec::new(),
         }
     }
 

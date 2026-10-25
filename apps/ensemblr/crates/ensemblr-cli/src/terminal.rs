@@ -79,16 +79,7 @@ fn harness(word: &str) -> Result<TuiHarness, String> {
 /// Runs `command`.
 pub(crate) async fn terminal(client: &Client, command: TerminalCommand) -> Result<(), CliError> {
     match command {
-        TerminalCommand::List { workspace, json } => {
-            let terminals = client
-                .list_terminals(workspace.resolve(client).await?)
-                .await?;
-            if json {
-                out(&json::pretty(&terminals)?)
-            } else {
-                out(&table(&terminals))
-            }
-        }
+        TerminalCommand::List { workspace, json } => list(client, workspace, json).await,
         TerminalCommand::Start {
             workspace,
             setup,
@@ -98,24 +89,13 @@ pub(crate) async fn terminal(client: &Client, command: TerminalCommand) -> Resul
             json,
             ..
         } => {
-            let start = match (setup, run, agent) {
-                (true, _, _) => StartTerminal::Setup,
-                (_, Some(name), _) => StartTerminal::Run {
-                    script: Some(name).filter(|name| !name.is_empty()),
-                    restart,
-                },
-                (_, _, Some(harness)) => StartTerminal::Agent { harness },
-                // `--shell`: clap takes nothing else.
-                _ => StartTerminal::Shell,
-            };
-            let info = client
-                .start_terminal(workspace.resolve(client).await?, start)
-                .await?;
-            if json {
-                out(&json::pretty(&info)?)
-            } else {
-                out(&line(&info))
-            }
+            start(
+                client,
+                workspace,
+                what_to_start(setup, run, restart, agent),
+                json,
+            )
+            .await
         }
         TerminalCommand::Stop { terminal, close } => {
             client.stop_terminal(terminal, close).await?;
@@ -125,17 +105,73 @@ pub(crate) async fn terminal(client: &Client, command: TerminalCommand) -> Resul
             terminal,
             lines,
             ansi,
-        } => {
-            let mut text = client.read_terminal(terminal, ansi, lines).await?;
-            if !ansi {
-                text = visible(&text);
-            }
-            if !text.is_empty() && !text.ends_with('\n') {
-                text.push('\n');
-            }
-            out(&text)
-        }
+        } => snapshot(client, terminal, lines, ansi).await,
     }
+}
+
+/// `terminal list`.
+async fn list(client: &Client, workspace: WorkspaceRef, json: bool) -> Result<(), CliError> {
+    let terminals = client
+        .list_terminals(workspace.resolve(client).await?)
+        .await?;
+    if json {
+        out(&json::pretty(&terminals)?)
+    } else {
+        out(&table(&terminals))
+    }
+}
+
+/// What `terminal start`'s flags ask to start.
+fn what_to_start(
+    setup: bool,
+    run: Option<String>,
+    restart: bool,
+    agent: Option<TuiHarness>,
+) -> StartTerminal {
+    match (setup, run, agent) {
+        (true, _, _) => StartTerminal::Setup,
+        (_, Some(name), _) => StartTerminal::Run {
+            script: Some(name).filter(|name| !name.is_empty()),
+            restart,
+        },
+        (_, _, Some(harness)) => StartTerminal::Agent { harness },
+        // `--shell`: clap takes nothing else.
+        _ => StartTerminal::Shell,
+    }
+}
+
+/// `terminal start`.
+async fn start(
+    client: &Client,
+    workspace: WorkspaceRef,
+    what: StartTerminal,
+    json: bool,
+) -> Result<(), CliError> {
+    let info = client
+        .start_terminal(workspace.resolve(client).await?, what)
+        .await?;
+    if json {
+        out(&json::pretty(&info)?)
+    } else {
+        out(&line(&info))
+    }
+}
+
+/// `terminal snapshot`.
+async fn snapshot(
+    client: &Client,
+    terminal: TerminalId,
+    lines: u32,
+    ansi: bool,
+) -> Result<(), CliError> {
+    let mut text = client.read_terminal(terminal, ansi, lines).await?;
+    if !ansi {
+        text = visible(&text);
+    }
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    out(&text)
 }
 
 /// Terminals as a table, or what to run when there are none.

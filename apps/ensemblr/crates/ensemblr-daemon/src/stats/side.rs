@@ -121,7 +121,7 @@ impl Side {
             .nth(DISPLAY_LINES - 1)
             .map_or(bytes.len(), |(newline, _)| newline + 1);
         end = end.min(DISPLAY_BYTES);
-        Some(String::from_utf8_lossy(&bytes[..end]).into())
+        Some(String::from_utf8_lossy(bytes.get(..end).unwrap_or(bytes)).into())
     }
 
     /// All of its text, for a diff; `None` for a binary or large side.
@@ -174,7 +174,7 @@ impl<'repo> Reader<'repo> {
         let stored = self.repo.find_header(id)?.size();
         if stored > LARGEST {
             let data = read::blob(self.repo, id)?;
-            let head = data[..data.len().min(DISPLAY_BYTES)].to_vec();
+            let head = data.get(..DISPLAY_BYTES).unwrap_or(&data).to_vec();
             return Ok(Side::large(hash, stored, count_lines(&data), head));
         }
         self.platform.set_resource(
@@ -275,7 +275,7 @@ fn stream(path: &Path, size: u64) -> gix::Result<Side> {
         newlines = newlines.saturating_add(u32::try_from(lines).unwrap_or(u32::MAX));
         last = bytes.last().copied();
         let room = DISPLAY_BYTES.saturating_sub(head.len());
-        head.extend_from_slice(&bytes[..bytes.len().min(room)]);
+        head.extend_from_slice(bytes.get(..room).unwrap_or(bytes));
     }
     let lines = newlines.saturating_add(u32::from(last.is_some_and(|byte| byte != b'\n')));
     Ok(Side::large(

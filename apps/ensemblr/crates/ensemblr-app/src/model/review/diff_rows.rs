@@ -476,10 +476,11 @@ pub(crate) fn splice(old: &[DiffRow], new: &[DiffRow]) -> Option<(Range<usize>, 
     if prefix == old.len() && prefix == new.len() {
         return None;
     }
-    let suffix = old[prefix..]
+    let suffix = old
         .iter()
+        .skip(prefix)
         .rev()
-        .zip(new[prefix..].iter().rev())
+        .zip(new.iter().skip(prefix).rev())
         .take_while(|(a, b)| a == b)
         .count();
     Some((prefix..old.len() - suffix, new.len() - suffix - prefix))

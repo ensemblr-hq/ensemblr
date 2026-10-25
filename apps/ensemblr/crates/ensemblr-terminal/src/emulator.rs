@@ -609,10 +609,11 @@ fn clean_title(title: &str) -> Option<String> {
 fn palette_color(palette: &Palette, index: usize) -> [u8; 3] {
     const CUBE: [u8; 6] = [0, 95, 135, 175, 215, 255];
     match index {
-        0..=15 => palette.ansi[index],
+        0..=15 => palette.ansi.get(index).copied().unwrap_or(palette.fg),
         16..=231 => {
             let cube = index - 16;
-            [CUBE[cube / 36], CUBE[(cube / 6) % 6], CUBE[cube % 6]]
+            let level = |at: usize| CUBE.get(at).copied().unwrap_or(u8::MAX);
+            [level(cube / 36), level((cube / 6) % 6), level(cube % 6)]
         }
         232..=255 => {
             let grey = u8::try_from(8 + (index - 232) * 10).unwrap_or(u8::MAX);

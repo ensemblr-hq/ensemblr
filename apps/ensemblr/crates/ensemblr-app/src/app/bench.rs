@@ -193,44 +193,55 @@ async fn play(
     frames.take();
     let mut phases = Vec::new();
     for step in &scenario.steps {
-        let phase = match step {
-            Step::Stream { label, ms } => {
-                Some(stream(label, *ms, scenario.refresh_hz, &mut frames, cx).await?)
-            }
-            Step::Typing { ms, keys_per_s } => Some(typing(*ms, *keys_per_s, main, cx).await?),
-            Step::Switch {
-                count,
-                every_ms,
-                workspaces,
-            } => Some(switch(*count, *every_ms, workspaces, app, &mut frames, cx).await?),
-            Step::View { view } => {
-                let view = match view {
-                    ViewName::Workspace => View::Workspace,
-                    ViewName::Board => View::Board,
-                    ViewName::History => View::History,
-                };
-                cx.update(|cx| app.update(cx, |app, cx| app.show(view, cx)));
-                None
-            }
-            step @ (Step::OpenTranscript { .. } | Step::Fling { .. }) => {
-                Some(transcript::play(step, app, main, &mut frames, cx).await?)
-            }
-            step @ Step::ComposerTyping { .. } => Some(typing::play(step, main, cx).await?),
-            Step::Dock { open, tab } => {
-                dock::show(visible, *open, *tab, cx);
-                None
-            }
-            Step::TerminalsHidden { ms } => Some(dock::hidden(*ms, &mut frames, cx).await),
-            step @ (Step::DiffOpen { .. } | Step::DiffScroll { .. }) => {
-                Some(diff::play(step, app, main, &mut frames, cx).await?)
-            }
-        };
-        phases.extend(phase);
+        phases.extend(play_step(step, scenario, app, main, &mut frames, cx).await?);
     }
     Ok(Report {
         interactive_at_monotonic_ns: monotonic_ns(interactive.present.present_end),
         window,
         phases,
+    })
+}
+
+/// Plays one of `scenario`'s steps: its phase, if it measures one.
+async fn play_step(
+    step: &Step,
+    scenario: &Scenario,
+    app: &Entity<AppState>,
+    main: WindowHandle<Root>,
+    frames: &mut Frames,
+    cx: &mut AsyncApp,
+) -> Result<Option<Phase>, String> {
+    Ok(match step {
+        Step::Stream { label, ms } => {
+            Some(stream(label, *ms, scenario.refresh_hz, frames, cx).await?)
+        }
+        Step::Typing { ms, keys_per_s } => Some(typing(*ms, *keys_per_s, main, cx).await?),
+        Step::Switch {
+            count,
+            every_ms,
+            workspaces,
+        } => Some(switch(*count, *every_ms, workspaces, app, frames, cx).await?),
+        Step::View { view } => {
+            let view = match view {
+                ViewName::Workspace => View::Workspace,
+                ViewName::Board => View::Board,
+                ViewName::History => View::History,
+            };
+            cx.update(|cx| app.update(cx, |app, cx| app.show(view, cx)));
+            None
+        }
+        step @ (Step::OpenTranscript { .. } | Step::Fling { .. }) => {
+            Some(transcript::play(step, app, main, frames, cx).await?)
+        }
+        step @ Step::ComposerTyping { .. } => Some(typing::play(step, main, cx).await?),
+        Step::Dock { open, tab } => {
+            dock::show(scenario.visible_workspace, *open, *tab, cx);
+            None
+        }
+        Step::TerminalsHidden { ms } => Some(dock::hidden(*ms, frames, cx).await),
+        step @ (Step::DiffOpen { .. } | Step::DiffScroll { .. }) => {
+            Some(diff::play(step, app, main, frames, cx).await?)
+        }
     })
 }
 

@@ -111,15 +111,17 @@ pub(crate) fn colors(cx: &App) -> DiffColors {
         DiffSet::RedGreen => &RED_GREEN,
         DiffSet::Tritan => &TRITAN,
     };
-    let hues = table[usize::from(cx.theme().is_dark())];
-    let hue = |index: usize| -> Hsla { rgb(hues[index]).into() };
+    let [light, dark] = table;
+    let hues = if cx.theme().is_dark() { dark } else { light };
+    let [add, add_line, add_word, remove, remove_line, remove_word] =
+        hues.map(|hue| -> Hsla { rgb(hue).into() });
     DiffColors {
-        add: hue(0),
-        add_line: hue(1),
-        add_word: hue(2),
-        remove: hue(3),
-        remove_line: hue(4),
-        remove_word: hue(5),
+        add,
+        add_line,
+        add_word,
+        remove,
+        remove_line,
+        remove_word,
     }
 }
 

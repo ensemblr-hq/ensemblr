@@ -117,7 +117,7 @@ impl MergeDialog {
     ) {
         self.step = match answer {
             Ok(preview) => {
-                self.method = methods(&preview)[0];
+                self.method = methods(&preview).first().copied().unwrap_or_default();
                 MergeStep::Summary(preview)
             }
             Err(error) => MergeStep::Failed(failures::of(&error).into()),

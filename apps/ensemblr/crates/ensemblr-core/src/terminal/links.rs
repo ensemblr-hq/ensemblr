@@ -17,9 +17,9 @@ const PUNCTUATION: [char; 6] = ['.', ',', ':', ';', '!', '?'];
 pub fn detect(text: &str) -> Vec<Range<usize>> {
     let mut links = Vec::new();
     let mut from = 0;
-    while let Some(found) = text[from..].find("http") {
+    while let Some(found) = text.get(from..).and_then(|rest| rest.find("http")) {
         let start = from + found;
-        let rest = &text[start..];
+        let rest = text.get(start..).unwrap_or_default();
         let scheme = ["https://", "http://"]
             .into_iter()
             .find(|scheme| rest.starts_with(scheme));
@@ -27,10 +27,12 @@ pub fn detect(text: &str) -> Vec<Range<usize>> {
             from = start + "http".len();
             continue;
         };
-        let length = rest
-            .find(|character: char| character.is_whitespace() || ENDS.contains(&character))
-            .unwrap_or(rest.len());
-        let end = start + trimmed(&rest[..length]).len();
+        let address = rest
+            .split(|character: char| character.is_whitespace() || ENDS.contains(&character))
+            .next()
+            .unwrap_or_default();
+        let length = address.len();
+        let end = start + trimmed(address).len();
         if end > start + scheme.len() {
             links.push(start..end);
         }
@@ -43,7 +45,7 @@ pub fn detect(text: &str) -> Vec<Range<usize>> {
 /// doesn't open.
 fn trimmed(mut address: &str) -> &str {
     loop {
-        let Some(last) = address.chars().next_back() else {
+        let Some((index, last)) = address.char_indices().next_back() else {
             return address;
         };
         let opener = match last {
@@ -57,6 +59,6 @@ fn trimmed(mut address: &str) -> &str {
         if !(PUNCTUATION.contains(&last) || unopened) {
             return address;
         }
-        address = &address[..address.len() - last.len_utf8()];
+        address = address.get(..index).unwrap_or_default();
     }
 }

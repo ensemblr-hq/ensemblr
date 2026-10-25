@@ -63,8 +63,9 @@ impl Previews {
     pub(crate) fn open(&mut self, preview: Preview) {
         let at = if let Some(at) = self.tabs.iter().position(|tab| tab.preview == preview) {
             at
-        } else if let Some(at) = self.tabs.iter().position(|tab| !tab.kept) {
-            self.tabs[at] = PreviewTab {
+        } else if let Some((at, tab)) = self.tabs.iter_mut().enumerate().find(|(_, tab)| !tab.kept)
+        {
+            *tab = PreviewTab {
                 preview,
                 kept: false,
             };

@@ -10,32 +10,28 @@
 //! stays put, and a new layout keeps the line at the top in view.
 
 pub(crate) mod interact;
+mod load;
 
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ensemblr_client::{
-    ClientError, ConflictKind, FileDiff, FileRef, TextAnswer, TextMeta, TextRef,
-};
+use ensemblr_client::{ConflictKind, FileDiff, FileRef, TextAnswer, TextMeta};
 use ensemblr_core::review::ContentHash;
 use ensemblr_core::review::anchor::{Placement, Side};
 use ensemblr_core::review::rows::Expanded;
 use ensemblr_core::{RepoPath, WorkspaceId};
 use gpui::{
-    AppContext as _, Context, Entity, FocusHandle, ListAlignment, ListOffset, ListState,
-    SharedString, Subscription, Task, px,
+    Context, Entity, FocusHandle, ListAlignment, ListOffset, ListState, SharedString, Subscription,
+    Task, px,
 };
 use gpui_component::input::TextareaState;
 
-use super::highlight::{self, HighlightCache, Highlighted, Key};
-use super::text_cache::TextCache;
+use super::highlight::Highlighted;
 use super::{Prefs, Preview, ReviewState};
 use crate::model::review::diff_rows::{self, DiffRow, Layout, Note, Notes, Texts};
-use crate::model::review::language;
 use crate::model::review::text::Lines;
-use crate::strings::failures;
 
 /// A line row's height: `mono` 13/20 (DL §2.7).
 pub(crate) const LINE: f32 = 20.;
@@ -295,12 +291,12 @@ impl CodeDoc {
         if self.showing_markers {
             return None;
         }
-        self.colours[index(side)].as_deref()
+        slot(&self.colours, side).as_deref()
     }
 
     /// `side`'s changed words on `line`.
     pub(crate) fn words(&self, side: Side, line: u32) -> &[Range<usize>] {
-        self.words[index(side)]
+        slot(&self.words, side)
             .get(&line)
             .map_or(&[], Vec::as_slice)
     }
@@ -351,200 +347,6 @@ impl CodeDoc {
             whole: prefs.whole,
             wrap: (prefs.wrap && columns > 0).then_some(columns),
             hidden: prefs.hidden,
-        }
-    }
-
-    /// Reads what the preview names.
-    fn load(&mut self, cx: &mut Context<'_, Self>) {
-        let workspace = Some(self.workspace());
-        let preview = self.preview.clone();
-        let have = match self.path() {
-            Some(path) if !self.retried => self.held(path, cx),
-            _ => Vec::new(),
-        };
-        let read = self.review.update(cx, |review, cx| {
-            review.call_in(
-                workspace,
-                move |client, workspace| read(client, workspace, preview, have),
-                cx,
-            )
-        });
-        self.tasks.push(cx.spawn(async move |this, cx| {
-            let read = read.await;
-            let _gone = this.update(cx, |doc, cx| match read {
-                Ok(content) => doc.take(content, cx),
-                Err(error) => doc.receive(Content::Failed(failures::of(&error).into()), cx),
-            });
-        }));
-    }
-
-    /// The sides of `path` whose texts the app holds already, so the
-    /// answer leaves them out.
-    fn held(&self, path: &RepoPath, cx: &mut Context<'_, Self>) -> Vec<ContentHash> {
-        let hashes: Vec<ContentHash> = self
-            .review
-            .read(cx)
-            .shown()
-            .changes
-            .as_ref()
-            .and_then(|list| list.files.iter().find(|file| &file.path == path))
-            .map(|file| file.old.into_iter().chain(file.new).collect())
-            .unwrap_or_default();
-        hashes
-            .into_iter()
-            .filter(|hash| TextCache::has(*hash, cx))
-            .collect()
-    }
-
-    /// Takes in what was read: its texts go to the cache, and its sides
-    /// come from there.
-    fn take(&mut self, read: Read, cx: &mut Context<'_, Self>) {
-        let content = match read {
-            Read::Diff {
-                diff,
-                conflict,
-                markers,
-            } => {
-                for side in &diff.texts {
-                    TextCache::put(side.hash, Arc::from(side.text.as_str()), cx);
-                }
-                let mut content = diff_content(diff, conflict, markers);
-                let mut gone = false;
-                if let Content::Diff { old, new, .. } = &mut content {
-                    for side in [old, new] {
-                        side.lines = side
-                            .meta
-                            .hash
-                            .and_then(|hash| TextCache::get(hash, cx))
-                            .map(Lines::new);
-                        gone |=
-                            side.lines.is_none() && side.meta.hash.is_some() && !side.meta.binary;
-                    }
-                }
-                if gone && !self.retried {
-                    // A text the app said it held left its cache meanwhile.
-                    self.retried = true;
-                    self.load(cx);
-                    return;
-                }
-                content
-            }
-            Read::File { answer, root } => {
-                let lines = answer
-                    .text
-                    .as_deref()
-                    .map(|text| Lines::new(Arc::from(text)));
-                Content::File {
-                    answer,
-                    lines,
-                    root,
-                }
-            }
-        };
-        self.receive(content, cx);
-    }
-
-    /// Reads a conflict's worktree file with its markers, for File mode.
-    fn read_markers(&mut self, hash: ContentHash, cx: &mut Context<'_, Self>) {
-        if let Some(text) = TextCache::get(hash, cx) {
-            self.markers = Some(Lines::new(text));
-            return;
-        }
-        let workspace = Some(self.workspace());
-        let read = self.review.update(cx, |review, cx| {
-            review.call_in(
-                workspace,
-                move |client, workspace| async move {
-                    client.read_text(workspace, TextRef::Blob { hash }).await
-                },
-                cx,
-            )
-        });
-        self.tasks.push(cx.spawn(async move |this, cx| {
-            let Ok(answer) = read.await else { return };
-            let _gone = this.update(cx, |doc, cx| {
-                if let Some(text) = answer.text {
-                    let text: Arc<str> = Arc::from(text);
-                    TextCache::put(hash, Arc::clone(&text), cx);
-                    doc.markers = Some(Lines::new(text));
-                    doc.relayout(cx);
-                }
-            });
-        }));
-    }
-
-    /// Shows `content`: its colours start, its rows lay out.
-    pub(crate) fn receive(&mut self, content: Content, cx: &mut Context<'_, Self>) {
-        if let Content::Diff {
-            markers: Some(hash),
-            ..
-        } = &content
-        {
-            let hash = *hash;
-            self.content = content;
-            self.read_markers(hash, cx);
-        } else {
-            self.content = content;
-        }
-        self.widest = [Side::Old, Side::New]
-            .into_iter()
-            .filter_map(|side| self.lines(side).map(diff_rows::widest))
-            .max()
-            .unwrap_or(0)
-            .min(crate::model::review::text::MAX_COLUMNS);
-        self.colours = [None, None];
-        self.words = [HashMap::new(), HashMap::new()];
-        self.asked.clear();
-        self.colour(cx);
-        self.relayout(cx);
-        cx.notify();
-    }
-
-    /// Colours each side that has a grammar and isn't over the display
-    /// cap: from the cache, or on the background executor.
-    fn colour(&mut self, cx: &mut Context<'_, Self>) {
-        let language = language::of(&self.title());
-        for side in [Side::Old, Side::New] {
-            let Some((hash, lines)) = self.colourable(side) else {
-                continue;
-            };
-            let key = Key::of(hash, language, cx);
-            if !key.worth_it() {
-                return;
-            }
-            if let Some(kept) = HighlightCache::get(&key, cx) {
-                self.colours[index(side)] = Some(kept);
-                continue;
-            }
-            let theme = highlight::theme(cx);
-            if self.sync {
-                let coloured = Arc::new(highlight::highlight(&lines, language, &theme));
-                HighlightCache::put(key, Arc::clone(&coloured), cx);
-                self.colours[index(side)] = Some(coloured);
-                continue;
-            }
-            let work =
-                cx.background_spawn(async move { highlight::highlight(&lines, language, &theme) });
-            self.tasks.push(cx.spawn(async move |this, cx| {
-                let coloured = Arc::new(work.await);
-                let _gone = this.update(cx, |doc, cx| {
-                    HighlightCache::put(key, Arc::clone(&coloured), cx);
-                    doc.colours[index(side)] = Some(coloured);
-                    cx.notify();
-                });
-            }));
-        }
-    }
-
-    /// `side`'s content and text, when it may be coloured.
-    fn colourable(&self, side: Side) -> Option<(ContentHash, Lines)> {
-        match (&self.content, side) {
-            (Content::Diff { old, .. }, Side::Old) => coloured_side(old),
-            (Content::Diff { new, .. }, Side::New) => coloured_side(new),
-            (Content::File { answer, lines, .. }, Side::New) if !answer.truncated => {
-                Some((answer.hash, lines.clone()?))
-            }
-            _ => None,
         }
     }
 
@@ -687,116 +489,20 @@ fn place(notes: &mut Notes, side: Side, line: u32, note: Note) {
     map.entry(line).or_default().push(note);
 }
 
-/// A diff side's content and text, when it may be coloured.
-fn coloured_side(side: &SideDoc) -> Option<(ContentHash, Lines)> {
-    if side.meta.truncated || side.meta.binary {
-        return None;
-    }
-    Some((side.meta.hash?, side.lines.clone()?))
-}
-
-/// What a read brought back.
-enum Read {
-    Diff {
-        diff: Box<FileDiff>,
-        conflict: Option<ConflictKind>,
-        markers: Option<ContentHash>,
-    },
-    File {
-        answer: Box<TextAnswer>,
-        root: Option<PathBuf>,
-    },
-}
-
-/// Reads `preview` in `workspace`, leaving out the texts in `have`.
-async fn read(
-    client: ensemblr_client::Client,
-    workspace: WorkspaceId,
-    preview: Preview,
-    have: Vec<ContentHash>,
-) -> Result<Read, ClientError> {
-    match preview {
-        Preview::Diff { source, path, .. } => {
-            let diff = client.read_file_diff(workspace, source, path, have).await?;
-            Ok(Read::Diff {
-                diff,
-                conflict: None,
-                markers: None,
-            })
-        }
-        Preview::Conflict { path, .. } => {
-            let conflict = client.read_conflict(workspace, path, have).await?;
-            Ok(Read::Diff {
-                markers: conflict.worktree,
-                conflict: Some(conflict.kind),
-                diff: Box::new(conflict.diff),
-            })
-        }
-        Preview::File { file, .. } => {
-            let markdown = match &file {
-                FileRef::Workspace { path } if language::is_markdown(path.as_str()) => {
-                    Some(path.clone())
-                }
-                _ => None,
-            };
-            let answer = client.read_text(workspace, TextRef::File { file }).await?;
-            let root = match markdown {
-                Some(path) => root_of(&client, workspace, &path).await,
-                None => None,
-            };
-            Ok(Read::File { answer, root })
-        }
-    }
-}
-
-/// Where the worktree is on this Machine: the document's own path less
-/// its repository path, asked as a path the daemon resolves.
-async fn root_of(
-    client: &ensemblr_client::Client,
-    workspace: WorkspaceId,
-    path: &RepoPath,
-) -> Option<PathBuf> {
-    let file = FileRef::External {
-        path: PathBuf::from(path.as_str()),
-    };
-    let answer = client
-        .read_text(workspace, TextRef::File { file })
-        .await
-        .ok()?;
-    let resolved = answer.resolved?;
-    let mut root = resolved.as_path();
-    for _ in path.as_str().split('/') {
-        root = root.parent()?;
-    }
-    Some(root.to_path_buf())
-}
-
-/// `side`'s slot in the per-side arrays.
-const fn index(side: Side) -> usize {
+/// `side`'s slot of a per-side pair: old, then new.
+const fn slot<T>(pair: &[T; 2], side: Side) -> &T {
+    let [old, new] = pair;
     match side {
-        Side::Old => 0,
-        Side::New => 1,
+        Side::Old => old,
+        Side::New => new,
     }
 }
 
-/// A diff's content, its texts not yet taken in.
-fn diff_content(
-    diff: Box<FileDiff>,
-    conflict: Option<ConflictKind>,
-    markers: Option<ContentHash>,
-) -> Content {
-    let (old, new) = (diff.old, diff.new);
-    Content::Diff {
-        diff,
-        old: SideDoc {
-            meta: old,
-            lines: None,
-        },
-        new: SideDoc {
-            meta: new,
-            lines: None,
-        },
-        conflict,
-        markers,
+/// `side`'s slot of a per-side pair, to change.
+const fn slot_mut<T>(pair: &mut [T; 2], side: Side) -> &mut T {
+    let [old, new] = pair;
+    match side {
+        Side::Old => old,
+        Side::New => new,
     }
 }

@@ -23,7 +23,9 @@ pub(crate) fn merge(
     edges.dedup();
     let mut runs: Vec<(Range<usize>, HighlightStyle)> = Vec::with_capacity(edges.len());
     for pair in edges.windows(2) {
-        let (start, end) = (pair[0], pair[1]);
+        let &[start, end] = pair else {
+            continue;
+        };
         let mut style: Option<HighlightStyle> = None;
         for layer in layers {
             let at = layer.partition_point(|(range, _)| range.end <= start);

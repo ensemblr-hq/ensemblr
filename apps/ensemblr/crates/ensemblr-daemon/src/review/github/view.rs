@@ -12,8 +12,8 @@ use gix::ObjectId;
 use super::facts::{self, Facts};
 use super::monitor::Known;
 use crate::git::read;
-use crate::review::changes;
 use crate::review::feeds::Topic;
+use crate::review::{changes, comments};
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -103,15 +103,10 @@ pub(in crate::review) async fn checks_view(
 
 /// Sends `workspace`'s Checks tab to its followers, if it has any.
 pub(in crate::review) async fn put_checks(shared: &Arc<Shared>, workspace: WorkspaceId) {
-    let topic = Topic::Checks(workspace);
-    if !shared.review.feeds.followed(&topic) {
-        return;
-    }
-    let checks = checks_view(shared, workspace).await;
-    shared.review.feeds.put(
-        topic,
+    let checks = move || async move {
         ReviewUpdate::Checks {
-            checks: Box::new(checks),
-        },
-    );
+            checks: Box::new(checks_view(shared, workspace).await),
+        }
+    };
+    comments::put_followed(shared, Topic::Checks(workspace), checks).await;
 }
