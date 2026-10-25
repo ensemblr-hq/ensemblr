@@ -1,6 +1,13 @@
 //! The temporary root, its git repos and `gh`, and the daemon on it
 //! (ADR 0106): nothing under `~/Ensemblr` or the user's own places, and no
 //! child keeps an inherited `ENSEMBLR_*` variable.
+//!
+//! When the app is measured, the root also gets the long transcript its
+//! steps open and fling through (phase 8's §4): a Session of the first
+//! Workspace that a daemon of its own, playing `markdown-mix` a thousand
+//! times faster than real time, fills past 10,000 entries through the real
+//! normalizer and store before the measured daemon starts. Its id is in
+//! [`LONG_FILE`] under the root.
 
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
@@ -9,7 +16,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use ensemblr_client::{Client, places};
+use ensemblr_client::{Client, NewWorkspace, SourceRequest, WorkspacesEvent, places};
+use ensemblr_core::SessionId;
 use ensemblr_core::env::{self, is_inherited_ensemblr};
 use ensemblr_core::paths::{self, Places};
 use tempfile::TempDir;
@@ -53,6 +61,21 @@ const STAMP_EVERY: &str = "4";
 
 /// The fake's slow mode: every event waits 5 ms behind one lock.
 const STALL_MS: &str = "5";
+
+/// Where under the root the long transcript's Session is named.
+const LONG_FILE: &str = "long-session";
+
+/// What the long transcript plays.
+const LONG_MODEL: &str = "fake/markdown-mix";
+
+/// How much faster than real time its daemon plays.
+const LONG_RATE: &str = "1000";
+
+/// How many entries it holds at least.
+const LONG_ENTRIES: u64 = 10_000;
+
+/// How long seeding it may take.
+const LONG_PATIENCE: Duration = Duration::from_secs(300);
 
 /// Refuses `parent` when it is, or is under, a place Ensemblr Next never
 /// touches in `home`: `~/Ensemblr` (this checkout among it), or
@@ -224,6 +247,23 @@ impl Daemon {
     /// Its output goes to `root/daemon.out`; it logs to
     /// `root/data/daemon.log`.
     pub(crate) async fn start(options: &Options, root: &Path) -> Result<Self, BenchError> {
+        if options.app.is_some() && long_session(root).is_none() {
+            tokio::time::timeout(LONG_PATIENCE, seed_long(options, root))
+                .await
+                .map_err(|_| {
+                    BenchError::Setup("seeding the long transcript took over 5 minutes".to_owned())
+                })??;
+        }
+        Self::spawn(options, root, &[]).await
+    }
+
+    /// Starts the daemon on `root` with `extra` variables, and waits until
+    /// it answers `Status`.
+    async fn spawn(
+        options: &Options,
+        root: &Path,
+        extra: &[(&str, &str)],
+    ) -> Result<Self, BenchError> {
         let out = OpenOptions::new()
             .create(true)
             .append(true)
@@ -233,7 +273,7 @@ impl Daemon {
             .try_clone()
             .map_err(|error| setup_failed("daemon.out", &error))?;
         let mut command = daemon_command(options, root, &std::env::vars_os().collect::<Vec<_>>());
-        command.stdout(out).stderr(err);
+        command.envs(extra.iter().copied()).stdout(out).stderr(err);
         let socket = Places::under(root).socket;
         let started = Instant::now();
         let mut child = tokio::process::Command::from(command)
@@ -265,6 +305,89 @@ impl Daemon {
             )),
         }
     }
+}
+
+/// The long transcript's Session under `root`, once setup seeded it.
+pub(crate) fn long_session(root: &Path) -> Option<SessionId> {
+    fs::read_to_string(root.join(LONG_FILE))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// Seeds the long transcript in the first repo's first Workspace, which
+/// `load::workspaces` keeps: a daemon at [`LONG_RATE`] plays
+/// [`LONG_MODEL`], a turn and `continue` at a time, until the Session
+/// holds [`LONG_ENTRIES`], and stops.
+async fn seed_long(options: &Options, root: &Path) -> Result<(), BenchError> {
+    let daemon = Daemon::spawn(options, root, &[(env::FAKE_RATE, LONG_RATE)]).await?;
+    let client = &daemon.client;
+    let seeding = |what: &'static str| {
+        move |error: ensemblr_client::ClientError| {
+            BenchError::Setup(format!("seeding the long transcript, {what}: {error}"))
+        }
+    };
+    let project = client
+        .add_project(root.join("src").join("p0"))
+        .await
+        .map_err(seeding("adding its Project"))?;
+    let workspace = client
+        .create_workspace(NewWorkspace {
+            project: project.id,
+            source: SourceRequest::DefaultBranch,
+            base: None,
+            name: Some(crate::load::name(0)),
+            prompt: None,
+        })
+        .await
+        .map_err(seeding("creating its Workspace"))?
+        .summary
+        .id;
+    let mut summaries = client
+        .subscribe_workspaces()
+        .await
+        .map_err(seeding("subscribing"))?;
+    let session = client
+        .start_session(workspace, LONG_MODEL, "go")
+        .await
+        .map_err(seeding("starting it"))?
+        .id;
+    let mut held = 0;
+    loop {
+        // Idle, and holding more than before: the turn ended.
+        let event = summaries.next().await.map_err(seeding("following it"))?;
+        let WorkspacesEvent::SessionsChanged(changed) = event else {
+            continue;
+        };
+        let idle = changed.iter().any(|summary| {
+            summary.id == session && matches!(summary.state, ensemblr_client::SessionState::Idle)
+        });
+        if !idle {
+            continue;
+        }
+        let newest = client
+            .read_timeline(session, None, 1)
+            .await
+            .map_err(seeding("reading it"))?
+            .entries
+            .last()
+            .map_or(0, |entry| entry.seq.0);
+        if newest >= LONG_ENTRIES {
+            break;
+        }
+        if newest > held {
+            held = newest;
+            client
+                .send_message(session, "continue")
+                .await
+                .map_err(seeding("continuing it"))?;
+        }
+    }
+    drop(summaries);
+    daemon.stop().await?;
+    fs::write(root.join(LONG_FILE), session.to_string())
+        .map_err(|error| setup_failed(LONG_FILE, &error))
 }
 
 /// Connects and asks `Status` every [`READY_POLL`] until the daemon

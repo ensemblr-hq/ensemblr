@@ -1,0 +1,145 @@
+//! A timeline's reads (phase 8, Builder A): its Session's subscription on
+//! the runtime, each frame handed over in one update, and the one page in
+//! flight. Dropping the subscription's task ends it at the daemon too
+//! (the pump stops once nobody listens, which drops the subscription).
+
+#[cfg(feature = "bench")]
+use std::time::Instant;
+
+use ensemblr_client::{Client, SessionEvent};
+use ensemblr_core::SessionId;
+use gpui::Context;
+use tokio::sync::mpsc::UnboundedSender;
+
+use super::{Asked, SessionTimeline, TimelineFeed};
+use crate::model::chat::timeline::window::PAGE;
+
+impl SessionTimeline {
+    /// Follows the Session through the client, unless it does or has none.
+    pub(super) fn subscribe(&mut self, cx: &mut Context<'_, Self>) {
+        let (Some(client), Some(io)) = (self.client.clone(), self.io.as_ref()) else {
+            return;
+        };
+        let session = self.session;
+        let mut feed = io.forward(move |sender| follow(client, session, sender));
+        self.follow = Some(cx.spawn(async move |this, cx| {
+            while let Some(first) = feed.recv().await {
+                let mut frames = vec![first];
+                while let Ok(more) = feed.try_recv() {
+                    frames.push(more);
+                }
+                let taken = this.update(cx, |timeline, cx| {
+                    for frame in frames {
+                        timeline.receive(frame, cx);
+                    }
+                });
+                if taken.is_err() {
+                    return;
+                }
+            }
+        }));
+    }
+
+    /// Asks for the page the view needs, if none is on its way: older near
+    /// the top or while the window is short, newer coming back down.
+    pub(super) fn ask_for_pages(&mut self, cx: &mut Context<'_, Self>) {
+        if self.asked.is_some()
+            || self.stalled
+            || self.suspended
+            || !self.opened()
+            || self.fixed.is_some()
+        {
+            return;
+        }
+        let visible = self.visible();
+        if self.window.wants_older(&visible) {
+            self.read(Asked::Older, cx);
+        } else if self.window.wants_newer(&visible).is_some() {
+            self.read(Asked::Newer, cx);
+        }
+    }
+
+    /// Reads the page `asked`; without a client (a test's timeline) it only
+    /// notes it is waiting for one.
+    pub(super) fn read(&mut self, asked: Asked, cx: &mut Context<'_, Self>) {
+        self.asked = Some(asked);
+        let (Some(client), Some(io)) = (self.client.clone(), self.io.as_ref()) else {
+            return;
+        };
+        let session = self.session;
+        let (start, end) = (self.window.start(), self.window.end());
+        let read = io.run(async move {
+            match (asked, end) {
+                (Asked::Newer, Some(end)) => client.read_timeline_after(session, end, PAGE).await,
+                (Asked::Older, _) => client.read_timeline(session, start, PAGE).await,
+                (Asked::Latest | Asked::Newer, _) => {
+                    client.read_timeline(session, None, PAGE).await
+                }
+            }
+        });
+        #[cfg(feature = "bench")]
+        let started = Instant::now();
+        self.reading = Some(cx.spawn(async move |this, cx| {
+            let read = read.await;
+            let _gone = this.update(cx, |timeline, cx| {
+                timeline.reading = None;
+                #[cfg(feature = "bench")]
+                timeline.read_for(started);
+                match read {
+                    Some(Ok(page)) => timeline.receive(TimelineFeed::Page(page), cx),
+                    Some(Err(error)) => timeline.receive(TimelineFeed::Failed(error), cx),
+                    None => timeline.asked = None,
+                }
+            });
+        }));
+    }
+
+    /// A page read since `started`, for the bench.
+    #[cfg(feature = "bench")]
+    fn read_for(&mut self, started: Instant) {
+        self.paging.pages += 1;
+        self.paging
+            .page_ms
+            .push(started.elapsed().as_secs_f64() * 1e3);
+    }
+}
+
+/// Follows `session` until nobody listens; dropping the subscription when
+/// that happens ends it at the daemon too.
+async fn follow(client: Client, session: SessionId, sender: UnboundedSender<TimelineFeed>) {
+    tokio::select! {
+        () = sender.closed() => {}
+        () = pump(&client, session, &sender) => {}
+    }
+}
+
+async fn pump(client: &Client, session: SessionId, sender: &UnboundedSender<TimelineFeed>) {
+    let mut subscription = match client.subscribe_session(session).await {
+        Ok(subscription) => subscription,
+        Err(error) => {
+            let _gone = sender.send(TimelineFeed::Failed(error));
+            return;
+        }
+    };
+    let view = Box::new(subscription.view().clone());
+    if sender.send(TimelineFeed::View(view)).is_err() {
+        return;
+    }
+    loop {
+        let feed = match subscription.next().await {
+            Ok(SessionEvent::Changes(changes)) => TimelineFeed::Changes(changes),
+            Ok(SessionEvent::Resync(view) | SessionEvent::Resubscribed(view)) => {
+                TimelineFeed::View(view)
+            }
+            // The next call subscribes again.
+            Ok(SessionEvent::Disconnected) => continue,
+            Err(error) => {
+                let _gone = sender.send(TimelineFeed::Failed(error));
+                return;
+            }
+        };
+        if sender.send(feed).is_err() {
+            return;
+        }
+    }
+}

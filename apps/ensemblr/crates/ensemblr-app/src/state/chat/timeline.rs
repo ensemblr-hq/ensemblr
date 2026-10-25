@@ -12,9 +12,20 @@
 //! Collapse state is the tab's view state: a default from config.json's
 //! `toolCallCollapse` that Collapse all flips, and the rows toggled from
 //! it.
+//!
+//! The list's rows are the window's, with the sentinels around them:
+//! `LoadingOlder` first while older entries exist, then the entries, then
+//! the prompts the daemon hasn't recorded yet and the live tail, those two
+//! only while the window holds the newest entry. One page is read at a time
+//! (`pump`), asked for from the list's scroll handler near either edge and,
+//! after an open or an older page, while the window is shorter than
+//! `window::FILL`. `fold` takes in what the feed and the pages bring.
 
-use std::collections::{HashMap, HashSet};
-use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+mod fold;
+mod pump;
+
+use std::collections::HashSet;
+use std::ops::Range;
 
 use ensemblr_client::{
     Client, ClientError, LiveKind, SessionChange, SessionDetail, SessionSummary, SessionView,
@@ -23,15 +34,26 @@ use ensemblr_client::{
 use ensemblr_core::SessionId;
 use ensemblr_core::message::Message;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
-use gpui::{AppContext as _, Context, Entity, ListState, SharedString};
+use gpui::{
+    AppContext as _, Context, Entity, ListAlignment, ListOffset, ListScrollEvent, ListState,
+    SharedString, Subscription, Task, px,
+};
 use gpui_component::text::TextViewState;
 
+use super::highlight::HighlightCache;
+use super::render_cache::{self, RenderCache, SYNC_BYTES};
 use crate::model::chat::ToolCalls;
 use crate::model::chat::timeline::Row;
+use crate::model::chat::timeline::live::LiveTail;
+use crate::model::chat::timeline::window::{NEAR, Window};
 use crate::runtime::Io;
 
 /// How far past the viewport the list lays rows out, each side.
 pub(crate) const OVERDRAW: f32 = 600.;
+
+/// How much of the view `PgUp` and `PgDn` scroll: a little less than all
+/// of it, so a line of the last view stays.
+const PAGE_SCROLL: f32 = 0.9;
 
 /// What the pump hands a timeline, and the fixtures feed it.
 #[derive(Debug)]
@@ -52,11 +74,55 @@ pub(crate) enum TimelineFeed {
 pub(crate) struct LiveView {
     /// What it holds.
     pub(crate) kind: LiveKind,
-    /// Its text so far; a tool call's input, its last 200 characters.
+    /// The end of its text so far, its last 200 characters (all a tool
+    /// call's input or thinking's last sentence needs); an answer's whole
+    /// text is in `view`.
     pub(crate) text: SharedString,
     /// Text and thinking, parsed as they grow, the tail only: `None` for a
     /// tool call's input.
     pub(crate) view: Option<Entity<TextViewState>>,
+}
+
+/// Which page is on its way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    /// Older entries, before the window's first.
+    Older,
+    /// Newer entries, after the window's last.
+    Newer,
+    /// The newest page: Jump to latest.
+    Latest,
+}
+
+/// What the list holds around the window's rows, as it was last told.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Shown {
+    /// `LoadingOlder` is the first row.
+    older: bool,
+    /// The window's rows.
+    entries: usize,
+    /// `Pending` rows after them.
+    pending: usize,
+    /// `Live` is the last row.
+    live: bool,
+}
+
+impl Shown {
+    fn total(self) -> usize {
+        usize::from(self.older) + self.entries + self.pending + usize::from(self.live)
+    }
+}
+
+/// What a fling read, for the bench (phase 8's §4).
+#[cfg(feature = "bench")]
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Paging {
+    /// Pages read.
+    pub(crate) pages: u64,
+    /// How long each took, from asking to having it.
+    pub(crate) page_ms: Vec<f64>,
+    /// The most rows the window held at once.
+    pub(crate) held_max: usize,
 }
 
 /// One on-screen tab's timeline.
@@ -73,10 +139,37 @@ pub(crate) struct SessionTimeline {
     toggled: HashSet<TimelineSeq>,
     /// The view sits at the newest entry, and follows the stream.
     following: bool,
-    /// Entries that arrived while it didn't, for Jump to latest.
-    unseen: u32,
+    /// Rows that arrived below the view while it didn't follow.
+    below: u32,
+    /// The entries it holds, folded into rows.
+    window: Window,
+    /// The rows a fixture gave, which stand for the window's.
+    fixed: Option<Vec<Row>>,
+    /// What the window's rows have around them in the list.
+    shown: Shown,
+    /// The blocks still being written, whole.
+    tail: LiveTail,
+    /// Prompts sent and not yet recorded, with their ids.
+    pending: Vec<(u64, Message)>,
+    next_pending: u64,
     /// Each row's parsed text, by entry and part, with its source's hash.
-    texts: HashMap<(TimelineSeq, u32), (u64, Entity<TextViewState>)>,
+    cache: RenderCache,
+    /// The window's rows in view, as the scroll handler last said; `None`
+    /// while it sits at the bottom, where it opens.
+    visible: Option<Range<usize>>,
+    /// Its tab is off screen.
+    suspended: bool,
+    client: Option<Client>,
+    io: Option<Io>,
+    follow: Option<Task<()>>,
+    asked: Option<Asked>,
+    /// A page couldn't be read: the next is asked for when the view moves,
+    /// not at once.
+    stalled: bool,
+    reading: Option<Task<()>>,
+    #[cfg(feature = "bench")]
+    paging: Paging,
+    _highlights: Option<Subscription>,
 }
 
 impl std::fmt::Debug for SessionTimeline {
@@ -92,10 +185,6 @@ impl std::fmt::Debug for SessionTimeline {
 impl SessionTimeline {
     /// Follows `session` through `client` on `io`: subscribes, and shows
     /// its newest entries.
-    #[expect(
-        clippy::unimplemented,
-        reason = "phase 8 step 0: Builder A follows the Session"
-    )]
     pub(crate) fn new(
         session: SessionId,
         client: Client,
@@ -103,8 +192,17 @@ impl SessionTimeline {
         tool_calls: ToolCalls,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let _ = (session, client, io, tool_calls, cx);
-        unimplemented!("phase 8, Builder A")
+        HighlightCache::install(cx);
+        let highlights = cx.observe_global::<HighlightCache>(|_, cx| cx.notify());
+        let mut timeline = Self {
+            client: Some(client),
+            io: Some(io.clone()),
+            _highlights: Some(highlights),
+            ..Self::empty(session, Vec::new(), Vec::new(), None, tool_calls)
+        };
+        timeline.watch_scrolling(cx);
+        timeline.subscribe(cx);
+        timeline
     }
 
     /// A timeline of `rows` as they are, following nothing: the snapshots'
@@ -117,7 +215,29 @@ impl SessionTimeline {
         live: Vec<LiveView>,
         detail: Option<SessionDetail>,
     ) -> Self {
-        let list = ListState::new(rows.len(), gpui::ListAlignment::Bottom, gpui::px(OVERDRAW));
+        let mut timeline = Self::empty(session, rows.clone(), live, detail, ToolCalls::default());
+        timeline.shown.entries = rows.len();
+        timeline.fixed = Some(rows);
+        timeline
+    }
+
+    /// A timeline that folds what the test feeds it, reading nothing: the
+    /// pages it asks for are the test's to give.
+    #[cfg(test)]
+    pub(crate) fn offline(session: SessionId, cx: &mut Context<'_, Self>) -> Self {
+        let timeline = Self::empty(session, Vec::new(), Vec::new(), None, ToolCalls::default());
+        timeline.watch_scrolling(cx);
+        timeline
+    }
+
+    fn empty(
+        session: SessionId,
+        rows: Vec<Row>,
+        live: Vec<LiveView>,
+        detail: Option<SessionDetail>,
+        tool_calls: ToolCalls,
+    ) -> Self {
+        let list = ListState::new(rows.len(), ListAlignment::Bottom, px(OVERDRAW));
         Self {
             session,
             summary: None,
@@ -125,22 +245,51 @@ impl SessionTimeline {
             rows,
             list,
             live,
-            tool_calls: ToolCalls::default(),
+            tool_calls,
             toggled: HashSet::new(),
             following: true,
-            unseen: 0,
-            texts: HashMap::new(),
+            below: 0,
+            window: Window::default(),
+            fixed: None,
+            shown: Shown::default(),
+            tail: LiveTail::default(),
+            pending: Vec::new(),
+            next_pending: 0,
+            cache: RenderCache::default(),
+            visible: None,
+            suspended: false,
+            client: None,
+            io: None,
+            follow: None,
+            asked: None,
+            stalled: false,
+            reading: None,
+            #[cfg(feature = "bench")]
+            paging: Paging::default(),
+            _highlights: None,
         }
     }
 
     /// Takes what the subscription or a page brought.
-    #[expect(
-        clippy::unimplemented,
-        reason = "phase 8 step 0: Builder A folds the feed"
-    )]
     pub(crate) fn receive(&mut self, feed: TimelineFeed, cx: &mut Context<'_, Self>) {
-        let _ = (feed, cx);
-        unimplemented!("phase 8, Builder A")
+        match feed {
+            TimelineFeed::View(view) => self.take_view(*view, cx),
+            TimelineFeed::Changes(changes) => self.take_changes(changes, cx),
+            TimelineFeed::Page(page) => self.take_page(page),
+            TimelineFeed::Failed(error) => {
+                // A page asked for is what failed, else the subscription.
+                if self.asked.take().is_none() {
+                    tracing::warn!(%error, session = %self.session, "the timeline stopped following");
+                    self.follow = None;
+                } else {
+                    tracing::warn!(%error, session = %self.session, "a timeline page couldn't be read");
+                    self.stalled = true;
+                }
+            }
+        }
+        self.settle();
+        self.ask_for_pages(cx);
+        cx.notify();
     }
 
     /// Its Session.
@@ -180,7 +329,7 @@ impl SessionTimeline {
 
     /// How many entries arrived since it stopped following.
     pub(crate) const fn unseen(&self) -> u32 {
-        self.unseen
+        self.below.saturating_add(self.window.unseen())
     }
 
     /// Whether the row of `seq` shows expanded: the default, unless the
@@ -194,11 +343,7 @@ impl SessionTimeline {
         if !self.toggled.remove(&seq) {
             self.toggled.insert(seq);
         }
-        let index = self
-            .rows
-            .iter()
-            .position(|row| matches!(row, Row::Entry(entry) if entry.entry.seq == seq));
-        if let Some(index) = index {
+        if let Some(index) = self.row_index(seq) {
             self.list.remeasure_items(index..index + 1);
         }
         cx.notify();
@@ -216,18 +361,60 @@ impl SessionTimeline {
         cx.notify();
     }
 
-    /// Jump to latest: shows the newest entries and follows again.
-    #[expect(
-        clippy::unimplemented,
-        reason = "phase 8 step 0: Builder A pages the window"
-    )]
+    /// Jump to latest: shows the newest entries and follows again. A window
+    /// that holds them scrolls there; one that doesn't reads the newest
+    /// page and starts over from it.
     pub(crate) fn jump_to_latest(&mut self, cx: &mut Context<'_, Self>) {
-        let _ = cx;
-        unimplemented!("phase 8, Builder A")
+        self.below = 0;
+        if self.window.attached() {
+            self.list.scroll_to_end();
+            self.following = true;
+            self.visible = None;
+        } else {
+            self.read(Asked::Latest, cx);
+        }
+        cx.notify();
+    }
+
+    /// `PgUp` or `PgDn`: scrolls `pages` of the view, up when negative.
+    pub(crate) fn scroll_pages(&mut self, pages: f32, cx: &mut Context<'_, Self>) {
+        let height = self.list.viewport_bounds().size.height;
+        self.list.scroll_by(height * pages * PAGE_SCROLL);
+        self.scrolled_by_keys(cx);
+    }
+
+    /// Home: scrolls to the first row the window holds; older pages follow.
+    pub(crate) fn scroll_to_top(&mut self, cx: &mut Context<'_, Self>) {
+        self.list.scroll_to(ListOffset {
+            item_ix: 0,
+            offset_in_item: px(0.),
+        });
+        self.scrolled_by_keys(cx);
+    }
+
+    /// The keys scrolled the list, which tells the scroll handler nothing:
+    /// where the view is now comes from the list's own anchor.
+    fn scrolled_by_keys(&mut self, cx: &mut Context<'_, Self>) {
+        if self.list.is_scrolled_to_end() == Some(true) && self.window.attached() {
+            self.list.scroll_to_end();
+            self.following = true;
+            self.below = 0;
+            self.visible = None;
+        } else {
+            let rows = self.window.rows().len();
+            let top = self.list.logical_scroll_top().item_ix;
+            let start = top.saturating_sub(usize::from(self.shown.older)).min(rows);
+            self.visible = Some(start..rows.min(start + NEAR));
+            self.following = false;
+        }
+        self.ask_for_pages(cx);
+        cx.notify();
     }
 
     /// The parsed text of part `part` of the row of `seq`, from Markdown
-    /// `source`: made once, and again only when `source` changes.
+    /// `source`: made once, and again only when `source` changes. Text
+    /// over 4 KiB parses in the background: [`Self::is_parsing`] says so
+    /// until it lands, and its row is measured again then.
     pub(crate) fn text(
         &mut self,
         seq: TimelineSeq,
@@ -235,17 +422,22 @@ impl SessionTimeline {
         source: &str,
         cx: &mut Context<'_, Self>,
     ) -> Entity<TextViewState> {
-        let mut hasher = DefaultHasher::new();
-        source.hash(&mut hasher);
-        let hash = hasher.finish();
-        if let Some((made_from, text)) = self.texts.get(&(seq, part))
-            && *made_from == hash
-        {
-            return text.clone();
+        let key = (seq, part);
+        let hash = render_cache::hash(source);
+        if let Some(text) = self.cache.get(key, hash) {
+            return text;
         }
         let text = cx.new(|cx| TextViewState::markdown(source, cx).selectable(true));
-        self.texts.insert((seq, part), (hash, text.clone()));
+        let parsed = (source.len() > SYNC_BYTES)
+            .then(|| cx.observe(&text, move |this, _, cx| this.landed(key, cx)));
+        self.cache.put(key, hash, text.clone(), parsed);
         text
+    }
+
+    /// Whether part `part` of the row of `seq` is still parsing: its row
+    /// shows a skeleton until it lands.
+    pub(crate) fn is_parsing(&self, seq: TimelineSeq, part: u32) -> bool {
+        self.cache.is_parsing((seq, part))
     }
 
     /// The prompt that started `turn`, as the user sent it, if the window
@@ -269,48 +461,137 @@ impl SessionTimeline {
     }
 
     /// Shows `message` at the end at once, until the daemon records it;
-    /// its id, for [`Self::unpend`].
-    #[expect(
-        clippy::unimplemented,
-        reason = "phase 8 step 0: Builder A shows pending prompts"
-    )]
+    /// its id, for [`Self::unpend`]. The view goes to the newest entries.
     pub(crate) fn pend(&mut self, message: Message, cx: &mut Context<'_, Self>) -> u64 {
-        let _ = (message, cx);
-        unimplemented!("phase 8, Builder A")
+        self.next_pending += 1;
+        let id = self.next_pending;
+        self.pending.push((id, message));
+        self.jump_to_latest(cx);
+        self.settle();
+        cx.notify();
+        id
     }
 
     /// Takes back the pending message `id`: the daemon refused it.
-    #[expect(
-        clippy::unimplemented,
-        reason = "phase 8 step 0: Builder A shows pending prompts"
-    )]
     pub(crate) fn unpend(&mut self, id: u64, cx: &mut Context<'_, Self>) {
-        let _ = (id, cx);
-        unimplemented!("phase 8, Builder A")
+        self.pending.retain(|(each, _)| *each != id);
+        self.settle();
+        cx.notify();
     }
 
     /// Its tab went off screen while its Workspace stays in the recent
     /// ones: unsubscribes and drops its parsed text, keeping its window and
     /// heights.
-    #[expect(
-        clippy::unimplemented,
-        reason = "phase 8 step 0: Builder A suspends timelines"
-    )]
     pub(crate) fn suspend(&mut self, cx: &mut Context<'_, Self>) {
-        let _ = cx;
-        unimplemented!("phase 8, Builder A")
+        self.suspended = true;
+        self.follow = None;
+        self.reading = None;
+        self.asked = None;
+        self.cache.clear();
+        self.live.clear();
+        self.tail = LiveTail::default();
+        self.settle();
+        cx.notify();
     }
 
     /// Its tab is on screen again: subscribes again, and appends what came
     /// meanwhile, or starts over from the newest page when that doesn't
     /// continue the window.
-    #[expect(
-        clippy::unimplemented,
-        reason = "phase 8 step 0: Builder A suspends timelines"
-    )]
     pub(crate) fn resume(&mut self, client: Client, io: &Io, cx: &mut Context<'_, Self>) {
-        let _ = (client, io, cx);
-        unimplemented!("phase 8, Builder A")
+        self.suspended = false;
+        self.client = Some(client);
+        self.io = Some(io.clone());
+        self.subscribe(cx);
+        cx.notify();
+    }
+
+    /// How many parsed texts it holds, and how many live views.
+    #[cfg(test)]
+    pub(crate) fn held(&self) -> (usize, usize) {
+        let live = self.live.iter().filter(|live| live.view.is_some()).count();
+        (self.cache.len(), live)
+    }
+
+    /// What it reads, for the bench's fling.
+    #[cfg(feature = "bench")]
+    pub(crate) const fn paging(&self) -> &Paging {
+        &self.paging
+    }
+
+    /// Whether every row in view shows its content: no parse still
+    /// running, and no older page loading in view (the bench's first
+    /// paint).
+    #[cfg(any(test, feature = "bench"))]
+    pub(crate) fn shows_content(&self) -> bool {
+        let loading = self.shown.older && self.list.item_is_above_viewport(0) != Some(true);
+        self.cache.parsing() == 0 && !loading && self.opened()
+    }
+
+    /// Whether the feed's first view arrived.
+    const fn opened(&self) -> bool {
+        self.summary.is_some()
+    }
+
+    /// The index in the list of the row of `seq`.
+    fn row_index(&self, seq: TimelineSeq) -> Option<usize> {
+        self.window
+            .index_of(seq)
+            .map(|index| index + usize::from(self.shown.older))
+            .or_else(|| {
+                self.rows
+                    .iter()
+                    .position(|row| matches!(row, Row::Entry(entry) if entry.entry.seq == seq))
+            })
+    }
+
+    /// The parse of `key` landed: its row is measured again.
+    fn landed(&mut self, key: render_cache::Part, cx: &mut Context<'_, Self>) {
+        if !self.cache.landed(key) {
+            return;
+        }
+        if let Some(index) = self.row_index(key.0) {
+            self.list.remeasure_items(index..index + 1);
+        }
+        cx.notify();
+    }
+
+    /// Hears the list scroll: whether the user left the bottom, and where
+    /// the view is, which may want a page.
+    fn watch_scrolling(&self, cx: &mut Context<'_, Self>) {
+        let this = cx.weak_entity();
+        self.list.set_scroll_handler(move |event, _, cx| {
+            // The list is borrowed while it calls this: the timeline only
+            // notes the event here and reads pages later.
+            let _gone = this.update(cx, |timeline, cx| timeline.scrolled(event, cx));
+        });
+    }
+
+    fn scrolled(&mut self, event: &ListScrollEvent, cx: &mut Context<'_, Self>) {
+        let lead = usize::from(self.shown.older);
+        let rows = self.window.rows().len();
+        let start = event.visible_range.start.saturating_sub(lead).min(rows);
+        let end = event
+            .visible_range
+            .end
+            .saturating_sub(lead)
+            .clamp(start, rows);
+        self.visible = Some(start..end);
+        self.stalled = false;
+        let following = !event.is_scrolled && self.window.attached();
+        if following != self.following {
+            self.following = following;
+            if following {
+                self.below = 0;
+            }
+            cx.notify();
+        }
+        self.ask_for_pages(cx);
+    }
+
+    /// The window's rows in view: the bottom until the user scrolls.
+    fn visible(&self) -> Range<usize> {
+        let rows = self.window.rows().len();
+        self.visible.clone().unwrap_or(rows..rows)
     }
 }
 
@@ -319,3 +600,6 @@ impl SessionTimeline {
 pub(crate) fn entry_row(row: crate::model::chat::timeline::rows::EntryRow) -> Row {
     Row::Entry(std::sync::Arc::new(row))
 }
+
+#[cfg(test)]
+pub(crate) mod tests;

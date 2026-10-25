@@ -251,7 +251,7 @@ pub(crate) async fn start(
             cold_starts_ms.push(ms);
         }
     }
-    let scenario = measured(visible, workspaces, None, refresh_hz);
+    let scenario = measured(visible, workspaces, setup::long_session(root), refresh_hz);
     let (mut child, file) = launch(binary, root, &scenario, COLD_STARTS)?;
     let pid = child
         .id()

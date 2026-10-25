@@ -1,0 +1,37 @@
+{"step": "script", "name": "markdown-mix", "version": 1, "tokens_per_delta": [40, 80]}
+// The bench's long transcript (phase 8): Markdown as an agent writes it,
+// fenced code in Rust, TypeScript, Python and Bash, a table, lists, and
+// long tool results, so a 10,000-entry Session parses and highlights
+// what a real one does. Two turns, played in turn.
+{"step": "thinking", "tokens": 120}
+{"step": "text", "literal": "I'll look at how the store writes rows first."}
+{"step": "tool", "name": "Grep", "input": {"pattern": "INSERT INTO", "path": "src"}, "result": {"lines": 40}, "took_ms": 30}
+{"step": "tool", "name": "Read", "input": {"file_path": "src/store.rs"}, "result": {"lines": 400}, "took_ms": 20}
+{"step": "text", "literal": "Here is the change to the store:\n\n```rust\npub fn insert_all(rows: &[Row]) -> Result<(), StoreError> {\n    let tx = self.conn.transaction()?;\n    for row in rows {\n        tx.execute(INSERT, params![row.id, row.body])?;\n    }\n    tx.commit()?;\n    Ok(())\n}\n```\n\nIt writes every row in one transaction, so the fsync happens once."}
+{"step": "tool", "name": "Edit", "input": {"file_path": "src/store.rs", "old_string": "for row in rows {\n    insert(row)?;\n}", "new_string": "insert_all(&rows)?;"}, "result": "The file src/store.rs has been updated."}
+{"step": "text", "literal": "The client side needs the same shape:\n\n```ts\nexport async function insertAll(rows: Row[]): Promise<void> {\n  const tx = await db.begin();\n  for (const row of rows) {\n    await tx.run(INSERT, [row.id, row.body]);\n  }\n  await tx.commit();\n}\n```"}
+{"step": "tasks", "todos": [{"content": "Batch the writes", "status": "completed", "active_form": "Batching the writes"}, {"content": "Measure the insert", "status": "in_progress", "active_form": "Measuring the insert"}, {"content": "Update the client", "status": "pending", "active_form": "Updating the client"}]}
+{"step": "text", "literal": "A quick script to check the timings:\n\n```python\nimport time\n\ndef measure(rows):\n    start = time.perf_counter()\n    store.insert_all(rows)\n    return (time.perf_counter() - start) * 1000\n\nprint(f\"{measure(sample):.1f} ms\")\n```"}
+{"step": "tool", "name": "Bash", "input": {"command": "cargo test -p store", "description": "Run the store's tests"}, "result": {"lines": 300}, "took_ms": 200}
+{"step": "text", "literal": "| Rows | Before | After |\n| --- | ---: | ---: |\n| 100 | 41 ms | 3 ms |\n| 1,000 | 402 ms | 9 ms |\n| 10,000 | 4.1 s | 61 ms |\n\nThe gain grows with the batch, as expected."}
+{"step": "thinking", "tokens": 80}
+{"step": "text", "literal": "What changed:\n\n- `insert_all` takes a slice and one transaction\n- the writer batches for 50 ms or 256 rows\n- the old `insert` stays for single rows\n\nNext:\n\n1. Move the migrations to the new writer\n2. Drop the per-row fsync\n3. Measure again under load"}
+{"step": "tool", "name": "Read", "input": {"file_path": "src/writer.rs"}, "result": {"lines": 250}, "took_ms": 20}
+{"step": "text", "literal": "Run it with:\n\n```bash\ncargo test -p store -- --nocapture\nhyperfine 'cargo run --release --example insert'\n```"}
+{"step": "tool", "name": "Glob", "input": {"pattern": "src/**/*.rs"}, "result": {"lines": 60}, "took_ms": 10}
+{"step": "text", "tokens": 200}
+{"step": "end"}
+{"step": "thinking", "tokens": 60}
+{"step": "text", "literal": "Now the client, the same way."}
+{"step": "tool", "name": "Read", "input": {"file_path": "web/src/db.ts"}, "result": {"lines": 180}, "took_ms": 20}
+{"step": "text", "literal": "The client side needs the same shape:\n\n```ts\nexport async function insertAll(rows: Row[]): Promise<void> {\n  const tx = await db.begin();\n  for (const row of rows) {\n    await tx.run(INSERT, [row.id, row.body]);\n  }\n  await tx.commit();\n}\n```"}
+{"step": "subagent", "description": "Find the callers of insert", "steps": [{"step": "tool", "name": "Grep", "input": {"pattern": "insert\\(", "path": "web/src"}, "result": {"lines": 12}}, {"step": "text", "tokens": 40}], "summary": "Three callers, all in web/src/sync.ts."}
+{"step": "tool", "name": "Edit", "input": {"file_path": "web/src/sync.ts", "old_string": "await insert(row);", "new_string": "await insertAll(rows);"}, "result": "The file web/src/sync.ts has been updated."}
+{"step": "text", "literal": "| Rows | Before | After |\n| --- | ---: | ---: |\n| 100 | 41 ms | 3 ms |\n| 1,000 | 402 ms | 9 ms |\n| 10,000 | 4.1 s | 61 ms |\n\nThe gain grows with the batch, as expected."}
+{"step": "tool", "name": "Bash", "input": {"command": "npm test -- sync", "description": "Run the sync tests"}, "result": {"lines": 220}, "took_ms": 150}
+{"step": "text", "literal": "Here is the change to the store:\n\n```rust\npub fn insert_all(rows: &[Row]) -> Result<(), StoreError> {\n    let tx = self.conn.transaction()?;\n    for row in rows {\n        tx.execute(INSERT, params![row.id, row.body])?;\n    }\n    tx.commit()?;\n    Ok(())\n}\n```\n\nIt writes every row in one transaction, so the fsync happens once."}
+{"step": "text", "literal": "What changed:\n\n- `insert_all` takes a slice and one transaction\n- the writer batches for 50 ms or 256 rows\n- the old `insert` stays for single rows\n\nNext:\n\n1. Move the migrations to the new writer\n2. Drop the per-row fsync\n3. Measure again under load"}
+{"step": "tasks", "todos": [{"content": "Batch the writes", "status": "completed", "active_form": "Batching the writes"}, {"content": "Measure the insert", "status": "completed", "active_form": "Measuring the insert"}, {"content": "Update the client", "status": "completed", "active_form": "Updating the client"}]}
+{"step": "text", "literal": "A quick script to check the timings:\n\n```python\nimport time\n\ndef measure(rows):\n    start = time.perf_counter()\n    store.insert_all(rows)\n    return (time.perf_counter() - start) * 1000\n\nprint(f\"{measure(sample):.1f} ms\")\n```"}
+{"step": "text", "literal": "Run it with:\n\n```bash\ncargo test -p store -- --nocapture\nhyperfine 'cargo run --release --example insert'\n```"}
+{"step": "text", "tokens": 160}

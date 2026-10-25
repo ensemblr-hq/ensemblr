@@ -1,9 +1,10 @@
 //! The bench's client, subscribed the way the app is (ADR 0108): every
 //! summary, the visible Workspace's detail, and its Sessions in full. It
 //! starts the Sessions, sends `continue` to each one that goes idle while
-//! the load runs, and interrupts them all at the end.
+//! the load runs, and interrupts them all at the end. A Session that was
+//! there before it, as the long transcript setup seeds, it leaves be.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -57,7 +58,8 @@ const fn settled(state: SessionState) -> bool {
 }
 
 /// Opens each repo as a Project and creates `per_project` Workspaces in
-/// it, `bench-<n>`, from its default branch. Answers them in order.
+/// it, `bench-<n>`, from its default branch, keeping one of that name setup
+/// already made (the long transcript's, phase 8). Answers them in order.
 pub(crate) async fn workspaces(
     client: &Client,
     repos: &[PathBuf],
@@ -69,12 +71,21 @@ pub(crate) async fn workspaces(
             .add_project(repo.clone())
             .await
             .map_err(failed("adding a Project"))?;
+        let made = client
+            .list_workspaces(Some(project.id), false)
+            .await
+            .map_err(failed("listing the Workspaces"))?;
         for _ in 0..per_project {
+            let name = name(workspaces.len());
+            if let Some(kept) = made.iter().find(|made| made.name.as_str() == name) {
+                workspaces.push(kept.id);
+                continue;
+            }
             let new = NewWorkspace {
                 project: project.id,
                 source: SourceRequest::DefaultBranch,
                 base: None,
-                name: Some(format!("bench-{}", workspaces.len())),
+                name: Some(name),
                 prompt: None,
             };
             let created = client
@@ -85,6 +96,11 @@ pub(crate) async fn workspaces(
         }
     }
     Ok(workspaces)
+}
+
+/// The name of the bench's `index`th Workspace: `bench-<index>`.
+pub(crate) fn name(index: usize) -> String {
+    format!("bench-{index}")
 }
 
 /// What the client's tasks share.
@@ -106,12 +122,18 @@ struct Shared {
     disconnects: AtomicU64,
     /// Requests the daemon refused.
     refused: AtomicU64,
+    /// The Sessions that were there before the load, which it leaves be:
+    /// the long transcript's (phase 8).
+    left: HashSet<SessionId>,
 }
 
 impl Shared {
     /// A Session's new state; one that now takes a message gets
     /// `continue` while driving.
     fn changed(self: &Arc<Self>, client: &Client, session: SessionId, state: SessionState) {
+        if self.left.contains(&session) {
+            return;
+        }
         let before = lock(&self.states).insert(session, state);
         if before == Some(state) || !takes_message(state) {
             return;
@@ -221,13 +243,21 @@ impl Load {
     /// Subscribes to every summary, then to `visible`'s detail, which opens
     /// it.
     pub(crate) async fn open(client: &Client, visible: WorkspaceId) -> Result<Self, BenchError> {
-        let shared = Arc::new(Shared::default());
-        shared.driving.store(true, Ordering::SeqCst);
         let mut feeds = JoinSet::new();
         let summaries_feed = client
             .subscribe_workspaces()
             .await
             .map_err(failed("subscribing to the summaries"))?;
+        let left = summaries_feed
+            .sessions()
+            .iter()
+            .map(|session| session.id)
+            .collect();
+        let shared = Arc::new(Shared {
+            left,
+            ..Shared::default()
+        });
+        shared.driving.store(true, Ordering::SeqCst);
         feeds.spawn(summaries(
             summaries_feed,
             client.clone(),

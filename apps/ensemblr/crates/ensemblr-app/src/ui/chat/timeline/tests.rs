@@ -1,0 +1,213 @@
+//! The timeline in a window, with rows of a known height: only the rows in
+//! view are drawn, it follows the stream until the user scrolls up, and
+//! older pages come in above without moving what is in view (spike 1 of
+//! phase 8's step 0, kept as a regression test).
+
+use std::cell::Cell;
+
+use ensemblr_core::timeline::TimelineSeq;
+use gpui::base::Root;
+use gpui::{
+    AnyElement, App, AppContext as _, Bounds, Entity, IntoElement as _, Modifiers, Pixels,
+    ScrollDelta, ScrollWheelEvent, Styled as _, TestAppContext, TouchPhase, VisualTestContext,
+    Window, div, point, px, size,
+};
+
+use ensemblr_client::{SessionChange, TimelinePage};
+
+use super::TimelineView;
+use crate::model::chat::timeline::Row;
+use crate::state::chat::timeline::tests::{feed, text, timeline, view};
+use crate::state::chat::timeline::{SessionTimeline, TimelineFeed};
+
+thread_local! {
+    /// Rows drawn since the test last looked.
+    static DRAWN: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Every row's height here.
+const ROW: f32 = 40.;
+
+/// The window's size.
+const WIDTH: f32 = 800.;
+const HEIGHT: f32 = 600.;
+
+/// The rows a view of [`HEIGHT`] holds, and those [`OVERDRAW`] lays out
+/// past it on one side.
+///
+/// [`OVERDRAW`]: crate::state::chat::timeline::OVERDRAW
+const IN_VIEW: usize = 15;
+const OVERDRAWN: usize = 15;
+
+fn fixed(_: &Row, _: &Entity<SessionTimeline>, _: &mut Window, _: &mut App) -> AnyElement {
+    DRAWN.with(|drawn| drawn.set(drawn.get() + 1));
+    div().w_full().h(px(ROW)).into_any_element()
+}
+
+fn draw(cx: &mut VisualTestContext) {
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+}
+
+/// A window showing `timeline` with rows of [`ROW`].
+fn open(timeline: &Entity<SessionTimeline>, cx: &mut TestAppContext) -> VisualTestContext {
+    cx.update(gpui_component::init);
+    let shown = timeline.clone();
+    let window = cx.add_window(|window, cx| {
+        let view = cx.new(|cx| TimelineView::new(shown, cx).drawing_rows_with(fixed));
+        Root::new(view, window, cx)
+    });
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    cx.simulate_resize(size(px(WIDTH), px(HEIGHT)));
+    draw(&mut cx);
+    cx.run_until_parked();
+    draw(&mut cx);
+    cx
+}
+
+fn bounds(
+    timeline: &Entity<SessionTimeline>,
+    index: usize,
+    cx: &VisualTestContext,
+) -> Option<Bounds<Pixels>> {
+    timeline.read_with(cx, |timeline, _| timeline.list().bounds_for_item(index))
+}
+
+/// Whether the list sits pinned to its end: a bottom-aligned list's top is
+/// then past its last row, and it has no row bounds to ask.
+fn pinned(timeline: &Entity<SessionTimeline>, cx: &VisualTestContext) -> bool {
+    timeline.read_with(cx, |timeline, _| {
+        let list = timeline.list();
+        list.logical_scroll_top().item_ix == list.item_count()
+    })
+}
+
+/// The list's first row in view.
+fn top(timeline: &Entity<SessionTimeline>, cx: &VisualTestContext) -> usize {
+    timeline.read_with(cx, |timeline, _| {
+        timeline.list().logical_scroll_top().item_ix
+    })
+}
+
+/// Turns the wheel by `dy` over the middle of the window: up when positive.
+fn wheel(dy: f32, cx: &mut VisualTestContext) {
+    cx.simulate_event(ScrollWheelEvent {
+        position: point(px(WIDTH / 2.), px(HEIGHT / 2.)),
+        delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
+        modifiers: Modifiers::default(),
+        touch_phase: TouchPhase::Moved,
+    });
+    draw(cx);
+}
+
+fn entries(seqs: std::ops::RangeInclusive<u64>) -> Vec<ensemblr_core::timeline::TimelineEntry> {
+    seqs.map(|seq| text(seq, "a")).collect()
+}
+
+#[gpui::test]
+fn only_the_rows_in_view_are_rendered(cx: &mut TestAppContext) {
+    let shown = timeline(cx);
+    feed(&shown, view(entries(1..=500), Vec::new(), false), cx);
+    let mut cx = open(&shown, cx);
+    DRAWN.with(|drawn| drawn.set(0));
+    draw(&mut cx);
+    let drawn = DRAWN.with(Cell::get);
+    assert!(drawn > 0, "nothing was drawn");
+    assert!(
+        drawn <= IN_VIEW + 2 * OVERDRAWN + 2,
+        "{drawn} of 500 rows drawn for {IN_VIEW} in view"
+    );
+}
+
+#[gpui::test]
+fn the_view_follows_the_stream_until_the_user_scrolls_up(cx: &mut TestAppContext) {
+    let shown = timeline(cx);
+    feed(&shown, view(entries(1..=50), Vec::new(), false), cx);
+    let mut cx = open(&shown, cx);
+    let streamed = |seqs: std::ops::RangeInclusive<u64>| {
+        TimelineFeed::Changes(
+            seqs.map(|seq| SessionChange::Entry {
+                entry: text(seq, "a"),
+                completes: None,
+            })
+            .collect(),
+        )
+    };
+    shown.update(&mut cx, |timeline, cx| {
+        timeline.receive(streamed(51..=53), cx);
+    });
+    draw(&mut cx);
+    assert!(pinned(&shown, &cx), "pinned to the end");
+    assert!(shown.read_with(&cx, |timeline, _| timeline.following()));
+
+    wheel(200., &mut cx);
+    assert!(!shown.read_with(&cx, |timeline, _| timeline.following()));
+    let anchor = 40;
+    let before = bounds(&shown, anchor, &cx).expect("a row in view");
+    shown.update(&mut cx, |timeline, cx| {
+        timeline.receive(streamed(54..=56), cx);
+    });
+    draw(&mut cx);
+    assert_eq!(
+        bounds(&shown, anchor, &cx),
+        Some(before),
+        "the rows in view stay"
+    );
+    assert_eq!(shown.read_with(&cx, |timeline, _| timeline.unseen()), 3);
+
+    shown.update(&mut cx, SessionTimeline::jump_to_latest);
+    draw(&mut cx);
+    assert!(pinned(&shown, &cx));
+    assert!(shown.read_with(&cx, |timeline, _| timeline.following()));
+    assert_eq!(shown.read_with(&cx, |timeline, _| timeline.unseen()), 0);
+}
+
+#[gpui::test]
+fn older_pages_arrive_without_moving_the_rows_in_view(cx: &mut TestAppContext) {
+    let shown = timeline(cx);
+    feed(&shown, view(entries(101..=400), Vec::new(), true), cx);
+    let mut cx = open(&shown, cx);
+    // Up a few rows a turn, as a wheel does: the list measures a row as it
+    // comes into view, and counts one it hasn't drawn as 0 px.
+    for _ in 0..200 {
+        if top(&shown, &cx) <= 12 {
+            break;
+        }
+        wheel(ROW * 4., &mut cx);
+    }
+    let top = top(&shown, &cx);
+    assert!(top > 1 && top <= 12, "near the top: {top}");
+    let anchor = top + 2;
+    let seq = shown.read_with(&cx, |timeline, _| match &timeline.rows()[anchor] {
+        Row::Entry(entry) => entry.entry.seq,
+        other => panic!("not an entry: {other:?}"),
+    });
+    let before = bounds(&shown, anchor, &cx).expect("a row in view");
+
+    let page = TimelinePage {
+        entries: entries(1..=100),
+        more: false,
+        more_after: true,
+    };
+    shown.update(&mut cx, |timeline, cx| {
+        timeline.receive(TimelineFeed::Page(page), cx);
+    });
+    draw(&mut cx);
+    let moved = shown.read_with(&cx, |timeline, _| {
+        timeline
+            .rows()
+            .iter()
+            .position(|row| matches!(row, Row::Entry(entry) if entry.entry.seq == seq))
+    });
+    let moved = moved.expect("the row is still there");
+    assert_eq!(moved, anchor + 99, "100 rows above it, and no loading row");
+    assert_eq!(bounds(&shown, moved, &cx), Some(before));
+    assert_eq!(
+        TimelineSeq(1),
+        shown.read_with(&cx, |timeline, _| match &timeline.rows()[0] {
+            Row::Entry(entry) => entry.entry.seq,
+            _ => TimelineSeq(0),
+        })
+    );
+}
