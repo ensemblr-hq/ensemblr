@@ -18,12 +18,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ensemblr_client::{
-    Client, ClientError, Failure, FileMatches, IndexState, NewWorkspace, SourceRequest,
+    Client, ClientError, Failure, FileMatches, IndexState, NewWorkspace, SourceRequest, WatchState,
+    WorkspaceEvent,
 };
 use ensemblr_core::WorkspaceId;
 use ensemblr_daemon::Daemon;
 use support::Fixture;
-use tokio::time::{Instant, sleep};
+use tokio::time::{Instant, sleep, timeout};
 
 /// Long enough for a slow machine, short enough that a hang fails the test.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -128,11 +129,20 @@ async fn a_followed_workspace_ranks_the_name_first_and_bolds_the_match() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_index_follows_the_watcher() {
     let world = world().await;
-    let _following = world
+    let mut following = world
         .client
         .subscribe_workspace(world.workspace)
         .await
         .unwrap();
+    // The watcher opens after the subscription answers, and macOS's takes
+    // its time: a file written before it watches is never reported.
+    let mut watch = following.detail().watch.clone();
+    while watch != WatchState::Watching {
+        match timeout(PATIENCE, following.next()).await.unwrap().unwrap() {
+            WorkspaceEvent::Changed(detail) => watch = detail.watch,
+            other => panic!("expected a detail, got {other:?}"),
+        }
+    }
     let before = until(&world, "fresh", |found| found.state == IndexState::Ready).await;
     assert_eq!(before.matches.len(), 0, "{before:?}");
 
