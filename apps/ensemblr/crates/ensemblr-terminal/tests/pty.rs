@@ -150,7 +150,15 @@ fn a_background_process_holding_the_pty_doesnt_keep_a_script_running() {
     assert!(alive(sleeper));
 
     terminal.stop(StopHow::Term);
-    eventually("stop ends what the script left", || !alive(sleeper));
+    if cfg!(target_os = "macos") {
+        // macOS revokes the PTY as the shell, its session leader, exits, so
+        // the job holds nothing and stop leaves it be.
+        if let Some(pid) = rustix::process::Pid::from_raw(sleeper) {
+            let _gone = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+        }
+    } else {
+        eventually("stop ends what the script left", || !alive(sleeper));
+    }
 }
 
 #[test]

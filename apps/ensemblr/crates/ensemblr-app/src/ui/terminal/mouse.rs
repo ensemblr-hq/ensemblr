@@ -12,8 +12,8 @@ use ensemblr_core::terminal::{
     SelectOp, Side,
 };
 use gpui::{
-    ClipboardItem, Context, Modifiers, ModifiersChangedEvent, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, ScrollWheelEvent, Window,
+    Context, Modifiers, ModifiersChangedEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, Point, ScrollWheelEvent, Window,
 };
 
 use super::{MAC, TerminalView, send_paste};
@@ -212,7 +212,7 @@ impl TerminalView {
         let copied = self.model.read(cx).copy();
         cx.spawn(async move |_, cx| {
             if let Some(text) = copied.await {
-                cx.update(|cx| cx.write_to_primary(ClipboardItem::new_string(text)));
+                cx.update(|cx| write_primary(cx, text));
             }
         })
         .detach();
@@ -235,8 +235,7 @@ impl TerminalView {
             }
             return;
         }
-        let text = cx.read_from_primary().and_then(|item| item.text());
-        if let Some(text) = text {
+        if let Some(text) = read_primary(cx) {
             send_paste(&self.model, text, window, cx);
         }
     }
@@ -296,4 +295,26 @@ impl TerminalView {
             cx.notify();
         }
     }
+}
+
+/// Makes `text` the primary selection, which only Linux has.
+#[cfg(target_os = "linux")]
+fn write_primary(cx: &mut gpui::App, text: String) {
+    cx.write_to_primary(gpui::ClipboardItem::new_string(text));
+}
+
+/// Makes `text` the primary selection, which only Linux has.
+#[cfg(not(target_os = "linux"))]
+fn write_primary(_: &mut gpui::App, _: String) {}
+
+/// The primary selection's text, which only Linux has.
+#[cfg(target_os = "linux")]
+fn read_primary(cx: &mut gpui::App) -> Option<String> {
+    cx.read_from_primary().and_then(|item| item.text())
+}
+
+/// The primary selection's text, which only Linux has.
+#[cfg(not(target_os = "linux"))]
+fn read_primary(_: &mut gpui::App) -> Option<String> {
+    None
 }

@@ -20,13 +20,13 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use ensemblr_core::terminal::{CellPx, GridSize, Input, TerminalKind, TerminalState, TuiHarness};
+use ensemblr_core::terminal::{CellPx, GridSize, TerminalKind, TerminalState, TuiHarness};
 use ensemblr_daemon::Daemon;
 use ensemblr_protocol::frame::{read_message, write_message};
 use ensemblr_protocol::handshake::{Hello, HelloReply};
 use ensemblr_protocol::{
     ClientFrame, Failure, Outcome, Request, RequestId, Response, ServerFrame, SetupState,
-    StartTerminal, TerminalFailure, TerminalOp, TerminalRequest, TerminalResponse, Update,
+    StartTerminal, TerminalFailure, TerminalRequest, TerminalResponse, Update,
 };
 use support::{Fixture, archive, archive_folder, setup_done};
 use terminal_support::{
@@ -506,8 +506,10 @@ async fn a_client_that_never_reads_costs_the_daemon_no_memory_while_a_terminal_f
     send(&mut stalled, 1, Request::Terminal(subscribe)).await;
     let before = resident();
 
-    let flood = TerminalOp::Input {
-        input: Input::Text("yes | head -c 200000000; echo done-$((6*7))\r".to_owned()),
+    let flood = ensemblr_protocol::TerminalOp::Input {
+        input: ensemblr_core::terminal::Input::Text(
+            "yes | head -c 200000000; echo done-$((6*7))\r".to_owned(),
+        ),
     };
     client.terminal_op(shell, flood).await.unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(600);
