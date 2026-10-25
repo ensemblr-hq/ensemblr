@@ -1,0 +1,81 @@
+//! The composer's state without a window: its popups, and what it refuses
+//! to send.
+
+use ensemblr_client::WorkspacesEvent;
+use ensemblr_core::followup::SendHow;
+use gpui::{AppContext as _, Entity, TestAppContext};
+use gpui_component::input::{InlineToken, InputContent};
+
+use super::{ComposerEvent, ComposerState, PopupItem};
+use crate::model::chat::TabKey;
+use crate::model::chat::composer::Sigil;
+use crate::model::workspaces::testing::{project, workspace, workspace_id};
+use crate::state::app::{AppState, Feed};
+use crate::strings::chat::composer as words;
+
+fn composer(cx: &mut TestAppContext) -> Entity<ComposerState> {
+    let mut app = AppState::offline();
+    app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
+        projects: vec![project(1, "ensemblr")],
+        workspaces: vec![workspace(1, 1, "One")],
+        sessions: Vec::new(),
+        harnesses: Vec::new(),
+    }));
+    let app = cx.new(|_| app);
+    cx.new(|cx| ComposerState::new(app, workspace_id(1), TabKey::Draft(1), None, cx))
+}
+
+#[gpui::test]
+fn the_popup_follows_the_word_at_the_caret(cx: &mut TestAppContext) {
+    let composer = composer(cx);
+    let typed = |text: &str, cx: &mut TestAppContext| {
+        let content = InputContent::new(text.to_owned());
+        composer.update(cx, |state, cx| state.edited(&content, text.len(), cx));
+        composer.read_with(cx, |state, _| state.popup().cloned())
+    };
+    let issues = typed("fix #4", cx).unwrap();
+    assert_eq!(issues.trigger.sigil, Sigil::Issues);
+    assert_eq!(issues.items, vec![PopupItem::Note(words::NO_TRACKER)]);
+    assert!(!issues.has_items(), "a note can be picked");
+    let commands = typed("/co", cx).unwrap();
+    assert_eq!(commands.items, vec![PopupItem::Note(words::NO_COMMANDS)]);
+    assert_eq!(typed("fix it", cx), None);
+}
+
+#[gpui::test]
+fn nothing_is_sent_while_an_attachment_is_stored(cx: &mut TestAppContext) {
+    let composer = composer(cx);
+    let events: std::rc::Rc<std::cell::RefCell<Vec<ComposerEvent>>> = std::rc::Rc::default();
+    let heard = std::rc::Rc::clone(&events);
+    cx.update(|cx| {
+        cx.subscribe(&composer, move |_, event: &ComposerEvent, _| {
+            heard.borrow_mut().push(event.clone());
+        })
+        .detach();
+    });
+    let token: InlineToken = composer.update(cx, |state, _| state.storing_token("shot.png"));
+    let content = InputContent::new("see shot.png".to_owned())
+        .with_token(4..12, token)
+        .unwrap();
+
+    composer.update(cx, |state, cx| state.send(SendHow::Auto, &content, cx));
+
+    composer.read_with(cx, |state, _| {
+        assert_eq!(
+            state.problem().map(ToString::to_string),
+            Some(words::STILL_STORING.to_owned())
+        );
+        assert!(!state.is_sending());
+    });
+    assert!(
+        !events.borrow().contains(&ComposerEvent::Sent),
+        "the field was emptied"
+    );
+    // What is stored so far is the draft; the token on its way isn't.
+    let saved = composer.update(cx, |state, cx| {
+        state.edited(&content, 12, cx);
+        state.draft(cx).message
+    });
+    assert_eq!(saved.text, "see ");
+    assert_eq!(saved.tokens, Vec::new());
+}

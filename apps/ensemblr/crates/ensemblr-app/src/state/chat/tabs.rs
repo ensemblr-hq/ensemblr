@@ -4,28 +4,82 @@
 //! dropped when another does (a tab that isn't on screen holds no rows);
 //! opening a Session from a draft tab's first message, closing, renaming,
 //! moving and marking read through the client.
+//!
+//! `AppState`'s `ChatTabs` says which tab is open: the model follows it, so
+//! a notification's click or a draft tab's first message (which writes the
+//! Session's tab there) opens the right tab wherever it came from. A
+//! Workspace always has a tab: closing the last opens a draft tab.
 
-use ensemblr_core::WorkspaceId;
-use gpui::{Context, Entity};
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicU32, Ordering};
 
-use crate::model::chat::TabKey;
-use crate::state::app::AppState;
+use ensemblr_client::{SessionSummary, WorkspacesEvent};
+use ensemblr_core::{SessionId, WorkspaceId};
+use gpui::{AppContext as _, Context, Entity, EventEmitter, SharedString, Subscription};
+
+use crate::model::chat::{TabKey, tabs};
+use crate::state::app::{AppState, Feed};
+use crate::state::chat::composer::ComposerState;
 use crate::state::chat::timeline::SessionTimeline;
+use crate::strings::chat::tabs as words;
+use crate::strings::failures;
+
+/// Numbers draft tabs, once for the app's run.
+static NEXT_DRAFT: AtomicU32 = AtomicU32::new(1);
+
+/// What the tabs tell the window they show in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TabsEvent {
+    /// A sentence for a toast: what closing a tab dropped, or a refusal.
+    Told(SharedString),
+}
 
 /// One Workspace's tabs.
 pub(crate) struct TabsModel {
     workspace: WorkspaceId,
     app: Entity<AppState>,
+    /// The open tab and what it holds.
+    open: Option<Open>,
+    /// The order last followed, for the neighbour of a tab that went.
+    order: Vec<TabKey>,
+    /// The window it shows in is the one the user is in.
+    focused: bool,
+    /// Its Workspace isn't the one on screen: nothing opens until it is.
+    suspended: bool,
+    /// Sessions the daemon was asked to mark read, until it answers.
+    reading: HashSet<SessionId>,
+    _subscriptions: Vec<Subscription>,
 }
+
+/// The open tab.
+struct Open {
+    key: TabKey,
+    timeline: Option<Entity<SessionTimeline>>,
+    composer: Entity<ComposerState>,
+}
+
+impl EventEmitter<TabsEvent> for TabsModel {}
 
 impl TabsModel {
     /// The tabs of `workspace`, from `app`'s summaries and chat tabs.
     pub(crate) fn new(
         workspace: WorkspaceId,
         app: Entity<AppState>,
-        _: &mut Context<'_, Self>,
+        cx: &mut Context<'_, Self>,
     ) -> Self {
-        Self { workspace, app }
+        let subscriptions = vec![cx.observe(&app, |this, _, cx| this.follow(cx))];
+        let mut this = Self {
+            workspace,
+            app,
+            open: None,
+            order: Vec::new(),
+            focused: false,
+            suspended: false,
+            reading: HashSet::new(),
+            _subscriptions: subscriptions,
+        };
+        this.follow(cx);
+        this
     }
 
     /// Its Workspace.
@@ -38,16 +92,386 @@ impl TabsModel {
         &self.app
     }
 
-    /// Opens `key`'s tab: its timeline and composer, the open one's going.
-    #[expect(clippy::unimplemented, reason = "phase 8 step 0: Builder C opens tabs")]
-    pub(crate) fn activate(&mut self, key: TabKey, cx: &mut Context<'_, Self>) {
-        let _ = (key, cx);
-        unimplemented!("phase 8, Builder C")
+    /// Its tabs in the strip's order, as last followed.
+    pub(crate) fn order(&self) -> &[TabKey] {
+        &self.order
+    }
+
+    /// The open tab.
+    pub(crate) fn active(&self) -> Option<TabKey> {
+        self.open.as_ref().map(|open| open.key)
     }
 
     /// The open tab's timeline, while it has a Session.
-    #[expect(clippy::unused_self, reason = "phase 8 step 0: Builder C opens tabs")]
-    pub(crate) const fn timeline(&self) -> Option<&Entity<SessionTimeline>> {
-        None
+    pub(crate) fn timeline(&self) -> Option<&Entity<SessionTimeline>> {
+        self.open.as_ref().and_then(|open| open.timeline.as_ref())
     }
+
+    /// The open tab's composer.
+    pub(crate) fn composer(&self) -> Option<&Entity<ComposerState>> {
+        self.open.as_ref().map(|open| &open.composer)
+    }
+
+    /// Opens `key`'s tab: its timeline and composer, the open one's going.
+    pub(crate) fn activate(&mut self, key: TabKey, cx: &mut Context<'_, Self>) {
+        let workspace = self.workspace;
+        self.app.update(cx, |app, cx| {
+            let tabs = app.chat_mut().workspaces.entry(workspace).or_default();
+            if tabs.active != Some(key) {
+                tabs.active = Some(key);
+                cx.notify();
+            }
+        });
+        if self.active() != Some(key) && !self.suspended {
+            self.open_tab(key, cx);
+        }
+    }
+
+    /// Opens a new draft tab: it has no Session until its first message.
+    pub(crate) fn new_tab(&mut self, cx: &mut Context<'_, Self>) {
+        let number = NEXT_DRAFT.fetch_add(1, Ordering::Relaxed);
+        let workspace = self.workspace;
+        self.app.update(cx, |app, _| {
+            let tabs = app.chat_mut().workspaces.entry(workspace).or_default();
+            tabs.drafts.push(number);
+        });
+        self.order.push(TabKey::Draft(number));
+        self.activate(TabKey::Draft(number), cx);
+    }
+
+    /// Closes `key`'s tab: a Session's closes, and its queue goes; the tab
+    /// after it opens, or a new draft tab when it was the last.
+    pub(crate) fn close(&mut self, key: TabKey, cx: &mut Context<'_, Self>) {
+        let next = tabs::after_close(&self.order, key);
+        self.order.retain(|tab| *tab != key);
+        let workspace = self.workspace;
+        self.app.update(cx, |app, _| {
+            let chat = app.chat_mut();
+            chat.drafts.remove(&key);
+            if let (TabKey::Draft(number), Some(tabs)) = (key, chat.workspaces.get_mut(&workspace))
+            {
+                tabs.drafts.retain(|draft| *draft != number);
+            }
+        });
+        if let TabKey::Session(session) = key {
+            self.close_session(session, cx);
+        }
+        if self.active() == Some(key) {
+            match next {
+                Some(next) => self.activate(next, cx),
+                None => self.new_tab(cx),
+            }
+        }
+        cx.notify();
+    }
+
+    /// Asks the daemon to close `session`, and says how many queued
+    /// messages went with it.
+    fn close_session(&self, session: SessionId, cx: &mut Context<'_, Self>) {
+        let summary = self.app.read(cx).store().sessions.get(&session).cloned();
+        let Some(closing) = self.client_work(cx, move |client| async move {
+            client.close_session(session).await
+        }) else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let closed = closing.await;
+            this.update(cx, |this, cx| match closed {
+                Ok(dropped) => {
+                    if let Some(summary) = summary {
+                        this.changed(
+                            SessionSummary {
+                                state: ensemblr_client::SessionState::Closed,
+                                ..summary
+                            },
+                            cx,
+                        );
+                    }
+                    if dropped > 0 {
+                        cx.emit(TabsEvent::Told(words::dropped(dropped).into()));
+                    }
+                }
+                Err(error) => cx.emit(TabsEvent::Told(failures::of(&error).into())),
+            })
+        })
+        .detach();
+    }
+
+    /// Names `session`'s tab.
+    pub(crate) fn rename(&self, session: SessionId, name: &str, cx: &mut Context<'_, Self>) {
+        let name = name.trim().to_owned();
+        if name.is_empty() {
+            return;
+        }
+        self.session_work(cx, move |client| async move {
+            client.rename_session(session, name).await
+        });
+    }
+
+    /// Moves `session`'s tab before `before`'s, or last.
+    pub(crate) fn move_tab(
+        &self,
+        session: SessionId,
+        before: Option<SessionId>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if before == Some(session) {
+            return;
+        }
+        self.session_work(cx, move |client| async move {
+            client.move_session(session, before).await
+        });
+    }
+
+    /// Opens the tab ⌘`n` names: 1 to 8 by place, 9 the last.
+    pub(crate) fn go_to(&mut self, n: u8, cx: &mut Context<'_, Self>) {
+        if let Some(key) = tabs::go_to(&self.order, n) {
+            self.activate(key, cx);
+        }
+    }
+
+    /// Opens the next tab, or the previous, round the ends.
+    pub(crate) fn step(&mut self, forward: bool, cx: &mut Context<'_, Self>) {
+        if let Some(key) = tabs::step(&self.order, self.active(), forward) {
+            self.activate(key, cx);
+        }
+    }
+
+    /// The window it shows in became the one the user is in, or stopped
+    /// being it.
+    pub(crate) fn set_focused(&mut self, focused: bool, cx: &mut Context<'_, Self>) {
+        if self.focused != focused {
+            self.focused = focused;
+            self.clear_unread(cx);
+        }
+    }
+
+    /// Its Workspace went off screen: its open timeline unsubscribes and
+    /// drops its parsed text, keeping its window and heights.
+    pub(crate) fn suspend(&mut self, cx: &mut Context<'_, Self>) {
+        if self.suspended {
+            return;
+        }
+        self.suspended = true;
+        if let Some(timeline) = self.timeline().cloned() {
+            timeline.update(cx, SessionTimeline::suspend);
+        }
+    }
+
+    /// Its Workspace is on screen again.
+    pub(crate) fn resume(&mut self, cx: &mut Context<'_, Self>) {
+        if !self.suspended {
+            return;
+        }
+        self.suspended = false;
+        let app = self.app.read(cx);
+        let connected = app.client().cloned().zip(app.io().cloned());
+        if let (Some(timeline), Some((client, io))) = (self.timeline().cloned(), connected) {
+            timeline.update(cx, |timeline, cx| timeline.resume(client, &io, cx));
+        }
+        self.follow(cx);
+    }
+
+    /// Follows the summaries and `AppState`'s chat tabs: a tab always, the
+    /// one it says is open, its unread cleared while the user sees it.
+    fn follow(&mut self, cx: &mut Context<'_, Self>) {
+        let (order, remembered) = {
+            let app = self.app.read(cx);
+            let order = tabs::order(app.store(), app.chat(), self.workspace);
+            let remembered = app
+                .chat()
+                .workspaces
+                .get(&self.workspace)
+                .and_then(|tabs| tabs.active);
+            (order, remembered)
+        };
+        if order.is_empty() {
+            self.order.clear();
+            self.new_tab(cx);
+            return;
+        }
+        let current = self.active();
+        let wanted = remembered
+            .filter(|key| order.contains(key))
+            .or(current.filter(|key| order.contains(key)))
+            .or_else(|| current.and_then(|gone| tabs::after_close(&self.order, gone)))
+            .filter(|key| order.contains(key))
+            .or_else(|| order.first().copied());
+        let changed = order != self.order;
+        self.order = order;
+        if let Some(wanted) = wanted
+            && (current != Some(wanted) || remembered != Some(wanted))
+        {
+            self.activate(wanted, cx);
+        } else if changed {
+            cx.notify();
+        }
+        self.clear_unread(cx);
+    }
+
+    /// Opens `key`'s timeline and composer, dropping the open tab's.
+    fn open_tab(&mut self, key: TabKey, cx: &mut Context<'_, Self>) {
+        let timeline = match key {
+            TabKey::Session(session) => self.new_timeline(session, cx),
+            TabKey::Draft(_) => None,
+        };
+        let (app, workspace) = (self.app.clone(), self.workspace);
+        let composer = cx.new(|cx| ComposerState::new(app, workspace, key, timeline.clone(), cx));
+        self.open = Some(Open {
+            key,
+            timeline,
+            composer,
+        });
+        self.clear_unread(cx);
+        cx.notify();
+    }
+
+    /// A timeline following `session`, while connected.
+    fn new_timeline(
+        &self,
+        session: SessionId,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Entity<SessionTimeline>> {
+        if !timelines() {
+            return None;
+        }
+        let app = self.app.read(cx);
+        let (client, io) = (app.client()?.clone(), app.io()?.clone());
+        let tool_calls = app.chat().preferences.tool_calls;
+        Some(cx.new(|cx| SessionTimeline::new(session, client, &io, tool_calls, cx)))
+    }
+
+    /// Tells the daemon the user read the open tab's Session, while its
+    /// window is the one the user is in and it has something unread.
+    fn clear_unread(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(TabKey::Session(session)) = self.active() else {
+            return;
+        };
+        let unread = self
+            .app
+            .read(cx)
+            .store()
+            .sessions
+            .get(&session)
+            .is_some_and(|summary| summary.unread > 0);
+        if !self.focused || self.suspended || !unread || !self.reading.insert(session) {
+            return;
+        }
+        let Some(marking) =
+            self.client_work(
+                cx,
+                move |client| async move { client.mark_read(session).await },
+            )
+        else {
+            self.reading.remove(&session);
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let marked = marking.await;
+            this.update(cx, |this, _| {
+                this.reading.remove(&session);
+                if let Err(error) = marked {
+                    tracing::warn!(%error, "couldn't mark a Session read");
+                }
+            })
+        })
+        .detach();
+    }
+
+    /// Runs `work` on the client, on the I/O runtime; `None` offline.
+    fn client_work<W, F, T>(
+        &self,
+        cx: &mut Context<'_, Self>,
+        work: W,
+    ) -> Option<impl Future<Output = Result<T, ensemblr_client::ClientError>> + use<W, F, T>>
+    where
+        W: FnOnce(ensemblr_client::Client) -> F + 'static,
+        F: Future<Output = Result<T, ensemblr_client::ClientError>> + Send + 'static,
+        T: Send + 'static,
+    {
+        let app = self.app.read(cx);
+        let (client, io) = (app.client()?.clone(), app.io()?);
+        let running = io.run(work(client));
+        Some(async move {
+            running
+                .await
+                .unwrap_or(Err(ensemblr_client::ClientError::Disconnected))
+        })
+    }
+
+    /// Runs `work`, whose answer is a Session's summary: it goes into the
+    /// summaries at once, or the refusal is told.
+    fn session_work<W, F>(&self, cx: &mut Context<'_, Self>, work: W)
+    where
+        W: FnOnce(ensemblr_client::Client) -> F + 'static,
+        F: Future<Output = Result<SessionSummary, ensemblr_client::ClientError>> + Send + 'static,
+    {
+        let Some(working) = self.client_work(cx, work) else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let answer = working.await;
+            this.update(cx, |this, cx| match answer {
+                Ok(summary) => this.changed(summary, cx),
+                Err(error) => cx.emit(TabsEvent::Told(failures::of(&error).into())),
+            })
+        })
+        .detach();
+    }
+
+    /// `summary` goes into the summaries, as the subscription would bring
+    /// it.
+    fn changed(&self, summary: SessionSummary, cx: &mut Context<'_, Self>) {
+        self.app.update(cx, |app, cx| {
+            app.receive(
+                Feed::Event(WorkspacesEvent::SessionsChanged(vec![summary])),
+                cx,
+            );
+        });
+    }
+}
+
+#[cfg(test)]
+impl TabsModel {
+    /// Shows `timeline` as the open tab's, with a composer of its own: the
+    /// snapshots' and view tests' way to show rows without part A's feed.
+    pub(crate) fn show_timeline(
+        &mut self,
+        timeline: Entity<SessionTimeline>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(open) = self.open.as_mut() else {
+            return;
+        };
+        let (app, workspace, key) = (self.app.clone(), self.workspace, open.key);
+        let shown = timeline.clone();
+        open.composer = cx.new(|cx| ComposerState::new(app, workspace, key, Some(shown), cx));
+        open.timeline = Some(timeline);
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tabs open without a timeline until part A's `SessionTimeline::new`
+    /// lands: C's tests check the tabs and the composer, not the rows.
+    static TIMELINES: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Whether a Session's tab opens with its timeline.
+#[cfg(not(test))]
+const fn timelines() -> bool {
+    true
+}
+
+/// Whether a Session's tab opens with its timeline.
+#[cfg(test)]
+fn timelines() -> bool {
+    TIMELINES.with(std::cell::Cell::get)
+}
+
+/// Opens Session tabs without their timeline on this thread (tests).
+#[cfg(test)]
+pub(crate) fn without_timelines() {
+    TIMELINES.with(|on| on.set(false));
 }

@@ -1,8 +1,591 @@
 //! The chat tabs' scenes of part C (phase 8): attachments and the tray, the @ and / popups, the model picker, the queue, the preview, a drop, the gauge (C1–C8).
+//!
+//! Each is the Main window on the crowded fixtures with the selected
+//! Workspace's chat tabs set up through `AppState` (its Sessions, the open
+//! tab, the tab's draft) and its open tab's composer driven the way the
+//! user's keys and the daemon's answers drive it, without a runtime. The
+//! timeline above shows what part B's rows draw of an empty window.
 
-use super::super::Scene;
+use std::path::PathBuf;
+
+use ensemblr_client::{
+    ContextUsage, FileMatch, IndexState, PlanUsage, PlanWindow, QueuedMessage, SessionDetail,
+    SessionState, SessionSummary, SlashCommandInfo, WorkspacesEvent,
+};
+use ensemblr_core::attachment::{Attachment, AttachmentKind};
+use ensemblr_core::catalogue::{Catalogue, ModelEntry};
+use ensemblr_core::message::{Message, Token};
+use ensemblr_core::timeline::TurnFailure;
+use ensemblr_core::{HarnessId, SessionId, ThinkingLevel};
+use ensemblr_ui::snapshots::SIZES;
+use ensemblr_ui::title_bar::Chrome;
+use gpui::{AnyView, App, AppContext as _, Entity, Window};
+
+use super::super::{Chromes, Scene, fixtures};
+use crate::model::chat::TabKey;
+use crate::model::chat::composer::{Sigil, Trigger};
+use crate::model::chat::draft::Draft;
+use crate::model::workspaces::testing::workspace_id;
+use crate::state::app::{AppState, Feed};
+use crate::state::chat::composer::{Popup, PopupItem};
+use crate::state::chat::timeline::SessionTimeline;
+use crate::state::layout::Layout;
+use crate::ui::chat::composer::ComposerView;
+use crate::ui::chat::view::ChatTabsView;
+use crate::ui::main_window::MainWindow;
 
 /// This part's scenes.
-pub(super) const fn scenes() -> Vec<Scene> {
-    Vec::new()
+pub(super) fn scenes() -> Vec<Scene> {
+    let scene = |name, build| Scene {
+        name,
+        sizes: &SIZES,
+        chromes: Chromes::Both,
+        build,
+    };
+    vec![
+        scene("composer-attachments", attachments),
+        scene("composer-at-files", at_files),
+        scene("composer-slash", slash),
+        scene("composer-model-picker", model_picker),
+        scene("composer-queue", queue),
+        scene("composer-queue-parked", queue_parked),
+        scene("composer-preview", preview),
+        scene("composer-drop", drop),
+        scene("composer-gauge", gauge),
+        scene("composer-new-chat", new_chat),
+    ]
+}
+
+/// The open Session of the selected Workspace, the tab every scene opens.
+pub(super) fn open_session() -> SessionId {
+    session_id(1)
+}
+
+/// Session `n` of the selected Workspace.
+pub(super) fn session_id(n: u128) -> SessionId {
+    SessionId::from_uuid(uuid::Uuid::from_u128(
+        0x0194_0000_0000_7000_8000_0000_0000_0000 + n,
+    ))
+}
+
+/// A Session of the selected Workspace named `name` in `state`, ranked
+/// `n`th.
+pub(super) fn session(n: u128, name: &str, state: SessionState, unread: u32) -> SessionSummary {
+    SessionSummary {
+        name: Some(name.to_owned()),
+        rank: format!("{n:0>4}"),
+        unread,
+        thinking: Some(ThinkingLevel::High),
+        context: Some(ContextUsage {
+            used: 142_318,
+            window: 200_000,
+        }),
+        ..SessionSummary::new(
+            session_id(n),
+            workspace_id(fixtures::SELECTED),
+            HarnessId::ClaudeCode,
+            Some("claude-opus-4-1".to_owned()),
+            state,
+        )
+    }
+}
+
+/// Three tabs: the open one working, one finished and unread, one failed.
+fn three_tabs() -> Vec<SessionSummary> {
+    vec![
+        session(1, "Fix the dock height", SessionState::Running, 0),
+        session(2, "Review the diff", SessionState::Idle, 4),
+        session(
+            3,
+            "Rate limit handling",
+            SessionState::Failed {
+                failure: TurnFailure::RateLimit { resets_at: None },
+            },
+            1,
+        ),
+    ]
+}
+
+/// The crowded fixtures with `sessions` in the selected Workspace, `open`
+/// its open tab and `draft` that tab's draft.
+pub(super) fn app_with(
+    sessions: Vec<SessionSummary>,
+    open: TabKey,
+    draft: Option<Draft>,
+) -> AppState {
+    let mut app = fixtures::crowded();
+    // The fixtures' own Session of the Workspace makes way for these.
+    let theirs = SessionId::from_uuid(workspace_id(fixtures::SELECTED).uuid());
+    let closed = app
+        .store()
+        .sessions
+        .get(&theirs)
+        .cloned()
+        .map(|summary| SessionSummary {
+            state: SessionState::Closed,
+            ..summary
+        });
+    app.fold(Feed::Event(WorkspacesEvent::SessionsChanged(
+        closed.into_iter().chain(sessions).collect(),
+    )));
+    let chat = app.chat_mut();
+    chat.workspaces
+        .entry(workspace_id(fixtures::SELECTED))
+        .or_default()
+        .active = Some(open);
+    if let Some(draft) = draft {
+        chat.drafts.insert(open, draft);
+    }
+    app
+}
+
+/// The Main window on `app` in `chrome`, its open tab's views made, the
+/// timeline `detail` when given; `then` sets the composer up.
+pub(super) fn chat_window(
+    app: AppState,
+    detail: Option<SessionDetail>,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+    then: impl FnOnce(&Entity<ChatTabsView>, Option<&Entity<ComposerView>>, &mut Window, &mut App),
+) -> AnyView {
+    let app = cx.new(|_| app);
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx));
+    let chat = main.read(cx).chat().clone();
+    let tabs = chat.read(cx).current().cloned();
+    if let (Some(tabs), Some(detail)) = (tabs, detail) {
+        let session = match tabs.read(cx).active() {
+            Some(TabKey::Session(session)) => session,
+            _ => open_session(),
+        };
+        let timeline =
+            cx.new(|_| SessionTimeline::with_rows(session, Vec::new(), Vec::new(), Some(detail)));
+        tabs.update(cx, |tabs, cx| tabs.show_timeline(timeline, cx));
+    }
+    chat.update(cx, |chat, cx| chat.build_views(window, cx));
+    let composer = chat.read(cx).composer().cloned();
+    // The models the daemon would have answered with.
+    if let Some(composer) = &composer {
+        let state = composer.read(cx).state().clone();
+        state.update(cx, |state, _| state.set_catalogue(catalogue()));
+    }
+    then(&chat, composer.as_ref(), window, cx);
+    main.into()
+}
+
+/// A file of the worktree.
+fn file(name: &str, path: &str, kind: AttachmentKind) -> Attachment {
+    Attachment {
+        kind,
+        name: name.to_owned(),
+        path: PathBuf::from(path),
+        bytes: 2_048,
+        preview: None,
+    }
+}
+
+/// Stored text in the tray.
+fn stored(name: &str, preview: &str) -> Attachment {
+    Attachment {
+        kind: AttachmentKind::Text,
+        name: name.to_owned(),
+        path: PathBuf::from(format!(".context/attachments/3f9a/{name}")),
+        bytes: 18_400,
+        preview: Some(preview.to_owned()),
+    }
+}
+
+/// The token over `word` in `text`.
+fn token(text: &str, word: &str, attachment: Attachment) -> Token {
+    let start = text.find(word).unwrap_or(0);
+    let range = u32::try_from(start).unwrap()..u32::try_from(start + word.len()).unwrap();
+    Token { range, attachment }
+}
+
+/// C1: a file, a picture and a folder inline, one still storing, two
+/// stored texts in the tray, the send key's hint.
+fn attachments(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let text = "Compare lib.rs against shot.png and keep the docs layout. Also ";
+    let message = Message {
+        text: text.to_owned(),
+        tokens: vec![
+            token(
+                text,
+                "lib.rs",
+                file(
+                    "lib.rs",
+                    "crates/ensemblr-ui/src/lib.rs",
+                    AttachmentKind::File,
+                ),
+            ),
+            token(
+                text,
+                "shot.png",
+                file(
+                    "shot.png",
+                    ".context/attachments/9c1e/shot.png",
+                    AttachmentKind::Image,
+                ),
+            ),
+            token(text, "docs", file("docs", "docs", AttachmentKind::Folder)),
+        ],
+        tray: vec![
+            stored(
+                "Pasted text.txt",
+                "thread 'main' panicked at crates/ensemblr-app/src/ui/chat/view.rs:212:9:\nassertion failed: shown.composer_height > 0.",
+            ),
+            stored(
+                "Run · dev-server",
+                "error[E0599]: no method named `background_spawn` found\n  --> src/state/chat/composer/attach.rs:90:26",
+            ),
+        ],
+    };
+    let draft = Draft {
+        cursor: text.len(),
+        message,
+        ..Draft::default()
+    };
+    let app = app_with(three_tabs(), TabKey::Session(open_session()), Some(draft));
+    chat_window(
+        app,
+        Some(SessionDetail::default()),
+        chrome,
+        window,
+        cx,
+        |_, composer, window, cx| {
+            let Some(composer) = composer else {
+                return;
+            };
+            composer.update(cx, |composer, cx| {
+                let token = composer
+                    .state()
+                    .update(cx, |state, _| state.storing_token("notes.md"));
+                composer.input().update(cx, |input, cx| {
+                    let end = input.value().len();
+                    let _ = input.replace_range_with_token(end..end, token, window, cx);
+                });
+            });
+        },
+    )
+}
+
+/// C2: the `@` popup with the matched characters in 600.
+fn at_files(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    // The query's characters, matched at the path's last "tabs".
+    let found = |path: &str, dir: bool| {
+        let at = u32::try_from(path.rfind("tabs").unwrap_or(0)).unwrap();
+        PopupItem::File(FileMatch {
+            path: PathBuf::from(path),
+            dir,
+            positions: (at..at + 4).collect(),
+        })
+    };
+    let app = app_with(three_tabs(), TabKey::Session(open_session()), None);
+    chat_window(
+        app,
+        Some(SessionDetail::default()),
+        chrome,
+        window,
+        cx,
+        |_, composer, window, cx| {
+            let Some(composer) = composer else {
+                return;
+            };
+            composer.update(cx, |composer, cx| {
+                composer.fill("Why does the strip overflow? Look at @tabs", window, cx);
+                let popup = Popup {
+                    trigger: Trigger {
+                        sigil: Sigil::Files,
+                        at: 37,
+                        query: "tabs".to_owned(),
+                    },
+                    items: vec![
+                        found(
+                            "apps/ensemblr/crates/ensemblr-app/src/ui/chat/tabs.rs",
+                            false,
+                        ),
+                        found("apps/ensemblr/crates/ensemblr-app/src/ui/chat/tabs", true),
+                        found(
+                            "apps/ensemblr/crates/ensemblr-app/src/model/chat/tabs.rs",
+                            false,
+                        ),
+                        found(
+                            "apps/ensemblr/crates/ensemblr-app/src/state/chat/tabs.rs",
+                            false,
+                        ),
+                        found(
+                            "apps/ensemblr/crates/ensemblr-app/src/strings/chat/tabs.rs",
+                            false,
+                        ),
+                        found("docs/plan/ensemblr/design/tabs.md", false),
+                    ],
+                    selected: 0,
+                    index: Some(IndexState::Ready),
+                };
+                composer
+                    .state()
+                    .update(cx, |state, cx| state.show_popup(popup, cx));
+            });
+        },
+    )
+}
+
+/// The slash commands a Claude Code Session offers.
+fn commands() -> Vec<SlashCommandInfo> {
+    let command = |name: &str, description: &str| SlashCommandInfo {
+        name: name.to_owned(),
+        description: description.to_owned(),
+    };
+    vec![
+        command(
+            "compact",
+            "Clear the conversation but keep a summary in context",
+        ),
+        command("review", "Review a pull request"),
+        command("pr-comments", "Get the comments from a GitHub pull request"),
+        command(
+            "init",
+            "Write a CLAUDE.md with the codebase's documentation",
+        ),
+        command("security-review", "Review the pending changes for security"),
+    ]
+}
+
+/// C3: the `/` popup over the Session's commands.
+fn slash(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let detail = SessionDetail {
+        commands: commands(),
+        ..SessionDetail::default()
+    };
+    let app = app_with(three_tabs(), TabKey::Session(open_session()), None);
+    chat_window(
+        app,
+        Some(detail),
+        chrome,
+        window,
+        cx,
+        |_, composer, window, cx| {
+            if let Some(composer) = composer {
+                composer.update(cx, |composer, cx| composer.fill("/re", window, cx));
+            }
+        },
+    )
+}
+
+/// The models the Harnesses offer.
+pub(super) fn catalogue() -> Catalogue {
+    let model =
+        |id: &str, harness, provider: &str, name: &str, levels: &[ThinkingLevel], default: bool| {
+            ModelEntry {
+                id: id.to_owned(),
+                harness,
+                provider: provider.to_owned(),
+                display_name: name.to_owned(),
+                levels: levels.to_vec(),
+                default_level: levels.get(levels.len().saturating_sub(1).min(2)).copied(),
+                is_default: default,
+                context_window: Some(200_000),
+            }
+        };
+    let all = [
+        ThinkingLevel::Low,
+        ThinkingLevel::Medium,
+        ThinkingLevel::High,
+        ThinkingLevel::Xhigh,
+        ThinkingLevel::Max,
+    ];
+    Catalogue::of([
+        model(
+            "claude-opus-4-1",
+            HarnessId::ClaudeCode,
+            "Anthropic",
+            "Opus 4.1",
+            &all,
+            true,
+        ),
+        model(
+            "claude-sonnet-4-5",
+            HarnessId::ClaudeCode,
+            "Anthropic",
+            "Sonnet 4.5",
+            &all[..3],
+            false,
+        ),
+        model(
+            "claude-haiku-4-5",
+            HarnessId::ClaudeCode,
+            "Anthropic",
+            "Haiku 4.5",
+            &[],
+            false,
+        ),
+        model(
+            "gpt-5.2",
+            HarnessId::Codex,
+            "OpenAI",
+            "GPT-5.2",
+            &all[..4],
+            false,
+        ),
+        model(
+            "gpt-5.2-codex",
+            HarnessId::Codex,
+            "OpenAI",
+            "GPT-5.2 Codex",
+            &all[..4],
+            false,
+        ),
+    ])
+}
+
+/// C4: the model picker open, by provider, Codex's models disabled in a
+/// Claude Code Session that has sent.
+fn model_picker(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = app_with(three_tabs(), TabKey::Session(open_session()), None);
+    chat_window(
+        app,
+        Some(SessionDetail::default()),
+        chrome,
+        window,
+        cx,
+        |_, composer, window, cx| {
+            if let Some(composer) = composer {
+                composer.update(cx, |composer, cx| composer.toggle_picker(window, cx));
+            }
+        },
+    )
+}
+
+/// Two queued messages, held or not.
+fn queued(parked: bool) -> SessionDetail {
+    let text = "Then run the snapshot harness at 960 and 2560 and look at both";
+    SessionDetail {
+        queue: vec![
+            QueuedMessage {
+                message: Message::text("Also keep the tray when a turn is stopped"),
+                parked,
+            },
+            QueuedMessage {
+                message: Message {
+                    text: text.to_owned(),
+                    tokens: Vec::new(),
+                    tray: vec![stored("Run · snapshots", "warning: 2 scenes changed")],
+                },
+                parked,
+            },
+        ],
+        ..SessionDetail::default()
+    }
+}
+
+/// C5: the follow-up queue's strip while a turn runs.
+fn queue(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = app_with(three_tabs(), TabKey::Session(open_session()), None);
+    chat_window(
+        app,
+        Some(queued(false)),
+        chrome,
+        window,
+        cx,
+        |_, composer, window, cx| {
+            if let Some(composer) = composer {
+                composer.update(cx, |composer, cx| composer.fill("And the", window, cx));
+            }
+        },
+    )
+}
+
+/// C5: the queue held after a stop, with Resume.
+fn queue_parked(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut sessions = three_tabs();
+    sessions[0].state = SessionState::Idle;
+    let app = app_with(sessions, TabKey::Session(open_session()), None);
+    chat_window(app, Some(queued(true)), chrome, window, cx, |_, _, _, _| {})
+}
+
+/// C6: the draft shown as Markdown.
+fn preview(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let text = "## Plan\n\n1. Measure the strip with a `canvas`\n2. Keep the open tab in view\n\n| Width | Tabs |\n| --- | --- |\n| 960 | 4 |\n| 1440 | 7 |";
+    let draft = Draft {
+        message: Message::text(text),
+        cursor: text.len(),
+        preview: true,
+        ..Draft::default()
+    };
+    let app = app_with(three_tabs(), TabKey::Session(open_session()), Some(draft));
+    chat_window(
+        app,
+        Some(SessionDetail::default()),
+        chrome,
+        window,
+        cx,
+        |_, _, _, _| {},
+    )
+}
+
+/// C7: files dragged over the composer light its border.
+fn drop(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = app_with(three_tabs(), TabKey::Session(open_session()), None);
+    chat_window(
+        app,
+        Some(SessionDetail::default()),
+        chrome,
+        window,
+        cx,
+        |_, composer, window, cx| {
+            if let Some(composer) = composer {
+                composer.update(cx, |composer, cx| {
+                    composer.fill("Here are the logs from last night:", window, cx);
+                    composer.show_drop(cx);
+                });
+            }
+        },
+    )
+}
+
+/// C8: the gauge's popover: the window, the plan's windows, the cost.
+fn gauge(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut sessions = three_tabs();
+    sessions[0].plan = Some(PlanUsage {
+        windows: vec![
+            PlanWindow {
+                window: "5-hour limit".to_owned(),
+                percent: Some(42),
+                resets_at: None,
+            },
+            PlanWindow {
+                window: "Weekly limit".to_owned(),
+                percent: Some(18),
+                resets_at: None,
+            },
+        ],
+    });
+    sessions[0].cost_micros = Some(1_240_000);
+    let app = app_with(sessions, TabKey::Session(open_session()), None);
+    chat_window(
+        app,
+        Some(SessionDetail::default()),
+        chrome,
+        window,
+        cx,
+        |_, composer, _, cx| {
+            if let Some(composer) = composer {
+                composer.update(cx, ComposerView::show_gauge);
+            }
+        },
+    )
+}
+
+/// A draft tab: no Session yet, the placeholder that says so, the picker
+/// on the Harness's default.
+fn new_chat(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut app = app_with(three_tabs(), TabKey::Draft(9_001), None);
+    app.chat_mut()
+        .workspaces
+        .entry(workspace_id(fixtures::SELECTED))
+        .or_default()
+        .drafts
+        .push(9_001);
+    chat_window(app, None, chrome, window, cx, |_, _, _, _| {})
 }

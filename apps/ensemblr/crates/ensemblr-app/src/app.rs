@@ -344,7 +344,7 @@ fn show_main(cx: &mut App) -> Option<WindowHandle<Root>> {
 /// notification that a Workspace needs the user.
 fn on_app_changed(cx: &mut App) {
     tray::refresh(cx);
-    notify::announce_needs(cx);
+    notify::announce(cx);
 }
 
 /// How many Sessions run a turn or wait for the user.

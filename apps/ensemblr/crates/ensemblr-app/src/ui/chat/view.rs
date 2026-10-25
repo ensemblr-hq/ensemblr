@@ -1,28 +1,87 @@
 //! What the centre shows for the selected Workspace (phase 8, Builder C):
 //! its tab strip, its open tab's timeline, and under it the composer, or
 //! the approval or question card that takes the composer's place while
-//! the agent waits (`model::chat::slot`). Each is its own view, embedded
-//! with `.cached(..)`, so a keystroke renders the composer and not the
-//! timeline, and a streamed delta the timeline and not the composer (the
-//! plan's §3.5). It keeps the recently shown Workspaces' `TabsModel`s, as
-//! `AppState` keeps their `WorkspaceModel`s.
+//! the agent waits (`model::chat::slot`). The strip, the timeline and the
+//! composer are each their own view, embedded with `.cached(..)`, so a
+//! keystroke renders the composer and not the timeline, and a streamed
+//! delta the timeline and not the composer (the plan's §3.5). It keeps the
+//! recently shown Workspaces' `TabsModel`s, as `AppState` keeps their
+//! `WorkspaceModel`s, their open timelines suspended.
 //!
-//! Until Builder C lands it shows phase 7's landing card.
+//! A cached view is laid out from its style, never measured, so the
+//! composer is cached over the whole centre and draws itself at its
+//! bottom; it reports how tall it is, and the timeline keeps that much
+//! room under its last row. The card that replaces it is laid out in the
+//! column as it is: nothing streams while the agent waits for the user.
 
-use gpui::{AppContext as _, Context, Entity, IntoElement, Render, Subscription, Window};
+mod run;
 
-use crate::command::chat::ChatTabCommand;
+use std::collections::VecDeque;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, AnyWindowHandle, AppContext as _, Context, Entity, EntityId, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Subscription, Window, div, px,
+};
+use gpui_component::WindowExt as _;
+use gpui_component::notification::Notification;
+use gpui_component::v_flex;
+
+use crate::command::chat::Recover;
+use crate::model::View;
+use crate::model::chat::{Slot, TabKey, slot};
 use crate::state::app::AppState;
-use crate::state::chat::tabs::TabsModel;
+use crate::state::chat::composer::ComposerState;
+use crate::state::chat::tabs::{TabsEvent, TabsModel};
+use crate::state::chat::timeline::SessionTimeline;
 use crate::state::layout::Layout;
-use crate::ui::landing::LandingView;
+use crate::state::review::{ReviewState, ToChat};
+use crate::ui::chat::attention::AttentionCard;
+use crate::ui::chat::composer::{ComposerHeight, ComposerView};
+use crate::ui::chat::tabs::{STRIP_HEIGHT, TabStrip};
+use crate::ui::chat::timeline::TimelineView;
+use crate::ui::chat::timeline::empty::empty_state;
+use crate::ui::main_window::region;
+
+/// How many Workspaces keep their tabs while another is shown.
+const RECENT: usize = 4;
 
 /// The chat tabs of the selected Workspace.
 pub(crate) struct ChatTabsView {
     app: Entity<AppState>,
     layout: Entity<Layout>,
-    landing: Entity<LandingView>,
+    /// The recently shown Workspaces' tabs, the shown one first.
+    recent: VecDeque<Entity<TabsModel>>,
+    /// What the shown Workspace's tabs draw with.
+    shown: Option<Shown>,
+    /// The window it draws in, once it has drawn, for its toasts.
+    window: Option<AnyWindowHandle>,
+    /// The composer takes the keyboard once it is made.
+    focus_next: bool,
+    /// Where review's Add to chat and agent actions go (phase 10).
+    review: Option<Entity<ReviewState>>,
     _subscriptions: Vec<Subscription>,
+}
+
+/// The views of the shown Workspace's tabs.
+struct Shown {
+    tabs: Entity<TabsModel>,
+    strip: Entity<TabStrip>,
+    /// The open tab's timeline, its view and the card over its composer.
+    timeline: Option<(
+        Entity<SessionTimeline>,
+        Entity<TimelineView>,
+        Entity<AttentionCard>,
+    )>,
+    /// The open tab's composer state and its view.
+    composer: Option<(EntityId, Entity<ComposerView>)>,
+    /// What the slot under the timeline shows.
+    slot: Slot,
+    /// How tall the composer drew, kept free under the timeline.
+    composer_height: f32,
+    _subscriptions: Vec<Subscription>,
+    _views: Vec<Subscription>,
 }
 
 impl ChatTabsView {
@@ -33,18 +92,26 @@ impl ChatTabsView {
         layout: Entity<Layout>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let landing = cx.new(|cx| LandingView::new(app.clone(), layout.clone(), cx));
         // Cached in the window: it draws again only when it notifies.
         let subscriptions = vec![
-            cx.observe(&app, |_, _, cx| cx.notify()),
+            cx.observe(&app, |this, _, cx| {
+                this.follow_selection(cx);
+                cx.notify();
+            }),
             cx.observe(&layout, |_, _, cx| cx.notify()),
         ];
-        Self {
+        let mut this = Self {
             app,
             layout,
-            landing,
+            recent: VecDeque::new(),
+            shown: None,
+            window: None,
+            focus_next: false,
+            review: None,
             _subscriptions: subscriptions,
-        }
+        };
+        this.follow_selection(cx);
+        this
     }
 
     /// The state it shows.
@@ -58,33 +125,350 @@ impl ChatTabsView {
     }
 
     /// The shown Workspace's tabs, once it has shown one.
-    #[expect(
-        clippy::unused_self,
-        reason = "phase 8 step 0: Builder C keeps the tabs"
-    )]
-    pub(crate) const fn current(&self) -> Option<&Entity<TabsModel>> {
-        None
+    pub(crate) fn current(&self) -> Option<&Entity<TabsModel>> {
+        self.shown.as_ref().map(|shown| &shown.tabs)
     }
 
-    /// Runs a chat tab command on the shown Workspace's open tab: the
-    /// root's handlers call it (`command::chat::handlers`).
-    #[expect(
-        clippy::unimplemented,
-        reason = "phase 8 step 0: Builder C runs the commands"
-    )]
-    pub(crate) fn run(
+    /// The shown tab's composer, once drawn: the bench types into it.
+    #[cfg(any(test, feature = "bench"))]
+    pub(crate) fn composer(&self) -> Option<&Entity<ComposerView>> {
+        self.shown
+            .as_ref()
+            .and_then(|shown| shown.composer.as_ref())
+            .map(|(_, view)| view)
+    }
+
+    /// Makes the open tab's views now, as its first draw would.
+    #[cfg(test)]
+    pub(crate) fn build_views(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.make_views(window, cx);
+    }
+
+    /// The tab strip, once a Workspace is shown.
+    #[cfg(test)]
+    pub(crate) fn strip(&self) -> Option<&Entity<TabStrip>> {
+        self.shown.as_ref().map(|shown| &shown.strip)
+    }
+
+    /// The shown tab's timeline view, while it has a Session.
+    #[cfg(test)]
+    pub(crate) fn timeline_view(&self) -> Option<&Entity<TimelineView>> {
+        self.shown
+            .as_ref()
+            .and_then(|shown| shown.timeline.as_ref())
+            .map(|(_, view, _)| view)
+    }
+
+    /// Follows phase 10's review side: what Add to chat sends goes into the
+    /// open tab's composer, and agent actions go to the chat in front, else
+    /// the last one visited. The Main window calls it once it has one.
+    pub(crate) fn follow_review(
         &mut self,
-        command: ChatTabCommand,
-        window: &mut Window,
+        review: Entity<ReviewState>,
         cx: &mut Context<'_, Self>,
     ) {
-        let _ = (command, window, cx);
-        unimplemented!("phase 8, Builder C")
+        // It lives as the window's review side does, this view with it.
+        cx.subscribe(&review, |this, _, sent: &ToChat, cx| {
+            if let Some(composer) = this.composer_state(cx) {
+                let sent = sent.clone();
+                composer.update(cx, |composer, cx| composer.attach_review(sent, cx));
+            }
+        })
+        .detach();
+        self.review = Some(review);
+        self.aim_review(cx);
+    }
+
+    /// The open tab's composer state.
+    fn composer_state(&self, cx: &gpui::App) -> Option<Entity<ComposerState>> {
+        self.current()?.read(cx).composer().cloned()
+    }
+
+    /// Shows the selected Workspace's tabs: the last shown one's suspend,
+    /// its own resume.
+    fn follow_selection(&mut self, cx: &mut Context<'_, Self>) {
+        let app = self.app.read(cx);
+        let Some(selected) = app.selected().filter(|_| app.view() == View::Workspace) else {
+            return;
+        };
+        if app.store().workspace(selected).is_none() {
+            return;
+        }
+        if self
+            .current()
+            .is_some_and(|tabs| tabs.read(cx).workspace() == selected)
+        {
+            return;
+        }
+        if let Some(shown) = self.current().cloned() {
+            shown.update(cx, TabsModel::suspend);
+        }
+        let at = self
+            .recent
+            .iter()
+            .position(|tabs| tabs.read(cx).workspace() == selected);
+        let tabs = if let Some(tabs) = at.and_then(|at| self.recent.remove(at)) {
+            tabs.update(cx, TabsModel::resume);
+            tabs
+        } else {
+            let app = self.app.clone();
+            cx.new(|cx| TabsModel::new(selected, app, cx))
+        };
+        self.recent.push_front(tabs.clone());
+        self.recent.truncate(RECENT);
+        self.show(tabs, cx);
+    }
+
+    /// Draws `tabs` from now on.
+    fn show(&mut self, tabs: Entity<TabsModel>, cx: &mut Context<'_, Self>) {
+        let strip = {
+            let (tabs, app) = (tabs.clone(), self.app.clone());
+            cx.new(|cx| TabStrip::new(tabs, app, cx))
+        };
+        let subscriptions = vec![
+            cx.observe(&tabs, |this, _, cx| {
+                this.aim_review(cx);
+                cx.notify();
+            }),
+            cx.subscribe(&tabs, |this, _, told: &TabsEvent, cx| match told {
+                TabsEvent::Told(text) => this.toast(text.clone(), cx),
+            }),
+        ];
+        self.shown = Some(Shown {
+            tabs,
+            strip,
+            timeline: None,
+            composer: None,
+            slot: Slot::Composer,
+            composer_height: 0.,
+            _subscriptions: subscriptions,
+            _views: Vec::new(),
+        });
+        self.aim_review(cx);
+        cx.notify();
+    }
+
+    /// Tells review which chat agent actions go to: the open Session's, or
+    /// the last one's while a draft tab is open.
+    fn aim_review(&self, cx: &mut Context<'_, Self>) {
+        let (Some(review), Some(tabs)) = (self.review.clone(), self.current()) else {
+            return;
+        };
+        if let Some(TabKey::Session(session)) = tabs.read(cx).active() {
+            review.update(cx, |review, cx| review.set_chat_target(Some(session), cx));
+        }
+    }
+
+    /// Says `text` in a toast in its window.
+    fn toast(&self, text: SharedString, cx: &mut Context<'_, Self>) {
+        if let Some(window) = self.window {
+            let _closed = window.update(cx, |_, window, cx| {
+                window.push_notification(Notification::info(text), cx);
+            });
+        }
+    }
+
+    /// Makes the open tab's views when its tab changed: the timeline's,
+    /// the card's, and the composer's, whose field needs the window.
+    fn make_views(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(shown) = self.shown.as_ref() else {
+            return;
+        };
+        let (timeline, composer) = {
+            let tabs = shown.tabs.read(cx);
+            (tabs.timeline().cloned(), tabs.composer().cloned())
+        };
+        let same_timeline = shown
+            .timeline
+            .as_ref()
+            .map(|(entity, _, _)| entity.entity_id())
+            == timeline.as_ref().map(Entity::entity_id);
+        let same_composer =
+            shown.composer.as_ref().map(|(id, _)| *id) == composer.as_ref().map(Entity::entity_id);
+        if same_timeline && same_composer {
+            return;
+        }
+        let mut views = Vec::new();
+        let timeline = timeline.map(|timeline| {
+            let view = cx.new(|cx| TimelineView::new(timeline.clone(), cx));
+            let card = {
+                let (app, timeline) = (self.app.clone(), timeline.clone());
+                cx.new(|cx| AttentionCard::new(app, timeline, cx))
+            };
+            views.push(cx.observe(&timeline, |this, timeline, cx| {
+                this.follow_slot(&timeline, cx);
+            }));
+            (timeline, view, card)
+        });
+        let composer = composer.map(|state| {
+            let id = state.entity_id();
+            let view = cx.new(|cx| ComposerView::new(state, window, cx));
+            views.push(cx.subscribe(&view, |this, _, height: &ComposerHeight, cx| {
+                if let Some(shown) = this.shown.as_mut()
+                    && (shown.composer_height - height.0).abs() > 0.5
+                {
+                    shown.composer_height = height.0;
+                    cx.notify();
+                }
+            }));
+            (id, view)
+        });
+        // The keyboard follows the user from one tab's composer to the next,
+        // or into a new tab; elsewhere it stays where it is.
+        let had_focus = shown
+            .composer
+            .as_ref()
+            .is_some_and(|(_, view)| view.read(cx).focus_handle(cx).contains_focused(window, cx));
+        let focus = std::mem::take(&mut self.focus_next) || had_focus && !same_composer;
+        let slot = timeline
+            .as_ref()
+            .and_then(|(timeline, _, _)| timeline.read(cx).detail().map(slot))
+            .unwrap_or(Slot::Composer);
+        if let Some(Shown {
+            tabs,
+            strip,
+            composer_height,
+            _subscriptions: kept,
+            ..
+        }) = self.shown.take()
+        {
+            self.shown = Some(Shown {
+                tabs,
+                strip,
+                timeline,
+                composer,
+                slot,
+                composer_height,
+                _subscriptions: kept,
+                _views: views,
+            });
+        }
+        if focus {
+            cx.defer_in(window, |this, window, cx| this.focus_composer(window, cx));
+        }
+    }
+
+    /// The open timeline changed: the slot follows what it waits on.
+    fn follow_slot(&mut self, timeline: &Entity<SessionTimeline>, cx: &mut Context<'_, Self>) {
+        let now = timeline.read(cx).detail().map_or(Slot::Composer, slot);
+        if let Some(shown) = self.shown.as_mut()
+            && shown.slot != now
+        {
+            shown.slot = now;
+            cx.notify();
+        }
+    }
+
+    /// Puts the keyboard in the composer, or in the card that took its
+    /// place.
+    fn focus_composer(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(shown) = self.shown.as_ref() else {
+            return;
+        };
+        match (&shown.slot, &shown.timeline, &shown.composer) {
+            (Slot::Approval { .. } | Slot::Question, Some((_, _, card)), _) => {
+                window.focus(&card.focus_handle(cx), cx);
+            }
+            (_, _, Some((_, composer))) => {
+                composer.update(cx, |composer, cx| composer.focus(window, cx));
+            }
+            _ => {}
+        }
+    }
+
+    /// The window became the one the user is in, or stopped being it.
+    fn focus_changed(&self, active: bool, cx: &mut Context<'_, Self>) {
+        for tabs in &self.recent {
+            tabs.update(cx, |tabs, cx| tabs.set_focused(active, cx));
+        }
+    }
+
+    /// Starts following its window: its toasts, and whether the user is in
+    /// it, which clears what they read.
+    fn watch(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.window.is_some() {
+            return;
+        }
+        self.window = Some(window.window_handle());
+        // It lives as long as this view does.
+        cx.observe_window_activation(window, |this, window, cx| {
+            this.focus_changed(window.is_window_active(), cx);
+        })
+        .detach();
+        cx.defer_in(window, |this, window, cx| {
+            this.focus_changed(window.is_window_active(), cx);
+        });
+    }
+
+    /// The timeline's place: its view, cached, or a draft tab's empty
+    /// state, with the composer's height free under it.
+    fn timeline_area(&self, shown: &Shown, cx: &Context<'_, Self>) -> AnyElement {
+        let room = if shown.slot == Slot::Composer {
+            shown.composer_height
+        } else {
+            0.
+        };
+        let inside = match (&shown.timeline, shown.tabs.read(cx).active()) {
+            (Some((_, view, _)), _) => region(view.clone()),
+            (None, Some(TabKey::Draft(_))) => {
+                let workspace = shown.tabs.read(cx).workspace();
+                empty_state(self.app.read(cx), workspace, cx)
+            }
+            (None, _) => gpui::Empty.into_any_element(),
+        };
+        div()
+            .size_full()
+            .pb(px(room))
+            .child(inside)
+            .into_any_element()
     }
 }
 
 impl Render for ChatTabsView {
-    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
-        self.landing.clone()
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        self.watch(window, cx);
+        self.make_views(window, cx);
+        let root = v_flex().id("chat-tabs").size_full().on_action(cx.listener(
+            |this, recover: &Recover, _, cx| {
+                if let Some(composer) = this.composer_state(cx) {
+                    let (recovery, turn) = (recover.recovery, recover.turn);
+                    composer.update(cx, |composer, cx| composer.recover(recovery, turn, cx));
+                }
+            },
+        ));
+        let Some(shown) = self.shown.as_ref() else {
+            return root;
+        };
+        let card = match (&shown.slot, &shown.timeline) {
+            (Slot::Approval { .. } | Slot::Question, Some((_, _, card))) => Some(card.clone()),
+            _ => None,
+        };
+        let composer = shown
+            .composer
+            .as_ref()
+            .map(|(_, view)| view.clone())
+            .filter(|_| card.is_none());
+        root.child(
+            div()
+                .h(px(STRIP_HEIGHT))
+                .flex_none()
+                .child(region(shown.strip.clone())),
+        )
+        .child(
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .child(self.timeline_area(shown, cx))
+                .when_some(composer, |area, composer| {
+                    area.child(div().absolute().inset_0().child(region(composer)))
+                }),
+        )
+        .when_some(card, |column, card| {
+            column.child(div().flex_none().w_full().child(card))
+        })
     }
 }
+
+#[cfg(test)]
+pub(super) mod tests;

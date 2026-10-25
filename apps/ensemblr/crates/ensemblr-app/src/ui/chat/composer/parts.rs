@@ -1,0 +1,596 @@
+//! The composer's pieces: an attachment's token in the field (icon, name,
+//! a remove ×, 22 px, round), the tray of stored text with its two-line
+//! previews, the queue's strip, the problem strip, the Markdown preview,
+//! and the popup over the field.
+
+use ensemblr_client::{FileMatch, IndexState, QueuedMessage};
+use ensemblr_core::attachment::AttachmentKind;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px, rems,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::input::{InlineTokenContext, TextareaState};
+use gpui_component::text::{TextView, TextViewState, TextViewStyle};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+
+use super::ComposerView;
+use crate::state::chat::composer::{ComposerState, Popup, PopupItem, TrayItem};
+use crate::strings::chat::composer as words;
+
+/// A token's height in the field.
+const TOKEN_HEIGHT: f32 = 22.;
+
+/// The most a popup shows before it scrolls.
+const POPUP_HEIGHT: f32 = 280.;
+
+/// A popup row's height.
+const POPUP_ROW: f32 = 30.;
+
+/// A tray item's width.
+const TRAY_ITEM: f32 = 220.;
+
+/// The icon an attachment's token shows.
+fn kind_icon(kind: AttachmentKind) -> Icon {
+    match kind {
+        AttachmentKind::Folder => Icon::new(IconName::Folder),
+        AttachmentKind::Image => Icon::new(gpui::assets::IconName::Image),
+        AttachmentKind::TerminalSelection => Icon::new(IconName::SquareTerminal),
+        AttachmentKind::Text
+        | AttachmentKind::Diff
+        | AttachmentKind::ReviewThreads
+        | AttachmentKind::Issue => Icon::new(gpui::assets::IconName::FileText),
+        AttachmentKind::File => Icon::new(IconName::File),
+    }
+}
+
+/// How the field draws each token: the attachment's icon and name, dimmed
+/// with "Attaching…" while it is stored, and a remove ×.
+pub(super) fn token_renderer(
+    state: &Entity<ComposerState>,
+    input: &Entity<TextareaState>,
+) -> impl Fn(&InlineTokenContext, &mut Window, &mut App) -> AnyElement + 'static {
+    let (state, input) = (state.clone(), input.clone());
+    move |token, _, cx| {
+        let id = token.token().id().clone();
+        let composer = state.read(cx);
+        let storing = composer.is_storing(&id);
+        let attachment = composer.attachment(&id).cloned();
+        let name: SharedString = attachment.as_ref().map_or_else(
+            || token.token().label().clone(),
+            |attachment| attachment.name.clone().into(),
+        );
+        let icon = attachment.as_ref().map_or_else(
+            || Icon::new(IconName::File),
+            |attachment| kind_icon(attachment.kind),
+        );
+        let input = input.clone();
+        let remove = id.clone();
+        h_flex()
+            .h(px(TOKEN_HEIGHT))
+            .max_w(px(260.))
+            .pl_1p5()
+            .pr_0p5()
+            .gap_1()
+            .rounded_full()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(if token.is_selected() {
+                cx.theme().selection
+            } else {
+                cx.theme().muted
+            })
+            .text_sm()
+            .text_color(if storing {
+                cx.theme().muted_foreground
+            } else {
+                cx.theme().foreground
+            })
+            .child(icon.size(px(13.)).text_color(cx.theme().muted_foreground))
+            .child(div().min_w_0().truncate().child(name))
+            .when(storing, |chip| {
+                chip.child(div().text_xs().child(words::STORING))
+            })
+            .child(
+                Button::new(SharedString::from(format!("remove-{id}")))
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Close)
+                    .tooltip(words::REMOVE)
+                    .on_click(move |_, window, cx| {
+                        let range = input
+                            .read(cx)
+                            .tokens()
+                            .iter()
+                            .find(|span| *span.token().id() == remove)
+                            .map(gpui_component::input::InlineTokenSpan::range);
+                        if let Some(range) = range {
+                            input.update(cx, |input, cx| {
+                                input.set_selected_range(range, cx);
+                                input.replace("", window, cx);
+                            });
+                        }
+                    }),
+            )
+            .into_any_element()
+    }
+}
+
+/// The tray: stored text above the draft, each with its name, two lines
+/// of preview and a remove ×. A delete in the field never takes one.
+pub(super) fn tray(
+    items: &[TrayItem],
+    state: &Entity<ComposerState>,
+    cx: &App,
+) -> Option<AnyElement> {
+    if items.is_empty() {
+        return None;
+    }
+    let cards = items.iter().map(|item| {
+        let (state, id) = (state.clone(), item.id.clone());
+        let storing = item.attachment.is_none();
+        v_flex()
+            .id(SharedString::from(format!("tray-{}", item.id)))
+            .flex_none()
+            .w(px(TRAY_ITEM))
+            .p_2()
+            .gap_0p5()
+            .rounded_lg()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().muted)
+            .child(
+                h_flex()
+                    .gap_1p5()
+                    .child(
+                        kind_icon(
+                            item.attachment
+                                .as_ref()
+                                .map_or(AttachmentKind::Text, |attachment| attachment.kind),
+                        )
+                        .size(px(13.))
+                        .text_color(cx.theme().muted_foreground),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(item.name.clone()),
+                    )
+                    .child(
+                        Button::new(SharedString::from(format!("tray-remove-{}", item.id)))
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::Close)
+                            .tooltip(words::REMOVE)
+                            .on_click(move |_, _, cx| {
+                                state.update(cx, |state, cx| state.remove_tray(&id, cx));
+                            }),
+                    ),
+            )
+            .child(
+                div()
+                    .h(px(34.))
+                    .overflow_hidden()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_xs()
+                    .line_height(px(17.))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(if storing {
+                        SharedString::from(words::STORING)
+                    } else {
+                        item.preview.clone()
+                    }),
+            )
+    });
+    Some(
+        h_flex()
+            .id("composer-tray")
+            .w_full()
+            .gap_2()
+            .overflow_x_scroll()
+            .children(cards)
+            .into_any_element(),
+    )
+}
+
+/// The queue's strip: each queued message with its tokens' names in
+/// place, to edit, move or remove; held after a stop, with Resume.
+pub(super) fn queue_strip(
+    queue: &[QueuedMessage],
+    parked: bool,
+    state: &Entity<ComposerState>,
+    cx: &App,
+) -> Option<AnyElement> {
+    if queue.is_empty() {
+        return None;
+    }
+    let count = queue.len();
+    let rows = queue
+        .iter()
+        .enumerate()
+        .map(|(index, queued)| queue_row(index, count, queued, state, cx));
+    let resume = state.clone();
+    Some(
+        v_flex()
+            .w_full()
+            .px_3()
+            .py_1p5()
+            .rounded_lg()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().background)
+            .child(
+                h_flex()
+                    .h(px(24.))
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(cx.theme().muted_foreground)
+                            .child(if parked {
+                                SharedString::from(words::PARKED)
+                            } else {
+                                words::queued(count).into()
+                            }),
+                    )
+                    .when(parked, |header| {
+                        header.child(
+                            Button::new("queue-resume")
+                                .small()
+                                .outline()
+                                .label(words::RESUME)
+                                .on_click(move |_, _, cx| {
+                                    resume.update(cx, ComposerState::resume_queue);
+                                }),
+                        )
+                    }),
+            )
+            .children(rows)
+            .into_any_element(),
+    )
+}
+
+/// One queued message: its text, and Edit, Move up, Move down and Remove.
+fn queue_row(
+    index: usize,
+    count: usize,
+    queued: &QueuedMessage,
+    state: &Entity<ComposerState>,
+    cx: &App,
+) -> impl IntoElement {
+    let (tray, text) = shown_text(&queued.message);
+    let button = |id: &'static str, icon: Icon, tooltip: &'static str, disabled: bool| {
+        Button::new((id, index))
+            .ghost()
+            .xsmall()
+            .icon(icon)
+            .tooltip(tooltip)
+            .when(disabled, |button| {
+                gpui_component::Disableable::disabled(button, true)
+            })
+    };
+    let (edit, up, down, remove) = (state.clone(), state.clone(), state.clone(), state.clone());
+    h_flex()
+        .h(px(28.))
+        .gap_1()
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_1p5()
+                .text_sm()
+                .when_some(tray, |row, tray| {
+                    row.child(
+                        div()
+                            .flex_none()
+                            .max_w(px(160.))
+                            .truncate()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(tray),
+                    )
+                })
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(cx.theme().foreground)
+                        .child(text),
+                ),
+        )
+        .child(
+            button(
+                "queued-edit",
+                Icon::new(gpui::assets::IconName::Pencil),
+                words::EDIT_QUEUED,
+                false,
+            )
+            .on_click(move |_, _, cx| {
+                edit.update(cx, |state, cx| state.edit_queued(index, cx));
+            }),
+        )
+        .child(
+            button(
+                "queued-up",
+                Icon::new(IconName::ChevronUp),
+                words::EARLIER,
+                index == 0,
+            )
+            .on_click(move |_, _, cx| {
+                up.update(cx, |state, cx| state.move_queued(index, true, cx));
+            }),
+        )
+        .child(
+            button(
+                "queued-down",
+                Icon::new(IconName::ChevronDown),
+                words::LATER,
+                index + 1 == count,
+            )
+            .on_click(move |_, _, cx| {
+                down.update(cx, |state, cx| state.move_queued(index, false, cx));
+            }),
+        )
+        .child(
+            button(
+                "queued-remove",
+                Icon::new(IconName::Close),
+                words::REMOVE,
+                false,
+            )
+            .on_click(move |_, _, cx| {
+                remove.update(cx, |state, cx| state.remove_queued(index, cx));
+            }),
+        )
+}
+
+/// A queued message as its row shows it: its text, each token's name in
+/// place, the tray's names before it.
+/// A queued message as its row shows it: the tray's names, then its text
+/// on one line (a token's own text names its attachment in place).
+fn shown_text(message: &ensemblr_core::message::Message) -> (Option<SharedString>, SharedString) {
+    let tray: Vec<&str> = message
+        .tray
+        .iter()
+        .map(|attachment| attachment.name.as_str())
+        .collect();
+    let tray = (!tray.is_empty()).then(|| SharedString::from(tray.join(", ")));
+    (tray, message.text.replace('\n', " ").into())
+}
+
+/// The problem strip: why the last thing asked didn't happen, dismissable.
+pub(super) fn problem(
+    problem: SharedString,
+    state: &Entity<ComposerState>,
+    cx: &App,
+) -> impl IntoElement {
+    let state = state.clone();
+    h_flex()
+        .id("composer-problem")
+        .px_1()
+        .gap_2()
+        .text_sm()
+        .text_color(cx.theme().foreground)
+        .child(
+            Icon::new(IconName::TriangleAlert)
+                .size(px(14.))
+                .text_color(cx.theme().danger),
+        )
+        .child(div().flex_1().min_w_0().child(problem))
+        .child(
+            Button::new("composer-problem-dismiss")
+                .ghost()
+                .xsmall()
+                .icon(IconName::Close)
+                .on_click(move |_, _, cx| state.update(cx, ComposerState::clear_problem)),
+        )
+}
+
+/// The draft as Markdown, read-only.
+pub(super) fn preview(preview: &Entity<TextViewState>, empty: bool, cx: &App) -> impl IntoElement {
+    div()
+        .id("composer-preview")
+        .min_h(px(40.))
+        .max_h(px(320.))
+        .overflow_y_scroll()
+        .py_1()
+        .child(if empty {
+            div()
+                .text_color(cx.theme().muted_foreground)
+                .child(words::PREVIEW_EMPTY)
+                .into_any_element()
+        } else {
+            TextView::new(preview)
+                .style(
+                    TextViewStyle::default()
+                        .paragraph_gap(rems(0.5))
+                        .heading_font_size(|level, base| match level {
+                            1 => base + px(3.),
+                            2 => base + px(2.),
+                            _ => base,
+                        }),
+                )
+                .into_any_element()
+        })
+}
+
+impl ComposerView {
+    /// The popup over the field, while one is open.
+    pub(super) fn popup(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let popup = self.state.read(cx).popup()?.clone();
+        let state = self.state.clone();
+        let footer = popup.index.and_then(|index| match index {
+            IndexState::Building => Some(words::INDEXING),
+            IndexState::Capped { .. } => Some(words::CAPPED),
+            IndexState::Ready => None,
+        });
+        let rows = popup.items.iter().enumerate().map(|(index, item)| {
+            let state = state.clone();
+            popup_row(&popup, index, item, cx).on_click(move |_, _, cx| {
+                state.update(cx, |state, cx| state.pick(index, cx));
+            })
+        });
+        Some(
+            div()
+                .absolute()
+                .left(px(24.))
+                .right(px(24.))
+                .bottom_full()
+                .pb_1()
+                .child(
+                    v_flex()
+                        .id("composer-popup")
+                        .max_h(px(POPUP_HEIGHT))
+                        .overflow_y_scroll()
+                        .track_scroll(&self.popup_scroll)
+                        .p_1()
+                        .rounded(px(10.))
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .bg(cx.theme().popover)
+                        .shadow_md()
+                        .children(rows)
+                        .when_some(footer, |list, footer| {
+                            list.child(
+                                div()
+                                    .px_2()
+                                    .pt_1()
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(footer),
+                            )
+                        }),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
+/// One popup row.
+fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::Stateful<gpui::Div> {
+    let selected = index == popup.selected && popup.has_items();
+    let row = h_flex()
+        .id(("composer-popup-row", index))
+        .h(px(POPUP_ROW))
+        .px_2()
+        .gap_2()
+        .rounded_md()
+        .text_sm()
+        .when(selected, |row| row.bg(cx.theme().list_active));
+    match item {
+        PopupItem::File(found) => row
+            .hover(|style| style.bg(cx.theme().list_hover))
+            .child(
+                Icon::new(if found.dir {
+                    IconName::Folder
+                } else {
+                    IconName::File
+                })
+                .size(px(14.))
+                .text_color(cx.theme().muted_foreground),
+            )
+            .child(matched(found, cx)),
+        PopupItem::Command(command) => row
+            .hover(|style| style.bg(cx.theme().list_hover))
+            .child(
+                div()
+                    .flex_none()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .child(format!("/{}", command.name)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(command.description.clone()),
+            ),
+        PopupItem::Note(note) => row.text_color(cx.theme().muted_foreground).child(*note),
+    }
+}
+
+/// A file's path with the characters the query matched in 600: the file
+/// name first, its folder after it in secondary.
+fn matched(found: &FileMatch, cx: &App) -> impl IntoElement {
+    let path = found.path.to_string_lossy().into_owned();
+    // The name's characters start where its folder's end.
+    let (folder, name) = match path.rsplit_once('/') {
+        Some((folder, name)) => (Some(folder.to_owned()), name.to_owned()),
+        None => (None, path.clone()),
+    };
+    let skip = folder
+        .as_ref()
+        .map_or(0, |folder| folder.chars().count() + 1);
+    let positions: Vec<u32> = found
+        .positions
+        .iter()
+        .filter_map(|at| usize::try_from(*at).ok()?.checked_sub(skip))
+        .filter_map(|at| u32::try_from(at).ok())
+        .collect();
+    let ink = cx.theme().foreground;
+    let runs = bold_runs(&name, &positions)
+        .into_iter()
+        .map(move |(text, bold)| {
+            div()
+                .flex_none()
+                .when(bold, |run| run.font_weight(FontWeight::SEMIBOLD))
+                .child(text)
+        });
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_2()
+        .child(h_flex().flex_none().text_color(ink).children(runs))
+        .when_some(folder, |row, folder| {
+            row.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(folder),
+            )
+        })
+}
+
+/// `text` cut into runs, bold where `positions` (character indices) say.
+fn bold_runs(text: &str, positions: &[u32]) -> Vec<(String, bool)> {
+    let mut runs: Vec<(String, bool)> = Vec::new();
+    for (at, character) in text.chars().enumerate() {
+        let bold = u32::try_from(at).is_ok_and(|at| positions.contains(&at));
+        match runs.last_mut() {
+            Some((run, same)) if *same == bold => run.push(character),
+            _ => runs.push((character.to_string(), bold)),
+        }
+    }
+    runs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bold_runs;
+
+    #[test]
+    fn matched_characters_are_cut_into_bold_runs() {
+        assert_eq!(
+            bold_runs("src/lib.rs", &[4, 5, 6]),
+            vec![
+                ("src/".to_owned(), false),
+                ("lib".to_owned(), true),
+                (".rs".to_owned(), false)
+            ]
+        );
+        assert_eq!(bold_runs("", &[0]), Vec::new());
+    }
+}

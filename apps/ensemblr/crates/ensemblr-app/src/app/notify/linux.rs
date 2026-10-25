@@ -10,7 +10,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
-use ensemblr_core::WorkspaceId;
 use futures_util::StreamExt as _;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
@@ -19,7 +18,7 @@ use zbus::message::Type;
 use zbus::zvariant::Value;
 use zbus::{Connection, MatchRule, Message, MessageStream};
 
-use super::Notice;
+use super::{Notice, Opens};
 use crate::app::window::APP_ID;
 use crate::runtime::Io;
 use crate::strings::tray::APP_NAME;
@@ -42,17 +41,24 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
 /// forgotten, and a click on it opens nothing.
 const REMEMBERED: usize = 64;
 
+/// The sound a notification that asks for one plays: the freedesktop
+/// sound theme's name, which the server plays itself (no audio here).
+const SOUND: &str = "message-new-instant";
+
+/// A notice to raise, whether it plays the sound, and who waits for it.
+type Posted = (Notice, bool, oneshot::Sender<()>);
+
 /// Raises notifications from a task of its own, so a slow or missing
 /// notification server never holds the app up.
 #[derive(Debug)]
 pub(in crate::app) struct Notifier {
-    notices: UnboundedSender<(Notice, oneshot::Sender<()>)>,
+    notices: UnboundedSender<Posted>,
 }
 
 impl Notifier {
     /// Starts the notifier on `io`, and hands back the Workspaces clicks
     /// open.
-    pub(in crate::app) fn start(io: &Io) -> (Self, UnboundedReceiver<WorkspaceId>) {
+    pub(in crate::app) fn start(io: &Io) -> (Self, UnboundedReceiver<Opens>) {
         let (notices, received) = mpsc::unbounded_channel();
         let clicks = io.forward(move |clicks| deliver(received, clicks));
         (Self { notices }, clicks)
@@ -61,8 +67,17 @@ impl Notifier {
     /// Raises `notice`. The future it answers is ready once the server
     /// took it or gave up on it; dropping it doesn't stop the notice.
     pub(in crate::app) fn post(&self, notice: Notice) -> impl Future<Output = ()> + use<> {
+        self.post_with(notice, false)
+    }
+
+    /// Raises `notice`, with the notification sound when `sound`.
+    pub(in crate::app) fn post_with(
+        &self,
+        notice: Notice,
+        sound: bool,
+    ) -> impl Future<Output = ()> + use<> {
         let (raised, answered) = oneshot::channel();
-        if self.notices.send((notice, raised)).is_err() {
+        if self.notices.send((notice, sound, raised)).is_err() {
             tracing::warn!("the notifier has stopped; no notification raised");
         }
         async move {
@@ -74,16 +89,13 @@ impl Notifier {
 /// What the notifier's task woke for.
 enum Event {
     /// A notice to raise, or `None` once the notifier is gone.
-    Notice(Option<(Notice, oneshot::Sender<()>)>),
+    Notice(Option<Posted>),
     /// A signal from the notification server, or `None` once the bus went
     /// away.
     Signal(Option<zbus::Result<Message>>),
 }
 
-async fn deliver(
-    mut notices: UnboundedReceiver<(Notice, oneshot::Sender<()>)>,
-    clicks: UnboundedSender<WorkspaceId>,
-) {
+async fn deliver(mut notices: UnboundedReceiver<Posted>, clicks: UnboundedSender<Opens>) {
     let mut bus: Option<Bus> = None;
     loop {
         let event = match bus.as_mut() {
@@ -95,7 +107,7 @@ async fn deliver(
         };
         match event {
             Event::Notice(None) => return,
-            Event::Notice(Some((notice, raised))) => {
+            Event::Notice(Some((notice, sound, raised))) => {
                 if bus.is_none() {
                     bus = Bus::connect()
                         .await
@@ -103,7 +115,7 @@ async fn deliver(
                         .ok();
                 }
                 if let Some(bus) = bus.as_mut()
-                    && let Err(reason) = bus.raise(&notice).await
+                    && let Err(reason) = bus.raise(&notice, sound).await
                 {
                     tracing::warn!(%reason, "couldn't raise a notification");
                 }
@@ -111,8 +123,8 @@ async fn deliver(
             }
             Event::Signal(Some(Ok(message))) => {
                 let opened = bus.as_mut().and_then(|bus| bus.raised.heard(&message));
-                if let Some(workspace) = opened
-                    && clicks.send(workspace).is_err()
+                if let Some(opens) = opened
+                    && clicks.send(opens).is_err()
                 {
                     return;
                 }
@@ -156,8 +168,9 @@ impl Bus {
         })
     }
 
-    /// Raises `notice` and remembers the Workspace it opens.
-    async fn raise(&mut self, notice: &Notice) -> Result<(), String> {
+    /// Raises `notice`, with the sound when `sound`, and remembers what it
+    /// opens.
+    async fn raise(&mut self, notice: &Notice, sound: bool) -> Result<(), String> {
         let actions = if notice.opens.is_some() {
             vec![DEFAULT_ACTION, DEFAULT_LABEL]
         } else {
@@ -165,10 +178,13 @@ impl Bus {
         };
         // The hints name the app's desktop entry, so the desktop shows its
         // name and icon, and ask for normal urgency.
-        let hints = HashMap::from([
+        let mut hints = HashMap::from([
             ("desktop-entry", Value::from(APP_ID)),
             ("urgency", Value::from(1_u8)),
         ]);
+        if sound {
+            hints.insert("sound-name", Value::from(SOUND));
+        }
         let arguments = (
             APP_NAME,
             0_u32,
@@ -194,30 +210,30 @@ impl Bus {
             .body()
             .deserialize()
             .map_err(|error| format!("the notification server's answer isn't an id: {error}"))?;
-        if let Some(workspace) = notice.opens {
-            self.raised.raised(id, workspace);
+        if let Some(opens) = notice.opens {
+            self.raised.raised(id, opens);
         }
         Ok(())
     }
 }
 
 /// The notifications raised here that may still be on screen, by the id
-/// the server gave them, and the Workspace each opens.
+/// the server gave them, and what each opens.
 #[derive(Debug, Default)]
-struct Raised(BTreeMap<u32, WorkspaceId>);
+struct Raised(BTreeMap<u32, Opens>);
 
 impl Raised {
-    /// Notification `id` opens `workspace`.
-    fn raised(&mut self, id: u32, workspace: WorkspaceId) {
-        self.0.insert(id, workspace);
+    /// Notification `id` opens `opens`.
+    fn raised(&mut self, id: u32, opens: Opens) {
+        self.0.insert(id, opens);
         while self.0.len() > REMEMBERED {
             self.0.pop_first();
         }
     }
 
-    /// Takes in the server's `message`: the Workspace a click opens, or a
+    /// Takes in the server's `message`: what a click opens, or a
     /// notification gone.
-    fn heard(&mut self, message: &Message) -> Option<WorkspaceId> {
+    fn heard(&mut self, message: &Message) -> Option<Opens> {
         let header = message.header();
         let body = message.body();
         match header.member()?.as_str() {
@@ -234,9 +250,9 @@ impl Raised {
         }
     }
 
-    /// The user invoked `action` on notification `id`: the Workspace to
-    /// open, when it is the default action of one raised here.
-    fn invoked(&mut self, id: u32, action: &str) -> Option<WorkspaceId> {
+    /// The user invoked `action` on notification `id`: what to open, when
+    /// it is the default action of one raised here.
+    fn invoked(&mut self, id: u32, action: &str) -> Option<Opens> {
         (action == DEFAULT_ACTION)
             .then(|| self.0.remove(&id))
             .flatten()
@@ -245,11 +261,18 @@ impl Raised {
 
 #[cfg(test)]
 mod tests {
-    use super::{REMEMBERED, Raised};
+    use super::{Opens, REMEMBERED, Raised};
+
+    fn opens() -> Opens {
+        Opens {
+            workspace: "0192f2a0-7c1e-7d3a-9b4e-000000000001".parse().unwrap(),
+            session: Some("0192f2a0-7c1e-7d3a-9b4e-000000000002".parse().unwrap()),
+        }
+    }
 
     #[test]
     fn a_click_opens_the_workspace_its_notification_named_once() {
-        let workspace = "0192f2a0-7c1e-7d3a-9b4e-000000000001".parse().unwrap();
+        let workspace = opens();
         let mut raised = Raised::default();
         raised.raised(7, workspace);
 
@@ -260,7 +283,7 @@ mod tests {
 
     #[test]
     fn only_the_latest_notifications_are_remembered() {
-        let workspace = "0192f2a0-7c1e-7d3a-9b4e-000000000001".parse().unwrap();
+        let workspace = opens();
         let mut raised = Raised::default();
         for id in 0..=u32::try_from(REMEMBERED).unwrap() {
             raised.raised(id, workspace);

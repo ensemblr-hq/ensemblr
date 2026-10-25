@@ -5,3 +5,376 @@
 //! paste caught before the field, attaching through the daemon's store at
 //! once, and sending, steering and queueing. Its draft lives in
 //! `AppState`'s `ChatTabs`; nothing heavy runs on a keystroke.
+//!
+//! The field itself is the view's (`ui::chat::composer`): it hands every
+//! change here ([`ComposerState::edited`]), which saves the draft without
+//! a notify and works out the popup, and it applies what this state asks
+//! of the field through [`ComposerEvent`]s.
+//!
+//! - `attach`: storing attachments, from a drop, a pick, a paste, a pick
+//!   in `@`, or review's Add to chat;
+//! - `popup`: the `@` search (after 80 ms, stale answers dropped), `/`
+//!   and `#`;
+//! - `send`: Send, Send now and Queue, Stop, a draft tab's first message,
+//!   a refusal given back, the recoveries, the queue's strip, the model
+//!   and thinking picker.
+
+mod attach;
+mod popup;
+mod send;
+
+use std::collections::HashMap;
+use std::ops::Range;
+
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::attachment::Attachment;
+use ensemblr_core::catalogue::Catalogue;
+use ensemblr_core::message::Message;
+use gpui::{App, Context, Entity, EventEmitter, SharedString, Task};
+use gpui_component::input::{InlineToken, InputContent};
+
+use crate::model::chat::TabKey;
+use crate::model::chat::composer::{message, token_text};
+use crate::model::chat::draft::Draft;
+use crate::state::app::AppState;
+use crate::state::chat::timeline::SessionTimeline;
+
+pub(crate) use popup::{Popup, PopupItem};
+
+/// What the composer asks of its field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ComposerEvent {
+    /// Puts `token` over `range` (`None`: at the caret), a space after it.
+    Token {
+        /// The bytes it replaces.
+        range: Option<Range<usize>>,
+        /// It.
+        token: InlineToken,
+    },
+    /// Puts `text` over `range`: a slash command picked.
+    Text {
+        /// The bytes it replaces.
+        range: Range<usize>,
+        /// What goes there.
+        text: String,
+    },
+    /// Takes the token `id` out of the field: it couldn't be stored.
+    Untoken(SharedString),
+    /// An attachment on its way was stored: the draft is saved again with
+    /// it.
+    Stored,
+    /// Puts `message` in the field after what it holds: a refusal, or a
+    /// prompt taken back to edit.
+    GiveBack(Message),
+    /// The message left: empties the field.
+    Sent,
+}
+
+/// One item of the tray: stored text, `attachment` once the daemon has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TrayItem {
+    /// Its id while it is stored, and after.
+    pub(crate) id: SharedString,
+    /// What it is called while it is stored.
+    pub(crate) name: SharedString,
+    /// Its first lines, shown under the name.
+    pub(crate) preview: SharedString,
+    /// It, once stored.
+    pub(crate) attachment: Option<Attachment>,
+}
+
+/// One tab's composer.
+pub(crate) struct ComposerState {
+    app: Entity<AppState>,
+    workspace: WorkspaceId,
+    tab: TabKey,
+    timeline: Option<Entity<SessionTimeline>>,
+    /// Each token's attachment by the token's id; `None` while it is
+    /// stored.
+    attached: HashMap<SharedString, Option<Attachment>>,
+    tray: Vec<TrayItem>,
+    next: u32,
+    popup: Option<Popup>,
+    /// Where the word whose popup Escape closed starts.
+    dismissed: Option<usize>,
+    /// Counts the `@` searches, so a stale answer is dropped.
+    searches: u64,
+    search: Option<Task<()>>,
+    /// Why the last thing asked of it didn't happen, for the error strip.
+    problem: Option<SharedString>,
+    /// A message is on its way.
+    sending: bool,
+    catalogue: Option<Catalogue>,
+    /// Attachments on their way to the store; dropping them stops them.
+    storing: Vec<Task<()>>,
+}
+
+impl std::fmt::Debug for ComposerState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ComposerState")
+            .field("tab", &self.tab)
+            .field("tray", &self.tray.len())
+            .field("sending", &self.sending)
+            .finish_non_exhaustive()
+    }
+}
+
+impl EventEmitter<ComposerEvent> for ComposerState {}
+
+impl ComposerState {
+    /// The composer of `workspace`'s tab `tab`, with its draft from `app`.
+    pub(crate) fn new(
+        app: Entity<AppState>,
+        workspace: WorkspaceId,
+        tab: TabKey,
+        timeline: Option<Entity<SessionTimeline>>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let draft = app
+            .read(cx)
+            .chat()
+            .drafts
+            .get(&tab)
+            .cloned()
+            .unwrap_or_default();
+        let mut this = Self {
+            app,
+            workspace,
+            tab,
+            timeline,
+            attached: HashMap::new(),
+            tray: Vec::new(),
+            next: 0,
+            popup: None,
+            dismissed: None,
+            searches: 0,
+            search: None,
+            problem: None,
+            sending: false,
+            catalogue: None,
+            storing: Vec::new(),
+        };
+        for attachment in draft.message.tray {
+            let id = this.next_id();
+            this.tray.push(TrayItem {
+                id,
+                name: attachment.name.clone().into(),
+                preview: attachment.preview.clone().unwrap_or_default().into(),
+                attachment: Some(attachment),
+            });
+        }
+        this.load_catalogue(cx);
+        this
+    }
+
+    /// Its tab.
+    pub(crate) const fn tab(&self) -> TabKey {
+        self.tab
+    }
+
+    /// Its Workspace.
+    pub(crate) const fn workspace(&self) -> WorkspaceId {
+        self.workspace
+    }
+
+    /// The state it writes its draft to.
+    pub(crate) const fn app(&self) -> &Entity<AppState> {
+        &self.app
+    }
+
+    /// The tab's timeline, while it has a Session.
+    pub(crate) const fn timeline(&self) -> Option<&Entity<SessionTimeline>> {
+        self.timeline.as_ref()
+    }
+
+    /// The tab's draft as `AppState` keeps it.
+    pub(crate) fn draft(&self, cx: &App) -> Draft {
+        self.app
+            .read(cx)
+            .chat()
+            .drafts
+            .get(&self.tab)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// The tray, in order.
+    pub(crate) fn tray(&self) -> &[TrayItem] {
+        &self.tray
+    }
+
+    /// The token `id`'s attachment, once stored.
+    pub(crate) fn attachment(&self, id: &str) -> Option<&Attachment> {
+        self.attached.get(id).and_then(Option::as_ref)
+    }
+
+    /// Whether the token `id` is still being stored.
+    pub(crate) fn is_storing(&self, id: &str) -> bool {
+        matches!(self.attached.get(id), Some(None))
+    }
+
+    /// Whether anything, a token or the tray's, is still being stored.
+    pub(crate) fn any_storing(&self) -> bool {
+        self.attached.values().any(Option::is_none)
+            || self.tray.iter().any(|item| item.attachment.is_none())
+    }
+
+    /// The popup, while one is open.
+    pub(crate) const fn popup(&self) -> Option<&Popup> {
+        self.popup.as_ref()
+    }
+
+    /// Why the last thing asked didn't happen.
+    pub(crate) const fn problem(&self) -> Option<&SharedString> {
+        self.problem.as_ref()
+    }
+
+    /// A message is on its way.
+    pub(crate) const fn is_sending(&self) -> bool {
+        self.sending
+    }
+
+    /// The models the picker offers, once the daemon answered.
+    pub(crate) const fn catalogue(&self) -> Option<&Catalogue> {
+        self.catalogue.as_ref()
+    }
+
+    /// The token for `attachment`, already stored, as a message given back
+    /// to the field brings it.
+    pub(crate) fn adopt(&mut self, attachment: Attachment) -> InlineToken {
+        let id = self.next_id();
+        let token = InlineToken::new(id.clone(), token_text(&attachment.name));
+        self.attached.insert(id, Some(attachment));
+        token
+    }
+
+    /// The field's content for `message`: its text, each token adopted.
+    pub(crate) fn content_of(&mut self, message: &Message) -> InputContent {
+        let mut content = InputContent::new(message.text.clone());
+        for token in &message.tokens {
+            let range = token.range.start as usize..token.range.end as usize;
+            let Some(own) = message.text.get(range.clone()) else {
+                continue;
+            };
+            let id = self.next_id();
+            let inline = InlineToken::new(id.clone(), own.to_owned())
+                .with_label(token.attachment.name.clone());
+            if let Ok(with) = content.clone().with_token(range, inline) {
+                self.attached.insert(id, Some(token.attachment.clone()));
+                content = with;
+            }
+        }
+        content
+    }
+
+    /// The field changed to `content`, the caret at byte `cursor`: the
+    /// draft is saved, telling nobody, and the popup follows the caret.
+    pub(crate) fn edited(
+        &mut self,
+        content: &InputContent,
+        cursor: usize,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let message = self.message(content);
+        let tab = self.tab;
+        self.app.update(cx, |app, _| {
+            let draft = app.chat_mut().drafts.entry(tab).or_default();
+            draft.message = message;
+            draft.cursor = cursor;
+        });
+        let tokens: Vec<Range<usize>> = content
+            .tokens()
+            .iter()
+            .map(gpui_component::input::InlineTokenSpan::range)
+            .collect();
+        self.follow_caret(content.text(), cursor, &tokens, cx);
+    }
+
+    /// The message `content` and the tray make: what is still being stored
+    /// left out.
+    pub(crate) fn message(&self, content: &InputContent) -> Message {
+        let spans = content
+            .tokens()
+            .iter()
+            .map(|span| (span.range(), self.attachment(span.token().id())));
+        let tray = self
+            .tray
+            .iter()
+            .filter_map(|item| item.attachment.clone())
+            .collect();
+        message(content.text(), spans, tray)
+    }
+
+    /// Takes the tray's item `id` out.
+    pub(crate) fn remove_tray(&mut self, id: &str, cx: &mut Context<'_, Self>) {
+        self.tray.retain(|item| item.id != id);
+        self.save_tray(cx);
+        cx.notify();
+    }
+
+    /// Shows the draft as Markdown, or as text again.
+    pub(crate) fn set_preview(&mut self, preview: bool, cx: &mut Context<'_, Self>) {
+        let tab = self.tab;
+        self.app.update(cx, |app, _| {
+            app.chat_mut().drafts.entry(tab).or_default().preview = preview;
+        });
+        cx.notify();
+    }
+
+    /// Forgets the problem the strip shows.
+    pub(crate) fn clear_problem(&mut self, cx: &mut Context<'_, Self>) {
+        if self.problem.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Says `problem` in the strip.
+    fn say(&mut self, problem: impl Into<SharedString>, cx: &mut Context<'_, Self>) {
+        self.problem = Some(problem.into());
+        cx.notify();
+    }
+
+    /// Keeps the tray in the draft.
+    fn save_tray(&self, cx: &mut Context<'_, Self>) {
+        let tray: Vec<Attachment> = self
+            .tray
+            .iter()
+            .filter_map(|item| item.attachment.clone())
+            .collect();
+        let tab = self.tab;
+        self.app.update(cx, |app, _| {
+            app.chat_mut().drafts.entry(tab).or_default().message.tray = tray;
+        });
+    }
+
+    /// A fresh id for a token or a tray item.
+    fn next_id(&mut self) -> SharedString {
+        self.next += 1;
+        format!("a{}", self.next).into()
+    }
+}
+
+#[cfg(test)]
+impl ComposerState {
+    /// Opens `popup` as it is, for the snapshots, which have no daemon to
+    /// search.
+    pub(crate) fn show_popup(&mut self, popup: Popup, cx: &mut Context<'_, Self>) {
+        self.popup = Some(popup);
+        cx.notify();
+    }
+
+    /// A token named `name` still being stored, for the snapshots.
+    pub(crate) fn storing_token(&mut self, name: &str) -> InlineToken {
+        let id = self.next_id();
+        self.attached.insert(id.clone(), None);
+        InlineToken::new(id, token_text(name))
+    }
+
+    /// The models the picker offers, for the snapshots.
+    pub(crate) fn set_catalogue(&mut self, catalogue: Catalogue) {
+        self.catalogue = Some(catalogue);
+    }
+}
+
+#[cfg(test)]
+mod tests;

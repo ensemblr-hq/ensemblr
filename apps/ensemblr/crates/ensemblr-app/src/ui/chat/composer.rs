@@ -3,3 +3,565 @@
 //! follow-up queue's strip, the `@` `/` `#` popups, the model and
 //! thinking picker, the context gauge, Send, Stop and the Markdown
 //! preview. Its own private views go in `composer/`.
+//!
+//! The Main window caches it over the whole centre (`ui::chat::view`): it
+//! draws at its bottom, and says how tall it drew ([`ComposerHeight`]) so
+//! the timeline keeps that room. Its root takes no pointer events, so the
+//! timeline under its empty top still scrolls. What it shows from the
+//! summaries and the timeline is worked out when they change, and it
+//! notifies only when that changed: while an agent streams it draws
+//! nothing; a keystroke draws it alone.
+
+mod keys;
+mod parts;
+mod toolbar;
+
+use std::ops::Range;
+
+use ensemblr_client::{ContextUsage, PlanUsage, QueuedMessage, SessionState};
+use ensemblr_core::HarnessId;
+use ensemblr_core::followup::{Disposition, SendHow, on_message};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    App, AppContext as _, Bounds, Context, Entity, EventEmitter, ExternalPaths, FocusHandle,
+    Focusable, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render,
+    ScrollHandle, Styled as _, Subscription, Window, canvas, div, px,
+};
+use gpui_component::input::{InputEvent, Position, Textarea, TextareaState};
+use gpui_component::menu::PopupMenu;
+use gpui_component::text::TextViewState;
+use gpui_component::{ActiveTheme as _, v_flex};
+
+use crate::command::chat::COMPOSER_CONTEXT;
+use crate::model::chat::{SendKey, TabKey};
+use crate::model::layout::TIMELINE_MAX;
+use crate::state::chat::composer::{ComposerEvent, ComposerState};
+use crate::strings::chat::composer as words;
+
+/// The space on each side of the composer's column, as the timeline's.
+const SIDE: f32 = 24.;
+
+/// The share of the window's height the field grows to before it
+/// scrolls (DL §4.1: 40% of the centre).
+const FIELD_SHARE: f32 = 0.4;
+
+/// A line of the field, for its rows.
+const LINE: f32 = 20.;
+
+/// The space under the composer, to the panel's edge.
+const BOTTOM: f32 = 16.;
+
+/// The space the timeline keeps between its last row and the composer.
+const ABOVE: f32 = 12.;
+
+/// How tall the composer drew: the Main window keeps that room under the
+/// timeline.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ComposerHeight(pub(crate) f32);
+
+/// What the composer shows from the summaries, the preferences and the
+/// timeline.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Facts {
+    /// A turn runs or waits for the user: Stop shows.
+    running: bool,
+    /// What a plain Send does now.
+    disposition: Option<Disposition>,
+    send_with: SendKey,
+    auto_convert: bool,
+    /// The Session's Harness, which its models stay on.
+    pinned: Option<HarnessId>,
+    /// The gauge, when it shows.
+    gauge: Option<Gauge>,
+    /// The queue waiting, and whether a stop held it.
+    queue: Vec<QueuedMessage>,
+    parked: bool,
+}
+
+/// What the gauge and its popover say.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Gauge {
+    usage: Option<ContextUsage>,
+    plan: Option<PlanUsage>,
+    cost: Option<u64>,
+}
+
+/// One tab's composer.
+pub(crate) struct ComposerView {
+    state: Entity<ComposerState>,
+    input: Entity<TextareaState>,
+    facts: Facts,
+    /// The draft, read-only as Markdown, while the preview is on.
+    preview: Option<Entity<TextViewState>>,
+    /// The model picker, while open.
+    picker: Option<Entity<PopupMenu>>,
+    /// The gauge's popover is open.
+    gauge_open: bool,
+    /// Where the caret was when the field last told the state.
+    caret: usize,
+    /// How tall it last drew.
+    height: f32,
+    popup_scroll: ScrollHandle,
+    /// Files are dragged over it (the snapshots set it, as no pointer
+    /// drags there).
+    #[cfg(test)]
+    dropping: bool,
+    #[cfg(test)]
+    renders: std::rc::Rc<std::cell::Cell<u32>>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl EventEmitter<ComposerHeight> for ComposerView {}
+
+impl ComposerView {
+    /// The composer of `state`'s tab, its field holding the tab's draft.
+    pub(crate) fn new(
+        state: Entity<ComposerState>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let tab = state.read(cx).tab();
+        let rows = field_rows(window);
+        let input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .placeholder(match tab {
+                    TabKey::Draft(_) => words::PLACEHOLDER_NEW,
+                    TabKey::Session(_) => words::PLACEHOLDER,
+                })
+                .submit_on_enter(false)
+                .auto_grow(1, rows)
+        });
+        let app = state.read(cx).app().clone();
+        let mut subscriptions = vec![
+            cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.sync(true, cx);
+                }
+            }),
+            // The caret's moves, for the popup.
+            cx.observe(&input, |this, _, cx| this.sync(false, cx)),
+            cx.subscribe_in(&state, window, Self::apply),
+            cx.observe(&state, |_, _, cx| cx.notify()),
+            cx.observe(&app, |this, _, cx| this.refresh(cx)),
+        ];
+        if let Some(timeline) = state.read(cx).timeline().cloned() {
+            subscriptions.push(cx.observe(&timeline, |this, _, cx| this.refresh(cx)));
+        }
+        let mut this = Self {
+            state,
+            input,
+            facts: Facts::default(),
+            preview: None,
+            picker: None,
+            gauge_open: false,
+            caret: 0,
+            height: 0.,
+            popup_scroll: ScrollHandle::new(),
+            #[cfg(test)]
+            dropping: false,
+            #[cfg(test)]
+            renders: std::rc::Rc::default(),
+            _subscriptions: subscriptions,
+        };
+        this.restore(window, cx);
+        this.refresh(cx);
+        this
+    }
+
+    /// Its state.
+    pub(crate) const fn state(&self) -> &Entity<ComposerState> {
+        &self.state
+    }
+
+    /// Its field.
+    pub(crate) const fn input(&self) -> &Entity<TextareaState> {
+        &self.input
+    }
+
+    /// Puts the keyboard in the field.
+    pub(crate) fn focus(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.input.update(cx, |input, cx| input.focus(window, cx));
+    }
+
+    /// Sends the draft as `how` says.
+    pub(crate) fn send(&mut self, how: SendHow, _: &mut Window, cx: &mut Context<'_, Self>) {
+        let content = self.input.read(cx).content();
+        self.state
+            .update(cx, |state, cx| state.send(how, &content, cx));
+    }
+
+    /// Shows the draft as Markdown, or as text again, with its caret.
+    pub(crate) fn toggle_preview(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.preview.take().is_some() {
+            self.state
+                .update(cx, |state, cx| state.set_preview(false, cx));
+            self.focus(window, cx);
+        } else {
+            let text = self.input.read(cx).value();
+            self.preview = Some(cx.new(|cx| TextViewState::markdown(&text, cx).selectable(true)));
+            self.state
+                .update(cx, |state, cx| state.set_preview(true, cx));
+        }
+        cx.notify();
+    }
+
+    /// Opens the model picker, or closes it (⌥P).
+    pub(crate) fn toggle_picker(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.picker.take().is_some() {
+            cx.notify();
+        } else {
+            self.open_picker(window, cx);
+        }
+    }
+
+    /// The field's text as it is now, the caret at its end: the bench and
+    /// the snapshots fill it.
+    #[cfg(any(test, feature = "bench"))]
+    pub(crate) fn fill(&mut self, text: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let (line, character) = position_of(text, text.len());
+        self.input.update(cx, |input, cx| {
+            input.set_value(text.to_owned(), window, cx);
+            input.set_cursor_position(Position::new(line, character), window, cx);
+        });
+        self.sync(true, cx);
+    }
+
+    /// Tells the state what the field holds, when it changed or the caret
+    /// moved.
+    fn sync(&mut self, changed: bool, cx: &mut Context<'_, Self>) {
+        let input = self.input.read(cx);
+        let cursor = input.cursor();
+        if !changed && cursor == self.caret {
+            return;
+        }
+        self.caret = cursor;
+        let content = input.content();
+        self.state
+            .update(cx, |state, cx| state.edited(&content, cursor, cx));
+    }
+
+    /// Puts the tab's draft in the field, with its caret.
+    fn restore(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let draft = self.state.read(cx).draft(cx);
+        if draft.message.text.is_empty() {
+            return;
+        }
+        let content = self
+            .state
+            .update(cx, |state, _| state.content_of(&draft.message));
+        let cursor = draft.cursor.min(draft.message.text.len());
+        let (line, character) = position_of(&draft.message.text, cursor);
+        self.input.update(cx, |input, cx| {
+            input.set_value(content, window, cx);
+            input.set_cursor_position(Position::new(line, character), window, cx);
+        });
+        self.caret = cursor;
+        if draft.preview {
+            let text = draft.message.text;
+            self.preview = Some(cx.new(|cx| TextViewState::markdown(&text, cx).selectable(true)));
+        }
+    }
+
+    /// Does what the state asks of the field.
+    fn apply(
+        &mut self,
+        _: &Entity<ComposerState>,
+        event: &ComposerEvent,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match event {
+            ComposerEvent::Token { range, token } => {
+                let range = range.clone().unwrap_or_else(|| {
+                    let at = self.input.read(cx).cursor();
+                    at..at
+                });
+                self.input.update(cx, |input, cx| {
+                    if input
+                        .replace_range_with_token(range, token.clone(), window, cx)
+                        .is_ok()
+                    {
+                        input.insert(" ", window, cx);
+                    }
+                });
+            }
+            ComposerEvent::Text { range, text } => {
+                let (range, text) = (range.clone(), text.clone());
+                self.input.update(cx, |input, cx| {
+                    input.set_selected_range(range, cx);
+                    input.replace(text, window, cx);
+                });
+            }
+            ComposerEvent::Untoken(id) => self.remove_token(id, window, cx),
+            ComposerEvent::GiveBack(message) => {
+                let current = self.state.read(cx).message(&self.input.read(cx).content());
+                let joined = crate::model::chat::composer::appended(current, message.clone());
+                let content = self.state.update(cx, |state, _| state.content_of(&joined));
+                let (line, character) = position_of(&joined.text, joined.text.len());
+                self.input.update(cx, |input, cx| {
+                    input.set_value(content, window, cx);
+                    input.set_cursor_position(Position::new(line, character), window, cx);
+                    input.focus(window, cx);
+                });
+                self.sync(true, cx);
+            }
+            ComposerEvent::Sent => {
+                self.input
+                    .update(cx, |input, cx| input.set_value("", window, cx));
+                self.preview = None;
+                self.caret = 0;
+            }
+            ComposerEvent::Stored => self.sync(true, cx),
+        }
+    }
+
+    /// Takes the token `id` out of the field.
+    fn remove_token(&self, id: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let range: Option<Range<usize>> = self
+            .input
+            .read(cx)
+            .tokens()
+            .iter()
+            .find(|span| span.token().id() == id)
+            .map(gpui_component::input::InlineTokenSpan::range);
+        if let Some(range) = range {
+            self.input.update(cx, |input, cx| {
+                input.set_selected_range(range, cx);
+                input.replace("", window, cx);
+            });
+        }
+    }
+
+    /// Works out what it shows from the summaries and the timeline; draws
+    /// again only when that changed.
+    fn refresh(&mut self, cx: &mut Context<'_, Self>) {
+        let facts = self.facts(cx);
+        if facts != self.facts {
+            self.facts = facts;
+            cx.notify();
+        }
+    }
+
+    fn facts(&self, cx: &App) -> Facts {
+        let state = self.state.read(cx);
+        let app = state.app().read(cx);
+        let preferences = app.chat().preferences;
+        let summary = match state.tab() {
+            TabKey::Session(session) => app.store().sessions.get(&session),
+            TabKey::Draft(_) => None,
+        };
+        let running = summary.is_some_and(|summary| {
+            matches!(
+                summary.state,
+                SessionState::Starting
+                    | SessionState::Running
+                    | SessionState::AwaitingApproval
+                    | SessionState::AwaitingAnswer
+            )
+        });
+        let detail = state
+            .timeline()
+            .and_then(|timeline| timeline.read(cx).detail());
+        let gauge = summary
+            .filter(|summary| {
+                crate::model::chat::composer::shows_gauge(
+                    summary.context,
+                    preferences.always_show_context,
+                )
+            })
+            .map(|summary| Gauge {
+                usage: summary.context,
+                plan: summary.plan.clone(),
+                cost: summary.cost_micros,
+            });
+        Facts {
+            running,
+            disposition: Some(on_message(running, preferences.follow_up, SendHow::Auto)),
+            send_with: preferences.send_with,
+            auto_convert: preferences.auto_convert_long_text,
+            pinned: summary.map(|summary| summary.harness),
+            gauge,
+            queue: detail
+                .map(|detail| detail.queue.clone())
+                .unwrap_or_default(),
+            parked: detail.is_some_and(|detail| detail.queue.iter().any(|queued| queued.parked)),
+        }
+    }
+
+    /// Says how tall it drew, when that changed.
+    fn measured(&mut self, height: f32, cx: &mut Context<'_, Self>) {
+        if (self.height - height).abs() > 0.5 {
+            self.height = height;
+            cx.emit(ComposerHeight(height));
+        }
+    }
+
+    /// The box: the field, or the preview, the problem, and the toolbar.
+    fn field_box(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
+        let state = self.state.read(cx);
+        let problem = state.problem().cloned();
+        let ink = cx.theme().foreground;
+        let tokens = parts::token_renderer(&self.state, &self.input);
+        let field = match &self.preview {
+            Some(preview) => {
+                let empty = self.input.read(cx).value().trim().is_empty();
+                parts::preview(preview, empty, cx).into_any_element()
+            }
+            None => Textarea::new(&self.input)
+                .appearance(false)
+                .aria_label(words::FIELD)
+                .token(tokens)
+                .into_any_element(),
+        };
+        let lit = {
+            #[cfg(test)]
+            {
+                self.dropping
+            }
+            #[cfg(not(test))]
+            {
+                false
+            }
+        };
+        v_flex()
+            .id("composer")
+            .key_context(COMPOSER_CONTEXT)
+            .w_full()
+            .rounded_xl()
+            .border_1()
+            .border_color(if lit { ink } else { cx.theme().input })
+            .bg(cx.theme().background)
+            .shadow_sm()
+            .px_1p5()
+            .pt_1p5()
+            .pb_1()
+            .gap_1()
+            .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(ink))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                let paths = paths.paths().to_vec();
+                this.state
+                    .update(cx, |state, cx| state.attach_paths(paths, cx));
+            }))
+            .child(div().px_1().text_size(px(14.)).child(field))
+            .when_some(problem, |column, problem| {
+                column.child(parts::problem(problem, &self.state, cx))
+            })
+            .child(self.toolbar(window, cx))
+    }
+}
+
+impl Focusable for ComposerView {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.input.read(cx).focus_handle(cx)
+    }
+}
+
+impl Render for ComposerView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        #[cfg(test)]
+        self.renders.set(self.renders.get() + 1);
+        let measured = cx.entity().downgrade();
+        let popup = self.popup(cx);
+        let stack = v_flex()
+            .relative()
+            .w_full()
+            .gap_2()
+            .children(parts::queue_strip(
+                &self.facts.queue,
+                self.facts.parked,
+                &self.state,
+                cx,
+            ))
+            .children(parts::tray(self.state.read(cx).tray(), &self.state, cx))
+            .child(self.field_box(window, cx))
+            .child(
+                canvas(
+                    move |bounds: Bounds<Pixels>, _, cx| {
+                        let height = f32::from(bounds.size.height);
+                        let _gone = measured
+                            .update(cx, |this, cx| this.measured(height + BOTTOM + ABOVE, cx));
+                    },
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
+        // The root takes no pointer events, so the timeline under its
+        // empty top scrolls and clicks as if nothing were there.
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .justify_end()
+            .items_center()
+            .child(
+                v_flex()
+                    .relative()
+                    .w_full()
+                    .max_w(px(TIMELINE_MAX + 2. * SIDE))
+                    .px(px(SIDE))
+                    .pb(px(BOTTOM))
+                    .capture_action(cx.listener(Self::on_paste))
+                    .capture_action(cx.listener(Self::on_up))
+                    .capture_action(cx.listener(Self::on_down))
+                    .capture_action(cx.listener(Self::on_enter))
+                    .capture_action(cx.listener(Self::on_tab))
+                    .capture_action(cx.listener(Self::on_escape))
+                    .children(popup)
+                    .child(stack),
+            )
+    }
+}
+
+#[cfg(test)]
+impl ComposerView {
+    /// How many times it rendered.
+    pub(crate) fn renders(&self) -> u32 {
+        self.renders.get()
+    }
+
+    /// Draws the border a drag of files lights, for the snapshots.
+    pub(crate) fn show_drop(&mut self, cx: &mut Context<'_, Self>) {
+        self.dropping = true;
+        cx.notify();
+    }
+
+    /// Opens the gauge's popover, for the snapshots.
+    pub(crate) fn show_gauge(&mut self, cx: &mut Context<'_, Self>) {
+        self.gauge_open = true;
+        cx.notify();
+    }
+}
+
+/// How many rows the field grows to: 40% of the window's height.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a row count from a window's height"
+)]
+fn field_rows(window: &Window) -> usize {
+    let height = f32::from(window.viewport_size().height);
+    ((height * FIELD_SHARE / LINE).floor() as usize).max(3)
+}
+
+/// The line and character of byte `at` of `text`, as a field's caret
+/// counts them.
+fn position_of(text: &str, at: usize) -> (u32, u32) {
+    let before = text.get(..at).unwrap_or(text);
+    let line = before.matches('\n').count();
+    let column = before
+        .rsplit('\n')
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .count();
+    (
+        u32::try_from(line).unwrap_or(u32::MAX),
+        u32::try_from(column).unwrap_or(u32::MAX),
+    )
+}
+
+#[cfg(test)]
+mod tests;
