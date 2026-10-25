@@ -6,7 +6,7 @@
 
 mod appearance;
 mod board;
-mod chat;
+pub(crate) mod chat;
 pub(crate) mod fixtures;
 mod onboarding;
 mod open_in;
