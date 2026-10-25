@@ -1,11 +1,14 @@
-//! The one way the daemon starts a process (ADR 0106). Nothing else calls
-//! `Command::new`.
+//! The way the daemon starts its own processes (ADR 0106): git, gh, and a
+//! Workspace's archive script. Nothing else calls `Command::new`. The
+//! other way is the terminal service (`crate::terminals`, phase 9), which
+//! starts everything a person or a script watches in a PTY, with an
+//! environment of its own that has none of [`QUIET`].
 //!
 //! Every child loses every inherited `ENSEMBLR_*` variable, Ensemblr 0.2's
 //! control token among them, gets the daemon's `PATH`, and can't stop to
 //! ask for a password. The rest of the environment passes through, because
-//! setup commands such as `nix develop` need it. A Workspace's processes
-//! get `ensemblr_core::env::workspace_env` on top.
+//! commands such as `nix develop` need it. A Workspace's processes get
+//! `ensemblr_core::env::workspace_env` on top.
 
 use std::ffi::OsStr;
 use std::process::Stdio;
@@ -16,7 +19,8 @@ use tokio::process::Command;
 use crate::config::Config;
 
 /// What every child gets so that it never prompts or decorates its output.
-const QUIET: [(&str, &str); 5] = [
+/// The terminals' environment takes them out again.
+pub(crate) const QUIET: [(&str, &str); 5] = [
     ("GIT_TERMINAL_PROMPT", "0"),
     ("GCM_INTERACTIVE", "never"),
     ("GH_PROMPT_DISABLED", "1"),

@@ -150,6 +150,7 @@ pub(crate) fn follow(shared: &Arc<Shared>) {
             };
             if let Some(config) = read(&shared.config.places.config_file()) {
                 shared.state.set_user_config(config);
+                crate::terminals::config_changed(&shared);
             }
         }
     });

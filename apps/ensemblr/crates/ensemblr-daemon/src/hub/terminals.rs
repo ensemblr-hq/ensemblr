@@ -11,13 +11,17 @@ impl Hub {
     /// `workspace`'s dock as it is now. Its detail followers get it the
     /// next frame; its Activity folds in each terminal with a prompt as
     /// `NeedsYou::Password`, so its summary changes only when that does.
-    #[expect(
-        dead_code,
-        reason = "phase 9 step 0: Builder A calls it from the terminal service"
-    )]
-    #[expect(clippy::unimplemented, reason = "phase 9 step 0: Builder A implements")]
     pub(crate) fn put_dock(&self, workspace: WorkspaceId, dock: Dock) {
-        let _ = (self, workspace, dock);
-        unimplemented!("phase 9, Builder A")
+        self.change(|state| {
+            let facts = state.workspaces.entry(workspace).or_default();
+            if facts.dock == dock {
+                return;
+            }
+            facts.dock = dock;
+            if facts.lifecycle.is_some() {
+                state.workspace_changed(workspace, false);
+            }
+            state.refold(workspace);
+        });
     }
 }

@@ -49,7 +49,7 @@ use ensemblr_core::activity::Activity;
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
 use ensemblr_protocol::{
-    ChangeTotals, FileChange, HarnessInfo, ProjectInfo, RequestId, SessionSummary, Update,
+    ChangeTotals, Dock, FileChange, HarnessInfo, ProjectInfo, RequestId, SessionSummary, Update,
     WatchState, WorkspaceDetail, WorkspaceSummary,
 };
 use tokio::runtime::Handle;
@@ -110,6 +110,8 @@ struct Facts {
     activity: Activity,
     /// Its pull request's pill (phase 10).
     pr: Option<PrPill>,
+    /// Its dock: its terminals' status lines (phase 9).
+    dock: Dock,
     /// Its Sessions, the one whose summary changed last at the end.
     sessions: Vec<SessionId>,
 }
@@ -130,6 +132,7 @@ impl Facts {
         detail.summary.pr = self.pr;
         detail.files.clone_from(&self.files);
         detail.watch = self.watch;
+        detail.dock.clone_from(&self.dock);
         Some(detail)
     }
 }
@@ -239,15 +242,16 @@ impl Hub {
 
     /// The lifecycle's view of a Workspace, after any change to its record,
     /// state, setup or settings. The hub keeps the `summary.changes`,
-    /// `files` and `watch` it was given by [`Hub::put_changes`] and
-    /// [`Hub::put_watch`], and the `summary.activity` it folds, whatever
-    /// `detail` says.
+    /// `files`, `watch` and `dock` it was given by [`Hub::put_changes`],
+    /// [`Hub::put_watch`] and [`Hub::put_dock`], and the
+    /// `summary.activity` it folds, whatever `detail` says.
     pub(crate) fn put_workspace(&self, mut detail: WorkspaceDetail) {
         detail.summary.changes = None;
         detail.summary.activity = Activity::default();
         detail.summary.pr = None;
         detail.files = Vec::new();
         detail.watch = WatchState::Closed;
+        detail.dock = Dock::default();
         let workspace = detail.summary.id;
         self.change(|state| {
             let facts = state.workspaces.entry(workspace).or_default();

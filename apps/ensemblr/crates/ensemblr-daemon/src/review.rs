@@ -223,7 +223,6 @@ pub(crate) fn entry_seen(shared: &Arc<Shared>, workspace: WorkspaceId, entry: &E
 
 /// A terminal of `workspace` sent a line (phase 9 calls this from its PTY
 /// input, on `\r`): the same trigger as a tool call.
-#[expect(dead_code, reason = "phase 9's terminals call it once both merge")]
 pub(crate) fn terminal_line(shared: &Arc<Shared>, workspace: WorkspaceId, line: &str) {
     github::command_seen(shared, workspace, line);
 }

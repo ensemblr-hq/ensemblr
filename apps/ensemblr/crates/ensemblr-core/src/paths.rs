@@ -15,8 +15,6 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::id::WorkspaceId;
-
 /// Moves every place under one directory, for tests and `just bench`.
 pub const DIRS: &str = "ENSEMBLR_NEXT_DIRS";
 /// Replaces the root.
@@ -160,15 +158,6 @@ impl Places {
         self.socket
             .parent()
             .map_or_else(|| self.data_dir.clone(), Path::to_path_buf)
-    }
-
-    /// The output of `workspace`'s setup script.
-    #[must_use]
-    pub fn setup_log(&self, workspace: WorkspaceId) -> PathBuf {
-        self.data_dir
-            .join("logs")
-            .join("setup")
-            .join(format!("{workspace}.log"))
     }
 }
 

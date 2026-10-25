@@ -10,12 +10,13 @@
 //!   rules: one setup and one run script at a time in a Workspace (a second
 //!   is `conflict`, naming the holder, unless it restarts), and
 //!   `run_mode = "nonconcurrent"` stopping the run scripts of the Project's
-//!   other Workspaces;
+//!   other Workspaces ([`start`]);
 //! - the environment every terminal gets, never phase 4's
 //!   `spawn::command`, whose quieting variables must not reach one: no
 //!   inherited `ENSEMBLR_*`, `config.json`'s and the repository's variables,
 //!   the worktree's login-shell `PATH` unless a layer sets `PATH` (even
-//!   empty), `TERM`, a UTF-8 locale, then the five reserved variables;
+//!   empty), `TERM`, a UTF-8 locale, then the five reserved variables
+//!   ([`environment`]);
 //! - the setup script, which phase 4's runner hands it, and
 //!   `auto_run_after_setup`;
 //! - the scrollback of Shells and Terminal agents, saved `0600` under the
@@ -24,111 +25,278 @@
 //! - the subscriptions of the clients that show a terminal, flushed at most
 //!   once per [`crate::hub::FRAME`];
 //! - the compute queue's seam, which admits every start at once until
-//!   phase 12.
-//!
-//! The functions below are what the rest of the daemon calls; Builder A
-//! adds the modules behind them.
+//!   phase 12 ([`Admission`]).
 
-use std::sync::Arc;
+mod env;
+mod login_path;
+mod ops;
+mod persist;
+mod registry;
+mod start;
+mod subscribe;
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use ensemblr_core::WorkspaceId;
-use ensemblr_core::terminal::{CellPx, GridSize, Palette, TerminalId};
-use ensemblr_protocol::{
-    Failure, RequestId, Response, StartTerminal, TerminalInfo, TerminalRequest,
-};
+use ensemblr_core::terminal::{TerminalConfig, TerminalId, TerminalKind, TerminalState};
+use ensemblr_protocol::{Failure, Response, TerminalRequest, TerminalResponse};
+use ensemblr_terminal::{STOP_GRACE, StopHow, Terminal};
+
+pub(crate) use env::environment;
+pub(crate) use start::start;
+pub(crate) use subscribe::{disconnected, subscribe, unsubscribe};
 
 use crate::config::Config;
-use crate::outbox::{ConnectionId, Subscriber};
 use crate::shared::Shared;
+use crate::state::lock;
+
+/// How long a stop waits past [`STOP_GRACE`] for the `SIGKILL` to land.
+const KILL_WAIT: Duration = Duration::from_secs(1);
+
+/// The shells scripts run in, the first that exists: a POSIX shell, as
+/// committed scripts use `VAR=value cmd`, which fish rejects, and expect
+/// `sh`'s rules rather than zsh's.
+const SCRIPT_SHELLS: [&str; 3] = ["/bin/sh", "/bin/bash", "/bin/zsh"];
 
 /// Every terminal the daemon runs, by Workspace.
-#[derive(Debug, Default)]
-pub(crate) struct Terminals {}
+#[derive(Debug)]
+pub(crate) struct Terminals {
+    registry: Mutex<HashMap<TerminalId, registry::Entry>>,
+    subscriptions: Mutex<Vec<subscribe::Subscription>>,
+    paths: login_path::LoginPaths,
+    admission: Admission,
+    /// The user's login shell: the passwd record's, else `SHELL`'s.
+    login_shell: PathBuf,
+    /// The POSIX shell scripts run in.
+    script_shell: PathBuf,
+    /// Whether to ask the user's login shell for a worktree's `PATH`. Off
+    /// where the daemon runs none of the user's own programs
+    /// (`Config::harnesses`, off in tests): its startup files are theirs.
+    capture: bool,
+    /// `config.json`'s terminal settings, as last read.
+    settings: Mutex<TerminalConfig>,
+}
 
 impl Terminals {
     /// None yet; [`started`] brings back the ones the daemon kept.
     pub(crate) fn new(config: &Config) -> Self {
-        let _ = config;
-        Self::default()
+        Self {
+            registry: Mutex::default(),
+            subscriptions: Mutex::default(),
+            paths: login_path::LoginPaths::default(),
+            admission: Admission,
+            login_shell: login_shell(),
+            script_shell: SCRIPT_SHELLS
+                .iter()
+                .map(PathBuf::from)
+                .find(|shell| shell.is_file())
+                .unwrap_or_else(|| PathBuf::from("/bin/sh")),
+            capture: config.harnesses,
+            settings: Mutex::default(),
+        }
+    }
+}
+
+/// The user's login shell: the passwd record's, else `SHELL`, else `sh`.
+fn login_shell() -> PathBuf {
+    let recorded = nix::unistd::User::from_uid(nix::unistd::getuid())
+        .ok()
+        .flatten()
+        .map(|user| user.shell)
+        .filter(|shell| shell.is_file());
+    recorded
+        .or_else(|| {
+            std::env::var_os("SHELL")
+                .map(PathBuf::from)
+                .filter(|shell| shell.is_file())
+        })
+        .unwrap_or_else(|| PathBuf::from("/bin/sh"))
+}
+
+/// The compute queue's seam (ADR 0114): every start is admitted here, and
+/// holds its [`Permit`] until its process ends. Phase 12 makes heavy setup
+/// and run scripts wait for a place, and adds the queued state; until then
+/// every start goes at once.
+#[derive(Debug)]
+pub(crate) struct Admission;
+
+/// A start's place among what runs, given back as its process ends.
+#[derive(Debug)]
+pub(crate) struct Permit;
+
+impl Admission {
+    /// Admits a `kind` start in `workspace`.
+    #[expect(clippy::unused_self, reason = "phase 12's queue keeps its state here")]
+    fn admit(&self, workspace: WorkspaceId, kind: &TerminalKind) -> impl Future<Output = Permit> {
+        let _ = (workspace, kind);
+        std::future::ready(Permit)
     }
 }
 
 /// The answer to a terminal request but `subscribe`, which the connection's
 /// subscription lane sends to [`subscribe`].
-#[expect(clippy::unused_async, reason = "phase 9 step 0: Builder A implements")]
 pub(crate) async fn handle(
     shared: &Arc<Shared>,
     request: TerminalRequest,
 ) -> Result<Response, Failure> {
-    let _ = (shared, request);
-    Err(Failure::Unsupported)
-}
-
-/// Opens a subscription to `terminal` on screen at `size` → a full frame,
-/// then the changed rows at most once per frame.
-pub(crate) fn subscribe(
-    shared: &Arc<Shared>,
-    terminal: TerminalId,
-    size: GridSize,
-    cell: CellPx,
-    palette: Option<Palette>,
-    subscriber: Subscriber,
-) -> Result<Response, Failure> {
-    let _ = (shared, terminal, size, cell, palette, subscriber);
-    Err(Failure::Unsupported)
-}
-
-/// Ends the terminal subscription `subscription` on `connection`. Whether
-/// there was one.
-pub(crate) fn unsubscribe(
-    shared: &Shared,
-    connection: ConnectionId,
-    subscription: RequestId,
-) -> bool {
-    let _ = (shared, connection, subscription);
-    false
-}
-
-/// Ends every terminal subscription of `connection`, which has gone.
-pub(crate) fn disconnected(shared: &Shared, connection: ConnectionId) {
-    let _ = (shared, connection);
+    let answer = match request {
+        TerminalRequest::Start { workspace, start } => TerminalResponse::Started {
+            info: start::start(shared, workspace, start).await?,
+        },
+        TerminalRequest::Stop { terminal, close } => {
+            registry::stop(shared, terminal, close)?;
+            return Ok(Response::Done);
+        }
+        TerminalRequest::List { workspace } => TerminalResponse::List {
+            terminals: registry::infos(shared, workspace),
+        },
+        TerminalRequest::Subscribe { .. } => return Err(Failure::Unsupported),
+        TerminalRequest::Op { terminal, op } => return ops::run(shared, terminal, op),
+        TerminalRequest::Read {
+            terminal,
+            ansi,
+            lines,
+        } => TerminalResponse::Text {
+            text: registry::get(shared, terminal)?
+                .1
+                .text(ansi, usize::try_from(lines).unwrap_or(usize::MAX)),
+        },
+    };
+    Ok(Response::Terminal(answer))
 }
 
 /// Runs once the daemon's state is open: brings back each kept Shell and
 /// Terminal agent of a live Workspace, its saved scrollback above a dim
 /// rule and a fresh process below, under its old id.
 pub(crate) fn started(shared: &Arc<Shared>) {
-    let _ = shared;
+    *lock(&shared.terminals.settings) = shared.state.user_config().terminal;
+    registry::publish_all(shared);
+    let owned = Arc::clone(shared);
+    let task = tokio::spawn(async move { persist::restore(&owned).await });
+    shared.state.keep_task(task.abort_handle());
 }
 
 /// Runs as the daemon stops: saves the scrollback of every Shell and
 /// Terminal agent first, then hangs up every terminal and waits up to
-/// `ensemblr_terminal::STOP_GRACE`.
+/// `ensemblr_terminal::STOP_GRACE`, and the `SIGKILL` after it.
 pub(crate) fn stopping(shared: &Shared) {
-    let _ = shared;
-}
-
-/// Starts a terminal in `workspace`, for a client, for the setup runner
-/// and for `auto_run_after_setup`.
-#[expect(dead_code, reason = "phase 9 step 0: Builder A calls it from setup")]
-#[expect(clippy::unused_async, reason = "phase 9 step 0: Builder A implements")]
-pub(crate) async fn start(
-    shared: &Arc<Shared>,
-    workspace: WorkspaceId,
-    start: StartTerminal,
-) -> Result<TerminalInfo, Failure> {
-    let _ = (shared, workspace, start);
-    Err(Failure::Unsupported)
+    let closing = registry::drain(shared, None);
+    for entry in closing.iter().filter(|entry| entry.kind.is_kept()) {
+        if let Some(worktree) = worktree(shared, entry.workspace) {
+            persist::save(&worktree, &entry.terminal);
+        }
+    }
+    for entry in &closing {
+        entry.terminal.stop(StopHow::Hangup);
+    }
+    let deadline = Instant::now() + STOP_GRACE + KILL_WAIT;
+    for entry in &closing {
+        let _settled = entry
+            .terminal
+            .wait_settled(deadline.saturating_duration_since(Instant::now()));
+    }
 }
 
 /// Before `workspace` is archived or deleted: saves its Shells' and
 /// Terminal agents' scrollback into its `.context/`, stops every one of
 /// its terminals and waits for them, and forgets them.
-#[expect(
-    dead_code,
-    reason = "phase 9 step 0: Builder A calls it from archive and delete"
-)]
-#[expect(clippy::unused_async, reason = "phase 9 step 0: Builder A implements")]
 pub(crate) async fn close_workspace(shared: &Arc<Shared>, workspace: WorkspaceId) {
-    let _ = (shared, workspace);
+    let closing = registry::drain(shared, Some(workspace));
+    if let Some(worktree) = worktree(shared, workspace) {
+        for entry in closing.iter().filter(|entry| entry.kind.is_kept()) {
+            persist::save(&worktree, &entry.terminal);
+        }
+    }
+    for entry in &closing {
+        entry.terminal.stop(stop_how(&entry.kind));
+    }
+    settle(closing.into_iter().map(|entry| entry.terminal).collect()).await;
+    persist::forget_workspace(shared, workspace);
+    registry::publish(shared, workspace);
+}
+
+/// `config.json` changed: each terminal takes the new scrollback, and each
+/// dock the new font.
+pub(crate) fn config_changed(shared: &Shared) {
+    let next = shared.state.user_config().terminal;
+    let before = std::mem::replace(&mut *lock(&shared.terminals.settings), next.clone());
+    if before.scrollback_mb != next.scrollback_mb {
+        for terminal in registry::all(shared) {
+            terminal.set_scrollback(next.scrollback_bytes());
+        }
+    }
+    if before.font != next.font {
+        registry::publish_all(shared);
+    }
+}
+
+/// Starts asking `workspace`'s login shell for its `PATH`, so its first
+/// terminal doesn't wait: as the Workspace opens, alongside setup.
+pub(crate) fn prefetch(shared: &Arc<Shared>, workspace: WorkspaceId) {
+    let owned = Arc::clone(shared);
+    tokio::spawn(async move { drop(environment(&owned, workspace).await) });
+}
+
+/// The exit status of `terminal`'s process once it has ended, or `None`
+/// if it isn't one the daemon knows or it was stopped by a signal.
+pub(crate) async fn exit_code(shared: &Shared, terminal: TerminalId) -> Option<i32> {
+    let mut exited = registry::get(shared, terminal).ok()?.1.exited();
+    let state = *exited
+        .wait_for(|state| *state != TerminalState::Running)
+        .await
+        .ok()?;
+    match state {
+        TerminalState::Exited { code, .. } => code,
+        TerminalState::Running | TerminalState::Failed { .. } => None,
+    }
+}
+
+/// How a Workspace's going stops one of its terminals: a hang-up for a
+/// Shell or a Terminal agent, as closing one does; `SIGTERM` for a script.
+const fn stop_how(kind: &TerminalKind) -> StopHow {
+    if kind.is_kept() {
+        StopHow::Hangup
+    } else {
+        StopHow::Term
+    }
+}
+
+/// Waits, off the runtime's workers, up to [`STOP_GRACE`] and the kill
+/// after it for `terminals` to settle: their processes ended and nothing
+/// they left holding their PTYs.
+async fn settle(terminals: Vec<Terminal>) {
+    let waited = tokio::task::spawn_blocking(move || {
+        let deadline = Instant::now() + STOP_GRACE + KILL_WAIT;
+        for terminal in &terminals {
+            let _settled =
+                terminal.wait_settled(deadline.saturating_duration_since(Instant::now()));
+        }
+    })
+    .await;
+    if let Err(error) = waited {
+        tracing::warn!(%error, "lost the wait for terminals to stop");
+    }
+}
+
+/// `workspace`'s worktree, if it is one the daemon knows.
+fn worktree(shared: &Shared, workspace: WorkspaceId) -> Option<PathBuf> {
+    shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .map(|entry| entry.place.path.clone())
+}
+
+/// Whether `path` is a file anyone may run.
+fn executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata()
+        .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
 }

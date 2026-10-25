@@ -184,25 +184,54 @@ fn with_directory_of(program: &Path, path: OsString) -> OsString {
     env::join_paths(entries).unwrap_or(path)
 }
 
-/// Runs `script` in the user's login shell and returns what it printed, or
-/// `None` if the shell can't run or doesn't finish within `limit`. Runs it
+/// Runs `script` in the user's login shell, in `cwd` if given, and returns
+/// what it printed, or `None` if the shell can't run or doesn't finish
+/// within `limit`, when its whole process group is killed. Runs it
 /// interactive as well, because zsh and bash users often set `PATH`, and
-/// more, in `.zshrc` or `.bashrc`.
-async fn run_login_shell(shell: &Path, script: &str, limit: Duration) -> Option<Vec<u8>> {
+/// more, in `.zshrc` or `.bashrc`. No inherited `ENSEMBLR_*` variable
+/// reaches it.
+async fn run_login_shell(
+    shell: &Path,
+    cwd: Option<&Path>,
+    script: &str,
+    limit: Duration,
+) -> Option<Vec<u8>> {
     let mut command = Command::new(shell);
     command
         .args(["-l", "-i", "-c", script])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
+        .process_group(0)
         .kill_on_drop(true);
-    match time::timeout(limit, command.output()).await {
+    env::vars_os()
+        .filter(|(name, _)| name.as_bytes().starts_with(b"ENSEMBLR_"))
+        .for_each(|(name, _)| {
+            command.env_remove(name);
+        });
+    if let Some(cwd) = cwd {
+        command.current_dir(cwd);
+    }
+    let child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            tracing::warn!(%error, shell = %shell.display(), "couldn't run the login shell");
+            return None;
+        }
+    };
+    let group = child.id().and_then(|pid| i32::try_from(pid).ok());
+    match time::timeout(limit, child.wait_with_output()).await {
         Ok(Ok(output)) => Some(output.stdout),
         Ok(Err(error)) => {
             tracing::warn!(%error, shell = %shell.display(), "couldn't run the login shell");
             None
         }
         Err(_) => {
+            // What its startup files started goes with it.
+            if let Some(group) = group.and_then(rustix::process::Pid::from_raw) {
+                let _gone =
+                    rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+            }
             tracing::warn!(shell = %shell.display(), "the login shell took too long to start");
             None
         }
@@ -225,7 +254,7 @@ async fn login_shell_environment(
     let start = format!("{ENVIRONMENT_MARKER}{id}_START__");
     let end = format!("{ENVIRONMENT_MARKER}{id}_END__");
     let script = format!("echo {start}; env -0; echo {end}");
-    let stdout = run_login_shell(shell, &script, limit).await?;
+    let stdout = run_login_shell(shell, None, &script, limit).await?;
     let environment = between_markers(&stdout, &start, &end)
         .map(parse_environment)
         .unwrap_or_default();
@@ -239,8 +268,20 @@ async fn login_shell_environment(
 /// within `limit`. The fallback for when [`login_shell_environment`] gets
 /// nothing.
 async fn login_shell_path(shell: &Path, limit: Duration) -> Option<OsString> {
+    shell_path(shell, None, limit).await
+}
+
+/// The `PATH` the user's login shell sets up in `cwd`, where `.nvmrc`,
+/// `mise.toml` and the like can change it, or `None` if it won't say
+/// within `limit`: what Ensemblr's terminals run scripts with. Nothing it
+/// prints but the `PATH` is kept.
+pub async fn login_path(shell: &Path, cwd: &Path, limit: Duration) -> Option<OsString> {
+    shell_path(shell, Some(cwd), limit).await
+}
+
+async fn shell_path(shell: &Path, cwd: Option<&Path>, limit: Duration) -> Option<OsString> {
     let script = format!("echo {MARKER}; printenv PATH; echo {MARKER}");
-    let stdout = run_login_shell(shell, &script, limit).await?;
+    let stdout = run_login_shell(shell, cwd, &script, limit).await?;
     let path = between_markers(&stdout, MARKER, MARKER)
         .map(<[u8]>::trim_ascii)
         .filter(|path| !path.is_empty())
@@ -347,8 +388,8 @@ mod tests {
 
     use super::{
         MARKER, SHELL_TIMEOUT, between_markers, fallback_directories, find_executable,
-        login_environment, login_shell_environment, login_shell_path, parse_environment,
-        with_directory_of, with_path,
+        login_environment, login_path, login_shell_environment, login_shell_path,
+        parse_environment, with_directory_of, with_path,
     };
 
     const START_MARKER: &str = "__CONCIERGE_ENV_test_START__";
@@ -609,6 +650,23 @@ mod tests {
         assert_eq!(environment, []);
         // Never twice: one shell that ran out of time is enough.
         assert!(shell.runs() <= 1, "asked {} times", shell.runs());
+    }
+
+    #[tokio::test]
+    async fn a_login_path_is_asked_for_in_the_folder_given() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("worktree");
+        fs::create_dir(&folder).unwrap();
+        let shell = CountingShell::new(
+            root.path(),
+            &format!("printf '%s\\n' {MARKER} \"$PWD/bin\" {MARKER}"),
+        );
+
+        let path = login_path(&shell.path, &folder, SHELL_TIMEOUT).await;
+
+        let expected = folder.canonicalize().unwrap().join("bin");
+        assert_eq!(path.as_deref(), Some(expected.as_os_str()));
+        assert_eq!(shell.runs(), 1);
     }
 
     #[tokio::test]

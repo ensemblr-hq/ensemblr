@@ -30,10 +30,6 @@ pub(crate) struct Shared {
     /// The Sessions with a Harness running.
     pub(crate) sessions: Sessions,
     /// Every terminal (phase 9).
-    #[expect(
-        dead_code,
-        reason = "phase 9 step 0: Builder A's terminal service reads it"
-    )]
     pub(crate) terminals: Terminals,
     /// Each open Workspace's file index (phase 8).
     pub(crate) files: Indexes,

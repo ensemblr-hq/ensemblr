@@ -1,0 +1,397 @@
+//! The emulator fed bytes, no PTY: frames, damage, colours, the saved
+//! scrollback, synchronized updates and the answers to the program.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use ensemblr_core::terminal::{
+    CellPx, Frame, GridSize, Input, LinkSpan, Mods, Redactor, ScrollOp, Secret, SelectKind,
+    SelectOp, Side, TermColor, Underline,
+};
+
+use crate::emulator::{Emulator, FALLBACK};
+
+fn emulator(cols: u16, rows: u16) -> Emulator {
+    Emulator::new(
+        GridSize { cols, rows },
+        10_000_000,
+        Redactor::none(),
+        false,
+        false,
+    )
+}
+
+/// A watcher on `emu` that counts how often it is told to ask, its first
+/// frame taken.
+fn watcher(emu: &mut Emulator) -> (u64, Arc<AtomicUsize>) {
+    let told = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&told);
+    let slot = emu.watch(Arc::new(move || {
+        counter.fetch_add(1, Ordering::Relaxed);
+    }));
+    assert!(emu.take_frame(slot).is_some_and(|frame| frame.full));
+    told.store(0, Ordering::Relaxed);
+    (slot, told)
+}
+
+/// Each row's line and its runs' text, joined.
+fn rows(frame: &Frame) -> Vec<(u16, String)> {
+    frame
+        .rows
+        .iter()
+        .map(|row| {
+            (
+                row.line,
+                row.runs.iter().map(|run| run.text.as_str()).collect(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn each_cell_keeps_the_colour_the_program_gave_it() {
+    let mut emu = emulator(40, 5);
+    let (slot, _) = watcher(&mut emu);
+
+    emu.parse(b"\x1b[31mA\x1b[38;5;196mB\x1b[38;2;1;2;3mC\x1b[0mD\x1b[1;4;44mE");
+
+    let frame = emu.take_frame(slot).unwrap();
+    let runs = &frame.rows[0].runs;
+    let fg: Vec<_> = runs
+        .iter()
+        .map(|run| (run.text.as_str(), run.style.fg))
+        .collect();
+    assert_eq!(
+        fg,
+        [
+            ("A", TermColor::Ansi(1)),
+            ("B", TermColor::Ansi(196)),
+            ("C", TermColor::Rgb(1, 2, 3)),
+            ("D", TermColor::Default),
+            ("E", TermColor::Default),
+        ]
+    );
+    let last = &runs[4].style;
+    assert!(last.bold);
+    assert_eq!(
+        (last.underline, last.bg),
+        (Underline::Single, TermColor::Ansi(4))
+    );
+}
+
+#[test]
+fn a_wide_glyph_is_a_run_of_its_own_and_its_spacer_is_skipped() {
+    let mut emu = emulator(20, 3);
+    let (slot, _) = watcher(&mut emu);
+
+    emu.parse("a界b".as_bytes());
+
+    let frame = emu.take_frame(slot).unwrap();
+    let runs: Vec<_> = frame.rows[0]
+        .runs
+        .iter()
+        .map(|run| (run.col, run.text.as_str(), run.wide))
+        .collect();
+    assert_eq!(runs, [(0, "a", false), (1, "界", true), (3, "b", false)]);
+}
+
+#[test]
+fn inverse_swaps_the_colours_and_trailing_blanks_are_left_out() {
+    let mut emu = emulator(20, 3);
+    let (slot, _) = watcher(&mut emu);
+
+    emu.parse(b"\x1b[7mX\x1b[0m    ");
+
+    let frame = emu.take_frame(slot).unwrap();
+    let [run] = frame.rows[0].runs.as_slice() else {
+        panic!("{frame:?}");
+    };
+    let [r, g, b] = FALLBACK.bg;
+    assert_eq!(run.style.fg, TermColor::Rgb(r, g, b));
+    assert_eq!(run.text, "X");
+}
+
+#[test]
+fn only_the_rows_that_changed_go_after_the_first_frame() {
+    let mut emu = emulator(20, 10);
+    let (slot, told) = watcher(&mut emu);
+
+    emu.parse(b"\x1b[6;1Hx");
+
+    assert!(told.load(Ordering::Relaxed) > 0);
+    let frame = emu.take_frame(slot).unwrap();
+    assert!(!frame.full);
+    let lines: Vec<_> = frame.rows.iter().map(|row| row.line).collect();
+    assert!(lines.contains(&5), "{lines:?}");
+    assert!(lines.iter().all(|line| [0, 5].contains(line)), "{lines:?}");
+    assert_eq!(emu.take_frame(slot), None);
+}
+
+#[test]
+fn scrolling_output_redraws_the_whole_screen() {
+    let mut emu = emulator(20, 5);
+    let (slot, _) = watcher(&mut emu);
+
+    for line in 0..12 {
+        emu.parse(format!("line {line}\r\n").as_bytes());
+    }
+
+    let frame = emu.take_frame(slot).unwrap();
+    assert!(frame.full);
+    assert_eq!(rows(&frame)[0], (0, "line 8".to_owned()));
+    assert_eq!(frame.scroll.history, 8);
+}
+
+#[test]
+fn two_watchers_both_get_the_same_change() {
+    let mut emu = emulator(20, 10);
+    let (first, _) = watcher(&mut emu);
+    let (second, _) = watcher(&mut emu);
+
+    emu.parse(b"\x1b[5;1Hy");
+
+    for slot in [first, second] {
+        let frame = emu.take_frame(slot).unwrap();
+        assert!(rows(&frame).contains(&(4, "y".to_owned())), "{frame:?}");
+    }
+}
+
+#[test]
+fn a_terminal_nobody_watches_never_reads_its_damage() {
+    let mut emu = emulator(80, 24);
+
+    for line in 0..200 {
+        emu.parse(format!("\x1b[3{}mline {line}\r\n", line % 8).as_bytes());
+    }
+
+    assert_eq!(emu.damage_reads, 0);
+    let (slot, _) = watcher(&mut emu);
+    drop(emu.take_frame(slot));
+    assert!(emu.damage_reads > 0);
+}
+
+#[test]
+fn a_frame_over_its_budget_owes_the_rest_to_the_next() {
+    let mut emu = emulator(1000, 60);
+    let mut screen = Vec::new();
+    for line in 0..60 {
+        for column in 0..1000 {
+            screen.extend_from_slice(
+                format!("\x1b[3{}m{}", (line + column) % 8, column % 10).as_bytes(),
+            );
+        }
+    }
+    emu.parse(&screen);
+
+    let slot = emu.watch(Arc::new(|| {}));
+    let first = emu.take_frame(slot).unwrap();
+    let second = emu.take_frame(slot).unwrap();
+
+    assert!(first.full && !second.full);
+    assert!(!first.rows.is_empty() && !second.rows.is_empty());
+    let mut lines: Vec<_> = first
+        .rows
+        .iter()
+        .chain(&second.rows)
+        .map(|row| row.line)
+        .collect();
+    lines.sort_unstable();
+    lines.dedup();
+    assert_eq!(lines.len(), 60);
+}
+
+#[test]
+fn an_osc_8_link_covers_its_cells() {
+    let mut emu = emulator(40, 3);
+    let (slot, _) = watcher(&mut emu);
+
+    emu.parse(b"\x1b]8;;https://example.com/a\x1b\\link\x1b]8;;\x1b\\ rest");
+
+    let frame = emu.take_frame(slot).unwrap();
+    assert_eq!(
+        frame.rows[0].links,
+        [LinkSpan {
+            start: 0,
+            end: 4,
+            url: "https://example.com/a".to_owned(),
+        }]
+    );
+}
+
+#[test]
+fn a_title_is_kept_on_one_line() {
+    let mut emu = emulator(20, 3);
+
+    let changed = emu.parse(b"\x1b]0;vim main.rs\x07");
+
+    assert_eq!(changed.title, Some(Some("vim main.rs".to_owned())));
+}
+
+#[test]
+fn saved_scrollback_comes_back_the_same_and_reflows() {
+    let mut emu = emulator(20, 4);
+    emu.parse(b"\x1b[31mred\x1b[0m plain\r\n");
+    emu.parse(b"0123456789abcdefghijKLMNO\r\n");
+    for line in 0..6 {
+        emu.parse(format!("more {line}\r\n").as_bytes());
+    }
+    let saved = emu.history_ansi();
+    let before = emu.text(false, 100);
+
+    let mut same = emulator(20, 4);
+    same.preload(&saved);
+    let mut narrow = emulator(8, 4);
+    narrow.preload(&saved);
+
+    assert_eq!(same.text(false, 100), before);
+    assert_eq!(same.text(true, 100), emu.text(true, 100));
+    assert_eq!(narrow.text(false, 100), before);
+    assert!(
+        before.starts_with("red plain\n0123456789abcdefghijKLMNO\nmore 0\n"),
+        "{before}"
+    );
+}
+
+#[test]
+fn a_synchronized_update_is_held_until_it_ends_or_times_out() {
+    let mut emu = emulator(20, 3);
+    let (_, told) = watcher(&mut emu);
+
+    let changed = emu.parse(b"\x1b[?2026hhello");
+    assert_eq!(told.load(Ordering::Relaxed), 0);
+    assert!(changed.sync.is_some());
+    assert_eq!(emu.text(false, 3), "");
+    emu.parse(b"\x1b[?2026l");
+    assert!(told.load(Ordering::Relaxed) > 0);
+    assert_eq!(emu.text(false, 3), "hello\n");
+
+    told.store(0, Ordering::Relaxed);
+    emu.parse(b"\x1b[?2026h late");
+    assert_eq!(told.load(Ordering::Relaxed), 0);
+    drop(emu.sync_due(Instant::now()));
+    assert_eq!(told.load(Ordering::Relaxed), 0);
+    drop(emu.sync_due(Instant::now() + Duration::from_millis(200)));
+    assert!(told.load(Ordering::Relaxed) > 0);
+    assert_eq!(emu.text(false, 3), "hello late\n");
+}
+
+#[test]
+fn a_cursor_position_query_is_answered_through_the_writer() {
+    let mut emu = emulator(20, 3);
+    let (writer, written) = mpsc::sync_channel(4);
+    emu.writer = Some(writer);
+
+    emu.parse(b"ab\x1b[6n");
+
+    assert_eq!(written.try_recv().unwrap(), b"\x1b[1;3R");
+}
+
+#[test]
+fn the_text_area_is_answered_in_pixels() {
+    let mut emu = emulator(20, 3);
+    let (writer, written) = mpsc::sync_channel(4);
+    emu.writer = Some(writer);
+    emu.resize(
+        GridSize { cols: 20, rows: 3 },
+        CellPx {
+            width: 8,
+            height: 16,
+        },
+    );
+
+    emu.parse(b"\x1b[14t");
+
+    assert_eq!(written.try_recv().unwrap(), b"\x1b[4;48;160t");
+}
+
+#[test]
+fn text_brings_a_scrolled_screen_back_to_the_bottom() {
+    let mut emu = emulator(20, 5);
+    for line in 0..30 {
+        emu.parse(format!("{line}\r\n").as_bytes());
+    }
+    emu.scroll(ScrollOp::Lines(5));
+    assert_eq!(emu.term.grid().display_offset(), 5);
+    let mut out = Vec::new();
+
+    emu.encode(Input::Text("a".to_owned()), &mut out);
+
+    assert_eq!(out, b"a");
+    assert_eq!(emu.term.grid().display_offset(), 0);
+}
+
+#[test]
+fn the_wheel_scrolls_the_history_when_no_program_asked_for_it() {
+    let mut emu = emulator(20, 5);
+    for line in 0..30 {
+        emu.parse(format!("{line}\r\n").as_bytes());
+    }
+    let mut out = Vec::new();
+
+    emu.wheel(3, (0, 0), Mods::default(), &mut out);
+
+    assert_eq!(out, b"");
+    assert_eq!(emu.term.grid().display_offset(), 3);
+}
+
+#[test]
+fn a_selection_is_copied_from_the_grid() {
+    let mut emu = emulator(20, 3);
+    emu.parse(b"hello world");
+
+    emu.select(SelectOp::Start {
+        line: 0,
+        col: 0,
+        side: Side::Left,
+        kind: SelectKind::Simple,
+    });
+    emu.select(SelectOp::Update {
+        line: 0,
+        col: 4,
+        side: Side::Right,
+    });
+
+    assert_eq!(emu.copy().as_deref(), Some("hello"));
+    emu.select(SelectOp::Clear);
+    assert_eq!(emu.copy(), None);
+}
+
+#[test]
+fn a_selection_shows_in_the_frame() {
+    let mut emu = emulator(20, 3);
+    let (slot, _) = watcher(&mut emu);
+    emu.parse(b"hello world");
+    drop(emu.take_frame(slot));
+
+    emu.select(SelectOp::All);
+
+    let frame = emu.take_frame(slot).unwrap();
+    assert!(
+        frame
+            .selection
+            .is_some_and(|selection| selection.start.0 <= 0)
+    );
+}
+
+#[test]
+#[ignore = "needs part B"]
+fn a_scripts_password_prompt_is_answered_once_and_its_echo_masked() {
+    let mut emu = Emulator::new(GridSize::DEFAULT, 1_000_000, Redactor::none(), true, false);
+    let (writer, written) = mpsc::sync_channel(4);
+    emu.writer = Some(writer);
+
+    let changed = emu.feed(b"[sudo] password for me: ");
+
+    assert_eq!(
+        changed.prompt,
+        Some(Some("[sudo] password for me:".to_owned()))
+    );
+    assert!(emu.answer(&Secret::new("hunter2".to_owned())));
+    assert_eq!(written.try_recv().unwrap(), b"hunter2\r");
+    assert!(!emu.answer(&Secret::new("again".to_owned())));
+    emu.feed(b"hunter2\r\n");
+    assert!(!emu.text(false, 5).contains("hunter2"));
+    assert_eq!(emu.feed(b"done\r\n").prompt, None);
+}

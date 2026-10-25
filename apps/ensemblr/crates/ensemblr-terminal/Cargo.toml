@@ -8,17 +8,20 @@ rust-version.workspace = true
 authors.workspace = true
 publish.workspace = true
 
-# Phase 9, Builder A. With the code that uses them, A adds
-# `alacritty_terminal`, `portable-pty`, `rustix` (`process`, to signal a
-# terminal's process group without unsafe code) and `tracing`, all in the
-# workspace's list already: `just doctor` fails a dependency nothing uses.
 [dependencies]
 ensemblr-core.workspace = true
 thiserror.workspace = true
 # `exited()`'s watch channel.
 tokio = { workspace = true, features = ["sync"] }
+# Phase 9, A: the grid, the PTY, signals to a terminal's process group
+# without unsafe code, and the logs.
+alacritty_terminal.workspace = true
+portable-pty.workspace = true
+rustix = { workspace = true, features = ["process"] }
+tracing.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "time"] }
 
 [lints]

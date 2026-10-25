@@ -2,12 +2,13 @@
 //! the hub sends them (phase 6): a Session's mark comes from its state and
 //! unread count, and of two equally urgent the one whose summary changed
 //! last sets the Workspace's mark and last line. Closed Sessions count for
-//! nothing.
+//! nothing. A terminal waiting at a password prompt (phase 9) is Needs you
+//! too.
 
 use std::collections::BTreeSet;
 
-use ensemblr_core::SessionId;
 use ensemblr_core::activity::{Mark, NeedsYou, SessionActivity, fold};
+use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{SessionState, SessionSummary};
 
 use super::{Key, State};
@@ -35,33 +36,51 @@ impl State {
             .map(|feed| feed.workspace())
             .collect();
         for workspace in touched {
-            let Some(facts) = self.workspaces.get_mut(&workspace) else {
-                continue;
-            };
-            let summaries: Vec<SessionSummary> = facts
-                .sessions
-                .iter()
-                .filter_map(|session| self.sessions.get(session))
-                .map(|feed| feed.read_summary())
-                .collect();
-            let activity = fold(
-                summaries
-                    .iter()
-                    .filter(|summary| summary.state != SessionState::Closed)
-                    .map(|summary| SessionActivity {
-                        mark: mark(summary),
-                        unread: summary.unread > 0,
-                        last_line: &summary.last_line,
-                    }),
-            );
-            if facts.activity == activity {
-                continue;
-            }
-            facts.activity = activity;
-            if facts.lifecycle.is_some() {
-                for subscriber in &mut self.summaries {
-                    subscriber.dirty.insert(Key::Workspace(workspace));
-                }
+            self.refold(workspace);
+        }
+    }
+
+    /// Folds `workspace`'s Activity again: its open Sessions, then each of
+    /// its terminals waiting at a password prompt, as Needs you (phase 9).
+    /// Its summary is dirty for every summaries subscriber if it changed.
+    pub(super) fn refold(&mut self, workspace: WorkspaceId) {
+        let Some(facts) = self.workspaces.get_mut(&workspace) else {
+            return;
+        };
+        let summaries: Vec<SessionSummary> = facts
+            .sessions
+            .iter()
+            .filter_map(|session| self.sessions.get(session))
+            .map(|feed| feed.read_summary())
+            .collect();
+        let sessions = summaries
+            .iter()
+            .filter(|summary| summary.state != SessionState::Closed)
+            .map(|summary| SessionActivity {
+                mark: mark(summary),
+                unread: summary.unread > 0,
+                last_line: &summary.last_line,
+            });
+        let prompts = facts
+            .dock
+            .terminals
+            .iter()
+            .filter_map(|terminal| terminal.prompt.as_deref())
+            .map(|prompt| SessionActivity {
+                mark: Mark::NeedsYou {
+                    why: NeedsYou::Password,
+                },
+                unread: false,
+                last_line: prompt,
+            });
+        let activity = fold(sessions.chain(prompts));
+        if facts.activity == activity {
+            return;
+        }
+        facts.activity = activity;
+        if facts.lifecycle.is_some() {
+            for subscriber in &mut self.summaries {
+                subscriber.dirty.insert(Key::Workspace(workspace));
             }
         }
     }

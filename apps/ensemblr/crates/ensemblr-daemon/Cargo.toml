@@ -69,8 +69,9 @@ ignore.workspace = true
 # Phase 8, C: the attachment store names a payload by its SHA-256.
 sha2.workspace = true
 
-# Phase 9, A adds `ensemblr-terminal` (the terminals) and `nix` (the login
-# shell from the passwd record) with the code that uses them.
+# Phase 9, A: the terminals, and the login shell from the passwd record.
+ensemblr-terminal.workspace = true
+nix.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

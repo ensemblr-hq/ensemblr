@@ -9,7 +9,9 @@
 //! say to delete a branch the Workspace cut. Restoring puts it all back,
 //! the snapshot unstaged. Deleting removes everything for good.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::Arc;
 
 use ensemblr_core::branch::may_delete_branch;
@@ -24,7 +26,7 @@ use crate::settings::{self, LayerData};
 use crate::shared::Shared;
 use crate::state::WorkspaceEntry;
 use crate::store::{self, ArchiveRow};
-use crate::workspaces;
+use crate::{spawn, terminals, workspaces};
 
 /// The file beside an archive's `.context/` that says what it is.
 const METADATA: &str = "archive-metadata.json";
@@ -86,7 +88,7 @@ pub(crate) async fn archive(
 }
 
 async fn archive_live(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     entry: &WorkspaceEntry,
     root: &Path,
     project_slug: &str,
@@ -94,6 +96,8 @@ async fn archive_live(
     let workspace = entry.workspace.id;
     let present = entry.place.path.is_dir();
     let layers = settings::workspace_layers(shared, workspace)?;
+    // Their scrollback goes into `.context/` before it is kept.
+    terminals::close_workspace(shared, workspace).await;
     let mut notices = Vec::new();
     if present {
         notices.extend(archive_script(shared, entry, &layers).await);
@@ -138,9 +142,45 @@ async fn archive_script(
 ) -> Option<Notice> {
     let workspace = entry.workspace.id;
     let command = layers::archive_command(&layers.layers())?;
-    let (_, environment) = workspaces::environment(shared, workspace)?;
-    let status = setup::execute(shared, workspace, &entry.place.path, &command, environment).await;
+    let (worktree, environment) = terminals::environment(shared, workspace).await?;
+    let status = run_script(shared, &worktree, &command, environment).await;
     (status != Some(0)).then_some(Notice::ArchiveScriptFailed { status })
+}
+
+/// Runs `command` in `worktree` with the terminals' environment, its own
+/// process group and no pane: its output goes nowhere, and a prompt in it
+/// waits for nothing. Its exit status; `None` when it couldn't start or a
+/// signal ended it.
+async fn run_script(
+    shared: &Shared,
+    worktree: &Path,
+    command: &str,
+    environment: Vec<(OsString, Option<OsString>)>,
+) -> Option<i32> {
+    let mut script = spawn::script(&shared.config, command);
+    script
+        .current_dir(worktree)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    for (name, value) in environment {
+        match value {
+            Some(value) => script.env(name, value),
+            None => script.env_remove(name),
+        };
+    }
+    // With no pane nothing can answer a prompt, so it doesn't get to ask.
+    script.envs(spawn::QUIET);
+    let mut child = script
+        .spawn()
+        .inspect_err(|error| tracing::warn!(%error, "couldn't start the archive script"))
+        .ok()?;
+    match child.wait().await {
+        Ok(status) => status.code(),
+        Err(error) => {
+            tracing::warn!(%error, "lost the archive script");
+            None
+        }
+    }
 }
 
 /// Whether archiving deletes the branch: when the settings say so and the
@@ -361,6 +401,7 @@ pub(crate) async fn delete(
     setup::stop(shared, workspace);
     workspaces::set_work(shared, workspace, WorkState::Deleting);
     shared.live.worktree_changed(workspace, None);
+    terminals::close_workspace(shared, workspace).await;
     let removed = async {
         remove(
             shared,
@@ -394,7 +435,6 @@ pub(crate) async fn delete(
         &WorkspaceEvent::Deleted,
         workspaces::drop_rows(workspace),
     )?;
-    let _gone = std::fs::remove_file(shared.config.places.setup_log(workspace));
     shared.live.hub.remove_workspace(workspace);
     Ok(Response::Done)
 }

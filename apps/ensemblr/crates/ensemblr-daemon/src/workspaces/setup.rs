@@ -1,22 +1,22 @@
 //! The setup script (phase plan §4.5): run when a Workspace opens, is
 //! created or restored, unless the fingerprint of its command and
 //! lockfiles is the one its last successful run left (Ensemblr 0.2
-//! ADR 0034). Its output goes to the Workspace's setup log; it runs in a
-//! process group of its own, which archive, delete and shutdown end.
+//! ADR 0034). It runs in the Workspace's setup terminal (phase 9), whose
+//! pane is its record, in a process group of its own, which archive,
+//! delete and shutdown end. A run that exits 0 leaves the mark, then
+//! starts the default run script when `auto_run_after_setup` says so.
 
-use std::fs::OpenOptions;
 use std::path::Path;
-use std::process::Stdio;
 use std::sync::Arc;
 
 use ensemblr_core::fingerprint::{LOCKFILES, fingerprint};
 use ensemblr_core::{Lifecycle, WorkspaceId, layers};
-use ensemblr_protocol::{SetupState, WorkState};
+use ensemblr_protocol::{Failure, SetupState, StartTerminal, TerminalFailure, WorkState};
 
 use crate::shared::Shared;
 use crate::state::Running;
 use crate::store::{self, SetupMark};
-use crate::{settings, spawn, workspaces};
+use crate::{settings, spawn, terminals, workspaces};
 
 /// Starts `workspace`'s setup in the background, unless it is running.
 pub(super) fn start(shared: &Arc<Shared>, workspace: WorkspaceId) {
@@ -91,7 +91,7 @@ async fn fingerprint_at(worktree: &Path, command: &str) -> [u8; 32] {
     fingerprint(command, &present)
 }
 
-async fn run(shared: &Shared, workspace: WorkspaceId) {
+async fn run(shared: &Arc<Shared>, workspace: WorkspaceId) {
     let (ready, mark) = {
         let records = shared.state.records();
         let Some(entry) = records.workspaces.get(&workspace) else {
@@ -105,6 +105,7 @@ async fn run(shared: &Shared, workspace: WorkspaceId) {
     if !ready {
         return;
     }
+    terminals::prefetch(shared, workspace);
     let Ok(layers) = settings::workspace_layers(shared, workspace) else {
         return;
     };
@@ -112,16 +113,17 @@ async fn run(shared: &Shared, workspace: WorkspaceId) {
         set(shared, workspace, SetupState::NotConfigured);
         return;
     };
-    let Some((worktree, environment)) = workspaces::environment(shared, workspace) else {
+    let Some((worktree, _)) = workspaces::environment(shared, workspace) else {
         return;
     };
+    let auto_run = layers.committed.scripts.auto_run_after_setup == Some(true);
     let before = fingerprint_at(&worktree, &command).await;
     if mark.is_some_and(|mark| mark.command == command && mark.fingerprint == before) {
         set(shared, workspace, SetupState::Skipped);
         return;
     }
     set(shared, workspace, SetupState::Running);
-    let status = execute(shared, workspace, &worktree, &command, environment).await;
+    let status = execute(shared, workspace).await;
     if status != Some(0) {
         set(shared, workspace, SetupState::Failed { status });
         return;
@@ -131,6 +133,15 @@ async fn run(shared: &Shared, workspace: WorkspaceId) {
         command,
         completed_at: chrono::Utc::now().to_rfc3339(),
     };
+    keep_mark(shared, workspace, mark);
+    set(shared, workspace, SetupState::Succeeded);
+    if auto_run {
+        run_default(shared, workspace).await;
+    }
+}
+
+/// Keeps `mark`, so an unchanged setup is skipped next time.
+fn keep_mark(shared: &Shared, workspace: WorkspaceId, mark: SetupMark) {
     let stored = shared
         .state
         .store()
@@ -140,53 +151,33 @@ async fn run(shared: &Shared, workspace: WorkspaceId) {
     } else if let Some(entry) = shared.state.records().workspaces.get_mut(&workspace) {
         entry.mark = Some(mark);
     }
-    set(shared, workspace, SetupState::Succeeded);
 }
 
-/// Runs `command` in `worktree` with the Workspace's variables, its output
-/// appended to the setup log. Its exit status; `None` when it couldn't
+/// Runs the setup script in `workspace`'s setup terminal, or waits for the
+/// one the user started there. Its exit status; `None` when it couldn't
 /// start or a signal ended it.
-pub(super) async fn execute(
-    shared: &Shared,
-    workspace: WorkspaceId,
-    worktree: &Path,
-    command: &str,
-    environment: Vec<(&'static str, std::ffi::OsString)>,
-) -> Option<i32> {
-    let log = shared.config.places.setup_log(workspace);
-    let opened = log
-        .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| OpenOptions::new().create(true).append(true).open(&log))
-        .and_then(|file| Ok((file.try_clone()?, file)));
-    let (stdout, stderr) = match opened {
-        Ok((stdout, stderr)) => (Stdio::from(stdout), Stdio::from(stderr)),
-        Err(error) => {
-            tracing::warn!(%error, log = %log.display(), "couldn't open the setup log");
-            (Stdio::null(), Stdio::null())
-        }
-    };
-    let mut script = spawn::script(&shared.config, command);
-    script
-        .current_dir(worktree)
-        .envs(environment)
-        .stdout(stdout)
-        .stderr(stderr);
-    let mut child = match script.spawn() {
-        Ok(child) => child,
-        Err(error) => {
-            tracing::warn!(%error, %workspace, "couldn't start the setup script");
+async fn execute(shared: &Arc<Shared>, workspace: WorkspaceId) -> Option<i32> {
+    let terminal = match terminals::start(shared, workspace, StartTerminal::Setup).await {
+        Ok(info) => info.id,
+        Err(Failure::Terminal(TerminalFailure::Conflict { holder })) => holder,
+        Err(failure) => {
+            tracing::warn!(%failure, %workspace, "couldn't start the setup script");
             return None;
         }
     };
-    if let Some(running) = shared.state.setups().get_mut(&workspace) {
-        running.leader = child.id();
-    }
-    match child.wait().await {
-        Ok(status) => status.code(),
-        Err(error) => {
-            tracing::warn!(%error, %workspace, "lost the setup script");
-            None
+    terminals::exit_code(shared, terminal).await
+}
+
+/// `auto_run_after_setup`: the default run script, unless one runs.
+async fn run_default(shared: &Arc<Shared>, workspace: WorkspaceId) {
+    let start = StartTerminal::Run {
+        script: None,
+        restart: false,
+    };
+    match terminals::start(shared, workspace, start).await {
+        Ok(_) | Err(Failure::Terminal(TerminalFailure::Conflict { .. })) => {}
+        Err(failure) => {
+            tracing::info!(%failure, %workspace, "the default run script didn't start after setup");
         }
     }
 }
