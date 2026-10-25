@@ -452,3 +452,35 @@ fn a_preview_shows_its_code_surface_in_front_of_the_chat_until_a_chat_tab_comes_
     assert_eq!(surface_title(&chat, cx), None);
     assert_eq!(cx.update(|_, cx| tabs.read(cx).previews().tabs().len()), 1);
 }
+
+#[gpui::test]
+fn a_preview_tab_that_goes_drops_its_surface_and_document(cx: &mut TestAppContext) {
+    let app = offline(Vec::new(), cx);
+    let (chat, cx) = window(&app, cx);
+    let review = cx.update(|_, cx| {
+        let layout = cx.new(|_| Layout::in_memory());
+        cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout, cx))
+    });
+    cx.update(|_, cx| chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx)));
+    let preview = Preview::Diff {
+        workspace: workspace_id(1),
+        source: ensemblr_core::review::DiffSource::AllChanges,
+        path: ensemblr_core::RepoPath::parse("src/a.rs").unwrap(),
+    };
+    cx.update(|_, cx| review.update(cx, |review, cx| review.open(preview, cx)));
+    cx.run_until_parked();
+    let (surface, doc) = cx.update(|window, cx| {
+        chat.update(cx, |chat, cx| chat.build_views(window, cx));
+        let surface = chat.read(cx).surface().cloned().unwrap();
+        let doc = surface.read(cx).doc().downgrade();
+        (surface.downgrade(), doc)
+    });
+    cx.run_until_parked();
+
+    run(&chat, ChatTabCommand::CloseTab, cx);
+    cx.update(|window, cx| chat.update(cx, |chat, cx| chat.build_views(window, cx)));
+    cx.run_until_parked();
+
+    assert!(surface.upgrade().is_none(), "the surface outlived its tab");
+    assert!(doc.upgrade().is_none(), "the document outlived its tab");
+}

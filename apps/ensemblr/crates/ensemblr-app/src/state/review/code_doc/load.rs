@@ -191,8 +191,7 @@ impl CodeDoc {
                 *slot_mut(&mut self.colours, side) = Some(coloured);
                 continue;
             }
-            let work =
-                cx.background_spawn(async move { highlight::highlight(&lines, language, &theme) });
+            let work = cx.background_spawn(highlight::highlight_in_turn(lines, language, theme));
             self.tasks.push(cx.spawn(async move |this, cx| {
                 let coloured = Arc::new(work.await);
                 let _gone = this.update(cx, |doc, cx| {

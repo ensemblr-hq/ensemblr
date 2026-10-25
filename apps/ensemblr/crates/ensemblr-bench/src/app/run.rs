@@ -513,11 +513,8 @@ impl Running {
             stats::window(&samples, hidden.0, hidden.1),
             "with the terminals hidden",
         )?;
-        let (rss_growth, rss_series) = if self.soak {
-            soak_growth(&self.report, &samples)
-        } else {
-            (None, Vec::new())
-        };
+        let (growth, rss_series) = soak_growth(&self.report, &samples);
+        let rss_growth = growth.filter(|_| self.soak);
         Ok(AppInfo {
             cold_starts_ms: self.cold_starts_ms,
             report: self.report,
@@ -531,8 +528,9 @@ impl Running {
     }
 }
 
-/// The soak's RSS growth, the last minute of its steps against the minute
-/// before its warm-up ended, and its RSS once a second; none without steps.
+/// The RSS growth, the last minute of the steps against the minute before
+/// the soak's warm-up would end, and the RSS once a second; none without
+/// steps.
 fn soak_growth(report: &AppReport, samples: &[Sample]) -> (Option<f64>, Vec<(u64, u64)>) {
     let bounds = |phase: &AppPhase| match phase {
         AppPhase::Stream { from_ns, to_ns, .. }

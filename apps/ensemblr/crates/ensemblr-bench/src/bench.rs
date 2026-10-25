@@ -520,22 +520,13 @@ fn app_measures(app: &AppInfo, daemon_idle: f64) -> Vec<Measure> {
                 Budget::AppDiffOpenFirstPaint,
                 first_paint_ms.max,
             )),
-            AppPhase::DiffScroll { frame_ms, .. } => {
-                measures.push(Measure::new(Budget::AppDiffScrollFrameP99, frame_ms.p99));
-                measures.push(Measure::new(Budget::AppDiffScrollFrameMax, frame_ms.max));
-            }
             AppPhase::Stream { .. }
+            | AppPhase::DiffScroll { .. }
             | AppPhase::ComposerTyping { .. }
             | AppPhase::DiffOpen { cold: false, .. } => {}
         }
     }
-    let composing = app.report.phases.iter().filter_map(|phase| match phase {
-        AppPhase::ComposerTyping { input_ms, .. } => Some(input_ms.p99),
-        _ => None,
-    });
-    if let Some(p99) = composing.reduce(f64::max) {
-        measures.push(Measure::new(Budget::AppComposerInputP99, p99));
-    }
+    measures.extend(worst_of_steps(app));
     measures.extend(
         app.rss_growth
             .map(|growth| Measure::new(Budget::AppSoakRssGrowth, growth)),
@@ -552,6 +543,40 @@ fn app_measures(app: &AppInfo, daemon_idle: f64) -> Vec<Measure> {
             app.cpu_hidden_terminals - app.cpu_idle,
         ),
     ]);
+    measures
+}
+
+/// The budgets the app measures more than once, at their worst: the
+/// unified and the split diff scroll, and the composer's typing steps.
+fn worst_of_steps(app: &AppInfo) -> Vec<Measure> {
+    let worst = |values: &mut dyn Iterator<Item = f64>| values.fold(0.0, f64::max);
+    let mut measures = Vec::new();
+    // The worst of the unified and the split scroll, as of the streams.
+    let scrolls = || {
+        app.report.phases.iter().filter_map(|phase| match phase {
+            AppPhase::DiffScroll { frame_ms, .. } => Some(*frame_ms),
+            _ => None,
+        })
+    };
+    if scrolls().next().is_some() {
+        measures.extend([
+            Measure::new(
+                Budget::AppDiffScrollFrameP99,
+                worst(&mut scrolls().map(|frames| frames.p99)),
+            ),
+            Measure::new(
+                Budget::AppDiffScrollFrameMax,
+                worst(&mut scrolls().map(|frames| frames.max)),
+            ),
+        ]);
+    }
+    let composing = app.report.phases.iter().filter_map(|phase| match phase {
+        AppPhase::ComposerTyping { input_ms, .. } => Some(input_ms.p99),
+        _ => None,
+    });
+    if let Some(p99) = composing.reduce(f64::max) {
+        measures.push(Measure::new(Budget::AppComposerInputP99, p99));
+    }
     measures
 }
 

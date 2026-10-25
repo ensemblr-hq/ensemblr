@@ -9,8 +9,10 @@ use std::sync::Arc;
 use ensemblr_core::review::ContentHash;
 use gpui::{App, Global};
 
-/// How many bytes of text the app keeps (plan §3.1).
-const TEXT_BUDGET: usize = 128 * 1024 * 1024;
+/// How many bytes of text the app keeps: some 75 sides of a 12,000-line
+/// file, or thousands of ordinary ones. The plan's §3.1 said 128 MiB, a
+/// third of the app's RSS budget (ADR 0108).
+const TEXT_BUDGET: usize = 32 * 1024 * 1024;
 
 /// A map that forgets what was used longest ago once its entries cost
 /// more than its budget.

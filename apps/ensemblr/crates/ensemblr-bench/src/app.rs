@@ -36,8 +36,8 @@ pub struct AppInfo {
     /// In the soak, how much its median RSS in the last minute exceeds
     /// that in the minute before its warm-up ended, in % (phase 10).
     pub rss_growth: Option<f64>,
-    /// In the soak, its RSS once a second: seconds since its first step,
-    /// and bytes.
+    /// Its RSS once a second over the measured run: seconds since its
+    /// first step, and bytes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rss_series: Vec<(u64, u64)>,
 }

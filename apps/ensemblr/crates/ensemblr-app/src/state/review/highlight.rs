@@ -20,8 +20,9 @@ use super::text_cache::Lru;
 use crate::model::review::language::TEXT;
 use crate::model::review::text::Lines;
 
-/// How many highlighted texts the app keeps (plan §3.1).
-const KEPT: usize = 32;
+/// How many bytes of colours the app keeps. A 12,000-line file's are about
+/// 7 MB, so a count of texts (the plan's §3.1 said 32) could hold 200 MB.
+const BUDGET: usize = 32 * 1024 * 1024;
 
 /// One line's colours: byte ranges within the line.
 pub(crate) type Runs = Vec<(Range<usize>, HighlightStyle)>;
@@ -33,6 +34,15 @@ pub(crate) struct Highlighted {
 }
 
 impl Highlighted {
+    /// About how many bytes it holds.
+    pub(crate) fn bytes(&self) -> usize {
+        let run = size_of::<(Range<usize>, HighlightStyle)>();
+        self.lines
+            .iter()
+            .map(|runs| size_of::<Runs>() + runs.capacity() * run)
+            .sum()
+    }
+
     /// Line `line`'s runs; none past the end.
     pub(crate) fn line(&self, line: u32) -> &[(Range<usize>, HighlightStyle)] {
         usize::try_from(line)
@@ -72,7 +82,7 @@ pub(crate) struct HighlightCache(Lru<Key, Arc<Highlighted>>);
 
 impl Default for HighlightCache {
     fn default() -> Self {
-        Self(Lru::new(KEPT))
+        Self(Lru::new(BUDGET))
     }
 }
 
@@ -84,10 +94,29 @@ impl HighlightCache {
         cx.default_global::<Self>().0.get(key)
     }
 
-    /// Keeps `highlighted` as `key`'s.
+    /// Keeps `highlighted` as `key`'s, forgetting the colours used longest
+    /// ago once they cost more than [`BUDGET`].
     pub(crate) fn put(key: Key, highlighted: Arc<Highlighted>, cx: &mut App) {
-        cx.default_global::<Self>().0.put(key, highlighted, 1);
+        let bytes = highlighted.bytes();
+        cx.default_global::<Self>().0.put(key, highlighted, bytes);
     }
+}
+
+/// One text is coloured at a time across the app: a 12,000-line file's
+/// parse holds tens of MB while it runs, and a burst of opens would run one
+/// a core and leave the allocator holding all of it.
+static PARSES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+
+/// [`highlight`], waiting its turn on the background executor: a document
+/// that goes before its turn comes drops the wait and parses nothing.
+pub(crate) async fn highlight_in_turn(
+    lines: Lines,
+    language: &'static str,
+    theme: Arc<HighlightTheme>,
+) -> Highlighted {
+    // The semaphore is never closed, so a turn always comes.
+    let _turn = PARSES.acquire().await.ok();
+    highlight(&lines, language, &theme)
 }
 
 /// The theme to highlight in, for a background thread.
@@ -133,6 +162,19 @@ mod tests {
 
     use super::highlight;
     use crate::model::review::text::Lines;
+
+    #[test]
+    fn colours_cost_what_their_runs_hold() {
+        let lines = Lines::new(Arc::from("fn main() {\n    let x = 1;\n}\n"));
+        let highlighted = highlight(&lines, "rust", &HighlightTheme::default_light());
+        let runs: usize = (0..3).map(|line| highlighted.line(line).len()).sum();
+
+        assert!(runs > 0);
+        assert!(
+            highlighted.bytes()
+                >= runs * size_of::<(std::ops::Range<usize>, gpui::HighlightStyle)>()
+        );
+    }
 
     #[test]
     fn colours_are_sliced_into_each_lines_own_runs() {

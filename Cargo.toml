@@ -86,11 +86,16 @@ gix = { version = "=0.90.0", default-features = false, features = [
   "sha1",
   "status",
 ] }
-# The Ensemblr daemon's global allocator, so its RSS stays flat over a long
-# run where glibc's malloc keeps freed memory in its arenas (ADR 0118). Builds
-# its vendored jemalloc with `configure` and `make`; only the daemon's binary
-# sets it.
+# The Ensemblr daemon's and app's global allocator, so their RSS stays flat
+# over a long run where glibc's malloc keeps freed memory in its arenas (ADR
+# 0118, 0120). Builds its vendored jemalloc with `configure` and `make`; only
+# those two binaries set it.
 tikv-jemallocator = "0.7.0"
+# The Ensemblr app hands tree-sitter jemalloc's C functions, so its parses
+# don't fill glibc's arenas (ADR 0120). The versions gpui-component and
+# tikv-jemallocator already pull in.
+tikv-jemalloc-sys = "0.7.1"
+tree-sitter = "0.26.13"
 # The Ensemblr daemon's terminals (phase 9, ADR 0114): a PTY each, and the
 # grid it feeds. alacritty_terminal is pinned exactly, as its grid and damage
 # change between minors; no `serde`.

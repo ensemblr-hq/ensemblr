@@ -37,6 +37,10 @@ rustix = { workspace = true, features = ["time"], optional = true }
 tracing-subscriber.workspace = true
 # Phase 10, C: the code surface's wrap columns (a wide character takes two).
 unicode-width.workspace = true
+# The binary's global allocator, and tree-sitter's (ADR 0120).
+tikv-jemallocator.workspace = true
+tikv-jemalloc-sys.workspace = true
+tree-sitter.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # C: notifications over the session bus, from a task of their own.
