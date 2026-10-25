@@ -96,6 +96,24 @@ pub(crate) enum AppStep {
         keys_per_s: u32,
         prefill_chars: u32,
     },
+    /// Opens or closes the dock on `tab` (phase 9).
+    Dock {
+        open: bool,
+        tab: AppDockTab,
+    },
+    /// Counts the terminal frames the app receives for `ms`, the dock
+    /// closed and the run terminal printing (phase 9).
+    TerminalsHidden {
+        ms: u64,
+    },
+}
+
+/// The dock's tab a step shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum AppDockTab {
+    /// The run script's: the bench's printer.
+    Run,
 }
 
 /// A view a step shows.
@@ -108,7 +126,8 @@ pub(crate) enum AppView {
 }
 
 /// The measured run's scenario: ADR 0108's 50 agents streaming at
-/// 1920 × 1080, `visible` on screen, then typing into the sidebar's
+/// 1920 × 1080, `visible` on screen, its dock open on the printing run
+/// terminal and then closed (phase 9), then typing into the sidebar's
 /// filter and the composer, the `long` transcript opened and flung
 /// through where setup made one (phase 8), switching round `workspaces`,
 /// and the Board.
@@ -144,6 +163,19 @@ fn measured(
                 label: "stream".to_owned(),
                 ms: 60_000,
             },
+            AppStep::Dock {
+                open: true,
+                tab: AppDockTab::Run,
+            },
+            AppStep::Stream {
+                label: "dock-open".to_owned(),
+                ms: 30_000,
+            },
+            AppStep::Dock {
+                open: false,
+                tab: AppDockTab::Run,
+            },
+            AppStep::TerminalsHidden { ms: 15_000 },
             AppStep::Typing {
                 ms: 20_000,
                 keys_per_s: 12,
@@ -202,13 +234,14 @@ fn length(scenario: &AppScenario) -> Duration {
                 AppStep::Stream { ms, .. }
                 | AppStep::Typing { ms, .. }
                 | AppStep::Fling { ms, .. }
-                | AppStep::ComposerTyping { ms, .. } => *ms,
+                | AppStep::ComposerTyping { ms, .. }
+                | AppStep::TerminalsHidden { ms } => *ms,
                 AppStep::Switch {
                     count, every_ms, ..
                 } => u64::from(*count) * every_ms,
                 // Each open waits for its first paint, well under a second.
                 AppStep::OpenTranscript { repeat, .. } => u64::from(*repeat) * 1000,
-                AppStep::View { .. } => 0,
+                AppStep::View { .. } | AppStep::Dock { .. } => 0,
             })
             .sum::<u64>();
     Duration::from_millis(ms)
@@ -266,10 +299,18 @@ pub(crate) async fn start(
     })
 }
 
+/// The bench's windows after the load: the hidden one, the printers
+/// printing with nobody watching, and the idle one, nothing running.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Quiet {
+    pub(crate) hidden: (Instant, Instant),
+    pub(crate) idle: (Instant, Instant),
+}
+
 impl Running {
-    /// Quits the app once the bench's idle window, `idle`, is over, and
-    /// works out what its samples show.
-    pub(crate) async fn finish(mut self, idle: (Instant, Instant)) -> Result<AppInfo, BenchError> {
+    /// Quits the app once the bench's idle window is over, and works out
+    /// what its samples show.
+    pub(crate) async fn finish(mut self, quiet: Quiet) -> Result<AppInfo, BenchError> {
         let _killed = self.child.start_kill();
         let _quit = self.child.wait().await;
         let samples = self.sampler.finish();
@@ -301,13 +342,19 @@ impl Running {
         }
         let rss = stats::max_rss(&samples)
             .ok_or_else(|| BenchError::Run("no app RSS was measured".to_owned()))?;
+        let (idle, hidden) = (quiet.idle, quiet.hidden);
         let cpu_idle = cpu(stats::window(&samples, idle.0, idle.1), "idle")?;
+        let cpu_hidden_terminals = cpu(
+            stats::window(&samples, hidden.0, hidden.1),
+            "with the terminals hidden",
+        )?;
         Ok(AppInfo {
             cold_starts_ms: self.cold_starts_ms,
             report: self.report,
             cpu_by_stream,
             rss_peak_mb: float(rss) / 1e6,
             cpu_idle,
+            cpu_hidden_terminals,
         })
     }
 }
@@ -403,7 +450,7 @@ mod tests {
 
     /// The JSON both sides' tests read; keep it the same as `ensemblr-app`'s
     /// (`src/app/bench/report.rs`).
-    const SCENARIO: &str = r#"{"window":{"width":1920.0,"height":1080.0},"refresh_hz":60.0,"visible_workspace":"0192f2a0-7c1e-7d3a-9b4e-000000000001","warmup_ms":3000,"steps":[{"step":"stream","label":"stream","ms":60000},{"step":"typing","ms":20000,"keys_per_s":12},{"step":"composer_typing","label":"typing-composer","ms":20000,"keys_per_s":12,"prefill_chars":0},{"step":"composer_typing","label":"typing-long-draft","ms":10000,"keys_per_s":12,"prefill_chars":4000},{"step":"switch","count":60,"every_ms":500,"workspaces":["0192f2a0-7c1e-7d3a-9b4e-000000000001","0192f2a0-7c1e-7d3a-9b4e-000000000002"]},{"step":"view","view":"board"},{"step":"stream","label":"board","ms":30000}],"stay_open":true}"#;
+    const SCENARIO: &str = r#"{"window":{"width":1920.0,"height":1080.0},"refresh_hz":60.0,"visible_workspace":"0192f2a0-7c1e-7d3a-9b4e-000000000001","warmup_ms":3000,"steps":[{"step":"stream","label":"stream","ms":60000},{"step":"dock","open":true,"tab":"run"},{"step":"stream","label":"dock-open","ms":30000},{"step":"dock","open":false,"tab":"run"},{"step":"terminals_hidden","ms":15000},{"step":"typing","ms":20000,"keys_per_s":12},{"step":"composer_typing","label":"typing-composer","ms":20000,"keys_per_s":12,"prefill_chars":0},{"step":"composer_typing","label":"typing-long-draft","ms":10000,"keys_per_s":12,"prefill_chars":4000},{"step":"switch","count":60,"every_ms":500,"workspaces":["0192f2a0-7c1e-7d3a-9b4e-000000000001","0192f2a0-7c1e-7d3a-9b4e-000000000002"]},{"step":"view","view":"board"},{"step":"stream","label":"board","ms":30000}],"stay_open":true}"#;
 
     fn workspaces() -> [WorkspaceId; 2] {
         [
@@ -424,7 +471,7 @@ mod tests {
         );
         assert_eq!(
             length(&scenario),
-            Duration::from_secs(3 + 60 + 20 + 20 + 10 + 30 + 30)
+            Duration::from_secs(3 + 60 + 30 + 15 + 20 + 20 + 10 + 30 + 30)
         );
     }
 

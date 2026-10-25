@@ -15,6 +15,13 @@
 //! stream: its cold starts, frame times, input latency and switch time,
 //! and its CPU and RSS, under the app's budgets ([`AppInfo`]).
 //!
+//! Each Workspace also runs a terminal (phase 9): the `printer` run script,
+//! this binary's `print-lines` ([`print_lines`]), about 200 lines a second
+//! in all. The client follows the visible Workspace's, timing the stamps
+//! in its rows; before the idle window comes a hidden one, the printers
+//! still running and nobody watching them, which the app's CPU must not
+//! notice.
+//!
 //! Linux only for now; the parts that read `/proc` are
 //! `#[cfg(target_os = "linux")]`, so the workspace still builds on macOS.
 
@@ -28,6 +35,8 @@ mod load;
 #[cfg(target_os = "linux")]
 mod machine;
 #[cfg(target_os = "linux")]
+mod printer;
+#[cfg(target_os = "linux")]
 mod proc;
 #[cfg(target_os = "linux")]
 mod profile;
@@ -36,6 +45,8 @@ mod report;
 mod setup;
 #[cfg(target_os = "linux")]
 mod stats;
+#[cfg(target_os = "linux")]
+mod terminals;
 
 use std::fmt;
 use std::path::PathBuf;
@@ -44,6 +55,8 @@ use std::time::Duration;
 use serde::Serialize;
 
 pub use app::{AppInfo, AppPhase, AppReport, AppStats, AppWindow};
+#[cfg(target_os = "linux")]
+pub use printer::print_lines;
 pub use report::{Info, Machine, ScenarioInfo, Screen};
 
 /// What to run, and where.
@@ -126,9 +139,14 @@ pub struct Scenario {
     pub load: Duration,
     /// How many Workspace switches the switch probe times.
     pub switches: u32,
-    /// After the streams stop, before the idle window.
+    /// After the streams stop, before the hidden window, and after the
+    /// printers stop, before the idle window.
     pub settle: Duration,
-    /// The measured idle window.
+    /// The hidden window: the Sessions idle, the printers printing, no
+    /// terminal followed (phase 9).
+    pub hidden: Duration,
+    /// The measured idle window, which is also the hidden window's
+    /// baseline: nothing runs.
     pub idle: Duration,
 }
 
@@ -145,6 +163,7 @@ impl Scenario {
         load: Duration::from_secs(60),
         switches: 20,
         settle: Duration::from_secs(2),
+        hidden: Duration::from_secs(15),
         idle: Duration::from_secs(10),
     };
 
@@ -157,6 +176,7 @@ impl Scenario {
         load: Duration::from_secs(3),
         switches: 0,
         settle: Duration::from_secs(1),
+        hidden: Duration::from_secs(1),
         idle: Duration::from_secs(1),
         ..Self::FULL
     };
@@ -189,6 +209,9 @@ pub enum Budget {
     /// A stamped delta to the bench's client, visible Sessions, p99: at
     /// most 20 ms.
     UpdateLatencyP99,
+    /// A stamped line printed to its row reaching the bench's client, the
+    /// visible terminal, p99: at most 20 ms (phase 9).
+    TerminalLatencyP99,
     /// The daemon's mean CPU over the load, % of one core: at most 50.
     DaemonCpuLoad,
     /// The daemon's peak RSS over the load: at most 250 MB (10^6 bytes).
@@ -226,6 +249,12 @@ pub enum Budget {
     /// visible Workspace's Sessions stream, the worst composer step: at
     /// most 16 ms.
     AppComposerInputP99,
+    /// Terminal frames the app received with the dock closed, every
+    /// printer printing: none (phase 9).
+    AppTerminalFramesHidden,
+    /// The app's CPU in the hidden window less its CPU in the idle window,
+    /// percentage points of one core: at most 0.3 (phase 9).
+    AppCpuHiddenTerminals,
 }
 
 impl Budget {
@@ -240,6 +269,7 @@ impl Budget {
             Self::DaemonRssLoad => "daemon_rss_load",
             Self::DaemonCpuIdle => "daemon_cpu_idle",
             Self::SoakRssGrowth => "soak_rss_growth",
+            Self::TerminalLatencyP99 => "terminal_latency_p99",
             Self::AppColdStart
             | Self::AppFrameP99
             | Self::AppFrameMax
@@ -251,7 +281,9 @@ impl Budget {
             | Self::AppTranscriptFirstPaint
             | Self::AppFlingFrameP99
             | Self::AppFlingFrameMax
-            | Self::AppComposerInputP99 => self.app_id(),
+            | Self::AppComposerInputP99
+            | Self::AppTerminalFramesHidden
+            | Self::AppCpuHiddenTerminals => self.app_id(),
         }
     }
 
@@ -271,9 +303,12 @@ impl Budget {
             Self::AppFlingFrameP99 => "app_fling_frame_p99",
             Self::AppFlingFrameMax => "app_fling_frame_max",
             Self::AppComposerInputP99 => "app_composer_input_p99",
+            Self::AppTerminalFramesHidden => "app_terminal_frames_hidden",
+            Self::AppCpuHiddenTerminals => "app_cpu_hidden_terminals",
             Self::DaemonReady
             | Self::DaemonReadyLoaded
             | Self::UpdateLatencyP99
+            | Self::TerminalLatencyP99
             | Self::DaemonCpuLoad
             | Self::DaemonRssLoad
             | Self::DaemonCpuIdle
@@ -286,7 +321,7 @@ impl Budget {
     pub const fn limit(self) -> f64 {
         match self {
             Self::DaemonReady | Self::DaemonReadyLoaded => 200.0,
-            Self::UpdateLatencyP99 => 20.0,
+            Self::UpdateLatencyP99 | Self::TerminalLatencyP99 => 20.0,
             Self::DaemonCpuLoad => 50.0,
             Self::DaemonRssLoad => 250.0,
             Self::DaemonCpuIdle | Self::AppDaemonCpuIdle => 1.0,
@@ -299,16 +334,20 @@ impl Budget {
             Self::AppSwitchP99 => 100.0,
             Self::AppCpuLoad => 60.0,
             Self::AppRssLoad => 400.0,
+            Self::AppTerminalFramesHidden => 0.0,
+            Self::AppCpuHiddenTerminals => 0.3,
         }
     }
 
-    /// `ms`, `%` (of one core, or of growth) or `MB` (10^6 bytes).
+    /// `ms`, `%` (of one core, or of growth), `MB` (10^6 bytes) or
+    /// `frames`.
     #[must_use]
     pub const fn unit(self) -> &'static str {
         match self {
             Self::DaemonReady
             | Self::DaemonReadyLoaded
             | Self::UpdateLatencyP99
+            | Self::TerminalLatencyP99
             | Self::AppColdStart
             | Self::AppFrameP99
             | Self::AppFrameMax
@@ -322,8 +361,10 @@ impl Budget {
             | Self::DaemonCpuIdle
             | Self::SoakRssGrowth
             | Self::AppCpuLoad
-            | Self::AppDaemonCpuIdle => "%",
+            | Self::AppDaemonCpuIdle
+            | Self::AppCpuHiddenTerminals => "%",
             Self::DaemonRssLoad | Self::AppRssLoad => "MB",
+            Self::AppTerminalFramesHidden => "frames",
         }
     }
 }
@@ -392,7 +433,8 @@ impl fmt::Display for Miss {
 /// added; `report.md` is [`Report::markdown`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Report {
-    /// The report's format: 2 since phase 7 added the app's measures.
+    /// The report's format: 2 since phase 7 added the app's measures, 3
+    /// since phase 9 added the terminals'.
     pub schema: u32,
     /// The checkout's commit, or `unknown`.
     pub commit: String,

@@ -10,6 +10,7 @@ mod chat_tab;
 mod connection;
 mod sessions;
 mod start;
+mod terminals;
 
 use std::path::PathBuf;
 use std::time::Duration;

@@ -1,6 +1,9 @@
 //! `ensemblr-bench --daemon PATH --scripts DIR [options]`: see the
 //! library's docs. Exits 0 when every budget passes, 1 on a miss (one
 //! stderr line each), 2 when it couldn't measure.
+//!
+//! `ensemblr-bench print-lines [--per-second N] [--stamp-every N]` is the
+//! run script the bench's terminals run (phase 9).
 
 use std::process::ExitCode;
 
@@ -82,6 +85,19 @@ mod linux {
         app: Option<PathBuf>,
     }
 
+    /// The bench's terminals' run script: stamped, coloured lines on a
+    /// fixed schedule, until its terminal goes.
+    #[derive(Debug, Parser)]
+    #[command(name = "ensemblr-bench print-lines")]
+    struct PrintLines {
+        /// Lines a second.
+        #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..=10_000))]
+        per_second: u32,
+        /// Stamp every this many lines; 0 stamps none.
+        #[arg(long, default_value_t = 5)]
+        stamp_every: u32,
+    }
+
     #[derive(Debug, Clone, Copy, ValueEnum)]
     enum Shape {
         /// ADR 0108's: 50 Sessions in 10 Workspaces.
@@ -91,6 +107,15 @@ mod linux {
     }
 
     pub(super) fn main() -> ExitCode {
+        if std::env::args_os()
+            .nth(1)
+            .is_some_and(|first| first == "print-lines")
+        {
+            let printer = PrintLines::parse_from(std::env::args_os().skip(1));
+            // A write fails once its terminal is gone, which ends it.
+            let _gone = ensemblr_bench::print_lines(printer.per_second, printer.stamp_every);
+            return ExitCode::SUCCESS;
+        }
         let cli = Cli::parse();
         let options = match options(cli) {
             Ok(options) => options,

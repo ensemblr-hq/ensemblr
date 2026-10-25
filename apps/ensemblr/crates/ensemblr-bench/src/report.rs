@@ -66,6 +66,12 @@ pub struct ScenarioInfo {
     pub load_seconds: u64,
     /// The measured idle window, in seconds.
     pub idle_seconds: u64,
+    /// Terminals printing, one per Workspace (phase 9).
+    pub terminals: u32,
+    /// The lines they print a second, in all.
+    pub terminal_lines_per_s: u32,
+    /// The hidden window, in seconds.
+    pub hidden_seconds: u64,
 }
 
 /// What a run measured without a budget. Rates are per second of the
@@ -121,6 +127,22 @@ pub struct Info {
     pub daemon_cpu_load_p95_1s: Option<f64>,
     /// The bench's own CPU over the load, % of one core.
     pub bench_cpu_load: Option<f64>,
+    /// Terminal latency p50, ms (phase 9).
+    pub terminal_latency_p50_ms: Option<f64>,
+    /// The slowest terminal line, ms.
+    pub terminal_latency_max_ms: Option<f64>,
+    /// Stamped lines the terminal latency is measured from.
+    pub terminal_latency_samples: u64,
+    /// The daemon's PTY threads' CPU over the load, per terminal, % of one
+    /// core.
+    pub daemon_cpu_per_terminal: Option<f64>,
+    /// The daemon's RSS 5 s after the printers started less just before,
+    /// per terminal, MB.
+    pub daemon_rss_per_terminal: Option<f64>,
+    /// Frames of the visible terminal the client received over the load.
+    pub terminal_frames_out_per_s: f64,
+    /// Their bytes as JSON.
+    pub terminal_bytes_out_per_s: f64,
 }
 
 /// What `report.md` ends with: the fake's cost is the daemon's.
@@ -172,7 +194,8 @@ impl Report {
         format!(
             "- Machine: {} ({} threads), {:.0} GiB RAM, {}, Linux {}, {}.\n\
              - Scenario: {} Sessions in {} Workspaces of {} Projects, {} on screen; \
-             scripts {}; rate {}, seed {}; warm-up {} s, load {} s, idle {} s{modes}.\n\
+             scripts {}; rate {}, seed {}; {} terminals at {} lines/s in all; \
+             warm-up {} s, load {} s, hidden {} s, idle {} s{modes}.\n\
              - Run: {}{}, {} build, {}, started {}.",
             machine.cpu,
             machine.threads,
@@ -187,8 +210,11 @@ impl Report {
             scenario.scripts.join(", "),
             scenario.rate,
             scenario.seed,
+            scenario.terminals,
+            scenario.terminal_lines_per_s,
             scenario.warm_up_seconds,
             scenario.load_seconds,
+            scenario.hidden_seconds,
             scenario.idle_seconds,
             self.commit,
             if self.dirty { " (dirty)" } else { "" },
@@ -266,6 +292,34 @@ fn info_rows(info: &Info) -> Vec<(&'static str, String)> {
             optional(info.daemon_cpu_load_p95_1s, "%"),
         ),
         ("Bench client CPU", optional(info.bench_cpu_load, "%")),
+        (
+            "Terminal latency p50",
+            optional(info.terminal_latency_p50_ms, "ms"),
+        ),
+        (
+            "Terminal latency max",
+            optional(info.terminal_latency_max_ms, "ms"),
+        ),
+        (
+            "Terminal latency samples",
+            count(info.terminal_latency_samples),
+        ),
+        (
+            "Daemon CPU per terminal",
+            optional(info.daemon_cpu_per_terminal, "%"),
+        ),
+        (
+            "Daemon RSS per terminal",
+            optional(info.daemon_rss_per_terminal, "MB"),
+        ),
+        (
+            "Visible terminal frames out/s",
+            rate(info.terminal_frames_out_per_s),
+        ),
+        (
+            "Visible terminal bytes out/s",
+            rate(info.terminal_bytes_out_per_s),
+        ),
     ]
 }
 
@@ -311,7 +365,7 @@ pub(crate) mod tests {
     /// A report of `measures` on a made-up machine.
     pub(crate) fn report(measures: Vec<Measure>) -> Report {
         Report {
-            schema: 2,
+            schema: 3,
             commit: "abc123".to_owned(),
             dirty: false,
             started_at: "2026-10-24T08:00:00+00:00".to_owned(),
@@ -339,6 +393,8 @@ pub(crate) mod tests {
                 rate: 1.0,
                 seed: 1,
                 load_seconds: 60,
+                terminals: 10,
+                terminal_lines_per_s: 200,
                 ..ScenarioInfo::default()
             },
             measures,
@@ -377,6 +433,8 @@ pub(crate) mod tests {
             "{md}"
         );
         assert!(md.contains("| Latency p50 | 2.5 ms |"), "{md}");
+        assert!(md.contains("; 10 terminals at 200 lines/s in all;"), "{md}");
+        assert!(md.contains("| Terminal latency p50 | – |"), "{md}");
         assert!(md.contains("| Latency p95 | – |"), "{md}");
         assert!(
             md.contains("Profile the miss: `just bench-profile`."),

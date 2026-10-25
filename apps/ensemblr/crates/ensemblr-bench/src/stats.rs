@@ -66,6 +66,12 @@ pub(crate) fn max_rss(window: &[Sample]) -> Option<u64> {
     window.iter().map(|sample| sample.daemon_rss).max()
 }
 
+/// The daemon's RSS at `at`: the last sample taken by then, in bytes.
+pub(crate) fn rss_at(samples: &[Sample], at: Instant) -> Option<u64> {
+    let taken = samples.partition_point(|sample| sample.at <= at);
+    taken.checked_sub(1).map(|last| samples[last].daemon_rss)
+}
+
 /// The daemon's median RSS in `window`, in bytes.
 fn median_rss(window: &[Sample]) -> Option<u64> {
     let mut rss: Vec<_> = window.iter().map(|sample| sample.daemon_rss).collect();
@@ -98,7 +104,8 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::{
-        daemon_cpu_p95_of_seconds, max_rss, mean_cpu, percentile, rss_growth, rss_series, window,
+        daemon_cpu_p95_of_seconds, max_rss, mean_cpu, percentile, rss_at, rss_growth, rss_series,
+        window,
     };
     use crate::proc::Sample;
 
@@ -122,6 +129,20 @@ mod tests {
                 bench_ticks: 0,
             })
             .collect()
+    }
+
+    #[test]
+    fn the_rss_at_an_instant_is_the_last_sample_by_then() {
+        let epoch = Instant::now();
+        let taken = samples(epoch, 5, |_| 0, |i| 1000 + i);
+
+        assert_eq!(
+            rss_at(&taken, epoch + Duration::from_millis(250)),
+            Some(1002)
+        );
+        assert_eq!(rss_at(&taken, epoch + Duration::from_secs(9)), Some(1004));
+        assert_eq!(rss_at(&taken, epoch), Some(1000));
+        assert_eq!(rss_at(&taken[1..], epoch), None);
     }
 
     #[test]

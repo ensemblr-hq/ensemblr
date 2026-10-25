@@ -30,6 +30,9 @@ pub struct AppInfo {
     pub rss_peak_mb: f64,
     /// Its mean CPU over the bench's idle window, % of one core.
     pub cpu_idle: f64,
+    /// Its mean CPU over the bench's hidden window, the printers printing
+    /// and none of them shown, % of one core (phase 9).
+    pub cpu_hidden_terminals: f64,
 }
 
 impl AppInfo {
@@ -52,79 +55,103 @@ impl AppInfo {
             .collect();
         row("Cold starts", format!("{} ms", starts.join(", ")));
         for phase in &self.report.phases {
-            match phase {
-                AppPhase::Stream {
-                    label,
-                    frames,
-                    frame_ms,
-                    dirty_to_present_ms,
-                    dropped,
-                    ..
-                } => row(
-                    label,
-                    format!(
-                        "{frames} frames, frame {} ms, dirty to present p99 {:.1} ms, {dropped} dropped",
-                        stats(frame_ms),
-                        dirty_to_present_ms.p99
-                    ),
-                ),
-                AppPhase::Typing { keys, input_ms, .. } => {
-                    row("Typing", format!("{keys} keys, {} ms", stats(input_ms)));
-                }
-                AppPhase::Switch {
-                    switches,
-                    switch_ms,
-                    ..
-                } => row(
-                    "Switch",
-                    format!("{switches} switches, {} ms", stats(switch_ms)),
-                ),
-                AppPhase::OpenTranscript {
-                    repeats,
-                    first_paint_ms,
-                    any_paint_ms,
-                    ..
-                } => row(
-                    "Open transcript",
-                    format!(
-                        "{repeats} opens, first paint {} ms, any paint p99 {:.1} ms",
-                        stats(first_paint_ms),
-                        any_paint_ms.p99
-                    ),
-                ),
-                AppPhase::Fling {
-                    frames,
-                    frame_ms,
-                    skeleton_frames,
-                    pages_fetched,
-                    cached_entries_max,
-                    ..
-                } => row(
-                    "Fling",
-                    format!(
-                        "{frames} frames, frame {} ms, {skeleton_frames} with a skeleton, \
-                         {pages_fetched} pages, at most {cached_entries_max} entries held",
-                        stats(frame_ms)
-                    ),
-                ),
-                AppPhase::ComposerTyping {
-                    label,
-                    keys,
-                    input_ms,
-                    ..
-                } => row(label, format!("{keys} keys, {} ms", stats(input_ms))),
-            }
+            let (label, value) = phase_row(phase);
+            row(label, value);
         }
         for (label, cpu) in &self.cpu_by_stream {
             row(&format!("App CPU, {label}"), format!("{cpu:.1} %"));
         }
         row("App RSS peak", format!("{:.1} MB", self.rss_peak_mb));
         row("App CPU idle", format!("{:.2} %", self.cpu_idle));
+        row(
+            "App CPU, terminals hidden",
+            format!("{:.2} %", self.cpu_hidden_terminals),
+        );
         md.push_str(
             "\nFrame time is the UI thread's draw and present, not the GPU's or the \
              compositor's. Keys are synthetic, sent at `dispatch_keystroke`, so the OS's \
              delivery isn't counted.\n",
         );
+    }
+}
+
+/// A measured step's line in `report.md`: its label and what it saw.
+fn phase_row(phase: &AppPhase) -> (&str, String) {
+    match phase {
+        AppPhase::Stream {
+            label,
+            frames,
+            frame_ms,
+            dirty_to_present_ms,
+            dropped,
+            ..
+        } => (
+            label.as_str(),
+            format!(
+                "{frames} frames, frame {} ms, dirty to present p99 {:.1} ms, {dropped} dropped",
+                stats(frame_ms),
+                dirty_to_present_ms.p99
+            ),
+        ),
+        AppPhase::Typing { keys, input_ms, .. } => {
+            ("Typing", format!("{keys} keys, {} ms", stats(input_ms)))
+        }
+        AppPhase::Switch {
+            switches,
+            switch_ms,
+            ..
+        } => (
+            "Switch",
+            format!("{switches} switches, {} ms", stats(switch_ms)),
+        ),
+        AppPhase::OpenTranscript {
+            repeats,
+            first_paint_ms,
+            any_paint_ms,
+            ..
+        } => (
+            "Open transcript",
+            format!(
+                "{repeats} opens, first paint {} ms, any paint p99 {:.1} ms",
+                stats(first_paint_ms),
+                any_paint_ms.p99
+            ),
+        ),
+        AppPhase::Fling {
+            frames,
+            frame_ms,
+            skeleton_frames,
+            pages_fetched,
+            cached_entries_max,
+            ..
+        } => (
+            "Fling",
+            format!(
+                "{frames} frames, frame {} ms, {skeleton_frames} with a skeleton, \
+                 {pages_fetched} pages, at most {cached_entries_max} entries held",
+                stats(frame_ms)
+            ),
+        ),
+        AppPhase::ComposerTyping {
+            label,
+            keys,
+            input_ms,
+            ..
+        } => (
+            label.as_str(),
+            format!("{keys} keys, {} ms", stats(input_ms)),
+        ),
+        AppPhase::TerminalsHidden {
+            from_ns,
+            to_ns,
+            terminal_frames,
+        } => (
+            "Terminals hidden",
+            format!(
+                "{terminal_frames} terminal frames received in {:.0} s",
+                std::time::Duration::from_nanos(to_ns.saturating_sub(*from_ns)).as_secs_f64()
+            ),
+        ),
     }
 }
 
@@ -251,6 +278,16 @@ pub enum AppPhase {
         /// Dispatch to present.
         input_ms: AppStats,
     },
+    /// The dock closed in the visible Workspace, its run terminal still
+    /// printing (phase 9).
+    TerminalsHidden {
+        /// When it started.
+        from_ns: u64,
+        /// When it ended.
+        to_ns: u64,
+        /// Terminal frames the app received meanwhile.
+        terminal_frames: u64,
+    },
 }
 
 /// A distribution, ms.
@@ -295,6 +332,7 @@ mod tests {
             cpu_by_stream: vec![("stream".to_owned(), 21.5)],
             rss_peak_mb: 182.25,
             cpu_idle: 0.12,
+            cpu_hidden_terminals: 0.15,
         }
     }
 
@@ -334,5 +372,30 @@ mod tests {
         );
         assert!(md.contains("19 pages, at most 600 entries held |"), "{md}");
         assert!(md.contains("| typing-long-draft | 120 keys,"), "{md}");
+    }
+
+    /// Phase 9's phase, as the app writes it; keep it the same as
+    /// `ensemblr-app`'s `PHASE_9` (`src/app/bench/report.rs`).
+    const PHASE_9: &str =
+        r#"[{"measure":"terminals_hidden","from_ns":13,"to_ns":15000000013,"terminal_frames":0}]"#;
+
+    #[test]
+    fn phase_9_s_phase_reads_back_and_shows_in_the_markdown() {
+        let phases: Vec<AppPhase> = serde_json::from_str(PHASE_9).unwrap();
+        let mut info = info(serde_json::from_str(REPORT).unwrap());
+        info.report.phases = phases;
+        let mut md = String::new();
+
+        info.markdown(&mut md);
+
+        assert_eq!(serde_json::to_string(&info.report.phases).unwrap(), PHASE_9);
+        assert!(
+            md.contains("| Terminals hidden | 0 terminal frames received in 15 s |"),
+            "{md}"
+        );
+        assert!(
+            md.contains("| App CPU, terminals hidden | 0.15 % |"),
+            "{md}"
+        );
     }
 }

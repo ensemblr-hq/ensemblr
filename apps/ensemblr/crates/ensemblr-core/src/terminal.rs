@@ -204,24 +204,64 @@ pub enum SpawnFailure {
 
 /// A run script's name as the dock shows it: `dev-server` is `Dev server`.
 #[must_use]
-#[expect(clippy::unimplemented, reason = "phase 9 step 0: Builder B implements")]
 pub fn script_label(name: &str) -> String {
-    let _ = name;
-    unimplemented!("phase 9, Builder B")
+    let words: Vec<&str> = name
+        .split(|character: char| character == '-' || character == '_' || character.is_whitespace())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let joined = words.join(" ");
+    let mut characters = joined.chars();
+    characters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(characters).collect()
+    })
 }
 
 /// Whether `script` is offered on this Machine: its `available_in` is
 /// unset or lists `local`. One that isn't stays listed, unavailable.
 #[must_use]
-#[expect(clippy::unimplemented, reason = "phase 9 step 0: Builder B implements")]
 pub fn offered_locally(script: &RunScript) -> bool {
-    let _ = script;
-    unimplemented!("phase 9, Builder B")
+    script
+        .available_in
+        .as_ref()
+        .is_none_or(|places| places.iter().any(|place| place == "local"))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{TerminalId, TerminalKind, TuiHarness};
+    use super::{TerminalId, TerminalKind, TuiHarness, offered_locally, script_label};
+    use crate::settings::{RunIcon, RunScript};
+
+    #[test]
+    fn a_scripts_name_reads_as_a_label() {
+        for (name, label) in [
+            ("dev-server", "Dev server"),
+            ("dev", "Dev"),
+            ("storybook_web", "Storybook web"),
+            ("API--docs", "API docs"),
+            ("été", "Été"),
+            ("", ""),
+            ("--", ""),
+        ] {
+            assert_eq!(script_label(name), label, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn a_script_is_offered_here_unless_its_places_leave_local_out() {
+        let script = |available_in: Option<&[&str]>| RunScript {
+            name: "dev".into(),
+            command: "npm run dev".into(),
+            icon: RunIcon::default(),
+            default: false,
+            available_in: available_in
+                .map(|places| places.iter().map(|place| (*place).to_owned()).collect()),
+        };
+
+        assert!(offered_locally(&script(None)));
+        assert!(offered_locally(&script(Some(&["cloud", "local"]))));
+        assert!(!offered_locally(&script(Some(&["cloud"]))));
+        assert!(!offered_locally(&script(Some(&[]))));
+    }
 
     #[test]
     fn a_terminal_id_is_written_as_its_string_and_spells_only_a_file_name() {

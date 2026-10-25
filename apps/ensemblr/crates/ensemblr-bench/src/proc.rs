@@ -24,6 +24,27 @@ pub(crate) fn cpu_ticks(stat: &str) -> Option<u64> {
     Some(user + system)
 }
 
+/// The prefix of the daemon's PTY threads' names, `ens-pty-r-<id8>` and
+/// `ens-pty-w-<id8>` (the kernel keeps 15 bytes of a name).
+const PTY_THREADS: &str = "ens-pty-";
+
+/// The CPU time of the process `pid`'s PTY threads, in clock ticks: the
+/// terminals' reading, parsing and writing (phase 9). Threads that ended
+/// are no longer counted, so read it while the terminals run.
+pub(crate) fn pty_ticks(pid: u32) -> u64 {
+    let Ok(threads) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
+        return 0;
+    };
+    threads
+        .flatten()
+        .filter(|thread| {
+            std::fs::read_to_string(thread.path().join("comm"))
+                .is_ok_and(|name| name.starts_with(PTY_THREADS))
+        })
+        .filter_map(|thread| cpu_ticks(&std::fs::read_to_string(thread.path().join("stat")).ok()?))
+        .sum()
+}
+
 /// The line `name` of `/proc`'s `status` or `meminfo` in bytes:
 /// `VmRSS:   38212 kB`.
 pub(crate) fn kib_field(text: &str, name: &str) -> Option<u64> {
@@ -112,7 +133,7 @@ fn read_sample(stat: &str, status: &str) -> Option<Sample> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Sampler, cpu_ticks, kib_field};
+    use super::{Sampler, cpu_ticks, kib_field, pty_ticks};
 
     #[test]
     fn cpu_time_is_counted_after_a_command_name_with_spaces_and_parentheses() {
@@ -136,6 +157,40 @@ mod tests {
         assert_eq!(kib_field(status, "VmRSS"), Some(38_212 * 1024));
         assert_eq!(kib_field("Name:\tkthreadd\n", "VmRSS"), None);
         assert_eq!(kib_field("VmRSSx: 1 kB\n", "VmRSS"), None);
+    }
+
+    #[test]
+    fn only_threads_named_for_a_pty_count() {
+        let (ready, readied) = std::sync::mpsc::channel();
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        let own = || {
+            std::fs::read_to_string("/proc/thread-self/stat")
+                .ok()
+                .and_then(|stat| cpu_ticks(&stat))
+                .unwrap_or_default()
+        };
+        let busy = std::thread::Builder::new()
+            .name("ens-pty-r-0192f2a0".to_owned())
+            .spawn(move || {
+                // Busy until the kernel has counted two ticks of it.
+                while own() < 2 {}
+                ready.send(()).unwrap();
+                let _stopped = stopped.recv();
+            })
+            .unwrap();
+        readied.recv().unwrap();
+
+        let counted = pty_ticks(std::process::id());
+
+        stop.send(()).unwrap();
+        busy.join().unwrap();
+        assert!(counted >= 2, "{counted}");
+        assert_eq!(
+            pty_ticks(std::process::id()),
+            0,
+            "an ended thread counts nothing"
+        );
+        assert_eq!(pty_ticks(u32::MAX), 0);
     }
 
     #[test]

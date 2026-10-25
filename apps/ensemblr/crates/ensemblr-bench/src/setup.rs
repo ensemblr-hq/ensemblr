@@ -22,7 +22,7 @@ use ensemblr_core::env::{self, is_inherited_ensemblr};
 use ensemblr_core::paths::{self, Places};
 use tempfile::TempDir;
 
-use crate::{BenchError, Options};
+use crate::{BenchError, Options, terminals};
 
 /// What the bench calls itself in the daemon's log.
 pub(crate) const CLIENT_NAME: &str = concat!("ensemblr-bench ", env!("CARGO_PKG_VERSION"));
@@ -177,12 +177,20 @@ async fn git(dir: &Path, args: &[&str]) -> Result<(), BenchError> {
 }
 
 /// `src/p<n>` for each of `projects`: a repo on `main` with [`FILES`]
-/// small files in one commit.
+/// small files and the printer's `.ensemblr/settings.toml` (phase 9) in
+/// one commit.
 pub(crate) async fn repos(root: &Root, projects: u32) -> Result<Vec<PathBuf>, BenchError> {
+    let bench =
+        std::env::current_exe().map_err(|error| setup_failed("the bench's path", &error))?;
+    let settings = terminals::settings(&bench)?;
     let mut repos = Vec::new();
     for project in 0..projects {
         let repo = root.path().join("src").join(format!("p{project}"));
         fs::create_dir_all(repo.join("src")).map_err(|error| setup_failed("a repo", &error))?;
+        fs::create_dir_all(repo.join(".ensemblr"))
+            .map_err(|error| setup_failed("a repo", &error))?;
+        fs::write(repo.join(".ensemblr/settings.toml"), &settings)
+            .map_err(|error| setup_failed("a repo's settings", &error))?;
         git(&repo, &["init", "--quiet", "--initial-branch", "main"]).await?;
         for file in 0..FILES {
             let body = format!("pub fn f{file}() -> u32 {{\n    {file}\n}}\n");

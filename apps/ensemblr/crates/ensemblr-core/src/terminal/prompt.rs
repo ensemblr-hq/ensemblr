@@ -11,8 +11,26 @@ pub const MAX_PROMPT: usize = 200;
 /// `password`, `passphrase`, `passwort`, `mot de passe`, `contraseña`,
 /// `пароль` or `κωδικός`, within [`MAX_PROMPT`] characters.
 #[must_use]
-#[expect(clippy::unimplemented, reason = "phase 9 step 0: Builder B implements")]
 pub fn detect(cursor_line: &str) -> Option<String> {
-    let _ = cursor_line;
-    unimplemented!("phase 9, Builder B")
+    let line = cursor_line.trim();
+    if !(line.ends_with(':') || line.ends_with('：')) || line.chars().count() > MAX_PROMPT {
+        return None;
+    }
+    let lower = line.to_lowercase();
+    WORDS
+        .iter()
+        .any(|word| lower.contains(word))
+        .then(|| line.to_owned())
 }
+
+/// What a prompt names, in lower case: English, German, French, Spanish,
+/// Russian and Greek.
+const WORDS: [&str; 7] = [
+    "password",
+    "passphrase",
+    "passwort",
+    "mot de passe",
+    "contraseña",
+    "пароль",
+    "κωδικός",
+];

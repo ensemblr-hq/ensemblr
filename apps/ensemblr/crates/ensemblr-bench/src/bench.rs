@@ -1,5 +1,6 @@
-//! [`crate::run`] on Linux: the root, the daemon and its load, the idle
-//! window, the daemon's restart, then the verdict and the report files.
+//! [`crate::run`] on Linux: the root, the daemon and its load, the hidden
+//! and idle windows, the daemon's restart, then the verdict and the report
+//! files.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -9,12 +10,13 @@ use ensemblr_client::{Client, DaemonMetrics};
 use serde::Serialize;
 use tokio::time::sleep;
 
-use crate::app::run as app;
+use crate::app::run::{self as app, Quiet};
 use crate::load::{self, Load, Seen};
-use crate::proc::{Sample, Sampler};
+use crate::proc::{self as process, Sample, Sampler};
 use crate::profile::{self, Recording};
 use crate::setup::{self, Daemon, Root};
 use crate::stats::{self, float, percentile};
+use crate::terminals::{self, Printers};
 use crate::{
     AppInfo, AppPhase, BenchError, Budget, Info, Measure, Miss, Options, Report, Scenario,
     ScenarioInfo, machine,
@@ -22,6 +24,9 @@ use crate::{
 
 /// How far back the soak's medians reach.
 const SOAK_MEDIAN: Duration = Duration::from_mins(1);
+
+/// After the printers start, when their RSS is read.
+const PRINTERS_GROWN: Duration = Duration::from_secs(5);
 
 /// See [`crate::run`].
 pub(crate) async fn run(options: Options) -> Result<Report, BenchError> {
@@ -82,8 +87,8 @@ fn scenario(options: &Options) -> Result<Scenario, BenchError> {
     {
         return refuse("the scenario has no Sessions");
     }
-    if scenario.load.is_zero() || scenario.idle.is_zero() {
-        return refuse("the load and idle windows can't be empty");
+    if scenario.load.is_zero() || scenario.hidden.is_zero() || scenario.idle.is_zero() {
+        return refuse("the load, hidden and idle windows can't be empty");
     }
     Ok(scenario)
 }
@@ -148,7 +153,8 @@ async fn measure(
 #[derive(Debug)]
 struct Loaded {
     load: (Instant, Instant),
-    idle: (Instant, Instant),
+    /// The hidden and idle windows.
+    quiet: Quiet,
     before: DaemonMetrics,
     after: DaemonMetrics,
     seen: Seen,
@@ -156,6 +162,14 @@ struct Loaded {
     recording: Option<Recording>,
     /// What the app measured, when it ran.
     app: Option<AppInfo>,
+    /// What the visible terminal showed.
+    terminal: terminals::Seen,
+    /// How many terminals printed.
+    terminals: usize,
+    /// When the printers started.
+    printers_started: Instant,
+    /// The daemon's PTY threads' clock ticks as the load started and ended.
+    pty_ticks: (u64, u64),
 }
 
 async fn metrics(client: &Client) -> Result<DaemonMetrics, BenchError> {
@@ -182,37 +196,48 @@ async fn drive(
         .ok_or_else(|| BenchError::Setup("no Workspace".to_owned()))?;
     let mut load = Load::open(client, visible).await?;
     load.start_sessions(&workspaces, scenario).await?;
+    let printers_started = Instant::now();
+    let printers = Printers::start(client, &workspaces).await?;
     sleep(scenario.warm_up).await;
     let before = metrics(client).await?;
     let recording = match options.flamegraph {
         Some(_) => Some(profile::record(daemon.pid, scenario.load, &options.out)?),
         None => None,
     };
+    let pty_before = process::pty_ticks(daemon.pid);
     load.measure(true);
+    printers.measure(true);
     let started = Instant::now();
     sleep(scenario.load).await;
     load.measure(false);
+    printers.measure(false);
     let ended = Instant::now();
+    let pty_after = process::pty_ticks(daemon.pid);
     let after = metrics(client).await?;
     let switches = load.switch_probe(&workspaces, scenario.switches).await?;
     let app = match &options.app {
         Some(binary) => Some(app::start(binary, root, &workspaces, refresh_hz(options)).await?),
         None => None,
     };
-    let idle = wind_down(&load, scenario).await?;
+    let terminals = printers.count();
+    let (quiet, terminal) = wind_down(&load, printers, scenario).await?;
     let app = match app {
-        Some(running) => Some(running.finish(idle).await?),
+        Some(running) => Some(running.finish(quiet).await?),
         None => None,
     };
     Ok(Loaded {
         load: (started, ended),
-        idle,
+        quiet,
         before,
         after,
         seen: load.finish().await,
         switches,
         recording,
         app,
+        terminal,
+        terminals,
+        printers_started,
+        pty_ticks: (pty_before, pty_after),
     })
 }
 
@@ -225,16 +250,31 @@ fn refresh_hz(options: &Options) -> f64 {
         .map_or(60.0, |screen| screen.refresh_hz)
 }
 
-/// Stops the streams, lets the daemon settle, and times the idle window.
-async fn wind_down(load: &Load, scenario: &Scenario) -> Result<(Instant, Instant), BenchError> {
+/// Stops the streams, lets the daemon settle, stops following the visible
+/// terminal and times the hidden window, then stops the printers, lets it
+/// settle again and times the idle window.
+async fn wind_down(
+    load: &Load,
+    mut printers: Printers,
+    scenario: &Scenario,
+) -> Result<(Quiet, terminals::Seen), BenchError> {
     load.stop_streams().await?;
+    printers.hide().await;
     sleep(scenario.settle).await;
     load.ensure_settled()?;
-    let started = Instant::now();
-    sleep(scenario.idle).await;
-    let ended = Instant::now();
+    let hidden = timed(scenario.hidden).await;
+    let terminal = printers.stop().await?;
+    sleep(scenario.settle).await;
+    let idle = timed(scenario.idle).await;
     load.ensure_settled()?;
-    Ok((started, ended))
+    Ok((Quiet { hidden, idle }, terminal))
+}
+
+/// A window of `length`, waited out.
+async fn timed(length: Duration) -> (Instant, Instant) {
+    let started = Instant::now();
+    sleep(length).await;
+    (started, Instant::now())
 }
 
 /// The run's report.
@@ -248,7 +288,7 @@ fn report(
     // Read once the measuring is over, so these commands cost it nothing.
     let (commit, dirty) = machine::commit();
     Ok(Report {
-        schema: 2,
+        schema: 3,
         commit,
         dirty,
         started_at,
@@ -287,6 +327,9 @@ fn scenario_info(options: &Options, scenario: &Scenario) -> ScenarioInfo {
         warm_up_seconds: scenario.warm_up.as_secs(),
         load_seconds: scenario.load.as_secs(),
         idle_seconds: scenario.idle.as_secs(),
+        terminals: workspaces,
+        terminal_lines_per_s: workspaces * terminals::LINES_PER_S,
+        hidden_seconds: scenario.hidden.as_secs(),
     }
 }
 
@@ -306,10 +349,14 @@ fn measures(soak: bool, daemon: &DaemonSide, loaded: &Loaded) -> Result<Vec<Meas
     let ticks = rustix::param::clock_ticks_per_second();
     let (load_start, load_end) = loaded.load;
     let load = stats::window(&daemon.samples, load_start, load_end);
-    let idle = stats::window(&daemon.samples, loaded.idle.0, loaded.idle.1);
+    let (idle_start, idle_end) = loaded.quiet.idle;
+    let idle = stats::window(&daemon.samples, idle_start, idle_end);
     let mut latency = loaded.seen.latency.samples.clone();
     latency.sort_unstable();
     let p99 = percentile(&latency, 990).ok_or_else(|| unmeasured("stamped delta"))?;
+    let mut lines = loaded.terminal.samples.clone();
+    lines.sort_unstable();
+    let lines_p99 = percentile(&lines, 990).ok_or_else(|| unmeasured("stamped terminal line"))?;
     let cpu = |window: &[Sample]| {
         stats::mean_cpu(window, |sample| sample.daemon_ticks, ticks)
             .ok_or_else(|| unmeasured("CPU"))
@@ -318,6 +365,7 @@ fn measures(soak: bool, daemon: &DaemonSide, loaded: &Loaded) -> Result<Vec<Meas
     let mut measures = vec![
         Measure::new(Budget::DaemonReady, duration_ms(daemon.ready)),
         Measure::new(Budget::UpdateLatencyP99, ms(p99)),
+        Measure::new(Budget::TerminalLatencyP99, ms(lines_p99)),
         Measure::new(Budget::DaemonCpuLoad, cpu(load)?),
         Measure::new(Budget::DaemonRssLoad, float(rss) / 1e6),
         Measure::new(Budget::DaemonCpuIdle, cpu(idle)?),
@@ -381,6 +429,12 @@ fn app_measures(app: &AppInfo, daemon_idle: f64) -> Vec<Measure> {
                 measures.push(Measure::new(Budget::AppFlingFrameP99, frame_ms.p99));
                 measures.push(Measure::new(Budget::AppFlingFrameMax, frame_ms.max));
             }
+            AppPhase::TerminalsHidden {
+                terminal_frames, ..
+            } => measures.push(Measure::new(
+                Budget::AppTerminalFramesHidden,
+                float(*terminal_frames),
+            )),
             AppPhase::Stream { .. } | AppPhase::ComposerTyping { .. } => {}
         }
     }
@@ -398,6 +452,10 @@ fn app_measures(app: &AppInfo, daemon_idle: f64) -> Vec<Measure> {
         ),
         Measure::new(Budget::AppRssLoad, app.rss_peak_mb),
         Measure::new(Budget::AppDaemonCpuIdle, app.cpu_idle + daemon_idle),
+        Measure::new(
+            Budget::AppCpuHiddenTerminals,
+            app.cpu_hidden_terminals - app.cpu_idle,
+        ),
     ]);
     measures
 }
@@ -433,7 +491,7 @@ fn info(scenario: &Scenario, daemon: &DaemonSide, loaded: &Loaded) -> Info {
         resyncs: after.resyncs.saturating_sub(before.resyncs),
         sessions_running: after.sessions,
         client_updates_per_s: per_second(seen.updates),
-        client_disconnects: seen.disconnects,
+        client_disconnects: seen.disconnects + loaded.terminal.disconnects,
         failed_requests: seen.refused,
         switch_p50_ms: percentile(&switches, 500).map(ms),
         switch_p99_ms: percentile(&switches, 990).map(ms),
@@ -441,6 +499,35 @@ fn info(scenario: &Scenario, daemon: &DaemonSide, loaded: &Loaded) -> Info {
         tool_calls_per_min_per_session: per_second(seen.latency.tool_calls) * 60.0 / visible,
         daemon_cpu_load_p95_1s: stats::daemon_cpu_p95_of_seconds(load, ticks),
         bench_cpu_load: stats::mean_cpu(load, |sample| sample.bench_ticks, ticks),
+        ..terminal_info(daemon, loaded, seconds, ticks)
+    }
+}
+
+/// What the terminals showed, without a budget.
+fn terminal_info(daemon: &DaemonSide, loaded: &Loaded, seconds: f64, ticks: u64) -> Info {
+    let mut lines = loaded.terminal.samples.clone();
+    lines.sort_unstable();
+    let terminals = u32::try_from(loaded.terminals).unwrap_or(u32::MAX);
+    let per_terminal = |value: f64| (terminals > 0).then(|| value / f64::from(terminals));
+    let (pty_before, pty_after) = loaded.pty_ticks;
+    let pty_seconds = float(pty_after.saturating_sub(pty_before)) / float(ticks.max(1));
+    let rss = |at| stats::rss_at(&daemon.samples, at);
+    let grown = match (
+        rss(loaded.printers_started),
+        rss(loaded.printers_started + PRINTERS_GROWN),
+    ) {
+        (Some(before), Some(after)) => per_terminal(float(after.saturating_sub(before)) / 1e6),
+        _ => None,
+    };
+    Info {
+        terminal_latency_p50_ms: percentile(&lines, 500).map(ms),
+        terminal_latency_max_ms: lines.last().copied().map(ms),
+        terminal_latency_samples: u64::try_from(lines.len()).unwrap_or(u64::MAX),
+        daemon_cpu_per_terminal: per_terminal(pty_seconds / seconds * 100.0),
+        daemon_rss_per_terminal: grown,
+        terminal_frames_out_per_s: float(loaded.terminal.frames) / seconds,
+        terminal_bytes_out_per_s: float(loaded.terminal.bytes) / seconds,
+        ..Info::default()
     }
 }
 
