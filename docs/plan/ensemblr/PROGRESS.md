@@ -1,6 +1,6 @@
 # Progress
 
-**Resume here:** Phases 1–8 are In Review. Wave 3: phases 9 and 10 are being integrated together in the worktree by one integrator (brief `/tmp/tsc312/briefs/w3-integrate.md`, which also runs an app soak for phase 8's RSS question); phase 15's three parts are done (`/tmp/tsc312/patches/w3/15-{a,b,c}.{patch,md}`) and integrate after 9+10. Each integrator writes `/tmp/tsc312/patches/w3/<NN>-assumptions.md` for ASSUMPTIONS.md. After wave 3: phases 11 (needs 6, 8; can start now), 12 (needs 6, 9), 16 (needs 3, 6, 10), then 13, 14, 17, 18. Next free ADR: 0120.
+**Resume here:** Phases 1–8 are In Review. In flight (2026-10-25 14:00): (1) phases 9 and 10 are being integrated together in the worktree by one integrator (brief `/tmp/tsc312/briefs/w3-integrate.md`; it also runs an app soak for phase 8's RSS question and writes `/tmp/tsc312/patches/w3/09-assumptions.md`, `10-assumptions.md`); when it reports: append those to ASSUMPTIONS.md, move TSC-321 and TSC-322 to In Review with comments, update the PR. (2) Phase 15's three parts are done (`/tmp/tsc312/patches/w3/15-{a,b,c}.{patch,md}`): integrate after 9+10 with the same brief. (3) Phase 11 (TSC-323, In Progress) has a step-0 lead in `/tmp/tsc312/w4-11-lead/` (base `/tmp/tsc312/w4-base/` at 57837b14, brief `/tmp/tsc312/briefs/wave4-step0.md`) delivering `/tmp/tsc312/patches/w4/11-step0.{patch,md}` and `/tmp/tsc312/plans/phase-11-contracts.md`; apply it in the worktree after 9+10 (and before or after 15), number its ADR from 0120, run `just check`, then three builders in copies `/tmp/tsc312/w4-11-{a,b,c}` with a brief derived from `/tmp/tsc312/briefs/w3-common.md`. Then phases 12 (needs 9), 16 (needs 10), 13, 14, 17, 18. If agents were lost to a usage stop, resume them with SendMessage (their work is saved in their copies) or restart from their copies.
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
 
@@ -57,7 +57,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 8 | Timeline and composer | TSC-320 | In Review | 10k transcript first paint 25 ms; app RSS 323 MB of 400 |
 | 9 | Terminals and run scripts | TSC-321 | In progress | |
 | 10 | Review, diff and pull requests | TSC-322 | In progress | |
-| 11 | Plan Mode, AFK, checkpoints and attachments | TSC-323 | Todo | |
+| 11 | Plan Mode, AFK, checkpoints and attachments | TSC-323 | In progress | step 0 in a copy |
 | 12 | Control layer | TSC-324 | Todo | |
 | 13 | Concierge Bridge | TSC-325 | Todo | |
 | 14 | Linear, GitHub issues and Infisical | TSC-326 | Todo | |
