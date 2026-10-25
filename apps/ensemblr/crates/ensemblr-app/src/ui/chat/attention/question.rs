@@ -27,7 +27,7 @@ use super::AttentionCard;
 use crate::strings::chat::timeline::{self as words, Next};
 use crate::ui::chat::timeline::row;
 use crate::ui::status_mark::status_mark;
-use form::{Draft, QuestionForm, Step};
+use form::{Answers as _, Draft, QuestionForm, Step};
 
 /// How much of the window's height the card leaves to the timeline, and
 /// the least it keeps for itself.

@@ -145,19 +145,7 @@ pub(crate) fn go_to(order: &[TabKey], n: u8) -> Option<TabKey> {
 }
 
 /// The tab after `active`, or before it, round the ends.
-pub(crate) fn step(order: &[TabKey], active: Option<TabKey>, forward: bool) -> Option<TabKey> {
-    let count = order.len();
-    if count == 0 {
-        return None;
-    }
-    let at = active.and_then(|active| order.iter().position(|key| *key == active));
-    let next = match (at, forward) {
-        (Some(at), true) => (at + 1) % count,
-        (Some(at), false) => (at + count - 1) % count,
-        (None, _) => 0,
-    };
-    order.get(next).copied()
-}
+pub(crate) use crate::model::step;
 
 /// The tab that opens once `closed` goes: the one after it, else the one
 /// before it.

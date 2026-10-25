@@ -138,12 +138,11 @@ impl ComposerState {
 
     /// Escape: closes the popup, which stays closed for this word.
     pub(crate) fn dismiss(&mut self, cx: &mut Context<'_, Self>) -> bool {
-        let Some(popup) = self.popup.take() else {
+        let Some(at) = self.popup.as_ref().map(|popup| popup.trigger.at) else {
             return false;
         };
-        self.dismissed = Some(popup.trigger.at);
-        self.search = None;
-        cx.notify();
+        self.close_popup(cx);
+        self.dismissed = Some(at);
         true
     }
 

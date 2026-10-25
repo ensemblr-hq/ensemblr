@@ -1,6 +1,6 @@
 //! The views. Each renders what `state` holds and sends clicks back; none
 //! decides anything (ADR 0105). Each module is one part's (phase 7: A
-//! `main_window`, `landing`, `history`, `snapshots`; B `sidebar`, `board`,
+//! `main_window`, `history`, `snapshots`; B `sidebar`, `board`,
 //! `status_mark`; phase 9: C `dock`, `terminal`; phase 10's C `review`;
 //! phase 15: A and C `settings`, as its module says; C
 //! `onboarding`; B `palette`, `shortcuts`, `open_in`, `setup`, `projects`;
@@ -11,7 +11,6 @@ pub(crate) mod board;
 pub(crate) mod chat;
 pub(crate) mod dock;
 pub(crate) mod history;
-pub(crate) mod landing;
 pub(crate) mod main_window;
 pub(crate) mod onboarding;
 pub(crate) mod open_in;

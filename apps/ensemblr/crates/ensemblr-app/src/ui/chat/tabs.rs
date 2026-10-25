@@ -365,11 +365,6 @@ impl Render for TabStrip {
 
 #[cfg(test)]
 impl TabStrip {
-    /// What it draws, for the tests.
-    pub(crate) fn facts(&self) -> &[TabFacts] {
-        &self.facts
-    }
-
     /// How many times it rendered.
     pub(crate) const fn renders(&self) -> u32 {
         self.renders

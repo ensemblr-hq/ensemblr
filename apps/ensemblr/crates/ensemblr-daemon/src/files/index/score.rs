@@ -13,9 +13,10 @@ pub(super) type Score = (bool, i64);
 /// the directories, and a name that starts with the query gets more.
 pub(super) fn score(query: &[char], path: &str) -> Option<(Score, Vec<u32>)> {
     let name_start = path.rfind('/').map_or(0, |slash| slash + 1);
-    let name = &path[name_start..];
+    let name = path.get(name_start..).unwrap_or_default();
     if let Some((points, mut positions)) = subsequence(query, name) {
-        let skipped = u32::try_from(path[..name_start].chars().count()).unwrap_or(u32::MAX);
+        let directories = path.get(..name_start).unwrap_or_default();
+        let skipped = u32::try_from(directories.chars().count()).unwrap_or(u32::MAX);
         for position in &mut positions {
             *position = position.saturating_add(skipped);
         }

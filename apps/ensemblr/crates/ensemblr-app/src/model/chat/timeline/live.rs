@@ -74,7 +74,7 @@ impl LiveTail {
     /// More of block `block`: its index, if it is being written.
     pub(crate) fn append(&mut self, block: u32, text: &str) -> Option<usize> {
         let index = self.index(block)?;
-        self.blocks[index].text.push_str(text);
+        self.blocks.get_mut(index)?.text.push_str(text);
         Some(index)
     }
 
@@ -96,7 +96,11 @@ pub(crate) fn tail(text: &str, chars: usize) -> &str {
         .rev()
         .nth(chars.saturating_sub(1))
         .map_or(0, |(at, _)| at);
-    if chars == 0 { "" } else { &text[start..] }
+    if chars == 0 {
+        ""
+    } else {
+        text.get(start..).unwrap_or_default()
+    }
 }
 
 #[cfg(test)]

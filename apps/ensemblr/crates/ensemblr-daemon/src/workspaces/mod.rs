@@ -267,6 +267,20 @@ pub(crate) fn record(
     Ok(())
 }
 
+/// The worktree of `workspace` while it is live and ready: what the
+/// attachment store and the file index work in.
+pub(crate) fn live_worktree(shared: &Shared, workspace: WorkspaceId) -> Result<PathBuf, Failure> {
+    let records = shared.state.records();
+    let entry = records
+        .workspaces
+        .get(&workspace)
+        .ok_or(Failure::UnknownWorkspace { workspace })?;
+    if entry.workspace.lifecycle != Lifecycle::Live || entry.work != WorkState::Ready {
+        return Err(Failure::NoLiveWorkspace);
+    }
+    Ok(entry.place.path.clone())
+}
+
 /// Logs `error` and answers [`Failure::Internal`].
 pub(crate) fn internal(error: &dyn std::fmt::Display) -> Failure {
     tracing::error!(%error, "the store failed");

@@ -32,8 +32,8 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use ensemblr_core::{Lifecycle, WorkspaceId};
-use ensemblr_protocol::{Failure, FileMatch, IndexState, WorkState};
+use ensemblr_core::WorkspaceId;
+use ensemblr_protocol::{Failure, FileMatch, IndexState};
 
 use crate::shared::Shared;
 use crate::state::lock;
@@ -262,7 +262,7 @@ pub(crate) async fn search(
     query: &str,
     limit: u16,
 ) -> Result<(Vec<FileMatch>, IndexState), Failure> {
-    let root = worktree(shared, workspace)?;
+    let root = crate::workspaces::live_worktree(shared, workspace)?;
     let query = query.to_owned();
     let limit = usize::from(limit);
     let kept = shared.live.hub.followed(workspace);
@@ -277,19 +277,6 @@ pub(crate) async fn search(
     })
     .await
     .map_err(|error| crate::workspaces::internal(&error))
-}
-
-/// The live Workspace's worktree.
-fn worktree(shared: &Shared, workspace: WorkspaceId) -> Result<PathBuf, Failure> {
-    let records = shared.state.records();
-    let entry = records
-        .workspaces
-        .get(&workspace)
-        .ok_or(Failure::UnknownWorkspace { workspace })?;
-    if entry.workspace.lifecycle != Lifecycle::Live || entry.work != WorkState::Ready {
-        return Err(Failure::NoLiveWorkspace);
-    }
-    Ok(entry.place.path.clone())
 }
 
 #[cfg(test)]

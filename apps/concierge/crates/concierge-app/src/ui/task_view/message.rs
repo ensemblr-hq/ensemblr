@@ -360,7 +360,7 @@ fn not_sent(
 }
 
 /// How the user's message is drawn. Its text is a Markdown code block, so
-/// it shows as typed (`model::transcript::verbatim`), drawn as the bubble's
+/// it shows as typed (`ensemblr_ui::markdown::verbatim`), drawn as the bubble's
 /// plain text rather than as code.
 fn verbatim_style(cx: &App) -> TextViewStyle {
     let block = StyleRefinement::default()

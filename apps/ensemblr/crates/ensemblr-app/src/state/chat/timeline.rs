@@ -206,8 +206,7 @@ impl SessionTimeline {
     }
 
     /// A timeline of `rows` as they are, following nothing: the snapshots'
-    /// and view tests' way to show rows without the fold (Builder B's
-    /// scenes run before Builder A's fold lands).
+    /// and view tests' way to show rows without the fold or a daemon.
     #[cfg(test)]
     pub(crate) fn with_rows(
         session: SessionId,
@@ -505,6 +504,12 @@ impl SessionTimeline {
         cx.notify();
     }
 
+    /// Whether its tab is off screen, following nothing.
+    #[cfg(test)]
+    pub(crate) const fn is_suspended(&self) -> bool {
+        self.suspended
+    }
+
     /// How many parsed texts it holds, and how many live views.
     #[cfg(test)]
     pub(crate) fn held(&self) -> (usize, usize) {
@@ -593,12 +598,6 @@ impl SessionTimeline {
         let rows = self.window.rows().len();
         self.visible.clone().unwrap_or(rows..rows)
     }
-}
-
-/// A shared row, for the fixtures that build [`Row::Entry`]s.
-#[cfg(test)]
-pub(crate) fn entry_row(row: crate::model::chat::timeline::rows::EntryRow) -> Row {
-    Row::Entry(std::sync::Arc::new(row))
 }
 
 #[cfg(test)]

@@ -31,11 +31,11 @@ use std::io::{self, Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ensemblr_core::WorkspaceId;
 use ensemblr_core::attachment::{
     self, Attachment, AttachmentKind, COPY_MAX, HEAD_BYTES, STORE_DIR, STORE_MAX,
 };
-use ensemblr_core::{Lifecycle, WorkspaceId};
-use ensemblr_protocol::{AttachmentProblem, AttachmentSource, Failure, WorkState};
+use ensemblr_protocol::{AttachmentProblem, AttachmentSource, Failure};
 use sha2::{Digest as _, Sha256};
 
 use crate::shared::Shared;
@@ -54,26 +54,13 @@ pub(crate) async fn store(
     workspace: WorkspaceId,
     source: AttachmentSource,
 ) -> Result<Attachment, Failure> {
-    let worktree = worktree(shared, workspace)?;
+    let worktree = crate::workspaces::live_worktree(shared, workspace)?;
     tokio::task::spawn_blocking(move || resolve(&worktree, source))
         .await
         .map_err(|error| {
             tracing::warn!(%error, "the attachment store's task failed");
             Failure::Internal
         })?
-}
-
-/// The live, ready Workspace's worktree.
-fn worktree(shared: &Shared, workspace: WorkspaceId) -> Result<PathBuf, Failure> {
-    let records = shared.state.records();
-    let entry = records
-        .workspaces
-        .get(&workspace)
-        .ok_or(Failure::UnknownWorkspace { workspace })?;
-    if entry.workspace.lifecycle != Lifecycle::Live || entry.work != WorkState::Ready {
-        return Err(Failure::NoLiveWorkspace);
-    }
-    Ok(entry.place.path.clone())
 }
 
 fn resolve(worktree: &Path, source: AttachmentSource) -> Result<Attachment, Failure> {

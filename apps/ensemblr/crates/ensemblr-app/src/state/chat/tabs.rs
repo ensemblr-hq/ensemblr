@@ -87,11 +87,6 @@ impl TabsModel {
         self.workspace
     }
 
-    /// The state it reads and writes.
-    pub(crate) const fn app(&self) -> &Entity<AppState> {
-        &self.app
-    }
-
     /// Its tabs in the strip's order, as last followed.
     pub(crate) fn order(&self) -> &[TabKey] {
         &self.order
@@ -332,9 +327,6 @@ impl TabsModel {
         session: SessionId,
         cx: &mut Context<'_, Self>,
     ) -> Option<Entity<SessionTimeline>> {
-        if !timelines() {
-            return None;
-        }
         let app = self.app.read(cx);
         let (client, io) = (app.client()?.clone(), app.io()?.clone());
         let tool_calls = app.chat().preferences.tool_calls;
@@ -434,7 +426,7 @@ impl TabsModel {
 #[cfg(test)]
 impl TabsModel {
     /// Shows `timeline` as the open tab's, with a composer of its own: the
-    /// snapshots' and view tests' way to show rows without part A's feed.
+    /// snapshots' and view tests' way to show rows without a daemon.
     pub(crate) fn show_timeline(
         &mut self,
         timeline: Entity<SessionTimeline>,
@@ -449,29 +441,4 @@ impl TabsModel {
         open.timeline = Some(timeline);
         cx.notify();
     }
-}
-
-#[cfg(test)]
-thread_local! {
-    /// Tabs open without a timeline until part A's `SessionTimeline::new`
-    /// lands: C's tests check the tabs and the composer, not the rows.
-    static TIMELINES: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
-}
-
-/// Whether a Session's tab opens with its timeline.
-#[cfg(not(test))]
-const fn timelines() -> bool {
-    true
-}
-
-/// Whether a Session's tab opens with its timeline.
-#[cfg(test)]
-fn timelines() -> bool {
-    TIMELINES.with(std::cell::Cell::get)
-}
-
-/// Opens Session tabs without their timeline on this thread (tests).
-#[cfg(test)]
-pub(crate) fn without_timelines() {
-    TIMELINES.with(|on| on.set(false));
 }

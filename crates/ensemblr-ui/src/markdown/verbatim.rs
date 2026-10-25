@@ -1,4 +1,5 @@
-//! The Task's messages as the user selects and copies them.
+//! A message as the user typed it, for a Markdown view: both apps fence
+//! the user's own text this way.
 
 /// The fewest backticks a Markdown code fence takes.
 const FENCE: usize = 3;
@@ -7,7 +8,8 @@ const FENCE: usize = 3;
 /// the user typed it: line breaks, spaces and `*`, `_` or `#` stay what they
 /// are, and selecting it copies the same text back. The fence is longer than
 /// any run of backticks in `text`, so nothing in it closes the block.
-pub(crate) fn verbatim(text: &str) -> String {
+#[must_use]
+pub fn verbatim(text: &str) -> String {
     let longest = text
         .split(|c| c != '`')
         .map(str::len)

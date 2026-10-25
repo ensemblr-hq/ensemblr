@@ -28,7 +28,7 @@ use crate::state::app::AppState;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::chat::timeline as words;
 use crate::ui::chat::timeline::row;
-use question::form::{QuestionForm, Step};
+use question::form::{Answers as _, QuestionForm, Step};
 
 /// What the card answers with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,16 +127,6 @@ impl AttentionCard {
         card
     }
 
-    /// The state it answers through.
-    pub(crate) const fn app(&self) -> &Entity<AppState> {
-        &self.app
-    }
-
-    /// The timeline whose Session it answers for.
-    pub(crate) const fn timeline(&self) -> &Entity<SessionTimeline> {
-        &self.timeline
-    }
-
     /// Keeps up with what waits: draws again only when that changed, so a
     /// streamed delta, which notifies the timeline, costs the card nothing.
     fn follow(&mut self, cx: &mut Context<'_, Self>) {
@@ -148,7 +138,7 @@ impl AttentionCard {
         if self.form.as_ref().map(QuestionForm::request) != waiting.question.as_deref() {
             self.form = detail
                 .and_then(|detail| detail.questions.first())
-                .map(QuestionForm::new);
+                .map(question::form::form);
             self.armed = None;
         }
         if self

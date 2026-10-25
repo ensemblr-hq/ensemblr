@@ -136,7 +136,7 @@ impl MainWindow {
         window_frame::round(window, cx);
         let sidebar = cx.new(|cx| Sidebar::new(app.clone(), layout.clone(), cx));
         let board = cx.new(|cx| BoardView::new(app.clone(), cx));
-        let chat = cx.new(|cx| ChatTabsView::new(app.clone(), layout.clone(), cx));
+        let chat = cx.new(|cx| ChatTabsView::new(app.clone(), &layout, cx));
         let history = cx.new(|cx| HistoryView::new(app.clone(), cx));
         let focus = cx.focus_handle();
         focus.focus(window, cx);

@@ -85,7 +85,7 @@ fn next_and_previous_wrap_and_a_closed_tab_gives_way_to_its_neighbour() {
     let tabs = [key(1), key(2), key(3)];
     assert_eq!(step(&tabs, Some(key(3)), true), Some(key(1)));
     assert_eq!(step(&tabs, Some(key(1)), false), Some(key(3)));
-    assert_eq!(step(&tabs, None, false), Some(key(1)));
+    assert_eq!(step(&tabs, None, false), Some(key(3)));
     assert_eq!(after_close(&tabs, key(2)), Some(key(3)));
     assert_eq!(after_close(&tabs, key(3)), Some(key(2)));
     assert_eq!(after_close(&[key(1)], key(1)), None);

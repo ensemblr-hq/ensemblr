@@ -8,7 +8,7 @@ use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestCo
 use tokio::runtime::Runtime;
 
 use super::{Placement, QuestionCard};
-use crate::model::question::{QuestionForm, Step};
+use crate::model::question::{Answers as _, QuestionForm, Step};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::task::{TaskFeed, TaskModel};

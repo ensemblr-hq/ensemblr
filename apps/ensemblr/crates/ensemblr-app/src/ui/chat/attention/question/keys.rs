@@ -173,11 +173,9 @@ impl AttentionCard {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if enter.secondary || !typing(self, window, cx) {
-            return;
+        if !enter.secondary && self.key_in_field(window, cx) {
+            self.confirm(cx);
         }
-        cx.stop_propagation();
-        self.confirm(cx);
     }
 
     /// Esc in a field takes the keyboard back to the choices.
@@ -191,12 +189,20 @@ impl AttentionCard {
     }
 
     fn leave_field(&mut self, delta: isize, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if !typing(self, window, cx) {
-            return;
+        if self.key_in_field(window, cx) {
+            window.focus(&self.focus, cx);
+            self.edit(|form| form.move_focus(delta), cx);
         }
-        cx.stop_propagation();
-        window.focus(&self.focus, cx);
-        self.edit(|form| form.move_focus(delta), cx);
+    }
+
+    /// Whether a field has the keyboard, in which case the card takes the
+    /// key and it goes no further.
+    fn key_in_field(&self, window: &Window, cx: &mut Context<'_, Self>) -> bool {
+        let typing = typing(self, window, cx);
+        if typing {
+            cx.stop_propagation();
+        }
+        typing
     }
 }
 

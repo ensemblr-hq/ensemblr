@@ -750,7 +750,8 @@ pub(crate) fn read_only_detail() -> SessionDetail {
 /// T5: far into a long session, older entries still loading above.
 pub(crate) fn long() -> Vec<Row> {
     let mut rows = vec![Row::LoadingOlder];
-    for n in 0..30_u64 {
+    // Enough rows to overflow the largest window, so Home leaves the bottom.
+    for n in 0..60_u64 {
         let seq = 9_400 + n * 3;
         rows.push(match n % 5 {
             0 => text(

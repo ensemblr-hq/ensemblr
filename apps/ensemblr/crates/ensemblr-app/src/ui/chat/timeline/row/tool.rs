@@ -218,7 +218,7 @@ fn selectable(
     cx: &mut App,
 ) -> AnyElement {
     let state = timeline.update(cx, |timeline, cx| {
-        timeline.text(seq, part, &super::prompt::verbatim(text), cx)
+        timeline.text(seq, part, &ensemblr_ui::markdown::verbatim(text), cx)
     });
     let block = StyleRefinement::default()
         .p_0()
@@ -447,7 +447,7 @@ pub(super) fn cut(text: &str, max: usize) -> (&str, bool) {
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    (&text[..end], true)
+    (text.get(..end).unwrap_or_default(), true)
 }
 
 #[cfg(test)]

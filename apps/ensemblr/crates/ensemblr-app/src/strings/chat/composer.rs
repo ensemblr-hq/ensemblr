@@ -36,8 +36,6 @@ pub(crate) const STORING: &str = "Attaching…";
 pub(crate) const PASTED_PICTURE: &str = "Pasted image";
 /// The tray's name for a long paste.
 pub(crate) const PASTED_TEXT: &str = "Pasted text.txt";
-/// Dropping files on the composer.
-pub(crate) const DROP: &str = "Drop to attach";
 
 /// The `#` popup until phase 14 connects a tracker (phase 8 Q11).
 pub(crate) const NO_TRACKER: &str = "No issue tracker connected";

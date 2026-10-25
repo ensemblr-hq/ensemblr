@@ -39,7 +39,7 @@ use crate::state::chat::composer::{ComposerEvent, ComposerState};
 use crate::strings::chat::composer as words;
 
 /// The space on each side of the composer's column, as the timeline's.
-const SIDE: f32 = 24.;
+pub(super) const SIDE: f32 = 24.;
 
 /// The share of the window's height the field grows to before it
 /// scrolls (DL §4.1: 40% of the centre).
@@ -49,10 +49,10 @@ const FIELD_SHARE: f32 = 0.4;
 const LINE: f32 = 20.;
 
 /// The space under the composer, to the panel's edge.
-const BOTTOM: f32 = 16.;
+pub(super) const BOTTOM: f32 = 16.;
 
 /// The space the timeline keeps between its last row and the composer.
-const ABOVE: f32 = 12.;
+pub(super) const ABOVE: f32 = 12.;
 
 /// How tall the composer drew: the Main window keeps that room under the
 /// timeline.
@@ -169,11 +169,13 @@ impl ComposerView {
     }
 
     /// Its state.
+    #[cfg(test)]
     pub(crate) const fn state(&self) -> &Entity<ComposerState> {
         &self.state
     }
 
     /// Its field.
+    #[cfg(test)]
     pub(crate) const fn input(&self) -> &Entity<TextareaState> {
         &self.input
     }

@@ -443,7 +443,10 @@ impl Window {
             }
             return;
         };
-        let row = Arc::make_mut(&mut self.rows[index]);
+        let Some(row) = self.rows.get_mut(index) else {
+            return;
+        };
+        let row = Arc::make_mut(row);
         let into = if loose.step {
             &mut row.steps
         } else {

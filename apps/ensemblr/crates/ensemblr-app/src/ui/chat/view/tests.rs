@@ -1,9 +1,6 @@
 //! The chat tabs against a fake daemon or none (phase 8, part C): what
 //! reaches the daemon when the user sends, steers, queues, closes and
-//! reads, and what the tabs keep meanwhile. Session tabs open without
-//! their timeline (`state::chat::tabs::without_timelines`) until part A's
-//! `SessionTimeline::new` lands; these tests check the requests and the
-//! drafts, not the rows.
+//! reads, and what the tabs keep meanwhile.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -18,11 +15,12 @@ use serde_json::{Value, json};
 
 use super::ChatTabsView;
 use crate::command::chat::ChatTabCommand;
+use crate::model::View;
 use crate::model::chat::TabKey;
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, Feed};
-use crate::state::chat::tabs::{TabsEvent, TabsModel, without_timelines};
+use crate::state::chat::tabs::{TabsEvent, TabsModel};
 use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
 use crate::state::layout::Layout;
 use crate::strings::chat::tabs as words;
@@ -53,7 +51,6 @@ pub(crate) fn session(n: u128, state: SessionState, unread: u32) -> SessionSumma
 /// The state with Workspace 1 of two selected, `sessions` in it, no
 /// daemon.
 pub(crate) fn offline(sessions: Vec<SessionSummary>, cx: &mut TestAppContext) -> Entity<AppState> {
-    without_timelines();
     cx.update(ensemblr_ui::theme::init);
     let mut app = AppState::offline();
     app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
@@ -72,7 +69,6 @@ pub(crate) fn connected(
     sessions: usize,
     cx: &mut TestAppContext,
 ) -> (Entity<AppState>, tokio::runtime::Runtime) {
-    without_timelines();
     cx.update(ensemblr_ui::theme::init);
     let runtime = runtime::start().unwrap();
     let io = Io::new(runtime.handle().clone());
@@ -125,7 +121,7 @@ pub(crate) fn window<'a>(
     // Under gpui-component's root, as in the Main window, for the toasts.
     let (_, cx) = cx.add_window_view(move |window, cx| {
         let layout = cx.new(|_| Layout::in_memory());
-        let chat = cx.new(|cx| ChatTabsView::new(app, layout, cx));
+        let chat = cx.new(|cx| ChatTabsView::new(app, &layout, cx));
         *kept.borrow_mut() = Some(chat.clone());
         gpui::base::Root::new(chat, window, cx)
     });
@@ -302,6 +298,56 @@ fn unread_clears_only_when_the_tab_is_seen(cx: &mut TestAppContext) {
         fake.requests("mark_read")[1]["session"],
         json!(session_id(6))
     );
+}
+
+#[gpui::test]
+fn a_tab_left_lets_its_timeline_go(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let sessions = vec![
+        session(5, SessionState::Idle, 0),
+        session(6, SessionState::Idle, 0),
+    ];
+    let fake = fake(sessions, |_| None);
+    let (app, _runtime) = connected(&fake, 2, cx);
+    let (chat, cx) = window(&app, cx);
+    let tabs = tabs(&chat, cx);
+    let first = cx
+        .update(|_, cx| tabs.read(cx).timeline().map(Entity::downgrade))
+        .unwrap();
+    run(&chat, ChatTabCommand::NextTab, cx);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(
+        first.upgrade().is_none(),
+        "the left tab's timeline lives on"
+    );
+}
+
+#[gpui::test]
+fn the_board_covers_the_tabs_so_nothing_is_read_behind_it(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let fake = fake(vec![session(5, SessionState::Idle, 3)], |_| None);
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+    let tabs = tabs(&chat, cx);
+    cx.update(|_, cx| app.update(cx, |app, cx| app.show(View::Board, cx)));
+    cx.update(|window, _| window.activate_window());
+    std::thread::sleep(Duration::from_millis(50));
+    cx.run_until_parked();
+    assert!(
+        fake.requests("mark_read").is_empty(),
+        "read while the Board covered the tab"
+    );
+    let open = cx
+        .update(|_, cx| tabs.read(cx).timeline().cloned())
+        .unwrap();
+    assert!(cx.update(|_, cx| open.read(cx).is_suspended()));
+
+    cx.update(|_, cx| app.update(cx, |app, cx| app.show(View::Workspace, cx)));
+    settle(cx, |_| fake.requests("mark_read").len() == 1);
+    assert!(!cx.update(|_, cx| open.read(cx).is_suspended()));
 }
 
 #[gpui::test]

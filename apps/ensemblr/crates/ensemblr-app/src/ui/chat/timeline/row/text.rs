@@ -7,7 +7,7 @@ use ensemblr_core::timeline::TimelineSeq;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
-    div, px,
+    div, px, relative,
 };
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, v_flex};
@@ -30,6 +30,9 @@ pub(super) fn answer(
     cx: &mut App,
 ) -> AnyElement {
     let state = timeline.update(cx, |timeline, cx| timeline.text(seq, PART, text, cx));
+    if timeline.read(cx).is_parsing(seq, PART) {
+        return parsing(seq, cx);
+    }
     let body = div()
         .id(("answer", seq.0))
         .w_full()
@@ -52,6 +55,24 @@ pub(super) fn answer(
                     .child(words::CUT_OFF),
             )
         })
+        .into_any_element()
+}
+
+/// An answer still parsing in the background: flat bars at its line
+/// height until it lands (the design language, §4.1: no shimmer).
+fn parsing(seq: TimelineSeq, cx: &App) -> AnyElement {
+    v_flex()
+        .id(("answer-parsing", seq.0))
+        .w_full()
+        .gap(px(10.))
+        .py(px(5.))
+        .children([1., 0.92, 0.6].map(|width| {
+            div()
+                .h(px(10.))
+                .w(relative(width))
+                .rounded_sm()
+                .bg(cx.theme().muted)
+        }))
         .into_any_element()
 }
 

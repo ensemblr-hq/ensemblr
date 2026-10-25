@@ -59,8 +59,10 @@ impl SessionTimeline {
             match change {
                 SessionChange::Begin { block, kind } => {
                     let index = self.tail.begin(block, kind);
-                    if index == self.live.len() {
-                        self.live.push(live_view(&self.tail.blocks()[index], cx));
+                    if index == self.live.len()
+                        && let Some(begun) = self.tail.blocks().get(index)
+                    {
+                        self.live.push(live_view(begun, cx));
                     }
                 }
                 SessionChange::Append { block, text } => self.grow(block, &text, cx),
@@ -285,10 +287,11 @@ impl SessionTimeline {
         let Some(index) = self.tail.append(block, text) else {
             return;
         };
-        let Some(live) = self.live.get_mut(index) else {
+        let (Some(live), Some(grown)) = (self.live.get_mut(index), self.tail.blocks().get(index))
+        else {
             return;
         };
-        live.text = self.tail.blocks()[index].tail().to_owned().into();
+        live.text = grown.tail().to_owned().into();
         if let Some(view) = &live.view {
             view.update(cx, |view, cx| view.push_str(text, cx));
         }

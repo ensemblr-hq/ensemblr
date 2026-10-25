@@ -1,6 +1,6 @@
 use concierge_client::{Question, QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply};
 
-use super::{Confirmed, PreviewStyle, QuestionForm, Step, unwrapped};
+use super::{Answers as _, Confirmed, PreviewStyle, QuestionForm, Step, unwrapped};
 
 fn option(label: &str) -> QuestionOption {
     QuestionOption {
@@ -21,7 +21,7 @@ fn question(header: &str, multi_select: bool, labels: &[&str]) -> Question {
 }
 
 fn form(questions: Vec<Question>) -> QuestionForm {
-    QuestionForm::new(QuestionPrompt {
+    super::form(QuestionPrompt {
         request: "q1".to_owned(),
         questions,
     })

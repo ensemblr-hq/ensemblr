@@ -469,6 +469,13 @@ global listener handles its action, so with global listeners every item is
 always enabled. The key an item shows is read from the keymap when the
 menus are set; set them again after the keymap changes.
 
+gpui-component draws a disabled menu item in `muted_foreground`, which in
+Ensemblr's theme is close to the ink, so a disabled item barely looks
+disabled. Where "unavailable" has to read, as other Harnesses' models in
+Ensemblr's model picker do
+(`apps/ensemblr/crates/ensemblr-app/src/ui/chat/composer/toolbar.rs`), dim the
+item yourself.
+
 ## Clicks and drags
 
 A click on a `Button` inside a row that has its own `on_click` runs both
@@ -546,6 +553,27 @@ tall, so its scrollbar is right from the start; the Outputs panel uses it
 (`apps/concierge/crates/concierge-app/src/ui/outputs.rs`). Work out what the rows show
 when the model changes, not in `render`. When only the answer streaming in
 grew, the Task view skips even that (`Timeline::revision`).
+
+A `list` with `ListAlignment::Bottom` keeps the rows in view where they are
+when older rows are spliced in above them, so a page of history can arrive
+while the user reads. Its `ListScrollEvent` reports the rows that were in
+view before the scroll, not after it, so paging driven by it reacts one
+wheel event late. Ensemblr's timeline
+(`apps/ensemblr/crates/ensemblr-app/src/ui/chat/timeline.rs`) accepts that.
+
+## Cached views
+
+A view embedded with `.cached(..)` is laid out from its own style and never
+measured, so a view as tall as its content, such as a composer, gets no
+height as a cached child in a column. Ensemblr's chat tabs
+(`apps/ensemblr/crates/ensemblr-app/src/ui/chat/view.rs`) cache the composer over
+the whole centre instead. It draws at its bottom from a root with no
+listeners and reports its height through a `canvas`; the timeline keeps
+that much padding under its last row.
+
+GPUI refreshes the whole window when the input modality changes from the
+pointer to the keyboard. The first keystroke after a click draws every
+cached view once. The keys after it draw only the view that changed.
 
 ## Rows wider than their pane
 
@@ -682,6 +710,15 @@ the text where the framed box has it, so the Automation's name sits
 unframed in the header and gets its frame back with the keyboard, without
 moving. Its text starts 11 px inside the box at the medium size: 10 px of
 padding and the border.
+
+`Textarea::token` and `Input::token` install their renderer into the
+field's state, not into the element of one frame, and the state keeps it.
+A renderer that holds the field's `Entity`, or an entity that owns the
+field, is a cycle that never drops. Ensemblr's composer leaked that way:
+each chat tab left behind kept its composer and its timeline, still
+subscribed and still parsing what streamed in. Hold them with
+`WeakEntity` in the renderer
+(`apps/ensemblr/crates/ensemblr-app/src/ui/chat/composer/parts.rs`).
 
 ## Tabs
 

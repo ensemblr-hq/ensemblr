@@ -4,7 +4,7 @@
 //! Workspace's chat tabs set up through `AppState` (its Sessions, the open
 //! tab, the tab's draft) and its open tab's composer driven the way the
 //! user's keys and the daemon's answers drive it, without a runtime. The
-//! timeline above shows what part B's rows draw of an empty window.
+//! timeline above shows part B's rows of every kind.
 
 use std::path::PathBuf;
 
@@ -139,8 +139,13 @@ pub(super) fn app_with(
     app
 }
 
-/// The Main window on `app` in `chrome`, its open tab's views made, the
-/// timeline `detail` when given; `then` sets the composer up.
+/// Makes the open tab's timeline for its Session.
+pub(in crate::ui::snapshots) type MakeTimeline =
+    Box<dyn FnOnce(SessionId, &mut App) -> Entity<SessionTimeline>>;
+
+/// The Main window on `app` in `chrome`, its open tab's views made, B's
+/// rows of every kind above the composer with `detail` when given; `then`
+/// sets the composer up.
 pub(super) fn chat_window(
     app: AppState,
     detail: Option<SessionDetail>,
@@ -149,18 +154,49 @@ pub(super) fn chat_window(
     cx: &mut App,
     then: impl FnOnce(&Entity<ChatTabsView>, Option<&Entity<ComposerView>>, &mut Window, &mut App),
 ) -> AnyView {
+    let make = detail.map(|detail| -> MakeTimeline {
+        Box::new(move |session, cx| {
+            let rows = super::fixtures::kinds();
+            cx.new(|_| SessionTimeline::with_rows(session, rows, Vec::new(), Some(detail)))
+        })
+    });
+    timeline_window(app, make, chrome, window, cx, then)
+}
+
+/// The Main window on `app` in `chrome`, its open tab showing the
+/// timeline `make` makes, when given; `then` sets the views up.
+pub(super) fn timeline_window(
+    app: AppState,
+    make: Option<MakeTimeline>,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+    then: impl FnOnce(&Entity<ChatTabsView>, Option<&Entity<ComposerView>>, &mut Window, &mut App),
+) -> AnyView {
     let app = cx.new(|_| app);
     let layout = cx.new(|_| Layout::in_memory());
     let main = cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx));
+    open_tab(&main, make, window, cx, then);
+    main.into()
+}
+
+/// Shows the timeline `make` makes, when given, in `main`'s open tab and
+/// makes the tab's views; `then` sets them up.
+pub(in crate::ui::snapshots) fn open_tab(
+    main: &Entity<MainWindow>,
+    make: Option<MakeTimeline>,
+    window: &mut Window,
+    cx: &mut App,
+    then: impl FnOnce(&Entity<ChatTabsView>, Option<&Entity<ComposerView>>, &mut Window, &mut App),
+) {
     let chat = main.read(cx).chat().clone();
     let tabs = chat.read(cx).current().cloned();
-    if let (Some(tabs), Some(detail)) = (tabs, detail) {
+    if let (Some(tabs), Some(make)) = (tabs, make) {
         let session = match tabs.read(cx).active() {
             Some(TabKey::Session(session)) => session,
             _ => open_session(),
         };
-        let timeline =
-            cx.new(|_| SessionTimeline::with_rows(session, Vec::new(), Vec::new(), Some(detail)));
+        let timeline = make(session, cx);
         tabs.update(cx, |tabs, cx| tabs.show_timeline(timeline, cx));
     }
     chat.update(cx, |chat, cx| chat.build_views(window, cx));
@@ -171,7 +207,6 @@ pub(super) fn chat_window(
         state.update(cx, |state, _| state.set_catalogue(catalogue()));
     }
     then(&chat, composer.as_ref(), window, cx);
-    main.into()
 }
 
 /// A file of the worktree.

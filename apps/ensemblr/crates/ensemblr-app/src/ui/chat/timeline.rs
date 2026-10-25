@@ -68,11 +68,6 @@ impl TimelineView {
         self
     }
 
-    /// The timeline it shows.
-    pub(crate) const fn timeline(&self) -> &Entity<SessionTimeline> {
-        &self.timeline
-    }
-
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<'_, Self>) {
         let keystroke = &event.keystroke;
         if keystroke.modifiers.modified() {
@@ -122,6 +117,7 @@ impl Render for TimelineView {
             .id("timeline")
             .key_context(TIMELINE_CONTEXT)
             .role(Role::Log)
+            .aria_label(strings::chat::timeline::TIMELINE)
             .relative()
             .size_full()
             .min_h_0()

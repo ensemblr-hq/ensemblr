@@ -8,7 +8,8 @@
 //! [`assets::Assets`], frames its windows with [`window_frame`], and draws
 //! its title band with [`title_bar`], its content panel and raised controls
 //! with [`chrome`], and reads the time through [`clock`] (phase 7). Both
-//! apps' Settings panes are built from [`settings_parts`] (phase 15).
+//! apps' Settings panes are built from [`settings_parts`] (phase 15), and
+//! both step through an agent's Questions with [`question`] (phase 8).
 
 #[cfg(target_os = "macos")]
 pub mod appkit;
@@ -19,6 +20,7 @@ pub mod clock;
 pub mod markdown;
 mod model;
 pub mod parts;
+pub mod question;
 pub mod settings_parts;
 #[cfg(feature = "test-support")]
 pub mod snapshots;

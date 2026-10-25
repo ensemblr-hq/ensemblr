@@ -9,6 +9,7 @@ use ensemblr_core::SessionId;
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::message::{Message, Token};
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
+use ensemblr_ui::markdown::verbatim;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -38,8 +39,6 @@ const TRAY_WIDTH: f32 = 240.;
 const CHIP_HEIGHT: f32 = 22.;
 /// The lines of stored text's preview its card shows.
 const PREVIEW_LINES: usize = 2;
-/// The fewest backticks a Markdown code fence takes.
-const FENCE: usize = 3;
 
 /// The row of a prompt the daemon recorded.
 pub(super) fn prompt(
@@ -330,18 +329,4 @@ fn verbatim_style(cx: &App) -> TextViewStyle {
         .text_size(px(READ))
         .text_color(cx.theme().foreground);
     TextViewStyle::default().code_block(block)
-}
-
-/// `text` as a Markdown code block, so a Markdown view shows it exactly as
-/// the user typed it, and selecting it copies the same text back. The
-/// fence is longer than any run of backticks in `text` (Concierge's
-/// `model::transcript::verbatim`).
-pub(super) fn verbatim(text: &str) -> String {
-    let longest = text
-        .split(|c| c != '`')
-        .map(str::len)
-        .max()
-        .unwrap_or_default();
-    let fence = "`".repeat(FENCE.max(longest + 1));
-    format!("{fence}\n{text}\n{fence}")
 }

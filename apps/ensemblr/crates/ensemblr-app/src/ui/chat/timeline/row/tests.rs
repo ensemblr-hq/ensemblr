@@ -3,13 +3,14 @@
 
 use std::fmt::Write as _;
 
+use ensemblr_ui::markdown::verbatim;
 use gpui::{
     AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
     TestAppContext, Window, px,
 };
 use gpui_component::v_flex;
 
-use super::prompt::{CLAMP_LINES, verbatim};
+use super::prompt::CLAMP_LINES;
 use super::row;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::ui::snapshots::chat::fixtures;

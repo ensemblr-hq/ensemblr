@@ -1,6 +1,7 @@
 //! The shortcut reference (phase 15 §1.8, Builder B): every command's and
 //! binding's keys from the table, by scope, filtered, read-only. The ⌘/
 //! dialog and Settings → Shortcuts (C) show the same [`table`].
+#![expect(dead_code, reason = "phase 15 step 0: its Builders reach these")]
 
 use gpui::{AnyElement, App, IntoElement as _, Window};
 

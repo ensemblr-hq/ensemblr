@@ -167,26 +167,7 @@ pub(crate) fn order(store: &Store, layout: &SavedLayout) -> Vec<WorkspaceId> {
         .collect()
 }
 
-/// The Workspace `step` places from `from` in `order`, wrapping; the first
-/// (or last, going back) with nothing selected.
-pub(crate) fn step(
-    order: &[WorkspaceId],
-    from: Option<WorkspaceId>,
-    forward: bool,
-) -> Option<WorkspaceId> {
-    let count = order.len();
-    if count == 0 {
-        return None;
-    }
-    let at = from.and_then(|from| order.iter().position(|id| *id == from));
-    let next = match (at, forward) {
-        (None, true) => 0,
-        (None, false) => count - 1,
-        (Some(at), true) => (at + 1) % count,
-        (Some(at), false) => (at + count - 1) % count,
-    };
-    order.get(next).copied()
-}
+pub(crate) use super::step;
 
 /// `project`'s order with `workspace` moved one place up or down; `None`
 /// when it can't go further, or isn't there.
@@ -397,7 +378,7 @@ mod tests {
             step(&order, Some(workspace_id(4)), false),
             Some(workspace_id(3))
         );
-        assert_eq!(step(&[], None, true), None);
+        assert_eq!(step::<ensemblr_core::WorkspaceId>(&[], None, true), None);
     }
 
     #[test]

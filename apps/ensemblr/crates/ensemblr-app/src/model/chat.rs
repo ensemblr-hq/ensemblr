@@ -48,6 +48,13 @@ pub(crate) enum SendKey {
     #[default]
     Enter,
     /// ⌘↵ (Ctrl+↵ on Linux) sends.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "phase 15 B's config subscription reads it from config.json"
+        )
+    )]
     ModEnter,
 }
 

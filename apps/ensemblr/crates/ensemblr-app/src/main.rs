@@ -20,12 +20,6 @@
 //!   per code (ADR 0115).
 //! - `ui`: the views.
 //! - `runtime`: the tokio runtime the client and the tray run on.
-// Phases 8's and 15's step 0 lay down contracts before their parts fill
-// them in; the lead removes this once the last part of both lands.
-#![expect(
-    dead_code,
-    reason = "phase 8 and 15 step 0: the skeletons' seams are reached as their Builders fill them in"
-)]
 
 mod app;
 mod command;

@@ -308,6 +308,10 @@ impl Command {
     /// A binding: a context key with no menu place, which the shortcut
     /// reference lists and the palette doesn't. Every other command has a
     /// menu place.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "phase 15 step 0: its Builders reach it")
+    )]
     pub(crate) const fn is_binding(&self) -> bool {
         self.places.is_empty() && matches!(self.keys, Keys::Context(..))
     }

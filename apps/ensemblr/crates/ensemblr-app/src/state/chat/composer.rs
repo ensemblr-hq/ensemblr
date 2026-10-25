@@ -34,12 +34,12 @@ use gpui::{App, Context, Entity, EventEmitter, SharedString, Task};
 use gpui_component::input::{InlineToken, InputContent};
 
 use crate::model::chat::TabKey;
-use crate::model::chat::composer::{message, token_text};
+use crate::model::chat::composer::message;
 use crate::model::chat::draft::Draft;
 use crate::state::app::AppState;
 use crate::state::chat::timeline::SessionTimeline;
 
-pub(crate) use popup::{Popup, PopupItem};
+pub(crate) use popup::{Popup, PopupItem, label as popup_label};
 
 /// What the composer asks of its field.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,11 +172,6 @@ impl ComposerState {
         self.tab
     }
 
-    /// Its Workspace.
-    pub(crate) const fn workspace(&self) -> WorkspaceId {
-        self.workspace
-    }
-
     /// The state it writes its draft to.
     pub(crate) const fn app(&self) -> &Entity<AppState> {
         &self.app
@@ -237,15 +232,6 @@ impl ComposerState {
     /// The models the picker offers, once the daemon answered.
     pub(crate) const fn catalogue(&self) -> Option<&Catalogue> {
         self.catalogue.as_ref()
-    }
-
-    /// The token for `attachment`, already stored, as a message given back
-    /// to the field brings it.
-    pub(crate) fn adopt(&mut self, attachment: Attachment) -> InlineToken {
-        let id = self.next_id();
-        let token = InlineToken::new(id.clone(), token_text(&attachment.name));
-        self.attached.insert(id, Some(attachment));
-        token
     }
 
     /// The field's content for `message`: its text, each token adopted.
@@ -367,7 +353,7 @@ impl ComposerState {
     pub(crate) fn storing_token(&mut self, name: &str) -> InlineToken {
         let id = self.next_id();
         self.attached.insert(id.clone(), None);
-        InlineToken::new(id, token_text(name))
+        InlineToken::new(id, crate::model::chat::composer::token_text(name))
     }
 
     /// The models the picker offers, for the snapshots.

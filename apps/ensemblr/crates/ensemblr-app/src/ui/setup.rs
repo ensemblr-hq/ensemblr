@@ -2,6 +2,7 @@
 //! status, its facts, its fixes to copy, open or choose, and Retry. The
 //! wizard and Diagnostics (C) and the sidebar footer's popover (B) show
 //! checks through [`check_row`]; the app never runs a fix itself.
+#![expect(dead_code, reason = "phase 15 step 0: its Builders reach these")]
 
 use ensemblr_core::setup::Check;
 use gpui::{AnyElement, App, IntoElement as _};

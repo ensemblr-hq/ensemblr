@@ -4,6 +4,7 @@
 //! repository with its Parent folder and GitHub owner. Each ends with the
 //! Project's first Workspace open. Their bodies go in `projects/`,
 //! declared here.
+#![expect(dead_code, reason = "phase 15 step 0: its Builders reach these")]
 
 use gpui::{App, Entity, Window};
 

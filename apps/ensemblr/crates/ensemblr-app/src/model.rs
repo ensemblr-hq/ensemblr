@@ -27,11 +27,28 @@ pub(crate) mod terminal;
 pub(crate) mod tray;
 pub(crate) mod workspaces;
 
+/// The item one place from `from` in `order`, forward or back, wrapping
+/// round the ends; the first (or last, going back) when `from` isn't in it:
+/// the sidebar's Workspaces and the chat tabs.
+pub(crate) fn step<T: Copy + PartialEq>(order: &[T], from: Option<T>, forward: bool) -> Option<T> {
+    let count = order.len();
+    if count == 0 {
+        return None;
+    }
+    let at = from.and_then(|from| order.iter().position(|item| *item == from));
+    let next = match (at, forward) {
+        (None, true) => 0,
+        (None, false) => count - 1,
+        (Some(at), true) => (at + 1) % count,
+        (Some(at), false) => (at + count - 1) % count,
+    };
+    order.get(next).copied()
+}
+
 /// What the centre of the Main window shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum View {
-    /// The selected Workspace: its landing card in phase 7, its chat tabs
-    /// from phase 8.
+    /// The selected Workspace's chat tabs.
     #[default]
     Workspace,
     /// The Board.

@@ -65,7 +65,12 @@ pub(crate) fn trigger_at(text: &str, cursor: usize, tokens: &[Range<usize>]) -> 
     let sigil = match word.chars().next()? {
         '@' => Sigil::Files,
         '#' => Sigil::Issues,
-        '/' if before[..start].trim().is_empty() => Sigil::Commands,
+        '/' if before
+            .get(..start)
+            .is_some_and(|ahead| ahead.trim().is_empty()) =>
+        {
+            Sigil::Commands
+        }
         _ => return None,
     };
     if tokens
@@ -77,7 +82,7 @@ pub(crate) fn trigger_at(text: &str, cursor: usize, tokens: &[Range<usize>]) -> 
     Some(Trigger {
         sigil,
         at: start,
-        query: word[1..].to_owned(),
+        query: word.get(1..).unwrap_or_default().to_owned(),
     })
 }
 

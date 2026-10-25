@@ -116,6 +116,10 @@ impl ComposerState {
 
     /// Takes what review's Add to chat sends (`ToChat`): documents into
     /// the tray, paths as tokens.
+    #[expect(
+        dead_code,
+        reason = "phase 10's integration reaches it through ChatTabsView::follow_review"
+    )]
     pub(crate) fn attach_review(&mut self, sent: ToChat, cx: &mut Context<'_, Self>) {
         match sent {
             ToChat::Documents {

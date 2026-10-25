@@ -1,5 +1,6 @@
 //! How Claude's Markdown is drawn wherever it shows: the Task's history,
-//! the answer still streaming in, the Quick panel and a Question's preview.
+//! the answer still streaming in, the Quick panel and a Question's preview,
+//! and the user's own messages fenced as typed ([`verbatim`]).
 //!
 //! Tables are the reason this exists. gpui-base lays a table out by itself,
 //! and neither of its layouts fits Claude's tables: the default one sizes
@@ -12,12 +13,14 @@
 //! in its own box, with a scrollbar. `docs/gpui.md` has the details.
 
 mod table;
+mod verbatim;
 
 use std::sync::LazyLock;
 
 use gpui_component::text::{MarkdownExtensions, TextView, TextViewPlugin, TextViewStyle};
 
 use self::table::Surface;
+pub use self::verbatim::verbatim;
 
 /// The style every `TextView` of Claude's text starts from.
 fn style() -> TextViewStyle {

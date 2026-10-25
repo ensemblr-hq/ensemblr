@@ -6,7 +6,7 @@ use concierge_client::{ClientError, FailureKind, QuestionAnswer, QuestionResolut
 use gpui::Context;
 
 use super::TaskModel;
-use crate::model::question::{Confirmed, QuestionForm};
+use crate::model::question::{Answers as _, Confirmed, QuestionForm, form};
 
 impl TaskModel {
     /// The prompt for the oldest Questions waiting, if any.
@@ -78,7 +78,7 @@ impl TaskModel {
         {
             return;
         }
-        self.form = oldest.cloned().map(QuestionForm::new);
+        self.form = oldest.cloned().map(form);
         self.answer_failed = false;
     }
 

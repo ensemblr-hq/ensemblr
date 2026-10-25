@@ -7,7 +7,8 @@ keys that move around it. The tokens, type and component states are in
 records only the decisions the shell adds and what the taste review changed.
 Phase 7 builds it in `crates/ensemblr-ui` (`title_bar`, `chrome`, `theme`,
 `clock`, `snapshots`) and `apps/ensemblr/crates/ensemblr-app` (`ui/main_window`,
-`ui/landing`, `ui/history`, `model/layout`, `state/layout`, `app/window`).
+`ui/history`, `model/layout`, `state/layout`, `app/window`). Phase 8 replaced
+the landing card with the chat tabs.
 
 ## Regions
 
@@ -75,22 +76,17 @@ leaves the old layout or the new one.
 
 | State | Centre |
 | --- | --- |
-| Connecting | The landing card's frame with flat bars at the real text heights, the same height as the card, so nothing moves when the data lands. No shimmer. |
+| Connecting | The chat tabs' frame: the strip with flat bars for two tabs, and the composer's box at the bottom of the column with bars for its line and toolbar, so nothing moves when the Workspace's chat lands. No shimmer. (Phase 7 drew the landing card's frame here.) |
 | Daemon unreachable | The failed mark and one sentence in the centre: "Can't reach the Ensemblr daemon." Under it: "Ensemblr keeps trying every few seconds.", then Retry, a text button that runs the command table's Retry Connecting. The sidebar shows no second error; its footer names the problem. |
 | Other protocol version | The same block: the running daemon is from another version, and how to restart both. Retry is the way back once the user has restarted the daemon, since the app stops trying on its own. |
 | Connected, no Projects | "No projects yet." and one primary button, Open project…, which runs the command table's Open Project. The sidebar says nothing more on this view; on the Board and in History it says "No projects yet." with its own Open project… link. |
-| A Workspace selected | Its landing card. |
+| A Workspace selected | Its chat tabs (phase 8, [`timeline.md`](timeline.md)). |
 | None selected | One sentence: "Choose a workspace in the sidebar." |
 | Board, History | Their views. |
 
-The landing card is the Workspace's summary while it has no chat: its name,
-its Project, branch and where the branch came from, then what its agents are
-doing, which is its mark and last line. Then four facts: changes against the
-Base branch (and how far ahead or behind), the setup script, the Sessions,
-and the Permission mode. Under them sit Copy branch name and Show on Board.
-The card is as wide as the timeline column will be (720) and sits in the
-middle of the centre. Changes not worked out yet say so instead of showing
-zero.
+Phase 7 showed a landing card here, the Workspace's summary while it had
+no chat. Phase 8 removed it: a Workspace always has at least one chat tab,
+so the card was never on screen once the chat tabs came.
 
 History lists archived Workspaces newest first in a virtualized list, 44 px
 rows, at most 880 wide: the name over its Project and branch, the changes

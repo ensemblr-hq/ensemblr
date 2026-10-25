@@ -17,7 +17,7 @@ use gpui_component::text::{TextView, TextViewState, TextViewStyle};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::ComposerView;
-use crate::state::chat::composer::{ComposerState, Popup, PopupItem, TrayItem};
+use crate::state::chat::composer::{ComposerState, Popup, PopupItem, TrayItem, popup_label};
 use crate::strings::chat::composer as words;
 
 /// A token's height in the field.
@@ -47,13 +47,18 @@ fn kind_icon(kind: AttachmentKind) -> Icon {
 }
 
 /// How the field draws each token: the attachment's icon and name, dimmed
-/// with "Attaching…" while it is stored, and a remove ×.
+/// with "Attaching…" while it is stored, and a remove ×. The field keeps
+/// the renderer, so it holds both weakly: a strong `input` would keep the
+/// field, and with it the composer and its tab's timeline, alive for ever.
 pub(super) fn token_renderer(
     state: &Entity<ComposerState>,
     input: &Entity<TextareaState>,
 ) -> impl Fn(&InlineTokenContext, &mut Window, &mut App) -> AnyElement + 'static {
-    let (state, input) = (state.clone(), input.clone());
+    let (state, input) = (state.downgrade(), input.downgrade());
     move |token, _, cx| {
+        let Some(state) = state.upgrade() else {
+            return gpui::Empty.into_any_element();
+        };
         let id = token.token().id().clone();
         let composer = state.read(cx);
         let storing = composer.is_storing(&id);
@@ -100,6 +105,9 @@ pub(super) fn token_renderer(
                     .icon(IconName::Close)
                     .tooltip(words::REMOVE)
                     .on_click(move |_, window, cx| {
+                        let Some(input) = input.upgrade() else {
+                            return;
+                        };
                         let range = input
                             .read(cx)
                             .tokens()
@@ -481,6 +489,7 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
     let selected = index == popup.selected && popup.has_items();
     let row = h_flex()
         .id(("composer-popup-row", index))
+        .aria_label(popup_label(item))
         .h(px(POPUP_ROW))
         .px_2()
         .gap_2()

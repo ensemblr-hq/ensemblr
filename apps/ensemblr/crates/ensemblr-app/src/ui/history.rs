@@ -260,13 +260,7 @@ mod tests {
 
     use super::rows;
     use crate::model::workspaces::Store;
-    use crate::ui::landing::tests::summary;
-
-    fn id(n: u8) -> WorkspaceId {
-        format!("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d{n:02x}")
-            .parse()
-            .unwrap()
-    }
+    use crate::model::workspaces::testing::{workspace, workspace_id};
 
     #[test]
     fn archived_workspaces_are_listed_newest_first_and_live_ones_not() {
@@ -277,16 +271,15 @@ mod tests {
             (3, Lifecycle::Archived),
         ] {
             store.workspaces.insert(
-                id(n),
+                workspace_id(n),
                 WorkspaceSummary {
-                    id: id(n),
                     lifecycle,
-                    ..summary()
+                    ..workspace(n, 1, "fix-the-login-redirect")
                 },
             );
         }
         let listed: Vec<WorkspaceId> = rows(&store).iter().map(|row| row.id).collect();
-        assert_eq!(listed, [id(3), id(1)]);
+        assert_eq!(listed, [workspace_id(3), workspace_id(1)]);
         assert_eq!(rows(&Store::default()), Vec::new());
     }
 }

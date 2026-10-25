@@ -48,5 +48,4 @@ pub(crate) mod storage;
 pub(crate) mod subagents;
 pub(crate) mod tasks;
 pub(crate) mod timeline;
-pub(crate) mod transcript;
 pub(crate) mod waiting;

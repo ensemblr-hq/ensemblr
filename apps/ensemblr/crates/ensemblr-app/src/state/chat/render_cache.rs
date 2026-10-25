@@ -117,6 +117,7 @@ impl RenderCache {
     }
 
     /// How many texts it holds.
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.slots.len()
     }

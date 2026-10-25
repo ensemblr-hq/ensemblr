@@ -31,6 +31,7 @@ use gpui_component::v_flex;
 use crate::command::chat::Recover;
 use crate::model::View;
 use crate::model::chat::{Slot, TabKey, slot};
+use crate::model::layout::TIMELINE_MAX;
 use crate::state::app::AppState;
 use crate::state::chat::composer::ComposerState;
 use crate::state::chat::tabs::{TabsEvent, TabsModel};
@@ -38,10 +39,11 @@ use crate::state::chat::timeline::SessionTimeline;
 use crate::state::layout::Layout;
 use crate::state::review::{ReviewState, ToChat};
 use crate::ui::chat::attention::AttentionCard;
-use crate::ui::chat::composer::{ComposerHeight, ComposerView};
+use crate::ui::chat::composer::{ABOVE, BOTTOM, ComposerHeight, ComposerView, SIDE};
 use crate::ui::chat::tabs::{STRIP_HEIGHT, TabStrip};
 use crate::ui::chat::timeline::TimelineView;
 use crate::ui::chat::timeline::empty::empty_state;
+use crate::ui::chat::timeline::row;
 use crate::ui::main_window::region;
 
 /// How many Workspaces keep their tabs while another is shown.
@@ -50,7 +52,6 @@ const RECENT: usize = 4;
 /// The chat tabs of the selected Workspace.
 pub(crate) struct ChatTabsView {
     app: Entity<AppState>,
-    layout: Entity<Layout>,
     /// The recently shown Workspaces' tabs, the shown one first.
     recent: VecDeque<Entity<TabsModel>>,
     /// What the shown Workspace's tabs draw with.
@@ -85,24 +86,25 @@ struct Shown {
 }
 
 impl ChatTabsView {
-    /// The chat tabs of `app`'s selected Workspace; `layout` for what
-    /// their commands may do.
+    /// The chat tabs of `app`'s selected Workspace, drawn again when
+    /// `layout` changes.
     pub(crate) fn new(
         app: Entity<AppState>,
-        layout: Entity<Layout>,
+        layout: &Entity<Layout>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
+        // Branch from here and the Permission mode menu act through it.
+        row::reach(&app, cx);
         // Cached in the window: it draws again only when it notifies.
         let subscriptions = vec![
             cx.observe(&app, |this, _, cx| {
                 this.follow_selection(cx);
                 cx.notify();
             }),
-            cx.observe(&layout, |_, _, cx| cx.notify()),
+            cx.observe(layout, |_, _, cx| cx.notify()),
         ];
         let mut this = Self {
             app,
-            layout,
             recent: VecDeque::new(),
             shown: None,
             window: None,
@@ -112,16 +114,6 @@ impl ChatTabsView {
         };
         this.follow_selection(cx);
         this
-    }
-
-    /// The state it shows.
-    pub(crate) const fn app(&self) -> &Entity<AppState> {
-        &self.app
-    }
-
-    /// The layout its commands read.
-    pub(crate) const fn layout(&self) -> &Entity<Layout> {
-        &self.layout
     }
 
     /// The shown Workspace's tabs, once it has shown one.
@@ -150,6 +142,15 @@ impl ChatTabsView {
         self.shown.as_ref().map(|shown| &shown.strip)
     }
 
+    /// The card over the shown tab's composer, while it has a Session.
+    #[cfg(test)]
+    pub(crate) fn card(&self) -> Option<&Entity<AttentionCard>> {
+        self.shown
+            .as_ref()
+            .and_then(|shown| shown.timeline.as_ref())
+            .map(|(_, _, card)| card)
+    }
+
     /// The shown tab's timeline view, while it has a Session.
     #[cfg(test)]
     pub(crate) fn timeline_view(&self) -> Option<&Entity<TimelineView>> {
@@ -162,6 +163,10 @@ impl ChatTabsView {
     /// Follows phase 10's review side: what Add to chat sends goes into the
     /// open tab's composer, and agent actions go to the chat in front, else
     /// the last one visited. The Main window calls it once it has one.
+    #[expect(
+        dead_code,
+        reason = "phase 10's integration calls it once the Main window makes its ReviewState"
+    )]
     pub(crate) fn follow_review(
         &mut self,
         review: Entity<ReviewState>,
@@ -185,19 +190,25 @@ impl ChatTabsView {
     }
 
     /// Shows the selected Workspace's tabs: the last shown one's suspend,
-    /// its own resume.
+    /// its own resume. While another view covers the centre (the Board,
+    /// History, Settings) the shown tabs suspend too: nobody sees them.
     fn follow_selection(&mut self, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
         let Some(selected) = app.selected().filter(|_| app.view() == View::Workspace) else {
+            if let Some(shown) = self.current().cloned() {
+                shown.update(cx, TabsModel::suspend);
+            }
             return;
         };
         if app.store().workspace(selected).is_none() {
             return;
         }
-        if self
+        if let Some(shown) = self
             .current()
-            .is_some_and(|tabs| tabs.read(cx).workspace() == selected)
+            .filter(|tabs| tabs.read(cx).workspace() == selected)
+            .cloned()
         {
+            shown.update(cx, TabsModel::resume);
             return;
         }
         if let Some(shown) = self.current().cloned() {
@@ -412,7 +423,17 @@ impl ChatTabsView {
             (Some((_, view, _)), _) => region(view.clone()),
             (None, Some(TabKey::Draft(_))) => {
                 let workspace = shown.tabs.read(cx).workspace();
-                empty_state(self.app.read(cx), workspace, cx)
+                // In the timeline's column, over the composer.
+                v_flex()
+                    .size_full()
+                    .items_center()
+                    .px(px(SIDE))
+                    .child(div().size_full().max_w(px(TIMELINE_MAX)).child(empty_state(
+                        self.app.read(cx),
+                        workspace,
+                        cx,
+                    )))
+                    .into_any_element()
             }
             (None, _) => gpui::Empty.into_any_element(),
         };
@@ -465,7 +486,18 @@ impl Render for ChatTabsView {
                 }),
         )
         .when_some(card, |column, card| {
-            column.child(div().flex_none().w_full().child(card))
+            // In the composer's place: its column, its room above and below.
+            column.child(
+                v_flex().flex_none().w_full().items_center().child(
+                    div()
+                        .w_full()
+                        .max_w(px(TIMELINE_MAX + 2. * SIDE))
+                        .px(px(SIDE))
+                        .pt(px(ABOVE))
+                        .pb(px(BOTTOM))
+                        .child(card),
+                ),
+            )
         })
     }
 }

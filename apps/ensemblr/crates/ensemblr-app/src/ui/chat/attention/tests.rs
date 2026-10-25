@@ -35,7 +35,7 @@ fn the_approval_card_answers_one_request_at_a_time(cx: &mut TestAppContext) {
 
     window.update(|_, cx| {
         card.update(cx, |card, cx| {
-            approval::press(card, ApprovalAnswer::Allow, cx)
+            approval::press(card, ApprovalAnswer::Allow, cx);
         });
     });
     window.update(|_, cx| {
@@ -46,7 +46,7 @@ fn the_approval_card_answers_one_request_at_a_time(cx: &mut TestAppContext) {
     // nothing else goes out meanwhile.
     window.update(|_, cx| {
         card.update(cx, |card, cx| {
-            approval::press(card, ApprovalAnswer::Deny, cx)
+            approval::press(card, ApprovalAnswer::Deny, cx);
         });
     });
     window.update(|_, cx| {

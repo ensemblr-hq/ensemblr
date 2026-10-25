@@ -6,7 +6,7 @@
 mod composer;
 pub(crate) mod fixtures;
 mod tabs;
-mod timeline;
+pub(super) mod timeline;
 
 use super::Scene;
 

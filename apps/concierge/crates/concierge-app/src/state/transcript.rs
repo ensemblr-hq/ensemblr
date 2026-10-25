@@ -10,7 +10,7 @@ use std::rc::Rc;
 use gpui::{App, AppContext as _, Entity};
 use gpui_component::text::TextViewState;
 
-use crate::model::transcript::verbatim;
+use ensemblr_ui::markdown::verbatim;
 
 /// How a message's text is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

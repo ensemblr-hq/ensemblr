@@ -12,7 +12,7 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::QuestionCard;
-use crate::model::question::{Draft, QuestionForm, Step};
+use crate::model::question::{Answers as _, Draft, QuestionForm, Step};
 use crate::ui::parts::{brand, no_answer};
 
 /// How wide the review's column of headers is, so the questions line up.

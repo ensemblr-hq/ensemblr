@@ -1,13 +1,15 @@
-//! The shell scenes (phase 7, Builder A; plan §4.1 #1-5, 12 and 14): the
-//! landing card in a crowded window, with the sidebar shown and hidden;
+//! The shell scenes (phase 7, Builder A; plan §4.1 #1-5, 12 and 14): a
+//! crowded window with the sidebar hidden, its Workspace's chat in the
+//! centre (phase 8's `timeline-kinds` is the same window with it shown);
 //! no Projects; connecting; no daemon; History; and the Linux title band's
 //! menu, open.
 
+use ensemblr_client::SessionState;
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
 
-use super::{Chromes, Scene, fixtures};
+use super::{Chromes, Scene, chat, fixtures};
 use crate::model::View;
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
@@ -22,11 +24,10 @@ pub(super) fn scenes() -> Vec<Scene> {
         build,
     };
     vec![
-        scene("landing", Chromes::Both, landing),
         scene(
-            "landing-sidebar-hidden",
+            "workspace-sidebar-hidden",
             Chromes::Both,
-            landing_sidebar_hidden,
+            workspace_sidebar_hidden,
         ),
         scene("empty", Chromes::Both, empty),
         scene("connecting", Chromes::Both, connecting),
@@ -54,17 +55,15 @@ fn main_window(
 /// No setup.
 fn as_it_is(_: &Entity<AppState>, _: &Entity<Layout>, _: &mut App) {}
 
-fn landing(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    main_window(fixtures::crowded(), chrome, window, cx, as_it_is).into()
-}
-
-fn landing_sidebar_hidden(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    main_window(fixtures::crowded(), chrome, window, cx, |_, layout, cx| {
+fn workspace_sidebar_hidden(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = chat::timeline::app(SessionState::Idle);
+    let main = main_window(app, chrome, window, cx, |_, layout, cx| {
         layout.update(cx, |layout, cx| {
             layout.update(|saved| saved.open.sidebar = false, cx);
         });
-    })
-    .into()
+    });
+    chat::timeline::open_kinds(&main, window, cx);
+    main.into()
 }
 
 fn empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
