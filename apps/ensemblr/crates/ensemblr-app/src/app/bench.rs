@@ -193,6 +193,7 @@ async fn play(
     frames.take();
     let mut phases = Vec::new();
     for step in &scenario.steps {
+        frames.restart();
         phases.extend(play_step(step, scenario, app, main, &mut frames, cx).await?);
     }
     Ok(Report {
@@ -445,6 +446,16 @@ impl Frames {
             drawn: None,
             seen: Vec::new(),
         }
+    }
+
+    /// Starts again with nothing recorded, and empties GPUI's profiler: it
+    /// keeps every thread's task timings, which the bench never reads, up
+    /// to 16 MiB a thread while tracing is on, and over a soak they were
+    /// counted as the app's own RSS.
+    fn restart(&mut self) {
+        let _off = gpui::profiler::set_trace_enabled(false);
+        let _on = gpui::profiler::set_trace_enabled(true);
+        *self = Self::new();
     }
 
     /// Pairs what the profiler recorded since the last drain.
