@@ -10,7 +10,10 @@
 //!   [`ensemblr_core::attachment::COPY_MAX`] and referenced by its
 //!   absolute path above that; one the app wrote for this
 //!   (`remove_after`) is always copied, up to
-//!   [`ensemblr_core::attachment::STORE_MAX`], then removed.
+//!   [`ensemblr_core::attachment::STORE_MAX`], then removed. Only a file
+//!   under the system's temporary directory is ever removed, so a client's
+//!   mistake can't delete the user's own. A folder from outside is
+//!   referenced where it is.
 //! - Text is stored, up to `STORE_MAX`, under the name it came with.
 //!
 //! A payload is named after its first bytes
@@ -23,11 +26,17 @@
 //! (phase 4). Phases 9 and 10 store a terminal selection, a diff and
 //! review threads through [`store`] too.
 
+use std::fs::{self, File};
+use std::io::{self, Read, Write as _};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ensemblr_core::WorkspaceId;
-use ensemblr_core::attachment::Attachment;
-use ensemblr_protocol::{AttachmentSource, Failure};
+use ensemblr_core::attachment::{
+    self, Attachment, AttachmentKind, COPY_MAX, HEAD_BYTES, STORE_DIR, STORE_MAX,
+};
+use ensemblr_core::{Lifecycle, WorkspaceId};
+use ensemblr_protocol::{AttachmentProblem, AttachmentSource, Failure, WorkState};
+use sha2::{Digest as _, Sha256};
 
 use crate::shared::Shared;
 
@@ -40,15 +49,242 @@ use crate::shared::Shared;
 /// `attachment` (`unreadable`, `too_large`); `invalid_request` for a
 /// Workspace path that leaves the worktree or a name that isn't one path
 /// component.
-#[expect(
-    clippy::unimplemented,
-    reason = "phase 8 step 0: Builder C stores attachments"
-)]
 pub(crate) async fn store(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     source: AttachmentSource,
 ) -> Result<Attachment, Failure> {
-    let _ = (shared, workspace, source);
-    unimplemented!("phase 8, Builder C")
+    let worktree = worktree(shared, workspace)?;
+    tokio::task::spawn_blocking(move || resolve(&worktree, source))
+        .await
+        .map_err(|error| {
+            tracing::warn!(%error, "the attachment store's task failed");
+            Failure::Internal
+        })?
+}
+
+/// The live, ready Workspace's worktree.
+fn worktree(shared: &Shared, workspace: WorkspaceId) -> Result<PathBuf, Failure> {
+    let records = shared.state.records();
+    let entry = records
+        .workspaces
+        .get(&workspace)
+        .ok_or(Failure::UnknownWorkspace { workspace })?;
+    if entry.workspace.lifecycle != Lifecycle::Live || entry.work != WorkState::Ready {
+        return Err(Failure::NoLiveWorkspace);
+    }
+    Ok(entry.place.path.clone())
+}
+
+fn resolve(worktree: &Path, source: AttachmentSource) -> Result<Attachment, Failure> {
+    match source {
+        AttachmentSource::Workspace { path } => in_worktree(worktree, &path),
+        AttachmentSource::External { path, remove_after } => {
+            let owned = remove_after && removable(&path);
+            // A drop from inside the worktree is the Workspace's own file:
+            // referenced where it is, never copied.
+            if !owned
+                && path.is_absolute()
+                && let Ok(inside) = in_worktree(worktree, &path)
+            {
+                return Ok(inside);
+            }
+            let attached = external(worktree, &path, owned);
+            if owned {
+                remove(&path);
+            }
+            attached
+        }
+        AttachmentSource::Text { text, kind, name } => stored_text(worktree, &text, kind, &name),
+    }
+}
+
+/// A file or folder of the Workspace, referenced relative to its worktree.
+fn in_worktree(worktree: &Path, path: &Path) -> Result<Attachment, Failure> {
+    let root = fs::canonicalize(worktree).map_err(|error| internal(&error, worktree))?;
+    let resolved = fs::canonicalize(root.join(path)).map_err(|_| unreadable(path))?;
+    let relative = match resolved.strip_prefix(&root) {
+        Ok(relative) if !relative.as_os_str().is_empty() => relative.to_owned(),
+        _ => return Err(invalid("path")),
+    };
+    let metadata = fs::metadata(&resolved).map_err(|_| unreadable(path))?;
+    Ok(reference(relative, &metadata))
+}
+
+/// A file or folder from outside the Workspace: copied into the store
+/// when `owned` (the app wrote it) or small enough, else referenced.
+fn external(worktree: &Path, path: &Path, owned: bool) -> Result<Attachment, Failure> {
+    if !path.is_absolute() {
+        return Err(invalid("path"));
+    }
+    let metadata = fs::metadata(path).map_err(|_| unreadable(path))?;
+    let bytes = metadata.len();
+    if metadata.is_dir() || (!owned && bytes > COPY_MAX) {
+        return Ok(reference(path.to_owned(), &metadata));
+    }
+    if bytes > STORE_MAX {
+        return Err(too_large(bytes));
+    }
+    let mut file = File::open(path).map_err(|_| unreadable(path))?;
+    let head = head(&mut file).map_err(|_| unreadable(path))?;
+    let declared = path.file_name().map(|name| name.to_string_lossy());
+    let name = attachment::file_name(declared.as_deref(), &head);
+    let (stored, bytes) = put(worktree, &name, &mut head.as_slice().chain(file))?;
+    Ok(Attachment {
+        kind: attachment::kind_of(&name),
+        name,
+        path: stored,
+        bytes,
+        preview: None,
+    })
+}
+
+/// Text to store: a long paste, a terminal selection, a diff written out.
+fn stored_text(
+    worktree: &Path,
+    text: &str,
+    kind: AttachmentKind,
+    name: &str,
+) -> Result<Attachment, Failure> {
+    if matches!(
+        kind,
+        AttachmentKind::File | AttachmentKind::Folder | AttachmentKind::Image
+    ) {
+        return Err(invalid("kind"));
+    }
+    let declared = attachment::safe_name(name).ok_or_else(|| invalid("name"))?;
+    let bytes = u64::try_from(text.len()).unwrap_or(u64::MAX);
+    if bytes > STORE_MAX {
+        return Err(too_large(bytes));
+    }
+    let head = text.as_bytes().get(..HEAD_BYTES).unwrap_or(text.as_bytes());
+    let name = attachment::file_name(Some(&declared), head);
+    let (stored, bytes) = put(worktree, &name, &mut text.as_bytes())?;
+    Ok(Attachment {
+        kind,
+        name,
+        path: stored,
+        bytes,
+        preview: kind.in_tray().then(|| attachment::preview(text)),
+    })
+}
+
+/// Something referenced where it is, at `path`.
+fn reference(path: PathBuf, metadata: &fs::Metadata) -> Attachment {
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    let (kind, bytes) = if metadata.is_dir() {
+        (AttachmentKind::Folder, 0)
+    } else {
+        (attachment::kind_of(&name), metadata.len())
+    };
+    Attachment {
+        kind,
+        name,
+        path,
+        bytes,
+        preview: None,
+    }
+}
+
+/// The first [`HEAD_BYTES`] of `file`.
+fn head(file: &mut File) -> io::Result<Vec<u8>> {
+    let mut head = Vec::with_capacity(HEAD_BYTES);
+    let limit = u64::try_from(HEAD_BYTES).unwrap_or(u64::MAX);
+    Read::take(&mut *file, limit).read_to_end(&mut head)?;
+    Ok(head)
+}
+
+/// Writes `payload` into the store under `name`: its path relative to the
+/// worktree, and its size.
+fn put(worktree: &Path, name: &str, payload: &mut impl Read) -> Result<(PathBuf, u64), Failure> {
+    let store = worktree.join(STORE_DIR);
+    let incoming = store.join(format!(".incoming-{}", uuid::Uuid::now_v7()));
+    let stored = fs::create_dir_all(&store)
+        .and_then(|()| write_hashed(&incoming, payload))
+        .and_then(|(sha256, bytes)| Ok((link(worktree, &incoming, &sha256, name)?, bytes)));
+    remove(&incoming);
+    stored.map_err(|error| internal(&error, &store))
+}
+
+/// Copies `payload` into a new file at `path`: its hex SHA-256 and size.
+fn write_hashed(path: &Path, payload: &mut impl Read) -> io::Result<(String, u64)> {
+    let mut file = File::create_new(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0; 64 * 1024];
+    let mut bytes = 0;
+    loop {
+        let read = payload.read(&mut buffer)?;
+        let Some(chunk) = buffer.get(..read).filter(|chunk| !chunk.is_empty()) else {
+            break;
+        };
+        hasher.update(chunk);
+        file.write_all(chunk)?;
+        bytes += u64::try_from(read).unwrap_or(u64::MAX);
+    }
+    Ok((format!("{:x}", hasher.finalize()), bytes))
+}
+
+/// Links `incoming` in at `<sha256>/<name>`, or keeps the copy already
+/// there: equal bytes under an equal name are stored once.
+fn link(worktree: &Path, incoming: &Path, sha256: &str, name: &str) -> io::Result<PathBuf> {
+    let relative = attachment::stored_path(sha256, name);
+    let target = worktree.join(&relative);
+    if let Some(dir) = target.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    match fs::hard_link(incoming, &target) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(error),
+        _ => Ok(relative),
+    }
+}
+
+/// Whether `path` is under the system's temporary directory, the only
+/// place a file the store removes may be.
+fn removable(path: &Path) -> bool {
+    match (
+        fs::canonicalize(std::env::temp_dir()),
+        fs::canonicalize(path),
+    ) {
+        (Ok(temp), Ok(file)) => file.starts_with(temp),
+        _ => false,
+    }
+}
+
+/// Removes `path`, which the store or the app wrote, if it is still there.
+fn remove(path: &Path) {
+    if let Err(error) = fs::remove_file(path)
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        tracing::warn!(%error, path = %path.display(), "couldn't remove a temporary attachment");
+    }
+}
+
+fn unreadable(path: &Path) -> Failure {
+    Failure::Attachment {
+        problem: AttachmentProblem::Unreadable {
+            path: path.to_owned(),
+        },
+    }
+}
+
+const fn too_large(bytes: u64) -> Failure {
+    Failure::Attachment {
+        problem: AttachmentProblem::TooLarge {
+            bytes,
+            cap: STORE_MAX,
+        },
+    }
+}
+
+fn invalid(field: &str) -> Failure {
+    Failure::InvalidRequest {
+        field: field.to_owned(),
+    }
+}
+
+fn internal(error: &io::Error, path: &Path) -> Failure {
+    tracing::warn!(%error, path = %path.display(), "the attachment store failed");
+    Failure::Internal
 }

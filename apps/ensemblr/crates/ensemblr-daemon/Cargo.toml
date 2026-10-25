@@ -66,6 +66,9 @@ tikv-jemallocator.workspace = true
 # Phase 8, A: the file index's walk, which reads `.gitignore` files.
 ignore.workspace = true
 
+# Phase 8, C: the attachment store names a payload by its SHA-256.
+sha2.workspace = true
+
 # Phase 9, A adds `ensemblr-terminal` (the terminals) and `nix` (the login
 # shell from the passwd record) with the code that uses them.
 

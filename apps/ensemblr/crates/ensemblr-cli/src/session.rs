@@ -3,17 +3,20 @@
 //! A Session is named by its tab's name, its id, or the start of its id.
 
 use std::fmt::Write as _;
+use std::path::PathBuf;
 
 use clap::Subcommand;
 use ensemblr_client::{
-    Client, HarnessInfo, NewSession, Readiness, SessionChange, SessionEvent, SessionState,
-    SessionSubscription, SessionSummary,
+    AttachmentSource, Client, ClientError, Failure, HarnessInfo, NewSession, Readiness,
+    SessionChange, SessionEvent, SessionState, SessionSubscription, SessionSummary,
 };
-use ensemblr_core::ThinkingLevel;
+use ensemblr_core::attachment::Attachment;
 use ensemblr_core::catalogue::Catalogue;
-use ensemblr_core::followup::Disposition;
+use ensemblr_core::followup::{Disposition, SendHow};
+use ensemblr_core::message::Message;
 use ensemblr_core::permission::ApprovalAnswer;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
+use ensemblr_core::{SessionId, ThinkingLevel};
 
 use crate::refs::{SessionRef, WorkspaceRef};
 use crate::render::visible;
@@ -59,6 +62,10 @@ pub(crate) enum SessionCommand {
         /// Print what the Session says until its turn ends.
         #[arg(long)]
         wait: bool,
+        /// Attach a file or folder, pinned before the message: one of the
+        /// Workspace's is referenced, any other file stored. Repeatable.
+        #[arg(long, value_name = "PATH")]
+        attach: Vec<PathBuf>,
     },
     /// Stop the turn a Session runs; its queue is held.
     Stop {
@@ -140,7 +147,7 @@ pub(crate) async fn session(client: &Client, command: SessionCommand) -> Result<
                 workspace: workspace.resolve(client).await?,
                 model,
                 thinking,
-                prompt: message.map(ensemblr_core::message::Message::text),
+                prompt: message.map(Message::text),
             };
             let summary = client.open_session(new).await?;
             if json {
@@ -154,7 +161,15 @@ pub(crate) async fn session(client: &Client, command: SessionCommand) -> Result<
             text,
             steer,
             wait,
-        } => send(client, &session, text, steer, wait).await,
+            attach,
+        } => {
+            let id = session.resolve(client).await?;
+            let message = Message {
+                tray: attached(client, id, attach).await?,
+                ..Message::text(text)
+            };
+            send(client, id, message, steer, wait).await
+        }
         SessionCommand::Log {
             session,
             before,
@@ -226,27 +241,59 @@ async fn act(client: &Client, command: SessionCommand) -> Result<(), CliError> {
 /// its turn ends, or it waits for an answer.
 async fn send(
     client: &Client,
-    session: &SessionRef,
-    text: String,
+    id: SessionId,
+    message: Message,
     steer: bool,
     wait: bool,
 ) -> Result<(), CliError> {
-    let id = session.resolve(client).await?;
     let mut subscription = if wait {
         Some(client.subscribe_session(id).await?)
     } else {
         None
     };
-    let disposition = if steer {
-        client.steer(id, text).await?
-    } else {
-        client.send_message(id, text).await?
-    };
+    let how = if steer { SendHow::Steer } else { SendHow::Auto };
+    let disposition = client.send(id, message, how).await?;
     eprintln!("{}", disposition_text(disposition));
     match subscription.as_mut() {
         Some(subscription) if disposition != Disposition::Queue => print_turn(subscription).await,
         _ => Ok(()),
     }
+}
+
+/// `paths`, attached for `session`'s Workspace: a path of its worktree is
+/// referenced where it is; the daemon refuses any other as a Workspace
+/// path, and then stores it or references it as a file from outside.
+async fn attached(
+    client: &Client,
+    session: SessionId,
+    paths: Vec<PathBuf>,
+) -> Result<Vec<Attachment>, CliError> {
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let summaries = client.subscribe_workspaces().await?;
+    let workspace = summaries
+        .sessions()
+        .iter()
+        .find(|summary| summary.id == session)
+        .map(|summary| summary.workspace)
+        .ok_or_else(|| CliError::Usage("that Session has gone".to_owned()))?;
+    let mut tray = Vec::with_capacity(paths.len());
+    for path in paths {
+        let path = std::path::absolute(&path).map_err(|source| CliError::Path { path, source })?;
+        let attachment = match client.attach_path(workspace, path.clone()).await {
+            Err(ClientError::Daemon(Failure::InvalidRequest { field })) if field == "path" => {
+                let source = AttachmentSource::External {
+                    path,
+                    remove_after: false,
+                };
+                client.store_attachment(workspace, source).await?
+            }
+            attached => attached?,
+        };
+        tray.push(attachment);
+    }
+    Ok(tray)
 }
 
 /// Prints what the Session says until its turn ends, or it waits for an
