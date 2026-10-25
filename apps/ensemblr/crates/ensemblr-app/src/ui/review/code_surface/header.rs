@@ -219,7 +219,8 @@ pub(super) fn notices(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> 
                 notices.push(strip(words::truncated(meta.lines)));
             }
             if let Some(kind) = conflict {
-                notices.push(conflict_bar(*kind, review, cx));
+                let split = review.read(cx).prefs().split && doc.can_split();
+                notices.push(conflict_bar(*kind, split, review, cx));
             }
         }
         Content::File { answer, .. } if answer.truncated => {
@@ -236,8 +237,14 @@ pub(super) fn notices(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> 
     notices
 }
 
-/// A conflict's line: which kind, and Ask the agent to resolve.
-fn conflict_bar(kind: ConflictKind, review: &Entity<ReviewState>, cx: &App) -> AnyElement {
+/// A conflict's line: which kind, where each side shows, and Ask the agent
+/// to resolve.
+fn conflict_bar(
+    kind: ConflictKind,
+    split: bool,
+    review: &Entity<ReviewState>,
+    cx: &App,
+) -> AnyElement {
     let review = review.clone();
     h_flex()
         .flex_none()
@@ -246,7 +253,7 @@ fn conflict_bar(kind: ConflictKind, review: &Entity<ReviewState>, cx: &App) -> A
         .gap_3()
         .bg(cx.theme().muted)
         .text_size(px(12.))
-        .child(div().flex_1().min_w_0().child(words::conflict(kind)))
+        .child(div().flex_1().min_w_0().child(words::conflict(kind, split)))
         .child(
             Button::new("conflict-ask")
                 .small()

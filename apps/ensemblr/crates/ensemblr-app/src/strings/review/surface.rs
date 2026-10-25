@@ -114,12 +114,17 @@ pub(crate) const COPY_HUNK: &str = "Copy Hunk";
 /// A comment on the line.
 pub(crate) const COMMENT_HERE: &str = "Comment on Line";
 
-/// The conflict view's line.
-pub(crate) const fn conflict(kind: ConflictKind) -> &'static str {
-    match kind {
-        ConflictKind::InProgress => "Unmerged: ours on the left, theirs on the right.",
-        ConflictKind::AgainstBase => {
+/// The conflict view's line, side by side when `split`, else one above the
+/// other.
+pub(crate) const fn conflict(kind: ConflictKind, split: bool) -> &'static str {
+    match (kind, split) {
+        (ConflictKind::InProgress, true) => "Unmerged: ours on the left, theirs on the right.",
+        (ConflictKind::InProgress, false) => "Unmerged: ours first, then theirs.",
+        (ConflictKind::AgainstBase, true) => {
             "Would conflict with the base: this branch on the left, the base on the right."
+        }
+        (ConflictKind::AgainstBase, false) => {
+            "Would conflict with the base: this branch first, then the base."
         }
     }
 }
@@ -128,7 +133,16 @@ pub(crate) const ASK_AGENT: &str = "Ask the agent to resolve";
 
 #[cfg(test)]
 mod tests {
-    use super::{binary, thousands};
+    use ensemblr_client::ConflictKind;
+
+    use super::{binary, conflict, thousands};
+
+    #[test]
+    fn a_conflict_says_where_each_side_shows() {
+        assert!(conflict(ConflictKind::InProgress, true).contains("on the left"));
+        assert!(conflict(ConflictKind::InProgress, false).contains("first, then"));
+        assert!(conflict(ConflictKind::AgainstBase, false).contains("then the base"));
+    }
 
     #[test]
     fn big_counts_read_with_separators() {

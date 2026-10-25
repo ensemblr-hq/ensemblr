@@ -8,20 +8,16 @@
 //! view, Go to File and the empty Changes tab, at every size, light and
 //! dark, in both chromes, from fixture data alone.
 //!
-//! Until phase 8's tab strip hosts the code surface in the centre, the
-//! diff scenes lay it over the centre of the real Main window, where the
-//! strip will put it.
+//! The diff, Markdown and conflict scenes show their code surface in a
+//! preview tab of the chat tab strip, as Open Diff does (phase 10's
+//! integration).
 
 use ensemblr_client::{DiscardPreview, DiscardScope, DiscardToken, FileMatch, FileRef, IndexState};
 use ensemblr_core::review::merge::Blocker;
 use ensemblr_core::review::pr::PrPill;
-use ensemblr_ui::chrome::PANEL_INSET;
 use ensemblr_ui::snapshots::SIZES;
-use ensemblr_ui::title_bar::{self, Chrome};
-use gpui::{
-    AnyView, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    Styled as _, Window, div, px,
-};
+use ensemblr_ui::title_bar::Chrome;
+use gpui::{AnyView, App, AppContext as _, Entity, ParentElement as _, Window, px};
 use gpui_component::WindowExt as _;
 
 use super::{Chromes, Scene, fixtures};
@@ -81,7 +77,7 @@ pub(super) fn scenes() -> Vec<Scene> {
                 w,
                 cx,
                 vec![Blocker::ChecksFailing {
-                    names: vec!["test (linux)".to_owned()],
+                    names: vec!["test (linux)".to_owned(), "bench".to_owned()],
                 }],
             )
         }),
@@ -193,54 +189,8 @@ fn checks(
     main.into()
 }
 
-/// The Main window with a code surface over its centre.
-struct SurfaceScene {
-    main: Entity<MainWindow>,
-    surface: Entity<CodeSurface>,
-    /// The centre's box: left, top, width, height.
-    centre: (f32, f32, f32, f32),
-}
-
-impl Render for SurfaceScene {
-    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
-        let (left, top, width, height) = self.centre;
-        div().size_full().relative().child(self.main.clone()).child(
-            div()
-                .absolute()
-                .left(px(left))
-                .top(px(top))
-                .w(px(width))
-                .h(px(height))
-                .rounded_tl(px(ensemblr_ui::chrome::PANEL_RADIUS - 1.))
-                .overflow_hidden()
-                .child(self.surface.clone()),
-        )
-    }
-}
-
-/// The centre's box at this window size, the sidebar and the right
-/// panel as `panel` and the fit say (DL §3.3).
-fn centre(window: &Window, panel: bool) -> (f32, f32, f32, f32) {
-    let size = window.viewport_size();
-    let (width, height) = (size.width.as_f32(), size.height.as_f32());
-    let sidebar = !panel || both_fit(window);
-    let regions = layout::regions(
-        width,
-        height,
-        crate::state::layout::SIDEBAR_WIDTH,
-        sidebar,
-        panel,
-    );
-    let left = regions.sidebar.unwrap_or(PANEL_INSET) + 1.;
-    let top = title_bar::HEIGHT + 1.;
-    // The panel's inset and its two edges, then the dock's 28 px bar and
-    // its hairline.
-    let tall = height - title_bar::HEIGHT - PANEL_INSET - 2. - 28. - 1.;
-    (left, top, regions.centre, tall)
-}
-
 /// A surface scene: the window, its panel as `panel` says on Changes,
-/// and `content` previewed as `preview` over the centre.
+/// and `content` previewed as `preview` in a preview tab in front.
 fn surface(
     chrome: Chrome,
     w: &mut Window,
@@ -251,16 +201,15 @@ fn surface(
     setup: impl FnOnce(&Entity<ReviewState>, &Entity<CodeDoc>, &mut Window, &mut App),
 ) -> AnyView {
     let (main, review) = window(chrome, panel, PanelTab::Changes, w, cx);
-    let doc = cx.new(|cx| CodeDoc::offline(review.clone(), preview, content, cx));
+    let doc = cx.new(|cx| CodeDoc::offline(review.clone(), preview.clone(), content, cx));
     let surface = cx.new(|cx| CodeSurface::showing(review.clone(), doc.clone(), cx));
     setup(&review, &doc, w, cx);
-    let centre = centre(w, panel);
-    cx.new(|_| SurfaceScene {
-        main,
-        surface,
-        centre,
-    })
-    .into()
+    let chat = main.read(cx).chat().clone();
+    // Once the window has drawn its strip, as a preview opened later would.
+    w.defer(cx, move |_, cx| {
+        chat.update(cx, |chat, cx| chat.show_surface(preview, surface, cx));
+    });
+    main.into()
 }
 
 fn diff_preview(path: &str) -> Preview {
@@ -361,10 +310,18 @@ fn conflict(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
 
 fn merge(chrome: Chrome, w: &mut Window, cx: &mut App, blockers: Vec<Blocker>) -> AnyView {
     let (main, review) = window(chrome, true, PanelTab::Checks, w, cx);
-    review.update(cx, |review, cx| {
-        review.receive_checks(Box::new(data::checks(PrPill::Ready)), cx);
-    });
-    let preview = crate::model::review::merge::testing::preview(blockers);
+    let pill = if blockers.is_empty() {
+        PrPill::Ready
+    } else {
+        PrPill::Failing
+    };
+    let checks = data::checks(pill);
+    let mut preview = crate::model::review::merge::testing::preview(blockers);
+    // The dialog counts the checks the panel behind it lists.
+    if let Some(pr) = &checks.pr {
+        preview.checks.clone_from(&pr.checks);
+    }
+    review.update(cx, |review, cx| review.receive_checks(Box::new(checks), cx));
     let title = crate::strings::review::dialogs::merge_title(preview.pr.number);
     let dialog = cx.new(|_| MergeDialog::showing(review, preview));
     // After the window's root exists: a dialog lives on it.

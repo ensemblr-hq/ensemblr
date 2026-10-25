@@ -419,6 +419,11 @@ impl TabStrip {
         self.renders
     }
 
+    /// The preview tabs it draws, and the one in front.
+    pub(crate) fn previews(&self) -> (&[PreviewFacts], Option<usize>) {
+        (&self.previews, self.preview)
+    }
+
     /// Opens the "N more" menu, as a click would, for the snapshots.
     pub(crate) fn show_more(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.open_more(window, cx);

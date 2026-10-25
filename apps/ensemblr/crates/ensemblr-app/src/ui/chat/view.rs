@@ -144,6 +144,25 @@ impl ChatTabsView {
         self.make_surface(cx);
     }
 
+    /// Shows `surface` in a preview tab of `preview` in front: the
+    /// snapshots' way to show a code surface without a daemon.
+    #[cfg(test)]
+    pub(crate) fn show_surface(
+        &mut self,
+        preview: Preview,
+        surface: Entity<CodeSurface>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(shown) = self.shown.as_mut() {
+            let opened = preview.clone();
+            shown
+                .tabs
+                .update(cx, |tabs, cx| tabs.open_preview(opened, cx));
+            shown.surface = Some((preview, surface));
+            cx.notify();
+        }
+    }
+
     /// The code surface of the preview tab in front, once drawn.
     #[cfg(any(test, feature = "bench"))]
     pub(crate) fn surface(&self) -> Option<&Entity<CodeSurface>> {

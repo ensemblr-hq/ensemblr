@@ -418,6 +418,18 @@ fn a_preview_shows_its_code_surface_in_front_of_the_chat_until_a_chat_tab_comes_
 
     open("src/a.rs", cx);
     assert_eq!(surface_title(&chat, cx).as_deref(), Some("src/a.rs"));
+    let strip = cx.update(|_, cx| chat.read(cx).strip().cloned()).unwrap();
+    let drawn = cx.update(|_, cx| {
+        let (previews, shown) = strip.read(cx).previews();
+        (
+            previews
+                .iter()
+                .map(|facts| (facts.label.to_string(), facts.kept))
+                .collect::<Vec<_>>(),
+            shown,
+        )
+    });
+    assert_eq!(drawn, (vec![("a.rs".to_owned(), false)], Some(0)));
     open("src/b.rs", cx);
     let tabs = tabs(&chat, cx);
     assert_eq!(cx.update(|_, cx| tabs.read(cx).previews().tabs().len()), 1);
