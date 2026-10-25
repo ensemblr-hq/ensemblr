@@ -9,14 +9,23 @@
 //! context chord there would win everywhere (Ensemblr 0.2 ADR 0046). A
 //! Workspace menu's items act on their own Workspace through `on_click`
 //! and carry no action, so they show no key either.
+//!
+//! View holds a Run submenu with one item a run script of the Workspace on
+//! screen (phase 9): the in-app menu builds it as it opens, and the menu
+//! bar is set again when the scripts change ([`set_run_scripts`]), with no
+//! accelerators (guide 13). Launch Terminal Agent is absent, not disabled,
+//! while Terminal agents are off (Ensemblr 0.2's harnesses document).
 
 use ensemblr_core::WorkspaceId;
-use gpui::{App, Context, Menu, MenuItem, OsAction, SharedString, SystemMenuType, Window};
+use ensemblr_core::terminal::script_label;
+use gpui::{App, Context, Global, Menu, MenuItem, OsAction, SharedString, SystemMenuType, Window};
 use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 
+use super::terminals::{RunScript, TerminalCommand};
 use super::{CommandId, Ctx, MenuPlace, action, all, availability, review};
 use crate::strings::commands::{self as words, label};
+use crate::strings::terminals::RUN_MENU;
 
 /// One line of a menu, as the table lays it out.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +36,9 @@ pub(crate) enum Entry {
     Separator,
     /// The Services submenu (macOS).
     Services,
+    /// The Run submenu: one item a run script of the Workspace on screen
+    /// (phase 9).
+    RunScripts,
     /// A submenu of commands: `Move to ▸`, and File's `Pull Request ▸` and
     /// `Changes ▸` (phase 10).
     Submenu(&'static str, Vec<CommandId>),
@@ -91,18 +103,45 @@ pub(crate) fn entries(place: MenuPlace) -> Vec<Entry> {
             },
             None => entries.push(Entry::Command(command.id)),
         }
+        if command.id == CommandId::Terminal(TerminalCommand::RunOrStopDefaultScript) {
+            entries.push(Entry::RunScripts);
+        }
     }
     entries
 }
 
+/// Launch Terminal Agent, which is absent rather than disabled while
+/// Terminal agents are off.
+const LAUNCH_AGENT: CommandId = CommandId::Terminal(TerminalCommand::LaunchTerminalAgent);
+
+/// What the menu bar was last set with.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct BarState {
+    open_at_login: bool,
+    /// The run scripts of the Workspace on screen, by name.
+    scripts: Vec<String>,
+}
+
+impl Global for BarState {}
+
 /// The menu bar, with Open at Login checked when `open_at_login` says.
 pub(crate) fn bar(open_at_login: bool) -> Vec<Menu> {
+    bar_with(&BarState {
+        open_at_login,
+        scripts: Vec::new(),
+    })
+}
+
+/// The menu bar `state` makes. Terminal agents are off until phase 15's
+/// config says otherwise, so Launch Terminal Agent is absent from it.
+fn bar_with(state: &BarState) -> Vec<Menu> {
     BAR.iter()
         .map(|(name, place)| {
             let items = place.map_or_else(edit, |place| {
                 entries(place)
                     .into_iter()
-                    .map(|entry| bar_item(&entry, open_at_login))
+                    .filter(|entry| *entry != Entry::Command(LAUNCH_AGENT))
+                    .filter_map(|entry| bar_item(&entry, state))
                     .collect()
             });
             Menu::new(*name).items(items)
@@ -125,21 +164,35 @@ fn edit() -> Vec<MenuItem> {
     let table = entries(MenuPlace::Edit);
     if !table.is_empty() {
         items.push(MenuItem::separator());
-        items.extend(table.iter().map(|entry| bar_item(entry, false)));
+        let state = BarState::default();
+        items.extend(table.iter().filter_map(|entry| bar_item(entry, &state)));
     }
     items
 }
 
-/// One line of the menu bar.
-fn bar_item(entry: &Entry, open_at_login: bool) -> MenuItem {
-    match entry {
+/// One line of the menu bar; an empty Run submenu is none.
+fn bar_item(entry: &Entry, state: &BarState) -> Option<MenuItem> {
+    let open_at_login = state.open_at_login;
+    Some(match entry {
         Entry::Command(id) => bar_action(*id, open_at_login),
         Entry::Separator => MenuItem::separator(),
         Entry::Services => MenuItem::os_submenu(words::MENU_SERVICES, SystemMenuType::Services),
         Entry::Submenu(name, ids) => MenuItem::submenu(
             Menu::new(*name).items(ids.iter().map(|id| bar_action(*id, open_at_login))),
         ),
-    }
+        Entry::RunScripts if state.scripts.is_empty() => return None,
+        Entry::RunScripts => MenuItem::submenu(Menu::new(RUN_MENU).items(
+            state.scripts.iter().map(|script| MenuItem::Action {
+                name: script_label(script).into(),
+                action: Box::new(RunScript {
+                    script: script.clone(),
+                }),
+                os_action: None,
+                checked: false,
+                disabled: false,
+            }),
+        )),
+    })
 }
 
 /// A command in the menu bar.
@@ -158,7 +211,30 @@ fn bar_action(id: CommandId, open_at_login: bool) -> MenuItem {
 /// nothing else rebuilds it (AppKit asks `is_action_available` for each
 /// item).
 pub(crate) fn set_menu_bar(open_at_login: bool, cx: &mut App) {
-    cx.set_menus(bar(open_at_login));
+    let state = BarState {
+        open_at_login,
+        ..cx.try_global::<BarState>().cloned().unwrap_or_default()
+    };
+    cx.set_menus(bar_with(&state));
+    cx.set_global(state);
+}
+
+/// Sets the menu bar again when the run scripts of the Workspace on screen
+/// changed: its Run submenu lists them (phase 9).
+pub(crate) fn set_run_scripts(scripts: Vec<String>, cx: &mut App) {
+    let Some(before) = cx.try_global::<BarState>() else {
+        // No menu bar was set: a test or a snapshot.
+        return;
+    };
+    if before.scripts == scripts {
+        return;
+    }
+    let state = BarState {
+        scripts,
+        ..before.clone()
+    };
+    cx.set_menus(bar_with(&state));
+    cx.set_global(state);
 }
 
 /// `menu` with the Linux title-band menu's five submenus, items disabled
@@ -202,7 +278,24 @@ fn in_app_items(
     let mut menu = menu;
     for entry in entries(place) {
         menu = match entry {
+            Entry::Command(LAUNCH_AGENT) if !ctx.terminals.agents => menu,
             Entry::Command(id) if on_linux(id) => menu.item(item(id, ctx)),
+            Entry::RunScripts if ctx.terminals.scripts.is_empty() => menu,
+            Entry::RunScripts => {
+                let scripts = ctx.terminals.scripts.clone();
+                let docked = availability(RUN_GATE, ctx).is_live();
+                menu.submenu(RUN_MENU, window, cx, move |menu, _, _| {
+                    scripts.iter().fold(menu, |menu, (script, offered)| {
+                        menu.item(
+                            PopupMenuItem::new(script_label(script))
+                                .action(Box::new(RunScript {
+                                    script: script.clone(),
+                                }))
+                                .disabled(!(docked && *offered)),
+                        )
+                    })
+                })
+            }
             Entry::Separator => menu.separator(),
             Entry::Submenu(name, ids) => {
                 let ctx = ctx.clone();
@@ -211,6 +304,34 @@ fn in_app_items(
                 })
             }
             Entry::Command(_) | Entry::Services => menu,
+        };
+    }
+    menu
+}
+
+/// The command whose availability says a run script can start: a new
+/// Shell's, live wherever the dock is.
+const RUN_GATE: CommandId = CommandId::Terminal(TerminalCommand::NewTerminal);
+
+/// What a terminal's menu does when an item is picked.
+pub(crate) type RunTerminal = std::rc::Rc<dyn Fn(TerminalCommand, &mut Window, &mut App)>;
+
+/// `menu` with a terminal's context menu: Copy, Paste, Attach selection
+/// to chat, each through `run`; one that can't run now is disabled.
+pub(crate) fn terminal_items(menu: PopupMenu, ctx: &Ctx, run: &RunTerminal) -> PopupMenu {
+    let mut menu = menu;
+    for entry in entries(MenuPlace::Terminal) {
+        menu = match entry {
+            Entry::Command(id @ CommandId::Terminal(command)) => {
+                let run = std::rc::Rc::clone(run);
+                menu.item(
+                    PopupMenuItem::new(label(id))
+                        .disabled(!availability(id, ctx).is_live())
+                        .on_click(move |_, window, cx| run(command, window, cx)),
+                )
+            }
+            Entry::Separator => menu.separator(),
+            Entry::Command(_) | Entry::Services | Entry::Submenu(..) | Entry::RunScripts => menu,
         };
     }
     menu
@@ -270,7 +391,7 @@ pub(crate) fn workspace_items(
                         .fold(menu, PopupMenu::item)
                 })
             }
-            Entry::Services => menu,
+            Entry::Services | Entry::RunScripts => menu,
         };
     }
     menu
@@ -324,6 +445,7 @@ mod tests {
             MenuPlace::Workspace,
             MenuPlace::Archived,
             MenuPlace::Tray,
+            MenuPlace::Terminal,
             MenuPlace::Review(ReviewPlace::FileRow),
             MenuPlace::Review(ReviewPlace::ChangeRow),
             MenuPlace::Review(ReviewPlace::Thread),
@@ -385,6 +507,57 @@ mod tests {
                 .items
                 .iter()
                 .any(|item| matches!(item, MenuItem::Submenu(_)))
+        );
+    }
+
+    #[test]
+    fn view_runs_each_script_with_no_key_and_launches_no_agent_while_they_are_off() {
+        let state = super::BarState {
+            open_at_login: false,
+            scripts: vec!["dev-server".to_owned(), "storybook".to_owned()],
+        };
+        let view = &super::bar_with(&state)[3];
+        let run = view.items.iter().find_map(|item| match item {
+            MenuItem::Submenu(menu) if menu.name == "Run" => Some(menu),
+            _ => None,
+        });
+        let names: Vec<String> = run
+            .map(|menu| {
+                menu.items
+                    .iter()
+                    .filter_map(|item| match item {
+                        MenuItem::Action { name, .. } => Some(name.to_string()),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(names, ["Dev server", "Storybook"]);
+        let launches = view.items.iter().any(|item| {
+            matches!(item, MenuItem::Action { name, .. } if name.as_ref() == "Launch Terminal Agent…")
+        });
+        assert!(!launches);
+        // With no scripts, no empty submenu.
+        let none = &bar(false)[3];
+        assert!(
+            !none
+                .items
+                .iter()
+                .any(|item| matches!(item, MenuItem::Submenu(_)))
+        );
+    }
+
+    #[test]
+    fn a_terminals_menu_copies_and_pastes_before_attaching() {
+        use crate::command::terminals::TerminalCommand;
+        assert_eq!(
+            entries(MenuPlace::Terminal),
+            [
+                Entry::Command(CommandId::Terminal(TerminalCommand::TerminalCopy)),
+                Entry::Command(CommandId::Terminal(TerminalCommand::TerminalPaste)),
+                Entry::Separator,
+                Entry::Command(CommandId::Terminal(TerminalCommand::AttachSelectionToChat)),
+            ]
         );
     }
 

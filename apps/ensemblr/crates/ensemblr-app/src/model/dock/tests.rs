@@ -1,0 +1,204 @@
+use ensemblr_core::activity::{Mark, NeedsYou};
+use ensemblr_core::settings::{RunIcon, Scripts};
+use ensemblr_core::terminal::{SpawnFailure, TerminalKind, TerminalState, TuiHarness};
+use ensemblr_core::timeline::TurnFailure;
+
+use super::testing::{exited, facts, script, terminal, terminal_id};
+use super::{
+    DockTab, Label, RunActions, SetupAction, Shown, mark, run_actions, setup_action, shown, step,
+    tabs,
+};
+use crate::model::workspaces::testing::workspace_id;
+
+fn run(n: u128, name: &str) -> ensemblr_client::TerminalInfo {
+    terminal(
+        n,
+        TerminalKind::Run {
+            script: name.to_owned(),
+        },
+    )
+}
+
+#[test]
+fn a_fresh_dock_has_setup_run_and_a_terminal_yet_to_start() {
+    let dock = facts(workspace_id(1), Vec::new());
+    let shown: Vec<Shown> = tabs(&dock).iter().map(|tab| tab.shown).collect();
+    assert_eq!(shown, [Shown::Setup, Shown::Run, Shown::NewShell]);
+    // The Run tab wears the default script's icon.
+    assert_eq!(tabs(&dock)[1].icon, Some(RunIcon::Globe));
+    assert_eq!(super::shown(&dock, None), Shown::NewShell);
+}
+
+#[test]
+fn before_its_detail_comes_the_dock_shows_its_three_tabs_idle() {
+    let shown: Vec<(Shown, Mark)> = super::idle_tabs()
+        .into_iter()
+        .map(|tab| (tab.shown, tab.mark))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (Shown::Setup, Mark::Idle),
+            (Shown::Run, Mark::Idle),
+            (Shown::NewShell, Mark::Idle)
+        ]
+    );
+}
+
+#[test]
+fn shells_and_agents_follow_setup_and_run_and_close() {
+    let mut titled = terminal(4, TerminalKind::Shell { ordinal: 2 });
+    titled.title = Some("vim pricing.tsx".to_owned());
+    let dock = facts(
+        workspace_id(1),
+        vec![
+            terminal(1, TerminalKind::Setup),
+            run(2, "dev-server"),
+            terminal(3, TerminalKind::Shell { ordinal: 1 }),
+            titled,
+            terminal(
+                5,
+                TerminalKind::Agent {
+                    harness: TuiHarness::Codex,
+                },
+            ),
+        ],
+    );
+    let all = tabs(&dock);
+    let labels: Vec<&Label> = all.iter().map(|tab| &tab.label).collect();
+    assert_eq!(
+        labels,
+        [
+            &Label::Setup,
+            &Label::Run,
+            &Label::Shell(1),
+            &Label::Title("vim pricing.tsx".to_owned()),
+            &Label::Agent(TuiHarness::Codex),
+        ]
+    );
+    let closes: Vec<bool> = all.iter().map(|tab| tab.closes).collect();
+    assert_eq!(closes, [false, false, true, true, true]);
+    // A script that runs works; a shell that runs is idle.
+    assert_eq!(all[0].mark, Mark::Working);
+    assert_eq!(all[2].mark, Mark::Idle);
+}
+
+#[test]
+fn a_mark_says_how_a_terminal_stands() {
+    let setup = terminal(1, TerminalKind::Setup);
+    assert_eq!(mark(None), Mark::Idle);
+    assert_eq!(mark(Some(&exited(setup.clone(), 0))), Mark::Finished);
+    assert_eq!(
+        mark(Some(&exited(setup.clone(), 2))),
+        Mark::Failed {
+            failure: TurnFailure::Crash { exit: Some(2) }
+        }
+    );
+    let failed = ensemblr_client::TerminalInfo {
+        state: TerminalState::Failed {
+            failure: SpawnFailure::ShellMissing,
+        },
+        ..setup.clone()
+    };
+    assert!(matches!(mark(Some(&failed)), Mark::Failed { .. }));
+    let waiting = ensemblr_client::TerminalInfo {
+        prompt: Some("[sudo] password for you:".to_owned()),
+        ..setup
+    };
+    assert_eq!(
+        mark(Some(&waiting)),
+        Mark::NeedsYou {
+            why: NeedsYou::Password
+        }
+    );
+}
+
+#[test]
+fn the_kept_tab_shows_unless_its_terminal_is_gone() {
+    let dock = facts(
+        workspace_id(1),
+        vec![terminal(3, TerminalKind::Shell { ordinal: 1 })],
+    );
+    let kept = |terminal| {
+        Some(DockTab::Terminal {
+            terminal: terminal_id(terminal),
+        })
+    };
+    assert_eq!(shown(&dock, kept(3)), Shown::Terminal(terminal_id(3)));
+    // Gone: the first Shell.
+    assert_eq!(shown(&dock, kept(9)), Shown::Terminal(terminal_id(3)));
+    assert_eq!(shown(&dock, Some(DockTab::Run)), Shown::Run);
+    // A setup at work shows first when nothing was kept.
+    let busy = facts(
+        workspace_id(1),
+        vec![
+            terminal(1, TerminalKind::Setup),
+            terminal(3, TerminalKind::Shell { ordinal: 1 }),
+        ],
+    );
+    assert_eq!(shown(&busy, None), Shown::Setup);
+}
+
+#[test]
+fn next_and_previous_go_round_the_bar() {
+    let dock = facts(
+        workspace_id(1),
+        vec![terminal(3, TerminalKind::Shell { ordinal: 1 })],
+    );
+    let shell = Shown::Terminal(terminal_id(3));
+    assert_eq!(step(&dock, Shown::Setup, true), Shown::Run);
+    assert_eq!(step(&dock, Shown::Run, true), shell);
+    assert_eq!(step(&dock, shell, true), Shown::Setup);
+    assert_eq!(step(&dock, Shown::Setup, false), shell);
+}
+
+#[test]
+fn the_setup_pane_offers_what_its_state_allows() {
+    let none = super::DockFacts {
+        scripts: Scripts::default(),
+        ..facts(workspace_id(1), Vec::new())
+    };
+    assert_eq!(setup_action(&none), SetupAction::SetUp);
+    assert_eq!(
+        setup_action(&facts(workspace_id(1), Vec::new())),
+        SetupAction::Run
+    );
+    let running = facts(workspace_id(1), vec![terminal(1, TerminalKind::Setup)]);
+    assert_eq!(setup_action(&running), SetupAction::Stop);
+    let done = facts(
+        workspace_id(1),
+        vec![exited(terminal(1, TerminalKind::Setup), 0)],
+    );
+    assert_eq!(setup_action(&done), SetupAction::Run);
+}
+
+#[test]
+fn the_run_pane_runs_the_default_and_stops_the_one_running() {
+    let none = super::DockFacts {
+        scripts: Scripts::default(),
+        ..facts(workspace_id(1), Vec::new())
+    };
+    assert_eq!(run_actions(&none), RunActions::SetUp);
+    assert_eq!(
+        run_actions(&facts(workspace_id(1), Vec::new())),
+        RunActions::Run {
+            script: script("dev-server", RunIcon::Globe, true)
+        }
+    );
+    let mut listening = run(2, "storybook");
+    listening.port = Some(6006);
+    let running = facts(
+        workspace_id(1),
+        vec![exited(run(1, "dev-server"), 1), listening],
+    );
+    assert_eq!(
+        run_actions(&running),
+        RunActions::Running {
+            script: "storybook".to_owned(),
+            port: Some(6006)
+        }
+    );
+    // The Run tab follows the script that ran last, with its icon.
+    let ended = facts(workspace_id(1), vec![exited(run(2, "storybook"), 0)]);
+    assert_eq!(tabs(&ended)[1].icon, Some(RunIcon::BookOpen));
+}

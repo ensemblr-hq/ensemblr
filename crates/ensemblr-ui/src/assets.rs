@@ -6,7 +6,8 @@
 //! worktrees (the design language, §6 Q8).
 //!
 //! gpui-kit can also embed the whole Lucide catalog, close to two thousand
-//! icons; the app needs thirty more than the default bundle has.
+//! icons; the app needs some seventy more than the default bundle has,
+//! forty-one of them the run scripts' (phase 9).
 
 use std::borrow::Cow;
 
@@ -14,7 +15,7 @@ use gpui::{AssetSource, Result, SharedString};
 
 /// The icons beyond gpui-kit's default bundle, by the path an `Icon` asks
 /// for.
-const EXTRA: [(&str, &[u8]); 34] = [
+const EXTRA: [(&str, &[u8]); 75] = [
     (
         "icons/ensemblr.svg",
         include_bytes!("../assets/icons/ensemblr.svg"),
@@ -139,6 +140,151 @@ const EXTRA: [(&str, &[u8]); 34] = [
         include_bytes!("../assets/icons/shield.svg"),
     ),
     ("icons/lock.svg", include_bytes!("../assets/icons/lock.svg")),
+    // The run scripts' icons gpui-kit's bundle leaves out (phase 9): with
+    // it and the ones above, every one of the 57 `[scripts.run]` names.
+    (
+        "icons/activity.svg",
+        include_bytes!("../assets/icons/activity.svg"),
+    ),
+    (
+        "icons/badge-check.svg",
+        include_bytes!("../assets/icons/badge-check.svg"),
+    ),
+    (
+        "icons/blocks.svg",
+        include_bytes!("../assets/icons/blocks.svg"),
+    ),
+    ("icons/box.svg", include_bytes!("../assets/icons/box.svg")),
+    ("icons/bug.svg", include_bytes!("../assets/icons/bug.svg")),
+    (
+        "icons/calculator.svg",
+        include_bytes!("../assets/icons/calculator.svg"),
+    ),
+    (
+        "icons/cloud.svg",
+        include_bytes!("../assets/icons/cloud.svg"),
+    ),
+    ("icons/code.svg", include_bytes!("../assets/icons/code.svg")),
+    ("icons/cog.svg", include_bytes!("../assets/icons/cog.svg")),
+    (
+        "icons/component.svg",
+        include_bytes!("../assets/icons/component.svg"),
+    ),
+    (
+        "icons/container.svg",
+        include_bytes!("../assets/icons/container.svg"),
+    ),
+    (
+        "icons/database.svg",
+        include_bytes!("../assets/icons/database.svg"),
+    ),
+    (
+        "icons/download.svg",
+        include_bytes!("../assets/icons/download.svg"),
+    ),
+    (
+        "icons/flame.svg",
+        include_bytes!("../assets/icons/flame.svg"),
+    ),
+    (
+        "icons/flask-conical.svg",
+        include_bytes!("../assets/icons/flask-conical.svg"),
+    ),
+    (
+        "icons/gauge.svg",
+        include_bytes!("../assets/icons/gauge.svg"),
+    ),
+    (
+        "icons/git-branch.svg",
+        include_bytes!("../assets/icons/git-branch.svg"),
+    ),
+    (
+        "icons/git-merge.svg",
+        include_bytes!("../assets/icons/git-merge.svg"),
+    ),
+    (
+        "icons/git-pull-request.svg",
+        include_bytes!("../assets/icons/git-pull-request.svg"),
+    ),
+    (
+        "icons/hammer.svg",
+        include_bytes!("../assets/icons/hammer.svg"),
+    ),
+    ("icons/key.svg", include_bytes!("../assets/icons/key.svg")),
+    (
+        "icons/layers.svg",
+        include_bytes!("../assets/icons/layers.svg"),
+    ),
+    (
+        "icons/list-checks.svg",
+        include_bytes!("../assets/icons/list-checks.svg"),
+    ),
+    (
+        "icons/microscope.svg",
+        include_bytes!("../assets/icons/microscope.svg"),
+    ),
+    (
+        "icons/monitor.svg",
+        include_bytes!("../assets/icons/monitor.svg"),
+    ),
+    (
+        "icons/package.svg",
+        include_bytes!("../assets/icons/package.svg"),
+    ),
+    (
+        "icons/paintbrush.svg",
+        include_bytes!("../assets/icons/paintbrush.svg"),
+    ),
+    (
+        "icons/repeat.svg",
+        include_bytes!("../assets/icons/repeat.svg"),
+    ),
+    (
+        "icons/rocket.svg",
+        include_bytes!("../assets/icons/rocket.svg"),
+    ),
+    ("icons/send.svg", include_bytes!("../assets/icons/send.svg")),
+    (
+        "icons/server.svg",
+        include_bytes!("../assets/icons/server.svg"),
+    ),
+    (
+        "icons/shield-check.svg",
+        include_bytes!("../assets/icons/shield-check.svg"),
+    ),
+    (
+        "icons/smartphone.svg",
+        include_bytes!("../assets/icons/smartphone.svg"),
+    ),
+    (
+        "icons/sparkles.svg",
+        include_bytes!("../assets/icons/sparkles.svg"),
+    ),
+    (
+        "icons/terminal.svg",
+        include_bytes!("../assets/icons/terminal.svg"),
+    ),
+    (
+        "icons/test-tube.svg",
+        include_bytes!("../assets/icons/test-tube.svg"),
+    ),
+    (
+        "icons/timer.svg",
+        include_bytes!("../assets/icons/timer.svg"),
+    ),
+    (
+        "icons/trending-up.svg",
+        include_bytes!("../assets/icons/trending-up.svg"),
+    ),
+    (
+        "icons/upload.svg",
+        include_bytes!("../assets/icons/upload.svg"),
+    ),
+    (
+        "icons/wrench.svg",
+        include_bytes!("../assets/icons/wrench.svg"),
+    ),
+    ("icons/zap.svg", include_bytes!("../assets/icons/zap.svg")),
 ];
 
 /// gpui-kit's default assets, with the extra icons in front.

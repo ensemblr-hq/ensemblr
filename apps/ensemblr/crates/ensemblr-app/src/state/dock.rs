@@ -2,3 +2,390 @@
 //! open (`SavedLayout::dock_tabs`), and which terminal is on screen, the
 //! only one subscribed: the window open, its Workspace selected, the dock
 //! open and its tab selected.
+//!
+//! It folds the selected Workspace's detail into [`DockFacts`], which
+//! `AppState` keeps for the commands' availability, and starts the Shell
+//! behind the default Terminal tab the first time that tab shows (phase 9
+//! Q3). The requests the dock and its commands make go through
+//! [`request`], which says a refusal in the window.
+
+#[cfg(test)]
+use std::collections::HashMap;
+
+use ensemblr_client::{Client, ClientError, StartTerminal, TerminalInfo};
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::terminal::{TerminalId, TerminalKind};
+use gpui::{AnyWindowHandle, App, AppContext as _, Context, Entity, Subscription};
+use gpui_component::WindowExt as _;
+use gpui_component::notification::Notification;
+
+use crate::model::dock::{self, DockFacts, DockTab, Shown};
+#[cfg(test)]
+use crate::model::terminal::fixtures::Output;
+use crate::model::{Connection, View};
+use crate::state::app::AppState;
+use crate::state::layout::Layout;
+use crate::state::terminal::TerminalModel;
+use crate::state::workspace::WorkspaceModel;
+use crate::strings::failures;
+
+/// What happens once a terminal has started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum After {
+    /// Nothing: the tab it has shows when its turn comes.
+    Nothing,
+    /// Its tab is selected.
+    Select,
+    /// Its tab is selected and the dock opens.
+    Show,
+}
+
+/// The dock's state, one per Main window.
+pub(crate) struct DockState {
+    app: Entity<AppState>,
+    layout: Entity<Layout>,
+    /// Where refusals are said; none offline.
+    window: Option<AnyWindowHandle>,
+    /// The Workspace model whose detail is folded.
+    following: Option<(WorkspaceId, Subscription)>,
+    /// The terminal on screen.
+    shown: Option<Entity<TerminalModel>>,
+    /// The Workspace a Shell was started in for its default Terminal tab.
+    starting: Option<WorkspaceId>,
+    /// The user started a terminal: the view gives it the keyboard when it
+    /// shows.
+    focus_next: bool,
+    /// No daemon: snapshots and view tests feed it.
+    offline: bool,
+    /// What each terminal shows, offline.
+    #[cfg(test)]
+    outputs: HashMap<TerminalId, Output>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl std::fmt::Debug for DockState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DockState")
+            .field("offline", &self.offline)
+            .field("starting", &self.starting)
+            .field("shown", &self.shown.as_ref().map(Entity::entity_id))
+            .finish_non_exhaustive()
+    }
+}
+
+impl DockState {
+    /// The dock of `app`'s Workspace on screen, laid out by `layout`, its
+    /// refusals said in `window`.
+    pub(crate) fn new(
+        app: Entity<AppState>,
+        layout: Entity<Layout>,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let subscriptions = vec![
+            cx.observe(&app, |this, _, cx| this.sync(cx)),
+            cx.observe(&layout, |this, _, cx| this.sync(cx)),
+        ];
+        let mut state = Self {
+            app,
+            layout,
+            window,
+            following: None,
+            shown: None,
+            starting: None,
+            focus_next: false,
+            offline: window.is_none(),
+            #[cfg(test)]
+            outputs: HashMap::new(),
+            _subscriptions: subscriptions,
+        };
+        state.sync(cx);
+        state
+    }
+
+    /// Shows `facts` as the dock on screen, each terminal's output from
+    /// `outputs`: the snapshots' and view tests' way in.
+    #[cfg(test)]
+    pub(crate) fn show_offline(
+        &mut self,
+        facts: DockFacts,
+        outputs: Vec<(TerminalId, Output)>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.offline = true;
+        self.outputs = outputs.into_iter().collect();
+        self.app.update(cx, |app, cx| app.set_dock(Some(facts), cx));
+        self.sync(cx);
+    }
+
+    /// The terminal on screen.
+    pub(crate) const fn shown(&self) -> Option<&Entity<TerminalModel>> {
+        self.shown.as_ref()
+    }
+
+    /// Whether the terminal on screen should take the keyboard, once:
+    /// the user just started it.
+    pub(crate) const fn take_focus_request(&mut self) -> bool {
+        std::mem::replace(&mut self.focus_next, false)
+    }
+
+    /// Starts `start` in `workspace`, its tab shown in the dock and given
+    /// the keyboard once it shows: New Terminal and Launch Terminal Agent.
+    pub(crate) fn open(
+        &mut self,
+        workspace: WorkspaceId,
+        start: StartTerminal,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(window) = self.window else {
+            return;
+        };
+        self.focus_next = true;
+        let (app, layout) = (self.app.clone(), self.layout.clone());
+        self::start(&app, &layout, workspace, start, After::Show, window, cx);
+    }
+
+    /// Follows what decides the terminal on screen, and swaps it when it
+    /// changed: the old one's subscription ends and its screen goes.
+    fn sync(&mut self, cx: &mut Context<'_, Self>) {
+        if !self.offline {
+            self.follow(cx);
+        }
+        let (wanted, start) = self.wanted(cx);
+        if let Some(workspace) = start {
+            self.start_shell(workspace, cx);
+        }
+        let current = self.shown.as_ref().map(|shown| shown.read(cx).terminal());
+        if current == wanted.map(|(terminal, _)| terminal) {
+            return;
+        }
+        if let Some(old) = self.shown.take() {
+            old.update(cx, |old, _| old.stop());
+        }
+        self.shown =
+            wanted.and_then(|(terminal, takes_input)| self.model(terminal, takes_input, cx));
+        cx.notify();
+    }
+
+    /// The terminal that should be on screen, with whether it takes typing;
+    /// and the Workspace whose default Terminal tab shows with no Shell
+    /// behind it yet.
+    fn wanted(&self, cx: &App) -> (Option<(TerminalId, bool)>, Option<WorkspaceId>) {
+        let app = self.app.read(cx);
+        let saved = self.layout.read(cx).saved();
+        let visible = saved.open.dock
+            && app.connection() == Connection::Ready
+            && app.view() == View::Workspace;
+        let Some(facts) = app
+            .dock()
+            .filter(|facts| visible && Some(facts.workspace) == app.selected())
+        else {
+            return (None, None);
+        };
+        let shown = dock::shown(facts, saved.dock_tabs.get(&facts.workspace).copied());
+        let start = (shown == Shown::NewShell && self.starting != Some(facts.workspace))
+            .then_some(facts.workspace);
+        let terminal =
+            dock::terminal_of(facts, shown).map(|info| (info.id, info.kind.takes_input()));
+        (terminal, start)
+    }
+
+    /// A model of `terminal`, following the daemon, or its fixture offline.
+    fn model(
+        &self,
+        terminal: TerminalId,
+        takes_input: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Entity<TerminalModel>> {
+        #[cfg(test)]
+        if self.offline {
+            let output = self.outputs.get(&terminal).cloned()?;
+            return Some(cx.new(|_| TerminalModel::offline(terminal, takes_input, output)));
+        }
+        let app = self.app.read(cx);
+        let (client, io, window) = (app.client()?.clone(), app.io()?.clone(), self.window?);
+        Some(cx.new(|cx| TerminalModel::new(terminal, takes_input, client, io, window, cx)))
+    }
+
+    /// Starts the Shell behind `workspace`'s default Terminal tab, once.
+    fn start_shell(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
+        self.starting = Some(workspace);
+        let Some(window) = self.window else {
+            return;
+        };
+        let (app, layout) = (self.app.clone(), self.layout.clone());
+        start(
+            &app,
+            &layout,
+            workspace,
+            StartTerminal::Shell,
+            After::Nothing,
+            window,
+            cx,
+        );
+    }
+
+    /// Follows the selected Workspace's model, folding its detail.
+    fn follow(&mut self, cx: &mut Context<'_, Self>) {
+        let app = self.app.read(cx);
+        let selected = app.selected();
+        let model = app.selected_model().cloned();
+        let followed = self.following.as_ref().map(|(workspace, _)| *workspace);
+        match model {
+            Some(model) if followed != selected => {
+                let subscription = cx.observe(&model, |this, model, cx| this.fold(&model, cx));
+                self.following = selected.map(|workspace| (workspace, subscription));
+                self.fold(&model, cx);
+            }
+            Some(_) => {}
+            None => self.following = None,
+        }
+    }
+
+    /// Keeps the dock of `model`'s detail in `AppState`, when it changed,
+    /// and the menu bar's run scripts with it.
+    fn fold(&self, model: &Entity<WorkspaceModel>, cx: &mut Context<'_, Self>) {
+        let Some(detail) = model.read(cx).detail() else {
+            return;
+        };
+        let kept = self.app.read(cx).dock().is_some_and(|facts| {
+            facts.workspace == detail.summary.id
+                && facts.dock == detail.dock
+                && facts.scripts == detail.settings.scripts
+        });
+        if kept {
+            return;
+        }
+        let facts = DockFacts {
+            workspace: detail.summary.id,
+            dock: detail.dock.clone(),
+            scripts: detail.settings.scripts.clone(),
+        };
+        let names = facts
+            .scripts
+            .run
+            .iter()
+            .map(|script| script.name.clone())
+            .collect();
+        crate::command::menus::set_run_scripts(names, cx);
+        self.app.update(cx, |app, cx| app.set_dock(Some(facts), cx));
+    }
+}
+
+/// The tab that shows `info`.
+pub(crate) const fn tab_of(info: &TerminalInfo) -> DockTab {
+    match info.kind {
+        TerminalKind::Setup => DockTab::Setup,
+        TerminalKind::Run { .. } => DockTab::Run,
+        TerminalKind::Shell { .. } | TerminalKind::Agent { .. } => {
+            DockTab::Terminal { terminal: info.id }
+        }
+    }
+}
+
+/// Keeps `shown` as `workspace`'s open tab: a Shell yet to start keeps
+/// none.
+pub(crate) fn select(layout: &Entity<Layout>, workspace: WorkspaceId, shown: Shown, cx: &mut App) {
+    layout.update(cx, |layout, cx| {
+        layout.update(
+            |saved| match shown.kept() {
+                Some(tab) => {
+                    saved.dock_tabs.insert(workspace, tab);
+                }
+                None => {
+                    saved.dock_tabs.remove(&workspace);
+                }
+            },
+            cx,
+        );
+    });
+}
+
+/// Starts `start` in `workspace`, then does what `after` says.
+pub(crate) fn start(
+    app: &Entity<AppState>,
+    layout: &Entity<Layout>,
+    workspace: WorkspaceId,
+    start: StartTerminal,
+    after: After,
+    window: AnyWindowHandle,
+    cx: &mut App,
+) {
+    let layout = layout.clone();
+    request(
+        app,
+        window,
+        cx,
+        move |client| async move { client.start_terminal(workspace, start).await },
+        move |info, cx| {
+            if after == After::Nothing {
+                return;
+            }
+            let tab = tab_of(&info);
+            layout.update(cx, |layout, cx| {
+                layout.update(
+                    |saved| {
+                        saved.dock_tabs.insert(workspace, tab);
+                        saved.open.dock |= after == After::Show;
+                    },
+                    cx,
+                );
+            });
+        },
+    );
+}
+
+/// Stops `terminal`; with `close`, its tab goes too.
+pub(crate) fn stop(
+    app: &Entity<AppState>,
+    terminal: TerminalId,
+    close: bool,
+    window: AnyWindowHandle,
+    cx: &mut App,
+) {
+    request(
+        app,
+        window,
+        cx,
+        move |client| async move { client.stop_terminal(terminal, close).await },
+        |(), _| {},
+    );
+}
+
+/// Runs `work` on the client on the I/O runtime, then `then` with its
+/// answer; a refusal is said in `window`, in a toast. Nothing runs while
+/// disconnected.
+pub(crate) fn request<T, F>(
+    app: &Entity<AppState>,
+    window: AnyWindowHandle,
+    cx: &mut App,
+    work: impl FnOnce(Client) -> F,
+    then: impl FnOnce(T, &mut App) + 'static,
+) where
+    T: Send + 'static,
+    F: Future<Output = Result<T, ClientError>> + Send + 'static,
+{
+    let state = app.read(cx);
+    let (Some(client), Some(io)) = (state.client().cloned(), state.io().cloned()) else {
+        return;
+    };
+    let running = io.run(work(client));
+    cx.spawn(
+        async move |cx| match running.await.unwrap_or(Err(ClientError::Disconnected)) {
+            Ok(answer) => cx.update(|cx| then(answer, cx)),
+            Err(error) => {
+                tracing::warn!(%error, "the daemon refused a terminal request");
+                let text = failures::of(&error);
+                cx.update(|cx| {
+                    let _closed = window.update(cx, |_, window, cx| {
+                        window.push_notification(Notification::error(text), cx);
+                    });
+                });
+            }
+        },
+    )
+    .detach();
+}
+
+#[cfg(test)]
+mod tests;

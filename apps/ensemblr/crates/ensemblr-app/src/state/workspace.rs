@@ -55,11 +55,7 @@ impl WorkspaceModel {
         }
     }
 
-    /// The last detail, fresh or not.
-    #[expect(
-        dead_code,
-        reason = "phase 8's timeline shows it; phase 7 keeps it warm across a switch"
-    )]
+    /// The last detail, fresh or not: the dock folds it (phase 9).
     pub(crate) fn detail(&self) -> Option<&WorkspaceDetail> {
         self.detail.as_deref()
     }

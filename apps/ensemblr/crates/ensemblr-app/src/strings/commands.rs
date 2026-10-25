@@ -134,6 +134,7 @@ pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
         DisabledReason::Connected => "Ensemblr is connected to its daemon.",
         DisabledReason::NoChatTabs => "Works in a workspace's chat tabs.",
         DisabledReason::NoTurn => "No turn is running in this tab.",
+        DisabledReason::Terminal(reason) => super::terminals::reason(reason),
     }
 }
 

@@ -15,8 +15,8 @@
 //! - `title_band`: what the band holds, on `ensemblr_ui::title_bar`.
 //! - `centre`: what the centre shows for the connection and the view, and
 //!   its empty, loading and error states.
-//! - `panels`: the right panel and the dock, whose tabs arrive with phases
-//!   10 and 9.
+//! - `panels`: the right panel, whose tabs arrive with phase 10. The dock
+//!   is `ui::dock`'s, a region of its own (phase 9).
 //! - `overlay`: Settings and the wizard, which cover the body (phase 15).
 
 mod centre;
@@ -49,6 +49,7 @@ use crate::state::app::AppState;
 use crate::state::layout::{Layout, SavedWindow};
 use crate::ui::board::BoardView;
 use crate::ui::chat::view::ChatTabsView;
+use crate::ui::dock::{self, DockView};
 use crate::ui::history::HistoryView;
 use crate::ui::sidebar::Sidebar;
 use panels::Side;
@@ -110,6 +111,8 @@ pub(crate) struct MainWindow {
     board: Entity<BoardView>,
     chat: Entity<ChatTabsView>,
     history: Entity<HistoryView>,
+    /// The dock, under the centre and the right panel (phase 9).
+    dock: Entity<DockView>,
     /// The window's own focus, where the keyboard goes when nothing else
     /// has it, so window-scope commands always reach their handlers.
     focus: FocusHandle,
@@ -138,6 +141,7 @@ impl MainWindow {
         let board = cx.new(|cx| BoardView::new(app.clone(), cx));
         let chat = cx.new(|cx| ChatTabsView::new(app.clone(), &layout, cx));
         let history = cx.new(|cx| HistoryView::new(app.clone(), cx));
+        let dock = cx.new(|cx| DockView::new(app.clone(), layout.clone(), window, cx));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let subscriptions = vec![
@@ -157,6 +161,7 @@ impl MainWindow {
             board,
             chat,
             history,
+            dock,
             focus,
             areas: Areas {
                 sidebar: cx.focus_handle(),
@@ -183,6 +188,13 @@ impl MainWindow {
     #[cfg(any(test, feature = "bench"))]
     pub(crate) const fn chat(&self) -> &Entity<ChatTabsView> {
         &self.chat
+    }
+
+    /// The dock, for the snapshots to show terminals in and the tests to
+    /// open.
+    #[cfg(test)]
+    pub(crate) const fn dock(&self) -> &Entity<DockView> {
+        &self.dock
     }
 
     /// Keeps the window's size, maximized state and, where the platform
@@ -334,11 +346,21 @@ impl MainWindow {
                     }),
             )
             .when(workspace, |column| {
+                // Open, the dock takes its share of the panel, never so much
+                // that the timeline runs under its least (the design
+                // language, §3.1).
+                let open = self.layout.read(cx).saved().open.dock;
+                let height = if open {
+                    regions.dock_open.min(regions.dock_max).max(dock::BAR)
+                } else {
+                    dock::BAR
+                };
                 column.child(
                     panels::hairline(div(), Side::Top, window, cx)
                         .track_focus(self.areas.of(Area::Dock))
                         .flex_none()
-                        .child(panels::dock_bar(cx)),
+                        .h(px(height))
+                        .child(region(self.dock.clone())),
                 )
             })
     }
@@ -360,6 +382,7 @@ impl Render for MainWindow {
             .text_color(cx.theme().foreground);
         let root = handlers::attach(root, &ctx, &self.app, &self.layout);
         let root = chat_handlers::attach(root, &ctx, &self.chat);
+        let root = dock::attach(root, &ctx, &self.dock);
         let root = handlers::on(
             root,
             CommandId::NextRegion,

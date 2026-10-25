@@ -278,12 +278,12 @@ fn every_command_is_live_somewhere_or_says_why() {
                 }
             }
         }
-        // The right panel and the dock arrive with phases 10 and 9; Stop
-        // needs a running turn, which `command::chat`'s own test sets up.
+        // The right panel arrives with phase 10; Stop needs a running
+        // turn and the terminals a Workspace's dock, which `command::chat`'s
+        // and `command::terminals`' own tests set up.
         let later = matches!(
             command.id,
             CommandId::ToggleRightPanel
-                | CommandId::ToggleDock
                 | CommandId::Terminal(_)
                 | CommandId::Review(_)
                 | CommandId::ChatTab(ChatTabCommand::Stop)

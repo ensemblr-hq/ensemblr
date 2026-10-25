@@ -1,7 +1,7 @@
-//! The right panel and the dock (the design language, §3.1). Their tabs,
-//! All files, Changes and Checks, and Setup, Run and Terminal, arrive with
-//! phases 10 and 9: until then they show where they will be, disabled with
-//! the reason (ADR 0116: disabled, never hidden).
+//! The right panel (the design language, §3.1) and the hairlines between
+//! the panel's regions. Its tabs, All files, Changes and Checks, arrive
+//! with phase 10: until then they show where they will be, disabled with
+//! the reason (ADR 0116: disabled, never hidden). The dock is `ui::dock`'s.
 
 use gpui::{App, Div, IntoElement, ParentElement as _, Pixels, Styled as _, Window, px};
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -12,9 +12,6 @@ use crate::strings::{commands, shell};
 
 /// The height of the right panel's tab strip.
 const TAB_STRIP: f32 = 36.;
-
-/// The height of the dock's tab bar, collapsed.
-pub(super) const DOCK_BAR: f32 = 28.;
 
 /// Which edge a hairline runs along.
 #[derive(Debug, Clone, Copy)]
@@ -62,16 +59,4 @@ pub(super) fn right_panel(window: &Window, cx: &App) -> impl IntoElement {
             .child(waiting_tab("right-changes", changes, px(24.)))
             .child(waiting_tab("right-checks", checks, px(24.))),
     )
-}
-
-/// The dock, collapsed to its tab bar.
-pub(super) fn dock_bar(_: &App) -> impl IntoElement {
-    let [setup, run, terminal] = shell::DOCK_TABS;
-    h_flex()
-        .h(px(DOCK_BAR))
-        .gap_1()
-        .px_2()
-        .child(waiting_tab("dock-setup", setup, px(22.)))
-        .child(waiting_tab("dock-run", run, px(22.)))
-        .child(waiting_tab("dock-terminal", terminal, px(22.)))
 }

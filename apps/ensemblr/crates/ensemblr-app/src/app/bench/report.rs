@@ -102,6 +102,27 @@ pub(crate) enum Step {
         /// Characters put in the draft first.
         prefill_chars: u32,
     },
+    /// Opens or closes the dock on `tab` (phase 9).
+    Dock {
+        /// Open it, or close it.
+        open: bool,
+        /// The tab it shows.
+        tab: DockTabName,
+    },
+    /// Counts the terminal frames the app receives for `ms`, the dock
+    /// closed and the run terminal printing (phase 9).
+    TerminalsHidden {
+        /// For how long.
+        ms: u64,
+    },
+}
+
+/// The dock's tab a step shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum DockTabName {
+    /// The run script's: the bench's printer.
+    Run,
 }
 
 /// A view a step shows.
@@ -236,6 +257,16 @@ pub(crate) enum Phase {
         /// shows it.
         input_ms: Stats,
     },
+    /// The dock closed in the visible Workspace, its run terminal still
+    /// printing (phase 9).
+    TerminalsHidden {
+        /// When it started.
+        from_ns: u64,
+        /// When it ended.
+        to_ns: u64,
+        /// Terminal frames the app received meanwhile.
+        terminal_frames: u64,
+    },
 }
 
 /// A distribution, in milliseconds.
@@ -271,7 +302,7 @@ mod tests {
 
     /// The JSON both sides' tests read: a full run's scenario and report.
     /// Keep it the same as `ensemblr-bench`'s.
-    const SCENARIO: &str = r#"{"window":{"width":1920.0,"height":1080.0},"refresh_hz":60.0,"visible_workspace":"0192f2a0-7c1e-7d3a-9b4e-000000000001","warmup_ms":3000,"steps":[{"step":"stream","label":"stream","ms":60000},{"step":"typing","ms":20000,"keys_per_s":12},{"step":"composer_typing","label":"typing-composer","ms":20000,"keys_per_s":12,"prefill_chars":0},{"step":"composer_typing","label":"typing-long-draft","ms":10000,"keys_per_s":12,"prefill_chars":4000},{"step":"switch","count":60,"every_ms":500,"workspaces":["0192f2a0-7c1e-7d3a-9b4e-000000000001","0192f2a0-7c1e-7d3a-9b4e-000000000002"]},{"step":"view","view":"board"},{"step":"stream","label":"board","ms":30000}],"stay_open":true}"#;
+    const SCENARIO: &str = r#"{"window":{"width":1920.0,"height":1080.0},"refresh_hz":60.0,"visible_workspace":"0192f2a0-7c1e-7d3a-9b4e-000000000001","warmup_ms":3000,"steps":[{"step":"stream","label":"stream","ms":60000},{"step":"dock","open":true,"tab":"run"},{"step":"stream","label":"dock-open","ms":30000},{"step":"dock","open":false,"tab":"run"},{"step":"terminals_hidden","ms":15000},{"step":"typing","ms":20000,"keys_per_s":12},{"step":"composer_typing","label":"typing-composer","ms":20000,"keys_per_s":12,"prefill_chars":0},{"step":"composer_typing","label":"typing-long-draft","ms":10000,"keys_per_s":12,"prefill_chars":4000},{"step":"switch","count":60,"every_ms":500,"workspaces":["0192f2a0-7c1e-7d3a-9b4e-000000000001","0192f2a0-7c1e-7d3a-9b4e-000000000002"]},{"step":"view","view":"board"},{"step":"stream","label":"board","ms":30000}],"stay_open":true}"#;
     const REPORT: &str = r#"{"interactive_at_monotonic_ns":1200000000,"window":{"width":1920.0,"height":1080.0,"scale":1.0},"phases":[{"measure":"stream","label":"stream","from_ns":1,"to_ns":2,"frames":3600,"frame_ms":{"p50":1.5,"p99":4.0,"max":9.0},"dirty_to_present_ms":{"p50":2.0,"p99":5.0,"max":11.0},"dropped":0},{"measure":"typing","from_ns":3,"to_ns":4,"keys":240,"input_ms":{"p50":3.0,"p99":7.5,"max":12.0}},{"measure":"switch","from_ns":5,"to_ns":6,"switches":60,"switch_ms":{"p50":12.0,"p99":30.0,"max":41.0}}]}"#;
 
     #[test]
@@ -281,7 +312,7 @@ mod tests {
 
         assert_eq!(serde_json::to_string(&scenario).unwrap(), SCENARIO);
         assert_eq!(serde_json::to_string(&report).unwrap(), REPORT);
-        assert_eq!(scenario.steps.len(), 7);
+        assert_eq!(scenario.steps.len(), 11);
     }
 
     #[test]
@@ -305,6 +336,18 @@ mod tests {
 
         assert_eq!(serde_json::to_string(&steps).unwrap(), STEPS_8);
         assert_eq!(serde_json::to_string(&phases).unwrap(), PHASE_8);
+    }
+
+    /// Phase 9's phase; keep it the same as `ensemblr-bench`'s `PHASE_9`
+    /// (`src/app.rs`).
+    const PHASE_9: &str =
+        r#"[{"measure":"terminals_hidden","from_ns":13,"to_ns":15000000013,"terminal_frames":0}]"#;
+
+    #[test]
+    fn phase_9_s_phase_is_the_json_the_bench_reads() {
+        let phases: Vec<Phase> = serde_json::from_str(PHASE_9).unwrap();
+
+        assert_eq!(serde_json::to_string(&phases).unwrap(), PHASE_9);
     }
 
     #[test]

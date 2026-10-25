@@ -774,6 +774,8 @@ pub(crate) enum DisabledReason {
     NoChatTabs,
     /// No turn runs in the open chat tab (phase 8).
     NoTurn,
+    /// Why a terminal command can't run (phase 9, `terminals`).
+    Terminal(terminals::TerminalReason),
 }
 
 /// Whether `id` can run in `ctx`: one arm per command.
@@ -844,10 +846,10 @@ fn shell_availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::Minimize
         | CommandId::Zoom
         | CommandId::ShowShortcuts => window(Live),
-        // The right panel comes with phase 10, the dock with phase 9.
-        CommandId::ToggleRightPanel | CommandId::ToggleDock => {
-            window(Disabled(DisabledReason::NotYet))
-        }
+        // The right panel comes with phase 10.
+        CommandId::ToggleRightPanel => window(Disabled(DisabledReason::NotYet)),
+        // The dock shows under a Workspace's view (phase 9).
+        CommandId::ToggleDock => window(terminals::dock_shown(ctx)),
         CommandId::Retry => window(if ctx.connected {
             Disabled(DisabledReason::Connected)
         } else {

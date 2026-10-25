@@ -18,6 +18,7 @@
 //! The bench samples the app's CPU and RSS from `/proc` itself, in the
 //! steps' windows and after them, while the window stays open idle.
 
+mod dock;
 mod report;
 mod transcript;
 mod typing;
@@ -214,6 +215,11 @@ async fn play(
                 Some(transcript::play(step, app, main, &mut frames, cx).await?)
             }
             step @ Step::ComposerTyping { .. } => Some(typing::play(step, main, cx).await?),
+            Step::Dock { open, tab } => {
+                dock::show(visible, *open, *tab, cx);
+                None
+            }
+            Step::TerminalsHidden { ms } => Some(dock::hidden(*ms, &mut frames, cx).await),
         };
         phases.extend(phase);
     }

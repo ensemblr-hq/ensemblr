@@ -117,6 +117,8 @@ pub(crate) struct AppState {
     models: BTreeMap<WorkspaceId, Entity<WorkspaceModel>>,
     /// Every Workspace's chat tabs and drafts (phase 8).
     chat: ChatTabs,
+    /// The dock of the Workspace on screen (phase 9, `app/dock.rs`).
+    dock: Option<crate::model::dock::DockFacts>,
 }
 
 impl fmt::Debug for AppState {
@@ -682,6 +684,7 @@ async fn subscribe(
 }
 
 mod chat;
+mod dock;
 #[cfg(test)]
 mod tests;
 mod views;
