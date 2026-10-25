@@ -22,6 +22,16 @@ pub(crate) const STRIP: &str = "Chat tabs";
 /// The rename field's placeholder.
 pub(crate) const RENAME_PLACEHOLDER: &str = "Tab name";
 
+/// A preview tab's accessible name: its file, and whether the next file
+/// takes its place.
+pub(crate) fn preview(name: &str, kept: bool) -> String {
+    if kept {
+        name.to_owned()
+    } else {
+        format!("{name}, preview")
+    }
+}
+
 /// The overflow menu's button.
 pub(crate) fn more(count: usize) -> String {
     format!("{count} more")

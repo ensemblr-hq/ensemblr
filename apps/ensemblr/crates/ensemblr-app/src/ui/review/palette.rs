@@ -9,6 +9,7 @@ use gpui_component::ActiveTheme as _;
 
 /// Which colour-blind set the diff wears.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[expect(dead_code, reason = "phase 15's Appearance picks the colour-blind set")]
 pub(crate) enum DiffSet {
     /// The default greens and reds.
     #[default]

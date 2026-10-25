@@ -208,16 +208,6 @@ impl CodeDoc {
         doc
     }
 
-    /// What it previews.
-    pub(crate) const fn preview(&self) -> &Preview {
-        &self.preview
-    }
-
-    /// The review state it reads.
-    pub(crate) const fn review(&self) -> &Entity<ReviewState> {
-        &self.review
-    }
-
     /// Its Workspace.
     pub(crate) const fn workspace(&self) -> WorkspaceId {
         self.preview.workspace()

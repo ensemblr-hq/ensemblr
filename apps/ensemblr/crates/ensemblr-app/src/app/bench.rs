@@ -18,6 +18,7 @@
 //! The bench samples the app's CPU and RSS from `/proc` itself, in the
 //! steps' windows and after them, while the window stays open idle.
 
+mod diff;
 mod dock;
 mod report;
 mod transcript;
@@ -220,6 +221,9 @@ async fn play(
                 None
             }
             Step::TerminalsHidden { ms } => Some(dock::hidden(*ms, &mut frames, cx).await),
+            step @ (Step::DiffOpen { .. } | Step::DiffScroll { .. }) => {
+                Some(diff::play(step, app, main, &mut frames, cx).await?)
+            }
         };
         phases.extend(phase);
     }

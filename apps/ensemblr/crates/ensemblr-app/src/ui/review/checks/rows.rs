@@ -388,6 +388,8 @@ fn check_row(check: &ensemblr_core::review::pr::Check, cx: &App) -> AnyElement {
     };
     let link = check.link.clone();
     h_flex()
+        .id(SharedString::from(format!("check-row-{}", check.name)))
+        .aria_label(words::check_label(&check.name, check.state))
         .h(px(parts::ROW))
         .px_3()
         .gap_2()

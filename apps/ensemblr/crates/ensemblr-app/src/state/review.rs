@@ -265,11 +265,6 @@ impl ReviewState {
         self.chat = session;
     }
 
-    /// The chat agent actions go to.
-    pub(crate) const fn chat_target(&self) -> Option<SessionId> {
-        self.chat
-    }
-
     /// Opens `preview` in a preview tab.
     pub(crate) fn open(&mut self, preview: Preview, cx: &mut Context<'_, Self>) {
         if let Preview::Diff { path, .. } | Preview::Conflict { path, .. } = &preview
@@ -487,15 +482,6 @@ impl ReviewState {
             .or_default()
             .tree
             .receive(listing, offset);
-        self.shown.revision += 1;
-        cx.notify();
-    }
-
-    /// Shows `workspace` with nothing following it: what snapshots and
-    /// view tests start from, as the feeds' answers would.
-    #[cfg(test)]
-    pub(crate) fn show_offline(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
-        self.shown.workspace = Some(workspace);
         self.shown.revision += 1;
         cx.notify();
     }

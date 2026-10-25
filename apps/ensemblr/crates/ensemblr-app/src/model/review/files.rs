@@ -88,12 +88,6 @@ impl FileTree {
         }
     }
 
-    /// Forgets every listing, as after the worktree changed under a
-    /// folder: what is open stays open and lists again.
-    pub(crate) fn forget(&mut self) {
-        self.listings.clear();
-    }
-
     /// The open folders, for listing them again.
     pub(crate) fn open_dirs(&self) -> impl Iterator<Item = &RepoPath> {
         self.open.iter()

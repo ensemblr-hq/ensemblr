@@ -66,6 +66,11 @@ pub(crate) const fn letter(status: &ChangeStatus) -> &'static str {
     }
 }
 
+/// A Changes row's accessible name: the file and its status in words.
+pub(crate) fn file_label(name: &str, status: &ChangeStatus) -> String {
+    format!("{name}, {}", self::status(status))
+}
+
 /// A status in words: the letter's tooltip and accessible name.
 pub(crate) const fn status(status: &ChangeStatus) -> &'static str {
     match status {

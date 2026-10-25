@@ -141,6 +141,20 @@ fn phase_row(phase: &AppPhase) -> (&str, String) {
             label.as_str(),
             format!("{keys} keys, {} ms", stats(input_ms)),
         ),
+        AppPhase::DiffOpen {
+            label,
+            opens,
+            rows_max,
+            first_paint_ms,
+            ..
+        } => (label.as_str(), diff_open(*opens, *rows_max, first_paint_ms)),
+        AppPhase::DiffScroll {
+            label,
+            frames,
+            frame_ms,
+            split,
+            ..
+        } => (label.as_str(), diff_scroll(*frames, frame_ms, *split)),
         AppPhase::TerminalsHidden {
             from_ns,
             to_ns,
@@ -153,6 +167,20 @@ fn phase_row(phase: &AppPhase) -> (&str, String) {
             ),
         ),
     }
+}
+
+/// A diff open step's line (phase 10).
+fn diff_open(opens: u64, rows_max: u64, first_paint_ms: &AppStats) -> String {
+    format!(
+        "{opens} opens of up to {rows_max} rows, first paint {} ms",
+        stats(first_paint_ms)
+    )
+}
+
+/// A diff scroll step's line (phase 10).
+fn diff_scroll(frames: u64, frame_ms: &AppStats, split: bool) -> String {
+    let layout = if split { "split" } else { "unified" };
+    format!("{frames} frames, frame {} ms, {layout}", stats(frame_ms))
 }
 
 /// `p50 / p99 / max`.
@@ -288,6 +316,39 @@ pub enum AppPhase {
         /// Terminal frames the app received meanwhile.
         terminal_frames: u64,
     },
+    /// Big files' diffs opened in a preview tab, again and again (phase 10).
+    DiffOpen {
+        /// The step's label.
+        label: String,
+        /// When it started.
+        from_ns: u64,
+        /// When it ended.
+        to_ns: u64,
+        /// Opens made.
+        opens: u64,
+        /// Each open's file was new to every cache.
+        cold: bool,
+        /// The most rows a diff had.
+        rows_max: u64,
+        /// Open to the present of the first frame drawn once its rows were
+        /// in.
+        first_paint_ms: AppStats,
+    },
+    /// Scrolling down a big diff (phase 10).
+    DiffScroll {
+        /// The step's label.
+        label: String,
+        /// When it started.
+        from_ns: u64,
+        /// When it ended.
+        to_ns: u64,
+        /// Frames drawn and presented.
+        frames: u64,
+        /// Draw plus present per frame.
+        frame_ms: AppStats,
+        /// The surface showed old and new side by side.
+        split: bool,
+    },
 }
 
 /// A distribution, ms.
@@ -395,6 +456,35 @@ mod tests {
         );
         assert!(
             md.contains("| App CPU, terminals hidden | 0.15 % |"),
+            "{md}"
+        );
+    }
+
+    /// Phase 10's phases, as the app writes them; keep them the same as
+    /// `ensemblr-app`'s `PHASE_10` (`src/app/bench/report.rs`).
+    const PHASE_10: &str = r#"[{"measure":"diff_open","label":"diff-open","from_ns":16,"to_ns":17,"opens":30,"cold":true,"rows_max":13200,"first_paint_ms":{"p50":40.0,"p99":90.0,"max":95.0}},{"measure":"diff_scroll","label":"diff-scroll-split","from_ns":18,"to_ns":19,"frames":2000,"frame_ms":{"p50":3.0,"p99":6.5,"max":9.0},"split":true}]"#;
+
+    #[test]
+    fn phase_10_s_phases_read_back_and_show_in_the_markdown() {
+        let phases: Vec<AppPhase> = serde_json::from_str(PHASE_10).unwrap();
+        let mut info = info(serde_json::from_str(REPORT).unwrap());
+        info.report.phases = phases;
+        let mut md = String::new();
+
+        info.markdown(&mut md);
+
+        assert_eq!(
+            serde_json::to_string(&info.report.phases).unwrap(),
+            PHASE_10
+        );
+        assert!(
+            md.contains("| diff-open | 30 opens of up to 13200 rows, first paint p50 40.0"),
+            "{md}"
+        );
+        assert!(
+            md.contains(
+                "| diff-scroll-split | 2000 frames, frame p50 3.0 / p99 6.5 / max 9.0 ms, split |"
+            ),
             "{md}"
         );
     }

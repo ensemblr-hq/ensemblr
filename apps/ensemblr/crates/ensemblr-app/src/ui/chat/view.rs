@@ -13,6 +13,10 @@
 //! bottom; it reports how tall it is, and the timeline keeps that much
 //! room under its last row. The card that replaces it is laid out in the
 //! column as it is: nothing streams while the agent waits for the user.
+//!
+//! A preview tab in front (phase 10) shows its code surface over the whole
+//! area instead, made when the tab comes to the front and dropped when it
+//! goes, so a preview tab behind holds no rows.
 
 mod run;
 
@@ -37,7 +41,7 @@ use crate::state::chat::composer::ComposerState;
 use crate::state::chat::tabs::{TabsEvent, TabsModel};
 use crate::state::chat::timeline::SessionTimeline;
 use crate::state::layout::Layout;
-use crate::state::review::{ReviewState, ToChat};
+use crate::state::review::{KeepPreview, Preview, ReviewState, ToChat};
 use crate::ui::chat::attention::AttentionCard;
 use crate::ui::chat::composer::{ABOVE, BOTTOM, ComposerHeight, ComposerView, SIDE};
 use crate::ui::chat::tabs::{STRIP_HEIGHT, TabStrip};
@@ -45,6 +49,7 @@ use crate::ui::chat::timeline::TimelineView;
 use crate::ui::chat::timeline::empty::empty_state;
 use crate::ui::chat::timeline::row;
 use crate::ui::main_window::region;
+use crate::ui::review::code_surface::CodeSurface;
 
 /// How many Workspaces keep their tabs while another is shown.
 const RECENT: usize = 4;
@@ -81,6 +86,8 @@ struct Shown {
     slot: Slot,
     /// How tall the composer drew, kept free under the timeline.
     composer_height: f32,
+    /// The preview tab in front's code surface, and what it shows.
+    surface: Option<(Preview, Entity<CodeSurface>)>,
     _subscriptions: Vec<Subscription>,
     _views: Vec<Subscription>,
 }
@@ -134,6 +141,17 @@ impl ChatTabsView {
     #[cfg(test)]
     pub(crate) fn build_views(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.make_views(window, cx);
+        self.make_surface(cx);
+    }
+
+    /// The code surface of the preview tab in front, once drawn.
+    #[cfg(any(test, feature = "bench"))]
+    pub(crate) fn surface(&self) -> Option<&Entity<CodeSurface>> {
+        self.shown
+            .as_ref()?
+            .surface
+            .as_ref()
+            .map(|(_, surface)| surface)
     }
 
     /// The tab strip, once a Workspace is shown.
@@ -163,20 +181,33 @@ impl ChatTabsView {
     /// Follows phase 10's review side: what Add to chat sends goes into the
     /// open tab's composer, and agent actions go to the chat in front, else
     /// the last one visited. The Main window calls it once it has one.
-    #[expect(
-        dead_code,
-        reason = "phase 10's integration calls it once the Main window makes its ReviewState"
-    )]
     pub(crate) fn follow_review(
         &mut self,
         review: Entity<ReviewState>,
         cx: &mut Context<'_, Self>,
     ) {
-        // It lives as the window's review side does, this view with it.
+        // They live as the window's review side does, this view with it.
         cx.subscribe(&review, |this, _, sent: &ToChat, cx| {
             if let Some(composer) = this.composer_state(cx) {
                 let sent = sent.clone();
                 composer.update(cx, |composer, cx| composer.attach_review(sent, cx));
+            }
+        })
+        .detach();
+        cx.subscribe(&review, |this, _, preview: &Preview, cx| {
+            let tabs = this
+                .current()
+                .filter(|tabs| tabs.read(cx).workspace() == preview.workspace())
+                .cloned();
+            if let Some(tabs) = tabs {
+                let preview = preview.clone();
+                tabs.update(cx, |tabs, cx| tabs.open_preview(preview, cx));
+            }
+        })
+        .detach();
+        cx.subscribe(&review, |this, _, _: &KeepPreview, cx| {
+            if let Some(tabs) = this.current().cloned() {
+                tabs.update(cx, TabsModel::keep_preview);
             }
         })
         .detach();
@@ -252,6 +283,7 @@ impl ChatTabsView {
             composer: None,
             slot: Slot::Composer,
             composer_height: 0.,
+            surface: None,
             _subscriptions: subscriptions,
             _views: Vec::new(),
         });
@@ -339,6 +371,7 @@ impl ChatTabsView {
             tabs,
             strip,
             composer_height,
+            surface,
             _subscriptions: kept,
             ..
         }) = self.shown.take()
@@ -350,6 +383,7 @@ impl ChatTabsView {
                 composer,
                 slot,
                 composer_height,
+                surface,
                 _subscriptions: kept,
                 _views: views,
             });
@@ -357,6 +391,28 @@ impl ChatTabsView {
         if focus {
             cx.defer_in(window, |this, window, cx| this.focus_composer(window, cx));
         }
+    }
+
+    /// Makes the code surface of the preview tab in front when that tab
+    /// changed, and drops it when a chat tab came to the front.
+    fn make_surface(&mut self, cx: &mut Context<'_, Self>) {
+        let review = self.review.clone();
+        let Some(shown) = self.shown.as_mut() else {
+            return;
+        };
+        let wanted = shown.tabs.read(cx).previews().shown_preview().cloned();
+        let same = match (&wanted, &shown.surface) {
+            (Some(wanted), Some((showing, _))) => wanted == showing,
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        shown.surface = wanted.zip(review).map(|(preview, review)| {
+            let surface = cx.new(|cx| CodeSurface::new(review, preview.clone(), cx));
+            (preview, surface)
+        });
     }
 
     /// The open timeline changed: the slot follows what it waits on.
@@ -449,6 +505,7 @@ impl Render for ChatTabsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.watch(window, cx);
         self.make_views(window, cx);
+        self.make_surface(cx);
         let root = v_flex().id("chat-tabs").size_full().on_action(cx.listener(
             |this, recover: &Recover, _, cx| {
                 if let Some(composer) = this.composer_state(cx) {
@@ -460,6 +517,15 @@ impl Render for ChatTabsView {
         let Some(shown) = self.shown.as_ref() else {
             return root;
         };
+        let strip = div()
+            .h(px(STRIP_HEIGHT))
+            .flex_none()
+            .child(region(shown.strip.clone()));
+        if let Some((_, surface)) = &shown.surface {
+            return root
+                .child(strip)
+                .child(div().flex_1().min_h_0().child(region(surface.clone())));
+        }
         let card = match (&shown.slot, &shown.timeline) {
             (Slot::Approval { .. } | Slot::Question, Some((_, _, card))) => Some(card.clone()),
             _ => None,
@@ -469,36 +535,31 @@ impl Render for ChatTabsView {
             .as_ref()
             .map(|(_, view)| view.clone())
             .filter(|_| card.is_none());
-        root.child(
-            div()
-                .h(px(STRIP_HEIGHT))
-                .flex_none()
-                .child(region(shown.strip.clone())),
-        )
-        .child(
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .child(self.timeline_area(shown, cx))
-                .when_some(composer, |area, composer| {
-                    area.child(div().absolute().inset_0().child(region(composer)))
-                }),
-        )
-        .when_some(card, |column, card| {
-            // In the composer's place: its column, its room above and below.
-            column.child(
-                v_flex().flex_none().w_full().items_center().child(
-                    div()
-                        .w_full()
-                        .max_w(px(TIMELINE_MAX + 2. * SIDE))
-                        .px(px(SIDE))
-                        .pt(px(ABOVE))
-                        .pb(px(BOTTOM))
-                        .child(card),
-                ),
+        root.child(strip)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.timeline_area(shown, cx))
+                    .when_some(composer, |area, composer| {
+                        area.child(div().absolute().inset_0().child(region(composer)))
+                    }),
             )
-        })
+            .when_some(card, |column, card| {
+                // In the composer's place: its column, its room above and below.
+                column.child(
+                    v_flex().flex_none().w_full().items_center().child(
+                        div()
+                            .w_full()
+                            .max_w(px(TIMELINE_MAX + 2. * SIDE))
+                            .px(px(SIDE))
+                            .pt(px(ABOVE))
+                            .pb(px(BOTTOM))
+                            .child(card),
+                    ),
+                )
+            })
     }
 }
 

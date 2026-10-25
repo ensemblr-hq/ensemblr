@@ -9,7 +9,7 @@ use std::time::Duration;
 use ensemblr_client::{HunkWords, NewComment};
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::rows::{FILE_MODE, GAP_STEP};
-use gpui::{AppContext as _, ClipboardItem, Context, Window};
+use gpui::{AppContext as _, Context, Window};
 use gpui_component::input::TextareaState;
 
 use super::{CodeDoc, Composer, Content, index};
@@ -193,13 +193,6 @@ impl CodeDoc {
         add('-', self.lines(Side::Old), hunk.old.clone());
         add('+', self.lines(Side::New), hunk.new.clone());
         Some(text)
-    }
-
-    /// Copies `text` (Copy line, Copy hunk).
-    pub(crate) fn copy(text: Option<String>, cx: &mut Context<'_, Self>) {
-        if let Some(text) = text {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
-        }
     }
 
     /// Scrolls sideways by `delta`, within `widest` columns of `column`

@@ -210,7 +210,7 @@ impl AppState {
     }
 
     /// A cached Workspace's model.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "bench"))]
     pub(crate) fn model(&self, workspace: WorkspaceId) -> Option<&Entity<WorkspaceModel>> {
         self.models.get(&workspace)
     }

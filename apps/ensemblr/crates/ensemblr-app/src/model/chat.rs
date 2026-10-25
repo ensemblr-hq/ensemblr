@@ -19,6 +19,7 @@
 pub(crate) mod composer;
 pub(crate) mod draft;
 pub(crate) mod failure;
+pub(crate) mod previews;
 pub(crate) mod tabs;
 pub(crate) mod timeline;
 

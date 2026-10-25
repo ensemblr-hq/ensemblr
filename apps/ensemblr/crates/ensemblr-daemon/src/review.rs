@@ -79,7 +79,6 @@ CREATE TABLE repo_github (
 
 /// What review keeps while the daemon runs.
 #[derive(Debug)]
-#[expect(dead_code, reason = "step 0: the parts read their own fields")]
 pub(crate) struct Review {
     /// The three subscriptions.
     pub(crate) feeds: feeds::Feeds,

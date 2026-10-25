@@ -106,6 +106,22 @@ pub(crate) enum AppStep {
     TerminalsHidden {
         ms: u64,
     },
+    /// Opens the diffs of `files`, in turn, `count` times, cold or warm
+    /// (phase 10).
+    DiffOpen {
+        label: String,
+        files: Vec<String>,
+        count: u32,
+        cold: bool,
+    },
+    /// Scrolls down `file`'s diff for `ms`, unified or split (phase 10).
+    DiffScroll {
+        label: String,
+        file: String,
+        ms: u64,
+        px_per_s: u32,
+        split: bool,
+    },
 }
 
 /// The dock's tab a step shows.
@@ -129,12 +145,13 @@ pub(crate) enum AppView {
 /// 1920 × 1080, `visible` on screen, its dock open on the printing run
 /// terminal and then closed (phase 9), then typing into the sidebar's
 /// filter and the composer, the `long` transcript opened and flung
-/// through where setup made one (phase 8), switching round `workspaces`,
-/// and the Board.
+/// through where setup made one (phase 8), the big diffs opened and
+/// scrolled through where setup made them (phase 10), switching round
+/// `workspaces`, and the Board.
 fn measured(
     visible: WorkspaceId,
     workspaces: &[WorkspaceId],
-    long: Option<SessionId>,
+    (long, diff): (Option<SessionId>, bool),
     refresh_hz: f64,
 ) -> AppScenario {
     let transcript = long.into_iter().flat_map(|long| {
@@ -150,6 +167,7 @@ fn measured(
             },
         ]
     });
+    let diffs = diff.then(diff_steps).into_iter().flatten();
     AppScenario {
         window: AppSize {
             width: 1920.,
@@ -195,6 +213,7 @@ fn measured(
         ]
         .into_iter()
         .chain(transcript)
+        .chain(diffs)
         .chain([
             AppStep::Switch {
                 count: 60,
@@ -214,13 +233,42 @@ fn measured(
     }
 }
 
+/// Phase 10's steps: 30 cold opens round the big files, 30 warm ones,
+/// then scrolling `big.rs` unified and split.
+fn diff_steps() -> [AppStep; 4] {
+    let files = || crate::diff::BIG.map(str::to_owned).to_vec();
+    let scroll = |label: &str, ms, split| AppStep::DiffScroll {
+        label: label.to_owned(),
+        file: crate::diff::BIG[0].to_owned(),
+        ms,
+        px_per_s: 3000,
+        split,
+    };
+    [
+        AppStep::DiffOpen {
+            label: "diff-open".to_owned(),
+            files: files(),
+            count: 30,
+            cold: true,
+        },
+        AppStep::DiffOpen {
+            label: "diff-open-warm".to_owned(),
+            files: files(),
+            count: 30,
+            cold: false,
+        },
+        scroll("diff-scroll", 30_000, false),
+        scroll("diff-scroll-split", 15_000, true),
+    ]
+}
+
 /// A cold start's scenario: interactive, then quit.
 fn cold(visible: WorkspaceId, refresh_hz: f64) -> AppScenario {
     AppScenario {
         warmup_ms: 0,
         steps: Vec::new(),
         stay_open: false,
-        ..measured(visible, &[], None, refresh_hz)
+        ..measured(visible, &[], (None, false), refresh_hz)
     }
 }
 
@@ -235,12 +283,14 @@ fn length(scenario: &AppScenario) -> Duration {
                 | AppStep::Typing { ms, .. }
                 | AppStep::Fling { ms, .. }
                 | AppStep::ComposerTyping { ms, .. }
+                | AppStep::DiffScroll { ms, .. }
                 | AppStep::TerminalsHidden { ms } => *ms,
                 AppStep::Switch {
                     count, every_ms, ..
                 } => u64::from(*count) * every_ms,
                 // Each open waits for its first paint, well under a second.
                 AppStep::OpenTranscript { repeat, .. } => u64::from(*repeat) * 1000,
+                AppStep::DiffOpen { count, .. } => u64::from(*count) * 1000,
                 AppStep::View { .. } | AppStep::Dock { .. } => 0,
             })
             .sum::<u64>();
@@ -284,7 +334,8 @@ pub(crate) async fn start(
             cold_starts_ms.push(ms);
         }
     }
-    let scenario = measured(visible, workspaces, setup::long_session(root), refresh_hz);
+    let fixtures = (setup::long_session(root), crate::diff::present(root));
+    let scenario = measured(visible, workspaces, fixtures, refresh_hz);
     let (mut child, file) = launch(binary, root, &scenario, COLD_STARTS)?;
     let pid = child
         .id()
@@ -462,7 +513,7 @@ mod tests {
     #[test]
     fn the_measured_run_is_the_scenario_the_app_reads() {
         let [visible, _] = workspaces();
-        let scenario = measured(visible, &workspaces(), None, 60.0);
+        let scenario = measured(visible, &workspaces(), (None, false), 60.0);
 
         assert_eq!(serde_json::to_string(&scenario).unwrap(), SCENARIO);
         assert_eq!(
@@ -472,6 +523,22 @@ mod tests {
         assert_eq!(
             length(&scenario),
             Duration::from_secs(3 + 60 + 30 + 15 + 20 + 20 + 10 + 30 + 30)
+        );
+    }
+
+    #[test]
+    fn the_diff_fixture_adds_phase_10_s_steps_before_the_switches() {
+        let [visible, _] = workspaces();
+        let scenario = measured(visible, &workspaces(), (None, true), 60.0);
+        let json = serde_json::to_string(&scenario).unwrap();
+
+        assert!(
+            json.contains(r#"{"step":"diff_open","label":"diff-open","files":["big.rs","big.ts"],"count":30,"cold":true},{"step":"diff_open","label":"diff-open-warm","files":["big.rs","big.ts"],"count":30,"cold":false},{"step":"diff_scroll","label":"diff-scroll","file":"big.rs","ms":30000,"px_per_s":3000,"split":false},{"step":"diff_scroll","label":"diff-scroll-split","file":"big.rs","ms":15000,"px_per_s":3000,"split":true},{"step":"switch""#),
+            "{json}"
+        );
+        assert_eq!(
+            length(&scenario),
+            Duration::from_secs(3 + 60 + 30 + 15 + 20 + 20 + 10 + 30 + 30 + 30 + 30 + 30 + 15)
         );
     }
 

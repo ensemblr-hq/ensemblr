@@ -9,6 +9,9 @@
 //! a notification's click or a draft tab's first message (which writes the
 //! Session's tab there) opens the right tab wherever it came from. A
 //! Workspace always has a tab: closing the last opens a draft tab.
+//!
+//! After the chat tabs come its preview tabs (phase 10): files and diffs
+//! review opened, one of them in front of the chat tab while it shows.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -17,10 +20,12 @@ use ensemblr_client::{SessionSummary, WorkspacesEvent};
 use ensemblr_core::{SessionId, WorkspaceId};
 use gpui::{AppContext as _, Context, Entity, EventEmitter, SharedString, Subscription};
 
+use crate::model::chat::previews::Previews;
 use crate::model::chat::{TabKey, tabs};
 use crate::state::app::{AppState, Feed};
 use crate::state::chat::composer::ComposerState;
 use crate::state::chat::timeline::SessionTimeline;
+use crate::state::review::Preview;
 use crate::strings::chat::tabs as words;
 use crate::strings::failures;
 
@@ -48,6 +53,8 @@ pub(crate) struct TabsModel {
     suspended: bool,
     /// Sessions the daemon was asked to mark read, until it answers.
     reading: HashSet<SessionId>,
+    /// The preview tabs, and the one in front of the chat tab.
+    previews: Previews,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -76,6 +83,7 @@ impl TabsModel {
             focused: false,
             suspended: false,
             reading: HashSet::new(),
+            previews: Previews::default(),
             _subscriptions: subscriptions,
         };
         this.follow(cx);
@@ -107,8 +115,17 @@ impl TabsModel {
         self.open.as_ref().map(|open| &open.composer)
     }
 
-    /// Opens `key`'s tab: its timeline and composer, the open one's going.
+    /// Brings `key`'s tab to the front: its timeline and composer, the open
+    /// one's going, in front of any preview tab.
     pub(crate) fn activate(&mut self, key: TabKey, cx: &mut Context<'_, Self>) {
+        if self.previews.hide() {
+            cx.notify();
+        }
+        self.select(key, cx);
+    }
+
+    /// Opens `key`'s tab: its timeline and composer, the open one's going.
+    fn select(&mut self, key: TabKey, cx: &mut Context<'_, Self>) {
         let workspace = self.workspace;
         self.app.update(cx, |app, cx| {
             let tabs = app.chat_mut().workspaces.entry(workspace).or_default();
@@ -120,6 +137,36 @@ impl TabsModel {
         if self.active() != Some(key) && !self.suspended {
             self.open_tab(key, cx);
         }
+    }
+
+    /// The preview tabs.
+    pub(crate) const fn previews(&self) -> &Previews {
+        &self.previews
+    }
+
+    /// Brings `preview` to the front in a preview tab.
+    pub(crate) fn open_preview(&mut self, preview: Preview, cx: &mut Context<'_, Self>) {
+        self.previews.open(preview);
+        cx.notify();
+    }
+
+    /// Keeps the preview tab in front as a tab of its own (⌘⇧O).
+    pub(crate) fn keep_preview(&mut self, cx: &mut Context<'_, Self>) {
+        if self.previews.keep() {
+            cx.notify();
+        }
+    }
+
+    /// Brings the `at`th preview tab to the front.
+    pub(crate) fn show_preview(&mut self, at: usize, cx: &mut Context<'_, Self>) {
+        self.previews.show(at);
+        cx.notify();
+    }
+
+    /// Closes the `at`th preview tab.
+    pub(crate) fn close_preview(&mut self, at: usize, cx: &mut Context<'_, Self>) {
+        self.previews.close(at);
+        cx.notify();
     }
 
     /// Opens a new draft tab: it has no Session until its first message.
@@ -297,7 +344,7 @@ impl TabsModel {
         if let Some(wanted) = wanted
             && (current != Some(wanted) || remembered != Some(wanted))
         {
-            self.activate(wanted, cx);
+            self.select(wanted, cx);
         } else if changed {
             cx.notify();
         }

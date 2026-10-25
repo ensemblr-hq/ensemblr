@@ -81,6 +81,7 @@ impl CodeSurface {
     }
 
     /// Its document.
+    #[cfg(any(test, feature = "bench"))]
     pub(crate) const fn doc(&self) -> &Entity<CodeDoc> {
         &self.doc
     }

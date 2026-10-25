@@ -2,7 +2,8 @@
 //! on hover and on the open tab, the 2 px ink line under the open one; a
 //! click opens it, a double click or its menu renames it, a drag moves it
 //! (`MoveSession`, a 2 px ink bar where it would land). And the menus: "N
-//! more"'s tabs, and a tab's own Rename and Close.
+//! more"'s tabs, and a tab's own Rename and Close. A preview tab (phase 10)
+//! is its file's name, italic until kept; a double click keeps it.
 
 use ensemblr_core::SessionId;
 use gpui::prelude::FluentBuilder as _;
@@ -16,7 +17,7 @@ use gpui_component::input::{Escape, Input, InputState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex};
 
-use super::{STRIP_HEIGHT, TabFacts, TabStrip};
+use super::{PreviewFacts, STRIP_HEIGHT, TabFacts, TabStrip};
 use crate::model::chat::TabKey;
 use crate::state::chat::tabs::TabsModel;
 use crate::strings::chat::tabs as words;
@@ -92,18 +93,11 @@ pub(super) fn tab(
         .hover(|style| style.bg(cx.theme().list_hover))
         .child(status_mark(facts.mark, cx))
         .child(label)
-        .child(close_button(index, key, active, &group, tabs))
-        .when(active, |tab| {
-            tab.child(
-                div()
-                    .absolute()
-                    .bottom_0()
-                    .left_2()
-                    .right_2()
-                    .h(px(UNDERLINE))
-                    .bg(cx.theme().foreground),
-            )
-        })
+        .child(close_button(("chat-tab-close", index), active, &group, {
+            let tabs = tabs.clone();
+            move |cx| tabs.update(cx, |tabs, cx| tabs.close(key, cx))
+        }))
+        .when(active, |tab| tab.child(underline(cx)))
         .when_some(facts.tooltip.clone(), |tab, tooltip| {
             tab.tooltip(move |window, cx| {
                 gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
@@ -150,6 +144,80 @@ pub(super) fn tab(
         .into_any_element()
 }
 
+/// The `at`th preview tab, of `facts`, in front when `active`: a click
+/// brings it to the front, a double click keeps it.
+pub(super) fn preview_tab(
+    at: usize,
+    facts: &PreviewFacts,
+    active: bool,
+    tabs: &Entity<TabsModel>,
+    cx: &App,
+) -> AnyElement {
+    let group = SharedString::from(format!("preview-tab-{at}"));
+    let path = facts.path.clone();
+    let color = if active {
+        cx.theme().foreground
+    } else {
+        cx.theme().muted_foreground
+    };
+    h_flex()
+        .id(("preview-tab", at))
+        .group(group.clone())
+        .relative()
+        .flex_none()
+        .w(px(facts.width))
+        .h(px(STRIP_HEIGHT))
+        .role(gpui::Role::Tab)
+        .aria_label(words::preview(&facts.label, facts.kept))
+        .pl_3()
+        .pr_1()
+        .gap_2()
+        .rounded_t_md()
+        .hover(|style| style.bg(cx.theme().list_hover))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .when(!facts.kept, gpui::Styled::italic)
+                .text_color(color)
+                .child(facts.label.clone()),
+        )
+        .child(close_button(("preview-tab-close", at), active, &group, {
+            let tabs = tabs.clone();
+            move |cx| tabs.update(cx, |tabs, cx| tabs.close_preview(at, cx))
+        }))
+        .when(active, |tab| tab.child(underline(cx)))
+        .tooltip(move |window, cx| {
+            gpui_component::tooltip::Tooltip::new(path.clone()).build(window, cx)
+        })
+        .on_click({
+            let tabs = tabs.clone();
+            move |event, _, cx| {
+                tabs.update(cx, |tabs, cx| {
+                    tabs.show_preview(at, cx);
+                    if event.click_count() == 2 {
+                        tabs.keep_preview(cx);
+                    }
+                });
+            }
+        })
+        .into_any_element()
+}
+
+/// The 2 px ink line under the tab in front, on the strip's hairline.
+fn underline(cx: &App) -> impl IntoElement {
+    div()
+        .absolute()
+        .bottom_0()
+        .left_2()
+        .right_2()
+        .h(px(UNDERLINE))
+        .bg(cx.theme().foreground)
+}
+
 /// The label: 13 px, ink on the open tab and secondary on the others, 600
 /// while unread.
 fn label(facts: &TabFacts, active: bool, cx: &App) -> AnyElement {
@@ -190,13 +258,11 @@ fn rename_field(input: &Entity<InputState>, strip: &WeakEntity<TabStrip>) -> Any
 /// The close button: on the open tab always, on the others on hover. Shown
 /// by visibility, never by display (`docs/gpui.md` §Clicks and drags).
 fn close_button(
-    index: usize,
-    key: TabKey,
+    id: (&'static str, usize),
     active: bool,
     group: &SharedString,
-    tabs: &Entity<TabsModel>,
+    close: impl Fn(&mut App) + 'static,
 ) -> impl IntoElement {
-    let tabs = tabs.clone();
     div()
         .flex_none()
         .when(!active, |close| {
@@ -205,14 +271,14 @@ fn close_button(
                 .group_hover(group.clone(), gpui::Styled::visible)
         })
         .child(
-            Button::new(("chat-tab-close", index))
+            Button::new(id)
                 .ghost()
                 .xsmall()
                 .icon(IconName::Close)
                 .tooltip(words::CLOSE)
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
-                    tabs.update(cx, |tabs, cx| tabs.close(key, cx));
+                    close(cx);
                 }),
         )
 }

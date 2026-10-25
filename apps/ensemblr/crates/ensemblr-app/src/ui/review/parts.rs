@@ -217,12 +217,6 @@ pub(crate) fn hairline_bottom(mut element: Div, window: &gpui::Window, cx: &App)
     element.border_color(cx.theme().border)
 }
 
-/// `element` with a line one device pixel thin along its top.
-pub(crate) fn hairline_top(mut element: Div, window: &gpui::Window, cx: &App) -> Div {
-    element.style().border_widths.top = Some(px(1. / window.scale_factor()).into());
-    element.border_color(cx.theme().border)
-}
-
 /// The fill of a selected row: Concierge's 7% ink pill.
 pub(crate) fn selected_fill(cx: &App) -> Hsla {
     cx.theme().list_active

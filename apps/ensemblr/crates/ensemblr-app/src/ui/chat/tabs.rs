@@ -2,7 +2,9 @@
 //! tab 96 to 220 wide with its status mark and label, the close × on hover
 //! and on the open tab; what doesn't fit in an "N more" menu that keeps
 //! the open tab in the strip; drag to reorder (`MoveSession`), rename in
-//! place, and the new tab button. Its own private views go in `tabs/`.
+//! place, and the new tab button. Then the preview tabs (phase 10): a
+//! file's name, italic until kept, a double click keeping it. Its own
+//! private views go in `tabs/`.
 //!
 //! What it draws is worked out when the tabs or the summaries change, and
 //! it notifies only when that changed, so a summary that moves nothing
@@ -25,6 +27,7 @@ use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex};
 
 use crate::model::chat::TabKey;
+use crate::model::chat::previews;
 use crate::model::chat::tabs::{self, Fit, fit, tab_width};
 use crate::state::app::AppState;
 use crate::state::chat::tabs::TabsModel;
@@ -51,12 +54,29 @@ pub(crate) struct TabFacts {
     pub(crate) width: f32,
 }
 
+/// What one preview tab shows.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PreviewFacts {
+    /// Its file's name.
+    pub(crate) label: SharedString,
+    /// The file's whole path.
+    pub(crate) path: SharedString,
+    /// Kept: the next file doesn't take its place.
+    pub(crate) kept: bool,
+    /// How wide it is.
+    pub(crate) width: f32,
+}
+
 /// One Workspace's tab strip.
 pub(crate) struct TabStrip {
     tabs: Entity<TabsModel>,
     app: Entity<AppState>,
     facts: Vec<TabFacts>,
+    /// The chat tab in front, unless a preview tab is.
     active: Option<TabKey>,
+    previews: Vec<PreviewFacts>,
+    /// The preview tab in front.
+    preview: Option<usize>,
     /// The strip's width, as it last drew.
     width: f32,
     /// A tab's menu, while open.
@@ -92,6 +112,8 @@ impl TabStrip {
             app,
             facts: Vec::new(),
             active: None,
+            previews: Vec::new(),
+            preview: None,
             // Every tab, until the strip has drawn once and knows its width.
             width: f32::MAX,
             menu: None,
@@ -130,10 +152,31 @@ impl TabStrip {
                 }
             })
             .collect();
-        let active = tabs.active();
-        if facts != self.facts || active != self.active {
+        let preview = tabs.previews().shown();
+        let active = tabs.active().filter(|_| preview.is_none());
+        let previews: Vec<PreviewFacts> = tabs
+            .previews()
+            .tabs()
+            .iter()
+            .map(|tab| {
+                let (label, path) = previews::label(&tab.preview);
+                PreviewFacts {
+                    width: tab_width(&label),
+                    label: label.into(),
+                    path: path.into(),
+                    kept: tab.kept,
+                }
+            })
+            .collect();
+        if facts != self.facts
+            || active != self.active
+            || previews != self.previews
+            || preview != self.preview
+        {
             self.facts = facts;
             self.active = active;
+            self.previews = previews;
+            self.preview = preview;
             cx.notify();
         }
     }
@@ -145,8 +188,11 @@ impl TabStrip {
             .facts
             .iter()
             .position(|facts| Some(facts.key) == self.active);
+        // shortcut: preview tabs always show and never go in "N more"; give
+        // them an overflow of their own if people keep many open.
+        let previews: f32 = self.previews.iter().map(|facts| facts.width).sum();
         // The new tab button's room, and the strip's padding.
-        fit(&widths, self.width - NEW_TAB_ROOM, active)
+        fit(&widths, self.width - NEW_TAB_ROOM - previews, active)
     }
 
     /// Edits `session`'s name in place.
@@ -346,6 +392,9 @@ impl Render for TabStrip {
                 .size_full(),
             )
             .children(tabs)
+            .children(self.previews.iter().enumerate().map(|(at, facts)| {
+                tab::preview_tab(at, facts, self.preview == Some(at), &self.tabs, cx)
+            }))
             .when(!more.is_empty(), |strip| {
                 strip.child(self.more_button(more.len(), cx))
             })

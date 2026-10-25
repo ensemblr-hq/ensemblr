@@ -29,6 +29,8 @@ mod app;
 #[cfg(target_os = "linux")]
 mod bench;
 #[cfg(target_os = "linux")]
+mod diff;
+#[cfg(target_os = "linux")]
 mod latency;
 #[cfg(target_os = "linux")]
 mod load;
@@ -261,6 +263,14 @@ pub enum Budget {
     /// The app's CPU in the hidden window less its CPU in the idle window,
     /// percentage points of one core: at most 0.3 (phase 9).
     AppCpuHiddenTerminals,
+    /// Opening a big file's diff cold to the first frame showing its rows,
+    /// worst of the opens: at most 150 ms (phase 10).
+    AppDiffOpenFirstPaint,
+    /// Frame time p99 while scrolling a big diff, unified or split: at most
+    /// 8.3 ms (phase 10).
+    AppDiffScrollFrameP99,
+    /// Its slowest frame while scrolling: at most 16.7 ms (phase 10).
+    AppDiffScrollFrameMax,
 }
 
 impl Budget {
@@ -289,7 +299,10 @@ impl Budget {
             | Self::AppFlingFrameMax
             | Self::AppComposerInputP99
             | Self::AppTerminalFramesHidden
-            | Self::AppCpuHiddenTerminals => self.app_id(),
+            | Self::AppCpuHiddenTerminals
+            | Self::AppDiffOpenFirstPaint
+            | Self::AppDiffScrollFrameP99
+            | Self::AppDiffScrollFrameMax => self.app_id(),
         }
     }
 
@@ -311,6 +324,9 @@ impl Budget {
             Self::AppComposerInputP99 => "app_composer_input_p99",
             Self::AppTerminalFramesHidden => "app_terminal_frames_hidden",
             Self::AppCpuHiddenTerminals => "app_cpu_hidden_terminals",
+            Self::AppDiffOpenFirstPaint => "app_diff_open_first_paint",
+            Self::AppDiffScrollFrameP99 => "app_diff_scroll_frame_p99",
+            Self::AppDiffScrollFrameMax => "app_diff_scroll_frame_max",
             Self::DaemonReady
             | Self::DaemonReadyLoaded
             | Self::UpdateLatencyP99
@@ -333,10 +349,10 @@ impl Budget {
             Self::DaemonCpuIdle | Self::AppDaemonCpuIdle => 1.0,
             Self::SoakRssGrowth => 5.0,
             Self::AppColdStart => 500.0,
-            Self::AppFrameP99 | Self::AppFlingFrameP99 => 8.3,
-            Self::AppFrameMax | Self::AppFlingFrameMax => 16.7,
+            Self::AppFrameP99 | Self::AppFlingFrameP99 | Self::AppDiffScrollFrameP99 => 8.3,
+            Self::AppFrameMax | Self::AppFlingFrameMax | Self::AppDiffScrollFrameMax => 16.7,
             Self::AppInputP99 | Self::AppComposerInputP99 => 16.0,
-            Self::AppTranscriptFirstPaint => 150.0,
+            Self::AppTranscriptFirstPaint | Self::AppDiffOpenFirstPaint => 150.0,
             Self::AppSwitchP99 => 100.0,
             Self::AppCpuLoad => 60.0,
             Self::AppRssLoad => 400.0,
@@ -362,7 +378,10 @@ impl Budget {
             | Self::AppTranscriptFirstPaint
             | Self::AppFlingFrameP99
             | Self::AppFlingFrameMax
-            | Self::AppComposerInputP99 => "ms",
+            | Self::AppComposerInputP99
+            | Self::AppDiffOpenFirstPaint
+            | Self::AppDiffScrollFrameP99
+            | Self::AppDiffScrollFrameMax => "ms",
             Self::DaemonCpuLoad
             | Self::DaemonCpuIdle
             | Self::SoakRssGrowth

@@ -106,13 +106,6 @@ pub(crate) const ON_GITHUB: &str = "Open on GitHub";
 pub(crate) fn resolved(by: &str) -> String {
     format!("Resolved by {by}")
 }
-/// How many replies a thread has.
-pub(crate) fn replies(count: usize) -> String {
-    match count {
-        1 => "1 reply".to_owned(),
-        count => format!("{count} replies"),
-    }
-}
 
 /// The row menu's copy items.
 pub(crate) const COPY_LINE: &str = "Copy Line";
@@ -121,10 +114,6 @@ pub(crate) const COPY_HUNK: &str = "Copy Hunk";
 /// A comment on the line.
 pub(crate) const COMMENT_HERE: &str = "Comment on Line";
 
-/// The conflict view's sides.
-pub(crate) const OURS: &str = "Ours";
-/// Theirs.
-pub(crate) const THEIRS: &str = "Theirs";
 /// The conflict view's line.
 pub(crate) const fn conflict(kind: ConflictKind) -> &'static str {
     match kind {
@@ -136,11 +125,6 @@ pub(crate) const fn conflict(kind: ConflictKind) -> &'static str {
 }
 /// Its one action.
 pub(crate) const ASK_AGENT: &str = "Ask the agent to resolve";
-/// File mode in a conflict: the worktree file with its markers.
-pub(crate) const MARKERS: &str = "With markers";
-
-/// A Markdown image the preview won't draw: it leaves the worktree.
-pub(crate) const IMAGE_OUTSIDE: &str = "Image outside the workspace, not shown";
 
 #[cfg(test)]
 mod tests {

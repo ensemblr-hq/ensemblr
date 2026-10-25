@@ -340,8 +340,10 @@ impl ChangesTab {
             ChangeStatus::Renamed { from } => Some(format!("\u{2190} {}", from.file_name())),
             _ => None,
         };
+        let label = words::file_label(&name, &file.status);
         h_flex()
             .id(id)
+            .aria_label(label)
             .h(px(parts::ROW))
             .w_full()
             .pl(px(8. + f32::from(depth) * INDENT))

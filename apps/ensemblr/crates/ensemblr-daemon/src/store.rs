@@ -516,7 +516,15 @@ pub(crate) fn drop_workspace(
     forget(
         sql,
         ("workspace", &workspace.to_string()),
-        &["workspace_places", "setup_marks", "archives"],
+        &[
+            "workspace_places",
+            "setup_marks",
+            "archives",
+            // Phase 10's: comments' places, the pull request, its threads.
+            "comment_positions",
+            "pr_snapshots",
+            "github_threads",
+        ],
     )
 }
 
@@ -766,7 +774,60 @@ mod tests {
     use ensemblr_core::SessionId;
     use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 
-    use super::{Store, TimelineRow, local_setting, put_local_setting};
+    use super::{Store, TimelineRow, drop_workspace, local_setting, put_local_setting};
+
+    #[test]
+    fn a_dropped_workspace_leaves_no_review_rows() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("store.sqlite3")).unwrap();
+        let (gone, kept) = (
+            "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d01",
+            "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d02",
+        );
+        let rows = |store: &Store, workspace: &str| -> i64 {
+            store
+                .read(|sql| {
+                    let mut count = 0;
+                    for table in ["comment_positions", "pr_snapshots", "github_threads"] {
+                        count += sql.query_row(
+                            &format!("SELECT count(*) FROM {table} WHERE workspace = ?1"),
+                            [workspace],
+                            |row| row.get::<_, i64>(0),
+                        )?;
+                    }
+                    Ok(count)
+                })
+                .unwrap()
+        };
+        store
+            .local(|sql| {
+                for (n, workspace) in [gone, kept].into_iter().enumerate() {
+                    sql.execute(
+                        "INSERT INTO comment_positions (comment, workspace, content, placement) \
+                         VALUES (?1, ?2, 'c', 'p')",
+                        [format!("comment-{n}"), workspace.to_owned()],
+                    )?;
+                    sql.execute(
+                        "INSERT INTO pr_snapshots (workspace, snapshot, fetched_at) \
+                         VALUES (?1, '{}', 1)",
+                        [workspace],
+                    )?;
+                    sql.execute(
+                        "INSERT INTO github_threads (workspace, threads, fetched_at) \
+                         VALUES (?1, '[]', 1)",
+                        [workspace],
+                    )?;
+                }
+                Ok(())
+            })
+            .unwrap();
+
+        store
+            .local(|sql| drop_workspace(sql, gone.parse().unwrap()))
+            .unwrap();
+
+        assert_eq!((rows(&store, gone), rows(&store, kept)), (0, 3));
+    }
 
     #[test]
     fn a_local_setting_is_set_replaced_and_removed() {

@@ -5,10 +5,6 @@
 //! the value as it is then. A follower whose client's queue is full keeps
 //! its mark for the next flush, so a slow client gets the latest value,
 //! never a backlog (ADR 0108), the hub's rule.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "step 0: Builders A and B put their values here")
-)]
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

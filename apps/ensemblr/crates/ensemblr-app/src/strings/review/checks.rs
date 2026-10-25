@@ -69,6 +69,11 @@ pub(crate) const fn check(state: CheckState) -> &'static str {
     }
 }
 
+/// A check row's accessible name: its name and state.
+pub(crate) fn check_label(name: &str, state: CheckState) -> String {
+    format!("{name}: {}", check(state))
+}
+
 /// The pull request's line under its title: `#482 · head → base`.
 pub(crate) fn branches(number: u64, head: &str, base: &str) -> String {
     format!("#{number} \u{b7} {head} \u{2192} {base}")
@@ -82,8 +87,6 @@ pub(crate) const NO_PR_NEXT: &str =
 /// The repository isn't on GitHub.
 pub(crate) const NOT_GITHUB: &str =
     "This repository isn't on GitHub, so there's no pull request to follow.";
-/// The pull request is merged: a new one starts fresh.
-pub(crate) const MERGED_NEXT: &str = "Merged. New work on this branch opens a new pull request.";
 /// The tab is on its way.
 pub(crate) const LOADING: &str = "Asking GitHub…";
 
@@ -138,8 +141,6 @@ pub(crate) const COMMIT_PUSH: &str = "Commit and push";
 pub(crate) const PREVIEW: &str = "Preview";
 /// The preview's link.
 pub(crate) const OPEN_PREVIEW: &str = "Open preview";
-/// While checks run.
-pub(crate) const WAITING: &str = "Checks are running. Merge shows what's left.";
 
 /// The new todo's field.
 pub(crate) const TODO_PLACEHOLDER: &str = "Add a todo";

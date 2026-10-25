@@ -178,11 +178,13 @@ async fn git(dir: &Path, args: &[&str]) -> Result<(), BenchError> {
 
 /// `src/p<n>` for each of `projects`: a repo on `main` with [`FILES`]
 /// small files and, given a `printer`, its `.ensemblr/settings.toml`
-/// (phase 9) in one commit.
+/// (phase 9) in one commit; the first also the diff fixture's base, when
+/// `diff` asks for it (phase 10).
 pub(crate) async fn repos(
     root: &Root,
     projects: u32,
     printer: Option<&Path>,
+    diff: bool,
 ) -> Result<Vec<PathBuf>, BenchError> {
     let settings = printer.map(terminals::settings).transpose()?;
     let mut repos = Vec::new();
@@ -200,6 +202,10 @@ pub(crate) async fn repos(
             let body = format!("pub fn f{file}() -> u32 {{\n    {file}\n}}\n");
             fs::write(repo.join("src").join(format!("f{file}.rs")), body)
                 .map_err(|error| setup_failed("a repo's file", &error))?;
+        }
+        if diff && project == 0 {
+            crate::diff::seed_base(&repo)
+                .map_err(|error| setup_failed("the diff fixture's base", &error))?;
         }
         git(&repo, &["add", "."]).await?;
         git(

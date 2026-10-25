@@ -97,6 +97,7 @@ impl MergeDialog {
     }
 
     /// Where it stands.
+    #[cfg(test)]
     pub(crate) const fn step(&self) -> &MergeStep {
         &self.step
     }

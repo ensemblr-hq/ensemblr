@@ -2414,6 +2414,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "unicode-width",
  "uuid",
  "zbus",
 ]
@@ -2515,6 +2516,7 @@ name = "ensemblr-daemon"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "criterion",
  "ensemblr-base",
  "ensemblr-bench",
  "ensemblr-claude",

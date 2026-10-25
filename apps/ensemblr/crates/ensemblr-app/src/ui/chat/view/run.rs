@@ -25,8 +25,11 @@ impl ChatTabsView {
                 self.focus_next = true;
                 self.on_tabs(cx, TabsModel::new_tab);
             }
+            // The tab in front: a preview tab while one is, else the chat's.
             ChatTabCommand::CloseTab => self.on_tabs(cx, |tabs, cx| {
-                if let Some(active) = tabs.active() {
+                if let Some(at) = tabs.previews().shown() {
+                    tabs.close_preview(at, cx);
+                } else if let Some(active) = tabs.active() {
                     tabs.close(active, cx);
                 }
             }),

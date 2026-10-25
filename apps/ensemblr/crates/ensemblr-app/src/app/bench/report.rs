@@ -115,6 +115,33 @@ pub(crate) enum Step {
         /// For how long.
         ms: u64,
     },
+    /// Opens the diffs of `files`, in turn, `count` times in a preview tab,
+    /// measuring each to the first frame drawn once its rows are in; cold,
+    /// each file's last line is rewritten first (phase 10).
+    DiffOpen {
+        /// What the report calls it.
+        label: String,
+        /// The files, in the visible Workspace.
+        files: Vec<String>,
+        /// How many opens.
+        count: u32,
+        /// New to every cache.
+        cold: bool,
+    },
+    /// Scrolls down `file`'s diff, a wheel event a frame and a page every
+    /// second, unified or split (phase 10).
+    DiffScroll {
+        /// What the report calls it.
+        label: String,
+        /// The file, in the visible Workspace.
+        file: String,
+        /// For how long.
+        ms: u64,
+        /// How fast.
+        px_per_s: u32,
+        /// Old and new side by side.
+        split: bool,
+    },
 }
 
 /// The dock's tab a step shows.
@@ -267,6 +294,39 @@ pub(crate) enum Phase {
         /// Terminal frames the app received meanwhile.
         terminal_frames: u64,
     },
+    /// Big files' diffs opened in a preview tab, again and again (phase 10).
+    DiffOpen {
+        /// The step's label.
+        label: String,
+        /// When it started.
+        from_ns: u64,
+        /// When it ended.
+        to_ns: u64,
+        /// Opens made.
+        opens: u64,
+        /// Each open's file was new to every cache.
+        cold: bool,
+        /// The most rows a diff had.
+        rows_max: u64,
+        /// From the open to the end of presenting the first frame drawn once
+        /// its rows were in.
+        first_paint_ms: Stats,
+    },
+    /// Scrolling down a big diff (phase 10).
+    DiffScroll {
+        /// The step's label.
+        label: String,
+        /// When it started.
+        from_ns: u64,
+        /// When it ended.
+        to_ns: u64,
+        /// Frames drawn and presented.
+        frames: u64,
+        /// Each frame's draw and present.
+        frame_ms: Stats,
+        /// The surface showed old and new side by side.
+        split: bool,
+    },
 }
 
 /// A distribution, in milliseconds.
@@ -348,6 +408,21 @@ mod tests {
         let phases: Vec<Phase> = serde_json::from_str(PHASE_9).unwrap();
 
         assert_eq!(serde_json::to_string(&phases).unwrap(), PHASE_9);
+    }
+
+    /// Phase 10's steps and phases; keep `PHASE_10` the same as
+    /// `ensemblr-bench`'s (`src/app.rs`), and the steps as its
+    /// `diff_steps` writes them (`src/app/run.rs`).
+    const STEPS_10: &str = r#"[{"step":"diff_open","label":"diff-open","files":["big.rs","big.ts"],"count":30,"cold":true},{"step":"diff_open","label":"diff-open-warm","files":["big.rs","big.ts"],"count":30,"cold":false},{"step":"diff_scroll","label":"diff-scroll","file":"big.rs","ms":30000,"px_per_s":3000,"split":false},{"step":"diff_scroll","label":"diff-scroll-split","file":"big.rs","ms":15000,"px_per_s":3000,"split":true}]"#;
+    const PHASE_10: &str = r#"[{"measure":"diff_open","label":"diff-open","from_ns":16,"to_ns":17,"opens":30,"cold":true,"rows_max":13200,"first_paint_ms":{"p50":40.0,"p99":90.0,"max":95.0}},{"measure":"diff_scroll","label":"diff-scroll-split","from_ns":18,"to_ns":19,"frames":2000,"frame_ms":{"p50":3.0,"p99":6.5,"max":9.0},"split":true}]"#;
+
+    #[test]
+    fn phase_10_s_steps_and_phases_are_the_json_the_bench_writes_and_reads() {
+        let steps: Vec<Step> = serde_json::from_str(STEPS_10).unwrap();
+        let phases: Vec<Phase> = serde_json::from_str(PHASE_10).unwrap();
+
+        assert_eq!(serde_json::to_string(&steps).unwrap(), STEPS_10);
+        assert_eq!(serde_json::to_string(&phases).unwrap(), PHASE_10);
     }
 
     #[test]

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use ensemblr_client::{Client, DaemonMetrics};
+use ensemblr_core::WorkspaceId;
 use serde::Serialize;
 use tokio::time::sleep;
 
@@ -126,7 +127,13 @@ async fn measure(
     scenario: &Scenario,
     root: &Root,
 ) -> Result<Measured, BenchError> {
-    let repos = setup::repos(root, scenario.projects, options.printer.as_deref()).await?;
+    let repos = setup::repos(
+        root,
+        scenario.projects,
+        options.printer.as_deref(),
+        options.app.is_some(),
+    )
+    .await?;
     let daemon = Daemon::start(options, root.path()).await?;
     let sampling = Sampler::start(daemon.pid)?;
     let epoch = Instant::now();
@@ -194,6 +201,9 @@ async fn drive(
     let visible = *workspaces
         .first()
         .ok_or_else(|| BenchError::Setup("no Workspace".to_owned()))?;
+    if options.app.is_some() {
+        diff_fixture(client, visible, root).await?;
+    }
     let mut load = Load::open(client, visible).await?;
     load.start_sessions(&workspaces, scenario).await?;
     let printers_started = Instant::now();
@@ -244,6 +254,21 @@ async fn drive(
         printers_started,
         pty_ticks: (pty_before, pty_after),
     })
+}
+
+/// Changes the diff fixture in `visible`'s worktree (phase 10), which the
+/// daemon names.
+async fn diff_fixture(
+    client: &Client,
+    visible: WorkspaceId,
+    root: &Path,
+) -> Result<(), BenchError> {
+    let detail = client
+        .subscribe_workspace(visible)
+        .await
+        .map_err(|error| BenchError::Setup(format!("reading the visible Workspace: {error}")))?;
+    crate::diff::change(&detail.detail().path, root)
+        .map_err(|error| BenchError::Setup(format!("changing the diff fixture: {error}")))
 }
 
 /// The display's refresh rate: the machine's first display's, else what
@@ -445,7 +470,21 @@ fn app_measures(app: &AppInfo, daemon_idle: f64) -> Vec<Measure> {
                 Budget::AppTerminalFramesHidden,
                 float(*terminal_frames),
             )),
-            AppPhase::Stream { .. } | AppPhase::ComposerTyping { .. } => {}
+            AppPhase::DiffOpen {
+                cold: true,
+                first_paint_ms,
+                ..
+            } => measures.push(Measure::new(
+                Budget::AppDiffOpenFirstPaint,
+                first_paint_ms.max,
+            )),
+            AppPhase::DiffScroll { frame_ms, .. } => {
+                measures.push(Measure::new(Budget::AppDiffScrollFrameP99, frame_ms.p99));
+                measures.push(Measure::new(Budget::AppDiffScrollFrameMax, frame_ms.max));
+            }
+            AppPhase::Stream { .. }
+            | AppPhase::ComposerTyping { .. }
+            | AppPhase::DiffOpen { cold: false, .. } => {}
         }
     }
     let composing = app.report.phases.iter().filter_map(|phase| match phase {

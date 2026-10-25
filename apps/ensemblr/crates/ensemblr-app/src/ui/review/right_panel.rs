@@ -50,12 +50,6 @@ impl RightPanel {
         }
     }
 
-    /// The Checks tab, for the snapshots to fill its fields.
-    #[cfg(test)]
-    pub(crate) const fn checks(&self) -> &Entity<ChecksTab> {
-        &self.checks
-    }
-
     /// One tab of the strip.
     fn tab(&self, tab: PanelTab, shown: PanelTab, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let active = tab == shown;
