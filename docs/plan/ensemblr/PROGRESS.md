@@ -1,6 +1,6 @@
 # Progress
 
-**Resume here:** Phases 1–7 are In Review. Wave 3: phase 8's three parts are done and an integrator is merging them in the worktree (brief `/tmp/tsc312/briefs/w3-integrate.md`); phase 10's parts are done (integrate next); phase 9 waits for part A's review fixes; phase 15 has part A done, B and C building. Patches and notes: `/tmp/tsc312/patches/w3/<NN>-<part>.{patch,md}`; each integrator writes `<NN>-assumptions.md` there for ASSUMPTIONS.md. Integrate one phase at a time. After wave 3: phases 11 (needs 6, 8), 12 (needs 6, 9), 16 (needs 3, 6, 10). Next free ADR: 0120.
+**Resume here:** Phases 1–8 are In Review. Wave 3: phases 9 and 10 are being integrated together in the worktree by one integrator (brief `/tmp/tsc312/briefs/w3-integrate.md`, which also runs an app soak for phase 8's RSS question); phase 15's three parts are done (`/tmp/tsc312/patches/w3/15-{a,b,c}.{patch,md}`) and integrate after 9+10. Each integrator writes `/tmp/tsc312/patches/w3/<NN>-assumptions.md` for ASSUMPTIONS.md. After wave 3: phases 11 (needs 6, 8; can start now), 12 (needs 6, 9), 16 (needs 3, 6, 10), then 13, 14, 17, 18. Next free ADR: 0120.
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
 
@@ -54,7 +54,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 5 | Fake harness and the 50-agent benchmark | TSC-317 | In Review | p99 2.1 ms, CPU 4.5%, RSS 33 MB, soak +0.1%; ADR 0118 |
 | 6 | Agent sessions on Claude Code, Codex and Pi | TSC-318 | In Review | Claude Code and Codex live-tested; Pi blocked by its account |
 | 7 | App shell, sidebar and board | TSC-319 | In Review | app budgets met (frame p99 3.8 ms); no Mac GUI capture |
-| 8 | Timeline and composer | TSC-320 | In progress | |
+| 8 | Timeline and composer | TSC-320 | In Review | 10k transcript first paint 25 ms; app RSS 323 MB of 400 |
 | 9 | Terminals and run scripts | TSC-321 | In progress | |
 | 10 | Review, diff and pull requests | TSC-322 | In progress | |
 | 11 | Plan Mode, AFK, checkpoints and attachments | TSC-323 | Todo | |
@@ -79,6 +79,8 @@ Anything that stopped a phase: what blocked it, what was tried, and which phase 
 
 Found while planning or building, to fix in a later phase. Remove a line when its fix lands.
 
+- App RSS rose from 141 MB to 323 MB in phase 8 and about 135 MB of it never drops after the transcript and switch steps; the phase 9+10 integration runs an app soak to tell a leak from allocator retention.
+
 - The Board at 1280×800 shows Done (5) and Canceled (2) with their counts but no cards. Collapsed columns need an affordance or their cards. Phase 15's taste pass, or the next UI phase.
 - Launch the app on the Mac once by hand and compare the menu bar and traffic lights with the snapshots (SSH can't reach the GUI session). Phase 18.
 
@@ -90,6 +92,7 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
 
+- 2026-10-25 13:40 · Phase 8 (TSC-320) · timeline data path, rows and cards, composer and chat tabs, attachment store, `@` file index; integration fde07ede fixed a composer leak and a renderer cycle; `just check` green, 5522 tests (ea9a6b79); `just mac-check` green, 5293 (e1270a46); 712 snapshots; bench: frame p99 7.1 ms, input 13.7 ms, composer input 12.5 ms, first paint 25 ms, app RSS 323 MB (`bench/phase-08.md`); commits ca20c154..a3fa4dd4
 - 2026-10-25 07:20 · Wave 3 · the session hit its usage limit around 00:00 and eleven of the twelve builders stopped mid-work (phase 9 part B had finished). Resumed after the user pressed Continue; each builder carries on from its saved state in its copy.
 - 2026-10-24 23:30 · Wave 3 (TSC-320, TSC-321, TSC-322, TSC-327) · four step-0 contracts in copies, merged into one tree with protocol v4 and an app-only `code-grammars` feature so Concierge's Markdown doesn't change; `just check` and `just mac-check` green; commits e4872374..b7a48f4a; twelve builders started
 - 2026-10-24 19:20 · Phase 7 (TSC-319) · parts B (sidebar, Board with ranks, command table, strings), A (title band for both chromes, Ensemblr look, main window regions, landing, History), C (`crates/ensemblr-desktop`: tray, login, single instance; quit flow; app bench) and integration 2c57efca + 1e3ee0ca; `just check` green, 5337 tests (3417bdab); `just mac-check` green, 5109 (3f22c178); 272 deterministic snapshots in `/tmp/tsc312/snapshots/phase-07/`; bench: frame p99 3.8 ms, max 5.1 ms, input p99 9.4 ms, switch 9.2 ms, cold start 136 ms, app CPU 24.7%, RSS 141 MB, `bench/phase-07.md`

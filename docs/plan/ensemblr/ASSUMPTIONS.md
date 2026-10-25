@@ -19,6 +19,48 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-10-25 HH:MM · Phase 8 (TSC-320)
+- **Decision:** The landing card is gone. While the app connects, the centre shows the chat tabs' frame (a strip with two flat tab bars, the composer's box with bars) instead of the card's; with Projects but no Workspace selected it still says "Choose a workspace in the sidebar." Phase 7's `landing` scene is dropped (`timeline-kinds` is the same crowded window) and `landing-sidebar-hidden` became `workspace-sidebar-hidden`, showing the Workspace's chat.
+- **Why:** a Workspace always has a chat tab, so the card was never on screen; a card-shaped skeleton would have jumped into the chat tabs when the daemon answered.
+- **How to undo:** `ui/main_window/centre.rs` (`skeleton`), `ui/snapshots/shell.rs`; the card's code is in git before this commit (`ui/landing.rs`, its strings in `strings/shell.rs`).
+- **ADR:** none.
+
+### 2026-10-25 HH:MM · Phase 8 (TSC-320)
+- **Decision:** Concierge's Question prompt model and Ensemblr's question card now share one state machine, `ensemblr_ui::question::Form<Q>` (steps, focus, picks, the free text, notes, the review); each app keeps its own Question type, its labels and its reply. Concierge's `model::transcript::verbatim` moved to `ensemblr_ui::markdown::verbatim`, which both apps' prompts use. The daemon's two copies of "the live, ready Workspace's worktree" are one `workspaces::live_worktree`, and the sidebar's and the chat tabs' wrapping step are one `model::step` (with no open tab, going back now lands on the last tab, not the first).
+- **Why:** part B ported Concierge's question model and verbatim fence nearly verbatim, and rust-doctor's gate blocks duplicate function bodies in production code; shared code goes in `crates/` (ADR 0102), as phases 6–7 did with `ensemblr-runtime`.
+- **How to undo:** move `crates/ensemblr-ui/src/question.rs` back into `concierge-app/src/model/question.rs` and `ensemblr-app/src/ui/chat/attention/question/form.rs`, and `markdown/verbatim.rs` back into `concierge-app/src/model/transcript.rs`; rust-doctor then fails again.
+- **ADR:** none.
+
+### 2026-10-25 HH:MM · Phase 8 (TSC-320)
+- **Decision:** The crate-level `#![expect(dead_code)]` in `ensemblr-app` is gone. Phase 15's step 0 seams that nothing reaches yet carry their own expectations (`ui/{settings,projects,setup,shortcuts}.rs`, `state/prefs.rs`, `ThemeChoice`, `Command::is_binding`, `AppState::back`, `SendKey::ModEnter`, the last three only outside tests), and phase 10's seam (`ChatTabsView::follow_review`, `ComposerState::attach_review`) carries one until the Main window makes its `ReviewState`. The landing card's strings, the unused accessors and two unused test helpers were deleted.
+- **Why:** the expectation was shared with phase 15, which hasn't merged; keeping it whole would have hidden phase 8's own dead code.
+- **How to undo:** phase 15's and phase 10's integrations delete their expectations when they wire the seams.
+- **ADR:** none.
+
+### 2026-10-25 HH:MM · Phase 8 (TSC-320)
+- **Decision:** The approval and question card sits in the composer's column (720 wide at most, 24 each side, 12 above, 16 below), and a draft tab's empty state in the timeline's column. An answer whose parse runs in the background shows three flat bars until it lands (`SessionTimeline::is_parsing`). The `@`/`/` popup rows and the timeline log have accessible names.
+- **Why:** the parts drew these in their own scene harnesses; in the real chat tabs the card ran edge to edge and the empty state sat against the panel's edge.
+- **How to undo:** `ui/chat/view.rs` (`render`, `timeline_area`), `ui/chat/timeline/row/text.rs` (`parsing`).
+- **ADR:** none.
+
+### 2026-10-25 HH:MM · Phase 8 (TSC-320)
+- **Decision:** Phase 9's "Attach Selection to Chat" and phase 10's "Add to chat" are left for those phases' integrations: this tree has no terminal selection source and no `ReviewState` instance to wire them to. The store and `ComposerState::attach_text`/`attach_review` are ready for them.
+- **Why:** wiring either needs code those phases own, not a few lines here.
+- **How to undo:** nothing to undo.
+- **ADR:** none.
+
+### 2026-10-25 HH:MM · Phase 8 (TSC-320)
+- **Decision:** While the Board, History or Settings covers the centre, the shown Workspace's chat tabs suspend as a hidden Workspace's do: the open timeline unsubscribes and drops its rows, and its unread isn't cleared. Coming back reads the window again.
+- **Why:** the bench's Board phase cost twice phase 7's CPU: the hidden tab kept parsing what streamed in and marked its Session read behind the Board ("cleared when a tab is seen").
+- **How to undo:** `ChatTabsView::follow_selection` in `ui/chat/view.rs`.
+- **ADR:** none.
+
+### 2026-10-25 HH:MM · Phase 8 (TSC-320)
+- **Decision:** The composer's token renderer holds the composer and its field weakly. gpui-component keeps a field's renderer in the field's state, so the strong handles made a cycle and every chat tab left behind kept its composer and its timeline alive, subscribed and parsing.
+- **Why:** found by the bench (RSS and Board CPU) and pinned by `a_tab_left_lets_its_timeline_go`; noted in `docs/gpui.md`.
+- **How to undo:** not to be undone.
+- **ADR:** none.
+
 ### 2026-10-24 HH:MM · Wave 3 merge (TSC-312)
 - **Decision:** Each phase keeps its commands in a table of its own, one line in `command::TABLES`, and everything reads them through `command::all()`. Phase 7's table is `command::COMMANDS` again; phase 9's compile-time join is gone.
 - **Why:** phases 9 and 10 joined tables in a const array and phases 8 and 15 chained them through `all()`. One way had to win, and `all()` was already what every reader called after phase 15.
