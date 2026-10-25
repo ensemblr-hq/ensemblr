@@ -172,6 +172,7 @@ mod linux {
             out: cli.out,
             refresh_hz: cli.refresh_hz,
             app: cli.app.map(std::path::absolute).transpose()?,
+            printer: Some(std::env::current_exe()?),
         })
     }
 }

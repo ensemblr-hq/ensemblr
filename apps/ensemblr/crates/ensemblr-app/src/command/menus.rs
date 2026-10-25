@@ -125,6 +125,7 @@ struct BarState {
 impl Global for BarState {}
 
 /// The menu bar, with Open at Login checked when `open_at_login` says.
+#[cfg(test)]
 pub(crate) fn bar(open_at_login: bool) -> Vec<Menu> {
     bar_with(&BarState {
         open_at_login,

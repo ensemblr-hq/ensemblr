@@ -126,11 +126,20 @@ pub(crate) struct Printers {
 
 impl Printers {
     /// Starts the printer in each of `workspaces` and follows the first
-    /// one's at [`VISIBLE`].
+    /// one's at [`VISIBLE`]; none for none.
     pub(crate) async fn start(
         client: &Client,
         workspaces: &[WorkspaceId],
     ) -> Result<Self, BenchError> {
+        if workspaces.is_empty() {
+            return Ok(Self {
+                client: client.clone(),
+                terminals: Vec::new(),
+                seen: Arc::default(),
+                measuring: Arc::new(AtomicBool::new(false)),
+                feed: None,
+            });
+        }
         let mut terminals = Vec::new();
         for workspace in workspaces {
             let start = StartTerminal::Run {

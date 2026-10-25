@@ -376,7 +376,6 @@ fn a_selection_shows_in_the_frame() {
 }
 
 #[test]
-#[ignore = "needs part B"]
 fn a_scripts_password_prompt_is_answered_once_and_its_echo_masked() {
     let mut emu = Emulator::new(GridSize::DEFAULT, 1_000_000, Redactor::none(), true, false);
     let (writer, written) = mpsc::sync_channel(4);

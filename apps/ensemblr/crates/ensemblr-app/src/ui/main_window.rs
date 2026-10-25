@@ -382,7 +382,7 @@ impl Render for MainWindow {
             .text_color(cx.theme().foreground);
         let root = handlers::attach(root, &ctx, &self.app, &self.layout);
         let root = chat_handlers::attach(root, &ctx, &self.chat);
-        let root = dock::attach(root, &ctx, &self.dock);
+        let root = dock::attach(root, &ctx, &self.dock, &self.chat);
         let root = handlers::on(
             root,
             CommandId::NextRegion,

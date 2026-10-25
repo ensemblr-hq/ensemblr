@@ -159,7 +159,6 @@ fn run_scripts(fixture: &Fixture, more: &str, run: &str) {
 }
 
 #[tokio::test]
-#[ignore = "needs part B"]
 async fn one_run_script_runs_at_a_time_unless_it_restarts() {
     let (fixture, _) = fixture("");
     run_scripts(
@@ -217,7 +216,6 @@ async fn one_run_script_runs_at_a_time_unless_it_restarts() {
 }
 
 #[tokio::test]
-#[ignore = "needs part B"]
 async fn a_nonconcurrent_run_stops_the_other_workspaces_run() {
     let (fixture, _) = fixture("");
     run_scripts(
@@ -247,7 +245,6 @@ async fn a_nonconcurrent_run_stops_the_other_workspaces_run() {
 }
 
 #[tokio::test]
-#[ignore = "needs part B"]
 async fn auto_run_after_setup_starts_the_default_run_script() {
     let (fixture, _) = fixture("");
     run_scripts(
@@ -274,7 +271,6 @@ async fn auto_run_after_setup_starts_the_default_run_script() {
 }
 
 #[tokio::test]
-#[ignore = "needs part B"]
 async fn a_shell_comes_back_after_a_restart_with_its_scrollback() {
     let (fixture, _) = fixture("");
     let daemon = fixture.open();
@@ -398,7 +394,6 @@ async fn terminal_on_socket(
 }
 
 #[tokio::test]
-#[ignore = "needs part B"]
 async fn a_subscription_gets_a_full_frame_then_the_rows_that_changed_then_nothing() {
     let (fixture, _) = fixture("");
     // It rewrites row 5 ten times a second, and nothing else.
@@ -498,7 +493,6 @@ fn resident() -> u64 {
 
 #[tokio::test]
 #[cfg(target_os = "linux")]
-#[ignore = "needs part B"]
 async fn a_client_that_never_reads_costs_the_daemon_no_memory_while_a_terminal_floods() {
     let (fixture, _) = fixture("");
     let (daemon, client, shell) = terminal_on_socket(&fixture, StartTerminal::Shell).await;

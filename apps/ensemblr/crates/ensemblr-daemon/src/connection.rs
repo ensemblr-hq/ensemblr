@@ -29,7 +29,7 @@ use tokio::time::timeout;
 use crate::live;
 use crate::metrics::{Metrics, add};
 use crate::ops;
-use crate::outbox::{ConnectionId, Outbox, Subscriber};
+use crate::outbox::{Backlog, ConnectionId, Outbox, Subscriber};
 use crate::review;
 use crate::sessions;
 use crate::settings_ops;
@@ -84,7 +84,13 @@ pub(crate) async fn serve(stream: UnixStream, server: Server, connection: Connec
     let (frames, outgoing) = mpsc::channel(OUTBOX_CAPACITY);
     let outbox = Outbox::new(connection, frames);
     let (closing, closed) = oneshot::channel();
-    let sender = tokio::spawn(send_frames(writer, outgoing, closed, Arc::clone(&shared)));
+    let sender = tokio::spawn(send_frames(
+        writer,
+        outgoing,
+        closed,
+        Arc::clone(&shared),
+        outbox.backlog(),
+    ));
     let (lane, queued) = mpsc::channel(MAX_IN_FLIGHT);
     let subscriptions = tokio::spawn(subscribe_in_order(
         Arc::clone(&shared),
@@ -205,21 +211,26 @@ async fn reject(writer: &mut OwnedWriteHalf, reason: &str) {
 
 /// Writes queued frames until the connection closes, then what was still
 /// queued, for at most [`DRAIN`]: a `Stop`'s `Done`, say. Counts the
-/// update frames in `shared`'s metrics.
+/// update frames in `shared`'s metrics and gives their bytes back to
+/// `backlog`.
 async fn send_frames(
     mut writer: OwnedWriteHalf,
     mut outgoing: mpsc::Receiver<ServerFrame>,
     closing: oneshot::Receiver<()>,
     shared: Arc<Shared>,
+    backlog: Backlog,
 ) {
-    let metrics = &shared.metrics;
+    let sent = &Sent {
+        metrics: &shared.metrics,
+        backlog: &backlog,
+    };
     let mut closing = pin!(closing);
     loop {
         tokio::select! {
             biased;
             frame = outgoing.recv() => match frame {
                 Some(frame) => {
-                    if !write(&mut writer, &frame, metrics).await {
+                    if !write(&mut writer, &frame, sent).await {
                         return;
                     }
                 }
@@ -231,7 +242,7 @@ async fn send_frames(
     outgoing.close();
     let drain = async {
         while let Some(frame) = outgoing.recv().await {
-            if !write(&mut writer, &frame, metrics).await {
+            if !write(&mut writer, &frame, sent).await {
                 return;
             }
         }
@@ -241,8 +252,14 @@ async fn send_frames(
     }
 }
 
+/// Where a written update is counted.
+struct Sent<'a> {
+    metrics: &'a Metrics,
+    backlog: &'a Backlog,
+}
+
 /// Writes one frame; whether the client is still there.
-async fn write(writer: &mut OwnedWriteHalf, frame: &ServerFrame, metrics: &Metrics) -> bool {
+async fn write(writer: &mut OwnedWriteHalf, frame: &ServerFrame, sent: &Sent<'_>) -> bool {
     let body = match serde_json::to_vec(frame) {
         Ok(body) => body,
         Err(error) => {
@@ -250,12 +267,17 @@ async fn write(writer: &mut OwnedWriteHalf, frame: &ServerFrame, metrics: &Metri
             return false;
         }
     };
-    match write_frame(writer, &body).await {
+    let update = matches!(frame, ServerFrame::Update { .. });
+    let written = write_frame(writer, &body).await;
+    if update {
+        sent.backlog.written(body.len());
+    }
+    match written {
         Ok(()) => {
-            if matches!(frame, ServerFrame::Update { .. }) {
-                add(&metrics.frames_out, 1);
+            if update {
+                add(&sent.metrics.frames_out, 1);
                 // The body and its 4-byte length.
-                add(&metrics.bytes_out, body.len() as u64 + 4);
+                add(&sent.metrics.bytes_out, body.len() as u64 + 4);
             }
             true
         }

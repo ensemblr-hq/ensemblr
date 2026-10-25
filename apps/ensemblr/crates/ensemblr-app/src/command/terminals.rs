@@ -86,6 +86,7 @@ pub(crate) enum TerminalCommand {
 
 impl TerminalCommand {
     /// Every one, in the table's order.
+    #[cfg(test)]
     pub(crate) const ALL: [Self; 12] = [
         Self::NewTerminal,
         Self::CloseTerminal,
@@ -342,8 +343,9 @@ pub(crate) fn availability(command: TerminalCommand, ctx: &Ctx) -> Availability 
             Disabled(DisabledReason::Terminal(TerminalReason::NoSetupScript))
         }
         TerminalCommand::RunSetupScript => unless(!terminals.setup_runs, TerminalReason::SetupRuns),
-        // Phase 8's attachment store takes it once merged (step 0's call 2).
-        TerminalCommand::AttachSelectionToChat => Disabled(DisabledReason::NotYet),
+        TerminalCommand::AttachSelectionToChat => {
+            unless(terminals.terminal, TerminalReason::NoTerminal)
+        }
         TerminalCommand::TerminalCopy => unless(terminals.terminal, TerminalReason::NoTerminal),
         TerminalCommand::TerminalPaste => unless(terminals.typing, TerminalReason::NoTerminal),
         TerminalCommand::LaunchTerminalAgent => unless(terminals.agents, TerminalReason::AgentsOff),

@@ -32,7 +32,8 @@ use gpui_component::{ActiveTheme as _, Sizable as _, WindowExt as _, v_flex};
 
 use crate::command::handlers::on;
 use crate::command::terminals::{
-    DOCK_CONTEXT, LaunchTerminalAgent, NewTerminal, TerminalCommand, TerminalCopy, TerminalPaste,
+    AttachSelectionToChat, DOCK_CONTEXT, LaunchTerminalAgent, NewTerminal, TerminalCommand,
+    TerminalCopy, TerminalPaste,
 };
 use crate::command::{CommandId, Ctx};
 use crate::model::dock::{self, DockFacts, Shown};
@@ -40,6 +41,7 @@ use crate::state::app::AppState;
 use crate::state::dock::DockState;
 use crate::state::layout::Layout;
 use crate::strings::terminals as words;
+use crate::ui::chat::view::ChatTabsView;
 use crate::ui::terminal::{self, TerminalView};
 use gpui::InteractiveElement as _;
 
@@ -96,6 +98,7 @@ impl DockView {
     }
 
     /// Its state: the terminal on screen.
+    #[cfg(test)]
     pub(crate) const fn state(&self) -> &Entity<DockState> {
         &self.state
     }
@@ -214,7 +217,12 @@ pub(crate) fn run_icon(icon: RunIcon) -> SharedString {
 /// dock's own state: New Terminal and Launch Terminal Agent, which give the
 /// new terminal the keyboard, and Copy and Paste, which act on the
 /// terminal on screen.
-pub(crate) fn attach(root: Div, ctx: &Ctx, dock: &Entity<DockView>) -> Div {
+pub(crate) fn attach(
+    root: Div,
+    ctx: &Ctx,
+    dock: &Entity<DockView>,
+    chat: &Entity<ChatTabsView>,
+) -> Div {
     let id = CommandId::Terminal;
     let new = dock.clone();
     let root = on(
@@ -241,6 +249,18 @@ pub(crate) fn attach(root: Div, ctx: &Ctx, dock: &Entity<DockView>) -> Div {
         move |_: &TerminalCopy, _, cx| {
             if let Some(model) = shown(&copying, cx) {
                 terminal::copy(&model, cx);
+            }
+        },
+    );
+    let attaching = (dock.clone(), chat.clone());
+    let root = on(
+        root,
+        id(TerminalCommand::AttachSelectionToChat),
+        ctx,
+        move |_: &AttachSelectionToChat, _, cx| {
+            let (dock, chat) = &attaching;
+            if let Some(model) = shown(dock, cx) {
+                terminal::attach_to_chat(&model, chat, cx);
             }
         },
     );

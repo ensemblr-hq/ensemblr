@@ -161,19 +161,9 @@ impl Screen {
         self.cursor
     }
 
-    /// The scroll position.
-    pub(crate) const fn scroll(&self) -> ScrollView {
-        self.scroll
-    }
-
     /// The modes the program set.
     pub(crate) const fn modes(&self) -> Modes {
         self.modes
-    }
-
-    /// Something is selected.
-    pub(crate) const fn has_selection(&self) -> bool {
-        self.selection.is_some()
     }
 
     /// The selection's part on screen, a span per line: `(line, first

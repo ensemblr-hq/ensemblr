@@ -80,7 +80,6 @@ fn pid_in(file: &Path) -> i32 {
 }
 
 #[test]
-#[ignore = "needs part B"]
 fn a_scripts_colours_and_exit_code_come_through() {
     let temp = tempfile::tempdir().unwrap();
     let program = script(r"printf '\033[31mred\033[0m\n'; exit 3");
@@ -103,7 +102,6 @@ fn a_scripts_colours_and_exit_code_come_through() {
 }
 
 #[test]
-#[ignore = "needs part B"]
 fn a_resize_reaches_the_program() {
     let temp = tempfile::tempdir().unwrap();
     let program =
@@ -180,7 +178,6 @@ fn stopping_a_terminal_ends_its_whole_process_group() {
 }
 
 #[test]
-#[ignore = "needs part B"]
 fn a_password_prompt_is_answered_once_with_its_echo_masked() {
     let temp = tempfile::tempdir().unwrap();
     let program = script(r#"printf 'Password: '; read -r x; echo "got:${#x}""#);

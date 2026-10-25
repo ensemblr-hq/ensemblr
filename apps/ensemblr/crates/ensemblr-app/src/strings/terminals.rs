@@ -40,6 +40,9 @@ pub(crate) const fn reason(reason: TerminalReason) -> &'static str {
     }
 }
 
+/// What a terminal's selection is called in the composer's tray.
+pub(crate) const SELECTION: &str = "Terminal selection";
+
 /// The Run menu's submenu, one item a run script.
 pub(crate) const RUN_MENU: &str = "Run";
 
@@ -203,11 +206,6 @@ pub(crate) const fn toggle(open: bool) -> &'static str {
     } else {
         "Show the dock"
     }
-}
-
-/// An ended Shell's or Terminal agent's line.
-pub(crate) fn ended(info: &TerminalInfo) -> String {
-    state(info)
 }
 
 #[cfg(test)]

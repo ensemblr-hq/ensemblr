@@ -94,6 +94,11 @@ pub struct Options {
     /// `ensemblr-app` built with `--features bench`, whose measures the run
     /// adds; `None` measures the daemon alone.
     pub app: Option<PathBuf>,
+    /// The binary whose `print-lines` each Workspace's run script runs
+    /// (phase 9): `ensemblr-bench` itself from the command line. `None`
+    /// starts no terminals, as the daemon's gate test, which has no such
+    /// binary, runs it.
+    pub printer: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -116,6 +121,7 @@ impl Default for Options {
             out: PathBuf::from("target/bench"),
             refresh_hz: None,
             app: None,
+            printer: None,
         }
     }
 }

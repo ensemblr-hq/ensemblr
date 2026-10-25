@@ -126,7 +126,7 @@ async fn measure(
     scenario: &Scenario,
     root: &Root,
 ) -> Result<Measured, BenchError> {
-    let repos = setup::repos(root, scenario.projects).await?;
+    let repos = setup::repos(root, scenario.projects, options.printer.as_deref()).await?;
     let daemon = Daemon::start(options, root.path()).await?;
     let sampling = Sampler::start(daemon.pid)?;
     let epoch = Instant::now();
@@ -197,7 +197,12 @@ async fn drive(
     let mut load = Load::open(client, visible).await?;
     load.start_sessions(&workspaces, scenario).await?;
     let printers_started = Instant::now();
-    let printers = Printers::start(client, &workspaces).await?;
+    let printing = if options.printer.is_some() {
+        &workspaces[..]
+    } else {
+        &[]
+    };
+    let printers = Printers::start(client, printing).await?;
     sleep(scenario.warm_up).await;
     let before = metrics(client).await?;
     let recording = match options.flamegraph {
@@ -356,7 +361,10 @@ fn measures(soak: bool, daemon: &DaemonSide, loaded: &Loaded) -> Result<Vec<Meas
     let p99 = percentile(&latency, 990).ok_or_else(|| unmeasured("stamped delta"))?;
     let mut lines = loaded.terminal.samples.clone();
     lines.sort_unstable();
-    let lines_p99 = percentile(&lines, 990).ok_or_else(|| unmeasured("stamped terminal line"))?;
+    let lines_p99 = match loaded.terminals {
+        0 => None,
+        _ => Some(percentile(&lines, 990).ok_or_else(|| unmeasured("stamped terminal line"))?),
+    };
     let cpu = |window: &[Sample]| {
         stats::mean_cpu(window, |sample| sample.daemon_ticks, ticks)
             .ok_or_else(|| unmeasured("CPU"))
@@ -365,11 +373,13 @@ fn measures(soak: bool, daemon: &DaemonSide, loaded: &Loaded) -> Result<Vec<Meas
     let mut measures = vec![
         Measure::new(Budget::DaemonReady, duration_ms(daemon.ready)),
         Measure::new(Budget::UpdateLatencyP99, ms(p99)),
-        Measure::new(Budget::TerminalLatencyP99, ms(lines_p99)),
+    ];
+    measures.extend(lines_p99.map(|p99| Measure::new(Budget::TerminalLatencyP99, ms(p99))));
+    measures.extend([
         Measure::new(Budget::DaemonCpuLoad, cpu(load)?),
         Measure::new(Budget::DaemonRssLoad, float(rss) / 1e6),
         Measure::new(Budget::DaemonCpuIdle, cpu(idle)?),
-    ];
+    ]);
     if soak {
         let minute_before = |end: Instant| end.checked_sub(SOAK_MEDIAN).unwrap_or(end);
         let baseline = stats::window(&daemon.samples, minute_before(load_start), load_start);

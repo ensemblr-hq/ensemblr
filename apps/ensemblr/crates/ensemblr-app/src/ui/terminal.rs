@@ -22,6 +22,7 @@ pub(crate) mod palette;
 use std::cell::Cell;
 use std::rc::Rc;
 
+use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::terminal::{Input, MAX_PASTE, TerminalFont};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -41,6 +42,7 @@ use crate::state::app::AppState;
 use crate::state::layout::Layout;
 use crate::state::terminal::{Fit, TerminalModel};
 use crate::strings::terminals as words;
+use crate::ui::chat::view::ChatTabsView;
 use paint::{Face, Geometry, Look};
 use palette::{ColourSet, hsla};
 
@@ -196,6 +198,34 @@ pub(crate) fn copy(model: &Entity<TerminalModel>, cx: &mut App) {
         if let Some(text) = copied.await {
             cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
         }
+    })
+    .detach();
+}
+
+/// Attaches `model`'s selection to `chat`'s open tab, as a terminal
+/// selection in its composer's tray (phase 8's attachments).
+pub(crate) fn attach_to_chat(
+    model: &Entity<TerminalModel>,
+    chat: &Entity<ChatTabsView>,
+    cx: &mut App,
+) {
+    let copied = model.read(cx).copy();
+    let chat = chat.downgrade();
+    cx.spawn(async move |cx| {
+        let Some(text) = copied.await.filter(|text| !text.is_empty()) else {
+            return;
+        };
+        cx.update(|cx| {
+            let composer = chat
+                .upgrade()
+                .and_then(|chat| chat.read(cx).current()?.read(cx).composer().cloned());
+            if let Some(composer) = composer {
+                composer.update(cx, |composer, cx| {
+                    let name = words::SELECTION.to_owned();
+                    composer.attach_text(text, AttachmentKind::TerminalSelection, name, cx);
+                });
+            }
+        });
     })
     .detach();
 }

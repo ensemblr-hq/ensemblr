@@ -177,20 +177,24 @@ async fn git(dir: &Path, args: &[&str]) -> Result<(), BenchError> {
 }
 
 /// `src/p<n>` for each of `projects`: a repo on `main` with [`FILES`]
-/// small files and the printer's `.ensemblr/settings.toml` (phase 9) in
-/// one commit.
-pub(crate) async fn repos(root: &Root, projects: u32) -> Result<Vec<PathBuf>, BenchError> {
-    let bench =
-        std::env::current_exe().map_err(|error| setup_failed("the bench's path", &error))?;
-    let settings = terminals::settings(&bench)?;
+/// small files and, given a `printer`, its `.ensemblr/settings.toml`
+/// (phase 9) in one commit.
+pub(crate) async fn repos(
+    root: &Root,
+    projects: u32,
+    printer: Option<&Path>,
+) -> Result<Vec<PathBuf>, BenchError> {
+    let settings = printer.map(terminals::settings).transpose()?;
     let mut repos = Vec::new();
     for project in 0..projects {
         let repo = root.path().join("src").join(format!("p{project}"));
         fs::create_dir_all(repo.join("src")).map_err(|error| setup_failed("a repo", &error))?;
-        fs::create_dir_all(repo.join(".ensemblr"))
-            .map_err(|error| setup_failed("a repo", &error))?;
-        fs::write(repo.join(".ensemblr/settings.toml"), &settings)
-            .map_err(|error| setup_failed("a repo's settings", &error))?;
+        if let Some(settings) = &settings {
+            fs::create_dir_all(repo.join(".ensemblr"))
+                .map_err(|error| setup_failed("a repo", &error))?;
+            fs::write(repo.join(".ensemblr/settings.toml"), settings)
+                .map_err(|error| setup_failed("a repo's settings", &error))?;
+        }
         git(&repo, &["init", "--quiet", "--initial-branch", "main"]).await?;
         for file in 0..FILES {
             let body = format!("pub fn f{file}() -> u32 {{\n    {file}\n}}\n");

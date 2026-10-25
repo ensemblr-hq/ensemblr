@@ -109,13 +109,7 @@ fn every_terminal_command_is_live_in_some_dock_or_says_why() {
         ..busy.clone()
     };
     for command in TerminalCommand::ALL {
-        let live = availability(command, &busy).is_live();
-        // Attach selection to chat waits for phase 8's attachments.
-        assert_eq!(
-            live,
-            command != TerminalCommand::AttachSelectionToChat,
-            "{command:?}"
-        );
+        assert!(availability(command, &busy).is_live(), "{command:?}");
         if !matches!(command, TerminalCommand::NewTerminal) {
             assert!(
                 matches!(availability(command, &quiet), Availability::Disabled(_)),

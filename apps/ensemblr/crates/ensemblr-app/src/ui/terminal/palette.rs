@@ -10,6 +10,10 @@ use gpui::{Hsla, Rgba};
 
 /// The colour-blind set the theme is in (phase 15's Appearance picks one).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "phase 15's Appearance picks the colour-blind set")
+)]
 pub(crate) enum ColourSet {
     /// Red and green as they are.
     #[default]
