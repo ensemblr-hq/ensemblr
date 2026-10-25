@@ -5,13 +5,11 @@
 //! asks for [`CO_AUTHOR_TRAILER`] on every commit. Phase 12's
 //! `ensemblr_start_review` sends the same Review brief: the prompt is a
 //! contract between processes (Ensemblr 0.2 ADR 0061).
-#![expect(
-    clippy::unimplemented,
-    reason = "step 0: Builder B writes this; delete this with the stub"
-)]
+use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
+use super::comment::fenced;
 use super::pr::{Check, PrRef};
 use crate::settings::Prompts;
 use crate::{BaseBranch, BranchName, RepoPath};
@@ -81,8 +79,239 @@ pub struct BriefContext<'a> {
     pub pr: Option<&'a PrRef>,
 }
 
-/// The prompt for `action`.
+/// The prompt for `action`: what to do, then what the repository's
+/// `[prompts]` asks for it, then the co-author trailer for an action that
+/// commits.
 #[must_use]
 pub fn compose(action: &PromptAction, context: &BriefContext<'_>) -> String {
-    unimplemented!("{action:?} {context:?}")
+    let (mut prompt, steer, commits) = match action {
+        PromptAction::CommitAndPush => (commit_and_push(context), None, true),
+        PromptAction::CreatePr { draft, title, body } => (
+            create_pr(context, *draft, title, body),
+            context.prompts.create_pr.as_deref(),
+            true,
+        ),
+        PromptAction::UpdatePr {
+            title,
+            body,
+            title_touched,
+            body_touched,
+            force_with_lease,
+        } => (
+            update_pr(
+                context,
+                (title, *title_touched),
+                (body, *body_touched),
+                *force_with_lease,
+            ),
+            context.prompts.create_pr.as_deref(),
+            true,
+        ),
+        PromptAction::ResolveConflicts { files } => (
+            resolve_conflicts(context, files),
+            context.prompts.resolve_conflicts.as_deref(),
+            true,
+        ),
+        PromptAction::FixErrors { failing } => (
+            fix_errors(failing),
+            context.prompts.fix_errors.as_deref(),
+            true,
+        ),
+        PromptAction::Review => (
+            review(context),
+            context.prompts.code_review.as_deref(),
+            false,
+        ),
+    };
+    if let Some(steer) = steer.map(str::trim).filter(|steer| !steer.is_empty()) {
+        prompt.push_str("\n\nThis repository's own instructions for this:\n\n");
+        prompt.push_str(steer);
+    }
+    if commits && context.co_author {
+        prompt.push_str(
+            "\n\nEnd every commit message with this trailer, on its own line after a blank line:\n\n",
+        );
+        prompt.push_str(CO_AUTHOR_TRAILER);
+    }
+    prompt
 }
+
+/// The base as the remote names it, for `--base` and `git rebase`.
+fn base(context: &BriefContext<'_>) -> Option<String> {
+    context
+        .pr
+        .map(|pr| pr.base.as_str().to_owned())
+        .or_else(|| {
+            context
+                .base
+                .map(|base| base.bare(context.remote).to_owned())
+        })
+}
+
+fn commit_and_push(context: &BriefContext<'_>) -> String {
+    let BriefContext { branch, remote, .. } = context;
+    format!(
+        "Stage every change in this worktree, tracked and untracked, and commit it. Write the \
+         message the way this repository's history does. Then push `{branch}` to `{remote}`. \
+         If the branch has no upstream yet, push with \
+         `git push --set-upstream {remote} HEAD:{branch}`."
+    )
+}
+
+fn create_pr(context: &BriefContext<'_>, draft: bool, title: &str, body: &str) -> String {
+    let BriefContext { branch, remote, .. } = context;
+    let base = base(context);
+    let onto = base.as_deref().map_or_else(
+        || "the repository's default branch".to_owned(),
+        |base| format!("`{base}`"),
+    );
+    let flags = match (&base, draft) {
+        (Some(base), true) => format!(" --base {base} --draft"),
+        (Some(base), false) => format!(" --base {base}"),
+        (None, true) => " --draft".to_owned(),
+        (None, false) => String::new(),
+    };
+    let kind = if draft {
+        "a draft pull request"
+    } else {
+        "a pull request"
+    };
+    let mut prompt = format!(
+        "Commit anything not committed yet, the message written the way this repository's \
+         history does, and push `{branch}` to `{remote}`, setting its upstream if it has \
+         none. Then open {kind} onto {onto} with `gh pr create{flags}`."
+    );
+    prompt.push_str(&authoritative(
+        "title",
+        title,
+        "Write a title that says what the change does.",
+    ));
+    prompt.push_str(&authoritative(
+        "description",
+        body,
+        "Write a description: what changed, why, and how you checked it.",
+    ));
+    prompt
+}
+
+/// The user's `text` for `field`, to use exactly; `otherwise` when they
+/// wrote none.
+fn authoritative(field: &str, text: &str, otherwise: &str) -> String {
+    if text.trim().is_empty() {
+        format!("\n\n{otherwise}")
+    } else {
+        format!(
+            "\n\nUse this {field}, exactly as written:\n\n{}",
+            fenced(text)
+        )
+    }
+}
+
+fn update_pr(
+    context: &BriefContext<'_>,
+    (title, title_touched): (&str, bool),
+    (body, body_touched): (&str, bool),
+    force_with_lease: bool,
+) -> String {
+    let BriefContext { branch, remote, .. } = context;
+    let push = if force_with_lease {
+        format!(
+            "push `{branch}` to `{remote}` with `git push --force-with-lease`, since the branch \
+             was rebased"
+        )
+    } else {
+        format!("push `{branch}` to `{remote}`")
+    };
+    let (which, edit) = context.pr.map_or_else(
+        || {
+            (
+                "the branch's pull request".to_owned(),
+                "gh pr edit".to_owned(),
+            )
+        },
+        |pr| {
+            (
+                format!("pull request #{}", pr.number),
+                format!("gh pr edit {}", pr.number),
+            )
+        },
+    );
+    let mut prompt = format!(
+        "Commit anything not committed yet, the message written the way this repository's \
+         history does, and {push}. Then update the title and description of {which} with \
+         `{edit}`."
+    );
+    for (field, text, touched) in [
+        ("title", title, title_touched),
+        ("description", body, body_touched),
+    ] {
+        let fits = format!("Write a {field} that fits the change.");
+        let part = if touched || text.trim().is_empty() {
+            authoritative(field, text, &fits)
+        } else {
+            format!(
+                "\n\nThe {field} is this now. Keep it, or rewrite it to fit the change as it \
+                 stands:\n\n{}",
+                fenced(text)
+            )
+        };
+        prompt.push_str(&part);
+    }
+    prompt
+}
+
+fn resolve_conflicts(context: &BriefContext<'_>, files: &[RepoPath]) -> String {
+    let BriefContext { branch, remote, .. } = context;
+    let onto = base(context).map_or_else(
+        || format!("`{remote}`'s default branch"),
+        |base| format!("`{remote}/{base}`"),
+    );
+    let mut prompt = format!(
+        "`{branch}` conflicts with {onto}. Fetch `{remote}`, rebase `{branch}` onto {onto}, and \
+         resolve each conflict so that what both sides meant to do still happens. Say how you \
+         resolved each one. Check that it still builds and its tests pass, then push with \
+         `git push --force-with-lease`."
+    );
+    if !files.is_empty() {
+        prompt.push_str("\n\nThe files that conflict:\n");
+        for file in files {
+            let _infallible = write!(prompt, "\n- `{file}`");
+        }
+    }
+    prompt
+}
+
+fn fix_errors(failing: &[Check]) -> String {
+    let mut prompt = "These checks failed on this branch's pull request. Find out why each one \
+                      failed (`gh pr checks`, and `gh run view --log-failed` for a GitHub \
+                      Actions run), fix the cause, then commit and push."
+        .to_owned();
+    if !failing.is_empty() {
+        prompt.push('\n');
+        for check in failing {
+            let _infallible = match &check.link {
+                Some(link) => write!(prompt, "\n- {}: {link}", check.name),
+                None => write!(prompt, "\n- {}", check.name),
+            };
+        }
+    }
+    prompt
+}
+
+fn review(context: &BriefContext<'_>) -> String {
+    let BriefContext { branch, .. } = context;
+    let against = base(context).map_or_else(
+        || "the branch it will merge into".to_owned(),
+        |base| format!("`{base}`"),
+    );
+    format!(
+        "Review the changes on `{branch}` against {against}, as the reviewer who has to \
+         approve them. If this repository has its own review skill, command or instructions, \
+         follow them first. Look for bugs, missing tests, and code that doesn't fit how the \
+         repository already does things. Report what you find, the most important first, and \
+         change nothing."
+    )
+}
+
+#[cfg(test)]
+mod tests;

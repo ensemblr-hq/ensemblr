@@ -2,11 +2,7 @@
 //! its checks still run, its pill, when it is due a close-out, and how
 //! often the daemon asks GitHub again (Builder B; guide 08 §Checks,
 //! Ensemblr 0.2 ADR 0035). Times are milliseconds since the Unix epoch.
-#![expect(
-    clippy::unimplemented,
-    reason = "step 0: Builder B writes these; delete this with the last stub"
-)]
-
+use std::fmt::Write as _;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -265,20 +261,58 @@ pub struct Carried {
 /// never reported a check is never held back.
 #[must_use]
 pub fn checking(snapshot: &PrSnapshot, last_checks_seen: Option<i64>, now: i64) -> bool {
-    unimplemented!("{snapshot:?} {last_checks_seen:?} {now}")
+    if matches!(snapshot.state, PrState::Merged { .. } | PrState::Closed) {
+        return false;
+    }
+    if snapshot.checks.is_empty() {
+        return last_checks_seen.is_some_and(|seen| now - seen <= CHECKS_EXPECTED_MS);
+    }
+    snapshot.merge_state == MergeStateStatus::Unstable
+        || snapshot
+            .checks
+            .iter()
+            .any(|check| check.state == CheckState::Pending)
 }
 
 /// `next`'s mergeability: an `Unknown` carries `previous` for the same head
 /// for at most [`CARRY_MERGEABLE_MS`].
 #[must_use]
 pub fn carry_mergeable(previous: Option<&Carried>, next: &PrSnapshot, now: i64) -> Mergeable {
-    unimplemented!("{previous:?} {next:?} {now}")
+    if next.mergeable != Mergeable::Unknown {
+        return next.mergeable;
+    }
+    previous
+        .filter(|carried| carried.head == next.head && now - carried.at <= CARRY_MERGEABLE_MS)
+        .map_or(Mergeable::Unknown, |carried| carried.mergeable)
+}
+
+/// Whether `check` stands in a merge's way: it failed or was cancelled.
+#[must_use]
+pub const fn failed(check: &Check) -> bool {
+    matches!(check.state, CheckState::Fail | CheckState::Cancelled)
 }
 
 /// The pill `snapshot` shows; `None` with no pull request.
 #[must_use]
 pub fn pill(snapshot: Option<&PrSnapshot>, checking: bool) -> Option<PrPill> {
-    unimplemented!("{snapshot:?} {checking}")
+    let snapshot = snapshot?;
+    Some(match snapshot.state {
+        PrState::Merged { .. } => PrPill::Merged,
+        PrState::Closed => PrPill::Closed,
+        PrState::Draft => PrPill::Draft,
+        PrState::Open if snapshot.checks.iter().any(failed) => PrPill::Failing,
+        PrState::Open if checking => PrPill::Checking,
+        PrState::Open
+            if snapshot.mergeable == Mergeable::Mergeable
+                && matches!(
+                    snapshot.merge_state,
+                    MergeStateStatus::Clean | MergeStateStatus::HasHooks
+                ) =>
+        {
+            PrPill::Ready
+        }
+        PrState::Open => PrPill::Open,
+    })
 }
 
 /// Whether seeing `observed` closes a pull request out, given the state
@@ -286,8 +320,9 @@ pub fn pill(snapshot: Option<&PrSnapshot>, checking: bool) -> Option<PrPill> {
 /// nothing out (a fresh install must not close out old work); one recorded
 /// open and now merged does, after any downtime.
 #[must_use]
-pub fn close_out_due(recorded: Option<&PrState>, observed: &PrState) -> bool {
-    unimplemented!("{recorded:?} {observed:?}")
+pub const fn close_out_due(recorded: Option<&PrState>, observed: &PrState) -> bool {
+    matches!(observed, PrState::Merged { .. })
+        && matches!(recorded, Some(PrState::Open | PrState::Draft))
 }
 
 /// How long until the daemon asks GitHub about a Workspace again: [`FAST`]
@@ -298,12 +333,65 @@ pub fn close_out_due(recorded: Option<&PrState>, observed: &PrState) -> bool {
 /// isn't GitHub.
 #[must_use]
 pub fn tier(facts: &TierFacts) -> Option<Duration> {
-    unimplemented!("{facts:?}")
+    if !facts.github || facts.archived || !facts.upstream {
+        return None;
+    }
+    if matches!(facts.state, Some(PrState::Merged { .. } | PrState::Closed)) {
+        return None;
+    }
+    let pushed_lately = facts
+        .pushed_at
+        .is_some_and(|pushed| facts.now - pushed <= CHECKS_EXPECTED_MS);
+    Some(if facts.checking || pushed_lately {
+        FAST
+    } else {
+        SLOW
+    })
 }
 
 /// `thread` as a document for a chat, as
 /// [`super::comment::thread_document`] writes Ensemblr's own.
 #[must_use]
 pub fn github_thread_document(thread: &GithubThread) -> Document {
-    unimplemented!("{thread:?}")
+    let line = thread.line.or(thread.original_line).map(|line| line + 1);
+    let place = match (&thread.path, line) {
+        (Some(path), Some(line)) => format!("`{path}:{line}`"),
+        (Some(path), None) => format!("`{path}`"),
+        (None, _) => "the pull request".to_owned(),
+    };
+    let status = match (thread.resolved, thread.outdated) {
+        (true, _) => "resolved on GitHub",
+        (false, true) => "unresolved, outdated on GitHub",
+        (false, false) => "unresolved",
+    };
+    let mut markdown = format!("# GitHub review thread on {place}\n\n- Status: {status}\n");
+    if let Some(first) = thread.comments.first() {
+        let _infallible = writeln!(markdown, "- Link: {}", first.url);
+    }
+    for comment in &thread.comments {
+        let _infallible = write!(markdown, "\n## @{}\n\n", comment.login);
+        markdown.push_str(comment.body.trim_end());
+        markdown.push('\n');
+    }
+    let name = thread
+        .path
+        .as_ref()
+        .map_or("pull-request", RepoPath::file_name);
+    let number = thread
+        .comments
+        .first()
+        .and_then(|comment| comment.url.rsplit(|c: char| !c.is_ascii_digit()).next())
+        .filter(|digits| !digits.is_empty())
+        .unwrap_or("thread");
+    let file_name = match line {
+        Some(line) => format!("github-{name}-L{line}-{number}.md"),
+        None => format!("github-{name}-{number}.md"),
+    };
+    Document {
+        file_name,
+        markdown,
+    }
 }
+
+#[cfg(test)]
+mod tests;

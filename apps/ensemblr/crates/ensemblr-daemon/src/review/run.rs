@@ -3,10 +3,6 @@
 //! prompt, nothing on standard input, `GH_PROMPT_DISABLED=1`, and no token
 //! ever stored (Ensemblr 0.2 ADR 0013). What a command's exit and error
 //! output mean is the caller's to read.
-#![expect(
-    dead_code,
-    reason = "step 0: Builders A and B start their commands here; the last to use one deletes this"
-)]
 
 use std::ffi::OsStr;
 use std::path::Path;

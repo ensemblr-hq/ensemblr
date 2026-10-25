@@ -1,0 +1,197 @@
+//! The review actions an agent does: the prompt from
+//! `ensemblr_core::review::prompts`, sent to the chat the app picked or to
+//! a new Session (the Review action's on the review model, named
+//! "Review"); and the two the daemon does itself, the compare link for
+//! Create PR manually and Mark ready.
+
+use std::sync::Arc;
+
+use ensemblr_core::followup::SendHow;
+use ensemblr_core::message::Message;
+use ensemblr_core::review::pr::PrRef;
+use ensemblr_core::review::prompts::{self, BriefContext, PromptAction};
+use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_protocol::{Failure, NewSession, Request, Response, ReviewFailure, ReviewResponse};
+
+use super::facts::{self, Facts};
+use super::monitor::{AFTER_COMMAND, Extra};
+use super::{fetch, refresh};
+use crate::sessions;
+use crate::shared::Shared;
+
+/// The name of the Review action's Session.
+const REVIEW_SESSION: &str = "Review";
+
+/// The pull request the log linked, if any.
+fn linked(shared: &Shared, workspace: WorkspaceId) -> Option<PrRef> {
+    shared.review.records.read(workspace, |state| {
+        state.pr.as_ref().map(|record| record.pr.clone())
+    })
+}
+
+/// `SendAction`.
+///
+/// # Errors
+///
+/// [`Failure::UnknownSession`] for a Session of another Workspace, and
+/// what starting or sending to a Session fails with.
+pub(in crate::review) async fn send(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    session: Option<SessionId>,
+    action: PromptAction,
+) -> Result<ReviewResponse, Failure> {
+    let facts = facts::live(shared, workspace)?;
+    let text = prompt(shared, &facts, &action);
+    let session = match session {
+        Some(session) => {
+            let ours = shared
+                .state
+                .records()
+                .workspaces
+                .get(&workspace)
+                .is_some_and(|entry| entry.workspace.sessions.contains_key(&session));
+            if !ours {
+                return Err(Failure::UnknownSession { session });
+            }
+            session
+        }
+        None => open(shared, workspace, &action).await?,
+    };
+    let sent = sessions::handle(
+        shared,
+        Request::SendMessage {
+            session,
+            message: Message::text(text),
+            how: SendHow::Auto,
+        },
+    )
+    .await?;
+    let Response::Sent { disposition } = sent else {
+        tracing::error!(?sent, "SendMessage answered something else");
+        return Err(Failure::Internal);
+    };
+    if matches!(
+        action,
+        PromptAction::CreatePr { .. } | PromptAction::UpdatePr { .. }
+    ) {
+        expect_command(shared, workspace);
+    }
+    Ok(ReviewResponse::ActionSent {
+        session,
+        disposition,
+    })
+}
+
+/// `action`'s prompt for `facts`' Workspace.
+fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> String {
+    let pr = linked(shared, facts.workspace);
+    let co_author = shared.state.user_config().git.co_author_ensemblr;
+    let context = BriefContext {
+        prompts: &facts.layers.committed.prompts,
+        co_author,
+        branch: &facts.branch,
+        base: facts.base.as_ref(),
+        remote: &facts.remote,
+        pr: pr.as_ref(),
+    };
+    prompts::compose(action, &context)
+}
+
+/// A new Session for `action`: the Review action's on the review model and
+/// level (else the defaults), and named "Review".
+async fn open(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    action: &PromptAction,
+) -> Result<SessionId, Failure> {
+    let review = matches!(action, PromptAction::Review);
+    let config = shared.state.user_config();
+    let new = NewSession {
+        workspace,
+        model: if review { config.review_model } else { None },
+        thinking: if review { config.review_thinking } else { None },
+        prompt: None,
+    };
+    let started = sessions::handle(shared, Request::StartSession(new)).await?;
+    let Response::SessionStarted { summary } = started else {
+        tracing::error!(?started, "StartSession answered something else");
+        return Err(Failure::Internal);
+    };
+    if review {
+        let rename = Request::RenameSession {
+            session: summary.id,
+            name: REVIEW_SESSION.to_owned(),
+        };
+        if let Err(failure) = sessions::handle(shared, rename).await {
+            tracing::warn!(%failure, "couldn't name the Review Session");
+        }
+    }
+    Ok(summary.id)
+}
+
+/// An agent was asked to run a pull request command: ask GitHub again
+/// soon after.
+pub(super) fn expect_command(shared: &Shared, workspace: WorkspaceId) {
+    let inner = &shared.review.github.inner;
+    let now = tokio::time::Instant::now();
+    inner.with(workspace, |watched| {
+        for after in AFTER_COMMAND {
+            watched.extras.insert(now + after, Extra::Command);
+        }
+    });
+    inner.schedule(workspace, now + AFTER_COMMAND[0]);
+}
+
+/// `CompareUrl`: GitHub's compare page for base...head.
+///
+/// # Errors
+///
+/// [`ReviewFailure::NotGithub`], or what `gh repo view` fails with.
+pub(in crate::review) async fn compare_url(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+) -> Result<ReviewResponse, Failure> {
+    let facts = facts::live(shared, workspace)?;
+    let repo = refresh::repo(shared, &facts).await?;
+    let base = linked(shared, workspace)
+        .map(|pr| pr.base.as_str().to_owned())
+        .or_else(|| facts.base_name());
+    let url = match base {
+        Some(base) => format!("{}/compare/{base}...{}?expand=1", repo.url, facts.branch),
+        None => format!("{}/compare/{}?expand=1", repo.url, facts.branch),
+    };
+    Ok(ReviewResponse::Url { url })
+}
+
+/// `MarkReady`: `gh pr ready`, then a refresh.
+///
+/// # Errors
+///
+/// [`ReviewFailure::NoPullRequest`], or what `gh` fails with.
+pub(in crate::review) async fn mark_ready(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+) -> Result<Response, Failure> {
+    let facts = facts::live(shared, workspace)?;
+    let repo = refresh::repo(shared, &facts).await?;
+    refresh::load(shared, workspace);
+    let number = shared
+        .review
+        .github
+        .inner
+        .with(workspace, |watched| {
+            watched
+                .stored
+                .snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.pr.number)
+        })
+        .or_else(|| linked(shared, workspace).map(|pr| pr.number))
+        .ok_or(Failure::Review(ReviewFailure::NoPullRequest))?;
+    fetch::pr_ready(&shared.config, &facts.worktree, &repo, number).await?;
+    if let Err(failure) = refresh(shared, workspace, false).await {
+        tracing::debug!(%failure, "the refresh after Mark ready failed");
+    }
+    Ok(Response::Done)
+}

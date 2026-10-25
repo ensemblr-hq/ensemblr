@@ -9,29 +9,48 @@
 //! (`ensemblr_core::review::base_sync`), archive on merge (never for an
 //! agent's merge). A step that fails is recorded and the rest go on. Plan
 //! §1.9, §2.8.
-//!
-//! B declares its own submodules here (`merge/*.rs`).
-#![expect(
-    clippy::unused_async,
-    reason = "step 0: Builder B writes these; delete this with the last stub"
-)]
-#![expect(dead_code, reason = "step 0: delete this when nothing is left unused")]
 
+mod base_sync;
+mod close_out;
+mod preview;
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashMap;
 use std::fmt;
 use std::future::{Future, ready};
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::review::CommitId;
 use ensemblr_core::review::events::CloseOut;
 use ensemblr_core::review::merge::{
-    IssueCloseOut, LinkedIssue, MergeMethod, MergeOrigin, MergeOutcome, MergePreview,
+    self as rules, Blocker, IssueCloseOut, LinkedIssue, MergeMethod, MergeOrigin, MergeOutcome,
+    MergePreview,
 };
-use ensemblr_protocol::Failure;
+use ensemblr_core::review::pr::{Mergeable, PrSnapshot, PrState};
+use ensemblr_core::{Tracker, WorkspaceId};
+use ensemblr_protocol::{Failure, MergeRefusal, ReviewFailure, ReviewGh};
+use tokio::sync::watch;
 
 use crate::config::Config;
+use crate::review::github::{self, facts};
+use crate::review::run;
 use crate::shared::Shared;
+use crate::state::lock;
+
+/// How long a merge waits before reading the pull request a second time
+/// when the first read still shows it open.
+const SETTLE: Duration = Duration::from_secs(1);
+
+/// Each close-out started, by Workspace and pull request: its outcome
+/// once it has one.
+type Closings = HashMap<(WorkspaceId, u64), watch::Sender<Option<CloseOut>>>;
+
+/// A GitHub port and a Linear one.
+#[cfg(test)]
+type Ports = (Arc<dyn LinkedIssueCloser>, Arc<dyn LinkedIssueCloser>);
 
 /// What completing an issue becomes.
 pub(crate) type Closing<'a> = Pin<Box<dyn Future<Output = IssueCloseOut> + Send + 'a>>;
@@ -44,13 +63,63 @@ pub(crate) trait LinkedIssueCloser: Send + Sync + fmt::Debug {
     fn complete<'a>(&'a self, config: &'a Config, issue: &'a LinkedIssue) -> Closing<'a>;
 }
 
-/// `gh issue close <url> --reason completed`.
+/// `gh issue close <url> --reason completed`, unless `gh issue view` says
+/// it is closed already.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct GithubIssueCloser;
 
 impl LinkedIssueCloser for GithubIssueCloser {
-    fn complete<'a>(&'a self, _config: &'a Config, _issue: &'a LinkedIssue) -> Closing<'a> {
-        Box::pin(ready(IssueCloseOut::Failed))
+    fn complete<'a>(&'a self, config: &'a Config, issue: &'a LinkedIssue) -> Closing<'a> {
+        Box::pin(close_github_issue(config, issue))
+    }
+}
+
+/// `owner/name` and the number of a GitHub issue's page.
+fn issue_of(issue: &LinkedIssue) -> Option<(String, u64)> {
+    let path = issue.url.split_once("github.com/")?.1;
+    let mut parts = path.split('/');
+    let (owner, name, kind, number) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+    let number = match issue.tracker {
+        Tracker::Github { number } => number,
+        Tracker::Other => number.parse().ok()?,
+    };
+    (kind == "issues").then(|| (format!("{owner}/{name}"), number))
+}
+
+async fn close_github_issue(config: &Config, issue: &LinkedIssue) -> IssueCloseOut {
+    let Some((slug, number)) = issue_of(issue) else {
+        tracing::warn!(url = %issue.url, "the linked issue isn't a GitHub issue's page");
+        return IssueCloseOut::Failed;
+    };
+    let number = number.to_string();
+    let view = ["issue", "view", &number, "--repo", &slug, "--json", "state"];
+    if let Ok(ran) = run::gh(config, None, view, ReviewGh::IssueClose).await
+        && ran.succeeded()
+        && serde_json::from_slice::<serde_json::Value>(&ran.stdout)
+            .is_ok_and(|issue| issue["state"] == "CLOSED")
+    {
+        return IssueCloseOut::AlreadyDone;
+    }
+    let close = [
+        "issue",
+        "close",
+        &number,
+        "--repo",
+        &slug,
+        "--reason",
+        "completed",
+    ];
+    match run::gh(config, None, close, ReviewGh::IssueClose).await {
+        Ok(ran) if ran.succeeded() => IssueCloseOut::Closed,
+        Ok(ran) if ran.stderr.contains("already closed") => IssueCloseOut::AlreadyDone,
+        Ok(ran) => {
+            tracing::warn!(status = ?ran.status, stderr = %ran.stderr.trim(), "couldn't close the linked issue");
+            IssueCloseOut::Failed
+        }
+        Err(failure) => {
+            tracing::warn!(%failure, "couldn't close the linked issue");
+            IssueCloseOut::Failed
+        }
     }
 }
 
@@ -71,6 +140,15 @@ pub(crate) struct Merges {
     pub(crate) github: Arc<dyn LinkedIssueCloser>,
     /// Completes any other tracker's issue (Linear's, phase 14).
     pub(crate) linear: Arc<dyn LinkedIssueCloser>,
+    /// Each close-out started, by Workspace and pull request: its outcome
+    /// once it has one.
+    closing: Mutex<Closings>,
+    /// Who is merging each Workspace's pull request right now, so a
+    /// refresh that sees the merge first closes it out as them.
+    merging: Mutex<HashMap<WorkspaceId, MergeOrigin>>,
+    /// Ports a unit test puts in place of the two above.
+    #[cfg(test)]
+    doubles: Mutex<Option<Ports>>,
 }
 
 impl Merges {
@@ -79,40 +157,263 @@ impl Merges {
         Self {
             github: Arc::new(GithubIssueCloser),
             linear: Arc::new(DeferredLinear),
+            closing: Mutex::default(),
+            merging: Mutex::default(),
+            #[cfg(test)]
+            doubles: Mutex::default(),
         }
+    }
+
+    /// The port for `issue`'s tracker.
+    fn closer(&self, issue: &LinkedIssue) -> Arc<dyn LinkedIssueCloser> {
+        let github = matches!(issue.tracker, Tracker::Github { .. });
+        #[cfg(test)]
+        if let Some((doubled_github, doubled_linear)) = lock(&self.doubles).clone() {
+            return if github {
+                doubled_github
+            } else {
+                doubled_linear
+            };
+        }
+        if github {
+            Arc::clone(&self.github)
+        } else {
+            Arc::clone(&self.linear)
+        }
+    }
+
+    /// Puts `github` and `linear` in place of the production ports.
+    #[cfg(test)]
+    pub(crate) fn set_closers(
+        &self,
+        github: Arc<dyn LinkedIssueCloser>,
+        linear: Arc<dyn LinkedIssueCloser>,
+    ) {
+        *lock(&self.doubles) = Some((github, linear));
     }
 }
 
 /// The merge dialog's summary, from a fresh refresh.
 pub(crate) async fn preview(
-    _shared: &Arc<Shared>,
-    _workspace: WorkspaceId,
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
 ) -> Result<MergePreview, Failure> {
-    Err(Failure::Unsupported)
+    preview::preview(shared, workspace).await
 }
 
 /// Merges `workspace`'s pull request, as `origin`, if its head is still
 /// `expected_head`; checks that fail or run block it unless
 /// `override_checks` (`--admin`). Merged: closed out, awaited.
 pub(crate) async fn merge(
-    _shared: &Arc<Shared>,
-    _workspace: WorkspaceId,
-    _method: MergeMethod,
-    _override_checks: bool,
-    _expected_head: CommitId,
-    _origin: MergeOrigin,
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    method: MergeMethod,
+    override_checks: bool,
+    expected_head: CommitId,
+    origin: MergeOrigin,
 ) -> Result<MergeOutcome, Failure> {
-    Err(Failure::Unsupported)
+    let facts = facts::live(shared, workspace)?;
+    let repo = github::repo(shared, &facts).await?;
+    let snapshot = github::refresh(shared, workspace, true)
+        .await?
+        .ok_or(Failure::Review(ReviewFailure::NoPullRequest))?;
+    let number = snapshot.pr.number;
+    if matches!(snapshot.state, PrState::Merged { .. }) {
+        return Ok(merged(shared, workspace, number, origin).await);
+    }
+    let admin = refuse(&snapshot, override_checks, expected_head)?;
+    lock(&shared.review.merge.merging).insert(workspace, origin);
+    let outcome = run_merge(shared, (&facts, &repo), &snapshot, method, admin, origin).await;
+    lock(&shared.review.merge.merging).remove(&workspace);
+    outcome
+}
+
+/// Why `snapshot` mustn't be merged now, if it mustn't; else whether the
+/// merge needs `--admin` to pass the checks.
+fn refuse(
+    snapshot: &PrSnapshot,
+    override_checks: bool,
+    expected_head: CommitId,
+) -> Result<bool, Failure> {
+    let refused = |failure| Err(Failure::Review(failure));
+    if snapshot.state == PrState::Closed {
+        return refused(ReviewFailure::PullRequestNotOpen {
+            state: snapshot.state.clone(),
+        });
+    }
+    if snapshot.state == PrState::Draft {
+        return refused(ReviewFailure::PullRequestIsDraft);
+    }
+    if snapshot.head != expected_head {
+        return refused(ReviewFailure::HeadMoved {
+            expected: expected_head,
+            actual: snapshot.head,
+        });
+    }
+    let conflicting = snapshot.mergeable == Mergeable::Conflicting;
+    let mut failing = Vec::new();
+    let mut pending = 0;
+    for blocker in rules::blockers(&snapshot.state, &snapshot.checks, conflicting) {
+        match blocker {
+            Blocker::ChecksFailing { names } => failing = names,
+            Blocker::ChecksPending { count } => pending = count,
+            Blocker::Conflicts => return refused(ReviewFailure::MergeConflicts),
+            Blocker::Draft | Blocker::NotOpen => {}
+        }
+    }
+    let checks_block = !failing.is_empty() || pending > 0;
+    if checks_block && !override_checks {
+        return refused(ReviewFailure::ChecksBlockMerge { failing, pending });
+    }
+    Ok(checks_block)
+}
+
+/// Runs `gh pr merge` and reads the pull request again: merged, it is
+/// closed out; still open, a queue took it.
+async fn run_merge(
+    shared: &Arc<Shared>,
+    (facts, repo): (&facts::Facts, &github::store::Repo),
+    snapshot: &PrSnapshot,
+    method: MergeMethod,
+    admin: bool,
+    origin: MergeOrigin,
+) -> Result<MergeOutcome, Failure> {
+    let workspace = facts.workspace;
+    let number = snapshot.pr.number;
+    let pr = (number, snapshot.head);
+    let ran = github::pr_merge(&shared.config, &facts.worktree, repo, pr, method, admin).await?;
+    if !ran.succeeded() {
+        return Err(refusal(shared, workspace, snapshot, &ran).await);
+    }
+    for attempt in 0..2 {
+        if attempt > 0 {
+            tokio::time::sleep(SETTLE).await;
+        }
+        let now = github::refresh(shared, workspace, false).await?;
+        match now.map(|snapshot| snapshot.state) {
+            Some(PrState::Merged { .. }) => {
+                return Ok(merged(shared, workspace, number, origin).await);
+            }
+            Some(PrState::Closed) => {
+                return Err(Failure::Review(ReviewFailure::PullRequestNotOpen {
+                    state: PrState::Closed,
+                }));
+            }
+            _ => {}
+        }
+    }
+    Ok(MergeOutcome::Queued { number })
+}
+
+/// What a `gh pr merge` that failed as `ran` means.
+async fn refusal(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    snapshot: &PrSnapshot,
+    ran: &run::Ran,
+) -> Failure {
+    let said = ran.stderr.to_lowercase();
+    if said.contains("head branch was modified") || said.contains("head commit") {
+        let actual = github::refresh(shared, workspace, false)
+            .await
+            .ok()
+            .flatten()
+            .map_or(snapshot.head, |now| now.head);
+        return Failure::Review(ReviewFailure::HeadMoved {
+            expected: snapshot.head,
+            actual,
+        });
+    }
+    if said.contains("merge conflict") || said.contains("not mergeable") {
+        return Failure::Review(ReviewFailure::MergeConflicts);
+    }
+    let reason = if said.contains("merge queue") {
+        MergeRefusal::Queue
+    } else if said.contains("permission")
+        || said.contains("admin")
+        || said.contains("not authorized")
+    {
+        MergeRefusal::Permissions
+    } else if said.contains("protected branch")
+        || said.contains("required status")
+        || said.contains("review")
+        || said.contains("ruleset")
+    {
+        MergeRefusal::Policy
+    } else {
+        match github::gh_failure(ran, ReviewGh::PrMerge) {
+            failure @ Failure::Review(
+                ReviewFailure::GhNotAuthenticated | ReviewFailure::GhRateLimited { .. },
+            ) => return failure,
+            _ => MergeRefusal::Other,
+        }
+    };
+    tracing::warn!(?reason, stderr = %ran.stderr.trim(), "GitHub refused the merge");
+    Failure::Review(ReviewFailure::MergeRefused { reason })
+}
+
+/// The outcome of a merged pull request: its close-out, run or recorded.
+async fn merged(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    number: u64,
+    origin: MergeOrigin,
+) -> MergeOutcome {
+    let closed = close_out(shared, workspace, number, origin).await;
+    let closed = closed.unwrap_or(CloseOut {
+        issue: IssueCloseOut::Failed,
+        base: ensemblr_core::review::merge::LocalBaseSync::Unavailable,
+        archived: false,
+    });
+    MergeOutcome::Merged {
+        number,
+        issue: closed.issue,
+        base: closed.base,
+        archived: closed.archived,
+    }
 }
 
 /// Closes out pull request `number` of `workspace`, merged by `origin`:
 /// once, whoever asks; a second caller awaits the first's. What it did,
 /// as recorded.
 pub(crate) async fn close_out(
-    _shared: &Arc<Shared>,
-    _workspace: WorkspaceId,
-    _number: u64,
-    _origin: MergeOrigin,
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    number: u64,
+    origin: MergeOrigin,
 ) -> Option<CloseOut> {
-    None
+    let recorded = shared
+        .review
+        .records
+        .read(workspace, |state| state.closed_out.get(&number).cloned());
+    if recorded.is_some() {
+        return recorded;
+    }
+    let merges = &shared.review.merge;
+    let mut outcome = {
+        let mut closing = lock(&merges.closing);
+        if let Some(started) = closing.get(&(workspace, number)) {
+            started.subscribe()
+        } else {
+            let (sender, receiver) = watch::channel(None);
+            closing.insert((workspace, number), sender.clone());
+            // A refresh that saw the merge first closes it out as whoever
+            // is merging: an agent's merge never archives.
+            let origin = match origin {
+                MergeOrigin::Observed => lock(&merges.merging)
+                    .get(&workspace)
+                    .copied()
+                    .unwrap_or(origin),
+                origin => origin,
+            };
+            let shared = Arc::clone(shared);
+            tokio::spawn(async move {
+                let done = close_out::run(&shared, workspace, number, origin).await;
+                sender.send_replace(Some(done));
+            });
+            receiver
+        }
+    };
+    let done = outcome.wait_for(Option::is_some).await.ok()?;
+    done.clone()
 }

@@ -338,6 +338,13 @@ ensemblr-test-live-codex:
 ensemblr-test-live-pi:
     ENSEMBLR_LIVE_PI=1 cargo nextest run -p ensemblr-daemon --locked --test live_pi --run-ignored only --no-capture
 
+# Pushes to and merges in a real GitHub repository, so `check` and CI never
+# run it. ENSEMBLR_LIVE_GH_REPO names a scratch repository you own
+# (owner/name); it is required, and the installed gh must be signed in.
+# Push, open, check and squash-merge a pull request with the real gh.
+ensemblr-test-live-gh:
+    cargo nextest run -p ensemblr-daemon --locked --test review_live_gh --run-ignored only --no-capture
+
 # --- Ensemblr's bench (phase 5, ADR 0108) -----------------------------------
 
 # ADR 0108's 50-agent scenario against a release build of the daemon, on the

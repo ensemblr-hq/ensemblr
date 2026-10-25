@@ -1,0 +1,341 @@
+//! The `gh` commands the pull request's side runs, through `review::run`,
+//! and what their failures mean. `gh` speaks only English, so its error
+//! output is read for the few cases that have a code of their own.
+
+use std::path::Path;
+
+use ensemblr_core::BranchName;
+use ensemblr_core::review::CommitId;
+use ensemblr_core::review::merge::MergeMethod;
+use ensemblr_core::review::pr::{Check, GithubThread, PrSnapshot};
+use ensemblr_protocol::{Failure, ReviewFailure, ReviewGh};
+
+use super::parse;
+use super::store::Repo;
+use crate::config::Config;
+use crate::review::run::{self, Ran};
+
+/// The fields `pr view` asks for.
+const PR_FIELDS: &str = "number,url,state,isDraft,title,body,headRefName,headRefOid,baseRefName,\
+                         mergeable,mergeStateStatus,reviewDecision,comments,reviews,updatedAt,\
+                         mergedAt,closedAt";
+
+/// The fields `pr checks` asks for.
+const CHECK_FIELDS: &str = "name,state,bucket,link,workflow";
+
+/// `pr checks`' exit status while checks are pending.
+const CHECKS_PENDING: i32 = 8;
+
+/// The review threads, a page at a time.
+const THREADS_QUERY: &str =
+    "query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 50, after: $endCursor) {
+        nodes {
+          isResolved isOutdated path line originalLine diffSide
+          comments(first: 50) { nodes { author { login } body url createdAt } }
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}";
+
+/// What `gh` says when the repository isn't on GitHub.
+const NOT_GITHUB: [&str; 3] = [
+    "none of the git remotes configured for this repository point to a known github host",
+    "no git remotes found",
+    "not a git repository",
+];
+
+/// What `gh` says when it isn't signed in.
+const NOT_SIGNED_IN: [&str; 3] = ["gh auth login", "not logged in", "bad credentials"];
+
+/// The failure `ran`, a `command` that failed, means.
+pub(in crate::review) fn failure(ran: &Ran, command: ReviewGh) -> Failure {
+    let said = ran.stderr.to_lowercase();
+    tracing::warn!(?command, status = ?ran.status, stderr = %ran.stderr.trim(), "gh failed");
+    // gh's "not GitHub" hint names `gh auth login` too, so it comes first.
+    let failure = if NOT_GITHUB.iter().any(|phrase| said.contains(phrase)) {
+        ReviewFailure::NotGithub
+    } else if NOT_SIGNED_IN.iter().any(|phrase| said.contains(phrase)) {
+        ReviewFailure::GhNotAuthenticated
+    } else if said.contains("rate limit") {
+        ReviewFailure::GhRateLimited {
+            retry_after_s: retry_after(&said),
+        }
+    } else {
+        ReviewFailure::Gh {
+            command,
+            status: ran.status,
+        }
+    };
+    Failure::Review(failure)
+}
+
+/// The seconds after "retry after" or "retry-after:", if gh printed them.
+fn retry_after(said: &str) -> Option<u32> {
+    let (_, rest) = said
+        .split_once("retry-after:")
+        .or_else(|| said.split_once("retry after"))?;
+    let digits: String = rest
+        .trim_start()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse().ok()
+}
+
+/// What `command` printed, if it exited 0.
+fn output(ran: Ran, command: ReviewGh) -> Result<Vec<u8>, Failure> {
+    if ran.succeeded() {
+        Ok(ran.stdout)
+    } else {
+        Err(failure(&ran, command))
+    }
+}
+
+/// `parsed`, or the failure of a `command` whose output didn't read.
+fn read<T>(parsed: Option<T>, command: ReviewGh) -> Result<T, Failure> {
+    parsed.ok_or_else(|| {
+        tracing::warn!(
+            ?command,
+            "gh printed something that isn't what was asked for"
+        );
+        Failure::Review(ReviewFailure::Gh {
+            command,
+            status: Some(0),
+        })
+    })
+}
+
+/// `gh repo view` in the Project's checkout.
+pub(in crate::review) async fn repo_view(config: &Config, root: &Path) -> Result<Repo, Failure> {
+    let fields = "nameWithOwner,url,squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed";
+    let ran = run::gh(
+        config,
+        Some(root),
+        ["repo", "view", "--json", fields],
+        ReviewGh::RepoView,
+    )
+    .await?;
+    let json = output(ran, ReviewGh::RepoView)?;
+    read(parse::repo(&json), ReviewGh::RepoView)
+}
+
+/// `branch`'s pull request; `None` when it has none.
+pub(in crate::review) async fn pr_view(
+    config: &Config,
+    dir: &Path,
+    repo: &Repo,
+    branch: &BranchName,
+) -> Result<Option<PrSnapshot>, Failure> {
+    let slug = repo.slug();
+    let args = [
+        "pr",
+        "view",
+        branch.as_str(),
+        "--repo",
+        &slug,
+        "--json",
+        PR_FIELDS,
+    ];
+    let ran = run::gh(config, Some(dir), args, ReviewGh::PrView).await?;
+    if !ran.succeeded() && ran.stderr.contains("no pull requests found") {
+        return Ok(None);
+    }
+    let json = output(ran, ReviewGh::PrView)?;
+    read(parse::pull_request(&json), ReviewGh::PrView).map(Some)
+}
+
+/// Pull request `number`'s checks; only the ones branch protection
+/// requires with `required`. Pending checks are not a failure.
+pub(in crate::review) async fn pr_checks(
+    config: &Config,
+    dir: &Path,
+    repo: &Repo,
+    number: u64,
+    required: bool,
+) -> Result<Vec<Check>, Failure> {
+    let (number, slug) = (number.to_string(), repo.slug());
+    let mut args = vec![
+        "pr",
+        "checks",
+        &number,
+        "--repo",
+        &slug,
+        "--json",
+        CHECK_FIELDS,
+    ];
+    if required {
+        args.push("--required");
+    }
+    let ran = run::gh(config, Some(dir), args, ReviewGh::PrChecks).await?;
+    if ran.status == Some(CHECKS_PENDING) {
+        return read(
+            parse::checks(&ran.stdout, required.then_some(true)),
+            ReviewGh::PrChecks,
+        );
+    }
+    if !ran.succeeded() && ran.stderr.contains("no checks reported") {
+        return Ok(Vec::new());
+    }
+    let json = output(ran, ReviewGh::PrChecks)?;
+    read(
+        parse::checks(&json, required.then_some(true)),
+        ReviewGh::PrChecks,
+    )
+}
+
+/// Pull request `number`'s review threads.
+pub(in crate::review) async fn threads(
+    config: &Config,
+    repo: &Repo,
+    number: u64,
+) -> Result<Vec<GithubThread>, Failure> {
+    let query = format!("query={THREADS_QUERY}");
+    let (owner, name, number) = (
+        format!("owner={}", repo.owner),
+        format!("name={}", repo.name),
+        format!("number={number}"),
+    );
+    let args = [
+        "api",
+        "graphql",
+        "--paginate",
+        "-f",
+        &query,
+        "-f",
+        &owner,
+        "-f",
+        &name,
+        "-F",
+        &number,
+    ];
+    let ran = run::gh(config, None, args, ReviewGh::ApiGraphql).await?;
+    let json = output(ran, ReviewGh::ApiGraphql)?;
+    read(parse::threads(&json), ReviewGh::ApiGraphql)
+}
+
+/// The deployment preview's link for `head`, if one succeeded.
+pub(in crate::review) async fn deployment(
+    config: &Config,
+    repo: &Repo,
+    head: CommitId,
+) -> Result<Option<String>, Failure> {
+    let path = format!(
+        "repos/{}/{}/deployments?sha={head}&per_page=5",
+        repo.owner, repo.name
+    );
+    let ran = run::gh(config, None, ["api", &path], ReviewGh::ApiDeployments).await?;
+    let json = output(ran, ReviewGh::ApiDeployments)?;
+    let Some(statuses) = parse::deployment_statuses(&json) else {
+        return Ok(None);
+    };
+    let path = format!("{statuses}?per_page=5");
+    let ran = run::gh(config, None, ["api", &path], ReviewGh::ApiDeployments).await?;
+    let json = output(ran, ReviewGh::ApiDeployments)?;
+    Ok(parse::deployment_url(&json))
+}
+
+/// `gh pr merge <number>`, insisting on `head`; with `admin`, past what
+/// branch protection asks. How it ended is the caller's to read.
+pub(in crate::review) async fn pr_merge(
+    config: &Config,
+    dir: &Path,
+    repo: &Repo,
+    (number, head): (u64, CommitId),
+    method: MergeMethod,
+    admin: bool,
+) -> Result<Ran, Failure> {
+    let (number, slug, head) = (number.to_string(), repo.slug(), head.to_string());
+    let method = match method {
+        MergeMethod::Squash => "--squash",
+        MergeMethod::Merge => "--merge",
+        MergeMethod::Rebase => "--rebase",
+    };
+    let mut args = vec![
+        "pr",
+        "merge",
+        &number,
+        "--repo",
+        &slug,
+        method,
+        "--match-head-commit",
+        &head,
+    ];
+    if admin {
+        args.push("--admin");
+    }
+    run::gh(config, Some(dir), args, ReviewGh::PrMerge).await
+}
+
+/// `gh pr ready <number>`.
+pub(in crate::review) async fn pr_ready(
+    config: &Config,
+    dir: &Path,
+    repo: &Repo,
+    number: u64,
+) -> Result<(), Failure> {
+    let (number, slug) = (number.to_string(), repo.slug());
+    let args = ["pr", "ready", &number, "--repo", &slug];
+    let ran = run::gh(config, Some(dir), args, ReviewGh::PrReady).await?;
+    output(ran, ReviewGh::PrReady).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{failure, retry_after};
+    use crate::review::run::Ran;
+    use ensemblr_protocol::{Failure, ReviewFailure, ReviewGh};
+
+    fn failed(stderr: &str) -> Failure {
+        let ran = Ran {
+            status: Some(1),
+            stdout: Vec::new(),
+            stderr: stderr.to_owned(),
+        };
+        failure(&ran, ReviewGh::PrView)
+    }
+
+    #[test]
+    fn gh_s_error_output_says_which_failure_it_is() {
+        assert_eq!(
+            failed("To get started with GitHub CLI, please run:  gh auth login\n"),
+            Failure::Review(ReviewFailure::GhNotAuthenticated)
+        );
+        assert_eq!(
+            failed("GraphQL: API rate limit exceeded for user ID 1. Retry after 37 seconds."),
+            Failure::Review(ReviewFailure::GhRateLimited {
+                retry_after_s: Some(37)
+            })
+        );
+        assert_eq!(
+            failed(
+                "none of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use `gh auth login`"
+            ),
+            Failure::Review(ReviewFailure::NotGithub)
+        );
+        assert_eq!(
+            failed("no git remotes found"),
+            Failure::Review(ReviewFailure::NotGithub)
+        );
+        assert_eq!(
+            failed("HTTP 502: Bad Gateway"),
+            Failure::Review(ReviewFailure::Gh {
+                command: ReviewGh::PrView,
+                status: Some(1)
+            })
+        );
+    }
+
+    #[test]
+    fn a_retry_after_is_read_when_gh_prints_one() {
+        assert_eq!(retry_after("retry-after: 60"), Some(60));
+        assert_eq!(
+            retry_after("you have exceeded a secondary rate limit"),
+            None
+        );
+    }
+}

@@ -1,0 +1,76 @@
+#!/bin/sh
+# Phase 10's pull request fake: phase 4's fake `gh` hands it every command
+# it doesn't know, as `more` in its state folder, which this keeps its
+# state in too. Phase 4's `pr view <branch>` prints `pr-<branch>.json`.
+#   repo.json                 `repo view`; without it the remote isn't GitHub
+#   branch-<n>                pull request <n>'s branch
+#   checks-<n>.json           `pr checks <n>`; `checks-<n>-required.json`
+#                             with `--required`; `checks-<n>.exit` its exit
+#                             status (8: pending); none: no checks reported
+#   pr-<branch>.merged.json   what `pr merge <n>` puts in `pr-<branch>.json`;
+#                             with `merge-<n>.queued` it stays as it is, and
+#                             `merge-<n>.refused` is printed as its error
+#   pr-<branch>.ready.json    what `pr ready <n>` puts there
+#   threads-<n>.json          `api graphql` for <n>; none: no threads
+#   deployments.json          `api repos/…/deployments…`; none: `[]`
+#   statuses.json             `api repos/…/statuses…`
+#   issue-close.fail          `issue close` fails
+state="$(cd "$(dirname "$0")" && pwd)"
+case "$1 $2" in
+"repo view")
+    if [ -f "$state/repo.json" ]; then exec cat "$state/repo.json"; fi
+    echo "none of the git remotes configured for this repository point to a known GitHub host." >&2
+    exit 1
+    ;;
+"pr checks")
+    file="$state/checks-$3.json"
+    case " $* " in
+    *" --required "*) if [ -f "$state/checks-$3-required.json" ]; then file="$state/checks-$3-required.json"; fi ;;
+    esac
+    if [ ! -f "$file" ]; then
+        echo "no checks reported on the '$(cat "$state/branch-$3")' branch" >&2
+        exit 1
+    fi
+    cat "$file"
+    if [ -f "$state/checks-$3.exit" ]; then exit "$(cat "$state/checks-$3.exit")"; fi
+    exit 0
+    ;;
+"pr merge")
+    branch="$(cat "$state/branch-$3")"
+    if [ -f "$state/merge-$3.refused" ]; then cat "$state/merge-$3.refused" >&2; exit 1; fi
+    if [ -f "$state/merge-$3.queued" ]; then echo "! Pull request #$3 will be added to the merge queue"; exit 0; fi
+    cp "$state/pr-$branch.merged.json" "$state/pr-$branch.json"
+    exit 0
+    ;;
+"pr ready")
+    branch="$(cat "$state/branch-$3")"
+    cp "$state/pr-$branch.ready.json" "$state/pr-$branch.json"
+    exit 0
+    ;;
+"issue close")
+    if [ -f "$state/issue-close.fail" ]; then echo "could not close the issue" >&2; exit 1; fi
+    exit 0
+    ;;
+"api graphql")
+    for argument in "$@"; do
+        case "$argument" in number=*) number="${argument#number=}" ;; esac
+    done
+    if [ -f "$state/threads-$number.json" ]; then exec cat "$state/threads-$number.json"; fi
+    echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}}'
+    exit 0
+    ;;
+esac
+case "$1 $2" in
+"api repos/"*"/statuses"*)
+    if [ -f "$state/statuses.json" ]; then exec cat "$state/statuses.json"; fi
+    echo '[]'
+    ;;
+"api repos/"*"/deployments"*)
+    if [ -f "$state/deployments.json" ]; then exec cat "$state/deployments.json"; fi
+    echo '[]'
+    ;;
+*)
+    echo "fake gh: unknown command: $*" >&2
+    exit 2
+    ;;
+esac

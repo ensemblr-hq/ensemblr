@@ -3,15 +3,10 @@
 //! 0086). The preview shows what would block the merge and what happens
 //! after it; the merge itself runs `gh pr merge` against the previewed
 //! head.
-#![expect(
-    clippy::unimplemented,
-    reason = "step 0: Builder B writes this; delete this with the last stub"
-)]
-
 use serde::{Deserialize, Serialize};
 
 use super::CommitId;
-use super::pr::{Check, PrRef, PrState};
+use super::pr::{Check, CheckState, PrRef, PrState, failed};
 use crate::{BaseBranch, RepoPath, Source, Tracker};
 
 /// How a pull request merges.
@@ -213,8 +208,100 @@ pub fn linked_issue(source: &Source) -> Option<LinkedIssue> {
 }
 
 /// What blocks merging a pull request in `state` with `checks`, conflicting
-/// with its base or not.
+/// with its base or not. A check branch protection doesn't require
+/// (`required: Some(false)`) blocks nothing; one not known to be either
+/// counts.
 #[must_use]
 pub fn blockers(state: &PrState, checks: &[Check], conflicting: bool) -> Vec<Blocker> {
-    unimplemented!("{state:?} {checks:?} {conflicting}")
+    if matches!(state, PrState::Merged { .. } | PrState::Closed) {
+        return vec![Blocker::NotOpen];
+    }
+    let mut blockers = Vec::new();
+    if *state == PrState::Draft {
+        blockers.push(Blocker::Draft);
+    }
+    let counted = || checks.iter().filter(|check| check.required != Some(false));
+    let names: Vec<String> = counted()
+        .filter(|check| failed(check))
+        .map(|check| check.name.clone())
+        .collect();
+    if !names.is_empty() {
+        blockers.push(Blocker::ChecksFailing { names });
+    }
+    let pending = counted()
+        .filter(|check| check.state == CheckState::Pending)
+        .count();
+    if pending > 0 {
+        blockers.push(Blocker::ChecksPending {
+            count: u32::try_from(pending).unwrap_or(u32::MAX),
+        });
+    }
+    if conflicting {
+        blockers.push(Blocker::Conflicts);
+    }
+    blockers
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Blocker, blockers};
+    use crate::review::pr::{Check, CheckState, PrState};
+
+    fn check(name: &str, state: CheckState, required: Option<bool>) -> Check {
+        Check {
+            name: name.to_owned(),
+            state,
+            required,
+            link: None,
+            workflow: None,
+        }
+    }
+
+    #[test]
+    fn a_closed_or_merged_pull_request_is_blocked_by_that_alone() {
+        let failing = [check("ci", CheckState::Fail, None)];
+        assert_eq!(
+            blockers(&PrState::Closed, &failing, true),
+            [Blocker::NotOpen]
+        );
+        assert_eq!(
+            blockers(&PrState::Merged { at: 1 }, &[], false),
+            [Blocker::NotOpen]
+        );
+    }
+
+    #[test]
+    fn a_draft_failing_and_pending_checks_and_conflicts_each_block() {
+        let checks = [
+            check("lint", CheckState::Fail, Some(true)),
+            check("docs", CheckState::Cancelled, None),
+            check("test", CheckState::Pending, None),
+            check("build", CheckState::Pending, Some(true)),
+            check("pass", CheckState::Pass, Some(true)),
+            check("skip", CheckState::Skipped, None),
+        ];
+
+        assert_eq!(
+            blockers(&PrState::Draft, &checks, true),
+            [
+                Blocker::Draft,
+                Blocker::ChecksFailing {
+                    names: vec!["lint".to_owned(), "docs".to_owned()],
+                },
+                Blocker::ChecksPending { count: 2 },
+                Blocker::Conflicts,
+            ]
+        );
+        assert_eq!(blockers(&PrState::Open, &checks[4..], false), []);
+    }
+
+    #[test]
+    fn a_check_protection_doesnt_require_blocks_nothing() {
+        let checks = [
+            check("optional", CheckState::Fail, Some(false)),
+            check("slow", CheckState::Pending, Some(false)),
+        ];
+
+        assert_eq!(blockers(&PrState::Open, &checks, false), []);
+    }
 }

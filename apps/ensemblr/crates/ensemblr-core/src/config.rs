@@ -254,17 +254,8 @@ const APP_PASS_THROUGH: [&str; 7] = [
     "onboarding",
     "providers",
 ];
-const APP_GIT_PASS_THROUGH: [&str; 4] = [
-    "archiveAfterMerge",
-    "updateBaseAfterMerge",
-    "setUpstreamOnPush",
-    "coAuthorEnsemblr",
-];
-const REPOSITORY_PASS_THROUGH: [&str; 15] = [
-    "archiveAfterMerge",
-    "updateBaseAfterMerge",
+const REPOSITORY_PASS_THROUGH: [&str; 12] = [
     "autoRunAfterSetup",
-    "setUpstreamOnPush",
     "showUpstreamIssues",
     "runScriptMode",
     "previewUrls",
@@ -379,11 +370,29 @@ impl Reader {
                         .boolean(&path, value)
                         .unwrap_or(defaults.delete_local_branch_on_archive);
                 }
-                key if APP_GIT_PASS_THROUGH.contains(&key) => {}
-                _ => self.notes.unknown(&path),
+                key => self.review_git(&path, key, value, &mut git),
             }
         }
         git
+    }
+
+    /// `app.git`'s phase 10 switches; anything else is unknown.
+    fn review_git(&mut self, path: &str, key: &str, value: &Value, git: &mut AppGit) {
+        let defaults = AppGit::default();
+        let (field, default) = match key {
+            "archiveAfterMerge" => (&mut git.archive_after_merge, defaults.archive_after_merge),
+            "updateBaseAfterMerge" => (
+                &mut git.update_base_after_merge,
+                defaults.update_base_after_merge,
+            ),
+            "setUpstreamOnPush" => (&mut git.set_upstream_on_push, defaults.set_upstream_on_push),
+            "coAuthorEnsemblr" => (&mut git.co_author_ensemblr, defaults.co_author_ensemblr),
+            _ => {
+                self.notes.unknown(path);
+                return;
+            }
+        };
+        *field = self.notes.boolean(path, value).unwrap_or(default);
     }
 
     fn prefix_source(&mut self, path: &str, value: &Value) -> Option<BranchPrefixSource> {
@@ -425,6 +434,13 @@ impl Reader {
                 }
                 key if agents::LAYER_KEYS.contains(&key) => {
                     self.agent_layer(&path, key, value, &mut layer);
+                }
+                "archiveAfterMerge" => layer.archive_after_merge = self.notes.boolean(&path, value),
+                "updateBaseAfterMerge" => {
+                    layer.update_base_after_merge = self.notes.boolean(&path, value);
+                }
+                "setUpstreamOnPush" => {
+                    layer.set_upstream_on_push = self.notes.boolean(&path, value);
                 }
                 key if REPOSITORY_PASS_THROUGH.contains(&key) => {}
                 _ => self.notes.unknown(&path),
@@ -600,6 +616,52 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn phase_10s_switches_and_review_model_are_read() {
+        let loaded = parse(
+            r#"{
+                "app": {
+                    "git": {
+                        "archiveAfterMerge": true, "updateBaseAfterMerge": false,
+                        "setUpstreamOnPush": false, "coAuthorEnsemblr": false
+                    },
+                    "models": { "reviewModel": "claude-opus-4-1", "reviewThinkingLevel": "high" }
+                },
+                "repositoryDefaults": {
+                    "archiveAfterMerge": false, "updateBaseAfterMerge": true,
+                    "setUpstreamOnPush": true
+                }
+            }"#,
+        )
+        .unwrap();
+
+        assert_eq!(loaded.diagnostics, []);
+        let git = &loaded.config.git;
+        assert!(git.archive_after_merge);
+        assert!(!git.update_base_after_merge);
+        assert!(!git.set_upstream_on_push);
+        assert!(!git.co_author_ensemblr);
+        assert_eq!(
+            loaded.config.review_model.as_deref(),
+            Some("claude-opus-4-1")
+        );
+        assert_eq!(
+            loaded.config.review_thinking,
+            Some(ensemblr_base::ThinkingLevel::High)
+        );
+        let layer = &loaded.config.repository_defaults;
+        assert_eq!(layer.archive_after_merge, Some(false));
+        assert_eq!(layer.update_base_after_merge, Some(true));
+        assert_eq!(layer.set_upstream_on_push, Some(true));
+
+        let wrong = parse(r#"{ "app": { "git": { "coAuthorEnsemblr": "yes" } } }"#).unwrap();
+        assert!(
+            wrong.config.git.co_author_ensemblr,
+            "falls back to the default"
+        );
+        assert_eq!(wrong.diagnostics.len(), 1);
     }
 
     #[test]

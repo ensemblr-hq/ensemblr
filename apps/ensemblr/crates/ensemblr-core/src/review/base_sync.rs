@@ -1,11 +1,6 @@
 //! What the close-out does to the local Base branch: only ever a
 //! fast-forward (Builder B; Ensemblr 0.2 ADR 0086). This decides; the
 //! daemon's git CLI acts.
-#![expect(
-    clippy::unimplemented,
-    reason = "step 0: Builder B writes this; delete this with the stub"
-)]
-
 use super::CommitId;
 
 /// Where the local Base branch is checked out.
@@ -68,8 +63,118 @@ pub enum BaseStep {
     NoUpstream,
 }
 
-/// The step `facts` call for.
+/// The step `facts` call for: the setting, then the upstream, then what
+/// the fetch found, then whether the branch is the remote's or has commits
+/// of its own, and only then where it is checked out.
 #[must_use]
 pub fn plan(facts: &BaseFacts) -> BaseStep {
-    unimplemented!("{facts:?}")
+    if !facts.enabled {
+        return BaseStep::Disabled;
+    }
+    if !facts.upstream {
+        return BaseStep::NoUpstream;
+    }
+    let (Some(local), Some(new)) = (facts.local, facts.fetched) else {
+        return BaseStep::Unavailable;
+    };
+    if local == new {
+        return BaseStep::UpToDate;
+    }
+    if facts.local_has_own {
+        return BaseStep::Diverged;
+    }
+    match facts.checked_out {
+        CheckedOut::Nowhere => BaseStep::UpdateRef { old: local, new },
+        CheckedOut::RootClone => BaseStep::MergeFfOnlyInRoot { new },
+        CheckedOut::OtherWorktree => BaseStep::CheckedOutElsewhere,
+        CheckedOut::Unknown => BaseStep::Unavailable,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BaseFacts, BaseStep, CheckedOut, plan};
+    use crate::review::CommitId;
+
+    const OLD: CommitId = CommitId::from_bytes([1; 20]);
+    const NEW: CommitId = CommitId::from_bytes([2; 20]);
+
+    fn facts(checked_out: CheckedOut) -> BaseFacts {
+        BaseFacts {
+            enabled: true,
+            upstream: true,
+            local: Some(OLD),
+            fetched: Some(NEW),
+            local_has_own: false,
+            checked_out,
+        }
+    }
+
+    #[test]
+    fn a_branch_behind_its_remote_moves_by_where_it_is_checked_out() {
+        assert_eq!(
+            plan(&facts(CheckedOut::Nowhere)),
+            BaseStep::UpdateRef { old: OLD, new: NEW }
+        );
+        assert_eq!(
+            plan(&facts(CheckedOut::RootClone)),
+            BaseStep::MergeFfOnlyInRoot { new: NEW }
+        );
+        assert_eq!(
+            plan(&facts(CheckedOut::OtherWorktree)),
+            BaseStep::CheckedOutElsewhere
+        );
+        assert_eq!(plan(&facts(CheckedOut::Unknown)), BaseStep::Unavailable);
+    }
+
+    #[test]
+    fn nothing_moves_off_up_to_date_diverged_unfetched_or_without_an_upstream() {
+        let cases = [
+            (
+                BaseFacts {
+                    enabled: false,
+                    ..facts(CheckedOut::Nowhere)
+                },
+                BaseStep::Disabled,
+            ),
+            (
+                BaseFacts {
+                    upstream: false,
+                    ..facts(CheckedOut::Nowhere)
+                },
+                BaseStep::NoUpstream,
+            ),
+            (
+                BaseFacts {
+                    fetched: None,
+                    ..facts(CheckedOut::Nowhere)
+                },
+                BaseStep::Unavailable,
+            ),
+            (
+                BaseFacts {
+                    local: None,
+                    ..facts(CheckedOut::Nowhere)
+                },
+                BaseStep::Unavailable,
+            ),
+            (
+                BaseFacts {
+                    fetched: Some(OLD),
+                    ..facts(CheckedOut::Unknown)
+                },
+                BaseStep::UpToDate,
+            ),
+            (
+                BaseFacts {
+                    local_has_own: true,
+                    ..facts(CheckedOut::Nowhere)
+                },
+                BaseStep::Diverged,
+            ),
+        ];
+        for (facts, step) in cases {
+            assert_eq!(plan(&facts), step, "{facts:?}");
+        }
+    }
 }

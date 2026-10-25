@@ -1,0 +1,75 @@
+//! The merge dialog's first step: a fresh refresh with the required checks
+//! marked, what blocks the merge, the counts the dialog shows, and what
+//! follows the merge.
+
+use std::sync::Arc;
+
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::review::merge::{AfterMerge, MergePreview, blockers, linked_issue};
+use ensemblr_core::review::pr::{CheckState, Mergeable};
+use ensemblr_core::review::settings;
+use ensemblr_protocol::{Failure, ReviewFailure};
+
+use super::base_sync;
+use crate::review::changes;
+use crate::review::github::{self, facts};
+use crate::shared::Shared;
+
+/// `PreviewMerge`.
+///
+/// # Errors
+///
+/// [`ReviewFailure::NoPullRequest`], [`ReviewFailure::NotGithub`], or what
+/// the refresh fails with.
+pub(super) async fn preview(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+) -> Result<MergePreview, Failure> {
+    let facts = facts::live(shared, workspace)?;
+    let repo = github::repo(shared, &facts).await?;
+    let snapshot = github::refresh(shared, workspace, true)
+        .await?
+        .ok_or(Failure::Review(ReviewFailure::NoPullRequest))?;
+    let conflicts = changes::conflicts(shared, workspace)
+        .await
+        .map(|conflicts| conflicts.against_base)
+        .unwrap_or_default();
+    let conflicting = snapshot.mergeable == Mergeable::Conflicting || !conflicts.is_empty();
+    let pending = snapshot
+        .checks
+        .iter()
+        .filter(|check| check.state == CheckState::Pending)
+        .count();
+    let (unresolved_comments, open_todos) = shared.review.records.read(workspace, |state| {
+        (
+            state
+                .comments
+                .values()
+                .filter(|comment| comment.resolved.is_none())
+                .count(),
+            state.todos.iter().filter(|todo| !todo.done).count(),
+        )
+    });
+    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    let after = AfterMerge {
+        card_done: true,
+        issue: linked_issue(&facts.source),
+        base: facts.base.clone(),
+        base_sync: base_sync::predict(shared, &facts).await,
+        archive: settings::archive_after_merge(&facts.layers.layers()),
+    };
+    Ok(MergePreview {
+        blockers: blockers(&snapshot.state, &snapshot.checks, conflicting),
+        pr: snapshot.pr,
+        title: snapshot.title,
+        state: snapshot.state,
+        head: snapshot.head,
+        checks: snapshot.checks,
+        pending: count(pending),
+        unresolved_comments: count(unresolved_comments),
+        open_todos: count(open_todos),
+        conflicts,
+        after,
+        methods: repo.methods,
+    })
+}

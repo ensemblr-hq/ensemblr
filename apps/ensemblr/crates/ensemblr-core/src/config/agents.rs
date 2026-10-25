@@ -27,9 +27,7 @@ const GENERAL_PASS_THROUGH: [&str; 9] = [
     "toolCallCollapse",
 ];
 /// `app.models` keys this crate doesn't model.
-const MODELS_PASS_THROUGH: [&str; 6] = [
-    "reviewModel",
-    "reviewThinkingLevel",
+const MODELS_PASS_THROUGH: [&str; 4] = [
     "hiddenModels",
     "allowCrossRuntimeDelegation",
     "delegationInitiative",
@@ -82,6 +80,17 @@ impl Reader {
                 }
                 "defaultThinkingLevel" => {
                     config.default_thinking = self
+                        .nullable_string(&path, value)
+                        .and_then(|word| ThinkingLevel::from_word(&word));
+                }
+                // The Review action's Session (phase 10).
+                "reviewModel" => {
+                    config.review_model = self
+                        .nullable_string(&path, value)
+                        .filter(|model| !model.is_empty());
+                }
+                "reviewThinkingLevel" => {
+                    config.review_thinking = self
                         .nullable_string(&path, value)
                         .and_then(|word| ThinkingLevel::from_word(&word));
                 }
