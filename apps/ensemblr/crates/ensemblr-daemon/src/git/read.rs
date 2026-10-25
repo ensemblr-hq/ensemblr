@@ -10,9 +10,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use gix::bstr::{BString, ByteSlice};
-use gix::diff::blob::{Algorithm, Diff, InternedInput};
 use gix::index::entry::Mode;
 use gix::status::UntrackedFiles;
+use gix::status::tree_index::TrackRenames;
 use gix::worktree::stack::state::ignore::Source;
 use gix::{AttributeStack, ObjectId, Repository, Tree};
 
@@ -89,20 +89,16 @@ pub(crate) fn changed_between(
 }
 
 /// The paths `git status` shows: staged, unstaged, and untracked files one
-/// by one, never ignored ones.
+/// by one, never ignored ones. A rename is both its paths: renames aren't
+/// tracked here (the stats pair them).
 pub(crate) fn status_paths(repo: &Repository) -> gix::Result<Vec<String>> {
     repo.status(gix::progress::Discard)?
+        .tree_index_track_renames(TrackRenames::Disabled)
+        .index_worktree_rewrites(None)
         .untracked_files(UntrackedFiles::Files)
         .into_iter(Vec::<BString>::new())?
         .map(|item| item.map(|item| item.location().to_str_lossy().into_owned()))
         .collect()
-}
-
-/// The lines added and removed going from `before` to `after`.
-pub(crate) fn line_counts(before: &[u8], after: &[u8]) -> (u32, u32) {
-    let input = InternedInput::new(before, after);
-    let diff = Diff::compute(Algorithm::Histogram, &input);
-    (diff.count_additions(), diff.count_removals())
 }
 
 /// The tree of commit `id`.
@@ -220,8 +216,8 @@ pub(crate) mod tests {
     use std::process::Command;
 
     use super::{
-        Held, Ignores, ahead_behind, changed_between, head, held, line_counts, local_branches,
-        merge_base, open, resolve, status_paths, tree,
+        Held, Ignores, ahead_behind, changed_between, head, held, local_branches, merge_base, open,
+        resolve, status_paths, tree,
     };
 
     /// Runs `git` in `dir` with no user or system config and none of
@@ -300,9 +296,6 @@ pub(crate) mod tests {
         let mut changed = status_paths(&repo).unwrap();
         changed.sort();
         assert_eq!(changed, ["a.txt", "u.txt"]);
-
-        assert_eq!(line_counts(b"one\n", b"one\nthree\n"), (1, 0));
-        assert_eq!(line_counts(b"one\ntwo\n", b"one\nthree\n"), (1, 1));
 
         let base = tree(&repo, base).unwrap();
         assert!(matches!(

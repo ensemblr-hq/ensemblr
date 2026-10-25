@@ -4,13 +4,12 @@
 //! whole-workspace read cuts on whole-file boundaries only and names the
 //! files it left out, a one-file read cuts at a hunk boundary (Ensemblr 0.2
 //! `agent-control.md` §Reviewing the diff).
-#![expect(
-    clippy::unimplemented,
-    reason = "step 0: Builder A writes these; delete this with the last stub"
-)]
+
+use std::fmt::Write as _;
 
 use super::ChangeStatus;
 use super::hunks::HunkSpan;
+use super::rows::{self, CONTEXT, Expanded, Row};
 use crate::RepoPath;
 
 /// The most characters one read gives an agent.
@@ -36,5 +35,198 @@ pub fn file_patch(
     (old, new): (&str, &str),
     budget: usize,
 ) -> FilePatch {
-    unimplemented!("{path} {status:?} {hunks:?} {old} {new} {budget}")
+    let mut text = header(path, status, !hunks.is_empty());
+    let (old, new): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+    let len = |lines: &[&str]| u32::try_from(lines.len()).unwrap_or(u32::MAX);
+    let rows = rows::unified(hunks, len(&old), len(&new), CONTEXT, &Expanded::default());
+    let mut used = text.chars().count();
+    for group in rows
+        .split(|row| matches!(row, Row::Gap { .. }))
+        .filter(|group| !group.is_empty())
+    {
+        let hunk = hunk_text(group, &old, &new);
+        used += hunk.chars().count();
+        if used > budget {
+            return FilePatch { text, cut: true };
+        }
+        text.push_str(&hunk);
+    }
+    FilePatch { text, cut: false }
+}
+
+/// The `diff --git` lines, and `---`/`+++` when there are hunks.
+fn header(path: &RepoPath, status: &ChangeStatus, hunks: bool) -> String {
+    let from = match status {
+        ChangeStatus::Renamed { from } => from,
+        _ => path,
+    };
+    let mut text = format!("diff --git a/{from} b/{path}\n");
+    match status {
+        ChangeStatus::Added | ChangeStatus::Untracked => text.push_str("new file\n"),
+        ChangeStatus::Deleted => text.push_str("deleted file\n"),
+        ChangeStatus::Renamed { from } => {
+            let _ = write!(text, "rename from {from}\nrename to {path}\n");
+        }
+        ChangeStatus::Modified | ChangeStatus::Conflicted => {}
+    }
+    if hunks {
+        let old = match status {
+            ChangeStatus::Added | ChangeStatus::Untracked => "/dev/null".to_owned(),
+            _ => format!("a/{from}"),
+        };
+        let new = match status {
+            ChangeStatus::Deleted => "/dev/null".to_owned(),
+            _ => format!("b/{path}"),
+        };
+        let _ = write!(text, "--- {old}\n+++ {new}\n");
+    }
+    text
+}
+
+/// One `@@` hunk from a run of rows between gaps. A side with no line in
+/// it starts at 0, as git writes an empty side.
+fn hunk_text(rows: &[Row], old: &[&str], new: &[&str]) -> String {
+    let line = |lines: &[&str], at: u32| -> String {
+        usize::try_from(at)
+            .ok()
+            .and_then(|at| lines.get(at))
+            .map_or_else(String::new, |text| (*text).to_owned())
+    };
+    let (mut body, mut olds, mut news) = (String::new(), Vec::new(), Vec::new());
+    for row in rows {
+        let (sign, text) = match *row {
+            Row::Context { old: at, new: to } => {
+                olds.push(at);
+                news.push(to);
+                (' ', line(old, at))
+            }
+            Row::Removed { old: at } => {
+                olds.push(at);
+                ('-', line(old, at))
+            }
+            Row::Added { new: at } => {
+                news.push(at);
+                ('+', line(new, at))
+            }
+            Row::Gap { .. } => continue,
+        };
+        let _ = writeln!(body, "{sign}{text}");
+    }
+    let start = |lines: &[u32]| lines.first().map_or(0, |first| first + 1);
+    format!(
+        "@@ -{},{} +{},{} @@\n{body}",
+        start(&olds),
+        olds.len(),
+        start(&news),
+        news.len()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FilePatch, file_patch};
+    use crate::RepoPath;
+    use crate::review::ChangeStatus;
+    use crate::review::hunks::HunkSpan;
+
+    fn path(text: &str) -> RepoPath {
+        RepoPath::parse(text).unwrap()
+    }
+
+    #[test]
+    fn a_patch_has_git_headers_and_hunks_with_three_lines_of_context() {
+        let old = "1\n2\n3\n4\n5\n6\n7\n8\n";
+        let new = "1\n2\n3\n4\nfive\n6\n7\n8\n";
+        let hunks = [HunkSpan {
+            old: 4..5,
+            new: 4..5,
+        }];
+
+        let patch = file_patch(
+            &path("src/a.rs"),
+            &ChangeStatus::Modified,
+            &hunks,
+            (old, new),
+            usize::MAX,
+        );
+
+        assert_eq!(
+            patch,
+            FilePatch {
+                text: "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n\
+                       @@ -2,7 +2,7 @@\n 2\n 3\n 4\n-5\n+five\n 6\n 7\n 8\n"
+                    .to_owned(),
+                cut: false,
+            }
+        );
+    }
+
+    #[test]
+    fn a_new_file_starts_its_old_side_at_zero_and_a_rename_says_so() {
+        let added = file_patch(
+            &path("n.txt"),
+            &ChangeStatus::Untracked,
+            &[HunkSpan {
+                old: 0..0,
+                new: 0..1,
+            }],
+            ("", "hi\n"),
+            usize::MAX,
+        );
+        assert_eq!(
+            added.text,
+            "diff --git a/n.txt b/n.txt\nnew file\n--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1,1 @@\n+hi\n"
+        );
+
+        let renamed = file_patch(
+            &path("b.txt"),
+            &ChangeStatus::Renamed {
+                from: path("a.txt"),
+            },
+            &[],
+            ("same\n", "same\n"),
+            usize::MAX,
+        );
+        assert_eq!(
+            renamed.text,
+            "diff --git a/a.txt b/b.txt\nrename from a.txt\nrename to b.txt\n"
+        );
+    }
+
+    #[test]
+    fn a_patch_over_its_budget_is_cut_at_a_hunk() {
+        let old: String = (0..100).map(|line| line.to_string() + "\n").collect();
+        let new = old.replace("10\n", "ten\n").replace("80\n", "eighty\n");
+        let hunks = [
+            HunkSpan {
+                old: 10..11,
+                new: 10..11,
+            },
+            HunkSpan {
+                old: 80..81,
+                new: 80..81,
+            },
+        ];
+        let whole = file_patch(
+            &path("n"),
+            &ChangeStatus::Modified,
+            &hunks,
+            (&old, &new),
+            usize::MAX,
+        );
+        let first_hunk = whole.text.find("@@ -78").unwrap();
+
+        let cut = file_patch(
+            &path("n"),
+            &ChangeStatus::Modified,
+            &hunks,
+            (&old, &new),
+            first_hunk + 5,
+        );
+
+        assert!(!whole.cut);
+        assert!(cut.cut);
+        assert_eq!(cut.text, whole.text[..first_hunk]);
+        assert!(cut.text.ends_with("+ten\n 11\n 12\n 13\n"));
+    }
 }

@@ -5,25 +5,30 @@
 //! A Workspace's changes are what the Changes panel shows: the merge base
 //! of `HEAD` and its Base branch against the files in its worktree,
 //! untracked ones included and ignored ones left out. Files over
-//! [`LARGEST`] bytes, and binary files, count as changed with no lines.
+//! [`side::LARGEST`] bytes, and binary files, count as changed with no
+//! lines.
+//!
+//! Phase 10 keeps what each file's diff worked out, its sides' hashes and
+//! its hunks, so the Changes list, the diff view and the agents' patch
+//! text read the same result (`side`, the one diff path). A file deleted
+//! and one added with the same content are one rename. The same stats
+//! against `HEAD` are the Uncommitted source.
 
-use std::collections::{BTreeMap, BTreeSet};
+pub(crate) mod side;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use ensemblr_core::BaseBranch;
+use ensemblr_core::review::{ChangeStatus, ChangedFile, ContentHash};
+use ensemblr_core::{BaseBranch, RepoPath};
 use ensemblr_protocol::{ChangeTotals, FileChange, FileStatus, LineCounts};
 use gix::{ObjectId, Repository, Tree};
 
+use self::side::{Computed, Reader};
 use crate::git::WorkspaceGit;
 use crate::git::read::{self, Held};
-
-/// Files larger than this count as changed with no line counts.
-const LARGEST: u64 = 8 * 1024 * 1024;
-
-/// How far into a file git looks for a NUL byte to call it binary.
-const BINARY_PROBE: usize = 8000;
 
 /// What one Workspace's changes are, kept while it is open so that a
 /// watcher batch only works out the paths it names.
@@ -31,12 +36,33 @@ const BINARY_PROBE: usize = 8000;
 pub(crate) struct Stats {
     /// The merge base of `HEAD` and the Base branch, or `HEAD` without one.
     base: ObjectId,
+    /// The Base branch's tip, when one is known and resolves.
+    tip: Option<ObjectId>,
     /// The paths that differ between `base` and `HEAD`.
     committed: BTreeSet<String>,
     /// Every changed file, by path.
-    files: BTreeMap<String, FileChange>,
+    files: BTreeMap<String, Entry>,
     ahead: u32,
     behind: u32,
+}
+
+/// One changed file, as its diff worked it out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Entry {
+    status: FileStatus,
+    old: Option<ContentHash>,
+    new: Option<ContentHash>,
+    computed: Arc<Computed>,
+}
+
+/// One changed file as a list shows it, renames paired.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Listed<'stats> {
+    path: &'stats str,
+    status: FileStatus,
+    old: Option<ContentHash>,
+    new: Option<ContentHash>,
+    computed: Arc<Computed>,
 }
 
 impl Stats {
@@ -45,17 +71,10 @@ impl Stats {
     pub(crate) fn compute(git: &WorkspaceGit) -> gix::Result<Self> {
         let repo = read::open(&git.worktree)?;
         let (head, _) = read::head(&repo)?;
-        let tip = git
-            .base
-            .as_ref()
-            .and_then(|base| base_tip(&repo, base, &git.remote));
-        let (base, ahead, behind) = match tip {
-            Some(tip) => {
-                let (ahead, behind) = read::ahead_behind(&repo, head, tip)?;
-                let base = read::merge_base(&repo, head, tip)?.unwrap_or(head);
-                (base, ahead, behind)
-            }
-            None => (head, 0, 0),
+        let (base, tip) = merge_base(&repo, git, head)?;
+        let (ahead, behind) = match tip {
+            Some(tip) => read::ahead_behind(&repo, head, tip)?,
+            None => (0, 0),
         };
         let committed: BTreeSet<String> = if base == head {
             BTreeSet::new()
@@ -66,10 +85,27 @@ impl Stats {
         };
         let mut stats = Self {
             base,
+            tip,
             committed,
             files: BTreeMap::new(),
             ahead,
             behind,
+        };
+        stats.files = stats.changed_files(&repo, &git.worktree)?;
+        Ok(stats)
+    }
+
+    /// The Uncommitted source's stats: `HEAD` against the worktree.
+    pub(crate) fn uncommitted(git: &WorkspaceGit) -> gix::Result<Self> {
+        let repo = read::open(&git.worktree)?;
+        let (head, _) = read::head(&repo)?;
+        let mut stats = Self {
+            base: head,
+            tip: None,
+            committed: BTreeSet::new(),
+            files: BTreeMap::new(),
+            ahead: 0,
+            behind: 0,
         };
         stats.files = stats.changed_files(&repo, &git.worktree)?;
         Ok(stats)
@@ -84,7 +120,7 @@ impl Stats {
         paths: &BTreeSet<PathBuf>,
     ) -> gix::Result<()> {
         let repo = read::open(&git.worktree)?;
-        let worktree = Worktree::new(&repo, &git.worktree, self.base)?;
+        let mut worktree = Worktree::new(&repo, &git.worktree, self.base)?;
         let paths: Vec<String> = paths
             .iter()
             .map(|path| path.to_string_lossy().into_owned())
@@ -110,10 +146,10 @@ impl Stats {
         &self,
         repo: &Repository,
         root: &Path,
-    ) -> gix::Result<BTreeMap<String, FileChange>> {
+    ) -> gix::Result<BTreeMap<String, Entry>> {
         let mut candidates: BTreeSet<String> = read::status_paths(repo)?.into_iter().collect();
         candidates.extend(self.committed.iter().cloned());
-        let worktree = Worktree::new(repo, root, self.base)?;
+        let mut worktree = Worktree::new(repo, root, self.base)?;
         let mut files = BTreeMap::new();
         for path in candidates {
             if let Some(change) = worktree.change(&path)? {
@@ -125,17 +161,18 @@ impl Stats {
 
     /// The totals every list shows.
     pub(crate) fn totals(&self) -> ChangeTotals {
-        let (added, removed) = self.files.values().filter_map(|file| file.lines).fold(
+        let listed = self.listed();
+        let (added, removed) = listed.iter().filter_map(|file| file.computed.lines).fold(
             (0_u64, 0_u64),
             |(added, removed), lines| {
                 (
-                    added.saturating_add(lines.added),
-                    removed.saturating_add(lines.removed),
+                    added.saturating_add(lines.added.into()),
+                    removed.saturating_add(lines.removed.into()),
                 )
             },
         );
         ChangeTotals {
-            files: u32::try_from(self.files.len()).unwrap_or(u32::MAX),
+            files: u32::try_from(listed.len()).unwrap_or(u32::MAX),
             added,
             removed,
             ahead: self.ahead,
@@ -145,7 +182,98 @@ impl Stats {
 
     /// Every changed file, by path.
     pub(crate) fn files(&self) -> Vec<FileChange> {
-        self.files.values().cloned().collect()
+        self.listed()
+            .into_iter()
+            .map(|file| FileChange {
+                path: file.path.to_owned(),
+                status: file.status,
+                lines: file.computed.lines.map(|lines| LineCounts {
+                    added: lines.added.into(),
+                    removed: lines.removed.into(),
+                }),
+            })
+            .collect()
+    }
+
+    /// Every changed file as review lists it, with what its diff worked
+    /// out. A path review can't name (not a [`RepoPath`]) is left out.
+    pub(crate) fn changed(&self) -> Vec<(ChangedFile, Arc<Computed>)> {
+        self.listed()
+            .into_iter()
+            .filter_map(|file| {
+                let path = RepoPath::parse(file.path).ok()?;
+                let status = match file.status {
+                    FileStatus::Added => ChangeStatus::Added,
+                    FileStatus::Modified => ChangeStatus::Modified,
+                    FileStatus::Deleted => ChangeStatus::Deleted,
+                    FileStatus::Untracked => ChangeStatus::Untracked,
+                    FileStatus::Renamed { from } => ChangeStatus::Renamed {
+                        from: RepoPath::parse(&from).ok()?,
+                    },
+                };
+                let changed = ChangedFile {
+                    path,
+                    status,
+                    lines: file.computed.lines,
+                    binary: file.computed.binary(),
+                    old: file.old,
+                    new: file.new,
+                };
+                Some((changed, file.computed))
+            })
+            .collect()
+    }
+
+    /// The Base branch's tip, when one is known.
+    pub(crate) const fn tip(&self) -> Option<ObjectId> {
+        self.tip
+    }
+
+    /// The files by path, a deleted one and an added one with the same
+    /// content paired into a rename.
+    fn listed(&self) -> Vec<Listed<'_>> {
+        let mut deleted: HashMap<ContentHash, &str> = self
+            .files
+            .iter()
+            .filter(|(_, entry)| entry.status == FileStatus::Deleted)
+            .filter_map(|(path, entry)| Some((entry.old?, path.as_str())))
+            .collect();
+        let mut renamed: BTreeSet<&str> = BTreeSet::new();
+        let mut listed: Vec<Listed<'_>> = Vec::with_capacity(self.files.len());
+        for (path, entry) in &self.files {
+            let from = (entry.status == FileStatus::Added)
+                .then_some(entry.new)
+                .flatten()
+                .and_then(|new| deleted.remove(&new));
+            let Some(from) = from else {
+                listed.push(Listed {
+                    path,
+                    status: entry.status.clone(),
+                    old: entry.old,
+                    new: entry.new,
+                    computed: Arc::clone(&entry.computed),
+                });
+                continue;
+            };
+            renamed.insert(from);
+            let mut computed = (*entry.computed).clone();
+            computed.old = computed.new;
+            computed.hunks.clear();
+            computed.lines = computed
+                .lines
+                .map(|_| ensemblr_core::review::Lines::default());
+            listed.push(Listed {
+                path,
+                status: FileStatus::Renamed {
+                    from: from.to_owned(),
+                },
+                old: entry.new,
+                new: entry.new,
+                computed: Arc::new(computed),
+            });
+        }
+        listed.retain(|file| !renamed.contains(file.path));
+        listed
     }
 
     /// Whether `path` is a directory now, or was one: something known
@@ -170,19 +298,31 @@ impl Stats {
     }
 }
 
+/// The merge base of `head` and `git`'s Base branch, and the branch's tip;
+/// `head` itself when no Base branch resolves.
+pub(crate) fn merge_base(
+    repo: &Repository,
+    git: &WorkspaceGit,
+    head: ObjectId,
+) -> gix::Result<(ObjectId, Option<ObjectId>)> {
+    let tip = git
+        .base
+        .as_ref()
+        .and_then(|base| base_tip(repo, base, &git.remote));
+    let base = match tip {
+        Some(tip) => read::merge_base(repo, head, tip)?.unwrap_or(head),
+        None => head,
+    };
+    Ok((base, tip))
+}
+
 /// The Base branch's tip: its remote-tracking branch if there is one,
 /// since the Workspace was cut from the freshest, else the branch as given.
-fn base_tip(repo: &Repository, base: &BaseBranch, remote: &str) -> Option<ObjectId> {
+pub(crate) fn base_tip(repo: &Repository, base: &BaseBranch, remote: &str) -> Option<ObjectId> {
     let tracking = format!("refs/remotes/{remote}/{}", base.bare(remote));
     read::resolve(repo, &tracking)
         .or_else(|_| read::resolve(repo, base.as_str()))
         .ok()
-}
-
-/// A file's bytes, unless they are too many or can't be read.
-enum Content {
-    Bytes(Vec<u8>),
-    Unknown,
 }
 
 /// A worktree against a merge base, for working out one file at a time.
@@ -191,6 +331,7 @@ struct Worktree<'repo> {
     root: &'repo Path,
     base: Tree<'repo>,
     index: gix::worktree::Index,
+    reader: Reader<'repo>,
 }
 
 impl<'repo> Worktree<'repo> {
@@ -200,6 +341,7 @@ impl<'repo> Worktree<'repo> {
             root,
             base: read::tree(repo, base)?,
             index: read::index(repo)?,
+            reader: Reader::new(repo)?,
         })
     }
 
@@ -208,75 +350,27 @@ impl<'repo> Worktree<'repo> {
     }
 
     /// How `path` differs from the merge base, if it does.
-    fn change(&self, path: &str) -> gix::Result<Option<FileChange>> {
-        let before = match self.base_holds(path)? {
-            Some(Held::Blob { size, .. }) if size > LARGEST => Some(Content::Unknown),
-            Some(Held::Blob { id, .. }) => Some(Content::Bytes(read::blob(self.repo, id)?)),
+    fn change(&mut self, path: &str) -> gix::Result<Option<Entry>> {
+        let old = match self.base_holds(path)? {
+            Some(Held::Blob { id, .. }) => Some(self.reader.blob(id, path)?),
             Some(Held::Other) | None => None,
         };
-        let after = self.content(path);
-        let status = match (&before, &after) {
+        let new = self.reader.worktree(path)?;
+        let status = match (&old, &new) {
             (None, None) => return Ok(None),
-            (Some(Content::Bytes(old)), Some(Content::Bytes(new))) if old == new => {
-                return Ok(None);
-            }
+            (Some(old), Some(new)) if old.hash == new.hash => return Ok(None),
             (Some(_), None) => FileStatus::Deleted,
             (None, Some(_)) if read::tracked(&self.index, Path::new(path)) => FileStatus::Added,
             (None, Some(_)) => FileStatus::Untracked,
             (Some(_), Some(_)) => FileStatus::Modified,
         };
-        let bytes = |content: Option<Content>| match content {
-            Some(Content::Bytes(bytes)) => Some(bytes),
-            Some(Content::Unknown) => None,
-            None => Some(Vec::new()),
-        };
-        let lines = match (bytes(before), bytes(after)) {
-            (Some(old), Some(new)) if !is_binary(&old) && !is_binary(&new) => {
-                let (added, removed) = read::line_counts(&old, &new);
-                Some(LineCounts {
-                    added: added.into(),
-                    removed: removed.into(),
-                })
-            }
-            _ => None,
-        };
-        Ok(Some(FileChange {
-            path: path.to_owned(),
+        Ok(Some(Entry {
             status,
-            lines,
+            old: old.as_ref().map(|side| side.hash),
+            new: new.as_ref().map(|side| side.hash),
+            computed: Arc::new(side::compute(old.as_ref(), new.as_ref())),
         }))
     }
-
-    /// What is at `path` in the worktree now: a file's bytes, a symbolic
-    /// link's target, or nothing for a directory or a missing file.
-    fn content(&self, path: &str) -> Option<Content> {
-        let full = self.root.join(path);
-        let meta = match fs::symlink_metadata(&full) {
-            Ok(meta) => meta,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
-            Err(_) => return Some(Content::Unknown),
-        };
-        if meta.is_symlink() {
-            return Some(fs::read_link(&full).map_or(Content::Unknown, |target| {
-                Content::Bytes(target.into_os_string().into_encoded_bytes())
-            }));
-        }
-        if !meta.is_file() {
-            return None;
-        }
-        if meta.len() > LARGEST {
-            // shortcut: a large file that was only touched shows as
-            // modified until the next full recompute; hash it in chunks
-            // if that turns out to matter.
-            return Some(Content::Unknown);
-        }
-        Some(fs::read(&full).map_or(Content::Unknown, Content::Bytes))
-    }
-}
-
-/// Whether git would call `bytes` binary: a NUL byte near the start.
-fn is_binary(bytes: &[u8]) -> bool {
-    bytes.iter().take(BINARY_PROBE).any(|&byte| byte == 0)
 }
 
 #[cfg(test)]
@@ -288,7 +382,8 @@ pub(crate) mod tests {
     use ensemblr_core::BaseBranch;
     use ensemblr_protocol::{FileChange, FileStatus, LineCounts};
 
-    use super::{LARGEST, Stats};
+    use super::Stats;
+    use super::side::LARGEST;
     use crate::git::WorkspaceGit;
     use crate::git::read::tests::git;
 
@@ -436,6 +531,31 @@ pub(crate) mod tests {
                 change("elsewhere.txt", FileStatus::Untracked, Some((1, 0))),
             ]
         );
+    }
+
+    #[test]
+    fn a_staged_rename_is_one_file_and_a_crlf_checkout_is_no_change() {
+        let repo = repo("bach");
+        let worktree = &repo.git.worktree;
+        fs::write(worktree.join(".gitattributes"), "*.crlf text eol=crlf\n").unwrap();
+        fs::write(worktree.join("w.crlf"), "x\r\ny\r\n").unwrap();
+        git(worktree, &["add", ".gitattributes", "w.crlf"]);
+        git(worktree, &["commit", "--quiet", "--message", "crlf"]);
+        git(worktree, &["mv", "a.txt", "moved.txt"]);
+
+        let stats = Stats::uncommitted(&repo.git).unwrap();
+
+        assert_eq!(
+            stats.files(),
+            [change(
+                "moved.txt",
+                FileStatus::Renamed {
+                    from: "a.txt".to_owned()
+                },
+                Some((0, 0))
+            )]
+        );
+        assert_eq!(stats.totals().files, 1);
     }
 
     #[test]

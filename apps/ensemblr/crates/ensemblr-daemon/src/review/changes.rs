@@ -7,30 +7,62 @@
 //!
 //! A declares its own submodules here (`changes/*.rs`); `crate::stats` is
 //! A's too.
-#![expect(
-    clippy::unused_async,
-    reason = "step 0: Builder A writes these; delete this with the last stub"
-)]
+//!
+//! Everything that reads git runs on the blocking pool, one job at a time
+//! per Workspace and four across the daemon. Each job opens its
+//! repository on its own thread: gix's `ThreadSafeRepository` is `Send`
+//! only with its `parallel` feature, which the workspace leaves off.
 #![expect(
     dead_code,
     reason = "step 0: Builder B and phase 12 call these; the last to merge deletes this"
 )]
 
-use std::sync::Arc;
+mod conflicts;
+mod discard;
+mod engine;
+mod files;
+mod lists;
+mod lru;
+mod requests;
+mod sources;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use ensemblr_core::review::hunks::LineMap;
 use ensemblr_core::review::patch::FilePatch;
 use ensemblr_core::review::{ContentHash, DiffSource};
 use ensemblr_core::{RepoPath, WorkspaceId};
 use ensemblr_protocol::{
-    ChangeList, ConflictList, Failure, Response, ReviewRequest, ReviewResponse,
+    ChangeList, ConflictList, Failure, GitCommand, Response, ReviewFailure, ReviewRequest,
+    ReviewResponse, ReviewUpdate,
 };
+use gix::{ObjectId, Repository};
+use tokio::sync::Semaphore;
+use tokio::task::spawn_blocking;
 
+use self::engine::Caches;
+use self::lists::Listing;
+use self::requests::{
+    confirm_discard, count, preview_discard, read_file_diff, read_text, set_viewed,
+};
+use self::sources::{
+    files_now, known_files, listed, old_base, put, remember, resolve, source_files, unreadable,
+};
 use crate::config::Config;
+use crate::git::WorkspaceGit;
+use crate::git::read;
 use crate::outbox::Subscriber;
+use crate::review::feeds::Topic;
 use crate::shared::Shared;
+use crate::state::lock;
 use crate::stats::Stats;
+use crate::stats::side::{Reader, Side};
 use crate::watch::Batch;
+use crate::workspaces;
+
+/// How many review reads run at once across the daemon.
+const READS_AT_ONCE: usize = 4;
 
 /// A text the daemon holds, by its content.
 #[derive(Debug, Clone)]
@@ -52,13 +84,113 @@ pub(crate) struct PatchText {
 
 /// Builder A's state: the diff, text and word caches (byte-bounded LRUs),
 /// and what each open Workspace's sources hold.
+#[derive(Debug)]
+pub(crate) struct Changes {
+    caches: Arc<Caches>,
+    /// One read at a time per Workspace.
+    turns: Mutex<HashMap<WorkspaceId, Arc<Semaphore>>>,
+    /// [`READS_AT_ONCE`] reads across the daemon.
+    slots: Arc<Semaphore>,
+    sources: Mutex<Sources>,
+}
+
+/// What the sources hold between batches.
 #[derive(Debug, Default)]
-pub(crate) struct Changes {}
+struct Sources {
+    /// Each watched Workspace's stats, as its worker last worked them out:
+    /// the All changes source.
+    all: HashMap<WorkspaceId, Arc<Stats>>,
+    /// The Uncommitted source's stats, while someone follows it.
+    uncommitted: HashMap<WorkspaceId, Stats>,
+    /// The last list each followed topic was sent, and its files.
+    last: HashMap<(WorkspaceId, DiffSource), (Arc<Listing>, ChangeList)>,
+    /// The conflicts against the base, by the `HEAD` and base tip they
+    /// were worked out from.
+    against: HashMap<WorkspaceId, ((ObjectId, ObjectId), Vec<RepoPath>)>,
+}
 
 impl Changes {
     /// Empty caches.
     pub(crate) fn new(_config: &Config) -> Self {
-        Self::default()
+        Self {
+            caches: Arc::default(),
+            turns: Mutex::default(),
+            slots: Arc::new(Semaphore::new(READS_AT_ONCE)),
+            sources: Mutex::default(),
+        }
+    }
+
+    fn turn(&self, workspace: WorkspaceId) -> Arc<Semaphore> {
+        Arc::clone(
+            lock(&self.turns)
+                .entry(workspace)
+                .or_insert_with(|| Arc::new(Semaphore::new(1))),
+        )
+    }
+}
+
+/// What a read on the blocking pool can fail with: a git read, which the
+/// client gets as `git_failed`, or a refusal with its own code.
+#[derive(Debug)]
+enum Fault {
+    Read(gix::Error),
+    Refused(Failure),
+}
+
+impl From<gix::Error> for Fault {
+    fn from(error: gix::Error) -> Self {
+        Self::Read(error)
+    }
+}
+
+impl From<Failure> for Fault {
+    fn from(failure: Failure) -> Self {
+        Self::Refused(failure)
+    }
+}
+
+impl From<ReviewFailure> for Fault {
+    fn from(failure: ReviewFailure) -> Self {
+        Self::Refused(Failure::Review(failure))
+    }
+}
+
+/// The failure of a git read.
+const fn read_failed() -> Failure {
+    Failure::GitFailed {
+        command: GitCommand::Read,
+        status: None,
+    }
+}
+
+/// Runs `job` on `workspace`'s repository on the blocking pool, in its
+/// turn.
+async fn blocking<T, F>(shared: &Arc<Shared>, workspace: WorkspaceId, job: F) -> Result<T, Failure>
+where
+    T: Send + 'static,
+    F: FnOnce(&Repository, &WorkspaceGit, &Caches) -> Result<T, Fault> + Send + 'static,
+{
+    let git = workspaces::git(shared, workspace)?;
+    let changes = &shared.review.changes;
+    let _turn = changes.turn(workspace).acquire_owned().await;
+    let _slot = Arc::clone(&changes.slots).acquire_owned().await;
+    let caches = Arc::clone(&changes.caches);
+    let ran = spawn_blocking(move || {
+        let repo = read::open(&git.worktree)?;
+        job(&repo, &git, &caches)
+    })
+    .await;
+    match ran {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(Fault::Refused(failure))) => Err(failure),
+        Ok(Err(Fault::Read(error))) => {
+            tracing::warn!(%error, %workspace, "a review read failed");
+            Err(read_failed())
+        }
+        Err(error) => {
+            tracing::error!(%error, %workspace, "a review read panicked");
+            Err(read_failed())
+        }
     }
 }
 
@@ -66,115 +198,434 @@ impl Changes {
 /// `SetViewed`, `PreviewDiscard`, `Discard`, `ListDirectory`,
 /// `ListConflicts` and `ReadConflict`; anything else is `Unsupported`.
 pub(crate) async fn handle(
-    _shared: &Arc<Shared>,
+    shared: &Arc<Shared>,
     request: ReviewRequest,
 ) -> Result<Response, Failure> {
-    drop(request);
-    Err(Failure::Unsupported)
+    let answer = match request {
+        ReviewRequest::ListCommits { workspace, limit } => ReviewResponse::Commits {
+            commits: blocking(shared, workspace, move |repo, git, _| {
+                lists::commits(repo, git, limit)
+            })
+            .await?,
+        },
+        ReviewRequest::ReadFileDiff {
+            workspace,
+            source,
+            path,
+            have,
+        } => ReviewResponse::FileDiff {
+            diff: Box::new(read_file_diff(shared, workspace, source, path, have).await?),
+        },
+        ReviewRequest::ReadWords {
+            workspace,
+            key,
+            hunks,
+        } => ReviewResponse::Words {
+            words: blocking(shared, workspace, move |repo, _, caches| {
+                engine::words_of(repo, caches, key, hunks)
+            })
+            .await?,
+        },
+        ReviewRequest::ReadText { workspace, text } => ReviewResponse::Text {
+            text: Box::new(read_text(shared, workspace, text).await?),
+        },
+        ReviewRequest::SetViewed {
+            workspace,
+            path,
+            viewed,
+        } => {
+            set_viewed(shared, workspace, path, viewed).await?;
+            return Ok(Response::Done);
+        }
+        ReviewRequest::PreviewDiscard { workspace, scope } => ReviewResponse::DiscardPreview {
+            preview: preview_discard(shared, workspace, scope).await?,
+        },
+        ReviewRequest::Discard {
+            workspace,
+            scope,
+            token,
+        } => {
+            let (tracked, untracked) = confirm_discard(shared, workspace, scope, token).await?;
+            ReviewResponse::Discarded { tracked, untracked }
+        }
+        other => return directories_and_conflicts(shared, other).await,
+    };
+    Ok(Response::Review(answer))
+}
+
+/// The rest of [`handle`]: `ListDirectory`, `ListConflicts`, `ReadConflict`.
+async fn directories_and_conflicts(
+    shared: &Arc<Shared>,
+    request: ReviewRequest,
+) -> Result<Response, Failure> {
+    let answer = match request {
+        ReviewRequest::ListDirectory {
+            workspace,
+            dir,
+            offset,
+            limit,
+        } => ReviewResponse::Directory {
+            listing: blocking(shared, workspace, move |repo, _, _| {
+                files::list(repo, dir.as_ref(), offset, limit)
+            })
+            .await?,
+        },
+        ReviewRequest::ListConflicts { workspace } => ReviewResponse::Conflicts {
+            conflicts: conflicts(shared, workspace).await?,
+        },
+        ReviewRequest::ReadConflict {
+            workspace,
+            path,
+            have,
+        } => ReviewResponse::Conflict {
+            conflict: Box::new(
+                blocking(shared, workspace, move |repo, git, caches| {
+                    let heads = conflicts::heads(repo, git)?;
+                    conflicts::read(repo, caches, &path, heads, &have)
+                })
+                .await?,
+            ),
+        },
+        _ => return Err(Failure::Unsupported),
+    };
+    Ok(Response::Review(answer))
 }
 
 /// Opens a change list subscription: follows
 /// `Topic::Changes(workspace, source)` and answers `ChangesSubscribed`.
+/// A list that can't be read answers the last one, or none, as
+/// `Unreadable`.
 pub(crate) async fn subscribe(
-    _shared: &Arc<Shared>,
-    _workspace: WorkspaceId,
-    _source: DiffSource,
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    source: DiffSource,
     subscriber: Subscriber,
 ) -> Result<ReviewResponse, Failure> {
-    drop(subscriber);
-    Err(Failure::Unsupported)
+    let git = workspaces::git(shared, workspace)?;
+    if let DiffSource::Commit { commit } = source {
+        blocking(shared, workspace, move |repo, _, caches| {
+            lists::commit(repo, caches, commit)
+        })
+        .await?;
+    }
+    shared
+        .review
+        .feeds
+        .follow(Topic::Changes(workspace, source), subscriber);
+    let list = match listed(shared, workspace, source).await {
+        Ok((files, list)) => {
+            remember(shared, workspace, source, files, &list);
+            list
+        }
+        Err(failure) => {
+            tracing::warn!(?failure, %workspace, "couldn't read a change list");
+            unreadable(shared, workspace, source, git.base)
+        }
+    };
+    Ok(ReviewResponse::ChangesSubscribed { list })
 }
 
 /// `workspace`'s worker saw `batch` and worked out `stats`: puts the change
 /// lists its followed sources have now, keeps the caches warm for what is
 /// open.
 pub(crate) fn observe(
-    _shared: &Arc<Shared>,
-    _workspace: WorkspaceId,
-    _stats: Option<&Stats>,
-    _batch: &Batch,
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    stats: Option<&Stats>,
+    batch: &Batch,
 ) {
+    let followed: Vec<DiffSource> = shared
+        .review
+        .feeds
+        .topics(workspace)
+        .into_iter()
+        .filter_map(|topic| match topic {
+            Topic::Changes(_, source) => Some(source),
+            Topic::Review(_) | Topic::Checks(_) => None,
+        })
+        .collect();
+    {
+        let mut sources = lock(&shared.review.changes.sources);
+        match stats {
+            Some(stats) => sources.all.insert(workspace, Arc::new(stats.clone())),
+            None => sources.all.remove(&workspace),
+        };
+        if !followed.contains(&DiffSource::Uncommitted) {
+            sources.uncommitted.remove(&workspace);
+        }
+        sources
+            .last
+            .retain(|(of, source), _| *of != workspace || followed.contains(source));
+    }
+    // A commit doesn't change.
+    let moving: Vec<DiffSource> = followed
+        .into_iter()
+        .filter(|source| !matches!(source, DiffSource::Commit { .. }))
+        .collect();
+    if moving.is_empty() {
+        return;
+    }
+    let (shared, batch) = (Arc::clone(shared), batch.clone());
+    tokio::spawn(async move {
+        for source in moving {
+            let (put_by, batch) = (Arc::clone(&shared), batch.clone());
+            let refreshed = blocking(&shared, workspace, move |repo, git, caches| {
+                let files = files_now(
+                    &put_by,
+                    (repo, git, caches),
+                    workspace,
+                    source,
+                    Some(&batch),
+                )?;
+                put(&put_by, workspace, source, Arc::new(files));
+                Ok(())
+            })
+            .await;
+            if let Err(failure) = refreshed {
+                tracing::warn!(?failure, %workspace, "couldn't read a change list");
+                let base = workspaces::git(&shared, workspace)
+                    .ok()
+                    .and_then(|git| git.base);
+                let list = unreadable(&shared, workspace, source, base);
+                shared.review.feeds.put(
+                    Topic::Changes(workspace, source),
+                    ReviewUpdate::Changes { list },
+                );
+            }
+        }
+    });
 }
 
 /// `path` in the worktree as it is now, converted as git would; `None`
 /// when it isn't there or isn't text. Kept in the text cache.
 pub(crate) async fn worktree_text(
-    _shared: &Arc<Shared>,
-    _workspace: WorkspaceId,
-    _path: &RepoPath,
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    path: &RepoPath,
 ) -> Result<Option<Text>, Failure> {
-    Err(Failure::Unsupported)
+    let path = path.clone();
+    blocking(shared, workspace, move |repo, _, caches| {
+        Ok(Reader::new(repo)?
+            .worktree(path.as_str())?
+            .and_then(|side| held(caches, &side)))
+    })
+    .await
 }
 
 /// `path` in the All changes source's base (the old side a comment on a
 /// removed line anchors to); `None` when the base hasn't it.
 pub(crate) async fn base_text(
-    _shared: &Arc<Shared>,
-    _workspace: WorkspaceId,
-    _path: &RepoPath,
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    path: &RepoPath,
 ) -> Result<Option<Text>, Failure> {
-    Err(Failure::Unsupported)
+    let path = path.clone();
+    blocking(shared, workspace, move |repo, git, caches| {
+        let base = old_base(repo, git, DiffSource::AllChanges)?.ok_or_else(read_failed)?;
+        let Some((id, at)) = lists::blob_at(repo, base, path.as_str())? else {
+            return Ok(None);
+        };
+        Ok(held(caches, &Reader::new(repo)?.blob(id, &at)?))
+    })
+    .await
+}
+
+/// `side` kept in the text cache, as a [`Text`] unless it is binary.
+fn held(caches: &Caches, side: &Side) -> Option<Text> {
+    let known = caches.put_text(side);
+    Some(Text {
+        hash: side.hash,
+        text: known.text.clone()?,
+    })
 }
 
 /// The text with content `hash`, if the cache still holds it.
-pub(crate) fn cached_text(_shared: &Shared, _hash: ContentHash) -> Option<Arc<str>> {
-    None
+pub(crate) fn cached_text(shared: &Shared, hash: ContentHash) -> Option<Arc<str>> {
+    shared.review.changes.caches.text(hash)?.text.clone()
 }
 
 /// The map from the text `old` to the text `new`, if both are known: what
 /// relocates a comment across an edit.
 pub(crate) async fn line_map(
-    _shared: &Arc<Shared>,
-    _old: ContentHash,
-    _new: ContentHash,
+    shared: &Arc<Shared>,
+    old: ContentHash,
+    new: ContentHash,
 ) -> Option<LineMap> {
-    None
+    let changes = &shared.review.changes;
+    let _slot = Arc::clone(&changes.slots).acquire_owned().await;
+    let caches = Arc::clone(&changes.caches);
+    spawn_blocking(move || engine::line_map(&caches, old, new))
+        .await
+        .ok()
+        .flatten()
 }
 
 /// `source`'s change list as it is now: phase 12's `stat: true` read.
 pub(crate) async fn change_list(
-    _shared: &Arc<Shared>,
-    _workspace: WorkspaceId,
-    _source: DiffSource,
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    source: DiffSource,
 ) -> Result<ChangeList, Failure> {
-    Err(Failure::Unsupported)
+    Ok(listed(shared, workspace, source).await?.1)
 }
 
 /// One file's patch text, cut at a hunk boundary to fit `budget`
 /// characters: phase 12's `filePath` read, and "Attach diff to chat".
 pub(crate) async fn file_patch(
-    _shared: &Arc<Shared>,
-    _workspace: WorkspaceId,
-    _source: DiffSource,
-    _path: &RepoPath,
-    _budget: usize,
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    source: DiffSource,
+    path: &RepoPath,
+    budget: usize,
 ) -> Result<FilePatch, Failure> {
-    Err(Failure::Unsupported)
+    let known = known_files(shared, workspace, source);
+    let path = path.clone();
+    blocking(shared, workspace, move |repo, git, caches| {
+        let listed = known
+            .as_ref()
+            .and_then(|files| files.find(&path))
+            .map(|(file, _)| file);
+        let base = old_base(repo, git, source)?;
+        let resolved = resolve(repo, caches, (source, base), &path, listed)?;
+        engine::file_patch(repo, &resolved, budget)
+    })
+    .await
 }
 
 /// Every changed file's patch text, cut on whole files to fit `budget`
-/// characters: phase 12's full read.
+/// characters: phase 12's full read. The first file that doesn't fit, and
+/// every one after it, is left out.
 pub(crate) async fn patch(
-    _shared: &Arc<Shared>,
-    _workspace: WorkspaceId,
-    _source: DiffSource,
-    _budget: usize,
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    source: DiffSource,
+    budget: usize,
 ) -> Result<PatchText, Failure> {
-    Err(Failure::Unsupported)
+    let files = source_files(shared, workspace, source).await?;
+    blocking(shared, workspace, move |repo, git, caches| {
+        let base = old_base(repo, git, source)?;
+        let mut whole = WholeFiles::new(budget);
+        for (file, _) in &files.files {
+            whole.offer(&file.path, || {
+                let resolved = resolve(repo, caches, (source, base), &file.path, Some(file))?;
+                Ok(engine::file_patch(repo, &resolved, usize::MAX)?.text)
+            })?;
+        }
+        Ok(whole.patch)
+    })
+    .await
+}
+
+/// A patch cut on whole files: each file's text is added while it fits,
+/// and the first that doesn't, with every one after it, is left out.
+#[derive(Debug)]
+struct WholeFiles {
+    budget: usize,
+    used: usize,
+    patch: PatchText,
+}
+
+impl WholeFiles {
+    const fn new(budget: usize) -> Self {
+        Self {
+            budget,
+            used: 0,
+            patch: PatchText {
+                text: String::new(),
+                omitted: Vec::new(),
+            },
+        }
+    }
+
+    /// Adds `path`'s patch, which `text` writes, if it still fits.
+    fn offer(
+        &mut self,
+        path: &RepoPath,
+        text: impl FnOnce() -> Result<String, Fault>,
+    ) -> Result<(), Fault> {
+        if self.patch.omitted.is_empty() {
+            let text = text()?;
+            let chars = text.chars().count();
+            if self.used + chars <= self.budget {
+                self.used += chars;
+                self.patch.text.push_str(&text);
+                return Ok(());
+            }
+        }
+        self.patch.omitted.push(path.clone());
+        Ok(())
+    }
 }
 
 /// The Workspace's conflicts, in progress and against the base.
 pub(crate) async fn conflicts(
-    _shared: &Arc<Shared>,
-    _workspace: WorkspaceId,
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
 ) -> Result<ConflictList, Failure> {
-    Err(Failure::Unsupported)
+    let (operation, in_progress, heads) = blocking(shared, workspace, |repo, git, _| {
+        Ok((
+            lists::operation(repo),
+            lists::conflicted(repo)?.into_iter().collect(),
+            conflicts::heads(repo, git)?,
+        ))
+    })
+    .await?;
+    let git = workspaces::git(shared, workspace)?;
+    let against_base = match heads {
+        None => Vec::new(),
+        Some(heads) => {
+            let cached = lock(&shared.review.changes.sources)
+                .against
+                .get(&workspace)
+                .filter(|(key, _)| *key == heads)
+                .map(|(_, paths)| paths.clone());
+            if let Some(paths) = cached {
+                paths
+            } else {
+                let paths = conflicts::against_base(&shared.config, &git, heads).await?;
+                lock(&shared.review.changes.sources)
+                    .against
+                    .insert(workspace, (heads, paths.clone()));
+                paths
+            }
+        }
+    };
+    Ok(ConflictList {
+        operation,
+        in_progress,
+        against_base,
+        base: git.base,
+    })
 }
 
 /// How many files have uncommitted changes: the Checks tab's git status.
 pub(crate) async fn uncommitted(
-    _shared: &Arc<Shared>,
-    _workspace: WorkspaceId,
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
 ) -> Result<u32, Failure> {
-    Err(Failure::Unsupported)
+    Ok(count(
+        &source_files(shared, workspace, DiffSource::Uncommitted)
+            .await?
+            .files,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::RepoPath;
+
+    use super::WholeFiles;
+
+    #[test]
+    fn a_patch_is_cut_on_whole_files_and_names_the_ones_left_out() {
+        let path = |text: &str| RepoPath::parse(text).unwrap();
+        let mut whole = WholeFiles::new(10);
+
+        for (name, text) in [("a", "abc"), ("b", "defghijk"), ("c", "x")] {
+            whole.offer(&path(name), || Ok(text.to_owned())).unwrap();
+        }
+
+        assert_eq!(whole.patch.text, "abc");
+        assert_eq!(whole.patch.omitted, [path("b"), path("c")]);
+    }
 }

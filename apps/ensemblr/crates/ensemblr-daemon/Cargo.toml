@@ -84,5 +84,12 @@ ensemblr-client.workspace = true
 # Phase 5, C: the bench's gate test (`tests/bench_gate.rs`).
 ensemblr-bench.workspace = true
 
+# Phase 10, A: the diff engine's Criterion bench (`benches/diff_engine.rs`).
+criterion.workspace = true
+
+[[bench]]
+name = "diff_engine"
+harness = false
+
 [lints]
 workspace = true

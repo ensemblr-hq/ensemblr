@@ -1,10 +1,6 @@
 //! Each Workspace's review, folded from its `WorkspaceEvent::Review`
 //! events (step 0): read once as the daemon starts, then kept current by
 //! [`record`], the one way a review event is written.
-#![expect(
-    dead_code,
-    reason = "step 0: Builders A and B record and read through these"
-)]
 
 use std::collections::HashMap;
 use std::sync::Mutex;

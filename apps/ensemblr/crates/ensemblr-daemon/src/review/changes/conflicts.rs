@@ -1,0 +1,127 @@
+//! Conflicts (plan §2.9): in progress, the index's unmerged files while an
+//! operation is stopped; against the base, what `git merge-tree` says
+//! would conflict merging `HEAD` with the Base branch's tip, worked out
+//! again only when either moves. And one conflicted file, ours against
+//! theirs.
+
+use ensemblr_core::RepoPath;
+use ensemblr_core::review::{ChangeStatus, ContentHash};
+use ensemblr_protocol::{ConflictDiff, ConflictKind, Failure, ReviewFailure, ReviewGit};
+use gix::bstr::ByteSlice;
+use gix::{ObjectId, Repository};
+
+use super::Fault;
+use super::engine::{self, Caches};
+use super::lists::{self, New, Resolved};
+use crate::config::Config;
+use crate::git::WorkspaceGit;
+use crate::git::read;
+use crate::review::run;
+use crate::stats::side::{Reader, content_hash};
+use crate::stats::{self};
+
+/// `HEAD` and the Base branch's tip, if one is known: what the conflicts
+/// against the base are worked out from.
+pub(super) fn heads(
+    repo: &Repository,
+    git: &WorkspaceGit,
+) -> gix::Result<Option<(ObjectId, ObjectId)>> {
+    let (head, _) = read::head(repo)?;
+    Ok(git
+        .base
+        .as_ref()
+        .and_then(|base| stats::base_tip(repo, base, &git.remote))
+        .map(|tip| (head, tip)))
+}
+
+/// The files merging `head` with `tip` would leave conflicted.
+pub(super) async fn against_base(
+    config: &Config,
+    git: &WorkspaceGit,
+    (head, tip): (ObjectId, ObjectId),
+) -> Result<Vec<RepoPath>, Failure> {
+    let (head, tip) = (head.to_string(), tip.to_string());
+    let args = [
+        "merge-tree",
+        "--write-tree",
+        "--name-only",
+        "--no-messages",
+        &head,
+        &tip,
+    ];
+    let ran = run::git(config, &git.worktree, args, ReviewGit::MergeTree).await?;
+    match ran.status {
+        Some(0) => Ok(Vec::new()),
+        // Conflicts: the tree's id, then one name a line.
+        Some(1) => Ok(ran
+            .stdout
+            .lines()
+            .skip(1)
+            .take_while(|line| !line.is_empty())
+            .filter_map(|line| RepoPath::parse(line.to_str().ok()?).ok())
+            .collect()),
+        status => {
+            tracing::warn!(error = ran.first_error_line(), "git merge-tree failed");
+            Err(Failure::Review(ReviewFailure::Git {
+                command: ReviewGit::MergeTree,
+                status,
+            }))
+        }
+    }
+}
+
+/// One conflicted file: index stages 2 against 3 while an operation is
+/// stopped, else `HEAD` against the base's tip (`heads`).
+pub(super) fn read(
+    repo: &Repository,
+    caches: &Caches,
+    path: &RepoPath,
+    heads: Option<(ObjectId, ObjectId)>,
+    have: &[ContentHash],
+) -> Result<ConflictDiff, Fault> {
+    let [base, ours, theirs] = stages(repo, path)?;
+    let (kind, base, ours, theirs) = if ours.is_some() || theirs.is_some() {
+        (ConflictKind::InProgress, base, ours, theirs)
+    } else if let Some((head, tip)) = heads {
+        let merge_base = read::merge_base(repo, head, tip)?;
+        let at = |commit: ObjectId| -> gix::Result<Option<ObjectId>> {
+            Ok(lists::blob_at(repo, commit, path.as_str())?.map(|(id, _)| id))
+        };
+        let base = match merge_base {
+            Some(merge_base) => at(merge_base)?,
+            None => None,
+        };
+        (ConflictKind::AgainstBase, base, at(head)?, at(tip)?)
+    } else {
+        return Err(ReviewFailure::NotAFile { path: path.clone() }.into());
+    };
+    let resolved = Resolved {
+        path: path.clone(),
+        status: ChangeStatus::Conflicted,
+        old: ours.map(|id| (id, path.as_str().to_owned())),
+        new: theirs.map_or(New::Gone, New::Blob),
+    };
+    let diff = engine::file_diff(repo, caches, resolved, None, have)?;
+    let worktree = Reader::new(repo)?
+        .worktree(path.as_str())?
+        .and_then(|side| caches.put_text(&side).meta.hash);
+    Ok(ConflictDiff {
+        kind,
+        diff,
+        base: base.map(content_hash).transpose()?,
+        worktree,
+    })
+}
+
+/// `path`'s blobs at index stages 1, 2 and 3.
+fn stages(repo: &Repository, path: &RepoPath) -> gix::Result<[Option<ObjectId>; 3]> {
+    let index = read::index(repo)?;
+    let mut stages = [None; 3];
+    for entry in index.entries() {
+        let stage = usize::try_from(entry.stage_raw()).unwrap_or(0);
+        if (1..=3).contains(&stage) && entry.path(&index) == path.as_str().as_bytes() {
+            stages[stage - 1] = Some(entry.id);
+        }
+    }
+    Ok(stages)
+}
