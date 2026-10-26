@@ -31,9 +31,11 @@ mod apps;
 mod codex;
 mod config;
 mod options;
+mod rollouts;
 mod session;
 mod translate;
 mod wire;
 
 pub use codex::{Codex, OLDEST_SUPPORTED, TESTED_VERSIONS};
+pub use rollouts::{find_rollout, restored_rollout, rollout_path, sessions_directory};
 pub use session::{CodexBackend, CodexSession, thread_not_found};

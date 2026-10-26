@@ -25,6 +25,10 @@ fn main() -> ExitCode {
 #[cfg(target_os = "linux")]
 mod checkpoint;
 
+/// `ensemblr-bench sync-move …` (phase 16).
+#[cfg(target_os = "linux")]
+mod sync_move;
+
 #[cfg(target_os = "linux")]
 mod linux {
     use std::path::PathBuf;
@@ -125,6 +129,12 @@ mod linux {
             .is_some_and(|word| word == "checkpoint")
         {
             return super::checkpoint::main();
+        }
+        if std::env::args_os()
+            .nth(1)
+            .is_some_and(|word| word == "sync-move")
+        {
+            return super::sync_move::main();
         }
         let cli = Cli::parse();
         let options = match options(cli) {

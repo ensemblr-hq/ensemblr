@@ -1,0 +1,644 @@
+//! Reading and writing files on this computer for the sync passes: hashing
+//! them, and putting a file the log names into a directory without ever
+//! leaving it.
+//!
+//! The directories a pass works in are often ones an agent can write in,
+//! so a file it reads is opened without following a link, and a file it
+//! makes is new, under a name with random digits, readable by the user
+//! alone. Each app names its temporary files with a prefix of its own
+//! (`.concierge-sync.`, `.ensemblr-sync.`), so neither sweeps the other's.
+
+use std::fs::{self, DirBuilder, File, Metadata, OpenOptions};
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use ensemblr_event::{BlobHash, BlobHasher};
+use rustix::fs::{Mode, OFlags};
+
+/// How many bytes one read takes.
+pub const CHUNK: usize = 64 * 1024;
+
+/// How old a leftover temporary file is before a sweep removes it: long
+/// enough that no download of this daemon is still writing it.
+const STALE: Duration = Duration::from_hours(1);
+
+/// What the store's hash cache compares to tell a file it read before from
+/// one that changed: its length and modification time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stamp {
+    /// The file's length in bytes.
+    pub size: u64,
+    /// When it was last modified, in nanoseconds since the Unix epoch.
+    pub mtime_nanos: i64,
+}
+
+impl Stamp {
+    /// The stamp of a file with `metadata`.
+    #[must_use]
+    pub fn of(metadata: &Metadata) -> Self {
+        Self {
+            size: metadata.len(),
+            mtime_nanos: nanos(metadata.modified().ok()),
+        }
+    }
+
+    /// When the file was last modified, in milliseconds since the Unix
+    /// epoch: the clock the log's own times are on.
+    #[must_use]
+    pub fn millis(self) -> u64 {
+        u64::try_from(self.mtime_nanos / 1_000_000).unwrap_or(0)
+    }
+}
+
+/// `time` in nanoseconds since the Unix epoch, 0 for a time that is
+/// before it or unknown.
+#[must_use]
+pub fn nanos(time: Option<SystemTime>) -> i64 {
+    time.and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .and_then(|elapsed| i64::try_from(elapsed.as_nanos()).ok())
+        .unwrap_or(0)
+}
+
+/// Reads up to `limit` bytes of `file`, from where it is, into `chunk`,
+/// which is emptied first, and returns how many came. Fewer than `limit`
+/// means the file ended.
+///
+/// # Errors
+///
+/// What reading the file failed with.
+pub fn read_chunk(file: &mut File, limit: u64, chunk: &mut Vec<u8>) -> io::Result<usize> {
+    chunk.clear();
+    Read::by_ref(file).take(limit).read_to_end(chunk)
+}
+
+/// The hash of the file at `path`, read in pieces.
+///
+/// # Errors
+///
+/// What opening or reading it failed with; a link isn't followed.
+pub fn hash_file(path: &Path) -> io::Result<BlobHash> {
+    let mut file = open_nofollow(path)?;
+    let mut hasher = BlobHasher::new();
+    let mut chunk = Vec::with_capacity(CHUNK);
+    while read_chunk(&mut file, CHUNK as u64, &mut chunk)? > 0 {
+        hasher.update(&chunk);
+    }
+    Ok(hasher.finish())
+}
+
+/// Feeds `hasher` the next `length` bytes of `file` and returns how many
+/// it read. Fewer than asked means the file ended first.
+///
+/// # Errors
+///
+/// What reading the file failed with.
+pub fn feed(hasher: &mut BlobHasher, file: &mut File, length: u64) -> io::Result<u64> {
+    let mut chunk = Vec::with_capacity(CHUNK);
+    let mut remaining = length;
+    while remaining > 0 {
+        let read = read_chunk(file, remaining.min(CHUNK as u64), &mut chunk)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&chunk);
+        remaining -= read as u64;
+    }
+    Ok(length - remaining)
+}
+
+/// A writer that hashes what goes through it.
+#[derive(Debug)]
+pub struct Hashing<W> {
+    inner: W,
+    hasher: BlobHasher,
+}
+
+impl<W> Hashing<W> {
+    /// A writer that passes everything on to `inner`.
+    pub fn new(inner: W) -> Self {
+        Self {
+            inner,
+            hasher: BlobHasher::new(),
+        }
+    }
+
+    /// The hash of everything written.
+    #[must_use]
+    pub fn finish(self) -> BlobHash {
+        self.hasher.finish()
+    }
+}
+
+impl<W: Write> Write for Hashing<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let written = self.inner.write(bytes)?;
+        self.hasher.update(bytes.get(..written).unwrap_or(bytes));
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+/// Copies the bytes of the file at `path` from `from` up to `to` into a new
+/// file at `destination`, only the user may read, and returns their hash
+/// and how many there are.
+///
+/// # Errors
+///
+/// What reading `path` or making `destination` failed with.
+pub fn copy_range(
+    path: &Path,
+    from: u64,
+    to: u64,
+    destination: &Path,
+) -> io::Result<(BlobHash, u64)> {
+    let mut source = open_nofollow(path)?;
+    source.seek(SeekFrom::Start(from))?;
+    let mut limited = source.take(to.saturating_sub(from));
+    let mut sink = Hashing::new(create_private(destination)?);
+    let copied = io::copy(&mut limited, &mut sink)?;
+    sink.flush()?;
+    Ok((sink.finish(), copied))
+}
+
+/// The file at `path`, opened for reading. A link in its place isn't
+/// followed: opening it fails.
+///
+/// # Errors
+///
+/// What opening it failed with.
+pub fn open_nofollow(path: &Path) -> io::Result<File> {
+    rustix::fs::open(
+        path,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map(File::from)
+    .map_err(io::Error::from)
+}
+
+/// The file at `path`, opened for appending. A link in its place isn't
+/// followed: opening it fails.
+///
+/// # Errors
+///
+/// What opening it failed with.
+pub fn append_nofollow(path: &Path) -> io::Result<File> {
+    rustix::fs::open(
+        path,
+        OFlags::WRONLY | OFlags::APPEND | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map(File::from)
+    .map_err(io::Error::from)
+}
+
+/// Fails when `path` is a link, which a file that is put there or beside it
+/// would follow out of the directory it is for. A `path` that isn't there
+/// is fine.
+///
+/// # Errors
+///
+/// [`io::ErrorKind::InvalidInput`] for a link, or what looking failed with.
+pub fn refuse_link(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} is a link", path.display()),
+        )),
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+/// A new file at `path` only the user may read. It must not exist, and
+/// `O_EXCL` fails on a link there whatever it points at.
+///
+/// # Errors
+///
+/// What making it failed with.
+pub fn create_private(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+}
+
+/// Makes `directory` and any parent it lacks, readable by the user alone.
+///
+/// # Errors
+///
+/// What making them failed with.
+pub fn private_directory(directory: &Path) -> io::Result<()> {
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(directory)
+}
+
+/// A name in `directory` for a file that is written whole and then renamed
+/// into place, starting with the app's `prefix`. Its digits are random, so
+/// nothing can be planted at it ahead of time, and [`create_private`]
+/// refuses a file that is there anyway.
+#[must_use]
+pub fn temporary_in(directory: &Path, prefix: &str) -> PathBuf {
+    directory.join(format!("{prefix}{}.part", random_digits()))
+}
+
+/// Sixteen random hex digits. When the system has no randomness the name
+/// comes from the process and a count instead: still never one that exists,
+/// since a file is made only where there is none.
+fn random_digits() -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let mut bytes = [0_u8; 8];
+    match getrandom::fill(&mut bytes) {
+        Ok(()) => format!("{:016x}", u64::from_le_bytes(bytes)),
+        Err(_) => format!(
+            "{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ),
+    }
+}
+
+/// Whether `name` is one of the temporary files a pass makes, which a crash
+/// can leave behind: the app's own, starting with `prefix`, or a download's
+/// `.<hash>.<digits>.part` beside the file it was for.
+#[must_use]
+pub fn is_leftover(name: &str, prefix: &str) -> bool {
+    name.starts_with(prefix) || is_partial_download(name)
+}
+
+fn is_partial_download(name: &str) -> bool {
+    name.strip_prefix('.')
+        .and_then(|rest| rest.split_once('.'))
+        .is_some_and(|(hash, rest)| {
+            hash.len() == 64
+                && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+                && Path::new(rest)
+                    .extension()
+                    .is_some_and(|extension| extension == "part")
+        })
+}
+
+/// Removes the leftovers among `paths` that are old enough that nothing is
+/// still writing them. One that can't be removed stays for the next sweep.
+pub fn sweep(paths: &[PathBuf]) {
+    for path in paths {
+        let stale = fs::symlink_metadata(path).is_ok_and(|metadata| {
+            metadata.is_file()
+                && metadata
+                    .modified()
+                    .ok()
+                    .and_then(|modified| modified.elapsed().ok())
+                    .is_some_and(|age| age > STALE)
+        });
+        if stale {
+            // Gone already, or tried again by the next sweep.
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// Writes `bytes` to `path` through a temporary file beside it, named with
+/// `prefix`, that is renamed into place, so a reader never sees half of
+/// them. The file is readable by the user alone.
+///
+/// # Errors
+///
+/// What writing or renaming failed with; no temporary file stays.
+pub fn write_whole(path: &Path, bytes: &[u8], prefix: &str) -> io::Result<()> {
+    let directory = path.parent().unwrap_or_else(|| Path::new("."));
+    let temporary = temporary_in(directory, prefix);
+    let written = create_private(&temporary).and_then(|mut file| {
+        file.write_all(bytes)?;
+        file.flush()
+    });
+    match written.and_then(|()| fs::rename(&temporary, path)) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            // Nothing to do if it isn't there.
+            let _ = fs::remove_file(&temporary);
+            Err(error)
+        }
+    }
+}
+
+/// Copies the file at `source`, which isn't followed if it is a link, to
+/// `destination` through a new temporary file beside `destination`, named
+/// with `prefix`, that is renamed into place.
+///
+/// # Errors
+///
+/// What reading, writing or renaming failed with; no temporary file stays.
+pub fn install_copy(source: &Path, destination: &Path, prefix: &str) -> io::Result<()> {
+    let directory = destination.parent().unwrap_or_else(|| Path::new("."));
+    let temporary = temporary_in(directory, prefix);
+    let installed = open_nofollow(source)
+        .and_then(|mut from| {
+            let mut to = create_private(&temporary)?;
+            io::copy(&mut from, &mut to)?;
+            to.flush()
+        })
+        .and_then(|()| fs::rename(&temporary, destination));
+    if installed.is_err() {
+        // Nothing to do if it isn't there.
+        let _ = fs::remove_file(&temporary);
+    }
+    installed
+}
+
+/// Whether `path` is a path a log's file may have: relative, not empty, and
+/// made only of names, so it can't climb out of the directory it is
+/// relative to.
+#[must_use]
+pub fn is_relative_safe(path: &Path) -> bool {
+    path.components().next().is_some()
+        && path
+            .components()
+            .all(|component| matches!(component, Component::Normal(_)))
+}
+
+/// Why [`place_inside`] put nothing there.
+#[derive(Debug)]
+pub enum Unplaceable {
+    /// The path isn't a plain relative one: it could leave the root.
+    Outside(PathBuf),
+    /// Something on the way, or in the file's place, is a link.
+    Link(PathBuf),
+    /// A file is where a directory on the way should be.
+    File(PathBuf),
+    /// The file system failed.
+    Disk {
+        /// What was being done, as a verb: `make` or `look at`.
+        action: &'static str,
+        /// The directory.
+        path: PathBuf,
+        /// What the system said.
+        source: io::Error,
+    },
+}
+
+/// Where `relative` is under `root`, ready for a file to be put there:
+/// every directory on the way exists, made private if it didn't. Nothing
+/// on the way may be a link or a file, so a file never lands outside
+/// `root`, whatever an agent put in it.
+///
+/// # Errors
+///
+/// [`Unplaceable`]: nothing is made for a path that climbs out.
+pub fn place_inside(root: &Path, relative: &Path) -> Result<PathBuf, Unplaceable> {
+    if !is_relative_safe(relative) {
+        return Err(Unplaceable::Outside(relative.to_owned()));
+    }
+    let disk = |action, path: &Path, source| Unplaceable::Disk {
+        action,
+        path: path.to_owned(),
+        source,
+    };
+    private_directory(root).map_err(|error| disk("make", root, error))?;
+    let mut current = root.to_owned();
+    let mut components = relative.components().peekable();
+    while let Some(component) = components.next() {
+        current.push(component);
+        let last = components.peek().is_none();
+        match fs::symlink_metadata(&current) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(Unplaceable::Link(current));
+            }
+            Ok(metadata) if !last && !metadata.is_dir() => return Err(Unplaceable::File(current)),
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if !last {
+                    DirBuilder::new()
+                        .mode(0o700)
+                        .create(&current)
+                        .map_err(|error| disk("make", &current, error))?;
+                }
+            }
+            Err(error) => return Err(disk("look at", &current, error)),
+        }
+    }
+    Ok(current)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+    use std::path::Path;
+
+    use ensemblr_event::BlobHash;
+
+    use super::{
+        Unplaceable, append_nofollow, copy_range, hash_file, install_copy, is_leftover,
+        is_relative_safe, open_nofollow, place_inside, refuse_link, sweep, temporary_in,
+        write_whole,
+    };
+
+    const PREFIX: &str = ".app-sync.";
+
+    #[test]
+    fn only_plain_relative_names_are_safe() {
+        for safe in ["a", "a/b.md", "a b/c"] {
+            assert!(is_relative_safe(Path::new(safe)), "{safe}");
+        }
+        for unsafe_path in ["", "/etc/passwd", "../x", "a/../../x", "./a"] {
+            assert!(!is_relative_safe(Path::new(unsafe_path)), "{unsafe_path:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_is_put_under_the_root_with_its_directories_made() {
+        let root = tempfile::tempdir().unwrap();
+
+        let placed = place_inside(root.path(), Path::new("notes/2026/a.md")).unwrap();
+
+        assert_eq!(placed, root.path().join("notes/2026/a.md"));
+        assert!(root.path().join("notes/2026").is_dir());
+    }
+
+    #[test]
+    fn a_link_on_the_way_or_in_the_files_place_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        symlink(outside.path(), root.path().join("out")).unwrap();
+        fs::write(outside.path().join("target"), "mine").unwrap();
+        symlink(outside.path().join("target"), root.path().join("a.md")).unwrap();
+
+        let on_the_way = place_inside(root.path(), Path::new("out/escape.md"));
+        let in_place = place_inside(root.path(), Path::new("a.md"));
+
+        assert!(
+            matches!(on_the_way, Err(Unplaceable::Link(_))),
+            "{on_the_way:?}"
+        );
+        assert!(
+            matches!(in_place, Err(Unplaceable::Link(_))),
+            "{in_place:?}"
+        );
+        assert!(!outside.path().join("escape.md").exists());
+    }
+
+    #[test]
+    fn a_file_in_the_way_and_a_path_that_climbs_out_are_refused() {
+        let parent = tempfile::tempdir().unwrap();
+        fs::write(parent.path().join("a"), "x").unwrap();
+        let root = parent.path().join("scratch");
+
+        let in_the_way = place_inside(parent.path(), Path::new("a/b.md"));
+        let climbing = place_inside(&root, Path::new("../x"));
+
+        assert!(
+            matches!(in_the_way, Err(Unplaceable::File(_))),
+            "{in_the_way:?}"
+        );
+        assert!(matches!(climbing, Err(Unplaceable::Outside(_))));
+        assert!(!root.exists());
+    }
+
+    #[test]
+    fn a_range_copies_and_hashes_the_bytes_it_names() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("s.jsonl");
+        fs::write(&source, "one\ntwo\nthree\n").unwrap();
+        let copy = directory.path().join("copy");
+
+        let (hash, size) = copy_range(&source, 4, 8, &copy).unwrap();
+
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "two\n");
+        assert_eq!(size, 4);
+        assert_eq!(hash, BlobHash::of(b"two\n"));
+        assert_eq!(
+            hash_file(&source).unwrap(),
+            BlobHash::of(b"one\ntwo\nthree\n")
+        );
+    }
+
+    #[test]
+    fn a_whole_file_is_written_through_a_rename_for_the_user_alone() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("CLAUDE.md");
+        fs::write(&path, "old").unwrap();
+
+        write_whole(&path, b"new", PREFIX).unwrap();
+
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[test]
+    fn a_file_is_never_read_or_appended_to_through_a_link() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("target"), "secret").unwrap();
+        symlink(
+            directory.path().join("target"),
+            directory.path().join("link"),
+        )
+        .unwrap();
+
+        assert!(open_nofollow(&directory.path().join("link")).is_err());
+        assert!(hash_file(&directory.path().join("link")).is_err());
+        assert!(append_nofollow(&directory.path().join("link")).is_err());
+        assert!(open_nofollow(&directory.path().join("target")).is_ok());
+    }
+
+    #[test]
+    fn a_link_is_refused_where_a_directory_is_wanted_and_a_missing_path_isnt() {
+        let directory = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        symlink(outside.path(), directory.path().join("entry")).unwrap();
+
+        assert!(refuse_link(&directory.path().join("entry")).is_err());
+        assert!(refuse_link(&directory.path().join("missing")).is_ok());
+        assert!(refuse_link(directory.path()).is_ok());
+    }
+
+    #[test]
+    fn a_copy_replaces_a_link_at_its_destination_and_refuses_a_link_as_its_source() {
+        let directory = tempfile::tempdir().unwrap();
+        let outside = directory.path().join("outside");
+        fs::write(&outside, "precious").unwrap();
+        let destination = directory.path().join("CLAUDE.md");
+        symlink(&outside, &destination).unwrap();
+        let source = directory.path().join("source");
+        fs::write(&source, "new").unwrap();
+        let linked = directory.path().join("linked");
+        symlink(&outside, &linked).unwrap();
+
+        install_copy(&source, &destination, PREFIX).unwrap();
+        let refused = install_copy(&linked, &directory.path().join("copy.md"), PREFIX);
+
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "precious");
+        assert_eq!(fs::read_to_string(&destination).unwrap(), "new");
+        assert!(refused.is_err());
+        assert!(!directory.path().join("copy.md").exists());
+    }
+
+    #[test]
+    fn temporary_names_are_random_and_carry_the_apps_prefix() {
+        let directory = tempfile::tempdir().unwrap();
+
+        let (first, second) = (
+            temporary_in(directory.path(), PREFIX),
+            temporary_in(directory.path(), PREFIX),
+        );
+
+        assert_ne!(first, second);
+        let name = first.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(is_leftover(&name, PREFIX), "{name}");
+        assert!(!is_leftover(&name, ".other-sync."), "{name}");
+    }
+
+    #[test]
+    fn a_downloads_partial_file_is_a_leftover_and_other_names_arent() {
+        let hash = "a".repeat(64);
+        assert!(is_leftover(
+            &format!(".{hash}.0123456789abcdef.part"),
+            PREFIX
+        ));
+        for other in [
+            "CLAUDE.md",
+            ".gitignore",
+            "notes.part",
+            &format!(".{hash}.md"),
+            &format!(".{}.x.part", "a".repeat(63)),
+            &format!(".{}.x.part", "g".repeat(64)),
+        ] {
+            assert!(!is_leftover(other, PREFIX), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_sweep_removes_old_leftovers_and_keeps_young_ones() {
+        let directory = tempfile::tempdir().unwrap();
+        let (old, young) = (
+            directory.path().join(".app-sync.old.part"),
+            directory.path().join(".app-sync.young.part"),
+        );
+        fs::write(&old, "x").unwrap();
+        fs::write(&young, "x").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(7200))
+            .unwrap();
+
+        sweep(&[old.clone(), young.clone(), directory.path().join("missing")]);
+
+        assert!(!old.exists());
+        assert!(young.exists());
+    }
+}

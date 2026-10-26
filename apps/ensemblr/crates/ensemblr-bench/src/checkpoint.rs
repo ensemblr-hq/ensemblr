@@ -35,7 +35,7 @@ struct Args {
 }
 
 /// Past git's racy-clean window (one second) after the clone.
-const RACY: Duration = Duration::from_millis(1_100);
+pub(crate) const RACY: Duration = Duration::from_millis(1_100);
 
 /// Tracked files the bench dirties, and untracked ones it adds.
 const DIRTY: usize = 20;
@@ -168,7 +168,7 @@ fn capture(clone: &Path, git_dir: &Path, n: usize) -> Result<(), String> {
 
 /// `git` in `dir`, with Ensemblr's identity and none of the inherited
 /// `ENSEMBLR_*` variables.
-fn command(dir: &Path) -> Command {
+pub(crate) fn command(dir: &Path) -> Command {
     let mut command = Command::new("git");
     for (name, _) in std::env::vars_os() {
         if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
@@ -188,7 +188,7 @@ fn command(dir: &Path) -> Command {
     command
 }
 
-fn git<I, S>(dir: &Path, args: I) -> Result<Vec<u8>, String>
+pub(crate) fn git<I, S>(dir: &Path, args: I) -> Result<Vec<u8>, String>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
@@ -198,7 +198,7 @@ where
     output(command)
 }
 
-fn output(mut command: Command) -> Result<Vec<u8>, String> {
+pub(crate) fn output(mut command: Command) -> Result<Vec<u8>, String> {
     let output = command
         .output()
         .map_err(|error| format!("couldn't run git: {error}"))?;
@@ -213,7 +213,7 @@ fn output(mut command: Command) -> Result<Vec<u8>, String> {
     }
 }
 
-fn text(out: &[u8]) -> String {
+pub(crate) fn text(out: &[u8]) -> String {
     String::from_utf8_lossy(out).trim().to_owned()
 }
 

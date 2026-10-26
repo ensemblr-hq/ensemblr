@@ -173,7 +173,7 @@ pub(crate) async fn clone(
 }
 
 /// `owner/repo` from a GitHub URL, either form.
-fn github_repository(url: &str) -> Option<String> {
+pub(crate) fn github_repository(url: &str) -> Option<String> {
     let rest = url
         .split_once("github.com")?
         .1

@@ -52,7 +52,6 @@ pub(crate) async fn intercept(
 
 /// Follows which Workspaces are busy: a turn, a queued message, a run or
 /// setup script, a compute-queue job (terminals don't count).
-#[expect(dead_code, reason = "B's idle-part timer follows it")]
 pub(crate) fn idle_changes(shared: &Shared) -> watch::Receiver<BusyWorkspaces> {
     shared.sync.leases.busy.subscribe()
 }

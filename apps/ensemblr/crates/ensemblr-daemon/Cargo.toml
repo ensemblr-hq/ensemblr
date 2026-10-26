@@ -89,6 +89,9 @@ base64.workspace = true
 # The sealed blobs on their way up and down, beside their place.
 tempfile.workspace = true
 
+# Phase 16, B: the Claude Code entry a transcript goes in.
+ensemblr-sandbox.workspace = true
+
 # Phase 11, B: logind's sleep inhibitor over the system bus.
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus.workspace = true
