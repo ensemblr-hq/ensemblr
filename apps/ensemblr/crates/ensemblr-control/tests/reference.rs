@@ -172,6 +172,10 @@ fn arguments(def: &ToolDef) -> String {
     };
     let mut table =
         String::from("| Argument | Type | Required | What it is |\n| --- | --- | --- | --- |\n");
+    // By name: a build with serde_json's `preserve_order` (the workspace's,
+    // through ensemblr-sandbox) keeps the schema's order, one without sorts.
+    let mut properties: Vec<_> = properties.iter().collect();
+    properties.sort_unstable_by_key(|(name, _)| name.as_str());
     for (name, property) in properties {
         let what = property["description"].as_str().unwrap_or_default();
         let needed = if required.contains(&name.as_str()) {

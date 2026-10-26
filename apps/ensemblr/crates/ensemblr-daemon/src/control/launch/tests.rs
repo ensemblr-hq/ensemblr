@@ -7,15 +7,21 @@
 use std::ffi::{OsStr, OsString};
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ensemblr_core::control::{Delegation, Lineage};
 use ensemblr_core::paths::Places;
 use ensemblr_core::terminal::{TerminalKind, TuiHarness};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
-use ensemblr_harness::SpawnSettings;
+use ensemblr_harness::{
+    McpServerConfig, McpServerState, McpServerStatus, PendingMcpStatus, SpawnSettings,
+};
 use serde_json::Value;
 
-use super::{Caller, TOKEN, TOOLS_FILE, URL, decorate, released, terminal, workspace_closed};
+use super::{
+    Caller, TOKEN, TOOLS_FILE, URL, connected_within, decorate, released, terminal,
+    workspace_closed,
+};
 use crate::config::Config;
 use crate::control::server;
 use crate::shared::Shared;
@@ -245,4 +251,55 @@ async fn a_shell_gets_the_workspaces_terminal_origin_and_a_script_none() {
     workspace_closed(&shared, workspace());
     assert!(server::registry(&shared).is_empty());
     shared.close();
+}
+
+fn status(name: &str, state: McpServerState) -> McpServerStatus {
+    McpServerStatus {
+        name: name.to_owned(),
+        state,
+        error: None,
+        error_code: None,
+        scope: Some("dynamic".to_owned()),
+        source: Some("dynamic".to_owned()),
+        config: McpServerConfig::Http {
+            url: "http://127.0.0.1:1/mcp".to_owned(),
+        },
+        tools: Vec::new(),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_first_message_waits_until_the_control_server_connects() {
+    let mut asked = 0_u32;
+    let ask = || {
+        asked += 1;
+        let state = if asked < 3 {
+            McpServerState::Pending
+        } else {
+            McpServerState::Connected
+        };
+        // A user's own server connecting first doesn't end the wait.
+        let servers = vec![
+            status("notes", McpServerState::Connected),
+            status(super::SERVER, state),
+        ];
+        let pending: PendingMcpStatus = Box::pin(std::future::ready(Ok(servers)));
+        Some(pending)
+    };
+    assert!(connected_within(ask, Duration::from_secs(10)).await);
+    assert_eq!(asked, 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_harness_that_never_connects_holds_its_first_message_only_so_long() {
+    let ask = || {
+        let servers = vec![status(super::SERVER, McpServerState::Failed)];
+        let pending: PendingMcpStatus = Box::pin(std::future::ready(Ok(servers)));
+        Some(pending)
+    };
+    let before = tokio::time::Instant::now();
+    assert!(!connected_within(ask, Duration::from_secs(10)).await);
+    assert!(before.elapsed() >= Duration::from_secs(10));
+    // A process that went has nothing to wait for.
+    assert!(connected_within(|| None, Duration::from_secs(10)).await);
 }

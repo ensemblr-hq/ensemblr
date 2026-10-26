@@ -66,7 +66,7 @@ use rusqlite::OptionalExtension as _;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 
-pub(crate) use self::approvals::{Answered, Asked, ask};
+pub(crate) use self::approvals::{Answered, Asked, ask, confirming};
 pub(crate) use self::edit::close_when_idle;
 pub(crate) use self::harnesses::Choice;
 pub(crate) use self::notes::{flush_timeline, note, stop};

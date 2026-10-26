@@ -2439,11 +2439,17 @@ dependencies = [
 name = "ensemblr-control"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "ensemblr-core",
  "ensemblr-policy",
+ "futures-util",
+ "getrandom 0.4.3",
  "schemars",
  "serde",
  "serde_json",
+ "subtle",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

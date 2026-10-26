@@ -148,6 +148,10 @@ pub(crate) struct Change {
 
 /// Why the backend couldn't answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    dead_code,
+    reason = "the stand-in backend is never connected; phase 14's reports the rest"
+)]
 pub(crate) enum Trouble {
     /// The account isn't connected, or must be authorized again.
     NotConnected,

@@ -218,13 +218,14 @@ pub(super) async fn branch(
         }
         _ => backend.start(&settings, SessionStart::New(own)).await,
     };
-    let started = started.map_err(|error| match error {
+    let mut started = started.map_err(|error| match error {
         StartError::BranchUnsupported => Failure::BranchUnsupported { harness },
         error => {
             tracing::warn!(%session, harness = harness.word(), %error, "a branch didn't start");
             Failure::HarnessStartFailed { harness }
         }
     })?;
+    crate::control::launch::ready(&mut started, harness).await;
     let origin = BranchOrigin { session, at };
     let worktree = settings.working_directory;
     open_branch(shared, &fork, origin, id, started, worktree)

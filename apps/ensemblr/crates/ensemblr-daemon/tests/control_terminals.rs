@@ -47,7 +47,6 @@ async fn shows(found: &Endpoint, terminal: &str, text: &str) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part B"]
 async fn a_shell_is_started_listed_typed_into_and_read_back() {
     let world = World::new(control_fake(), None).await;
     let found = endpoint(&world).await;
@@ -94,7 +93,6 @@ async fn a_shell_is_started_listed_typed_into_and_read_back() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part B"]
 async fn a_heavy_line_typed_at_a_shell_is_refused_and_nothing_typed() {
     let world = World::new(control_fake(), None).await;
     let found = endpoint(&world).await;
@@ -130,7 +128,6 @@ async fn a_heavy_line_typed_at_a_shell_is_refused_and_nothing_typed() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part B"]
 async fn a_shell_holds_the_workspaces_terminal_origin_not_the_sessions() {
     let world = World::new(control_fake(), None).await;
     let found = endpoint(&world).await;
@@ -154,7 +151,6 @@ async fn a_shell_holds_the_workspaces_terminal_origin_not_the_sessions() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part B"]
 async fn the_terminal_ops_refuse_what_isnt_there() {
     let world = World::new(control_fake(), None).await;
     let found = endpoint(&world).await;

@@ -210,7 +210,7 @@ async fn begin(shared: &Arc<Shared>, first: First, feed: &Arc<SessionFeed>) -> R
     } = first;
     let harness = backend.harness();
     let own = HarnessSessionId::from_uuid(id.uuid());
-    let session = match backend
+    let mut session = match backend
         .start(&settings, SessionStart::New(own.to_base()))
         .await
     {
@@ -224,6 +224,7 @@ async fn begin(shared: &Arc<Shared>, first: First, feed: &Arc<SessionFeed>) -> R
     if backend.picks_id() {
         named(shared, workspace, id, &session)?;
     }
+    crate::control::launch::ready(&mut session, harness).await;
     let spawn = Spawn {
         id,
         workspace,
@@ -375,7 +376,7 @@ async fn reopen(
     feed.set_state(&shared.live.hub, SessionState::Starting);
     let own = HarnessSessionId::from_uuid(session.uuid());
     let way = opening(&record, own, backend.picks_id());
-    let started = match resume(&backend, &settings, way).await {
+    let mut started = match resume(&backend, &settings, way).await {
         Ok(started) => started,
         Err(failure) => {
             feed.set_state(&shared.live.hub, before);
@@ -385,6 +386,7 @@ async fn reopen(
     if way == Opening::Fresh {
         named(shared, workspace, session, &started)?;
     }
+    crate::control::launch::ready(&mut started, harness).await;
     feed.set_state(&shared.live.hub, SessionState::Idle);
     let spawn = Spawn {
         id: session,

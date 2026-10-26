@@ -8,19 +8,12 @@
 //! confirmation answered before it went out cancels its own notice, and
 //! the backlog is tried again a frame later. A confirmation waits with no
 //! timeout, until the user answers it or the call that raised it goes.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "A's server raises confirmations and the focus ops broadcast through the dispatcher"
-    )
-)]
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::control::ConfirmationId;
+use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{
     ControlFailure, ControlResponse, ControlUpdate, Failure, FocusTarget, PendingConfirmation,
     RequestId, Response, Update,
@@ -169,6 +162,7 @@ pub(crate) fn answer(
     };
     // The call may have gone in the meantime; then nothing waits for this.
     let _gone = waiting.answer.send(approve);
+    restate(shared, waiting.confirmation.session);
     broadcast(
         shared,
         &ControlUpdate::ConfirmationResolved { confirmation },
@@ -189,6 +183,7 @@ pub(crate) fn raise(
             confirmation: confirmation.clone(),
             answer,
         });
+    restate(shared, confirmation.session);
     broadcast(shared, &ControlUpdate::ConfirmationPending { confirmation });
     answered
 }
@@ -198,17 +193,34 @@ pub(crate) fn raise(
 pub(crate) fn withdraw(shared: &Arc<Shared>, confirmation: ConfirmationId) {
     let removed = {
         let mut inner = lock(&shared.control.policy.feed.inner);
-        let before = inner.waiting.len();
-        inner
+        let at = inner
             .waiting
-            .retain(|waiting| waiting.confirmation.id != confirmation);
-        inner.waiting.len() != before
+            .iter()
+            .position(|waiting| waiting.confirmation.id == confirmation);
+        at.map(|at| inner.waiting.remove(at))
     };
-    if removed {
+    if let Some(removed) = removed {
+        restate(shared, removed.confirmation.session);
         broadcast(
             shared,
             &ControlUpdate::ConfirmationResolved { confirmation },
         );
+    }
+}
+
+/// Whether a confirmation waits for one of `session`'s calls.
+pub(crate) fn waits_for(shared: &Shared, session: SessionId) -> bool {
+    lock(&shared.control.policy.feed.inner)
+        .waiting
+        .iter()
+        .any(|waiting| waiting.confirmation.session == Some(session))
+}
+
+/// Has the asking Session show again whether it waits for the user (its
+/// Needs you mark); a terminal's confirmation has no Session to mark.
+fn restate(shared: &Shared, session: Option<SessionId>) {
+    if let Some(session) = session {
+        crate::sessions::confirming(shared, session);
     }
 }
 

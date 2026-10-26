@@ -233,7 +233,6 @@ async fn notifications_cancelled_drops_the_call_it_names() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs part B"]
 async fn the_tool_list_is_cut_per_audience() {
     let served = serve(Config::default());
     let names = |answer: &transport_support::Answer| -> Vec<String> {

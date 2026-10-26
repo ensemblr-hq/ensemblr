@@ -29,7 +29,7 @@ use ensemblr_control::origin::{Origin, OriginKind, Token};
 use ensemblr_core::control::{Delegation, Lineage};
 use ensemblr_core::terminal::{TerminalKind, TuiHarness};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
-use ensemblr_harness::{McpServerState, Session, SpawnSettings};
+use ensemblr_harness::{McpServerState, PendingMcpStatus, Session, SpawnSettings};
 use ensemblr_policy::Spelling;
 use serde_json::json;
 
@@ -316,20 +316,29 @@ pub(crate) fn terminal(
 /// whose tools come from its extension, and the fake) doesn't wait.
 ///
 /// `sessions/open.rs` and `sessions/branch.rs` call it between the
-/// Harness's start and the actor's (merge step: phase 12's notes).
-#[expect(
-    dead_code,
-    reason = "the merge calls it in sessions/open.rs and branch.rs, which aren't A's"
-)]
+/// Harness's start and the actor's.
 pub(crate) async fn ready(session: &mut impl Session, harness: HarnessId) {
     if !matches!(harness, HarnessId::ClaudeCode | HarnessId::Codex) {
         return;
     }
+    let asked = || session.request_mcp_status().ok();
+    if !connected_within(asked, READY_WAIT).await {
+        tracing::warn!(
+            harness = harness.word(),
+            "the Harness didn't connect to the control server in time; the message goes anyway"
+        );
+    }
+}
+
+/// Asks through `ask` every [`READY_POLL`] until the answer has the
+/// control server connected, or `ask` has nothing to ask (the process
+/// went), for at most `within`; whether it connected in time.
+async fn connected_within(
+    mut ask: impl FnMut() -> Option<PendingMcpStatus>,
+    within: Duration,
+) -> bool {
     let waiting = async {
-        loop {
-            let Ok(pending) = session.request_mcp_status() else {
-                return;
-            };
+        while let Some(pending) = ask() {
             let connected = pending.await.is_ok_and(|servers| {
                 servers.iter().any(|server| {
                     server.name == SERVER && server.state == McpServerState::Connected
@@ -341,12 +350,7 @@ pub(crate) async fn ready(session: &mut impl Session, harness: HarnessId) {
             tokio::time::sleep(READY_POLL).await;
         }
     };
-    if tokio::time::timeout(READY_WAIT, waiting).await.is_err() {
-        tracing::warn!(
-            harness = harness.word(),
-            "the Harness didn't connect to the control server in time; the message goes anyway"
-        );
-    }
+    tokio::time::timeout(within, waiting).await.is_ok()
 }
 
 #[cfg(test)]

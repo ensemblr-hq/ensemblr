@@ -181,10 +181,6 @@ pub(crate) async fn patch(
 /// # Errors
 ///
 /// As [`patch`], and `setting_not_writable`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "phase 12's update_app_settings calls it")
-)]
 pub(crate) async fn patch_as_agent(
     shared: &Arc<Shared>,
     changes: Vec<ConfigChange>,

@@ -74,6 +74,20 @@ impl Drop for Questionnaire {
     }
 }
 
+/// Asks `session`'s actor to show again whether it waits for the user: a
+/// control confirmation for one of its calls came or went (phase 12), so
+/// its Needs you mark follows the confirmation's card.
+pub(crate) fn confirming(shared: &Shared, session: SessionId) {
+    let Some(commands) = shared.sessions.commands(session) else {
+        return;
+    };
+    if let Err(mpsc::error::TrySendError::Full(command)) = commands.try_send(Command::Confirming) {
+        tokio::spawn(async move {
+            let _gone = commands.send(command).await;
+        });
+    }
+}
+
 /// Puts `request`'s Questions in `session`'s question slot for the
 /// control layer: the questionnaire to await, or why it isn't asked.
 ///

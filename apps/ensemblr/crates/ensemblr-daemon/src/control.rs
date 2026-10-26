@@ -20,10 +20,6 @@ mod dispatch;
 mod feed;
 pub(crate) mod launch;
 pub(crate) mod ledger;
-#[expect(
-    dead_code,
-    reason = "step 0: the dispatcher reaches the handlers once A's server runs it"
-)]
 pub(crate) mod ops;
 mod server;
 
@@ -45,6 +41,12 @@ pub(crate) struct Control {
     pub(crate) policy: dispatch::Policy,
     /// The waits, the interjections, the questionnaires (C).
     pub(crate) conversations: ops::conversation::Conversations,
+}
+
+/// Whether a confirmation waits for one of `session`'s calls: it needs the
+/// user as a permission request does.
+pub(crate) fn confirming(shared: &Shared, session: SessionId) -> bool {
+    feed::waits_for(shared, session)
 }
 
 /// The answer to `request`, but `subscribe`, which the connection's

@@ -4,7 +4,9 @@
 //! settings change with a second confirmation waiting, a Workspace's
 //! terminal asking, and another tab's confirmation over the tab in front.
 
-use ensemblr_client::{ConfirmationKind, PendingConfirmation, SessionState};
+use ensemblr_client::{
+    ConfirmationKind, PendingConfirmation, SessionState, SessionSummary, WorkspacesEvent,
+};
 use ensemblr_core::control::ConfirmationId;
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_ui::snapshots::SIZES;
@@ -16,6 +18,7 @@ use super::fixtures::SELECTED;
 use super::{Chromes, Scene};
 use crate::model::chat::timeline::Row;
 use crate::model::workspaces::testing::workspace_id;
+use crate::state::app::Feed;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::state::control::Confirmations;
 use crate::state::layout::Layout;
@@ -71,8 +74,34 @@ fn shown(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
+    // A Session a confirmation waits for reads as awaiting approval, as the
+    // daemon sends it, so its tab shows Needs you.
+    let asks = |session: SessionId| {
+        waiting
+            .iter()
+            .any(|pending| pending.session == Some(session))
+    };
+    let state = |session| {
+        if asks(session) {
+            SessionState::AwaitingApproval
+        } else {
+            SessionState::Running
+        }
+    };
+    let mut app = timeline::app(state(fixtures::session()));
+    let others: Vec<SessionSummary> = app
+        .store()
+        .sessions
+        .values()
+        .filter(|summary| summary.id != fixtures::session() && asks(summary.id))
+        .map(|summary| SessionSummary {
+            state: SessionState::AwaitingApproval,
+            ..summary.clone()
+        })
+        .collect();
+    app.fold(Feed::Event(WorkspacesEvent::SessionsChanged(others)));
     Confirmations::showing(waiting, cx);
-    let app = cx.new(|_| timeline::app(SessionState::Running));
+    let app = cx.new(|_| app);
     let layout = cx.new(|_| Layout::in_memory());
     let main = cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx));
     let chat = main.read(cx).chat().clone();

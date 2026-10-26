@@ -75,7 +75,6 @@ async fn a_sessions_token_goes_when_its_harness_process_ends() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part B"]
 async fn a_fakes_status_call_answers_the_workspaces_status() {
     let world = World::new(control_fake(), None).await;
 

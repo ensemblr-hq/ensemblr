@@ -2,8 +2,7 @@
 //! (Builder C). A control tool's own permission request is answered
 //! without asking the user, since the control layer judges the call
 //! itself. The rest drive the tools the way an agent does, a scripted tool
-//! step posted to the control server: they need part A's server and the
-//! fake's control calls, and run once it merges.
+//! step the fake posts to the control server.
 #![expect(
     clippy::unwrap_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
@@ -24,9 +23,10 @@ use ensemblr_core::timeline::EntryKind;
 use ensemblr_fake_harness::{FakeConfig, Script};
 use support::sessions::{Follow, World, fake};
 
-/// The fake, with each of `scripts` too.
+/// The fake, making its control calls, with each of `scripts` too.
 fn with(scripts: &[(&str, &str)]) -> FakeConfig {
     let mut config = fake(1000.0);
+    config.control_calls = true;
     let all = Arc::make_mut(&mut config.scripts);
     for (name, text) in scripts {
         let script = Script::parse(Path::new(&format!("{name}.jsonl")), text).unwrap();
@@ -86,7 +86,6 @@ async fn a_control_tools_permission_request_is_answered_without_asking() {
 }
 
 #[tokio::test]
-#[ignore = "needs part A: the control server and the fake's control calls"]
 async fn a_child_spawns_a_leaf_and_the_leaf_may_not_spawn() {
     let child =
         serde_json::json!({"prompt": "Delegate it.", "model": "fake/manager", "wait": true});
@@ -127,7 +126,6 @@ async fn a_child_spawns_a_leaf_and_the_leaf_may_not_spawn() {
 }
 
 #[tokio::test]
-#[ignore = "needs part A: the control server and the fake's control calls"]
 async fn a_questionnaire_is_answered_through_the_client() {
     let ask = control(
         "ask_user_question",

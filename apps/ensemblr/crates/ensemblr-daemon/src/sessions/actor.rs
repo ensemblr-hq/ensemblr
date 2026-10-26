@@ -99,6 +99,9 @@ pub(crate) enum Command {
     },
     /// The control call that asked `request` went away: withdraw it.
     Unask { request: String },
+    /// Phase 12: a control confirmation for one of its calls came or went;
+    /// show again whether it waits for the user.
+    Confirming,
 }
 
 /// What an actor starts from.
@@ -332,6 +335,7 @@ impl Actor {
                 let id = ensemblr_harness::PermissionRequestId::new(request);
                 self.withdrawn(&id).await;
             }
+            Command::Confirming => self.publish_gate(),
             // `run` takes it.
             Command::Close { done } => {
                 let _gone = done.send(());

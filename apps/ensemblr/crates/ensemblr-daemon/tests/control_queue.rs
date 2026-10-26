@@ -2,8 +2,7 @@
 //! 15–17 and `redactText`), as a Session: a queued command run and
 //! reported, a wait that is a lap, a cancel, another Workspace's or an
 //! unknown job refused, a `cwd` outside the worktree refused, the fake's
-//! own `run_queued`, and the live token redacted. Every call but the
-//! argument check needs part B's dispatcher.
+//! own `run_queued`, and the live token redacted.
 
 #[allow(
     dead_code,
@@ -38,7 +37,6 @@ async fn a_cwd_outside_the_worktree_is_refused_before_anything_runs() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part B"]
 async fn a_queued_command_runs_and_is_reported_with_its_output() {
     let world = World::new(control_fake(), None).await;
     let found = endpoint(&world).await;
@@ -65,7 +63,6 @@ async fn a_queued_command_runs_and_is_reported_with_its_output() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part B"]
 async fn a_wait_is_a_lap_and_a_cancel_ends_the_job() {
     let world = World::new(control_fake(), None).await;
     let found = endpoint(&world).await;
@@ -108,7 +105,6 @@ async fn a_wait_is_a_lap_and_a_cancel_ends_the_job() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part B"]
 async fn the_fakes_own_run_queued_waits_for_its_job() {
     let world = World::new(control_fake(), None).await;
 
@@ -127,7 +123,6 @@ async fn the_fakes_own_run_queued_waits_for_its_job() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part B"]
 async fn redact_text_takes_the_live_tokens_out() {
     let world = World::new(control_fake(), None).await;
     let found = endpoint(&world).await;
@@ -145,7 +140,6 @@ async fn redact_text_takes_the_live_tokens_out() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part B"]
 async fn the_seventh_unfinished_job_of_a_tree_is_refused() {
     let world = World::new(control_fake(), None).await;
     let found = endpoint(&world).await;
@@ -175,7 +169,6 @@ async fn the_seventh_unfinished_job_of_a_tree_is_refused() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part B"]
 async fn the_twenty_first_enqueue_in_a_minute_is_refused() {
     let world = World::new(control_fake(), None).await;
     let found = endpoint(&world).await;

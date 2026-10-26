@@ -8,13 +8,6 @@
 //! once; a refund deletes it. What a tree holds open (terminals, jobs) is
 //! the services' to count; the reservations not settled yet are added here,
 //! so two calls racing for the last slot can't both take it.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "A's server spends the ledger through the dispatcher"
-    )
-)]
 
 use std::collections::HashMap;
 use std::sync::Mutex;

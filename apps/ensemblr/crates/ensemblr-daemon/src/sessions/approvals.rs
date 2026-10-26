@@ -47,7 +47,7 @@ use tokio::sync::oneshot;
 
 mod asked;
 
-pub(crate) use self::asked::{Answered, Asked, ask};
+pub(crate) use self::asked::{Answered, Asked, ask, confirming};
 use super::actor::Actor;
 use crate::shared::Shared;
 
@@ -186,7 +186,7 @@ impl Gate {
         };
         if self.closing {
             SessionState::Closed
-        } else if waiting(true) {
+        } else if waiting(true) || crate::control::confirming(&self.shared, self.id) {
             SessionState::AwaitingApproval
         } else if waiting(false) {
             SessionState::AwaitingAnswer
