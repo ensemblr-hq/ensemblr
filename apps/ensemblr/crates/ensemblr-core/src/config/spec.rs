@@ -505,25 +505,17 @@ pub const HIDDEN: &[(SettingId, HiddenWhy)] = &[
 /// The settings nothing in this build reads yet, shown disabled with "No
 /// effect in this version" (phase 15 Q13). A phase that gives one a
 /// consumer takes it off, and the app's `inert_settings_are_listed` test
-/// holds the list honest. It assumes phases 8, 9 and 10 merged with
+/// holds the list honest. It assumes phases 8, 9, 10 and 11 merged with
 /// phase 15.
 pub const INERT: &[SettingId] = &[
     S::Language,
-    S::CaffeinateWhileRunning,
     S::AutomaticUpdates,
     S::AllowCrossRuntimeDelegation,
     S::DelegationInitiative,
     S::RoleAssignments,
     S::ClaudeSubagentMode,
-    S::PiReadOnlyTools,
-    S::ClaudeReadOnlyTools,
     S::TitleBar,
     S::ArchitectureDiagram,
-    S::QueueEnabled,
-    S::QueueConcurrency,
-    S::QueueNiceness,
-    S::QueueExtraPatterns,
-    S::QueueExemptPatterns,
 ];
 
 #[cfg(test)]

@@ -108,7 +108,7 @@ pub(crate) fn read_facts(shared: &Shared, session: SessionId) -> Option<Facts> {
                 .plan
                 .as_ref()
                 .is_some_and(|plan| plan.state == PlanState::Pending);
-            let mode = super::mode_of(shared, entry);
+            let mode = super::mode_of(shared, &records, entry);
             Some((record.modes, pending, record.harness, mode))
         })?
     };

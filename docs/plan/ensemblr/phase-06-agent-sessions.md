@@ -34,7 +34,7 @@ The daemon runs agent sessions in Workspaces on Claude Code, Codex and Pi as equ
 7. Permission modes per ADR 0109, with the daemon answering every permission request, as Concierge 0084 does:
    - **Workspace trusted:** allows anything inside the worktree, and asks for paths outside it and for the always-ask set (merge, app settings);
    - **Approval required:** asks for every write;
-   - **Read only:** refuses writes.
+   - **Read only:** refuses writes. A shell command runs when phase 11's read-only classifier finds it only reads (ADR 0121).
 
    Pending approvals are daemon state with Allow / Allow for this session / Deny. The shared Pi driver's extension already sends every tool call to the daemon as a permission request, so Pi runs all three modes, as Claude Code and Codex do (phase 6 Q1).
 8. Follow-up behaviour Steer / Queue / Block, from `config.json`. Queued messages are daemon state and survive an app restart.

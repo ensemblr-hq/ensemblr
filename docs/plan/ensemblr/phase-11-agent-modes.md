@@ -2,8 +2,8 @@
 
 - Linear: [TSC-323](https://linear.app/theswisscheese/issue/TSC-323)
 - Milestone: M4 Agents and control
-- Depends on: [phase 6](phase-06-agent-sessions.md), [phase 8](phase-08-timeline-and-composer.md)
-- ADRs: 0104, 0105, 0107, 0108, 0109, 0110, 0116
+- Depends on: [phase 6](phase-06-agent-sessions.md), [phase 8](phase-08-timeline-and-composer.md), [phase 9](phase-09-terminals.md), [phase 10](phase-10-review-and-prs.md)
+- ADRs: 0104, 0105, 0107, 0108, 0109, 0110, 0116, 0121
 - Ensemblr 0.2 ADRs, read for behaviour only: 0012, 0036, 0044, 0047, 0050, 0057, 0060, 0061, 0063, 0064, 0067, 0068, 0079, 0082 (compute queue), 0084
 - Crates: `ensemblr-policy` (new, in `apps/ensemblr/crates/`), `ensemblr-core`, `ensemblr-daemon`, `ensemblr-protocol`, `ensemblr-app`, the shared drivers through `ensemblr-harness`
 
@@ -19,9 +19,10 @@ Unattended work is safe. Plan Mode can't write and fails closed. AFK carries a c
   - `ensemblr-policy` holds the one classifier. It has three parts: a tool guard (write tools blocked), a read-only bash classifier (a shell lexer plus an allowlist that denies by default), and the control-op denials from `agent-control.md`'s Plan Mode section.
   - Every Harness asks it on every guarded call. Claude Code goes through the daemon answering its permission requests and a `PreToolUse` hook; Codex through its approval requests over app-server; Pi through the extension's `tool_call` hook, until phase 12 provides `/invoke`.
   - No answer means blocked.
+  - Codex and Pi submit plans through phase 12's `exit_plan_mode`. Until then their plan block asks them to end the turn with the plan.
   - Plans are saved to `.context/plans/<timestamp>-<slug>.md`. The review bar offers **Approve**, **Refine** and **Hand off**, and Claude Code's own `ExitPlanMode` goes through the same submission path. Workspaces started in planning get a provisional name (Ensemblr 0.2 ADR 0050).
 - **AFK (Ensemblr-only, ADR 0104).** A per-chat toggle (⌥⇧A), stored in the daemon.
-  - It refuses `ask_user_question` with instructions: act on your best reading and record the assumption.
+  - It refuses `ask_user_question` with instructions: act on your best reading and record the assumption. Phase 12 serves `ask_user_question`, so that refusal arrives with it.
   - It auto-approves only prompts that the Approval required mode would ask about. It refuses peer spawns, frontier-model spawns and merges.
   - Children inherit it, and it can't be on together with Plan Mode. The tab strip is tinted while it's on.
 - **Delivery loop.** Write the playbook fresh from Ensemblr 0.2 ADRs 0061, 0064, 0068 and 0084. The loop runs plan, build, review, review rounds, push, open the PR, then watch checks.
@@ -38,6 +39,7 @@ Unattended work is safe. Plan Mode can't write and fails closed. AFK carries a c
   - App-wide slots for heavy commands, with a classifier for heavy commands such as `cargo build` and `bun install`. Settings cover the slots, niceness and the **Extra heavy** and **Exempt** lists.
   - It's enforced on every path: Claude Code's Bash hook, Codex's approvals, Pi's hook, and, from phase 12, `write_terminal`.
   - Logs go to `.context/compute-queue/`, and ending a session cancels its jobs.
+  - Phase 12 serves `run_queued`; the heavy refusal stays off until then.
 - **UI.**
   - The Plan Mode toggle, the review bar, the AFK chip, the checkpoint restore menu and the compute-queue panel.
   - Every new action goes into the command table so the macOS menu bar stays complete: both toggles, restore checkpoint, and attach folder (phase 8 has Attach File).

@@ -273,21 +273,13 @@ mod tests {
             inert,
             [
                 SettingId::Language,
-                SettingId::CaffeinateWhileRunning,
                 SettingId::AutomaticUpdates,
                 SettingId::AllowCrossRuntimeDelegation,
                 SettingId::DelegationInitiative,
                 SettingId::RoleAssignments,
                 SettingId::ClaudeSubagentMode,
-                SettingId::PiReadOnlyTools,
-                SettingId::ClaudeReadOnlyTools,
                 SettingId::TitleBar,
                 SettingId::ArchitectureDiagram,
-                SettingId::QueueEnabled,
-                SettingId::QueueConcurrency,
-                SettingId::QueueNiceness,
-                SettingId::QueueExtraPatterns,
-                SettingId::QueueExemptPatterns,
             ]
         );
     }
