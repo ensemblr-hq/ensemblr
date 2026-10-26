@@ -50,3 +50,21 @@ Phase 10's column is the second run in `phase-09.md`, and phase 15's is the seco
 The daemon's CPU under load rose by about 2.4 points of a core, to 7.8 %. Every tool call of the 50 Sessions now asks the gate, and every turn takes a checkpoint first, its git commands run from the daemon. That is well under the 50 % budget.
 
 Phase 15's two runs had a quieter machine than these, so most of the app's latencies sit between phase 10's and phase 15's. The worst cold diff open, 48 and 54 ms, is in the range phase 15's earlier runs on a busier machine measured (54.6 and 56.5 ms) with the 10,000-file Workspace, and about a third of its budget.
+
+## `just bench-soak`
+
+One soak covers phases 9, 10, 15 and 11 together. It ran on 88d8e440: phase 11 on phase 15, with the two soak fixes (da8e0273, daemon startup reading a row or two per Session; 5c7973ad, the bench saying where a stalled diff open stood). After a 5-minute warm-up the daemon ran the 50 Sessions' load for 30 minutes, then the app played its cycle 48 times: stream, the dock, the composer, the long transcript, the big diffs, a round of switches, the Board and the Workspace again. The machine's one-minute load average stayed between 0.8 and 4.1 (median 1.7).
+
+| Measure | Budget | Phase 10's second soak | This soak |
+|---|---|---|---|
+| soak_rss_growth (daemon) | ≤ 5 % | 0.3 % | 1.9 % |
+| app_soak_rss_growth | ≤ 5 % | -1.3 % | -11.3 % |
+| daemon_rss_load | ≤ 250 MB | 182.8 MB | 197.6 MB |
+| app_rss_load | ≤ 400 MB | 347.3 MB | 386.4 MB |
+| app_frame_p99 (worst step) | ≤ 8.3 ms | 6.7 ms | 6.2 ms |
+| app_frame_max | ≤ 16.7 ms | | 10.1 ms |
+| daemon_ready_loaded | ≤ 200 ms | 135.4 ms | 18.9 ms |
+| app_cpu_hidden_terminals | ≤ 0.3 % | 1.5 % | 0.0 % |
+| gate_p99 | ≤ 1 ms | | 0.0 ms |
+
+Every budget passes. All 192 cold opens of the big diffs painted, the slowest in 81.3 ms, so the stall the third soak on 8f762fc0 hit didn't come back. `daemon_ready_loaded`, measured on the store the soak leaves, fell from 135 and 565 ms in phase 10's soaks to 18.9 ms. `app_cpu_hidden_terminals` is 0.0 %, as the run-script fix (8f762fc0) meant it to be.
