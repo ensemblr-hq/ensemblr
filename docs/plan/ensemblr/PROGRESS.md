@@ -1,6 +1,6 @@
 # Progress
 
-**Resume here (2026-10-26 18:00):** Phases 1–11 and 15 are In Review. Phase 12 is integrated and gated (396289b3, bench e14344d8), awaiting its integrator's final report to go In Review. Phase 16 is being integrated in the worktree by the same integrator (parts 4409f7a5, 085c24ee, 60155598; brief `/tmp/tsc312/briefs/w5-integrate.md`, notes `/tmp/tsc312/patches/w5/integrator-notes.md`), then one soak for 12+16. Wave 6 (13 Concierge Bridge, 14 Linear/GitHub issues/Infisical): step 0s pre-merged in a copy on e14344d8 (`/tmp/tsc312/patches/w6/s0-{13,14,fix}.patch` + `s0.md`: ADRs 0124/0125, Ensemblr protocol 7, Concierge protocol 44, `LOCAL_V11`); six Builders in `/tmp/tsc312/w6-{13,14}-{a,b,c}/` (brief `w6-common.md`) deliver `/tmp/tsc312/patches/w6/<NN>-<part>.{patch,md}`. After 16 lands: apply the three s0 patches in the worktree (expect a clash in the store's `MIGRATIONS` list with 16), then 13's and 14's parts, gates, soak. Then 17 and 18.
+**Resume here (2026-10-26 19:00, paused for weekly usage):** Phases 1–12 and 15 are In Review. (1) Phase 16 is integrated (parts 4409f7a5, 085c24ee, 60155598; integration d38e2f74; bench fix b2900b6c). `just check` (6475 tests, rust-doctor 0) and `just server-test` pass on Linux. Still to do: two tests fail on the Mac in `just mac-check` (`ensemblr-daemon handover::tests::places::a_project_from_another_machine_is_mapped_to_a_clone_of_its_remote_or_cloned` and `ensemblr-daemon::sync_account a_new_account_shows_its_recovery_key_once_and_signs_back_in_as_the_daemon_starts`); write `bench/phase-16.md` (bench reports in `/tmp/tsc312-bench16-r*` if still there; else rerun `just bench`); check the `sync-waiting` scenes at 2560×1440 (they changed from the builder's); one `just bench-soak` for 12+16; walk the Done-when list; then TSC-328 to In Review. (2) Wave 6 (13 Concierge Bridge, 14 Linear/GitHub issues/Infisical): step 0s pre-merged and green in a copy (`/var/tmp/tsc312-state/patches/w6/s0-{13,14,fix}.patch` + `s0.md`, on e14344d8: ADRs 0124/0125, Ensemblr protocol 7, Concierge protocol 44, `LOCAL_V11`); the six Builders were stopped partway and their unfinished work is saved as `/var/tmp/tsc312-state/partial/{13,14}-{a,b,c}.patch` (diffs against the merged step 0). To resume: apply the s0 patches in the worktree after 16 (expect a clash in the store's `MIGRATIONS` list), recreate the builder copies from that, apply each partial patch, and restart the Builders with `/var/tmp/tsc312-state/briefs/w6-common.md`. (3) Then 17 and 18, `just signoff`. All plans, contracts, briefs and patches are backed up in `/var/tmp/tsc312-state/` (the `/tmp/tsc312/` originals go on reboot).
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
 
@@ -13,7 +13,7 @@ This file is the source of truth for where the work stands. Read it first after 
 
 ## Current phase
 
-Phase 16 integrating; phases 13 and 14 (wave 6), Builders.
+Paused for weekly usage: phase 16 finishing, wave 6 (13, 14) Builders stopped partway.
 
 ## Linear ids
 
@@ -58,11 +58,11 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 9 | Terminals and run scripts | TSC-321 | In Review | terminals and run scripts in the dock; terminal p99 0.6 ms; soak green with 10, 11, 15 |
 | 10 | Review, diff and pull requests | TSC-322 | In Review | review surface, diffs, PRs through `gh`; diff open 36 ms, scroll p99 5.5 ms; app jemalloc ADR 0120 |
 | 11 | Plan Mode, AFK, checkpoints and attachments | TSC-323 | In Review | one gate in `ensemblr-policy` (ADR 0121), Plan Mode, AFK, checkpoints p99 20.1 ms, compute queue |
-| 12 | Control layer | TSC-324 | In progress | integrated and gated; control p99 0.1 ms; awaiting the report |
-| 13 | Concierge Bridge | TSC-325 | In progress | step 0 pre-merged (ADR 0124, `crates/ensemblr-bridge`); Builders |
-| 14 | Linear, GitHub issues and Infisical | TSC-326 | In progress | step 0 pre-merged (ADR 0125, protocol 7); Builders |
+| 12 | Control layer | TSC-324 | In Review | `ensemblr-control`, 59 ops, ADR 0122; control p99 0.1 ms |
+| 13 | Concierge Bridge | TSC-325 | In progress | step 0 pre-merged (ADR 0124); Builders stopped, partial work saved |
+| 14 | Linear, GitHub issues and Infisical | TSC-326 | In progress | step 0 pre-merged (ADR 0125); Builders stopped, partial work saved |
 | 15 | Settings, onboarding and the command palette | TSC-327 | In Review | config writer, Settings, setup wizard, palette (key p99 3.8 ms), Open in |
-| 16 | Workspaces sync between Machines | TSC-328 | In progress | step 0 merged, server moved to `crates/` (ADR 0123); Builders A, B, C |
+| 16 | Workspaces sync between Machines | TSC-328 | In progress | integrated, Linux green; 2 Mac test failures, bench file and soak left |
 | 17 | Linux packaging and cutover | TSC-329 | Todo | |
 | 18 | macOS | TSC-330 | Todo | |
 
@@ -94,6 +94,8 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
 
+- 2026-10-26 19:00 · Pause (TSC-312) · the user asked to wrap up for weekly usage. Stopped the phase 16 integrator and the six wave-6 Builders; saved plans, briefs, patches and the Builders' partial diffs to `/var/tmp/tsc312-state/`. Phase 12 to In Review (check 9798b9d6 with 16 on top, mac-check e8a53123, bench e14344d8). Phase 16: Linux check and server-test green, Mac check fails 2 tests.
+- 2026-10-26 18:20 · Phase 16 (TSC-328) · parts A, B, C (4409f7a5, 085c24ee, 60155598), integration d38e2f74 (imported Sessions continue their seq, Collaborator blobs survive a restart, lease on the real engine, `sync_e2e` on), bench fix b2900b6c; `just check` green (6475 tests), `just server-test` green.
 - 2026-10-26 17:40 · Wave 6 (TSC-325, TSC-326) · step 0s for 13 and 14 pre-merged in a copy on e14344d8 while 16 integrates (ADRs 0124/0125, Ensemblr protocol 7, Concierge protocol 44, `LOCAL_V11`; gates 195fae31: rust-doctor 0, 5128 tests); six Builders started.
 - 2026-10-26 16:50 · Phase 12 (TSC-324) · parts B, A, C (7c9c7891, 9423fea9, 8c116f3e), integration 396289b3, bench e14344d8: every budget, control p99 0.1 ms, daemon CPU 11.4%.
 - 2026-10-26 14:20 · Wave 5 (TSC-324, TSC-328) · step 0s merged: 770fc9a5 (12: `ensemblr-control`, the 59-op table, lineage), 1a73cb4a (16: Sync server, client and crypto moved with `git mv` to `crates/ensemblr-{server,sync,crypto}`, Apache-2.0, binary still `concierge-server`), afa9fe3d (protocol 6, `LOCAL_V9`/`LOCAL_V10`, ADRs 0122/0123, rust-doctor fixes); `just check` (6223 tests), `just mac-check`, `just server-test` green. Six Builders started.
