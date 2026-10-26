@@ -147,7 +147,8 @@ pub(crate) enum AppView {
 /// filter and the composer, the `long` transcript opened and flung
 /// through where setup made one (phase 8), the big diffs opened and
 /// scrolled through where setup made them (phase 10), switching round
-/// `workspaces`, and the Board.
+/// `workspaces`, and the Board; then back to the Workspace, whose
+/// collapsed dock the hidden window measures.
 fn measured(
     visible: WorkspaceId,
     workspaces: &[WorkspaceId],
@@ -226,6 +227,9 @@ fn measured(
             AppStep::Stream {
                 label: "board".to_owned(),
                 ms: 30_000,
+            },
+            AppStep::View {
+                view: AppView::Workspace,
             },
         ])
         .collect(),
@@ -650,7 +654,7 @@ mod tests {
 
     /// The JSON both sides' tests read; keep it the same as `ensemblr-app`'s
     /// (`src/app/bench/report.rs`).
-    const SCENARIO: &str = r#"{"window":{"width":1920.0,"height":1080.0},"refresh_hz":60.0,"visible_workspace":"0192f2a0-7c1e-7d3a-9b4e-000000000001","warmup_ms":3000,"steps":[{"step":"stream","label":"stream","ms":60000},{"step":"dock","open":true,"tab":"run"},{"step":"stream","label":"dock-open","ms":30000},{"step":"dock","open":false,"tab":"run"},{"step":"terminals_hidden","ms":15000},{"step":"typing","ms":20000,"keys_per_s":12},{"step":"composer_typing","label":"typing-composer","ms":20000,"keys_per_s":12,"prefill_chars":0},{"step":"composer_typing","label":"typing-long-draft","ms":10000,"keys_per_s":12,"prefill_chars":4000},{"step":"switch","count":60,"every_ms":500,"workspaces":["0192f2a0-7c1e-7d3a-9b4e-000000000001","0192f2a0-7c1e-7d3a-9b4e-000000000002"]},{"step":"view","view":"board"},{"step":"stream","label":"board","ms":30000}],"stay_open":true}"#;
+    const SCENARIO: &str = r#"{"window":{"width":1920.0,"height":1080.0},"refresh_hz":60.0,"visible_workspace":"0192f2a0-7c1e-7d3a-9b4e-000000000001","warmup_ms":3000,"steps":[{"step":"stream","label":"stream","ms":60000},{"step":"dock","open":true,"tab":"run"},{"step":"stream","label":"dock-open","ms":30000},{"step":"dock","open":false,"tab":"run"},{"step":"terminals_hidden","ms":15000},{"step":"typing","ms":20000,"keys_per_s":12},{"step":"composer_typing","label":"typing-composer","ms":20000,"keys_per_s":12,"prefill_chars":0},{"step":"composer_typing","label":"typing-long-draft","ms":10000,"keys_per_s":12,"prefill_chars":4000},{"step":"switch","count":60,"every_ms":500,"workspaces":["0192f2a0-7c1e-7d3a-9b4e-000000000001","0192f2a0-7c1e-7d3a-9b4e-000000000002"]},{"step":"view","view":"board"},{"step":"stream","label":"board","ms":30000},{"step":"view","view":"workspace"}],"stay_open":true}"#;
 
     fn workspaces() -> [WorkspaceId; 2] {
         [

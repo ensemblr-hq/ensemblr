@@ -32,9 +32,11 @@ one click in that header or one chord.
   hover. The collapsed bar shows none, since a stray click there would end a
   Shell.
 - New Terminal and the dock's toggle sit at the bar's end.
-- A running Shell or Terminal agent shows the idle ring, not the working
-  arc. Nothing on it is the user's to read, and fifty spinning arcs would
-  redraw the bar for nothing.
+- A running run script, Shell or Terminal agent shows the idle ring, not
+  the working arc. Nothing on it is the user's to read, and an arc that
+  turns as long as a dev server stays up redraws the window eight times a
+  second, 1.5% of a core in the bench. Setup keeps the arc while it runs:
+  it ends, and the user waits for it.
 - Before a Workspace's detail arrives, the bar shows Setup, Run and Terminal,
   idle, so it never flashes empty.
 
@@ -91,5 +93,7 @@ one click in that header or one chord.
    when its dock or its tab changes (ADR 0108).
 7. The bar was empty before a detail arrived; it shows the three idle tabs.
 
-The integrated tree's review added nothing the parts' review hadn't caught;
-the scenes are in `just ui-snapshots` as `dock-*`.
+On the integrated tree, with phases 8 and 10 beside it, the dock needed no
+further change: its bar keeps its 28 px under the chat and over the right
+panel at every size, and Attach Selection to Chat puts the selection in the
+open chat tab's tray. The scenes are in `just ui-snapshots` as `dock-*`.

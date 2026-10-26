@@ -147,10 +147,11 @@ pub(crate) fn runs(info: &TerminalInfo) -> bool {
     info.state == TerminalState::Running
 }
 
-/// A terminal's mark: a script running works, waiting at a prompt needs
-/// you, ended well is finished, ended badly failed; a Shell or a Terminal
-/// agent that runs is idle, as nothing on it is the user's to read; never
-/// run is idle.
+/// A terminal's mark: setup running works, waiting at a prompt needs you,
+/// ended well is finished, ended badly failed; a run script, a Shell or a
+/// Terminal agent that runs is idle, as nothing on it is the user's to read
+/// (a dev server's arc would turn for hours, redrawing the window eight
+/// times a second); never run is idle.
 pub(crate) fn mark(info: Option<&TerminalInfo>) -> Mark {
     let Some(info) = info else {
         return Mark::Idle;
@@ -161,7 +162,7 @@ pub(crate) fn mark(info: Option<&TerminalInfo>) -> Mark {
         };
     }
     match info.state {
-        TerminalState::Running if info.kind.is_script() => Mark::Working,
+        TerminalState::Running if info.kind == TerminalKind::Setup => Mark::Working,
         TerminalState::Running => Mark::Idle,
         TerminalState::Exited {
             code: Some(0),

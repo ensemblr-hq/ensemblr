@@ -78,8 +78,9 @@ fn shells_and_agents_follow_setup_and_run_and_close() {
     );
     let closes: Vec<bool> = all.iter().map(|tab| tab.closes).collect();
     assert_eq!(closes, [false, false, true, true, true]);
-    // A script that runs works; a shell that runs is idle.
+    // Setup that runs works; a run script or a shell that runs is idle.
     assert_eq!(all[0].mark, Mark::Working);
+    assert_eq!(all[1].mark, Mark::Idle);
     assert_eq!(all[2].mark, Mark::Idle);
 }
 
