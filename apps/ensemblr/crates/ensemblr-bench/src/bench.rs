@@ -77,21 +77,29 @@ fn scenario(options: &Options) -> Result<Scenario, BenchError> {
     if !(options.rate.is_finite() && options.rate > 0.0) {
         return refuse("the rate must be above 0");
     }
-    let mut scenario = if options.soak {
+    let base = if options.soak {
         options.scenario.soak()
     } else {
         options.scenario
     };
-    scenario.load = options.load.unwrap_or(scenario.load);
-    scenario.idle = options.idle.unwrap_or(scenario.idle);
+    let scenario = Scenario {
+        warm_up: options.warm_up.unwrap_or(base.warm_up),
+        load: options.load.unwrap_or(base.load),
+        idle: options.idle.unwrap_or(base.idle),
+        ..base
+    };
     if scenario.scripts.is_empty()
         || scenario.projects * scenario.workspaces_per_project * scenario.sessions_per_workspace
             == 0
     {
         return refuse("the scenario has no Sessions");
     }
-    if scenario.load.is_zero() || scenario.hidden.is_zero() || scenario.idle.is_zero() {
-        return refuse("the load, hidden and idle windows can't be empty");
+    if scenario.warm_up.is_zero()
+        || scenario.load.is_zero()
+        || scenario.hidden.is_zero()
+        || scenario.idle.is_zero()
+    {
+        return refuse("the warm-up, load, hidden and idle windows can't be empty");
     }
     Ok(scenario)
 }
@@ -212,6 +220,7 @@ async fn drive(
         mut load,
         printers,
         printers_started,
+        control_agents,
     } = start(options, scenario, client, repos, root).await?;
     sleep(scenario.warm_up).await;
     let before = metrics(client).await?;
@@ -223,7 +232,7 @@ async fn drive(
     load.measure(true);
     printers.measure(true);
     let started = Instant::now();
-    let control = control::alongside(client, &workspaces, scenario).await?;
+    let control = control::alongside(client, &workspaces, scenario, control_agents).await?;
     load.measure(false);
     printers.measure(false);
     let ended = Instant::now();
@@ -273,6 +282,22 @@ struct Underway {
     printers: Printers,
     /// When the printers started.
     printers_started: Instant,
+    /// The control Sessions a soak prepared before its warm-up.
+    control_agents: Option<control::Agents>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ControlTiming {
+    BeforeWarmUp,
+    AtLoad,
+}
+
+const fn control_timing(soak: bool) -> ControlTiming {
+    if soak {
+        ControlTiming::BeforeWarmUp
+    } else {
+        ControlTiming::AtLoad
+    }
 }
 
 /// Creates the Workspaces, with the diff fixture in the visible one when
@@ -301,11 +326,16 @@ async fn start(
         &[]
     };
     let printers = Printers::start(client, printing).await?;
+    let control_agents = match control_timing(options.soak) {
+        ControlTiming::BeforeWarmUp => Some(control::prepare(client, &workspaces, scenario).await?),
+        ControlTiming::AtLoad => None,
+    };
     Ok(Underway {
         workspaces,
         load,
         printers,
         printers_started,
+        control_agents,
     })
 }
 
@@ -701,7 +731,7 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    use super::{profile_of, scenario};
+    use super::{ControlTiming, control_timing, profile_of, scenario};
     use crate::{Options, Scenario};
 
     fn options() -> Options {
@@ -715,15 +745,37 @@ mod tests {
     fn the_soak_and_the_window_overrides_reshape_the_scenario() {
         let soak = scenario(&Options {
             soak: true,
+            warm_up: Some(Duration::from_secs(2)),
             idle: Some(Duration::from_secs(3)),
             ..options()
         })
         .unwrap();
 
-        assert_eq!(soak.warm_up, Scenario::SOAK_WARM_UP);
+        assert_eq!(soak.warm_up, Duration::from_secs(2));
         assert_eq!(soak.load, Scenario::SOAK_LOAD);
         assert_eq!(soak.idle, Duration::from_secs(3));
         assert_eq!(scenario(&options()).unwrap(), Scenario::FULL);
+    }
+
+    #[test]
+    fn the_soak_keeps_its_warm_up_without_an_override() {
+        let soak = scenario(&Options {
+            soak: true,
+            ..options()
+        })
+        .unwrap();
+
+        assert_eq!(soak.warm_up, Scenario::SOAK_WARM_UP);
+    }
+
+    #[test]
+    fn a_soak_prepares_control_agents_before_warm_up() {
+        assert_eq!(control_timing(true), ControlTiming::BeforeWarmUp);
+    }
+
+    #[test]
+    fn a_regular_run_starts_control_agents_at_load() {
+        assert_eq!(control_timing(false), ControlTiming::AtLoad);
     }
 
     #[test]
@@ -757,6 +809,13 @@ mod tests {
         assert!(
             scenario(&Options {
                 load: Some(Duration::ZERO),
+                ..options()
+            })
+            .is_err()
+        );
+        assert!(
+            scenario(&Options {
+                warm_up: Some(Duration::ZERO),
                 ..options()
             })
             .is_err()

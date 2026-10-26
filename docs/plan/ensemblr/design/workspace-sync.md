@@ -61,9 +61,10 @@ and its buttons at the right:
 | Moving | Bringing the Workspace here from brahms… | | |
 
 The composer stays usable: a message sent while another Machine holds the
-Workspace parks and asks for it, and the strip counts what waits. The
-composer is a cached view, so a watch it keeps beside the strip (the plan
-bar's pattern) notifies it when the strip's facts change, and nothing else.
+Workspace parks and asks for it, and the strip counts what waits. The strip
+is its own cached `BannerView`. It watches the app state and redraws only
+when the lease or Orphaned-ref facts change. The composer embeds it as a
+deferred cached view, so typing does not rebuild the strip or its observers.
 
 The Orphaned-ref notice is the same strip with a branch icon, Show changes
 and Dismiss. Dismissing it hides it until another ref arrives.
@@ -134,6 +135,10 @@ dark, both chromes, rendered twice and byte-identical, in
    Dismiss notifies it.
 6. Dialogs opened in the scenes before the window's root existed and
    panicked: the scenes open them deferred, as phase 11's do.
+7. Building the strip during each composer draw raised the benchmark's 4k
+   composer p99 from 8.8 ms to 39-44 ms. Keeping one cached `BannerView` per
+   composer brought two clean-run p99s back to 9.0 and 9.5 ms with the strip
+   visible.
 
 Left as is, with the reason:
 

@@ -54,6 +54,9 @@ mod linux {
         /// The scenario.
         #[arg(long, value_enum, default_value_t = Shape::Full)]
         scenario: Shape,
+        /// Seconds of warm-up, instead of the scenario's.
+        #[arg(long)]
+        warm_up_secs: Option<u64>,
         /// Seconds of measured load, instead of the scenario's.
         #[arg(long)]
         load_secs: Option<u64>,
@@ -180,6 +183,7 @@ mod linux {
                 Shape::Full => Scenario::FULL,
                 Shape::Gate => Scenario::GATE,
             },
+            warm_up: cli.warm_up_secs.map(Duration::from_secs),
             load: cli.load_secs.map(Duration::from_secs),
             idle: cli.idle_secs.map(Duration::from_secs),
             soak: cli.soak,
@@ -194,5 +198,31 @@ mod linux {
             app: cli.app.map(std::path::absolute).transpose()?,
             printer: Some(std::env::current_exe()?),
         })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::time::Duration;
+
+        use clap::Parser;
+
+        use super::{Cli, options};
+
+        #[test]
+        fn the_cli_maps_the_warm_up_override() {
+            let cli = Cli::try_parse_from([
+                "ensemblr-bench",
+                "--daemon",
+                "/x/ensemblr-daemon",
+                "--scripts",
+                "/x/scripts",
+                "--warm-up-secs",
+                "60",
+            ])
+            .unwrap();
+            let options = options(cli).unwrap();
+
+            assert_eq!(options.warm_up, Some(Duration::from_secs(60)));
+        }
     }
 }

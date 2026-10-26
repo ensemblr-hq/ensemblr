@@ -81,6 +81,8 @@ pub struct Options {
     pub scripts: PathBuf,
     /// The scenario.
     pub scenario: Scenario,
+    /// Overrides the scenario's warm-up window.
+    pub warm_up: Option<Duration>,
     /// Overrides the scenario's load window.
     pub load: Option<Duration>,
     /// Overrides the scenario's idle window.
@@ -122,6 +124,7 @@ impl Default for Options {
             daemon: PathBuf::new(),
             scripts: PathBuf::new(),
             scenario: Scenario::FULL,
+            warm_up: None,
             load: None,
             idle: None,
             soak: false,
