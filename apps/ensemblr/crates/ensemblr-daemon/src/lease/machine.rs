@@ -222,9 +222,15 @@ impl Table {
         })
     }
 
-    fn remember(&self, holder: &Holder) {
-        crate::state::lock(&self.names)
-            .insert(holder.machine, (holder.name.clone(), holder.email.clone()));
+    pub(crate) fn remember(&self, holder: &Holder) {
+        let mut names = crate::state::lock(&self.names);
+        // A Hand-over names no address: keep what the server said of it.
+        let email = holder.email.clone().or_else(|| {
+            names
+                .get(&holder.machine)
+                .and_then(|(_, email)| email.clone())
+        });
+        names.insert(holder.machine, (holder.name.clone(), email));
     }
 
     /// `machine` as the views show it, by the name the server or a

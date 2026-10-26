@@ -165,6 +165,12 @@ impl FakeJournal {
         }
     }
 
+    /// Takes in the session `id` another fake started, as a transcript a
+    /// hand-over brought would let a real Harness resume it (phase 16).
+    pub fn learn(&self, id: SessionId) {
+        self.started(id);
+    }
+
     /// Whether the session `id` ever started.
     fn knows(&self, id: SessionId) -> bool {
         self.0

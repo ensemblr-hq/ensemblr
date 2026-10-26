@@ -13,7 +13,7 @@ use ensemblr_protocol::{
 
 use super::fold::Folded;
 use super::machine::{Phase, Snapshot, Table, needs_restore};
-use super::{parked, stand_in};
+use super::parked;
 use crate::shared::Shared;
 use crate::sync::port::SyncPort as _;
 
@@ -31,7 +31,7 @@ struct Context<'a> {
 
 impl<'a> Context<'a> {
     fn of(shared: &'a Shared) -> Self {
-        let port = stand_in::port(shared);
+        let port = super::port(shared);
         Self {
             table: &shared.sync.leases.table,
             syncs: super::host::syncs(port.status()),

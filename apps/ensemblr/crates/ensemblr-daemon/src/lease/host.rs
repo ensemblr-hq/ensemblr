@@ -14,7 +14,7 @@ use ensemblr_protocol::{Busy, Failure, SyncStatus};
 
 use super::fold::Folded;
 use super::machine::Table;
-use super::{busy, parked, stand_in};
+use super::{busy, parked};
 use crate::handover::{self, Applied, HandoverError, PartReason};
 use crate::shared::Shared;
 use crate::sync::port::SyncPort;
@@ -116,7 +116,7 @@ pub(crate) struct Daemon(pub(crate) Arc<Shared>);
 
 impl Host for Daemon {
     fn port(&self) -> &impl SyncPort {
-        stand_in::port(&self.0)
+        super::port(&self.0)
     }
 
     fn table(&self) -> &Table {

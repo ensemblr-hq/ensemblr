@@ -154,7 +154,7 @@ pub(crate) fn moving_to(machine: Option<&str>) -> String {
 }
 
 /// The same line while no Machine has it.
-pub(crate) const ON_NO_MACHINE: &str = "On no Machine";
+pub(crate) const ON_NO_MACHINE: &str = "No Machine has it";
 
 /// The header pill's words for each lease.
 pub(crate) fn pill_on(machine: &str) -> String {

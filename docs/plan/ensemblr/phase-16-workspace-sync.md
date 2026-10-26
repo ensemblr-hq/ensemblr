@@ -6,7 +6,7 @@
 - ADRs: 0102, 0104, 0106, 0108, 0113, 0116, 0123
 - Concierge ADRs: 0011, 0065, 0066, 0070, 0073, 0074, 0076, 0077, 0079, 0086, 0087, 0089
 - Crates:
-  - Shared: `ensemblr-event`, `ensemblr-sync`, `ensemblr-server`
+  - Shared: `ensemblr-event`, `ensemblr-sync`, `ensemblr-server`, `ensemblr-crypto`
   - Ensemblr: `ensemblr-daemon`, `ensemblr-core`, `ensemblr-app`
   - Concierge: its daemon and store must keep working against the server once it's generalized
 

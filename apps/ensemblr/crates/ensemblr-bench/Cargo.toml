@@ -28,6 +28,9 @@ rustix = { workspace = true, features = ["param", "time"] }
 serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["process", "rt-multi-thread", "time"] }
+# Phase 16: a Sync server in this process, which the daemon syncs through
+# while it is measured.
+ensemblr-server.workspace = true
 
 [lints]
 workspace = true

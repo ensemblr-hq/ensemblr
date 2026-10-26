@@ -2373,6 +2373,7 @@ dependencies = [
  "ensemblr-core",
  "ensemblr-fake-harness",
  "ensemblr-policy",
+ "ensemblr-server",
  "rustix",
  "serde",
  "serde_json",

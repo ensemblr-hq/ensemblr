@@ -296,7 +296,7 @@ impl Daemon {
 
     /// Starts the daemon on `root` with `extra` variables, and waits until
     /// it answers `Status`.
-    async fn spawn(
+    pub(crate) async fn spawn(
         options: &Options,
         root: &Path,
         extra: &[(&str, &str)],

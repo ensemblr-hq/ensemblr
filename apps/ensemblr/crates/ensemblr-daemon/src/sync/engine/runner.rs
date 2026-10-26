@@ -8,6 +8,7 @@
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use ensemblr_core::WorkspaceId;
 use ensemblr_protocol::SyncStatus;
 use ensemblr_sync::wire::Push;
 use tokio::sync::mpsc;
@@ -102,10 +103,15 @@ async fn pushes(shared: Weak<Shared>, session: Arc<Session>, asks: mpsc::Unbound
                             let _ = asks.send(Ask::Now);
                         }
                         Ok(Push::SignedOut) => return signed_out_elsewhere(&shared),
-                        Ok(push @ (Push::TurnStarted { .. } | Push::TurnEnded { .. })) => {
+                        Ok(Push::TurnStarted { turn }) => {
                             if let Some(shared) = shared.upgrade() {
-                                // Nobody listening is no one to tell.
-                                let _ = shared.sync.engine.turns.send(push);
+                                crate::lease::taken_elsewhere(&shared, &turn);
+                            }
+                        }
+                        Ok(Push::TurnEnded { task, .. }) => {
+                            // A lease that waits for this one claims now.
+                            if let Some(shared) = shared.upgrade() {
+                                crate::lease::nudge(&shared, WorkspaceId::from_uuid(task));
                             }
                         }
                         Ok(_) => {}

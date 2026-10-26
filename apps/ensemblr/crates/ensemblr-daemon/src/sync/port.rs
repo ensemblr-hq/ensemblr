@@ -33,10 +33,6 @@ pub(crate) struct Holder {
 
 /// What the server answered a claim or a renewal.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "A's engine answers it, C's lease reads it")
-)]
 pub(crate) enum Claim {
     /// This Machine holds it, under lease number `lease`.
     Granted {
@@ -58,10 +54,6 @@ pub(crate) enum Claim {
 /// Why the server couldn't do what was asked. Each maps to a
 /// `SyncFailure` where a request answers it.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "A's engine answers it, B's and C's read it")
-)]
 pub(crate) enum SyncProblem {
     /// This Machine isn't signed in.
     #[error("not signed in")]
@@ -96,7 +88,6 @@ pub(crate) enum SyncProblem {
 
 /// What the lease and the hand-over ask of the Sync server. Implemented by
 /// [`super::engine::Engine`]; each method answers without holding a lock.
-#[expect(dead_code, reason = "A implements it, B and C call it")]
 pub(crate) trait SyncPort: Send + Sync {
     /// Runs a round: pushes what this Machine wrote, pulls what others did,
     /// within `within`.

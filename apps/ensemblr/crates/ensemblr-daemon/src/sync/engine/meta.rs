@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use ensemblr_core::{AccountId, MachineId};
+use ensemblr_event::BlobHash;
 use ensemblr_sync::wire::WireEvent;
 use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,12 @@ use crate::store::StoreError;
 pub(super) const SHARED_APPLIED: &str = "shared_applied";
 /// The `sync_meta` key of the last removal this Machine applied.
 pub(super) const REMOVED_AFTER: &str = "removed_after";
+
+/// The `sync_meta` key of the Workspace another Account's event named the
+/// blob `name` in.
+pub(super) fn blob_key(name: &BlobHash) -> String {
+    format!("blob/{name}")
+}
 
 /// The value `sync_meta` keeps under `key`.
 pub(crate) fn meta_get(connection: &Connection, key: &str) -> Result<Option<String>, StoreError> {

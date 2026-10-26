@@ -57,6 +57,15 @@ impl SyncState {
     }
 }
 
+/// What `project` is, from its events or, for a Collaborator, from a
+/// Workspace of it its owner shared, when it has no place here.
+pub(crate) fn remote_project(
+    shared: &Shared,
+    project: ensemblr_core::ProjectId,
+) -> Option<ensemblr_core::Project> {
+    engine::remote::project(shared, project)
+}
+
 /// The answer to `request`, but `subscribe`, which the connection's
 /// subscription lane sends to [`subscribe`].
 pub(crate) async fn handle(

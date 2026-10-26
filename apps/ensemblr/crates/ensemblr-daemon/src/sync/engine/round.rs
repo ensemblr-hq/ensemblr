@@ -12,7 +12,7 @@ use std::sync::atomic::Ordering;
 
 use ensemblr_core::events::{self, WorkspaceEvent};
 use ensemblr_core::sync::{SyncEvent, WorkspaceSync, fold};
-use ensemblr_core::{AccountId, MachineId};
+use ensemblr_core::{AccountId, MachineId, WorkspaceId};
 use ensemblr_crypto::{EventKey, PublicKey, seal_task_key};
 use ensemblr_event::{Recorded, Subject};
 use ensemblr_protocol::SyncStatus;
@@ -186,11 +186,31 @@ async fn pull(shared: &Arc<Shared>, session: &Session) -> Result<u64, SyncProble
     };
     let retried = retry_waiting(shared, session).await?;
     add_touched(&mut touched, retried);
+    let workspaces: Vec<WorkspaceId> = touched
+        .iter()
+        .filter(|subject| subject.kind == events::WORKSPACE)
+        .map(|subject| WorkspaceId::from_uuid(subject.id))
+        .collect();
     let refolded = Arc::clone(shared);
     tokio::task::spawn_blocking(move || remote::refold(&refolded, &touched))
         .await
         .map_err(|error| SyncProblem::Io(error.to_string()))?
         .map_err(|error| SyncProblem::Io(error.to_string()))?;
+    // A Hand-over asked for, or a lease released, reaches the lease now
+    // rather than at its next renewal; what the server removed for good,
+    // the hand-over forgets.
+    for workspace in workspaces {
+        let id = workspace.to_string();
+        let removed = shared
+            .state
+            .store()
+            .read(|connection| meta::is_removed(connection, &id));
+        if removed.unwrap_or(false) {
+            crate::handover::forget(shared, workspace).await;
+        } else {
+            crate::lease::nudge(shared, workspace);
+        }
+    }
     shared.sync.engine.with(|inner| inner.yours = Some(yours));
     Ok(yours)
 }
@@ -300,16 +320,6 @@ async fn open_page(
     session: &Session,
     answer: &Pulled,
 ) -> Result<Opened, SyncProblem> {
-    shared
-        .sync
-        .engine
-        .note_blobs(answer.shared.iter().flat_map(|shared_event| {
-            let wire = &shared_event.event;
-            wire.task
-                .map(|id| wire.blobs.iter().map(move |blob| (*blob, id)))
-                .into_iter()
-                .flatten()
-        }));
     let incoming: Vec<Incoming> = answer
         .events
         .iter()
@@ -412,6 +422,15 @@ fn take_in(
         .collect();
     store.local(|transaction| {
         keep(transaction, opened)?;
+        // The Workspace each blob of another Account's event is in, so a
+        // download asks for that Account's copy, after a restart too.
+        for wire in answer.shared.iter().map(|shared_event| &shared_event.event) {
+            if let Some(task) = wire.task {
+                for blob in &wire.blobs {
+                    meta_set(transaction, &meta::blob_key(blob), &task.to_string())?;
+                }
+            }
+        }
         // Another app's ids are no Subject here, and change nothing.
         let now = now_ms();
         for (subject, id) in &removed {
@@ -718,3 +737,6 @@ async fn staying(
     })
     .await
 }
+
+#[cfg(test)]
+mod tests;

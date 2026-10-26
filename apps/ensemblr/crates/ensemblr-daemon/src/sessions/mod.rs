@@ -489,24 +489,61 @@ pub(crate) fn started(shared: &Arc<Shared>) {
         tracing::warn!(?failure, "couldn't hold the queues as the daemon started");
     }
     for (id, workspace, record) in recorded {
-        let position = timeline_end(shared, id);
-        let unread = if position.seq > record.read_through.0 {
-            unread(shared, id, record.read_through.0)
-        } else {
-            0
-        };
-        let state = if record.closed {
-            SessionState::Closed
-        } else {
-            SessionState::Idle
-        };
-        let feed = Arc::new(SessionFeed::new(id, workspace, record, state, true));
-        let hub = &shared.live.hub;
-        hub.put_session(Arc::clone(&feed));
-        feed.update_summary(hub, |summary| summary.unread = unread);
-        followup::publish(shared, &feed);
-        lock(&shared.sessions.positions).insert(id, position);
+        register(shared, id, workspace, record);
     }
+}
+
+/// Takes in the Sessions of `workspace` as the hand-over brought it from
+/// another Machine (phase 16): a feed for each one the hub doesn't know
+/// yet, and for every one with no Harness running here, its timeline's end
+/// as the store has it now, after the imported rows, so the next turn
+/// continues after them rather than writing over them from the start.
+pub(crate) fn imported(shared: &Shared, workspace: WorkspaceId) {
+    let recorded: Vec<(SessionId, SessionRecord)> = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .map(|entry| {
+            let sessions = &entry.workspace.sessions;
+            sessions
+                .iter()
+                .map(|(id, record)| (*id, record.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    for (id, record) in recorded {
+        if shared.sessions.commands(id).is_some() {
+            continue;
+        }
+        if shared.live.hub.session(id).is_some() {
+            lock(&shared.sessions.positions).insert(id, timeline_end(shared, id));
+        } else {
+            register(shared, id, workspace, record);
+        }
+    }
+}
+
+/// Tells the hub of the recorded Session `id`, idle (or closed), and keeps
+/// where its timeline ends for its next turn.
+fn register(shared: &Shared, id: SessionId, workspace: WorkspaceId, record: SessionRecord) {
+    let position = timeline_end(shared, id);
+    let unread = if position.seq > record.read_through.0 {
+        unread(shared, id, record.read_through.0)
+    } else {
+        0
+    };
+    let state = if record.closed {
+        SessionState::Closed
+    } else {
+        SessionState::Idle
+    };
+    let feed = Arc::new(SessionFeed::new(id, workspace, record, state, true));
+    let hub = &shared.live.hub;
+    hub.put_session(Arc::clone(&feed));
+    feed.update_summary(hub, |summary| summary.unread = unread);
+    followup::publish(shared, &feed);
+    lock(&shared.sessions.positions).insert(id, position);
 }
 
 /// What `session` has unread after `through` as the daemon starts: 1 when

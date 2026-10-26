@@ -53,6 +53,8 @@ mod setup;
 #[cfg(target_os = "linux")]
 mod stats;
 #[cfg(target_os = "linux")]
+mod sync_rounds;
+#[cfg(target_os = "linux")]
 mod terminals;
 
 use std::fmt;

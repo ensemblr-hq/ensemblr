@@ -3,9 +3,10 @@
 //! move with uncommitted files that resumes the same Harness session, a
 //! busy holder, a lease that times out, a Collaborator in Approval
 //! required, both apps on one Account, and isolation.
-//!
-//! They need A's engine and B's hand-over, so they run on the merged tree:
-//! the orchestrator drops the `#[ignore]`s once both are in.
+#![expect(
+    clippy::unwrap_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
 
 #[allow(
     dead_code,
@@ -25,9 +26,8 @@ use ensemblr_fake_harness::FakeCall;
 use ensemblr_fake_harness::harness::SessionStart;
 use ensemblr_server::testing::TestServer;
 use support::git_out;
-use sync_e2e::machines::{EMAIL, Machine, Pair, runtime};
-
-const MERGED: &str = "needs A's engine and B's hand-over: runs on the merged tree";
+use support::sessions::{Follow, ended};
+use sync_e2e::machines::{EMAIL, Machine, Pair, clone_on_github, runtime};
 
 /// The Harness session ids each start in `calls` resumed.
 fn resumed(calls: &[FakeCall]) -> Vec<ensemblr_base::SessionId> {
@@ -52,12 +52,10 @@ fn started(calls: &[FakeCall]) -> Vec<ensemblr_base::SessionId> {
 }
 
 #[test]
-#[ignore = "needs A's engine and B's hand-over: runs on the merged tree"]
 fn a_workspace_moves_with_its_files_branch_and_session_and_resumes_there() {
-    let _ = MERGED;
     let server = TestServer::start();
     runtime().block_on(async {
-        let pair = Pair::start(&server).await;
+        let mut pair = Pair::start(&server).await;
         let a_worktree = pair.worktree(&pair.a).await;
         let session = pair
             .a
@@ -105,12 +103,21 @@ fn a_workspace_moves_with_its_files_branch_and_session_and_resumes_there() {
             ""
         );
 
+        // A is done with it; its writer has every row once it stops.
+        pair.a.stop().await;
+        let arrived = stored(&pair.a, session);
+        assert!(!arrived.is_empty(), "A's turn left a timeline");
+
+        // The fake keeps no transcript to move: B's learns A's sessions.
+        let first = started(&pair.a.journal.calls());
+        for id in &first {
+            pair.b.journal.learn(*id);
+        }
         pair.b
             .client
             .send_message(session, "carry on")
             .await
             .unwrap();
-        let first = started(&pair.a.journal.calls());
         pair.b
             .until(|_| (!resumed(&pair.b.journal.calls()).is_empty()).then_some(()))
             .await;
@@ -119,11 +126,48 @@ fn a_workspace_moves_with_its_files_branch_and_session_and_resumes_there() {
             first,
             "B resumes A's session"
         );
+
+        // B's turn continues the timeline that arrived, writing over none of it.
+        let last = u64::try_from(arrived.len()).unwrap();
+        let subscription = pair.b.client.subscribe_session(session).await.unwrap();
+        let view = subscription.view().clone();
+        let mut follow = Follow { subscription, view };
+        follow
+            .until(|view| {
+                ended(view.summary.state) && view.entries.iter().any(|entry| entry.seq.0 > last)
+            })
+            .await;
+        drop(follow);
+        pair.b.stop().await;
+        let here = stored(&pair.b, session);
+        assert!(here.len() > arrived.len(), "{} rows", here.len());
+        assert_eq!(&here[..arrived.len()], arrived.as_slice());
+        let seqs: Vec<u64> = here.iter().map(|(seq, _)| *seq).collect();
+        let expected: Vec<u64> = (1..=u64::try_from(here.len()).unwrap()).collect();
+        assert_eq!(seqs, expected);
     });
 }
 
+/// `session`'s rows in `machine`'s `timeline` table, in order: each seq
+/// with its body. Read once its daemon stopped.
+fn stored(machine: &Machine, session: ensemblr_core::SessionId) -> Vec<(u64, String)> {
+    let store = rusqlite::Connection::open(machine.config.places.database()).unwrap();
+    let mut select = store
+        .prepare("SELECT seq, body FROM timeline WHERE session = ?1 ORDER BY seq")
+        .unwrap();
+    select
+        .query_map([session.to_string()], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })
+        .unwrap()
+        .map(|row| {
+            let (seq, body) = row.unwrap();
+            (u64::try_from(seq).unwrap(), body)
+        })
+        .collect()
+}
+
 #[test]
-#[ignore = "needs A's engine and B's hand-over: runs on the merged tree"]
 fn a_message_waits_for_a_busy_holder_and_runs_after_it_releases() {
     let server = TestServer::start();
     runtime().block_on(async {
@@ -163,7 +207,6 @@ fn a_message_waits_for_a_busy_holder_and_runs_after_it_releases() {
 }
 
 #[test]
-#[ignore = "needs A's engine and B's hand-over: runs on the merged tree"]
 fn stop_it_and_move_here_stops_the_holders_turn() {
     let server = TestServer::start();
     runtime().block_on(async {
@@ -182,7 +225,6 @@ fn stop_it_and_move_here_stops_the_holders_turn() {
 }
 
 #[test]
-#[ignore = "needs A's engine and B's hand-over: runs on the merged tree"]
 fn a_lease_that_times_out_keeps_the_holders_later_changes_as_an_orphaned_ref() {
     let server = TestServer::start();
     let runtime = runtime();
@@ -237,11 +279,19 @@ fn a_lease_that_times_out_keeps_the_holders_later_changes_as_an_orphaned_ref() {
 }
 
 #[test]
-#[ignore = "needs A's engine and B's hand-over: runs on the merged tree"]
 fn a_collaborator_shares_the_lease_and_starts_in_approval_required() {
     let server = TestServer::start();
     runtime().block_on(async {
         let pair = Pair::start(&server).await;
+        // A works in it first, so A holds the lease a Collaborator asks for.
+        pair.a
+            .client
+            .start_session(pair.workspace, "fake/hello", "start")
+            .await
+            .unwrap();
+        pair.a
+            .lease_until(pair.workspace, |lease| *lease == LeaseView::Here)
+            .await;
         // Another Account, with its own Machine.
         let other = "grace@example.com";
         let sent = server.request_code(other);
@@ -285,15 +335,25 @@ fn a_collaborator_shares_the_lease_and_starts_in_approval_required() {
                     .then_some(())
             })
             .await;
+        // The Collaborator's own clone of the shared Project.
+        let c_root = pair.fixture.temp.path().join("c/src/demo");
+        clone_on_github(&pair.fixture, &c_root);
+        collaborator
+            .client
+            .map_project(pair.project, c_root)
+            .await
+            .unwrap();
         collaborator
             .client
             .move_here(pair.workspace, false)
             .await
             .unwrap();
+        // Once the Collaborator's Machine claims it, the server names its
+        // Account.
         let held = pair
             .a
             .lease_until(pair.workspace, |lease| {
-                matches!(lease, LeaseView::Elsewhere { .. })
+                matches!(lease, LeaseView::Elsewhere { machine } if machine.email.is_some())
             })
             .await;
         let LeaseView::Elsewhere { machine } = held.lease else {
@@ -303,6 +363,9 @@ fn a_collaborator_shares_the_lease_and_starts_in_approval_required() {
             machine.email.as_ref().map(EmailAddress::as_str),
             Some(other)
         );
+        collaborator
+            .lease_until(pair.workspace, |lease| *lease == LeaseView::Here)
+            .await;
         let workspaces = collaborator
             .client
             .list_workspaces(None, false)
@@ -321,10 +384,8 @@ fn a_collaborator_shares_the_lease_and_starts_in_approval_required() {
 }
 
 #[test]
-#[ignore = "needs A's engine and B's hand-over: runs on the merged tree"]
 fn a_concierge_machine_of_the_same_account_sees_none_of_ensemblrs_leases() {
     let server = TestServer::start();
-    let concierge = server.sign_in(EMAIL, support_machine(9));
     runtime().block_on(async {
         let pair = Pair::start(&server).await;
         pair.a
@@ -336,6 +397,9 @@ fn a_concierge_machine_of_the_same_account_sees_none_of_ensemblrs_leases() {
             .lease_until(pair.workspace, |lease| *lease == LeaseView::Here)
             .await;
     });
+    // Signed in once Ensemblr's Machine made the Account; the lease A took
+    // is still the server's.
+    let concierge = server.sign_in(EMAIL, support_machine(9));
     let turns = server.get("/v1/turns", Some(&concierge));
     assert_eq!(turns.status, 200, "{turns:?}");
     let listed = turns.body["turns"].as_array().map_or(0, Vec::len);

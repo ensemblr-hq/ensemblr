@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ensemblr_core::events::{self, ProjectEvent, WorkspaceEvent};
+use ensemblr_core::sync::SyncEvent;
 use ensemblr_core::{Project, ProjectId, Workspace, WorkspaceId};
 use ensemblr_event::{Recorded, Subject};
 use ensemblr_protocol::RemoteWorkspace;
@@ -33,6 +34,24 @@ fn fold_workspace(events: &[Recorded<String>], id: WorkspaceId) -> Option<Worksp
             Ok(read) => events::fold_workspace(state, id, &read),
             Err(_) => state,
         }
+    })
+}
+
+/// The Project of `workspace` as its owner shared it (`ProjectShared`):
+/// all a Collaborator, who has none of the Project's events, knows of it.
+fn shared_project(events: &[Recorded<String>], workspace: &Workspace) -> Option<Project> {
+    let (name, remote) = events.iter().rev().find_map(|event| {
+        match ensemblr_event::from_json::<WorkspaceEvent>(&event.payload) {
+            Ok(WorkspaceEvent::Sync(SyncEvent::ProjectShared { name, remote })) => {
+                Some((name, remote))
+            }
+            _ => None,
+        }
+    })?;
+    Some(Project {
+        id: workspace.project,
+        name,
+        remote: Some(remote),
     })
 }
 
@@ -72,7 +91,12 @@ pub(super) fn refold(shared: &Shared, touched: &[Subject]) -> Result<(), StoreEr
         drop(store);
         if subject.kind == events::WORKSPACE {
             let id = WorkspaceId::from_uuid(subject.id);
-            put_workspace(shared, id, fold_workspace(&events, id), &mut changed);
+            let folded =
+                crate::collaborators::seen_here(shared, fold_workspace(&events, id), &events);
+            if let Some(project) = folded.as_ref().and_then(|w| shared_project(&events, w)) {
+                put_shared_project(shared, project, &mut changed);
+            }
+            put_workspace(shared, id, folded, &mut changed);
         } else if subject.kind == events::PROJECT {
             let id = ProjectId::from_uuid(subject.id);
             put_project(shared, id, fold_project(&events, id), &mut changed);
@@ -115,6 +139,20 @@ fn put_project(shared: &Shared, id: ProjectId, folded: Option<Project>, changed:
         .sync
         .engine
         .with(|inner| keep(&mut inner.remote.projects, id, folded));
+}
+
+/// Keeps `project`, which a shared Workspace names, unless its own events
+/// or a place here already make it.
+fn put_shared_project(shared: &Shared, project: Project, changed: &mut Changed) {
+    if shared.state.records().projects.contains_key(&project.id) {
+        return;
+    }
+    changed.remote |= shared.sync.engine.with(|inner| {
+        let projects = &mut inner.remote.projects;
+        let fresh = !projects.contains_key(&project.id);
+        projects.entry(project.id).or_insert(project);
+        fresh
+    });
 }
 
 /// Replaces `record` with `folded`, when the events still make one:
@@ -170,8 +208,14 @@ fn remote_of(shared: &Shared) -> Result<Remote, StoreError> {
         }
         if workspace {
             let id = WorkspaceId::from_uuid(id);
+            let folded = fold_workspace(&events, id);
+            if let Some(project) = folded.as_ref().and_then(|w| shared_project(&events, w))
+                && !records.projects.contains_key(&project.id)
+            {
+                remote.projects.entry(project.id).or_insert(project);
+            }
             if !records.workspaces.contains_key(&id)
-                && let Some(folded) = fold_workspace(&events, id)
+                && let Some(folded) = folded
             {
                 remote.workspaces.insert(id, folded);
             }
@@ -223,6 +267,16 @@ fn logged(store: &Store) -> Result<Logged, StoreError> {
         })
         .collect();
     Ok((by_subject, removed))
+}
+
+/// What `project` is, from its events or a shared Workspace's, when it has
+/// no place here.
+pub(crate) fn project(shared: &Shared, project: ProjectId) -> Option<Project> {
+    lock(&shared.sync.engine.state)
+        .remote
+        .projects
+        .get(&project)
+        .cloned()
 }
 
 /// The Workspaces with no worktree here, as the sidebar and the Board list

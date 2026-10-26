@@ -16,8 +16,11 @@ mod directory;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ensemblr_core::sync::SyncEvent;
-use ensemblr_core::{AccountId, EmailAddress, WorkspaceId};
+use ensemblr_core::events::WorkspaceEvent;
+use ensemblr_core::permission::PermissionMode;
+use ensemblr_core::sync::{SyncEvent, WorkspaceSync, fold};
+use ensemblr_core::{AccountId, EmailAddress, Workspace, WorkspaceId};
+use ensemblr_event::Recorded;
 use ensemblr_protocol::{Failure, Response, SyncFailure, SyncResponse};
 use rusqlite::params;
 
@@ -90,6 +93,42 @@ pub(crate) async fn remove(
         )?;
     }
     Ok(answer(shared, workspace))
+}
+
+/// `workspace`, folded from `events`, as this Machine runs it (Concierge
+/// ADR 0086): in a Workspace another Account shares with this one, turns
+/// start in Approval required, and only this Machine's own Permission mode
+/// changes move it, never its owner's.
+pub(crate) fn seen_here(
+    shared: &Shared,
+    workspace: Option<Workspace>,
+    events: &[Recorded<String>],
+) -> Option<Workspace> {
+    let mut workspace = workspace?;
+    let Some(account) = shared.sync.engine.account() else {
+        return Some(workspace);
+    };
+    let here = shared.state.store().machine();
+    let mut sync = WorkspaceSync::default();
+    let mut mode = Some(PermissionMode::ApprovalRequired);
+    for event in events {
+        match ensemblr_event::from_json::<WorkspaceEvent>(&event.payload) {
+            Ok(WorkspaceEvent::Sync(read)) => {
+                sync = fold(sync, event.id, &read);
+            }
+            Ok(WorkspaceEvent::PermissionModeChanged { mode: changed })
+                if event.id.machine == here =>
+            {
+                mode = changed;
+            }
+            _ => {}
+        }
+    }
+    let invited = sync.collaborators.get(&account);
+    if invited.is_some_and(|collaborator| !collaborator.removed) {
+        workspace.permission_mode = mode;
+    }
+    Some(workspace)
 }
 
 /// Each Collaborator's fingerprint as this Machine first pinned it.
@@ -188,7 +227,7 @@ fn pin(shared: &Shared, found: &FoundAccount) -> Result<(), crate::store::StoreE
 
 /// Records `event` on `workspace`'s Subject, and tells the feed.
 fn record(shared: &Shared, workspace: WorkspaceId, event: SyncEvent) -> Result<(), Failure> {
-    let event = ensemblr_core::events::WorkspaceEvent::Sync(event);
+    let event = WorkspaceEvent::Sync(event);
     shared
         .state
         .store()

@@ -110,13 +110,16 @@ pub(super) fn settle(
 
 /// `project`'s record, which another Machine made: from the log.
 fn remote_project(shared: &Shared, project: ProjectId) -> Result<Project, Failure> {
-    rows::project(shared, project)
-        .map_err(|_| Failure::Internal)?
-        .ok_or_else(|| {
-            Failure::Sync(SyncFailure::Unknown {
-                id: project.to_string(),
-            })
+    if let Some(found) = rows::project(shared, project).map_err(|_| Failure::Internal)? {
+        return Ok(found);
+    }
+    // A Collaborator has none of the Project's events, only what its owner
+    // shared with a Workspace of it.
+    crate::sync::remote_project(shared, project).ok_or_else(|| {
+        Failure::Sync(SyncFailure::Unknown {
+            id: project.to_string(),
         })
+    })
 }
 
 /// `Sync(ProjectHere)`, once `project` is in the records.

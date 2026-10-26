@@ -1,12 +1,6 @@
 //! What inviting asks of the Sync server beyond [`crate::sync::port`]:
 //! the Account behind an email address, and which Machines are this
-//! Account's. A's engine answers it once it signs in.
-//!
-//! Merge step (orchestrator, once A is in): `impl Directory for
-//! crate::sync::engine::Engine` (`find_account` is the client's
-//! `find_account` with the Machine's token, the key's fingerprint as ADR
-//! 0098 writes it; `owns` is whether the Account's state lists the
-//! Machine), and [`of`]'s body becomes `&shared.sync.engine`.
+//! Account's. The engine answers it (`sync/engine/directory.rs`).
 
 use std::future::Future;
 
@@ -44,27 +38,6 @@ pub(crate) trait Directory: Send + Sync {
 }
 
 /// The directory inviting uses.
-pub(crate) fn of(_shared: &Shared) -> &impl Directory {
-    &StandIn
-}
-
-/// A directory that is never signed in.
-#[derive(Debug)]
-struct StandIn;
-
-impl Directory for StandIn {
-    fn signed_in(&self) -> bool {
-        false
-    }
-
-    fn find_account(
-        &self,
-        _email: &EmailAddress,
-    ) -> impl Future<Output = Result<Option<FoundAccount>, SyncProblem>> + Send {
-        std::future::ready(Err(SyncProblem::NotSignedIn))
-    }
-
-    fn owns(&self, _machine: MachineId) -> bool {
-        false
-    }
+pub(crate) fn of(shared: &Shared) -> &impl Directory {
+    &shared.sync.engine
 }

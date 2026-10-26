@@ -9,27 +9,27 @@
 //!
 //! [`SyncPort`]: super::port::SyncPort
 
+mod directory;
 mod meta;
 mod port;
 pub(super) mod remote;
 mod round;
 mod runner;
 
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ensemblr_core::MachineId;
+use ensemblr_core::{AccountId, MachineId};
 use ensemblr_crypto::{AccountKey, CollaboratorKeyPair};
 use ensemblr_event::BlobHash;
 use ensemblr_protocol::{
     AccountView, Failure, MachineApp, MachineView, Response, SyncOverview, SyncResponse, SyncStatus,
 };
 use ensemblr_sync::client::SyncClient;
-use ensemblr_sync::wire::{App, MachineInfo, MachineToken, Push};
-use tokio::sync::{Mutex as AsyncMutex, broadcast};
+use ensemblr_sync::wire::{App, MachineInfo, MachineToken};
+use tokio::sync::Mutex as AsyncMutex;
 use tokio::task::AbortHandle;
 
 use super::account::AccountFile;
@@ -54,8 +54,6 @@ pub(crate) struct Engine {
     state: Mutex<Inner>,
     /// Held while a round runs, so one runs at a time.
     rounds: AsyncMutex<()>,
-    /// The push socket's word of other Machines' leases, for the lease.
-    turns: broadcast::Sender<Push>,
 }
 
 /// What the engine knows, behind a lock no one holds across an await.
@@ -75,9 +73,6 @@ struct Inner {
     /// The round runner and the push socket while signed in.
     tasks: Vec<AbortHandle>,
     remote: remote::Remote,
-    /// The Workspace each blob another Account's event named is in, so a
-    /// download can ask for that Account's copy (ADR 0086).
-    blob_subjects: HashMap<BlobHash, uuid::Uuid>,
 }
 
 /// A Machine signed in to its Account.
@@ -119,11 +114,17 @@ impl Engine {
                 yours: None,
                 tasks: Vec::new(),
                 remote: remote::Remote::default(),
-                blob_subjects: HashMap::new(),
             }),
             rounds: AsyncMutex::new(()),
-            turns: broadcast::Sender::new(64),
         }
+    }
+
+    /// The Account this Machine is signed in to.
+    pub(crate) fn account(&self) -> Option<AccountId> {
+        lock(&self.state)
+            .session
+            .as_ref()
+            .map(|session| session.file.account)
     }
 
     /// The Account file's place.
@@ -141,13 +142,6 @@ impl Engine {
         lock(&self.state).status
     }
 
-    /// Other Machines' leases starting and ending, as the server pushes
-    /// them (`TurnStarted`, `TurnEnded`), for the lease to follow.
-    #[expect(dead_code, reason = "C's lease follows it")]
-    pub(crate) fn turn_pushes(&self) -> broadcast::Receiver<Push> {
-        self.turns.subscribe()
-    }
-
     pub(super) fn pending(&self) -> Option<Pending> {
         lock(&self.state).pending.clone()
     }
@@ -162,14 +156,17 @@ impl Engine {
         last.saturating_sub(lock(&self.state).yours.unwrap_or(0))
     }
 
-    /// The Workspace another Account's event named the blob `name` in.
+    /// The Workspace another Account's event named the blob `name` in, as
+    /// the pull that took the event in kept it (`sync_meta`), so a download
+    /// can ask for that Account's copy (ADR 0086) after a restart too.
     pub(super) fn blob_subject(&self, name: &BlobHash) -> Option<uuid::Uuid> {
-        lock(&self.state).blob_subjects.get(name).copied()
-    }
-
-    /// Notes the Workspace each of `blobs` is in.
-    pub(super) fn note_blobs(&self, blobs: impl IntoIterator<Item = (BlobHash, uuid::Uuid)>) {
-        lock(&self.state).blob_subjects.extend(blobs);
+        let shared = self.shared()?;
+        let key = meta::blob_key(name);
+        let kept = shared
+            .state
+            .store()
+            .read(|connection| meta_get(connection, &key));
+        kept.ok().flatten()?.parse().ok()
     }
 
     fn with<T>(&self, work: impl FnOnce(&mut Inner) -> T) -> T {
@@ -294,7 +291,6 @@ pub(super) fn signed_out(shared: &Shared, status: SyncStatus) {
         inner.shares = false;
         inner.yours = None;
         inner.remote = remote::Remote::default();
-        inner.blob_subjects.clear();
         std::mem::take(&mut inner.tasks)
     });
     for task in tasks {

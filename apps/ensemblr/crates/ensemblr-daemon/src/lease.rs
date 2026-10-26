@@ -16,8 +16,7 @@
 //!   folded again only for the Subjects new events touched;
 //! - `busy`: what keeps a Workspace busy, and the feed that follows it;
 //! - `parked`: the messages that wait for the lease, and the held flag;
-//! - `view`: what the sync feed shows of each Workspace;
-//! - `stand_in`: the port until A's engine implements it.
+//! - `view`: what the sync feed shows of each Workspace.
 
 mod busy;
 mod fold;
@@ -25,7 +24,6 @@ mod guard;
 mod host;
 mod machine;
 pub(crate) mod parked;
-mod stand_in;
 mod view;
 
 use std::collections::BTreeMap;
@@ -110,11 +108,28 @@ pub(crate) fn view_of(shared: &Shared, workspace: WorkspaceId) -> WorkspaceSyncV
     view::one(shared, workspace)
 }
 
-/// Tells the lease of `workspace` to look again: A's push loop calls it on
-/// `TurnEnded`, so a Machine that waits claims at once.
-#[expect(dead_code, reason = "A's push loop calls it on TurnEnded")]
+/// Tells the lease of `workspace` to look again: the push loop calls it on
+/// `TurnEnded`, so a Machine that waits claims at once, and a round on the
+/// Workspaces whose events it took in.
 pub(crate) fn nudge(shared: &Shared, workspace: WorkspaceId) {
     shared.sync.leases.table.wake(workspace);
+}
+
+/// Another Machine took the lease of the Workspace `turn` names, as the
+/// push socket says: the views name it, with its Account's address when it
+/// is a Collaborator's, and the lease looks again.
+pub(crate) fn taken_elsewhere(shared: &Shared, turn: &ensemblr_sync::wire::TurnInfo) {
+    shared
+        .sync
+        .leases
+        .table
+        .remember(&crate::sync::port::Holder {
+            machine: turn.machine,
+            name: turn.machine_name.clone(),
+            email: turn.email.clone(),
+        });
+    nudge(shared, WorkspaceId::from_uuid(turn.task));
+    crate::sync::feed::workspaces_changed(shared);
 }
 
 /// `Sync(Workspace)` once this Machine asked for `workspace`'s lease.
@@ -156,7 +171,12 @@ pub(crate) fn started(shared: &Arc<Shared>) {
 
 /// Whether leases work now: signed in, and sending.
 fn syncs(shared: &Shared) -> bool {
-    host::syncs(stand_in::port(shared).status())
+    host::syncs(port(shared).status())
+}
+
+/// The Sync server, through the engine.
+fn port(shared: &Shared) -> &impl crate::sync::port::SyncPort {
+    &shared.sync.engine
 }
 
 /// `Ok(())` when this Machine is signed in and knows `workspace`, here or

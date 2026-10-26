@@ -31,7 +31,7 @@ this Workspace, and can I trust their key?"
 While another Machine has the Workspace, its second line says so instead
 of the agent's last line, which can't be live from another Machine
 anyway: a 12 px Monitor icon and "Working on brahms", "Waiting for
-brahms", "Moving here…" or "On no Machine", in the secondary grey at 12.
+brahms", "Moving here…" or "No Machine has it", in the secondary grey at 12.
 A Collaborator's Machine carries their address after a middle dot. The
 status mark keeps its own meaning, so the lease never takes the slot the
 agent's state uses.

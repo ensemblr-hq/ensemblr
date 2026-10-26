@@ -17,6 +17,7 @@ use crate::proc::{self as process, Sample, Sampler};
 use crate::profile::{self, Recording};
 use crate::setup::{self, Daemon, Root};
 use crate::stats::{self, float, percentile};
+use crate::sync_rounds::Synced;
 use crate::terminals::{self, Printers};
 use crate::{
     AppInfo, AppPhase, BenchError, Budget, Info, Measure, Miss, Options, Report, Scenario,
@@ -135,6 +136,9 @@ async fn measure(
     )
     .await?;
     let daemon = Daemon::start(options, root.path()).await?;
+    // Phase 16: everything it does goes through a Sync server to a second
+    // daemon while it is measured.
+    let synced = Synced::start(options, root.path(), &daemon.client).await?;
     let sampling = Sampler::start(daemon.pid)?;
     let epoch = Instant::now();
     let loaded = drive(options, scenario, &daemon, &repos, root.path()).await;
@@ -145,6 +149,7 @@ async fn measure(
     let again = Daemon::start(options, root.path()).await?;
     let ready_loaded = again.ready;
     again.stop().await?;
+    synced.stop().await?;
     Ok(Measured {
         daemon: DaemonSide {
             ready,

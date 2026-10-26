@@ -78,8 +78,12 @@ async fn a_project_from_another_machine_is_mapped_to_a_clone_of_its_remote_or_cl
         .place
         .clone();
     assert!(place.cloned);
+    // Canonical on both sides: macOS's temporary directory is behind a link.
+    let repos = std::fs::canonicalize(three.top.join("dirs/root/repos")).unwrap();
     assert!(
-        place.path.starts_with(three.top.join("dirs/root/repos")),
+        std::fs::canonicalize(&place.path)
+            .unwrap()
+            .starts_with(&repos),
         "{}",
         place.path.display()
     );

@@ -30,7 +30,6 @@ mod place;
 mod rows;
 #[cfg(test)]
 mod tests;
-mod unbuilt;
 
 use std::ffi::OsStr;
 use std::io;
@@ -97,10 +96,6 @@ pub(crate) enum HandoverError {
 
 /// Why a part is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "C's lease releases and archives with it")
-)]
 pub(crate) enum PartReason {
     /// The Workspace went idle and changed (`BundleStored`).
     Idle,
@@ -121,10 +116,8 @@ pub(crate) struct Applied {
 }
 
 /// The Sync server, through the engine.
-///
-/// At the merge with Builder A's engine this returns `&shared.sync.engine`.
-fn port(_shared: &Shared) -> &impl SyncPort {
-    &unbuilt::Unbuilt
+fn port(shared: &Shared) -> &impl SyncPort {
+    &shared.sync.engine
 }
 
 /// Runs `work`, which reads or writes files, off the async threads.
@@ -398,7 +391,6 @@ async fn fetch_orphans(
 
 /// Brings `workspace` here from its newest parts, keeping this Machine's
 /// own unsent changes as an Orphaned ref first; writes `LeaseTaken`.
-#[expect(dead_code, reason = "C's lease calls it once it holds the lease")]
 pub(crate) async fn apply_latest(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -472,6 +464,8 @@ async fn apply_latest_with(
     };
     let now = bundle::now(git, &place, workspace, &newest.branch, (false, &staging)).await?;
     taken(shared, (workspace, this, cut_off), &now.digest)?;
+    // Its Sessions, with their timelines brought down, continue here.
+    crate::sessions::imported(shared, workspace);
     shared.live.worktree_changed(workspace, Some(&place));
     workspaces::publish(shared, workspace);
     Ok(Applied {
@@ -491,10 +485,20 @@ fn arriving(
     shared: &Shared,
     folded: &rows::Folded,
 ) -> Result<(Workspace, (PathBuf, String)), HandoverError> {
-    let record = folded
-        .workspace
-        .clone()
-        .ok_or_else(|| HandoverError::Failed("no such Workspace".to_owned()))?;
+    let no_such = || HandoverError::Failed("no such Workspace".to_owned());
+    let id = folded.workspace.as_ref().ok_or_else(no_such)?.id;
+    let subject = ensemblr_event::Subject {
+        kind: ensemblr_core::events::WORKSPACE,
+        id: id.uuid(),
+    };
+    let events = shared
+        .state
+        .store()
+        .subject_events(subject)
+        .map_err(|error| rows::store_failed(&error))?;
+    // A Collaborator's Workspace arrives in Approval required.
+    let record = crate::collaborators::seen_here(shared, folded.workspace.clone(), &events)
+        .ok_or_else(no_such)?;
     let project = shared
         .state
         .records()
@@ -717,7 +721,6 @@ async fn keep(
 /// Keeps what this Machine changed in `workspace` after its lease left as
 /// an Orphaned ref, uploads it and writes `OrphanKept`: the ref, or `None`
 /// when nothing changed.
-#[expect(dead_code, reason = "C's lease calls it when the lease is lost")]
 pub(crate) async fn keep_orphan(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -782,7 +785,6 @@ pub(crate) async fn clone_project(
 /// Forgets what the hand-over keeps of `workspace`, which the server
 /// removed for good: its rows, its WIP ref and its Orphaned refs. Its
 /// worktree is the lifecycle's to remove.
-#[expect(dead_code, reason = "A's removals call it")]
 pub(crate) async fn forget(shared: &Arc<Shared>, workspace: WorkspaceId) {
     let folded = match rows::workspace(shared, workspace) {
         Ok(folded) => folded,

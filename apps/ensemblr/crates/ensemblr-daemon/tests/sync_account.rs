@@ -380,7 +380,10 @@ async fn a_machine_whose_clock_is_ahead_of_the_servers_sends_nothing_and_still_r
     clock.set_offset(-3600);
     let kept = workspace(&mac, &first).await;
     assert_eq!(sync_now(&mac).await.status, SyncStatus::ClockAhead);
-    // The desk's goes up while the server's clock is right again...
+    // The desk's goes up while the server's clock is right again, with the
+    // Mac asleep: awake, the desk's push would start a round of the Mac's
+    // that sends its Workspace while the clock is right...
+    mac.close();
     clock.set_offset(0);
     let sent = workspace(&desk, &second).await;
     assert!(matches!(
@@ -389,6 +392,7 @@ async fn a_machine_whose_clock_is_ahead_of_the_servers_sends_nothing_and_still_r
     ));
     // ...and reaches the Mac once it is behind again.
     clock.set_offset(-3600);
+    let mac = first.open();
     let overview = sync_now(&mac).await;
 
     assert_eq!(overview.status, SyncStatus::ClockAhead);

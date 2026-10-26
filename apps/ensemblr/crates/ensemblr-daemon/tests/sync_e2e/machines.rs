@@ -144,6 +144,7 @@ impl Pair {
     /// Starts both Machines against `server`.
     pub(crate) async fn start(server: &TestServer) -> Self {
         let fixture = Fixture::new();
+        on_github(&fixture, &fixture.root);
         let a = Machine::start(fixture.config(), 50.0).await;
         let project = a.client.add_project(&fixture.root).await.unwrap().id;
         let workspace = a
@@ -161,10 +162,7 @@ impl Pair {
             .id;
         let b_root = fixture.temp.path().join("b/src/demo");
         std::fs::create_dir_all(b_root.parent().unwrap()).unwrap();
-        git(
-            fixture.temp.path(),
-            &["clone", "--quiet", path(&fixture.origin), path(&b_root)],
-        );
+        clone_on_github(&fixture, &b_root);
         let b_places = Places::under(&fixture.temp.path().join("b/dirs"));
         let b = Machine::start(
             Config {
@@ -223,6 +221,28 @@ impl Pair {
             .unwrap();
         worktree_under(&machine.config.places, summary.branch.as_str())
     }
+}
+
+/// The GitHub repository every clone's `origin` names, which git reads as
+/// the fixture's bare origin: a Project moves by its GitHub remote.
+const REMOTE_URL: &str = "https://github.com/octocat/demo.git";
+
+/// Points `clone`'s `origin` at [`REMOTE_URL`], which stands for the
+/// fixture's origin there.
+pub(crate) fn on_github(fixture: &Fixture, clone: &std::path::Path) {
+    git(clone, &["remote", "set-url", "origin", REMOTE_URL]);
+    let instead = format!("url.{}.insteadOf", path(&fixture.origin));
+    git(clone, &["config", &instead, REMOTE_URL]);
+}
+
+/// A clone of the fixture's origin at `to`, its `origin` on GitHub.
+pub(crate) fn clone_on_github(fixture: &Fixture, to: &std::path::Path) {
+    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+    git(
+        fixture.temp.path(),
+        &["clone", "--quiet", path(&fixture.origin), path(to)],
+    );
+    on_github(fixture, to);
 }
 
 /// The worktree on `branch` under `places`' workspaces.
