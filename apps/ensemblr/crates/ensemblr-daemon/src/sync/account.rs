@@ -151,19 +151,19 @@ pub(super) async fn sign_in(
         token: token.as_str().to_owned(),
         key: key.to_base64(),
     };
-    if let Err(error) = file.write(engine.account_file()) {
-        tracing::error!(%error, "couldn't write the Account file");
-        leave(&client, &token, machine).await;
-        return Err(Failure::Internal);
-    }
-    remember_stream(shared, &signed);
     let machines = client
         .account(&token)
         .await
         .map(|state| state.machines)
         .unwrap_or_default();
     let session = session_of(file, info.max_file).map_err(|_| Failure::Internal)?;
-    engine::signed_in(shared, session, machines);
+    if let Err(error) = engine::signed_in_persisted(shared, session, machines, || {
+        remember_stream(shared, &signed);
+    }) {
+        tracing::error!(%error, "couldn't write the Account file");
+        leave(&client, &token, machine).await;
+        return Err(Failure::Internal);
+    }
     let account = engine::account_view(engine).ok_or(Failure::Internal)?;
     tracing::info!(account = %signed.account.id, "this Machine signed in");
     Ok(Response::Sync(SyncResponse::SignedIn {

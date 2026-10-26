@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 use tokio::time::sleep;
 
-use super::{Session, round, signed_out};
+use super::{Session, round, signed_out_if_current};
 use crate::shared::Shared;
 use crate::sync::port::SyncProblem;
 
@@ -102,7 +102,7 @@ async fn pushes(shared: Weak<Shared>, session: Arc<Session>, asks: mpsc::Unbound
                         Ok(Push::Events) => {
                             let _ = asks.send(Ask::Now);
                         }
-                        Ok(Push::SignedOut) => return signed_out_elsewhere(&shared),
+                        Ok(Push::SignedOut) => return signed_out_elsewhere(&shared, &session),
                         Ok(Push::TurnStarted { turn }) => {
                             if let Some(shared) = shared.upgrade() {
                                 crate::lease::taken_elsewhere(&shared, &turn);
@@ -116,7 +116,7 @@ async fn pushes(shared: Weak<Shared>, session: Arc<Session>, asks: mpsc::Unbound
                         }
                         Ok(_) => {}
                         Err(error) if error.is_signed_out() => {
-                            return signed_out_elsewhere(&shared);
+                            return signed_out_elsewhere(&shared, &session);
                         }
                         Err(error) => {
                             tracing::debug!(%error, "the push socket closed");
@@ -125,7 +125,9 @@ async fn pushes(shared: Weak<Shared>, session: Arc<Session>, asks: mpsc::Unbound
                     }
                 }
             }
-            Err(error) if error.is_signed_out() => return signed_out_elsewhere(&shared),
+            Err(error) if error.is_signed_out() => {
+                return signed_out_elsewhere(&shared, &session);
+            }
             Err(error) => tracing::debug!(%error, "couldn't open the push socket"),
         }
         sleep(wait).await;
@@ -133,9 +135,10 @@ async fn pushes(shared: Weak<Shared>, session: Arc<Session>, asks: mpsc::Unbound
     }
 }
 
-fn signed_out_elsewhere(shared: &Weak<Shared>) {
-    if let Some(shared) = shared.upgrade() {
+fn signed_out_elsewhere(shared: &Weak<Shared>, session: &Arc<Session>) {
+    if let Some(shared) = shared.upgrade()
+        && signed_out_if_current(&shared, session, SyncStatus::SignedOutElsewhere)
+    {
         tracing::warn!("another Machine signed this one out");
-        signed_out(&shared, SyncStatus::SignedOutElsewhere);
     }
 }

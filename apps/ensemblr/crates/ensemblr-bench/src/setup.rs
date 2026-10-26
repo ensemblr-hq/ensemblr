@@ -162,8 +162,8 @@ pub(crate) fn command(program: impl AsRef<OsStr>) -> Command {
     command
 }
 
-/// Runs `git args` in `dir`.
-async fn git(dir: &Path, args: &[&str]) -> Result<(), BenchError> {
+/// Runs `git args` in `dir`, returning its standard output.
+pub(crate) async fn git_output(dir: &Path, args: &[&str]) -> Result<Vec<u8>, BenchError> {
     let mut command = command("git");
     command.current_dir(dir).args(args).envs(GIT_ENV);
     let output = tokio::process::Command::from(command)
@@ -171,13 +171,18 @@ async fn git(dir: &Path, args: &[&str]) -> Result<(), BenchError> {
         .await
         .map_err(|error| setup_failed("git", &error))?;
     if output.status.success() {
-        return Ok(());
+        return Ok(output.stdout);
     }
     Err(BenchError::Setup(format!(
         "git {args:?} in {}: {}",
         dir.display(),
         String::from_utf8_lossy(&output.stderr).trim()
     )))
+}
+
+/// Runs `git args` in `dir`.
+pub(crate) async fn git(dir: &Path, args: &[&str]) -> Result<(), BenchError> {
+    git_output(dir, args).await.map(drop)
 }
 
 /// `src/p<n>` for each of `projects`: a repo on `main` with [`FILES`]

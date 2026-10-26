@@ -22,6 +22,7 @@ use std::time::Duration;
 
 use ensemblr_client::{LeaseView, SessionState};
 use ensemblr_core::EmailAddress;
+use ensemblr_core::followup::Disposition;
 use ensemblr_fake_harness::FakeCall;
 use ensemblr_fake_harness::harness::SessionStart;
 use ensemblr_server::testing::TestServer;
@@ -51,6 +52,13 @@ fn started(calls: &[FakeCall]) -> Vec<ensemblr_base::SessionId> {
         .collect()
 }
 
+/// Whether the fake was sent `text`.
+fn sent(calls: &[FakeCall], text: &str) -> bool {
+    calls
+        .iter()
+        .any(|call| matches!(call, FakeCall::Send { text: sent, .. } if sent == text))
+}
+
 #[test]
 fn a_workspace_moves_with_its_files_branch_and_session_and_resumes_there() {
     let server = TestServer::start();
@@ -60,16 +68,23 @@ fn a_workspace_moves_with_its_files_branch_and_session_and_resumes_there() {
         let session = pair
             .a
             .client
-            .start_session(pair.workspace, "fake/hello", "start")
+            .start_session(pair.workspace, "fake/move-files", "edit the files")
             .await
             .unwrap()
             .id;
-        // What the turn leaves: a commit, an edit and a new file, not committed.
-        fs::write(a_worktree.join("README.md"), "demo, edited\n").unwrap();
-        fs::write(a_worktree.join("notes.txt"), "uncommitted\n").unwrap();
-        pair.a
-            .until(|_| (!started(&pair.a.journal.calls()).is_empty()).then_some(()))
-            .await;
+        let subscription = pair.a.client.subscribe_session(session).await.unwrap();
+        let view = subscription.view().clone();
+        let mut follow = Follow { subscription, view };
+        follow.until_idle().await;
+        drop(follow);
+        assert_eq!(
+            fs::read_to_string(a_worktree.join("README.md")).unwrap(),
+            "demo, edited\n"
+        );
+        assert_eq!(
+            fs::read_to_string(a_worktree.join("notes.txt")).unwrap(),
+            "uncommitted\n"
+        );
 
         pair.map_on_b().await;
         pair.b
@@ -87,21 +102,7 @@ fn a_workspace_moves_with_its_files_branch_and_session_and_resumes_there() {
             .await;
 
         let b_worktree = pair.worktree(&pair.b).await;
-        for file in ["README.md", "notes.txt"] {
-            assert_eq!(
-                fs::read(a_worktree.join(file)).unwrap(),
-                fs::read(b_worktree.join(file)).unwrap(),
-                "{file}"
-            );
-        }
-        assert_eq!(
-            git_out(&a_worktree, &["rev-parse", "HEAD"]),
-            git_out(&b_worktree, &["rev-parse", "HEAD"])
-        );
-        assert_eq!(
-            git_out(&b_worktree, &["diff", "--cached", "--name-only"]),
-            ""
-        );
+        assert_same_checkout(&a_worktree, &b_worktree, pair.workspace);
 
         // A is done with it; its writer has every row once it stops.
         pair.a.stop().await;
@@ -167,6 +168,59 @@ fn stored(machine: &Machine, session: ensemblr_core::SessionId) -> Vec<(u64, Str
         .collect()
 }
 
+/// Proves the complete transfer-eligible checkout arrived unchanged.
+fn assert_same_checkout(
+    a: &std::path::Path,
+    b: &std::path::Path,
+    workspace: ensemblr_core::WorkspaceId,
+) {
+    let files = |worktree: &std::path::Path| {
+        git_out(
+            worktree,
+            &["ls-files", "--cached", "--others", "--exclude-standard"],
+        )
+        .lines()
+        .map(ToOwned::to_owned)
+        .collect::<Vec<_>>()
+    };
+    let a_files = files(a);
+    assert_eq!(files(b), a_files, "the complete transfer-eligible tree");
+    for file in &a_files {
+        assert_eq!(
+            fs::read(a.join(file)).unwrap(),
+            fs::read(b.join(file)).unwrap(),
+            "{file}"
+        );
+    }
+    for (what, args) in [
+        ("branch", &["branch", "--show-current"][..]),
+        ("HEAD", &["rev-parse", "HEAD"][..]),
+        (
+            "unstaged state",
+            &["status", "--porcelain=v2", "--untracked-files=all"][..],
+        ),
+    ] {
+        assert_eq!(git_out(a, args), git_out(b, args), "{what}");
+    }
+    let checkpoint_prefix = format!("refs/ensemblr/checkpoints/{workspace}/");
+    let checkpoints = |worktree: &std::path::Path| {
+        git_out(
+            worktree,
+            &[
+                "for-each-ref",
+                "--format=%(refname) %(objectname)",
+                checkpoint_prefix.as_str(),
+            ],
+        )
+    };
+    let a_checkpoints = checkpoints(a);
+    assert!(
+        !a_checkpoints.is_empty(),
+        "A's turn created a checkpoint ref"
+    );
+    assert_eq!(checkpoints(b), a_checkpoints, "checkpoint refs");
+}
+
 #[test]
 fn a_message_waits_for_a_busy_holder_and_runs_after_it_releases() {
     let server = TestServer::start();
@@ -179,26 +233,82 @@ fn a_message_waits_for_a_busy_holder_and_runs_after_it_releases() {
             .await
             .unwrap()
             .id;
+        let subscription = pair.a.client.subscribe_session(session).await.unwrap();
+        let view = subscription.view().clone();
+        let mut follow = Follow { subscription, view };
+        follow
+            .until(|view| view.summary.state == SessionState::Running)
+            .await;
+        pair.a.client.interrupt_session(session).await.unwrap();
+        follow.until_idle().await;
         pair.map_on_b().await;
+        let harness_session = session.to_string().parse().unwrap();
+        pair.b.journal.learn(harness_session);
         pair.b
             .client
             .move_here(pair.workspace, false)
             .await
             .unwrap();
         pair.b
+            .lease_until(pair.workspace, |lease| *lease == LeaseView::Here)
+            .await;
+        pair.a
+            .client
+            .move_here(pair.workspace, false)
+            .await
+            .unwrap();
+        pair.a
+            .lease_until(pair.workspace, |lease| *lease == LeaseView::Here)
+            .await;
+        pair.b
+            .lease_until(pair.workspace, |lease| {
+                matches!(lease, LeaseView::Elsewhere { .. })
+            })
+            .await;
+        pair.a
+            .client
+            .send_message(session, "work a while longer")
+            .await
+            .unwrap();
+        follow
+            .until(|view| view.summary.state == SessionState::Running)
+            .await;
+        let disposition = pair
+            .b
+            .client
+            .send_message(session, "continue on B")
+            .await
+            .unwrap();
+        assert_eq!(disposition, Disposition::Queue);
+        pair.b
             .lease_until(pair.workspace, |lease| {
                 matches!(lease, LeaseView::Asking { .. })
             })
             .await;
-        tokio::time::sleep(Duration::from_secs(3)).await;
         pair.a
             .lease_until(pair.workspace, |lease| *lease == LeaseView::Here)
             .await;
+        assert!(
+            !sent(&pair.b.journal.calls(), "continue on B"),
+            "B must not run the parked message while A is busy"
+        );
 
         pair.a.client.interrupt_session(session).await.unwrap();
+        follow.until_idle().await;
         pair.b
             .lease_until(pair.workspace, |lease| *lease == LeaseView::Here)
             .await;
+        pair.b
+            .until(|_| {
+                let calls = pair.b.journal.calls();
+                (resumed(&calls).contains(&harness_session) && sent(&calls, "continue on B"))
+                    .then_some(())
+            })
+            .await;
+        assert!(
+            sent(&pair.b.journal.calls(), "continue on B"),
+            "B runs the message after the lease moves"
+        );
         let summaries = pair.a.client.subscribe_workspaces().await.unwrap();
         let state = support::sessions::session_in(summaries.sessions(), session)
             .map(|summary| summary.state);

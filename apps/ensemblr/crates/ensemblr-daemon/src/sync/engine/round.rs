@@ -23,7 +23,7 @@ use ensemblr_sync::wire::{
 use uuid::Uuid;
 
 use super::meta::{self, REMOVED_AFTER, SHARED_APPLIED, meta_get, meta_number, meta_set};
-use super::{Session, now_ms, remote, set_status, signed_out};
+use super::{Session, now_ms, remote, set_status_if_current, signed_out_if_current};
 use crate::shared::Shared;
 use crate::store::{Store, StoreError};
 use crate::sync::envelope::{Keyring, id_of, parse_key};
@@ -68,15 +68,18 @@ pub(crate) async fn round(shared: &Arc<Shared>) -> Result<(), SyncProblem> {
     let _one = engine.rounds.lock().await;
     let session = engine.session().ok_or(SyncProblem::NotSignedIn)?;
     let before = engine.status();
-    set_status(shared, SyncStatus::Syncing);
+    if !set_status_if_current(shared, &session, SyncStatus::Syncing) {
+        return Err(SyncProblem::NotSignedIn);
+    }
     let result = run(shared, &session).await;
     let status = match &result {
         Ok(Sent::All) => SyncStatus::Synced { at: now_ms() },
         Ok(Sent::ClockAhead) => SyncStatus::ClockAhead,
         Ok(Sent::Restored) => SyncStatus::RestoredFromBackup,
         Err(SyncProblem::NotSignedIn) => {
-            tracing::warn!("another Machine signed this one out");
-            signed_out(shared, SyncStatus::SignedOutElsewhere);
+            if signed_out_if_current(shared, &session, SyncStatus::SignedOutElsewhere) {
+                tracing::warn!("another Machine signed this one out");
+            }
             return Err(SyncProblem::NotSignedIn);
         }
         Err(SyncProblem::Offline | SyncProblem::Timeout) => match before {
@@ -92,7 +95,7 @@ pub(crate) async fn round(shared: &Arc<Shared>) -> Result<(), SyncProblem> {
             }
         }
     };
-    set_status(shared, status);
+    let _ = set_status_if_current(shared, &session, status);
     result.map(drop)
 }
 

@@ -66,6 +66,11 @@ impl Synced {
         Ok(synced)
     }
 
+    /// The client of the second daemon, once [`Self::start`] returned.
+    pub(crate) fn puller_client(&self) -> Option<&Client> {
+        self.puller.as_ref().map(|puller| &puller.client)
+    }
+
     /// Signs `client`'s daemon in to the Account, with `key` for one that
     /// exists: the new Account's Recovery key.
     async fn sign_in(

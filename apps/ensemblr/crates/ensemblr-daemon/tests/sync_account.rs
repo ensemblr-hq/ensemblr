@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ensemblr_core::EmailAddress;
+use ensemblr_core::{EmailAddress, MachineId};
 use ensemblr_crypto::RecoveryKey;
 use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::{
@@ -32,11 +32,12 @@ use ensemblr_protocol::{
 use ensemblr_server::testing::OffsetClock;
 use ensemblr_server::{Clock, Config, Mailer, RecordingMailer, RunningServer, SystemClock};
 use ensemblr_sync::client::{ServerAddress, SyncClient};
-use ensemblr_sync::wire::{PullRequest, SignInRequest};
+use ensemblr_sync::wire::{App, AppSignIn, PullRequest, SignInRequest};
 use support::{Fixture, add_project, create, new_workspace};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
+use tokio::time::{sleep, timeout};
 use uuid::Uuid;
 
 const ADA: &str = "ada@example.com";
@@ -145,6 +146,26 @@ async fn sync_now(daemon: &InProcess) -> SyncOverview {
         Ok(SyncResponse::Overview { overview }) => overview,
         other => panic!("SyncNow answered {other:?}"),
     }
+}
+
+async fn overview_now(daemon: &InProcess) -> SyncOverview {
+    match sync(daemon, SyncRequest::Overview).await {
+        Ok(SyncResponse::Overview { overview }) => overview,
+        other => panic!("Overview answered {other:?}"),
+    }
+}
+
+async fn wait_for_status(daemon: &InProcess, expected: SyncStatus) {
+    timeout(Duration::from_secs(3), async {
+        loop {
+            if overview_now(daemon).await.status == expected {
+                return;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("timed out waiting for {expected:?}"));
 }
 
 /// A Workspace of `fixture`'s Project, made on `daemon`.
@@ -275,6 +296,41 @@ async fn an_account_that_exists_takes_its_recovery_key_and_refuses_a_wrong_one()
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn another_machine_signing_out_this_one_is_reported_as_elsewhere() {
+    let server = Server::start(Arc::new(SystemClock)).await;
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    sign_in(&daemon, &server, None).await;
+    let this_machine = sync_now(&daemon).await.account.unwrap().this_machine;
+
+    let client = SyncClient::new(ServerAddress::parse(&server.address()).unwrap());
+    client.request_code(&ada()).await.unwrap();
+    let other = client
+        .sign_in_as(&AppSignIn {
+            request: SignInRequest {
+                email: ada(),
+                code: ensemblr_base::SignInCode::parse(&server.code(ADA)).unwrap(),
+                machine: MachineId::from_uuid(Uuid::from_u128(0x000f_f1ce)),
+                machine_name: "Other Ensemblr Machine".to_owned(),
+                new_account_keys: None,
+            },
+            app: App::Ensemblr,
+        })
+        .await
+        .unwrap();
+
+    assert!(
+        !client
+            .sign_out_machine(&other.token, this_machine)
+            .await
+            .unwrap()
+    );
+    wait_for_status(&daemon, SyncStatus::SignedOutElsewhere).await;
+    assert!(!account_file(&fixture).exists());
+    daemon.close();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_second_ensemblr_machine_pulls_the_firsts_workspace_and_a_concierge_machine_none() {
     let server = Server::start(Arc::new(SystemClock)).await;
     let (first, second) = (Fixture::new(), Fixture::new());
@@ -299,7 +355,7 @@ async fn a_second_ensemblr_machine_pulls_the_firsts_workspace_and_a_concierge_ma
         .sign_in(&SignInRequest {
             email: ada(),
             code: ensemblr_base::SignInCode::parse(&server.code(ADA)).unwrap(),
-            machine: ensemblr_core::MachineId::from_uuid(Uuid::from_u128(0xc0c1)),
+            machine: MachineId::from_uuid(Uuid::from_u128(0xc0c1)),
             machine_name: "laptop".to_owned(),
             new_account_keys: None,
         })

@@ -53,6 +53,8 @@ mod setup;
 #[cfg(target_os = "linux")]
 mod stats;
 #[cfg(target_os = "linux")]
+mod sync_move_bench;
+#[cfg(target_os = "linux")]
 mod sync_rounds;
 #[cfg(target_os = "linux")]
 mod terminals;
@@ -67,6 +69,8 @@ pub use app::{AppInfo, AppPhase, AppReport, AppStats, AppWindow};
 #[cfg(target_os = "linux")]
 pub use printer::print_lines;
 pub use report::{Info, Machine, ScenarioInfo, Screen};
+#[cfg(target_os = "linux")]
+pub use sync_move_bench::{SYNC_MOVE_BUDGET, SyncMoveOptions, SyncMoveReport, run_sync_move};
 
 /// What to run, and where.
 #[derive(Debug, Clone)]

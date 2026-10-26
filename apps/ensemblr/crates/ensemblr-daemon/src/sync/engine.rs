@@ -51,6 +51,9 @@ pub(crate) struct Engine {
     account_file: PathBuf,
     /// The daemon, once it started, for what runs without a request.
     shared: OnceLock<Weak<Shared>>,
+    /// Serializes replacing or removing the Account file with the matching
+    /// in-memory session transition.
+    account_transition: Mutex<()>,
     state: Mutex<Inner>,
     /// Held while a round runs, so one runs at a time.
     rounds: AsyncMutex<()>,
@@ -105,6 +108,7 @@ impl Engine {
         Self {
             account_file: config.places.data_dir.join("account.json"),
             shared: OnceLock::new(),
+            account_transition: Mutex::new(()),
             state: Mutex::new(Inner {
                 session: None,
                 pending: None,
@@ -249,9 +253,58 @@ pub(super) fn set_status(shared: &Shared, status: SyncStatus) {
     }
 }
 
+/// Sets the status only while `expected` is still the signed-in session.
+/// Work from an aborted session must not overwrite a local sign-out or a
+/// replacement session's status.
+pub(super) fn set_status_if_current(
+    shared: &Shared,
+    expected: &Arc<Session>,
+    status: SyncStatus,
+) -> bool {
+    let changed = shared.sync.engine.with(|inner| {
+        let current = inner.session.as_ref()?;
+        if !Arc::ptr_eq(current, expected) {
+            return None;
+        }
+        let changed = inner.status != status;
+        inner.status = status;
+        Some(changed)
+    });
+    let Some(changed) = changed else {
+        return false;
+    };
+    if changed {
+        feed::status_changed(shared);
+    }
+    true
+}
+
 /// Signs this Machine in with `session`: keeps it, folds the Workspaces
 /// that have no worktree here, and starts the rounds.
 pub(super) fn signed_in(shared: &Arc<Shared>, session: Session, machines: Vec<MachineInfo>) {
+    let transition = lock(&shared.sync.engine.account_transition);
+    install_session(shared, session, machines);
+    drop(transition);
+}
+
+/// Persists and installs a newly authenticated session as one Account
+/// transition, so a stale callback cannot remove the replacement file.
+pub(super) fn signed_in_persisted(
+    shared: &Arc<Shared>,
+    session: Session,
+    machines: Vec<MachineInfo>,
+    after_write: impl FnOnce(),
+) -> std::io::Result<()> {
+    let transition = lock(&shared.sync.engine.account_transition);
+    session.file.write(shared.sync.engine.account_file())?;
+    after_write();
+    install_session(shared, session, machines);
+    drop(transition);
+    Ok(())
+}
+
+/// Installs `session`; the caller holds `Engine::account_transition`.
+fn install_session(shared: &Arc<Shared>, session: Session, machines: Vec<MachineInfo>) {
     let session = Arc::new(session);
     let tasks = runner::spawn(shared, &session);
     let engine = &shared.sync.engine;
@@ -284,15 +337,42 @@ pub(super) fn set_machines(shared: &Shared, machines: Vec<MachineInfo>) {
 /// Forgets the session and stops the rounds, leaving the status `status`.
 /// The Account file goes too: its token no longer works.
 pub(super) fn signed_out(shared: &Shared, status: SyncStatus) {
+    let _ = signed_out_inner(shared, None, status);
+}
+
+/// Forgets the session only when `expected` is still the signed-in one.
+/// A task from an aborted session must not sign out a newer session, or
+/// overwrite the status left by an explicit local sign-out.
+pub(super) fn signed_out_if_current(
+    shared: &Shared,
+    expected: &Arc<Session>,
+    status: SyncStatus,
+) -> bool {
+    signed_out_inner(shared, Some(expected), status)
+}
+
+fn signed_out_inner(shared: &Shared, expected: Option<&Arc<Session>>, status: SyncStatus) -> bool {
     let engine = &shared.sync.engine;
-    let tasks = engine.with(|inner| {
+    let transition = lock(&engine.account_transition);
+    let Some(tasks) = engine.with(|inner| {
+        if let Some(expected) = expected {
+            let current = inner.session.as_ref()?;
+            if !Arc::ptr_eq(current, expected) {
+                return None;
+            }
+        }
         inner.session = None;
         inner.machines.clear();
         inner.shares = false;
         inner.yours = None;
         inner.remote = remote::Remote::default();
-        std::mem::take(&mut inner.tasks)
-    });
+        // Keep invalidating the session and choosing its final status one
+        // operation. A local sign-out that follows a server push must win.
+        inner.status = status;
+        Some(std::mem::take(&mut inner.tasks))
+    }) else {
+        return false;
+    };
     for task in tasks {
         task.abort();
     }
@@ -301,10 +381,11 @@ pub(super) fn signed_out(shared: &Shared, status: SyncStatus) {
     {
         tracing::warn!(%error, "couldn't remove the Account file");
     }
+    drop(transition);
     // The Account went from the overview even if the status didn't change.
-    set_status(shared, status);
     feed::status_changed(shared);
     feed::workspaces_changed(shared);
+    true
 }
 
 /// Signs back in from the Account file and starts the engine.
@@ -342,4 +423,167 @@ pub(super) fn stopping(shared: &Shared) {
 /// This Machine's id on the server, while signed in.
 pub(super) fn this_machine(engine: &Engine) -> Option<MachineId> {
     engine.with(|inner| inner.session.as_ref().map(|session| session.file.machine))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use ensemblr_core::paths::Places;
+    use ensemblr_core::{AccountId, EmailAddress, MachineId};
+    use ensemblr_crypto::AccountKey;
+    use ensemblr_protocol::SyncStatus;
+    use uuid::Uuid;
+
+    use super::{Session, signed_in_persisted, signed_out, signed_out_if_current};
+    use crate::config::Config;
+    use crate::shared::Shared;
+    use crate::sync::account::{AccountFile, session_of};
+
+    fn session(machine: u128) -> Session {
+        let key = AccountKey::from_bytes([7; 32]);
+        session_of(
+            AccountFile {
+                server: "http://127.0.0.1:9".to_owned(),
+                email: EmailAddress::parse("ada@example.com").unwrap(),
+                account: AccountId::from_uuid(Uuid::from_u128(1)),
+                machine: MachineId::from_uuid(Uuid::from_u128(machine)),
+                token: format!("token-{machine}"),
+                key: key.to_base64(),
+            },
+            Some(1024),
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_ended_sessions_callback_cannot_overwrite_a_local_sign_out_or_a_replacement() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut config = Config::new(Places::under(directory.path()));
+        config.harnesses = false;
+        let shared = Shared::open(config).unwrap();
+        let ended = Arc::new(session(1));
+        shared.sync.engine.with(|inner| {
+            inner.session = Some(Arc::clone(&ended));
+            inner.status = SyncStatus::Syncing;
+        });
+
+        signed_out(&shared, SyncStatus::SignedOut);
+        assert!(!signed_out_if_current(
+            &shared,
+            &ended,
+            SyncStatus::SignedOutElsewhere
+        ));
+        assert_eq!(shared.sync.engine.status(), SyncStatus::SignedOut);
+
+        let replacement = Arc::new(session(2));
+        shared.sync.engine.with(|inner| {
+            inner.session = Some(Arc::clone(&replacement));
+            inner.status = SyncStatus::Synced { at: 1 };
+        });
+        assert!(!signed_out_if_current(
+            &shared,
+            &ended,
+            SyncStatus::SignedOutElsewhere
+        ));
+        assert_eq!(
+            shared
+                .sync
+                .engine
+                .session()
+                .as_deref()
+                .map(|session| session.file.machine),
+            Some(replacement.file.machine)
+        );
+        assert_eq!(shared.sync.engine.status(), SyncStatus::Synced { at: 1 });
+        shared.close();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_stale_sign_out_cannot_delete_a_concurrent_replacement_account_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut config = Config::new(Places::under(directory.path()));
+        config.harnesses = false;
+        let shared = Shared::open(config).unwrap();
+        let ended = Arc::new(session(1));
+        let ended_machine = ended.file.machine;
+        ended.file.write(shared.sync.engine.account_file()).unwrap();
+        shared.sync.engine.with(|inner| {
+            inner.session = Some(Arc::clone(&ended));
+            inner.status = SyncStatus::Syncing;
+        });
+
+        let (written, file_is_written) = tokio::sync::oneshot::channel();
+        let (finish, may_finish) = std::sync::mpsc::channel();
+        let signing_in = {
+            let shared = Arc::clone(&shared);
+            tokio::task::spawn_blocking(move || {
+                signed_in_persisted(&shared, session(2), Vec::new(), || {
+                    written.send(()).unwrap();
+                    may_finish.recv().unwrap();
+                })
+                .unwrap();
+            })
+        };
+        file_is_written.await.unwrap();
+        let file_at_boundary = AccountFile::read(shared.sync.engine.account_file())
+            .ok()
+            .flatten()
+            .map(|file| file.machine);
+        let session_at_boundary = shared
+            .sync
+            .engine
+            .session()
+            .as_deref()
+            .map(|session| session.file.machine);
+
+        let (attempted, sign_out_started) = tokio::sync::oneshot::channel();
+        let mut signing_out = {
+            let shared = Arc::clone(&shared);
+            tokio::task::spawn_blocking(move || {
+                attempted.send(()).unwrap();
+                signed_out_if_current(&shared, &ended, SyncStatus::SignedOutElsewhere)
+            })
+        };
+        sign_out_started.await.unwrap();
+        let early =
+            tokio::time::timeout(std::time::Duration::from_millis(100), &mut signing_out).await;
+        let blocked = early.is_err();
+        let _ = finish.send(());
+        let signed_in = signing_in.await;
+        let stale_signed_out = match early {
+            Ok(joined) => joined.unwrap(),
+            Err(_) => signing_out.await.unwrap(),
+        };
+
+        let file = AccountFile::read(shared.sync.engine.account_file())
+            .unwrap()
+            .unwrap();
+        assert!(signed_in.is_ok());
+        assert_eq!(
+            file_at_boundary,
+            Some(MachineId::from_uuid(Uuid::from_u128(2)))
+        );
+        assert_eq!(
+            session_at_boundary,
+            Some(ended_machine),
+            "the replacement file is written before its session is installed"
+        );
+        assert!(
+            blocked,
+            "the stale callback waits for the replacement transition"
+        );
+        assert!(!stale_signed_out);
+        assert_eq!(file.machine, MachineId::from_uuid(Uuid::from_u128(2)));
+        assert_eq!(
+            shared
+                .sync
+                .engine
+                .session()
+                .as_deref()
+                .map(|session| session.file.machine),
+            Some(file.machine)
+        );
+        shared.close();
+    }
 }

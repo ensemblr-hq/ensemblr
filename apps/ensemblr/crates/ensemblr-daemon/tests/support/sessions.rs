@@ -22,7 +22,7 @@ pub(crate) const PATIENCE: Duration = Duration::from_secs(30);
 
 /// The scripts the Session tests play besides the bench's. Each asking one
 /// waits long for its answer, so only the daemon's answer moves it on.
-const SCRIPTS: [(&str, &str); 8] = [
+const SCRIPTS: [(&str, &str); 9] = [
     (
         "ask-read",
         r#"{"step":"tool","name":"Read","input":{"file_path":"src/lib.rs"},"result":"ok","permission":{"wait_ms":30000000,"on_timeout":"deny"}}"#,
@@ -51,6 +51,10 @@ const SCRIPTS: [(&str, &str); 8] = [
     (
         "long",
         "{\"step\":\"text\",\"literal\":\"Working.\"}\n{\"step\":\"pause\",\"ms\":600000}\n{\"step\":\"text\",\"literal\":\"Done.\"}",
+    ),
+    (
+        "move-files",
+        r#"{"step":"tool","name":"Bash","input":{"command":"printf 'demo, edited\n' > README.md && printf 'uncommitted\n' > notes.txt"},"result":"ok"}"#,
     ),
     ("hello", r#"{"step":"text","literal":"Hello."}"#),
 ];

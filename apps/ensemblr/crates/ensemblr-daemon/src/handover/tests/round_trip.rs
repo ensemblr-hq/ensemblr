@@ -3,7 +3,6 @@
 use std::fs;
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::Path;
-use std::time::Instant;
 
 use super::super::chunks::{self, MOVE_MOST};
 use super::super::{HandoverError, PartReason};
@@ -219,7 +218,7 @@ async fn a_bundle_over_two_gibibytes_doesnt_move() {
 }
 
 #[tokio::test]
-async fn a_thousand_changed_files_move_in_under_ten_seconds() {
+async fn a_thousand_changed_files_move_intact() {
     let temp = tempfile::tempdir().unwrap();
     let (one, two, workspace) = two(temp.path()).await;
     let here = one.worktree(workspace);
@@ -233,17 +232,14 @@ async fn a_thousand_changed_files_move_in_under_ten_seconds() {
         .unwrap();
     }
 
-    let start = Instant::now();
     one.store(workspace, PartReason::Release)
         .await
         .unwrap()
         .unwrap();
     round(&one, &two);
     two.apply(workspace).await.unwrap();
-    let took = start.elapsed();
 
     assert_eq!(files(&two.worktree(workspace)), files(&here));
-    assert!(took.as_secs_f64() < 10.0, "took {took:?}");
 }
 
 #[tokio::test]
