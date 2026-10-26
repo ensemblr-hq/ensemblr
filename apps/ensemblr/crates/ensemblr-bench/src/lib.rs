@@ -289,6 +289,10 @@ pub enum Budget {
     /// One checkpoint of a clone of this checkout with 20 files dirty and
     /// 5 untracked, p99 of 200: at most 50 ms (phase 11, Builder C).
     CheckpointP99,
+    /// A guarded read through the control server, from its request read
+    /// to its answer written, p99, with 50 fake agents each calling one a
+    /// second: at most 5 ms (phase 12, Builder A).
+    ControlP99,
 }
 
 impl Budget {
@@ -306,6 +310,7 @@ impl Budget {
             Self::TerminalLatencyP99 => "terminal_latency_p99",
             Self::GateP99 => "gate_p99",
             Self::CheckpointP99 => "checkpoint_p99",
+            Self::ControlP99 => "control_p99",
             Self::AppColdStart
             | Self::AppFrameP99
             | Self::AppFrameMax
@@ -362,7 +367,8 @@ impl Budget {
             | Self::DaemonCpuIdle
             | Self::SoakRssGrowth
             | Self::GateP99
-            | Self::CheckpointP99 => self.id(),
+            | Self::CheckpointP99
+            | Self::ControlP99 => self.id(),
         }
     }
 
@@ -390,7 +396,7 @@ impl Budget {
             Self::DaemonCpuLoad | Self::CheckpointP99 => 50.0,
             Self::DaemonRssLoad => 250.0,
             Self::DaemonCpuIdle | Self::AppDaemonCpuIdle | Self::GateP99 => 1.0,
-            Self::SoakRssGrowth | Self::AppSoakRssGrowth => 5.0,
+            Self::SoakRssGrowth | Self::AppSoakRssGrowth | Self::ControlP99 => 5.0,
             Self::AppColdStart => 500.0,
             Self::AppFrameP99 | Self::AppFlingFrameP99 | Self::AppDiffScrollFrameP99 => 8.3,
             Self::AppFrameMax | Self::AppFlingFrameMax | Self::AppDiffScrollFrameMax => 16.7,
@@ -428,7 +434,8 @@ impl Budget {
             | Self::AppSettingsOpenP99
             | Self::AppPaletteInputP99
             | Self::GateP99
-            | Self::CheckpointP99 => "ms",
+            | Self::CheckpointP99
+            | Self::ControlP99 => "ms",
             Self::DaemonCpuLoad
             | Self::DaemonCpuIdle
             | Self::SoakRssGrowth

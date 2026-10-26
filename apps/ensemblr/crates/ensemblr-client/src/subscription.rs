@@ -199,6 +199,7 @@ impl WorkspacesSubscription {
                     | Update::SessionResync { .. }
                     | Update::TerminalFrame { .. }
                     | Update::Agent(_)
+                    | Update::Control(_)
                     | Update::Review(_)
                     | Update::Settings(_) => {}
                 }

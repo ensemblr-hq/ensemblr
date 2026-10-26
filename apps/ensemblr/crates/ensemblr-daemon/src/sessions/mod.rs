@@ -44,7 +44,7 @@ mod followup;
 mod gate;
 mod harness;
 mod harnesses;
-mod launch;
+pub(crate) mod launch;
 pub(crate) mod modes;
 mod naming;
 mod normalize;
@@ -144,6 +144,7 @@ impl Sessions {
     /// `session`'s actor ended at `position`: it isn't running any more.
     fn ended(&self, session: SessionId, position: Position, shared: &Shared) {
         lock(&self.positions).insert(session, position);
+        crate::control::process_ended(shared, session);
         if lock(&self.running).remove(&session).is_some() {
             shared
                 .metrics

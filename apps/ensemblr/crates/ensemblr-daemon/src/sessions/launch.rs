@@ -36,6 +36,9 @@ pub(crate) struct Launch {
     /// The Session's linked directories (phase 11): Claude Code's
     /// `--add-dir`, from `crate::links::for_launch`.
     pub(crate) linked: Vec<PathBuf>,
+    /// The Session whose Harness it starts, as the control layer mints
+    /// its token (phase 12).
+    pub(crate) control: Option<crate::control::launch::Caller>,
 }
 
 /// Claude Code's own checkpoints stay off: Ensemblr's are the daemon's
@@ -56,6 +59,7 @@ pub(crate) fn settings(
     launch: Launch,
 ) -> Result<SpawnSettings, Failure> {
     let (worktree, own) = workspace_vars(shared, workspace)?;
+    let caller = launch.control;
     let layers = settings::workspace_layers(shared, workspace)?;
     let mut variables = layers.config.environment.clone();
     let user = layers
@@ -79,7 +83,7 @@ pub(crate) fn settings(
     let mut environment = environment(std::env::vars_os().map(|(name, _)| name), variables, own);
     let (name, value) = NO_HARNESS_CHECKPOINTS;
     environment.push((OsString::from(name), Some(OsString::from(value))));
-    Ok(SpawnSettings {
+    let settings = SpawnSettings {
         permission_mode: Some(PermissionMode::Default),
         settings: Some(ASK_RULES.to_owned()),
         model: launch.model,
@@ -90,7 +94,11 @@ pub(crate) fn settings(
         // Every call goes through the gate (phase 11, ADR 0121).
         gate_tool_calls: true,
         ..SpawnSettings::new(worktree)
-    })
+    };
+    // The control layer's environment goes last, over every layer (phase 12).
+    Ok(crate::control::launch::decorate(
+        shared, workspace, caller, settings,
+    ))
 }
 
 /// Which of Claude Code's setting sources a Session loads (ADR 0104): all

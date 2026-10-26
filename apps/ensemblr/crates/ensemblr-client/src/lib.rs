@@ -38,6 +38,7 @@ mod agent;
 mod chat_tab;
 mod client;
 mod connection;
+mod control;
 mod error;
 mod review;
 mod session;
@@ -68,6 +69,10 @@ pub use ensemblr_protocol::{
     DiscardToken, DocumentSelection, FileDiff, FileRef, GitOperation, GitStatusView, GithubThreads,
     HunkWords, LineWords, MergeRefusal, NewComment, PushRejection, RefreshFailure, RefreshProblem,
     ReviewFailure, ReviewGh, ReviewGit, ReviewView, SideText, TextAnswer, TextMeta, TextRef,
+};
+pub use ensemblr_protocol::{
+    ConfirmationKind, ControlFailure, ControlStatus, ControlUpdate, FocusPanel, FocusTarget,
+    OpenView, PendingConfirmation,
 };
 pub use ensemblr_protocol::{Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp};
 pub use error::ClientError;

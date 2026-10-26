@@ -43,6 +43,9 @@ pub(crate) struct Shared {
     /// Phase 11's parts' state: the gate's snapshot, plans, the compute
     /// queue, the inhibitor, linked directories, restores' notes.
     pub(crate) agent: crate::agent::Agent,
+    /// The control layer's state (phase 12): the server and its tokens,
+    /// the policy's ledger and confirmations, the conversations' waits.
+    pub(crate) control: crate::control::Control,
 }
 
 impl Shared {
@@ -66,6 +69,7 @@ impl Shared {
             review,
             settings,
             agent: crate::agent::Agent::default(),
+            control: crate::control::Control::default(),
         });
         ops::started(&shared);
         Ok(shared)

@@ -19,6 +19,8 @@ ensemblr-fake-harness.workspace = true
 ensemblr-protocol.workspace = true
 # Phase 11: the gate on every tool call, and the per-turn preamble.
 ensemblr-policy.workspace = true
+# Phase 12: the control layer's table, policy and server.
+ensemblr-control.workspace = true
 rustix = { workspace = true, features = ["fs", "process", "stdio"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = [

@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use ensemblr_core::control::Lineage;
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 use ensemblr_core::{BranchOrigin, HarnessSessionId, SessionId, SessionRecord, WorkspaceId};
@@ -19,6 +20,7 @@ use super::actor::{self, Spawn};
 use super::harness::{HarnessBackend, HarnessSession};
 use super::launch::{self, Launch};
 use super::{Position, open};
+use crate::control::launch::Caller;
 use crate::hub::sessions::SessionFeed;
 use crate::shared::Shared;
 use crate::store::StoreError;
@@ -194,14 +196,20 @@ pub(super) async fn branch(
     }
     let (fork, backend) = fork(shared, session, at)?;
     let harness = fork.parent.harness;
+    let id = SessionId::from_uuid(uuid::Uuid::now_v7());
     let launch = Launch {
         model: open::harness_model(&fork.parent),
         thinking: fork.parent.thinking,
-        // A branch starts with no linked directories and its modes off.
+        // A branch starts with no linked directories and its modes off,
+        // and as a root of its own (phase 12).
         linked: Vec::new(),
+        control: Some(Caller {
+            session: id,
+            harness,
+            lineage: Lineage::ROOT,
+        }),
     };
     let settings = launch::settings(shared, fork.workspace, launch)?;
-    let id = SessionId::from_uuid(uuid::Uuid::now_v7());
     let own = HarnessSessionId::from_uuid(id.uuid()).to_base();
     let started = match (fork.parent.harness_session, fork.point.clone()) {
         (Some(from), Some(point)) => {
@@ -251,6 +259,7 @@ fn open_branch(
         harness_session: record.harness_session,
         branch_of: record.branch_of,
         modes: record.modes,
+        lineage: record.lineage,
     };
     let tail = fork.point.clone().map(|point| (TAIL, point));
     workspaces::record(shared, workspace, &opened, |sql| {

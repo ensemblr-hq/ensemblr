@@ -5,6 +5,7 @@
 use ensemblr_base::ThinkingLevel;
 use serde::{Deserialize, Serialize};
 
+use crate::control::Lineage;
 use crate::id::{HarnessSessionId, SessionId};
 use crate::modes::SessionModes;
 use crate::plan::PlanRecord;
@@ -99,6 +100,9 @@ pub struct SessionRecord {
     /// Its plan, once it submitted one (phase 11).
     #[serde(default)]
     pub plan: Option<PlanRecord>,
+    /// Where it sits in its delegation tree (phase 12).
+    #[serde(default)]
+    pub lineage: Lineage,
 }
 
 impl SessionRecord {
@@ -118,6 +122,7 @@ impl SessionRecord {
             rank: String::new(),
             modes: SessionModes::OFF,
             plan: None,
+            lineage: Lineage::ROOT,
         }
     }
 }

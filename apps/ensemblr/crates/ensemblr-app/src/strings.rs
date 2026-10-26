@@ -9,6 +9,7 @@ pub(crate) mod board;
 pub(crate) mod chat;
 pub(crate) mod commands;
 pub(crate) mod config_diag;
+pub(crate) mod control;
 pub(crate) mod failures;
 pub(crate) mod notices;
 pub(crate) mod onboarding;

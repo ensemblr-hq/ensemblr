@@ -26,6 +26,7 @@ ensemblr-bench = { path = "apps/ensemblr/crates/ensemblr-bench" }
 ensemblr-claude = { path = "crates/ensemblr-claude" }
 ensemblr-client = { path = "apps/ensemblr/crates/ensemblr-client" }
 ensemblr-codex = { path = "crates/ensemblr-codex" }
+ensemblr-control = { path = "apps/ensemblr/crates/ensemblr-control" }
 ensemblr-core = { path = "apps/ensemblr/crates/ensemblr-core" }
 ensemblr-daemon = { path = "apps/ensemblr/crates/ensemblr-daemon" }
 ensemblr-desktop = { path = "crates/ensemblr-desktop" }
@@ -254,6 +255,9 @@ libc = "0.2.190"
 # Builds and installs the seccomp filter that keeps Unix sockets out of a
 # sandbox, with a safe API. No `json`: the filter is built in code.
 seccompiler = { version = "0.5.0", default-features = false }
+# The control layer's tool argument schemas (phase 12): MCP's `inputSchema`
+# from the same structs `/invoke` parses with.
+schemars = { version = "1.2.2", default-features = false, features = ["derive", "std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 tempfile = "3.27.0"

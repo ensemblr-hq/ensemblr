@@ -25,6 +25,7 @@ use crate::settings::Prompts;
 use spec::SettingId;
 
 mod agents;
+pub mod control;
 mod managed;
 pub mod patch;
 pub mod policy;
@@ -67,6 +68,9 @@ pub struct UserConfig {
     /// What the gate, the compute queue and the sleep inhibitor read
     /// (phase 11), from the raw file.
     pub policy: policy::PolicyConfig,
+    /// The control layer's guardrails, `app.agentControl` (phase 12), from
+    /// the raw file.
+    pub control: control::ControlConfig,
 }
 
 /// `app.git`.
@@ -251,6 +255,7 @@ pub fn parse(text: &str) -> Result<Loaded, Unparseable> {
     let config = UserConfig {
         terminal: TerminalConfig::from_raw(&raw),
         policy: policy::PolicyConfig::from_raw(&raw),
+        control: control::ControlConfig::from_raw(&raw),
         ..typed::with_app(read, &resolve::resolve_raw(&raw))
     };
     Ok(Loaded {

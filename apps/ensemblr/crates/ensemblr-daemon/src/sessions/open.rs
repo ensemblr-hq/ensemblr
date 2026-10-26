@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use ensemblr_core::control::Lineage;
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::Message;
@@ -20,6 +21,7 @@ use super::actor::{self, Command, Spawn};
 use super::harness::{HarnessBackend, HarnessSession};
 use super::launch::{self, Launch};
 use super::naming;
+use crate::control::launch::Caller;
 use crate::hub::sessions::SessionFeed;
 use crate::shared::Shared;
 use crate::workspaces;
@@ -56,6 +58,11 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
         model: choice.harness_model,
         thinking: choice.thinking,
         linked: crate::links::for_launch(shared, id),
+        control: Some(Caller {
+            session: id,
+            harness,
+            lineage: Lineage::ROOT,
+        }),
     };
     let settings = launch::settings(shared, workspace, launch)?;
     let own = HarnessSessionId::from_uuid(id.uuid());
@@ -74,6 +81,7 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
         harness_session: record.harness_session,
         branch_of: None,
         modes: record.modes,
+        lineage: record.lineage,
     };
     workspaces::record(shared, workspace, &opened, |_| Ok(()))?;
     let feed = Arc::new(SessionFeed::new(
@@ -212,6 +220,11 @@ async fn reopen(
         model: harness_model(&record),
         thinking: record.thinking,
         linked: crate::links::for_launch(shared, session),
+        control: Some(Caller {
+            session,
+            harness,
+            lineage: record.lineage,
+        }),
     };
     let settings = launch::settings(shared, workspace, launch)?;
     let feed = shared

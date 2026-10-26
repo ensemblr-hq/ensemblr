@@ -1,0 +1,232 @@
+//! Every operation of the control layer (phase 12's §2.2 and §2.3): the 54
+//! MCP tools, in the order Ensemblr 0.2's reference lists them, then the
+//! five served only over `/invoke`. An op is named in camelCase, as `/invoke`
+//! takes it; its tool is `ensemblr_<op in snake_case>` ([`Op::tool`]).
+
+use serde::{Deserialize, Serialize};
+
+use crate::table::{TOOLS, ToolDef};
+
+/// One control-layer operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Op {
+    /// `ensemblr_spawn_chat_tab`.
+    SpawnChatTab,
+    /// `ensemblr_start_conversation`.
+    StartConversation,
+    /// `ensemblr_send_follow_up`.
+    SendFollowUp,
+    /// `ensemblr_wait_for_agents`.
+    WaitForAgents,
+    /// `ensemblr_notify_orchestrator`.
+    NotifyOrchestrator,
+    /// `ensemblr_message_concierge`.
+    MessageConcierge,
+    /// `ensemblr_list_models`.
+    ListModels,
+    /// `ensemblr_close_tab`.
+    CloseTab,
+    /// `ensemblr_launch_harness`.
+    LaunchHarness,
+    /// `ensemblr_start_terminal`.
+    StartTerminal,
+    /// `ensemblr_list_run_scripts`.
+    ListRunScripts,
+    /// `ensemblr_stop_terminal`.
+    StopTerminal,
+    /// `ensemblr_write_terminal`.
+    WriteTerminal,
+    /// `ensemblr_read_terminal_output`.
+    ReadTerminalOutput,
+    /// `ensemblr_run_queued`.
+    RunQueued,
+    /// `ensemblr_wait_for_job`.
+    WaitForJob,
+    /// `ensemblr_cancel_job`.
+    CancelJob,
+    /// `ensemblr_open_tab`.
+    OpenTab,
+    /// `ensemblr_focus_tab`.
+    FocusTab,
+    /// `ensemblr_focus_dock_tab`.
+    FocusDockTab,
+    /// `ensemblr_focus_panel`.
+    FocusPanel,
+    /// `ensemblr_focus_workspace`.
+    FocusWorkspace,
+    /// `ensemblr_create_workspace`.
+    CreateWorkspace,
+    /// `ensemblr_set_workspace_status`.
+    SetWorkspaceStatus,
+    /// `ensemblr_merge_pull_request`.
+    MergePullRequest,
+    /// `ensemblr_get_workspace_status`.
+    GetWorkspaceStatus,
+    /// `ensemblr_list_projects`.
+    ListProjects,
+    /// `ensemblr_list_workspaces`.
+    ListWorkspaces,
+    /// `ensemblr_list_tabs`.
+    ListTabs,
+    /// `ensemblr_list_terminals`.
+    ListTerminals,
+    /// `ensemblr_set_name`.
+    SetName,
+    /// `ensemblr_set_branch_name`.
+    SetBranchName,
+    /// `ensemblr_set_summary`.
+    SetSummary,
+    /// `ensemblr_get_architecture_diagram`.
+    GetArchitectureDiagram,
+    /// `ensemblr_update_architecture_diagram`.
+    UpdateArchitectureDiagram,
+    /// `ensemblr_get_conversation_status`.
+    GetConversationStatus,
+    /// `ensemblr_get_last_message`.
+    GetLastMessage,
+    /// `ensemblr_read_conversation`.
+    ReadConversation,
+    /// `ensemblr_get_workspace_diff`.
+    GetWorkspaceDiff,
+    /// `ensemblr_get_diff_comments`.
+    GetDiffComments,
+    /// `ensemblr_add_diff_comments`.
+    AddDiffComments,
+    /// `ensemblr_resolve_diff_comments`.
+    ResolveDiffComments,
+    /// `ensemblr_start_review`.
+    StartReview,
+    /// `ensemblr_linear_list_issues`.
+    LinearListIssues,
+    /// `ensemblr_linear_get_issue`.
+    LinearGetIssue,
+    /// `ensemblr_linear_get_metadata`.
+    LinearGetMetadata,
+    /// `ensemblr_linear_create_comment`.
+    LinearCreateComment,
+    /// `ensemblr_linear_create_issue`.
+    LinearCreateIssue,
+    /// `ensemblr_linear_update_issue`.
+    LinearUpdateIssue,
+    /// `ensemblr_recall_memory`: retired (ADR 0112), refused for everyone.
+    RecallMemory,
+    /// `ensemblr_get_app_settings`.
+    GetAppSettings,
+    /// `ensemblr_update_app_settings`.
+    UpdateAppSettings,
+    /// `ensemblr_ask_user_question`.
+    AskUserQuestion,
+    /// `ensemblr_exit_plan_mode`.
+    ExitPlanMode,
+    /// `/invoke` only: the per-turn blocks.
+    GetSessionBrief,
+    /// `/invoke` only: a tool call's verdict.
+    CheckPlanModeTool,
+    /// `/invoke` only: the tools a Session holds.
+    ReportToolInventory,
+    /// `/invoke` only: text with the secrets and tokens taken out.
+    RedactText,
+    /// `/invoke` only: the Workspace's Linear issue.
+    GetLinkedIssue,
+}
+
+impl Op {
+    /// Every op, in table order.
+    pub const ALL: [Self; 59] = [
+        Self::SpawnChatTab,
+        Self::StartConversation,
+        Self::SendFollowUp,
+        Self::WaitForAgents,
+        Self::NotifyOrchestrator,
+        Self::MessageConcierge,
+        Self::ListModels,
+        Self::CloseTab,
+        Self::LaunchHarness,
+        Self::StartTerminal,
+        Self::ListRunScripts,
+        Self::StopTerminal,
+        Self::WriteTerminal,
+        Self::ReadTerminalOutput,
+        Self::RunQueued,
+        Self::WaitForJob,
+        Self::CancelJob,
+        Self::OpenTab,
+        Self::FocusTab,
+        Self::FocusDockTab,
+        Self::FocusPanel,
+        Self::FocusWorkspace,
+        Self::CreateWorkspace,
+        Self::SetWorkspaceStatus,
+        Self::MergePullRequest,
+        Self::GetWorkspaceStatus,
+        Self::ListProjects,
+        Self::ListWorkspaces,
+        Self::ListTabs,
+        Self::ListTerminals,
+        Self::SetName,
+        Self::SetBranchName,
+        Self::SetSummary,
+        Self::GetArchitectureDiagram,
+        Self::UpdateArchitectureDiagram,
+        Self::GetConversationStatus,
+        Self::GetLastMessage,
+        Self::ReadConversation,
+        Self::GetWorkspaceDiff,
+        Self::GetDiffComments,
+        Self::AddDiffComments,
+        Self::ResolveDiffComments,
+        Self::StartReview,
+        Self::LinearListIssues,
+        Self::LinearGetIssue,
+        Self::LinearGetMetadata,
+        Self::LinearCreateComment,
+        Self::LinearCreateIssue,
+        Self::LinearUpdateIssue,
+        Self::RecallMemory,
+        Self::GetAppSettings,
+        Self::UpdateAppSettings,
+        Self::AskUserQuestion,
+        Self::ExitPlanMode,
+        Self::GetSessionBrief,
+        Self::CheckPlanModeTool,
+        Self::ReportToolInventory,
+        Self::RedactText,
+        Self::GetLinkedIssue,
+    ];
+
+    /// Its row of the table.
+    #[must_use]
+    pub fn def(self) -> &'static ToolDef {
+        &TOOLS[self as usize]
+    }
+
+    /// Its name as `/invoke` takes it: `sendFollowUp`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        self.def().name
+    }
+
+    /// Its MCP tool, `ensemblr_send_follow_up`; `None` for the five ops
+    /// served only over `/invoke`.
+    #[must_use]
+    pub fn tool(self) -> Option<&'static str> {
+        self.def().tool
+    }
+
+    /// The op `/invoke` names `name` (camelCase).
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        TOOLS.iter().find(|def| def.name == name).map(|def| def.op)
+    }
+
+    /// The op of the MCP tool `tool` (`ensemblr_send_follow_up`); never one
+    /// of the `/invoke`-only five.
+    #[must_use]
+    pub fn from_tool(tool: &str) -> Option<Self> {
+        TOOLS
+            .iter()
+            .find(|def| def.tool == Some(tool))
+            .map(|def| def.op)
+    }
+}

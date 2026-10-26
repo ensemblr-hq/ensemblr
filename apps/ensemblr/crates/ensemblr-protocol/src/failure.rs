@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::agent::AgentFailure;
 use crate::chat_tab::AttachmentProblem;
+use crate::control::ControlFailure;
 use crate::review::ReviewFailure;
 use crate::settings::SettingsFailure;
 use crate::terminals::TerminalFailure;
@@ -375,6 +376,9 @@ pub enum Failure {
     /// queue code (phase 11).
     #[error(transparent)]
     Agent(AgentFailure),
+    /// A control-layer code (phase 12).
+    #[error(transparent)]
+    Control(ControlFailure),
     /// Phase 15's.
     #[serde(untagged)]
     #[error(transparent)]

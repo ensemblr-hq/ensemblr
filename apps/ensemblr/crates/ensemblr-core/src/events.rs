@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use ensemblr_base::ThinkingLevel;
 
 use crate::branch::{BaseBranch, BranchName};
+use crate::control::Lineage;
 use crate::id::{HarnessSessionId, ProjectId, SessionId, WorkspaceId};
 use crate::modes::{ModeEvent, SessionModes};
 use crate::permission::PermissionMode;
@@ -144,6 +145,10 @@ pub enum WorkspaceEvent {
         /// parent's, a new chat's what its draft tab set (phase 11).
         #[serde(default)]
         modes: SessionModes,
+        /// Where it sits in its delegation tree (phase 12): a root's when
+        /// the event predates it.
+        #[serde(default)]
+        lineage: Lineage,
     },
     /// The Harness picked its id for a Session's conversation: Codex's
     /// thread, recorded before the first message (Concierge ADR 0087).
@@ -347,6 +352,7 @@ fn changed(workspace: Workspace, event: &WorkspaceEvent) -> Workspace {
             harness_session,
             branch_of,
             modes,
+            lineage,
         } => {
             let mut sessions = workspace.sessions;
             // A second open of the same Session keeps the first record.
@@ -355,6 +361,7 @@ fn changed(workspace: Workspace, event: &WorkspaceEvent) -> Workspace {
                 harness_session: *harness_session,
                 branch_of: *branch_of,
                 modes: modes.normalized(),
+                lineage: *lineage,
                 ..SessionRecord::opened(*harness, model.clone())
             });
             Workspace {
@@ -414,6 +421,7 @@ fn session_changed(
 #[cfg(test)]
 mod tests {
     use super::{NamedBy, ProjectEvent, WorkspaceEvent, fold_project, fold_workspace};
+    use crate::control::Lineage;
     use crate::modes::{ModeEvent, SessionModes};
     use crate::permission::PermissionMode;
     use crate::timeline::TimelineSeq;
@@ -573,6 +581,7 @@ mod tests {
             harness_session: None,
             branch_of: None,
             modes: SessionModes::OFF,
+            lineage: Lineage::ROOT,
         };
 
         let workspace = fold(&[created(), opened("fake/mix-a"), opened("fake/mix-b")]).unwrap();
@@ -603,6 +612,7 @@ mod tests {
                 plan: true,
                 afk: true,
             },
+            lineage: Lineage::ROOT,
         };
 
         let inherited = fold(&[created(), opened.clone()]).unwrap();

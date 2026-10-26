@@ -80,6 +80,16 @@ pub struct SpawnSettings {
     /// it: Codex and Pi already ask about every call they make. `false`,
     /// the default, registers no hook.
     pub gate_tool_calls: bool,
+    /// Whether the Harness keeps its own sub-agents: Claude Code's `Agent`
+    /// and `Task`, Codex's multi-agent feature. `true`, the default,
+    /// changes nothing; `false` takes them away, so a Session delegates
+    /// only through its caller's tools (Ensemblr's control layer, phase
+    /// 12). Pi has none.
+    pub native_subagents: bool,
+    /// Extensions loaded beside the driver's own, one `-e` each (Ensemblr's
+    /// control extension, phase 12). Only Pi reads it; empty, the default,
+    /// loads none.
+    pub extensions: Vec<PathBuf>,
 }
 
 /// One of the places Claude Code reads settings from, as
@@ -143,6 +153,8 @@ impl SpawnSettings {
             environment: Vec::new(),
             setting_sources: None,
             gate_tool_calls: false,
+            native_subagents: true,
+            extensions: Vec::new(),
         }
     }
 

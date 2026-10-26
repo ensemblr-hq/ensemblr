@@ -1,0 +1,49 @@
+//! Ensemblr's control layer (phase 12, TSC-324; ADR 0111, ADR 01NN): the
+//! tools agents drive the app with, as one table, and everything that
+//! decides who may call which. The daemon starts the server and implements
+//! [`Dispatch`]; nothing here reaches the daemon's state.
+//!
+//! - [`op`] and [`table`]: the 54 MCP tools and the five `/invoke`-only
+//!   ops, each with its gate, who it is withheld from and whether it
+//!   blocks. Data, frozen.
+//! - [`args`]: every op's arguments, strict, with their schemas and the
+//!   alias rewrite; the conformance test holds their names against
+//!   Ensemblr 0.2's reference (`tests/fixtures/tools-0.2.json`).
+//! - [`envelope`]: `{ok: true, result}` or `{ok: false, code, error}`.
+//! - [`audience`], [`origin`] and [`policy`]: who is calling (the token
+//!   decides, never the agent), and the one decision that both cuts the
+//!   tool list and refuses the call.
+//! - [`guardrails`] and [`frontier`]: the budgets and the frontier tier.
+//! - [`server`], [`registry`] and [`dispatch`]: the loopback server, the
+//!   tokens, and the seam the daemon answers through.
+//! - [`describe`], [`plugin`] and [`fit`]: what the model reads, the
+//!   `ensemblr` skill, and the 32 000-character fit.
+//!
+//! Ownership (phase 12's contracts): the table, the arguments' frame, the
+//! envelope, the audience and origin types, the dispatch seam and the fit
+//! are the lead's; A owns the server and the registry, B the policy, the
+//! guardrails and the frontier tier, C the descriptions and the plugin; each
+//! argument file is the Builder's whose ops it holds.
+
+pub mod args;
+pub mod audience;
+pub mod describe;
+pub mod dispatch;
+pub mod envelope;
+pub mod fit;
+pub mod frontier;
+pub mod guardrails;
+pub mod op;
+pub mod origin;
+pub mod plugin;
+pub mod policy;
+pub mod registry;
+pub mod server;
+pub mod table;
+
+pub use args::OpArgs;
+pub use audience::{Audience, AudienceKind, ConfirmKind, Features, Moment, Verdict};
+pub use dispatch::{Dispatch, Pending};
+pub use envelope::{Code, Envelope, Reply};
+pub use op::Op;
+pub use origin::{Origin, OriginKind, Token, Tree};

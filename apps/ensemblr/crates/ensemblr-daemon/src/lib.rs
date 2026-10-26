@@ -38,6 +38,7 @@ mod checkpoints;
 mod compute_queue;
 mod config;
 mod connection;
+mod control;
 mod daemon;
 mod diagnostics;
 mod fake;

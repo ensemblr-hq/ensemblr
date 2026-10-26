@@ -299,6 +299,7 @@ const fn is_subscription(request: &Request) -> bool {
             | Request::Terminal(TerminalRequest::Subscribe { .. })
     ) || matches!(request, Request::Review(review) if review.subscribes())
         || matches!(request, Request::Agent(agent) if agent.subscribes())
+        || matches!(request, Request::Control(control) if control.subscribes())
         || matches!(request, Request::Settings(request) if settings_ops::subscribes(request))
 }
 
@@ -370,6 +371,7 @@ async fn subscription(
         Request::Review(request) => review::subscribe(shared, request, subscriber).await,
         Request::Settings(request) => settings_ops::subscribe(shared, &request, subscriber),
         Request::Agent(request) => crate::agent::subscribe(shared, &request, subscriber),
+        Request::Control(request) => crate::control::subscribe(shared, &request, subscriber),
         Request::Unsubscribe { subscription } => {
             if live::unsubscribe(shared, outbox.connection(), subscription) {
                 Ok(Response::Done)

@@ -21,7 +21,9 @@
 //! Phase 15's requests, answers, updates, failures and notices are in
 //! [`settings`], each behind one variant of the shared enum; phase 11's
 //! (modes, plans, checkpoints, linked directories, the compute queue) in
-//! `agent`, behind [`Request::Agent`] and its siblings.
+//! `agent`, behind [`Request::Agent`] and its siblings; phase 12's (the
+//! control layer's confirmations, focus requests and status) in `control`,
+//! behind [`Request::Control`].
 //!
 //! Whatever a person reads is a code with arguments, never a sentence
 //! ([`Failure`], [`Notice`], ADR 0115). Each code's `Display` is the
@@ -29,6 +31,7 @@
 
 mod agent;
 mod chat_tab;
+mod control;
 mod failure;
 pub mod frame;
 pub mod handshake;
@@ -51,6 +54,10 @@ pub use agent::{
 pub use chat_tab::{
     AttachmentProblem, AttachmentSource, ChatTabRequest, ChatTabResponse, FileMatch, IndexState,
     SEARCH_MAX,
+};
+pub use control::{
+    ConfirmationKind, ControlFailure, ControlRequest, ControlResponse, ControlStatus,
+    ControlUpdate, FocusPanel, FocusTarget, OpenView, PendingConfirmation,
 };
 pub use failure::{Capture, Failure, GhCommand, GitCommand, ReplyProblem, ResumeProblem};
 pub use handshake::PROTOCOL_VERSION;

@@ -45,6 +45,7 @@ pub mod branch;
 pub mod catalogue;
 pub mod checkpoint;
 pub mod config;
+pub mod control;
 pub mod desktop_entry;
 mod diagnostics;
 pub mod env;

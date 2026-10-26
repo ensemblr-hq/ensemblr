@@ -7,6 +7,7 @@ use ensemblr_core::followup::Disposition;
 
 use crate::agent::AgentResponse;
 use crate::chat_tab::ChatTabResponse;
+use crate::control::ControlResponse;
 use crate::harness::HarnessInfo;
 use crate::info::{DaemonStatus, ProjectInfo, WorkspaceDetail, WorkspaceSummary};
 use crate::notice::Notice;
@@ -126,6 +127,8 @@ pub enum Response {
     Review(ReviewResponse),
     /// An answer to a [`crate::Request::Agent`] (phase 11).
     Agent(AgentResponse),
+    /// An answer to a [`crate::Request::Control`] (phase 12).
+    Control(ControlResponse),
     /// Phase 15's answers.
     #[serde(untagged)]
     Settings(SettingsResponse),

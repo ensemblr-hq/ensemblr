@@ -1,0 +1,814 @@
+{
+  "source": "Ensemblr 0.2 apps/desktop/docs/agent-control.md, Tool reference and Not served over MCP; written by hand (phase 12, ADR 0107)",
+  "tools": [
+    {
+      "name": "ensemblr_spawn_chat_tab",
+      "args": [
+        {
+          "name": "title",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_start_conversation",
+      "args": [
+        {
+          "name": "prompt",
+          "required": true
+        },
+        {
+          "name": "afkMode",
+          "required": false
+        },
+        {
+          "name": "chatTabId",
+          "required": false
+        },
+        {
+          "name": "model",
+          "required": false
+        },
+        {
+          "name": "peer",
+          "required": false
+        },
+        {
+          "name": "planMode",
+          "required": false
+        },
+        {
+          "name": "thinkingLevel",
+          "required": false
+        },
+        {
+          "name": "title",
+          "required": false
+        },
+        {
+          "name": "wait",
+          "required": false
+        },
+        {
+          "name": "workspaceId",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_send_follow_up",
+      "args": [
+        {
+          "name": "agentSessionId",
+          "required": true
+        },
+        {
+          "name": "prompt",
+          "required": true
+        },
+        {
+          "name": "wait",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_wait_for_agents",
+      "args": [
+        {
+          "name": "targets",
+          "required": false
+        },
+        {
+          "name": "mode",
+          "required": false
+        },
+        {
+          "name": "reports",
+          "required": false
+        },
+        {
+          "name": "timeoutMs",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_notify_orchestrator",
+      "args": [
+        {
+          "name": "reason",
+          "required": true
+        },
+        {
+          "name": "message",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_message_concierge",
+      "args": [
+        {
+          "name": "reason",
+          "required": true
+        },
+        {
+          "name": "message",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_list_models",
+      "args": []
+    },
+    {
+      "name": "ensemblr_close_tab",
+      "args": [
+        {
+          "name": "chatTabId",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_launch_harness",
+      "args": [
+        {
+          "name": "harnessId",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_start_terminal",
+      "args": [
+        {
+          "name": "kind",
+          "required": true
+        },
+        {
+          "name": "scriptName",
+          "required": false
+        },
+        {
+          "name": "restart",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_list_run_scripts",
+      "args": []
+    },
+    {
+      "name": "ensemblr_stop_terminal",
+      "args": [
+        {
+          "name": "terminalId",
+          "required": false
+        },
+        {
+          "name": "kind",
+          "required": false
+        },
+        {
+          "name": "close",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_write_terminal",
+      "args": [
+        {
+          "name": "terminalId",
+          "required": true
+        },
+        {
+          "name": "input",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_read_terminal_output",
+      "args": [
+        {
+          "name": "terminalId",
+          "required": false
+        },
+        {
+          "name": "kind",
+          "required": false
+        },
+        {
+          "name": "ansi",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_run_queued",
+      "args": [
+        {
+          "name": "command",
+          "required": true
+        },
+        {
+          "name": "cwd",
+          "required": false
+        },
+        {
+          "name": "label",
+          "required": false
+        },
+        {
+          "name": "wait",
+          "required": false
+        },
+        {
+          "name": "timeoutMs",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_wait_for_job",
+      "args": [
+        {
+          "name": "jobIds",
+          "required": false
+        },
+        {
+          "name": "timeoutMs",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_cancel_job",
+      "args": [
+        {
+          "name": "jobId",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_open_tab",
+      "args": [
+        {
+          "name": "variant",
+          "required": true
+        },
+        {
+          "name": "filePath",
+          "required": false
+        },
+        {
+          "name": "turnId",
+          "required": false
+        },
+        {
+          "name": "commentBody",
+          "required": false
+        },
+        {
+          "name": "prNumber",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_focus_tab",
+      "args": [
+        {
+          "name": "chatTabId",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_focus_dock_tab",
+      "args": [
+        {
+          "name": "terminalId",
+          "required": false
+        },
+        {
+          "name": "kind",
+          "required": false
+        },
+        {
+          "name": "workspaceId",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_focus_panel",
+      "args": [
+        {
+          "name": "panel",
+          "required": true
+        },
+        {
+          "name": "workspaceId",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_focus_workspace",
+      "args": [
+        {
+          "name": "workspaceId",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_create_workspace",
+      "args": [
+        {
+          "name": "projectId",
+          "required": true
+        },
+        {
+          "name": "name",
+          "required": true
+        },
+        {
+          "name": "baseBranch",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_set_workspace_status",
+      "args": [
+        {
+          "name": "status",
+          "required": true
+        },
+        {
+          "name": "workspaceId",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_merge_pull_request",
+      "args": [
+        {
+          "name": "method",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_get_workspace_status",
+      "args": [
+        {
+          "name": "workspaceId",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_list_projects",
+      "args": []
+    },
+    {
+      "name": "ensemblr_list_workspaces",
+      "args": []
+    },
+    {
+      "name": "ensemblr_list_tabs",
+      "args": [
+        {
+          "name": "workspaceId",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_list_terminals",
+      "args": [
+        {
+          "name": "workspaceId",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_set_name",
+      "args": [
+        {
+          "name": "title",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_set_branch_name",
+      "args": [
+        {
+          "name": "name",
+          "required": true
+        },
+        {
+          "name": "userRequested",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_set_summary",
+      "args": [
+        {
+          "name": "title",
+          "required": true
+        },
+        {
+          "name": "summary",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_get_architecture_diagram",
+      "args": []
+    },
+    {
+      "name": "ensemblr_update_architecture_diagram",
+      "args": [
+        {
+          "name": "diagram",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_get_conversation_status",
+      "args": [
+        {
+          "name": "agentSessionId",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_get_last_message",
+      "args": [
+        {
+          "name": "agentSessionId",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_read_conversation",
+      "args": [
+        {
+          "name": "agentSessionId",
+          "required": true
+        },
+        {
+          "name": "stat",
+          "required": false
+        },
+        {
+          "name": "fromOrdinal",
+          "required": false
+        },
+        {
+          "name": "ordinal",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_get_workspace_diff",
+      "args": [
+        {
+          "name": "filePath",
+          "required": false
+        },
+        {
+          "name": "stat",
+          "required": false
+        },
+        {
+          "name": "workspaceId",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_get_diff_comments",
+      "args": [
+        {
+          "name": "filePath",
+          "required": false
+        },
+        {
+          "name": "workspaceId",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_add_diff_comments",
+      "args": [
+        {
+          "name": "comments",
+          "required": true
+        },
+        {
+          "name": "workspaceId",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_resolve_diff_comments",
+      "args": [
+        {
+          "name": "commentIds",
+          "required": true
+        },
+        {
+          "name": "workspaceId",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_start_review",
+      "args": [
+        {
+          "name": "title",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_linear_list_issues",
+      "args": [
+        {
+          "name": "accountId",
+          "required": false
+        },
+        {
+          "name": "query",
+          "required": false
+        },
+        {
+          "name": "teamId",
+          "required": false
+        },
+        {
+          "name": "refresh",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_linear_get_issue",
+      "args": [
+        {
+          "name": "accountId",
+          "required": false
+        },
+        {
+          "name": "issueId",
+          "required": true
+        },
+        {
+          "name": "refresh",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_linear_get_metadata",
+      "args": [
+        {
+          "name": "accountId",
+          "required": false
+        },
+        {
+          "name": "refresh",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_linear_create_comment",
+      "args": [
+        {
+          "name": "accountId",
+          "required": false
+        },
+        {
+          "name": "issueId",
+          "required": true
+        },
+        {
+          "name": "commentBody",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_linear_create_issue",
+      "args": [
+        {
+          "name": "accountId",
+          "required": false
+        },
+        {
+          "name": "assigneeId",
+          "required": false
+        },
+        {
+          "name": "description",
+          "required": false
+        },
+        {
+          "name": "labelIds",
+          "required": false
+        },
+        {
+          "name": "priority",
+          "required": false
+        },
+        {
+          "name": "projectId",
+          "required": false
+        },
+        {
+          "name": "stateId",
+          "required": false
+        },
+        {
+          "name": "teamId",
+          "required": true
+        },
+        {
+          "name": "title",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_linear_update_issue",
+      "args": [
+        {
+          "name": "accountId",
+          "required": false
+        },
+        {
+          "name": "issueId",
+          "required": true
+        },
+        {
+          "name": "stateId",
+          "required": false
+        },
+        {
+          "name": "assigneeId",
+          "required": false
+        },
+        {
+          "name": "priority",
+          "required": false
+        },
+        {
+          "name": "title",
+          "required": false
+        },
+        {
+          "name": "description",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_recall_memory",
+      "args": [
+        {
+          "name": "query",
+          "required": true
+        },
+        {
+          "name": "limit",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_get_app_settings",
+      "args": []
+    },
+    {
+      "name": "ensemblr_update_app_settings",
+      "args": [
+        {
+          "name": "general",
+          "required": false
+        },
+        {
+          "name": "models",
+          "required": false
+        },
+        {
+          "name": "providers",
+          "required": false
+        },
+        {
+          "name": "git",
+          "required": false
+        },
+        {
+          "name": "appearance",
+          "required": false
+        },
+        {
+          "name": "concierge",
+          "required": false
+        },
+        {
+          "name": "experimental",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_ask_user_question",
+      "args": [
+        {
+          "name": "questions",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ensemblr_exit_plan_mode",
+      "args": [
+        {
+          "name": "title",
+          "required": true
+        },
+        {
+          "name": "plan",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "invoke": [
+    {
+      "op": "getSessionBrief",
+      "args": []
+    },
+    {
+      "op": "checkPlanModeTool",
+      "args": [
+        {
+          "name": "tool",
+          "required": true
+        },
+        {
+          "name": "command",
+          "required": false
+        }
+      ]
+    },
+    {
+      "op": "reportToolInventory",
+      "args": [
+        {
+          "name": "tools",
+          "required": true
+        }
+      ]
+    },
+    {
+      "op": "redactText",
+      "args": [
+        {
+          "name": "text",
+          "required": true
+        }
+      ]
+    },
+    {
+      "op": "getLinkedIssue",
+      "args": []
+    }
+  ]
+}

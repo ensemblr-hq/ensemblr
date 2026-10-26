@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::agent::AgentRequest;
 use crate::chat_tab::ChatTabRequest;
+use crate::control::ControlRequest;
 use crate::message::RequestId;
 use crate::review::ReviewRequest;
 use crate::session::{NewSession, QuestionAnswer};
@@ -313,6 +314,9 @@ pub enum Request {
     /// compute queue (phase 11): `AgentRequest` says which answer each
     /// gets; its `subscribe_queue` opens a subscription.
     Agent(AgentRequest),
+    /// The control layer's confirmations, focus requests and status
+    /// (phase 12); its `subscribe` opens a subscription.
+    Control(ControlRequest),
     /// Phase 15's: settings, setup, diagnostics, the palette, Open in, new
     /// Projects.
     #[serde(untagged)]
