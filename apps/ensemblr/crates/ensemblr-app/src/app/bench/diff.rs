@@ -22,7 +22,7 @@ use gpui::{
 use super::report::{Phase, Stats, Step};
 use super::{Frames, count, monotonic_ns, ms_of};
 use crate::state::app::AppState;
-use crate::state::review::code_doc::CodeDoc;
+use crate::state::review::code_doc::{CodeDoc, Content};
 use crate::state::review::{Preview, ReviewState};
 use crate::ui::chat::view::ChatTabsView;
 use crate::ui::main_window::MainWindow;
@@ -287,10 +287,33 @@ impl Target {
                 return Ok((Instant::now(), rows));
             }
             if at.elapsed() > PATIENCE {
-                return Err(format!("{file}'s diff never showed its rows"));
+                let stood = cx.update(|cx| self.stood(file, cx));
+                return Err(format!("{file}'s diff never showed its rows: {stood}"));
             }
             cx.background_executor().timer(POLL).await;
         }
+    }
+
+    /// Where an open of `file` that never showed its rows stood, and how
+    /// busy the machine was: a miss on a starved machine reads as one.
+    fn stood(&self, file: &RepoPath, cx: &gpui::App) -> String {
+        let at = match self.doc(cx) {
+            None => "no code surface in front".to_owned(),
+            Some(doc) => {
+                let doc = doc.read(cx);
+                match doc.content() {
+                    _ if doc.path() != Some(file) => format!("the surface shows {}", doc.title()),
+                    Content::Loading => "its diff is still loading".to_owned(),
+                    Content::Failed(why) => format!("its read failed: {why}"),
+                    Content::Diff { .. } | Content::File { .. } => {
+                        format!("{} rows", doc.rows().len())
+                    }
+                }
+            }
+        };
+        let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
+        let load = load.split_whitespace().next().unwrap_or("unknown");
+        format!("{at}; load average {load}")
     }
 
     /// The document of the code surface in front, once drawn.
