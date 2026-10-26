@@ -2,6 +2,7 @@
 //! and one real Sync server on loopback.
 
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -128,7 +129,9 @@ async fn measure(options: &Options, root: &Root, files: usize) -> Result<Duratio
     let synced_stopped = synced.stop().await;
     let elapsed = result?;
     daemon_stopped?;
-    synced_stopped?;
+    let sync = synced_stopped?;
+    writeln!(std::io::stderr().lock(), "{sync}")
+        .map_err(|error| BenchError::Run(format!("reporting the puller's sync: {error}")))?;
     Ok(elapsed)
 }
 

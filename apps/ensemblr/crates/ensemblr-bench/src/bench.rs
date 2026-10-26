@@ -3,6 +3,7 @@
 //! files.
 
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -149,7 +150,9 @@ async fn measure(
     let again = Daemon::start(options, root.path()).await?;
     let ready_loaded = again.ready;
     again.stop().await?;
-    synced.stop().await?;
+    let sync = synced.stop().await?;
+    writeln!(std::io::stderr().lock(), "{sync}")
+        .map_err(|error| BenchError::Run(format!("reporting the puller's sync: {error}")))?;
     Ok(Measured {
         daemon: DaemonSide {
             ready,

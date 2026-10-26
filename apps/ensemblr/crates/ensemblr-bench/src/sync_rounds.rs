@@ -5,6 +5,7 @@
 //! makes idle parts in the background once one goes idle, since another
 //! Ensemblr Machine could take it.
 
+use std::fmt;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;
@@ -24,6 +25,22 @@ pub(crate) struct Synced {
     server: RunningServer,
     mailer: Arc<RecordingMailer>,
     puller: Option<Daemon>,
+}
+
+/// What the second daemon had received when the benchmark stopped it.
+pub(crate) struct SyncSummary {
+    pulled: usize,
+    status: String,
+}
+
+impl fmt::Display for SyncSummary {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "sync: the second daemon pulled {} Workspaces and is {}",
+            self.pulled, self.status
+        )
+    }
 }
 
 impl Synced {
@@ -97,38 +114,49 @@ impl Synced {
         Ok(signed_in.recovery_key)
     }
 
-    /// Says what the puller took in, then stops it and the server.
+    /// Reads what the puller took in, then stops it and the server.
     ///
     /// # Errors
     ///
     /// A puller that pulled no Workspace, or one or a server that doesn't
     /// stop.
-    pub(crate) async fn stop(mut self) -> Result<(), BenchError> {
-        if let Some(puller) = self.puller.take() {
-            let overview = puller
-                .client
-                .sync_overview(true)
+    pub(crate) async fn stop(mut self) -> Result<SyncSummary, BenchError> {
+        let Some(puller_daemon) = self.puller.take() else {
+            self.server
+                .shutdown()
                 .await
-                .map_err(|error| BenchError::Run(format!("the puller's sync: {error}")))?;
-            let pulled = overview
-                .workspaces
-                .iter()
-                .filter(|view| view.remote.is_some())
-                .count();
-            eprintln!(
-                "sync: the second daemon pulled {pulled} Workspaces and is {:?}",
-                overview.status
-            );
-            puller.stop().await?;
-            if pulled == 0 {
-                return Err(BenchError::Run(
-                    "the second daemon pulled no Workspace: nothing synced".to_owned(),
-                ));
-            }
-        }
-        self.server
+                .map_err(|error| BenchError::Run(format!("stopping the Sync server: {error}")))?;
+            return Err(BenchError::Run(
+                "the second daemon was already stopped".to_owned(),
+            ));
+        };
+        let overview = puller_daemon
+            .client
+            .sync_overview(true)
+            .await
+            .map_err(|error| BenchError::Run(format!("the puller's sync: {error}")));
+        let puller_stopped = puller_daemon.stop().await;
+        let server_stopped = self
+            .server
             .shutdown()
             .await
-            .map_err(|error| BenchError::Run(format!("stopping the Sync server: {error}")))
+            .map_err(|error| BenchError::Run(format!("stopping the Sync server: {error}")));
+        let overview = overview?;
+        puller_stopped?;
+        server_stopped?;
+        let pulled = overview
+            .workspaces
+            .iter()
+            .filter(|view| view.remote.is_some())
+            .count();
+        if pulled == 0 {
+            return Err(BenchError::Run(
+                "the second daemon pulled no Workspace: nothing synced".to_owned(),
+            ));
+        }
+        Ok(SyncSummary {
+            pulled,
+            status: format!("{:?}", overview.status),
+        })
     }
 }
