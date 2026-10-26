@@ -1,0 +1,365 @@
+//! The Account sheet (phase 16 §3), drawn in Concierge's Account pane's
+//! parts (`ensemblr_ui::settings_parts`, ADR 0119): signed out, the server
+//! and the address, then the mailed code, and an existing Account's
+//! Recovery key; a new Account's Recovery key once; signed in, the Account,
+//! this Machine and every Machine of both apps, and Sign out. The Settings
+//! nav opens it from its own row.
+
+use ensemblr_client::{AccountView, MachineApp};
+use ensemblr_ui::settings_parts::{alert, fact, group, note, row, section};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::input::{Input, InputState};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
+    v_flex,
+};
+
+use crate::state::app::AppState;
+use crate::state::sync::account::{AccountSheet, Step};
+use crate::strings::sync as words;
+use crate::ui::setup::{PillTone, pill};
+
+/// The sheet's width.
+const WIDTH: f32 = 520.;
+
+/// The least room the dialog leaves at the window's sides.
+const SIDES: f32 = 48.;
+
+/// A field's width.
+const FIELD: f32 = 260.;
+
+/// The Recovery key field's width: the whole key shows.
+const KEY_FIELD: f32 = 380.;
+
+/// A nav row's height (the sidebar's).
+const NAV_HEIGHT: f32 = 28.;
+
+/// Opens the Account sheet.
+pub(crate) fn open_account(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
+    show_account(app, window, cx);
+}
+
+/// Opens it and answers its view, for the scenes to set up.
+pub(crate) fn show_account(
+    app: &Entity<AppState>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<AccountSheet> {
+    let sheet = cx.new(|cx| AccountSheet::new(app.clone(), window, cx));
+    let shown = sheet.clone();
+    let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
+    window.open_dialog(cx, move |dialog, _, _| {
+        dialog
+            .title(words::ACCOUNT_TITLE)
+            .w(width)
+            .p(px(20.))
+            .child(shown.clone())
+    });
+    sheet
+}
+
+/// The Settings nav's row that opens the sheet, in the You group.
+pub(crate) fn nav_row(app: &Entity<AppState>, cx: &App) -> AnyElement {
+    let app = app.clone();
+    h_flex()
+        .id("settings-nav-account")
+        .h(px(NAV_HEIGHT))
+        .flex_none()
+        .gap_2()
+        .px_2()
+        .rounded_md()
+        .text_sm()
+        .text_color(cx.theme().sidebar_foreground)
+        .cursor_pointer()
+        .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
+        .child(
+            Icon::new(IconName::CircleUser)
+                .size(px(16.))
+                .text_color(cx.theme().muted_foreground),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(words::NAV_ACCOUNT),
+        )
+        .on_click(move |_, window, cx| open_account(&app, window, cx))
+        .into_any_element()
+}
+
+/// A field, `width` wide.
+fn field(state: &Entity<InputState>, width: f32, busy: bool) -> AnyElement {
+    div()
+        .w(px(width))
+        .child(Input::new(state).small().disabled(busy))
+        .into_any_element()
+}
+
+/// The sheet's foot: `leading` at the left, then the rest at the right.
+fn foot(leading: Option<Button>, trailing: Vec<Button>) -> AnyElement {
+    h_flex()
+        .w_full()
+        .pt_1()
+        .gap_2()
+        .children(leading)
+        .child(div().flex_1())
+        .children(trailing)
+        .into_any_element()
+}
+
+/// Closes the dialog.
+fn close(id: &'static str, label: &'static str) -> Button {
+    Button::new(id)
+        .ghost()
+        .small()
+        .label(label)
+        .on_click(|_, window, cx| window.close_dialog(cx))
+}
+
+impl AccountSheet {
+    /// Signed out: the server and the address.
+    fn start_step(&self, cx: &Context<'_, Self>) -> Vec<AnyElement> {
+        let send = Button::new("sync-send-code")
+            .primary()
+            .small()
+            .label(words::SEND_CODE)
+            .loading(self.busy)
+            .disabled(self.busy)
+            .on_click(cx.listener(|this, _, _, cx| this.send_code(cx)));
+        vec![
+            note(words::SIGN_IN_LINE, cx).text_sm().into_any_element(),
+            group(
+                vec![
+                    row(
+                        words::SERVER,
+                        None,
+                        field(&self.server, FIELD, self.busy),
+                        None,
+                        cx,
+                    ),
+                    row(
+                        words::EMAIL,
+                        None,
+                        field(&self.email, FIELD, self.busy),
+                        None,
+                        cx,
+                    ),
+                ],
+                cx,
+            )
+            .into_any_element(),
+            foot(None, vec![close("sync-cancel", words::CANCEL), send]),
+        ]
+    }
+
+    /// The code, and an existing Account's Recovery key.
+    fn code_step(&self, needs_key: bool, cx: &Context<'_, Self>) -> Vec<AnyElement> {
+        let email = self.email.read(cx).value().to_string();
+        let mut rows = vec![row(
+            words::CODE,
+            None,
+            field(&self.code, 160., self.busy),
+            None,
+            cx,
+        )];
+        if needs_key {
+            rows.push(row(
+                words::RECOVERY_KEY,
+                Some(words::RECOVERY_KEY_LINE.into()),
+                field(&self.recovery_key, KEY_FIELD, self.busy),
+                None,
+                cx,
+            ));
+        }
+        let sign_in = Button::new("sync-sign-in-confirm")
+            .primary()
+            .small()
+            .label(words::SIGN_IN_BUTTON)
+            .loading(self.busy)
+            .disabled(self.busy)
+            .on_click(cx.listener(|this, _, _, cx| this.sign_in(cx)));
+        let back = Button::new("sync-back")
+            .ghost()
+            .small()
+            .label(words::BACK)
+            .disabled(self.busy)
+            .on_click(cx.listener(|this, _, _, cx| this.back(cx)));
+        vec![
+            note(words::code_line(&email), cx)
+                .text_sm()
+                .into_any_element(),
+            group(rows, cx).into_any_element(),
+            foot(Some(back), vec![sign_in]),
+        ]
+    }
+
+    /// A new Account's Recovery key, once.
+    fn key_step(recovery_key: &str, cx: &Context<'_, Self>) -> Vec<AnyElement> {
+        let copied = recovery_key.to_owned();
+        let key_box = h_flex()
+            .w_full()
+            .gap_2()
+            .px_3()
+            .py_2p5()
+            .rounded_lg()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().muted)
+            .child(
+                Icon::new(gpui::assets::IconName::Key)
+                    .size(px(16.))
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_sm()
+                    .child(SharedString::from(recovery_key.to_owned())),
+            )
+            .child(
+                Button::new("sync-copy-key")
+                    .ghost()
+                    .small()
+                    .icon(Icon::new(IconName::Copy))
+                    .tooltip(words::COPY)
+                    .on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+                    }),
+            );
+        let kept = Button::new("sync-kept-it")
+            .primary()
+            .small()
+            .label(words::KEPT_IT)
+            .on_click(cx.listener(|this, _, _, cx| this.kept_it(cx)));
+        vec![
+            div()
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+                .child(words::KEY_TITLE)
+                .into_any_element(),
+            key_box.into_any_element(),
+            note(words::KEY_LINE, cx).text_sm().into_any_element(),
+            foot(None, vec![kept]),
+        ]
+    }
+
+    /// Signed in: the Account, its Machines, Sign out.
+    fn signed_in_step(&self, account: &AccountView, cx: &Context<'_, Self>) -> Vec<AnyElement> {
+        let mono = |text: &str| {
+            div()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_size(px(12.))
+                .child(SharedString::from(text.to_owned()))
+        };
+        let facts = group(
+            vec![
+                fact(
+                    words::SIGNED_IN_AS,
+                    SharedString::from(account.email.as_str().to_owned()),
+                    cx,
+                ),
+                fact(words::ON_SERVER, mono(&account.server), cx),
+                fact(words::KEY_FINGERPRINT, mono(&account.fingerprint), cx),
+            ],
+            cx,
+        );
+        let machines = account
+            .machines
+            .iter()
+            .map(|machine| {
+                let this = machine.id == account.this_machine;
+                let control = h_flex()
+                    .gap_2()
+                    .when(this, |control| {
+                        control.child(pill(PillTone::Neutral, words::THIS_MACHINE, cx))
+                    })
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(words::app(machine.app)),
+                    )
+                    .into_any_element();
+                let icon = match machine.app {
+                    MachineApp::Ensemblr => gpui::assets::IconName::Monitor,
+                    MachineApp::Concierge => gpui::assets::IconName::AppWindow,
+                };
+                let label = h_flex()
+                    .gap_2()
+                    .child(
+                        Icon::new(icon)
+                            .size(px(14.))
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .child(SharedString::from(words::machine_name(machine)));
+                h_flex()
+                    .px_3()
+                    .py_2()
+                    .gap_4()
+                    .text_sm()
+                    .child(div().flex_1().min_w_0().truncate().child(label))
+                    .child(control)
+                    .into_any_element()
+            })
+            .collect();
+        let app = self.app.clone();
+        let sign_out = Button::new("sync-sign-out")
+            .outline()
+            .small()
+            .label(words::SIGN_OUT)
+            .on_click(move |_, window, cx| {
+                super::dialogs::confirm_sign_out(&app, false, window, cx);
+            });
+        vec![
+            facts.into_any_element(),
+            section(
+                words::MACHINES,
+                Some(words::MACHINES_LINE),
+                group(machines, cx),
+                cx,
+            )
+            .into_any_element(),
+            foot(
+                Some(sign_out),
+                vec![close("sync-done", words::DONE).primary()],
+            ),
+        ]
+    }
+}
+
+impl Render for AccountSheet {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let account = self
+            .app
+            .read(cx)
+            .sync()
+            .overview
+            .as_ref()
+            .and_then(|overview| overview.account.clone());
+        let body = match (&self.step, &account) {
+            (Step::Key { recovery_key }, _) => Self::key_step(recovery_key, cx),
+            (Step::Start, Some(account)) => self.signed_in_step(account, cx),
+            (Step::Start, None) => self.start_step(cx),
+            (Step::Code { needs_key }, _) => self.code_step(*needs_key, cx),
+        };
+        let failure = self
+            .failure
+            .clone()
+            .map(|why| alert(IconName::TriangleAlert, cx.theme().danger, why, cx));
+        let mut body = body;
+        if let Some(failure) = failure {
+            let at = body.len().saturating_sub(1);
+            body.insert(at, failure);
+        }
+        v_flex().w_full().gap_4().children(body)
+    }
+}

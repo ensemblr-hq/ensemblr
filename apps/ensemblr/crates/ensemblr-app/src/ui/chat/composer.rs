@@ -476,6 +476,7 @@ impl Render for ComposerView {
             .w_full()
             .gap_2()
             .children(crate::ui::agent::modes::plan_bar(&self.state, cx))
+            .child(crate::ui::sync::banner(&self.state, cx))
             .children(parts::queue_strip(
                 &self.facts.queue,
                 self.facts.parked,

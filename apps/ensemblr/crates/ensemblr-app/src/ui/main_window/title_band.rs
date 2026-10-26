@@ -60,6 +60,7 @@ impl MainWindow {
                 ),
             )
             .center(self.breadcrumb(width, cx));
+        let band = crate::ui::sync::title_band(band, &self.app, cx);
         // Open in, while a Workspace shows (phase 15, Builder B).
         let shown = self.app.read(cx);
         let open_in = (shown.connection() == Connection::Ready && shown.view() == View::Workspace)

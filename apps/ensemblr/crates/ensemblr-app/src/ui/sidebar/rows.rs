@@ -423,7 +423,7 @@ fn workspace_row(
                 )
                 .child(trailing),
         )
-        .child(second_line(summary, cx).pl(px(SLOT + 7.5)))
+        .child(crate::ui::sync::second_line(app, summary, cx).pl(px(SLOT + 7.5)))
         .on_click(move |_, window, cx| {
             // The list takes the keyboard, for its own keys (⌥↑, ⌥↓).
             window.focus(&focus, cx);

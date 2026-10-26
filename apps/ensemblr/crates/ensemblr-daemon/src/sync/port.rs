@@ -15,11 +15,9 @@ use ensemblr_event::BlobRef;
 use ensemblr_protocol::SyncStatus;
 
 /// How long the server keeps a lease nobody renews.
-#[expect(dead_code, reason = "C's lease reads it")]
 pub(crate) const LEASE: Duration = Duration::from_secs(90);
 
 /// How often the holder renews.
-#[expect(dead_code, reason = "C's lease reads it")]
 pub(crate) const RENEW_EVERY: Duration = Duration::from_secs(30);
 
 /// The Machine that holds a lease, as the server names it.

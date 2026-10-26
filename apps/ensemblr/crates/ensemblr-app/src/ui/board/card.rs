@@ -42,7 +42,7 @@ fn face(view: &BoardView, id: WorkspaceId, cx: &App) -> Option<Face> {
         name: summary.name.as_str().to_owned().into(),
         mark: summary.activity.mark,
         unread: summary.activity.unread,
-        second: crate::ui::sidebar::rows::second_line(summary, cx),
+        second: crate::ui::sync::second_line(view.app.read(cx), summary, cx),
         project: store
             .project(summary.project)
             .map(|project| project.name.as_str().to_owned())

@@ -1,16 +1,162 @@
 //! Phase 16's views (Builder C's, from step 0): the lease badge on a
 //! sidebar row and a Board card, the Workspace header's lease pill and
 //! Move here, the composer's banner while the lease is elsewhere, the
-//! Orphaned-ref notice, the Collaborators sheet, Settings → Account, and
+//! Orphaned-ref notice, the Collaborators sheet, the Account sheet, and
 //! the sync status in the sidebar footer. Each enters the views other
 //! phases own through one call there, which C adds beside its view.
+//!
+//! - `lease`: the row's and card's line, the header's pill, the composer's
+//!   banner and the Orphaned-ref notice;
+//! - `status`: the sidebar footer's sync status and its popover;
+//! - `account`: the Account sheet (signing in, the Recovery key, the
+//!   Machines, signing out);
+//! - `collaborators`: the Collaborators sheet;
+//! - `dialogs`: the Orphaned refs, Projects from other Machines, and the
+//!   sign-out confirmation.
 
-use gpui::{App, Entity, Window};
+mod account;
+mod collaborators;
+mod dialogs;
+mod lease;
+mod status;
 
+use ensemblr_client::WorkspaceSyncView;
+use ensemblr_core::WorkspaceId;
+use gpui::{App, Entity, SharedString, Window};
+
+#[cfg(test)]
+pub(crate) use self::account::show_account;
+pub(crate) use self::account::{nav_row, open_account};
+pub(crate) use self::collaborators::open_collaborators;
+#[cfg(test)]
+pub(crate) use self::collaborators::show_collaborators;
+#[cfg(test)]
+pub(crate) use self::dialogs::show_orphaned;
+pub(crate) use self::lease::{banner, second_line, title_band};
+pub(crate) use self::status::footer;
 use crate::command::sync::SyncCommand;
 use crate::state::app::AppState;
+use crate::state::sync::{ask, said, toast};
+use crate::strings::sync as words;
 
 /// Runs `id`.
-pub(crate) fn run(id: SyncCommand, _app: &Entity<AppState>, _window: &mut Window, _cx: &mut App) {
-    tracing::info!(?id, "phase 16's command isn't built yet");
+pub(crate) fn run(id: SyncCommand, app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
+    let target = app.read(cx).target();
+    match id {
+        SyncCommand::MoveHere | SyncCommand::StopAndMoveHere => {
+            if let Some(workspace) = target {
+                move_here(
+                    app,
+                    workspace,
+                    id == SyncCommand::StopAndMoveHere,
+                    window,
+                    cx,
+                );
+            }
+        }
+        SyncCommand::KeepItThere => {
+            if let Some(workspace) = target {
+                keep_it_there(app, workspace, window, cx);
+            }
+        }
+        SyncCommand::InviteCollaborator => {
+            if let Some(workspace) = target {
+                open_collaborators(app, workspace, window, cx);
+            }
+        }
+        SyncCommand::ShowOrphaned => {
+            if let Some(workspace) = target {
+                dialogs::open_orphaned(app, workspace, window, cx);
+            }
+        }
+        SyncCommand::MapOrCloneProject => dialogs::open_projects(app, window, cx),
+        SyncCommand::SignIn => open_account(app, window, cx),
+        SyncCommand::SignOut => dialogs::confirm_sign_out(app, false, window, cx),
+        SyncCommand::SyncNow => sync_now(app, window, cx),
+    }
+}
+
+/// Asks for `workspace`'s lease; the holder stops its work first with
+/// `stop`.
+pub(crate) fn move_here(
+    app: &Entity<AppState>,
+    workspace: WorkspaceId,
+    stop: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let handle = window.window_handle();
+    let shown = app.clone();
+    workspace_request(
+        app,
+        move |client| async move { client.move_here(workspace, stop).await },
+        cx,
+        move |outcome, cx| match outcome {
+            Ok(view) => {
+                if matches!(view.lease, ensemblr_client::LeaseView::Asking { .. }) {
+                    toast(handle, words::ASKED.into(), false, cx);
+                }
+                crate::state::sync::collaborators::put(&shown, view, cx);
+            }
+            Err(error) => toast(handle, error, true, cx),
+        },
+    );
+}
+
+/// Stops asking for `workspace`'s lease.
+pub(crate) fn keep_it_there(
+    app: &Entity<AppState>,
+    workspace: WorkspaceId,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let handle = window.window_handle();
+    let shown = app.clone();
+    workspace_request(
+        app,
+        move |client| async move { client.keep_it_there(workspace).await },
+        cx,
+        move |outcome, cx| match outcome {
+            Ok(view) => crate::state::sync::collaborators::put(&shown, view, cx),
+            Err(error) => toast(handle, error, true, cx),
+        },
+    );
+}
+
+/// Runs a request that answers a Workspace's view; the failure in words.
+fn workspace_request<F>(
+    app: &Entity<AppState>,
+    work: impl FnOnce(ensemblr_client::Client) -> F,
+    cx: &mut App,
+    done: impl FnOnce(Result<WorkspaceSyncView, SharedString>, &mut App) + 'static,
+) where
+    F: Future<Output = Result<WorkspaceSyncView, ensemblr_client::ClientError>> + Send + 'static,
+{
+    let asked = ask(app, work, cx, move |outcome, cx| {
+        done(outcome.map_err(|error| said(&error)), cx);
+    });
+    if !asked {
+        tracing::info!("a sync request waits for the daemon");
+    }
+}
+
+/// Runs a round now, and says how it went.
+fn sync_now(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
+    let handle = window.window_handle();
+    let shown = app.clone();
+    ask(
+        app,
+        |client| async move { client.sync_overview(true).await },
+        cx,
+        move |outcome, cx| match outcome {
+            Ok(overview) => {
+                shown.update(cx, |app, cx| {
+                    app.sync_mut().overview = Some(overview);
+                    cx.notify();
+                });
+                toast(handle, words::SYNCED.into(), false, cx);
+            }
+            Err(error) => toast(handle, said(&error), true, cx),
+        },
+    );
 }

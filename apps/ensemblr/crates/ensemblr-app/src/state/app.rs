@@ -187,7 +187,6 @@ impl AppState {
     }
 
     /// The sync overview, for C's feed to change.
-    #[expect(dead_code, reason = "C's sync feed writes it")]
     pub(crate) const fn sync_mut(&mut self) -> &mut crate::model::sync::SyncModel {
         &mut self.sync
     }

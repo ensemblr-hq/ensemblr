@@ -84,7 +84,13 @@ pub(super) fn footer(
         .justify_between()
         .text_sm()
         .text_color(cx.theme().sidebar_foreground)
-        .child(div().min_w_0().child(popover))
+        .child(
+            h_flex()
+                .min_w_0()
+                .gap_1()
+                .child(popover)
+                .child(crate::ui::sync::footer(&sidebar.app, app, cx)),
+        )
         .child(h_flex().flex_none().child(settings).child(shortcuts))
 }
 

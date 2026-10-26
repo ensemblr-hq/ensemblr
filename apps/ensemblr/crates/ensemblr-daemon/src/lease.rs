@@ -6,20 +6,42 @@
 //! request a non-holder can't run waits (a message, parked in order) or is
 //! refused with `workspace_elsewhere` ([`intercept`]); a lost lease keeps
 //! this Machine's later changes as an Orphaned ref.
+//!
+//! - `machine`: the lease's states and the one task per Workspace that
+//!   renews, releases, asks and restores, generic over [`host::Host`] so
+//!   its tests run on fakes with a paused clock;
+//! - `host`: what the machine asks of the daemon ([`Shared`]'s);
+//! - `guard`: which requests change a Workspace;
+//! - `fold`: each Workspace's [`ensemblr_core::sync::WorkspaceSync`],
+//!   folded again only for the Subjects new events touched;
+//! - `busy`: what keeps a Workspace busy, and the feed that follows it;
+//! - `parked`: the messages that wait for the lease, and the held flag;
+//! - `view`: what the sync feed shows of each Workspace;
+//! - `stand_in`: the port until A's engine implements it.
 
-#![expect(
-    clippy::unused_async,
-    reason = "step 0's stubs; each awaits once its Builder writes it"
-)]
+mod busy;
+mod fold;
+mod guard;
+mod host;
+mod machine;
+pub(crate) mod parked;
+mod stand_in;
+mod view;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use ensemblr_core::WorkspaceId;
-use ensemblr_protocol::{Busy, Failure, Request, Response, WorkspaceSyncView};
+use ensemblr_core::{MachineId, WorkspaceId};
+use ensemblr_protocol::{
+    Busy, Failure, Request, Response, SyncFailure, SyncResponse, WorkspaceSyncView,
+};
 use tokio::sync::watch;
 
+use self::host::Daemon;
 use crate::shared::Shared;
+use crate::sync::port::SyncPort as _;
+
+pub(crate) use self::fold::Folded;
 
 /// What keeps each busy Workspace busy; one that isn't listed is idle.
 pub(crate) type BusyWorkspaces = BTreeMap<WorkspaceId, Vec<Busy>>;
@@ -28,13 +50,29 @@ pub(crate) type BusyWorkspaces = BTreeMap<WorkspaceId, Vec<Busy>>;
 #[derive(Debug)]
 pub(crate) struct Leases {
     busy: watch::Sender<BusyWorkspaces>,
+    table: machine::Table,
+    folds: fold::Folds,
 }
 
 impl Default for Leases {
     fn default() -> Self {
         Self {
             busy: watch::Sender::new(BusyWorkspaces::new()),
+            table: machine::Table::default(),
+            folds: fold::Folds::default(),
         }
+    }
+}
+
+impl Leases {
+    /// `workspace`'s sync as its events say now.
+    pub(crate) fn folded(&self, shared: &Shared, workspace: WorkspaceId) -> Folded {
+        self.folds.of(shared, workspace)
+    }
+
+    /// The id this Machine's own events carry.
+    pub(crate) fn stream(&self, shared: &Shared) -> Option<MachineId> {
+        self.folds.stream(shared)
     }
 }
 
@@ -44,10 +82,14 @@ impl Default for Leases {
 /// another Machine holds the Workspace for. `None` lets it through; a
 /// change this Machine makes first claims the lease.
 pub(crate) async fn intercept(
-    _shared: &Arc<Shared>,
-    _request: &Request,
+    shared: &Arc<Shared>,
+    request: &Request,
 ) -> Option<Result<Response, Failure>> {
-    None
+    let change = guard::of(shared, request)?;
+    if !syncs(shared) {
+        return None;
+    }
+    machine::guard(&Daemon(Arc::clone(shared)), change).await
 }
 
 /// Follows which Workspaces are busy: a turn, a queued message, a run or
@@ -57,28 +99,85 @@ pub(crate) fn idle_changes(shared: &Shared) -> watch::Receiver<BusyWorkspaces> {
 }
 
 /// Every Workspace's lease, Orphaned refs and Collaborators, for the
-/// feed.
-pub(crate) fn views(_shared: &Shared) -> Vec<WorkspaceSyncView> {
-    Vec::new()
+/// feed. A Hand-over another Machine asked for since wakes the lease of
+/// the Workspace it asks for.
+pub(crate) fn views(shared: &Shared) -> Vec<WorkspaceSyncView> {
+    view::all(shared)
+}
+
+/// `workspace`'s lease, Orphaned refs and Collaborators.
+pub(crate) fn view_of(shared: &Shared, workspace: WorkspaceId) -> WorkspaceSyncView {
+    view::one(shared, workspace)
+}
+
+/// Tells the lease of `workspace` to look again: A's push loop calls it on
+/// `TurnEnded`, so a Machine that waits claims at once.
+#[expect(dead_code, reason = "A's push loop calls it on TurnEnded")]
+pub(crate) fn nudge(shared: &Shared, workspace: WorkspaceId) {
+    shared.sync.leases.table.wake(workspace);
 }
 
 /// `Sync(Workspace)` once this Machine asked for `workspace`'s lease.
+#[expect(
+    clippy::unused_async,
+    reason = "`sync::handle` awaits each part's answer; the asking runs in the lease's task"
+)]
 pub(crate) async fn move_here(
-    _shared: &Arc<Shared>,
-    _workspace: WorkspaceId,
-    _stop_work: bool,
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    stop_work: bool,
 ) -> Result<Response, Failure> {
-    Err(Failure::Unsupported)
+    known(shared, workspace)?;
+    machine::ask(&Daemon(Arc::clone(shared)), workspace, stop_work)?;
+    Ok(answer(shared, workspace))
 }
 
 /// `Sync(Workspace)` once this Machine stopped asking and dropped the
 /// parked messages.
+#[expect(
+    clippy::unused_async,
+    reason = "`sync::handle` awaits each part's answer"
+)]
 pub(crate) async fn keep_it_there(
-    _shared: &Arc<Shared>,
-    _workspace: WorkspaceId,
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
 ) -> Result<Response, Failure> {
-    Err(Failure::Unsupported)
+    known(shared, workspace)?;
+    machine::keep_it_there(&Daemon(Arc::clone(shared)), workspace);
+    Ok(answer(shared, workspace))
 }
 
-/// Claims again the leases this Machine held when it stopped.
-pub(crate) fn started(_shared: &Arc<Shared>) {}
+/// Claims again the leases this Machine held when it stopped, and starts
+/// following what keeps each Workspace busy.
+pub(crate) fn started(shared: &Arc<Shared>) {
+    busy::follow(shared);
+    machine::started(&Daemon(Arc::clone(shared)));
+}
+
+/// Whether leases work now: signed in, and sending.
+fn syncs(shared: &Shared) -> bool {
+    host::syncs(stand_in::port(shared).status())
+}
+
+/// `Ok(())` when this Machine is signed in and knows `workspace`, here or
+/// from another Machine's events.
+fn known(shared: &Shared, workspace: WorkspaceId) -> Result<(), Failure> {
+    if !syncs(shared) {
+        return Err(Failure::Sync(SyncFailure::NotSignedIn));
+    }
+    let here = shared.state.records().workspaces.contains_key(&workspace);
+    if here || shared.sync.leases.folded(shared, workspace).known {
+        Ok(())
+    } else {
+        Err(Failure::Sync(SyncFailure::Unknown {
+            id: workspace.to_string(),
+        }))
+    }
+}
+
+/// `Sync(Workspace)` with `workspace`'s view as it is now.
+fn answer(shared: &Shared, workspace: WorkspaceId) -> Response {
+    Response::Sync(SyncResponse::Workspace {
+        workspace: view::one(shared, workspace),
+    })
+}

@@ -87,6 +87,7 @@ pub(super) fn nav(
                 .overflow_y_scrollbar()
                 .child(heading(words::YOU, cx))
                 .children(you)
+                .child(crate::ui::sync::nav_row(app, cx))
                 .child(div().h(px(12.)))
                 .child(heading(words::REPOSITORY, cx))
                 .child(project_picker(route, project, app, cx))

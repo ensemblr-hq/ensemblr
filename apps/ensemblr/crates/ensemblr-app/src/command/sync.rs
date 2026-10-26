@@ -235,4 +235,56 @@ mod tests {
         assert!(availability(SyncCommand::KeepItThere, &asking).is_live());
         assert!(!availability(SyncCommand::SignIn, &asking).is_live());
     }
+
+    #[test]
+    fn move_here_is_offered_only_where_another_machine_has_the_workspace() {
+        use crate::command::{Availability, DisabledReason};
+
+        use super::SyncReason;
+
+        let contexts = contexts();
+        let selected = &contexts[3].1;
+        let with = |signed_in, lease| Ctx {
+            sync: SyncCtx { signed_in, lease },
+            ..selected.clone()
+        };
+        let here = with(true, LeaseFact::Here);
+        let signed_out = with(false, LeaseFact::Elsewhere);
+        assert_eq!(
+            availability(SyncCommand::MoveHere, &here),
+            Availability::Disabled(DisabledReason::Sync(SyncReason::HeldHere))
+        );
+        assert!(
+            availability(
+                SyncCommand::StopAndMoveHere,
+                &with(true, LeaseFact::Elsewhere)
+            )
+            .is_live()
+        );
+        for id in [
+            SyncCommand::MoveHere,
+            SyncCommand::SignOut,
+            SyncCommand::SyncNow,
+            SyncCommand::InviteCollaborator,
+        ] {
+            assert_eq!(
+                availability(id, &signed_out),
+                Availability::Disabled(DisabledReason::Sync(SyncReason::NotSignedIn)),
+                "{id:?}"
+            );
+        }
+        assert!(availability(SyncCommand::SignIn, &signed_out).is_live());
+        assert_eq!(
+            availability(SyncCommand::SignIn, &here),
+            Availability::Disabled(DisabledReason::Sync(SyncReason::SignedIn))
+        );
+        let nothing = Ctx {
+            selected: None,
+            ..here
+        };
+        assert_eq!(
+            availability(SyncCommand::InviteCollaborator, &nothing),
+            Availability::Disabled(DisabledReason::NothingSelected)
+        );
+    }
 }
