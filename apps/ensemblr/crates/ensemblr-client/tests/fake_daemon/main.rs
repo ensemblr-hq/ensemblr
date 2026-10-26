@@ -6,6 +6,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+mod agent_files;
 mod chat_tab;
 mod connection;
 mod sessions;

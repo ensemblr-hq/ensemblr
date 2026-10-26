@@ -12,8 +12,9 @@
 //!   (`remove_after`) is always copied, up to
 //!   [`ensemblr_core::attachment::STORE_MAX`], then removed. Only a file
 //!   under the system's temporary directory is ever removed, so a client's
-//!   mistake can't delete the user's own. A folder from outside is
-//!   referenced where it is.
+//!   mistake can't delete the user's own. A folder from outside isn't
+//!   attached: `folder_outside_workspace`, and the app offers to link it
+//!   instead (phase 11).
 //! - Text is stored, up to `STORE_MAX`, under the name it came with.
 //!
 //! A payload is named after its first bytes
@@ -46,9 +47,9 @@ use crate::shared::Shared;
 /// # Errors
 ///
 /// `unknown_workspace`; `no_live_workspace` for an archived one;
-/// `attachment` (`unreadable`, `too_large`); `invalid_request` for a
-/// Workspace path that leaves the worktree or a name that isn't one path
-/// component.
+/// `attachment` (`unreadable`, `too_large`, `folder_outside_workspace`);
+/// `invalid_request` for a Workspace path that leaves the worktree or a
+/// name that isn't one path component.
 pub(crate) async fn store(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -98,15 +99,23 @@ fn in_worktree(worktree: &Path, path: &Path) -> Result<Attachment, Failure> {
     Ok(reference(relative, &metadata))
 }
 
-/// A file or folder from outside the Workspace: copied into the store
-/// when `owned` (the app wrote it) or small enough, else referenced.
+/// A file from outside the Workspace: copied into the store when `owned`
+/// (the app wrote it) or small enough, else referenced. A folder is
+/// refused: a chat reads one through a linked directory (phase 11).
 fn external(worktree: &Path, path: &Path, owned: bool) -> Result<Attachment, Failure> {
     if !path.is_absolute() {
         return Err(invalid("path"));
     }
     let metadata = fs::metadata(path).map_err(|_| unreadable(path))?;
+    if metadata.is_dir() {
+        return Err(Failure::Attachment {
+            problem: AttachmentProblem::FolderOutsideWorkspace {
+                path: path.to_owned(),
+            },
+        });
+    }
     let bytes = metadata.len();
-    if metadata.is_dir() || (!owned && bytes > COPY_MAX) {
+    if !owned && bytes > COPY_MAX {
         return Ok(reference(path.to_owned(), &metadata));
     }
     if bytes > STORE_MAX {

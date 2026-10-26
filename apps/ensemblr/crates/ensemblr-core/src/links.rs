@@ -5,7 +5,7 @@
 //! refused in every mode; a shell write is held only by the Permission
 //! mode (ADR 0109).
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -40,11 +40,80 @@ pub enum LinkProblem {
 /// # Errors
 ///
 /// The first [`LinkProblem`] found.
-#[expect(
-    clippy::unimplemented,
-    reason = "phase 11 step 0: Builder C implements"
-)]
 pub fn checked(path: &Path, worktree: &Path) -> Result<PathBuf, LinkProblem> {
-    let _ = (path, worktree);
-    unimplemented!("phase 11, Builder C")
+    if !path.is_absolute() {
+        return Err(LinkProblem::NotAbsolute);
+    }
+    let path = lexical(path);
+    if path.parent().is_none() {
+        return Err(LinkProblem::Root);
+    }
+    if path.starts_with(lexical(worktree)) {
+        return Err(LinkProblem::InsideWorkspace);
+    }
+    Ok(path)
+}
+
+/// `path` without `.` and with each `..` taking its parent away, by its
+/// text alone; a trailing `/` goes too.
+fn lexical(path: &Path) -> PathBuf {
+    let mut normal = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                normal.pop();
+            }
+            other => normal.push(other),
+        }
+    }
+    normal
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::{LinkProblem, checked};
+
+    const WORKTREE: &str = "/home/me/workspaces/api/bach";
+
+    fn check(path: &str) -> Result<PathBuf, LinkProblem> {
+        checked(Path::new(path), Path::new(WORKTREE))
+    }
+
+    #[test]
+    fn a_directory_is_kept_as_picked_normalised_by_its_text() {
+        assert_eq!(
+            check("/home/me/code/sibling/"),
+            Ok(PathBuf::from("/home/me/code/sibling"))
+        );
+        assert_eq!(
+            check("/home/me/./code/x/../sibling"),
+            Ok(PathBuf::from("/home/me/code/sibling"))
+        );
+        // A sibling whose name starts like the worktree's is outside it.
+        assert_eq!(
+            check("/home/me/workspaces/api/bachelor"),
+            Ok(PathBuf::from("/home/me/workspaces/api/bachelor"))
+        );
+        // The worktree's parent holds it, but isn't inside it.
+        assert!(check("/home/me/workspaces/api").is_ok());
+    }
+
+    #[test]
+    fn each_problem_a_path_alone_shows_is_named() {
+        assert_eq!(check("code/sibling"), Err(LinkProblem::NotAbsolute));
+        assert_eq!(check("/"), Err(LinkProblem::Root));
+        assert_eq!(check("/home/.."), Err(LinkProblem::Root));
+        assert_eq!(check(WORKTREE), Err(LinkProblem::InsideWorkspace));
+        assert_eq!(
+            check("/home/me/workspaces/api/bach/src/"),
+            Err(LinkProblem::InsideWorkspace)
+        );
+        assert_eq!(
+            check("/home/me/workspaces/api/other/../bach/docs"),
+            Err(LinkProblem::InsideWorkspace)
+        );
+    }
 }

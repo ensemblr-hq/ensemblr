@@ -79,6 +79,12 @@ pub(crate) enum Command {
     MarkRead { done: Reply<()> },
     /// Its queue was let go: start the next message if no turn runs.
     Drain,
+    /// Record `kind`, a notice from outside the Session (phase 11: a
+    /// restore), at the end of its timeline.
+    Note {
+        kind: EntryKind,
+        done: oneshot::Sender<()>,
+    },
 }
 
 /// What an actor starts from.
@@ -274,6 +280,10 @@ impl Actor {
                 let _gone = done.send(self.out.mark_read());
             }
             Command::Drain => self.drain().await,
+            Command::Note { kind, done } => {
+                self.out.record(kind, None).await;
+                let _gone = done.send(());
+            }
             // `run` takes it.
             Command::Close { done } => {
                 let _gone = done.send(());

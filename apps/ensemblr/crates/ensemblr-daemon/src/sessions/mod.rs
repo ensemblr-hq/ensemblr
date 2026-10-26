@@ -30,7 +30,9 @@
 //!   after a point too);
 //! - `tabs`: the chat tabs' order, `MoveSession` (phase 8, A);
 //! - `modes`: Plan Mode and AFK, and each turn's preamble (phase 11, B);
-//!   `gate`: the gate on every tool call (phase 11, B);
+//!   `gate`: the gate on every tool call (phase 11, B); `notes`: what
+//!   checkpoints and linked directories ask of a Session, a stop and a
+//!   notice (phase 11, C);
 //! - `crate::hub::sessions`: each Session's feed and its subscribers,
 //!   coalesced per frame and bounded (C).
 
@@ -46,6 +48,7 @@ mod launch;
 pub(crate) mod modes;
 mod naming;
 mod normalize;
+mod notes;
 mod open;
 pub(crate) mod tabs;
 mod timeline;
@@ -61,6 +64,8 @@ use ensemblr_core::{ProjectId, SessionId, SessionRecord, WorkspaceId};
 use ensemblr_protocol::{Failure, Request, RequestId, Response, SessionState};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
+
+pub(crate) use self::notes::{flush_timeline, note, stop};
 
 use self::actor::Command;
 use self::harnesses::Harnesses;

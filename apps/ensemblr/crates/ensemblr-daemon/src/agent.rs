@@ -106,6 +106,7 @@ pub(crate) fn disconnected(shared: &Shared, connection: ConnectionId) {
 /// Runs once the daemon's state is open.
 pub(crate) fn started(shared: &Arc<Shared>) {
     power::started(shared);
+    links::started(shared);
 }
 
 /// Runs as the daemon stops: the queue's jobs end with it.

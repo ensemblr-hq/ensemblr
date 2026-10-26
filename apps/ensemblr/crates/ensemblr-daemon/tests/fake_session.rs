@@ -292,8 +292,10 @@ async fn a_session_runs_a_turn_through_the_daemon_and_its_entries_are_stored() {
     assert_eq!(played.summaries.last(), Some(&SessionState::Idle));
     let entries = &played.followed.view.entries;
     assert_eq!(
-        entries.first().map(|entry| (&entry.kind, entry.turn)),
-        Some((&prompt("go"), 1))
+        entries
+            .first()
+            .map(|entry| (untaken(&entry.kind), entry.turn)),
+        Some((prompt("go"), 1))
     );
     for (appended, text) in &played.followed.completed {
         assert_eq!(appended, text);
@@ -411,8 +413,8 @@ async fn resume(client: &Client, session: SessionId, before: usize) -> usize {
     .await;
     let first = &resumed.view.entries[0];
     assert_eq!(
-        (&first.kind, first.seq.0, first.turn),
-        (&prompt("hello"), u64::try_from(before).unwrap() + 1, 3)
+        (untaken(&first.kind), first.seq.0, first.turn),
+        (prompt("hello"), u64::try_from(before).unwrap() + 1, 3)
     );
     resumed.view.entries.len()
 }
@@ -426,6 +428,32 @@ fn prompt(text: &str) -> EntryKind {
         tray: Vec::new(),
         linked: Vec::new(),
         checkpoint: None,
+    }
+}
+
+/// `kind` without the checkpoint its turn took (phase 11), which is new
+/// each run; a prompt must have taken one.
+fn untaken(kind: &EntryKind) -> EntryKind {
+    match kind.clone() {
+        EntryKind::UserPrompt {
+            text,
+            steered,
+            tokens,
+            tray,
+            linked,
+            checkpoint,
+        } => {
+            assert!(checkpoint.is_some(), "the turn took no checkpoint");
+            EntryKind::UserPrompt {
+                text,
+                steered,
+                tokens,
+                tray,
+                linked,
+                checkpoint: None,
+            }
+        }
+        kind => kind,
     }
 }
 
@@ -514,7 +542,7 @@ async fn the_e2e_script_reads_back_entry_for_entry() {
     let entries = &played.followed.view.entries;
     let read: Vec<_> = entries
         .iter()
-        .map(|entry| (entry.kind.clone(), entry.parent_call.as_deref()))
+        .map(|entry| (untaken(&entry.kind), entry.parent_call.as_deref()))
         .collect();
     assert_eq!(read, expected);
     let places: Vec<_> = entries

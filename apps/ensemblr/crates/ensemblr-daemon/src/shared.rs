@@ -42,10 +42,6 @@ pub(crate) struct Shared {
     pub(crate) settings: Services,
     /// Phase 11's parts' state: the gate's snapshot, plans, the compute
     /// queue, the inhibitor, linked directories, restores' notes.
-    #[expect(
-        dead_code,
-        reason = "phase 11 step 0: the first Builder to read a part deletes this"
-    )]
     pub(crate) agent: crate::agent::Agent,
 }
 

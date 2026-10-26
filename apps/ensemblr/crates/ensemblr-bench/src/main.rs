@@ -21,6 +21,10 @@ fn main() -> ExitCode {
     linux::main()
 }
 
+/// `ensemblr-bench checkpoint …` (phase 11).
+#[cfg(target_os = "linux")]
+mod checkpoint;
+
 #[cfg(target_os = "linux")]
 mod linux {
     use std::path::PathBuf;
@@ -115,6 +119,12 @@ mod linux {
             // A write fails once its terminal is gone, which ends it.
             let _gone = ensemblr_bench::print_lines(printer.per_second, printer.stamp_every);
             return ExitCode::SUCCESS;
+        }
+        if std::env::args_os()
+            .nth(1)
+            .is_some_and(|word| word == "checkpoint")
+        {
+            return super::checkpoint::main();
         }
         let cli = Cli::parse();
         let options = match options(cli) {
