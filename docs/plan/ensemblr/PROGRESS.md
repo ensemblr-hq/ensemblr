@@ -1,6 +1,6 @@
 # Progress
 
-**Resume here (2026-10-26 02:10):** Phases 1–8 are In Review. (1) Phases 9 and 10 are integrated in the worktree (commits up to 8f762fc0; memory fix bc61638b) and their integrator is finishing its last soak, then one `just check` and `just mac-check`, the bench files `bench/phase-09.md` and `phase-10.md`, and `/tmp/tsc312/patches/w3/09-assumptions.md`, `10-assumptions.md`. When it reports: append the assumptions, move TSC-321 and TSC-322 to In Review with comments, update the PR. (2) Phases 15 and 11 are being pre-merged onto 8f762fc0 in plain copies `/tmp/tsc312/pi-15/` and `/tmp/tsc312/pi-11/` (base `/tmp/tsc312/pi-base/`), delivering rebased per-part patches in `/tmp/tsc312/patches/pi/` (`15-{a,b,c,fix}.patch` + `15.md`; `11-{0,a,c,b,fix}.patch` + `11.md`, ADR numbered 0120). Then in the worktree: apply 15's four patches as four commits, run the final gates (`just check`, `just ui-snapshots` only for the new and changed scenes plus a look, `just bench`, `just mac-check`), then the same for 11 (its patches were built on 8f762fc0 without 15, so expect small conflicts). Then phases 12 (needs 6, 9), 16 (needs 3, 6, 10), 13, 14, 17, 18. Keep integrations bounded: render only affected scenes and don't re-soak for fixes that don't touch memory or the hot path.
+**Resume here (2026-10-26 10:45):** Phases 1–11 and 15 are In Review. Phases 9, 10, 15 and 11 passed `just check`, `just mac-check`, `just bench` and one combined `just bench-soak` (910de79a). Next: wave 5, phases 12 (needs 6, 9) and 16 (needs 3, 6, 10), side by side. Their step-0 leads work in plain copies `/tmp/tsc312/w5-12-lead/` and `w5-16-lead/` from `/tmp/tsc312/w5-base/` with the brief `/tmp/tsc312/briefs/wave5-step0.md`, delivering `/tmp/tsc312/patches/w5/<NN>-step0.{patch,md}` and `/tmp/tsc312/plans/phase-<NN>-contracts.md`. Then merge both step 0s (protocol 6, ADRs from 0122), three builders per phase in copies, one integrator per phase in the worktree, one soak at the end of the wave. After them: 13 and 14 (need 12), 17, 18.
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
 
@@ -13,7 +13,7 @@ This file is the source of truth for where the work stands. Read it first after 
 
 ## Current phase
 
-Phases 8, 9, 10 and 15, In progress (step 0).
+Phases 12 and 16 (wave 5), step 0.
 
 ## Linear ids
 
@@ -55,13 +55,13 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 6 | Agent sessions on Claude Code, Codex and Pi | TSC-318 | In Review | Claude Code and Codex live-tested; Pi blocked by its account |
 | 7 | App shell, sidebar and board | TSC-319 | In Review | app budgets met (frame p99 3.8 ms); no Mac GUI capture |
 | 8 | Timeline and composer | TSC-320 | In Review | 10k transcript first paint 25 ms; app RSS 323 MB of 400 |
-| 9 | Terminals and run scripts | TSC-321 | In progress | integrated, final gates |
-| 10 | Review, diff and pull requests | TSC-322 | In progress | integrated, final gates |
-| 11 | Plan Mode, AFK, checkpoints and attachments | TSC-323 | In progress | step 0 in a copy |
+| 9 | Terminals and run scripts | TSC-321 | In Review | terminals and run scripts in the dock; terminal p99 0.6 ms; soak green with 10, 11, 15 |
+| 10 | Review, diff and pull requests | TSC-322 | In Review | review surface, diffs, PRs through `gh`; diff open 36 ms, scroll p99 5.5 ms; app jemalloc ADR 0120 |
+| 11 | Plan Mode, AFK, checkpoints and attachments | TSC-323 | In Review | one gate in `ensemblr-policy` (ADR 0121), Plan Mode, AFK, checkpoints p99 20.1 ms, compute queue |
 | 12 | Control layer | TSC-324 | Todo | |
 | 13 | Concierge Bridge | TSC-325 | Todo | |
 | 14 | Linear, GitHub issues and Infisical | TSC-326 | Todo | |
-| 15 | Settings, onboarding and the command palette | TSC-327 | In progress | |
+| 15 | Settings, onboarding and the command palette | TSC-327 | In Review | config writer, Settings, setup wizard, palette (key p99 3.8 ms), Open in |
 | 16 | Workspaces sync between Machines | TSC-328 | Todo | |
 | 17 | Linux packaging and cutover | TSC-329 | Todo | |
 | 18 | macOS | TSC-330 | Todo | |
@@ -79,9 +79,10 @@ Anything that stopped a phase: what blocked it, what was tried, and which phase 
 
 Found while planning or building, to fix in a later phase. Remove a line when its fix lands.
 
-- App RSS rose from 141 MB to 323 MB in phase 8 and about 135 MB of it never drops after the transcript and switch steps; the phase 9+10 integration runs an app soak to tell a leak from allocator retention.
-
-- The Board at 1280×800 shows Done (5) and Canceled (2) with their counts but no cards. Collapsed columns need an affordance or their cards. Phase 15's taste pass, or the next UI phase.
+- `gate_p99` (0.0 ms) times only the gate function, not the daemon's dequeue-to-answer. Phase 12 should time a guarded call end to end through `/invoke`.
+- A managed lock doesn't reach the gate's policy settings or the terminal settings yet; both read the raw config. Phase 12 or 17.
+- The palette can't open a file by path yet; it shows All files. Phase 16 or later UI work.
+- Headroom is thin: app RSS 366 MB of 400 with phase 15's 10,000-file fixture, and one run's worst frame was 16.6 ms of 16.7. Watch both in phases 12 and 16.
 - Launch the app on the Mac once by hand and compare the menu bar and traffic lights with the snapshots (SSH can't reach the GUI session). Phase 18.
 
 - The daemon runs a repo-wide `git worktree prune` (archive, create rollback, restore). Once clones are shared with Ensemblr 0.2 it could make git forget 0.2's worktrees; it should remove only its own entry. Fix before phase 17's cutover; found by the phase 17 plan.
@@ -92,6 +93,11 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
 
+- 2026-10-26 10:40 · Phases 9, 10, 15, 11 · combined `just bench-soak` (job cea09cbf, table in 910de79a) passed every budget: daemon RSS +1.9%, app −11.3%, `daemon_ready_loaded` 18.9 ms, hidden-terminal CPU 0.0%, all 192 cold diff opens painted. All four to In Review.
+- 2026-10-26 09:00 · Soak fix (TSC-321, TSC-322) · daemon start reads one row per Session instead of grouping the whole timeline (da8e0273): 2,055 ms → 40 ms cold on a 248 MB store; the bench's diff-open timeout says where the open stood (5c7973ad). The stall in the earlier soak was the machine under other jobs.
+- 2026-10-26 09:00 · Phase 11 (TSC-323) · pre-merged copy applied on top of 15: step 0, A, C, B, fix (5fdb917d…318871a8), integration fd1130d9, taste 1d1237c3; ADR 0121, protocol 5, `LOCAL_V8`; `just check` green (c012f92b, one retry: `ensemblr-terminal` pty process group), `just mac-check` green, `just bench` twice green (07f6a4dc).
+- 2026-10-26 07:30 · Phase 15 (TSC-327) · pre-merged copy applied: A, B, C, fix (12e56d9f…a817ae81), macOS and scene filter 15640a45, taste 1998d904, bench caret fix 92c9015c; `just check` green (7e167fed), `just mac-check` green after a clippy fix, `just bench` green (b1e6359f).
+- 2026-10-26 01:50 · Phases 9 and 10 (TSC-321, TSC-322) · integrated together: parts and integrations 71549cec…2fe9eb53, fixes through 8f762fc0 (app jemalloc, ADR 0120: 1,160 → 331 MB under the bench); `just check`, `just mac-check`, `just bench` twice green (e5392d00).
 - 2026-10-25 13:40 · Phase 8 (TSC-320) · timeline data path, rows and cards, composer and chat tabs, attachment store, `@` file index; integration fde07ede fixed a composer leak and a renderer cycle; `just check` green, 5522 tests (ea9a6b79); `just mac-check` green, 5293 (e1270a46); 712 snapshots; bench: frame p99 7.1 ms, input 13.7 ms, composer input 12.5 ms, first paint 25 ms, app RSS 323 MB (`bench/phase-08.md`); commits ca20c154..a3fa4dd4
 - 2026-10-25 07:20 · Wave 3 · the session hit its usage limit around 00:00 and eleven of the twelve builders stopped mid-work (phase 9 part B had finished). Resumed after the user pressed Continue; each builder carries on from its saved state in its copy.
 - 2026-10-24 23:30 · Wave 3 (TSC-320, TSC-321, TSC-322, TSC-327) · four step-0 contracts in copies, merged into one tree with protocol v4 and an app-only `code-grammars` feature so Concierge's Markdown doesn't change; `just check` and `just mac-check` green; commits e4872374..b7a48f4a; twelve builders started
