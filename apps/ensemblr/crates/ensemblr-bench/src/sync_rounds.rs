@@ -92,14 +92,34 @@ impl Synced {
         Ok(signed_in.recovery_key)
     }
 
-    /// Stops the puller, then the server.
+    /// Says what the puller took in, then stops it and the server.
     ///
     /// # Errors
     ///
-    /// A puller or a server that doesn't stop.
+    /// A puller that pulled no Workspace, or one or a server that doesn't
+    /// stop.
     pub(crate) async fn stop(mut self) -> Result<(), BenchError> {
         if let Some(puller) = self.puller.take() {
+            let overview = puller
+                .client
+                .sync_overview(true)
+                .await
+                .map_err(|error| BenchError::Run(format!("the puller's sync: {error}")))?;
+            let pulled = overview
+                .workspaces
+                .iter()
+                .filter(|view| view.remote.is_some())
+                .count();
+            eprintln!(
+                "sync: the second daemon pulled {pulled} Workspaces and is {:?}",
+                overview.status
+            );
             puller.stop().await?;
+            if pulled == 0 {
+                return Err(BenchError::Run(
+                    "the second daemon pulled no Workspace: nothing synced".to_owned(),
+                ));
+            }
         }
         self.server
             .shutdown()
