@@ -9,6 +9,8 @@
 
 use std::fmt::Write;
 
+use ensemblr_sync::html::escape;
+
 /// No script, frame or off-server image; only inline styles and local forms.
 pub(crate) const CONTENT_SECURITY_POLICY: &str = "default-src 'none'; img-src 'self'; \
     style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
@@ -73,24 +75,6 @@ pub(crate) fn message_page(title: &str, text: &str) -> String {
         escape(text)
     );
     html
-}
-
-/// `value` as HTML text or a quoted attribute: the five characters that
-/// could close one are entities. The same escape as Concierge's Published
-/// copy page, kept here since the server moved to the shared side.
-fn escape(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len());
-    for char in value.chars() {
-        match char {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\'' => escaped.push_str("&#39;"),
-            _ => escaped.push(char),
-        }
-    }
-    escaped
 }
 
 #[cfg(test)]

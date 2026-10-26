@@ -3,7 +3,7 @@
 - Linear: [TSC-324](https://linear.app/theswisscheese/issue/TSC-324)
 - Milestone: M4 Agents and control
 - Depends on: [phase 6](phase-06-agent-sessions.md), [phase 9](phase-09-terminals.md)
-- ADRs: 0104, 0105, 0107, 0108, 0110, 0111, 0121, 01NN
+- ADRs: 0104, 0105, 0107, 0108, 0110, 0111, 0121, 0122
 - Ensemblr 0.2 ADRs, read for behaviour only: 0040, 0049, 0053, 0059, 0069, 0075, 0080, 0085
 - Crates: `ensemblr-control` (new, in `apps/ensemblr/crates/`), `ensemblr-policy`, `ensemblr-daemon`, `ensemblr-protocol`; assets for the Pi extension, the `ensemblr` skill and the playbooks
 
@@ -51,7 +51,7 @@ Agents drive Ensemblr through the same tools they use today, from all three Harn
 - **Wiring per Harness.**
   - Claude Code: `--mcp-config` with `{type:"http", url, headers}`, where the header value comes from the environment. Set a one-day timeout and `CLAUDE_CODE_MCP_STARTUP_WAIT_MS=0`, and wait for the `ensemblr` server alone.
   - Codex: `mcp_servers.ensemblr.url`, `bearer_token_env_var = "ENSEMBLR_CONTROL_TOKEN"` and `tool_timeout_sec`.
-  - Pi: a new `ensemblr-control.ts` extension that posts to `/invoke` with `node:http` (undici's 5-minute `headersTimeout` kills long questionnaires). It registers the tools the daemon cuts for its Session and adds no hooks: Pi's calls already reach the gate through the shared permission dialog, and its per-turn blocks come in the daemon's preamble (ADR 01NN).
+  - Pi: a new `ensemblr-control.ts` extension that posts to `/invoke` with `node:http` (undici's 5-minute `headersTimeout` kills long questionnaires). It registers the tools the daemon cuts for its Session and adds no hooks: Pi's calls already reach the gate through the shared permission dialog, and its per-turn blocks come in the daemon's preamble (ADR 0122).
   - Terminal agents (Claude Code, Codex, Vibe in a terminal) get the workspace origin.
   - Read each Harness's tool-name spelling from its tool inventory. If Codex's differs from `mcp__ensemblr__*`, record it in a new ADR.
 - **Playbooks and the `ensemblr` skill, written fresh.**

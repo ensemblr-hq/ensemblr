@@ -13,7 +13,5 @@ use crate::shared::Shared;
 
 /// Runs a Workspace op. Step 0: none is built.
 pub(crate) async fn run(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
-    let _ = shared;
-    std::future::ready(()).await;
-    super::unavailable(origin, ensemblr_control::OpArgs::Workspace(args).op())
+    super::unbuilt(shared, origin, ensemblr_control::OpArgs::Workspace(args)).await
 }

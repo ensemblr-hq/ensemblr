@@ -129,9 +129,10 @@ pub(crate) fn disconnected(shared: &Shared, connection: ConnectionId) {
 /// Runs once the daemon's state is open: signs back in, re-claims the
 /// leases this Machine held, starts the idle-part timer.
 pub(crate) fn started(shared: &Arc<Shared>) {
-    engine::started(shared);
-    lease::started(shared);
-    handover::started(shared);
+    let parts: [fn(&Arc<Shared>); 3] = [engine::started, lease::started, handover::started];
+    for started in parts {
+        started(shared);
+    }
 }
 
 /// Runs as the daemon stops. A lease this Machine holds stays held: the

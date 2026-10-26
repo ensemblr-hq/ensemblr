@@ -198,7 +198,10 @@ impl Op {
     /// Its row of the table.
     #[must_use]
     pub fn def(self) -> &'static ToolDef {
-        &TOOLS[self as usize]
+        // The table has a row per op in `ALL`'s order (its test checks), so
+        // `get` always finds it; the fallback only keeps this total.
+        let [.., last] = &TOOLS;
+        TOOLS.get(self as usize).unwrap_or(last)
     }
 
     /// Its name as `/invoke` takes it: `sendFollowUp`.

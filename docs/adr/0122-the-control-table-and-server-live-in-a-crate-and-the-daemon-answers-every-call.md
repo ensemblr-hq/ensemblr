@@ -1,4 +1,4 @@
-# 01NN: The control table and server live in a crate, and the daemon answers every call
+# The control table and server live in a crate, and the daemon answers every call
 
 ADR 0111 put the control layer in the daemon and kept Ensemblr 0.2's tools, origins and guardrails. Phase 12's plan was written before phases 6 to 11 existed in code, and it assumed things the code doesn't have: no Session has a lineage, nothing spawns a sub-agent, and the daemon has no HTTP server. It also put every handler behind a dozen port traits in a separate crate. This ADR settles where each piece lives now that the code is there.
 

@@ -24,14 +24,7 @@
 //! - `pinned_keys`: each Collaborator's public key as first seen, so a
 //!   changed one is flagged (C).
 
-/// The tables, in one migration.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the orchestrator registers it as the next LOCAL_V*; delete this then"
-    )
-)]
+/// The tables, in one migration: the store's `LOCAL_V10`.
 pub(crate) const LOCAL: &str = r"
 CREATE TABLE sync_meta (
     key TEXT PRIMARY KEY,

@@ -14,7 +14,7 @@ rustPlatform.buildRustPackage {
   pname = "concierge-server";
   # The server has a version of its own, apart from the app's; the
   # `server-v<version>` tag names it.
-  version = (lib.importTOML ../apps/concierge/crates/concierge-server/Cargo.toml).package.version;
+  version = (lib.importTOML ../crates/ensemblr-server/Cargo.toml).package.version;
 
   # What nix/concierge.nix reads, less the desktop entries. The workspace
   # needs every crate's manifest to resolve, so the whole of
@@ -37,6 +37,8 @@ rustPlatform.buildRustPackage {
 
   cargoBuildFlags = [
     "-p"
+    "ensemblr-server"
+    "--bin"
     "concierge-server"
   ];
 

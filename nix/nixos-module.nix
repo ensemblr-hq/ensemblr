@@ -132,7 +132,7 @@ in
       description = ''
         The server's config file, as Nix. Every key of the TOML config goes
         here: `accounts`, `mail`, `published`, `limits` and the rest. The
-        example config, `apps/concierge/crates/concierge-server/config.example.toml`, says
+        example config, `crates/ensemblr-server/config.example.toml`, says
         what each does. Don't put the SMTP password here: it would end up in
         the Nix store; use `smtpPasswordFile`.
       '';

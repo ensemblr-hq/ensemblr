@@ -21,29 +21,18 @@ pub struct Fitted {
 /// `text`'s first `limit` characters.
 #[must_use]
 pub fn head(text: &str, limit: usize) -> Fitted {
-    match text.char_indices().nth(limit) {
-        None => Fitted {
-            text: text.to_owned(),
-            omitted: 0,
-        },
-        Some((at, _)) => Fitted {
-            text: text[..at].to_owned(),
-            omitted: text[at..].chars().count(),
-        },
+    Fitted {
+        text: text.chars().take(limit).collect(),
+        omitted: text.chars().count().saturating_sub(limit),
     }
 }
 
 /// `text`'s last `limit` characters: a job's tail, cut from the front.
 #[must_use]
 pub fn tail(text: &str, limit: usize) -> Fitted {
-    let total = text.chars().count();
-    let omitted = total.saturating_sub(limit);
-    let at = text
-        .char_indices()
-        .nth(omitted)
-        .map_or(text.len(), |(at, _)| at);
+    let omitted = text.chars().count().saturating_sub(limit);
     Fitted {
-        text: text[at..].to_owned(),
+        text: text.chars().skip(omitted).collect(),
         omitted,
     }
 }

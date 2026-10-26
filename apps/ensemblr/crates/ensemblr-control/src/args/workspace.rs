@@ -406,7 +406,9 @@ pub enum Args {
     LinearUpdateIssue(LinearUpdateIssue),
     RecallMemory(RecallMemory),
     GetAppSettings(GetAppSettings),
-    UpdateAppSettings(UpdateAppSettings),
+    // Boxed: seven maps are 504 bytes once the workspace turns on
+    // serde_json's `preserve_order`, and clippy's `large_enum_variant` fails.
+    UpdateAppSettings(Box<UpdateAppSettings>),
     CheckPlanModeTool(CheckPlanModeTool),
     GetLinkedIssue(GetLinkedIssue),
 }

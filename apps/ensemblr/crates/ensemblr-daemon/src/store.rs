@@ -154,7 +154,6 @@ const LOCAL_V7: &str = r"
 ALTER TABLE queued_messages ADD COLUMN message TEXT;
 ";
 
-/// The store's migrations, in order. Append only.
 /// Each chat's linked directories (phase 11, Q14): local, since paths
 /// are per Machine; the recents are the newest by `added_at`.
 const LOCAL_V8: &str = r"
@@ -167,8 +166,17 @@ CREATE TABLE session_links (
 ) STRICT;
 ";
 
-const MIGRATIONS: [&str; 9] = [
+/// Phase 12: the control layer's guardrail ledger, kept beside the code
+/// that reads it.
+const LOCAL_V9: &str = crate::control::ledger::LOCAL;
+
+/// Phase 16: sync's local tables, kept beside the code that reads them.
+const LOCAL_V10: &str = crate::sync::local::LOCAL;
+
+/// The store's migrations, in order. Append only.
+const MIGRATIONS: [&str; 11] = [
     LOG_V1, LOCAL_V1, LOCAL_V2, LOCAL_V3, LOCAL_V4, LOCAL_V5, LOCAL_V6, LOCAL_V7, LOCAL_V8,
+    LOCAL_V9, LOCAL_V10,
 ];
 
 /// How many events the startup fold reads at once, so the daemon never

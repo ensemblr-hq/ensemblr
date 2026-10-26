@@ -12,9 +12,7 @@ use crate::shared::Shared;
 
 /// Runs a terminal op. Step 0: none is built.
 pub(crate) async fn run(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
-    let _ = shared;
-    std::future::ready(()).await;
-    super::unavailable(origin, ensemblr_control::OpArgs::Terminal(args).op())
+    super::unbuilt(shared, origin, ensemblr_control::OpArgs::Terminal(args)).await
 }
 
 /// How many terminals `tree` holds open (a dock terminal while listed, a

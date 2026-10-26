@@ -18,9 +18,7 @@ pub(crate) struct Conversations {}
 
 /// Runs a conversation op. Step 0: none is built.
 pub(crate) async fn run(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
-    let _ = shared;
-    std::future::ready(()).await;
-    super::unavailable(origin, ensemblr_control::OpArgs::Conversation(args).op())
+    super::unbuilt(shared, origin, ensemblr_control::OpArgs::Conversation(args)).await
 }
 
 /// Completes when the user writes to `session` while a blocking op of its

@@ -285,7 +285,7 @@ whisper-rs = "0.16.0"
 # OpenSSL.
 ureq = { version = "3.4.2", default-features = false, features = ["rustls"] }
 # Checks the speech model's SHA-256. 0.10: 0.11 dropped `io::Write`. Also the
-# hash behind `concierge-crypto`'s key derivation, nonces and fingerprints.
+# hash behind `ensemblr-crypto`'s key derivation, nonces and fingerprints.
 sha2 = "0.10.9"
 # End-to-end encryption (ADR 0098), all RustCrypto on `aead` 0.5 and `aes`
 # 0.8, which `hpke` shares, so the tree holds one copy of each. HKDF derives

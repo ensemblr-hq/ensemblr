@@ -236,6 +236,10 @@ mod tests {
             setting_sources: None,
             // The hook is the initialize request's, not the command line's.
             gate_tool_calls: true,
+            // The default: Claude Code keeps its own sub-agents.
+            native_subagents: true,
+            // Only Pi reads it.
+            extensions: Vec::new(),
         }
     }
 

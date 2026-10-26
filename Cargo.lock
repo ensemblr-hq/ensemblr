@@ -1337,9 +1337,9 @@ dependencies = [
  "concierge-client",
  "concierge-core",
  "concierge-daemon",
- "concierge-server",
  "ensemblr-claude",
  "ensemblr-sandbox",
+ "ensemblr-server",
  "rustix",
  "serde_json",
  "tempfile",
@@ -1397,24 +1397,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "concierge-crypto"
-version = "0.1.0"
-dependencies = [
- "aes-gcm",
- "aes-gcm-siv",
- "base64 0.22.1",
- "getrandom 0.4.3",
- "hkdf",
- "hpke",
- "sha2 0.10.9",
- "subtle",
- "thiserror 2.0.21",
- "uuid",
- "x25519-dalek",
- "zeroize",
-]
-
-[[package]]
 name = "concierge-daemon"
 version = "0.1.0"
 dependencies = [
@@ -1423,19 +1405,19 @@ dependencies = [
  "concierge-client",
  "concierge-computer-use",
  "concierge-core",
- "concierge-crypto",
  "concierge-event",
  "concierge-protocol",
  "concierge-published",
- "concierge-server",
  "concierge-store",
- "concierge-sync",
  "diffy",
  "ensemblr-claude",
  "ensemblr-codex",
+ "ensemblr-crypto",
  "ensemblr-harness",
  "ensemblr-pi",
  "ensemblr-sandbox",
+ "ensemblr-server",
+ "ensemblr-sync",
  "futures-util",
  "getrandom 0.4.3",
  "httparse",
@@ -1487,41 +1469,9 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "concierge-event",
- "concierge-sync",
+ "ensemblr-sync",
  "markdown",
  "serde_json",
-]
-
-[[package]]
-name = "concierge-server"
-version = "0.1.0"
-dependencies = [
- "axum",
- "base64 0.22.1",
- "chrono",
- "clap",
- "concierge-core",
- "concierge-event",
- "concierge-published",
- "concierge-sync",
- "form_urlencoded",
- "futures-util",
- "getrandom 0.4.3",
- "lettre",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "subtle",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-tungstenite",
- "toml 1.1.7+spec-1.1.0",
- "tracing",
- "tracing-subscriber",
- "ureq",
- "uuid",
 ]
 
 [[package]]
@@ -1537,25 +1487,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
- "uuid",
-]
-
-[[package]]
-name = "concierge-sync"
-version = "0.1.0"
-dependencies = [
- "concierge-core",
- "concierge-event",
- "futures-util",
- "getrandom 0.4.3",
- "rustls",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-tungstenite",
- "ureq",
  "uuid",
 ]
 
@@ -2428,6 +2359,7 @@ name = "ensemblr-base"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
  "uuid",
 ]
 
@@ -2504,6 +2436,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ensemblr-control"
+version = "0.1.0"
+dependencies = [
+ "ensemblr-core",
+ "ensemblr-policy",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ensemblr-core"
 version = "0.1.0"
 dependencies = [
@@ -2517,6 +2460,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "ensemblr-crypto"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "aes-gcm-siv",
+ "base64 0.22.1",
+ "getrandom 0.4.3",
+ "hkdf",
+ "hpke",
+ "sha2 0.10.9",
+ "subtle",
+ "thiserror 2.0.21",
+ "uuid",
+ "x25519-dalek",
+ "zeroize",
+]
+
+[[package]]
 name = "ensemblr-daemon"
 version = "0.1.0"
 dependencies = [
@@ -2527,6 +2488,7 @@ dependencies = [
  "ensemblr-claude",
  "ensemblr-client",
  "ensemblr-codex",
+ "ensemblr-control",
  "ensemblr-core",
  "ensemblr-event",
  "ensemblr-fake-harness",
@@ -2535,6 +2497,7 @@ dependencies = [
  "ensemblr-pi",
  "ensemblr-policy",
  "ensemblr-protocol",
+ "ensemblr-server",
  "ensemblr-terminal",
  "gix",
  "ignore",
@@ -2698,6 +2661,58 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "ensemblr-server"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "clap",
+ "ensemblr-base",
+ "ensemblr-event",
+ "ensemblr-server",
+ "ensemblr-sync",
+ "form_urlencoded",
+ "futures-util",
+ "getrandom 0.4.3",
+ "lettre",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite",
+ "toml 1.1.7+spec-1.1.0",
+ "tracing",
+ "tracing-subscriber",
+ "ureq",
+ "uuid",
+]
+
+[[package]]
+name = "ensemblr-sync"
+version = "0.1.0"
+dependencies = [
+ "ensemblr-base",
+ "ensemblr-event",
+ "futures-util",
+ "getrandom 0.4.3",
+ "rustix",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite",
+ "ureq",
+ "uuid",
 ]
 
 [[package]]

@@ -1,4 +1,4 @@
-//! Ensemblr's control layer (phase 12, TSC-324; ADR 0111, ADR 01NN): the
+//! Ensemblr's control layer (phase 12, TSC-324; ADR 0111, ADR 0122): the
 //! tools agents drive the app with, as one table, and everything that
 //! decides who may call which. The daemon starts the server and implements
 //! [`Dispatch`]; nothing here reaches the daemon's state.

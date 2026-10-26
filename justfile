@@ -416,7 +416,7 @@ server:
     transport = "log"
     EOF
     fi
-    exec cargo run -p concierge-server -- serve --config "$dir/config.toml"
+    exec cargo run -p ensemblr-server --bin concierge-server -- serve --config "$dir/config.toml"
 
 # The image the `server-v<version>` release workflow publishes, built the same
 # way. Needs Docker; mount a config to run it (packaging/server/README.md).

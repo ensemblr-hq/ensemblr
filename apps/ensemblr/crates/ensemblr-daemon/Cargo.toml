@@ -84,11 +84,6 @@ nucleo-matcher.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus.workspace = true
 
-# Phase 16: the Sync server's client and wire types (A's engine) and the
-# file mechanics both daemons share (B's hand-over); the encryption (A).
-ensemblr-sync = { workspace = true, features = ["client", "files"] }
-ensemblr-crypto.workspace = true
-
 [dev-dependencies]
 tempfile.workspace = true
 # B: paused time in the Session feeds' tests (phase 5).

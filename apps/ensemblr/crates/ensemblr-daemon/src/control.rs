@@ -23,11 +23,7 @@
 mod dispatch;
 mod feed;
 pub(crate) mod launch;
-#[expect(
-    dead_code,
-    reason = "step 0: B's migration; the orchestrator adds `LOCAL` to the store's list"
-)]
-mod ledger;
+pub(crate) mod ledger;
 #[expect(
     dead_code,
     reason = "step 0: the dispatcher reaches the handlers once A's server runs it"

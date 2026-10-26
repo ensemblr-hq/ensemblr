@@ -11,9 +11,13 @@
 //! With the `files` feature, it holds the file mechanics both daemons use
 //! to move a Harness's transcript and a folder of files through blobs
 //! (phase 16).
+//!
+//! [`html`] holds the escape both the Published copy's page and the
+//! server's pages around it write their HTML with.
 
 #[cfg(feature = "client")]
 pub mod client;
 #[cfg(feature = "files")]
 pub mod files;
+pub mod html;
 pub mod wire;

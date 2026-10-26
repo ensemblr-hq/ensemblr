@@ -1,21 +1,6 @@
 //! Safe GFM for the read-only Published copy page.
 
-/// Escape text or an attribute value written into HTML we build ourselves.
-#[must_use]
-pub fn escape(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len());
-    for char in value.chars() {
-        match char {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\'' => escaped.push_str("&#39;"),
-            _ => escaped.push(char),
-        }
-    }
-    escaped
-}
+pub use ensemblr_sync::html::escape;
 
 /// markdown-rs's safe list also includes IRC and XMPP, and allows relative
 /// links. Only the three schemes in ADR 0095 may be clickable on this page.

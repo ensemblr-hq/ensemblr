@@ -3,7 +3,7 @@
 - Linear: [TSC-328](https://linear.app/theswisscheese/issue/TSC-328)
 - Milestone: M6 Sync
 - Depends on: [phase 3](phase-03-shared-event-log.md), [phase 6](phase-06-agent-sessions.md), [phase 10](phase-10-review-and-prs.md)
-- ADRs: 0102, 0104, 0106, 0108, 0113, 0116
+- ADRs: 0102, 0104, 0106, 0108, 0113, 0116, 0123
 - Concierge ADRs: 0011, 0065, 0066, 0070, 0073, 0074, 0076, 0077, 0079, 0086, 0087, 0089
 - Crates:
   - Shared: `ensemblr-event`, `ensemblr-sync`, `ensemblr-server`
@@ -27,7 +27,7 @@ The user starts work in a workspace on one Machine and continues it on another, 
 - **The lease.**
   - One Machine holds a workspace at a time.
   - Sending a message from another Machine claims it. While the holder has a turn or a run script going, the message waits (Concierge ADR 0077). Once the holder is idle, it releases.
-  - If the holder stops answering, the server lets the lease go after a timeout. Whatever that Machine changed afterwards is kept as a snapshot ref, `refs/ensemblr/orphaned/<machine>/<time>`, and is never overwritten.
+  - If the holder stops answering, the server lets the lease go after a timeout. Whatever that Machine changed afterwards is kept as an Orphaned ref, `refs/ensemblr/orphaned/<workspace>/<machine>/<utc>`, and is never overwritten.
 - **Release.**
   - Build one git bundle. It holds the commits that aren't on origin, a WIP commit for uncommitted and untracked files (built with a temporary index, skipping gitignored files), and the checkpoint refs.
   - Upload it as blobs (Concierge ADR 0074), within the server's per-file limits. A workspace that can't fit can't move, and says why.
@@ -56,7 +56,7 @@ The user starts work in a workspace on one Machine and continues it on another, 
   - Machine B claims the workspace and has identical files, branch, checkpoint refs and session.
   - B's next turn resumes the same session.
 - **Busy holder.** A message sent from B while A is busy waits, then runs on B after A releases.
-- **Timeout.** When the lease times out, A's later changes end up as an orphaned snapshot ref and nothing is lost.
+- **Timeout.** When the lease times out, A's later changes end up as an Orphaned ref and nothing is lost.
 - **Concierge.** All of Concierge's sync and collaborator tests still pass against the generalized server, and so does the migration test.
 - **Shared gates.**
   - `nix develop -c just check` is green for both apps, and `just mac-check` passes on the Mac.

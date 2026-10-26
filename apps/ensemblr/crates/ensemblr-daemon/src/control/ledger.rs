@@ -4,8 +4,7 @@
 //! Count-and-insert runs under one lock, the only writer in the process,
 //! and answers a reservation the call settles or refunds.
 
-/// The table, as the store's next local migration (the orchestrator
-/// numbers it after phase 11's `LOCAL_V8`).
+/// The table, as the store's local migration `LOCAL_V9`.
 pub(crate) const LOCAL: &str = r"
 CREATE TABLE control_ledger (
     id INTEGER PRIMARY KEY,

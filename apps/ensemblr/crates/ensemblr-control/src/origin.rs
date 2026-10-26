@@ -30,16 +30,10 @@ impl Token {
     /// As `Authorization: Bearer` and `ENSEMBLR_CONTROL_TOKEN` carry it.
     #[must_use]
     pub fn hex(&self) -> String {
-        const DIGITS: &[u8; 16] = b"0123456789abcdef";
         self.0
             .iter()
-            .flat_map(|byte| {
-                [
-                    DIGITS[usize::from(byte >> 4)],
-                    DIGITS[usize::from(byte & 0xf)],
-                ]
-            })
-            .map(char::from)
+            .flat_map(|byte| [byte >> 4, byte & 0xf])
+            .filter_map(|nibble| char::from_digit(u32::from(nibble), 16))
             .collect()
     }
 
@@ -50,14 +44,15 @@ impl Token {
         if digits.len() != 32 {
             return None;
         }
-        let digit = |at: usize| match digits[at] {
-            byte @ b'0'..=b'9' => Some(byte - b'0'),
-            byte @ b'a'..=b'f' => Some(byte - b'a' + 10),
+        let digit = |byte: u8| match byte {
+            b'0'..=b'9' => Some(byte - b'0'),
+            b'a'..=b'f' => Some(byte - b'a' + 10),
             _ => None,
         };
         let mut bytes = [0; 16];
-        for (index, byte) in bytes.iter_mut().enumerate() {
-            *byte = (digit(index * 2)? << 4) | digit(index * 2 + 1)?;
+        let (pairs, _) = digits.as_chunks::<2>();
+        for (byte, &[high, low]) in bytes.iter_mut().zip(pairs) {
+            *byte = (digit(high)? << 4) | digit(low)?;
         }
         Some(Self(bytes))
     }

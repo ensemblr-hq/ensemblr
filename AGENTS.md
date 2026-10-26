@@ -45,8 +45,10 @@ Each crate's place says which side it is on (ADR 0102):
 Each app has the same set of its own: `<app>-core` for the domain model, then
 `-protocol`, `-client`, `-daemon`, `-app` and `-cli`. Which of Concierge's
 crates become shared ones, and how, is in ADR 0102. The domain types both
-apps use, the Harness drivers, the sandbox and dictation already sit in
-`crates/`; the rest of Concierge's crates live in `apps/concierge/crates/`.
+apps use, the Harness drivers, the sandbox, dictation and, since phase 16,
+the Sync server, its wire types and client, and the encryption already sit
+in `crates/`; the rest of Concierge's crates live in
+`apps/concierge/crates/`.
 There is one `Cargo.lock` and one GPUI Kit pin for both apps.
 
 The boundary rule: nothing in `crates/` or `apps/ensemblr/` depends on a
@@ -181,8 +183,9 @@ The Sync server is the exception (ADR 0070). Pushing a `server-v<version>`
 tag runs `.github/workflows/server-release.yml`, which builds
 `packaging/server/Dockerfile` and pushes the image to the GitHub Container
 Registry. The tag has to match `version` in
-`apps/concierge/crates/concierge-server/Cargo.toml`, which the server keeps
-apart from the app's.
+`crates/ensemblr-server/Cargo.toml`, which the server keeps apart from the
+app's. The crate is `ensemblr-server`; its binary, image, NixOS module and
+paths are still `concierge-server` until the cutover.
 
 Nix flakes only see files git knows about. After creating a file, `git add`
 it (staging is enough) or `nix develop` won't see it.
@@ -209,6 +212,9 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-fake-harness/   a Harness that plays scripts, for the bench and tests: no tokens spent (ADR 0108)
   ensemblr-desktop/        what keeps an app in reach with no window open: the tray, open at login, the single instance (ADR 0105)
   ensemblr-runtime/        the UIs' handle on the tokio runtime their client runs on, which GPUI awaits
+  ensemblr-crypto/         end-to-end encryption of events, blobs and Published copies (ADR 0098)
+  ensemblr-sync/           daemon <-> Sync server wire types, and a daemon's client (ADR 0065, 0070)
+  ensemblr-server/         the Sync server both apps share: Accounts, Machines, the log, blobs, turn leases, its CLI `concierge-server` (ADR 0065, 0070, 0073-0078)
 apps/ensemblr/
   GLOSSARY.md              Ensemblr's domain language
   bench/scripts/           the fake Harness's scripts, written by hand (ADR 0108)
@@ -227,10 +233,7 @@ apps/concierge/crates/     Concierge's crates, LicenseRef-Proprietary:
   concierge-core/          domain model from GLOSSARY.md, re-exporting ensemblr-base's types; no I/O, no platform code
   concierge-event/         Concierge's events and their JSON form, on ensemblr-event (ADR 0011, 0070)
   concierge-computer-use/  Computer use's tools, MCP server and backends (ADR 0008, 0022, 0069)
-  concierge-crypto/        end-to-end encryption of events, blobs and Published copies (ADR 0098)
   concierge-store/         SQLite history + full-text search, its log on ensemblr-log (ADR 0007)
-  concierge-sync/          daemon <-> Sync server wire types, and the daemon's client (ADR 0065, 0070)
-  concierge-server/        the Sync server: Accounts, Machines, the log, blobs, turn leases, its CLI (ADR 0065, 0070, 0073-0078)
   concierge-protocol/      daemon <-> client wire types, internal (ADR 0003, 0012)
   concierge-published/     the page of a Published copy, rendered on the Machine (ADR 0095, 0098)
   concierge-client/        the client both UIs use (ADR 0003)
@@ -305,7 +308,7 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 - Edition 2024, resolver 3. Every crate inherits `version`, `edition`,
   `rust-version`, `authors` and `publish` from the workspace, sets its
   side's `license` (see the table above) and sets
-  `[lints] workspace = true`. The one exception is `concierge-server`,
+  `[lints] workspace = true`. The one exception is `ensemblr-server`,
   which sets its own `version` because it releases on `server-v<version>`
   tags (ADR 0070).
 - New crates go on their side: Concierge's in

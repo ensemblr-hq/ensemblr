@@ -33,8 +33,23 @@ The right to change a Workspace, held by one Machine at a time and granted by th
 _Avoid_: Lock, Turn lease
 
 **Workspace bundle**:
-The git bundle that carries a Workspace's unpushed commits, uncommitted and untracked files, and checkpoint refs when its lease moves to another Machine.
+The git bundle that carries a Workspace's unpushed commits, uncommitted and untracked files, and checkpoint refs when its lease moves to another Machine. It moves in Bundle parts.
 _Avoid_: Snapshot, Archive
+
+**Bundle part**:
+One upload of a Workspace bundle. Part 0 holds everything origin doesn't have; each later part holds only what changed since the one before.
+_Avoid_: Snapshot, Backup
+
+**Orphaned ref**:
+A private ref under `refs/ensemblr/orphaned/` that keeps what a Machine changed in a Workspace after its lease went elsewhere. Nothing overwrites it, and every Machine keeps a copy.
+_Avoid_: Snapshot ref, Backup
+
+**Hand-over**:
+The holder giving up a Workspace lease because another Machine asked for it, once nothing runs there.
+
+**Move here**:
+The action that asks the holder for a Hand-over.
+_Avoid_: Steal, Take over
 
 ### Agents
 
