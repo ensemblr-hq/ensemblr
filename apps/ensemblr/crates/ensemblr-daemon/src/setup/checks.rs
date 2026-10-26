@@ -1,0 +1,421 @@
+//! Each check's work: the groups that run in one task (`gh --version`
+//! then `gh auth status`; the three Harnesses from one probe), the command
+//! checks with their timeout, and what each finds as an [`Outcome`].
+
+use std::ffi::OsStr;
+use std::io::ErrorKind;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ensemblr_core::HarnessId;
+use ensemblr_core::config;
+use ensemblr_core::root::RootVerdict;
+use ensemblr_core::setup::{CheckId, CheckProblem, CheckState, Fact, Fix};
+use ensemblr_protocol::settings::SettingsResponse;
+use ensemblr_protocol::{
+    HarnessInfo, Readiness, Request, RequestId, Response, ServerFrame, Update,
+};
+use tokio::sync::mpsc;
+
+use super::fixes;
+use crate::config::Config;
+use crate::outbox::{ConnectionId, Outbox, Subscriber};
+use crate::shared::Shared;
+use crate::{sessions, spawn};
+
+/// How long a check's command may take.
+const TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The most of a command's output the bundle keeps.
+const OUTPUT_MAX: usize = 4096;
+
+/// How long the start's Harness checks wait for the start's probe, as
+/// a Session's start does.
+const PROBE_PATIENCE: Duration = Duration::from_secs(20);
+
+/// How many summaries frames the start's wait for the probe holds; the
+/// hub keeps the rest for later, and only the Harnesses' matter.
+const FRAMES: usize = 16;
+
+/// Under this much free space where the store is, the store check warns.
+const LOW_DISK: u64 = 1 << 30;
+
+/// What one run of a check found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Outcome {
+    /// Where it stands.
+    pub(crate) state: CheckState,
+    /// What the user can do about it.
+    pub(crate) fixes: Vec<Fix>,
+    /// What it found.
+    pub(crate) facts: Vec<Fact>,
+    /// What its command printed, trimmed, for the bundle.
+    pub(crate) output: Option<String>,
+}
+
+impl Outcome {
+    /// Passed, with `facts`.
+    pub(crate) const fn passed(facts: Vec<Fact>) -> Self {
+        Self {
+            state: CheckState::Passed,
+            fixes: Vec::new(),
+            facts,
+            output: None,
+        }
+    }
+
+    /// Failed with `problem`, which `fixes` fix.
+    pub(crate) const fn failed(problem: CheckProblem, fixes: Vec<Fix>) -> Self {
+        Self {
+            state: CheckState::Failed(problem),
+            fixes,
+            facts: Vec::new(),
+            output: None,
+        }
+    }
+
+    /// Not known yet.
+    pub(crate) const fn pending() -> Self {
+        Self {
+            state: CheckState::Pending,
+            fixes: Vec::new(),
+            facts: Vec::new(),
+            output: None,
+        }
+    }
+
+    fn with_output(self, output: Option<String>) -> Self {
+        Self { output, ..self }
+    }
+}
+
+/// The checks that run in one task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Group {
+    Config,
+    Store,
+    Root,
+    Git,
+    Gh,
+    Harnesses,
+}
+
+impl Group {
+    /// Every group that runs something: the shell, the keyring and Linear
+    /// wait for their phases.
+    pub(super) const ALL: [Self; 6] = [
+        Self::Config,
+        Self::Store,
+        Self::Root,
+        Self::Git,
+        Self::Gh,
+        Self::Harnesses,
+    ];
+
+    /// Whether `id` is one of this group's.
+    pub(super) const fn holds(self, id: CheckId) -> bool {
+        matches!(
+            (self, id),
+            (Self::Config, CheckId::Config)
+                | (Self::Store, CheckId::Store)
+                | (Self::Root, CheckId::Root)
+                | (Self::Git, CheckId::Git)
+                | (Self::Gh, CheckId::GhInstalled | CheckId::GhSignedIn)
+                | (Self::Harnesses, CheckId::Harness(_))
+        )
+    }
+
+    /// Runs the group's checks `ids`: what each found.
+    pub(super) async fn run(
+        self,
+        shared: &Arc<Shared>,
+        ids: &[CheckId],
+        probe: bool,
+    ) -> Vec<(CheckId, Outcome)> {
+        let config = &shared.config;
+        match self {
+            Self::Config => vec![(CheckId::Config, config_file(&config.places.config_file()))],
+            Self::Store => vec![(CheckId::Store, store(&config.places.database()))],
+            Self::Root => vec![(CheckId::Root, root(shared).await)],
+            Self::Git => vec![(CheckId::Git, git(config).await)],
+            Self::Gh => gh(config).await,
+            Self::Harnesses => harnesses(shared, ids, probe).await,
+        }
+    }
+}
+
+/// `config.json` parses, or there is none.
+fn config_file(path: &Path) -> Outcome {
+    let open = || {
+        vec![Fix::OpenFile {
+            path: path.to_owned(),
+        }]
+    };
+    match std::fs::read_to_string(path) {
+        Ok(text) => match config::parse(&text) {
+            Ok(_) => Outcome::passed(vec![Fact::Path(path.to_owned())]),
+            Err(config::Unparseable { line, column }) => {
+                Outcome::failed(CheckProblem::ConfigUnparseable { line, column }, open())
+            }
+        },
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            Outcome::passed(vec![Fact::Path(path.to_owned())])
+        }
+        Err(error) => {
+            tracing::warn!(%error, path = %path.display(), "couldn't read config.json");
+            Outcome::failed(CheckProblem::Exited { status: None }, open())
+        }
+    }
+}
+
+/// The store opened: the daemon answers at all. It warns when the disk
+/// under it is nearly full.
+fn store(database: &Path) -> Outcome {
+    let size = std::fs::metadata(database).map_or(0, |metadata| metadata.len());
+    let facts = vec![Fact::Path(database.to_owned()), Fact::Bytes(size)];
+    let free = database
+        .parent()
+        .and_then(|dir| rustix::fs::statvfs(dir).ok())
+        .map(|stat| stat.f_bavail.saturating_mul(stat.f_frsize));
+    match free {
+        Some(free) if free < LOW_DISK => Outcome {
+            state: CheckState::Warning(CheckProblem::LowDisk { free }),
+            ..Outcome::passed(facts)
+        },
+        _ => Outcome::passed(facts),
+    }
+}
+
+/// The root, judged as a new one would be by Builder A's `root::check`. A
+/// root that holds Ensemblr's own Projects is in use, not shared. Until
+/// that check answers, it stays pending.
+async fn root(shared: &Arc<Shared>) -> Outcome {
+    let checking = Arc::clone(shared);
+    let verdict = tokio::task::spawn_blocking(move || {
+        crate::root::check(&checking, &checking.config.places.root)
+    })
+    .await;
+    let path = shared.config.places.root.clone();
+    let Ok(Ok(Response::Settings(SettingsResponse::RootVerdict { verdict }))) = verdict else {
+        return Outcome::pending();
+    };
+    let ours = {
+        let records = shared.state.records();
+        !records.projects.is_empty() || !records.workspaces.is_empty()
+    };
+    match verdict {
+        RootVerdict::Usable => Outcome::passed(vec![Fact::Path(path)]),
+        RootVerdict::Shared { .. } if ours => Outcome::passed(vec![Fact::Path(path)]),
+        RootVerdict::Shared { dirs } => Outcome {
+            state: CheckState::Warning(CheckProblem::RootShared { dirs }),
+            ..Outcome::passed(vec![Fact::Path(path)])
+        },
+        RootVerdict::Refused { problem } => Outcome {
+            facts: vec![Fact::Path(path)],
+            ..Outcome::failed(CheckProblem::Root { problem }, vec![Fix::ChooseRoot])
+        },
+    }
+}
+
+/// `git --version`.
+async fn git(config: &Config) -> Outcome {
+    match command(config, &config.git, ["--version"]).await {
+        Ok(ran) if ran.status == Some(0) => {
+            let facts = version(&ran.text).map(Fact::Version).into_iter().collect();
+            Outcome::passed(facts).with_output(Some(ran.text))
+        }
+        Ok(ran) => Outcome::failed(CheckProblem::Exited { status: ran.status }, Vec::new())
+            .with_output(Some(ran.text)),
+        Err(NotRun::Missing) => Outcome::failed(CheckProblem::GitMissing, fixes::git()),
+        Err(NotRun::Problem(problem)) => Outcome::failed(problem, Vec::new()),
+    }
+}
+
+/// `gh --version`, then, once it runs, `gh auth status` for github.com.
+async fn gh(config: &Config) -> Vec<(CheckId, Outcome)> {
+    let installed = match command(config, &config.gh, ["--version"]).await {
+        Ok(ran) if ran.status == Some(0) => {
+            let facts = version(&ran.text).map(Fact::Version).into_iter().collect();
+            Outcome::passed(facts).with_output(Some(ran.text))
+        }
+        Ok(ran) => Outcome::failed(CheckProblem::Exited { status: ran.status }, Vec::new())
+            .with_output(Some(ran.text)),
+        Err(NotRun::Missing) => Outcome::failed(CheckProblem::GhMissing, fixes::gh()),
+        Err(NotRun::Problem(problem)) => Outcome::failed(problem, Vec::new()),
+    };
+    let signed_in = if installed.state.passes() {
+        signed_in(config).await
+    } else {
+        Outcome {
+            output: None,
+            ..installed.clone()
+        }
+    };
+    vec![
+        (CheckId::GhInstalled, installed),
+        (CheckId::GhSignedIn, signed_in),
+    ]
+}
+
+/// `gh auth status --hostname github.com --active`.
+async fn signed_in(config: &Config) -> Outcome {
+    let args = ["auth", "status", "--hostname", "github.com", "--active"];
+    match command(config, &config.gh, args).await {
+        Ok(ran) if ran.status == Some(0) => Outcome::passed(Vec::new()).with_output(Some(ran.text)),
+        Ok(ran) => Outcome::failed(CheckProblem::GhSignedOut, fixes::gh_sign_in())
+            .with_output(Some(ran.text)),
+        Err(NotRun::Missing) => Outcome::failed(CheckProblem::GhMissing, fixes::gh()),
+        Err(NotRun::Problem(problem)) => Outcome::failed(problem, Vec::new()),
+    }
+}
+
+/// The Harnesses `ids` names, from phase 6's readiness: probed again with
+/// `probe`, else as the start's probe found them once it has.
+async fn harnesses(shared: &Arc<Shared>, ids: &[CheckId], probe: bool) -> Vec<(CheckId, Outcome)> {
+    let infos = if probe {
+        match Box::pin(sessions::handle(shared, Request::ProbeHarnesses)).await {
+            Ok(Response::Harnesses { harnesses }) => harnesses,
+            _ => shared.live.hub.harnesses(),
+        }
+    } else {
+        probed(shared).await
+    };
+    ids.iter()
+        .filter_map(|id| match id {
+            CheckId::Harness(harness) => Some((*id, *harness)),
+            _ => None,
+        })
+        .map(|(id, harness): (CheckId, HarnessId)| {
+            let info = infos.iter().find(|info| info.harness == harness);
+            (id, fixes::harness(harness, info))
+        })
+        .collect()
+}
+
+/// The Harnesses once the start's probe has found each, or after
+/// [`PROBE_PATIENCE`]: the hub's, followed through an internal summaries
+/// subscription only until then.
+async fn probed(shared: &Arc<Shared>) -> Vec<HarnessInfo> {
+    let looks = shared.config.harnesses || shared.config.fake.is_some();
+    let unsettled = |infos: &[HarnessInfo]| {
+        (looks && infos.is_empty())
+            || infos
+                .iter()
+                .any(|info| matches!(info.readiness, Readiness::Unprobed))
+    };
+    let hub = &shared.live.hub;
+    let (frames, mut received) = mpsc::channel(FRAMES);
+    let connection = ConnectionId(u64::MAX);
+    let subscription = RequestId(u64::MAX);
+    let _start = hub.subscribe_summaries(Subscriber::new(
+        subscription,
+        Outbox::new(connection, frames),
+    ));
+    // After subscribing: a probe that ended just before is seen here.
+    if unsettled(&hub.harnesses()) {
+        let settled = async {
+            while let Some(frame) = received.recv().await {
+                if let ServerFrame::Update {
+                    update: Update::HarnessesChanged { harnesses },
+                    ..
+                } = frame
+                    && !unsettled(&harnesses)
+                {
+                    return;
+                }
+            }
+        };
+        let _late = tokio::time::timeout(PROBE_PATIENCE, settled).await;
+    }
+    hub.unsubscribe(connection, subscription);
+    hub.harnesses()
+}
+
+/// A command check's command, once it ended.
+struct Ran {
+    status: Option<i32>,
+    /// Its standard output then its error output, trimmed to
+    /// [`OUTPUT_MAX`].
+    text: String,
+}
+
+/// Why a command check's command didn't run to its end.
+enum NotRun {
+    /// There is no such program.
+    Missing,
+    /// It hung, or couldn't start.
+    Problem(CheckProblem),
+}
+
+/// Runs `program` with `args` for at most [`TIMEOUT`].
+async fn command<I, S>(config: &Config, program: &Path, args: I) -> Result<Ran, NotRun>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    let mut command = spawn::command(config, program);
+    command.args(args);
+    let output = match tokio::time::timeout(TIMEOUT, command.output()).await {
+        Err(_) => return Err(NotRun::Problem(CheckProblem::TimedOut)),
+        Ok(Err(error)) if error.kind() == ErrorKind::NotFound => return Err(NotRun::Missing),
+        Ok(Err(error)) => {
+            tracing::warn!(%error, program = %program.display(), "couldn't run a setup check");
+            return Err(NotRun::Problem(CheckProblem::Exited { status: None }));
+        }
+        Ok(Ok(output)) => output,
+    };
+    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&output.stderr));
+    Ok(Ran {
+        status: output.status.code(),
+        text: trimmed(text.trim()),
+    })
+}
+
+/// `text`, at most [`OUTPUT_MAX`] bytes of it, cut at a character.
+fn trimmed(text: &str) -> String {
+    let mut end = text.len().min(OUTPUT_MAX);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.get(..end).unwrap_or_default().to_owned()
+}
+
+/// The version a `--version` line names: its first word that starts with
+/// a digit, as in `git version 2.47.1` and `gh version 2.62.0 (2024-11-06)`.
+fn version(text: &str) -> Option<String> {
+    text.lines()
+        .next()?
+        .split_whitespace()
+        .find(|word| word.starts_with(|c: char| c.is_ascii_digit()))
+        .map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{trimmed, version};
+
+    #[test]
+    fn a_version_line_gives_its_version() {
+        assert_eq!(version("git version 2.47.1\n").as_deref(), Some("2.47.1"));
+        assert_eq!(
+            version(
+                "gh version 2.62.0 (2024-11-06)\nhttps://github.com/cli/cli/releases/tag/v2.62.0"
+            )
+            .as_deref(),
+            Some("2.62.0")
+        );
+        assert_eq!(version("no digits here"), None);
+    }
+
+    #[test]
+    fn output_is_cut_at_a_character() {
+        let long = "é".repeat(3000);
+
+        let cut = trimmed(&long);
+
+        assert!(cut.len() <= super::OUTPUT_MAX);
+        assert!(cut.chars().all(|c| c == 'é'));
+    }
+}

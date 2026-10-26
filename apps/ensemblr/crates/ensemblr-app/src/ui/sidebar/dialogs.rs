@@ -7,16 +7,14 @@
 use ensemblr_client::WorkspaceSummary;
 use ensemblr_core::WorkspaceId;
 use gpui::{
-    AnyWindowHandle, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _,
-    Styled as _, Task, Window, div, px,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, ParentElement as _, Styled as _, Task,
+    Window, div, px,
 };
 use gpui_component::button::ButtonVariant;
 use gpui_component::input::{Input, InputState};
-use gpui_component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, WindowExt as _, v_flex};
 
-use crate::command::all;
 use crate::state::app::AppState;
-use crate::strings::commands::{chord, label};
 use crate::strings::sidebar as words;
 
 /// A small dialog's width.
@@ -138,24 +136,8 @@ fn confirm(
     });
 }
 
-/// Every command with a chord that means one thing app-wide, and its keys.
+/// The keyboard shortcuts: the reference, every command's and binding's
+/// keys by scope (phase 15, Builder B).
 pub(crate) fn shortcuts(window: &mut Window, cx: &mut App) {
-    window.open_alert_dialog(cx, |alert, _, cx| {
-        let rows = all().filter_map(|command| {
-            command.keys.global().map(|keys| {
-                h_flex()
-                    .h(px(26.))
-                    .gap_3()
-                    .justify_between()
-                    .text_sm()
-                    .child(label(command.id))
-                    .child(ensemblr_ui::parts::keycap(chord(keys), cx))
-            })
-        });
-        alert
-            .width(px(WIDTH))
-            .title(words::SHORTCUTS_TITLE)
-            .description(v_flex().children(rows).into_any_element())
-            .ok_text(words::CLOSE)
-    });
+    crate::ui::shortcuts::show(None, window, cx);
 }

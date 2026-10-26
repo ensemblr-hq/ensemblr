@@ -1,3 +1,195 @@
 //! The setup checks as plain data (phase 15, Builder B): the rollup the
 //! sidebar footer, Diagnostics and the wizard show, from the daemon's
 //! report.
+
+use ensemblr_core::setup::{Check, CheckId, CheckState, Role, SetupReport};
+
+/// The rollup in one phrase's terms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Summary {
+    /// No report yet, or a Harness is still being looked for.
+    Checking,
+    /// A Harness is ready; this many checks warn or fail.
+    Ready {
+        /// How many.
+        to_look_at: usize,
+    },
+    /// No Harness is ready.
+    NotReady {
+        /// How many checks fail.
+        to_fix: usize,
+    },
+}
+
+/// Whether `check` is a Harness made optional by another that is ready:
+/// shown dimmed, never red.
+pub(crate) fn dimmed(check: &Check) -> bool {
+    matches!(check.id, CheckId::Harness(_)) && check.role == Role::Optional
+}
+
+/// Whether `check` asks for the user's eye: it failed or warns, and isn't
+/// dimmed.
+fn wants_a_look(check: &Check) -> bool {
+    matches!(check.state, CheckState::Failed(_) | CheckState::Warning(_)) && !dimmed(check)
+}
+
+/// The checks that want a look, the needed failures first, then the
+/// optional ones, then the warnings.
+pub(crate) fn attention(report: &SetupReport) -> Vec<&Check> {
+    let rank = |check: &Check| match (&check.state, check.role) {
+        (CheckState::Failed(_), Role::Needed | Role::OneOf) => 0,
+        (CheckState::Failed(_), Role::Optional) => 1,
+        _ => 2,
+    };
+    let mut checks: Vec<&Check> = report
+        .checks
+        .iter()
+        .filter(|check| wants_a_look(check))
+        .collect();
+    checks.sort_by_key(|check| rank(check));
+    checks
+}
+
+/// The rollup of `report`.
+pub(crate) fn summary(report: Option<&SetupReport>) -> Summary {
+    let Some(report) = report else {
+        return Summary::Checking;
+    };
+    let looking = report.checks.iter().any(|check| {
+        matches!(check.id, CheckId::Harness(_)) && matches!(check.state, CheckState::Running)
+    });
+    if !report.ready && looking {
+        return Summary::Checking;
+    }
+    let count = attention(report).len();
+    if report.ready {
+        Summary::Ready { to_look_at: count }
+    } else {
+        Summary::NotReady { to_fix: count }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use ensemblr_core::HarnessId;
+    use ensemblr_core::setup::{
+        Check, CheckId, CheckProblem, CheckState, Fact, Fix, HarnessProblem, Role, SetupReport,
+    };
+
+    /// `id` in `state`, as `role`, with `fixes`.
+    pub(crate) fn check(id: CheckId, state: CheckState, role: Role, fixes: Vec<Fix>) -> Check {
+        Check {
+            id,
+            state,
+            role,
+            fixes,
+            facts: Vec::new(),
+            checked_at_ms: Some(1_792_000_000_000),
+        }
+    }
+
+    /// A report with Claude Code ready, Codex signed out and Pi missing,
+    /// `gh` installed but signed out, and the keyring warning.
+    pub(crate) fn report() -> SetupReport {
+        let failed = |problem| CheckState::Failed(CheckProblem::Harness { problem });
+        let mut claude = check(
+            CheckId::Harness(HarnessId::ClaudeCode),
+            CheckState::Passed,
+            Role::OneOf,
+            Vec::new(),
+        );
+        claude.facts = vec![
+            Fact::Version("2.1.4".to_owned()),
+            Fact::Program("/home/you/.local/bin/claude".into()),
+        ];
+        let mut git = check(CheckId::Git, CheckState::Passed, Role::Needed, Vec::new());
+        git.facts = vec![Fact::Version("2.47.1".to_owned())];
+        SetupReport {
+            ready: true,
+            checks: vec![
+                check(
+                    CheckId::Config,
+                    CheckState::Passed,
+                    Role::Needed,
+                    Vec::new(),
+                ),
+                check(CheckId::Store, CheckState::Passed, Role::Needed, Vec::new()),
+                check(CheckId::Root, CheckState::Passed, Role::Needed, Vec::new()),
+                check(
+                    CheckId::Shell,
+                    CheckState::Pending,
+                    Role::Needed,
+                    Vec::new(),
+                ),
+                check(
+                    CheckId::Keyring,
+                    CheckState::Warning(CheckProblem::KeyringFallback),
+                    Role::Optional,
+                    Vec::new(),
+                ),
+                git,
+                check(
+                    CheckId::GhInstalled,
+                    CheckState::Passed,
+                    Role::Optional,
+                    Vec::new(),
+                ),
+                check(
+                    CheckId::GhSignedIn,
+                    CheckState::Failed(CheckProblem::GhSignedOut),
+                    Role::Optional,
+                    vec![Fix::Copy {
+                        command: "gh auth login --hostname github.com".to_owned(),
+                    }],
+                ),
+                claude,
+                check(
+                    CheckId::Harness(HarnessId::Codex),
+                    failed(HarnessProblem::NotSignedIn),
+                    Role::Optional,
+                    vec![Fix::Copy {
+                        command: "codex login".to_owned(),
+                    }],
+                ),
+                check(
+                    CheckId::Harness(HarnessId::Pi),
+                    failed(HarnessProblem::NotInstalled),
+                    Role::Optional,
+                    vec![Fix::ChooseExecutable {
+                        harness: HarnessId::Pi,
+                    }],
+                ),
+                check(
+                    CheckId::Linear,
+                    CheckState::Pending,
+                    Role::Optional,
+                    Vec::new(),
+                ),
+            ],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::setup::{CheckId, SetupReport};
+
+    use super::testing::report;
+    use super::{Summary, attention, summary};
+
+    #[test]
+    fn the_rollup_counts_what_wants_a_look_and_leaves_optional_harnesses_out() {
+        let report = report();
+
+        let ids: Vec<CheckId> = attention(&report).iter().map(|check| check.id).collect();
+
+        assert_eq!(ids, [CheckId::GhSignedIn, CheckId::Keyring]);
+        assert_eq!(summary(Some(&report)), Summary::Ready { to_look_at: 2 });
+        assert_eq!(summary(None), Summary::Checking);
+        let none = SetupReport {
+            ready: false,
+            ..SetupReport::default()
+        };
+        assert_eq!(summary(Some(&none)), Summary::NotReady { to_fix: 0 });
+    }
+}

@@ -16,9 +16,11 @@
 //!   again.
 //! - [`Log`] owns a database and does all of it, and [`Log::subscribe`]
 //!   tells subscribers of new events.
+//! - [`compact`] gives a database's free pages back to the file system.
 //!
 //! It never parses a payload, and never updates or deletes an event.
 
+mod compact;
 mod error;
 mod log;
 mod rows;
@@ -26,6 +28,7 @@ mod schema;
 mod scopes;
 mod table;
 
+pub use compact::{Compacted, compact};
 pub use error::LogError;
 pub use log::{Batch, Log, Write};
 pub use rows::{holds, is_new, last_sequence, latest};

@@ -47,7 +47,7 @@ pub(crate) fn publish_all(shared: &Shared) {
 }
 
 /// `path`, if it is a place Ensemblr Next never touches (ADR 0106).
-fn forbidden(path: &Path) -> Option<PathBuf> {
+pub(crate) fn forbidden(path: &Path) -> Option<PathBuf> {
     let home = ensemblr_protocol::places::home()?;
     let places = Places {
         root: path.to_owned(),
@@ -114,15 +114,22 @@ pub(crate) async fn add(shared: &Arc<Shared>, path: PathBuf) -> Result<Response,
 }
 
 /// `CloneProject`: `gh repo clone` into `<root>/repos/<repo>`, or into
-/// `destination/<repo>` (phase 15, Builder B: the wizard's Location, which
-/// answers `unsupported` until B checks it as the root is checked).
+/// `destination/<repo>` (phase 15, Builder B: the wizard's Location), an
+/// absolute folder outside the places Ensemblr Next never touches.
 pub(crate) async fn clone(
     shared: &Arc<Shared>,
     repository: String,
     destination: Option<PathBuf>,
 ) -> Result<Response, Failure> {
-    if destination.is_some() {
-        return Err(Failure::Unsupported);
+    if let Some(destination) = &destination {
+        if !destination.is_absolute() {
+            return Err(Failure::InvalidRequest {
+                field: "destination".to_owned(),
+            });
+        }
+        if let Some(path) = forbidden(destination) {
+            return Err(Failure::ForbiddenPlace { path });
+        }
     }
     let invalid = || Failure::InvalidRequest {
         field: "repository".to_owned(),
@@ -145,7 +152,7 @@ pub(crate) async fn clone(
         })
         .ok_or_else(invalid)?
         .to_owned();
-    let repos = crate::root::places(shared).repos();
+    let repos = destination.unwrap_or_else(|| crate::root::places(shared).repos());
     let destination = repos.join(&name);
     if destination.symlink_metadata().is_ok() {
         return Err(Failure::CloneDestinationExists { path: destination });

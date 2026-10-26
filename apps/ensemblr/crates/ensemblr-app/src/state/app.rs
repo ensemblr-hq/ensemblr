@@ -209,8 +209,7 @@ impl AppState {
         target.filter(|id| self.store.live().any(|workspace| workspace.id == *id))
     }
 
-    /// A cached Workspace's model.
-    #[cfg(any(test, feature = "bench"))]
+    /// A cached Workspace's model: Copy Path reads its folder (phase 15).
     pub(crate) fn model(&self, workspace: WorkspaceId) -> Option<&Entity<WorkspaceModel>> {
         self.models.get(&workspace)
     }

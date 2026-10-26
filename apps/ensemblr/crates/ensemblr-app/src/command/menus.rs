@@ -15,6 +15,12 @@
 //! bar is set again when the scripts change ([`set_run_scripts`]), with no
 //! accelerators (guide 13). Launch Terminal Agent is absent, not disabled,
 //! while Terminal agents are off (Ensemblr 0.2's harnesses document).
+//!
+//! Phase 15 (Builder B) groups Settings' panes into View ▸ Settings ▸ and
+//! the themes into View ▸ Appearance ▸, the theme in use checked. The
+//! checks live in the menu bar's one global with the run scripts: Open at
+//! Login's start sets them through [`set_menu_bar`], the appearance
+//! through [`set_theme_check`], and each rebuilds the menu bar.
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::terminal::script_label;
@@ -22,9 +28,11 @@ use gpui::{App, Context, Global, Menu, MenuItem, OsAction, SharedString, SystemM
 use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 
+use super::settings::{SettingsCommand, ThemeChoice};
 use super::terminals::{RunScript, TerminalCommand};
 use super::{CommandId, Ctx, MenuPlace, action, all, availability, review};
 use crate::strings::commands::{self as words, label};
+use crate::strings::settings as settings_words;
 use crate::strings::terminals::RUN_MENU;
 
 /// One line of a menu, as the table lays it out.
@@ -56,11 +64,16 @@ pub(crate) const BAR: [(&str, Option<MenuPlace>); 6] = [
 
 /// Whether `id` belongs in Linux's menus: the app menu's Hide items are
 /// macOS's.
-const fn on_linux(id: CommandId) -> bool {
+pub(crate) const fn on_linux(id: CommandId) -> bool {
     !matches!(
         id,
         CommandId::HideApp | CommandId::HideOthers | CommandId::ShowAll
     )
+}
+
+/// Whether `id` belongs in this platform's menus, and so in its palette.
+pub(crate) const fn on_this_platform(id: CommandId) -> bool {
+    cfg!(target_os = "macos") || on_linux(id)
 }
 
 /// The submenu `id` sits in, if any.
@@ -68,7 +81,40 @@ const fn submenu(id: CommandId) -> Option<&'static str> {
     match id {
         CommandId::MoveToColumn(_) => Some(words::MOVE_TO),
         CommandId::Review(command) => review::submenu(command),
+        CommandId::Settings(SettingsCommand::OpenSettingsPane(_)) => {
+            Some(settings_words::SETTINGS_SUBMENU)
+        }
+        CommandId::Settings(SettingsCommand::SetTheme(_)) => {
+            Some(settings_words::APPEARANCE_SUBMENU)
+        }
         _ => None,
+    }
+}
+
+/// What the menus show checked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Checks {
+    /// Opening at login is on.
+    pub(crate) open_at_login: bool,
+    /// The theme `app.appearance.theme` names, once known.
+    pub(crate) theme: Option<ThemeChoice>,
+}
+
+impl Checks {
+    /// Whether `id`'s item is checked.
+    fn of(self, id: CommandId) -> bool {
+        match id {
+            CommandId::OpenAtLogin => self.open_at_login,
+            CommandId::Settings(SettingsCommand::SetTheme(theme)) => self.theme == Some(theme),
+            _ => false,
+        }
+    }
+
+    /// The checks the app has set, or none.
+    fn now(cx: &App) -> Self {
+        cx.try_global::<BarState>()
+            .map(|state| state.checks)
+            .unwrap_or_default()
     }
 }
 
@@ -117,7 +163,8 @@ const LAUNCH_AGENT: CommandId = CommandId::Terminal(TerminalCommand::LaunchTermi
 /// What the menu bar was last set with.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct BarState {
-    open_at_login: bool,
+    /// What its items show checked (phase 15).
+    checks: Checks,
     /// The run scripts of the Workspace on screen, by name.
     scripts: Vec<String>,
 }
@@ -128,7 +175,10 @@ impl Global for BarState {}
 #[cfg(test)]
 pub(crate) fn bar(open_at_login: bool) -> Vec<Menu> {
     bar_with(&BarState {
-        open_at_login,
+        checks: Checks {
+            open_at_login,
+            theme: None,
+        },
         scripts: Vec::new(),
     })
 }
@@ -173,14 +223,14 @@ fn edit() -> Vec<MenuItem> {
 
 /// One line of the menu bar; an empty Run submenu is none.
 fn bar_item(entry: &Entry, state: &BarState) -> Option<MenuItem> {
-    let open_at_login = state.open_at_login;
+    let checks = state.checks;
     Some(match entry {
-        Entry::Command(id) => bar_action(*id, open_at_login),
+        Entry::Command(id) => bar_action(*id, checks),
         Entry::Separator => MenuItem::separator(),
         Entry::Services => MenuItem::os_submenu(words::MENU_SERVICES, SystemMenuType::Services),
-        Entry::Submenu(name, ids) => MenuItem::submenu(
-            Menu::new(*name).items(ids.iter().map(|id| bar_action(*id, open_at_login))),
-        ),
+        Entry::Submenu(name, ids) => {
+            MenuItem::submenu(Menu::new(*name).items(ids.iter().map(|id| bar_action(*id, checks))))
+        }
         Entry::RunScripts if state.scripts.is_empty() => return None,
         Entry::RunScripts => MenuItem::submenu(Menu::new(RUN_MENU).items(
             state.scripts.iter().map(|script| MenuItem::Action {
@@ -197,24 +247,47 @@ fn bar_item(entry: &Entry, state: &BarState) -> Option<MenuItem> {
 }
 
 /// A command in the menu bar.
-fn bar_action(id: CommandId, open_at_login: bool) -> MenuItem {
+fn bar_action(id: CommandId, checks: Checks) -> MenuItem {
     MenuItem::Action {
         name: label(id).into(),
         action: action(id),
         os_action: None,
-        checked: id == CommandId::OpenAtLogin && open_at_login,
+        checked: checks.of(id),
         disabled: false,
     }
 }
 
 /// Sets the macOS menu bar, with Open at Login checked when `open_at_login`
 /// says. The start calls it once, and again when that setting changes;
-/// nothing else rebuilds it (AppKit asks `is_action_available` for each
-/// item).
+/// nothing else rebuilds it but [`set_run_scripts`] and
+/// [`set_theme_check`] (AppKit asks `is_action_available` for each item).
 pub(crate) fn set_menu_bar(open_at_login: bool, cx: &mut App) {
+    let before = cx.try_global::<BarState>().cloned().unwrap_or_default();
     let state = BarState {
-        open_at_login,
-        ..cx.try_global::<BarState>().cloned().unwrap_or_default()
+        checks: Checks {
+            open_at_login,
+            ..before.checks
+        },
+        ..before
+    };
+    cx.set_menus(bar_with(&state));
+    cx.set_global(state);
+}
+
+/// Checks `theme` in View ▸ Appearance ▸, in the menu bar and the Linux
+/// menu: the appearance (Builder C) calls it when `app.appearance.theme`
+/// changes.
+pub(crate) fn set_theme_check(theme: ThemeChoice, cx: &mut App) {
+    let before = cx.try_global::<BarState>().cloned().unwrap_or_default();
+    if before.checks.theme == Some(theme) {
+        return;
+    }
+    let state = BarState {
+        checks: Checks {
+            theme: Some(theme),
+            ..before.checks
+        },
+        ..before
     };
     cx.set_menus(bar_with(&state));
     cx.set_global(state);
@@ -271,9 +344,11 @@ fn in_app_items(
     window: &mut Window,
     cx: &mut Context<'_, PopupMenu>,
 ) -> PopupMenu {
-    let item = |id: CommandId, ctx: &Ctx| {
+    let checks = Checks::now(cx);
+    let item = move |id: CommandId, ctx: &Ctx| {
         PopupMenuItem::new(label(id))
             .action(action(id))
+            .checked(checks.of(id))
             .disabled(!availability(id, ctx).is_live())
     };
     let mut menu = menu;
@@ -514,7 +589,7 @@ mod tests {
     #[test]
     fn view_runs_each_script_with_no_key_and_launches_no_agent_while_they_are_off() {
         let state = super::BarState {
-            open_at_login: false,
+            checks: super::Checks::default(),
             scripts: vec!["dev-server".to_owned(), "storybook".to_owned()],
         };
         let view = &super::bar_with(&state)[3];
@@ -560,6 +635,127 @@ mod tests {
                 Entry::Command(CommandId::Terminal(TerminalCommand::AttachSelectionToChat)),
             ]
         );
+    }
+
+    #[test]
+    fn view_groups_the_panes_and_themes_and_checks_the_theme_in_use() {
+        use crate::command::settings::{SettingsCommand, ThemeChoice};
+
+        let view = entries(MenuPlace::View);
+        let submenus: Vec<(&str, usize)> = view
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Submenu(name, ids) => Some((*name, ids.len())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(submenus, [("Settings", 10), ("Appearance", 3)]);
+        let dark = super::Checks {
+            open_at_login: false,
+            theme: Some(ThemeChoice::Dark),
+        };
+        let state = super::BarState {
+            checks: dark,
+            scripts: Vec::new(),
+        };
+        let checked: Vec<String> = super::bar_with(&state)[3]
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                MenuItem::Submenu(menu) => Some(menu),
+                _ => None,
+            })
+            .flat_map(|menu| menu.items.iter())
+            .filter_map(|item| match item {
+                MenuItem::Action {
+                    name,
+                    checked: true,
+                    ..
+                } => Some(name.to_string()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(checked, ["Dark"]);
+        assert!(dark.of(CommandId::Settings(SettingsCommand::SetTheme(
+            ThemeChoice::Dark
+        ))));
+    }
+
+    #[test]
+    fn every_command_has_a_menu_item_and_a_palette_entry() {
+        use crate::command::all;
+        use crate::model::palette;
+
+        let palette: Vec<CommandId> = palette::commands().collect();
+        for command in all().filter(|command| !command.is_binding()) {
+            let id = command.id;
+            assert!(!command.places.is_empty(), "{id:?} has no menu place");
+            for (place, _) in command.places {
+                let listed = entries(*place).iter().any(|entry| match entry {
+                    Entry::Command(listed) => *listed == id,
+                    Entry::Submenu(_, ids) => ids.contains(&id),
+                    Entry::Separator | Entry::Services | Entry::RunScripts => false,
+                });
+                assert!(listed, "{id:?} isn't in {place:?}'s menu");
+            }
+            let platform = super::on_this_platform(id);
+            assert_eq!(palette.contains(&id), platform, "{id:?} in the palette");
+        }
+    }
+
+    /// GPUI offers exactly what `availability` calls live with Settings and
+    /// the wizard covering the window, as phase 7's
+    /// `live_means_a_handler_is_registered` holds for the other views: so
+    /// every menu item AppKit enables has a handler.
+    #[gpui::test]
+    fn every_menu_item_has_a_handler(cx: &mut gpui::TestAppContext) {
+        use gpui::AppContext as _;
+
+        use crate::command::{Ctx, action, all, availability};
+        use crate::model::View;
+        use crate::model::settings::Route;
+        use crate::state::layout::Layout;
+        use crate::ui::main_window::MainWindow;
+        use crate::ui::snapshots::fixtures;
+
+        cx.update(ensemblr_ui::theme::init);
+        let chrome = ensemblr_ui::title_bar::Chrome::Linux {
+            controls: gpui::WindowControls::default(),
+            decorated: false,
+        };
+        cx.update(|cx| {
+            cx.on_action(|_: &crate::command::ShowMainWindow, _| {});
+            cx.on_action(|_: &crate::command::OpenAtLogin, _| {});
+            cx.on_action(|_: &crate::command::About, _| {});
+            cx.on_action(|_: &crate::command::HideApp, _| {});
+            cx.on_action(|_: &crate::command::HideOthers, _| {});
+            cx.on_action(|_: &crate::command::ShowAll, _| {});
+            cx.on_action(|_: &crate::command::Quit, _| {});
+            cx.on_action(|_: &crate::command::StopAllAndQuit, _| {});
+        });
+        let app = cx.new(|_| fixtures::crowded());
+        let layout = cx.new(|_| Layout::in_memory());
+        cx.update(|cx| crate::command::handlers::app_actions(&app, cx));
+        let (_, window) = cx.add_window_view(|window, cx| {
+            MainWindow::new(app.clone(), layout.clone(), chrome, window, cx)
+        });
+        window.update(|window, _| window.activate_window());
+        for view in [View::Settings(Route::default()), View::Onboarding] {
+            app.update(window, |app, cx| app.show(view, cx));
+            window.run_until_parked();
+            let ctx = window.update(|_, cx| Ctx::of(app.read(cx), layout.read(cx).saved(), true));
+            for command in all() {
+                let offered = window
+                    .cx
+                    .update(|cx| cx.is_action_available(action(command.id).as_ref()));
+                assert_eq!(
+                    offered,
+                    availability(command.id, &ctx).is_live(),
+                    "{:?} on {view:?}",
+                    command.id
+                );
+            }
+        }
     }
 
     #[test]

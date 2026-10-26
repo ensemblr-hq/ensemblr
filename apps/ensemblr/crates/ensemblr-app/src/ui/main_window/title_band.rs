@@ -50,16 +50,27 @@ impl MainWindow {
         } else {
             band
         };
-        band.leading(
-            div().px_1().child(
-                svg()
-                    .path("icons/ensemblr.svg")
-                    .size(px(MARK))
-                    .text_color(cx.theme().foreground),
-            ),
-        )
-        .center(self.breadcrumb(width, cx))
-        .trailing(command_button(
+        let band = band
+            .leading(
+                div().px_1().child(
+                    svg()
+                        .path("icons/ensemblr.svg")
+                        .size(px(MARK))
+                        .text_color(cx.theme().foreground),
+                ),
+            )
+            .center(self.breadcrumb(width, cx));
+        // Open in, while a Workspace shows (phase 15, Builder B).
+        let shown = self.app.read(cx);
+        let open_in = (shown.connection() == Connection::Ready && shown.view() == View::Workspace)
+            .then(|| shown.target())
+            .flatten()
+            .and_then(|workspace| crate::ui::open_in::button(&self.app, workspace, cx));
+        let band = match open_in {
+            Some(button) => band.trailing(button),
+            None => band,
+        };
+        band.trailing(command_button(
             "toggle-right-panel",
             IconName::PanelRight,
             CommandId::ToggleRightPanel,

@@ -41,6 +41,8 @@ unicode-width.workspace = true
 tikv-jemallocator.workspace = true
 tikv-jemalloc-sys.workspace = true
 tree-sitter.workspace = true
+# Phase 15, B: the palette's command matching, the daemon's scorer.
+nucleo-matcher.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # C: notifications over the session bus, from a task of their own.

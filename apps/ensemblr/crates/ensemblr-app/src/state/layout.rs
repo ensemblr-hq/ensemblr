@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::dock::DockTab;
 use crate::model::layout;
+use crate::model::palette::Pick;
 
 /// The default sidebar width (the design language, §3.1).
 pub(crate) const SIDEBAR_WIDTH: f32 = 252.;
@@ -46,6 +47,9 @@ pub(crate) struct SavedLayout {
     pub(crate) window: Option<SavedWindow>,
     /// The dock's open tab in each Workspace (phase 9, Builder C).
     pub(crate) dock_tabs: BTreeMap<WorkspaceId, DockTab>,
+    /// The command palette's last picks, newest first (phase 15, Builder
+    /// B).
+    pub(crate) palette_recent: Vec<Pick>,
 }
 
 impl Default for SavedLayout {
@@ -63,6 +67,7 @@ impl Default for SavedLayout {
             told_about_tray: false,
             window: None,
             dock_tabs: BTreeMap::new(),
+            palette_recent: Vec::new(),
         }
     }
 }

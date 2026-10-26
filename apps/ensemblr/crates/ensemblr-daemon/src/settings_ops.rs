@@ -28,13 +28,10 @@ pub(crate) struct Services {
     /// `config.json`'s (A).
     pub(crate) config: user_config::Service,
     /// The setup checks' (B).
-    #[expect(dead_code, reason = "phase 15 step 0: Builder B reads it")]
     pub(crate) setup: setup::Service,
     /// The palette's matcher (B).
-    #[expect(dead_code, reason = "phase 15 step 0: Builder B reads it")]
     pub(crate) palette: palette::Service,
     /// Open in's targets (B).
-    #[expect(dead_code, reason = "phase 15 step 0: Builder B reads it")]
     pub(crate) open_in: open_in::Service,
 }
 
@@ -160,7 +157,7 @@ async fn tool_requests(
             query,
             workspace,
             limit,
-        } => palette::search(shared, seq, &query, workspace, limit),
+        } => palette::search(shared, seq, &query, workspace, limit).await,
         SettingsRequest::ListOpenTargets { rescan } => open_in::list(shared, rescan).await,
         SettingsRequest::OpenIn {
             workspace,

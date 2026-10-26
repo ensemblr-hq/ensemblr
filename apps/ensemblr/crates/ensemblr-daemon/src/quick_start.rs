@@ -7,37 +7,231 @@
 //! --source . --push`, best effort. A failed publish leaves the local
 //! Project with a notice. The owner used last is kept in the local table
 //! under `gh.last_owner`.
+//!
+//! `GhCommand` names no command of these but `api user`, so every `gh`
+//! failure here is reported as that one until the protocol grows the
+//! others; `git init` and its commit failing is `internal`, with the
+//! reason in the log.
 
-use std::path::PathBuf;
+use std::ffi::OsStr;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::process::Output;
 use std::sync::Arc;
 
-use ensemblr_protocol::{Failure, Response};
+use ensemblr_core::NameProblem;
+use ensemblr_protocol::settings::{
+    GhOwner, GhRepo, OwnerBlock, OwnerKind, PublishProblem, SettingsNotice, SettingsResponse,
+};
+use ensemblr_protocol::{Failure, GhCommand, Notice, Response};
+use serde::Deserialize;
 
+use crate::config::Config;
+use crate::git::cli;
 use crate::shared::Shared;
+use crate::{projects, spawn, store};
+
+/// The local table's key for the owner used last.
+const LAST_OWNER: &str = "gh.last_owner";
+
+/// How many repositories the dialog lists.
+const REPOSITORIES: &str = "200";
+
+/// The longest name GitHub takes for a repository.
+const NAME_MAX: usize = 100;
+
+/// The first commit's message.
+const FIRST_COMMIT: &str = "Initial commit";
+
+/// Runs `gh` with `args`, in `dir` when given.
+async fn gh<I, S>(config: &Config, dir: Option<&Path>, args: I) -> Result<Output, Failure>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    let mut command = spawn::command(config, &config.gh);
+    command.args(args);
+    if let Some(dir) = dir {
+        command.current_dir(dir);
+    }
+    command.output().await.map_err(|error| {
+        tracing::warn!(%error, gh = %config.gh.display(), "couldn't start gh");
+        Failure::GhUnavailable
+    })
+}
+
+/// `output`'s standard output when it exited 0.
+fn succeeded(output: Output) -> Result<Vec<u8>, Failure> {
+    if output.status.success() {
+        return Ok(output.stdout);
+    }
+    tracing::warn!(
+        status = ?output.status.code(),
+        stderr = %String::from_utf8_lossy(&output.stderr).trim(),
+        "gh failed"
+    );
+    Err(Failure::GhFailed {
+        command: GhCommand::ApiUser,
+        status: output.status.code(),
+    })
+}
+
+fn parse<T: for<'de> Deserialize<'de>>(json: &[u8]) -> Result<T, Failure> {
+    serde_json::from_slice(json).map_err(|error| {
+        tracing::warn!(%error, "gh printed something that isn't what was asked for");
+        Failure::GhFailed {
+            command: GhCommand::ApiUser,
+            status: Some(0),
+        }
+    })
+}
+
+#[derive(Deserialize)]
+struct User {
+    login: String,
+}
+
+#[derive(Deserialize)]
+struct Membership {
+    organization: User,
+    role: String,
+    state: String,
+}
+
+#[derive(Deserialize)]
+struct Organization {
+    members_can_create_repositories: Option<bool>,
+}
 
 /// The owners → `GhOwners`.
 ///
 /// # Errors
 ///
 /// `gh_unavailable`, `gh_failed`.
-#[expect(clippy::unused_async, reason = "phase 15 step 0: Builder B runs gh")]
 pub(crate) async fn owners(shared: &Arc<Shared>) -> Result<Response, Failure> {
-    let _ = shared;
-    Err(Failure::Unsupported)
+    let config = &shared.config;
+    let user: User = parse(&succeeded(gh(config, None, ["api", "user"]).await?)?)?;
+    let memberships: Vec<Membership> = parse(&succeeded(
+        gh(config, None, ["api", "--paginate", "user/memberships/orgs"]).await?,
+    )?)?;
+    let mut owners = vec![GhOwner {
+        login: user.login,
+        kind: OwnerKind::User,
+        blocked: None,
+    }];
+    let mut organizations: Vec<GhOwner> = Vec::new();
+    for membership in memberships.into_iter().filter(|m| m.state == "active") {
+        let login = membership.organization.login;
+        let blocked = if membership.role == "admin" {
+            None
+        } else {
+            blocked(config, &login).await
+        };
+        organizations.push(GhOwner {
+            login,
+            kind: OwnerKind::Organization,
+            blocked,
+        });
+    }
+    organizations.sort_by_key(|owner| owner.login.to_lowercase());
+    owners.extend(organizations);
+    let last = shared
+        .state
+        .store()
+        .read(|connection| store::local_setting(connection, LAST_OWNER))
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "couldn't read the last GitHub owner");
+            None
+        })
+        .filter(|last| owners.iter().any(|owner| owner.login == *last));
+    Ok(Response::Settings(SettingsResponse::GhOwners {
+        owners,
+        last,
+    }))
+}
+
+/// Why a member who isn't an admin can't create repositories in
+/// `organization`, if they can't.
+async fn blocked(config: &Config, organization: &str) -> Option<OwnerBlock> {
+    let path = format!("orgs/{organization}");
+    let output = gh(config, None, ["api", path.as_str()]).await.ok()?;
+    if !output.status.success() {
+        let said = String::from_utf8_lossy(&output.stderr);
+        return said.contains("403").then_some(OwnerBlock::NoAccess);
+    }
+    let organization: Organization = serde_json::from_slice(&output.stdout).ok()?;
+    (organization.members_can_create_repositories == Some(false)).then_some(OwnerBlock::OwnersOnly)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Listed {
+    name_with_owner: String,
+    description: Option<String>,
+    is_private: bool,
+    updated_at: Option<String>,
 }
 
 /// `owner`'s repositories, or the user's → `GhRepositories`.
 ///
 /// # Errors
 ///
-/// `gh_unavailable`, `gh_failed`.
-#[expect(clippy::unused_async, reason = "phase 15 step 0: Builder B runs gh")]
+/// `gh_unavailable`, `gh_failed`; `invalid_request` for an owner `gh`
+/// would read as an option.
 pub(crate) async fn repositories(
     shared: &Arc<Shared>,
     owner: Option<String>,
 ) -> Result<Response, Failure> {
-    let _ = (shared, owner);
-    Err(Failure::Unsupported)
+    if owner.as_deref().is_some_and(|owner| owner.starts_with('-')) {
+        return Err(Failure::InvalidRequest {
+            field: "owner".to_owned(),
+        });
+    }
+    let mut args = vec!["repo", "list"];
+    args.extend(owner.as_deref());
+    args.extend([
+        "--json",
+        "nameWithOwner,description,isPrivate,updatedAt",
+        "--limit",
+        REPOSITORIES,
+    ]);
+    let listed: Vec<Listed> = parse(&succeeded(gh(&shared.config, None, args).await?)?)?;
+    let mut repositories: Vec<GhRepo> = listed
+        .into_iter()
+        .map(|listed| GhRepo {
+            name_with_owner: listed.name_with_owner,
+            description: listed.description.filter(|text| !text.trim().is_empty()),
+            private: listed.is_private,
+            updated_at: listed.updated_at,
+        })
+        .collect();
+    // ISO 8601 times sort as text.
+    repositories.sort_by(|one, two| two.updated_at.cmp(&one.updated_at));
+    Ok(Response::Settings(SettingsResponse::GhRepositories {
+        repositories,
+    }))
+}
+
+/// `name` as a repository's name, which is the folder's too.
+fn repository_name(name: &str) -> Result<&str, Failure> {
+    let invalid = |problem| Err(Failure::InvalidName { problem });
+    let name = name.trim();
+    if name.is_empty() {
+        return invalid(NameProblem::Empty);
+    }
+    if name.len() > NAME_MAX {
+        return invalid(NameProblem::TooLong);
+    }
+    if name.starts_with('.') {
+        return invalid(NameProblem::LeadingDot);
+    }
+    if !name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    {
+        return invalid(NameProblem::Disallowed);
+    }
+    Ok(name)
 }
 
 /// A new Project named `name` in `parent`, or `<root>/repos/`, published
@@ -45,17 +239,156 @@ pub(crate) async fn repositories(
 ///
 /// # Errors
 ///
-/// `invalid_name`, `destination_exists`, `git_failed`, `forbidden_place`.
-#[expect(
-    clippy::unused_async,
-    reason = "phase 15 step 0: Builder B runs git and gh"
-)]
+/// `invalid_name`, `destination_exists`, `forbidden_place`, `internal`
+/// when `git` couldn't make the repository.
 pub(crate) async fn create(
     shared: &Arc<Shared>,
     name: String,
     parent: Option<PathBuf>,
     owner: Option<String>,
 ) -> Result<Response, Failure> {
-    let _ = (shared, name, parent, owner);
-    Err(Failure::Unsupported)
+    let name = repository_name(&name)?;
+    let parent = parent.unwrap_or_else(|| shared.config.places.repos());
+    if !parent.is_absolute() {
+        return Err(Failure::InvalidRequest {
+            field: "parent".to_owned(),
+        });
+    }
+    if owner.as_deref().is_some_and(|owner| owner.starts_with('-')) {
+        return Err(Failure::InvalidRequest {
+            field: "owner".to_owned(),
+        });
+    }
+    let destination = parent.join(name);
+    if let Some(path) = projects::forbidden(&destination) {
+        return Err(Failure::ForbiddenPlace { path });
+    }
+    if destination.symlink_metadata().is_ok() {
+        return Err(Failure::DestinationExists { path: destination });
+    }
+    if let Err(error) = initialize(&shared.config, &destination).await {
+        // The folder is new, made just now: nothing of the user's is in it.
+        let _gone = std::fs::remove_dir_all(&destination);
+        return Err(error);
+    }
+    let mut notices = Vec::new();
+    if let Some(owner) = owner {
+        match publish(&shared.config, &destination, &owner, name).await {
+            Ok(()) => remember(shared, &owner),
+            Err(reason) => {
+                notices.push(Notice::Settings(SettingsNotice::PublishSkipped { reason }));
+            }
+        }
+    }
+    match projects::add(shared, destination).await? {
+        Response::Project { project } => Ok(Response::Settings(SettingsResponse::ProjectCreated {
+            project,
+            notices,
+        })),
+        _ => Err(Failure::Internal),
+    }
+}
+
+/// `git init` in a new folder `destination`, then one empty commit.
+async fn initialize(config: &Config, destination: &Path) -> Result<(), Failure> {
+    std::fs::create_dir_all(destination).map_err(|error| {
+        tracing::warn!(%error, path = %destination.display(), "couldn't make the new Project's folder");
+        Failure::Internal
+    })?;
+    let steps: [&[&str]; 2] = [
+        &["init", "--quiet", "--initial-branch=main"],
+        &["commit", "--quiet", "--allow-empty", "-m", FIRST_COMMIT],
+    ];
+    for args in steps {
+        let mut command = cli::git(config, destination, &[]);
+        command.args(args);
+        let output = command.output().await.map_err(|error| {
+            tracing::warn!(%error, "couldn't start git");
+            Failure::Internal
+        })?;
+        if !output.status.success() {
+            tracing::warn!(
+                ?args,
+                status = ?output.status.code(),
+                stderr = %String::from_utf8_lossy(&output.stderr).trim(),
+                "git couldn't make the new Project"
+            );
+            return Err(Failure::Internal);
+        }
+    }
+    Ok(())
+}
+
+/// `gh repo create <owner>/<name> --private --source . --push`, or why
+/// not.
+async fn publish(
+    config: &Config,
+    destination: &Path,
+    owner: &str,
+    name: &str,
+) -> Result<(), PublishProblem> {
+    let repository = format!("{owner}/{name}");
+    let args = [
+        "repo",
+        "create",
+        repository.as_str(),
+        "--private",
+        "--source",
+        ".",
+        "--push",
+    ];
+    let mut command = spawn::command(config, &config.gh);
+    command.args(args).current_dir(destination);
+    let output = match command.output().await {
+        Ok(output) => output,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Err(PublishProblem::GhMissing),
+        Err(error) => {
+            tracing::warn!(%error, "couldn't start gh to publish");
+            return Err(PublishProblem::Failed);
+        }
+    };
+    if output.status.success() {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&output.stderr);
+    tracing::warn!(status = ?output.status.code(), stderr = %said.trim(), "gh repo create failed");
+    Err(if said.contains("gh auth login") {
+        PublishProblem::GhSignedOut
+    } else if said.contains("403") {
+        PublishProblem::OwnerRefused
+    } else {
+        PublishProblem::Failed
+    })
+}
+
+/// Keeps `owner` as the one used last.
+fn remember(shared: &Shared, owner: &str) {
+    let kept = shared
+        .state
+        .store()
+        .local(|sql| store::put_local_setting(sql, LAST_OWNER, Some(owner)));
+    if let Err(error) = kept {
+        tracing::warn!(%error, "couldn't keep the last GitHub owner");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::NameProblem;
+    use ensemblr_protocol::Failure;
+
+    use super::repository_name;
+
+    #[test]
+    fn a_repository_name_is_one_github_takes() {
+        assert_eq!(repository_name(" my-app.v2 "), Ok("my-app.v2"));
+        let problem = |name: &str| match repository_name(name) {
+            Err(Failure::InvalidName { problem }) => Some(problem),
+            _ => None,
+        };
+        assert_eq!(problem("  "), Some(NameProblem::Empty));
+        assert_eq!(problem(".hidden"), Some(NameProblem::LeadingDot));
+        assert_eq!(problem("a/b"), Some(NameProblem::Disallowed));
+        assert_eq!(problem(&"a".repeat(101)), Some(NameProblem::TooLong));
+    }
 }

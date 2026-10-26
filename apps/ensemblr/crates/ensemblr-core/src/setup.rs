@@ -324,11 +324,116 @@ pub struct SetupReport {
 /// the others are [`Role::Optional`]; with none, every Harness check is
 /// [`Role::OneOf`]. Nothing but the Harnesses decides `ready`.
 #[must_use]
-#[expect(
-    clippy::unimplemented,
-    reason = "phase 15 step 0: Builder B writes the roles"
-)]
 pub fn report(checks: Vec<Check>) -> SetupReport {
-    drop(checks);
-    unimplemented!("phase 15, Builder B")
+    let ready = checks
+        .iter()
+        .any(|check| matches!(check.id, CheckId::Harness(_)) && check.state.passes());
+    let checks = checks
+        .into_iter()
+        .map(|check| Check {
+            role: role(&check, ready),
+            ..check
+        })
+        .collect();
+    SetupReport { ready, checks }
+}
+
+/// How much `check` matters, once it is known whether a Harness is ready.
+const fn role(check: &Check, ready: bool) -> Role {
+    match check.id {
+        CheckId::Harness(_) if ready && !check.state.passes() => Role::Optional,
+        CheckId::Harness(_) => Role::OneOf,
+        CheckId::Config | CheckId::Store | CheckId::Root | CheckId::Shell | CheckId::Git => {
+            Role::Needed
+        }
+        CheckId::Keyring | CheckId::GhInstalled | CheckId::GhSignedIn | CheckId::Linear => {
+            Role::Optional
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Check, CheckId, CheckProblem, CheckState, HarnessProblem, Role, report};
+    use crate::session::HarnessId;
+
+    fn check(id: CheckId, state: CheckState) -> Check {
+        Check {
+            id,
+            state,
+            role: Role::Needed,
+            fixes: Vec::new(),
+            facts: Vec::new(),
+            checked_at_ms: None,
+        }
+    }
+
+    fn missing() -> CheckState {
+        CheckState::Failed(CheckProblem::Harness {
+            problem: HarnessProblem::NotInstalled,
+        })
+    }
+
+    fn harnesses(codex: CheckState) -> Vec<Check> {
+        vec![
+            check(CheckId::Git, CheckState::Passed),
+            check(
+                CheckId::GhSignedIn,
+                CheckState::Failed(CheckProblem::GhSignedOut),
+            ),
+            check(CheckId::Harness(HarnessId::ClaudeCode), missing()),
+            check(CheckId::Harness(HarnessId::Codex), codex),
+            check(CheckId::Harness(HarnessId::Pi), missing()),
+        ]
+    }
+
+    fn roles(report: &super::SetupReport) -> Vec<Role> {
+        report.checks.iter().map(|check| check.role).collect()
+    }
+
+    #[test]
+    fn one_ready_harness_makes_the_others_optional() {
+        let report = report(harnesses(CheckState::Passed));
+
+        assert!(report.ready);
+        assert_eq!(
+            roles(&report),
+            [
+                Role::Needed,
+                Role::Optional,
+                Role::Optional,
+                Role::OneOf,
+                Role::Optional
+            ]
+        );
+    }
+
+    #[test]
+    fn no_harness_promotes_every_harness_check() {
+        let report = report(harnesses(missing()));
+
+        assert!(!report.ready);
+        assert_eq!(&roles(&report)[2..], [Role::OneOf; 3]);
+    }
+
+    #[test]
+    fn a_warning_counts_as_passing() {
+        let untested = CheckState::Warning(CheckProblem::Harness {
+            problem: HarnessProblem::Untested {
+                version: "0.99.0".to_owned(),
+            },
+        });
+
+        assert!(untested.passes());
+        assert!(report(harnesses(untested)).ready);
+    }
+
+    #[test]
+    fn nothing_but_a_harness_decides_ready() {
+        let mut checks = harnesses(missing());
+        checks.push(check(CheckId::Linear, CheckState::Passed));
+
+        assert!(!report(checks).ready);
+        assert!(!report(Vec::new()).ready);
+    }
 }

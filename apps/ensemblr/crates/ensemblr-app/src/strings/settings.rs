@@ -32,6 +32,12 @@ pub(crate) const fn label(command: SettingsCommand) -> &'static str {
     }
 }
 
+/// View's submenu of Settings panes (phase 15, Builder B).
+pub(crate) const SETTINGS_SUBMENU: &str = "Settings";
+
+/// View's submenu of themes (phase 15, Builder B).
+pub(crate) const APPEARANCE_SUBMENU: &str = "Appearance";
+
 /// A Settings pane's name, in the nav and after "Settings:" in the
 /// palette.
 pub(crate) const fn pane_name(pane: SettingsPane) -> &'static str {

@@ -2,3 +2,542 @@
 //! its input over 32 px rows in a `uniform_list`, the groups best first,
 //! matched characters at 600, ↑↓ ↵ ⎋; digits type, as the palette has an
 //! input.
+//!
+//! It is a dialog, so the frame dims the window behind it and Escape
+//! closes it (the design language, §4.1, §4.3). What ↵ does: a command
+//! runs, or says why it can't; a Workspace opens; a Project's header
+//! shows, its newest Workspace selected; a chat opens its tab; a file
+//! shows the Workspace's All files (phase 10's file view takes the path
+//! once it has a door the palette can reach). Each pick goes to Recent.
+
+use std::ops::Range;
+
+use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription,
+    UniformListScrollHandle, Window, div, px, uniform_list,
+};
+use gpui_component::input::{
+    Enter, Escape, IndentInline, Input, InputEvent, InputState, MoveDown, MoveUp, OutdentInline,
+};
+use gpui_component::notification::Notification;
+use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
+
+use crate::command::review::ShowAllFiles;
+use crate::command::{self, Ctx};
+use crate::model::chat::TabKey;
+use crate::model::palette::{Group, Item, Line, Pick, Row, remembered};
+use crate::state::app::AppState;
+use crate::state::layout::Layout;
+use crate::state::palette::Palette;
+use crate::state::prefs::Prefs;
+use crate::strings::{commands, palette as words};
+use crate::ui::status_mark::status_mark;
+
+/// Its width, at most this share of the window's.
+const WIDTH: f32 = 640.;
+const MOST_OF_WINDOW: f32 = 0.7;
+
+/// Its top, as a share of the window's height.
+const TOP: f32 = 0.15;
+
+/// The input's height.
+const INPUT: f32 = 44.;
+
+/// A row's height, and how many show before the list scrolls.
+const ROW: f32 = 32.;
+const VISIBLE: usize = 10;
+
+/// The palette's key context.
+const CONTEXT: &str = "Palette";
+
+/// The palette's view.
+pub(crate) struct PaletteView {
+    app: Entity<AppState>,
+    layout: Entity<Layout>,
+    palette: Entity<Palette>,
+    input: Entity<InputState>,
+    /// The selected row, among the rows only.
+    selected: usize,
+    scroll: UniformListScrollHandle,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl PaletteView {
+    fn new(
+        app: Entity<AppState>,
+        layout: Entity<Layout>,
+        palette: Entity<Palette>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(words::PLACEHOLDER));
+        input.update(cx, |input, cx| input.focus(window, cx));
+        let ctx = Ctx::of(app.read(cx), layout.read(cx).saved(), true);
+        let recent = layout.read(cx).saved().palette_recent.clone();
+        palette.update(cx, |palette, cx| palette.begin(recent, &ctx, cx));
+        let subscriptions = vec![
+            cx.observe(&palette, |this, palette, cx| {
+                let count = rows(&palette.read(cx).lines()).len();
+                this.selected = this.selected.min(count.saturating_sub(1));
+                cx.notify();
+            }),
+            cx.subscribe(&input, |this, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let query = input.read(cx).value().to_string();
+                    this.set_query(query, cx);
+                }
+            }),
+        ];
+        Self {
+            app,
+            layout,
+            palette,
+            input,
+            selected: 0,
+            scroll: UniformListScrollHandle::new(),
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// Matches `query`, the first row selected.
+    fn set_query(&mut self, query: String, cx: &mut Context<'_, Self>) {
+        let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true);
+        self.selected = 0;
+        self.palette
+            .update(cx, |palette, cx| palette.set_query(query, &ctx, cx));
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+    }
+
+    /// Types `query`, as the scenes do.
+    #[cfg(test)]
+    pub(crate) fn type_query(
+        &mut self,
+        query: &str,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.input.update(cx, |input, cx| {
+            input.set_value(query.to_owned(), window, cx);
+        });
+        self.set_query(query.to_owned(), cx);
+    }
+
+    fn move_selection(&mut self, by: isize, cx: &mut Context<'_, Self>) {
+        let shown = rows(&self.palette.read(cx).lines());
+        let count = shown.len();
+        if count == 0 {
+            return;
+        }
+        let next = (self.selected.cast_signed() + by).rem_euclid(count.cast_signed());
+        self.selected = next.cast_unsigned();
+        if let Some(line) = shown.get(self.selected) {
+            self.scroll.scroll_to_item(*line, ScrollStrategy::Nearest);
+        }
+        cx.notify();
+    }
+
+    fn on_up(&mut self, _: &MoveUp, _: &mut Window, cx: &mut Context<'_, Self>) {
+        cx.stop_propagation();
+        self.move_selection(-1, cx);
+    }
+
+    fn on_down(&mut self, _: &MoveDown, _: &mut Window, cx: &mut Context<'_, Self>) {
+        cx.stop_propagation();
+        self.move_selection(1, cx);
+    }
+
+    fn on_enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<'_, Self>) {
+        cx.stop_propagation();
+        self.pick(self.selected, window, cx);
+    }
+
+    #[expect(
+        clippy::unused_self,
+        reason = "a listener, which `cx.listener` hands the view"
+    )]
+    fn on_escape(&mut self, _: &Escape, window: &mut Window, cx: &mut Context<'_, Self>) {
+        cx.stop_propagation();
+        window.close_dialog(cx);
+    }
+
+    /// Tab does nothing here, as in Concierge's Share picker.
+    #[expect(
+        clippy::unused_self,
+        reason = "a listener, which `cx.listener` hands the view"
+    )]
+    fn on_tab(&mut self, _: &IndentInline, _: &mut Window, cx: &mut Context<'_, Self>) {
+        cx.stop_propagation();
+    }
+
+    #[expect(
+        clippy::unused_self,
+        reason = "a listener, which `cx.listener` hands the view"
+    )]
+    fn on_shift_tab(&mut self, _: &OutdentInline, _: &mut Window, cx: &mut Context<'_, Self>) {
+        cx.stop_propagation();
+    }
+
+    /// Opens row `index`: the palette closes first, unless it is a command
+    /// that can't run, which says why and stays.
+    fn pick(&mut self, index: usize, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let lines = self.palette.read(cx).lines();
+        let Some(Line::Row(row)) = rows(&lines).get(index).and_then(|line| lines.get(*line)) else {
+            return;
+        };
+        if let Some(why) = row.disabled {
+            let said = words::disabled(&row.label, commands::reason(why));
+            window.push_notification(Notification::info(said), cx);
+            return;
+        }
+        let item = row.item.clone();
+        self.layout.update(cx, |layout, cx| {
+            layout.update(
+                |saved| saved.palette_recent = remembered(&saved.palette_recent, &Pick::of(&item)),
+                cx,
+            );
+        });
+        window.close_dialog(cx);
+        let (app, layout) = (self.app.clone(), self.layout.clone());
+        window.defer(cx, move |window, cx| run(&item, &app, &layout, window, cx));
+    }
+}
+
+/// The line index of each row, in order.
+fn rows(lines: &[Line]) -> Vec<usize> {
+    lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| matches!(line, Line::Row(_)))
+        .map(|(at, _)| at)
+        .collect()
+}
+
+/// Does what `item` stands for, once the palette has closed.
+fn run(
+    item: &Item,
+    app: &Entity<AppState>,
+    layout: &Entity<Layout>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    match item {
+        Item::Command(id) => window.dispatch_action(command::action(*id), cx),
+        Item::Workspace(workspace) => app.update(cx, |app, cx| app.select(*workspace, cx)),
+        Item::Project(project) => reveal(*project, app, layout, cx),
+        Item::Chat { workspace, session } => open_chat(*workspace, *session, app, cx),
+        Item::File { workspace, .. } => {
+            // shortcut: phase 10's file view has no door the palette can
+            // reach yet; open the path there once `ReviewState` is in reach.
+            app.update(cx, |app, cx| app.select(*workspace, cx));
+            window.dispatch_action(Box::new(ShowAllFiles), cx);
+        }
+    }
+}
+
+/// Shows `project`'s header unfolded and selects its newest Workspace.
+fn reveal(project: ProjectId, app: &Entity<AppState>, layout: &Entity<Layout>, cx: &mut App) {
+    layout.update(cx, |layout, cx| {
+        layout.update(
+            |saved| {
+                saved.collapsed.remove(&project);
+            },
+            cx,
+        );
+    });
+    let newest = app
+        .read(cx)
+        .store()
+        .live()
+        .filter(|workspace| workspace.project == project && workspace.lifecycle == Lifecycle::Live)
+        .map(|workspace| workspace.id)
+        .max();
+    if let Some(newest) = newest {
+        app.update(cx, |app, cx| app.select(newest, cx));
+    }
+}
+
+/// Opens `workspace` with `session`'s tab in front.
+fn open_chat(workspace: WorkspaceId, session: SessionId, app: &Entity<AppState>, cx: &mut App) {
+    app.update(cx, |app, cx| {
+        app.select(workspace, cx);
+        app.chat_mut()
+            .workspaces
+            .entry(workspace)
+            .or_default()
+            .active = Some(TabKey::Session(session));
+        cx.notify();
+    });
+}
+
+impl Render for PaletteView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let lines = self.palette.read(cx).lines();
+        let count = lines.len();
+        let selected = rows(&lines).get(self.selected).copied();
+        let height = ROW * f32::from(u16::try_from(count.clamp(1, VISIBLE)).unwrap_or(1));
+        let this = cx.entity().downgrade();
+        let muted = cx.theme().muted_foreground;
+        v_flex()
+            .id("palette")
+            .key_context(CONTEXT)
+            .w_full()
+            .capture_action(cx.listener(Self::on_up))
+            .capture_action(cx.listener(Self::on_down))
+            .capture_action(cx.listener(Self::on_enter))
+            .capture_action(cx.listener(Self::on_escape))
+            .capture_action(cx.listener(Self::on_tab))
+            .capture_action(cx.listener(Self::on_shift_tab))
+            .child(
+                h_flex()
+                    .h(px(INPUT))
+                    .px_3()
+                    .gap_2()
+                    .child(Icon::new(IconName::Search).text_color(muted))
+                    .child(
+                        div().flex_1().min_w_0().text_size(px(14.)).child(
+                            Input::new(&self.input)
+                                .appearance(false)
+                                .px_0()
+                                .text_size(px(14.)),
+                        ),
+                    ),
+            )
+            .child(div().h(px(1.)).w_full().bg(cx.theme().border))
+            .child(div().px_1p5().py_1p5().child(if count == 0 {
+                h_flex()
+                    .h(px(ROW))
+                    .px_2()
+                    .text_sm()
+                    .text_color(muted)
+                    .child(words::NOTHING)
+                    .into_any_element()
+            } else {
+                uniform_list("palette-rows", count, move |range: Range<usize>, _, cx| {
+                    range
+                        .filter_map(|at| Some((at, lines.get(at)?)))
+                        .map(|(at, line)| line_view(at, line, selected == Some(at), &this, cx))
+                        .collect()
+                })
+                .h(px(height))
+                .track_scroll(&self.scroll)
+                .into_any_element()
+            }))
+            .child(div().h(px(1.)).w_full().bg(cx.theme().border))
+            .child(hints(cx))
+    }
+}
+
+/// The keys at the foot: ↑↓ move, ↵ open, esc close.
+fn hints(cx: &App) -> impl IntoElement {
+    let mac = crate::ui::shortcuts::mac(cx);
+    let pair = |keys: Vec<String>, what: &'static str| {
+        h_flex()
+            .gap_1()
+            .child(ensemblr_ui::settings_parts::key_caps(keys, cx))
+            .child(what)
+    };
+    let cap = |chord: &str| crate::strings::shortcuts::caps(chord, mac);
+    h_flex()
+        .h(px(32.))
+        .px_3()
+        .gap_4()
+        .text_size(px(12.))
+        .text_color(cx.theme().muted_foreground)
+        .child(pair([cap("up"), cap("down")].concat(), words::HINT_MOVE))
+        .child(pair(cap("enter"), words::HINT_OPEN))
+        .child(pair(cap("escape"), words::HINT_CLOSE))
+}
+
+/// One line of the list.
+fn line_view(
+    at: usize,
+    line: &Line,
+    selected: bool,
+    view: &gpui::WeakEntity<PaletteView>,
+    cx: &App,
+) -> AnyElement {
+    match line {
+        Line::Heading(group) => heading(*group, cx),
+        Line::Row(row) => row_view(at, row, selected, view, cx),
+    }
+}
+
+fn heading(group: Group, cx: &App) -> AnyElement {
+    div()
+        .w_full()
+        .h(px(ROW))
+        .px_2()
+        .pt(px(12.))
+        .text_size(px(12.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(cx.theme().muted_foreground)
+        .child(words::group(group))
+        .into_any_element()
+}
+
+fn row_view(
+    at: usize,
+    row: &Row,
+    selected: bool,
+    view: &gpui::WeakEntity<PaletteView>,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    let label_color = if row.disabled.is_some() {
+        muted.opacity(0.8)
+    } else {
+        theme.foreground
+    };
+    let mono = matches!(row.item, Item::Workspace(_) | Item::File { .. });
+    let view = view.clone();
+    h_flex()
+        .id(SharedString::from(format!("palette-row-{at}")))
+        .w_full()
+        .h(px(ROW))
+        .px_2()
+        .gap_2p5()
+        .rounded_md()
+        .when(selected, |row| row.bg(theme.list_active))
+        .when(!selected, |row| row.hover(|row| row.bg(theme.list_hover)))
+        .on_click(move |_, window, cx| {
+            let _gone = view.update(cx, |view, cx| {
+                let index = rows(&view.palette.read(cx).lines())
+                    .iter()
+                    .position(|line| *line == at);
+                if let Some(index) = index {
+                    view.pick(index, window, cx);
+                }
+            });
+        })
+        .child(
+            div()
+                .flex_none()
+                .w(px(16.))
+                .flex()
+                .justify_center()
+                .child(icon(row, cx)),
+        )
+        .child(
+            div()
+                .flex_none()
+                .max_w(px(360.))
+                .truncate()
+                .text_sm()
+                .text_color(label_color)
+                .child(highlighted(&row.label, &row.label_hits)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(12.))
+                .text_color(muted)
+                .when(mono, |detail| {
+                    detail.font_family(theme.mono_font_family.clone())
+                })
+                .when_some(row.detail.as_ref(), |detail, text| {
+                    detail.child(highlighted(text, &row.detail_hits))
+                }),
+        )
+        .when_some(row.disabled, |line, why| {
+            line.child(
+                div()
+                    .flex_none()
+                    .max_w(px(240.))
+                    .truncate()
+                    .text_size(px(12.))
+                    .text_color(muted)
+                    .child(commands::reason(why)),
+            )
+        })
+        .when(row.disabled.is_none(), |line| {
+            line.when_some(row.keys, |line, keys| {
+                line.child(
+                    div()
+                        .flex_none()
+                        .child(ensemblr_ui::settings_parts::key_caps(
+                            crate::strings::shortcuts::caps(keys, crate::ui::shortcuts::mac(cx)),
+                            cx,
+                        )),
+                )
+            })
+        })
+        .into_any_element()
+}
+
+/// A row's leading mark: a Workspace's status, an icon for the rest.
+fn icon(row: &Row, cx: &App) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let icon = |name: IconName| {
+        Icon::new(name)
+            .size(px(14.))
+            .text_color(muted)
+            .into_any_element()
+    };
+    match (&row.item, &row.mark) {
+        (_, Some(mark)) => status_mark(*mark, cx).into_any_element(),
+        (Item::Command(_), None) => icon(IconName::ChevronRight),
+        (Item::Workspace(_) | Item::Project(_), None) => icon(IconName::Folder),
+        (Item::Chat { .. }, None) => icon(IconName::Bot),
+        (Item::File { .. }, None) => icon(IconName::File),
+    }
+}
+
+/// `text` with its characters at `hits` set at 600.
+fn highlighted(text: &str, hits: &[u32]) -> StyledText {
+    let bold = HighlightStyle {
+        font_weight: Some(FontWeight::SEMIBOLD),
+        ..HighlightStyle::default()
+    };
+    let ranges: Vec<(Range<usize>, HighlightStyle)> = text
+        .char_indices()
+        .enumerate()
+        .filter(|(n, _)| u32::try_from(*n).is_ok_and(|n| hits.contains(&n)))
+        .map(|(_, (byte, c))| (byte..byte + c.len_utf8(), bold))
+        .collect();
+    StyledText::new(text.to_owned()).with_highlights(ranges)
+}
+
+/// Opens the palette over the window.
+pub(crate) fn open(
+    app: &Entity<AppState>,
+    layout: &Entity<Layout>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(palette) = Prefs::get(cx).map(|prefs| prefs.palette.clone()) else {
+        return;
+    };
+    show(app, layout, &palette, window, cx);
+}
+
+/// Opens `palette`'s view over the window, as [`open`] and the scenes do.
+pub(crate) fn show(
+    app: &Entity<AppState>,
+    layout: &Entity<Layout>,
+    palette: &Entity<Palette>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<PaletteView> {
+    let view =
+        cx.new(|cx| PaletteView::new(app.clone(), layout.clone(), palette.clone(), window, cx));
+    let size = window.viewport_size();
+    let width = px(WIDTH).min(size.width * MOST_OF_WINDOW);
+    let top = size.height * TOP;
+    let shown = view.clone();
+    window.open_dialog(cx, move |dialog, _, _| {
+        dialog
+            .w(width)
+            .margin_top(top)
+            .close_button(false)
+            .p_0()
+            .child(shown.clone())
+    });
+    view
+}
