@@ -19,6 +19,294 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-10-26 14:00 · Wave 5 (TSC-312)
+- **Decision:** The daemon doesn't list `ensemblr-sync` or `ensemblr-crypto` yet. Phase 16's Builder who first imports one adds it under `[dependencies]`. The dev-dependency `ensemblr-server` (feature `testing`) stays.
+- **Why:** rust-doctor fails a dependency no code uses, as at wave 3's merge. Step 0 had also put them under the Linux-only `[target]` table.
+- **How to undo:** nothing to undo; the Builder adds the lines to `ensemblr-daemon/Cargo.toml`.
+- **ADR:** none.
+
+### 2026-10-26 14:00 · Wave 5 (TSC-312)
+- **Decision:** The HTML escape that the Sync server's pages and Concierge's Published copy page share is `ensemblr_sync::html::escape`, in the one crate both already use. `concierge_published::escape` re-exports it.
+- **Why:** step 0 copied it into `ensemblr-server` to drop its `concierge-published` dependency, and rust-doctor blocks a duplicate body in production code.
+- **How to undo:** move it back into `concierge-published` with a copy in the server; rust-doctor then fails.
+- **ADR:** none.
+
+### 2026-10-26 14:00 · Wave 5 (TSC-312)
+- **Decision:** Phase 12's three `control/ops/*::run` stubs call one `ops::unbuilt`.
+- **Why:** rust-doctor read the three stubs as duplicate bodies.
+- **How to undo:** the Builders replace the stubs anyway (`ensemblr-daemon/src/control/ops.rs`).
+- **ADR:** none.
+
+### 2026-10-26 14:00 · Wave 5 (TSC-312)
+- **Decision:** Phase 16's `sync::started` runs its three parts (`engine`, `lease`, `handover`) from an array.
+- **Why:** rust-doctor read its body as a duplicate of `agent::started`'s.
+- **How to undo:** `started` in `ensemblr-daemon/src/sync.rs`.
+- **ADR:** none.
+
+### 2026-10-26 14:00 · Wave 5 (TSC-312)
+- **Decision:** `workspace::Args::UpdateAppSettings` holds a `Box`.
+- **Why:** the workspace turns on serde_json's `preserve_order`, so seven maps are 504 bytes and whole-workspace clippy fails `large_enum_variant`. The lead's per-crate clippy didn't see it.
+- **How to undo:** `ensemblr-control`'s `args/workspace.rs`.
+- **ADR:** none.
+
+### 2026-10-26 14:00 · Wave 5 (TSC-312)
+- **Decision:** ADR 0122's title has no number, like 0117 to 0121's.
+- **Why:** step 0's draft title began `01NN:`, and the titles of 0117 to 0121 carry no number.
+- **How to undo:** the title line of `docs/adr/0122-the-control-table-and-server-live-in-a-crate-and-the-daemon-answers-every-call.md`.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 16 (TSC-328)
+- **Decision:** The Sync server, its wire types and the encryption move to the shared side, as `crates/ensemblr-{server,sync,crypto}` under Apache-2.0. The binary, the image, the NixOS module, the paths and the `server-v*` tags stay `concierge-server` until the cutover.
+- **Why:** the plan's Q1, answered at step 0. Phase 3 didn't generalize these crates. The names stay because the user's own server runs them (ADR 0123).
+- **How to undo:** move `crates/ensemblr-{server,sync,crypto}` back under `apps/concierge/crates/`, with the root `Cargo.toml`, every Concierge import, `packaging/server/`, `.github/workflows/server-release.yml`, the justfile's `server` recipe and `nix/concierge-server.nix`.
+- **ADR:** 0123. It amends ADR 0102's table, which didn't list the encryption.
+
+### 2026-10-26 13:00 · Phase 16 (TSC-328)
+- **Decision:** The server keeps the apps apart by each Machine's app, set at sign-in. The wire's event envelope gets no new field.
+- **Why:** the plan's Q2, answered at step 0. A Subject's kind already travels in the key id (`ensemblr/workspace@<epoch>`). A `kind` field would change the bytes the payload's seal covers (ADR 0123).
+- **How to undo:** `ensemblr-server`'s app scoping, which Builder A adds with the bump to `0.2.0`, and the wire types in `ensemblr-sync`.
+- **ADR:** 0123.
+
+### 2026-10-26 13:00 · Phase 16 (TSC-328)
+- **Decision:** The holder writes an idle Bundle part ten seconds after a Workspace goes idle, only when it changed and another Ensemblr Machine or a Collaborator exists.
+- **Why:** the plan's Q3, answered at step 0. If parts were written only on release, a laptop closed mid-turn would leave the next Machine with the state from the last release (ADR 0123).
+- **How to undo:** `ensemblr-daemon`'s `handover.rs` (`started`, the idle-part timer, and `store_part` with `PartReason::Idle`).
+- **ADR:** 0123.
+
+### 2026-10-26 13:00 · Phase 16 (TSC-328)
+- **Decision:** Timelines travel as read-only JSON-lines parts, one series per Session.
+- **Why:** the plan's Q4 (phase 6's Q4), answered at step 0. Other Machines see completed turns, not live deltas, because ADR 0108 rules out per-delta events.
+- **How to undo:** the timeline events in `ensemblr-core`'s `sync.rs` and `ensemblr-daemon`'s `handover.rs`.
+- **ADR:** 0123.
+
+### 2026-10-26 13:00 · Phase 16 (TSC-328)
+- **Decision:** Orphaned refs are `refs/ensemblr/orphaned/<workspace>/<machine>/<utc>`.
+- **Why:** the plan's Q5, answered at step 0. Refs belong to a Project's clone, which every Workspace of that Project shares, so the spec's path gains the Workspace (ADR 0123).
+- **How to undo:** `ensemblr-daemon`'s `handover.rs` (`keep_orphan`), `ensemblr-protocol`'s `sync.rs`, the Orphaned ref entry in `apps/ensemblr/GLOSSARY.md` and `docs/plan/ensemblr/phase-16-workspace-sync.md`.
+- **ADR:** 0123.
+
+### 2026-10-26 13:00 · Phase 16 (TSC-328)
+- **Decision:** Staged changes come back unstaged. The index's staged state isn't kept.
+- **Why:** the plan's Q6, answered at step 0. It is ADR 0113's wording.
+- **How to undo:** `ensemblr-daemon`'s `handover.rs` (`apply_latest`). The plan's option is a second parent holding the index tree, restored with `read-tree`.
+- **ADR:** 0123.
+
+### 2026-10-26 13:00 · Phase 16 (TSC-328)
+- **Decision:** The Hand-over is an event, not a server push.
+- **Why:** the plan's Q7, answered at step 0. The event costs nothing on the server and works with one that hasn't been updated yet (ADR 0123).
+- **How to undo:** a `TurnWanted` push from the server, about 40 lines of `ensemblr-server` code, would make a Hand-over faster.
+- **ADR:** 0123.
+
+### 2026-10-26 13:00 · Phase 16 (TSC-328)
+- **Decision:** A non-holder can't start a run script, a terminal, a checkpoint restore, an archive or a restore; each is refused with `workspace_elsewhere`, which offers Move here. Its messages wait in order for the lease.
+- **Why:** the plan's Q8, answered at step 0.
+- **How to undo:** `ensemblr-daemon`'s `lease.rs` (`intercept`) and the `parked_messages` table in `sync/local.rs`.
+- **ADR:** 0123.
+
+### 2026-10-26 13:00 · Phase 16 (TSC-328)
+- **Decision:** One Account per Ensemblr database. Signing in to an existing Account takes its Recovery key.
+- **Why:** the plan's Q9, answered at step 0. The Recovery key is ADR 0098's. Ensemblr never reads Concierge's `accounts.json`, since credentials never travel, even locally. Switching Accounts needs a fresh database (ADR 0123).
+- **How to undo:** `ensemblr-daemon`'s `sync/account.rs`.
+- **ADR:** 0123.
+
+### 2026-10-26 13:00 · Phase 16 (TSC-328)
+- **Decision:** Duplicate Projects, the same remote opened on two Machines before sign-in, group by remote. The sidebar shows one row and both ids map to the same local clone.
+- **Why:** the plan's Q10, answered at step 0.
+- **How to undo:** the fold that groups Projects by `remote`; there is no merge event to change.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 16 (TSC-328)
+- **Decision:** A bundle's chunk is `min(max_file, 64 MiB)`, and a release over `min(2 GiB, the Account's room)` is refused.
+- **Why:** the plan's Q11, answered at step 0.
+- **How to undo:** `ensemblr-daemon`'s `handover.rs` (`store_part`, `HandoverError::TooLarge`) and `sync/port.rs` (`max_file`, `SyncProblem::TooLarge`).
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 16 (TSC-328)
+- **Decision:** An archive bundles the archive ref. Delete for good removes the Workspace from the server.
+- **Why:** the plan's Q12, answered at step 0. Removing it frees its blobs (ADR 0079).
+- **How to undo:** `ensemblr-daemon`'s `handover.rs` (`PartReason::Archive`) and the sync engine's removals.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 16 (TSC-328)
+- **Decision:** The Machine is named `<host> (Ensemblr)`, at most 64 characters.
+- **Why:** the plan's Q13, answered at step 0.
+- **How to undo:** `ensemblr-daemon`'s `sync` module, where it signs in.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 16 (TSC-328)
+- **Decision:** The wire keeps its names (`task`, `TurnClaim`, `/v1/turns`); only the id types became UUIDs. The plan's `subject` rename is declined.
+- **Why:** the plan's Q14, answered at step 0. Ensemblr's `lease` module wraps the types in Workspace lease terms, and renaming the shared crate's types is a later refactor.
+- **How to undo:** the wire types in `ensemblr-sync` and their uses in `ensemblr-server`, `concierge-daemon` and Ensemblr's daemon.
+- **ADR:** 0123.
+
+### 2026-10-26 13:00 · Phase 16 (TSC-328)
+- **Decision:** Removals stay unscoped across apps.
+- **Why:** the plan's Q15, answered at step 0. Each daemon ignores an id it doesn't know, which costs nothing.
+- **How to undo:** `ensemblr-server`'s removals.
+- **ADR:** 0123.
+
+### 2026-10-26 13:00 · Phase 16 (TSC-328)
+- **Decision:** Workspaces without a worktree on this Machine reach the app through the sync overview's `remote` record, not the Workspaces subscription.
+- **Why:** decided at step 0. No shared summary type grows; the app joins `WorkspaceSyncView` to its Workspaces by id.
+- **How to undo:** `ensemblr-protocol`'s `sync.rs` (`WorkspaceSyncView.remote`, `RemoteWorkspace`) and the app's sync model.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 16 (TSC-328)
+- **Decision:** The CLI's commands are `ensemblr sync …`, `ensemblr move-here` and `ensemblr keep-it-there`.
+- **Why:** decided at step 0. The plan's `workspace move-here` would edit phase 4's `workspace.rs`.
+- **How to undo:** `ensemblr-cli`'s `src/sync.rs` and `src/main.rs`.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** `ensemblr-inventory.md` doesn't exist. 0.2's `agent-control.md` tables, which a parity test holds against 0.2's code, stand in for "the code's numbers", and phase 12's plan §1 picks a side on each drift.
+- **Why:** the plan's Q1, answered at step 0. The user should say whether the inventory was meant to be written.
+- **How to undo:** `ensemblr-control`'s `table.rs` and phase 12's plan §1.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** Every envelope is HTTP 200. Only the transport answers 400, 401, 403, 404, 405 or 413.
+- **Why:** the plan's Q2, answered at step 0. 0.2's docs list only 401 and 405.
+- **How to undo:** `ensemblr-control`'s `server.rs` and `server/`.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** `recall_memory` keeps its row, retired. It is refused for everyone, naming the Concierge's Project Memory, and the fixture keeps 54 tools.
+- **Why:** the plan's Q3, answered at step 0. ADR 0111 counts 54 tools, and ADR 0112 drops `recall_memory`.
+- **How to undo:** `ensemblr-control`'s `table.rs` and `policy.rs` (`decide`).
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** Guardrails are configurable under a new `app.agentControl` key, with 0.2's numbers by default, read from the raw file. Agents can't patch it. Like phase 11's policy keys, it isn't a settings-spec id, so a managed lock doesn't reach it; phase 11's follow-up for that stays open, since phase 12 doesn't touch the policy or terminal readers.
+- **Why:** the plan's Q4, answered at step 0. 0.2's schema has no such key and rejects unknown ones; ADR 0107 allows adding one.
+- **How to undo:** `ensemblr-core`'s `config/control.rs` (`ControlConfig::from_raw`), `agentControl` in `apps/ensemblr/schemas/config.schema.json`, and `ensemblr-control`'s `guardrails.rs`.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** Pi's control extension adds no `tool_call` hook (the spec's call to `checkPlanModeTool`). The spec line is amended.
+- **Why:** the plan's Q5, answered at step 0. The shared permission dialog already gates every Pi call (ADR 0121).
+- **How to undo:** the Pi extension in `ensemblr-control`'s `assets/pi/` and its line in `docs/plan/ensemblr/phase-12-control-layer.md`.
+- **ADR:** 0122.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** Pi's control extension adds no `before_agent_start` hook (the spec's call to `getSessionBrief`). The spec line is amended.
+- **Why:** the plan's Q6, answered at step 0. The per-turn blocks come with the daemon's preamble (ADR 0110).
+- **How to undo:** the Pi extension in `ensemblr-control`'s `assets/pi/` and its line in `docs/plan/ensemblr/phase-12-control-layer.md`. The plan adds the hook if Plan Mode on Pi later needs to replace the role playbook.
+- **ADR:** 0122.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** The control token goes only into interactive shells and Terminal agents, never into setup, run or archive scripts.
+- **Why:** the plan's Q7 (CT-05), answered at step 0.
+- **How to undo:** `ensemblr-daemon`'s `terminals/start.rs` and `control/launch.rs`.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** Codex roots always delegate through Ensemblr, with Codex's multi-agent off. `claudeSubagentMode` is Claude Code's alone.
+- **Why:** the plan's Q8, answered at step 0. A `codexSubagentMode` key can come later.
+- **How to undo:** where a root's delegation is pinned at open, in `ensemblr-daemon`'s `sessions/open.rs`, and `native_subagents` in `control/launch.rs`.
+- **ADR:** 0122.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** The Concierge has no chat tab, so `ask_user_question` is withheld from it.
+- **Why:** the plan's Q9, answered at step 0. The Concierge app asks through its own Harness; phase 13 confirms.
+- **How to undo:** `ensemblr-control`'s `policy.rs`.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** Pi's tools come from a per-session 0600 JSON file, named by `ENSEMBLR_CONTROL_TOOLS_FILE`, that the daemon writes from the same decision as `tools/list`.
+- **Why:** the plan's Q11, answered at step 0. It's simple and needs no async registration at load.
+- **How to undo:** `decorate` in `ensemblr-daemon`'s `control/launch.rs` and the Pi extension in `ensemblr-control`'s `assets/pi/`.
+- **ADR:** 0122.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** The architecture diagram's two tools have rows and policy only. With the flag on, they answer `internal`.
+- **Why:** the plan's Q12, answered at step 0. The diagram is experimental and off by default, and its IR schema isn't in the docs; a later phase designs the IR.
+- **How to undo:** `ensemblr-control`'s `table.rs` and the diagram handlers in `ensemblr-daemon`'s `control/ops/workspace.rs`.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** Phase 11 built the compute queue and `ensemblr-policy`, so phase 12 builds neither.
+- **Why:** the plan's Q13, answered at step 0. The plan gave them to phase 11 if it merged first, and it did.
+- **How to undo:** nothing to undo; phase 12 reuses `ensemblr-daemon`'s `compute_queue.rs` and `ensemblr-policy`.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** A questionnaire label is at most 80 characters, and a longer one is refused. A header is trimmed at 64.
+- **Why:** the plan's Q14, answered at step 0. 0.2 doesn't document a limit.
+- **How to undo:** `check` in `ensemblr-control`'s `args/conversation.rs`.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** `just <recipe>` isn't heavy by default. `nix develop -c <cmd>` recurses into `<cmd>`.
+- **Why:** the plan's Q15, answered at step 0. Users who want `just` treated as heavy add it with `extraPatterns`.
+- **How to undo:** `ensemblr-policy`'s `shell/heavy.rs`.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** The four Claude Code mods wait for a follow-up. `redactText` and `getLinkedIssue` are served and tested.
+- **Why:** the plan's Q16, answered at step 0. ADR 0110 says the mods are written fresh, and the spec's Work list doesn't include them.
+- **How to undo:** build the four mods in the follow-up issue.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** A chat tab is a Session (`chatTabId` = `SessionId`). A sub-agent is a Session of its parent's Workspace.
+- **Why:** the plan's Q17, answered at step 0. ADR 0105 makes view state the app's.
+- **How to undo:** `ensemblr-core`'s `control.rs` (`Lineage`) and `ensemblr-daemon`'s `control/ops/conversation.rs`.
+- **ADR:** 0122.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** `open_tab` and the focus ops broadcast on the app's control subscription. With no app connected they succeed and say so, and `open_tab` still spends its budget.
+- **Why:** the plan's Q17, answered at step 0. ADR 0105 makes view state the app's.
+- **How to undo:** `ensemblr-daemon`'s `control/feed.rs` and `ensemblr-protocol`'s `control.rs` (`ControlUpdate::Focus`).
+- **ADR:** 0122.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** `close_tab` on a running child hides the tab at once, lets the turn finish and stops the Harness when idle.
+- **Why:** the plan's Q18, answered at step 0. A follow-up reopens and resumes it.
+- **How to undo:** `ensemblr-daemon`'s `control/ops/conversation.rs`.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** The frontier tier is a small table of name segments (`*-pro`, `ultra`, `deep-think`, `fable`), read from the catalogue's display name first. Unknown ids are standard. The user should confirm the list.
+- **Why:** the plan's Q19, answered at step 0. 0.2's docs say only "not Opus, Sonnet or GPT".
+- **How to undo:** `ensemblr-control`'s `frontier.rs`.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** `ENSEMBLR_CONTROL_ROLE` is `orchestrator` or `subagent`, and `ENSEMBLR_CONTROL_DEPTH` is 0 to 2. Anything else reads as a leaf.
+- **Why:** the plan's Q20, answered at step 0. 0.2 doesn't document the values.
+- **How to undo:** `decorate` in `ensemblr-daemon`'s `control/launch.rs`, which sets the variables.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** Phase 12 adds a lineage to `SessionOpened`, with a serde default. Events written before it read as roots.
+- **Why:** decided at step 0. Phase 6 recorded no lineage, and nothing spawned a sub-agent.
+- **How to undo:** `SessionOpened.lineage` in `ensemblr-core`'s `events.rs`, `SessionRecord.lineage` in `session.rs`, and `Lineage` in `control.rs`.
+- **ADR:** 0122.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** A branched Session starts as a root of its own, whatever its parent's lineage.
+- **Why:** decided at step 0.
+- **How to undo:** `ensemblr-daemon`'s `sessions/branch.rs`, which starts it with `Lineage::ROOT`.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** `checkPlanModeTool` takes `{tool, command?}`, as 0.2's docs give it, not the plan's `{tool, command?, input?}`.
+- **Why:** decided at step 0. ADR 0107 says to match 0.2 exactly, and no Harness calls the op.
+- **How to undo:** `ensemblr-control`'s `args/workspace.rs`.
+- **ADR:** none.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** Cancelling a control call is dropping its future. There is no cancellation token, and every handler that holds a question, a confirmation or a wait withdraws it on drop.
+- **Why:** decided at step 0.
+- **How to undo:** `ensemblr-control`'s `dispatch.rs` and the daemon's handlers in `control/ops/`.
+- **ADR:** 0122.
+
+### 2026-10-26 13:00 · Phase 12 (TSC-324)
+- **Decision:** The bench's control budget (`Budget::ControlP99`, 5 ms) is the daemon's own histogram, from request read to answer written, reported on `ControlStatus.dispatch_p99_us`. The 50 fake agents call through the fake Harness.
+- **Why:** decided at step 0.
+- **How to undo:** `ensemblr-bench`'s `Budget::ControlP99` and `src/control.rs`, and the histogram in `ensemblr-daemon`'s `control/server.rs`.
+- **ADR:** none.
+
 ### 2026-10-26 08:30 · Phase 11 (TSC-323)
 - **Decision:** Ensemblr doesn't use Claude Code's native plan permission mode. The daemon's gate runs Plan Mode on every Harness: `ExitPlanMode` submits the plan, and `EnterPlanMode` is refused.
 - **Why:** the plan's Q1, answered at step 0. One gate in the daemon judges every agent tool call, whichever Harness makes it.

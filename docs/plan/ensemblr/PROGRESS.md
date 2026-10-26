@@ -1,6 +1,6 @@
 # Progress
 
-**Resume here (2026-10-26 10:45):** Phases 1–11 and 15 are In Review. Phases 9, 10, 15 and 11 passed `just check`, `just mac-check`, `just bench` and one combined `just bench-soak` (910de79a). Next: wave 5, phases 12 (needs 6, 9) and 16 (needs 3, 6, 10), side by side. Their step-0 leads work in plain copies `/tmp/tsc312/w5-12-lead/` and `w5-16-lead/` from `/tmp/tsc312/w5-base/` with the brief `/tmp/tsc312/briefs/wave5-step0.md`, delivering `/tmp/tsc312/patches/w5/<NN>-step0.{patch,md}` and `/tmp/tsc312/plans/phase-<NN>-contracts.md`. Then merge both step 0s (protocol 6, ADRs from 0122), three builders per phase in copies, one integrator per phase in the worktree, one soak at the end of the wave. After them: 13 and 14 (need 12), 17, 18.
+**Resume here (2026-10-26 14:30):** Phases 1–11 and 15 are In Review. Wave 5 (phases 12 and 16) has its step 0s merged and green (afa9fe3d: protocol 6, `LOCAL_V9`/`LOCAL_V10`, ADRs 0122 and 0123; the Sync server, client and crypto moved to `crates/ensemblr-{server,sync,crypto}`). Six Builders work in `/tmp/tsc312/w5-{12,16}-{a,b,c}/` (base `/tmp/tsc312/w5s-base/`, brief `/tmp/tsc312/briefs/w5-common.md`) and deliver `/tmp/tsc312/patches/w5/<NN>-<part>.{patch,md}`. When all six report: one integrator applies 12 (merge order B, A, C) then 16 with `/tmp/tsc312/briefs/w5-integrate.md`, gates per phase, one soak at the end. After them: 13 and 14 (need 12), 17, 18.
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
 
@@ -13,7 +13,7 @@ This file is the source of truth for where the work stands. Read it first after 
 
 ## Current phase
 
-Phases 12 and 16 (wave 5), step 0.
+Phases 12 and 16 (wave 5), Builders.
 
 ## Linear ids
 
@@ -58,11 +58,11 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 9 | Terminals and run scripts | TSC-321 | In Review | terminals and run scripts in the dock; terminal p99 0.6 ms; soak green with 10, 11, 15 |
 | 10 | Review, diff and pull requests | TSC-322 | In Review | review surface, diffs, PRs through `gh`; diff open 36 ms, scroll p99 5.5 ms; app jemalloc ADR 0120 |
 | 11 | Plan Mode, AFK, checkpoints and attachments | TSC-323 | In Review | one gate in `ensemblr-policy` (ADR 0121), Plan Mode, AFK, checkpoints p99 20.1 ms, compute queue |
-| 12 | Control layer | TSC-324 | Todo | |
+| 12 | Control layer | TSC-324 | In progress | step 0 merged (ADR 0122); Builders A, B, C |
 | 13 | Concierge Bridge | TSC-325 | Todo | |
 | 14 | Linear, GitHub issues and Infisical | TSC-326 | Todo | |
 | 15 | Settings, onboarding and the command palette | TSC-327 | In Review | config writer, Settings, setup wizard, palette (key p99 3.8 ms), Open in |
-| 16 | Workspaces sync between Machines | TSC-328 | Todo | |
+| 16 | Workspaces sync between Machines | TSC-328 | In progress | step 0 merged, server moved to `crates/` (ADR 0123); Builders A, B, C |
 | 17 | Linux packaging and cutover | TSC-329 | Todo | |
 | 18 | macOS | TSC-330 | Todo | |
 
@@ -93,6 +93,7 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
 
+- 2026-10-26 14:20 · Wave 5 (TSC-324, TSC-328) · step 0s merged: 770fc9a5 (12: `ensemblr-control`, the 59-op table, lineage), 1a73cb4a (16: Sync server, client and crypto moved with `git mv` to `crates/ensemblr-{server,sync,crypto}`, Apache-2.0, binary still `concierge-server`), afa9fe3d (protocol 6, `LOCAL_V9`/`LOCAL_V10`, ADRs 0122/0123, rust-doctor fixes); `just check` (6223 tests), `just mac-check`, `just server-test` green. Six Builders started.
 - 2026-10-26 10:40 · Phases 9, 10, 15, 11 · combined `just bench-soak` (job cea09cbf, table in 910de79a) passed every budget: daemon RSS +1.9%, app −11.3%, `daemon_ready_loaded` 18.9 ms, hidden-terminal CPU 0.0%, all 192 cold diff opens painted. All four to In Review.
 - 2026-10-26 09:00 · Soak fix (TSC-321, TSC-322) · daemon start reads one row per Session instead of grouping the whole timeline (da8e0273): 2,055 ms → 40 ms cold on a 248 MB store; the bench's diff-open timeout says where the open stood (5c7973ad). The stall in the earlier soak was the machine under other jobs.
 - 2026-10-26 09:00 · Phase 11 (TSC-323) · pre-merged copy applied on top of 15: step 0, A, C, B, fix (5fdb917d…318871a8), integration fd1130d9, taste 1d1237c3; ADR 0121, protocol 5, `LOCAL_V8`; `just check` green (c012f92b, one retry: `ensemblr-terminal` pty process group), `just mac-check` green, `just bench` twice green (07f6a4dc).
