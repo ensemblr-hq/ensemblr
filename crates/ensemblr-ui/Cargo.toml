@@ -63,6 +63,9 @@ objc2-app-kit = { workspace = true, features = [
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+# The code themes' tests read them with the real highlighter, as the app
+# does; without `tree-sitter` gpui-component has a stub of another shape.
+gpui-component = { workspace = true, features = ["tree-sitter"] }
 
 [lints]
 workspace = true

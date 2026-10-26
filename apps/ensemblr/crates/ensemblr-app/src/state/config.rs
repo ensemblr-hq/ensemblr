@@ -4,20 +4,430 @@
 //! waits in the model, keyed by its setting, until `config_changed` confirms
 //! it, or its failure reverts it and says why under its row.
 
-use gpui::{Context, Entity};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::time::Duration;
 
+use ensemblr_client::settings::{ConfigSnapshot, Followed, RootChanged};
+use ensemblr_client::{Client, ClientError};
+use ensemblr_core::catalogue::Catalogue;
+use ensemblr_core::config::patch::ConfigChange;
+use ensemblr_core::config::spec::SettingId;
+use ensemblr_core::root::RootVerdict;
+use gpui::{Context, Entity, Subscription, Task};
+use serde_json::Value;
+use tokio::sync::mpsc::UnboundedSender;
+
+use crate::model::Connection;
+use crate::model::settings::rows::Pending;
 use crate::runtime::Io;
 use crate::state::app::AppState;
+use crate::strings::failures;
+
+/// How long a change waits before its row shows a spinner (the design
+/// language, §2.10).
+const SPINNER_AFTER: Duration = Duration::from_millis(300);
+
+/// What the subscription's pump hands the model.
+#[derive(Debug)]
+enum Feed {
+    /// The config as it is now.
+    Snapshot(Box<ConfigSnapshot>),
+    /// The connection dropped; the subscription comes back by itself.
+    Disconnected,
+    /// The subscription ended for good.
+    Failed(ClientError),
+}
+
+/// One change on its way.
+#[derive(Debug, Clone, PartialEq)]
+struct Change {
+    /// The value it sets; `None` removes the key.
+    value: Option<Value>,
+    /// Which change this is, so an older answer can't settle a newer one.
+    seq: u64,
+    /// The revision the daemon wrote it at, once it answered.
+    revision: Option<u64>,
+    /// It has waited long enough to show a spinner.
+    slow: bool,
+}
 
 /// The config as the daemon last said, and the changes on their way.
-#[derive(Debug)]
-pub(crate) struct ConfigModel {}
+pub(crate) struct ConfigModel {
+    app: Entity<AppState>,
+    io: Option<Io>,
+    /// The app's client, once connected.
+    client: Option<Client>,
+    snapshot: Option<Box<ConfigSnapshot>>,
+    /// The subscription is up.
+    live: bool,
+    changes: BTreeMap<SettingId, Change>,
+    /// What went wrong with a setting's last change, until the next.
+    problems: BTreeMap<SettingId, String>,
+    seq: u64,
+    follow: Option<Task<()>>,
+    /// `FinishOnboarding` went out, for the wizard's tests.
+    finished: u32,
+    /// The models the Harnesses offer, once Models asked.
+    catalogue: Option<Catalogue>,
+    /// The catalogue was asked for.
+    catalogue_asked: bool,
+    _app: Subscription,
+}
+
+impl std::fmt::Debug for ConfigModel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConfigModel")
+            .field("revision", &self.revision())
+            .field("live", &self.live)
+            .field("changes", &self.changes.len())
+            .finish_non_exhaustive()
+    }
+}
 
 impl ConfigModel {
     /// Follows the config through `app`'s client on `io`; with no `io`, it
     /// follows nothing and shows what it is given.
     pub(crate) fn new(app: Entity<AppState>, io: Option<Io>, cx: &mut Context<'_, Self>) -> Self {
-        let _ = (app, io, cx);
-        Self {}
+        let observe = cx.observe(&app, |this, _, cx| this.follow_when_connected(cx));
+        let mut model = Self {
+            app,
+            io,
+            client: None,
+            snapshot: None,
+            live: false,
+            changes: BTreeMap::new(),
+            problems: BTreeMap::new(),
+            seq: 0,
+            follow: None,
+            finished: 0,
+            catalogue: None,
+            catalogue_asked: false,
+            _app: observe,
+        };
+        model.follow_when_connected(cx);
+        model
+    }
+
+    /// The I/O runtime, when the app follows a daemon.
+    pub(crate) const fn io(&self) -> Option<&Io> {
+        self.io.as_ref()
+    }
+
+    /// The config as the daemon last said, once it has.
+    pub(crate) fn snapshot(&self) -> Option<&ConfigSnapshot> {
+        self.snapshot.as_deref()
+    }
+
+    /// The snapshot's revision.
+    pub(crate) fn revision(&self) -> Option<u64> {
+        self.snapshot.as_ref().map(|snapshot| snapshot.revision)
+    }
+
+    /// Changes can be sent: the subscription is up, or (offline, for
+    /// fixtures) a snapshot was given.
+    pub(crate) fn connected(&self) -> bool {
+        self.snapshot.is_some() && (self.live || self.io.is_none())
+    }
+
+    /// `id`'s change on its way, if one is.
+    pub(crate) fn pending(&self, id: SettingId) -> Option<Pending> {
+        self.changes.get(&id).map(|change| Pending {
+            value: change.value.clone(),
+            slow: change.slow,
+        })
+    }
+
+    /// What went wrong with `id`'s last change.
+    pub(crate) fn problem(&self, id: SettingId) -> Option<&str> {
+        self.problems.get(&id).map(String::as_str)
+    }
+
+    /// How many times the wizard was marked done.
+    #[cfg(test)]
+    pub(crate) const fn finished(&self) -> u32 {
+        self.finished
+    }
+
+    /// Takes `snapshot` as the daemon's: fixtures feed it here, the pump
+    /// does too.
+    pub(crate) fn receive(&mut self, snapshot: ConfigSnapshot, cx: &mut Context<'_, Self>) {
+        let revision = snapshot.revision;
+        self.snapshot = Some(Box::new(snapshot));
+        // A change the daemon wrote at this revision or before is in it now.
+        self.changes
+            .retain(|_, change| change.revision.is_none_or(|at| at > revision));
+        cx.notify();
+    }
+
+    /// Sets `id` to `value` (`None` removes it, so its default fills in):
+    /// shown at once, sent to the daemon's one writer, reverted with the
+    /// reason under its row if refused.
+    pub(crate) fn set(&mut self, id: SettingId, value: Option<Value>, cx: &mut Context<'_, Self>) {
+        self.seq += 1;
+        let seq = self.seq;
+        self.problems.remove(&id);
+        self.changes.insert(
+            id,
+            Change {
+                value: value.clone(),
+                seq,
+                revision: None,
+                slow: false,
+            },
+        );
+        cx.notify();
+        let Some(sent) = self.send(move |client| async move {
+            client.patch_config(vec![ConfigChange { id, value }]).await
+        }) else {
+            // Offline: a fixture keeps the change as it is.
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let answer = sent.await;
+            let _gone = this.update(cx, |model, cx| model.answered(id, seq, answer, cx));
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SPINNER_AFTER).await;
+            let _gone = this.update(cx, |model, cx| {
+                if let Some(change) = model.changes.get_mut(&id)
+                    && change.seq == seq
+                {
+                    change.slow = true;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The models the Harnesses offer, once loaded.
+    pub(crate) const fn catalogue(&self) -> Option<&Catalogue> {
+        self.catalogue.as_ref()
+    }
+
+    /// Takes `catalogue` as the daemon's: fixtures feed it here.
+    pub(crate) fn set_catalogue(&mut self, catalogue: Catalogue, cx: &mut Context<'_, Self>) {
+        self.catalogue = Some(catalogue);
+        cx.notify();
+    }
+
+    /// Asks for the catalogue once, for Models' pickers and list.
+    pub(crate) fn load_catalogue(&mut self, cx: &mut Context<'_, Self>) {
+        if self.catalogue.is_some() || self.catalogue_asked {
+            return;
+        }
+        let Some(sent) = self.send(|client| async move { client.list_models().await }) else {
+            return;
+        };
+        self.catalogue_asked = true;
+        cx.spawn(async move |this, cx| {
+            let answer = sent.await;
+            let _gone = this.update(cx, |model, cx| {
+                model.catalogue_asked = false;
+                match answer {
+                    Ok(catalogue) => model.set_catalogue(catalogue, cx),
+                    Err(error) => tracing::warn!(%error, "couldn't list the models"),
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Marks the wizard done: the daemon writes `completedAt` with its own
+    /// clock.
+    pub(crate) fn finish_onboarding(&mut self, cx: &mut Context<'_, Self>) {
+        self.finished += 1;
+        let Some(sent) = self.send(|client| async move { client.finish_onboarding().await }) else {
+            return;
+        };
+        cx.spawn(async move |_, _| {
+            if let Err(error) = sent.await {
+                tracing::warn!(%error, "couldn't mark the wizard done");
+            }
+        })
+        .detach();
+    }
+
+    /// Whether `path` can be the root.
+    pub(crate) fn check_root(
+        &self,
+        path: PathBuf,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<RootVerdict, String>> {
+        self.ask(
+            move |client| async move { client.check_root(path).await },
+            cx,
+        )
+    }
+
+    /// Makes `path` the root.
+    pub(crate) fn set_root(
+        &self,
+        path: PathBuf,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<RootChanged, String>> {
+        self.ask(move |client| async move { client.set_root(path).await }, cx)
+    }
+
+    /// The daemon's version, for Diagnostics.
+    pub(crate) fn daemon_version(
+        &self,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<String, String>> {
+        self.ask(|client| async move { client.daemon_version().await }, cx)
+    }
+
+    /// Compacts the store: its size before and after, in bytes.
+    pub(crate) fn compact_store(
+        &self,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<(u64, u64), String>> {
+        self.ask(|client| async move { client.compact_store().await }, cx)
+    }
+
+    /// Sends `work` on the client, answering what it says or, in words, why
+    /// it failed.
+    fn ask<T, F, W>(&self, work: W, cx: &mut Context<'_, Self>) -> Task<Result<T, String>>
+    where
+        T: Send + 'static,
+        F: Future<Output = Result<T, ClientError>> + Send + 'static,
+        W: FnOnce(Client) -> F + 'static,
+    {
+        let Some(sent) = self.send(work) else {
+            return Task::ready(Err(failures::of(&ClientError::Disconnected)));
+        };
+        cx.spawn(async move |_, _| sent.await.map_err(|error| failures::of(&error)))
+    }
+
+    /// `work`'s answer, on the I/O runtime; `None` with no client.
+    fn send<T, F, W>(
+        &self,
+        work: W,
+    ) -> Option<impl Future<Output = Result<T, ClientError>> + use<T, F, W>>
+    where
+        T: Send + 'static,
+        F: Future<Output = Result<T, ClientError>> + Send + 'static,
+        W: FnOnce(Client) -> F + 'static,
+    {
+        let io = self.io.as_ref()?;
+        let client = self.client.clone()?;
+        let running = io.run(work(client));
+        Some(async move { running.await.unwrap_or(Err(ClientError::Disconnected)) })
+    }
+
+    /// The daemon answered change `seq` of `id`.
+    fn answered(
+        &mut self,
+        id: SettingId,
+        seq: u64,
+        answer: Result<u64, ClientError>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let now = self.revision();
+        let Some(change) = self.changes.get_mut(&id) else {
+            return;
+        };
+        if change.seq != seq {
+            return;
+        }
+        match answer {
+            Ok(revision) => {
+                if now.is_some_and(|now| now >= revision) {
+                    self.changes.remove(&id);
+                } else {
+                    change.revision = Some(revision);
+                }
+            }
+            Err(error) => {
+                tracing::debug!(%error, setting = id.key(), "the change was refused");
+                self.changes.remove(&id);
+                self.problems.insert(id, failures::of(&error));
+            }
+        }
+        cx.notify();
+    }
+
+    /// Subscribes once the app has a client.
+    fn follow_when_connected(&mut self, cx: &mut Context<'_, Self>) {
+        // The app notifies at every streamed line: once following, nothing
+        // here changes.
+        if self.follow.is_some() && self.client.is_some() {
+            return;
+        }
+        let app = self.app.read(cx);
+        if app.connection() != Connection::Ready {
+            return;
+        }
+        let Some(client) = app.client().cloned() else {
+            return;
+        };
+        self.client = Some(client.clone());
+        if self.follow.is_some() {
+            return;
+        }
+        let Some(io) = &self.io else {
+            return;
+        };
+        let mut feed = io.forward(move |sender| pump(client, sender));
+        self.follow = Some(cx.spawn(async move |this, cx| {
+            while let Some(feed) = feed.recv().await {
+                if this.update(cx, |model, cx| model.fed(feed, cx)).is_err() {
+                    return;
+                }
+            }
+        }));
+    }
+
+    fn fed(&mut self, feed: Feed, cx: &mut Context<'_, Self>) {
+        match feed {
+            Feed::Snapshot(snapshot) => {
+                self.live = true;
+                self.receive(*snapshot, cx);
+            }
+            Feed::Disconnected => {
+                self.live = false;
+                cx.notify();
+            }
+            Feed::Failed(error) => {
+                tracing::warn!(%error, "stopped following config.json");
+                self.live = false;
+                self.follow = None;
+                cx.notify();
+            }
+        }
+    }
+}
+
+/// Follows the config and hands each snapshot to the model.
+async fn pump(client: Client, sender: UnboundedSender<Feed>) {
+    let mut subscription = match client.subscribe_config().await {
+        Ok(subscription) => subscription,
+        Err(error) => {
+            let _gone = sender.send(Feed::Failed(error));
+            return;
+        }
+    };
+    if sender
+        .send(Feed::Snapshot(subscription.current().clone()))
+        .is_err()
+    {
+        return;
+    }
+    loop {
+        let feed = match subscription.next().await {
+            Ok(Followed::Changed(snapshot) | Followed::Resubscribed(snapshot)) => {
+                Feed::Snapshot(snapshot)
+            }
+            Ok(Followed::Disconnected) => Feed::Disconnected,
+            Err(error) => {
+                let _gone = sender.send(Feed::Failed(error));
+                return;
+            }
+        };
+        if sender.send(feed).is_err() {
+            return;
+        }
     }
 }

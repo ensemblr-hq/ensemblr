@@ -12,9 +12,14 @@
 //!   listens on a private socket; a second launch hands it one line and
 //!   exits.
 //!
+//! - [`a11y`]: what the desktop asks of the app's look, less motion and
+//!   more contrast, read from the settings portal on Linux and from
+//!   Accessibility on macOS (phase 15).
+//!
 //! Mechanisms only (ADR 0104): which items a menu has, what a line asks
 //! for and who decides open-at-login are each app's.
 
+pub mod a11y;
 pub mod login;
 pub mod single_instance;
 pub mod tray;

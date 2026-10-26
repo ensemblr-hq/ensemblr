@@ -114,7 +114,9 @@ pub fn radios(
             let clicked = Rc::clone(&focus.ring);
             let radio = Radio::new(ElementId::from((id, index)))
                 .label(choice.label)
-                .child(note(choice.detail, cx))
+                .when(!choice.detail.is_empty(), |radio| {
+                    radio.child(note(choice.detail, cx))
+                })
                 .checked(chosen == Some(index))
                 .disabled(!enabled.get(index).copied().unwrap_or(false))
                 .tab_stop(false)
@@ -368,4 +370,70 @@ pub fn choice_with_icon(
             )
     })
     .disabled(disabled)
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::Keystroke;
+
+    use super::{RadioKey, next_choice, radio_key, ring};
+
+    fn key(text: &str) -> Option<RadioKey> {
+        radio_key(&Keystroke::parse(text).unwrap())
+    }
+
+    #[test]
+    fn the_arrows_step_through_the_enabled_choices_and_wrap() {
+        let all = [true, true, true];
+
+        assert_eq!(next_choice(&all, Some(0), true), Some(1));
+        assert_eq!(next_choice(&all, Some(2), true), Some(0));
+        assert_eq!(next_choice(&all, Some(0), false), Some(2));
+        assert_eq!(next_choice(&all, None, true), Some(0));
+        assert_eq!(next_choice(&all, None, false), Some(2));
+    }
+
+    #[test]
+    fn a_disabled_choice_is_skipped_and_a_lone_one_stays() {
+        assert_eq!(
+            next_choice(&[true, false, true, true], Some(0), true),
+            Some(2)
+        );
+        assert_eq!(
+            next_choice(&[true, false, true, false], Some(2), true),
+            Some(0)
+        );
+        assert_eq!(next_choice(&[false, true, false], Some(1), true), None);
+        assert_eq!(next_choice(&[], None, true), None);
+    }
+
+    #[test]
+    fn the_ring_starts_on_the_choice_and_follows_the_arrows() {
+        let all = [true, true, true, true];
+
+        assert_eq!(ring(&all, None, Some(2)), Some(2));
+        assert_eq!(ring(&all, Some(3), Some(2)), Some(3));
+        assert_eq!(ring(&all, None, None), Some(0));
+    }
+
+    #[test]
+    fn the_ring_leaves_a_choice_that_became_disabled() {
+        let enabled = [false, true, false, true];
+
+        assert_eq!(ring(&enabled, Some(2), Some(3)), Some(3));
+        assert_eq!(ring(&enabled, Some(2), Some(0)), Some(1));
+        assert_eq!(ring(&[false, false], None, None), None);
+    }
+
+    #[test]
+    fn arrows_move_the_focus_and_space_or_enter_choose() {
+        assert_eq!(key("down"), Some(RadioKey::Move(true)));
+        assert_eq!(key("right"), Some(RadioKey::Move(true)));
+        assert_eq!(key("up"), Some(RadioKey::Move(false)));
+        assert_eq!(key("left"), Some(RadioKey::Move(false)));
+        assert_eq!(key("space"), Some(RadioKey::Pick));
+        assert_eq!(key("enter"), Some(RadioKey::Pick));
+        assert_eq!(key("ctrl-enter"), None);
+        assert_eq!(key("a"), None);
+    }
 }

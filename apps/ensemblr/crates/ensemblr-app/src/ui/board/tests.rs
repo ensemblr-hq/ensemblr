@@ -37,3 +37,44 @@ fn the_keys_move_the_selection_across_columns(cx: &mut TestAppContext) {
         Some(workspace_id(2))
     );
 }
+
+#[gpui::test]
+fn a_collapsed_column_lists_its_cards(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
+    });
+    let app = cx.new(|_| AppState::offline());
+    let mut done = workspace(3, 1, "Shipped");
+    done.column = BoardColumn::Done;
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![project(1, "ensemblr")],
+                workspaces: vec![workspace(1, 1, "Build"), done],
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }),
+            cx,
+        );
+    });
+    let shown = app.clone();
+    let (board, cx) = cx.add_window_view(|_, cx| BoardView::new(shown, cx));
+    // 1280×800's panel: Done and Canceled collapse.
+    cx.simulate_resize(gpui::size(gpui::px(1020.), gpui::px(800.)));
+    cx.run_until_parked();
+
+    // The compact list draws what `shown` holds for a collapsed well.
+    board.read_with(cx, |board, _| {
+        let widths = super::column::widths(board);
+        let done = crate::model::board::COLUMNS
+            .iter()
+            .position(|column| *column == BoardColumn::Done)
+            .and_then(|at| widths.get(at).copied());
+        assert_eq!(done, Some(None), "Done is collapsed at 1280×800");
+        assert_eq!(
+            board.state.shown(&board.columns, BoardColumn::Done),
+            [Some(workspace_id(3))],
+            "and lists its card"
+        );
+    });
+}

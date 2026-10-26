@@ -47,6 +47,14 @@ pub(super) fn items() -> Option<Arc<dyn LoginItems>> {
     }
 }
 
+/// Whether the app opens at login, as the system last said, for Settings
+/// → General (phase 15); nothing decides it where the start made no
+/// login item (snapshots, tests).
+pub(crate) fn state(cx: &App) -> OpenAtLogin {
+    cx.try_global::<Ensemblr>()
+        .map_or(OpenAtLogin::NOTHING, |ensemblr| ensemblr.open_at_login)
+}
+
 /// Reads whether the app opens at login, off the main thread, and checks
 /// the menu item to match.
 pub(super) fn read(cx: &mut App) {
@@ -87,6 +95,8 @@ fn opened(said: Result<OpenAtLogin, String>, cx: &mut App) {
         Ok(now) => {
             cx.global_mut::<Ensemblr>().open_at_login = now;
             command::menus::set_menu_bar(now.on, cx);
+            // Settings → General shows it too (phase 15).
+            cx.refresh_windows();
         }
         Err(error) => {
             tracing::warn!(%error, "couldn't read or change whether Ensemblr opens at login");

@@ -1,7 +1,9 @@
 //! The Board's five wells: sunken, `radius.lg`, 12 apart, full height, each
 //! a drop target. An expanded one lists its cards in a `uniform_list` on an
-//! 88 px pitch; a collapsed one, 132 wide, shows its name and count and
-//! still takes a drop. An empty one says so in a 38 px dashed box.
+//! 88 px pitch; a collapsed one, 132 wide, lists its cards compactly, a
+//! mark and a name on a 28 px pitch, under a header whose chevron says a
+//! click opens it, and still takes a drop. An empty expanded one says so
+//! in a 38 px dashed box.
 
 use ensemblr_core::BoardColumn;
 use gpui::prelude::FluentBuilder as _;
@@ -10,7 +12,7 @@ use gpui::{
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     UniformListScrollHandle, div, px, uniform_list,
 };
-use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::BoardView;
 use super::card;
@@ -120,10 +122,16 @@ fn well(
             }),
         )
         .on_drop(cx.listener(|this, _: &DraggedCard, window, cx| this.dropped(window, cx)))
-        .child(header(kind, count, collapsed, cx))
+        .child(header(
+            kind,
+            count,
+            collapsed,
+            view.opened == Some(kind),
+            cx,
+        ))
         .map(|well| {
             if collapsed {
-                return well;
+                return well.child(compact_list(kind, shown.len(), &tracked, cx));
             }
             if shown.is_empty() {
                 // With a filter or a facet, an empty well says nothing matched.
@@ -160,14 +168,50 @@ fn well(
         .into_any_element()
 }
 
-/// A well's header: its name and count; a click on a collapsed one opens
-/// it.
+/// A collapsed well's cards, compact and virtualized.
+fn compact_list(
+    kind: BoardColumn,
+    total: usize,
+    scroll: &UniformListScrollHandle,
+    cx: &Context<'_, BoardView>,
+) -> impl IntoElement {
+    uniform_list(
+        ElementId::from(SharedString::from(format!("compact-{kind:?}"))),
+        total,
+        cx.processor(
+            move |this: &mut BoardView, range: std::ops::Range<usize>, _, cx| {
+                let shown = this.state.shown(&this.columns, kind);
+                range
+                    .filter_map(|index| shown.get(index).copied())
+                    .map(|card| match card {
+                        Some(id) => card::compact(this, id, cx),
+                        None => card::compact_placeholder(cx),
+                    })
+                    .collect::<Vec<_>>()
+            },
+        ),
+    )
+    .track_scroll(scroll)
+    .flex_1()
+    .px(px(INSET / 2.))
+}
+
+/// A well's header: its name and count, and on one that a click opens or
+/// closes, a chevron saying which way.
 fn header(
     kind: BoardColumn,
     count: usize,
     collapsed: bool,
+    opened: bool,
     cx: &Context<'_, BoardView>,
 ) -> impl IntoElement {
+    let chevron = if collapsed {
+        Some(IconName::ChevronRight)
+    } else if opened {
+        Some(IconName::ChevronLeft)
+    } else {
+        None
+    };
     h_flex()
         .id(ElementId::from(SharedString::from(format!(
             "well-head-{kind:?}"
@@ -198,6 +242,13 @@ fn header(
                 .text_color(cx.theme().muted_foreground)
                 .child(count.to_string()),
         )
+        .when_some(chevron, |head, chevron| {
+            head.child(div().flex_1()).child(
+                Icon::new(chevron)
+                    .small()
+                    .text_color(cx.theme().muted_foreground),
+            )
+        })
 }
 
 /// An empty well's one sentence in a dashed box.

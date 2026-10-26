@@ -59,19 +59,18 @@ fn hex(hex: u32) -> Hsla {
     rgb(hex).into()
 }
 
-/// A tone's colour in the theme's mode (the design language, §2.3).
+/// A tone's colour in the theme's mode (the design language, §2.3), in
+/// the colour-blind palette Appearance picked (§2.5, phase 15).
 pub(crate) fn color(tone: Tone, cx: &App) -> Hsla {
     let dark = cx.theme().is_dark();
+    let hues = ensemblr_ui::theme::hues(cx);
     match (tone, dark) {
         (Tone::Ink, _) => cx.theme().foreground,
         (Tone::Idle, false) => hex(0x006e_6a63),
         (Tone::Idle, true) => hex(0x008f_8b84),
-        (Tone::Needs, false) => hex(0x001d_5fbf),
-        (Tone::Needs, true) => hex(0x005c_9cf5),
-        (Tone::Failed, false) => hex(0x00c4_242a),
-        (Tone::Failed, true) => hex(0x00f0_646c),
-        (Tone::Finished, false) => hex(0x002b_7a3a),
-        (Tone::Finished, true) => hex(0x0052_bd72),
+        (Tone::Needs, _) => hues.needs,
+        (Tone::Failed, _) => hues.failed,
+        (Tone::Finished, _) => hues.finished,
     }
 }
 

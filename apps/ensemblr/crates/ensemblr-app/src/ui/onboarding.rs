@@ -1,17 +1,57 @@
 //! The first-run wizard (phase 15 §1.5, Builder C): a 560 px column over
 //! the whole window, its steps Welcome, Harness, GitHub, Linear and Ready,
 //! each one doable later, the whole of it skippable and run again from
-//! Settings and Help. Its steps go in `onboarding/`, declared here.
+//! Settings and Help. Its steps go in `onboarding/`, declared here: one
+//! module a step, the footer's buttons, and the parts they share.
 
-use gpui::{Context, Entity, IntoElement, Render, Window};
+mod footer;
+mod github;
+mod harness;
+mod linear;
+mod parts;
+mod ready;
+#[cfg(test)]
+mod tests;
+mod welcome;
 
+use ensemblr_ui::chrome;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    div, px, svg,
+};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+
+use crate::model::onboarding::{Outcome, Step, gate};
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
+use crate::state::onboarding::Onboarding;
+use crate::state::prefs::Prefs;
+use crate::strings::onboarding as words;
+
+/// The column's width.
+const COLUMN: f32 = 560.;
+
+/// The mark's side on Welcome.
+const MARK: f32 = 28.;
+
+/// A progress dot's side.
+const DOT: f32 = 6.;
 
 /// The wizard, while it shows. The Main window makes it when the wizard
 /// opens and drops it when it closes.
-#[derive(Debug)]
-pub(crate) struct OnboardingView {}
+pub(crate) struct OnboardingView {
+    app: Entity<AppState>,
+    onboarding: Option<Entity<Onboarding>>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl std::fmt::Debug for OnboardingView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OnboardingView").finish_non_exhaustive()
+    }
+}
 
 impl OnboardingView {
     /// The wizard for `app`.
@@ -21,13 +61,152 @@ impl OnboardingView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let _ = (app, layout, window, cx);
-        Self {}
+        let _ = (layout, window);
+        let onboarding = Prefs::get(cx).map(|prefs| prefs.onboarding.clone());
+        let subscriptions = onboarding
+            .iter()
+            .map(|onboarding| cx.observe(onboarding, |_, _, cx| cx.notify()))
+            .collect();
+        Self {
+            app,
+            onboarding,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// The header: the mark on Welcome, the progress on the others, then
+    /// the step's title and its sentence.
+    fn header(onboarding: &Onboarding, cx: &App) -> AnyElement {
+        let wizard = onboarding.wizard();
+        let step = wizard.step;
+        let top = match step {
+            Step::Welcome => svg()
+                .path("icons/ensemblr.svg")
+                .size(px(MARK))
+                .text_color(cx.theme().foreground)
+                .into_any_element(),
+            _ => progress(onboarding, cx),
+        };
+        v_flex()
+            .gap_3()
+            .child(top)
+            .child(
+                v_flex()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title(step, onboarding)),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(words::line(step)),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// The step's body.
+    fn body(&self, onboarding: &Onboarding, cx: &App) -> AnyElement {
+        let Some(entity) = self.onboarding.clone() else {
+            return div().into_any_element();
+        };
+        match onboarding.wizard().step {
+            Step::Welcome => welcome::body(&entity, onboarding, cx),
+            Step::Harness => harness::body(onboarding, cx),
+            Step::Github => github::body(onboarding, cx),
+            Step::Linear => linear::body(onboarding, cx),
+            Step::Ready => ready::body(onboarding, cx),
+        }
     }
 }
 
+/// A step's title: Ready says "Almost ready" while no agent can start.
+fn title(step: Step, onboarding: &Onboarding) -> &'static str {
+    if step == Step::Ready && !gate(Step::Harness, onboarding.report()) {
+        words::ALMOST_READY
+    } else {
+        words::title(step)
+    }
+}
+
+/// "Step 2 of 3" and a dot a gated step: filled when resolved or passed,
+/// hollow ahead, a ring for one left for later.
+fn progress(onboarding: &Onboarding, cx: &App) -> AnyElement {
+    let wizard = onboarding.wizard();
+    let of = Step::GATED.len();
+    let dots = Step::GATED.map(|step| {
+        let outcome = wizard.outcome(step, onboarding.report());
+        let filled =
+            outcome == Outcome::Resolved || (step <= wizard.step && wizard.step != Step::Ready);
+        div()
+            .size(px(DOT))
+            .rounded_full()
+            .border_1()
+            .border_color(cx.theme().muted_foreground)
+            .when(filled, |dot| {
+                dot.bg(cx.theme().foreground)
+                    .border_color(cx.theme().foreground)
+            })
+    });
+    let label = wizard.step.number().map_or_else(
+        || {
+            let resolved = Step::GATED
+                .iter()
+                .filter(|step| wizard.outcome(**step, onboarding.report()) == Outcome::Resolved)
+                .count();
+            words::set_up(resolved, of)
+        },
+        |number| words::progress(number, of),
+    );
+    h_flex()
+        .gap_2()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(h_flex().gap_1p5().children(dots))
+        .child(label)
+        .into_any_element()
+}
+
 impl Render for OnboardingView {
-    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
-        gpui::Empty
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let Some(entity) = self.onboarding.clone() else {
+            return chrome::panel(true, div().into_any_element(), cx).into_any_element();
+        };
+        let onboarding = entity.read(cx);
+        let header = Self::header(onboarding, cx);
+        let body = self.body(onboarding, cx);
+        let footer = footer::footer(&self.app, &entity, onboarding);
+        let column = v_flex()
+            .debug_selector(|| "wizard".to_owned())
+            .w(px(COLUMN))
+            .max_w_full()
+            .py(px(40.))
+            .gap(px(24.))
+            .child(header)
+            .child(body)
+            .child(footer);
+        chrome::panel(
+            true,
+            div()
+                .id("onboarding")
+                .size_full()
+                .overflow_y_scroll()
+                .child(
+                    v_flex()
+                        .min_h_full()
+                        .w_full()
+                        .px(px(24.))
+                        .items_center()
+                        .justify_center()
+                        .child(column),
+                )
+                .into_any_element(),
+            cx,
+        )
+        .into_any_element()
     }
 }

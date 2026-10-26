@@ -3,10 +3,12 @@
 
 use gpui::{AnyView, App, Window};
 
-use super::pane::{Blank, PaneContext};
+use super::pane::PaneContext;
+use super::row::form::FormPane;
+use crate::model::settings::Pane;
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
-    let _ = (context, window);
-    Blank::view(cx)
+    let _ = context;
+    FormPane::view(Pane::Git, window, cx)
 }

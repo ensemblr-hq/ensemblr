@@ -4,6 +4,7 @@
 //! refuses fields it doesn't know, so the two can't drift apart quietly,
 //! and each side's test reads the same JSON.
 
+use ensemblr_core::setup::SettingsPane;
 use ensemblr_core::{SessionId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
@@ -141,6 +142,26 @@ pub(crate) enum Step {
         px_per_s: u32,
         /// Old and new side by side.
         split: bool,
+    },
+    /// Opens Settings `count` times, round `panes`, each from the command
+    /// to the first frame that shows the pane, and leaves it between two,
+    /// so every open builds its pane cold (phase 15).
+    OpenSettings {
+        /// How many opens.
+        count: u32,
+        /// Which panes, in turn.
+        panes: Vec<SettingsPane>,
+    },
+    /// Opens the command palette and types `keys` keys at `keys_per_s`,
+    /// measuring each key to the frame that shows it (phase 15; B's
+    /// palette).
+    PaletteTyping {
+        /// Keys sent.
+        keys: u32,
+        /// How fast.
+        keys_per_s: u32,
+        /// The Workspace selected first: the one with the large file index.
+        workspace: Option<WorkspaceId>,
     },
 }
 
@@ -327,6 +348,30 @@ pub(crate) enum Phase {
         /// The surface showed old and new side by side.
         split: bool,
     },
+    /// Settings opened cold (phase 15).
+    OpenSettings {
+        /// When it started.
+        from_ns: u64,
+        /// When it ended.
+        to_ns: u64,
+        /// Opens made.
+        opens: u64,
+        /// From the command to the end of presenting the first frame drawn
+        /// after it.
+        open_ms: Stats,
+    },
+    /// Keys into the command palette (phase 15).
+    PaletteTyping {
+        /// When it started.
+        from_ns: u64,
+        /// When it ended.
+        to_ns: u64,
+        /// Keys sent.
+        keys: u64,
+        /// From a key's dispatch to the end of presenting the frame that
+        /// shows it.
+        input_ms: Stats,
+    },
 }
 
 /// A distribution, in milliseconds.
@@ -423,6 +468,19 @@ mod tests {
 
         assert_eq!(serde_json::to_string(&steps).unwrap(), STEPS_10);
         assert_eq!(serde_json::to_string(&phases).unwrap(), PHASE_10);
+    }
+
+    /// Phase 15's steps and phases; `ensemblr-bench`'s copy needs the same.
+    const STEPS_15: &str = r#"[{"step":"open_settings","count":30,"panes":["general","models","harnesses"]},{"step":"palette_typing","keys":200,"keys_per_s":12,"workspace":"0192f2a0-7c1e-7d3a-9b4e-000000000001"}]"#;
+    const PHASE_15: &str = r#"[{"measure":"open_settings","from_ns":13,"to_ns":14,"opens":30,"open_ms":{"p50":30.0,"p99":60.0,"max":70.0}},{"measure":"palette_typing","from_ns":15,"to_ns":16,"keys":200,"input_ms":{"p50":4.0,"p99":9.0,"max":13.0}}]"#;
+
+    #[test]
+    fn phase_15_s_steps_and_phases_are_the_json_the_bench_writes_and_reads() {
+        let steps: Vec<Step> = serde_json::from_str(STEPS_15).unwrap();
+        let phases: Vec<Phase> = serde_json::from_str(PHASE_15).unwrap();
+
+        assert_eq!(serde_json::to_string(&steps).unwrap(), STEPS_15);
+        assert_eq!(serde_json::to_string(&phases).unwrap(), PHASE_15);
     }
 
     #[test]

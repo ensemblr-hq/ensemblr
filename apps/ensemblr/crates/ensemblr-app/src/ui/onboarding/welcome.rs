@@ -1,0 +1,84 @@
+//! Welcome: the three ways to start, as cards to pick. The pick is kept
+//! and done on Ready, once an agent and GitHub are set (phase 15 Q2).
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+
+use super::parts::card;
+use crate::model::onboarding::Start;
+use crate::state::onboarding::Onboarding;
+use crate::strings::onboarding as words;
+
+/// A start card's icon side.
+const ICON: f32 = 20.;
+
+/// The three start cards.
+pub(super) fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &App) -> AnyElement {
+    let picked = onboarding.wizard().start;
+    v_flex()
+        .gap_2()
+        .children(Start::ALL.map(|start| {
+            let chosen = picked == Some(start);
+            let entity = entity.clone();
+            card(
+                ElementId::from(SharedString::from(format!("start-{start:?}"))),
+                chosen,
+                cx,
+            )
+            .cursor_pointer()
+            .when(!chosen, |card| {
+                card.hover(|style| style.border_color(cx.theme().input))
+            })
+            .on_click(move |_, _, cx| {
+                entity.update(cx, |onboarding, cx| onboarding.pick(Some(start), cx));
+            })
+            .child(
+                h_flex()
+                    .gap_3()
+                    .child(
+                        icon(start)
+                            .size(px(ICON))
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(words::start(start)),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(words::start_line(start)),
+                            ),
+                    )
+                    .when(chosen, |row| {
+                        row.child(
+                            Icon::new(IconName::Check)
+                                .small()
+                                .text_color(cx.theme().foreground),
+                        )
+                    }),
+            )
+        }))
+        .into_any_element()
+}
+
+/// A start's icon.
+fn icon(start: Start) -> Icon {
+    Icon::new(match start {
+        Start::Github => IconName::Github,
+        Start::Folder => IconName::FolderOpen,
+        Start::New => IconName::Plus,
+    })
+}

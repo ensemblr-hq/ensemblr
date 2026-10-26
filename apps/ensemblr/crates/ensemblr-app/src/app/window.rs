@@ -77,6 +77,9 @@ pub(crate) fn open_main(
     let opened = cx.open_window(options(saved.as_ref(), cx), |window, cx| {
         let chrome = Chrome::of(window);
         let view = cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx));
+        // Light or dark follows the window, and the desktop's accessibility
+        // settings are read again on activation (phase 15).
+        crate::state::appearance::follow_window(window, cx);
         cx.new(|cx| Root::new(view, window, cx))
     });
     match opened {

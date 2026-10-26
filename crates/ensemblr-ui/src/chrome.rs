@@ -89,10 +89,13 @@ pub fn raised(button: Button, cx: &App) -> Button {
         .border_color(raised_edge(cx))
 }
 
-/// The edge of a raised control: a clear line against the chrome.
+/// The edge of a raised control: a clear line against the chrome, and a
+/// control's 3:1 edge under increased contrast (phase 15 §1.9).
 #[must_use]
 pub fn raised_edge(cx: &App) -> Hsla {
-    if cx.theme().is_dark() {
+    if crate::theme::contrast(cx) == crate::theme::Contrast::Increased {
+        cx.theme().input
+    } else if cx.theme().is_dark() {
         hsla(0., 0., 1., 0.13)
     } else {
         hsla(0., 0., 0., 0.12)

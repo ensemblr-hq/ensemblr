@@ -1,106 +1,32 @@
 //! The Access level and Grant menus the Task view and the Automation editor
 //! share. Each item names what it does; one the daemon would refuse is
-//! greyed out with the reason under it.
+//! greyed out with the reason under it. The items are drawn by
+//! `ensemblr_ui::settings_parts::choices`' `choice`, which every menu of
+//! choices in both apps shares (ADR 0116).
 
 use concierge_core::{AccessLevel, Grant};
-use gpui::{
-    App, FontWeight, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, div,
-    px,
-};
+pub(crate) use ensemblr_ui::settings_parts::choices::{MENU_WIDTH, choice, choice_with_icon};
+use gpui::{App, ParentElement as _, SharedString, Styled as _, div, px};
+use gpui_component::ActiveTheme as _;
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::grants::{AccessItem, GrantItem};
-
-/// How wide the menus are, so a reason wraps instead of stretching them.
-pub(crate) const MENU_WIDTH: f32 = 340.;
 
 /// How wide the Task header's submenus are: narrower, so they open beside
 /// the header's menu on the right more often.
 pub(crate) const SUBMENU_WIDTH: f32 = 300.;
 
-/// How wide the check column is: an extra-small icon.
+/// How wide the check column is: an extra-small icon, as `choice` draws
+/// it, so a note lines up with the items' text.
 const CHECK_WIDTH: f32 = 12.;
 
-/// The space between the check and an item's text.
+/// The space between the check and an item's text, as `choice` leaves it.
 const CHECK_GAP: f32 = 8.;
-
-/// How wide an item's own icon is: a small icon.
-const ICON_WIDTH: f32 = 14.;
 
 /// How wide an item's text gets in a menu `width` wide: the menu less its
 /// check column and padding.
 fn text_width(width: f32) -> f32 {
     width - 40. - CHECK_WIDTH - CHECK_GAP
-}
-
-/// A menu item for a menu `width` wide: its name, and a line under it saying
-/// what it does or why it can't be chosen. The item draws its own check,
-/// beside the name: the menu's check centres on the whole item, between the
-/// two lines.
-pub(crate) fn choice(
-    width: f32,
-    title: impl Into<SharedString>,
-    detail: impl Into<SharedString>,
-    checked: bool,
-    disabled: bool,
-) -> PopupMenuItem {
-    choice_with_icon(width, None, title, detail, checked, disabled)
-}
-
-/// A [`choice`] whose title follows `icon`, such as a Harness's mark. The
-/// detail lines up under the title.
-pub(crate) fn choice_with_icon(
-    width: f32,
-    icon: Option<Icon>,
-    title: impl Into<SharedString>,
-    detail: impl Into<SharedString>,
-    checked: bool,
-    disabled: bool,
-) -> PopupMenuItem {
-    let (title, detail) = (title.into(), detail.into());
-    // The icon takes its own column, after the check's.
-    let icon_column = if icon.is_some() {
-        ICON_WIDTH + CHECK_GAP
-    } else {
-        0.
-    };
-    let indent = CHECK_WIDTH + CHECK_GAP + icon_column;
-    let text = text_width(width) - icon_column;
-    PopupMenuItem::element(move |_, cx| {
-        let check = if checked {
-            Icon::new(IconName::Check)
-        } else {
-            Icon::empty()
-        };
-        let name = title.clone();
-        v_flex()
-            .debug_selector(move || format!("choice-{name}"))
-            .py_0p5()
-            .gap_0p5()
-            .child(
-                h_flex()
-                    .gap(px(CHECK_GAP))
-                    .child(check.xsmall())
-                    .children(icon.clone().map(Icon::small))
-                    .child(
-                        div()
-                            .w(px(text))
-                            .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(title.clone()),
-                    ),
-            )
-            .child(
-                div()
-                    .ml(px(indent))
-                    .w(px(text))
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(detail.clone()),
-            )
-    })
-    .disabled(disabled)
 }
 
 /// A line of small print under the items of a menu `width` wide, wrapped to
@@ -189,7 +115,7 @@ pub(crate) fn preview(
     grants: gpui::Entity<PopupMenu>,
     cx: &App,
 ) -> impl gpui::IntoElement {
-    h_flex()
+    gpui_component::h_flex()
         .size_full()
         .items_start()
         .gap_6()

@@ -13,7 +13,7 @@
 
 #[cfg(feature = "bench")]
 mod bench;
-mod login;
+pub(crate) mod login;
 mod notify;
 pub(crate) mod quit;
 pub(crate) mod tray;

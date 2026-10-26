@@ -176,6 +176,111 @@ pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView
         .into_any_element()
 }
 
+/// A compact card's pitch, in a collapsed well.
+pub(super) const COMPACT_PITCH: f32 = 28.;
+
+/// A compact card's row, inside its pitch.
+const COMPACT_HEIGHT: f32 = 26.;
+
+/// Card `id` in a collapsed well: the mark and the name on one line. It
+/// clicks, opens its menu and drags as a full card does.
+pub(super) fn compact(
+    view: &BoardView,
+    id: WorkspaceId,
+    cx: &Context<'_, BoardView>,
+) -> AnyElement {
+    let Some(face) = face(view, id, cx) else {
+        return div().h(px(COMPACT_PITCH)).into_any_element();
+    };
+    let app = view.app.read(cx);
+    let selected = app.cursor() == Some(id);
+    let from = app
+        .store()
+        .workspace(id)
+        .map(|summary| summary.column)
+        .unwrap_or_default();
+    let weight = match status::weight(face.unread) {
+        Weight::Read => FontWeight::NORMAL,
+        Weight::Unread => FontWeight::SEMIBOLD,
+    };
+    let dragged = DraggedCard {
+        workspace: id,
+        from,
+        name: face.name.clone(),
+    };
+    let (focus, drag_focus) = (view.focus.clone(), view.focus.clone());
+    let ring = cx.theme().ring;
+    div()
+        .h(px(COMPACT_PITCH))
+        .child(
+            h_flex()
+                .id(ElementId::from(SharedString::from(format!("compact-{id}"))))
+                .debug_selector(move || format!("compact-{id}"))
+                .h(px(COMPACT_HEIGHT))
+                .gap_2()
+                .px_2()
+                .rounded_md()
+                .cursor_pointer()
+                .text_sm()
+                .text_color(cx.theme().foreground)
+                .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
+                .when(selected, |row| {
+                    row.bg(cx.theme().sidebar_accent).shadow(vec![BoxShadow {
+                        color: ring,
+                        offset: point(px(0.), px(0.)),
+                        blur_radius: px(0.),
+                        spread_radius: px(2.),
+                        inset: true,
+                    }])
+                })
+                .child(status_mark(face.mark, cx))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(weight)
+                        .child(face.name.clone()),
+                )
+                .on_click(
+                    cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                        window.focus(&focus, cx);
+                        if event.click_count() >= 2 {
+                            this.app.update(cx, |app, cx| app.select(id, cx));
+                        } else {
+                            this.app.update(cx, |app, cx| app.set_cursor(Some(id), cx));
+                        }
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                        this.open_menu(id, event.position, window, cx);
+                    }),
+                )
+                .on_drag(dragged, move |dragged, _, window, cx| {
+                    window.focus(&drag_focus, cx);
+                    cx.new(|_| dragged.clone())
+                }),
+        )
+        .into_any_element()
+}
+
+/// Where a dragged card would land in a collapsed well.
+pub(super) fn compact_placeholder(cx: &App) -> AnyElement {
+    div()
+        .h(px(COMPACT_PITCH))
+        .child(
+            div()
+                .h(px(COMPACT_HEIGHT))
+                .rounded_md()
+                .border_1()
+                .border_dashed()
+                .border_color(cx.theme().input),
+        )
+        .into_any_element()
+}
+
 /// Where a dragged card would land: a dashed box of a card's size.
 pub(super) fn placeholder(cx: &App) -> AnyElement {
     div()

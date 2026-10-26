@@ -2,12 +2,285 @@
 //! daemon's facts, the diagnostics bundle, compacting the store, Re-run
 //! wizard (phase 15 §1.11, Builder C).
 
-use gpui::{AnyView, App, Window};
+use ensemblr_core::config::spec::SettingId;
+use ensemblr_core::setup::SetupReport;
+use ensemblr_ui::settings_parts::{fact, group, note, section};
+use gpui::{
+    Action as _, AnyElement, AnyView, App, AppContext as _, Context, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Window, div,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 
 use super::pane::{Blank, PaneContext};
+use super::row::form::{Form, config_of, stack};
+use super::row::setting_row;
+use crate::command::settings::{CopyDiagnosticsBundle, RunSetupWizard};
+use crate::model::settings::Pane;
+use crate::model::settings::panes::GroupId;
+use crate::strings::settings_rows::diagnostics as words;
+use crate::strings::settings_rows::{self as rows};
+
+/// The setup report, once the checks have reported: the one the wizard
+/// follows (`state::onboarding`'s seam with B's `Setup`).
+pub(super) fn setup_report(cx: &App) -> Option<SetupReport> {
+    let prefs = crate::state::prefs::Prefs::get(cx)?;
+    let report = prefs.onboarding.read(cx).report();
+    (!report.checks.is_empty()).then(|| report.clone())
+}
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
-    let _ = (context, window);
-    Blank::view(cx)
+    let _ = context;
+    let Some(config) = config_of(cx) else {
+        return Blank::view(cx);
+    };
+    cx.new(|cx| {
+        let pane = DiagnosticsPane {
+            form: Form::new(Pane::Diagnostics, config.clone(), window, cx),
+            daemon: None,
+            compact: Compact::Idle,
+        };
+        let asked = config.update(cx, |config, cx| config.daemon_version(cx));
+        cx.spawn(async move |this, cx| {
+            let version = asked.await.ok();
+            let _gone = this.update(cx, |pane: &mut DiagnosticsPane, cx| {
+                pane.daemon = version;
+                cx.notify();
+            });
+        })
+        .detach();
+        pane
+    })
+    .into()
+}
+
+/// Where Compact store is: its two clicks, then what it reclaimed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Compact {
+    /// Not asked.
+    Idle,
+    /// Asked once: the next click compacts.
+    Confirming,
+    /// Compacting.
+    Running,
+    /// Done: the bytes reclaimed.
+    Done(u64),
+    /// It failed, and why.
+    Failed(String),
+}
+
+/// Diagnostics, while it shows.
+struct DiagnosticsPane {
+    form: Form,
+    /// The daemon's version, once it said.
+    daemon: Option<String>,
+    compact: Compact,
+}
+
+impl std::fmt::Debug for DiagnosticsPane {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DiagnosticsPane")
+            .field("daemon", &self.daemon)
+            .field("compact", &self.compact)
+            .finish_non_exhaustive()
+    }
+}
+
+impl DiagnosticsPane {
+    /// The checks: each with its fixes and Retry, B's rows.
+    fn checks(cx: &App) -> AnyElement {
+        let report = setup_report(cx);
+        let rows: Vec<AnyElement> = match &report {
+            Some(report) => report
+                .checks
+                .iter()
+                .map(|check| crate::ui::setup::check_row(check, false, cx))
+                .collect(),
+            None => vec![
+                div()
+                    .px_3()
+                    .py_2p5()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(words::CHECKING)
+                    .into_any_element(),
+            ],
+        };
+        let line = report.map(|report| {
+            if report.ready {
+                words::READY
+            } else {
+                words::NOT_READY
+            }
+        });
+        section(words::SETUP, line, group(rows, cx), cx).into_any_element()
+    }
+
+    /// The daemon's facts, and the bundle and Compact store.
+    fn daemon(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let config = self.form.config().read(cx);
+        let developer = self
+            .form
+            .row(SettingId::DeveloperMode, cx)
+            .is_some_and(|row| row.on());
+        let snapshot = config.snapshot();
+        let mono = |text: String| {
+            div()
+                .text_xs()
+                .font_family(cx.theme().mono_font_family.clone())
+                .child(text)
+        };
+        let mut facts = v_flex().py_1().child(fact(
+            words::DAEMON_VERSION,
+            SharedString::from(
+                self.daemon
+                    .clone()
+                    .unwrap_or_else(|| words::UNKNOWN.to_owned()),
+            ),
+            cx,
+        ));
+        if let Some(snapshot) = snapshot {
+            facts = facts
+                .child(fact(
+                    words::CONFIG_FILE,
+                    mono(snapshot.path.display().to_string()),
+                    cx,
+                ))
+                .child(fact(
+                    words::ROOT,
+                    mono(snapshot.root.path.display().to_string()),
+                    cx,
+                ));
+        }
+        if developer {
+            facts = facts.child(fact(
+                words::PROTOCOL,
+                SharedString::from(ensemblr_client::PROTOCOL_VERSION.to_string()),
+                cx,
+            ));
+        }
+        let bundle = Button::new("diagnostics-bundle")
+            .outline()
+            .small()
+            .label(words::COPY_BUNDLE)
+            .on_click(|_, window, cx| {
+                window.dispatch_action(CopyDiagnosticsBundle.boxed_clone(), cx);
+            });
+        let compact = self.compact_button(cx);
+        let actions = h_flex()
+            .flex_wrap()
+            .gap_2()
+            .px_3()
+            .py_2p5()
+            .child(bundle)
+            .child(compact)
+            .children(self.compact_note(cx));
+        section(
+            words::DAEMON,
+            None,
+            group(
+                vec![facts.into_any_element(), actions.into_any_element()],
+                cx,
+            ),
+            cx,
+        )
+        .into_any_element()
+    }
+
+    /// Compact store: Compact…, then Compact now, then what it reclaimed.
+    fn compact_button(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let (label, primary) = match self.compact {
+            Compact::Confirming => (words::COMPACT_NOW, true),
+            Compact::Running => (words::COMPACTING, false),
+            Compact::Idle | Compact::Done(_) | Compact::Failed(_) => (words::COMPACT, false),
+        };
+        let button = Button::new("diagnostics-compact").small().label(label);
+        let button = if primary {
+            button.primary()
+        } else {
+            button.outline()
+        };
+        button
+            .disabled(self.compact == Compact::Running)
+            .on_click(cx.listener(|this, _, _, cx| this.compact(cx)))
+            .into_any_element()
+    }
+
+    /// What Compact store said, beside it.
+    fn compact_note(&self, cx: &App) -> Option<AnyElement> {
+        let text = match &self.compact {
+            Compact::Confirming => words::COMPACT_CONFIRM.to_owned(),
+            Compact::Done(bytes) => words::reclaimed(*bytes),
+            Compact::Failed(why) => why.clone(),
+            Compact::Idle | Compact::Running => return None,
+        };
+        Some(note(text, cx).into_any_element())
+    }
+
+    /// The first click asks; the second compacts.
+    fn compact(&mut self, cx: &mut Context<'_, Self>) {
+        if self.compact != Compact::Confirming {
+            self.compact = Compact::Confirming;
+            cx.notify();
+            return;
+        }
+        self.compact = Compact::Running;
+        cx.notify();
+        let asked = self
+            .form
+            .config()
+            .update(cx, |config, cx| config.compact_store(cx));
+        cx.spawn(async move |this, cx| {
+            let answer = asked.await;
+            let _gone = this.update(cx, |pane: &mut Self, cx| {
+                pane.compact = match answer {
+                    Ok((before, after)) => Compact::Done(before.saturating_sub(after)),
+                    Err(why) => Compact::Failed(why),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The wizard: when it finished, and Re-run.
+    fn wizard(&self, cx: &App) -> AnyElement {
+        let finished = self
+            .form
+            .row(SettingId::OnboardingCompletedAt, cx)
+            .and_then(|row| row.text().map(str::to_owned));
+        let control = Button::new("diagnostics-rerun")
+            .outline()
+            .small()
+            .label(words::RERUN)
+            .disabled(!self.form.config().read(cx).connected())
+            .on_click(|_, window, cx| window.dispatch_action(RunSetupWizard.boxed_clone(), cx))
+            .into_any_element();
+        let line =
+            finished.map_or_else(|| words::NOT_FINISHED.to_owned(), |at| words::finished(&at));
+        let row = setting_row(
+            line,
+            rows::description(SettingId::OnboardingCompletedAt).map(SharedString::from),
+            control,
+            &super::row::RowState::default(),
+            cx,
+        );
+        section(
+            rows::group(GroupId::SetupWizard),
+            None,
+            group(vec![row], cx),
+            cx,
+        )
+        .into_any_element()
+    }
+}
+
+impl Render for DiagnosticsPane {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let checks = Self::checks(cx);
+        let daemon = self.daemon(cx);
+        let wizard = self.wizard(cx);
+        stack(vec![checks, daemon, wizard])
+    }
 }

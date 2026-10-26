@@ -17,12 +17,26 @@
 //! `overlay` is transparent: gpui-component's dialogs paint it over the
 //! whole surface, the window's shadow included. The window frame dims the
 //! window under a dialog instead.
+//!
+//! Ensemblr's Appearance settings go through [`apply`] (phase 15): a
+//! colour-blind [`Palette`], increased [`Contrast`] and a [`CodeTheme`],
+//! over the same files. Concierge never calls it, so its look stays.
+
+mod code;
+mod contrast;
+mod palette;
 
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use gpui::App;
-use gpui_component::{Theme, ThemeConfig, ThemeRegistry, ThemeSet};
+use gpui::{App, Global, SharedString};
+use gpui_component::highlighter::HighlightThemeStyle;
+use gpui_component::{ActiveTheme as _, Theme, ThemeConfig, ThemeRegistry, ThemeSet};
+use serde_json::Value;
+
+pub use code::CodeTheme;
+pub use contrast::Contrast;
+pub use palette::{Hues, Palette};
 
 use crate::window_frame;
 
@@ -113,6 +127,13 @@ impl Look {
     }
 
     /// The fonts it bundles, the UI's first.
+    #[cfg_attr(
+        not(feature = "nerd-font"),
+        expect(
+            clippy::unused_self,
+            reason = "without the Nerd Font both looks bundle the same mono"
+        )
+    )]
     fn fonts(self) -> impl Iterator<Item = &'static [u8]> {
         #[cfg(feature = "nerd-font")]
         let mono: &[&[u8]] = match self {
@@ -154,27 +175,120 @@ pub fn init_with(look: Look, cx: &mut App) {
 /// the themes keep the system's, except that macOS's UI font is the
 /// system's anyway.
 fn install(set: ThemeSet, mono: &'static str, fonts: bool, cx: &mut App) {
+    let font: Option<SharedString> = (fonts || cfg!(target_os = "macos")).then(|| SANS.into());
+    let mono: Option<SharedString> = fonts.then(|| mono.into());
+    // Code keeps gpui-component's syntax colours for its mode.
+    let configs = configs(set, font.as_ref(), mono.as_ref(), |_| None, cx);
+    swap_in(configs, cx);
+}
+
+/// What [`apply`] last set; Concierge's and a look never applied are the
+/// defaults.
+#[derive(Debug, Clone, Copy, Default)]
+struct Applied {
+    palette: Palette,
+    contrast: Contrast,
+}
+
+impl Global for Applied {}
+
+/// Re-installs `look`'s light and dark themes with `palette`'s hues,
+/// `contrast`'s edges and chrome, and `code`'s highlight (the dark theme
+/// takes the family's dark cut, the light theme its light cut), in the
+/// fonts [`init_with`] chose, keeping the current mode, then redraws every
+/// window. Call it after [`init_with`], whenever one of the three changes.
+pub fn apply(look: Look, palette: Palette, contrast: Contrast, code: CodeTheme, cx: &mut App) {
+    let set = match themed(look, palette, contrast) {
+        Ok(set) => set,
+        Err(error) => {
+            tracing::error!(%error, ?look, "couldn't read the themes");
+            return;
+        }
+    };
+    let light = &Theme::global(cx).light_theme;
+    let (font, mono) = (light.font_family.clone(), light.mono_font_family.clone());
+    cx.set_global(Applied { palette, contrast });
+    let configs = configs(
+        set,
+        font.as_ref(),
+        mono.as_ref(),
+        |dark| code.highlight(dark),
+        cx,
+    );
+    swap_in(configs, cx);
+}
+
+/// The status and diff hues of the palette [`apply`] last set, in the
+/// current mode (the design language, §2.3 to §2.5).
+#[must_use]
+pub fn hues(cx: &App) -> Hues {
+    palette(cx).hues(cx.theme().is_dark())
+}
+
+/// The contrast [`apply`] last set; [`Contrast::Normal`] before.
+#[must_use]
+pub fn contrast(cx: &App) -> Contrast {
+    cx.try_global::<Applied>()
+        .map_or_else(Contrast::default, |applied| applied.contrast)
+}
+
+/// The palette [`apply`] last set; [`Palette::Default`] before.
+#[must_use]
+pub fn palette(cx: &App) -> Palette {
+    cx.try_global::<Applied>()
+        .map_or_else(Palette::default, |applied| applied.palette)
+}
+
+/// `look`'s themes with `palette` and `contrast` painted in.
+fn themed(look: Look, palette: Palette, contrast: Contrast) -> serde_json::Result<ThemeSet> {
+    let mut set: Value = serde_json::from_str(look.themes())?;
+    let themes = set.get_mut("themes").and_then(Value::as_array_mut);
+    for theme in themes.into_iter().flatten() {
+        let dark = theme.get("mode").and_then(Value::as_str) == Some("dark");
+        if let Some(colors) = theme.get_mut("colors").and_then(Value::as_object_mut) {
+            palette.paint(colors, dark);
+            contrast.raise(colors, dark);
+        }
+    }
+    serde_json::from_value(set)
+}
+
+/// `set`'s themes in `font` and `mono`, each with `highlight`'s style for
+/// its mode, else its own, else gpui-component's default for the mode.
+fn configs(
+    set: ThemeSet,
+    font: Option<&SharedString>,
+    mono: Option<&SharedString>,
+    highlight: impl Fn(bool) -> Option<HighlightThemeStyle>,
+    cx: &App,
+) -> Vec<ThemeConfig> {
     let registry = ThemeRegistry::global(cx);
-    let highlight = |dark: bool| {
+    let fallback = |dark: bool| {
         if dark {
             registry.default_dark_theme().highlight.clone()
         } else {
             registry.default_light_theme().highlight.clone()
         }
     };
-    let configs: Vec<ThemeConfig> = set
-        .themes
+    set.themes
         .into_iter()
-        .map(|config| ThemeConfig {
-            // Code keeps gpui-component's syntax colours for its mode.
-            highlight: config
-                .highlight
-                .or_else(|| highlight(config.mode.is_dark())),
-            font_family: (fonts || cfg!(target_os = "macos")).then(|| SANS.into()),
-            mono_font_family: fonts.then(|| mono.into()),
-            ..config
+        .map(|config| {
+            let dark = config.mode.is_dark();
+            ThemeConfig {
+                highlight: highlight(dark)
+                    .or(config.highlight)
+                    .or_else(|| fallback(dark)),
+                font_family: font.cloned(),
+                mono_font_family: mono.cloned(),
+                ..config
+            }
         })
-        .collect();
+        .collect()
+}
+
+/// Makes `configs` the themes light and dark switch between and applies
+/// the current mode's.
+fn swap_in(configs: Vec<ThemeConfig>, cx: &mut App) {
     let mode = Theme::global(cx).mode;
     Theme::update(cx, |theme| {
         for config in configs {
@@ -190,11 +304,129 @@ fn install(set: ThemeSet, mono: &'static str, fonts: bool, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use gpui_component::{ThemeMode, ThemeSet};
+    use gpui::{Hsla, TestAppContext};
+    use gpui_component::{ActiveTheme as _, Theme, ThemeMode, ThemeSet};
+    use serde_json::{Map, Value};
 
-    use super::Look;
+    use super::{CodeTheme, Contrast, Look, Palette, apply, contrast as applied_contrast, hues};
 
     const LOOKS: [Look; 2] = [Look::Concierge, Look::Ensemblr];
+
+    /// `#rrggbb` or `#rrggbbaa` as `0xrrggbb`, its alpha dropped: the colour
+    /// painted opaque.
+    fn hex(color: &str) -> u32 {
+        let digits = color.trim_start_matches('#');
+        u32::from_str_radix(digits.get(..6).unwrap(), 16).unwrap()
+    }
+
+    /// `key`'s colour in `colors`, opaque.
+    pub(super) fn hex_of(colors: &Map<String, Value>, key: &str) -> u32 {
+        hex(colors[key].as_str().unwrap())
+    }
+
+    /// The colours of Ensemblr's light or `dark` theme, as the file has them.
+    pub(super) fn ensemblr_colors(dark: bool) -> Map<String, Value> {
+        let set: Value = serde_json::from_str(Look::Ensemblr.themes()).unwrap();
+        let mode = if dark { "dark" } else { "light" };
+        set["themes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|theme| theme["mode"] == mode)
+            .and_then(|theme| theme["colors"].as_object())
+            .unwrap()
+            .clone()
+    }
+
+    /// WCAG 2's contrast ratio between two opaque colours.
+    pub(super) fn contrast(one: u32, other: u32) -> f64 {
+        fn luminance(color: u32) -> f64 {
+            let [_, red, green, blue] = color.to_be_bytes();
+            let linear = |channel: u8| {
+                let value = f64::from(channel) / 255.;
+                if value <= 0.040_45 {
+                    value / 12.92
+                } else {
+                    ((value + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+        }
+        let (one, other) = (luminance(one), luminance(other));
+        (one.max(other) + 0.05) / (one.min(other) + 0.05)
+    }
+
+    /// The colours `cx`'s theme shows now, by gpui-component's keys.
+    fn shown(cx: &mut TestAppContext) -> (Hsla, Hsla, Hsla, Hsla, bool) {
+        cx.update(|cx| {
+            let theme = cx.theme();
+            (
+                theme.border,
+                theme.danger,
+                theme.info,
+                theme.sidebar,
+                theme.is_dark(),
+            )
+        })
+    }
+
+    #[gpui::test]
+    fn apply_keeps_the_mode_and_paints_the_palette(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            super::init_with(Look::Ensemblr, cx);
+            Theme::change(ThemeMode::Dark, None, cx);
+        });
+        let before = shown(cx);
+        cx.update(|cx| {
+            apply(
+                Look::Ensemblr,
+                Palette::Tritan,
+                Contrast::Increased,
+                CodeTheme::Solarized,
+                cx,
+            );
+        });
+        let (border, danger, info, sidebar, dark) = shown(cx);
+        assert!(dark, "the mode stays dark");
+        assert_ne!(border, before.0, "the edges are raised");
+        assert_eq!(danger, gpui::rgb(0x00f0_5560).into());
+        assert_eq!(info, gpui::rgb(0x004e_bdf7).into());
+        assert!(
+            (sidebar.a - 1.).abs() < f32::EPSILON,
+            "the chrome is opaque"
+        );
+        cx.update(|cx| {
+            assert_eq!(hues(cx).needs, gpui::rgb(0x004e_bdf7).into());
+            assert_eq!(applied_contrast(cx), Contrast::Increased);
+            let highlight = &cx.theme().highlight_theme;
+            assert_eq!(
+                highlight.style.editor_background,
+                Some(gpui::rgb(0x0000_2b36).into()),
+                "the dark cut of Solarized"
+            );
+        });
+    }
+
+    /// Applying the defaults gives the colours `init_with` gave: only the
+    /// code theme differs.
+    #[gpui::test]
+    fn the_default_appearance_is_the_theme_files(cx: &mut TestAppContext) {
+        cx.update(|cx| super::init_with(Look::Ensemblr, cx));
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            cx.update(|cx| Theme::change(mode, None, cx));
+            let before = cx.update(|cx| cx.theme().colors);
+            cx.update(|cx| {
+                apply(
+                    Look::Ensemblr,
+                    Palette::Default,
+                    Contrast::Normal,
+                    CodeTheme::default(),
+                    cx,
+                );
+            });
+            assert_eq!(cx.update(|cx| cx.theme().colors), before, "{mode:?}");
+        }
+    }
 
     fn themes(look: Look) -> ThemeSet {
         serde_json::from_str(look.themes()).unwrap()
@@ -245,7 +477,7 @@ mod tests {
     #[test]
     fn ensemblr_keeps_concierges_keys() {
         let keys = |look: Look| {
-            let set: serde_json::Value = serde_json::from_str(look.themes()).unwrap();
+            let set: Value = serde_json::from_str(look.themes()).unwrap();
             set["themes"]
                 .as_array()
                 .unwrap()

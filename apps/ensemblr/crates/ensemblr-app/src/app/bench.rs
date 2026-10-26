@@ -21,6 +21,7 @@
 mod diff;
 mod dock;
 mod report;
+mod settings;
 mod transcript;
 mod typing;
 
@@ -223,11 +224,7 @@ async fn play_step(
             workspaces,
         } => Some(switch(*count, *every_ms, workspaces, app, frames, cx).await?),
         Step::View { view } => {
-            let view = match view {
-                ViewName::Workspace => View::Workspace,
-                ViewName::Board => View::Board,
-                ViewName::History => View::History,
-            };
+            let view = view_of(*view);
             cx.update(|cx| app.update(cx, |app, cx| app.show(view, cx)));
             None
         }
@@ -243,7 +240,19 @@ async fn play_step(
         step @ (Step::DiffOpen { .. } | Step::DiffScroll { .. }) => {
             Some(diff::play(step, app, main, frames, cx).await?)
         }
+        step @ (Step::OpenSettings { .. } | Step::PaletteTyping { .. }) => {
+            Some(settings::play(step, app, main, frames, cx).await?)
+        }
     })
+}
+
+/// The view a step names.
+const fn view_of(name: ViewName) -> View {
+    match name {
+        ViewName::Workspace => View::Workspace,
+        ViewName::Board => View::Board,
+        ViewName::History => View::History,
+    }
 }
 
 /// When the app was first connected with its summaries applied.

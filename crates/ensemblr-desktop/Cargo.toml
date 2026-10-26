@@ -29,6 +29,8 @@ zbus.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
+# Accessibility's Reduce motion and Increase contrast, for `a11y`.
+objc2-app-kit = { workspace = true, features = ["NSAccessibility", "NSWorkspace"] }
 objc2-foundation = { workspace = true, features = ["NSBundle", "NSError", "NSString"] }
 objc2-service-management.workspace = true
 tray-icon.workspace = true

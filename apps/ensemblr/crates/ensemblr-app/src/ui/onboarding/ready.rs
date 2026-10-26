@@ -1,0 +1,102 @@
+//! Ready: each gated step set up or left for later, with what that costs,
+//! and the start picked on Welcome, done by the footer's primary.
+
+use ensemblr_ui::settings_parts::group;
+use gpui::{
+    AnyElement, App, Entity, FontWeight, IntoElement as _, ParentElement as _, PathPromptOptions,
+    Styled as _, Window, div, px,
+};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
+
+use crate::model::onboarding::{Outcome, Start, Step, Wizard, harness_checks};
+use crate::state::app::AppState;
+use crate::state::onboarding::Onboarding;
+use crate::strings::onboarding as words;
+use crate::strings::sidebar::harness as harness_name;
+
+/// A summary row's icon column.
+const ICON: f32 = 16.;
+
+/// The summary, one row a gated step.
+pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
+    let report = onboarding.report();
+    let missing = Wizard::consequences(report);
+    let agent = harness_checks(report)
+        .into_iter()
+        .find(|(_, check)| check.state.passes())
+        .map(|(harness, _)| harness_name(harness));
+    let rows = Step::GATED
+        .into_iter()
+        .map(|step| {
+            let resolved = onboarding.wizard().outcome(step, report) == Outcome::Resolved;
+            let consequence = missing
+                .iter()
+                .find(|(missing, _)| *missing == step)
+                .map(|(_, consequence)| words::consequence(*consequence));
+            let icon = if resolved {
+                Icon::new(IconName::Check).text_color(ensemblr_ui::theme::hues(cx).finished)
+            } else {
+                Icon::new(IconName::Minus).text_color(cx.theme().muted_foreground)
+            };
+            h_flex()
+                .items_start()
+                .gap_3()
+                .px_3()
+                .py_2p5()
+                .child(div().pt(px(2.)).child(icon.size(px(ICON))))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(words::summary(step)),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(
+                                    consequence
+                                        .map_or_else(|| words::done(step, agent), str::to_owned),
+                                ),
+                        ),
+                )
+                .into_any_element()
+        })
+        .collect();
+    group(rows, cx).into_any_element()
+}
+
+/// Does `start` on the Main window: the GitHub dialog, a folder to open,
+/// or the Quick start dialog.
+pub(super) fn perform(app: &Entity<AppState>, start: Start, window: &mut Window, cx: &mut App) {
+    match start {
+        Start::Github => crate::ui::projects::open_github(app, window, cx),
+        Start::New => crate::ui::projects::quick_start(app, window, cx),
+        Start::Folder => {
+            let paths = cx.prompt_for_paths(PathPromptOptions {
+                files: false,
+                directories: true,
+                multiple: false,
+                prompt: Some(words::OPEN_FOLDER_PROMPT.into()),
+            });
+            let (app, handle) = (app.clone(), window.window_handle());
+            cx.spawn(async move |cx| {
+                let picked = paths.await.ok().and_then(Result::ok).flatten();
+                let Some(path) = picked.and_then(|paths| paths.into_iter().next()) else {
+                    return;
+                };
+                cx.update(|cx| {
+                    app.update(cx, |app, cx| {
+                        app.add_project(path, Some(handle), cx).detach();
+                    });
+                });
+            })
+            .detach();
+        }
+    }
+}

@@ -38,6 +38,7 @@ use gpui_component::{ActiveTheme as _, WindowExt as _};
 
 use crate::background_blur::{self, Blur};
 use crate::parts::no_text_selection;
+use crate::theme;
 
 mod stacked;
 
@@ -110,10 +111,12 @@ pub fn bare(window: &Window, cx: &mut App) {
 
 /// `color` as translucent chrome paints it: as it is where the compositor
 /// blurs what shows through, and opaque where it doesn't, so text on the
-/// chrome stays readable whatever is behind the window.
+/// chrome stays readable whatever is behind the window. Increased contrast
+/// paints it opaque everywhere (phase 15 §1.9).
 #[must_use]
 pub fn see_through(color: Hsla, cx: &App) -> Hsla {
-    see_through_when(color, background_blur::available(cx))
+    let blurred = background_blur::available(cx) && theme::contrast(cx) == theme::Contrast::Normal;
+    see_through_when(color, blurred)
 }
 
 fn see_through_when(color: Hsla, blurred: bool) -> Hsla {
