@@ -24,6 +24,7 @@
 //! each delta's interval drawn from a seeded stream, so two runs with one
 //! seed play the same events at the same offsets.
 
+mod control;
 mod exec;
 mod player;
 mod prose;
@@ -93,6 +94,12 @@ pub struct FakeConfig {
     /// (phase 11's AFK-to-pull-request test). `false` plays the script's
     /// result, as in normal use.
     pub exec_bash: bool,
+    /// A tool call named `mcp__ensemblr__ensemblr_<op>` goes to the control
+    /// server the session's environment names (`ENSEMBLR_CONTROL_URL` and
+    /// `ENSEMBLR_CONTROL_TOKEN`) as `POST /invoke`, and the answer is its
+    /// result: a refusal is a tool error carrying the envelope (Ensemblr's
+    /// phase 12). `false` plays the script's result, as in normal use.
+    pub control_calls: bool,
     /// Where it writes down every start, branch, message and Steer, for a
     /// test to read back. A resume of an id the journal never saw started
     /// fails as Claude Code does for a conversation it doesn't have
@@ -103,7 +110,7 @@ pub struct FakeConfig {
 impl FakeConfig {
     /// `scripts` at real time, seed 1, without stamps or slow mode, taking
     /// the daemon's ids, without branches, taking Steers, playing every
-    /// result, with no journal.
+    /// result (control calls included), with no journal.
     #[must_use]
     pub fn new(scripts: BTreeMap<String, Script>) -> Self {
         Self {
@@ -116,6 +123,7 @@ impl FakeConfig {
             branches: false,
             steers: true,
             exec_bash: false,
+            control_calls: false,
             journal: None,
         }
     }

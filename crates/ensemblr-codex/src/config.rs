@@ -9,7 +9,8 @@
 //!   to an app's tools and an app that is Off is off (ADR 0096).
 //! - `features.default_mode_request_user_input` on, so Codex can ask the
 //!   user Questions (ADR 0038). Codex 0.163 has it under development and
-//!   off by default.
+//!   off by default. `features.multi_agent` off when the caller delegates
+//!   for the thread ([`SpawnSettings::native_subagents`]).
 //! - `project_doc_fallback_filenames`: `CLAUDE.md`, so a Task in a Project
 //!   reads the Project's Instructions where no `AGENTS.md` is (ADR 0090).
 //! - `mcp_servers`: the servers of each `--mcp-config` the settings name,
@@ -62,10 +63,15 @@ pub(crate) fn thread_params(
         params.insert("model".to_owned(), model.as_str().into());
     }
     let mut config = Map::new();
-    config.insert(
-        "features".to_owned(),
-        json!({"default_mode_request_user_input": true}),
-    );
+    let mut features = json!({"default_mode_request_user_input": true});
+    // The caller delegates for this thread (Ensemblr's control layer):
+    // Codex's own multi-agent feature goes. The default keeps it.
+    if !settings.native_subagents
+        && let Some(features) = features.as_object_mut()
+    {
+        features.insert("multi_agent".to_owned(), false.into());
+    }
+    config.insert("features".to_owned(), features);
     config.insert("apps".to_owned(), apps::thread_config(&settings.codex_apps));
     // A Project's Instructions are its `CLAUDE.md`, which Codex reads
     // where a directory has no `AGENTS.md` (ADR 0090).
@@ -97,19 +103,31 @@ pub(crate) fn fork_params(
 }
 
 /// One server of a `--mcp-config` as Codex's `mcp_servers` takes it: a
-/// program, or a server reached over streamable HTTP.
+/// program, or a server reached over streamable HTTP. Codex's own keys
+/// pass through: `tool_timeout_sec` and `startup_timeout_sec`, and an HTTP
+/// server's `bearer_token_env_var`, the variable Codex reads its token
+/// from; with that one set the headers are left out, so the token is never
+/// in Codex's config or its rollout.
 pub(crate) fn codex_server(server: &Value) -> Option<Value> {
     let kind = server.get("type").and_then(Value::as_str);
     let fields: &[(&str, &str)] = match kind {
-        None | Some("stdio") if server.get("command").is_some() => {
-            &[("command", "command"), ("args", "args"), ("env", "env")]
-        }
-        None | Some("http") if server.get("url").is_some() => {
-            &[("url", "url"), ("headers", "http_headers")]
-        }
+        None | Some("stdio") if server.get("command").is_some() => &[
+            ("command", "command"),
+            ("args", "args"),
+            ("env", "env"),
+            ("tool_timeout_sec", "tool_timeout_sec"),
+            ("startup_timeout_sec", "startup_timeout_sec"),
+        ],
+        None | Some("http") if server.get("url").is_some() => &[
+            ("url", "url"),
+            ("headers", "http_headers"),
+            ("bearer_token_env_var", "bearer_token_env_var"),
+            ("tool_timeout_sec", "tool_timeout_sec"),
+            ("startup_timeout_sec", "startup_timeout_sec"),
+        ],
         _ => return None,
     };
-    let codex: Map<String, Value> = fields
+    let mut codex: Map<String, Value> = fields
         .iter()
         .filter_map(|(from, to)| {
             server
@@ -117,6 +135,9 @@ pub(crate) fn codex_server(server: &Value) -> Option<Value> {
                 .map(|value| ((*to).to_owned(), value.clone()))
         })
         .collect();
+    if codex.contains_key("bearer_token_env_var") {
+        codex.remove("http_headers");
+    }
     Some(Value::Object(codex))
 }
 
@@ -191,6 +212,46 @@ mod tests {
         assert_eq!(
             thread_params(&settings, SessionStart::New(id), Map::new()).get("threadId"),
             None
+        );
+    }
+
+    #[test]
+    fn a_servers_own_codex_keys_pass_through_and_its_token_variable_drops_the_headers() {
+        let bearer = json!({"type": "http", "url": "http://127.0.0.1:1/mcp",
+            "headers": {"Authorization": "Bearer x"},
+            "bearer_token_env_var": "ENSEMBLR_CONTROL_TOKEN", "tool_timeout_sec": 86400,
+            "startup_timeout_sec": 10});
+        assert_eq!(
+            codex_server(&bearer),
+            Some(json!({"url": "http://127.0.0.1:1/mcp",
+                "bearer_token_env_var": "ENSEMBLR_CONTROL_TOKEN",
+                "tool_timeout_sec": 86400, "startup_timeout_sec": 10}))
+        );
+        let program = json!({"command": "/bin/cu", "tool_timeout_sec": 5});
+        assert_eq!(
+            codex_server(&program),
+            Some(json!({"command": "/bin/cu", "tool_timeout_sec": 5}))
+        );
+        let headers = json!({"type": "http", "url": "https://x", "headers": {"A": "b"}});
+        assert_eq!(
+            codex_server(&headers),
+            Some(json!({"url": "https://x", "http_headers": {"A": "b"}}))
+        );
+    }
+
+    #[test]
+    fn a_thread_without_native_sub_agents_turns_multi_agent_off() {
+        let settings = SpawnSettings {
+            native_subagents: false,
+            ..SpawnSettings::new("/home/user")
+        };
+        let id: SessionId = "01a15d9d-9385-7c73-9d4b-e17628db38e0".parse().unwrap();
+
+        let params = thread_params(&settings, SessionStart::New(id), Map::new());
+
+        assert_eq!(
+            params["config"]["features"],
+            json!({"default_mode_request_user_input": true, "multi_agent": false})
         );
     }
 

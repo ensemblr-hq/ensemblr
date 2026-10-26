@@ -18,6 +18,13 @@ use ensemblr_fake_harness::{FakeConfig, ScriptError, load_dir};
 /// test; `FakeConfig::exec_bash`). Off unless set.
 pub(crate) const FAKE_EXEC_BASH: &str = "ENSEMBLR_NEXT_FAKE_EXEC_BASH";
 
+/// The fake sends each scripted `mcp__ensemblr__ensemblr_<op>` call to the
+/// control server its Session's environment names, the answer being the
+/// call's result (phase 12; `FakeConfig::control_calls`), as a real
+/// Harness would: the bench's control load runs on it. `0` plays the
+/// scripts' results instead.
+pub(crate) const FAKE_CONTROL: &str = "ENSEMBLR_NEXT_FAKE_CONTROL";
+
 /// Why the fake's variables can't be used. The daemon doesn't start on
 /// one: a benchmark that silently ran without its fake would measure
 /// nothing.
@@ -68,6 +75,7 @@ pub fn fake_from_env(
     config.stamp_every = read(&var, FAKE_STAMP_EVERY, |_: &NonZeroU32| true)?;
     config.stall = read(&var, FAKE_STALL_MS, |_: &u64| true)?.map(Duration::from_millis);
     config.exec_bash = var(FAKE_EXEC_BASH).as_deref() == Some(OsStr::new("1"));
+    config.control_calls = var(FAKE_CONTROL).as_deref() != Some(OsStr::new("0"));
     Ok(Some(config))
 }
 
@@ -88,5 +96,34 @@ fn read<T: FromStr>(
             variable,
             value: text.into_owned(),
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+    use std::path::Path;
+
+    use ensemblr_core::env::{FAKE_HARNESS, FAKE_SCRIPTS};
+
+    use super::{FAKE_CONTROL, fake_from_env};
+
+    /// The fake's config with `control` as its control switch.
+    fn control_calls(control: Option<&str>) -> bool {
+        let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/scripts");
+        let var = |name: &str| match name {
+            FAKE_HARNESS => Some(OsString::from("1")),
+            FAKE_SCRIPTS => Some(scripts.clone().into_os_string()),
+            FAKE_CONTROL => control.map(OsString::from),
+            _ => None,
+        };
+        fake_from_env(var).unwrap().unwrap().control_calls
+    }
+
+    #[test]
+    fn the_fake_makes_its_control_calls_unless_told_not_to() {
+        assert!(control_calls(None));
+        assert!(control_calls(Some("1")));
+        assert!(!control_calls(Some("0")));
     }
 }

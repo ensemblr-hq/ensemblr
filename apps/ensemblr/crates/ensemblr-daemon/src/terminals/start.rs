@@ -1,5 +1,6 @@
 //! Starting a terminal: the kind's rules, its program, the queue's
-//! admission, and the spawn, with the slot checked under the registry's
+//! admission, the control layer's origin for a shell or a Terminal agent
+//! (phase 12), and the spawn, with the slot checked under the registry's
 //! lock so two starts can't both take it.
 
 use std::collections::HashMap;
@@ -249,8 +250,9 @@ async fn spawn(
     workspace: WorkspaceId,
     plan: Plan,
     worktree: PathBuf,
-    env: Vec<(OsString, Option<OsString>)>,
+    mut env: Vec<(OsString, Option<OsString>)>,
 ) -> Result<TerminalInfo, Failure> {
+    let plan = controlled(shared, workspace, plan, &mut env);
     let permit = shared
         .terminals
         .admission
@@ -296,6 +298,30 @@ async fn spawn(
     }
     registry::publish(shared, workspace);
     Ok(info)
+}
+
+/// An interactive shell's or a Terminal agent's share of the control layer
+/// (phase 12): the Workspace's terminal origin in its environment, last,
+/// and a Terminal agent's MCP arguments after its own. A script gets none
+/// (Q7), nor does anything while the control server isn't listening.
+fn controlled(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    plan: Plan,
+    env: &mut Vec<(OsString, Option<OsString>)>,
+) -> Plan {
+    let Some(control) = crate::control::launch::terminal(shared, workspace, &plan.kind) else {
+        return plan;
+    };
+    env.extend(control.environment);
+    let program = match plan.program {
+        Program::Argv(mut argv) => {
+            argv.extend(control.arguments);
+            Program::Argv(argv)
+        }
+        other => other,
+    };
+    Plan { program, ..plan }
 }
 
 /// Takes `kind`'s slot in `workspace`: a setup or run script already

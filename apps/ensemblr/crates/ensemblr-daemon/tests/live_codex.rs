@@ -10,6 +10,9 @@
 )]
 
 mod live;
+// Phase 12, A: the control layer's half.
+#[path = "control_transport/live.rs"]
+mod live_control;
 #[allow(
     dead_code,
     reason = "each test binary uses a different part of the support module"
@@ -30,5 +33,19 @@ async fn a_codex_session_answers_resumes_asks_refuses_and_branches() {
         model: model.map(|model| format!("{}/{model}", HarnessId::Codex.word())),
         branches: true,
     })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "spends the user's Codex account: just ensemblr-test-live-codex"]
+async fn the_control_tools_reach_the_session_and_answer() {
+    if !live::enabled("ENSEMBLR_LIVE_CODEX") {
+        return;
+    }
+    let model = std::env::var("ENSEMBLR_LIVE_CODEX_MODEL").ok();
+    live_control::control(
+        HarnessId::Codex,
+        model.map(|model| format!("{}/{model}", HarnessId::Codex.word())),
+    )
     .await;
 }

@@ -157,10 +157,17 @@ pub enum Args {
     RedactText(RedactText),
 }
 
+/// The Terminal agents `launch_harness` opens.
+pub const HARNESS_IDS: [&str; 3] = ["claude", "codex", "vibe"];
+
+/// The longest text `redactText` takes, in characters.
+pub const MAX_REDACT_CHARS: usize = 500_000;
+
 impl Args {
-    /// The rules the schema can't say (A completes them: `scriptName` only
-    /// with `run`, `restart` only with `setup` or `run`, `cwd` relative and
-    /// inside the worktree, the text's length).
+    /// The rules the schema can't say: a Terminal agent the launcher
+    /// knows, exactly one way to name a terminal, `scriptName` only with
+    /// `run`, `restart` only with `setup` or `run`, something to type or
+    /// run, `cwd` relative and inside the worktree, the text's length.
     ///
     /// # Errors
     ///
@@ -173,9 +180,103 @@ impl Args {
             )),
         };
         match self {
+            Self::LaunchHarness(args) if !HARNESS_IDS.contains(&args.harness_id.as_str()) => {
+                Err(invalid(format!(
+                    "`harnessId` must be one of {}.",
+                    HARNESS_IDS.join(", ")
+                )))
+            }
+            Self::StartTerminal(args) => start(args),
             Self::StopTerminal(args) => one(&args.terminal_id, &args.kind),
             Self::ReadTerminalOutput(args) => one(&args.terminal_id, &args.kind),
+            Self::WriteTerminal(args) if args.input.is_empty() => {
+                Err(invalid("`input` is empty: pass what to type."))
+            }
+            Self::RunQueued(args) => {
+                if args.command.trim().is_empty() {
+                    return Err(invalid("`command` is empty: pass the command to queue."));
+                }
+                args.cwd
+                    .as_deref()
+                    .map_or(Ok(()), super::workspace_relative)
+            }
+            Self::RedactText(args) if args.text.chars().count() > MAX_REDACT_CHARS => Err(invalid(
+                format!("`text` is longer than {MAX_REDACT_CHARS} characters: redact it in parts."),
+            )),
             _ => Ok(()),
         }
+    }
+}
+
+/// `start_terminal`'s rules: a script's name only for `run`, a restart
+/// only for a script.
+fn start(args: &StartTerminal) -> Result<(), Envelope> {
+    if args.script_name.is_some() && args.kind != StartKind::Run {
+        return Err(invalid("`scriptName` goes only with `kind: \"run\"`."));
+    }
+    if args.restart.is_some() && args.kind == StartKind::Spawn {
+        return Err(invalid(
+            "`restart` goes only with `kind: \"setup\"` or `\"run\"`.",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use crate::args::parse;
+    use crate::envelope::Code;
+    use crate::op::Op;
+
+    fn refused(op: Op, args: serde_json::Value) -> bool {
+        parse(op, args).is_err_and(|envelope| envelope.code == Code::InvalidArgs)
+    }
+
+    #[test]
+    fn the_terminal_ops_refuse_what_the_schema_cant() {
+        assert!(refused(Op::LaunchHarness, json!({"harnessId": "emacs"})));
+        assert!(parse(Op::LaunchHarness, json!({"harnessId": "codex"})).is_ok());
+        assert!(refused(
+            Op::StartTerminal,
+            json!({"kind": "setup", "scriptName": "dev"})
+        ));
+        assert!(refused(
+            Op::StartTerminal,
+            json!({"kind": "spawn", "restart": true})
+        ));
+        assert!(
+            parse(
+                Op::StartTerminal,
+                json!({"kind": "run", "scriptName": "dev", "restart": true})
+            )
+            .is_ok()
+        );
+        assert!(refused(Op::StopTerminal, json!({})));
+        assert!(refused(
+            Op::ReadTerminalOutput,
+            json!({"terminalId": "x", "kind": "run"})
+        ));
+        assert!(refused(
+            Op::WriteTerminal,
+            json!({"terminalId": "x", "input": ""})
+        ));
+        assert!(refused(Op::RunQueued, json!({"command": "  "})));
+        assert!(refused(
+            Op::RunQueued,
+            json!({"command": "cargo test", "cwd": "../elsewhere"})
+        ));
+        assert!(
+            parse(
+                Op::RunQueued,
+                json!({"command": "cargo test", "cwd": "crates/a"})
+            )
+            .is_ok()
+        );
+        assert!(refused(
+            Op::RedactText,
+            json!({"text": "x".repeat(super::MAX_REDACT_CHARS + 1)})
+        ));
     }
 }

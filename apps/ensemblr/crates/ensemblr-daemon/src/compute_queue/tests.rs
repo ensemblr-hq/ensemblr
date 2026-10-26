@@ -1,11 +1,13 @@
 //! The queue without phase 12's ops: slots, Start now, a user's script
-//! taking a slot, a Session's end, the panel's feed, the heavy verdict
-//! off. Jobs go in as `submit` puts them, past its Workspace lookup.
+//! taking a slot, a Session's end, the panel's feed, the heavy verdict on,
+//! a tree's unfinished jobs. Jobs go in as `submit` puts them, past its
+//! Workspace lookup.
 
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ensemblr_control::Tree;
 use ensemblr_core::paths::Places;
 use ensemblr_core::queue::JobId;
 use ensemblr_core::{SessionId, WorkspaceId};
@@ -14,7 +16,8 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::timeout;
 
 use super::{
-    Job, Queue, cancel, hold_slot, pump, runner, session_ended, start_now, subscribe, wait,
+    Job, Queue, cancel, hold_slot, pump, report, runner, session_ended, start_now, subscribe,
+    unfinished, unfinished_of, wait,
 };
 use crate::config::Config;
 use crate::outbox::{ConnectionId, Outbox, Subscriber};
@@ -56,6 +59,9 @@ fn queue(
         env: Vec::new(),
         leader: None,
         ended: watch::channel(None).0,
+        tree: session.map(Tree::Session),
+        started_at: None,
+        ended_at: None,
     };
     lock(&shared.agent.queue.inner).jobs.push(job);
     id
@@ -176,6 +182,31 @@ async fn the_panel_hears_every_job_after_a_change() {
 }
 
 #[test]
-fn the_heavy_verdict_is_off_until_run_queued_is_served() {
-    assert!(!Queue::default().ops_served());
+fn the_heavy_verdict_is_on_now_that_run_queued_is_served() {
+    assert!(Queue::default().ops_served());
+}
+
+#[tokio::test]
+async fn a_trees_unfinished_jobs_are_counted_and_reported() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let session = SessionId::from_uuid(uuid::Uuid::from_u128(9));
+    let tree = Tree::Session(session);
+    let first = queue(&shared, top.path(), 1, Some(session), "sleep 5");
+    let second = queue(&shared, top.path(), 1, Some(session), "sleep 5");
+    queue(&shared, top.path(), 1, None, "sleep 5");
+
+    assert_eq!(unfinished(&shared, &tree), 2);
+    assert_eq!(
+        unfinished_of(&shared, &tree, Some(session)),
+        [first, second]
+    );
+    let queued = report(&shared, second).unwrap();
+    assert_eq!(queued.view.state, JobState::Queued { position: 2 });
+    assert_eq!(queued.started_at, None);
+
+    cancel(&shared, first).unwrap();
+    assert_eq!(unfinished(&shared, &tree), 1);
+    assert!(report(&shared, first).unwrap().ended_at.is_some());
+    shared.close();
 }

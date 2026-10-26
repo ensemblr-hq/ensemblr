@@ -20,7 +20,7 @@ use crate::stats::{self, float, percentile};
 use crate::terminals::{self, Printers};
 use crate::{
     AppInfo, AppPhase, BenchError, Budget, Info, Measure, Miss, Options, Report, Scenario,
-    ScenarioInfo, gate, machine,
+    ScenarioInfo, control, gate, machine,
 };
 
 /// How far back the soak's medians reach.
@@ -177,6 +177,8 @@ struct Loaded {
     printers_started: Instant,
     /// The daemon's PTY threads' clock ticks as the load started and ended.
     pty_ticks: (u64, u64),
+    /// The control agents' calls, as the daemon timed them (phase 12).
+    control: Measure,
 }
 
 async fn metrics(client: &Client) -> Result<DaemonMetrics, BenchError> {
@@ -213,7 +215,7 @@ async fn drive(
     load.measure(true);
     printers.measure(true);
     let started = Instant::now();
-    sleep(scenario.load).await;
+    let control = control::alongside(client, &workspaces, scenario).await?;
     load.measure(false);
     printers.measure(false);
     let ended = Instant::now();
@@ -251,6 +253,7 @@ async fn drive(
         terminals,
         printers_started,
         pty_ticks: (pty_before, pty_after),
+        control,
     })
 }
 
@@ -459,6 +462,7 @@ fn measures(soak: bool, daemon: &DaemonSide, loaded: &Loaded) -> Result<Vec<Meas
         duration_ms(daemon.ready_loaded),
     ));
     measures.push(gate::measure());
+    measures.push(loaded.control);
     if let Some(app) = &loaded.app {
         measures.extend(app_measures(app, cpu(idle)?));
     }

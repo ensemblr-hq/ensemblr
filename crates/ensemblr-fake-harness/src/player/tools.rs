@@ -7,12 +7,12 @@ use ensemblr_harness::{
 use serde_json::{Map, Value, json};
 
 use super::{Agent, Asking, Call, Gated, Player, Turn, issue, nanos};
-use crate::exec;
 use crate::prose;
 use crate::script::{
     OnTimeout, PermissionWait, Script, Step, Subagent, SubagentOutcome, Todo, TodoStatus, Tool,
     ToolOutput,
 };
+use crate::{control, exec};
 
 /// The bytes of a tool's input JSON one delta carries, at most.
 const INPUT_CHUNK: usize = 16;
@@ -54,6 +54,16 @@ impl Player {
                 .then(|| tool.input.get("command").and_then(Value::as_str))
                 .flatten()
                 .map(str::to_owned),
+            control: self
+                .link
+                .as_ref()
+                .and_then(|_| control::op(&tool.name))
+                .map(|op| {
+                    Box::new(control::Request {
+                        op,
+                        args: tool.input.clone(),
+                    })
+                }),
         };
         match (self.gating, tool.permission) {
             (true, then) => self.gate(call, &tool.input, then),
@@ -173,6 +183,14 @@ impl Player {
     /// The result of `call`: what it returns once it has run, or the
     /// refusal Claude Code writes when it isn't `allowed`.
     pub(super) fn finish(&mut self, call: Call, allowed: bool) {
+        // A control call's answer is the server's, as long as it takes.
+        if allowed
+            && call.control.is_some()
+            && let Some(link) = &mut self.link
+        {
+            link.calling = Some(call);
+            return;
+        }
         let (text, is_error) = if allowed {
             self.at = self.at.saturating_add(call.took);
             if let (Some(command), true) = (&call.command, self.exec_bash) {
@@ -190,8 +208,19 @@ impl Player {
                 true,
             )
         };
+        self.answered(call.id, call.parent, text, is_error);
+    }
+
+    /// The call `id`'s result is `text`, an error when `is_error`.
+    pub(super) fn answered(
+        &mut self,
+        id: String,
+        parent: Option<String>,
+        text: String,
+        is_error: bool,
+    ) {
         let result = Value::String(text.clone());
-        self.tool_result(call.id, text, is_error, call.parent, result);
+        self.tool_result(id, text, is_error, parent, result);
     }
 
     /// The result of `call` the gate refused: the refusal's message, which

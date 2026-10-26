@@ -6,7 +6,7 @@
 //! own variables, and every inherited `ENSEMBLR_*` removed (ADR 0106).
 
 use std::collections::BTreeMap;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
 use ensemblr_base::ThinkingLevel;
@@ -25,6 +25,9 @@ pub(crate) const ASK_RULES: &str = r#"{"permissions":{"ask":["Bash","Edit","Writ
 
 /// The reserved variables a Workspace's processes get.
 type Vars = Vec<(&'static str, OsString)>;
+
+/// The control layer's variables (phase 12), which the daemon sets last.
+const CONTROL_PREFIX: &str = "ENSEMBLR_CONTROL_";
 
 /// What a Session's Harness is started with, besides the Workspace.
 #[derive(Debug, Clone, Default)]
@@ -137,7 +140,8 @@ fn workspace_vars(shared: &Shared, workspace: WorkspaceId) -> Result<(PathBuf, V
 /// The environment entries a Harness gets, applied in order: every
 /// `inherited` `ENSEMBLR_*` removed, then the user's and the repository's
 /// `variables`, then the Workspace's `own`. An `ENSEMBLR_*` among
-/// `variables` is dropped: only the daemon sets those.
+/// `variables` is dropped: only the daemon sets those, and a control
+/// variable a layer sets is logged as dropped (phase 12), never its value.
 fn environment(
     inherited: impl Iterator<Item = OsString>,
     variables: BTreeMap<String, String>,
@@ -148,9 +152,16 @@ fn environment(
         .map(|name| (name, None));
     let set = variables
         .into_iter()
-        .map(|(name, value)| (OsString::from(name), OsString::from(value)))
-        .filter(|(name, _)| !is_inherited_ensemblr(name))
-        .map(|(name, value)| (name, Some(value)));
+        .filter(|(name, _)| {
+            if name.starts_with(CONTROL_PREFIX) {
+                tracing::warn!(
+                    variable = name.as_str(),
+                    "a settings layer sets a control variable, which only the daemon sets: it is dropped"
+                );
+            }
+            !is_inherited_ensemblr(OsStr::new(name))
+        })
+        .map(|(name, value)| (OsString::from(name), Some(OsString::from(value))));
     let own = own
         .into_iter()
         .map(|(name, value)| (OsString::from(name), Some(value)));
@@ -180,6 +191,10 @@ mod tests {
         let variables = BTreeMap::from([
             ("RUST_LOG".to_owned(), "debug".to_owned()),
             ("ENSEMBLR_PORT".to_owned(), "1".to_owned()),
+            (
+                "ENSEMBLR_CONTROL_URL".to_owned(),
+                "http://127.0.0.1:9".to_owned(),
+            ),
         ]);
         let own = vec![("ENSEMBLR_PORT", OsString::from("4000"))];
 

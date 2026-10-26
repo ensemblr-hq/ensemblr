@@ -1,0 +1,248 @@
+//! What each launch gets from the control layer (§8 test 7 and the
+//! wiring of §3.9): the token in the environment and on no command line,
+//! the MCP config per Harness naming the variable, native sub-agents only
+//! for a natively delegating root, Pi's extension and 0600 tools file, the
+//! Terminal agents' arguments, and the token gone with its process.
+
+use std::ffi::{OsStr, OsString};
+use std::os::unix::fs::PermissionsExt;
+use std::sync::Arc;
+
+use ensemblr_core::control::{Delegation, Lineage};
+use ensemblr_core::paths::Places;
+use ensemblr_core::terminal::{TerminalKind, TuiHarness};
+use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
+use ensemblr_harness::SpawnSettings;
+use serde_json::Value;
+
+use super::{Caller, TOKEN, TOOLS_FILE, URL, decorate, released, terminal, workspace_closed};
+use crate::config::Config;
+use crate::control::server;
+use crate::shared::Shared;
+
+fn open(top: &std::path::Path) -> Arc<Shared> {
+    let shared = Shared::open(Config {
+        harnesses: false,
+        ..Config::new(Places::under(&top.join("dirs")))
+    })
+    .unwrap();
+    server::started(&shared);
+    shared
+}
+
+fn workspace() -> WorkspaceId {
+    WorkspaceId::from_uuid(uuid::Uuid::from_u128(1))
+}
+
+fn caller(harness: HarnessId, lineage: Lineage) -> Caller {
+    Caller {
+        session: SessionId::from_uuid(uuid::Uuid::from_u128(2)),
+        harness,
+        lineage,
+    }
+}
+
+/// The value `settings` sets `name` to last.
+fn variable<'a>(environment: &'a [(OsString, Option<OsString>)], name: &str) -> Option<&'a OsStr> {
+    environment
+        .iter()
+        .rev()
+        .find(|(known, _)| known == name)
+        .and_then(|(_, value)| value.as_deref())
+}
+
+/// Everything of `settings` a driver puts on a command line.
+fn argv_fields(settings: &SpawnSettings) -> Vec<String> {
+    let mut fields = settings.mcp_configs.clone();
+    fields.extend(settings.append_system_prompt.clone());
+    fields.extend(settings.settings.clone());
+    fields.extend(settings.model.clone());
+    fields.extend(
+        settings
+            .skills
+            .iter()
+            .map(|path| path.display().to_string()),
+    );
+    fields.extend(
+        settings
+            .extensions
+            .iter()
+            .map(|path| path.display().to_string()),
+    );
+    fields.extend(
+        settings
+            .additional_directories
+            .iter()
+            .map(|path| path.display().to_string()),
+    );
+    fields
+}
+
+#[tokio::test]
+async fn a_token_never_reaches_a_command_line() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    for harness in [
+        HarnessId::ClaudeCode,
+        HarnessId::Codex,
+        HarnessId::Pi,
+        HarnessId::Fake,
+    ] {
+        let settings = decorate(
+            &shared,
+            workspace(),
+            Some(caller(harness, Lineage::ROOT)),
+            SpawnSettings::new(top.path()),
+        );
+        let token = variable(&settings.environment, TOKEN)
+            .and_then(OsStr::to_str)
+            .unwrap()
+            .to_owned();
+        assert_eq!(token.len(), 32, "{harness:?}");
+        for field in argv_fields(&settings) {
+            assert!(!field.contains(&token), "{harness:?}: {field}");
+        }
+        assert!(variable(&settings.environment, URL).is_some());
+    }
+    for agent in TuiHarness::ALL {
+        let control = terminal(
+            &shared,
+            workspace(),
+            &TerminalKind::Agent { harness: agent },
+        )
+        .unwrap();
+        let token = variable(&control.environment, TOKEN)
+            .and_then(OsStr::to_str)
+            .unwrap()
+            .to_owned();
+        for argument in &control.arguments {
+            assert!(!argument.to_string_lossy().contains(&token), "{agent:?}");
+        }
+    }
+    shared.close();
+}
+
+#[tokio::test]
+async fn each_harness_is_told_the_server_by_the_variables_name() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let wired = |harness| {
+        decorate(
+            &shared,
+            workspace(),
+            Some(caller(harness, Lineage::ROOT)),
+            SpawnSettings::new(top.path()),
+        )
+    };
+
+    let claude = wired(HarnessId::ClaudeCode);
+    let config: Value = serde_json::from_str(&claude.mcp_configs[0]).unwrap();
+    let ensemblr = &config["mcpServers"]["ensemblr"];
+    assert_eq!(ensemblr["type"], "http");
+    assert!(ensemblr["url"].as_str().unwrap().ends_with("/mcp"));
+    assert_eq!(
+        ensemblr["headers"]["Authorization"],
+        "Bearer ${ENSEMBLR_CONTROL_TOKEN}"
+    );
+    assert_eq!(ensemblr["timeout"], 86_400_000);
+    assert!(!claude.native_subagents);
+    assert_eq!(
+        variable(&claude.environment, "CLAUDE_CODE_MCP_STARTUP_WAIT_MS"),
+        Some(OsStr::new("0"))
+    );
+    assert_eq!(
+        variable(&claude.environment, "ENSEMBLR_CONTROL_ROLE"),
+        Some(OsStr::new("orchestrator"))
+    );
+
+    let codex = wired(HarnessId::Codex);
+    let config: Value = serde_json::from_str(&codex.mcp_configs[0]).unwrap();
+    let ensemblr = &config["mcpServers"]["ensemblr"];
+    assert_eq!(ensemblr["bearer_token_env_var"], "ENSEMBLR_CONTROL_TOKEN");
+    assert_eq!(ensemblr["tool_timeout_sec"], 86_400);
+    assert!(ensemblr.get("headers").is_none());
+
+    let pi = wired(HarnessId::Pi);
+    assert_eq!(pi.mcp_configs.len(), 0);
+    let extension = &pi.extensions[0];
+    assert!(extension.ends_with("ensemblr-control.ts"));
+    assert_eq!(
+        std::fs::read_to_string(extension).unwrap(),
+        ensemblr_control::server::PI_EXTENSION
+    );
+    let tools = std::path::PathBuf::from(variable(&pi.environment, TOOLS_FILE).unwrap());
+    let mode = std::fs::metadata(&tools).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    let listed: Value = serde_json::from_str(&std::fs::read_to_string(&tools).unwrap()).unwrap();
+    assert!(listed.is_array());
+
+    released(&shared, caller(HarnessId::Pi, Lineage::ROOT).session);
+    assert!(!tools.exists());
+    assert!(server::registry(&shared).is_empty());
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_native_root_keeps_its_own_sub_agents() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let native = Lineage {
+        delegation: Delegation::Native,
+        ..Lineage::ROOT
+    };
+    let settings = decorate(
+        &shared,
+        workspace(),
+        Some(caller(HarnessId::ClaudeCode, native)),
+        SpawnSettings::new(top.path()),
+    );
+    assert!(settings.native_subagents);
+    let untouched = decorate(&shared, workspace(), None, SpawnSettings::new(top.path()));
+    assert_eq!(untouched, SpawnSettings::new(top.path()));
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_shell_gets_the_workspaces_terminal_origin_and_a_script_none() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let shell = terminal(&shared, workspace(), &TerminalKind::Shell { ordinal: 1 }).unwrap();
+    let again = terminal(&shared, workspace(), &TerminalKind::Shell { ordinal: 2 }).unwrap();
+    assert_eq!(
+        variable(&shell.environment, TOKEN),
+        variable(&again.environment, TOKEN)
+    );
+    assert_eq!(shell.arguments.len(), 0);
+    assert!(terminal(&shared, workspace(), &TerminalKind::Setup).is_none());
+    assert!(
+        terminal(
+            &shared,
+            workspace(),
+            &TerminalKind::Run {
+                script: "dev".to_owned()
+            }
+        )
+        .is_none()
+    );
+    let codex = terminal(
+        &shared,
+        workspace(),
+        &TerminalKind::Agent {
+            harness: TuiHarness::Codex,
+        },
+    )
+    .unwrap();
+    let arguments: Vec<String> = codex
+        .arguments
+        .iter()
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect();
+    assert!(arguments.contains(
+        &"mcp_servers.ensemblr.bearer_token_env_var=\"ENSEMBLR_CONTROL_TOKEN\"".to_owned()
+    ));
+    assert!(arguments.contains(&"mcp_servers.ensemblr.tool_timeout_sec=86400".to_owned()));
+
+    workspace_closed(&shared, workspace());
+    assert!(server::registry(&shared).is_empty());
+    shared.close();
+}

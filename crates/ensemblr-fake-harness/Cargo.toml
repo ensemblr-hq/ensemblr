@@ -16,8 +16,9 @@ rustix = { workspace = true, features = ["time"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-# Deadlines and slow mode's lock.
-tokio = { workspace = true, features = ["sync", "time"] }
+# Deadlines and slow mode's lock; the control calls' loopback socket and
+# their task (Ensemblr's phase 12).
+tokio = { workspace = true, features = ["io-util", "net", "rt", "sync", "time"] }
 
 [dev-dependencies]
 tempfile.workspace = true

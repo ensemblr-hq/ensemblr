@@ -5,7 +5,8 @@
 //! does; the command line only adds to them:
 //!
 //! - `-e <extension>`: Concierge's extension, which makes Pi ask before
-//!   every tool call (ADR 0089). Nothing is installed with `pi install`.
+//!   every tool call (ADR 0089), then one `-e` for each of the caller's
+//!   [`SpawnSettings::extensions`]. Nothing is installed with `pi install`.
 //! - `--session-dir`: the session's own directory under Pi's home, so the
 //!   file stays put when the Task's working directory moves, with
 //!   `--session-id` for a new session or `--session <file>` to resume one.
@@ -137,14 +138,14 @@ pub(crate) fn arguments(
     directory: &Path,
     opening: Opening<'_>,
 ) -> Vec<OsString> {
-    let mut arguments: Vec<OsString> = vec![
-        "--mode".into(),
-        "rpc".into(),
-        "-e".into(),
-        extension.into(),
-        "--session-dir".into(),
-        directory.into(),
-    ];
+    let mut arguments: Vec<OsString> =
+        vec!["--mode".into(), "rpc".into(), "-e".into(), extension.into()];
+    // The caller's own extensions, after the driver's (Ensemblr's control
+    // extension). None by default.
+    for extra in &settings.extensions {
+        arguments.extend(["-e".into(), extra.into()]);
+    }
+    arguments.extend(["--session-dir".into(), directory.into()]);
     match opening {
         Opening::New(id) => arguments.extend(["--session-id".into(), id.to_string().into()]),
         Opening::Resume(file) => arguments.extend(["--session".into(), file.into()]),
@@ -292,6 +293,35 @@ mod tests {
             Opening::New(id()),
         );
         assert_eq!(plain.len(), 8, "{plain:?}");
+    }
+
+    #[test]
+    fn the_callers_extensions_load_after_the_drivers_own() {
+        let settings = SpawnSettings {
+            extensions: vec!["/data/control/ensemblr-control.ts".into()],
+            ..SpawnSettings::new("/")
+        };
+
+        let words = arguments(
+            &settings,
+            Path::new("/data/concierge.ts"),
+            Path::new("/d"),
+            Opening::New(id()),
+        );
+
+        assert_eq!(
+            words[..8],
+            [
+                "--mode",
+                "rpc",
+                "-e",
+                "/data/concierge.ts",
+                "-e",
+                "/data/control/ensemblr-control.ts",
+                "--session-dir",
+                "/d",
+            ]
+        );
     }
 
     #[tokio::test]

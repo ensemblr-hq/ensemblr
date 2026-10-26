@@ -156,6 +156,11 @@ pub(crate) fn arguments(
     if let Some(skills) = &settings.skills {
         arguments.push(flag("--plugin-dir", skills.as_os_str()));
     }
+    // Ensemblr's control layer delegates for this session (its phase 12):
+    // Claude Code's own sub-agents go. The default keeps them.
+    if !settings.native_subagents {
+        arguments.push(flag("--disallowed-tools", "Agent,Task".as_ref()));
+    }
     // One of the two whenever `claude` has them, so the user's own Chrome
     // default never decides for a Task. This turns a capability on or off;
     // it doesn't narrow where Claude Code reads its settings (ADR 0001,
@@ -449,6 +454,26 @@ mod tests {
 
         let effort = built.iter().position(|a| *a == "--effort=high").unwrap();
         assert_eq!(built[effort + 1], "--setting-sources=user,project");
+    }
+
+    #[test]
+    fn a_session_without_native_sub_agents_loses_agent_and_task() {
+        let delegated = SpawnSettings {
+            native_subagents: false,
+            ..SpawnSettings::new("/home/user")
+        };
+        let built = arguments(&delegated, SessionStart::New(session()), EVERY_FLAG);
+        assert!(strings(&built).contains(&"--disallowed-tools=Agent,Task"));
+        let own = arguments(
+            &SpawnSettings::new("/home/user"),
+            SessionStart::New(session()),
+            EVERY_FLAG,
+        );
+        assert!(
+            !strings(&own)
+                .iter()
+                .any(|a| a.starts_with("--disallowed-tools"))
+        );
     }
 
     #[test]

@@ -1,0 +1,121 @@
+//! The terminal ops' own rules: what a write submits, the heavy refusal's
+//! words, the terminal service's failures as envelopes, and redaction of
+//! the live tokens. The ops through the server are the daemon's
+//! `tests/control_terminals.rs` and `tests/control_queue.rs`.
+
+use std::sync::Arc;
+
+use ensemblr_control::Code;
+use ensemblr_control::origin::{Origin, OriginKind};
+use ensemblr_core::control::Lineage;
+use ensemblr_core::paths::Places;
+use ensemblr_core::terminal::TerminalId;
+use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
+use ensemblr_policy::Spelling;
+use ensemblr_protocol::{Failure, TerminalFailure};
+
+use super::{heavy_refusal, lines, redact, refused, submitted};
+use crate::config::Config;
+use crate::control::server;
+use crate::shared::Shared;
+
+fn open(top: &std::path::Path) -> Arc<Shared> {
+    Shared::open(Config {
+        harnesses: false,
+        ..Config::new(Places::under(&top.join("dirs")))
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_newline_submits_and_whats_after_the_last_waits() {
+    assert_eq!(submitted("ls\n"), "ls\r");
+    assert_eq!(submitted("a\r\nb"), "a\rb");
+    assert_eq!(
+        lines("car", "go test\rls\rgit st"),
+        (
+            vec!["cargo test".to_owned(), "ls".to_owned()],
+            "git st".to_owned()
+        )
+    );
+    assert_eq!(lines("", "partial"), (Vec::new(), "partial".to_owned()));
+    assert_eq!(lines("", "\r\r"), (Vec::new(), String::new()));
+}
+
+#[test]
+fn a_heavy_line_is_refused_naming_run_queued_as_the_caller_spells_it() {
+    let refusal = heavy_refusal("cargo test -p x ", "cargo test", Spelling::Mcp);
+    assert_eq!(refusal.code, Code::DeniedScope);
+    assert!(
+        refusal
+            .error
+            .contains("mcp__ensemblr__ensemblr_run_queued(")
+    );
+    assert!(
+        refusal.error.contains(r#"{"command": "cargo test -p x"}"#),
+        "{}",
+        refusal.error
+    );
+    let bare = heavy_refusal("make", "make", Spelling::Bare);
+    assert!(bare.error.contains("ensemblr_run_queued("));
+    assert!(!bare.error.contains("mcp__"));
+}
+
+#[test]
+fn the_terminal_services_failures_become_envelopes() {
+    let holder = TerminalId::from_uuid(uuid::Uuid::from_u128(5));
+    let conflict = refused(
+        &Failure::Terminal(TerminalFailure::Conflict { holder }),
+        Spelling::Bare,
+    );
+    assert_eq!(conflict.code, Code::Conflict);
+    assert!(conflict.error.contains(&holder.to_string()));
+    assert!(conflict.error.contains("ensemblr_stop_terminal"));
+    let unknown = refused(
+        &Failure::Terminal(TerminalFailure::UnknownTerminal { terminal: holder }),
+        Spelling::Mcp,
+    );
+    assert_eq!(unknown.code, Code::NotFound);
+    assert_eq!(
+        refused(
+            &Failure::Terminal(TerminalFailure::AgentsDisabled),
+            Spelling::Bare
+        )
+        .code,
+        Code::DeniedScope
+    );
+    assert_eq!(
+        refused(&Failure::Internal, Spelling::Bare).code,
+        Code::Internal
+    );
+}
+
+#[tokio::test]
+async fn live_tokens_are_redacted_and_released_ones_arent_known() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let workspace = WorkspaceId::from_uuid(uuid::Uuid::from_u128(1));
+    let session = SessionId::from_uuid(uuid::Uuid::from_u128(2));
+    let token = server::registry(&shared)
+        .mint(Origin {
+            kind: OriginKind::Session {
+                session,
+                harness: HarnessId::Fake,
+            },
+            workspace: Some(workspace),
+            lineage: Lineage::ROOT,
+            has_chat_tab: true,
+            spelling: Spelling::Mcp,
+        })
+        .unwrap();
+    let text = format!("token={} done", token.hex());
+
+    let (redacted, changed) = redact(&shared, Some(workspace), &text);
+
+    assert!(changed);
+    assert_eq!(redacted, "token=[redacted:ENSEMBLR_CONTROL_TOKEN] done");
+    let other = WorkspaceId::from_uuid(uuid::Uuid::from_u128(3));
+    assert_eq!(redact(&shared, Some(other), &text), (text.clone(), false));
+    assert!(redact(&shared, None, &text).1);
+    shared.close();
+}

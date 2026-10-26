@@ -913,3 +913,45 @@ fn exec_bash_runs_an_allowed_command_where_the_session_works() {
     assert_eq!(result_text(&items, "result call-1"), "hi\n");
     assert!(directory.path().join("made").exists());
 }
+
+#[test]
+fn a_control_tools_call_waits_for_the_servers_answer_as_its_result() {
+    let config = FakeConfig {
+        control_calls: true,
+        ..config()
+    };
+    let script = r#"{"step":"tool","name":"mcp__ensemblr__ensemblr_get_workspace_status","input":{},"result":"scripted"}
+{"step":"text","literal":"Done."}"#;
+    let environment = vec![
+        (
+            "ENSEMBLR_CONTROL_URL".into(),
+            Some("http://127.0.0.1:4100".into()),
+        ),
+        ("ENSEMBLR_CONTROL_TOKEN".into(), Some("ab".into())),
+    ];
+    let mut player = player_with(script, &config).with_environment(environment);
+    let at = turn(&mut player).last().unwrap().at();
+
+    let (_, request) = player.control_request().unwrap();
+    assert_eq!(request.op, "getWorkspaceStatus");
+    assert_eq!(request.args, json!({}));
+    player.control_answered(r#"{"status":"done"}"#.to_owned(), false, at);
+    let items = drain(&mut player);
+
+    assert_eq!(result_text(&items, "result call-1"), r#"{"status":"done"}"#);
+    assert!(player.control_request().is_none());
+}
+
+#[test]
+fn without_a_server_a_control_tool_plays_its_scripted_result() {
+    let config = FakeConfig {
+        control_calls: true,
+        ..config()
+    };
+    let script = r#"{"step":"tool","name":"mcp__ensemblr__ensemblr_list_models","input":{},"result":"scripted"}"#;
+    let mut player = player_with(script, &config);
+    let items = turn(&mut player);
+
+    assert!(player.control_request().is_none());
+    assert_eq!(result_text(&items, "result call-1"), "scripted");
+}

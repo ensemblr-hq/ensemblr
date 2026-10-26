@@ -10,6 +10,9 @@
 )]
 
 mod live;
+// Phase 12, A: the control layer's half.
+#[path = "control_transport/live.rs"]
+mod live_control;
 #[allow(
     dead_code,
     reason = "each test binary uses a different part of the support module"
@@ -30,5 +33,19 @@ async fn a_claude_code_session_answers_resumes_asks_refuses_and_branches() {
         model: Some(format!("{}/{model}", HarnessId::ClaudeCode.word())),
         branches: true,
     })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "spends the user's Claude account: just ensemblr-test-live-claude"]
+async fn the_control_tools_reach_the_session_and_answer() {
+    if !live::enabled("ENSEMBLR_LIVE_CLAUDE") {
+        return;
+    }
+    let model = std::env::var("ENSEMBLR_LIVE_CLAUDE_MODEL").unwrap_or_else(|_| "haiku".to_owned());
+    live_control::control(
+        HarnessId::ClaudeCode,
+        Some(format!("{}/{model}", HarnessId::ClaudeCode.word())),
+    )
     .await;
 }

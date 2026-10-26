@@ -19,6 +19,7 @@ use ensemblr_harness::{
 };
 use serde_json::Map;
 use tokio::sync::Mutex;
+use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, sleep_until};
 
 use crate::player::{Item, Player};
@@ -59,6 +60,20 @@ pub struct FakeSession {
     /// The turns its conversation holds that a branch could fork after;
     /// a resumed or branched session starts with one.
     turns: u64,
+    /// The control call in flight (`FakeConfig::control_calls`), cut off
+    /// when the session goes or the turn is interrupted.
+    control: Option<ControlCall>,
+}
+
+/// A control call on its own task: dropping it hangs up, as a Harness's
+/// MCP client does when its process ends.
+#[derive(Debug)]
+struct ControlCall(JoinHandle<(String, bool)>);
+
+impl Drop for ControlCall {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 impl FakeSession {
@@ -98,6 +113,7 @@ impl FakeSession {
             waiting: Vec::new(),
             exit: None,
             turns: u64::from(history),
+            control: None,
         }
     }
 
@@ -181,7 +197,26 @@ impl Session for FakeSession {
             if self.exit.is_some() {
                 return None;
             }
+            if let Some(call) = &mut self.control {
+                // Waiting on the task keeps its answer if this is dropped.
+                let answered = (&mut call.0).await;
+                self.control = None;
+                let (text, failed) = answered.unwrap_or_else(|_| {
+                    (
+                        r#"{"ok":false,"code":"internal","error":"The call was lost."}"#.to_owned(),
+                        true,
+                    )
+                });
+                self.player
+                    .control_answered(text, failed, self.start.elapsed());
+                continue;
+            }
             let Some(deadline) = self.deadline() else {
+                if let Some((endpoint, request)) = self.player.control_request() {
+                    let task = tokio::spawn(crate::control::invoke(endpoint, request));
+                    self.control = Some(ControlCall(task));
+                    continue;
+                }
                 return pending().await;
             };
             if deadline > Instant::now() {
@@ -240,6 +275,7 @@ impl Session for FakeSession {
         } else {
             if self.player.plays() {
                 self.upcoming = None;
+                self.control = None;
                 self.player.interrupt(self.start.elapsed());
             }
             Ok(())

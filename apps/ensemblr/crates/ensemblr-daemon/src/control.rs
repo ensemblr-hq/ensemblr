@@ -16,10 +16,6 @@
 //!   plans, naming, the record of a conversation; the interjections every
 //!   blocking op ends on).
 
-#[expect(
-    dead_code,
-    reason = "step 0: A's server answers through the dispatcher"
-)]
 mod dispatch;
 mod feed;
 pub(crate) mod launch;

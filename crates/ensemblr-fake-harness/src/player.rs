@@ -26,9 +26,9 @@ use ensemblr_harness::{
 };
 use serde_json::{Map, Value};
 
-use crate::FakeConfig;
 use crate::rng::Rng;
 use crate::script::{OnTimeout, PermissionWait, Script, Step, ToolOutput};
+use crate::{FakeConfig, control};
 
 /// How long one token takes at 60 tokens a second (ADR 0108), in ns.
 const TOKEN_NANOS: u64 = 1_000_000_000 / 60;
@@ -96,6 +96,8 @@ struct Call {
     parent: Option<String>,
     /// A `Bash` call's command, which `FakeConfig::exec_bash` runs.
     command: Option<String>,
+    /// A control tool's call, which `FakeConfig::control_calls` makes.
+    control: Option<Box<control::Request>>,
 }
 
 /// A permission request, or a gate, waiting for an answer.
@@ -167,6 +169,19 @@ pub(crate) struct Player {
     /// What a run `Bash` call's environment changes, as the Harness's
     /// process would have it (`SpawnSettings::environment`).
     environment: Vec<(OsString, Option<OsString>)>,
+    /// Control tools' calls go to the server (`FakeConfig::control_calls`).
+    control_calls: bool,
+    /// The server they go to, from the environment, and the call the turn
+    /// waits on; boxed, as most sessions have neither.
+    link: Option<Box<Link>>,
+}
+
+/// Where control calls go, and the one in flight.
+#[derive(Debug)]
+struct Link {
+    endpoint: control::Endpoint,
+    /// The control call made and not answered yet: the turn waits for it.
+    calling: Option<Call>,
 }
 
 impl Player {
@@ -205,17 +220,55 @@ impl Player {
             gating,
             exec_bash: config.exec_bash,
             environment: Vec::new(),
+            control_calls: config.control_calls,
+            link: None,
         }
     }
 
     /// Its `Bash` calls run with `environment` changed, as a Harness's
-    /// process started with it would.
+    /// process started with it would, and its control calls go to the
+    /// server it names.
     #[must_use]
     pub(crate) fn with_environment(self, environment: Vec<(OsString, Option<OsString>)>) -> Self {
+        let link = self
+            .control_calls
+            .then(|| control::Endpoint::from(&environment))
+            .flatten()
+            .map(|endpoint| {
+                Box::new(Link {
+                    endpoint,
+                    calling: None,
+                })
+            });
         Self {
             environment,
+            link,
             ..self
         }
+    }
+
+    /// The control call to make, while the turn waits for its answer.
+    pub(crate) fn control_request(&self) -> Option<(control::Endpoint, control::Request)> {
+        let link = self.link.as_ref()?;
+        let request = link.calling.as_ref()?.control.as_deref()?.clone();
+        Some((link.endpoint.clone(), request))
+    }
+
+    /// Whether a control call waits for its answer.
+    fn calling(&self) -> bool {
+        self.link
+            .as_ref()
+            .is_some_and(|link| link.calling.is_some())
+    }
+
+    /// The control call came back at offset `at` with `text`, an error
+    /// when `failed`: it is the call's result, and the turn goes on.
+    pub(crate) fn control_answered(&mut self, text: String, failed: bool, at: Duration) {
+        let Some(call) = self.link.as_mut().and_then(|link| link.calling.take()) else {
+            return;
+        };
+        self.at = self.at.max(self.real(at));
+        self.answered(call.id, call.parent, text, failed);
     }
 
     /// Starts the next turn on the user's `text`, at `start_ns` on
@@ -257,7 +310,7 @@ impl Player {
             if let Some(item) = self.queue.pop_front() {
                 return Some(item);
             }
-            if self.asking.is_some() || self.turn.is_none() {
+            if self.asking.is_some() || self.calling() || self.turn.is_none() {
                 return None;
             }
             self.expand();
@@ -333,6 +386,9 @@ impl Player {
         }
         self.queue.clear();
         self.at = self.real(at);
+        if let Some(link) = &mut self.link {
+            link.calling = None;
+        }
         if let Some(asking) = self.asking.take() {
             self.push(Event::PermissionCancelled(asking.id));
         }

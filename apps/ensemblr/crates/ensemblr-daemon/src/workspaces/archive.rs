@@ -98,6 +98,8 @@ async fn archive_live(
     let layers = settings::workspace_layers(shared, workspace)?;
     // Their scrollback goes into `.context/` before it is kept.
     terminals::close_workspace(shared, workspace).await;
+    // Its terminals' control token goes with them (phase 12, closes CT-06).
+    crate::control::launch::workspace_closed(shared, workspace);
     let mut notices = Vec::new();
     if present {
         notices.extend(archive_script(shared, entry, &layers).await);
@@ -404,6 +406,7 @@ pub(crate) async fn delete(
     workspaces::set_work(shared, workspace, WorkState::Deleting);
     shared.live.worktree_changed(workspace, None);
     terminals::close_workspace(shared, workspace).await;
+    crate::control::launch::workspace_closed(shared, workspace);
     let removed = async {
         remove(
             shared,

@@ -5,12 +5,12 @@
 //! jobs; logs go to `<worktree>/.context/compute-queue/<job>.log`. Its
 //! settings are `config.json`'s `app.computeQueue`, read live.
 //!
-//! The gate's heavy verdict stays off until the control layer serves
-//! `run_queued` ([`Queue::ops_served`], Q17): until then an agent has no
-//! way to queue, and refusing its tests would leave it none to run them.
-//! Phase 12's `run_queued`, `wait_for_job` and `cancel_job` call this
-//! module's [`submit`], [`wait`] and [`cancel`]; phase 9's `Admission`
-//! seam takes a slot for a heavy run script with [`hold_slot`].
+//! The gate refuses a heavy command outside the queue now that the control
+//! layer serves `run_queued` ([`Queue::ops_served`], Q17). Phase 12's
+//! `run_queued`, `wait_for_job` and `cancel_job` call this module's
+//! [`submit`], [`wait`], [`report`] and [`cancel`], and the guardrails count
+//! a tree's unfinished jobs with [`unfinished`]; phase 9's `Admission` seam
+//! takes a slot for a heavy run script with [`hold_slot`].
 //!
 //! The panel follows the queue through `SubscribeQueue`: every job, then
 //! all of them again at most once per frame after a change (ADR 0108).
@@ -22,6 +22,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
 
+use ensemblr_control::Tree;
 use ensemblr_core::queue::JobId;
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{
@@ -73,6 +74,11 @@ struct Job {
     leader: Option<u32>,
     /// Its state once it ended, for `wait`.
     ended: watch::Sender<Option<JobState>>,
+    /// The delegation tree whose budget it spends; `None` for the user's.
+    tree: Option<Tree>,
+    /// When it started and ended, in milliseconds since the Unix epoch.
+    started_at: Option<i64>,
+    ended_at: Option<i64>,
 }
 
 impl Slotted for Job {
@@ -93,19 +99,18 @@ struct Follower {
 
 impl Queue {
     /// Whether the control layer serves `run_queued`, so the gate refuses
-    /// a heavy command outside the queue. `false` until phase 12.
+    /// a heavy command outside the queue: it does (phase 12).
     #[expect(
         clippy::unused_self,
-        reason = "phase 11 step 0: phase 12 sets what it reads"
+        reason = "the gate asks the queue it reads the settings of"
     )]
     pub(crate) const fn ops_served(&self) -> bool {
-        false
+        true
     }
 }
 
 /// A heavy command to queue (phase 12's `run_queued`).
 #[derive(Debug, Clone)]
-#[expect(dead_code, reason = "phase 12's run_queued submits")]
 pub(crate) struct Submit {
     /// The Workspace it runs in.
     pub(crate) workspace: WorkspaceId,
@@ -117,6 +122,20 @@ pub(crate) struct Submit {
     pub(crate) command: String,
     /// Where it runs; the worktree when `None`.
     pub(crate) cwd: Option<PathBuf>,
+    /// The delegation tree whose budget it spends; `None` for the user's.
+    pub(crate) tree: Option<Tree>,
+}
+
+/// A job as `run_queued`'s report reads it.
+#[derive(Debug, Clone)]
+pub(crate) struct Report {
+    /// The job, its queued place numbered.
+    pub(crate) view: JobView,
+    /// Its Workspace's worktree, where its log is.
+    pub(crate) worktree: PathBuf,
+    /// When it started and ended, in milliseconds since the Unix epoch.
+    pub(crate) started_at: Option<i64>,
+    pub(crate) ended_at: Option<i64>,
 }
 
 /// Queues `submit` → the job as it stands, started at once if a slot is
@@ -125,7 +144,6 @@ pub(crate) struct Submit {
 /// # Errors
 ///
 /// `no_live_workspace` and the Workspace's lookups.
-#[expect(dead_code, reason = "phase 12's run_queued submits")]
 pub(crate) async fn submit(shared: &Arc<Shared>, submit: Submit) -> Result<JobView, Failure> {
     let worktree = workspaces::live_worktree(shared, submit.workspace)?;
     let (_, env) = terminals::environment(shared, submit.workspace)
@@ -151,6 +169,9 @@ pub(crate) async fn submit(shared: &Arc<Shared>, submit: Submit) -> Result<JobVi
         env,
         leader: None,
         ended: watch::channel(None).0,
+        tree: submit.tree,
+        started_at: None,
+        ended_at: None,
     };
     lock(&shared.agent.queue.inner).jobs.push(job);
     pump(shared);
@@ -165,7 +186,6 @@ pub(crate) async fn submit(shared: &Arc<Shared>, submit: Submit) -> Result<JobVi
 /// # Errors
 ///
 /// `agent` `unknown_job`.
-#[cfg_attr(not(test), expect(dead_code, reason = "phase 12's wait_for_job waits"))]
 pub(crate) async fn wait(shared: &Shared, job: JobId) -> Result<JobState, Failure> {
     let mut ended = lock(&shared.agent.queue.inner)
         .jobs
@@ -178,6 +198,40 @@ pub(crate) async fn wait(shared: &Shared, job: JobId) -> Result<JobState, Failur
         .await
         .map_err(|_| Failure::Agent(AgentFailure::UnknownJob { job }))?;
     (*state).ok_or(Failure::Agent(AgentFailure::UnknownJob { job }))
+}
+
+/// `job` as it stands, its queued place numbered, if the queue knows it.
+pub(crate) fn report(shared: &Shared, job: JobId) -> Option<Report> {
+    let inner = lock(&shared.agent.queue.inner);
+    let view = views(&inner).into_iter().find(|view| view.id == job)?;
+    let known = inner.jobs.iter().find(|known| known.view.id == job)?;
+    Some(Report {
+        view,
+        worktree: known.worktree.clone(),
+        started_at: known.started_at,
+        ended_at: known.ended_at,
+    })
+}
+
+/// The unfinished jobs `tree` queued, oldest first; only `session`'s when
+/// one is named.
+pub(crate) fn unfinished_of(
+    shared: &Shared,
+    tree: &Tree,
+    session: Option<SessionId>,
+) -> Vec<JobId> {
+    lock(&shared.agent.queue.inner)
+        .jobs
+        .iter()
+        .filter(|job| job.tree.as_ref() == Some(tree) && !ended(job))
+        .filter(|job| session.is_none() || job.view.session == session)
+        .map(|job| job.view.id)
+        .collect()
+}
+
+/// How many of `tree`'s jobs haven't finished: the guardrail's count.
+pub(crate) fn unfinished(shared: &Shared, tree: &Tree) -> usize {
+    unfinished_of(shared, tree, None).len()
 }
 
 /// A slot one of the user's own heavy scripts holds until it is dropped.
@@ -319,6 +373,7 @@ fn stop(job: &mut Job) -> bool {
     if let Some(leader) = job.leader.take() {
         crate::spawn::kill_group(leader);
     }
+    job.ended_at = Some(chrono::Utc::now().timestamp_millis());
     job.view.state = JobState::Cancelled;
     job.ended.send_replace(Some(JobState::Cancelled));
     true
@@ -374,10 +429,10 @@ fn launch(shared: &Arc<Shared>, at: usize) -> bool {
     let workspace = job.view.workspace;
     match runner::start(&shared.config, &run) {
         Ok(child) => {
+            let now = chrono::Utc::now().timestamp_millis();
             job.leader = child.id();
-            job.view.state = JobState::Running {
-                started_at: chrono::Utc::now().timestamp_millis(),
-            };
+            job.started_at = Some(now);
+            job.view.state = JobState::Running { started_at: now };
             let id = job.view.id;
             inner.last = Some(workspace);
             drop(inner);
@@ -385,6 +440,7 @@ fn launch(shared: &Arc<Shared>, at: usize) -> bool {
         }
         Err(error) => {
             tracing::warn!(job = %job.view.id, %error, "a queued job couldn't start");
+            job.ended_at = Some(chrono::Utc::now().timestamp_millis());
             job.view.state = JobState::Exited { code: None };
             job.ended.send_replace(Some(job.view.state));
         }
@@ -406,6 +462,7 @@ fn watch_exit(shared: &Arc<Shared>, job: JobId, mut child: tokio::process::Child
                 && matches!(known.view.state, JobState::Running { .. })
             {
                 known.leader = None;
+                known.ended_at = Some(chrono::Utc::now().timestamp_millis());
                 known.view.state = JobState::Exited { code };
                 known.ended.send_replace(Some(known.view.state));
             }
@@ -416,14 +473,16 @@ fn watch_exit(shared: &Arc<Shared>, job: JobId, mut child: tokio::process::Child
     });
 }
 
+/// Whether `job` has ended: exited or cancelled.
+const fn ended(job: &Job) -> bool {
+    !matches!(
+        job.view.state,
+        JobState::Queued { .. } | JobState::Running { .. }
+    )
+}
+
 /// Forgets the oldest ended jobs past [`ENDED_KEPT`].
 fn prune(inner: &mut Inner) {
-    let ended = |job: &Job| {
-        !matches!(
-            job.view.state,
-            JobState::Queued { .. } | JobState::Running { .. }
-        )
-    };
     let mut extra = inner
         .jobs
         .iter()

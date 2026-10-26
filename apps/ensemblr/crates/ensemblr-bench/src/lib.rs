@@ -28,6 +28,9 @@
 mod app;
 #[cfg(target_os = "linux")]
 mod bench;
+// Phase 12, A: the control layer's budget, its agents beside the load.
+#[cfg(target_os = "linux")]
+mod control;
 #[cfg(target_os = "linux")]
 mod diff;
 #[cfg(target_os = "linux")]
