@@ -1,0 +1,163 @@
+//! What the tolerant readers (AFK's deny list and the heavy classifier)
+//! share: a segment's words past its assignments and keywords, the
+//! wrappers that run another command, and the shells that run a script.
+
+use super::lex::Segment;
+
+/// How deep `bash -c` and `nix develop -c` are followed.
+pub(super) const MAX_DEPTH: u8 = 4;
+
+/// Words that come before a segment's command without being it.
+const KEYWORDS: &[&str] = &[
+    "if", "then", "else", "elif", "do", "while", "until", "!", "{", "}",
+];
+
+/// The words `segment` runs: past its assignments and shell keywords.
+pub(super) fn words(segment: &Segment) -> Vec<&str> {
+    let mut head = true;
+    segment
+        .words
+        .iter()
+        .filter(|word| {
+            head &= word.assignment || (word.literal && KEYWORDS.contains(&word.text.as_str()));
+            !head
+        })
+        .map(|word| word.text.as_str())
+        .collect()
+}
+
+/// A program's name without its directory.
+pub(super) fn basename(word: &str) -> &str {
+    word.rsplit('/').next().unwrap_or(word)
+}
+
+/// `words` past the wrappers that run the command after them: `env`,
+/// `time`, `nice`, `sudo`, `doas`, `timeout`, `nohup`, `exec`, `command`,
+/// `builtin`, with their options.
+pub(super) fn unwrap<'a, 'b>(mut words: &'b [&'a str]) -> &'b [&'a str] {
+    while let Some((&head, rest)) = words.split_first() {
+        words = match basename(head) {
+            "env" => {
+                let rest = options(rest, &["-u", "-C", "--unset", "--chdir"]);
+                let assignments = rest
+                    .iter()
+                    .take_while(|word| {
+                        word.split_once('=')
+                            .is_some_and(|(name, _)| !name.is_empty())
+                    })
+                    .count();
+                &rest[assignments..]
+            }
+            "nice" => options(rest, &["-n", "--adjustment"]),
+            "sudo" | "doas" => options(
+                rest,
+                &["-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U"],
+            ),
+            "timeout" => {
+                let rest = options(rest, &["-s", "-k", "--signal", "--kill-after"]);
+                rest.get(1..).unwrap_or_default()
+            }
+            "time" | "nohup" | "exec" | "command" | "builtin" => options(rest, &[]),
+            _ => return words,
+        };
+    }
+    words
+}
+
+/// `words` past their leading options, `valued` ones with the word after.
+fn options<'a, 'b>(mut words: &'b [&'a str], valued: &[&str]) -> &'b [&'a str] {
+    while let Some((&word, rest)) = words.split_first() {
+        if word == "--" {
+            return rest;
+        }
+        if !word.starts_with('-') || word == "-" {
+            break;
+        }
+        words = if valued.contains(&word) {
+            rest.get(1..).unwrap_or_default()
+        } else {
+            rest
+        };
+    }
+    words
+}
+
+/// What a shell or a dev shell runs instead of itself.
+pub(super) enum Inner<'a, 'b> {
+    /// `bash -c '<script>'`.
+    Script(&'a str),
+    /// `nix develop … -c <command…>`.
+    Words(&'b [&'a str]),
+}
+
+/// What `words` runs inside a shell (`bash -c`, `sh -c`, `zsh -c`, …) or
+/// a dev shell (`nix develop -c`, `nix shell --command`), if they do.
+pub(super) fn inner<'a, 'b>(words: &'b [&'a str]) -> Option<Inner<'a, 'b>> {
+    let (&head, rest) = words.split_first()?;
+    match basename(head) {
+        "bash" | "sh" | "zsh" | "dash" | "ksh" => {
+            let mut rest = rest.iter();
+            while let Some(&word) = rest.next() {
+                if word.starts_with("--") {
+                    continue;
+                }
+                let letters = word.strip_prefix('-')?;
+                if letters.contains('c') {
+                    return rest.next().map(|script| Inner::Script(script));
+                }
+                if letters.contains('o') {
+                    rest.next();
+                }
+            }
+            None
+        }
+        "nix" if matches!(rest.first(), Some(&("develop" | "shell"))) => {
+            let at = rest
+                .iter()
+                .position(|word| matches!(*word, "-c" | "--command"))?;
+            Some(Inner::Words(&rest[at + 1..]))
+        }
+        _ => None,
+    }
+}
+
+/// The flag of `flags` (canonical `--name`s) that the long option `name`
+/// (without its `--` and value) spells, abbreviated or whole.
+pub(super) fn long_match<'f>(flags: &[&'f str], name: &str) -> Option<&'f str> {
+    if name.is_empty() {
+        return None;
+    }
+    flags.iter().copied().find(|flag| {
+        flag.strip_prefix("--")
+            .is_some_and(|canonical| canonical.starts_with(name))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Inner, inner, long_match, unwrap};
+
+    #[test]
+    fn wrappers_come_off_and_shells_open() {
+        let words = [
+            "sudo", "-u", "me", "env", "A=1", "nice", "-n", "5", "timeout", "10", "cargo", "test",
+        ];
+        assert_eq!(unwrap(&words), ["cargo", "test"]);
+        assert!(matches!(
+            inner(&["bash", "-lc", "git rebase"]),
+            Some(Inner::Script("git rebase"))
+        ));
+        assert!(matches!(
+            inner(&["nix", "develop", ".#x", "-c", "cargo", "test"]),
+            Some(Inner::Words(["cargo", "test"]))
+        ));
+        assert!(inner(&["bash", "script.sh"]).is_none());
+    }
+
+    #[test]
+    fn a_long_flag_matches_its_abbreviations() {
+        assert_eq!(long_match(&["--output"], "outp"), Some("--output"));
+        assert_eq!(long_match(&["--output"], "output-indicator-new"), None);
+        assert_eq!(long_match(&["--output"], ""), None);
+    }
+}

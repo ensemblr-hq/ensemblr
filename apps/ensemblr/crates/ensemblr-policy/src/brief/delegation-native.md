@@ -1,0 +1,1 @@
+Delegate through your own sub-agents. Ensemblr's review tool isn't yours to call, so a reviewer is a sub-agent you start yourself, with a read-only, bounded brief. If a delegation is refused, review the change yourself and say so in your report.

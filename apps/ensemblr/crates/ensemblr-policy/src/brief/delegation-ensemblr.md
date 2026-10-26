@@ -1,0 +1,1 @@
+Start a sub-agent with `{tool:start_conversation}` and collect it with `{tool:wait_for_agents}`, asking for `reports: "brief"` so its report doesn't fill your context; `{tool:start_review}` opens a reviewer. Give a review delegate a read-only, bounded brief. If a delegation is refused, review the change yourself and say so in your report.

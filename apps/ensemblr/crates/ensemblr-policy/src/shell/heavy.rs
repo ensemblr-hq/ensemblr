@@ -2,11 +2,16 @@
 //! wrappers `env`, `time`, `nice`, `sudo`, `timeout` stripped; the runners
 //! `bunx`, `npx`, `pnpm dlx`, `python -m` unwrapped; package-manager
 //! scripts normalised to `run <script>`; `bash -c`, `sh -c` and `nix
-//! develop -c` recursed into; then the built-in list, the user's
-//! `extraPatterns`, and `exemptPatterns`, which win. A pattern is a token
-//! prefix with `*` inside a token.
+//! develop -c` recursed into; then `exemptPatterns`, which win, the
+//! built-in list and the user's `extraPatterns`. A pattern is a token
+//! prefix with `*` inside a token. `just <recipe>` isn't heavy by default
+//! (phase 12's Q15): users add it with `extraPatterns`. Over-matching
+//! (`tsc --version`) is accepted.
 
 use ensemblr_core::queue::QueueSettings;
+
+use super::lex::{LexMode, lex};
+use super::words::{Inner, MAX_DEPTH, basename, inner, unwrap, words};
 
 /// A command the queue holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,14 +21,238 @@ pub struct HeavyMatch {
     pub label: String,
 }
 
+/// The built-in heavy commands (written fresh; Ensemblr 0.2's list isn't
+/// in its docs): test runners, compilers and checkers, bundlers, installs
+/// and Nix builds.
+const BUILT_IN: &[&str] = &[
+    "cargo test",
+    "cargo t",
+    "cargo nextest",
+    "cargo bench",
+    "vitest",
+    "jest",
+    "pytest",
+    "go test",
+    "bun test",
+    "playwright test",
+    "mocha",
+    "run test*",
+    "cargo build",
+    "cargo b",
+    "cargo check",
+    "cargo c",
+    "cargo clippy",
+    "cargo doc",
+    "cargo run",
+    "cargo r",
+    "cargo install",
+    "rustc",
+    "tsc",
+    "go build",
+    "make",
+    "cmake --build",
+    "ninja",
+    "meson compile",
+    "gradle",
+    "gradlew",
+    "mvn",
+    "swift build",
+    "xcodebuild",
+    "run build*",
+    "run typecheck",
+    "run lint",
+    "run check",
+    "webpack",
+    "vite build",
+    "rollup",
+    "esbuild",
+    "next build",
+    "turbo run",
+    "bun install",
+    "bun i",
+    "npm ci",
+    "npm install",
+    "npm i",
+    "pnpm install",
+    "pnpm i",
+    "yarn install",
+    "nix build",
+    "nix-build",
+    "nix flake check",
+    "nixos-rebuild",
+    "home-manager switch",
+    "darwin-rebuild",
+];
+
+/// Bun's own commands: any other first word runs a package script.
+const BUN_COMMANDS: &[&str] = &[
+    "test", "install", "i", "add", "a", "remove", "rm", "x", "run", "build", "create", "init",
+    "upgrade", "pm", "link", "unlink", "outdated", "update", "publish", "patch", "repl", "exec",
+    "audit", "info", "why",
+];
+
+/// Cargo's options before its subcommand whose value is the next word.
+const CARGO_VALUED: &[&str] = &["--manifest-path", "--config", "-Z", "--color", "-C"];
+
 /// Whether `command` is heavy under `settings`. A disabled queue holds
 /// nothing.
 #[must_use]
-#[expect(
-    clippy::unimplemented,
-    reason = "phase 11 step 0: Builder A implements"
-)]
 pub fn heavy(command: &str, settings: &QueueSettings) -> Option<HeavyMatch> {
-    let _ = (command, settings);
-    unimplemented!("phase 11, Builder A")
+    if !settings.enabled {
+        return None;
+    }
+    within(command, settings, 0)
+}
+
+fn within(command: &str, settings: &QueueSettings, depth: u8) -> Option<HeavyMatch> {
+    let segments = lex(command, LexMode::Tolerant).unwrap_or_default();
+    segments
+        .iter()
+        .find_map(|segment| run(&words(segment), settings, depth))
+}
+
+fn run(words: &[&str], settings: &QueueSettings, depth: u8) -> Option<HeavyMatch> {
+    let words = unwrap(words);
+    if depth < MAX_DEPTH {
+        match inner(words) {
+            Some(Inner::Script(script)) => return within(script, settings, depth + 1),
+            Some(Inner::Words(words)) => return run(words, settings, depth + 1),
+            None => {}
+        }
+    }
+    let words = normalise(words);
+    if words.is_empty()
+        || settings
+            .exempt_patterns
+            .iter()
+            .any(|pattern| matches(pattern, &words).is_some())
+    {
+        return None;
+    }
+    BUILT_IN
+        .iter()
+        .copied()
+        .chain(settings.extra_patterns.iter().map(String::as_str))
+        .find_map(|pattern| matches(pattern, &words))
+        .map(|label| HeavyMatch { label })
+}
+
+/// `words` as the patterns read them: the head without its directory,
+/// runners unwrapped, package scripts as `run <script>`, cargo without its
+/// toolchain and options before the subcommand.
+fn normalise<'a>(words: &[&'a str]) -> Vec<&'a str> {
+    let Some((&head, rest)) = words.split_first() else {
+        return Vec::new();
+    };
+    let head = basename(head);
+    let first = rest.first().copied().unwrap_or_default();
+    let script = |rest: &[&'a str]| -> Vec<&'a str> {
+        std::iter::once("run").chain(rest.iter().copied()).collect()
+    };
+    match head {
+        "npx" | "bunx" => normalise(skip_options(rest)),
+        "pnpm" | "yarn" if matches!(first, "dlx" | "exec") => normalise(skip_options(&rest[1..])),
+        _ if head.starts_with("python") && first == "-m" => normalise(&rest[1..]),
+        "npm" if matches!(first, "run" | "run-script") => script(&rest[1..]),
+        "pnpm" | "yarn" | "bun" if first == "run" => script(&rest[1..]),
+        "npm" | "pnpm" | "yarn" if matches!(first, "test" | "t") => script(&["test"]),
+        "bun"
+            if !first.is_empty()
+                && !first.starts_with('-')
+                && !first.contains(['/', '.'])
+                && !BUN_COMMANDS.contains(&first) =>
+        {
+            script(rest)
+        }
+        "cargo" => {
+            let mut rest = rest;
+            while let Some((&word, after)) = rest.split_first() {
+                if word.starts_with('+') || (word.starts_with('-') && !CARGO_VALUED.contains(&word))
+                {
+                    rest = after;
+                } else if CARGO_VALUED.contains(&word) {
+                    rest = after.get(1..).unwrap_or_default();
+                } else {
+                    break;
+                }
+            }
+            std::iter::once(head).chain(rest.iter().copied()).collect()
+        }
+        _ => std::iter::once(head).chain(rest.iter().copied()).collect(),
+    }
+}
+
+/// `words` past their leading options.
+fn skip_options<'a, 'b>(words: &'b [&'a str]) -> &'b [&'a str] {
+    let options = words
+        .iter()
+        .take_while(|word| word.starts_with('-'))
+        .count();
+    &words[options..]
+}
+
+/// What `words` match of `pattern` (its tokens, each a glob with `*`), as
+/// a label: the words matched, joined.
+fn matches(pattern: &str, words: &[&str]) -> Option<String> {
+    let tokens: Vec<&str> = pattern.split_whitespace().collect();
+    let fits = !tokens.is_empty()
+        && tokens.len() <= words.len()
+        && tokens
+            .iter()
+            .zip(words)
+            .all(|(token, word)| glob(token, word));
+    fits.then(|| words[..tokens.len()].join(" "))
+}
+
+/// Whether `text` matches `pattern`, where `*` stands for any run of
+/// characters.
+fn glob(pattern: &str, text: &str) -> bool {
+    match pattern.split_once('*') {
+        None => pattern == text,
+        Some((prefix, rest)) => text.strip_prefix(prefix).is_some_and(|text| {
+            (0..=text.len())
+                .filter(|at| text.is_char_boundary(*at))
+                .any(|at| glob(rest, &text[at..]))
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::queue::QueueSettings;
+
+    use super::{glob, heavy};
+
+    #[test]
+    fn exempt_wins_over_the_built_in_list_and_the_users_own() {
+        let settings = QueueSettings {
+            extra_patterns: vec!["just build*".to_owned()],
+            exempt_patterns: vec!["cargo test --doc".to_owned(), "just build-docs".to_owned()],
+            ..QueueSettings::default()
+        };
+        let label = |command: &str| heavy(command, &settings).map(|found| found.label);
+
+        assert_eq!(label("just build-all").as_deref(), Some("just build-all"));
+        assert_eq!(label("just build-docs"), None);
+        assert_eq!(label("cargo test --doc"), None);
+        assert_eq!(label("cargo test -p x").as_deref(), Some("cargo test"));
+        assert_eq!(
+            heavy(
+                "cargo test",
+                &QueueSettings {
+                    enabled: false,
+                    ..QueueSettings::default()
+                }
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_star_stands_for_any_run_inside_a_token() {
+        assert!(glob("test*", "test:unit"));
+        assert!(glob("*build", "prebuild"));
+        assert!(glob("a*c*e", "abcde"));
+        assert!(!glob("test*", "tes"));
+    }
 }

@@ -1,0 +1,107 @@
+# What the compute queue holds (phase 12's §4), under the default settings: the label it matches, or - for light, then the command and why.
+cargo test	cargo test	a test runner
+cargo test	cargo test -p ensemblr-policy	with a package
+cargo test	cargo +nightly test	with a toolchain
+cargo test	cargo --locked test	with an option before the subcommand
+cargo test	cargo -C crates/x test	with a valued option before the subcommand
+cargo nextest	cargo nextest run -p x	nextest
+cargo build	cargo build --release	a build
+cargo check	cargo check --workspace	a check
+cargo clippy	cargo clippy --all-targets -- -D warnings	clippy
+cargo doc	cargo doc --no-deps	docs
+cargo run	cargo run -p x	cargo run builds first
+cargo install	cargo install ripgrep	an install
+cargo bench	cargo bench	benches
+cargo b	cargo b	cargo's alias for build
+cargo test	/home/me/.cargo/bin/cargo test	cargo by its path
+cargo test	env RUST_LOG=debug cargo test	behind env
+cargo test	RUST_BACKTRACE=1 cargo test	behind an assignment
+cargo test	time cargo test	behind time
+cargo test	nice -n 5 cargo test	behind nice
+cargo test	timeout 600 cargo test	behind timeout
+cargo test	sudo cargo test	behind sudo
+cargo test	bash -c 'cargo test'	inside bash -c
+cargo test	bash -lc "cd x && cargo test"	inside bash -lc, after cd
+cargo test	nix develop -c cargo test	inside nix develop -c
+cargo test	nix develop /path -c bash -c 'cargo test'	nix develop, then bash -c
+cargo test	cd x && cargo test 2>&1 | tail -80	in a pipeline
+vitest	npx vitest run	npx unwrapped
+vitest	bunx vitest	bunx unwrapped
+jest	npx jest --watch=false	jest
+pytest	pytest -q	pytest
+pytest	python -m pytest tests	python -m unwrapped
+pytest	python3 -m pytest	python3 -m unwrapped
+go test	go test ./...	go test
+bun test	bun test	bun's test runner
+playwright test	npx playwright test	playwright
+mocha	mocha	mocha
+run test	npm test	npm test runs the test script
+run test	npm run test	npm run test
+run test:unit	npm run test:unit	a test script by prefix
+run test	pnpm test	pnpm test
+run test	yarn test	yarn test
+run test	bun run test	bun run test
+run test	pnpm run test	pnpm run test
+run build	npm run build	a build script
+run build:prod	pnpm run build:prod	a build script by prefix
+run build	yarn run build	yarn run build
+run build	bun run build	bun run build
+run typecheck	npm run typecheck	a typecheck script
+run lint	pnpm run lint	a lint script
+run check	bun run check	a check script
+run lint	bun lint	bun runs a package script by its name
+rustc	rustc main.rs	rustc
+tsc	tsc --noEmit	tsc
+tsc	npx tsc -p .	tsc through npx
+go build	go build ./cmd/x	go build
+make	make	make
+make	make -j8 all	make with jobs
+cmake --build	cmake --build build	a cmake build
+ninja	ninja -C build	ninja
+meson compile	meson compile -C build	meson
+gradle	gradle build	gradle
+gradlew	./gradlew test	the gradle wrapper
+mvn	mvn package	maven
+swift build	swift build	swift
+xcodebuild	xcodebuild -scheme X	xcodebuild
+webpack	npx webpack	webpack
+vite build	npx vite build	vite build
+rollup	rollup -c	rollup
+esbuild	esbuild src/a.ts --bundle	esbuild
+next build	npx next build	next build
+turbo run	turbo run build	turbo
+bun install	bun install	an install
+bun i	bun i	bun's short install
+npm ci	npm ci	npm ci
+npm install	npm install	npm install
+npm i	npm i lodash	npm's short install
+pnpm install	pnpm install --frozen-lockfile	pnpm install
+pnpm i	pnpm i	pnpm's short install
+yarn install	yarn install	yarn install
+nix build	nix build .#x	nix build
+nix-build	nix-build	nix-build
+nix flake check	nix flake check --no-build	a flake check
+nixos-rebuild	sudo nixos-rebuild switch	a NixOS rebuild
+home-manager switch	home-manager switch	home-manager
+darwin-rebuild	darwin-rebuild switch	nix-darwin
+-	ls	a reader
+-	git status	git
+-	cargo --version	a version query
+-	cargo fmt	formatting
+-	cargo metadata	metadata
+-	just build	just isn't heavy by default (users add it)
+-	npm run dev	a dev server
+-	vite	vite's dev server
+-	go vet ./...	go vet
+-	cat Makefile	reading a Makefile
+-	echo cargo test	text isn't run
+-	grep -r make .	make as a pattern
+-	nix develop	a dev shell with no command
+-	nix eval .#x	nix eval
+-	gh pr checks --watch	watching checks
+-	npx prettier --check .	prettier
+-	python -m http.server	a server
+-	cmake -S . -B build	configuring cmake
+-	bun build ./index.ts	bun's bundler isn't on the list
+-	bun x cowsay	bun x is a runner of bun's own
+-	bash script.sh	a script file isn't read

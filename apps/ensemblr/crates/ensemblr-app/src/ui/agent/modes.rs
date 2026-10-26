@@ -2,71 +2,145 @@
 //! 11, Builder A; DL §2.3, §4.1). AFK's look is a neutral tint, never blue:
 //! blue means Needs you (ADR 0119; Q20). Every word through
 //! `strings::agent::modes`.
+//!
+//! - here: the two toggles, AFK's composer border, tab tint and mark, and
+//!   the seven commands;
+//! - `review`: the plan's review bar (the composer's header), the
+//!   timeline's Plan card and the decision's line;
+//! - `queue`: the compute queue's panel in the sidebar.
 
+mod queue;
+mod review;
+
+use ensemblr_client::PlanAnswer;
 use ensemblr_core::activity::Mark;
 use ensemblr_core::modes::SessionModes;
-use ensemblr_core::plan::PlanDecision;
-use gpui::{AnyElement, App, Context, Entity, Hsla, IntoElement, Render, Window, div};
+use gpui::{
+    AnyElement, App, Entity, Hsla, IntoElement, ParentElement as _, Styled as _, Window, canvas, px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex};
 
 use crate::command::agent::AgentCommand;
-use crate::model::chat::timeline::rows::EntryRow;
+use crate::command::{CommandId, Keys, find};
+use crate::model::chat::TabKey;
+use crate::model::status::Tone;
+use crate::state::agent::modes::{self as state, ModesWatch, Queue, Reveal};
 use crate::state::app::AppState;
 use crate::state::chat::composer::ComposerState;
-use crate::state::chat::timeline::SessionTimeline;
+use crate::strings::agent::modes as words;
 use crate::ui::chat::view::ChatTabsView;
+use crate::ui::status_mark;
+
+pub(crate) use queue::QueuePanel;
+pub(crate) use review::{plan_bar, plan_card, plan_decided};
+
+/// Lucide's `keyboard-off` (ISC licence), which the icon bundle leaves out.
+const KEYBOARD_OFF: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4a2 2 0 0 1 2 2"/><path d="M22 6v10.41"/><path d="M7 16h9"/><path d="M9.69 4H20"/><path d="M14 8h.01"/><path d="M18 8h.01"/><path d="m2 2 20 20"/><path d="M20 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2"/><path d="M6 8h.01"/><path d="M8 12h.01"/></svg>"##;
+
+/// How much ink an AFK tab's background takes (DL §2.1: sunken, about 5%).
+const TINT: f32 = 0.05;
+
+/// `id`'s chord, from the command table, as the keyboard names it.
+fn chord(id: AgentCommand) -> Option<String> {
+    match find(CommandId::Agent(id))?.keys {
+        Keys::Context(_, keys) | Keys::Global(keys) => Some(crate::strings::commands::chord(keys)),
+        _ => None,
+    }
+}
 
 /// The composer's Plan and AFK toggles, after the model picker: ghost
 /// buttons, selected with the secondary fill, their state from the open
 /// tab's `SessionSummary.modes` (a draft tab's from its draft), the
 /// daemon deciding which may be on.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "phase 11's seam answers an Option, which step 0's answered None"
+)]
 pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyElement> {
-    let _ = (composer, cx);
-    None
+    let modes = state::facts(composer, cx).modes;
+    let toggle = |command: AgentCommand, on: bool| {
+        let (label, does) = match command {
+            AgentCommand::TogglePlanMode => (words::PLAN, words::PLAN_DOES),
+            _ => (words::AFK, words::AFK_DOES),
+        };
+        let tooltip =
+            chord(command).map_or_else(|| does.to_owned(), |keys| words::with_chord(does, &keys));
+        let composer = composer.clone();
+        Button::new(match command {
+            AgentCommand::TogglePlanMode => "composer-plan-mode",
+            _ => "composer-afk",
+        })
+        .ghost()
+        .small()
+        .label(label)
+        .selected(on)
+        .toggled(on)
+        .tooltip(tooltip)
+        .on_click(move |_, window, cx| {
+            let (app, tab) = {
+                let state = composer.read(cx);
+                (state.app().clone(), state.tab())
+            };
+            let plan = command == AgentCommand::TogglePlanMode;
+            state::toggle(&app, tab, plan, window.window_handle(), cx);
+        })
+    };
+    // The watch tells the composer when the modes or the plan change.
+    let watch = {
+        let composer = composer.clone();
+        canvas(
+            move |_, window, cx| {
+                let _watch = window
+                    .use_keyed_state("modes-watch", cx, |_, cx| ModesWatch::new(&composer, cx));
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .size_0()
+    };
+    Some(
+        h_flex()
+            .relative()
+            .flex_none()
+            .gap_0p5()
+            .child(toggle(AgentCommand::TogglePlanMode, modes.plan))
+            .child(toggle(AgentCommand::ToggleAfkMode, modes.afk))
+            .child(watch)
+            .into_any_element(),
+    )
 }
 
-/// The composer's border while AFK is on, if it differs from the input's.
+/// The composer's border while AFK is on: the secondary grey, a step
+/// stronger than the input's own, never the needs blue (Q20).
 pub(crate) fn border(composer: &Entity<ComposerState>, cx: &App) -> Option<Hsla> {
-    let _ = (composer, cx);
-    None
-}
-
-/// The plan's review bar, the composer's header while the open tab's plan
-/// waits ("Plan ready for review", Open plan, Approve, Refine, Hand off)
-/// or is being refined.
-pub(crate) fn plan_bar(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyElement> {
-    let _ = (composer, cx);
-    None
-}
-
-/// The timeline's Plan card: the title, a path chip, the Markdown collapsed
-/// near twelve lines with Show more, the revision.
-pub(crate) fn plan_card(
-    entry: &EntryRow,
-    timeline: &Entity<SessionTimeline>,
-    cx: &mut App,
-) -> Option<AnyElement> {
-    let _ = (entry, timeline, cx);
-    None
-}
-
-/// The timeline's line for a decision on the plan.
-pub(crate) fn plan_decided(decision: PlanDecision, cx: &App) -> Option<AnyElement> {
-    let _ = (decision, cx);
-    None
+    state::facts(composer, cx)
+        .modes
+        .afk
+        .then(|| cx.theme().muted_foreground)
 }
 
 /// A chat tab's background while AFK is on: a neutral tint, about 5% ink.
 pub(crate) fn tab_tint(modes: SessionModes, cx: &App) -> Option<Hsla> {
-    let _ = (modes, cx);
-    None
+    modes.afk.then(|| cx.theme().foreground.opacity(TINT))
 }
 
 /// The mark an AFK tab shows in place of `mark`, once it settles: a
 /// keyboard-off glyph instead of the idle ring; a working tab keeps its
-/// Working mark.
+/// Working mark, and every other state its own.
 pub(crate) fn afk_mark(mark: Mark, modes: SessionModes, cx: &App) -> Option<AnyElement> {
-    let _ = (mark, modes, cx);
-    None
+    (modes.afk && mark == Mark::Idle).then(|| {
+        gpui::div()
+            .flex_none()
+            .size(px(status_mark::SIZE))
+            .child(
+                Icon::default()
+                    .data(KEYBOARD_OFF)
+                    .size(px(status_mark::SIZE))
+                    .text_color(status_mark::color(Tone::Idle, cx)),
+            )
+            .into_any_element()
+    })
 }
 
 /// Runs one of Builder A's commands on the open tab.
@@ -77,33 +151,80 @@ pub(crate) fn run(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let _ = (app, chat, window, cx);
-    tracing::info!(?id, "phase 11's Builder A brings this command");
-}
-
-/// The compute queue's panel, in the sidebar above its footer: absent
-/// while the queue is empty; a row per job with its label, Workspace,
-/// `Queued #n` or `Running m:ss`, Start now, Cancel and Open log.
-pub(crate) struct QueuePanel {
-    app: Entity<AppState>,
-}
-
-impl QueuePanel {
-    /// The panel of `app`'s queue.
-    pub(crate) const fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
-        let _ = cx;
-        Self { app }
+    let _ = chat;
+    let handle = window.window_handle();
+    if id == AgentCommand::ShowComputeQueue {
+        let queue = Queue::of(app, cx);
+        if queue.read(cx).jobs().is_empty() {
+            say(handle, words::QUEUE_EMPTY, cx);
+        } else {
+            queue.update(cx, |_, cx| cx.emit(Reveal));
+        }
+        return;
     }
-
-    /// Its app.
-    #[expect(dead_code, reason = "phase 11 step 0: Builder A reads it")]
-    pub(crate) const fn app(&self) -> &Entity<AppState> {
-        &self.app
+    let Some((_, tab)) = state::open_tab(app, cx) else {
+        return;
+    };
+    let session = match tab {
+        TabKey::Session(session) => Some(session),
+        TabKey::Draft(_) => None,
+    };
+    match (id, session) {
+        (AgentCommand::TogglePlanMode, _) => state::toggle(app, tab, true, handle, cx),
+        (AgentCommand::ToggleAfkMode, _) => state::toggle(app, tab, false, handle, cx),
+        (AgentCommand::ApprovePlan, Some(session)) => {
+            state::answer(
+                app,
+                session,
+                PlanAnswer::Approve { message: None },
+                handle,
+                cx,
+            );
+        }
+        (AgentCommand::RefinePlan, Some(session)) => {
+            state::answer(app, session, PlanAnswer::Refine, handle, cx);
+        }
+        // The menu's Hand Off keeps the model; the bar's menu picks one.
+        (AgentCommand::HandOffPlan, Some(session)) => {
+            state::answer(
+                app,
+                session,
+                PlanAnswer::HandOff { model: None },
+                handle,
+                cx,
+            );
+        }
+        (AgentCommand::OpenPlan, Some(_)) => {
+            if let Some(timeline) = state::composer_of(tab, cx)
+                .and_then(|composer| composer.read(cx).timeline().cloned())
+            {
+                state::reveal_plan(&timeline, cx);
+            }
+        }
+        _ => tracing::debug!(?id, "no Session's plan waits in the open tab"),
     }
 }
 
-impl Render for QueuePanel {
-    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
-        div()
-    }
+/// Says `text` in `window`, as a toast.
+fn say(window: gpui::AnyWindowHandle, text: &str, cx: &mut App) {
+    use gpui_component::WindowExt as _;
+    let _closed = window.update(cx, |_, window, cx| {
+        window.push_notification(
+            gpui_component::notification::Notification::info(text.to_owned()),
+            cx,
+        );
+    });
 }
+
+/// A small icon button with its tooltip, the queue's.
+fn icon_button(
+    id: impl Into<gpui::ElementId>,
+    icon: impl Into<Icon>,
+    tooltip: &'static str,
+) -> Button {
+    let icon: Icon = icon.into();
+    Button::new(id).ghost().xsmall().icon(icon).tooltip(tooltip)
+}
+
+#[cfg(test)]
+mod tests;

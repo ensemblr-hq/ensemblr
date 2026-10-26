@@ -9,6 +9,11 @@ pub const ESCAPE_HATCH: &str = "Plan Mode is on, so nothing in this workspace ch
      user approves a plan. Keep reading and planning; when the plan is ready, submit the whole \
      of it with {exit}.";
 
+/// What every Read only refusal ends with, outside Plan Mode.
+pub const READ_ONLY: &str = "The workspace is Read only, so Ensemblr refuses anything that \
+     writes, or runs what it can't vouch for as read-only. Keep to reading; if the work needs a \
+     change, say what it is and ask the user to change the workspace's Permission mode.";
+
 /// What a planning descendant is told instead.
 pub const DESCENDANT: &str = "You are a planning investigator. Report what you found to the \
      agent that started you; you don't submit plans or ask the user.";

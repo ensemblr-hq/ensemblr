@@ -1,0 +1,76 @@
+# AFK's history deny list (the plan's §1.2): verdict, command, why. A guard against the model's habits, not a boundary.
+deny	gh pr merge 12 --squash	merges a pull request
+deny	gh pr merge --auto	turns on auto-merge
+deny	gh pr -R o/r merge 1	a repo flag before the subcommand
+deny	gh pr review 1 --approve	answers a pull request
+deny	gh pr comment 1 -b done	answers a pull request
+deny	gh pr close 1	closes a pull request
+deny	gh pr reopen 1	reopens a pull request
+deny	gh api -X PUT repos/o/r/pulls/7/merge	the REST merge
+deny	gh api repos/o/r/pulls/7/merge	the REST merge endpoint, whatever the method
+deny	gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }'	the GraphQL merge
+deny	gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { x } }'	GraphQL auto-merge
+deny	gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: "t"}) { x } }'	resolves a review thread
+deny	gh api graphql -f query='mutation { unresolveReviewThread(input: {}) { x } }'	unresolves a review thread
+deny	gh api graphql -f query='mutation { addPullRequestReviewThreadReply(input: {}) { x } }'	replies to a review thread
+deny	gh api graphql -f query='mutation { dismissPullRequestReview(input: {}) { x } }'	dismisses a review
+deny	gh api graphql -f query='mutation { minimizeComment(input: {}) { x } }'	hides a comment
+deny	git push --force	force-push
+deny	git push -f origin x	-f
+deny	git push --force-with-lease	force with lease
+deny	git push --force-with-lease=main:abc origin main	force with lease and a value
+deny	git push --force-if-includes	force if includes
+deny	git push --mirror	mirror
+deny	git push origin --delete old	deletes a remote branch
+deny	git push -d origin old	-d deletes
+deny	git push --prune origin	prunes remote branches
+deny	git push origin +main	a forcing refspec
+deny	git push origin :old	a deleting refspec
+deny	git push -uf origin x	-f in a cluster
+deny	git push --forc origin x	an abbreviated --force
+deny	git commit --amend	amend
+deny	git commit --amend --no-edit	amend without editing
+deny	git commit -a --amend -m x	amend after other flags
+deny	git rebase main	rebase
+deny	git rebase -i HEAD~3	an interactive rebase
+deny	git filter-branch	filter-branch
+deny	git filter-repo --path x	filter-repo
+deny	git pull	pull
+deny	git pull --rebase origin main	pull with rebase
+deny	git merge main	merging the base
+deny	git merge origin/master --no-edit	merging the remote base
+deny	bash -c 'git push --force'	inside bash -c
+deny	sh -c "gh pr merge 1"	inside sh -c
+deny	nix develop -c git rebase main	inside nix develop -c
+deny	nix develop .#x --command gh pr merge 3	inside nix develop --command
+deny	echo ok && git push -f	a later segment
+deny	cd x; git commit --amend	after cd
+deny	sudo -u me git push --force	behind sudo
+deny	env GIT_X=1 git push -f	behind env
+deny	FOO=1 git rebase main	behind an assignment
+deny	echo $(gh pr merge 1)	inside a command substitution
+deny	git -C ../x push --force	behind a global option
+deny	/usr/bin/git push -f	git by its path
+deny	timeout 60 gh pr merge 1	behind timeout
+deny	if true; then git pull; fi	inside an if
+deny	(cd x && git rebase main)	inside a subshell
+allow	git push	a plain push
+allow	git push -u origin feature	setting the upstream
+allow	git push origin HEAD	pushing HEAD
+allow	git push origin feature:feature	a refspec without + or a leading :
+allow	git push origin -- feature	-- before the refspec
+allow	git commit -m 'fix: x'	a new commit
+allow	git commit -am 'fix: x'	a new commit with -a
+allow	git merge --abort	aborting a merge
+allow	gh pr create --fill	opening the pull request
+allow	gh pr checks --watch	watching the checks
+allow	gh pr view 3	reading the pull request
+allow	gh run view 9 --log-failed	reading a failed run
+allow	gh run rerun --failed 9	re-running a flake
+allow	gh api repos/o/r/pulls/3/comments --paginate	reading line comments
+allow	git fetch origin	fetching
+allow	git status	status
+allow	cargo test	checks
+allow	git log --grep rebase	the word rebase isn't a rebase
+allow	echo 'git push --force'	text isn't run
+allow	git commit -m 'no amend here'	--amend only counts as a flag

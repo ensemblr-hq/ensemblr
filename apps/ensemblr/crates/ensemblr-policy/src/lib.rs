@@ -10,6 +10,8 @@
 //!   daemon answers Claude Code's `PreToolUse` hook, Codex's approvals and
 //!   Pi's permission dialog from it synchronously. It is total: a call it
 //!   can't classify while classifying is refused (Plan Mode fails closed).
+//!   It allocates only to read a shell command it must judge, or a write's
+//!   path against linked directories.
 //! - [`tool`](kind) sorts a tool by the names the drivers report
 //!   ([`ToolKind`]).
 //! - [`shell`]: a quote-aware lexer, the read-only bash classifier that
@@ -20,7 +22,8 @@
 //! - [`brief`]: the per-turn preamble (the Plan Mode block, the AFK
 //!   directive and the delivery loop, linked directories, a restore's note)
 //!   and how it wraps the user's prompt.
-//! - [`reason`]: the shared sentences refusals end with.
+//! - [`reason`]: the shared sentences refusals end with: Plan Mode's escape
+//!   hatch, a planning investigator's, Read only's, AFK's.
 //!
 //! What the model reads is English here (ADR 0115: model-facing text stays
 //! English); what the app shows is the [`RefuseReason`] code.

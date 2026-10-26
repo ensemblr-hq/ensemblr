@@ -1,0 +1,406 @@
+//! The plan's review (0.2 #218: the decision bar is the composer's header):
+//! while a plan waits, its title with Open plan, then Hand off, Refine and
+//! Approve (the one primary) beside why the draft waits; while it is being
+//! refined, one slim line. In the timeline, the Plan card (title, path
+//! chip, revision, the Markdown cut near twelve lines with Show more) and
+//! the decision's line between two hairlines.
+
+use ensemblr_client::PlanAnswer;
+use ensemblr_core::activity::{Mark, NeedsYou};
+use ensemblr_core::plan::PlanDecision;
+use ensemblr_core::timeline::{EntryKind, TimelineSeq};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    Styled as _, div, px, relative,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::text::{TextView, TextViewStyle};
+use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+
+use crate::model::agent::modes::{Review, body, clamped};
+use crate::model::chat::TabKey;
+use crate::model::chat::timeline::rows::EntryRow;
+use crate::state::agent::modes as state;
+use crate::state::chat::composer::ComposerState;
+use crate::state::chat::timeline::SessionTimeline;
+use crate::strings::agent::modes as words;
+use crate::ui::status_mark::status_mark;
+
+/// The text sizes the bar and the card use (DL §2.7: ui, small, read).
+const UI: f32 = 13.;
+const SMALL: f32 = 12.;
+const READ: f32 = 14.;
+
+/// The Hand off menu's width, the model picker's.
+const MENU_WIDTH: f32 = 260.;
+
+/// The parts of a Plan card's row in the timeline's text cache: the cut
+/// plan and the whole of it.
+const CUT_PART: u32 = 0;
+const WHOLE_PART: u32 = 1;
+
+/// The plan's review bar, the composer's header while the open tab's plan
+/// waits ("Plan ready for review", Open plan, Approve, Refine, Hand off)
+/// or is being refined.
+pub(crate) fn plan_bar(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyElement> {
+    let review = state::facts(composer, cx).review?;
+    let TabKey::Session(session) = composer.read(cx).tab() else {
+        return None;
+    };
+    Some(match review {
+        Review::Pending { title } => pending(composer, session, &title, cx),
+        Review::Refining => refining(cx),
+    })
+}
+
+/// The bar while the plan waits.
+fn pending(
+    composer: &Entity<ComposerState>,
+    session: ensemblr_core::SessionId,
+    title: &str,
+    cx: &App,
+) -> AnyElement {
+    let app = composer.read(cx).app().clone();
+    let theme = cx.theme();
+    let answer = |answer: PlanAnswer| {
+        let app = app.clone();
+        move |_: &gpui::ClickEvent, window: &mut gpui::Window, cx: &mut App| {
+            state::answer(&app, session, answer.clone(), window.window_handle(), cx);
+        }
+    };
+    let open = {
+        let composer = composer.downgrade();
+        Button::new("plan-open")
+            .ghost()
+            .small()
+            .icon(Icon::new(gpui::assets::IconName::FileText))
+            .label(words::OPEN_PLAN)
+            .tooltip(words::OPEN_PLAN_DOES)
+            .on_click(move |_, _, cx| {
+                let timeline = composer
+                    .upgrade()
+                    .and_then(|composer| composer.read(cx).timeline().cloned());
+                if let Some(timeline) = timeline {
+                    state::reveal_plan(&timeline, cx);
+                }
+            })
+    };
+    v_flex()
+        .id("plan-review")
+        .w_full()
+        .gap_1p5()
+        .px_3()
+        .py_2p5()
+        .rounded_xl()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.background)
+        .shadow_sm()
+        .child(
+            h_flex()
+                .w_full()
+                .gap_2()
+                .child(status_mark(
+                    Mark::NeedsYou {
+                        why: NeedsYou::Plan,
+                    },
+                    cx,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(UI))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.foreground)
+                        .child(words::plan_ready(title)),
+                )
+                .child(open),
+        )
+        .child(
+            h_flex()
+                .w_full()
+                .flex_wrap()
+                .gap_x_3()
+                .gap_y_1p5()
+                .justify_between()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(160.))
+                        .text_size(px(SMALL))
+                        .text_color(theme.muted_foreground)
+                        .child(words::LOCKED),
+                )
+                .child(
+                    h_flex()
+                        .flex_none()
+                        .ml_auto()
+                        .gap_1p5()
+                        .child(hand_off(composer, &answer))
+                        .child(
+                            Button::new("plan-refine")
+                                .outline()
+                                .small()
+                                .label(words::REFINE)
+                                .tooltip(words::REFINE_DOES)
+                                .on_click(answer(PlanAnswer::Refine)),
+                        )
+                        .child(
+                            Button::new("plan-approve")
+                                .primary()
+                                .small()
+                                .label(words::APPROVE)
+                                .tooltip(words::APPROVE_DOES)
+                                .on_click(answer(PlanAnswer::Approve { message: None })),
+                        ),
+                ),
+        )
+        .into_any_element()
+}
+
+/// Hand off, a menu: on this chat's model, or on one of the catalogue's.
+fn hand_off<H>(
+    composer: &Entity<ComposerState>,
+    answer: &impl Fn(PlanAnswer) -> H,
+) -> impl IntoElement
+where
+    H: Fn(&gpui::ClickEvent, &mut gpui::Window, &mut App) + 'static,
+{
+    let same = std::rc::Rc::new(answer(PlanAnswer::HandOff { model: None }));
+    let picks = std::rc::Rc::new({
+        let composer = composer.downgrade();
+        move |model: String, window: &mut gpui::Window, cx: &mut App| {
+            let Some(composer) = composer.upgrade() else {
+                return;
+            };
+            let (app, tab) = {
+                let state = composer.read(cx);
+                (state.app().clone(), state.tab())
+            };
+            if let TabKey::Session(session) = tab {
+                let answer = PlanAnswer::HandOff { model: Some(model) };
+                state::answer(&app, session, answer, window.window_handle(), cx);
+            }
+        }
+    });
+    let composer = composer.downgrade();
+    Button::new("plan-hand-off")
+        .outline()
+        .small()
+        .label(words::HAND_OFF)
+        .tooltip(words::HAND_OFF_DOES)
+        .dropdown_caret(true)
+        .dropdown_menu(move |menu, _, cx| {
+            let same = std::rc::Rc::clone(&same);
+            let mut menu = menu
+                .min_w(px(MENU_WIDTH))
+                .max_w(px(MENU_WIDTH))
+                .scrollable(true)
+                .item(
+                    PopupMenuItem::new(words::SAME_MODEL)
+                        .on_click(move |event, window, cx| same(event, window, cx)),
+                );
+            let catalogue = composer
+                .upgrade()
+                .and_then(|composer| composer.read(cx).catalogue().cloned())
+                .unwrap_or_default();
+            for group in catalogue.groups {
+                menu = menu.separator().label(group.provider.clone());
+                for model in group.models {
+                    let picks = std::rc::Rc::clone(&picks);
+                    let id = model.id.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(model.display_name.clone())
+                            .on_click(move |_, window, cx| picks(id.clone(), window, cx)),
+                    );
+                }
+            }
+            menu
+        })
+}
+
+/// The slim line while the user refines the plan.
+fn refining(cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    h_flex()
+        .id("plan-refining")
+        .w_full()
+        .h(px(28.))
+        .gap_2()
+        .px_3()
+        .rounded_lg()
+        .bg(theme.muted)
+        .text_size(px(SMALL))
+        .text_color(theme.muted_foreground)
+        .child(Icon::new(gpui::assets::IconName::Pencil).size(px(14.)))
+        .child(div().min_w_0().truncate().child(words::REFINING))
+        .into_any_element()
+}
+
+/// The timeline's Plan card: the title, a path chip, the Markdown collapsed
+/// near twelve lines with Show more, the revision.
+pub(crate) fn plan_card(
+    entry: &EntryRow,
+    timeline: &Entity<SessionTimeline>,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let EntryKind::Plan {
+        title,
+        path,
+        revision,
+        markdown,
+    } = &entry.entry.kind
+    else {
+        return None;
+    };
+    let seq = entry.entry.seq;
+    let opened = {
+        let timeline = timeline.read(cx);
+        // Entries count from 1, so seq 0 is never toggled: it says the default.
+        timeline.is_expanded(seq) != timeline.is_expanded(TimelineSeq(0))
+    };
+    let whole = body(markdown, title);
+    let cut = clamped(whole);
+    let (part, shown) = match cut {
+        Some(head) if !opened => (CUT_PART, head),
+        _ => (WHOLE_PART, whole),
+    };
+    let text = timeline.update(cx, |timeline, cx| timeline.text(seq, part, shown, cx));
+    let parsing = timeline.read(cx).is_parsing(seq, part);
+    let theme = cx.theme();
+    let body = if parsing {
+        skeleton(cx)
+    } else {
+        div()
+            .id(("plan-text", seq.0))
+            .w_full()
+            .text_size(px(READ))
+            .line_height(px(20.))
+            .child(
+                TextView::new(&text)
+                    .selectable(true)
+                    .plugin(ensemblr_ui::markdown::Claude)
+                    // The card's title outranks the plan's own headings.
+                    .style(TextViewStyle::default().heading_font_size(|_, _| px(READ))),
+            )
+            .into_any_element()
+    };
+    let more = cut.map(|_| {
+        let timeline = timeline.downgrade();
+        Button::new(("plan-more", seq.0))
+            .text()
+            .xsmall()
+            .label(if opened {
+                words::SHOW_LESS
+            } else {
+                words::SHOW_MORE
+            })
+            .on_click(move |_, _, cx| {
+                let _gone = timeline.update(cx, |timeline, cx| timeline.toggle(seq, cx));
+            })
+    });
+    Some(
+        v_flex()
+            .id(("plan-card", seq.0))
+            .w_full()
+            .gap_2()
+            .px_3()
+            .pt_2p5()
+            .pb_2()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .child(card_header(title, path, *revision, cx))
+            .child(body)
+            .when_some(more, |card, more| card.child(h_flex().child(more)))
+            .into_any_element(),
+    )
+}
+
+/// A Plan card's title and revision over its path's chip.
+fn card_header(title: &str, path: &str, revision: u32, cx: &App) -> impl IntoElement {
+    let theme = cx.theme();
+    v_flex()
+        .w_full()
+        .gap_2()
+        .child(
+            h_flex()
+                .w_full()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(READ))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title.to_owned()),
+                )
+                .child(
+                    crate::ui::chat::timeline::row::tabular(div())
+                        .flex_none()
+                        .text_size(px(SMALL))
+                        .text_color(theme.muted_foreground)
+                        .child(words::revision(revision)),
+                ),
+        )
+        .child(
+            h_flex().child(
+                div()
+                    .flex_none()
+                    .max_w_full()
+                    .truncate()
+                    .h(px(20.))
+                    .px_2()
+                    .rounded_full()
+                    .bg(theme.muted)
+                    .font_family(theme.mono_font_family.clone())
+                    .text_size(px(SMALL))
+                    .line_height(px(20.))
+                    .text_color(theme.muted_foreground)
+                    .child(path.to_owned()),
+            ),
+        )
+}
+
+/// A plan still parsing in the background: flat bars at its line height.
+fn skeleton(cx: &App) -> AnyElement {
+    v_flex()
+        .w_full()
+        .gap(px(10.))
+        .py(px(5.))
+        .children([1., 0.9, 0.62].map(|width| {
+            div()
+                .h(px(10.))
+                .w(relative(width))
+                .rounded_sm()
+                .bg(cx.theme().muted)
+        }))
+        .into_any_element()
+}
+
+/// The timeline's line for a decision on the plan, between two hairlines.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "phase 11's seam answers an Option, which step 0's answered None"
+)]
+pub(crate) fn plan_decided(decision: PlanDecision, cx: &App) -> Option<AnyElement> {
+    let rule = || div().flex_1().h(px(1.)).bg(cx.theme().border);
+    Some(
+        h_flex()
+            .w_full()
+            .h(px(20.))
+            .gap_3()
+            .text_size(px(SMALL))
+            .text_color(cx.theme().muted_foreground)
+            .child(rule())
+            .child(div().flex_none().child(words::decided(decision)))
+            .child(rule())
+            .into_any_element(),
+    )
+}
