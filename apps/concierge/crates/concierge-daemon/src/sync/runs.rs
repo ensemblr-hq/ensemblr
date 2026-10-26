@@ -7,7 +7,7 @@ use std::time::Duration;
 use concierge_core::{Automation, AutomationId, RunCause};
 use concierge_protocol::{Failure, FailureKind};
 use concierge_store::Thing;
-use concierge_sync::wire::{RunRequest, RunRequestInfo};
+use ensemblr_sync::wire::{RunRequest, RunRequestInfo};
 
 use super::ServerSession;
 use super::hub::{Delivery, Lane};
@@ -54,7 +54,7 @@ pub(crate) async fn request(
     for &machine in automation.machines().chosen().unwrap_or_default() {
         let name = super::machine_name(shared, machine);
         let request = RunRequest {
-            automation: automation.id(),
+            automation: automation.id().uuid(),
             home: machine,
         };
         match session.client.request_run(&session.token, &request).await {
@@ -129,14 +129,23 @@ pub(super) async fn start_requested(
 /// catch up is left for the server to deliver again.
 async fn start(registry: &Arc<Registry>, session: &ServerSession, request: RunRequestInfo) -> bool {
     let asked_by = request.requested_by.name;
-    let caught_up = placed(registry, session, request.automation).await
+    let caught_up = placed(
+        registry,
+        session,
+        AutomationId::from_uuid(request.automation),
+    )
+    .await
         || registry
             .shared
             .sync
             .catch_up(session.account, CATCH_UP_PATIENCE)
             .await;
     let started = registry
-        .start_run(request.automation, RunCause::RunNow, Vec::new())
+        .start_run(
+            AutomationId::from_uuid(request.automation),
+            RunCause::RunNow,
+            Vec::new(),
+        )
         .await;
     match started {
         Ok(_) => {

@@ -39,8 +39,8 @@ pub(crate) mod turns;
 
 use concierge_core::{AccountChoice, AccountId, MachineId};
 use concierge_store::Thing;
-use concierge_sync::client::SyncClient;
-use concierge_sync::wire::MachineToken;
+use ensemblr_sync::client::SyncClient;
+use ensemblr_sync::wire::MachineToken;
 
 pub(crate) use backoff::Backoff;
 pub(crate) use engine::spawn as spawn_engine;

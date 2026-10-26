@@ -14,7 +14,7 @@ use concierge_core::{AccountId, EmailAddress, MachineId};
 use concierge_event::{Author, Event, Recorded, TaskActivity, TaskEvent};
 use concierge_protocol::{Collaborator, Failure, FailureKind, Sharing, Update};
 use concierge_store::{TaskSharing, Thing};
-use concierge_sync::wire::{AccountInfo, ErrorKind, TYPING_EVERY, TYPING_EXPIRES};
+use ensemblr_sync::wire::{AccountInfo, ErrorKind, TYPING_EVERY, TYPING_EXPIRES};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
@@ -419,7 +419,11 @@ impl Actor {
                 // Its failure was logged; this one goes anyway.
                 let _done = before.await;
             }
-            if let Err(error) = session.client.typing(&session.token, task, typing).await {
+            if let Err(error) = session
+                .client
+                .typing(&session.token, task.uuid(), typing)
+                .await
+            {
                 tracing::debug!(%task, %error, "couldn't tell the Sync server about typing");
             }
         }));
@@ -619,7 +623,7 @@ mod tests {
     use tokio::time::Instant;
     use uuid::Uuid;
 
-    use concierge_sync::wire::TYPING_EVERY;
+    use ensemblr_sync::wire::TYPING_EVERY;
 
     use super::{Company, Typist, typing_due};
 

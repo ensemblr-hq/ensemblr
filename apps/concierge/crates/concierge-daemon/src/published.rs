@@ -16,12 +16,12 @@ mod draft;
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use concierge_core::TaskId;
-use concierge_crypto::{AccountKey, PublishedKey, published_key};
 use concierge_protocol::{Entry, Failure, FailureKind, PublishedCopy, TaskStatus};
 use concierge_published::{CopyPage, Preview, reader_document};
 use concierge_store::Thing;
-use concierge_sync::client::{ServerAddress, SyncError};
-use concierge_sync::wire::{
+use ensemblr_crypto::{AccountKey, PublishedKey, published_key};
+use ensemblr_sync::client::{ServerAddress, SyncError};
+use ensemblr_sync::wire::{
     MAX_PUBLISHED_DOCUMENT, PublishedCopy as Copy, PublishedCopyInfo, PublishedUpload,
     PublishedUploadFile, published_page_path,
 };
@@ -98,7 +98,7 @@ pub(crate) async fn publish(
         .collect();
     let (entries, files) = draft::finish(drafted, found);
     let copy = Copy {
-        task,
+        task: task.uuid(),
         title: summary.title.map(|title| title.as_str().to_owned()),
         working,
         entries,
@@ -247,7 +247,7 @@ async fn whole_history(registry: &Registry, task: TaskId) -> Result<Vec<Entry>, 
 async fn list(server: &ServerSession, task: TaskId) -> Result<Vec<PublishedCopy>, Failure> {
     let listed = server
         .client
-        .published_copies(&server.token, task)
+        .published_copies(&server.token, task.uuid())
         .await
         .map_err(|error| server_failure(server, &error))?;
     let Some(keys) = server.keys.clone() else {
@@ -294,9 +294,9 @@ fn server_failure(server: &ServerSession, error: &SyncError) -> Failure {
 
 #[cfg(test)]
 mod tests {
-    use concierge_crypto::{AccountKey, PublishedKey};
-    use concierge_sync::client::ServerAddress;
-    use concierge_sync::wire::PublishedCopyInfo;
+    use ensemblr_crypto::{AccountKey, PublishedKey};
+    use ensemblr_sync::client::ServerAddress;
+    use ensemblr_sync::wire::PublishedCopyInfo;
 
     use super::{copy_of, key_of, new_copy};
 

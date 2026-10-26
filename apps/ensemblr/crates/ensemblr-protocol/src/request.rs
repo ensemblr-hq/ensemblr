@@ -18,6 +18,7 @@ use crate::message::RequestId;
 use crate::review::ReviewRequest;
 use crate::session::{NewSession, QuestionAnswer};
 use crate::settings::SettingsRequest;
+use crate::sync::SyncRequest;
 use crate::terminals::TerminalRequest;
 
 /// A request. The comment on each names the [`crate::Response`] it gets.
@@ -317,6 +318,10 @@ pub enum Request {
     /// The control layer's confirmations, focus requests and status
     /// (phase 12); its `subscribe` opens a subscription.
     Control(ControlRequest),
+    /// The Account, sync, the Workspace lease, Projects here and
+    /// Collaborators (phase 16): `SyncRequest` says which answer each gets;
+    /// its `subscribe` opens a subscription.
+    Sync(SyncRequest),
     /// Phase 15's: settings, setup, diagnostics, the palette, Open in, new
     /// Projects.
     #[serde(untagged)]

@@ -8,10 +8,10 @@ use concierge_core::{
     Access, AccessLevel, AccountChoice, AccountId, ApprovalMode, EmailAddress, MachineId,
     SessionId, Task, TaskId,
 };
-use concierge_crypto::{AccountKey, PublicKey, account_events_key, seal_task_key, task_key};
 use concierge_event::{Author, Event, Hlc, TaskActivity, TaskEvent, encode_event};
 use concierge_store::{SealedKey, Store};
-use concierge_sync::wire::{SharedEvent as WireShared, WireEvent};
+use ensemblr_crypto::{AccountKey, PublicKey, account_events_key, seal_task_key, task_key};
+use ensemblr_sync::wire::{SharedEvent as WireShared, WireEvent};
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -199,7 +199,7 @@ fn a_tasks_first_events_wait_for_an_invitation_on_a_later_page_and_open_with_it(
 fn bos_own(
     sequence: u64,
     task: Option<TaskId>,
-    key: &concierge_crypto::EventKey,
+    key: &ensemblr_crypto::EventKey,
     name: &str,
 ) -> WireEvent {
     let event = match task {
@@ -210,7 +210,7 @@ fn bos_own(
         machine: MachineId::from_uuid(Uuid::from_u128(0xb2)),
         sequence,
         hlc: Hlc::new(1_700_000_000_000 + sequence, 0).to_packed(),
-        task,
+        task: task.map(TaskId::uuid),
         scope: None,
         key: name.to_owned(),
         starts_task: false,

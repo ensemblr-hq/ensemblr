@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId};
 use concierge_protocol::{AccountsStatus, FailureKind, SyncStatus};
-use concierge_sync::client::{ServerAddress, SyncClient, SyncError};
-use concierge_sync::wire::{ErrorBody, ErrorKind, MachineToken};
+use ensemblr_sync::client::{ServerAddress, SyncClient, SyncError};
+use ensemblr_sync::wire::{ErrorBody, ErrorKind, MachineToken};
 use tokio::time::{sleep, timeout};
 
 use super::saved::{self, Saved, SecretText};
@@ -94,7 +94,7 @@ fn signed_in(server: &str) -> Saved {
         token: MachineToken::new("secret-token".to_owned()),
         stream: THIS.to_owned(),
         key: Some(SecretText(
-            concierge_crypto::AccountKey::from_bytes([7; 32]).to_base64(),
+            ensemblr_crypto::AccountKey::from_bytes([7; 32]).to_base64(),
         )),
         wrapped_key: None,
         public_key: None,
@@ -225,7 +225,7 @@ async fn the_list_marks_this_machine() {
 fn a_machine_has_a_name() {
     let name = machine_name();
     assert_ne!(name.trim(), "");
-    assert!(name.chars().count() <= concierge_sync::wire::MAX_MACHINE_NAME);
+    assert!(name.chars().count() <= ensemblr_sync::wire::MAX_MACHINE_NAME);
 }
 
 #[tokio::test]
@@ -599,9 +599,9 @@ async fn signing_in_again_retires_a_stream_left_from_a_list_that_couldnt_be_read
 
 #[tokio::test]
 async fn an_unlocked_account_no_longer_says_the_last_round_found_it_locked() {
-    let key = concierge_crypto::AccountKey::from_bytes([7; 32]);
-    let recovery = concierge_crypto::RecoveryKey::generate().unwrap();
-    let wrapped = concierge_crypto::wrap(&key, &recovery).unwrap().to_base64();
+    let key = ensemblr_crypto::AccountKey::from_bytes([7; 32]);
+    let recovery = ensemblr_crypto::RecoveryKey::generate().unwrap();
+    let wrapped = ensemblr_crypto::wrap(&key, &recovery).unwrap().to_base64();
     let rig = Rig::with(Some(Saved {
         key: None,
         wrapped_key: Some(wrapped),

@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use concierge_core::{AccountChoice, AccountId, TaskId};
 use concierge_protocol::SyncStatus;
-use concierge_sync::wire::Push;
+use ensemblr_sync::wire::Push;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{JoinError, JoinHandle, JoinSet};
 use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep_until};
@@ -423,12 +423,13 @@ impl Engine {
                 let holder = Holder::from(&turn);
                 if self
                     .lane
-                    .with_turns(|turns| turns.started(turn.task, holder))
+                    .with_turns(|turns| turns.started(TaskId::from_uuid(turn.task), holder))
                 {
-                    self.turns_changed(turn.task);
+                    self.turns_changed(TaskId::from_uuid(turn.task));
                 }
             }
             Push::TurnEnded { task, machine, .. } => {
+                let task = TaskId::from_uuid(task);
                 if self.lane.with_turns(|turns| turns.ended(task, machine)) {
                     self.turns_changed(task);
                 }
@@ -455,7 +456,12 @@ impl Engine {
                 let registry = Arc::clone(&self.registry);
                 self.jobs.spawn(async move {
                     registry
-                        .typing(task, email.as_str().to_owned(), machine, typing)
+                        .typing(
+                            TaskId::from_uuid(task),
+                            email.as_str().to_owned(),
+                            machine,
+                            typing,
+                        )
                         .await;
                 });
             }
@@ -605,7 +611,7 @@ async fn refresh_turns(registry: &Arc<Registry>, account: &Arc<Account>, lane: &
         .turns
         .iter()
         .filter(|turn| turn.machine != own)
-        .map(|turn| (turn.task, Holder::from(turn)))
+        .map(|turn| (TaskId::from_uuid(turn.task), Holder::from(turn)))
         .collect();
     let changed = lane.with_turns(|known| known.replace(turns));
     for task in changed {

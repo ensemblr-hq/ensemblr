@@ -7,7 +7,7 @@ use std::path::{Component, Path};
 
 use concierge_core::OutputChange;
 use concierge_protocol::{Author, Entry, EntryKind};
-use concierge_sync::wire::{
+use ensemblr_sync::wire::{
     MAX_PUBLISHED_TEXT, PublishedEntry, PublishedEntryKind, PublishedFile, PublishedQuestion,
 };
 
@@ -230,7 +230,7 @@ mod tests {
 
     use concierge_core::{MachineId, OutputChange};
     use concierge_protocol::{AnsweredQuestion, Author, Entry, EntryId, EntryKind};
-    use concierge_sync::wire::{MAX_PUBLISHED_TEXT, PublishedEntryKind, PublishedFile};
+    use ensemblr_sync::wire::{MAX_PUBLISHED_TEXT, PublishedEntryKind, PublishedFile};
     use uuid::Uuid;
 
     use super::{Draft, draft, finish};

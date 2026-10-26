@@ -57,7 +57,7 @@ mod skill;
 mod slug;
 mod task;
 
-pub use account::{AccountChoice, InvalidSignInCode, SignInCode};
+pub use account::AccountChoice;
 pub use approval::{Action, ActionKind, ApprovalMode, AskReason, Decision, Reach};
 pub use automation::{
     Automation, BlankPrompt, InvalidWebhookSecret, NEW_AUTOMATION_ACCESS_LEVEL, NoRunMachines,
@@ -71,8 +71,8 @@ pub use connector::{
 pub use ensemblr_base::{
     Access, AccessLevel, AccountId, CODEX_APP_PREFIX, ConnectorSetting, EmailAddress, Grant,
     GrantNeedsHigherAccess, Grants, Harness, HostAdvice, HostPattern, InvalidEmailAddress,
-    InvalidHostPattern, InvalidModel, MAX_MODEL_LENGTH, MachineId, Model, ParseIdError,
-    SHARED_SERVICES, SessionId, ThinkingLevel,
+    InvalidHostPattern, InvalidModel, InvalidSignInCode, MAX_MODEL_LENGTH, MachineId, Model,
+    ParseIdError, SHARED_SERVICES, SessionId, SignInCode, ThinkingLevel,
 };
 pub use folder::{Folder, FolderMode, RelativePath, Scratch};
 pub use front_matter::front_matter_value;

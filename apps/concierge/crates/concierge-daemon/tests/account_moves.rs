@@ -24,8 +24,8 @@ use concierge_core::{
     AccessLevel, AccountChoice, ApprovalMode, EmailAddress, MachineId, ProjectId, SignInCode,
     TaskId,
 };
-use concierge_sync::client::{ServerAddress, SyncClient};
-use concierge_sync::wire::{PullRequest, SignInRequest, WireEvent};
+use ensemblr_sync::client::{ServerAddress, SyncClient};
+use ensemblr_sync::wire::{PullRequest, SignInRequest, WireEvent};
 use support::server::{Server, open};
 use support::{HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until};
 use tokio::time::{sleep, timeout};

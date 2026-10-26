@@ -14,13 +14,13 @@
 use std::fmt;
 
 use concierge_core::AccountId;
-use concierge_crypto::{
+use concierge_protocol::{AccountKeyStatus, Failure, FailureKind};
+use ensemblr_crypto::{
     AccountKey, CollaboratorKeyPair, CryptoError, PublicKey, RecoveryKey, WrappedKey, scope_id,
     unwrap, wrap,
 };
-use concierge_protocol::{AccountKeyStatus, Failure, FailureKind};
-use concierge_sync::client::SyncClient;
-use concierge_sync::wire::{MachineToken, NewAccountKeys, SignedIn};
+use ensemblr_sync::client::SyncClient;
+use ensemblr_sync::wire::{MachineToken, NewAccountKeys, SignedIn};
 use uuid::Uuid;
 
 use super::Accounts;

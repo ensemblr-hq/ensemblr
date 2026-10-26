@@ -420,7 +420,7 @@ pub(crate) async fn remove_from_server(registry: &Registry, task: TaskId) -> Res
     };
     server
         .client
-        .remove_task(&server.token, task)
+        .remove_task(&server.token, task.uuid())
         .await
         .map_err(|error| {
             Failure::new(

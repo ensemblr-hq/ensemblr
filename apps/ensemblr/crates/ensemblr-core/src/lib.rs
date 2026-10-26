@@ -72,13 +72,14 @@ pub mod root;
 pub mod session;
 pub mod settings;
 pub mod setup;
+pub mod sync;
 pub mod terminal;
 pub mod timeline;
 pub mod workspace;
 
 pub use branch::{BaseBranch, BranchName, Holder, InvalidBranchName, Refusal};
 pub use diagnostics::{Diagnostic, DiagnosticCode, Format, Severity, ValueKind};
-pub use ensemblr_base::ThinkingLevel;
+pub use ensemblr_base::{AccountId, EmailAddress, MachineId, ThinkingLevel};
 pub use id::{HarnessSessionId, ProjectId, SessionId, WorkspaceId};
 pub use name::NameProblem;
 pub use permission::PermissionMode;

@@ -18,6 +18,7 @@ mod settings;
 mod shell;
 mod shortcuts;
 mod sidebar;
+mod sync;
 mod terminals;
 mod tray;
 
@@ -74,6 +75,7 @@ fn scenes() -> Vec<Scene> {
         open_in::scenes(),
         chat::scenes(),
         agent::scenes(),
+        sync::scenes(),
     ]
     .into_iter()
     .flatten()

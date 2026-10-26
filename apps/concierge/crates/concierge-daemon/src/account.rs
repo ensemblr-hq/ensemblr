@@ -36,8 +36,8 @@ use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId, TaskId};
 use concierge_protocol::{
     AccountAlias, AccountKeyRequest, AccountsStatus, Failure, FailureKind, Request, Response,
 };
-use concierge_sync::client::{ServerAddress, SyncClient};
-use concierge_sync::wire::{ErrorKind, Push};
+use ensemblr_sync::client::{ServerAddress, SyncClient};
+use ensemblr_sync::wire::{ErrorKind, Push};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
@@ -365,8 +365,7 @@ impl Accounts {
         self.inner.refuse_second(&address)?;
         self.inner.refuse_beside_away(&address, &email)?;
         let client = SyncClient::new(address);
-        let fail =
-            |error: concierge_sync::client::SyncError| sync_failure(&error, client.address());
+        let fail = |error: ensemblr_sync::client::SyncError| sync_failure(&error, client.address());
         client.server_info().await.map_err(fail)?;
         let sent = client.request_code(&email).await.map_err(fail)?;
         let expires_at = now() + i64::from(sent.expires_in_seconds) * 1000;

@@ -13,14 +13,11 @@ publish = false
 concierge-client = { path = "apps/concierge/crates/concierge-client" }
 concierge-computer-use = { path = "apps/concierge/crates/concierge-computer-use" }
 concierge-core = { path = "apps/concierge/crates/concierge-core" }
-concierge-crypto = { path = "apps/concierge/crates/concierge-crypto" }
 concierge-daemon = { path = "apps/concierge/crates/concierge-daemon" }
 concierge-event = { path = "apps/concierge/crates/concierge-event" }
 concierge-protocol = { path = "apps/concierge/crates/concierge-protocol" }
 concierge-published = { path = "apps/concierge/crates/concierge-published" }
-concierge-server = { path = "apps/concierge/crates/concierge-server" }
 concierge-store = { path = "apps/concierge/crates/concierge-store" }
-concierge-sync = { path = "apps/concierge/crates/concierge-sync" }
 ensemblr-base = { path = "crates/ensemblr-base" }
 ensemblr-bench = { path = "apps/ensemblr/crates/ensemblr-bench" }
 ensemblr-claude = { path = "crates/ensemblr-claude" }
@@ -28,6 +25,7 @@ ensemblr-client = { path = "apps/ensemblr/crates/ensemblr-client" }
 ensemblr-codex = { path = "crates/ensemblr-codex" }
 ensemblr-control = { path = "apps/ensemblr/crates/ensemblr-control" }
 ensemblr-core = { path = "apps/ensemblr/crates/ensemblr-core" }
+ensemblr-crypto = { path = "crates/ensemblr-crypto" }
 ensemblr-daemon = { path = "apps/ensemblr/crates/ensemblr-daemon" }
 ensemblr-desktop = { path = "crates/ensemblr-desktop" }
 ensemblr-dictation = { path = "crates/ensemblr-dictation" }
@@ -40,6 +38,8 @@ ensemblr-policy = { path = "apps/ensemblr/crates/ensemblr-policy" }
 ensemblr-protocol = { path = "apps/ensemblr/crates/ensemblr-protocol" }
 ensemblr-runtime = { path = "crates/ensemblr-runtime" }
 ensemblr-sandbox = { path = "crates/ensemblr-sandbox" }
+ensemblr-server = { path = "crates/ensemblr-server" }
+ensemblr-sync = { path = "crates/ensemblr-sync" }
 ensemblr-terminal = { path = "apps/ensemblr/crates/ensemblr-terminal" }
 ensemblr-ui = { path = "crates/ensemblr-ui" }
 # The Sync server's HTTP API and its WebSocket (ADR 0065, 0070), on the

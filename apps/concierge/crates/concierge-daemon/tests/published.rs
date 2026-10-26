@@ -21,10 +21,10 @@ use std::time::Duration;
 
 use concierge_client::{Client, Entry, EntryKind};
 use concierge_core::{ApprovalMode, EmailAddress, MachineId, SignInCode, TaskId};
-use concierge_crypto::PublishedKey;
 use concierge_event::tombstone;
-use concierge_sync::client::{ServerAddress, SyncClient};
-use concierge_sync::wire::{MachineToken, PullRequest, SignInRequest, WireEvent};
+use ensemblr_crypto::PublishedKey;
+use ensemblr_sync::client::{ServerAddress, SyncClient};
+use ensemblr_sync::wire::{MachineToken, PullRequest, SignInRequest, WireEvent};
 use rusqlite::{Connection, OpenFlags};
 use support::server::{Server, open};
 use support::{Fake, HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until};
@@ -171,7 +171,7 @@ impl Probe {
         pulled
             .events
             .into_iter()
-            .filter(|event| event.task == Some(task))
+            .filter(|event| event.task == Some(task.uuid()))
             .collect()
     }
 }

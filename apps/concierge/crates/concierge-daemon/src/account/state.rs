@@ -12,10 +12,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use concierge_core::{AccountId, EmailAddress, MachineId};
-use concierge_crypto::{AccountKey, RecoveryKey};
 use concierge_protocol::{AccountEntry, AccountKeyStatus, AccountMachine, SyncStatus};
-use concierge_sync::client::SyncClient;
-use concierge_sync::wire::{MachineInfo, MachineToken};
+use ensemblr_crypto::{AccountKey, RecoveryKey};
+use ensemblr_sync::client::SyncClient;
+use ensemblr_sync::wire::{MachineInfo, MachineToken};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 

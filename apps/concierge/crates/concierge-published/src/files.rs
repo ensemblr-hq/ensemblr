@@ -3,7 +3,7 @@
 
 use std::{collections::HashSet, fmt::Write};
 
-use concierge_sync::wire::{PublishedEntry, PublishedEntryKind, PublishedFile};
+use ensemblr_sync::wire::{PublishedEntry, PublishedEntryKind, PublishedFile};
 
 use super::{CopyPage, Preview, escape};
 

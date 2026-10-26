@@ -12,7 +12,7 @@
 //! - A later phase's commands keep a table of their own, registered in
 //!   `TABLES` after phase 7's [`COMMANDS`] and read through [`all`]
 //!   (phase 9's `terminals`, phase 10's `review`, phase 15's `settings`,
-//!   phase 8's `chat`, phase 11's `agent`).
+//!   phase 8's `chat`, phase 11's `agent`, phase 16's `sync`).
 //! - A command gets a chord in a menu only when that chord means one
 //!   thing app-wide ([`Keys::Global`]): AppKit claims a menu item's key
 //!   equivalent before the view sees the key (Ensemblr 0.2 ADR 0046). A
@@ -29,6 +29,7 @@ pub(crate) mod keys;
 pub(crate) mod menus;
 pub(crate) mod review;
 pub(crate) mod settings;
+pub(crate) mod sync;
 pub(crate) mod terminals;
 
 use ensemblr_core::{BoardColumn, WorkspaceId};
@@ -36,6 +37,7 @@ use gpui::{Action, actions};
 
 use crate::model::agent::AgentCtx;
 use crate::model::chat::ChatCtx;
+use crate::model::sync::SyncCtx;
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
 use crate::state::layout::SavedLayout;
@@ -218,6 +220,9 @@ pub(crate) enum CommandId {
     /// Phase 11's: Plan Mode, AFK, the plan's review, checkpoints, folders,
     /// linked directories, the compute queue (`command::agent`).
     Agent(agent::AgentCommand),
+    /// Phase 16's: Move here, Collaborators, the Account and sync
+    /// (`command::sync`).
+    Sync(sync::SyncCommand),
 }
 
 /// Where a command shows in a menu.
@@ -672,6 +677,7 @@ const TABLES: &[&[Command]] = &[
     settings::COMMANDS,
     chat::COMMANDS,
     agent::COMMANDS,
+    sync::COMMANDS,
 ];
 
 /// Every command of every table, in table order. Menus, keys, the palette
@@ -710,6 +716,8 @@ pub(crate) struct Ctx {
     pub(crate) chat: ChatCtx,
     /// The open tab's plan and the Workspace's turns (phase 11).
     pub(crate) agent: AgentCtx,
+    /// The Account and the selected Workspace's lease (phase 16).
+    pub(crate) sync: SyncCtx,
 }
 
 impl Ctx {
@@ -729,6 +737,7 @@ impl Ctx {
             terminals: terminals::TerminalCtx::of(app, layout),
             review: review::Facts::of(app),
             agent: AgentCtx::of(store, &chat, app.selected()),
+            sync: SyncCtx::of(app),
             chat,
         }
     }
@@ -789,6 +798,8 @@ pub(crate) enum DisabledReason {
     NoPlan,
     /// Turns run in the selected Workspace (phase 11).
     TurnsRunning,
+    /// Why a sync command can't run (phase 16).
+    Sync(sync::SyncReason),
 }
 
 /// Whether `id` can run in `ctx`: one arm per command.
@@ -803,6 +814,7 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         CommandId::Settings(command) => settings::availability(command, ctx),
         CommandId::ChatTab(id) => chat::availability(id, ctx),
         CommandId::Agent(id) => agent::availability(id, ctx),
+        CommandId::Sync(id) => sync::availability(id, ctx),
         id => shell_availability(id, ctx),
     }
 }
@@ -896,7 +908,8 @@ fn shell_availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::Review(_)
         | CommandId::Settings(_)
         | CommandId::ChatTab(_)
-        | CommandId::Agent(_) => availability(id, ctx),
+        | CommandId::Agent(_)
+        | CommandId::Sync(_) => availability(id, ctx),
     }
 }
 
@@ -966,6 +979,7 @@ pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
         CommandId::Settings(command) => settings::action(command),
         CommandId::ChatTab(id) => chat::action(id),
         CommandId::Agent(id) => agent::action(id),
+        CommandId::Sync(id) => sync::action(id),
         id => UNIT_ACTIONS
             .iter()
             .find(|(listed, _)| *listed == id)

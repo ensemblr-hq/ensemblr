@@ -1,4 +1,4 @@
-use concierge_sync::wire::{
+use ensemblr_sync::wire::{
     PublishedCopy, PublishedEntry, PublishedEntryKind as Kind, PublishedFile, PublishedQuestion,
 };
 

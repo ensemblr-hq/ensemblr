@@ -10,11 +10,11 @@
 use std::collections::HashMap;
 
 use concierge_core::{AccountId, EmailAddress, TaskId};
-use concierge_crypto::PublicKey;
 use concierge_protocol::{CollaboratorKey, Failure, FailureKind};
 use concierge_store::Thing;
-use concierge_sync::client::SyncClient;
-use concierge_sync::wire::{MachineToken, SharedEvent};
+use ensemblr_crypto::PublicKey;
+use ensemblr_sync::client::SyncClient;
+use ensemblr_sync::wire::{MachineToken, SharedEvent};
 
 use super::{ServerSession, session_for};
 use crate::registry::{Shared, internal};
@@ -209,7 +209,7 @@ fn fingerprint(trusted: Option<&str>, current: Option<&str>) -> (String, bool) {
 
 #[cfg(test)]
 mod tests {
-    use concierge_crypto::{AccountKey, CollaboratorKeyPair};
+    use ensemblr_crypto::{AccountKey, CollaboratorKeyPair};
 
     use super::fingerprint;
 

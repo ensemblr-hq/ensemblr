@@ -19,13 +19,13 @@ them is the next step. Until then, whoever runs the server, and anyone who can
 read its disk or its backups, can read those.
 
 The config file is documented key by key in
-`apps/concierge/crates/concierge-server/config.example.toml`. The server reads it from
+`crates/ensemblr-server/config.example.toml`. The server reads it from
 `--config`, else from `CONCIERGE_SERVER_CONFIG`, else from
 `/etc/concierge-server/config.toml`. A key it doesn't know stops it with an
 error that names the key.
 
 It logs to stderr, which Docker and journald collect. `CONCIERGE_SERVER_LOG` sets
-the level, such as `info` (the default) or `info,concierge_server=debug`.
+the level, such as `info` (the default) or `info,ensemblr_server=debug`.
 
 ## Docker
 

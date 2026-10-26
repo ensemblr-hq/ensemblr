@@ -46,6 +46,9 @@ pub(crate) struct Shared {
     /// The control layer's state (phase 12): the server and its tokens,
     /// the policy's ledger and confirmations, the conversations' waits.
     pub(crate) control: crate::control::Control,
+    /// Phase 16's parts' state: the sync engine, its feed, the leases, the
+    /// hand-over.
+    pub(crate) sync: crate::sync::SyncState,
 }
 
 impl Shared {
@@ -58,6 +61,7 @@ impl Shared {
         let terminals = Terminals::new(&config);
         let review = Review::new(&config);
         let settings = Services::new(&config);
+        let sync = crate::sync::SyncState::new(&config);
         let shared = Arc::new(Self {
             config,
             state,
@@ -70,6 +74,7 @@ impl Shared {
             settings,
             agent: crate::agent::Agent::default(),
             control: crate::control::Control::default(),
+            sync,
         });
         ops::started(&shared);
         Ok(shared)

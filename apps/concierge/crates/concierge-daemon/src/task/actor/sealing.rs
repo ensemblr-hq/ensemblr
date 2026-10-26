@@ -11,10 +11,10 @@
 use std::sync::Arc;
 
 use concierge_core::AccountId;
-use concierge_crypto::{PublicKey, seal_task_key, task_key};
 use concierge_protocol::{Failure, FailureKind};
 use concierge_store::{SealedKey, Thing};
-use concierge_sync::wire::AccountInfo;
+use ensemblr_crypto::{PublicKey, seal_task_key, task_key};
+use ensemblr_sync::wire::AccountInfo;
 
 use super::Actor;
 use crate::account::AccountKeys;

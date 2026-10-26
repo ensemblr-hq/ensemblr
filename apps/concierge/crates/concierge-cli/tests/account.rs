@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use concierge_core::{EmailAddress, SignInCode};
-use concierge_server::{Config, Mailer, RecordingMailer, RunningServer};
+use ensemblr_server::{Config, Mailer, RecordingMailer, RunningServer};
 use support::{Harness, PATIENCE, text};
 use tempfile::TempDir;
 use tokio::io::AsyncWriteExt;
@@ -41,7 +41,7 @@ impl Server {
             ..Config::default()
         };
         let mailer = Arc::new(RecordingMailer::new());
-        let running = concierge_server::start(config, Arc::clone(&mailer) as Arc<dyn Mailer>)
+        let running = ensemblr_server::start(config, Arc::clone(&mailer) as Arc<dyn Mailer>)
             .await
             .unwrap();
         Self {

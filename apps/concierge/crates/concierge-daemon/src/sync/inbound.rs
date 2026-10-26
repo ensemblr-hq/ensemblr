@@ -17,10 +17,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use concierge_core::{AccountId, MachineId};
-use concierge_crypto::PublicKey;
 use concierge_event::Replicated;
 use concierge_store::{PendingEvent, Reader, SharedEvent, StoreError, TaskKey};
-use concierge_sync::wire::{SharedEvent as WireShared, WireEvent};
+use ensemblr_crypto::PublicKey;
+use ensemblr_sync::wire::{SharedEvent as WireShared, WireEvent};
 
 use super::envelope::{self, Keyring, Unreadable};
 use crate::account::AccountKeys;

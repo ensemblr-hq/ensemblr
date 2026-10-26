@@ -45,7 +45,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/src/target \
     RUSTUP_TOOLCHAIN=$(cat /rust-channel) \
-        cargo build --release --locked -p concierge-server \
+        cargo build --release --locked -p ensemblr-server --bin concierge-server \
     && install -D target/release/concierge-server /out/usr/local/bin/concierge-server
 
 # Distroless has no shell to make the state directory with, and a volume takes

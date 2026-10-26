@@ -10,8 +10,8 @@ use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
 use concierge_core::{AccountId, MachineId};
-use concierge_sync::client::ServerAddress;
-use concierge_sync::wire::MachineToken;
+use ensemblr_sync::client::ServerAddress;
+use ensemblr_sync::wire::MachineToken;
 use serde::{Deserialize, Serialize};
 
 /// The version of `accounts.json` this daemon writes.
@@ -248,7 +248,7 @@ fn temporary(file: &Path) -> PathBuf {
 mod tests {
     use std::os::unix::fs::PermissionsExt;
 
-    use concierge_sync::wire::MachineToken;
+    use ensemblr_sync::wire::MachineToken;
 
     use super::{Saved, SecretText, read, read_legacy, remove, write};
 

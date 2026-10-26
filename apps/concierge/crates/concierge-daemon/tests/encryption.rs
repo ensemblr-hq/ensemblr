@@ -404,9 +404,9 @@ async fn a_starters_key_the_server_swaps_after_the_invitation_shows_as_changed()
 
     // The server hands out another key for Ada from now on, as one that
     // wanted to pass off its own invitations as hers would.
-    let other = concierge_crypto::CollaboratorKeyPair::of(
-        &concierge_crypto::AccountKey::from_bytes([0xEE; 32]),
-    )
+    let other = ensemblr_crypto::CollaboratorKeyPair::of(&ensemblr_crypto::AccountKey::from_bytes(
+        [0xEE; 32],
+    ))
     .public()
     .to_base64();
     rusqlite::Connection::open(three.server.database())

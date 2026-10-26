@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use concierge_core::{EmailAddress, MachineId, TaskId};
-use concierge_sync::client::SyncClient;
-use concierge_sync::wire::{MachineToken, TurnClaim, TurnInfo};
+use ensemblr_sync::client::SyncClient;
+use ensemblr_sync::wire::{MachineToken, TurnClaim, TurnInfo};
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 
@@ -149,7 +149,7 @@ pub(crate) async fn claim(shared: &Arc<Shared>, task: TaskId, epoch: u64, lost: 
     };
     let answer = timeout(
         CLAIM_PATIENCE,
-        session.client.claim_turn(&session.token, task),
+        session.client.claim_turn(&session.token, task.uuid()),
     )
     .await;
     match answer {
@@ -218,7 +218,7 @@ async fn renew(
         sleep(every).await;
         match timeout(
             RENEW_PATIENCE,
-            client.renew_turn(&token, task, number.load(Ordering::SeqCst)),
+            client.renew_turn(&token, task.uuid(), number.load(Ordering::SeqCst)),
         )
         .await
         {
@@ -227,7 +227,7 @@ async fn renew(
             // took the turn meanwhile, it is claimed again and the turn
             // goes on under the new lease; if somebody did, it stops.
             Ok(Ok(TurnClaim::Lost)) => {
-                match timeout(CLAIM_PATIENCE, client.claim_turn(&token, task)).await {
+                match timeout(CLAIM_PATIENCE, client.claim_turn(&token, task.uuid())).await {
                     Ok(Ok(TurnClaim::Granted { lease, .. })) => {
                         tracing::info!(%task, "the lease on a turn had ended; claimed it again");
                         number.store(lease, Ordering::SeqCst);
@@ -290,8 +290,11 @@ impl Lease {
         self.renewer.abort();
         match timeout(
             RELEASE_PATIENCE,
-            self.client
-                .release_turn(&self.token, self.task, self.number.load(Ordering::SeqCst)),
+            self.client.release_turn(
+                &self.token,
+                self.task.uuid(),
+                self.number.load(Ordering::SeqCst),
+            ),
         )
         .await
         {
@@ -317,7 +320,7 @@ impl Lease {
     /// A lease on a server that isn't there, which nothing renews: letting
     /// it go fails, as for a server that stopped.
     pub(crate) fn unreachable(task: TaskId, epoch: u64) -> Self {
-        let address = concierge_sync::client::ServerAddress::parse("http://127.0.0.1:1")
+        let address = ensemblr_sync::client::ServerAddress::parse("http://127.0.0.1:1")
             .expect("a loopback address parses");
         Self {
             task,
@@ -435,12 +438,12 @@ mod renewal_tests {
     use std::time::Duration;
 
     use concierge_core::{EmailAddress, MachineId, SignInCode, TaskId};
-    use concierge_server::{
+    use ensemblr_server::{
         AccountsConfig, Config, Mailer, ManualClock, RecordingMailer, RunningServer,
         start_with_clock,
     };
-    use concierge_sync::client::{ServerAddress, SyncClient};
-    use concierge_sync::wire::{MachineToken, SignInRequest, TurnClaim};
+    use ensemblr_sync::client::{ServerAddress, SyncClient};
+    use ensemblr_sync::wire::{MachineToken, SignInRequest, TurnClaim};
     use tokio::sync::mpsc;
     use tokio::time::{sleep, timeout};
     use uuid::Uuid;
@@ -472,7 +475,7 @@ mod renewal_tests {
             let server = start_with_clock(
                 config,
                 Arc::clone(&mailer) as Arc<dyn Mailer>,
-                Arc::clone(&clock) as Arc<dyn concierge_server::Clock>,
+                Arc::clone(&clock) as Arc<dyn ensemblr_server::Clock>,
             )
             .await
             .unwrap();
@@ -519,7 +522,7 @@ mod renewal_tests {
     }
 
     async fn claimed(client: &SyncClient, token: &MachineToken, task: TaskId) -> u64 {
-        match client.claim_turn(token, task).await.unwrap() {
+        match client.claim_turn(token, task.uuid()).await.unwrap() {
             TurnClaim::Granted { lease, .. } => lease,
             other => panic!("not granted: {other:?}"),
         }
@@ -552,7 +555,7 @@ mod renewal_tests {
         assert!(
             turns
                 .iter()
-                .any(|turn| turn.task == task && turn.machine == machine),
+                .any(|turn| turn.task == task.uuid() && turn.machine == machine),
             "{turns:?}"
         );
         renewing.abort();

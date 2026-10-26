@@ -31,11 +31,11 @@ use concierge_client::{
 use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, EmailAddress, MachineId, SignInCode, TaskId,
 };
-use concierge_crypto::{
+use ensemblr_crypto::{
     AccountKey, RecoveryKey, WrappedKey, account_events_key, project_key, task_key, unwrap,
 };
-use concierge_sync::client::{ServerAddress, SyncClient};
-use concierge_sync::wire::{MachineToken, PullRequest, SignInRequest};
+use ensemblr_sync::client::{ServerAddress, SyncClient};
+use ensemblr_sync::wire::{MachineToken, PullRequest, SignInRequest};
 use support::server::{Network, OffsetClock, Server, open};
 use support::{Fake, Gate, HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until};
 use tokio::time::{sleep, timeout};
@@ -178,7 +178,7 @@ impl Probe {
     /// Whether the server says a Machine runs a turn in `task`.
     async fn runs(&self, task: TaskId) -> bool {
         let turns = self.client.turns(&self.token).await.unwrap().turns;
-        turns.iter().any(|turn| turn.task == task)
+        turns.iter().any(|turn| turn.task == task.uuid())
     }
 
     /// Whether the events the server holds say `text`.
@@ -198,11 +198,9 @@ impl Probe {
         pulled.events.iter().any(|event| {
             // The payload is the event's JSON, encrypted (ADR 0098).
             let key = match event.key.split_once(':') {
-                Some(("task", epoch)) => task_key(
-                    &self.key,
-                    event.task.unwrap().uuid(),
-                    epoch.parse().unwrap(),
-                ),
+                Some(("task", epoch)) => {
+                    task_key(&self.key, event.task.unwrap(), epoch.parse().unwrap())
+                }
                 Some(("project", project)) => project_key(&self.key, project.parse().unwrap()),
                 _ => account_events_key(&self.key),
             };
@@ -730,7 +728,7 @@ async fn a_turn_that_follows_one_at_once_keeps_the_lease_the_first_was_giving_ba
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lease_that_runs_out_cuts_the_turn_off_and_the_next_machine_says_so() {
-    let clock = Arc::new(concierge_server::ManualClock::new());
+    let clock = Arc::new(ensemblr_server::ManualClock::new());
     let server = Server::start_with_clock(open(), clock.clone()).await;
     // A renews its lease every few seconds: long enough for B to take the
     // Task over first, short enough to find it taken soon after.

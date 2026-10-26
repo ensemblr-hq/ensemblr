@@ -18,7 +18,7 @@ ensemblr-codex.workspace = true
 concierge-computer-use.workspace = true
 concierge-core.workspace = true
 # Encrypts what goes to a Sync server and opens what comes back (ADR 0098).
-concierge-crypto.workspace = true
+ensemblr-crypto.workspace = true
 ensemblr-harness.workspace = true
 # Runs Pi Tasks through the user's `pi --mode rpc` (ADR 0089).
 ensemblr-pi.workspace = true
@@ -29,7 +29,7 @@ ensemblr-sandbox.workspace = true
 concierge-event.workspace = true
 concierge-store.workspace = true
 # The Sync server's API and the client for it (ADR 0065).
-concierge-sync = { workspace = true, features = ["client"] }
+ensemblr-sync = { workspace = true, features = ["client"] }
 # Merges Instructions and Memory three ways (ADR 0075).
 diffy.workspace = true
 getrandom.workspace = true
@@ -77,7 +77,7 @@ libc.workspace = true
 [dev-dependencies]
 concierge-client.workspace = true
 # A Sync server on loopback for the Account tests.
-concierge-server.workspace = true
+ensemblr-server = { workspace = true, features = ["testing"] }
 # Reads a copy of a daemon's history database to see what it holds.
 rusqlite.workspace = true
 tempfile.workspace = true

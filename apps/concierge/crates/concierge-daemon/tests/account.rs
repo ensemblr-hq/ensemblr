@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use concierge_client::{AccountEntry, AccountsStatus, Client, ClientError, FailureKind};
 use concierge_core::MachineId;
-use concierge_server::AccountsConfig;
+use ensemblr_server::AccountsConfig;
 use support::server::{Server, open};
 use support::{Harness, PATIENCE};
 use tokio::time::{Instant, sleep};

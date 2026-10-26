@@ -6,9 +6,9 @@ use concierge_core::{
     Access, AccessLevel, AccountChoice, AccountId, ApprovalMode, EmailAddress, SessionId, Task,
     TaskId,
 };
-use concierge_crypto::{AccountKey, CollaboratorKeyPair, seal_task_key, task_key};
 use concierge_event::{Author, Event, TaskActivity, TaskEvent};
 use concierge_store::{Outgoing, SealedKey, Store, TaskKey};
+use ensemblr_crypto::{AccountKey, CollaboratorKeyPair, seal_task_key, task_key};
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -209,17 +209,17 @@ fn an_invitation_a_server_forges_with_a_key_pair_of_its_own_is_refused() {
     let forged_key = task_key(server_keys.key(), task, 0);
     let forged =
         seal_task_key(server_keys.pair(), &bo_keys.public(), task, 0, &forged_key).unwrap();
-    let mut invitation = concierge_sync::wire::WireEvent {
+    let mut invitation = ensemblr_sync::wire::WireEvent {
         machine: concierge_core::MachineId::from_uuid(Uuid::from_u128(0xa1)),
         sequence: 1,
         hlc: concierge_event::Hlc::new(1_700_000_000_000, 0).to_packed(),
-        task: Some(task_id()),
+        task: Some(task_id().uuid()),
         scope: Some(task),
         key: "task:0".to_owned(),
         starts_task: false,
         invites: Some(account(BO)),
         removes: None,
-        sealed: vec![concierge_sync::wire::SealedKeyFor {
+        sealed: vec![ensemblr_sync::wire::SealedKeyFor {
             account: account(BO),
             epoch: 0,
             key: forged.to_base64(),
@@ -244,7 +244,7 @@ fn an_invitation_a_server_forges_with_a_key_pair_of_its_own_is_refused() {
         .unwrap();
     invitation.payload = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, sealed);
     // The event that starts the Task, which names Ada as its starter.
-    let start = concierge_sync::wire::WireEvent {
+    let start = ensemblr_sync::wire::WireEvent {
         starts_task: true,
         invites: None,
         sealed: Vec::new(),
@@ -279,12 +279,12 @@ const EVE: u128 = 0xe0;
 
 /// An envelope of `task_id()` from `machine`, under the key `name`, with
 /// no facts and no payload yet.
-fn blank(machine: u128, sequence: u64, name: &str) -> concierge_sync::wire::WireEvent {
-    concierge_sync::wire::WireEvent {
+fn blank(machine: u128, sequence: u64, name: &str) -> ensemblr_sync::wire::WireEvent {
+    ensemblr_sync::wire::WireEvent {
         machine: concierge_core::MachineId::from_uuid(Uuid::from_u128(machine)),
         sequence,
         hlc: concierge_event::Hlc::new(1_700_000_000_000 + sequence, 0).to_packed(),
-        task: Some(task_id()),
+        task: Some(task_id().uuid()),
         scope: Some(task_id().uuid()),
         key: name.to_owned(),
         starts_task: false,
@@ -300,10 +300,10 @@ fn blank(machine: u128, sequence: u64, name: &str) -> concierge_sync::wire::Wire
 /// `wire` with `event` encrypted under `key`, as a Machine that holds it
 /// would send it.
 fn sealed_under(
-    mut wire: concierge_sync::wire::WireEvent,
-    key: &concierge_crypto::EventKey,
+    mut wire: ensemblr_sync::wire::WireEvent,
+    key: &ensemblr_crypto::EventKey,
     event: &Event,
-) -> concierge_sync::wire::WireEvent {
+) -> ensemblr_sync::wire::WireEvent {
     let sealed = key
         .seal(
             wire.machine.uuid(),
@@ -322,10 +322,10 @@ fn sealed_for(
     to: &AccountKeys,
     to_account: AccountId,
     epoch: u32,
-    key: &concierge_crypto::EventKey,
-) -> concierge_sync::wire::SealedKeyFor {
+    key: &ensemblr_crypto::EventKey,
+) -> ensemblr_sync::wire::SealedKeyFor {
     let sealed = seal_task_key(from.pair(), &to.public(), task_id().uuid(), epoch, key).unwrap();
-    concierge_sync::wire::SealedKeyFor {
+    ensemblr_sync::wire::SealedKeyFor {
         account: to_account,
         epoch,
         key: sealed.to_base64(),

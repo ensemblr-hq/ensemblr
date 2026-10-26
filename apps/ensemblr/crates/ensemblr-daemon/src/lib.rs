@@ -30,11 +30,15 @@
 //! - Phase 11: `agent`, which routes `Request::Agent` and keeps its parts'
 //!   state; `sessions::{modes, gate}`, `plans`, `compute_queue` and `power`
 //!   (Builder B); `checkpoints` and `links` (Builder C).
+//! - Phase 16: `sync`, which routes `Request::Sync` and keeps its parts'
+//!   state, with the engine, the Account and the feed (Builder A);
+//!   `handover` (Builder B); `lease` and `collaborators` (Builder C).
 
 mod agent;
 mod attachments;
 mod chat_tab;
 mod checkpoints;
+mod collaborators;
 mod compute_queue;
 mod config;
 mod connection;
@@ -45,7 +49,9 @@ mod fake;
 mod files;
 mod gh;
 mod git;
+mod handover;
 mod hub;
+mod lease;
 mod links;
 mod live;
 mod metrics;
@@ -70,6 +76,7 @@ mod spawn;
 mod state;
 mod stats;
 mod store;
+mod sync;
 mod terminals;
 #[doc(hidden)]
 pub mod testing;

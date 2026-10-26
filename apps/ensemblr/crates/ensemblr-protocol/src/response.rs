@@ -14,6 +14,7 @@ use crate::notice::Notice;
 use crate::review::ReviewResponse;
 use crate::session::{DaemonMetrics, SessionSummary, SessionView, TimelinePage};
 use crate::settings::SettingsResponse;
+use crate::sync::SyncResponse;
 use crate::terminals::TerminalResponse;
 
 /// An answer. [`crate::Request`] says which request gets which.
@@ -129,6 +130,8 @@ pub enum Response {
     Agent(AgentResponse),
     /// An answer to a [`crate::Request::Control`] (phase 12).
     Control(ControlResponse),
+    /// An answer to a [`crate::Request::Sync`] (phase 16).
+    Sync(SyncResponse),
     /// Phase 15's answers.
     #[serde(untagged)]
     Settings(SettingsResponse),

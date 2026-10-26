@@ -15,11 +15,11 @@ use std::io::{self, Read as _, Write as _};
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
-use concierge_crypto::PublishedKey;
 use concierge_event::BlobHash;
 use concierge_published::Preview;
-use concierge_sync::client::SyncError;
-use concierge_sync::wire::{ErrorKind, PublishedFile};
+use ensemblr_crypto::PublishedKey;
+use ensemblr_sync::client::SyncError;
+use ensemblr_sync::wire::{ErrorKind, PublishedFile};
 use rustix::fs::{Mode, OFlags};
 
 use super::disk;
@@ -289,9 +289,9 @@ mod tests {
     use std::os::unix::fs::symlink;
     use std::path::Path;
 
-    use concierge_crypto::PublishedKey;
     use concierge_event::BlobHash;
     use concierge_published::Preview;
+    use ensemblr_crypto::PublishedKey;
 
     use super::{read_one, seal};
 

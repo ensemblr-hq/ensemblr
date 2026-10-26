@@ -410,6 +410,7 @@ const fn request_tag(request: &Request) -> &'static str {
         // Phase 11's, round-tripped in `tests/agent.rs`.
         Request::Agent(_) => "agent",
         Request::Control(_) => "control",
+        Request::Sync(_) => "sync",
     }
 }
 
@@ -627,6 +628,7 @@ const fn response_tag(response: &Response) -> &'static str {
         Response::ChatTab(_) => "chat_tab",
         Response::Agent(_) => "agent",
         Response::Control(_) => "control",
+        Response::Sync(_) => "sync",
     }
 }
 
@@ -745,6 +747,7 @@ const fn update_tag(update: &Update) -> &'static str {
         Update::Review(_) => "review",
         Update::Agent(_) => "agent",
         Update::Control(_) => "control",
+        Update::Sync(_) => "sync",
         // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Update::Settings(_) => "settings",
     }
@@ -841,6 +844,7 @@ const fn failure_tag(failure: &Failure) -> &'static str {
         Failure::Review(_) => "review",
         Failure::Agent(_) => "agent",
         Failure::Control(_) => "control",
+        Failure::Sync(_) => "sync",
         // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Failure::Settings(_) => "settings",
     }

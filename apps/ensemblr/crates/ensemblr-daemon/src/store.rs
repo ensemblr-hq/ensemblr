@@ -15,6 +15,8 @@ use ensemblr_event::{Recorded, Subject, SubjectKind, SystemClock};
 use ensemblr_log::{LOG_V1, Log, LogError, Subjects};
 use rusqlite::{Connection, Transaction, params};
 
+mod ingest;
+
 /// The Machine's own tables, never synced (ADR 0113).
 const LOCAL_V1: &str = r"
 CREATE TABLE project_places (

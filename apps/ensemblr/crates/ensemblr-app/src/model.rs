@@ -24,6 +24,7 @@ pub(crate) mod shortcuts;
 pub(crate) mod sidebar;
 pub(crate) mod status;
 pub(crate) mod switch;
+pub(crate) mod sync;
 pub(crate) mod terminal;
 pub(crate) mod tray;
 pub(crate) mod workspaces;

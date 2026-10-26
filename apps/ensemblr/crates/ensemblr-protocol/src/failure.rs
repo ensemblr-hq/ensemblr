@@ -15,6 +15,7 @@ use crate::chat_tab::AttachmentProblem;
 use crate::control::ControlFailure;
 use crate::review::ReviewFailure;
 use crate::settings::SettingsFailure;
+use crate::sync::SyncFailure;
 use crate::terminals::TerminalFailure;
 
 /// The `gh` command that failed.
@@ -379,6 +380,9 @@ pub enum Failure {
     /// A control-layer code (phase 12).
     #[error(transparent)]
     Control(ControlFailure),
+    /// An Account, sync, lease, Project or Collaborator code (phase 16).
+    #[error(transparent)]
+    Sync(SyncFailure),
     /// Phase 15's.
     #[serde(untagged)]
     #[error(transparent)]

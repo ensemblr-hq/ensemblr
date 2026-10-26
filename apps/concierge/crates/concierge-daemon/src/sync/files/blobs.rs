@@ -14,10 +14,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use concierge_core::TaskId;
-use concierge_crypto::{AccountKey, BlobKey, blob_key};
 use concierge_event::{BlobHash, BlobRef, BlobSeal};
-use concierge_sync::client::SyncError;
-use concierge_sync::wire::{BlobList, ErrorKind};
+use ensemblr_crypto::{AccountKey, BlobKey, blob_key};
+use ensemblr_sync::client::SyncError;
+use ensemblr_sync::wire::{BlobList, ErrorKind};
 
 use super::disk;
 use super::error::FilesError;
@@ -361,6 +361,6 @@ async fn fetch_for_task(
 ) -> Result<(), SyncError> {
     server
         .client
-        .get_task_blob(&server.token, hash, task, destination)
+        .get_task_blob(&server.token, hash, task.uuid(), destination)
         .await
 }

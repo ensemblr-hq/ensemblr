@@ -4,7 +4,7 @@
 use std::sync::Weak;
 use std::time::Duration;
 
-use concierge_sync::wire::Push;
+use ensemblr_sync::wire::Push;
 use tokio::time::{Instant, sleep};
 
 use super::{Account, Signal};

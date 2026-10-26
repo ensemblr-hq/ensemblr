@@ -2,8 +2,8 @@
 
 use concierge_core::EmailAddress;
 use concierge_protocol::{Failure, FailureKind};
-use concierge_sync::client::{ServerAddress, SyncError};
-use concierge_sync::wire::ErrorKind;
+use ensemblr_sync::client::{ServerAddress, SyncError};
+use ensemblr_sync::wire::ErrorKind;
 
 /// Why the server refuses a sign-in for a Machine it still lists.
 const STILL_SIGNED_IN: &str = "This Machine is still signed in to an Account on this server, \

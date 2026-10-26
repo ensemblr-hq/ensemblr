@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use concierge_client::{AccountEntry, Client};
 use concierge_core::EmailAddress;
-use concierge_server::{
+use ensemblr_server::{
     AccountsConfig, Clock, Config, Mailer, RecordingMailer, RunningServer, SystemClock,
 };
 use tempfile::TempDir;
@@ -49,7 +49,7 @@ impl Server {
             ..Config::default()
         };
         let mailer = Arc::new(RecordingMailer::new());
-        let running = concierge_server::start_with_clock(
+        let running = ensemblr_server::start_with_clock(
             config,
             Arc::clone(&mailer) as Arc<dyn Mailer>,
             clock,
@@ -176,7 +176,7 @@ pub(crate) fn open() -> AccountsConfig {
 }
 
 /// A server clock that runs with the system's and can be set ahead or
-/// behind it, unlike [`concierge_server::ManualClock`], which only moves
+/// behind it, unlike [`ensemblr_server::ManualClock`], which only moves
 /// forward. A server behind its Machines refuses their events.
 #[derive(Debug, Default)]
 pub(crate) struct OffsetClock {

@@ -7,8 +7,8 @@ use std::sync::Arc;
 use concierge_core::{ProjectId, TaskId};
 use concierge_event::{BlobHash, BlobRef, FileContent};
 use concierge_store::{Reader, StoreError, Thing};
-use concierge_sync::client::SyncError;
-use concierge_sync::wire::{BlobList, ErrorKind};
+use ensemblr_sync::client::SyncError;
+use ensemblr_sync::wire::{BlobList, ErrorKind};
 
 use super::Pending;
 use crate::registry::{Registry, Shared};
@@ -158,13 +158,15 @@ pub(crate) async fn remove_things(
     let mut scopes = Vec::new();
     for thing in things {
         match thing {
-            Thing::Task(task) => match server.client.remove_task(&server.token, *task).await {
-                Ok(()) => {}
-                Err(error) if matches!(error.kind(), Some(ErrorKind::NotAllowed)) => {
-                    tracing::warn!(%task, "the server says another Account started a moved Task; it stays there");
+            Thing::Task(task) => {
+                match server.client.remove_task(&server.token, task.uuid()).await {
+                    Ok(()) => {}
+                    Err(error) if matches!(error.kind(), Some(ErrorKind::NotAllowed)) => {
+                        tracing::warn!(%task, "the server says another Account started a moved Task; it stays there");
+                    }
+                    Err(error) => return Err(error),
                 }
-                Err(error) => return Err(error),
-            },
+            }
             // Filed under the scope its events carry in their envelope.
             Thing::Project(_) | Thing::Automation(_) | Thing::Skill(_) => {
                 scopes.push(thing.wire_scope(&|name| server.skill_scope(name)));

@@ -29,7 +29,7 @@ use concierge_event::Recorded;
 use concierge_protocol::{
     Failure, FailureKind, PermissionAnswer, QuestionAnswer, RequestId, TaskState,
 };
-use concierge_sync::wire::AccountInfo;
+use ensemblr_sync::wire::AccountInfo;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::connection::{ConnectionId, Subscriber};

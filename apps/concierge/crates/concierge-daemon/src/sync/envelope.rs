@@ -21,16 +21,16 @@ use std::collections::HashMap;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use concierge_core::{AccountId, MachineId, TaskId};
-use concierge_crypto::{
-    CryptoError, EventKey, PublicKey, SealedKey, account_events_key, open_task_key, project_key,
-    task_key,
-};
 use concierge_event::{
     BlobHash, Event, EventId, FileContent, FilesEvent, Hlc, Replicated, TaskEvent, decode_event,
     is_tombstone, tombstone_of,
 };
 use concierge_store::{Outgoing, Reader, StoreError, TaskKey};
-use concierge_sync::wire::{SealedKeyFor, WireEvent};
+use ensemblr_crypto::{
+    CryptoError, EventKey, PublicKey, SealedKey, account_events_key, open_task_key, project_key,
+    task_key,
+};
+use ensemblr_sync::wire::{SealedKeyFor, WireEvent};
 
 use crate::account::AccountKeys;
 
@@ -176,6 +176,7 @@ impl<'a> Keyring<'a> {
         for (envelope, sender) in &envelopes {
             if let Some(task) = envelope
                 .task
+                .map(TaskId::from_uuid)
                 .filter(|_| envelope.starts_task && !envelope.tombstone)
             {
                 beginnings.entry(task).or_insert(*sender);
@@ -183,7 +184,11 @@ impl<'a> Keyring<'a> {
         }
         let mut kept = Vec::new();
         for (envelope, sender) in envelopes {
-            let Some(task) = envelope.task.filter(|_| !envelope.tombstone) else {
+            let Some(task) = envelope
+                .task
+                .map(TaskId::from_uuid)
+                .filter(|_| !envelope.tombstone)
+            else {
                 continue;
             };
             let mine = envelope
@@ -296,7 +301,7 @@ impl<'a> Keyring<'a> {
             machine: event.id.machine,
             sequence: event.id.sequence,
             hlc: event.at.to_packed(),
-            task: event.task,
+            task: event.task.map(TaskId::uuid),
             scope,
             key: name,
             starts_task: facts.starts_task,
@@ -319,7 +324,7 @@ impl<'a> Keyring<'a> {
             return Ok(wire);
         }
         let key = self
-            .key(&wire.key, wire.task)?
+            .key(&wire.key, wire.task.map(TaskId::from_uuid))?
             .ok_or_else(|| unwritable(&format!("no key is called \"{}\"", wire.key)))?;
         let sealed = key
             .seal(
@@ -345,9 +350,9 @@ impl<'a> Keyring<'a> {
             return Ok(None);
         };
         let payload = if wire.tombstone {
-            tombstone_of(wire.task)
+            tombstone_of(wire.task.map(TaskId::from_uuid))
         } else {
-            let Some(key) = self.key(&wire.key, wire.task)? else {
+            let Some(key) = self.key(&wire.key, wire.task.map(TaskId::from_uuid))? else {
                 return Ok(None);
             };
             match decrypt(&key, wire) {
@@ -361,7 +366,7 @@ impl<'a> Keyring<'a> {
                 sequence: wire.sequence,
             },
             at,
-            task: wire.task,
+            task: wire.task.map(TaskId::from_uuid),
             payload,
         }))
     }

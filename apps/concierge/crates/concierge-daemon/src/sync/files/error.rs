@@ -3,8 +3,8 @@
 use std::io;
 use std::path::Path;
 
-use concierge_sync::client::SyncError;
-use concierge_sync::wire::ErrorKind;
+use ensemblr_sync::client::SyncError;
+use ensemblr_sync::wire::ErrorKind;
 
 use crate::store::StoreFailure;
 

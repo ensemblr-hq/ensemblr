@@ -15,7 +15,7 @@ use std::{
 };
 
 use chrono::{DateTime, Utc};
-use concierge_sync::wire::{PublishedCopy, PublishedEntry, PublishedEntryKind};
+use ensemblr_sync::wire::{PublishedCopy, PublishedEntry, PublishedEntryKind};
 
 mod files;
 mod markdown;

@@ -49,11 +49,11 @@ jobs:
         run: |
           version=$(packaging/server/version.sh)
           if [ -z "$version" ]; then
-            echo "::error::no version found in apps/concierge/crates/concierge-server/Cargo.toml"
+            echo "::error::no version found in crates/ensemblr-server/Cargo.toml"
             exit 1
           fi
           if [ "$TAG" != "server-v$version" ]; then
-            echo "::error::tag $TAG doesn't match apps/concierge/crates/concierge-server/Cargo.toml, which says $version"
+            echo "::error::tag $TAG doesn't match crates/ensemblr-server/Cargo.toml, which says $version"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"

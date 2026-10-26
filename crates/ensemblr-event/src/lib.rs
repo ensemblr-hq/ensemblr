@@ -11,9 +11,11 @@
 //!   the JSON first written, `Recorded<String>`.
 //! - An app's [`Codec`] reads and writes that JSON, and [`Payload`] keeps
 //!   what this version can't read as it was (ADR 0011).
-//! - Events name blobs by their hash ([`BlobHash`], [`BlobRef`]).
+//! - Events name blobs by their hash ([`BlobHash`], [`BlobRef`]), which an
+//!   app can write in its JSON as they are (Ensemblr does, phase 16).
 
 mod blob;
+mod blob_json;
 mod codec;
 mod envelope;
 mod hlc;

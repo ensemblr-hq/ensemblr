@@ -8,7 +8,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use concierge_core::{AccountId, TaskId};
-use concierge_sync::wire::{RunRequestId, TURN_RENEW_EVERY};
+use ensemblr_sync::wire::{RunRequestId, TURN_RENEW_EVERY};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::timeout;
 
@@ -330,7 +330,7 @@ mod tests {
     use std::time::Duration;
 
     use concierge_core::AccountId;
-    use concierge_sync::wire::RunRequestId;
+    use ensemblr_sync::wire::RunRequestId;
     use tokio::time::timeout;
     use uuid::Uuid;
 

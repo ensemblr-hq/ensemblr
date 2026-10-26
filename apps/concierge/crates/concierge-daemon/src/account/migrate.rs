@@ -96,7 +96,7 @@ fn remove_legacy(file: &Path) {
 mod tests {
     use concierge_core::{AccountChoice, AccountId};
     use concierge_store::Store;
-    use concierge_sync::wire::MachineToken;
+    use ensemblr_sync::wire::MachineToken;
 
     use super::migrate;
     use crate::account::saved::{self, Legacy};

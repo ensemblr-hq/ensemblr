@@ -27,6 +27,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::Review(_)
         | Request::Agent(_)
         | Request::Control(_)
+        | Request::Sync(_)
         | Request::Settings(_) => Err(Failure::Unsupported),
         Request::ListProjects => Ok(projects::list(shared)),
         Request::AddProject { path } => projects::add(shared, path).await,
@@ -100,13 +101,18 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
 
 /// The answer to `request`: later phases' own enums go straight to their
 /// modules, so [`handle`] stays within rust-doctor's complexity; the rest
-/// goes through it.
+/// goes through it. The Workspace lease sees every request first (phase
+/// 16): one another Machine holds the Workspace for waits or is refused.
 pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
+    if let Some(answer) = crate::lease::intercept(shared, &request).await {
+        return answer;
+    }
     match request {
         Request::Terminal(request) => terminals::handle(shared, request).await,
         Request::Review(request) => review::handle(shared, request).await,
         Request::Agent(request) => agent::handle(shared, request).await,
         Request::Control(request) => crate::control::handle(shared, &request),
+        Request::Sync(request) => crate::sync::handle(shared, request).await,
         Request::Settings(request) => settings_ops::handle(shared, request).await,
         request => handle(shared, request).await,
     }
@@ -126,6 +132,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     settings_ops::started(shared);
     agent::started(shared);
     crate::control::started(shared);
+    crate::sync::started(shared);
 }
 
 /// Logs folders under `workspaces/` no Workspace holds, and leaves them
@@ -165,4 +172,5 @@ pub(crate) fn stopping(shared: &Shared) {
     review::stopping(shared);
     agent::stopping(shared);
     crate::control::stopping(shared);
+    crate::sync::stopping(shared);
 }

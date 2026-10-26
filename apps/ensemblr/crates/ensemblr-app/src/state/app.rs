@@ -121,6 +121,8 @@ pub(crate) struct AppState {
     dock: Option<crate::model::dock::DockFacts>,
     /// Terminal agents are on in `config.json` (phase 15's config model).
     terminal_agents: bool,
+    /// The sync overview (phase 16, `model::sync`), which C's feed keeps.
+    sync: crate::model::sync::SyncModel,
 }
 
 impl fmt::Debug for AppState {
@@ -177,6 +179,17 @@ impl AppState {
     /// Every summary.
     pub(crate) const fn store(&self) -> &Store {
         &self.store
+    }
+
+    /// The sync overview (phase 16).
+    pub(crate) const fn sync(&self) -> &crate::model::sync::SyncModel {
+        &self.sync
+    }
+
+    /// The sync overview, for C's feed to change.
+    #[expect(dead_code, reason = "C's sync feed writes it")]
+    pub(crate) const fn sync_mut(&mut self) -> &mut crate::model::sync::SyncModel {
+        &mut self.sync
     }
 
     /// What the centre shows.

@@ -7,11 +7,11 @@ use std::time::Instant;
 use concierge_core::{AccountId, MachineId};
 use concierge_event::{Event, FilesEvent, Replicated};
 use concierge_store::{Ingested, SharedEvent, StoreError};
-use concierge_sync::client::{ServerAddress, SyncClient, SyncError};
-use concierge_sync::wire::{
+use ensemblr_sync::client::{ServerAddress, SyncClient, SyncError};
+use ensemblr_sync::wire::{
     ErrorKind, EventBatch, Held, MachineToken, PullRequest, SharedEvent as WireShared,
 };
-use concierge_sync::wire::{MAX_BATCH_BLOBS, WireEvent};
+use ensemblr_sync::wire::{MAX_BATCH_BLOBS, WireEvent};
 
 use super::envelope::Keyring;
 use super::hub::Lane;
@@ -513,8 +513,8 @@ fn local_failure(error: StoreFailure) -> Failed {
 
 #[cfg(test)]
 mod tests {
-    use concierge_sync::client::{ServerAddress, SyncError};
-    use concierge_sync::wire::{ErrorBody, ErrorKind, MAX_BATCH_BLOBS, WireEvent};
+    use ensemblr_sync::client::{ServerAddress, SyncError};
+    use ensemblr_sync::wire::{ErrorBody, ErrorKind, MAX_BATCH_BLOBS, WireEvent};
 
     use super::{Failed, failed, no_shared_cursor, restored_from_a_backup, within_blob_cap};
 

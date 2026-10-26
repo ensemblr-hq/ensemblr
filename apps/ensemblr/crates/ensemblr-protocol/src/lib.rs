@@ -23,7 +23,9 @@
 //! (modes, plans, checkpoints, linked directories, the compute queue) in
 //! `agent`, behind [`Request::Agent`] and its siblings; phase 12's (the
 //! control layer's confirmations, focus requests and status) in `control`,
-//! behind [`Request::Control`].
+//! behind [`Request::Control`]; phase 16's (the Account, sync, the
+//! Workspace lease, Collaborators) in `sync`, behind [`Request::Sync`] and
+//! its siblings.
 //!
 //! Whatever a person reads is a code with arguments, never a sentence
 //! ([`Failure`], [`Notice`], ADR 0115). Each code's `Display` is the
@@ -45,6 +47,7 @@ mod response;
 mod review;
 mod session;
 pub mod settings;
+mod sync;
 mod terminals;
 
 pub use agent::{
@@ -76,6 +79,11 @@ pub use session::{
     PendingApproval, PendingQuestion, PlanUsage, PlanWindow, QuestionAnswer, QuestionReply,
     QueuedMessage, SessionChange, SessionDetail, SessionState, SessionSummary, SessionView,
     SlashCommandInfo, TimelinePage,
+};
+pub use sync::{
+    AccountView, Busy, CollaboratorView, LeaseView, MachineApp, MachineView, OrphanedRef,
+    RemoteWorkspace, SyncFailure, SyncOverview, SyncRequest, SyncResponse, SyncStatus, SyncUpdate,
+    WorkspaceSyncView,
 };
 pub use terminals::{
     Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp, TerminalRequest,

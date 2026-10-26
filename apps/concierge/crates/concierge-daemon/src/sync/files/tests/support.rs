@@ -10,12 +10,12 @@ use concierge_core::{
     Access, AccessLevel, ApprovalMode, EmailAddress, MachineId, Name, Project, ProjectId,
     SessionId, Task, TaskId,
 };
-use concierge_crypto::{AccountKey, blob_key};
 use concierge_event::{BlobHash, BlobRef, BlobSeal, Event, ProjectEvent, Recorded, TaskEvent};
-use concierge_server::{ByteSize, Config, Mailer, RecordingMailer, RunningServer};
 use concierge_store::Reader;
-use concierge_sync::client::{ServerAddress, SyncClient};
-use concierge_sync::wire::SignInRequest;
+use ensemblr_crypto::{AccountKey, blob_key};
+use ensemblr_server::{ByteSize, Config, Mailer, RecordingMailer, RunningServer};
+use ensemblr_sync::client::{ServerAddress, SyncClient};
+use ensemblr_sync::wire::SignInRequest;
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -54,7 +54,7 @@ impl Server {
             config.limits.file = ByteSize::bytes(file);
         }
         let mailer = Arc::new(RecordingMailer::new());
-        let running = concierge_server::start(config, Arc::clone(&mailer) as Arc<dyn Mailer>)
+        let running = ensemblr_server::start(config, Arc::clone(&mailer) as Arc<dyn Mailer>)
             .await
             .unwrap();
         Self {

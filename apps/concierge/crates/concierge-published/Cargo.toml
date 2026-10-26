@@ -10,7 +10,7 @@ license = "LicenseRef-Proprietary"
 
 [dependencies]
 chrono.workspace = true
-concierge-sync.workspace = true
+ensemblr-sync.workspace = true
 markdown.workspace = true
 serde_json.workspace = true
 

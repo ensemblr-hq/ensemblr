@@ -41,6 +41,7 @@ use gpui_component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use crate::app::window::place_known;
 use crate::command::agent::handlers as agent_handlers;
 use crate::command::chat::handlers as chat_handlers;
+use crate::command::sync::handlers as sync_handlers;
 use crate::command::{
     CommandId, Ctx, Dismiss, NextRegion, PreviousRegion, WINDOW_CONTEXT, handlers, menus,
 };
@@ -410,6 +411,7 @@ impl Render for MainWindow {
         let root = crate::ui::review::commands::attach(root, &ctx, &self.review);
         let root = dock::attach(root, &ctx, &self.dock, &self.chat);
         let root = agent_handlers::attach(root, &ctx, &self.app, &self.chat);
+        let root = sync_handlers::attach(root, &ctx, &self.app);
         let root = handlers::on(
             root,
             CommandId::NextRegion,

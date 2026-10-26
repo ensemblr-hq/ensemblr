@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use concierge_core::{AccountChoice, MachineId, SignInCode};
 use concierge_protocol::{Failure, FailureKind};
-use concierge_sync::client::SyncClient;
-use concierge_sync::wire::{ErrorKind, MAX_MACHINE_NAME, SignInRequest};
+use ensemblr_sync::client::SyncClient;
+use ensemblr_sync::wire::{ErrorKind, MAX_MACHINE_NAME, SignInRequest};
 use uuid::Uuid;
 
 use super::away::Reuse;
@@ -315,7 +315,7 @@ const SIGNED_IN_AGAIN: &str = "This Machine kept what it held of this Account, a
 /// the Recovery key the user typed for one that exists.
 struct Keys {
     made: Option<Made>,
-    recovery: Option<concierge_crypto::RecoveryKey>,
+    recovery: Option<ensemblr_crypto::RecoveryKey>,
     /// The stream this Machine had of the Account, taken up again.
     reuse: Option<Reuse>,
 }
