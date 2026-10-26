@@ -122,16 +122,17 @@ struct Shared {
     disconnects: AtomicU64,
     /// Requests the daemon refused.
     refused: AtomicU64,
-    /// The Sessions that were there before the load, which it leaves be:
-    /// the long transcript's (phase 8).
-    left: HashSet<SessionId>,
+    /// The Sessions the load started, the only ones it drives and waits
+    /// for: not the long transcript's (phase 8), nor the control agents
+    /// (phase 12), which would run their scripts again on `continue`.
+    ours: Mutex<HashSet<SessionId>>,
 }
 
 impl Shared {
     /// A Session's new state; one that now takes a message gets
     /// `continue` while driving.
     fn changed(self: &Arc<Self>, client: &Client, session: SessionId, state: SessionState) {
-        if self.left.contains(&session) {
+        if !lock(&self.ours).contains(&session) {
             return;
         }
         let before = lock(&self.states).insert(session, state);
@@ -248,15 +249,7 @@ impl Load {
             .subscribe_workspaces()
             .await
             .map_err(failed("subscribing to the summaries"))?;
-        let left = summaries_feed
-            .sessions()
-            .iter()
-            .map(|session| session.id)
-            .collect();
-        let shared = Arc::new(Shared {
-            left,
-            ..Shared::default()
-        });
+        let shared = Arc::new(Shared::default());
         shared.driving.store(true, Ordering::SeqCst);
         feeds.spawn(summaries(
             summaries_feed,
@@ -301,6 +294,7 @@ impl Load {
                 .start_session(workspace, format!("fake/{script}"), "go")
                 .await
                 .map_err(failed("starting a Session"))?;
+            lock(&self.shared.ours).insert(summary.id);
             lock(&self.shared.states)
                 .entry(summary.id)
                 .or_insert(summary.state);
