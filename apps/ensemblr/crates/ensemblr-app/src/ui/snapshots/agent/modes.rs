@@ -131,7 +131,7 @@ fn planning() -> Vec<Row> {
 }
 
 /// The models the daemon would have answered with.
-fn catalogue() -> Catalogue {
+pub(super) fn catalogue() -> Catalogue {
     let model = |id: &str, harness, provider: &str, name: &str, default| ModelEntry {
         id: id.to_owned(),
         harness,

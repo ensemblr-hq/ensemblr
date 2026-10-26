@@ -116,6 +116,10 @@ fn chat_window(
         .current()
         .and_then(|tabs| tabs.read(cx).composer().cloned());
     if let Some(composer) = composer {
+        // The model picker names the model as the other chat scenes do.
+        composer.update(cx, |state, _| {
+            state.set_catalogue(super::modes::catalogue());
+        });
         then(&app, &composer, window, cx);
     }
     main.into()

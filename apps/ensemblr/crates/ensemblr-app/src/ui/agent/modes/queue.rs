@@ -166,7 +166,8 @@ impl Render for QueuePanel {
 
 /// One job: its mark (Working, or the idle ring while it waits) and label
 /// over its Workspace and where it stands, on one right edge; its actions
-/// in fixed slots, Start now's empty while it runs.
+/// in two fixed slots: Start now while it waits or Open log while it runs,
+/// then Cancel.
 fn job_row(row: &QueueRow, now: i64, app: &Entity<AppState>, cx: &App) -> impl IntoElement + use<> {
     let theme = cx.theme();
     let key = row.id.uuid().as_u64_pair().1;
@@ -199,14 +200,15 @@ fn job_row(row: &QueueRow, now: i64, app: &Entity<AppState>, cx: &App) -> impl I
         icon_button(("job-cancel", key), IconName::Close, words::CANCEL)
             .on_click(move |_, window, cx| state::cancel_job(&app, job, window.window_handle(), cx))
     };
-    let open = {
+    // A queued job has no log yet: the file is made when it starts.
+    let open = (!queued).then(|| {
         let app = app.clone();
         icon_button(("job-log", key), IconName::FileText, words::OPEN_LOG).on_click(
             move |_, window, cx| {
                 super::open_file(&app, workspace, &log, window.window_handle(), cx);
             },
         )
-    };
+    });
     h_flex()
         .id(("compute-job", key))
         .w_full()
@@ -244,8 +246,7 @@ fn job_row(row: &QueueRow, now: i64, app: &Entity<AppState>, cx: &App) -> impl I
         .child(
             h_flex()
                 .flex_none()
-                .child(slot().children(start))
-                .child(slot().child(cancel))
-                .child(slot().child(open)),
+                .child(slot().children(start).children(open))
+                .child(slot().child(cancel)),
         )
 }

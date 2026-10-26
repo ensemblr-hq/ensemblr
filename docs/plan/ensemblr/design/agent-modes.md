@@ -82,9 +82,9 @@ In the sidebar, above the footer, absent while the queue is empty.
   label in 13/500. Line 2, indented to the label: the Workspace in 12
   secondary, and "Running 1:42" (ink) or "Queued #2" (secondary) in tabular
   figures on one right edge across the rows.
-- Actions in three fixed 22 px slots: Start now (queued jobs only; the slot
-  stays empty while a job runs, so the figures keep their edge), Cancel, Open
-  log. Each is an icon with a tooltip.
+- Actions in two fixed 22 px slots: Start now while a job waits, or Open log
+  once it runs (the log is made when it starts), then Cancel. Each is an icon
+  with a tooltip, and the figures keep their edge.
 - Running jobs order first, then queued ones by place. The clock moves once
   a second only while the panel is drawn and the clock runs.
 
@@ -104,6 +104,7 @@ dark, both chromes.
 | Queue figures ragged: "Running 1:42" and "Queued #1" ended at different x, because Start now is missing on a running row | Fixed action slots, the state flush right in its own column |
 | Queue rows had no shape cue for running against waiting | The Working mark and the idle ring, the app's own marks |
 | The queue ran straight on from the Workspace list | 4 px above the header; the header reads as a section, as Pinned and the projects do |
+| Integration (phases 11 and 15): a Workspace's name in a queue row was cut to nine characters, beside three action slots, one of them Open log on a queued job that has no log yet | Two slots: Open log only once the job runs, Start now only while it waits |
 | Two primaries: Approve, and Send once the draft holds text | Open: Send should go disabled while a plan waits (phase 8's toolbar, lead's call) |
 | AFK's composer border is a grey line, not the dash the plan asks for | Open: the dash needs the seam to return more than a colour |
 
