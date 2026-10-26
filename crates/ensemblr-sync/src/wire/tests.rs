@@ -8,11 +8,12 @@ use ensemblr_event::BlobHash;
 use uuid::Uuid;
 
 use super::{
-    BlobList, CodeRequest, ErrorBody, ErrorKind, EventBatch, EventsStored, FindAccount, Held,
-    MachineRef, MachineToken, NewAccountKeys, PullRequest, Pulled, Push, RunRequest, RunRequestId,
-    RunRequestInfo, RunRequested, RunRequests, ScopeRemovals, SealedKeyFor, ServerInfo,
-    SharedEvent, SignInRequest, TurnClaim, TurnInfo, TurnRelease, TurnRenewal, Turns, WireEvent,
-    blob_path, machine_path, run_request_path, task_blob_path, turn_path, typing_path,
+    App, AppSignIn, BlobList, CodeRequest, ErrorBody, ErrorKind, EventBatch, EventsStored,
+    FindAccount, Held, MachineInfo, MachineRef, MachineToken, NewAccountKeys, PullRequest, Pulled,
+    Push, RunRequest, RunRequestId, RunRequestInfo, RunRequested, RunRequests, ScopeRemovals,
+    SealedKeyFor, ServerInfo, SharedEvent, SignInRequest, TurnClaim, TurnInfo, TurnRelease,
+    TurnRenewal, Turns, UnknownApp, WireEvent, blob_path, machine_path, run_request_path,
+    task_blob_path, turn_path, typing_path,
 };
 
 const MACHINE: &str = "67e55044-10b1-426f-9247-bb680e5fe0c8";
@@ -545,6 +546,96 @@ fn run_requests_go_on_the_wire_as_plain_strings() {
                 "requested_by": { "id": MACHINE, "name": "laptop" },
                 "requested_at": 1_700_000_000_001_i64,
             }],
+        }),
+    );
+}
+
+fn sign_in() -> SignInRequest {
+    SignInRequest {
+        email: EmailAddress::parse("ada@example.com").unwrap(),
+        code: SignInCode::parse("012345").unwrap(),
+        machine: MACHINE.parse().unwrap(),
+        machine_name: "workstation".to_owned(),
+        new_account_keys: None,
+    }
+}
+
+#[test]
+fn a_concierge_sign_in_is_the_bytes_a_concierge_from_before_sends() {
+    let before = r#"{"email":"ada@example.com","code":"012345","machine":"67e55044-10b1-426f-9247-bb680e5fe0c8","machine_name":"workstation"}"#;
+    assert_eq!(serde_json::to_string(&sign_in()).unwrap(), before);
+    let concierge = AppSignIn {
+        request: sign_in(),
+        app: App::Concierge,
+    };
+    assert_eq!(serde_json::to_string(&concierge).unwrap(), before);
+    assert_eq!(
+        serde_json::from_str::<AppSignIn>(before).unwrap(),
+        concierge
+    );
+}
+
+#[test]
+fn an_ensemblr_sign_in_says_so_and_an_unknown_app_is_refused() {
+    let ensemblr = AppSignIn {
+        request: sign_in(),
+        app: App::Ensemblr,
+    };
+    let json = serde_json::to_value(&ensemblr).unwrap();
+    assert_eq!(json["app"], "ensemblr");
+    assert_eq!(serde_json::from_value::<AppSignIn>(json).unwrap(), ensemblr);
+    let mut zed = serde_json::to_value(sign_in()).unwrap();
+    zed["app"] = json!("zed");
+    assert!(serde_json::from_value::<AppSignIn>(zed).is_err());
+    assert_eq!("ensemblr".parse::<App>(), Ok(App::Ensemblr));
+    assert_eq!("zed".parse::<App>(), Err(UnknownApp("zed".to_owned())));
+    for app in App::ALL {
+        assert_eq!(app.as_str().parse::<App>(), Ok(app));
+        assert_eq!(serde_json::to_value(app).unwrap(), json!(app.as_str()));
+    }
+}
+
+#[test]
+fn a_concierge_machine_and_a_server_that_names_no_apps_write_what_they_did_before() {
+    let machine = MachineInfo {
+        id: machine(),
+        name: "workstation".to_owned(),
+        signed_in: 1,
+        last_seen: 2,
+        app: App::Concierge,
+    };
+    assert_eq!(
+        serde_json::to_string(&machine).unwrap(),
+        r#"{"id":"67e55044-10b1-426f-9247-bb680e5fe0c8","name":"workstation","signed_in":1,"last_seen":2}"#
+    );
+    pins(
+        &MachineInfo {
+            app: App::Ensemblr,
+            ..machine
+        },
+        &json!({
+            "id": MACHINE, "name": "workstation", "signed_in": 1, "last_seen": 2,
+            "app": "ensemblr",
+        }),
+    );
+    let old = ServerInfo {
+        api: 1,
+        version: "0.1.0".to_owned(),
+        max_file: Some(1024),
+        apps: Vec::new(),
+    };
+    assert_eq!(
+        serde_json::to_string(&old).unwrap(),
+        r#"{"api":1,"version":"0.1.0","max_file":1024}"#
+    );
+    pins(
+        &ServerInfo {
+            apps: App::ALL.to_vec(),
+            ..old
+        },
+        &json!({
+            "api": 1, "version": "0.1.0", "max_file": 1024,
+            "apps": ["concierge", "ensemblr"],
         }),
     );
 }

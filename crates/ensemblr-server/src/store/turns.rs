@@ -1,12 +1,12 @@
 //! Whose turn it is in each Task: the leases (ADR 0077).
 
 use ensemblr_base::{AccountId, EmailAddress, MachineId};
-use ensemblr_sync::wire::{MachineRef, TurnInfo};
+use ensemblr_sync::wire::{App, MachineRef, TurnInfo};
 use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior, params};
 use uuid::Uuid;
 
 use super::sharing::owner_for;
-use super::{Store, StoreError, parse_email, parse_id};
+use super::{Store, StoreError, parse_app, parse_email, parse_id};
 
 /// A lease on a Task's turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +21,9 @@ pub(crate) struct Lease {
     pub(crate) expires: i64,
     /// Whether it ended without its Machine releasing it.
     pub(crate) ended: bool,
+    /// The app of the Machine that claimed it, whose Machines alone hear
+    /// of it.
+    pub(crate) app: App,
 }
 
 impl Lease {
@@ -87,6 +90,8 @@ pub(crate) struct Ended {
     pub(crate) account: AccountId,
     pub(crate) task: Uuid,
     pub(crate) machine: MachineId,
+    /// The app whose Machines hear of it.
+    pub(crate) app: App,
 }
 
 impl Store {
@@ -95,9 +100,8 @@ impl Store {
     /// turn the Machine holds already renews it.
     pub(crate) fn claim_turn(
         &self,
-        account: AccountId,
-        task: Uuid,
-        machine: MachineId,
+        (account, task): (AccountId, Uuid),
+        (machine, app): (MachineId, App),
         now: i64,
         expires: i64,
     ) -> Result<Claimed, StoreError> {
@@ -127,7 +131,7 @@ impl Store {
                 }
             }
             previous => {
-                let granted = new_lease(&transaction, task, machine, account, now, expires)?;
+                let granted = new_lease(&transaction, (task, machine, app), account, now, expires)?;
                 put(&transaction, owner, account, &granted)?;
                 let taken_from = previous.filter(|old| old.machine != machine);
                 Claimed::Granted {
@@ -208,26 +212,28 @@ impl Store {
             .transpose()
     }
 
-    /// The leases `account` has running at `now`, the earliest started
-    /// first.
+    /// The leases of `app` that `account` has running at `now`, the
+    /// earliest started first.
     pub(crate) fn live_turns(
         &self,
         account: AccountId,
+        app: App,
         now: i64,
     ) -> Result<Vec<Lease>, StoreError> {
         let connection = self.lock();
         let mut statement = connection.prepare(
-            "SELECT t.task, t.machine, t.machine_name, t.lease, t.since, t.expires, t.ended, a.email
+            "SELECT t.task, t.machine, t.machine_name, t.lease, t.since, t.expires, t.ended, a.email,
+                    t.app
              FROM turns t LEFT JOIN machines m ON m.id = t.machine
              LEFT JOIN accounts a ON a.id = coalesce(t.holder_account, m.account)
              WHERE (t.account = ?1 OR (EXISTS (SELECT 1 FROM collaborators c
                      WHERE c.task = t.task AND c.account = ?1 AND c.removed IS NULL)
                  AND t.account = (SELECT owner FROM shared_tasks WHERE task = t.task)))
-               AND t.ended = 0 AND t.expires > ?2 AND m.id IS NOT NULL
+               AND t.ended = 0 AND t.expires > ?2 AND m.id IS NOT NULL AND t.app = ?3
              ORDER BY t.since, t.task",
         )?;
         let rows = statement
-            .query_map(params![account.to_string(), now], read_lease)?
+            .query_map(params![account.to_string(), now, app.as_str()], read_lease)?
             .collect::<Result<Vec<_>, _>>()?;
         rows.into_iter().map(Lease::try_from).collect()
     }
@@ -238,23 +244,25 @@ impl Store {
     pub(crate) fn end_turns_of(&self, machine: MachineId) -> Result<Vec<Ended>, StoreError> {
         let connection = self.lock();
         let mut statement = connection
-            .prepare("DELETE FROM turns WHERE machine = ?1 RETURNING account, task, ended")?;
+            .prepare("DELETE FROM turns WHERE machine = ?1 RETURNING account, task, ended, app")?;
         let rows = statement
             .query_map([machine.to_string()], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, bool>(2)?,
+                    row.get::<_, String>(3)?,
                 ))
             })?
             .collect::<Result<Vec<_>, _>>()?;
         rows.into_iter()
-            .filter(|(_, _, ended)| !ended)
-            .map(|(account, task, _)| {
+            .filter(|(_, _, ended, _)| !ended)
+            .map(|(account, task, _, app)| {
                 Ok(Ended {
                     account: parse_id(&account)?,
                     task: parse_id(&task)?,
                     machine,
+                    app: parse_app(&app)?,
                 })
             })
             .collect()
@@ -269,7 +277,7 @@ impl Store {
             "UPDATE turns SET ended = 1
              WHERE ended = 0
                AND (expires <= ?1 OR machine NOT IN (SELECT id FROM machines))
-             RETURNING account, task, machine",
+             RETURNING account, task, machine, app",
         )?;
         let rows = statement
             .query_map([now], |row| {
@@ -277,22 +285,34 @@ impl Store {
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
                 ))
             })?
             .collect::<Result<Vec<_>, _>>()?;
         rows.into_iter()
-            .map(|(account, task, machine)| {
+            .map(|(account, task, machine, app)| {
                 Ok(Ended {
                     account: parse_id(&account)?,
                     task: parse_id(&task)?,
                     machine: parse_id(&machine)?,
+                    app: parse_app(&app)?,
                 })
             })
             .collect()
     }
 }
 
-type LeaseRow = (String, String, String, i64, i64, i64, bool, Option<String>);
+type LeaseRow = (
+    String,
+    String,
+    String,
+    i64,
+    i64,
+    i64,
+    bool,
+    Option<String>,
+    String,
+);
 
 fn read_lease(row: &rusqlite::Row<'_>) -> rusqlite::Result<LeaseRow> {
     Ok((
@@ -304,6 +324,7 @@ fn read_lease(row: &rusqlite::Row<'_>) -> rusqlite::Result<LeaseRow> {
         row.get(5)?,
         row.get(6)?,
         row.get(7)?,
+        row.get(8)?,
     ))
 }
 
@@ -311,7 +332,7 @@ impl TryFrom<LeaseRow> for Lease {
     type Error = StoreError;
 
     fn try_from(
-        (task, machine, machine_name, number, since, expires, ended, email): LeaseRow,
+        (task, machine, machine_name, number, since, expires, ended, email, app): LeaseRow,
     ) -> Result<Self, StoreError> {
         Ok(Self {
             task: parse_id(&task)?,
@@ -322,6 +343,7 @@ impl TryFrom<LeaseRow> for Lease {
             since,
             expires,
             ended,
+            app: parse_app(&app)?,
         })
     }
 }
@@ -333,7 +355,8 @@ fn lease(
 ) -> Result<Option<Lease>, StoreError> {
     transaction
         .query_row(
-            "SELECT t.task, t.machine, t.machine_name, t.lease, t.since, t.expires, t.ended, a.email
+            "SELECT t.task, t.machine, t.machine_name, t.lease, t.since, t.expires, t.ended, a.email,
+                    t.app
              FROM turns t LEFT JOIN machines m ON m.id = t.machine
              LEFT JOIN accounts a ON a.id = coalesce(t.holder_account, m.account)
              WHERE t.account = ?1 AND t.task = ?2",
@@ -345,11 +368,11 @@ fn lease(
         .transpose()
 }
 
-/// A lease for `machine` on `task`, with a number no other has had.
+/// A lease for `machine`, which runs `app`, on `task`, with a number no
+/// other has had.
 fn new_lease(
     transaction: &Transaction<'_>,
-    task: Uuid,
-    machine: MachineId,
+    (task, machine, app): (Uuid, MachineId, App),
     holder: AccountId,
     now: i64,
     expires: i64,
@@ -363,6 +386,7 @@ fn new_lease(
         since: now,
         expires,
         ended: false,
+        app,
     })
 }
 
@@ -385,12 +409,13 @@ fn put(
     lease: &Lease,
 ) -> Result<(), StoreError> {
     transaction.execute(
-        "INSERT INTO turns (account, task, machine, machine_name, lease, since, expires, ended, holder_account)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        "INSERT INTO turns (account, task, machine, machine_name, lease, since, expires, ended, holder_account, app)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT (account, task) DO UPDATE
          SET machine = excluded.machine, machine_name = excluded.machine_name,
              lease = excluded.lease, since = excluded.since, expires = excluded.expires,
-             ended = excluded.ended, holder_account = excluded.holder_account",
+             ended = excluded.ended, holder_account = excluded.holder_account,
+             app = excluded.app",
         params![
             account.to_string(),
             lease.task.to_string(),
@@ -400,7 +425,8 @@ fn put(
             lease.since,
             lease.expires,
             lease.ended,
-            holder.to_string()
+            holder.to_string(),
+            lease.app.as_str()
         ],
     )?;
     Ok(())

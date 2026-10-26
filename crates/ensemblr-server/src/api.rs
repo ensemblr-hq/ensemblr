@@ -24,7 +24,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use ensemblr_base::{AccountId, MachineId};
 use ensemblr_sync::wire::{
-    ACCOUNT_KEY_PATH, ACCOUNT_PATH, ACCOUNTS_PATH, API_VERSION, BLOBS_PATH, CODES_PATH,
+    ACCOUNT_KEY_PATH, ACCOUNT_PATH, ACCOUNTS_PATH, API_VERSION, App, BLOBS_PATH, CODES_PATH,
     EVENTS_PATH, ErrorBody, ErrorKind, FIND_ACCOUNT_PATH, MACHINES_PATH, MAX_EVENTS_BODY,
     MAX_PUBLISHED_BODY, MISSING_BLOBS_PATH, PUBLISHED_PATH, PULL_PATH, PUSH_PATH, Push,
     REMOVALS_PATH, RUNS_PATH, SERVER_PATH, SIGN_IN_PATH, ServerInfo, TASKS_PATH, TURNS_PATH,
@@ -76,13 +76,18 @@ impl AppState {
         self.0.clock.now()
     }
 
-    /// Pushes `message` to the sockets of the Account's Machines other than
-    /// `except`. A database that fails to say who they are is logged: the
-    /// others pull or ask again at their next round, and the request that
-    /// asked for the push has already done its work.
-    async fn notify_others(&self, account: AccountId, except: MachineId, message: Push) {
+    /// Pushes `message` to the sockets of the Account's Machines of `app`
+    /// other than `except`. A database that fails to say who they are is
+    /// logged: the others pull or ask again at their next round, and the
+    /// request that asked for the push has already done its work.
+    async fn notify_others(
+        &self,
+        account: AccountId,
+        (except, app): (MachineId, App),
+        message: Push,
+    ) {
         let others = self
-            .store(move |store| store.other_machines(account, except))
+            .store(move |store| store.other_machines(account, except, app))
             .await;
         if let Ok(machines) = others {
             self.0.hub.push(&machines, &message);
@@ -91,16 +96,22 @@ impl AppState {
         }
     }
 
-    /// Tells the Accounts that share the Task of a turn `account` runs in
-    /// it, if `account` is one of them, else only the Account's other
-    /// Machines.
-    async fn notify_turn(&self, account: AccountId, task: Uuid, except: MachineId, message: Push) {
+    /// Tells the Machines of `app` of the Accounts that share the Task of
+    /// a turn `account` runs in it, if `account` is one of them, else only
+    /// the Account's other Machines of `app`.
+    async fn notify_turn(
+        &self,
+        account: AccountId,
+        task: Uuid,
+        (except, app): (MachineId, App),
+        message: Push,
+    ) {
         match self
-            .store(move |store| store.turn_machines(task, account, except))
+            .store(move |store| store.turn_machines(task, account, except, app))
             .await
         {
             Ok(Some(machines)) => self.0.hub.push(&machines, &message),
-            Ok(None) => self.notify_others(account, except, message).await,
+            Ok(None) => self.notify_others(account, (except, app), message).await,
             Err(error) => tracing::warn!(%task, ?error, "couldn't notify the turn's Accounts"),
         }
     }
@@ -196,6 +207,7 @@ async fn server_info(State(state): State<AppState>) -> Json<ServerInfo> {
         api: API_VERSION,
         version: env!("CARGO_PKG_VERSION").to_owned(),
         max_file: Some(state.0.config.limits.file.as_u64()),
+        apps: App::ALL.to_vec(),
     })
 }
 

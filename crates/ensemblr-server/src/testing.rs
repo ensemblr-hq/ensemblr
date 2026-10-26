@@ -2,7 +2,9 @@
 //! test asks it: the server's own tests, Concierge's compatibility tests
 //! and Ensemblr's daemon's (phase 16). Behind the `testing` feature; never
 //! in a release build. It signs in through a [`RecordingMailer`], runs on a
-//! [`ManualClock`] and reaches nothing but loopback.
+//! [`ManualClock`] and reaches nothing but loopback. A [`Network`] stands
+//! between a server and the daemons that reach it, to stall it; an
+//! [`OffsetClock`] sets a server's clock ahead of or behind theirs.
 
 #![expect(
     clippy::unwrap_used,
@@ -14,30 +16,34 @@
 )]
 
 use std::fs;
-use std::future::Future;
+use std::future::{Future, pending};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use ensemblr_base::{EmailAddress, MachineId};
 use ensemblr_event::Hlc;
 use ensemblr_sync::client::{ServerAddress, SyncClient};
-use ensemblr_sync::wire::{MachineToken, WireEvent};
+use ensemblr_sync::wire::{App, MachineToken, WireEvent};
 use futures_util::{SinkExt as _, StreamExt as _};
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use tokio::net::TcpStream;
+use tokio::io::copy_bidirectional;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::Runtime;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
+use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use uuid::Uuid;
 
-use crate::{Config, ManualClock, RecordingMailer, RunningServer, start_with_clock};
+use crate::{Clock, Config, ManualClock, RecordingMailer, RunningServer, start_with_clock};
 
 /// How often the test servers check their push sockets' tokens.
 pub const PUSH_INTERVAL: Duration = Duration::from_millis(200);
@@ -125,7 +131,24 @@ impl TestServer {
 
     /// A server with the defaults as `change` changes them.
     pub fn start_with(change: impl FnOnce(&mut Config)) -> Self {
+        Self::start_in(tempfile::tempdir().unwrap(), change)
+    }
+
+    /// A server on a copy of the database `database`, with the blobs in
+    /// the `blobs` directory beside it if there is one: a server from
+    /// before, as its database was left (phase 16's migration test). The
+    /// copy is the test's; `database` isn't touched.
+    pub fn start_from(database: &Path) -> Self {
         let dir = tempfile::tempdir().unwrap();
+        fs::copy(database, dir.path().join("concierge.db")).unwrap();
+        let blobs = database.with_file_name("blobs");
+        if blobs.is_dir() {
+            copy_tree(&blobs, &dir.path().join("blobs"));
+        }
+        Self::start_in(dir, |_| {})
+    }
+
+    fn start_in(dir: TempDir, change: impl FnOnce(&mut Config)) -> Self {
         let mut config = Config {
             listen: "127.0.0.1:0".parse().unwrap(),
             database: dir.path().join("concierge.db"),
@@ -262,7 +285,8 @@ impl TestServer {
         self.post("/v1/codes", &json!({ "email": email }))
     }
 
-    /// Tries to sign `machine` in with `code`.
+    /// Tries to sign `machine` in with `code`, as a Machine from before
+    /// phase 16 does: it doesn't say its app, so it runs Concierge.
     pub fn try_sign_in(&self, email: &str, code: &str, machine: MachineId) -> Answer {
         self.post(
             "/v1/sign-in",
@@ -271,6 +295,20 @@ impl TestServer {
                 "code": code,
                 "machine": machine.to_string(),
                 "machine_name": format!("machine {machine}"),
+            }),
+        )
+    }
+
+    /// Tries to sign `machine`, which runs `app`, in with `code`.
+    pub fn try_sign_in_as(&self, email: &str, code: &str, machine: MachineId, app: App) -> Answer {
+        self.post(
+            "/v1/sign-in",
+            &json!({
+                "email": email,
+                "code": code,
+                "machine": machine.to_string(),
+                "machine_name": format!("machine {machine}"),
+                "app": app,
             }),
         )
     }
@@ -293,6 +331,16 @@ impl TestServer {
         signed_in.body["token"].as_str().unwrap().to_owned()
     }
 
+    /// Signs `machine`, which runs `app`, in to `email`'s Account,
+    /// answering its token.
+    pub fn sign_in_as(&self, email: &str, machine: MachineId, app: App) -> String {
+        let sent = self.request_code(email);
+        assert_eq!(sent.status, 200, "{sent:?}");
+        let signed_in = self.try_sign_in_as(email, &self.code_for(email), machine, app);
+        assert_eq!(signed_in.status, 200, "{signed_in:?}");
+        signed_in.body["token"].as_str().unwrap().to_owned()
+    }
+
     /// The ids of the Machines signed in to the token's Account.
     pub fn machine_ids(&self, token: &str) -> Vec<String> {
         let account = self.get("/v1/account", Some(token));
@@ -306,7 +354,7 @@ impl TestServer {
     }
 
     /// Where the server listens.
-    pub fn address(&self) -> std::net::SocketAddr {
+    pub fn address(&self) -> SocketAddr {
         self.server.as_ref().unwrap().local_addr()
     }
 
@@ -465,6 +513,141 @@ impl Drop for TestServer {
         if let Some(server) = self.server.take() {
             let _ = self.runtime.block_on(server.shutdown());
         }
+    }
+}
+
+/// Copies the directory `from` and everything in it to `to`.
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// A server clock that runs with the system's and can be set ahead or
+/// behind it, unlike [`ManualClock`], which only moves forward. A server
+/// behind its Machines refuses their events.
+#[derive(Debug, Default)]
+pub struct OffsetClock {
+    offset_millis: AtomicI64,
+}
+
+impl OffsetClock {
+    /// Moves the clock to `seconds` from the system's, negative for behind.
+    pub fn set_offset(&self, seconds: i64) {
+        self.offset_millis.store(seconds * 1000, Ordering::SeqCst);
+    }
+}
+
+impl Clock for OffsetClock {
+    fn now(&self) -> i64 {
+        let system = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| {
+                i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+            });
+        system + self.offset_millis.load(Ordering::SeqCst)
+    }
+}
+
+/// The network between the daemons and a server: it passes what they say
+/// along until it [stalls](Network::stall), and from then on takes what
+/// they send and answers nothing, as a server that hangs does, until it
+/// [resumes](Network::resume). Start it inside a tokio runtime, which
+/// carries the connections.
+#[derive(Debug)]
+pub struct Network {
+    address: String,
+    stalled: Arc<AtomicBool>,
+    stalling: Arc<Notify>,
+    accepting: JoinHandle<()>,
+}
+
+impl Network {
+    /// A network to the server at `server`. Daemons that sign in at its
+    /// address reach the server through it.
+    pub async fn to(server: impl Into<SocketAddr>) -> Self {
+        let target = server.into();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let (stalled, stalling) = (Arc::new(AtomicBool::new(false)), Arc::new(Notify::new()));
+        let accepting = tokio::spawn({
+            let (stalled, stalling) = (Arc::clone(&stalled), Arc::clone(&stalling));
+            async move {
+                loop {
+                    let Ok((incoming, _)) = listener.accept().await else {
+                        return;
+                    };
+                    tokio::spawn(carry(
+                        incoming,
+                        target,
+                        (Arc::clone(&stalled), Arc::clone(&stalling)),
+                    ));
+                }
+            }
+        });
+        Self {
+            address,
+            stalled,
+            stalling,
+            accepting,
+        }
+    }
+
+    /// Where daemons reach the server through this network.
+    pub fn address(&self) -> String {
+        self.address.clone()
+    }
+
+    /// The server stops answering, the connections already open included.
+    pub fn stall(&self) {
+        self.stalled.store(true, Ordering::SeqCst);
+        self.stalling.notify_waiters();
+    }
+
+    /// The server answers new connections again. Those the stall held stay
+    /// silent, as a connection a network dropped does.
+    pub fn resume(&self) {
+        self.stalled.store(false, Ordering::SeqCst);
+    }
+}
+
+impl Drop for Network {
+    fn drop(&mut self) {
+        self.accepting.abort();
+    }
+}
+
+/// Passes one connection to the server and back, until the network stalls;
+/// then holds it open and says nothing.
+async fn carry(
+    mut incoming: TcpStream,
+    target: SocketAddr,
+    (stalled, stalling): (Arc<AtomicBool>, Arc<Notify>),
+) {
+    if stalled.load(Ordering::SeqCst) {
+        pending::<()>().await;
+    }
+    let Ok(mut outgoing) = TcpStream::connect(target).await else {
+        return;
+    };
+    // `notified` is made before the flag is read again, so a stall in
+    // between isn't missed.
+    let stall = stalling.notified();
+    tokio::pin!(stall);
+    stall.as_mut().enable();
+    if stalled.load(Ordering::SeqCst) {
+        pending::<()>().await;
+    }
+    tokio::select! {
+        _ = copy_bidirectional(&mut incoming, &mut outgoing) => {}
+        () = &mut stall => pending::<()>().await,
     }
 }
 

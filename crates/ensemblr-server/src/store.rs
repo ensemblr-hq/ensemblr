@@ -29,7 +29,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use ensemblr_base::{AccountId, EmailAddress, MachineId};
-use ensemblr_sync::wire::{AccountInfo, MachineInfo, NewAccountKeys};
+use ensemblr_sync::wire::{AccountInfo, App, MachineInfo, NewAccountKeys};
 use rusqlite::{
     Connection, OpenFlags, OptionalExtension as _, Transaction, TransactionBehavior, params,
 };
@@ -135,6 +135,8 @@ pub(crate) struct SignIn<'a> {
     pub(crate) code_hash: Hash,
     pub(crate) machine: MachineId,
     pub(crate) machine_name: &'a str,
+    /// The app the Machine runs.
+    pub(crate) app: App,
     pub(crate) token_hash: Hash,
     pub(crate) sign_ups: bool,
     /// The id the Account gets if this sign-in makes it.
@@ -149,6 +151,9 @@ pub(crate) struct SignIn<'a> {
 pub(crate) struct TokenOwner {
     pub(crate) machine: MachineId,
     pub(crate) account: AccountInfo,
+    /// The app the Machine runs, whose events, turns and pushes are the
+    /// only ones it gets.
+    pub(crate) app: App,
 }
 
 /// An Account, as the CLI lists it.
@@ -297,16 +302,16 @@ impl Store {
         now: i64,
     ) -> Result<Option<TokenOwner>, StoreError> {
         let connection = self.lock();
-        let found: Option<(String, String, String)> = connection
+        let found: Option<(String, String, String, String)> = connection
             .query_row(
-                "SELECT machines.id, accounts.id, accounts.email
+                "SELECT machines.id, accounts.id, accounts.email, machines.app
                  FROM machines JOIN accounts ON accounts.id = machines.account
                  WHERE machines.token_hash = ?1",
                 [token_hash.as_slice()],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .optional()?;
-        let Some((machine, account, email)) = found else {
+        let Some((machine, account, email, app)) = found else {
             return Ok(None);
         };
         connection.execute(
@@ -320,6 +325,7 @@ impl Store {
                 email: parse_email(&email)?,
                 public_key: None,
             },
+            app: parse_app(&app)?,
         }))
     }
 
@@ -356,7 +362,7 @@ impl Store {
     pub(crate) fn machines_of(&self, account: AccountId) -> Result<Vec<MachineInfo>, StoreError> {
         let connection = self.lock();
         let mut statement = connection.prepare(
-            "SELECT id, name, signed_in, last_seen FROM machines
+            "SELECT id, name, signed_in, last_seen, app FROM machines
              WHERE account = ?1 ORDER BY signed_in, id",
         )?;
         let rows = statement
@@ -366,16 +372,18 @@ impl Store {
                     row.get(1)?,
                     row.get(2)?,
                     row.get(3)?,
+                    row.get::<_, String>(4)?,
                 ))
             })?
             .collect::<Result<Vec<_>, _>>()?;
         rows.into_iter()
-            .map(|(id, name, signed_in, last_seen)| {
+            .map(|(id, name, signed_in, last_seen, app)| {
                 Ok(MachineInfo {
                     id: parse_id(&id)?,
                     name,
                     signed_in,
                     last_seen,
+                    app: parse_app(&app)?,
                 })
             })
             .collect()
@@ -422,7 +430,8 @@ impl Store {
     ) -> Result<Vec<MachineSummary>, StoreError> {
         let connection = self.lock();
         let mut statement = connection.prepare(
-            "SELECT machines.id, machines.name, machines.signed_in, machines.last_seen, accounts.email
+            "SELECT machines.id, machines.name, machines.signed_in, machines.last_seen, accounts.email,
+                    machines.app
              FROM machines JOIN accounts ON accounts.id = machines.account
              WHERE ?1 IS NULL OR accounts.email = ?1
              ORDER BY accounts.email, machines.signed_in, machines.id",
@@ -435,17 +444,19 @@ impl Store {
                     row.get(2)?,
                     row.get(3)?,
                     row.get::<_, String>(4)?,
+                    row.get::<_, String>(5)?,
                 ))
             })?
             .collect::<Result<Vec<_>, _>>()?;
         rows.into_iter()
-            .map(|(id, name, signed_in, last_seen, email)| {
+            .map(|(id, name, signed_in, last_seen, email, app)| {
                 Ok(MachineSummary {
                     machine: MachineInfo {
                         id: parse_id(&id)?,
                         name,
                         signed_in,
                         last_seen,
+                        app: parse_app(&app)?,
                     },
                     account: parse_email(&email)?,
                 })
@@ -536,14 +547,15 @@ fn sign_machine_in(
         attempt.new_account
     };
     transaction.execute(
-        "INSERT INTO machines (id, account, name, token_hash, signed_in, last_seen)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+        "INSERT INTO machines (id, account, name, token_hash, signed_in, last_seen, app)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)",
         params![
             machine,
             account.to_string(),
             attempt.machine_name,
             attempt.token_hash.as_slice(),
-            attempt.now
+            attempt.now,
+            attempt.app.as_str()
         ],
     )?;
     transaction.execute("DELETE FROM codes WHERE email = ?1", [email])?;
@@ -568,6 +580,12 @@ fn sign_machine_in(
 fn parse_id<T: std::str::FromStr>(text: &str) -> Result<T, StoreError> {
     text.parse()
         .map_err(|_| StoreError::Corrupt(format!("\"{text}\" where an id belongs")))
+}
+
+/// An app the server wrote.
+fn parse_app(text: &str) -> Result<App, StoreError> {
+    text.parse()
+        .map_err(|_| StoreError::Corrupt(format!("\"{text}\" where an app belongs")))
 }
 
 /// An address the server wrote.

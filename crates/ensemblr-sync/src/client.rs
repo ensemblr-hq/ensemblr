@@ -31,9 +31,9 @@ pub use error::SyncError;
 pub use push::PushSocket;
 
 use crate::wire::{
-    ACCOUNT_PATH, API_VERSION, AccountState, CODES_PATH, CodeRequest, CodeSent, MachineSignedOut,
-    MachineToken, PUSH_PATH, SERVER_PATH, SIGN_IN_PATH, ServerInfo, SignInRequest, SignedIn,
-    machine_path,
+    ACCOUNT_PATH, API_VERSION, AccountState, AppSignIn, CODES_PATH, CodeRequest, CodeSent,
+    MachineSignedOut, MachineToken, PUSH_PATH, SERVER_PATH, SIGN_IN_PATH, ServerInfo,
+    SignInRequest, SignedIn, machine_path,
 };
 
 /// How long one request, or opening the push socket, may take.
@@ -151,6 +151,17 @@ impl SyncClient {
     ///
     /// A [`SyncError`]; a refusal says why, such as a wrong or expired code.
     pub async fn sign_in(&self, request: &SignInRequest) -> Result<SignedIn, SyncError> {
+        self.json(Method::Post, SIGN_IN_PATH, None, Some(encode(request)))
+            .await
+    }
+
+    /// Trades the code in `request` for the token of a Machine that runs
+    /// `request.app`.
+    ///
+    /// # Errors
+    ///
+    /// As [`sign_in`](Self::sign_in).
+    pub async fn sign_in_as(&self, request: &AppSignIn) -> Result<SignedIn, SyncError> {
         self.json(Method::Post, SIGN_IN_PATH, None, Some(encode(request)))
             .await
     }

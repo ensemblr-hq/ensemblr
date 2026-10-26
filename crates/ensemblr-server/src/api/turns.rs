@@ -20,7 +20,7 @@ use crate::store::{Claimed, Ended, Renewed};
 
 fn task_id(text: &str) -> Result<Uuid, ApiError> {
     text.parse()
-        .map_err(|_| ApiError::invalid("that isn't a Task id"))
+        .map_err(|_| ApiError::invalid("that isn't an id"))
 }
 
 /// `GET /v1/turns`: the turns running in the Account.
@@ -29,9 +29,10 @@ pub(super) async fn turns(
     signed_in: Authenticated,
 ) -> Result<Json<Turns>, ApiError> {
     let account = signed_in.owner.account.id;
+    let app = signed_in.owner.app;
     let now = state.now();
     let leases = state
-        .store(move |store| store.live_turns(account, now))
+        .store(move |store| store.live_turns(account, app, now))
         .await?;
     Ok(Json(Turns {
         turns: leases.iter().map(crate::store::Lease::info).collect(),
@@ -47,10 +48,11 @@ pub(super) async fn claim(
     let task = task_id(&task)?;
     let account = signed_in.owner.account.id;
     let machine = signed_in.owner.machine;
+    let app = signed_in.owner.app;
     let now = state.now();
     let expires = now.saturating_add(millis(TURN_LEASE));
     let claimed = state
-        .store(move |store| store.claim_turn(account, task, machine, now, expires))
+        .store(move |store| store.claim_turn((account, task), (machine, app), now, expires))
         .await?;
     match claimed {
         Claimed::Taken(holder) => Ok(Json(TurnClaim::Taken {
@@ -71,12 +73,16 @@ pub(super) async fn claim(
                     machine: old.id,
                     cut_off: true,
                 };
-                state.notify_turn(account, task, machine, ended).await;
+                state
+                    .notify_turn(account, task, (machine, app), ended)
+                    .await;
             }
             if started {
                 tracing::debug!(%task, %machine, "a turn started");
                 let started = Push::TurnStarted { turn: lease.info() };
-                state.notify_turn(account, task, machine, started).await;
+                state
+                    .notify_turn(account, task, (machine, app), started)
+                    .await;
             }
             Ok(Json(granted(lease.number, cut_off)))
         }
@@ -105,6 +111,7 @@ pub(super) async fn renew(
     let task = task_id(&task)?;
     let account = signed_in.owner.account.id;
     let machine = signed_in.owner.machine;
+    let app = signed_in.owner.app;
     let now = state.now();
     let expires = now.saturating_add(millis(TURN_LEASE));
     let renewed = state
@@ -120,7 +127,9 @@ pub(super) async fn renew(
                     machine,
                     cut_off: true,
                 };
-                state.notify_turn(account, task, machine, ended).await;
+                state
+                    .notify_turn(account, task, (machine, app), ended)
+                    .await;
             }
             Ok(Json(TurnClaim::Lost))
         }
@@ -142,6 +151,7 @@ pub(super) async fn release(
         ApiError::invalid("letting go of a turn names its lease, as ?lease=<number>")
     })?;
     let machine = signed_in.owner.machine;
+    let app = signed_in.owner.app;
     let released = state
         .store(move |store| store.release_turn(task, machine, release.lease))
         .await?;
@@ -154,7 +164,9 @@ pub(super) async fn release(
             machine,
             cut_off: false,
         };
-        state.notify_turn(account, task, machine, ended).await;
+        state
+            .notify_turn(account, task, (machine, app), ended)
+            .await;
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -168,7 +180,7 @@ pub(crate) async fn announce_cut_off(state: &AppState, ended: Vec<Ended>) {
             cut_off: true,
         };
         state
-            .notify_turn(lease.account, lease.task, lease.machine, push)
+            .notify_turn(lease.account, lease.task, (lease.machine, lease.app), push)
             .await;
     }
 }

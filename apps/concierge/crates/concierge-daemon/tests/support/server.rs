@@ -6,10 +6,8 @@
 )]
 
 use std::collections::HashMap;
-use std::future::pending;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use concierge_client::{AccountEntry, Client};
 use concierge_core::EmailAddress;
@@ -17,10 +15,6 @@ use ensemblr_server::{
     AccountsConfig, Clock, Config, Mailer, RecordingMailer, RunningServer, SystemClock,
 };
 use tempfile::TempDir;
-use tokio::io::copy_bidirectional;
-use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Notify;
-use tokio::task::JoinHandle;
 
 /// A Sync server on loopback, with its database in a directory of its own.
 pub(crate) struct Server {
@@ -170,119 +164,21 @@ impl Server {
     }
 }
 
+/// The network between the daemons and a [`Server`], which stalls: the
+/// shared one, which Ensemblr's tests use too (phase 16).
+pub(crate) type Network = ensemblr_server::testing::Network;
+
+/// A server clock set ahead of or behind the system's: the shared one.
+pub(crate) type OffsetClock = ensemblr_server::testing::OffsetClock;
+
 /// Accounts anyone can sign up for.
 pub(crate) fn open() -> AccountsConfig {
     AccountsConfig::default()
 }
 
-/// A server clock that runs with the system's and can be set ahead or
-/// behind it, unlike [`ensemblr_server::ManualClock`], which only moves
-/// forward. A server behind its Machines refuses their events.
-#[derive(Debug, Default)]
-pub(crate) struct OffsetClock {
-    offset_millis: AtomicI64,
-}
-
-impl OffsetClock {
-    /// Moves the clock to `seconds` from the system's, negative for behind.
-    pub(crate) fn set_offset(&self, seconds: i64) {
-        self.offset_millis.store(seconds * 1000, Ordering::SeqCst);
-    }
-}
-
-impl Clock for OffsetClock {
-    fn now(&self) -> i64 {
-        let system = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| {
-                i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
-            });
-        system + self.offset_millis.load(Ordering::SeqCst)
-    }
-}
-
-/// The network between the daemons and a [`Server`]: it passes what they
-/// say along until it [stalls](Network::stall), and from then on takes what
-/// they send and answers nothing, as a server that hangs does.
-pub(crate) struct Network {
-    address: String,
-    stalled: Arc<AtomicBool>,
-    stalling: Arc<Notify>,
-    accepting: JoinHandle<()>,
-}
-
-impl Network {
-    /// A network to `server`. Daemons that sign in at its address reach
-    /// the server through it.
-    pub(crate) async fn to(server: &Server) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = format!("http://{}", listener.local_addr().unwrap());
-        let (stalled, stalling) = (Arc::new(AtomicBool::new(false)), Arc::new(Notify::new()));
-        let target = server.running().local_addr();
-        let accepting = tokio::spawn({
-            let (stalled, stalling) = (Arc::clone(&stalled), Arc::clone(&stalling));
-            async move {
-                loop {
-                    let Ok((incoming, _)) = listener.accept().await else {
-                        return;
-                    };
-                    tokio::spawn(carry(
-                        incoming,
-                        target,
-                        (Arc::clone(&stalled), Arc::clone(&stalling)),
-                    ));
-                }
-            }
-        });
-        Self {
-            address,
-            stalled,
-            stalling,
-            accepting,
-        }
-    }
-
-    /// Where daemons reach the server through this network.
-    pub(crate) fn address(&self) -> String {
-        self.address.clone()
-    }
-
-    /// The server stops answering, the connections already open included.
-    pub(crate) fn stall(&self) {
-        self.stalled.store(true, Ordering::SeqCst);
-        self.stalling.notify_waiters();
-    }
-}
-
-impl Drop for Network {
-    fn drop(&mut self) {
-        self.accepting.abort();
-    }
-}
-
-/// Passes one connection to the server and back, until the network stalls;
-/// then holds it open and says nothing.
-async fn carry(
-    mut incoming: TcpStream,
-    target: std::net::SocketAddr,
-    (stalled, stalling): (Arc<AtomicBool>, Arc<Notify>),
-) {
-    if stalled.load(Ordering::SeqCst) {
-        pending::<()>().await;
-    }
-    let Ok(mut outgoing) = TcpStream::connect(target).await else {
-        return;
-    };
-    // `notified` is made before the flag is read again, so a stall in
-    // between isn't missed.
-    let stall = stalling.notified();
-    tokio::pin!(stall);
-    stall.as_mut().enable();
-    if stalled.load(Ordering::SeqCst) {
-        pending::<()>().await;
-    }
-    tokio::select! {
-        _ = copy_bidirectional(&mut incoming, &mut outgoing) => {}
-        () = &mut stall => pending::<()>().await,
+/// Where a [`Network`] to the server reaches it.
+impl From<&Server> for std::net::SocketAddr {
+    fn from(server: &Server) -> Self {
+        server.running().local_addr()
     }
 }

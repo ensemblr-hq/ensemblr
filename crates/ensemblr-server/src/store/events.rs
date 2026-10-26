@@ -6,7 +6,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use ensemblr_base::{AccountId, MachineId};
 use ensemblr_event::BlobHash;
-use ensemblr_sync::wire::{SealedKeyFor, SharedEvent, WireEvent};
+use ensemblr_sync::wire::{App, SealedKeyFor, SharedEvent, WireEvent};
 use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior, params};
 use uuid::Uuid;
 
@@ -86,17 +86,17 @@ struct Row {
 
 impl Store {
     /// Stores `events`, which are all `machine`'s, if they follow on from
-    /// what the server holds of that Machine. All or nothing.
+    /// what the server holds of that Machine. All or nothing. `app` is the
+    /// Machine's: its stream and the Tasks it shares are that app's.
     pub(crate) fn store_events(
         &self,
-        account: AccountId,
-        machine: MachineId,
+        (account, machine, app): (AccountId, MachineId, App),
         events: &[WireEvent],
         now: i64,
     ) -> Result<Stored, StoreError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let stored = append(&transaction, account, machine, events, now)?;
+        let stored = append(&transaction, (account, machine, app), events, now)?;
         // Anything but a held batch rolls back as the transaction drops.
         if matches!(stored, Stored::Held { .. }) {
             transaction.commit()?;
@@ -104,14 +104,13 @@ impl Store {
         Ok(stored)
     }
 
-    /// The events of the Account's other Machines past what `holds` says
-    /// the asking Machine has, in the order the server took them: at most
-    /// `max_events`, and about `max_bytes` of payload, though never fewer
-    /// than one event.
+    /// The events of the Account's other Machines of `app`, the asker's,
+    /// past what `holds` says the asking Machine has, in the order the
+    /// server took them: at most `max_events`, and about `max_bytes` of
+    /// payload, though never fewer than one event.
     pub(crate) fn pull_events(
         &self,
-        account: AccountId,
-        asker: MachineId,
+        (account, asker, app): (AccountId, MachineId, App),
         holds: &HashMap<MachineId, u64>,
         shared_applied: Option<u64>,
         max_events: usize,
@@ -130,7 +129,7 @@ impl Store {
                 params![asker_text, account, i64::try_from(applied).unwrap_or(i64::MAX)],
             )?;
         }
-        let others = other_machines_with_events(&transaction, &account, &asker_text)?;
+        let others = other_machines_with_events(&transaction, &account, &asker_text, app)?;
         let mut rows: Vec<Row> = Vec::new();
         let mut cut_short = false;
         for machine in others {
@@ -156,7 +155,7 @@ impl Store {
         rows.truncate(taken);
         let shared = read_shared(
             &transaction,
-            &account,
+            (&account, app),
             &asker_text,
             max_events.saturating_sub(taken),
             max_bytes.saturating_sub(own_bytes),
@@ -238,16 +237,21 @@ fn fit(rows: &[Row], max_events: usize, max_bytes: usize) -> usize {
     taken
 }
 
-/// The Machines other than `asker` that have events in the Account.
+/// The Machines of `app` other than `asker` that have events in the
+/// Account.
 fn other_machines_with_events(
     connection: &rusqlite::Connection,
     account: &str,
     asker: &str,
+    app: App,
 ) -> Result<Vec<MachineId>, StoreError> {
-    let mut statement = connection
-        .prepare("SELECT machine FROM event_heads WHERE account = ?1 AND machine <> ?2")?;
+    let mut statement = connection.prepare(
+        "SELECT machine FROM event_heads WHERE account = ?1 AND machine <> ?2 AND app = ?3",
+    )?;
     let machines = statement
-        .query_map([account, asker], |row| row.get::<_, String>(0))?
+        .query_map([account, asker, app.as_str()], |row| {
+            row.get::<_, String>(0)
+        })?
         .collect::<Result<Vec<_>, _>>()?;
     machines.iter().map(|machine| parse_id(machine)).collect()
 }
@@ -399,7 +403,7 @@ fn is_removed_event(
 /// it comes back and the Machine's numbers stay unbroken.
 fn insert_event(
     transaction: &Transaction<'_>,
-    (account, machine): (&str, &str),
+    (account, machine, app): (&str, &str, App),
     event: &WireEvent,
     now: i64,
     touched: &mut Touched,
@@ -456,7 +460,7 @@ fn insert_event(
     if let Some(task) = event.task {
         apply_membership(
             transaction,
-            account,
+            (account, app),
             task,
             event,
             position,
@@ -471,8 +475,7 @@ fn insert_event(
 
 fn append(
     transaction: &Transaction<'_>,
-    account: AccountId,
-    machine: MachineId,
+    (account, machine, app): (AccountId, MachineId, App),
     events: &[WireEvent],
     now: i64,
 ) -> Result<Stored, StoreError> {
@@ -489,7 +492,13 @@ fn append(
                 });
             }
         } else if event.sequence == next {
-            insert_event(transaction, (&account, &machine), event, now, &mut touched)?;
+            insert_event(
+                transaction,
+                (&account, &machine, app),
+                event,
+                now,
+                &mut touched,
+            )?;
             next += 1;
             added += 1;
         } else {
@@ -501,13 +510,15 @@ fn append(
     }
     let freed = drop_unnamed_blobs(transaction, &account, touched.candidates)?;
     if added > 0 {
+        // A stream is its first Machine's app's for good.
         transaction.execute(
-            "INSERT INTO event_heads (account, machine, sequence) VALUES (?1, ?2, ?3)
+            "INSERT INTO event_heads (account, machine, sequence, app) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT (account, machine) DO UPDATE SET sequence = excluded.sequence",
             params![
                 account,
                 machine,
-                i64::try_from(next - 1).unwrap_or(i64::MAX)
+                i64::try_from(next - 1).unwrap_or(i64::MAX),
+                app.as_str()
             ],
         )?;
     }
@@ -569,7 +580,7 @@ fn is_shared(connection: &rusqlite::Connection, task: Uuid) -> Result<bool, Stor
 /// or inapplicable one remains in the log.
 fn apply_membership(
     transaction: &Transaction<'_>,
-    sender: &str,
+    (sender, app): (&str, App),
     task: Uuid,
     event: &WireEvent,
     position: i64,
@@ -587,7 +598,7 @@ fn apply_membership(
         return Ok(());
     }
     let applied = if invited {
-        invite(transaction, sender, task, target, position)?
+        invite(transaction, (sender, app), task, target, position)?
     } else {
         transaction.execute(
             "UPDATE collaborators SET removed = ?3 WHERE task = ?1 AND account = ?2 AND removed IS NULL",
@@ -649,20 +660,21 @@ fn is_account(transaction: &Transaction<'_>, id: AccountId) -> Result<bool, Stor
     )?)
 }
 
-/// Shares `task`, which `owner` started, with `target` from `position`.
-/// Inviting a removed Collaborator again moves their Machines' cursors
-/// back to the removal, so what they missed while removed reaches them.
+/// Shares `task`, which `owner` started on a Machine of `app`, with
+/// `target` from `position`. Inviting a removed Collaborator again moves
+/// their Machines' cursors back to the removal, so what they missed while
+/// removed reaches them.
 fn invite(
     transaction: &Transaction<'_>,
-    owner: &str,
+    (owner, app): (&str, App),
     task: Uuid,
     target: AccountId,
     position: i64,
 ) -> Result<bool, StoreError> {
     let (task, target) = (task.to_string(), target.to_string());
     transaction.execute(
-        "INSERT OR IGNORE INTO shared_tasks(task, owner, since) VALUES (?1, ?2, ?3)",
-        params![task, owner, position],
+        "INSERT OR IGNORE INTO shared_tasks(task, owner, since, app) VALUES (?1, ?2, ?3, ?4)",
+        params![task, owner, position, app.as_str()],
     )?;
     // Another Account that already shares the Task owns it: no invitation of
     // anyone else's makes a share of its own.
@@ -706,17 +718,18 @@ struct SharedPull {
 /// A shared event with the position the server took it in.
 type SharedRow = (i64, SharedEvent);
 
-/// The events of other Accounts in the Tasks `account` shares, past
-/// `machine`'s cursor in each, in the order the server took them.
+/// The events of other Accounts in the Tasks of `app` that `account`
+/// shares, past `machine`'s cursor in each, in the order the server took
+/// them.
 fn read_shared(
     connection: &rusqlite::Connection,
-    account: &str,
+    (account, app): (&str, App),
     machine: &str,
     max_events: usize,
     max_bytes: usize,
     allow_oversize: bool,
 ) -> Result<SharedPull, StoreError> {
-    let visible = visible_tasks(connection, account)?;
+    let visible = visible_tasks(connection, account, app)?;
     if visible.is_empty() {
         return Ok(SharedPull {
             events: Vec::new(),
@@ -758,18 +771,23 @@ fn read_shared(
     })
 }
 
-/// The Tasks `account` shares or shared, each with the position it was
-/// removed at, if it was.
+/// The Tasks of `app` that `account` shares or shared, each with the
+/// position it was removed at, if it was.
 fn visible_tasks(
     connection: &rusqlite::Connection,
     account: &str,
+    app: App,
 ) -> Result<Vec<(String, Option<i64>)>, StoreError> {
     let mut tasks = connection.prepare(
-        "SELECT task, NULL FROM shared_tasks WHERE owner = ?1
-         UNION ALL SELECT task, removed FROM collaborators WHERE account = ?1",
+        "SELECT task, NULL FROM shared_tasks WHERE owner = ?1 AND app = ?2
+         UNION ALL SELECT c.task, c.removed FROM collaborators c
+             JOIN shared_tasks s ON s.task = c.task
+             WHERE c.account = ?1 AND s.app = ?2",
     )?;
     Ok(tasks
-        .query_map([account], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .query_map([account, app.as_str()], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
         .collect::<Result<Vec<_>, _>>()?)
 }
 

@@ -59,7 +59,6 @@ pub(crate) fn idle_changes(shared: &Shared) -> watch::Receiver<BusyWorkspaces> {
 
 /// Every Workspace's lease, Orphaned refs and Collaborators, for the
 /// feed.
-#[expect(dead_code, reason = "A's feed reads it")]
 pub(crate) fn views(_shared: &Shared) -> Vec<WorkspaceSyncView> {
     Vec::new()
 }

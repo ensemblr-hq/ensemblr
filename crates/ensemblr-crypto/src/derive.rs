@@ -46,6 +46,27 @@ pub fn task_key(account: &AccountKey, task: Uuid, epoch: u32) -> EventKey {
     EventKey::from_bytes(*key)
 }
 
+/// The key the events of one of Ensemblr's Subjects are sealed under in
+/// `epoch` (phase 16): `kind` is the Subject's kind, such as
+/// `ensemblr/workspace`, and `id` its id. A new epoch, after a Collaborator
+/// is removed, is a new key. The kind is length-prefixed, so no two kinds
+/// and ids give the same input.
+#[must_use]
+pub fn subject_key(account: &AccountKey, kind: &str, id: Uuid, epoch: u32) -> EventKey {
+    let kind_len = u32::try_from(kind.len()).unwrap_or(u32::MAX).to_be_bytes();
+    let key = expand::<32>(
+        account.as_bytes(),
+        &[
+            b"ensemblr subject key v1",
+            &kind_len,
+            kind.as_bytes(),
+            id.as_bytes(),
+            &epoch.to_be_bytes(),
+        ],
+    );
+    EventKey::from_bytes(*key)
+}
+
 /// The key a Project's events are sealed under.
 #[must_use]
 pub fn project_key(account: &AccountKey, project: Uuid) -> EventKey {
@@ -153,6 +174,29 @@ mod tests {
     }
 
     #[test]
+    fn subject_keys_differ_by_kind_id_epoch_and_account_and_from_task_keys() {
+        let base = subject_key(&account(1), "ensemblr/workspace", TASK, 0);
+        assert_eq!(
+            base,
+            subject_key(&account(1), "ensemblr/workspace", TASK, 0)
+        );
+        assert_ne!(base, subject_key(&account(1), "ensemblr/project", TASK, 0));
+        assert_ne!(
+            base,
+            subject_key(&account(1), "ensemblr/workspace", OTHER, 0)
+        );
+        assert_ne!(
+            base,
+            subject_key(&account(1), "ensemblr/workspace", TASK, 1)
+        );
+        assert_ne!(
+            base,
+            subject_key(&account(2), "ensemblr/workspace", TASK, 0)
+        );
+        assert_ne!(base, task_key(&account(1), TASK, 0));
+    }
+
+    #[test]
     fn blob_keys_are_convergent_per_account() {
         let hash = [9u8; 32];
         assert_eq!(blob_key(&account(1), &hash), blob_key(&account(1), &hash));
@@ -217,6 +261,14 @@ mod tests {
         assert_eq!(
             hex(scope_id(&kat_account(), "skill", b"summarise").as_bytes()),
             "d6ae54130498d80bb8a443371e5c1ae1"
+        );
+        assert_eq!(
+            hex(subject_key(&kat_account(), "ensemblr/workspace", TASK, 7).as_bytes()),
+            "cf70c624aaf86afbafc83cf18410702eccfc6a0a734ab273b22ee899ad977259"
+        );
+        assert_eq!(
+            hex(subject_key(&kat_account(), "ensemblr/project", TASK, 0).as_bytes()),
+            "9a74a309fcc67076ef0ff280d0521c9d126ddd650cf8d12e3a68f01f6ead6f0a"
         );
     }
 }

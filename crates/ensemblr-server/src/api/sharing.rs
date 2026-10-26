@@ -76,8 +76,9 @@ pub(super) async fn typing(
         .parse()
         .map_err(|_| ApiError::invalid("that isn't a Task id"))?;
     let account = signed_in.owner.account.id;
+    let app = signed_in.owner.app;
     let others = state
-        .store(move |store| store.other_task_machines(task, account))
+        .store(move |store| store.other_task_machines(task, account, app))
         .await?
         .ok_or_else(|| {
             ApiError::new(

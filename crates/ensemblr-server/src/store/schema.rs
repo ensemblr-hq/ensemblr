@@ -291,6 +291,16 @@ const MIGRATIONS: &[&str] = &[
     DROP TABLE removed_tasks;
     ALTER TABLE removed_task_accounts RENAME TO removed_tasks;
     ",
+    // Phase 16: the app each Machine runs. A Machine gets only its own
+    // app's events, turns and shared Tasks, so each table that answers a
+    // pull or a list of turns says whose it is: a stream outlives its
+    // Machine's row. Everything from before is Concierge's.
+    "
+    ALTER TABLE machines ADD COLUMN app TEXT NOT NULL DEFAULT 'concierge';
+    ALTER TABLE event_heads ADD COLUMN app TEXT NOT NULL DEFAULT 'concierge';
+    ALTER TABLE turns ADD COLUMN app TEXT NOT NULL DEFAULT 'concierge';
+    ALTER TABLE shared_tasks ADD COLUMN app TEXT NOT NULL DEFAULT 'concierge';
+    ",
 ];
 
 /// The schema version this build writes.
@@ -394,6 +404,18 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(found, 1, "{table}");
+        }
+        for table in ["machines", "event_heads", "turns", "shared_tasks"] {
+            let found: i64 = connection
+                .query_row(
+                    &format!(
+                        "SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = 'app'"
+                    ),
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(found, 1, "{table} says whose app it is");
         }
     }
 

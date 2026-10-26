@@ -5,7 +5,7 @@ use axum::Json;
 use axum::extract::State;
 use ensemblr_base::{AccountId, EmailAddress};
 use ensemblr_sync::wire::{
-    CODE_LIFETIME, CodeRequest, CodeSent, ErrorKind, MAX_MACHINE_NAME, SignInRequest, SignedIn,
+    AppSignIn, CODE_LIFETIME, CodeRequest, CodeSent, ErrorKind, MAX_MACHINE_NAME, SignedIn,
 };
 use uuid::Builder;
 
@@ -103,7 +103,7 @@ async fn mail_code(state: &AppState, email: &EmailAddress, now: i64) -> Result<(
 pub(super) async fn sign_in(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
-    JsonBody(request): JsonBody<SignInRequest>,
+    JsonBody(AppSignIn { request, app }): JsonBody<AppSignIn>,
 ) -> Result<Json<SignedIn>, ApiError> {
     let ip = ip_key(ip);
     let now = state.now();
@@ -154,6 +154,7 @@ pub(super) async fn sign_in(
                 code_hash,
                 machine,
                 machine_name: &name,
+                app,
                 token_hash,
                 sign_ups,
                 new_account,
@@ -172,6 +173,7 @@ pub(super) async fn sign_in(
             tracing::info!(
                 email = %account.email,
                 machine = %request.machine,
+                %app,
                 new_account = new,
                 "a Machine signed in"
             );

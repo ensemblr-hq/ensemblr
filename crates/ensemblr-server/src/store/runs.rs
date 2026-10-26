@@ -1,7 +1,7 @@
 //! Run requests waiting for the Run machine they ask (ADR 0078, 0092).
 
 use ensemblr_base::{AccountId, MachineId};
-use ensemblr_sync::wire::{MachineRef, RunRequestId, RunRequestInfo};
+use ensemblr_sync::wire::{App, MachineRef, RunRequestId, RunRequestInfo};
 use rusqlite::{TransactionBehavior, params};
 use uuid::Uuid;
 
@@ -9,19 +9,26 @@ use super::turns::machine_name;
 use super::{Store, StoreError, parse_id};
 
 impl Store {
-    /// The ids of the Machines signed in to `account` other than `except`.
+    /// The ids of the Machines running `app` signed in to `account`, other
+    /// than `except`.
     pub(crate) fn other_machines(
         &self,
         account: AccountId,
         except: MachineId,
+        app: App,
     ) -> Result<Vec<MachineId>, StoreError> {
         let connection = self.lock();
-        let mut statement =
-            connection.prepare("SELECT id FROM machines WHERE account = ?1 AND id <> ?2")?;
+        let mut statement = connection
+            .prepare("SELECT id FROM machines WHERE account = ?1 AND id <> ?2 AND app = ?3")?;
         let ids = statement
-            .query_map([account.to_string(), except.to_string()], |row| {
-                row.get::<_, String>(0)
-            })?
+            .query_map(
+                [
+                    account.to_string(),
+                    except.to_string(),
+                    app.as_str().to_owned(),
+                ],
+                |row| row.get::<_, String>(0),
+            )?
             .collect::<Result<Vec<_>, _>>()?;
         ids.iter().map(|id| parse_id(id)).collect()
     }

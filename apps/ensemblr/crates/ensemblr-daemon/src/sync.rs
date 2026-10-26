@@ -35,10 +35,8 @@ use crate::{collaborators, handover, lease};
 #[derive(Debug)]
 pub(crate) struct SyncState {
     /// The Account, the server's session and the rounds (A).
-    #[expect(dead_code, reason = "A reads it")]
     pub(crate) engine: engine::Engine,
     /// The subscription's subscribers (A).
-    #[expect(dead_code, reason = "A reads it")]
     pub(crate) feed: feed::Feed,
     /// Each Workspace's lease (C).
     pub(crate) leases: lease::Leases,

@@ -9,7 +9,7 @@
 //! | --- | --- | --- |
 //! | `GET` [`SERVER_PATH`] | | [`ServerInfo`] |
 //! | `POST` [`CODES_PATH`] | [`CodeRequest`] | [`CodeSent`] |
-//! | `POST` [`SIGN_IN_PATH`] | [`SignInRequest`] | [`SignedIn`] |
+//! | `POST` [`SIGN_IN_PATH`] | [`AppSignIn`] | [`SignedIn`] |
 //! | `GET` [`ACCOUNT_PATH`] | | [`AccountState`] |
 //! | `PUT` [`ACCOUNT_KEY_PATH`] | [`AccountKeyReplacement`] | `204 No Content` |
 //! | `DELETE` [`MACHINES_PATH`]`/{machine}` | | [`MachineSignedOut`] |
@@ -39,6 +39,12 @@
 //! signs it out of the Account, and deleting the Machine's own id is how it
 //! signs itself out. Every other answer, from any path, is an [`ErrorBody`]
 //! with a status that matches its [`ErrorKind`].
+//!
+//! The server keeps each [`App`]'s Machines apart (phase 16): a Machine
+//! pulls only events of its own app's Machines and Tasks shared from them,
+//! sees only its app's turns, and hears only their pushes. A Machine says
+//! which app it runs when it signs in, and one that doesn't runs Concierge,
+//! so a Concierge from before sends and gets what it always did.
 //!
 //! There is no separate sign-up. A code goes to any address the server
 //! allows; [`CodeSent::new_account`] says whether signing in with it will
@@ -123,6 +129,69 @@ pub fn machine_path(machine: MachineId) -> String {
     format!("{MACHINES_PATH}/{machine}")
 }
 
+/// The app a Machine runs. The server keeps each app's events, turns and
+/// pushes apart by it (phase 16). A Machine that doesn't say runs
+/// Concierge, so the field is left out for Concierge everywhere.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum App {
+    /// Concierge.
+    #[default]
+    Concierge,
+    /// Ensemblr.
+    Ensemblr,
+}
+
+impl App {
+    /// Every app, in the order [`ServerInfo::apps`] lists them.
+    pub const ALL: [Self; 2] = [Self::Concierge, Self::Ensemblr];
+
+    /// Whether it is Concierge, which the wire leaves out. By reference,
+    /// as serde's `skip_serializing_if` hands it over.
+    #[must_use]
+    pub const fn is_concierge(&self) -> bool {
+        matches!(self, Self::Concierge)
+    }
+
+    /// Its name, as the wire and the server's database spell it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Concierge => "concierge",
+            Self::Ensemblr => "ensemblr",
+        }
+    }
+}
+
+impl fmt::Display for App {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::str::FromStr for App {
+    type Err = UnknownApp;
+
+    fn from_str(text: &str) -> Result<Self, UnknownApp> {
+        Self::ALL
+            .into_iter()
+            .find(|app| app.as_str() == text)
+            .ok_or_else(|| UnknownApp(text.to_owned()))
+    }
+}
+
+/// A name that is no [`App`]'s.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownApp(pub String);
+
+impl fmt::Display for UnknownApp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "\"{}\" isn't an app", self.0)
+    }
+}
+
+impl std::error::Error for UnknownApp {}
+
 /// What a Sync server says about itself, so the daemon can tell it is one
 /// before it sends an email address.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,6 +205,11 @@ pub struct ServerInfo {
     /// server that doesn't say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_file: Option<u64>,
+    /// The apps whose Machines the server keeps apart. Empty from a server
+    /// before 0.2.0, which hands every Machine of an Account every event:
+    /// Ensemblr doesn't sync with one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub apps: Vec<App>,
 }
 
 /// Asks the server to mail a code to `email`.
@@ -177,6 +251,20 @@ pub struct SignInRequest {
     /// the ones it has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_account_keys: Option<NewAccountKeys>,
+}
+
+/// A [`SignInRequest`] and the app the Machine runs: what `POST`
+/// [`SIGN_IN_PATH`] takes. Concierge's is the bare request, so a Machine
+/// from before sends one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppSignIn {
+    /// The sign-in.
+    #[serde(flatten)]
+    pub request: SignInRequest,
+    /// The app. A Machine id that is signed in keeps the app it signed in
+    /// with.
+    #[serde(default, skip_serializing_if = "App::is_concierge")]
+    pub app: App,
 }
 
 /// The Machine is signed in.
@@ -243,6 +331,9 @@ pub struct MachineInfo {
     /// When the server last heard from it, in milliseconds since the Unix
     /// epoch.
     pub last_seen: i64,
+    /// The app it runs, so each app's Settings can label the other's.
+    #[serde(default, skip_serializing_if = "App::is_concierge")]
+    pub app: App,
 }
 
 /// What the server pushes down a Machine's WebSocket, one JSON text message

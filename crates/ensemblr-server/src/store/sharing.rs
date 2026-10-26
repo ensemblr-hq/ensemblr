@@ -2,7 +2,7 @@
 
 use ensemblr_base::{AccountId, EmailAddress, MachineId};
 use ensemblr_event::BlobHash;
-use ensemblr_sync::wire::AccountInfo;
+use ensemblr_sync::wire::{AccountInfo, App};
 use rusqlite::{Connection, OptionalExtension as _, params};
 use uuid::Uuid;
 
@@ -40,21 +40,24 @@ pub(super) fn owner_for(
     found.map_or(Ok(account), |id| parse_id(&id))
 }
 
-/// The Machines other than `except` of the Accounts that share `task` now.
+/// The Machines running `app` other than `except` of the Accounts that
+/// share `task` now.
 fn machines_sharing(
     connection: &Connection,
     task: Uuid,
     except: MachineId,
+    app: App,
 ) -> Result<Vec<MachineId>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT id FROM machines WHERE id <> ?2 AND account IN (
+        "SELECT id FROM machines WHERE id <> ?2 AND app = ?3 AND account IN (
             SELECT owner FROM shared_tasks WHERE task = ?1
             UNION SELECT account FROM collaborators WHERE task = ?1 AND removed IS NULL)",
     )?;
     statement
-        .query_map(params![task.to_string(), except.to_string()], |row| {
-            row.get::<_, String>(0)
-        })?
+        .query_map(
+            params![task.to_string(), except.to_string(), app.as_str()],
+            |row| row.get::<_, String>(0),
+        )?
         .collect::<Result<Vec<_>, _>>()?
         .iter()
         .map(|id| parse_id(id))
@@ -98,44 +101,50 @@ impl Store {
         &self,
         task: Uuid,
         except: MachineId,
+        app: App,
     ) -> Result<Vec<MachineId>, StoreError> {
-        machines_sharing(&self.lock(), task, except)
+        machines_sharing(&self.lock(), task, except, app)
     }
 
-    /// The Machines other than `except` of the Accounts that share `task`,
-    /// if `account` is one of them: a turn of anyone else's is no news to
-    /// them, nor theirs to anyone else.
+    /// The Machines running `app` other than `except` of the Accounts that
+    /// share `task`, if `account` is one of them: a turn of anyone else's
+    /// is no news to them, nor theirs to anyone else.
     pub(crate) fn turn_machines(
         &self,
         task: Uuid,
         account: AccountId,
         except: MachineId,
+        app: App,
     ) -> Result<Option<Vec<MachineId>>, StoreError> {
         let connection = self.lock();
         if !task_accounts(&connection, task)?.contains(&account) {
             return Ok(None);
         }
-        machines_sharing(&connection, task, except).map(Some)
+        machines_sharing(&connection, task, except, app).map(Some)
     }
 
+    /// The Machines running `app` of the other Accounts that share `task`,
+    /// if `account` is one of them.
     pub(crate) fn other_task_machines(
         &self,
         task: Uuid,
         account: AccountId,
+        app: App,
     ) -> Result<Option<Vec<MachineId>>, StoreError> {
         let connection = self.lock();
         if !task_accounts(&connection, task)?.contains(&account) {
             return Ok(None);
         }
         let mut statement = connection.prepare(
-            "SELECT id FROM machines WHERE account <> ?2 AND account IN (
+            "SELECT id FROM machines WHERE account <> ?2 AND app = ?3 AND account IN (
                 SELECT owner FROM shared_tasks WHERE task = ?1
                 UNION SELECT account FROM collaborators WHERE task = ?1 AND removed IS NULL)",
         )?;
         let machines: Vec<MachineId> = statement
-            .query_map(params![task.to_string(), account.to_string()], |row| {
-                row.get::<_, String>(0)
-            })?
+            .query_map(
+                params![task.to_string(), account.to_string(), app.as_str()],
+                |row| row.get::<_, String>(0),
+            )?
             .collect::<Result<Vec<_>, _>>()?
             .iter()
             .map(|id| parse_id(id))

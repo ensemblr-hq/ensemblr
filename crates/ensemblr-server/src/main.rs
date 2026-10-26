@@ -40,7 +40,7 @@ const CONFIG_VARIABLE: &str = "CONCIERGE_SERVER_CONFIG";
 /// The variable that picks what gets logged.
 const LOG_VARIABLE: &str = "CONCIERGE_SERVER_LOG";
 
-/// The Sync server Concierge's Machines sign in to.
+/// The Sync server Concierge's and Ensemblr's Machines sign in to.
 #[derive(Debug, Parser)]
 #[command(name = "concierge-server", version)]
 struct Cli {
@@ -258,6 +258,7 @@ fn machines(admin: &Admin, command: MachinesCommand) -> Result<(), String> {
                     vec![
                         summary.machine.id.to_string(),
                         summary.machine.name,
+                        summary.machine.app.to_string(),
                         summary.account.to_string(),
                         time(summary.machine.signed_in),
                         time(summary.machine.last_seen),
@@ -265,7 +266,14 @@ fn machines(admin: &Admin, command: MachinesCommand) -> Result<(), String> {
                 })
                 .collect();
             print_table(
-                &["MACHINE", "NAME", "ACCOUNT", "SIGNED IN", "LAST SEEN"],
+                &[
+                    "MACHINE",
+                    "NAME",
+                    "APP",
+                    "ACCOUNT",
+                    "SIGNED IN",
+                    "LAST SEEN",
+                ],
                 rows,
             );
             Ok(())

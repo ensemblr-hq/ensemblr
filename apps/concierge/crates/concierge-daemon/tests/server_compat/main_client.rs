@@ -40,21 +40,29 @@ const EXCHANGES: [(&str, &str, u128); 3] = [
     ("pull", "/v1/events/pull", 2),
 ];
 
-fn fixtures() -> PathBuf {
+pub(crate) fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/server_compat/fixtures/main_client")
 }
 
-fn read(directory: &Path, name: &str) -> Value {
+pub(crate) fn read(directory: &Path, name: &str) -> Value {
     serde_json::from_str(&fs::read_to_string(directory.join(name)).unwrap()).unwrap()
 }
 
 /// Sends every exchange's request from `requests` to a new server, as the
 /// Machines of one Account, and answers what the server said to each.
 fn exchange(requests: impl Fn(&str) -> Value) -> Vec<(&'static str, Value)> {
-    let server = TestServer::start();
+    exchange_on(&TestServer::start(), ADA, requests)
+}
+
+/// The same on `server`, as the Machines of `email`'s Account.
+pub(crate) fn exchange_on(
+    server: &TestServer,
+    email: &str,
+    requests: impl Fn(&str) -> Value,
+) -> Vec<(&'static str, Value)> {
     let tokens = [
-        server.sign_in(ADA, machine(1)),
-        server.sign_in(ADA, machine(2)),
+        server.sign_in(email, machine(1)),
+        server.sign_in(email, machine(2)),
     ];
     EXCHANGES
         .into_iter()
@@ -75,7 +83,13 @@ fn a_server_from_here_answers_a_machine_running_main_as_mains_did() {
 
     let answers = exchange(|name| read(&directory, &format!("{name}.request.json")));
 
-    for (name, answer) in &answers {
+    answered_as_main_was(&answers);
+}
+
+/// Fails unless `answers` are what `master`'s server answered.
+pub(crate) fn answered_as_main_was(answers: &[(&'static str, Value)]) {
+    let directory = fixtures();
+    for (name, answer) in answers {
         let expected = read(&directory, &format!("{name}.response.json"));
         assert_eq!(answer, &expected, "{name} is answered otherwise");
     }

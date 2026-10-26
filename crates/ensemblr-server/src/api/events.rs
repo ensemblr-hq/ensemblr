@@ -29,12 +29,13 @@ pub(super) async fn store_events(
 ) -> Result<Json<EventsStored>, ApiError> {
     let machine = signed_in.owner.machine;
     let account = signed_in.owner.account.id;
+    let app = signed_in.owner.app;
     check_events(&batch.events, &signed_in, state.now())?;
     let events = batch.events;
     let count = events.len();
     let now = state.now();
     let stored = state
-        .store(move |store| store.store_events(account, machine, &events, now))
+        .store(move |store| store.store_events((account, machine, app), &events, now))
         .await?;
     match stored {
         Stored::Held {
@@ -58,11 +59,11 @@ pub(super) async fn store_events(
                 let recipients = state
                     .store(move |store| {
                         let mut machines: std::collections::HashSet<_> = store
-                            .other_machines(account, machine)?
+                            .other_machines(account, machine, app)?
                             .into_iter()
                             .collect();
                         for task in tasks {
-                            machines.extend(store.task_machines(task, machine)?);
+                            machines.extend(store.task_machines(task, machine, app)?);
                         }
                         for target in changed {
                             if target != account {
@@ -70,6 +71,7 @@ pub(super) async fn store_events(
                                     store
                                         .machines_of(target)?
                                         .into_iter()
+                                        .filter(|machine| machine.app == app)
                                         .map(|machine| machine.id),
                                 );
                             }
@@ -233,6 +235,7 @@ pub(super) async fn pull_events(
 ) -> Result<Json<Pulled>, ApiError> {
     let machine = signed_in.owner.machine;
     let account = signed_in.owner.account.id;
+    let app = signed_in.owner.app;
     let mut holds: HashMap<_, u64> = HashMap::new();
     for held in request.holds {
         let entry = holds.entry(held.machine).or_default();
@@ -243,8 +246,7 @@ pub(super) async fn pull_events(
     let pulled = state
         .store(move |store| {
             store.pull_events(
-                account,
-                machine,
+                (account, machine, app),
                 &holds,
                 applied,
                 MAX_PULL_EVENTS,

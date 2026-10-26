@@ -39,6 +39,8 @@ fn the_server_says_what_it_is() {
     assert_eq!(info.status, 200);
     assert_eq!(info.body["api"], 1);
     assert_eq!(info.body["version"], env!("CARGO_PKG_VERSION"));
+    // It keeps each app's Machines apart (phase 16).
+    assert_eq!(info.body["apps"], json!(["concierge", "ensemblr"]));
 }
 
 #[test]

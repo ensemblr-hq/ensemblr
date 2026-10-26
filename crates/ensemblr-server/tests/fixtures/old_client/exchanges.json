@@ -1,0 +1,220 @@
+[
+  {
+    "from": null,
+    "method": "GET",
+    "name": "server",
+    "path": "/v1/server",
+    "request": null,
+    "response": {
+      "body": {
+        "api": 1,
+        "max_file": 104857600,
+        "version": "0.1.0"
+      },
+      "status": 200
+    }
+  },
+  {
+    "from": null,
+    "method": "POST",
+    "name": "code",
+    "path": "/v1/codes",
+    "request": {
+      "email": "ada@example.com"
+    },
+    "response": {
+      "body": {
+        "expires_in_seconds": 600,
+        "new_account": true
+      },
+      "status": 200
+    }
+  },
+  {
+    "from": null,
+    "method": "POST",
+    "name": "sign_in",
+    "path": "/v1/sign-in",
+    "request": {
+      "code": "<code>",
+      "email": "ada@example.com",
+      "machine": "00000000-0000-0000-0000-0000000000c9",
+      "machine_name": "machine 0"
+    },
+    "response": {
+      "body": {
+        "account": {
+          "email": "ada@example.com",
+          "id": "<account>"
+        },
+        "token": "<token>"
+      },
+      "status": 200
+    }
+  },
+  {
+    "from": null,
+    "method": "POST",
+    "name": "second_code",
+    "path": "/v1/codes",
+    "request": {
+      "email": "ada@example.com"
+    },
+    "response": {
+      "body": {
+        "expires_in_seconds": 600,
+        "new_account": false
+      },
+      "status": 200
+    }
+  },
+  {
+    "from": null,
+    "method": "POST",
+    "name": "second_sign_in",
+    "path": "/v1/sign-in",
+    "request": {
+      "code": "<code>",
+      "email": "ada@example.com",
+      "machine": "00000000-0000-0000-0000-0000000000ca",
+      "machine_name": "machine 1"
+    },
+    "response": {
+      "body": {
+        "account": {
+          "email": "ada@example.com",
+          "id": "<account>"
+        },
+        "token": "<token>"
+      },
+      "status": 200
+    }
+  },
+  {
+    "from": 0,
+    "method": "GET",
+    "name": "account",
+    "path": "/v1/account",
+    "request": null,
+    "response": {
+      "body": {
+        "account": {
+          "email": "ada@example.com",
+          "id": "<account>"
+        },
+        "machines": [
+          {
+            "id": "00000000-0000-0000-0000-0000000000c9",
+            "last_seen": "<time>",
+            "name": "machine 0",
+            "signed_in": "<time>"
+          },
+          {
+            "id": "00000000-0000-0000-0000-0000000000ca",
+            "last_seen": "<time>",
+            "name": "machine 1",
+            "signed_in": "<time>"
+          }
+        ]
+      },
+      "status": 200
+    }
+  },
+  {
+    "from": 0,
+    "method": "POST",
+    "name": "claim",
+    "path": "/v1/turns/00000000-0000-0000-0000-000000000001",
+    "request": null,
+    "response": {
+      "body": {
+        "lease": 1,
+        "lease_seconds": 90,
+        "result": "granted"
+      },
+      "status": 200
+    }
+  },
+  {
+    "from": 1,
+    "method": "GET",
+    "name": "turns",
+    "path": "/v1/turns",
+    "request": null,
+    "response": {
+      "body": {
+        "turns": [
+          {
+            "email": "ada@example.com",
+            "machine": "00000000-0000-0000-0000-0000000000c9",
+            "machine_name": "machine 0",
+            "since": "<time>",
+            "task": "00000000-0000-0000-0000-000000000001"
+          }
+        ]
+      },
+      "status": 200
+    }
+  },
+  {
+    "from": 0,
+    "method": "PUT",
+    "name": "renew",
+    "path": "/v1/turns/00000000-0000-0000-0000-000000000001",
+    "request": {
+      "lease": 1
+    },
+    "response": {
+      "body": {
+        "lease": 1,
+        "lease_seconds": 90,
+        "result": "granted"
+      },
+      "status": 200
+    }
+  },
+  {
+    "from": 1,
+    "method": "POST",
+    "name": "taken",
+    "path": "/v1/turns/00000000-0000-0000-0000-000000000001",
+    "request": null,
+    "response": {
+      "body": {
+        "holder": {
+          "email": "ada@example.com",
+          "machine": "00000000-0000-0000-0000-0000000000c9",
+          "machine_name": "machine 0",
+          "since": "<time>",
+          "task": "00000000-0000-0000-0000-000000000001"
+        },
+        "result": "taken"
+      },
+      "status": 200
+    }
+  },
+  {
+    "from": 0,
+    "method": "DELETE",
+    "name": "release",
+    "path": "/v1/turns/00000000-0000-0000-0000-000000000001?lease=1",
+    "request": null,
+    "response": {
+      "body": null,
+      "status": 204
+    }
+  },
+  {
+    "from": 1,
+    "method": "GET",
+    "name": "no_turns",
+    "path": "/v1/turns",
+    "request": null,
+    "response": {
+      "body": {
+        "turns": []
+      },
+      "status": 200
+    }
+  }
+]
