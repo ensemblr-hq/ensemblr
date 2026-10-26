@@ -19,10 +19,1222 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** Ensemblr doesn't use Claude Code's native plan permission mode. The daemon's gate runs Plan Mode on every Harness: `ExitPlanMode` submits the plan, and `EnterPlanMode` is refused.
+- **Why:** the plan's Q1, answered at step 0. One gate in the daemon judges every agent tool call, whichever Harness makes it.
+- **How to undo:** `ensemblr-policy` (`gate.rs`, `tool.rs`) and `ensemblr-daemon`'s `sessions/gate.rs`.
+- **ADR:** 0121. It is 0121 because 0120 went to the app's jemalloc ADR first.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** Codex and Pi can't submit a plan until phase 12's `exit_plan_mode`, and Codex's `collaborationMode: plan` is unused. The plan block can't tell which Harness reads it, so it names both `ExitPlanMode` and `exit_plan_mode`, "whichever you have", and otherwise asks for the whole plan as the turn's final message. The gate's refusals name the exact tool.
+- **Why:** the plan's Q2, answered at step 0.
+- **How to undo:** `ensemblr-policy`'s `brief/plan.md` and `reason.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A refusal on Codex is a decline followed by a Steer that carries the reason.
+- **Why:** the plan's Q3, answered at step 0.
+- **How to undo:** `ensemblr-daemon`'s `sessions/approvals.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** AFK approves only `Ask(ApprovalRequired)` and phase 12's `ControlWrite` confirmations. Writes outside the Workspace, app settings, merges, and peer and frontier spawns are refused with a reason. This amends phase 12's §3.8.
+- **Why:** the plan's Q4, answered at step 0. Under AFK such an action is refused rather than approved or left waiting.
+- **How to undo:** `ensemblr-daemon`'s `sessions/approvals.rs`, and phase 12's §3.8.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** AFK's history deny list covers merge, force push, amend, rebase, a pull or merge of the base, and review thread replies and resolves. It is a guard, not a boundary.
+- **Why:** the plan's Q5, answered at step 0.
+- **How to undo:** `ensemblr-policy`'s `shell/afk.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** Modes are `ModeEvent`s on `ensemblr/workspace`, and they sync. A child's modes come in `SessionOpened.modes`; a draft tab's open with its Session (`NewSession.modes`).
+- **Why:** the plan's Q6, answered at step 0. Recorded on the Workspace's Subject, they reach another Machine.
+- **How to undo:** `ensemblr-daemon`'s `sessions/modes.rs` and the mode events in `ensemblr-core`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A restore puts files back only, as unstaged changes, after a backup checkpoint. It leaves a timeline notice and a one-time preamble note. Where the Harness can branch, a branch is optional.
+- **Why:** the plan's Q7, answered at step 0.
+- **How to undo:** `ensemblr-daemon`'s `checkpoints/restore.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A restore is refused while any of the Workspace's turns runs.
+- **Why:** the plan's Q8, answered at step 0.
+- **How to undo:** `ensemblr-daemon`'s `checkpoints/restore.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A Workspace keeps its newest 200 checkpoints, pruned once it passes 220. A permanent delete removes them all and an archive keeps them. Refs of Workspace ids the daemon doesn't know are never touched.
+- **Why:** the plan's Q9, answered at step 0.
+- **How to undo:** `ensemblr-daemon`'s `checkpoints.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A failed checkpoint never holds a turn back: the turn goes ahead with a `checkpoint_failed` notice. Capture is capped at 2 s.
+- **Why:** the plan's Q10, answered at step 0.
+- **How to undo:** `ensemblr-daemon`'s `checkpoints.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A turn with no file changes still records its checkpoint.
+- **Why:** the plan's Q11, answered at step 0.
+- **How to undo:** `ensemblr-daemon`'s `checkpoints.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** Attachment limits stay phase 8's, which are 0.2's: copy up to 10 MiB, reference beyond that, 50 MiB for a payload with no other home, and no garbage collection. The store stays `<sha256>/<name>`.
+- **Why:** the plan's Q12, answered at step 0.
+- **How to undo:** `ensemblr-daemon`'s `attachments.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** No bytes go over the socket. A picture travels as phase 8's temporary file.
+- **Why:** the plan's Q13, answered at step 0.
+- **How to undo:** `ensemblr-protocol`'s attachment requests and `ensemblr-daemon`'s `attachments.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** Linked directories live in a local table, at most 16 per chat; a draft tab's open with its Session. The gate refuses file tool writes under them in every mode. A branch starts with none. Codex's user MCP tools are refused while classifying, since there is no `codexReadOnlyTools`.
+- **Why:** the plan's Q14, answered at step 0. Paths are per Machine, so the table is local (ADR 0113).
+- **How to undo:** `ensemblr-daemon`'s `links.rs`, `ensemblr-core`'s `links.rs`, and the `session_links` table (`LOCAL_V8`).
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** Guarded commands deny opaque words. A word is opaque when an unquoted expansion splits it, or when an expansion, glob or brace expansion has no literal text before it (or only `-`). Every guarded command refuses them, and so do `test`, `[`, `git`, `gh`, `sed`, `find`, `xxd` and `just`.
+- **Why:** the plan's Q15, answered at step 0. Such a word could expand into a flag.
+- **How to undo:** `ensemblr-policy`'s `shell/words.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** `caffeinateWhileRunning` is honoured (default false), and an AFK Session's turn always holds the sleep inhibitor. macOS answers unsupported until phase 18.
+- **Why:** the plan's Q16, answered at step 0.
+- **How to undo:** `ensemblr-daemon`'s `power.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** The compute queue is built, but the refusal of heavy commands stays off until phase 12 serves `run_queued`.
+- **Why:** the plan's Q17, answered at step 0.
+- **How to undo:** `ensemblr-daemon`'s `compute_queue.rs` (`Queue::ops_served`).
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A plan is a file, `.context/plans/<YYYYMMDD-HHmm>-<slug>.md`, with 0.2's frontmatter keys, one per Session. Each revision rewrites it atomically.
+- **Why:** the plan's Q18, answered at step 0. 0.2's files keep working (ADR 0107), and a failed write leaves the last plan whole.
+- **How to undo:** `ensemblr-daemon`'s `plans/file.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** Hand off opens a new chat in the same Workspace with modes off and the plan's file in its tray. It runs on this Session's model unless one is picked, at the default thinking level. Hand Off Plan… from the menu keeps the model; the bar's menu picks one. The review holds until the new chat opens.
+- **Why:** the plan's Q19, answered at step 0.
+- **How to undo:** `ensemblr-daemon`'s `plans.rs`, and the hand off command in `ensemblr-app`'s `command/agent.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** AFK looks neutral, never blue: a tab tint, and a dashed grey composer border or a pill.
+- **Why:** the plan's Q20, answered at step 0. Blue means Needs you (ADR 0119).
+- **How to undo:** the AFK styling in `ensemblr-app`'s `ui/chat/composer.rs` and the tab strip.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A mode changed mid-turn applies at the next tool call and in the next turn's preamble. No Steer is sent.
+- **Why:** the plan's Q21, answered at step 0.
+- **How to undo:** `ensemblr-daemon`'s `sessions/modes.rs` and `sessions/gate.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** Read only lets the classifier's read-only shell commands run.
+- **Why:** the plan's Q22, answered at step 0. ADR 0109 wins over phase 6's table.
+- **How to undo:** `ensemblr-daemon`'s `sessions/approvals.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** ⌥⇧P and ⌥⇧A are bound in the composer's key context, so a menu shows no chord for them. The menu items are the fallback.
+- **Why:** the plan's Q23, answered at step 0. They keep Ensemblr 0.2's chords (guide 13).
+- **How to undo:** `ensemblr-app`'s `command/agent.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** Claude Code's own checkpoints are off (`CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING=1`).
+- **Why:** Codex 0.163 has no undo and Pi has none, so the daemon's checkpoints are the one undo on every Harness.
+- **How to undo:** drop the variable in `ensemblr-daemon`'s `sessions/launch.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A blank message records no prompt card. The turn that Approve starts shows the decision instead.
+- **Why:** step 0 left open what a blank message shows.
+- **How to undo:** `ensemblr-daemon`'s `sessions/actor.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** The CLI's commands are top-level, `ensemblr mode|plan|checkpoint|link|queue`, not `session mode` and `session link`.
+- **Why:** step 0 left open where the commands sit.
+- **How to undo:** `ensemblr-cli`'s `main.rs` and `agent/`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** The tool table is seeded from Claude Code 2.1.310's bundle, with each read checked against its `isReadOnly`. `LSP` counts as a read. `Workflow`, `CronCreate`, `SendMessage`, `RemoteTrigger`, `PushNotification`, `PowerShell` and every other tool are unknown, so they're refused while classifying.
+- **Why:** 2.1.309 isn't installed.
+- **How to undo:** `ensemblr-policy`'s `tool.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** The guard is tighter than the plan's table: `tree -R`, `hostname -F`/`-b`, a `date` operand without `+`, `test`/`[` with `-v` or `-R`, `printf -v`, `${name@op}`, `$((…))`, `git ls-remote --upload-pack`/`-u`, and `gh auth status --show-token`.
+- **Why:** the plan's table didn't cover these forms. Each row is in `plan-bash.tsv`.
+- **How to undo:** `ensemblr-policy`'s `shell/read_only.rs`, `shell/read_only/git.rs` and `shell/read_only/tools.rs`, and the rows in `tests/fixtures/plan-bash.tsv`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** The tolerant lexer never fails. It reads inside substitutions, subshells and heredoc bodies, line by line.
+- **Why:** so the AFK and heavy lists err toward matching.
+- **How to undo:** `ensemblr-policy`'s `shell/lex.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** Under AFK, `gh api` to `…/pulls/N/merge` is refused whatever the method.
+- **Why:** AFK never merges, and the plan's list didn't name `gh api`.
+- **How to undo:** `ensemblr-policy`'s `shell/afk.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** The preamble sits between `<ensemblr-context>` and `</ensemblr-context>` ahead of the prompt. A blank prompt sends only the preamble.
+- **Why:** the plan didn't fix the preamble's framing.
+- **How to undo:** `ensemblr-policy`'s `brief.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** The heavy list adds cargo's short aliases, `cargo bench`, `npm|pnpm|yarn test`, `npm i`, `pnpm i`, `bun i`, `yarn install`, `nix-build` and the `gradlew` wrapper to phase 12's list.
+- **Why:** phase 12's list didn't name them.
+- **How to undo:** `ensemblr-policy`'s `shell/heavy.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** The app's queue subscription starts once per app and relies on `QueueFeed`'s reconnects.
+- **Why:** the plan didn't say who owns the subscription.
+- **How to undo:** `ensemblr-client`'s `agent.rs` (`QueueFeed`) and the app's queue state.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** `ExitPlanMode` outside Plan Mode is refused with `not_planning` in every Permission mode.
+- **Why:** the plan didn't say what a plan submission outside Plan Mode does.
+- **How to undo:** `ensemblr-daemon`'s `plans.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A checkpoint's commit subject names its Session (`session=<id>`) or says `kind=restore-backup`. The ref is the record. The prompt comes from the timeline, flushed first.
+- **Why:** the plan didn't say where a checkpoint keeps what it belongs to.
+- **How to undo:** `ensemblr-daemon`'s `checkpoints.rs` and `checkpoints/prompts.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A checkpoint's time is its turn id's (UUID v7).
+- **Why:** the plan didn't say where the time comes from.
+- **How to undo:** `ensemblr-daemon`'s `checkpoints.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** `CheckpointInfo.files` counts what a restore would change now, from one `diff-tree --stdin` against a fresh snapshot tree, and is `None` if that fails. The preview gives statuses only (`lines: None`).
+- **Why:** the plan didn't fix what the count is measured against.
+- **How to undo:** `ensemblr-daemon`'s `checkpoints/plumbing.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** After a restore, each open Session's note names its first turn that took that checkpoint or a later one, else the turn after its last.
+- **Why:** the plan didn't say which turn the note names.
+- **How to undo:** `ensemblr-daemon`'s `checkpoints/restore.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A failed branch doesn't fail the restore. The answer has `branched: None`, and the failure is logged.
+- **Why:** the branch is optional (Q7).
+- **How to undo:** `ensemblr-daemon`'s `checkpoints/restore.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** With no index file, a snapshot starts from an empty index, which leaves out a force-added ignored file. The daemon never writes one.
+- **Why:** the plan didn't cover a worktree without an index.
+- **How to undo:** `ensemblr-daemon`'s `checkpoints/plumbing.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A link change restarts every Harness the same way, Codex and Pi included.
+- **Why:** then nothing outside the Harness enum knows which one reads `--add-dir` (ADR 0110).
+- **How to undo:** `ensemblr-daemon`'s `links.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** Recent directories are the paths in `session_links`, ordered by when each was first linked to its chat. An unlinked path drops out of the recents unless another chat still links it.
+- **Why:** the plan didn't say where the recents come from.
+- **How to undo:** `ensemblr-daemon`'s `links.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** The CLI's `link` makes a relative directory absolute from where it runs.
+- **Why:** the plan didn't cover relative paths.
+- **How to undo:** `ensemblr-cli`'s `agent/`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** The Recent directories sit in the attach-and-link menu itself, not in a submenu.
+- **Why:** one click away.
+- **How to undo:** the attach menu in `ensemblr-app` (`state/agent/files.rs`).
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** The gate's snapshot takes the Workspace's Permission mode when a turn starts, and Claude's hook uses it. Every permission request reads the mode live, so a change mid-turn reaches the hook at the next turn.
+- **Why:** the plan didn't say when the hook reads the mode.
+- **How to undo:** `ensemblr-daemon`'s `sessions/gate.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A Session's gate snapshot lives while its actor runs. A call from a Session the snapshot doesn't hold is refused as `unreachable`.
+- **Why:** the plan didn't cover a call that arrives with no snapshot.
+- **How to undo:** `ensemblr-daemon`'s `sessions/gate.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** AFK's auto-approval leaves no timeline entry. A refused write outside the Workspace, or a refused question, is a `ToolRefused` with code `afk`.
+- **Why:** the plan didn't say what AFK's answers leave behind.
+- **How to undo:** `ensemblr-daemon`'s `sessions/approvals.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** Approve records only the `PlanDecided` entry, with no `ModesChanged` notice, and Plan Mode goes off with it.
+- **Why:** the plan didn't say what Approve records.
+- **How to undo:** `ensemblr-daemon`'s `plans.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A plan's title is cut to 80 characters and never refused. Only a plan over 60,000 characters is refused.
+- **Why:** the plan set no limits.
+- **How to undo:** `ensemblr-core`'s `plan.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** Plan submissions are deduplicated by Session and tool call, and forgotten once decided.
+- **Why:** the plan didn't cover a submission that arrives twice.
+- **How to undo:** `ensemblr-daemon`'s `plans.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A queued job runs as `nice -n <niceness> sh -c <command>` in its own process group. It gets the environment the Workspace's terminals get (phase 9) as it was when the job was queued, plus `spawn`'s no-prompt variables. The panel keeps the last 50 ended jobs.
+- **Why:** no pane can answer a prompt from a queued job.
+- **How to undo:** `ensemblr-daemon`'s `compute_queue/runner.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A daemon with `Config::harnesses` off, as in tests and the bench, never asks logind for an inhibitor.
+- **Why:** the plan didn't cover the inhibitor outside real use.
+- **How to undo:** `ensemblr-daemon`'s `power.rs` and `power/linux.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** `caffeinateWhileRunning` is read again at each turn's start and end, not when `config.json` changes.
+- **Why:** the plan didn't say when the setting is read.
+- **How to undo:** `ensemblr-daemon`'s `power.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** When `exec_bash` is on, the fake Harness runs an allowed `Bash` command with its Session's environment. It numbers its gates apart from its permission requests (`gate-1`, `perm-1`).
+- **Why:** the plan left open how the fake runs a command.
+- **How to undo:** `ensemblr-fake-harness`'s `exec.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** The Claude driver leaves `matcher` out of `initialize`'s hooks, which matches every tool. The hook fixture was written from Claude Code 2.1.310's bundle, not recorded.
+- **Why:** Claude Code 2.1.310 refuses a `null` `matcher`.
+- **How to undo:** `ensemblr-claude`'s `outgoing.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A setup or run script that the heavy classifier matches starts at once and holds one of the compute queue's slots until it exits, through phase 9's `Admission`. Agents' queued jobs wait for it. A Shell or a Terminal agent holds no slot.
+- **Why:** phase 9 left `Admission::admit` as the queue's seam.
+- **How to undo:** `ensemblr-daemon`'s `terminals/mod.rs` (`Admission`) and `compute_queue/slots.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** Open plan opens the plan's file in a preview tab, and Open log opens the job's log. While a Session's detail has no plan record, Open plan expands the Plan card instead. A window with no Main window says where the file is in a toast.
+- **Why:** preview tabs are where review shows a file (phase 10).
+- **How to undo:** `ensemblr-app`'s `command/agent/handlers.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A folder from outside the Workspace, dropped on the composer or picked with Attach File…, offers Link Directory, as Attach Folder… does.
+- **Why:** the parts handled only Attach Folder….
+- **How to undo:** the composer's attach handling in `ensemblr-app`'s `state/agent/files.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** Restore's notices and the links' notices go into a running Session's timeline the way a mode change does: through the actor, else after the Session's last entry.
+- **Why:** the parts didn't say how a notice reaches a running Session.
+- **How to undo:** `ensemblr-daemon`'s `sessions/modes/note.rs`, `checkpoints/restore.rs` and `links.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** Phase 15's `INERT` list loses the eight settings phase 11 now reads: `caffeinateWhileRunning`, `claudeReadOnlyTools`, `piReadOnlyTools` and the five `computeQueue` keys. Their rows in Settings lose "No effect yet".
+- **Why:** phase 11 reads them now.
+- **How to undo:** put them back in `INERT` in `ensemblr-core`'s `config/spec.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** `PolicyConfig` still reads the raw `config.json` (`PolicyConfig::from_raw`), as phase 9's `TerminalConfig` does. A managed lock on a compute queue or read-only tool setting doesn't reach the gate yet. The two readers agree on every range and default: concurrency 1 to 16, default 1; niceness 0 to 19, default 10.
+- **Why:** the integration kept phase 11's own reader, as phase 15 kept phase 9's `TerminalConfig`.
+- **How to undo:** read the policy from phase 15's resolved config in `ensemblr-core`'s `config/policy.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** `PROTOCOL_VERSION` is 5 and the store migration is `LOCAL_V8`.
+- **Why:** phase 15 added neither, so phase 11's numbers stand.
+- **How to undo:** `ensemblr-protocol`'s `PROTOCOL_VERSION` and the daemon's local migrations.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** A queued job's row offers Start now and Cancel; a running one offers Open log and Cancel.
+- **Why:** the taste pass. The log is made when the job starts, so a queued job has none to open.
+- **How to undo:** `ensemblr-app`'s `ui/agent/modes/queue.rs`.
+- **ADR:** none.
+
+### 2026-10-26 08:30 · Phase 11 (TSC-323)
+- **Decision:** The gate's facts take the Permission mode as phase 15 resolves it: the Workspace's own, then the personal one for its Project, then `config.json`'s (`sessions::mode_of`).
+- **Why:** phase 15's personal layer sits in that order.
+- **How to undo:** pass the Workspace's own mode to the gate again, in `ensemblr-daemon`'s `sessions/mod.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** `RepoKeyView.effective` is `Some` with `Provenance::BuiltIn` when only the built-in applies and it has a value: remote `origin`, `[".env*"]`, the switches' defaults, `concurrent`, `workspace-trusted`, the branch prefix `app.git` makes. It is `None` only when nothing applies (no `branch_from`, no script, no prompt).
+- **Why:** the doc comment in `settings/repo.rs` says "`None` for the built-in default". Only part A sends and reads it, so the wire stayed as it was; the comment may need rewording.
+- **How to undo:** `ensemblr-protocol`'s `settings/repo.rs` and the daemon's repository settings.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** Merge-file, status and show failures report `GitCommand::Read`; Restore reports `GitCommand::Restore`.
+- **Why:** `GitCommand` has no `MergeFile`, `Status` or `Show`.
+- **How to undo:** add the variants to `GitCommand` in `ensemblr-protocol`'s `failure.rs`, and use them in `ensemblr-daemon`'s `git/cli.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** `managed.locked` locks a key when `true` sits at the key or at a group above it (`{ "git": true }`). Only `app` keys can be locked.
+- **Why:** the managed trees mirror `app`.
+- **How to undo:** `ensemblr-core`'s `config/managed.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** A missing `config.json` counts as parsed defaults. `last_good_at_ms` is set by the first file that parses.
+- **Why:** the plan didn't cover a missing file.
+- **How to undo:** the daemon's config service, `ensemblr-daemon`'s `user_config/`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** The daemon reads `ENSEMBLR_NEXT_ROOT` and `ENSEMBLR_NEXT_DIRS` from its own environment to lock the root (`root_from_environment`). No test sets them.
+- **Why:** `Config` doesn't carry the root's source. A test would need an `unsafe` `set_var`.
+- **How to undo:** carry the root's source in `Config`, and drop the read in `ensemblr-daemon`'s `root.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** The root verdict's home is `$HOME`. The forbidden places come from `paths::forbidden`.
+- **Why:** it is the one list.
+- **How to undo:** `ensemblr-core`'s `paths.rs` and `ensemblr-daemon`'s `root.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** A merge preview's token is `<project>.<workspace>.<hash>` and keeps no state in the daemon, so it works once.
+- **Why:** publishing changes the Workspace's file, which moves the hash.
+- **How to undo:** `ensemblr-daemon`'s `repo_settings/merge.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** Snapshots go to `<data>/settings-snapshots/<project>/<utc>-{workspace,root}.toml`. The merge writes its scratch files to a folder there and removes it.
+- **Why:** the plan didn't fix the place.
+- **How to undo:** `ensemblr-daemon`'s `repo_settings.rs` and `repo_settings/merge.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** Repository > Environment leaves out phase 14's Infisical names and secret values, and the run script picker lists names without icon glyphs.
+- **Why:** Infisical is phase 14's, and the 57 icons aren't bundled in `ensemblr-ui`.
+- **How to undo:** the Repository panes in `ensemblr-app`'s `ui/settings/`, and the icons in `ensemblr-ui`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** An archive under an older root is no longer deleted.
+- **Why:** the root in use lives in the config service now (`root::current`, `root::places`), so a new root takes effect without a restart. The archive's two delete guards check that root, which errs on the safe side.
+- **How to undo:** the delete guards in `ensemblr-daemon`'s `workspaces/archive.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** `TerminalConfig::from_raw` (phase 9) still reads the raw file, so a managed lock on a terminal setting doesn't reach the terminals.
+- **Why:** phase 9's reader predates the config model.
+- **How to undo:** read the terminal settings from the resolved config, in `ensemblr-core`'s `terminal/config.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** The root check passes on a shared verdict when the store already has Projects or Workspaces. Otherwise it warns `root_shared`.
+- **Why:** the plan didn't cover a root that is already in use.
+- **How to undo:** `ensemblr-daemon`'s `setup/checks.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** The Keyring check exists on Linux only. Shell, Keyring and Linear stay Pending until phase 9's capture and phase 14's services feed them.
+- **Why:** nothing feeds those checks yet.
+- **How to undo:** `ensemblr-daemon`'s `setup/checks.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** Claude Code's sign-in fix is `claude auth login`. The Codex and Pi install commands are the ones on their vendors' pages, checked in October 2026.
+- **Why:** the plan didn't give the commands.
+- **How to undo:** `ensemblr-daemon`'s `setup/fixes.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** Open in passes a terminal target the folder through `-e`. Every launch goes through `setsid --fork` with only the display and session variables (`DISPLAY`, `WAYLAND_DISPLAY`, `XDG_*` and the like), never `ENSEMBLR_*`. On Wayland a launched app may not take focus.
+- **Why:** GPUI gives no activation token.
+- **How to undo:** `ensemblr-daemon`'s `open_in/linux.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** The diagnostics bundle has no daemon uptime, and it writes problems as their wire codes.
+- **Why:** nothing on the wire carries the uptime.
+- **How to undo:** `ensemblr-daemon`'s `diagnostics.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** The daemon re-scores file hits with nucleo so the palette's groups compare. `FilesIndex::Ready { count }` carries the number of hits, with a `shortcut:` comment.
+- **Why:** `IndexState::Ready` has no size.
+- **How to undo:** `ensemblr-daemon`'s `palette.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** Recent remembers a command by its debug name, so renaming a command drops it from Recent.
+- **Why:** the plan didn't say how Recent names a command. It is kept in a field of phase 7's `SavedLayout`.
+- **How to undo:** `ensemblr-app`'s `model/palette.rs` and `state/layout.rs` (`SavedLayout`).
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** Open in shows only on a Workspace's view. Copy path needs the Workspace's model, so for a Workspace never opened it says "Open the workspace once…".
+- **Why:** Copy path needs the Workspace's folder, which only the test-only `AppState::model` gave.
+- **How to undo:** `ensemblr-app`'s `model/open_in.rs` and `state/open_in.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** A file picked in the palette selects its Workspace and shows All files.
+- **Why:** phase 10's file view can't be opened by path from outside the Main window yet.
+- **How to undo:** `ensemblr-app`'s `model/palette.rs`, once phase 10's view opens by path.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** A gh failure in a new Project reports `GhFailed { command: ApiUser }`. A failed `git init` or empty commit is `internal`, and the folder is removed.
+- **Why:** `GhCommand` has no `RepoList`, `RepoCreate` or `ApiOrgs`, and `GitCommand` has no `Init` or `Commit`.
+- **How to undo:** add the variants in `ensemblr-protocol`'s `failure.rs` and use them in `ensemblr-daemon`'s `quick_start.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** Setup follows the hub until no Harness is unprobed, 20 s at most.
+- **Why:** nothing public outside `sessions` waits for the start's Harness probe.
+- **How to undo:** `ensemblr-daemon`'s `setup/`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** A refused change shows under its row with the failed mark and colour, and isn't announced to a screen reader.
+- **Why:** GPUI has no live-region API.
+- **How to undo:** `ensemblr-app`'s `ui/settings/row.rs`, once GPUI has one.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** Offline (snapshots, tests) Appearance paints the palette, contrast and code theme only. The mode and reduced motion stay as the runner set them.
+- **Why:** the plan didn't cover Appearance without a daemon.
+- **How to undo:** `ensemblr-app`'s `model/appearance.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** A value that looks like a secret can't be added in Environment until phase 14's keyring. It never goes into `config.json`.
+- **Why:** secrets wait for phase 14's keyring.
+- **How to undo:** `ensemblr-app`'s `ui/settings/environment.rs` and `model/settings/panes.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** Diagnostics shows the daemon's version, the settings file and the root, and the protocol in developer mode. The pid, uptime, socket and log are in part B's bundle.
+- **Why:** the wire has no facts request.
+- **How to undo:** `ensemblr-app`'s `ui/settings/diagnostics.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** The Models catalogue is asked for once per run, when Models first opens.
+- **Why:** the plan didn't say when to ask.
+- **How to undo:** the Models pane in `ensemblr-app`'s `ui/settings/`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** The code theme picker writes the family's dark id, unless the stored id is already that family.
+- **Why:** the plan didn't say which id a family stores.
+- **How to undo:** `ensemblr-app`'s `model/appearance.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** Integrations shows dictation and a slot for phase 14's accounts. The dictation key waits for the keyring.
+- **Why:** phase 14 brings the accounts and the keyring.
+- **How to undo:** the Integrations pane in `ensemblr-app`'s `ui/settings/`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** `ConfigModel` keeps the client it subscribed with. After a reconnect the subscription reopens by itself, and requests go through that client.
+- **Why:** the plan didn't say which client the model uses.
+- **How to undo:** `ensemblr-app`'s `state/config.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** The bench's `open_settings` leaves Settings between two opens, so each open builds its pane cold.
+- **Why:** the plan didn't say whether the measured opens are cold.
+- **How to undo:** `ensemblr-app`'s `app/bench/settings.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** Plan §3.6 #12's field diagnostic renders on Appearance.
+- **Why:** the plan puts it on General with `theme: "blue"`, but the theme row is on Appearance (plan §1.2).
+- **How to undo:** the scene in `ensemblr-app`'s `ui/snapshots/`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** The chat tabs' preferences and Terminal agents come from the config model's snapshot into `AppState`, confirmed values only.
+- **Why:** the chat tabs and `TerminalCtx::of` read `AppState`, not entities (phase 8's step 0, phase 9 C's merge step 5).
+- **How to undo:** read them from `Prefs` in each view.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** `app.general.desktopNotifications` and `notificationSound` leave `INERT`.
+- **Why:** phase 8's notifier reads them now.
+- **How to undo:** put them back in `INERT` and in `inert_settings_are_listed`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** The diff's and the terminals' colour-blind sets follow `ensemblr_ui::theme::palette`. Phase 10's `DiffSet` global is gone.
+- **Why:** one source for the palette Appearance applied.
+- **How to undo:** set a global beside `theme::apply` and read it in `ui::review::palette`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** The personal layer takes effect. A personal Permission mode sits under the Workspace's own and over `config.json`'s rules. A personal variable map sits between `config.json`'s rules and the committed map. Personal git switches sit under the committed value. The action prompts take `layers::prompts::resolved`: yours, then the committed text, then `config.json`'s `actionPreferences`.
+- **Why:** the order part A's Repository panes show. Phase 10 read the committed `[prompts]` only, waiting for this.
+- **How to undo:** drop the personal layer in `sessions::mode_of`, `sessions::launch::settings` and `review::settings`, and pass `committed.prompts` to `BriefContext` again.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** There is one `config.json` diagnostic sentence, part C's (`strings::settings_rows::diagnostic`, which names choices as the rows do). Part A's `config_diag::text` is gone; its `problem` and `toml_text` stay for the Repository panes.
+- **Why:** the two said the same thing in two ways, and part A's was used nowhere.
+- **How to undo:** restore part A's `text` and use it in `ui::settings::row`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** The settings merge preview diffs with phase 10's histogram line diff (`stats::side::hunks`) and wears review's diff colours.
+- **Why:** part A's own LCS indexed past rust-doctor's rules, and the preview now follows the colour-blind palette.
+- **How to undo:** none needed; the default palette's colours are the ones part A hard-coded.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** The wizard runs every check again when it opens, not on each step.
+- **Why:** a re-run from Help should show what changed since the last one, and on a first run the checks are fresh from the daemon's start.
+- **How to undo:** call `Setup::recheck` in `Onboarding::proceed` too.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** When the app runs, the bench's first repo gets 10,000 more files (`notes/n000/` to `notes/n099/`), so every Workspace of that Project has them, and `palette_typing` types over the visible one.
+- **Why:** plan §3.7's 10,000-file Workspace.
+- **How to undo:** drop `setup::many_files` and give `palette_typing` another Workspace.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** The Repository scenes open the Main window on `View::Settings(Route { pane, project })` with the usual config snapshot, as part A's merge step 2 asked.
+- **Why:** they show part C's shell and badges, as the app does.
+- **How to undo:** restore part A's stand-in frame in `ui/snapshots/repo_settings.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** Each Repository pane has a line under its name saying what it is for, as the You panes do. Diagnostics shows a Harness that another one stands in for as Optional, dimmed, with a grey mark.
+- **Why:** the taste pass. The Repository panes had a blank band where the line goes. Diagnostics showed Codex and Pi as red "Needs fixing" while it said Ensemblr was ready, and the setup model's `Role::Optional` already said they weren't needed.
+- **How to undo:** set the Repository arms of `strings::settings_rows::pane_line` back to `""`, and pass `false` to `check_row` in `ui/settings/diagnostics.rs`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** The bench driver blurs the window after `open_settings` and `palette_typing`, as it does after the other typing steps.
+- **Why:** a text field those steps left focused blinked its caret through the idle window, and the app measured 2.3 to 2.4 % idle CPU against the 1 % budget. A focused field's caret is the app working as meant, not a leak.
+- **How to undo:** drop the blur at the end of `app/bench/settings.rs`'s `play`.
+- **ADR:** none.
+
+### 2026-10-26 07:00 · Phase 15 (TSC-327)
+- **Decision:** `ENSEMBLR_SCENES=prefix,…` makes `just ui-snapshots` render only the Ensemblr scenes whose names start with one of the prefixes. Unset, it renders them all.
+- **Why:** a full run takes about an hour at five sizes, two themes and two chromes; a phase's own scenes take minutes.
+- **How to undo:** remove the filter in `render_the_ensemblr_app` and its sentence in AGENTS.md.
+- **ADR:** none.
+
 ### 2026-10-26 06:00 · Phase 9 (TSC-321)
 - **Decision:** When the daemon starts, a Session's unread count is 1 if anything after its read marker isn't the user's own prompt, else 0. Entries that arrive after the start add to it as before. Where each timeline ends is read from its last row, one row per Session.
 - **Why:** the start counted every unread entry of every Session and grouped the whole `timeline` table. On the soak's 236 MB store that took 65 ms with the store in the page cache and 2 s without, and it grew with the store, against the 200 ms `daemon_ready` budget. The app only shows whether a Session has something unread.
 - **How to undo:** `ensemblr-daemon`'s `sessions::unread` back to a `COUNT(*)`, a few lines. An exact count that doesn't grow with the store needs the count kept in the store.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** A shown text stops at 20,000 lines or 1 MiB, whichever comes first, cut at the byte (lossy UTF-8).
+- **Why:** the plan didn't fix where a shown text stops.
+- **How to undo:** `ensemblr-daemon`'s `stats/side.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** Text that isn't UTF-8 is shown lossily. Hunks and line numbers come from the bytes.
+- **Why:** the plan didn't cover other encodings.
+- **How to undo:** `ensemblr-daemon`'s `stats/side.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** Textconv drivers don't run (mode `ToGit`). The `binary`, `-diff` and eol attributes apply.
+- **Why:** the plan didn't say which attributes apply.
+- **How to undo:** `ensemblr-daemon`'s `stats/side.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** A worktree file over 8 MiB is hashed raw, without the eol conversion. A `shortcut:` comment says when to change that.
+- **Why:** the plan didn't cover large worktree files.
+- **How to undo:** `ensemblr-daemon`'s `stats/side.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** Renames in All changes and Uncommitted are exact only: a deleted file paired with a staged added file of identical content. Commits use gix's rewrite tracking. An unstaged move shows as deleted plus untracked.
+- **Why:** that is how `git status` shows an unstaged move.
+- **How to undo:** `ensemblr-daemon`'s `review/changes/lists.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** A path that isn't a `RepoPath` (a component starting with `-`, or not UTF-8) is left out of review's lists. Phase 4's counts still include it.
+- **Why:** the plan didn't cover paths that `RepoPath` refuses.
+- **How to undo:** `ensemblr-daemon`'s `review/changes/lists.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** A deleted file is marked viewed by its old content.
+- **Why:** the plan didn't cover deleted files.
+- **How to undo:** `ensemblr-core`'s `review/viewed.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** `ListCommits` lists nothing without a Base branch.
+- **Why:** the plan didn't cover a Workspace without a Base branch.
+- **How to undo:** `ensemblr-daemon`'s `review/changes.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** `patch` leaves out the first file that doesn't fit and every file after it.
+- **Why:** the plan didn't say what a patch over its limit keeps.
+- **How to undo:** `ensemblr-core`'s `review/patch.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** `ReadWords` answers only hunks with lines on both sides inside the shown texts.
+- **Why:** the plan didn't say which hunks get word diffs.
+- **How to undo:** `ensemblr-daemon`'s `review/changes.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** `sessions_running` counts the Workspace's Sessions that are Starting, Running, or waiting on an approval or an answer.
+- **Why:** the plan didn't say which states count.
+- **How to undo:** `ensemblr-daemon`'s `review/changes/requests.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** `ReadText` of `~` reads `$HOME`. A file outside the worktree is read as it is on disk.
+- **Why:** the plan didn't cover paths outside the worktree.
+- **How to undo:** `ensemblr-daemon`'s `review/changes/files.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** Each blocking read opens its repository on its own thread, as phase 4's stats do.
+- **Why:** gix's `ThreadSafeRepository` is `Send` only with its `parallel` feature, which stays off: it shows no measured win and makes status threaded.
+- **How to undo:** turn on gix's `parallel` feature and share one repository, in `ensemblr-daemon`'s `review/changes.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** The core benches for `rows` and `relocate` are groups in the daemon's `diff_engine` Criterion bench.
+- **Why:** it keeps core's `Cargo.toml` untouched. The Histogram and word groups make the same gix calls as the engine, which is private to the daemon crate.
+- **How to undo:** move the groups to a bench in `ensemblr-core`, from `ensemblr-daemon`'s `benches/diff_engine.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** Ready (Needs you) means `mergeable: MERGEABLE` and `mergeStateStatus` CLEAN or HAS_HOOKS. Any failed or cancelled check shows Failing first.
+- **Why:** the plan didn't map GitHub's states.
+- **How to undo:** `ensemblr-core`'s `review/pr.rs` and `ensemblr-daemon`'s `review/github/parse.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** A check that `--required` doesn't list blocks nothing; one whose status is unknown counts. `--admin` is passed only when the override is asked for and checks do block.
+- **Why:** the plan didn't say which checks block a merge.
+- **How to undo:** `ensemblr-daemon`'s `review/github/fetch.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** A merge of a PR already merged answers its close-out, so it is idempotent. A PR still open after `gh pr merge` succeeds is read again a second later, then answers Queued.
+- **Why:** the plan didn't cover a repeated merge or a merge queue.
+- **How to undo:** `ensemblr-daemon`'s `review/merge.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** The close-out runs as whoever is merging when a refresh sees the merge first.
+- **Why:** so an agent's merge never archives.
+- **How to undo:** `ensemblr-daemon`'s `review/merge/close_out.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** A GitHub issue counts as AlreadyDone when `gh issue view <n> --repo <owner/name> --json state` says CLOSED. It is closed by number, with `--repo` from its link.
+- **Why:** the plan didn't say how an issue's state is read.
+- **How to undo:** `ensemblr-daemon`'s `review/merge.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** The remote counts as off GitHub when `gh repo view` says no remote points at a GitHub host, and that is cached for the daemon's run. `repo_github` is read once and never refetched.
+- **Why:** the plan didn't say how often to ask.
+- **How to undo:** `ensemblr-daemon`'s `review/github/store.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** Review threads are read on the first refresh, while Checks shows, or when the PR's comment count moved. The deployment is read only while Checks shows.
+- **Why:** the plan didn't say when to read them.
+- **How to undo:** `ensemblr-daemon`'s `review/github/refresh.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** A tool call counts when any string in its input holds `gh pr create|merge|ready|edit|close`. A command seen refreshes now and again at +10 s and +30 s, and a sent Create or Update PR action schedules the same two.
+- **Why:** the plan didn't fix what an agent's PR command looks like.
+- **How to undo:** `ensemblr-daemon`'s `review/github/monitor.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** `RefreshPullRequest` waits for the refresh and fails with its code. `AppFocused` only pokes.
+- **Why:** the plan didn't say whether a refresh request waits.
+- **How to undo:** `ensemblr-daemon`'s `review/github.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** Document names are `review-<file>-L<line>-<8 hex>.md`, `github-<file>-L<line>-<id>.md` and `diff-<file>.md`.
+- **Why:** the plan didn't fix the names.
+- **How to undo:** `ensemblr-core`'s `review/comment.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** The merge preview works out the base plan without fetching: level with or behind its remote means FastForward.
+- **Why:** the plan didn't say whether the preview fetches.
+- **How to undo:** `ensemblr-daemon`'s `review/merge/preview.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** The deadline queue is a `BTreeSet<(Instant, WorkspaceId)>` with each Workspace's deadline beside it, not the contract's `BTreeMap<Instant, WorkspaceId>`.
+- **Why:** the map would drop a Workspace when two round to the same 5 s boundary.
+- **How to undo:** `ensemblr-daemon`'s `review/github/queue.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** The Review Session is named with `RenameSession` after `StartSession`.
+- **Why:** `NewSession` has no name.
+- **How to undo:** add a name to `NewSession` in `ensemblr-protocol`, and use it in `ensemblr-daemon`'s `review/github/actions.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** `config/agents.rs` parses `reviewModel` and `reviewThinkingLevel`; they left its pass-through list.
+- **Why:** `app.models` is parsed there.
+- **How to undo:** `ensemblr-core`'s `config/agents.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** A gap's key is its start line in the diff with no gap open.
+- **Why:** so a partly opened gap can still be found.
+- **How to undo:** `ensemblr-app`'s `model/review/diff_rows.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** A GitHub thread is drawn at its line on the new side.
+- **Why:** the plan didn't say which side.
+- **How to undo:** `ensemblr-app`'s `ui/review/code_surface/thread.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** The panel's tab and folder state are kept per Workspace in memory, not across restarts.
+- **Why:** the plan didn't say whether they persist.
+- **How to undo:** `ensemblr-app`'s `state/review.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** The code surface's toggles (split, wrap, hidden characters, whole file, Markdown source) are app-wide and in memory. They're live whenever the Main window is open.
+- **Why:** the plan didn't say whether they are per file or kept.
+- **How to undo:** `ensemblr-app`'s `state/review.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** `Facts` reads only the target Workspace's summary: its PR pill and file count. Row and thread commands act on the document in front, else the Changes row under the cursor. Thread commands act on the thread last pointed at.
+- **Why:** the plan didn't say what the review commands act on.
+- **How to undo:** `ensemblr-app`'s `command/review.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** Under 900 px the split toggle is disabled, its tooltip says why, and the surface stays unified. The toggle shows Unified chosen instead of keeping Split lit while it is disabled.
+- **Why:** Unified is what the surface shows at that width.
+- **How to undo:** `ensemblr-app`'s `ui/review/code_surface/header.rs` and `state/review/code_doc.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** Highlighting skips files over the display cap. The text cache holds 32 MiB and the colours 32 MiB, counted in bytes, not the plan's 128 MiB and 32 texts.
+- **Why:** the app's memory work counts both caches in bytes (ADR 0120).
+- **How to undo:** `ensemblr-app`'s `state/review/text_cache.rs` and `state/review/highlight.rs`.
+- **ADR:** 0120.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** Word diffs are asked for the hunks within a screen either side, 60 ms after scrolling stops.
+- **Why:** the plan didn't say when to ask.
+- **How to undo:** `ensemblr-app`'s `state/review/code_doc/interact.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** A Markdown image inside the worktree is drawn from its absolute path, and one outside shows its alt text. The worktree root comes from reading the document as an `External` file.
+- **Why:** the plan didn't cover images outside the worktree.
+- **How to undo:** `ensemblr-app`'s `ui/review/markdown_preview.rs` and `model/review/markdown_doc.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** Go to File waits 30 ms after the last key. Enter opens the file; Cmd+Enter attaches it.
+- **Why:** the plan didn't fix the delay or the keys.
+- **How to undo:** `ensemblr-app`'s `ui/review/file_search.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** `ReviewState::new(app, cx)` stays as frozen, and `laid_out_by(layout, cx)` beside it gives the state the window's layout. A state made without it treats the panel as closed.
+- **Why:** the state needs the window's `Layout`: Checks is followed only while the panel is open on its tab, and Show Changes opens the panel.
+- **How to undo:** `ensemblr-app`'s `state/review.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** `DisabledReason::Review(ReviewReason)` carries the review commands' reasons, as `Terminal(..)` does phase 9's.
+- **Why:** phase 7's `DisabledReason` had no reasons for them, and one delegating variant keeps them in review's table.
+- **How to undo:** `ensemblr-app`'s `command.rs` and `command/review.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** Unchecked Viewed boxes keep their low contrast in dark mode.
+- **Why:** it is gpui-component's checkbox, the same everywhere in the app; phase 15's theme work is the place for it.
+- **How to undo:** fix the checkbox's colours in the theme, in `ensemblr-ui`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** A file, a diff or a conflict that review opens shows as a preview tab after the chat tabs, its code surface over the centre while it is in front. There is one file to a tab. The tab not kept is italic and takes the next file opened; a double click or Keep Preview Tab Open (⌘⇧O) keeps it. Close Tab closes the tab in front, a preview while one is. A chat tab brought to the front (a click, ⌘1 to ⌘9, next or previous) hides the preview without closing it. A preview for a Workspace that isn't shown is ignored. Preview tabs never go in "N more", and a `shortcut:` comment says when to change that.
+- **Why:** plan §1.4. The previews live in `TabsModel` as plain data, and `ChatTabsView` makes the surface when its tab comes to the front and drops it when it goes, so a preview tab behind holds no rows.
+- **How to undo:** `ensemblr-app`'s `model/chat.rs` (`model::chat::previews`) and `ChatTabsView`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** The Changes rows and the check rows carry accessible names ("README.md, Modified", "bench: Failed"). Strings the app never showed (`MERGED_NEXT`, `WAITING`, `replies`, `OURS`, `THEIRS`, `MARKERS`, `IMAGE_OUTSIDE`) are deleted.
+- **Why:** the status letter and mark were unlabelled.
+- **How to undo:** `ensemblr-app`'s `ui/review/changes.rs` and `ui/review/checks/rows.rs`; the deleted strings are in git before this commit.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** A conflict shown unified, below 900 px, says "ours first, then theirs" instead of "on the left / on the right".
+- **Why:** there is no left or right in the unified view.
+- **How to undo:** `ensemblr-app`'s `strings/review/surface.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** When the app is measured, the bench seeds a diff fixture: `big.rs` and `big.ts` (12,000 lines each, 4,800 changed in 400 hunks, 14,002 rows unified) and 1,000 changed small files in the visible Workspace. The app opens the big files' diffs 30 times cold (each file's last line rewritten first, so neither cache has it) and 30 warm, then scrolls `big.rs` 30 s unified and 15 s split at 3,000 px/s with a page jump every second. `app_diff_open_first_paint` (worst open, 150 ms) and `app_diff_scroll_frame_p99`/`_max` (8.3/16.7 ms) gate them; the warm opens are reported, not gated.
+- **Why:** the plan's 60 s and 30 s scrolls are shortened to keep the bench's length. `changes_update_latency` and `read_file_diff_daemon` aren't measured: they need daemon-side timestamps the protocol doesn't carry.
+- **How to undo:** `ensemblr-bench`'s `diff.rs` and `app/run.rs`, and the app's bench driver in `app/bench/`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** `just bench-soak` soaks the app too. After the daemon's 30-minute load, the app plays about 45 s of use 48 times: stream, the dock, the composer, the long transcript, the big diffs, switches that end on the visible Workspace, the Board, then the Workspace again. `app_soak_rss_growth` gates the growth of its median RSS in the last minute against the minute before its fifth, at 5% (ADR 0108). The app's RSS once a second goes in `report.json` on every run. The app's bench driver turns GPUI's tracing off and on before each step.
+- **Why:** with tracing on, every thread keeps up to 16 MiB of task timings the bench never reads. Over the soak they made the app's RSS floor rise from 213 to 340 MB (32.7% growth); with the reset the soak measured -1.3%.
+- **How to undo:** `ensemblr-bench`'s `lib.rs` (`app_soak_rss_growth`) and the app's bench driver in `app/bench/`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** The review scenes show their code surface in a real preview tab under the chat strip instead of laying it over the centre. The merge scenes count the checks the panel behind them lists.
+- **Why:** the app now shows review's documents as preview tabs.
+- **How to undo:** `ensemblr-app`'s `ui/snapshots/review.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 10 (TSC-322)
+- **Decision:** The app's binary allocates with jemalloc in one arena, with its background thread on Linux, and hands tree-sitter jemalloc's functions before anything parses. The code surface colours one file at a time on one semaphore, and a document that goes before its turn parses nothing. heaptrack no longer sees the app's allocations.
+- **Why:** with glibc the app's RSS reached 1,160 MB in the bench, against a live heap of 300 MB at its peak by heaptrack. GPUI's thread per core each got a glibc arena, and tree-sitter's C allocations, tens of MB a parse of a 12,000-line file, never went back. It now peaks at 331 to 334 MB.
+- **How to undo:** `ensemblr-app`'s `main.rs` and the highlighter's semaphore in `state/review/highlight.rs`.
+- **ADR:** 0120.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** The login shell's `PATH` is asked for only when `Config::harnesses` is on. Otherwise terminals get `Config::path`.
+- **Why:** so tests, and `ENSEMBLR_NEXT_HARNESSES=0`, never run the user's startup files.
+- **How to undo:** `ensemblr-daemon`'s `terminals/login_path.rs` and `terminals/env.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** The login shell is the passwd record's, else `SHELL`, else `/bin/sh`. Scripts run under the first of `/bin/sh`, `/bin/bash`, `/bin/zsh`. This reverses plan Q2's order (zsh first) and the 2026-10-24 entry that followed it.
+- **Why:** the review asked for a POSIX shell first.
+- **How to undo:** the shell list in `ensemblr-daemon`'s `terminals/mod.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** A setup started from the dock is a plain terminal. Only the setup runner writes the mark and the Workspace's `SetupState`, and it waits for a dock-started setup it finds running.
+- **Why:** the plan didn't say what a setup started by hand records.
+- **How to undo:** `ensemblr-daemon`'s `workspaces/setup.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** The archive script's output goes nowhere now that the setup log is gone. It gets the terminals' variables and `PATH` with `spawn::QUIET` put back.
+- **Why:** it has no pane, as in 0.2, so nothing could answer a prompt.
+- **How to undo:** `ensemblr-daemon`'s `workspaces/archive.rs` and `terminals/env.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** `history_ansi` takes a program off the alternate screen first. It's only called right before a terminal stops.
+- **Why:** so a Shell saved with vim open restores the shell's history, not vim's screen.
+- **How to undo:** `ensemblr-terminal`'s `serialize.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** `stop` reaches a script that has exited but left a process holding the PTY. The program's process is waited for with `waitid(WEXITED | WNOWAIT)` and reaped only once nothing holds the PTY.
+- **Why:** so its pid, and so its group's id, can't be reused while anything may be signalled. After the reap nothing is.
+- **How to undo:** `ensemblr-terminal`'s `pty.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** An answered prompt stays answered while the cursor line is unchanged.
+- **Why:** so a redraw can't offer it twice.
+- **How to undo:** `ensemblr-daemon`'s `terminals/ops.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** Inverse cells with default colours go out as RGB from the client's palette. Before any client sends a palette, a plain dark one stands in.
+- **Why:** the wire's `Default` can't mean "the default foreground, as background".
+- **How to undo:** `ensemblr-terminal`'s `emulator.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** The fold runs only after a change, and once when a watcher is added. A shell's frame after a command is a full one.
+- **Why:** alacritty always counts the cursor's row as damaged. zsh's line editor leaves insert mode on each return, which alacritty treats as full damage. The bench should watch for it (plan risk 2).
+- **How to undo:** `ensemblr-terminal`'s `frames.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** The Terminal agents' flags were checked against `claude --help`, `codex --help` and `codex resume --help`. `vibe`'s constants stay as 0.2's harness doc gives them.
+- **Why:** `vibe` isn't installed.
+- **How to undo:** the agent constants in `ensemblr-core`'s `terminal.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** A restore that fails, such as a harness no longer installed or a spawn error, drops the row. The log stays in `.context/` until something overwrites it.
+- **Why:** the plan didn't cover a failed restore.
+- **How to undo:** `ensemblr-daemon`'s `terminals/persist.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** `Admission::admit` is the queue's seam: it admits at once, and each entry holds its `Permit` until its process ends.
+- **Why:** the compute queue is phase 11's.
+- **How to undo:** `ensemblr-daemon`'s `terminals/mod.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** `MouseInput.line` and `col` are 0-based screen cells; the encoders add 1.
+- **Why:** the contract didn't say where cells count from.
+- **How to undo:** `ensemblr-core`'s `terminal/input.rs` and `terminal/encode.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** The UTF-8 mouse format caps cells at 2015. A wheel release sends nothing, and a release with no button is code 3.
+- **Why:** the contract didn't cover these edges.
+- **How to undo:** `ensemblr-core`'s `terminal/encode.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** In port detection, any byte above ASCII ends the digits. Digits that are the very last thing a script ever prints are never reported, because they wait for the next chunk.
+- **Why:** the contract didn't say where a port ends.
+- **How to undo:** `ensemblr-core`'s `terminal/listening.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** Links are lowercase `http://` and `https://` only. A link ends at whitespace, `"`, `'`, `` ` ``, `<` or `>`, and drops trailing `.,:;!?` and any closing bracket it didn't open.
+- **Why:** the contract didn't fix what a link is.
+- **How to undo:** `ensemblr-core`'s `terminal/links.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** The returned prompt is trimmed at both ends. A Greek prompt in capitals without its accent isn't matched.
+- **Why:** the contract didn't cover these cases.
+- **How to undo:** `ensemblr-core`'s `terminal/prompt.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** `script_label` splits on `-`, `_` and whitespace, drops empty words and capitalises the first letter only (`API--docs` is `API docs`).
+- **Why:** the contract didn't fix the rule.
+- **How to undo:** `ensemblr-core`'s `terminal.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** `terminalFont` is trimmed, and a blank one means the default. The sizes take integers only.
+- **Why:** the contract didn't say how to read them.
+- **How to undo:** `ensemblr-core`'s `terminal/config.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** In the redactor, of two values that start at the same byte the longer wins, and a shorter match waits while a longer value could still finish in the next chunk. The echo mask covers an echo that ends before the chunk's first newline, and is forgotten once that newline goes out.
+- **Why:** the contract didn't cover overlapping values or echoes split across chunks.
+- **How to undo:** `ensemblr-core`'s `terminal/redact.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** CLI lines look like `<id>  run dev-server  running  :5173  waiting for a password  restored  <title>`. States read `exited 130`, `killed by signal 9`, `failed to start: no shell`.
+- **Why:** the contract didn't fix the format.
+- **How to undo:** `ensemblr-cli`'s `terminal.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** `terminal start` needs exactly one of `--shell`, `--setup`, `--run [NAME]` and `--agent`, and `--restart` goes only with `--run`. A mistake is a usage error (exit 2) before the daemon is reached.
+- **Why:** step 0's arguments had two holes: `--shell --restart` was accepted, and `start` with no flag had nothing to start.
+- **How to undo:** `ensemblr-cli`'s `terminal.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** The bench runs one printer per Workspace at 20 lines a second, with every 5th line stamped: 200 lines a second in the full run and 40 in the gate run. The stamp starts its line. After subscribing, the bench sends `Resize` to 120 × 30 as the dock would. The printer is the `ensemblr-bench` binary itself, and a path with a quote, a backslash or a control character is refused at setup. `daemon_rss_per_terminal` compares RSS just before the printers start with RSS 5 s after. The report's `schema` is 3.
+- **Why:** the stamp starts its line so wrapping at 80 columns can't split it.
+- **How to undo:** `ensemblr-bench`'s `printer.rs`, `terminals.rs` and `setup.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** `terminal_frames_out` and `terminal_bytes_out` count what the bench's client received for the visible terminal: frames, and each frame's JSON without the envelope.
+- **Why:** `DaemonMetrics` has no terminal counters, and a daemon-side count needs a protocol change.
+- **How to undo:** add terminal counters to `DaemonMetrics` in `ensemblr-protocol`, and read them in `ensemblr-bench`'s `terminals.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** `app_cpu_hidden_terminals` is the app's CPU in the bench's hidden window less its CPU in the idle window. The baseline is P5's idle window, not a separate one.
+- **Why:** the conditions match: no terminals, Sessions idle.
+- **How to undo:** `ensemblr-bench`'s `bench.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** A running Shell's, Terminal agent's or run script's tab shows the idle ring, not the working arc. Only Setup shows the working arc while it runs. The bench's measured run now ends on the Workspace view, so its hidden window measures the collapsed dock instead of the Board.
+- **Why:** nothing on those tabs is the user's to read, and fifty spinning arcs would redraw the bar for nothing. The soak ends on the Workspace view, and there the Run tab's arc, turning as long as the printer ran, redrew the window eight times a second: 1.5% of a core with nothing else happening, against `app_cpu_hidden_terminals`'s 0.3%.
+- **How to undo:** the marks in `ensemblr-app`'s `model/dock.rs`, and the measured run's last step in the bench.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** The open dock's tab bar sits on top of its pane; collapsed, the bar is all of it.
+- **Why:** the plan didn't place the bar.
+- **How to undo:** `ensemblr-app`'s `ui/dock.rs` and `ui/dock/bar.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** With no tab kept, a setup that runs or waits shows first, else the first Shell, else the default Terminal tab, whose Shell starts once per Workspace when it shows. Clicking that tab starts one even after the last one closed.
+- **Why:** the plan's Q3.
+- **How to undo:** `ensemblr-app`'s `model/dock.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** New Terminal and Launch Terminal Agent give the new terminal the keyboard. Switching Workspace never moves it.
+- **Why:** the plan didn't say where focus goes.
+- **How to undo:** `ensemblr-app`'s `command/terminals.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** The dock opens at `Regions::dock_open`, clamped to `dock_max`. It can't be dragged taller yet.
+- **Why:** the plan didn't fix the dock's height.
+- **How to undo:** `ensemblr-app`'s `model/layout.rs` and `ui/main_window.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** The Run picker starts the picked script in place of the one running. Restart on an ended Shell starts a new Shell and closes the old tab.
+- **Why:** the plan didn't say what these do to the tab already there.
+- **How to undo:** `ensemblr-app`'s `command/terminals.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** A font changed in `config.json` applies the next time a terminal shows.
+- **Why:** the plan didn't say when a font change applies.
+- **How to undo:** `ensemblr-app`'s `ui/terminal.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** Focus reports go out only when the program asked for them, and their refusals stay quiet.
+- **Why:** the plan didn't cover focus reports.
+- **How to undo:** `ensemblr-app`'s `state/terminal.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** The wheel's notches count positive upward, into the history. The daemon decides what they mean.
+- **Why:** the plan didn't fix the sign.
+- **How to undo:** `ensemblr-app`'s `ui/terminal/mouse.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** Every left edge in the dock is at 12 px: the marks, the headers, the sentences and the grid.
+- **Why:** the plan didn't fix the dock's inset.
+- **How to undo:** `ensemblr-app`'s `ui/dock/`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** `AppState` keeps the dock on screen as plain data (`DockFacts`), folded by `state::dock` from the Workspace's detail.
+- **Why:** `TerminalCtx::of` gets no GPUI context, so it can't read the `WorkspaceModel` entity.
+- **How to undo:** `ensemblr-app`'s `model/dock.rs` and `state/dock.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** The terminal's context menu has no Clear selection; a click clears the selection.
+- **Why:** Clear selection has no command id.
+- **How to undo:** add a command for it in `ensemblr-app`'s `command/terminals.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** The macOS menu bar's Run submenu belongs to the Workspace on screen. `set_run_scripts` rebuilds the bar when its run scripts change.
+- **Why:** the menu bar is set once, but the run scripts change with the Workspace.
+- **How to undo:** `ensemblr-app`'s `state/dock.rs` and `command/menus.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** A connection's outbox is bounded in update bytes as well as frames. Past 8 MiB of encoded updates waiting, `Subscriber::send` answers `Full`, and the writer gives each update's bytes back once written. An update always fits an empty queue, so none is too big to ever go. A terminal subscription that finds it `Full` resyncs and backs off, as it did on a full frame queue.
+- **Why:** the queue was bounded in frames only (4096). A client that stops reading kept getting terminal frames until the queue was full, and on a huge grid a frame can be up to `FRAME_BUDGET` (2 MiB).
+- **How to undo:** `ensemblr-daemon`'s `outbox.rs` and `terminals/subscribe.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** Attach Selection to Chat is live. It copies the terminal's selection (`TerminalOp::Copy`) and puts it in the open chat tab's composer tray as stored text of kind `TerminalSelection`, named "Terminal selection". An empty selection attaches nothing. It is available wherever Copy is. This replaces the 2026-10-24 entry that kept it disabled.
+- **Why:** phase 8's attachment store works now.
+- **How to undo:** `ensemblr-app`'s `ui/terminal.rs` and `strings/terminals.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** The bench writes the printer run script only when it has a printer, `Options::printer`, which the command line sets to the bench's own binary. The daemon's gate test runs without terminals and without `terminal_latency_p99`.
+- **Why:** the gate test has no such binary, and would otherwise fail on a missing measure.
+- **How to undo:** `ensemblr-bench`'s `lib.rs` (`Options::printer`) and `setup.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** The pty test of a script that leaves a background job makes the job ignore SIGHUP. On macOS the test kills that job itself; on Linux it still checks that `stop` ends it.
+- **Why:** when the shell, the session leader, exits, the kernel may hang up its group, and under load the job sometimes died before the test looked at it. On macOS the kernel revokes a PTY when its session leader exits, so a job that keeps the PTY open doesn't keep `stop` waiting there.
+- **How to undo:** `ensemblr-terminal`'s `tests/pty.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** The app's code that phase 7's crate-level `dead_code` expectation used to cover is used, test only, or deleted. The terminal palette's colour-blind sets keep an expectation of their own until phase 15 picks one.
+- **Why:** phase 8 removed the crate-level expectation.
+- **How to undo:** nothing to undo; phase 15 removes the palette's expectation.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** rust-doctor's 84 blocking findings across phases 9 and 10 are fixed in code, with no rule turned off. Every index and slice in production code goes through `get`, `split_at_checked`, slice patterns or iterators, with the same results for every valid input. The CLI's `terminal` command and the bench's `drive` are split into smaller functions.
+- **Why:** the findings block `just doctor`, and fixing the code keeps every rule on.
+- **How to undo:** nothing to undo.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** The dock prewarms the Workspace's terminal font, with its bold, italic and bold italic, through GPUI's `prewarm_fonts` on the background executor as soon as it learns the font. A font changed in `config.json` is prewarmed the next time the dock refreshes with it.
+- **Why:** matching a font cosmic-text hasn't seen opens every installed face, about 9 ms, and it made the frame that opened the dock 15 to 22 ms long (`docs/gpui.md` §Fonts).
+- **How to undo:** `ensemblr-app`'s `ui/terminal.rs`.
+- **ADR:** none.
+
+### 2026-10-26 04:00 · Phase 9 (TSC-321)
+- **Decision:** On macOS a terminal selection reaches the clipboard only through Copy. Filling the primary selection and pasting it with a middle click are Linux only.
+- **Why:** GPUI has no primary selection on macOS.
+- **How to undo:** nothing to undo until GPUI has one; the code is in `ensemblr-app`'s `ui/terminal/mouse.rs`.
 - **ADR:** none.
 
 ### 2026-10-25 HH:MM · Phase 8 (TSC-320)
