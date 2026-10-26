@@ -24,6 +24,7 @@
 //! each delta's interval drawn from a seeded stream, so two runs with one
 //! seed play the same events at the same offsets.
 
+mod exec;
 mod player;
 mod prose;
 mod rng;
@@ -54,6 +55,10 @@ pub use stamp::{monotonic_nanos, push_stamp, stamps};
 
 /// How the fake plays.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is one independent switch a test or the bench sets"
+)]
 pub struct FakeConfig {
     /// The scripts, by name: a model names one.
     pub scripts: Arc<BTreeMap<String, Script>>,
@@ -83,6 +88,11 @@ pub struct FakeConfig {
     /// `SessionError::Refused` while a turn runs, as Codex does for a turn
     /// it can't steer.
     pub steers: bool,
+    /// An allowed `Bash` call runs `sh -c` with its command in the
+    /// session's working directory, and its output is the call's result
+    /// (phase 11's AFK-to-pull-request test). `false` plays the script's
+    /// result, as in normal use.
+    pub exec_bash: bool,
     /// Where it writes down every start, branch, message and Steer, for a
     /// test to read back. A resume of an id the journal never saw started
     /// fails as Claude Code does for a conversation it doesn't have
@@ -92,7 +102,8 @@ pub struct FakeConfig {
 
 impl FakeConfig {
     /// `scripts` at real time, seed 1, without stamps or slow mode, taking
-    /// the daemon's ids, without branches, taking Steers, with no journal.
+    /// the daemon's ids, without branches, taking Steers, playing every
+    /// result, with no journal.
     #[must_use]
     pub fn new(scripts: BTreeMap<String, Script>) -> Self {
         Self {
@@ -104,6 +115,7 @@ impl FakeConfig {
             picks_id: false,
             branches: false,
             steers: true,
+            exec_bash: false,
             journal: None,
         }
     }
@@ -319,7 +331,7 @@ impl FakeBackend {
         Ok(FakeSession::new(
             id,
             script,
-            &settings.working_directory,
+            settings,
             Arc::new(config),
             history,
         ))

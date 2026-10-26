@@ -90,13 +90,23 @@ pub struct PlanRecord {
 /// Markdown heading, else its first line that isn't blank; trimmed and cut
 /// to [`TITLE_MAX`] characters on a character boundary.
 #[must_use]
-#[expect(
-    clippy::unimplemented,
-    reason = "phase 11 step 0: Builder B implements"
-)]
 pub fn title_of(title: Option<&str>, plan: &str) -> String {
-    let _ = (title, plan);
-    unimplemented!("phase 11, Builder B")
+    let named = title.map(str::trim).filter(|title| !title.is_empty());
+    let heading = || {
+        plan.lines()
+            .map(str::trim)
+            .find_map(|line| line.strip_prefix('#'))
+            .map(|line| line.trim_start_matches('#').trim())
+            .filter(|heading| !heading.is_empty())
+    };
+    let first = || plan.lines().map(str::trim).find(|line| !line.is_empty());
+    let title = named.or_else(heading).or_else(first).unwrap_or_default();
+    title
+        .chars()
+        .take(TITLE_MAX)
+        .collect::<String>()
+        .trim_end()
+        .to_owned()
 }
 
 /// The file name of a plan first submitted at `stamp` (`YYYYMMDD-HHmm`, the
@@ -105,11 +115,68 @@ pub fn title_of(title: Option<&str>, plan: &str) -> String {
 /// when nothing is left; a name `taken` says is used gets `-2`, `-3` and so
 /// on before `.md`.
 #[must_use]
-#[expect(
-    clippy::unimplemented,
-    reason = "phase 11 step 0: Builder B implements"
-)]
 pub fn plan_file_name(stamp: &str, title: &str, taken: impl Fn(&str) -> bool) -> String {
-    let _ = (stamp, title, taken("plan.md"));
-    unimplemented!("phase 11, Builder B")
+    let mut slug = String::new();
+    for character in title.chars() {
+        if character.is_ascii_alphanumeric() {
+            slug.push(character.to_ascii_lowercase());
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    slug.truncate(SLUG_MAX);
+    let slug = match slug.trim_end_matches('-') {
+        "" => "plan",
+        slug => slug,
+    };
+    let first = format!("{stamp}-{slug}.md");
+    if !taken(&first) {
+        return first;
+    }
+    (2..=u32::MAX)
+        .map(|count| format!("{stamp}-{slug}-{count}.md"))
+        .find(|name| !taken(name))
+        .unwrap_or(first)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TITLE_MAX, plan_file_name, title_of};
+
+    #[test]
+    fn a_title_is_the_named_one_else_the_first_heading_else_the_first_line() {
+        let plan = "\n  Intro words\n## Sort the receipts\n# Later";
+
+        assert_eq!(title_of(Some("  Named "), plan), "Named");
+        assert_eq!(title_of(Some(" "), plan), "Sort the receipts");
+        assert_eq!(title_of(None, "\n\n  First line\nsecond"), "First line");
+        assert_eq!(title_of(None, ""), "");
+        let long = "é".repeat(TITLE_MAX + 5);
+        assert_eq!(title_of(None, &long).chars().count(), TITLE_MAX);
+    }
+
+    #[test]
+    fn a_plans_file_is_its_stamp_and_slug_and_a_clash_counts_up() {
+        let free = |_: &str| false;
+
+        assert_eq!(
+            plan_file_name("20261025-1400", "Sort the Receipts: v2!", free),
+            "20261025-1400-sort-the-receipts-v2.md"
+        );
+        assert_eq!(
+            plan_file_name("20261025-1400", "¿Qué?", free),
+            "20261025-1400-qu.md"
+        );
+        assert_eq!(
+            plan_file_name("20261025-1400", "!!!", free),
+            "20261025-1400-plan.md"
+        );
+        let long = plan_file_name("20261025-1400", &"word ".repeat(30), free);
+        assert!(long.len() <= "20261025-1400-.md".len() + 48 && !long.contains("-.md"));
+        let taken = |name: &str| name.ends_with("-x.md") || name.ends_with("-x-2.md");
+        assert_eq!(
+            plan_file_name("20261025-1400", "x", taken),
+            "20261025-1400-x-3.md"
+        );
+    }
 }

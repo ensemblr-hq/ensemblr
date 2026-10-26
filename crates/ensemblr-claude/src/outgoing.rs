@@ -8,11 +8,23 @@ use ensemblr_base::ThinkingLevel;
 use ensemblr_harness::{PermissionDecision, PermissionMode};
 use serde_json::{Map, Value, json};
 
+use crate::control::GATE_CALLBACK;
+
+/// How long Claude Code waits for the gate's answer to a call, in seconds:
+/// a day, since a hook that times out lets the call through.
+const GATE_TIMEOUT_SECONDS: u32 = 86_400;
+
 /// A control request the session sends.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Request {
-    /// Starts the control protocol. Sent once, before anything else.
-    Initialize,
+    /// Starts the control protocol. Sent once, before anything else. With
+    /// `gate`, it registers the `PreToolUse` hook every tool call asks
+    /// first ([`crate::control::GATE_CALLBACK`]); without, it is exactly
+    /// the handshake Concierge always sent.
+    Initialize {
+        /// `SpawnSettings::gate_tool_calls`.
+        gate: bool,
+    },
     /// Stops the turn in progress.
     Interrupt,
     /// Switches the permission mode for the rest of the session.
@@ -61,7 +73,19 @@ pub(crate) fn user_message(text: &str) -> String {
 /// One of the session's own control requests.
 pub(crate) fn control_request(request_id: &str, request: Request) -> String {
     let body = match request {
-        Request::Initialize => json!({"subtype": "initialize"}),
+        Request::Initialize { gate: false } => json!({"subtype": "initialize"}),
+        // The TypeScript Agent SDK's `hooks` option: one matcher with no
+        // `matcher` (2.1.310's schema takes a string or nothing, not
+        // null), so it matches every tool. `timeout` is in seconds; Claude
+        // Code lets a call through when a callback fails or times out, so
+        // the gate gets a day and is always answered.
+        Request::Initialize { gate: true } => json!({
+            "subtype": "initialize",
+            "hooks": {"PreToolUse": [{
+                "hookCallbackIds": [GATE_CALLBACK],
+                "timeout": GATE_TIMEOUT_SECONDS,
+            }]},
+        }),
         Request::Interrupt => json!({"subtype": "interrupt"}),
         Request::SetPermissionMode(mode) => {
             json!({"subtype": "set_permission_mode", "mode": mode.as_str()})
@@ -139,6 +163,30 @@ pub(crate) fn permission_answer(
     .to_string()
 }
 
+/// The gate's answer to a `hook_callback`: an allow is `{}`, which leaves
+/// the call to Claude Code's own permission flow (its ask rules may still
+/// send a `can_use_tool`); a deny refuses the call with its message as the
+/// `PreToolUse` decision's reason, and with `interrupt` stops the turn
+/// (`continue: false`).
+pub(crate) fn gate_answer(request_id: &str, decision: PermissionDecision) -> String {
+    let output = match decision {
+        PermissionDecision::Allow { .. } => json!({}),
+        PermissionDecision::Deny { message, interrupt } => json!({
+            "continue": !interrupt,
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": message,
+            },
+        }),
+    };
+    json!({
+        "type": "control_response",
+        "response": {"subtype": "success", "request_id": request_id, "response": output},
+    })
+    .to_string()
+}
+
 /// Turns down a control request from Claude Code.
 pub(crate) fn error_answer(request_id: &str, error: &str) -> String {
     json!({
@@ -154,7 +202,9 @@ mod tests {
     use ensemblr_harness::{PermissionDecision, PermissionMode};
     use serde_json::Value;
 
-    use super::{AskedPermission, Request, control_request, permission_answer, user_message};
+    use super::{
+        AskedPermission, Request, control_request, gate_answer, permission_answer, user_message,
+    };
 
     /// Everything a live session with Claude Code 2.1.292 was sent: the
     /// handshake, four prompts, an approved and a refused tool call, two
@@ -182,7 +232,7 @@ mod tests {
             "control_request" => {
                 let request = &recorded["request"];
                 let request = match request["subtype"].as_str().unwrap() {
-                    "initialize" => Request::Initialize,
+                    "initialize" => Request::Initialize { gate: false },
                     "interrupt" => Request::Interrupt,
                     "set_permission_mode" => {
                         Request::SetPermissionMode(mode(request["mode"].as_str().unwrap()))
@@ -352,5 +402,79 @@ mod tests {
 
         assert_eq!(answer["response"]["response"]["interrupt"], true);
         assert_eq!(answer["response"]["response"]["toolUseID"], "toolu_1");
+    }
+
+    #[test]
+    fn a_gated_handshake_registers_the_hook_and_an_ungated_one_is_unchanged() {
+        let plain: Value = serde_json::from_str(&control_request(
+            "concierge-1",
+            Request::Initialize { gate: false },
+        ))
+        .unwrap();
+        let gated: Value = serde_json::from_str(&control_request(
+            "concierge-1",
+            Request::Initialize { gate: true },
+        ))
+        .unwrap();
+
+        assert_eq!(
+            plain["request"],
+            serde_json::json!({"subtype": "initialize"})
+        );
+        assert_eq!(
+            gated["request"],
+            serde_json::json!({
+                "subtype": "initialize",
+                "hooks": {"PreToolUse": [{
+                    "hookCallbackIds": ["ensemblr-gate"],
+                    "timeout": 86_400,
+                }]},
+            })
+        );
+    }
+
+    #[test]
+    fn the_gate_passes_with_an_empty_answer_and_refuses_with_its_reason() {
+        let passed: Value =
+            serde_json::from_str(&gate_answer("h-1", PermissionDecision::allow())).unwrap();
+        let refused: Value = serde_json::from_str(&gate_answer(
+            "h-2",
+            PermissionDecision::deny("Plan Mode is on."),
+        ))
+        .unwrap();
+
+        assert_eq!(
+            passed,
+            serde_json::json!({
+                "type": "control_response",
+                "response": {"subtype": "success", "request_id": "h-1", "response": {}},
+            })
+        );
+        assert_eq!(
+            refused["response"]["response"],
+            serde_json::json!({
+                "continue": true,
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": "Plan Mode is on.",
+                },
+            })
+        );
+    }
+
+    #[test]
+    fn a_gate_refusal_that_interrupts_stops_the_turn() {
+        let decision = PermissionDecision::Deny {
+            message: "Your plan was saved.".to_owned(),
+            interrupt: true,
+        };
+        let answer: Value = serde_json::from_str(&gate_answer("h-3", decision)).unwrap();
+
+        assert_eq!(answer["response"]["response"]["continue"], false);
+        assert_eq!(
+            answer["response"]["response"]["hookSpecificOutput"]["permissionDecisionReason"],
+            "Your plan was saved."
+        );
     }
 }

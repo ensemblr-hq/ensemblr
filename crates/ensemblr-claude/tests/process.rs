@@ -1112,3 +1112,67 @@ async fn resuming_a_conversation_claude_code_doesnt_have_fails_as_not_found() {
     assert!(!session_not_found(&failed), "{failed:?}");
     assert!(!session_not_found(&StartError::NotLoggedIn));
 }
+
+/// Phase 11, D9: a session started with `gate_tool_calls` registers the
+/// `PreToolUse` hook, hands each `hook_callback` on as a gate, and answers
+/// a pass with `{}` and a refusal that interrupts with `continue: false`.
+#[tokio::test]
+async fn a_gated_session_hands_each_hook_callback_on_and_answers_it() {
+    let callbacks = include_str!("fixtures/hook-callback.jsonl");
+    let mut scenario = format!("{HANDSHAKE}<\n");
+    for line in callbacks.lines().take(2) {
+        writeln!(scenario, "> {line}\n<").unwrap();
+    }
+    writeln!(scenario, "{}", result_line()).unwrap();
+    let fake = Fake::new(&scenario);
+    let settings = SpawnSettings {
+        gate_tool_calls: true,
+        ..fake.settings()
+    };
+    let mut session = fake
+        .backend()
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap();
+
+    session.send_user_message("look around").await.unwrap();
+    let mut answers = [
+        PermissionDecision::allow(),
+        PermissionDecision::Deny {
+            message: "Plan Mode is on.".to_owned(),
+            interrupt: true,
+        },
+    ]
+    .into_iter();
+    let mut tools = Vec::new();
+    while let Some(event) = next(&mut session).await {
+        match event {
+            Event::ToolGate(gate) => {
+                tools.push(gate.tool_name.clone());
+                let answer = answers.next().unwrap();
+                session.answer_permission(&gate.id, answer).await.unwrap();
+            }
+            Event::Result(_) => break,
+            _ => {}
+        }
+    }
+    session.stop().await.unwrap();
+
+    assert_eq!(tools, ["Read", "Bash"]);
+    let written = fake.stdin();
+    assert_eq!(
+        written[0]["request"]["hooks"]["PreToolUse"][0]["hookCallbackIds"],
+        json!(["ensemblr-gate"])
+    );
+    let answers: Vec<&Value> = written
+        .iter()
+        .filter(|line| line["type"] == "control_response")
+        .map(|line| &line["response"]["response"])
+        .collect();
+    assert_eq!(answers[0], &json!({}));
+    assert_eq!(answers[1]["continue"], false);
+    assert_eq!(
+        answers[1]["hookSpecificOutput"]["permissionDecisionReason"],
+        "Plan Mode is on."
+    );
+}

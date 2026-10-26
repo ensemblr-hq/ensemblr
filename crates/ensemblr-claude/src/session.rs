@@ -160,7 +160,12 @@ async fn start_session(
 
     let (login, handshake) = tokio::join!(
         cli.login_status(),
-        session.control(Request::Initialize, HANDSHAKE_TIMEOUT),
+        session.control(
+            Request::Initialize {
+                gate: settings.gate_tool_calls
+            },
+            HANDSHAKE_TIMEOUT
+        ),
     );
     match login {
         Ok(LoginStatus::LoggedIn) => {}
@@ -306,13 +311,19 @@ impl CliSession {
         request: &PermissionRequestId,
         decision: PermissionDecision,
     ) -> Result<(), SessionError> {
-        let asked = {
+        let (gate, asked) = {
             let mut pending = lock(&self.pending);
             if pending.closed {
                 return Err(SessionError::Exited);
             }
-            pending.permissions.remove(request)
+            (
+                pending.gates.remove(request),
+                pending.permissions.remove(request),
+            )
         };
+        if gate {
+            return self.send(outgoing::gate_answer(request.as_str(), decision));
+        }
         let Some(asked) = asked else {
             return Err(SessionError::UnknownPermissionRequest(request.clone()));
         };

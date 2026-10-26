@@ -835,3 +835,37 @@ fn a_declined_question_dismisses_its_dialog() {
         [json!({"type": "extension_ui_response", "id": "d2", "cancelled": true})]
     );
 }
+
+/// Phase 11, D10: a refused Question answers the dialog with what the
+/// model should do instead, and a declined one keeps its bytes.
+#[test]
+fn a_refused_question_answers_with_its_message() {
+    let mut translator = translator();
+    translator.user_message("ask me");
+    let asked = json!({"toolCallId": "q1", "questions": [
+        {"question": "Red or blue?", "header": "Color", "multiSelect": false,
+         "options": [{"label": "Red", "description": ""}, {"label": "Blue", "description": ""}]}
+    ]});
+
+    let mut run = events(
+        &mut translator,
+        &[
+            started(),
+            json!({"type": "agent_start"}),
+            json!({"type": "extension_ui_request", "id": "d3", "method": "input",
+                   "title": "concierge:question", "placeholder": asked.to_string()}),
+        ],
+    );
+    let Some(Event::Question(question)) = run.events.last() else {
+        panic!("{:?}", run.shape())
+    };
+    let refused = question.refuse("The user is away; decide it yourself.");
+    let answered = translator.answer(&question.id.clone(), &refused).unwrap();
+    run.take(answered);
+
+    assert_eq!(
+        run.sent,
+        [json!({"type": "extension_ui_response", "id": "d3",
+                "value": json!({"refused": "The user is away; decide it yourself."}).to_string()})]
+    );
+}

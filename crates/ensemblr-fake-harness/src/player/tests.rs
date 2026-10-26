@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use ensemblr_harness::{
     AssistantError, Background, BackgroundOutcome, ContentBlock, Delta, Event, PartialMessage,
-    ResultSubtype, StreamEvent,
+    PermissionDecision, ResultSubtype, StreamEvent,
 };
 use serde_json::{Value, json};
 
@@ -25,7 +25,25 @@ fn player(script: &str) -> Player {
 
 fn player_with(script: &str, config: &FakeConfig) -> Player {
     let script = Script::parse(Path::new("t.jsonl"), script).unwrap();
-    Player::new("s".to_owned(), Arc::new(script), "/w".to_owned(), config)
+    Player::new(
+        "s".to_owned(),
+        Arc::new(script),
+        "/w".to_owned(),
+        config,
+        false,
+    )
+}
+
+/// A player whose calls each ask the gate first, in `cwd`.
+fn gated(script: &str, cwd: &str, config: &FakeConfig) -> Player {
+    let script = Script::parse(Path::new("t.jsonl"), script).unwrap();
+    Player::new(
+        "s".to_owned(),
+        Arc::new(script),
+        cwd.to_owned(),
+        config,
+        true,
+    )
 }
 
 /// Plays a turn on "go" until the player stops: the turn ends, or waits
@@ -85,6 +103,8 @@ fn describe(item: &Item) -> String {
         ),
         Event::Result(result) => format!("end{}", if result.is_error { " error" } else { "" }),
         Event::PermissionRequest(request) => format!("ask {} {}", request.id, request.tool_name),
+        Event::ToolGate(request) => format!("gate {} {}", request.id, request.tool_name),
+        Event::Question(request) => format!("questions {}", request.id),
         Event::PermissionCancelled(id) => format!("withdrawn {id}"),
         Event::Background(Background::Started(started)) => {
             format!("started {} {}", started.id, started.call)
@@ -588,7 +608,7 @@ fn an_unanswered_request_is_withdrawn_then_runs_or_is_refused() {
 #[test]
 fn an_answer_runs_or_refuses_the_call_at_once() {
     let (mut player, at) = asked("allow");
-    player.answer(true, at + Duration::from_secs(1));
+    player.answer(&PermissionDecision::allow(), at + Duration::from_secs(1));
     let allowed = drain(&mut player);
     assert_eq!(shape(&allowed)[0], "result call-1");
     assert_eq!(
@@ -598,7 +618,7 @@ fn an_answer_runs_or_refuses_the_call_at_once() {
     assert_eq!(result_text(&allowed, "result call-1"), "cleaned");
 
     let (mut player, at) = asked("allow");
-    player.answer(false, at);
+    player.answer(&PermissionDecision::deny("no"), at);
     let denied = drain(&mut player);
     assert_eq!(shape(&denied)[0], "result call-1 error");
     assert_eq!(denied[0].at(), at);
@@ -817,4 +837,79 @@ fn input_chunks_never_split_a_character() {
 
     assert_eq!(chunks.concat(), json);
     assert!(chunks.iter().all(|chunk| (1..=16).contains(&chunk.len())));
+}
+
+/// Phase 11: a session started with `gate_tool_calls` asks the gate about
+/// each call before it runs, as Claude Code's `PreToolUse` hook does.
+#[test]
+fn a_gated_call_waits_for_its_gate_then_its_permission() {
+    let mut player = gated(ASKS.replace("ON_TIMEOUT", "deny").as_str(), "/w", &config());
+
+    let items = turn(&mut player);
+    assert_eq!(describe(items.last().unwrap()), "gate gate-1 Bash");
+    assert_eq!(
+        player
+            .asking_until()
+            .map(|at| at > Duration::from_secs(3600)),
+        Some(true)
+    );
+
+    player.answer(&PermissionDecision::allow(), items.last().unwrap().at());
+    let asked = drain(&mut player);
+    assert_eq!(shape(&asked), ["ask perm-1 Bash"]);
+    player.answer(&PermissionDecision::allow(), asked[0].at());
+    assert_eq!(shape(&drain(&mut player))[0], "result call-1");
+}
+
+#[test]
+fn a_gates_refusal_is_the_calls_result_and_one_that_interrupts_ends_the_turn() {
+    let script = "{\"step\":\"tool\",\"name\":\"Write\",\"input\":{\"file_path\":\"a\"},\"result\":\"ok\"}\n\
+                  {\"step\":\"text\",\"literal\":\"After.\"}";
+    for interrupt in [false, true] {
+        let mut player = gated(script, "/w", &config());
+        let at = turn(&mut player).last().unwrap().at();
+
+        let refusal = PermissionDecision::Deny {
+            message: "Plan Mode is on.".to_owned(),
+            interrupt,
+        };
+        player.answer(&refusal, at);
+        let items = drain(&mut player);
+
+        let shape = shape(&items);
+        assert_eq!(shape[0], "result call-1 error");
+        assert_eq!(shape[1] == "end", interrupt, "{shape:?}");
+        assert_eq!(
+            result_text(&items, "result call-1 error"),
+            "Plan Mode is on."
+        );
+    }
+}
+
+#[test]
+fn a_question_tools_request_is_questions() {
+    let script = r#"{"step":"tool","name":"AskUserQuestion","input":{"questions":[{"question":"Which?","header":"Pick","multiSelect":false,"options":[{"label":"A","description":""},{"label":"B","description":""}]}]},"result":"ok","permission":{"wait_ms":1000,"on_timeout":"deny"}}"#;
+    let mut player = player(script);
+
+    let items = turn(&mut player);
+
+    assert_eq!(describe(items.last().unwrap()), "questions perm-1");
+}
+
+#[test]
+fn exec_bash_runs_an_allowed_command_where_the_session_works() {
+    let directory = tempfile::tempdir().unwrap();
+    let config = FakeConfig {
+        exec_bash: true,
+        ..config()
+    };
+    let script = r#"{"step":"tool","name":"Bash","input":{"command":"echo hi > made && cat made"},"result":"scripted"}"#;
+    let mut player = gated(script, directory.path().to_str().unwrap(), &config);
+    let at = turn(&mut player).last().unwrap().at();
+
+    player.answer(&PermissionDecision::allow(), at);
+    let items = drain(&mut player);
+
+    assert_eq!(result_text(&items, "result call-1"), "hi\n");
+    assert!(directory.path().join("made").exists());
 }

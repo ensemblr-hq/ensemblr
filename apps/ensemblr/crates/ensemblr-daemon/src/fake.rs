@@ -13,6 +13,11 @@ use ensemblr_core::env::{
 };
 use ensemblr_fake_harness::{FakeConfig, ScriptError, load_dir};
 
+/// `1` makes the fake run each allowed `Bash` call's command, `sh -c` in
+/// the Session's worktree, as its result (phase 11's AFK-to-pull-request
+/// test; `FakeConfig::exec_bash`). Off unless set.
+pub(crate) const FAKE_EXEC_BASH: &str = "ENSEMBLR_NEXT_FAKE_EXEC_BASH";
+
 /// Why the fake's variables can't be used. The daemon doesn't start on
 /// one: a benchmark that silently ran without its fake would measure
 /// nothing.
@@ -62,6 +67,7 @@ pub fn fake_from_env(
     }
     config.stamp_every = read(&var, FAKE_STAMP_EVERY, |_: &NonZeroU32| true)?;
     config.stall = read(&var, FAKE_STALL_MS, |_: &u64| true)?.map(Duration::from_millis);
+    config.exec_bash = var(FAKE_EXEC_BASH).as_deref() == Some(OsStr::new("1"));
     Ok(Some(config))
 }
 

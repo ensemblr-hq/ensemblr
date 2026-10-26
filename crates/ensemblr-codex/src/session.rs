@@ -811,6 +811,10 @@ mod tests {
         "01a15d9d-9385-7c73-9d4b-e17628db38e0".parse().unwrap()
     }
 
+    // Phase 11, D11: a declined approval carries no text, so whoever
+    // refuses a call tells the model some other way.
+    const _: () = assert!(!<CodexBackend as ensemblr_harness::Backend>::REFUSAL_REACHES_MODEL);
+
     #[test]
     fn only_codexs_no_such_thread_is_a_missing_session() {
         let missing = format!("no rollout found for thread id {}", id());

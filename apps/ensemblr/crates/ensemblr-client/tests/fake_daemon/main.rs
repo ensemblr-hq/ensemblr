@@ -7,6 +7,7 @@
 )]
 
 mod agent_files;
+mod agent_modes;
 mod chat_tab;
 mod connection;
 mod sessions;

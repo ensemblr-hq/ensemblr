@@ -78,6 +78,10 @@ nix.workspace = true
 # Phase 15, B: the palette's matcher.
 nucleo-matcher.workspace = true
 
+# Phase 11, B: logind's sleep inhibitor over the system bus.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true
 # B: paused time in the Session feeds' tests (phase 5).

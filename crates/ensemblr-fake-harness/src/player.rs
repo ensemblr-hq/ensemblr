@@ -15,19 +15,20 @@ mod blocks;
 mod tools;
 
 use std::collections::VecDeque;
+use std::ffi::OsString;
 use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_harness::build::{self, Ending};
 use ensemblr_harness::{
     AssistantError, AssistantMessage, BRANCH_POINT, ContentBlock, Event, Exit, Init, Message,
-    PermissionRequestId, ResultSubtype, StreamEvent,
+    PermissionDecision, PermissionRequestId, ResultSubtype, StreamEvent,
 };
 use serde_json::{Map, Value};
 
 use crate::FakeConfig;
 use crate::rng::Rng;
-use crate::script::{OnTimeout, Script, Step, ToolOutput};
+use crate::script::{OnTimeout, PermissionWait, Script, Step, ToolOutput};
 
 /// How long one token takes at 60 tokens a second (ADR 0108), in ns.
 const TOKEN_NANOS: u64 = 1_000_000_000 / 60;
@@ -93,16 +94,31 @@ struct Call {
     is_error: bool,
     /// The Subagent call it runs under.
     parent: Option<String>,
+    /// A `Bash` call's command, which `FakeConfig::exec_bash` runs.
+    command: Option<String>,
 }
 
-/// A permission request waiting for an answer.
+/// A permission request, or a gate, waiting for an answer.
 #[derive(Debug)]
 struct Asking {
     id: PermissionRequestId,
-    /// When it times out, real-time ns from the turn's start.
+    /// When it times out, real-time ns from the turn's start; a gate never
+    /// does, as Claude Code's hook waits a day.
     until: u64,
     on_timeout: OnTimeout,
     call: Call,
+    /// It is the call's gate (`Event::ToolGate`): an allow goes on to the
+    /// permission request the script asks for, if any.
+    gate: Option<Gated>,
+}
+
+/// What follows a gate's allow.
+#[derive(Debug)]
+struct Gated {
+    /// The call's input, for the permission request.
+    input: Value,
+    /// The permission request the script asks for after it.
+    then: Option<PermissionWait>,
 }
 
 /// The ids a session hands out, each counting from 1.
@@ -111,6 +127,7 @@ struct Ids {
     calls: u64,
     agents: u64,
     permissions: u64,
+    gates: u64,
     messages: u64,
     /// Text and thinking deltas, for stamps.
     deltas: u64,
@@ -142,15 +159,25 @@ pub(crate) struct Player {
     /// The turn's last text, its answer.
     answer: Option<String>,
     ids: Ids,
+    /// Each tool call asks the gate first, as Claude Code's `PreToolUse`
+    /// hook does under `SpawnSettings::gate_tool_calls`.
+    gating: bool,
+    /// Allowed `Bash` calls run (`FakeConfig::exec_bash`).
+    exec_bash: bool,
+    /// What a run `Bash` call's environment changes, as the Harness's
+    /// process would have it (`SpawnSettings::environment`).
+    environment: Vec<(OsString, Option<OsString>)>,
 }
 
 impl Player {
-    /// A player for `session` on `script`, in `cwd`, as `config` says.
+    /// A player for `session` on `script`, in `cwd`, as `config` says;
+    /// `gating` as `SpawnSettings::gate_tool_calls` says.
     pub(crate) fn new(
         session: String,
         script: Arc<Script>,
         cwd: String,
         config: &FakeConfig,
+        gating: bool,
     ) -> Self {
         let rate = if config.rate.is_finite() && config.rate > 0.0 {
             config.rate
@@ -175,6 +202,19 @@ impl Player {
             asking: None,
             answer: None,
             ids: Ids::default(),
+            gating,
+            exec_bash: config.exec_bash,
+            environment: Vec::new(),
+        }
+    }
+
+    /// Its `Bash` calls run with `environment` changed, as a Harness's
+    /// process started with it would.
+    #[must_use]
+    pub(crate) fn with_environment(self, environment: Vec<(OsString, Option<OsString>)>) -> Self {
+        Self {
+            environment,
+            ..self
         }
     }
 
@@ -246,12 +286,31 @@ impl Player {
             .map(|asking| Duration::from_nanos(self.scaled(asking.until)))
     }
 
-    /// Answers the waiting permission request at offset `at`: the call
-    /// runs, or is refused.
-    pub(crate) fn answer(&mut self, allow: bool, at: Duration) {
-        if let Some(asking) = self.asking.take() {
-            self.at = self.at.max(self.real(at));
-            self.finish(asking.call, allow);
+    /// Answers the waiting permission request at offset `at` with
+    /// `decision`: the call runs, or is refused. A gate's allow goes on to
+    /// the permission request the script asks for; its refusal is the
+    /// call's result, with the refusal's message, and one that interrupts
+    /// ends the turn, as Claude Code's `continue: false` does.
+    pub(crate) fn answer(&mut self, decision: &PermissionDecision, at: Duration) {
+        let Some(asking) = self.asking.take() else {
+            return;
+        };
+        self.at = self.at.max(self.real(at));
+        match (asking.gate, decision) {
+            (Some(Gated { input, then }), PermissionDecision::Allow { .. }) => match then {
+                Some(wait) => self.ask(asking.call, &input, wait),
+                None => self.finish(asking.call, true),
+            },
+            (Some(_), PermissionDecision::Deny { message, interrupt }) => {
+                self.refuse(asking.call, message);
+                if *interrupt {
+                    self.end_turn();
+                }
+            }
+            (None, decision) => {
+                let allow = matches!(decision, PermissionDecision::Allow { .. });
+                self.finish(asking.call, allow);
+            }
         }
     }
 

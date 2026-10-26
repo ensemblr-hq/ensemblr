@@ -2,14 +2,16 @@
 
 use ensemblr_harness::{
     Background, BackgroundEnded, BackgroundOutcome, BackgroundStarted, ContentBlock, Delta, Event,
-    PermissionRequest, PermissionRequestId, StreamEvent, UserContent, UserMessage,
+    PermissionRequest, PermissionRequestId, QuestionRequest, StreamEvent, UserContent, UserMessage,
 };
 use serde_json::{Map, Value, json};
 
-use super::{Agent, Asking, Call, Player, Turn, issue, nanos};
+use super::{Agent, Asking, Call, Gated, Player, Turn, issue, nanos};
+use crate::exec;
 use crate::prose;
 use crate::script::{
-    PermissionWait, Script, Step, Subagent, SubagentOutcome, Todo, TodoStatus, Tool, ToolOutput,
+    OnTimeout, PermissionWait, Script, Step, Subagent, SubagentOutcome, Todo, TodoStatus, Tool,
+    ToolOutput,
 };
 
 /// The bytes of a tool's input JSON one delta carries, at most.
@@ -26,6 +28,11 @@ const AGENT: &str = "Agent";
 const AGENT_LAUNCHED: &str = "Async agent launched successfully.";
 /// Background work that is a Subagent.
 const SUBAGENT_KIND: &str = "local_agent";
+/// The tool that asks the user Questions: its permission request is
+/// Questions, as Claude Code's driver reads it.
+const QUESTIONS: &str = "AskUserQuestion";
+/// The tool whose command `FakeConfig::exec_bash` runs.
+const BASH: &str = "Bash";
 
 impl Player {
     /// A tool call, and its result unless it asks for permission first.
@@ -43,10 +50,54 @@ impl Player {
             took: runs_for,
             is_error: tool.is_error,
             parent: parent.map(str::to_owned),
+            command: (tool.name == BASH)
+                .then(|| tool.input.get("command").and_then(Value::as_str))
+                .flatten()
+                .map(str::to_owned),
         };
-        match tool.permission {
-            Some(wait) => self.ask(call, &tool.input, wait),
-            None => self.finish(call, true),
+        match (self.gating, tool.permission) {
+            (true, then) => self.gate(call, &tool.input, then),
+            (false, Some(wait)) => self.ask(call, &tool.input, wait),
+            (false, None) => self.finish(call, true),
+        }
+    }
+
+    /// Asks the gate about `call` first, as Claude Code's `PreToolUse` hook
+    /// does; the turn waits for the answer, however long it takes.
+    fn gate(&mut self, call: Call, input: &Value, then: Option<PermissionWait>) {
+        let id = PermissionRequestId::new(issue(&mut self.ids.gates, "gate-"));
+        let request = self.request(id.clone(), &call, input);
+        self.push(Event::ToolGate(request));
+        self.asking = Some(Asking {
+            id,
+            until: u64::MAX,
+            on_timeout: OnTimeout::Deny,
+            call,
+            gate: Some(Gated {
+                input: input.clone(),
+                then,
+            }),
+        });
+    }
+
+    /// The request a call of the main thread or of the Subagent makes.
+    fn request(&self, id: PermissionRequestId, call: &Call, input: &Value) -> PermissionRequest {
+        let agent_id = call
+            .parent
+            .as_ref()
+            .and(self.agent.as_ref())
+            .map(|agent| agent.id.clone());
+        PermissionRequest {
+            id,
+            tool_name: call.tool.clone(),
+            input: input.clone(),
+            tool_use_id: Some(call.id.clone()),
+            display_name: None,
+            description: None,
+            decision_reason: None,
+            blocked_path: None,
+            agent_id,
+            extra: Map::new(),
         }
     }
 
@@ -98,31 +149,24 @@ impl Player {
         self.close("tool_use");
     }
 
-    /// Asks for permission for `call`; the turn waits for an answer.
-    fn ask(&mut self, call: Call, input: &Value, wait: PermissionWait) {
+    /// Asks for permission for `call`, or puts its Questions to the user;
+    /// the turn waits for an answer.
+    pub(super) fn ask(&mut self, call: Call, input: &Value, wait: PermissionWait) {
         let id = PermissionRequestId::new(issue(&mut self.ids.permissions, "perm-"));
-        let agent_id = call
-            .parent
-            .as_ref()
-            .and(self.agent.as_ref())
-            .map(|agent| agent.id.clone());
-        self.push(Event::PermissionRequest(PermissionRequest {
-            id: id.clone(),
-            tool_name: call.tool.clone(),
-            input: input.clone(),
-            tool_use_id: Some(call.id.clone()),
-            display_name: None,
-            description: None,
-            decision_reason: None,
-            blocked_path: None,
-            agent_id,
-            extra: Map::new(),
-        }));
+        let questions = (call.tool == QUESTIONS)
+            .then(|| QuestionRequest::read(id.clone(), input, Some(call.id.clone())))
+            .flatten();
+        let event = match questions {
+            Some(questions) => Event::Question(questions),
+            None => Event::PermissionRequest(self.request(id.clone(), &call, input)),
+        };
+        self.push(event);
         self.asking = Some(Asking {
             id,
             until: self.at.saturating_add(nanos(wait.wait)),
             on_timeout: wait.on_timeout,
             call,
+            gate: None,
         });
     }
 
@@ -131,11 +175,15 @@ impl Player {
     pub(super) fn finish(&mut self, call: Call, allowed: bool) {
         let (text, is_error) = if allowed {
             self.at = self.at.saturating_add(call.took);
-            let text = match call.output {
-                ToolOutput::Text(text) => text,
-                ToolOutput::Lines(count) => prose::lines(&mut self.rng, count),
-            };
-            (text, call.is_error)
+            if let (Some(command), true) = (&call.command, self.exec_bash) {
+                exec::run(&self.cwd, command, &self.environment)
+            } else {
+                let text = match call.output {
+                    ToolOutput::Text(text) => text,
+                    ToolOutput::Lines(count) => prose::lines(&mut self.rng, count),
+                };
+                (text, call.is_error)
+            }
         } else {
             (
                 format!("Permission to use {} has been denied.", call.tool),
@@ -144,6 +192,13 @@ impl Player {
         };
         let result = Value::String(text.clone());
         self.tool_result(call.id, text, is_error, call.parent, result);
+    }
+
+    /// The result of `call` the gate refused: the refusal's message, which
+    /// is what the model reads.
+    pub(super) fn refuse(&mut self, call: Call, message: &str) {
+        let result = Value::String(message.to_owned());
+        self.tool_result(call.id, message.to_owned(), true, call.parent, result);
     }
 
     /// The user message that carries a tool's result.

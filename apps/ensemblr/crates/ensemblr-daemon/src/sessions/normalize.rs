@@ -25,7 +25,8 @@
 //!   in its own entries.
 //! - An interrupted turn, or one that failed, seals the text or thinking it
 //!   was writing as an entry marked `incomplete`; an interrupted one then
-//!   ends with `Failure { Interrupted }` and idles.
+//!   ends with `Failure { Interrupted }` and idles. One whose plan was
+//!   submitted (phase 11) ends with `Notice { PlanSubmitted }` instead.
 
 mod usage;
 
@@ -102,6 +103,8 @@ pub(crate) struct Normalizer {
     cut: String,
     /// The turn was asked to stop.
     interrupted: bool,
+    /// The turn's plan was submitted, which stops it (phase 11).
+    plan_submitted: bool,
     /// What the turn running came to so far.
     turn: Turn,
     /// What the Harness said about its usage.
@@ -133,6 +136,12 @@ impl Normalizer {
     /// The turn running was asked to stop: its end is a failure.
     pub(crate) const fn interrupting(&mut self) {
         self.interrupted = true;
+    }
+
+    /// The turn running submitted its plan, and the gate stopped it: its
+    /// end is a `PlanSubmitted` notice, never a failure.
+    pub(crate) const fn plan_submitted(&mut self) {
+        self.plan_submitted = true;
     }
 
     /// Adds what `event` makes to `out`.
@@ -353,8 +362,11 @@ impl Normalizer {
             out.push(usage(context, cost_micros, None));
         }
         let interrupted = std::mem::take(&mut self.interrupted);
+        let submitted = std::mem::take(&mut self.plan_submitted);
         let turn = std::mem::take(&mut self.turn);
-        let failure = if interrupted {
+        let failure = if submitted {
+            None
+        } else if interrupted {
             Some(TurnFailure::Interrupted)
         } else {
             self.failure(turn, result)
@@ -379,16 +391,19 @@ impl Normalizer {
             }
             _ => {}
         }
-        let state = match failure {
-            Some(failure) => {
-                out.push(entry(EntryKind::Failure { failure }, None));
-                if interrupted {
-                    SessionState::Idle
-                } else {
-                    SessionState::Failed { failure }
-                }
+        let state = if let Some(failure) = failure {
+            out.push(entry(EntryKind::Failure { failure }, None));
+            if interrupted {
+                SessionState::Idle
+            } else {
+                SessionState::Failed { failure }
             }
-            None => SessionState::Idle,
+        } else {
+            if submitted {
+                let notice = SessionNotice::PlanSubmitted;
+                out.push(entry(EntryKind::Notice { notice }, None));
+            }
+            SessionState::Idle
         };
         out.push(Change::State(state));
     }

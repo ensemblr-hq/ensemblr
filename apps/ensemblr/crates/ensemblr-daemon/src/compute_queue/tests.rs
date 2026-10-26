@@ -1,0 +1,180 @@
+//! The queue without phase 12's ops: slots, Start now, a user's script
+//! taking a slot, a Session's end, the panel's feed, the heavy verdict
+//! off. Jobs go in as `submit` puts them, past its Workspace lookup.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ensemblr_core::paths::Places;
+use ensemblr_core::queue::JobId;
+use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_protocol::{AgentUpdate, JobState, JobView, RequestId, ServerFrame, Update};
+use tokio::sync::{mpsc, watch};
+use tokio::time::timeout;
+
+use super::{
+    Job, Queue, cancel, hold_slot, pump, runner, session_ended, start_now, subscribe, wait,
+};
+use crate::config::Config;
+use crate::outbox::{ConnectionId, Outbox, Subscriber};
+use crate::shared::Shared;
+use crate::state::lock;
+
+const PATIENCE: Duration = Duration::from_secs(20);
+
+fn open(top: &Path) -> Arc<Shared> {
+    Shared::open(Config {
+        harnesses: false,
+        ..Config::new(Places::under(&top.join("dirs")))
+    })
+    .unwrap()
+}
+
+/// Queues `command` for `session` in `workspace`, run in `worktree`.
+fn queue(
+    shared: &Shared,
+    worktree: &Path,
+    workspace: u128,
+    session: Option<SessionId>,
+    command: &str,
+) -> JobId {
+    let id = JobId::from_uuid(uuid::Uuid::now_v7());
+    let job = Job {
+        view: JobView {
+            id,
+            workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(workspace)),
+            session,
+            label: command.to_owned(),
+            command: command.to_owned(),
+            state: JobState::Queued { position: 0 },
+            queued_at: 0,
+            log: runner::log_path(id),
+        },
+        cwd: worktree.to_owned(),
+        worktree: worktree.to_owned(),
+        leader: None,
+        ended: watch::channel(None).0,
+    };
+    lock(&shared.agent.queue.inner).jobs.push(job);
+    id
+}
+
+fn state(shared: &Shared, job: JobId) -> JobState {
+    lock(&shared.agent.queue.inner)
+        .jobs
+        .iter()
+        .find(|known| known.view.id == job)
+        .unwrap()
+        .view
+        .state
+}
+
+#[tokio::test]
+async fn one_slot_runs_one_job_and_the_next_starts_when_it_ends() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let first = queue(&shared, top.path(), 1, None, "sleep 0.3");
+    let second = queue(&shared, top.path(), 2, None, "echo second");
+
+    pump(&shared);
+
+    assert!(matches!(state(&shared, first), JobState::Running { .. }));
+    assert!(matches!(state(&shared, second), JobState::Queued { .. }));
+    let ended = timeout(PATIENCE, wait(&shared, second)).await.unwrap();
+    assert_eq!(ended, Ok(JobState::Exited { code: Some(0) }));
+    assert_eq!(state(&shared, first), JobState::Exited { code: Some(0) });
+    let log = std::fs::read_to_string(top.path().join(runner::log_path(second))).unwrap();
+    assert_eq!(log, "second\n");
+    shared.close();
+}
+
+#[tokio::test]
+async fn start_now_and_a_users_own_script_take_a_slot_at_once() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let held = hold_slot(&shared);
+    let job = queue(&shared, top.path(), 1, None, "true");
+
+    pump(&shared);
+    assert!(
+        matches!(state(&shared, job), JobState::Queued { .. }),
+        "the script holds the one slot"
+    );
+    start_now(&shared, job).unwrap();
+    assert!(!matches!(state(&shared, job), JobState::Queued { .. }));
+
+    let next = queue(&shared, top.path(), 1, None, "true");
+    pump(&shared);
+    timeout(PATIENCE, wait(&shared, job))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(state(&shared, next), JobState::Queued { .. }));
+    drop(held);
+    let ended = timeout(PATIENCE, wait(&shared, next)).await.unwrap();
+    assert_eq!(
+        ended,
+        Ok(JobState::Exited { code: Some(0) }),
+        "the slot came back"
+    );
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_sessions_end_cancels_its_jobs_and_stops_the_one_running() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let session = SessionId::from_uuid(uuid::Uuid::from_u128(9));
+    let running = queue(&shared, top.path(), 1, Some(session), "sleep 30");
+    let waiting = queue(&shared, top.path(), 1, Some(session), "true");
+    let other = queue(&shared, top.path(), 1, None, "sleep 30");
+    pump(&shared);
+
+    session_ended(&shared, session);
+
+    assert_eq!(state(&shared, running), JobState::Cancelled);
+    assert_eq!(state(&shared, waiting), JobState::Cancelled);
+    assert!(
+        matches!(state(&shared, other), JobState::Running { .. }),
+        "the slot went on"
+    );
+    cancel(&shared, other).unwrap();
+    assert_eq!(
+        timeout(PATIENCE, wait(&shared, other)).await.unwrap(),
+        Ok(JobState::Cancelled)
+    );
+    assert!(cancel(&shared, JobId::from_uuid(uuid::Uuid::from_u128(1))).is_err());
+    shared.close();
+}
+
+#[tokio::test]
+async fn the_panel_hears_every_job_after_a_change() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let (frames, mut sent) = mpsc::channel(8);
+    let subscriber = Subscriber::new(RequestId(4), Outbox::new(ConnectionId(1), frames));
+    let _opened = subscribe(&shared, subscriber);
+
+    let job = queue(&shared, top.path(), 1, None, "sleep 30");
+    pump(&shared);
+    let frame = timeout(PATIENCE, sent.recv()).await.unwrap().unwrap();
+
+    let ServerFrame::Update {
+        update: Update::Agent(AgentUpdate::QueueChanged { jobs }),
+        ..
+    } = frame
+    else {
+        panic!("{frame:?}");
+    };
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].id, job);
+    assert!(matches!(jobs[0].state, JobState::Running { .. }));
+    cancel(&shared, job).unwrap();
+    shared.close();
+}
+
+#[test]
+fn the_heavy_verdict_is_off_until_run_queued_is_served() {
+    assert!(!Queue::default().ops_served());
+}

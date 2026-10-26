@@ -18,6 +18,10 @@ use crate::profile::{self, Recording};
 use crate::setup::{self, Daemon, Root};
 use crate::stats::{self, float, percentile};
 use crate::terminals::{self, Printers};
+
+// Phase 11, Builder B: the gate's budget.
+#[path = "gate.rs"]
+mod gate;
 use crate::{
     AppInfo, AppPhase, BenchError, Budget, Info, Measure, Miss, Options, Report, Scenario,
     ScenarioInfo, machine,
@@ -458,6 +462,7 @@ fn measures(soak: bool, daemon: &DaemonSide, loaded: &Loaded) -> Result<Vec<Meas
         Budget::DaemonReadyLoaded,
         duration_ms(daemon.ready_loaded),
     ));
+    measures.push(gate::measure());
     if let Some(app) = &loaded.app {
         measures.extend(app_measures(app, cpu(idle)?));
     }

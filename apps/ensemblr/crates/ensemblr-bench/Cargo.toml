@@ -18,6 +18,8 @@ chrono.workspace = true
 clap.workspace = true
 ensemblr-client.workspace = true
 ensemblr-core.workspace = true
+# Phase 11, B: the gate's budget, timed in this process.
+ensemblr-policy.workspace = true
 # Only its latency stamps and their clock, never its backend.
 ensemblr-fake-harness.workspace = true
 # CLK_TCK, the unit of `/proc/<pid>/stat`'s CPU times; CLOCK_MONOTONIC,

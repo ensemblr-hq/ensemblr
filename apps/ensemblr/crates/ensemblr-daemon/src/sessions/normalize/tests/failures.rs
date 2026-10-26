@@ -358,3 +358,25 @@ fn a_turns_init_says_what_the_harness_runs_and_loaded() {
         ]
     );
 }
+
+/// Phase 11: the gate stopped the turn its plan was submitted in, which
+/// ends with a notice and idles, whatever the result says.
+#[test]
+fn a_submitted_plans_turn_ends_with_its_notice_not_a_failure() {
+    for completed in [true, false] {
+        let mut normalizer = Normalizer::default();
+        normalizer.plan_submitted();
+
+        let changes = run(&mut normalizer, vec![result(completed)]);
+
+        let notice = SessionNotice::PlanSubmitted;
+        assert_eq!(
+            changes,
+            [
+                entry(EntryKind::Notice { notice }, None, None),
+                Change::State(SessionState::Idle),
+            ],
+            "{completed}"
+        );
+    }
+}

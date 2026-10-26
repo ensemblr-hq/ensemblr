@@ -155,7 +155,6 @@ impl HarnessSession {
     /// (`Backend::REFUSAL_REACHES_MODEL`): not on Codex, whose declined
     /// call carries no text, so the gate steers the reason in after
     /// (phase 11).
-    #[expect(dead_code, reason = "phase 11 step 0: Builder B's gate reads it")]
     pub(crate) const fn refusal_reaches_model(&self) -> bool {
         match self {
             Self::ClaudeCode(_) => <CliBackend as Backend>::REFUSAL_REACHES_MODEL,

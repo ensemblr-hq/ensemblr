@@ -7,19 +7,31 @@
 //! "Allow for this session" allows is kept in `session_allowances`, so it
 //! outlives a restart. Pending requests live in memory only: they die with
 //! the Harness process.
+//!
+//! Phase 11 (Builder B): every request asks the gate first (`gate.rs`);
+//! under Read only a call the gate passed is a read (ADR 0109 over phase
+//! 6's table, Q22). While AFK is on, an `Ask(ApprovalRequired)` is
+//! approved, an `Ask(OutsideWorkspace)` refused with what to do instead,
+//! and Questions refused the same way, so nothing waits on an absent user.
+//! A plan that waits for review shows the Session `AwaitingPlanReview`.
+//! The gate's snapshot of the Session ([`super::modes::Modes`]) lives as
+//! long as this does.
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use ensemblr_core::SessionId;
 use ensemblr_core::permission::{
-    ApprovalAnswer, AskReason, Decision, Place, ToolClass, allowance_key, classify, decide,
+    ApprovalAnswer, AskReason, Decision, PermissionMode, Place, RefuseReason, ToolClass,
+    allowance_key, classify, decide,
 };
 use ensemblr_core::timeline::{EntryKind, QuestionChoice, QuestionItem};
 use ensemblr_harness::{
     BackgroundStarted, PermissionDecision, PermissionRequest, PermissionRequestId, QuestionRequest,
     Reply, ReplyError, Session, SessionError,
 };
+use ensemblr_policy::{Gate as Verdict, Refusal, reason};
 use ensemblr_protocol::{
     Failure, PendingApproval, PendingQuestion, QuestionAnswer, QuestionReply, ReplyProblem,
     SessionState,
@@ -35,20 +47,38 @@ const READ_ONLY: &str =
     "This workspace is Read only, so Ensemblr refused this call. Reads still work.";
 /// What the model is told when the user denies a call.
 const DENIED: &str = "The user denied this call.";
+/// The tool every Harness asks its Questions under.
+const QUESTIONS: &str = "AskUserQuestion";
 
 /// A Session's permission state.
 #[derive(Debug)]
 pub(super) struct Gate {
+    /// The daemon, whose snapshot of the Session this keeps.
+    shared: Arc<Shared>,
+    /// The Session.
+    id: SessionId,
     /// What "Allow for this session" allowed.
     allowances: BTreeSet<String>,
     /// The requests waiting for the user, oldest first.
     pending: Vec<Pending>,
     /// Each Subagent's launching call, by the Harness's id for it.
-    subagents: HashMap<String, String>,
+    pub(super) subagents: HashMap<String, String>,
     /// The worktree, canonical.
-    worktree: PathBuf,
+    pub(super) worktree: PathBuf,
     /// Its `.context/`.
     context: PathBuf,
+}
+
+impl Drop for Gate {
+    /// The actor ended: the gate's snapshot of the Session goes, and the
+    /// inhibitor hears that its turn, if one ran, is over.
+    fn drop(&mut self) {
+        // A Session started again already has its next actor's snapshot.
+        if self.shared.sessions.commands(self.id).is_none() {
+            self.shared.agent.modes.forget(self.id);
+        }
+        crate::power::update(&self.shared);
+    }
 }
 
 /// A request waiting for the user.
@@ -77,8 +107,14 @@ impl Pending {
 }
 
 impl Gate {
-    /// `session`'s allowances from the store, and nothing pending.
-    pub(super) fn load(shared: &Shared, session: SessionId, worktree: &Path) -> Self {
+    /// `session`'s allowances from the store, and nothing pending; the
+    /// gate's snapshot of it taken.
+    pub(super) fn load(shared: &Arc<Shared>, session: SessionId, worktree: &Path) -> Self {
+        if let Some(facts) = super::modes::read_facts(shared, session) {
+            shared.agent.modes.put(session, facts);
+        } else {
+            tracing::warn!(%session, "a Session started without a record; the gate refuses its calls");
+        }
         let allowances = shared
             .state
             .store()
@@ -96,6 +132,8 @@ impl Gate {
             });
         let worktree = std::fs::canonicalize(worktree).unwrap_or_else(|_| worktree.to_owned());
         Self {
+            shared: Arc::clone(shared),
+            id: session,
             allowances,
             pending: Vec::new(),
             subagents: HashMap::new(),
@@ -118,13 +156,31 @@ impl Gate {
                 .iter()
                 .any(|pending| matches!(pending, Pending::Approval { .. }) == approval)
         };
+        let plan_waits = || {
+            self.shared
+                .agent
+                .modes
+                .facts(self.id)
+                .is_some_and(|facts| facts.plan_pending)
+        };
         if waiting(true) {
             SessionState::AwaitingApproval
         } else if waiting(false) {
             SessionState::AwaitingAnswer
+        } else if state == SessionState::Idle && plan_waits() {
+            SessionState::AwaitingPlanReview
         } else {
             state
         }
+    }
+
+    /// AFK is on for the Session.
+    fn afk(&self) -> bool {
+        self.shared
+            .agent
+            .modes
+            .facts(self.id)
+            .is_some_and(|facts| facts.modes.afk)
     }
 
     fn place(&self) -> Place<'_> {
@@ -155,12 +211,26 @@ impl Gate {
 }
 
 impl Actor {
-    /// A permission request: answered at once, refused, or held for the
-    /// user, as the Workspace's mode says.
+    /// A permission request: the gate first, then answered at once,
+    /// refused, or held for the user, as the Workspace's mode says.
     pub(super) async fn permission(&mut self, request: PermissionRequest) {
-        let class = self
-            .gate
-            .resolved(classify(&request.tool_name, &request.input));
+        let parent_call = self.parent_call(&request);
+        let mode = self.out.mode();
+        match self.judge(&request, Some(mode)) {
+            Verdict::Pass => {}
+            Verdict::Refuse(refusal) => return self.refuse(request, refusal, parent_call).await,
+            Verdict::SubmitPlan { title, plan } => {
+                return self.submit_plan(request, title, plan, parent_call).await;
+            }
+        }
+        // Under Read only the gate classified the call, and it passed as a
+        // read (ADR 0109 over phase 6's table, Q22).
+        let class = if mode == PermissionMode::ReadOnly {
+            ToolClass::Read
+        } else {
+            self.gate
+                .resolved(classify(&request.tool_name, &request.input))
+        };
         let key = allowance_key(&request.tool_name, &class);
         let allowed: BTreeSet<String> = self
             .gate
@@ -169,15 +239,21 @@ impl Actor {
             .cloned()
             .into_iter()
             .collect();
-        let parent_call = request
-            .agent_id
-            .as_ref()
-            .and_then(|agent| self.gate.subagents.get(agent))
-            .cloned();
-        let mode = self.out.mode();
         match decide(mode, &class, &self.gate.place(), &allowed) {
             Decision::Allow => {
                 self.answer(&request.id, PermissionDecision::allow()).await;
+            }
+            // AFK approves only what Approval required would ask about, and
+            // refuses what needs the user's own confirmation.
+            Decision::Ask(AskReason::ApprovalRequired) if self.gate.afk() => {
+                self.answer(&request.id, PermissionDecision::allow()).await;
+            }
+            Decision::Ask(AskReason::OutsideWorkspace) if self.gate.afk() => {
+                let refusal = Refusal {
+                    code: RefuseReason::Afk,
+                    message: reason::AFK_OUTSIDE.to_owned(),
+                };
+                self.refuse(request, refusal, parent_call).await;
             }
             Decision::Refuse(reason) => {
                 self.answer(&request.id, PermissionDecision::deny(READ_ONLY))
@@ -223,8 +299,21 @@ impl Actor {
         self.publish_gate();
     }
 
-    /// Questions: always held for the user.
+    /// Questions: held for the user, but refused with what to do instead
+    /// while AFK is on (D10: every Harness hands the refusal on).
     pub(super) async fn question(&mut self, request: QuestionRequest) {
+        if self.gate.afk() {
+            let refused = request.refuse(reason::AFK_QUESTION);
+            self.answer(&request.id, refused).await;
+            let kind = EntryKind::ToolRefused {
+                request: request.id.as_str().to_owned(),
+                tool: QUESTIONS.to_owned(),
+                reason: RefuseReason::Afk,
+            };
+            self.out.record(kind, None).await;
+            self.tell_model(QUESTIONS, reason::AFK_QUESTION).await;
+            return;
+        }
         let questions: Vec<QuestionItem> = request.questions.iter().map(item).collect();
         let shown = PendingQuestion {
             request: request.id.as_str().to_owned(),
@@ -250,8 +339,15 @@ impl Actor {
     }
 
     /// The turn ended: what its main thread asked dies with it. A
-    /// Subagent's request outlives the turn, as Claude Code keeps it.
+    /// Subagent's request outlives the turn, as Claude Code keeps it. The
+    /// inhibitor hears that the turn is over.
     pub(super) async fn turn_over(&mut self) {
+        let shared = &self.out.shared;
+        shared
+            .agent
+            .modes
+            .change(self.out.id, |facts| facts.running = false);
+        crate::power::update(shared);
         let gone: Vec<Pending> = self
             .gate
             .pending
@@ -397,7 +493,7 @@ impl Actor {
 
     /// The pending requests to the detail, and the state they put the
     /// Session in.
-    fn publish_gate(&self) {
+    pub(super) fn publish_gate(&self) {
         let mut approvals = Vec::new();
         let mut questions = Vec::new();
         for pending in &self.gate.pending {

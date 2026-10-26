@@ -186,7 +186,6 @@ pub(crate) async fn forget(shared: &Arc<Shared>, repo: &Path, workspace: Workspa
 
 /// The turn number `session`'s files were last restored to before, once:
 /// its next turn's preamble says so.
-#[expect(dead_code, reason = "phase 11 step 0: Builder B's preamble reads it")]
 pub(crate) fn take_restored(shared: &Shared, session: SessionId) -> Option<u32> {
     lock(&shared.agent.checkpoints.restored).remove(&session)
 }

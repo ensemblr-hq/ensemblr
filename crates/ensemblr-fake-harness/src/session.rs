@@ -8,14 +8,14 @@
 
 use std::collections::VecDeque;
 use std::future::{Future, pending, ready};
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_base::{SessionId, ThinkingLevel};
 use ensemblr_harness::{
     Event, Exit, ModelOption, Output, PendingMcpStatus, PendingTitle, PermissionDecision,
-    PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions, Turns, build,
+    PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions, SpawnSettings,
+    Turns, build,
 };
 use serde_json::Map;
 use tokio::sync::Mutex;
@@ -62,19 +62,23 @@ pub struct FakeSession {
 }
 
 impl FakeSession {
+    /// `id` playing `script` as `settings` start it: in their working
+    /// directory, its tool calls gated when they ask for it.
     pub(crate) fn new(
         id: SessionId,
         script: &Script,
-        cwd: &Path,
+        settings: &SpawnSettings,
         config: Arc<FakeConfig>,
         history: bool,
     ) -> Self {
         let player = Player::new(
             id.to_string(),
             Arc::new(script.clone()),
-            cwd.display().to_string(),
+            settings.working_directory.display().to_string(),
             &config,
-        );
+            settings.gate_tool_calls,
+        )
+        .with_environment(settings.environment.clone());
         Self {
             id,
             options: SessionOptions {
@@ -291,8 +295,7 @@ impl Session for FakeSession {
         decision: PermissionDecision,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
         let answered = if self.player.permission() == Some(request) {
-            let allow = matches!(decision, PermissionDecision::Allow { .. });
-            self.player.answer(allow, self.start.elapsed());
+            self.player.answer(&decision, self.start.elapsed());
             Ok(())
         } else {
             Err(SessionError::UnknownPermissionRequest(request.clone()))

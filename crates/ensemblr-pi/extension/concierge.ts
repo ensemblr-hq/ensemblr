@@ -116,6 +116,10 @@ export default function concierge(pi: ExtensionAPI) {
       nestedQuestions.delete(toolCallId);
       const asked = JSON.stringify({ toolCallId, parentToolCallId, questions: params.questions });
       const reply = answer(await ctx.ui.input(QUESTION, asked, { signal }));
+      // Refused rather than put to the user: the model reads what to do instead.
+      if (typeof reply?.refused === "string") {
+        return { content: [{ type: "text", text: reply.refused }], details: undefined };
+      }
       const answers = reply?.answers;
       if (typeof answers !== "object" || answers === null) {
         return { content: [{ type: "text", text: "The user declined to answer." }], details: undefined };

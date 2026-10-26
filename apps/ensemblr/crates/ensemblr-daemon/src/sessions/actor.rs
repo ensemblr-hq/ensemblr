@@ -79,11 +79,11 @@ pub(crate) enum Command {
     MarkRead { done: Reply<()> },
     /// Its queue was let go: start the next message if no turn runs.
     Drain,
-    /// Record `kind`, a notice from outside the Session (phase 11: a
-    /// restore), at the end of its timeline.
-    Note {
-        kind: EntryKind,
-        done: oneshot::Sender<()>,
+    /// Phase 11: what a request decided about the Session (a mode change,
+    /// a plan's decision), for its timeline (`modes::note`).
+    Record {
+        entries: Vec<EntryKind>,
+        done: Reply<()>,
     },
 }
 
@@ -164,7 +164,7 @@ pub(super) struct Publisher {
     pub(super) workspace: WorkspaceId,
     pub(super) harness: HarnessId,
     pub(super) feed: Arc<SessionFeed>,
-    normalizer: Normalizer,
+    pub(super) normalizer: Normalizer,
     /// Reused for each event's changes.
     changes: Vec<Change>,
     /// The last entry's place.
@@ -280,9 +280,9 @@ impl Actor {
                 let _gone = done.send(self.out.mark_read());
             }
             Command::Drain => self.drain().await,
-            Command::Note { kind, done } => {
-                self.out.record(kind, None).await;
-                let _gone = done.send(());
+            Command::Record { entries, done } => {
+                self.record_entries(entries).await;
+                let _gone = done.send(Ok(()));
             }
             // `run` takes it.
             Command::Close { done } => {

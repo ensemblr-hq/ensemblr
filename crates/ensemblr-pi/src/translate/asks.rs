@@ -4,7 +4,7 @@
 //! | Dialog | Event | Answer |
 //! | --- | --- | --- |
 //! | `input` titled `concierge:permission`, the call in its placeholder | permission for the call's tool | `{"behavior":"allow"}`, or `{"behavior":"deny","message","interrupt"}` |
-//! | `input` titled `concierge:question`, the Questions in its placeholder | Questions | `{"answers":{<question>:<answer>}}`, or dismissed when declined |
+//! | `input` titled `concierge:question`, the Questions in its placeholder | Questions | `{"answers":{<question>:<answer>}}`, `{"refused":<message>}` when refused, or dismissed when declined |
 //! | any other dialog | none | dismissed at once: Concierge has no UI for it |
 //!
 //! A call another tool made, such as one in a `codemode` script, asks like
@@ -18,7 +18,7 @@
 //! waits for it, as Claude Code's `control_cancel_request` does.
 
 use ensemblr_harness::{
-    Event, PermissionDecision, PermissionRequest, PermissionRequestId, QuestionRequest,
+    DECLINED, Event, PermissionDecision, PermissionRequest, PermissionRequestId, QuestionRequest,
     SessionError,
 };
 use serde_json::{Map, Value, json};
@@ -124,7 +124,10 @@ impl Translator {
                 .and_then(|input| input.get("answers"))
                 .filter(|answers| answers.is_object())
                 .map(|answers| wire::answer(&asked.dialog, &json!({"answers": answers}))),
-            (true, PermissionDecision::Deny { .. }) => None,
+            // A refusal (Ensemblr's AFK) tells the model what to do instead;
+            // a declined Question is dismissed, as it always was.
+            (true, PermissionDecision::Deny { message, .. }) => (message != DECLINED)
+                .then(|| wire::answer(&asked.dialog, &json!({"refused": message}))),
             (false, PermissionDecision::Allow { .. }) => {
                 Some(wire::answer(&asked.dialog, &json!({"behavior": "allow"})))
             }

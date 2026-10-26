@@ -8,7 +8,7 @@
 
 use serde_json::Value;
 
-use crate::queue::QueueSettings;
+use crate::queue::{CONCURRENCY_MAX, NICENESS_MAX, QueueSettings};
 
 /// What the gate, the queue and the inhibitor read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -33,10 +33,120 @@ impl PolicyConfig {
     /// back to its default alone.
     #[must_use]
     pub fn from_raw(raw: &Value) -> Self {
-        let _ = raw;
-        // shortcut: step 0 answers the defaults, so no parse fails;
-        // Builder B reads the keys (and keeps `app.providers` and
-        // `app.computeQueue` pass-through in the Reader).
-        Self::default()
+        let app = &raw["app"];
+        let providers = &app["providers"];
+        Self {
+            caffeinate_while_running: app["general"]["caffeinateWhileRunning"]
+                .as_bool()
+                .unwrap_or(false),
+            claude_read_only_tools: names(&providers["claudeReadOnlyTools"], |name| {
+                name.starts_with("mcp__")
+            }),
+            pi_read_only_tools: names(&providers["piReadOnlyTools"], |name| {
+                !PI_NEVER_TRUSTED.contains(&name)
+            }),
+            compute_queue: queue(&app["computeQueue"]),
+        }
+    }
+}
+
+/// Pi tools a trust list never lifts or trusts (the schema's description
+/// of `piReadOnlyTools`).
+const PI_NEVER_TRUSTED: [&str; 6] = ["bash", "edit", "write", "powershell", "mcp", "mcpScript"];
+
+/// The strings of the array `value`, if it is one, that `keep` keeps.
+fn names(value: &Value, keep: impl Fn(&str) -> bool) -> Vec<String> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|name| keep(name))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `app.computeQueue`, each key in its range or at its default.
+fn queue(value: &Value) -> QueueSettings {
+    let default = QueueSettings::default();
+    let number = |key: &str, low: u8, high: u8, default: u8| {
+        value[key]
+            .as_u64()
+            .and_then(|number| u8::try_from(number).ok())
+            .filter(|number| (low..=high).contains(number))
+            .unwrap_or(default)
+    };
+    QueueSettings {
+        enabled: value["enabled"].as_bool().unwrap_or(default.enabled),
+        concurrency: number("concurrency", 1, CONCURRENCY_MAX, default.concurrency),
+        niceness: number("niceness", 0, NICENESS_MAX, default.niceness),
+        extra_patterns: names(&value["extraPatterns"], |pattern| {
+            !pattern.trim().is_empty()
+        }),
+        exempt_patterns: names(&value["exemptPatterns"], |pattern| {
+            !pattern.trim().is_empty()
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::PolicyConfig;
+    use crate::queue::QueueSettings;
+
+    #[test]
+    fn the_keys_are_read_where_the_schema_puts_them() {
+        let raw = json!({"app": {
+            "general": {"caffeinateWhileRunning": true},
+            "providers": {
+                "claudeReadOnlyTools": ["mcp__notes__search", "Bash", 3],
+                "piReadOnlyTools": ["lookup", "bash", "mcpScript", "write"],
+            },
+            "computeQueue": {
+                "enabled": false,
+                "concurrency": 4,
+                "niceness": 19,
+                "extraPatterns": ["make check", ""],
+                "exemptPatterns": ["cargo check"],
+            },
+        }});
+
+        let config = PolicyConfig::from_raw(&raw);
+
+        assert!(config.caffeinate_while_running);
+        assert_eq!(config.claude_read_only_tools, ["mcp__notes__search"]);
+        assert_eq!(config.pi_read_only_tools, ["lookup"]);
+        assert_eq!(
+            config.compute_queue,
+            QueueSettings {
+                enabled: false,
+                concurrency: 4,
+                niceness: 19,
+                extra_patterns: vec!["make check".to_owned()],
+                exempt_patterns: vec!["cargo check".to_owned()],
+            }
+        );
+    }
+
+    #[test]
+    fn a_bad_value_falls_back_to_its_default_alone() {
+        let raw = json!({"app": {
+            "general": {"caffeinateWhileRunning": "yes"},
+            "providers": {"claudeReadOnlyTools": "mcp__x__y"},
+            "computeQueue": {"concurrency": 17, "niceness": 4, "enabled": "no"},
+        }});
+
+        let config = PolicyConfig::from_raw(&raw);
+
+        assert!(!config.caffeinate_while_running);
+        assert_eq!(config.claude_read_only_tools, Vec::<String>::new());
+        let queue = config.compute_queue;
+        assert_eq!(
+            (queue.enabled, queue.concurrency, queue.niceness),
+            (true, 1, 4)
+        );
+        assert_eq!(PolicyConfig::from_raw(&json!([])), PolicyConfig::default());
     }
 }

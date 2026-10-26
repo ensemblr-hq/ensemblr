@@ -17,6 +17,11 @@ use crate::incoming::Incoming;
 /// The name of Claude Code's tool that asks the user Questions.
 const QUESTION_TOOL: &str = "AskUserQuestion";
 
+/// The id the session registers its `PreToolUse` hook under, when
+/// `SpawnSettings::gate_tool_calls` asks for one; Claude Code names it in
+/// each `hook_callback` (Ensemblr's gate, ADR 0104's mechanism).
+pub(crate) const GATE_CALLBACK: &str = "ensemblr-gate";
+
 /// The answer to a control request the session sent.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ControlResponse {
@@ -70,7 +75,8 @@ struct RawCancel {
 }
 
 /// Sorts a `control_request` from Claude Code. A permission request goes
-/// to whoever drives the session. Anything else, including a permission
+/// to whoever drives the session, and so does a `hook_callback` of the
+/// gate's `PreToolUse` hook, as [`Event::ToolGate`]. Anything else, including a permission
 /// request this crate can't read, the session turns down itself: Claude
 /// Code waits for an answer to every request, so leaving one unanswered
 /// would stall the turn.
@@ -86,6 +92,11 @@ pub(crate) fn parse_request(value: Value) -> Incoming {
         .remove("subtype")
         .and_then(|subtype| subtype.as_str().map(str::to_owned))
         .unwrap_or_default();
+    if subtype == "hook_callback"
+        && let Some(gate) = tool_gate(&request_id, &request)
+    {
+        return Incoming::event(gate);
+    }
     if subtype == "can_use_tool" {
         match CanUseTool::deserialize(Value::Object(request)) {
             Ok(fields) => {
@@ -132,6 +143,41 @@ pub(crate) fn parse_cancel(value: Value) -> Incoming {
         )),
         Err(_) => unexpected(value),
     }
+}
+
+/// A `hook_callback` for the gate's `PreToolUse` hook, as the call it asks
+/// about: Claude Code 2.1.310 sends `{callback_id, input, tool_use_id}`,
+/// the input holding `tool_name`, `tool_input` and, inside a Subagent,
+/// `agent_id`. `None` for another callback or one this crate can't read,
+/// which the session refuses (`pipes::turn_down`): a hook that errors lets
+/// the call through.
+fn tool_gate(request_id: &str, request: &Map<String, Value>) -> Option<Event> {
+    if request.get("callback_id").and_then(Value::as_str) != Some(GATE_CALLBACK) {
+        return None;
+    }
+    let mut input = request.get("input")?.as_object()?.clone();
+    let Some(Value::String(tool_name)) = input.remove("tool_name") else {
+        tracing::warn!("claude sent the gate a call without its tool");
+        return None;
+    };
+    let text = |value: Option<Value>| match value {
+        Some(Value::String(text)) => Some(text),
+        _ => None,
+    };
+    let call = text(request.get("tool_use_id").cloned());
+    let tool_use_id = text(input.remove("tool_use_id")).or(call);
+    Some(Event::ToolGate(PermissionRequest {
+        id: PermissionRequestId::new(request_id.to_owned()),
+        tool_name,
+        input: input.remove("tool_input").unwrap_or_default(),
+        tool_use_id,
+        display_name: None,
+        description: None,
+        decision_reason: None,
+        blocked_path: None,
+        agent_id: text(input.remove("agent_id")),
+        extra: input,
+    }))
 }
 
 fn unexpected(value: Value) -> Incoming {
@@ -202,3 +248,6 @@ impl CanUseTool {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

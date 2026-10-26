@@ -20,10 +20,6 @@ use crate::{checkpoints, compute_queue, links, plans, power, sessions};
 
 /// What phase 11's parts keep while the daemon runs, each its owner's.
 #[derive(Debug, Default)]
-#[expect(
-    dead_code,
-    reason = "phase 11 step 0: each Builder reads its own part; the last deletes this"
-)]
 pub(crate) struct Agent {
     /// The gate's snapshot of each Session's modes (B).
     pub(crate) modes: Modes,
@@ -107,6 +103,7 @@ pub(crate) fn disconnected(shared: &Shared, connection: ConnectionId) {
 pub(crate) fn started(shared: &Arc<Shared>) {
     power::started(shared);
     links::started(shared);
+    plans::started(shared);
 }
 
 /// Runs as the daemon stops: the queue's jobs end with it.

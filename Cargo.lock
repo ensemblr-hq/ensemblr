@@ -2440,6 +2440,7 @@ dependencies = [
  "ensemblr-client",
  "ensemblr-core",
  "ensemblr-fake-harness",
+ "ensemblr-policy",
  "rustix",
  "serde",
  "serde_json",
@@ -2553,6 +2554,7 @@ dependencies = [
  "tracing-journald",
  "tracing-subscriber",
  "uuid",
+ "zbus",
 ]
 
 [[package]]
