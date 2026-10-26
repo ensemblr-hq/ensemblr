@@ -5,11 +5,14 @@
 //! changes kept as Orphaned refs. Nothing draws while the Workspace is here
 //! or nothing syncs.
 //!
-//! The composer is a cached view, so a watch it keeps beside the banner
-//! (as phase 11's plan bar does) notifies it when what the banner shows
-//! changes.
+//! The banner is its own cached view. It follows only the sync facts it
+//! shows, so typing in the composer does not rebuild it.
 
+#[cfg(test)]
+use std::cell::Cell;
 use std::collections::HashMap;
+#[cfg(test)]
+use std::rc::Rc;
 
 use ensemblr_client::WorkspaceSummary;
 use ensemblr_core::WorkspaceId;
@@ -17,8 +20,8 @@ use ensemblr_ui::title_bar::TitleBar;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action as _, AnyElement, App, Context, Entity, FontWeight, Global, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, WeakEntity, canvas, div, px,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    StyleRefinement, Styled as _, Subscription, Window, deferred, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
@@ -32,6 +35,10 @@ use crate::state::app::AppState;
 use crate::state::chat::composer::ComposerState;
 use crate::strings::sync as words;
 use crate::ui::setup::{PillTone, pill as status_pill};
+
+const ONE_LINE_STRIP_HEIGHT: f32 = 40.;
+const TWO_LINE_STRIP_HEIGHT: f32 = 56.;
+const STRIP_GAP: f32 = 8.;
 
 /// The icon a Machine is drawn with.
 fn machine_icon() -> Icon {
@@ -134,71 +141,109 @@ impl Shown {
     }
 }
 
-/// Tells the composer when what its banner shows changes.
-pub(crate) struct LeaseWatch {
-    composer: WeakEntity<ComposerState>,
-    seen: Shown,
+/// The cached banner above one composer.
+pub(crate) struct BannerView {
+    composer: Entity<ComposerState>,
+    shown: Shown,
+    #[cfg(test)]
+    renders: Rc<Cell<u32>>,
     _app: Subscription,
 }
 
-impl LeaseWatch {
-    fn new(composer: &Entity<ComposerState>, cx: &mut Context<'_, Self>) -> Self {
+impl BannerView {
+    /// Follows the selected Workspace's lease and Orphaned refs.
+    pub(crate) fn new(composer: Entity<ComposerState>, cx: &mut Context<'_, Self>) -> Self {
         let app = composer.read(cx).app().clone();
-        let seen = Shown::of(app.read(cx), cx);
+        let shown = Shown::of(app.read(cx), cx);
         Self {
-            composer: composer.downgrade(),
-            seen,
+            composer,
+            shown,
+            #[cfg(test)]
+            renders: Rc::default(),
             _app: cx.observe(&app, |this: &mut Self, app, cx| {
                 let now = Shown::of(app.read(cx), cx);
-                if now != this.seen {
-                    this.seen = now;
-                    if let Some(composer) = this.composer.upgrade() {
-                        composer.update(cx, |_, cx| cx.notify());
-                    }
+                if now != this.shown {
+                    this.shown = now;
+                    cx.notify();
                 }
             }),
         }
     }
+
+    fn dismissed(&mut self, workspace: WorkspaceId, count: usize, cx: &mut Context<'_, Self>) {
+        cx.default_global::<Dismissed>().0.insert(workspace, count);
+        self.shown = Shown::of(self.composer.read(cx).app().read(cx), cx);
+        cx.notify();
+    }
+
+    /// Whether the composer has a banner or an Orphaned-ref notice.
+    pub(crate) const fn is_visible(&self) -> bool {
+        self.shown.banner.is_some() || self.shown.notice.is_some()
+    }
+
+    /// How many times this banner rendered.
+    #[cfg(test)]
+    pub(crate) fn renders(&self) -> u32 {
+        self.renders.get()
+    }
+
+    const fn height(&self) -> f32 {
+        let banner = match self.shown.banner.as_ref() {
+            Some(
+                Banner::Elsewhere { .. }
+                | Banner::Free
+                | Banner::Waiting {
+                    parked: Some(_), ..
+                },
+            ) => TWO_LINE_STRIP_HEIGHT,
+            Some(Banner::Waiting { parked: None, .. } | Banner::Moving { .. }) => {
+                ONE_LINE_STRIP_HEIGHT
+            }
+            None => 0.,
+        };
+        if self.shown.notice.is_some() {
+            banner + ONE_LINE_STRIP_HEIGHT + if banner > 0. { STRIP_GAP } else { 0. }
+        } else {
+            banner
+        }
+    }
 }
 
-/// Above the composer: the lease's banner and the Orphaned-ref notice, and
-/// the watch that keeps them current.
-pub(crate) fn banner(composer: &Entity<ComposerState>, cx: &App) -> AnyElement {
-    let watch = {
-        let composer = composer.clone();
-        canvas(
-            move |_, window, cx| {
-                let _watch = window.use_keyed_state("sync-lease-watch", cx, |_, cx| {
-                    LeaseWatch::new(&composer, cx)
-                });
-            },
-            |_, (), _, _| {},
-        )
-        .absolute()
-        .size_0()
-    };
-    let shown = Shown::of(composer.read(cx).app().read(cx), cx);
-    let strips: Vec<AnyElement> = [
-        shown.banner.map(|banner| strip_of(&banner, cx)),
-        shown
-            .notice
-            .zip(shown.workspace)
-            .map(|(notice, workspace)| {
-                notice_strip(notice, (workspace, shown.orphaned), composer.clone(), cx)
-            }),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    if strips.is_empty() {
-        // Out of the stack's flow, so no gap opens above the composer.
-        return watch.into_any_element();
+impl Render for BannerView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        #[cfg(test)]
+        self.renders.set(self.renders.get() + 1);
+        let shown = self.shown.clone();
+        let view = cx.entity();
+        let strips: Vec<AnyElement> = [
+            shown.banner.map(|banner| strip_of(&banner, cx)),
+            shown
+                .notice
+                .zip(shown.workspace)
+                .map(|(notice, workspace)| {
+                    notice_strip(notice, (workspace, shown.orphaned), view, cx)
+                }),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        v_flex()
+            .debug_selector(|| "sync-banner-view".to_owned())
+            .w_full()
+            .gap_2()
+            .children(strips)
     }
-    v_flex()
+}
+
+/// `view` cached inside the composer, redrawn only when it notifies.
+pub(crate) fn banner(view: Entity<BannerView>, cx: &App) -> AnyElement {
+    let height = view.read(cx).height();
+    div()
         .w_full()
-        .gap_2()
-        .children(strips)
-        .child(watch)
+        .h(px(height))
+        .child(deferred(
+            view.cached(StyleRefinement::default().size_full()),
+        ))
         .into_any_element()
 }
 
@@ -212,9 +257,14 @@ fn strip(
     cx: &App,
 ) -> AnyElement {
     let muted = cx.theme().muted_foreground;
+    let height = if second.is_some() {
+        TWO_LINE_STRIP_HEIGHT
+    } else {
+        ONE_LINE_STRIP_HEIGHT
+    };
     h_flex()
         .w_full()
-        .min_h(px(40.))
+        .h(px(height))
         .gap_2()
         .px_3()
         .py_1p5()
@@ -230,6 +280,7 @@ fn strip(
                 .gap_0p5()
                 .child(
                     div()
+                        .truncate()
                         .text_sm()
                         .font_weight(FontWeight::MEDIUM)
                         .child(SharedString::from(text)),
@@ -237,6 +288,7 @@ fn strip(
                 .when_some(second, |words, second| {
                     words.child(
                         div()
+                            .truncate()
                             .text_size(px(12.))
                             .text_color(muted)
                             .child(SharedString::from(second)),
@@ -302,7 +354,7 @@ fn strip_of(banner: &Banner, cx: &App) -> AnyElement {
 fn notice_strip(
     notice: String,
     seen: (WorkspaceId, usize),
-    composer: Entity<ComposerState>,
+    banner: Entity<BannerView>,
     cx: &App,
 ) -> AnyElement {
     strip(
@@ -318,13 +370,13 @@ fn notice_strip(
                     window.dispatch_action(ShowOrphanedChanges.boxed_clone(), cx);
                 }),
             Button::new("sync-orphaned-dismiss")
+                .debug_selector(|| "sync-orphaned-dismiss".to_owned())
                 .small()
                 .ghost()
                 .label(words::DISMISS)
                 .on_click(move |_, _, cx| {
                     let (workspace, count) = seen;
-                    cx.default_global::<Dismissed>().0.insert(workspace, count);
-                    composer.update(cx, |_, cx| cx.notify());
+                    banner.update(cx, |banner, cx| banner.dismissed(workspace, count, cx));
                 }),
         ],
         cx,

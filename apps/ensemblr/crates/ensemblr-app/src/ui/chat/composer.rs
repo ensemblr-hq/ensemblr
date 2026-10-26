@@ -90,6 +90,7 @@ struct Gauge {
 pub(crate) struct ComposerView {
     state: Entity<ComposerState>,
     input: Entity<TextareaState>,
+    sync_banner: Entity<crate::ui::sync::BannerView>,
     facts: Facts,
     /// The draft, read-only as Markdown, while the preview is on.
     preview: Option<Entity<TextViewState>>,
@@ -132,6 +133,7 @@ impl ComposerView {
                 .auto_grow(1, rows)
         });
         let app = state.read(cx).app().clone();
+        let sync_banner = cx.new(|cx| crate::ui::sync::BannerView::new(state.clone(), cx));
         let mut subscriptions = vec![
             cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -143,6 +145,7 @@ impl ComposerView {
             cx.subscribe_in(&state, window, Self::apply),
             cx.observe(&state, |_, _, cx| cx.notify()),
             cx.observe(&app, |this, _, cx| this.refresh(cx)),
+            cx.observe(&sync_banner, |_, _, cx| cx.notify()),
         ];
         if let Some(timeline) = state.read(cx).timeline().cloned() {
             subscriptions.push(cx.observe(&timeline, |this, _, cx| this.refresh(cx)));
@@ -150,6 +153,7 @@ impl ComposerView {
         let mut this = Self {
             state,
             input,
+            sync_banner,
             facts: Facts::default(),
             preview: None,
             picker: None,
@@ -178,6 +182,12 @@ impl ComposerView {
     #[cfg(test)]
     pub(crate) const fn input(&self) -> &Entity<TextareaState> {
         &self.input
+    }
+
+    /// Its sync banner.
+    #[cfg(test)]
+    pub(crate) const fn sync_banner(&self) -> &Entity<crate::ui::sync::BannerView> {
+        &self.sync_banner
     }
 
     /// Puts the keyboard in the field.
@@ -476,7 +486,12 @@ impl Render for ComposerView {
             .w_full()
             .gap_2()
             .children(crate::ui::agent::modes::plan_bar(&self.state, cx))
-            .child(crate::ui::sync::banner(&self.state, cx))
+            .children(
+                self.sync_banner
+                    .read(cx)
+                    .is_visible()
+                    .then(|| crate::ui::sync::banner(self.sync_banner.clone(), cx)),
+            )
             .children(parts::queue_strip(
                 &self.facts.queue,
                 self.facts.parked,

@@ -6,15 +6,20 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use ensemblr_client::{SessionDetail, SessionState};
+use ensemblr_client::{
+    LeaseView, MachineApp, MachineView, OrphanedRef, SessionDetail, SessionState, SyncOverview,
+    SyncStatus, WorkspaceSyncView,
+};
+use ensemblr_core::MachineId;
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::message::Message;
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, px};
 use gpui_component::input::InlineToken;
 use serde_json::json;
 
 use crate::model::chat::draft::Draft;
 use crate::model::chat::{SendKey, TabKey};
+use crate::model::sync::SyncModel;
 use crate::state::app::AppState;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::state::fake_daemon::FakeDaemon;
@@ -44,9 +49,28 @@ fn draft(app: &Entity<AppState>, chat: &Entity<ChatTabsView>, cx: &mut VisualTes
     })
 }
 
+fn sync_model(lease: LeaseView, orphaned: Vec<OrphanedRef>) -> SyncModel {
+    SyncModel {
+        overview: Some(SyncOverview {
+            status: SyncStatus::SignedOut,
+            account: None,
+            workspaces: vec![WorkspaceSyncView {
+                workspace: crate::model::workspaces::testing::workspace_id(1),
+                lease,
+                orphaned,
+                collaborators: Vec::new(),
+                remote: None,
+            }],
+        }),
+    }
+}
+
 #[gpui::test]
 fn a_keystroke_renders_the_composer_and_not_the_timeline(cx: &mut TestAppContext) {
     let app = offline(vec![session(1, SessionState::Idle, 0)], cx);
+    app.update(cx, |app, _| {
+        *app.sync_mut() = sync_model(LeaseView::Free, Vec::new());
+    });
     let (chat, cx) = window(&app, cx);
     let tabs = tabs(&chat, cx);
     let timeline = cx.new(|_| {
@@ -60,6 +84,7 @@ fn a_keystroke_renders_the_composer_and_not_the_timeline(cx: &mut TestAppContext
     cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.show_timeline(timeline.clone(), cx)));
     cx.run_until_parked();
     let view = composer(&chat, cx);
+    let banner = cx.update(|_, cx| view.read(cx).sync_banner().clone());
     cx.update(|window, cx| view.update(cx, |view, cx| view.focus(window, cx)));
     cx.run_until_parked();
 
@@ -88,25 +113,87 @@ fn a_keystroke_renders_the_composer_and_not_the_timeline(cx: &mut TestAppContext
     // the pointer; the keys after it are what typing costs.
     cx.simulate_input("a");
     cx.run_until_parked();
-    let (composer_at, strip_at) =
-        cx.update(|_, cx| (view.read(cx).renders(), strip.read(cx).renders()));
+    let (composer_at, strip_at, banner_at) = cx.update(|_, cx| {
+        (
+            view.read(cx).renders(),
+            strip.read(cx).renders(),
+            banner.read(cx).renders(),
+        )
+    });
+    assert!(banner_at > 0, "the sync banner never drew");
 
     cx.simulate_input("b");
     cx.run_until_parked();
 
-    let (composer_now, strip_now) =
-        cx.update(|_, cx| (view.read(cx).renders(), strip.read(cx).renders()));
+    let (composer_now, strip_now, banner_now) = cx.update(|_, cx| {
+        (
+            view.read(cx).renders(),
+            strip.read(cx).renders(),
+            banner.read(cx).renders(),
+        )
+    });
     assert!(
         composer_now > composer_at,
         "the composer didn't draw the key"
     );
     assert_eq!(strip_now, strip_at, "the strip drew again");
+    assert_eq!(banner_now, banner_at, "the sync banner drew again");
     assert_eq!(
         notified.get(),
         0,
         "the timeline or the app was told of a keystroke"
     );
     assert_eq!(draft(&app, &chat, cx).message.text, "ab");
+}
+
+#[gpui::test]
+fn the_sync_banner_follows_lease_changes_and_dismisses_a_notice(cx: &mut TestAppContext) {
+    const EXPECTED_TWO_LINE_HEIGHT: f32 = 56.;
+
+    let app = offline(vec![session(1, SessionState::Idle, 0)], cx);
+    let (chat, cx) = window(&app, cx);
+    let banner = composer(&chat, cx).read_with(cx, |view, _| view.sync_banner().clone());
+    cx.run_until_parked();
+    assert!(!banner.read_with(cx, |banner, _| banner.is_visible()));
+
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            *app.sync_mut() = sync_model(LeaseView::Free, Vec::new());
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    assert!(banner.read_with(cx, |banner, _| banner.is_visible()));
+    assert!(banner.read_with(cx, |banner, _| banner.renders()) > 0);
+    assert_eq!(
+        cx.debug_bounds("sync-banner-view").unwrap().size.height,
+        px(EXPECTED_TWO_LINE_HEIGHT)
+    );
+
+    let machine = MachineView {
+        id: MachineId::from_uuid(uuid::Uuid::from_u128(7)),
+        name: "other".to_owned(),
+        app: MachineApp::Ensemblr,
+        email: None,
+    };
+    let orphaned = OrphanedRef {
+        name: "refs/ensemblr/orphaned/test".to_owned(),
+        machine,
+        at: 1,
+    };
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            *app.sync_mut() = sync_model(LeaseView::Free, vec![orphaned]);
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    let dismiss = cx.debug_bounds("sync-orphaned-dismiss").unwrap();
+    cx.simulate_click(dismiss.center(), Modifiers::none());
+    cx.run_until_parked();
+
+    assert!(banner.read_with(cx, |banner, _| banner.is_visible()));
+    assert!(cx.debug_bounds("sync-orphaned-dismiss").is_none());
 }
 
 #[gpui::test]
