@@ -26,7 +26,6 @@ use crate::model::chat::timeline::Row;
 use crate::state::app::{AppState, Feed};
 use crate::state::chat::composer::{ComposerEvent, ComposerState};
 use crate::state::chat::timeline::SessionTimeline;
-use crate::strings::agent::modes as words;
 use crate::strings::failures;
 
 /// The modes and the plan as the composer of `composer`'s tab shows them.
@@ -244,29 +243,6 @@ pub(crate) fn reveal_plan(timeline: &Entity<SessionTimeline>, cx: &mut App) {
         timeline.list().scroll_to_reveal_item(at);
         cx.notify();
     });
-}
-
-/// Opens `path`, relative to `workspace`'s worktree, for reading.
-///
-/// shortcut: no view of phase 11 reaches phase 10's code surface in this
-/// base, so it names the file in a toast; the lead wires
-/// `ReviewState::open(Preview::File { workspace, file: FileRef::Workspace
-/// { path } })` here at the merge.
-pub(crate) fn open_file(
-    app: &Entity<AppState>,
-    workspace: WorkspaceId,
-    path: &str,
-    window: AnyWindowHandle,
-    cx: &mut App,
-) {
-    let place = app
-        .read(cx)
-        .store()
-        .workspaces
-        .get(&workspace)
-        .map(|workspace| workspace.name.to_string())
-        .unwrap_or_default();
-    say(window, words::file_at(path, &place), cx);
 }
 
 /// Cancels `job`.

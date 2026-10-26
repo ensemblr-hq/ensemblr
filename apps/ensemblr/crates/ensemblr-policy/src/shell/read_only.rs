@@ -143,20 +143,8 @@ const READERS: &[&str] = &[
 
 fn command(head: &Word, args: &[Word]) -> Result<(), Denial> {
     let name = head.text.as_str();
-    if head.expands || name.is_empty() {
-        return Err(Denial::new(format!(
-            "The command's name, `{name}`, comes from an expansion or a glob; write it out."
-        )));
-    }
-    if name.contains('/') {
-        return Err(Denial::new(format!(
-            "`{name}` runs a program by its path; only commands known by name are read-only."
-        )));
-    }
-    if let [flag] = args
-        && matches!(flag.text.as_str(), "--version" | "-V")
-        && VERSIONED.contains(&name)
-    {
+    written_out(head)?;
+    if version(name, args) {
         return Ok(());
     }
     if INTERPRETERS.contains(&name) || name.starts_with("python") {
@@ -167,6 +155,33 @@ fn command(head: &Word, args: &[Word]) -> Result<(), Denial> {
     if READERS.contains(&name) {
         return Ok(());
     }
+    reader(name, args)
+}
+
+/// Refuses a head that isn't a name written out.
+fn written_out(head: &Word) -> Result<(), Denial> {
+    let name = head.text.as_str();
+    if head.expands || name.is_empty() {
+        return Err(Denial::new(format!(
+            "The command's name, `{name}`, comes from an expansion or a glob; write it out."
+        )));
+    }
+    if name.contains('/') {
+        return Err(Denial::new(format!(
+            "`{name}` runs a program by its path; only commands known by name are read-only."
+        )));
+    }
+    Ok(())
+}
+
+/// `<tool> --version` (or `-V`) alone.
+fn version(name: &str, args: &[Word]) -> bool {
+    matches!(args, [flag] if matches!(flag.text.as_str(), "--version" | "-V"))
+        && VERSIONED.contains(&name)
+}
+
+/// The commands with readers of their own, then the guarded ones.
+fn reader(name: &str, args: &[Word]) -> Result<(), Denial> {
     match name {
         "git" => git::git(args),
         "gh" => tools::gh(args),
@@ -301,7 +316,6 @@ impl Guard {
     /// Whether `name args` keeps to reading.
     fn scan(&self, name: &str, args: &[Word]) -> Result<(), Denial> {
         opaque(name, args)?;
-        let denied = |flag: &str| Err(Denial::new(format!("`{name} {flag}` {}.", self.does)));
         let mut operands = 0;
         let mut ended = false;
         let mut words = args.iter();
@@ -312,32 +326,43 @@ impl Guard {
                 self.operand(name, text, operands)?;
             } else if text == "--" {
                 ended = true;
-            } else if let Some(long) = text.strip_prefix("--") {
-                let (flag, value) = long
-                    .split_once('=')
-                    .map_or((long, None), |(flag, value)| (flag, Some(value)));
-                if let Some(flag) = long_match(self.denied, flag) {
-                    return denied(flag);
-                }
-                if value.is_none() && long_match(self.long_values, flag).is_some() {
-                    words.next();
-                }
-            } else {
-                let letters = &text[1..];
-                for (at, letter) in letters.char_indices() {
-                    if let Some(flag) = short_match(self.denied, letter) {
-                        return denied(flag);
-                    }
-                    if self.values.contains(letter) {
-                        if at + letter.len_utf8() == letters.len() {
-                            words.next();
-                        }
-                        break;
-                    }
-                }
+            } else if let Some(flag) = self.denied_flag(text, &mut words) {
+                return Err(Denial::new(format!("`{name} {flag}` {}.", self.does)));
             }
         }
         Ok(())
+    }
+
+    /// The writing flag the option word `text` spells, if any; one whose
+    /// value is the next word takes it from `words`.
+    fn denied_flag(
+        &self,
+        text: &str,
+        words: &mut std::slice::Iter<'_, Word>,
+    ) -> Option<&'static str> {
+        if let Some(long) = text.strip_prefix("--") {
+            let (flag, value) = long
+                .split_once('=')
+                .map_or((long, None), |(flag, value)| (flag, Some(value)));
+            let denied = long_match(self.denied, flag);
+            if denied.is_none() && value.is_none() && long_match(self.long_values, flag).is_some() {
+                words.next();
+            }
+            return denied;
+        }
+        let letters = text.get(1..).unwrap_or_default();
+        for (at, letter) in letters.char_indices() {
+            if let Some(flag) = short_match(self.denied, letter) {
+                return Some(flag);
+            }
+            if self.values.contains(letter) {
+                if at + letter.len_utf8() == letters.len() {
+                    words.next();
+                }
+                break;
+            }
+        }
+        None
     }
 
     fn operand(&self, name: &str, text: &str, count: usize) -> Result<(), Denial> {

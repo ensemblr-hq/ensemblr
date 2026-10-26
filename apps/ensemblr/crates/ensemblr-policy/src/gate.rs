@@ -23,9 +23,10 @@
 //! 7. Pass.
 
 use std::borrow::Cow;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use ensemblr_core::HarnessId;
+use ensemblr_core::links::lexical;
 use ensemblr_core::permission::{PermissionMode, RefuseReason};
 use ensemblr_core::queue::QueueSettings;
 use serde_json::Value;
@@ -370,12 +371,13 @@ fn words(name: &str) -> impl Iterator<Item = &str> {
         if bytes.is_empty() {
             return None;
         }
-        let end = (1..bytes.len())
-            .find(|&at| {
-                !bytes[at].is_ascii_alphanumeric()
-                    || (bytes[at].is_ascii_uppercase() && bytes[at - 1].is_ascii_lowercase())
+        let end = bytes
+            .windows(2)
+            .position(|pair| {
+                matches!(pair, [before, at] if !at.is_ascii_alphanumeric()
+                    || (at.is_ascii_uppercase() && before.is_ascii_lowercase()))
             })
-            .unwrap_or(bytes.len());
+            .map_or(bytes.len(), |before| before + 1);
         let (word, after) = rest.split_at(end);
         rest = after;
         Some(word)
@@ -418,21 +420,6 @@ fn linked(moment: &Moment<'_>, tool: &str, paths: [Option<&str>; 2]) -> Option<R
             ),
         ))
     })
-}
-
-/// `path` with `.` and `..` resolved by name alone (no symlink is read).
-fn lexical(path: &Path) -> PathBuf {
-    let mut normal = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normal.pop();
-            }
-            other => normal.push(other),
-        }
-    }
-    normal
 }
 
 /// The caller is a planning descendant: a native sub-agent, or a Session

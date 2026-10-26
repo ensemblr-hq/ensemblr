@@ -99,7 +99,6 @@ fn plan_file(world: &World, path: &str) -> PathBuf {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part A: the gate's SubmitPlan"]
 async fn plan_submission_writes_the_file_and_locks_the_composer() {
     let (world, _) = world().await;
 
@@ -153,7 +152,6 @@ async fn plan_submission_writes_the_file_and_locks_the_composer() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part A: the gate's SubmitPlan"]
 async fn approve_refine_hand_off() {
     let (world, journal) = world().await;
     let client = &world.client;
@@ -226,7 +224,6 @@ async fn approve_refine_hand_off() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part A: the gate's SubmitPlan"]
 async fn a_refinement_rewrites_the_same_file() {
     let (world, _) = world().await;
     let (session, mut follow) = submitted(&world).await;

@@ -45,9 +45,12 @@ pub(crate) fn measure() -> Measure {
         moment(false, false, PermissionMode::ReadOnly),
     ];
     let mut nanos: Vec<u64> = Vec::with_capacity(CALLS);
-    for at in 0..CALLS {
-        let (tool, input) = &calls[at % calls.len()];
-        let moment = &moments[(at / calls.len()) % moments.len()];
+    let pairs = moments
+        .iter()
+        .flat_map(|moment| calls.iter().map(move |call| (moment, call)))
+        .cycle()
+        .take(CALLS);
+    for (moment, (tool, input)) in pairs {
         let asked = Call {
             tool,
             input,

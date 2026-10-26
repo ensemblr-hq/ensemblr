@@ -53,6 +53,7 @@ fn queue(
         },
         cwd: worktree.to_owned(),
         worktree: worktree.to_owned(),
+        env: Vec::new(),
         leader: None,
         ended: watch::channel(None).0,
     };

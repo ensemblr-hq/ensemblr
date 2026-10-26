@@ -14,7 +14,9 @@ use gpui::{Context, Image, ImageFormat, SharedString};
 use gpui_component::input::InlineToken;
 
 use super::{ComposerEvent, ComposerState, TrayItem};
+use crate::model::agent::files::outside_folder;
 use crate::model::chat::composer::token_text;
+use crate::state::agent::files::offer_link;
 use crate::state::review::ToChat;
 use crate::strings::chat::composer as words;
 use crate::strings::failures;
@@ -195,7 +197,14 @@ impl ComposerState {
                     cx.emit(ComposerEvent::Stored);
                     cx.notify();
                 }
-                Some(Err(error)) => this.failed(&id, into, failures::of(&error).into(), cx),
+                Some(Err(error)) => {
+                    if let Some(folder) = outside_folder(&error).map(Path::to_path_buf) {
+                        // Deferred: offering re-enters this composer's update.
+                        let composer = cx.entity();
+                        cx.defer(move |cx| offer_link(&composer, folder, cx));
+                    }
+                    this.failed(&id, into, failures::of(&error).into(), cx);
+                }
                 None => this.failed(&id, into, words::NOT_CONNECTED.into(), cx),
             });
         });

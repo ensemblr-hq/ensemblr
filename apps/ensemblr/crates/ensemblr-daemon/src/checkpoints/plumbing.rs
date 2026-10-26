@@ -373,9 +373,10 @@ fn count_pairs(out: &[u8]) -> HashMap<String, u32> {
     for field in out.split(|byte| *byte == 0) {
         let path = match field.iter().rposition(|byte| *byte == b'\n') {
             Some(end) => {
-                let header = String::from_utf8_lossy(&field[..end]);
+                let (header, path) = field.split_at_checked(end).unwrap_or((field, &[]));
+                let header = String::from_utf8_lossy(header);
                 current = header.split(' ').next().map(str::to_owned);
-                &field[end + 1..]
+                path.get(1..).unwrap_or_default()
             }
             None => field,
         };

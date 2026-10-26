@@ -19,14 +19,6 @@ use modes_support::{PLANNING, fake_with, notices, open, ran, refused, submit, te
 use serde_json::json;
 use support::sessions::{World, eventually, fake};
 
-/// What a refusal of the gate is coded: Plan Mode's or Read only's own
-/// once part A's classifier judges, step 0's stub's until then.
-const GATE_REFUSALS: [RefuseReason; 3] = [
-    RefuseReason::PlanMode,
-    RefuseReason::ReadOnly,
-    RefuseReason::Unreachable,
-];
-
 #[tokio::test(flavor = "multi_thread")]
 async fn toggling_one_mode_turns_the_other_off() {
     let world = World::new(fake(50.0), None).await;
@@ -194,9 +186,12 @@ async fn plan_mode_refuses_writes_on_every_harness_shape() {
     follow_asked.until_idle().await;
     let prompt = refused(&follow_asked.view.entries);
 
-    for refusals in [&hook, &prompt] {
+    for (refusals, code) in [
+        (&hook, RefuseReason::PlanMode),
+        (&prompt, RefuseReason::ReadOnly),
+    ] {
         assert!(
-            matches!(refusals.as_slice(), [("Write", code)] if GATE_REFUSALS.contains(code)),
+            matches!(refusals.as_slice(), [("Write", refused)] if *refused == code),
             "{refusals:?}"
         );
     }

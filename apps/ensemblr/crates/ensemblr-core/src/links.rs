@@ -55,8 +55,9 @@ pub fn checked(path: &Path, worktree: &Path) -> Result<PathBuf, LinkProblem> {
 }
 
 /// `path` without `.` and with each `..` taking its parent away, by its
-/// text alone; a trailing `/` goes too.
-fn lexical(path: &Path) -> PathBuf {
+/// text alone (no symlink is read); a trailing `/` goes too.
+#[must_use]
+pub fn lexical(path: &Path) -> PathBuf {
     let mut normal = PathBuf::new();
     for component in path.components() {
         match component {

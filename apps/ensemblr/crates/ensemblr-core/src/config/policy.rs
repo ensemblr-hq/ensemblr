@@ -36,8 +36,9 @@ impl PolicyConfig {
         let app = &raw["app"];
         let providers = &app["providers"];
         Self {
-            caffeinate_while_running: app["general"]["caffeinateWhileRunning"]
-                .as_bool()
+            caffeinate_while_running: raw
+                .pointer("/app/general/caffeinateWhileRunning")
+                .and_then(Value::as_bool)
                 .unwrap_or(false),
             claude_read_only_tools: names(&providers["claudeReadOnlyTools"], |name| {
                 name.starts_with("mcp__")

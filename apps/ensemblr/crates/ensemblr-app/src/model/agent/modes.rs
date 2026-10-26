@@ -97,10 +97,11 @@ pub(crate) fn clamped(markdown: &str) -> Option<&str> {
         .match_indices('\n')
         .nth(CARD_LINES - 1)
         .map(|(at, _)| at)?;
-    if markdown[end..].trim().is_empty() {
+    let (head, rest) = markdown.split_at_checked(end)?;
+    if rest.trim().is_empty() {
         return None;
     }
-    let head = markdown[..end].trim_end();
+    let head = head.trim_end();
     // A cut that ends on a heading would show it with nothing under it.
     Some(
         head.rsplit_once('\n')

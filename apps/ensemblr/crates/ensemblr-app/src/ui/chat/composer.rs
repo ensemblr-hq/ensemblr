@@ -403,6 +403,8 @@ impl ComposerView {
         let state = self.state.read(cx);
         let problem = state.problem().cloned();
         let ink = cx.theme().foreground;
+        // AFK's border: grey and dashed (the plan's Q20).
+        let afk = crate::ui::agent::modes::border(&self.state, cx);
         let tokens = parts::token_renderer(&self.state, &self.input);
         let field = match &self.preview {
             Some(preview) => {
@@ -434,8 +436,9 @@ impl ComposerView {
             .border_color(if lit {
                 ink
             } else {
-                crate::ui::agent::modes::border(&self.state, cx).unwrap_or(cx.theme().input)
+                afk.unwrap_or(cx.theme().input)
             })
+            .when(afk.is_some(), gpui::Styled::border_dashed)
             .bg(cx.theme().background)
             .shadow_sm()
             .px_1p5()

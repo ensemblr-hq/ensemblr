@@ -46,7 +46,7 @@ pub(super) fn unwrap<'a, 'b>(mut words: &'b [&'a str]) -> &'b [&'a str] {
                             .is_some_and(|(name, _)| !name.is_empty())
                     })
                     .count();
-                &rest[assignments..]
+                rest.get(assignments..).unwrap_or_default()
             }
             "nice" => options(rest, &["-n", "--adjustment"]),
             "sudo" | "doas" => options(
@@ -115,7 +115,7 @@ pub(super) fn inner<'a, 'b>(words: &'b [&'a str]) -> Option<Inner<'a, 'b>> {
             let at = rest
                 .iter()
                 .position(|word| matches!(*word, "-c" | "--command"))?;
-            Some(Inner::Words(&rest[at + 1..]))
+            Some(Inner::Words(rest.get(at + 1..).unwrap_or_default()))
         }
         _ => None,
     }

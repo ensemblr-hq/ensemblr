@@ -26,8 +26,8 @@ pub(super) fn next<J: Slotted>(jobs: &[J], last: Option<WorkspaceId>) -> Option<
     let after = last
         .and_then(|last| order.iter().position(|workspace| *workspace == last))
         .map_or(0, |at| at + 1);
-    (0..order.len()).find_map(|step| {
-        let workspace = order[(after + step) % order.len()];
+    let turns = order.iter().skip(after).chain(order.iter().take(after));
+    turns.copied().find_map(|workspace| {
         jobs.iter()
             .position(|job| is_queued(job.state()) && job.workspace() == workspace)
     })

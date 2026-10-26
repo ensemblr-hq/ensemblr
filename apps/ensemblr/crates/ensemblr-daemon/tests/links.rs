@@ -249,7 +249,6 @@ fn writes(path: &Path) -> ensemblr_fake_harness::Script {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part B: the fake's gating and the gate on the approval path"]
 async fn a_write_under_a_linked_directory_is_refused_in_workspace_trusted() {
     let mut world = World::new(fake(50.0), None).await;
     let sibling = outside(&world, "sibling");

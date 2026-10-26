@@ -57,6 +57,11 @@ panels (`apps/concierge/crates/concierge-app/src/ui/task_view/header.rs`). The v
 holds the panel as open, so it comes back when the dialog closes and shows
 how the request went.
 
+`window.open_dialog` draws in Ensemblr's Main window without an overlay of
+its own: the window's `Root` draws the dialog layer after the content, as
+it draws the stop-all alert. The checkpoint picker and the restore dialog
+open this way (`ensemblr-app/src/ui/agent/files.rs`).
+
 ## Rounded corners
 
 Content masks are rectangles. `rounded_*` plus `overflow_hidden` rounds the
@@ -88,6 +93,9 @@ as a 1 px rim inside its edge.
 and `Styled` has no method for any other width. At a fractional scale a
 1 px border lands across two device pixels and looks soft and heavy. For a
 hairline, set `style().border_widths` to `px(1. / window.scale_factor())`.
+
+`Styled::border_dashed` dashes a border at its width and colour. The
+Board's placeholder and the composer's AFK border use it.
 
 ## Wayland and KWin
 
@@ -783,6 +791,14 @@ element with that `key_context`. The Automation screen binds Ctrl+S and
 Ctrl+1 to Ctrl+4 in its own context and tracks a focus handle of its own:
 it takes the keyboard when it opens and when a tab is chosen, so the keys
 work while no field has it.
+
+On macOS, `gpui-pre-macos` 0.3.8's `handle_key_event` gives a key with a
+printable `key_char` and no Ctrl, Fn or Cmd to the keymap before the text
+field. The exceptions are text being composed and an IME input source
+(Japanese, Chinese, Korean) with a field that prefers it. So the composer's
+⌥⇧P and ⌥⇧A, bound in its key context, should win over the "∏" the field
+would type. This comes from reading the source; nobody has tried it on a
+Mac yet.
 
 `KeyBinding::new` panics on a keystroke it can't parse.
 `KeyBinding::load(keys, Box::new(action), None, false, None,

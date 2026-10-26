@@ -203,7 +203,7 @@ fn job_row(row: &QueueRow, now: i64, app: &Entity<AppState>, cx: &App) -> impl I
         let app = app.clone();
         icon_button(("job-log", key), IconName::FileText, words::OPEN_LOG).on_click(
             move |_, window, cx| {
-                state::open_file(&app, workspace, &log, window.window_handle(), cx);
+                super::open_file(&app, workspace, &log, window.window_handle(), cx);
             },
         )
     };

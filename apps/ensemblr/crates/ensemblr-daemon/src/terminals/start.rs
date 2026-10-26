@@ -254,7 +254,7 @@ async fn spawn(
     let permit = shared
         .terminals
         .admission
-        .admit(workspace, &plan.kind)
+        .admit(shared, workspace, &plan.kind, &plan.program)
         .await;
     let scrollback_bytes = lock(&shared.terminals.settings).scrollback_bytes();
     let mut registry = lock(&shared.terminals.registry);

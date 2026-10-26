@@ -1,8 +1,10 @@
-//! How a job runs (departure 24): phase 9's terminal service has no
-//! headless start in this tree, so through `spawn::command`, as `nice -n
-//! <niceness> sh -c <command>` in its own process group, its output to
+//! How a job runs (departure 24): with the environment phase 9's terminal
+//! service gives a Workspace's terminals, as its archive script does, but
+//! with no pane, so nothing it runs gets to prompt: `nice -n <niceness> sh
+//! -c <command>` in its own process group, its output to
 //! `<worktree>/.context/compute-queue/<job>.log`.
 
+use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -27,12 +29,13 @@ pub(super) struct Run<'a> {
     pub(super) command: &'a str,
     pub(super) cwd: &'a Path,
     pub(super) worktree: &'a Path,
+    /// The Workspace's terminals' environment (`terminals::environment`).
+    pub(super) env: &'a [(OsString, Option<OsString>)],
     pub(super) niceness: u8,
 }
 
 /// Starts `run`: the process leads its own group.
 pub(super) fn start(config: &Config, run: &Run<'_>) -> io::Result<Child> {
-    tracing::info!(job = %run.job, "a queued job runs through spawn::command: the terminal service has no headless start");
     let directory: PathBuf = run.worktree.join(LOG_DIR);
     fs::create_dir_all(&directory)?;
     let log = File::create(run.worktree.join(log_path(run.job)))?;
@@ -45,6 +48,14 @@ pub(super) fn start(config: &Config, run: &Run<'_>) -> io::Result<Child> {
         .stdout(Stdio::from(log.try_clone()?))
         .stderr(Stdio::from(log))
         .process_group(0);
+    for (name, value) in run.env {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+    // With no pane nothing can answer a prompt, so it doesn't get to ask.
+    command.envs(crate::spawn::QUIET);
     command.spawn()
 }
 
@@ -63,9 +74,10 @@ mod tests {
         let job = JobId::from_uuid(uuid::Uuid::from_u128(5));
         let run = Run {
             job,
-            command: "pwd; echo out; echo err >&2; exit 3",
+            command: "pwd; echo out $ENSEMBLR_QUEUE_TEST; echo err >&2; exit 3",
             cwd: worktree.path(),
             worktree: worktree.path(),
+            env: &[("ENSEMBLR_QUEUE_TEST".into(), Some("set".into()))],
             niceness: 10,
         };
 
@@ -75,6 +87,6 @@ mod tests {
         let log = std::fs::read_to_string(worktree.path().join(log_path(job))).unwrap();
         let cwd = std::fs::canonicalize(worktree.path()).unwrap();
         assert!(log.contains(&format!("{}\n", cwd.display())), "{log}");
-        assert!(log.contains("out\n") && log.contains("err\n"), "{log}");
+        assert!(log.contains("out set\n") && log.contains("err\n"), "{log}");
     }
 }

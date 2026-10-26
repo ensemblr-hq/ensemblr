@@ -1,6 +1,6 @@
 //! The terminals' environment and the login-shell `PATH` rule, with a fake
-//! login shell that counts its runs. The service itself is tested through
-//! the daemon in `tests/terminals.rs`.
+//! login shell that counts its runs, and the compute queue's seam. The
+//! service itself is tested through the daemon in `tests/terminals.rs`.
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
@@ -9,7 +9,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use ensemblr_core::env::{DEFAULT_BRANCH, PORT, WORKSPACE_NAME};
+use ensemblr_core::terminal::TerminalKind;
+use ensemblr_terminal::Program;
 
+use super::Admission;
 use super::env::{Var, build, unless_set};
 use super::login_path::LoginPaths;
 
@@ -109,4 +112,46 @@ async fn a_worktrees_login_path_is_asked_for_once() {
     assert_eq!(first.as_deref(), Some(OsStr::new("/from/login/bin")));
     assert_eq!(again, first);
     assert_eq!(runs(&counted), 1);
+}
+
+#[tokio::test]
+async fn a_heavy_script_holds_a_slot_of_the_compute_queue_and_nothing_else_does() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = crate::shared::Shared::open(crate::config::Config {
+        harnesses: false,
+        ..crate::config::Config::new(ensemblr_core::paths::Places::under(
+            &top.path().join("dirs"),
+        ))
+    })
+    .unwrap();
+    let workspace = ensemblr_core::WorkspaceId::from_uuid(uuid::Uuid::from_u128(1));
+    let run = TerminalKind::Run {
+        script: "check".to_owned(),
+    };
+    let script = |command: &str| Program::Script {
+        shell: "/bin/sh".into(),
+        command: command.to_owned(),
+    };
+    let shell = Program::LoginShell {
+        shell: "/bin/sh".into(),
+    };
+
+    let heavy = Admission
+        .admit(&shared, workspace, &run, &script("cargo test"))
+        .await;
+    let light = Admission
+        .admit(&shared, workspace, &run, &script("ls -la"))
+        .await;
+    let typed = Admission
+        .admit(
+            &shared,
+            workspace,
+            &TerminalKind::Shell { ordinal: 1 },
+            &shell,
+        )
+        .await;
+
+    assert!(heavy.slot.is_some(), "cargo test is heavy");
+    assert!(light.slot.is_none() && typed.slot.is_none());
+    shared.close();
 }

@@ -88,16 +88,13 @@ pub const CLOSE: &str = "</ensemblr-context>";
 fn render(text: &str, spelling: Spelling) -> String {
     let mut rendered = String::with_capacity(text.len() + 64);
     let mut rest = text;
-    while let Some(at) = rest.find("{tool:") {
-        rendered.push_str(&rest[..at]);
-        let after = &rest[at + "{tool:".len()..];
-        let Some(end) = after.find('}') else {
-            rendered.push_str(&rest[at..]);
-            rest = "";
+    while let Some((before, after)) = rest.split_once("{tool:") {
+        let Some((tool, next)) = after.split_once('}') else {
             break;
         };
-        rendered.push_str(&spelling.tool(&after[..end]));
-        rest = &after[end + 1..];
+        rendered.push_str(before);
+        rendered.push_str(&spelling.tool(tool));
+        rest = next;
     }
     rendered.push_str(rest);
     rendered.truncate(rendered.trim_end().len());

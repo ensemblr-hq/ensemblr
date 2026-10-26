@@ -18,13 +18,9 @@ use crate::profile::{self, Recording};
 use crate::setup::{self, Daemon, Root};
 use crate::stats::{self, float, percentile};
 use crate::terminals::{self, Printers};
-
-// Phase 11, Builder B: the gate's budget.
-#[path = "gate.rs"]
-mod gate;
 use crate::{
     AppInfo, AppPhase, BenchError, Budget, Info, Measure, Miss, Options, Report, Scenario,
-    ScenarioInfo, machine,
+    ScenarioInfo, gate, machine,
 };
 
 /// How far back the soak's medians reach.

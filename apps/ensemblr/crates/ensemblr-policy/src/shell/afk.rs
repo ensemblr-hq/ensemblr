@@ -135,32 +135,42 @@ fn git(args: &[&str]) -> Option<&'static str> {
 }
 
 fn push(args: &[&str]) -> Option<&'static str> {
-    let mut ended = false;
     let mut words = args.iter();
     while let Some(&word) = words.next() {
-        if !ended && word == "--" {
-            ended = true;
-        } else if !ended && word.starts_with("--") {
-            if long(word, PUSH_DENIED) {
-                return Some(PUSH);
-            }
-        } else if !ended && word.len() > 1 && word.starts_with('-') {
-            for (at, letter) in word[1..].char_indices() {
-                if matches!(letter, 'f' | 'd') {
-                    return Some(PUSH);
-                }
-                if letter == 'o' {
-                    if at + 2 == word.len() {
-                        words.next();
-                    }
-                    break;
-                }
-            }
-        } else if word.starts_with('+') || word.starts_with(':') {
+        let denied = match word {
+            "--" => return words.any(|word| forced_or_deleting(word)).then_some(PUSH),
+            _ if word.starts_with("--") => long(word, PUSH_DENIED),
+            _ if word.len() > 1 && word.starts_with('-') => short_denied(word, &mut words),
+            _ => forced_or_deleting(word),
+        };
+        if denied {
             return Some(PUSH);
         }
     }
     None
+}
+
+/// A refspec that forces (`+`) or deletes (`:`) what it pushes.
+fn forced_or_deleting(word: &str) -> bool {
+    word.starts_with(['+', ':'])
+}
+
+/// Whether the short options `word` force or delete; an `o` that ends it
+/// takes the next of `words` as its value.
+fn short_denied(word: &str, words: &mut std::slice::Iter<'_, &str>) -> bool {
+    for (at, letter) in word.char_indices().skip(1) {
+        match letter {
+            'f' | 'd' => return true,
+            'o' => {
+                if at + 1 == word.len() {
+                    words.next();
+                }
+                return false;
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Whether `word` is one of `flags` (canonical `--name`s), abbreviated or

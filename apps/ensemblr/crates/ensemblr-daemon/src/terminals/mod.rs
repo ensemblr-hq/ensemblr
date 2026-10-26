@@ -24,8 +24,9 @@
 //!   Workspace is archived, and their return after a restart;
 //! - the subscriptions of the clients that show a terminal, flushed at most
 //!   once per [`crate::hub::FRAME`];
-//! - the compute queue's seam, which admits every start at once until
-//!   phase 12 ([`Admission`]).
+//! - the compute queue's seam, which admits every start at once, a heavy
+//!   setup or run script holding one of the queue's slots while it runs
+//!   (phase 11; [`Admission`]).
 
 mod env;
 mod login_path;
@@ -46,7 +47,7 @@ use std::time::{Duration, Instant};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::terminal::{TerminalConfig, TerminalId, TerminalKind, TerminalState};
 use ensemblr_protocol::{Failure, Response, TerminalRequest, TerminalResponse};
-use ensemblr_terminal::{STOP_GRACE, StopHow, Terminal};
+use ensemblr_terminal::{Program, STOP_GRACE, StopHow, Terminal};
 
 pub(crate) use env::environment;
 pub(crate) use start::start;
@@ -120,22 +121,43 @@ fn login_shell() -> PathBuf {
 }
 
 /// The compute queue's seam (ADR 0114): every start is admitted here, and
-/// holds its [`Permit`] until its process ends. Phase 12 makes heavy setup
-/// and run scripts wait for a place, and adds the queued state; until then
-/// every start goes at once.
+/// holds its [`Permit`] until its process ends. The user's own work never
+/// waits: a heavy setup or run script goes at once and holds one of the
+/// queue's slots, so the agents' queued jobs wait for it (phase 11).
 #[derive(Debug)]
 pub(crate) struct Admission;
 
 /// A start's place among what runs, given back as its process ends.
 #[derive(Debug)]
-pub(crate) struct Permit;
+pub(crate) struct Permit {
+    /// A heavy script's slot of the compute queue, freed when dropped.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "held for its drop, which frees the slot")
+    )]
+    slot: Option<crate::compute_queue::SlotHeld>,
+}
 
 impl Admission {
-    /// Admits a `kind` start in `workspace`.
+    /// Admits a `kind` start of `program` in `workspace`.
     #[expect(clippy::unused_self, reason = "phase 12's queue keeps its state here")]
-    fn admit(&self, workspace: WorkspaceId, kind: &TerminalKind) -> impl Future<Output = Permit> {
-        let _ = (workspace, kind);
-        std::future::ready(Permit)
+    fn admit(
+        &self,
+        shared: &Arc<Shared>,
+        workspace: WorkspaceId,
+        kind: &TerminalKind,
+        program: &Program,
+    ) -> impl Future<Output = Permit> {
+        let _ = workspace;
+        let settings = shared.state.user_config().policy.compute_queue;
+        let heavy = match program {
+            Program::Script { command, .. } if kind.is_script() => {
+                ensemblr_policy::shell::heavy(command, &settings).is_some()
+            }
+            _ => false,
+        };
+        let slot = heavy.then(|| crate::compute_queue::hold_slot(shared));
+        std::future::ready(Permit { slot })
     }
 }
 

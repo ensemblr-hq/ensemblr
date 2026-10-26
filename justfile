@@ -324,19 +324,19 @@ ensemblr-daemon-stop:
 # model, haiku by default.
 # Smoke-test Ensemblr's daemon against the installed, logged-in claude.
 ensemblr-test-live-claude:
-    ENSEMBLR_LIVE_CLAUDE=1 cargo nextest run -p ensemblr-daemon --locked --test live_claude --run-ignored only --no-capture
+    ENSEMBLR_LIVE_CLAUDE=1 cargo nextest run -p ensemblr-daemon --locked --test live_claude --test modes_live --run-ignored only --no-capture
 
 # Uses your ChatGPT account, so `check` and CI never run it.
 # ENSEMBLR_LIVE_CODEX_MODEL picks the model, Codex's default otherwise.
 # Smoke-test Ensemblr's daemon against the installed, signed-in codex.
 ensemblr-test-live-codex:
-    ENSEMBLR_LIVE_CODEX=1 cargo nextest run -p ensemblr-daemon --locked --test live_codex --run-ignored only --no-capture
+    ENSEMBLR_LIVE_CODEX=1 cargo nextest run -p ensemblr-daemon --locked --test live_codex --test modes_live --run-ignored only --no-capture
 
 # Uses a Pi provider's account, so `check` and CI never run it.
 # ENSEMBLR_LIVE_PI_MODEL names the model as <provider>/<id>; it is required.
 # Smoke-test Ensemblr's daemon against the installed pi.
 ensemblr-test-live-pi:
-    ENSEMBLR_LIVE_PI=1 cargo nextest run -p ensemblr-daemon --locked --test live_pi --run-ignored only --no-capture
+    ENSEMBLR_LIVE_PI=1 cargo nextest run -p ensemblr-daemon --locked --test live_pi --test modes_live --run-ignored only --no-capture
 
 # Pushes to and merges in a real GitHub repository, so `check` and CI never
 # run it. ENSEMBLR_LIVE_GH_REPO names a scratch repository you own

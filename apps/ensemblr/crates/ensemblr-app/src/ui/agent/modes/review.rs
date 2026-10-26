@@ -78,12 +78,9 @@ fn pending(
             .icon(Icon::new(gpui::assets::IconName::FileText))
             .label(words::OPEN_PLAN)
             .tooltip(words::OPEN_PLAN_DOES)
-            .on_click(move |_, _, cx| {
-                let timeline = composer
-                    .upgrade()
-                    .and_then(|composer| composer.read(cx).timeline().cloned());
-                if let Some(timeline) = timeline {
-                    state::reveal_plan(&timeline, cx);
+            .on_click(move |_, window, cx| {
+                if let Some(composer) = composer.upgrade() {
+                    super::open_plan(&composer, window.window_handle(), cx);
                 }
             })
     };

@@ -71,7 +71,6 @@ async fn outcome(world: &World, script: &str) -> Outcome {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part A: Read only runs the gate's classifier, which step 0's stub fails closed"]
 async fn permission_modes_decide_each_request() {
     use AskReason::{ApprovalRequired, OutsideWorkspace};
     use Outcome::{Allowed, Asked, Refused};
@@ -255,7 +254,6 @@ async fn a_mode_change_reaches_the_workspace_and_its_sessions_detail() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part A: Read only runs the gate's classifier, which step 0's stub fails closed"]
 async fn config_json_sets_the_mode_a_workspace_without_its_own_runs_in() {
     let config = r#"{ "security": { "permissionMode": "read-only" } }"#;
     let world = World::new(fake(50.0), Some(config)).await;

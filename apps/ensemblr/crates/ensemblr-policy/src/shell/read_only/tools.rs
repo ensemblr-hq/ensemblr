@@ -21,11 +21,14 @@ const GH_READS: &[(&str, &[&str])] = &[
 /// status` (without its token) and `gh api` with GET.
 pub(super) fn gh(args: &[Word]) -> Result<(), Denial> {
     opaque("gh", args)?;
-    let Some(at) = args.iter().position(|word| !word.text.starts_with('-')) else {
+    let at = args.iter().position(|word| !word.text.starts_with('-'));
+    let Some((group, rest)) = at
+        .and_then(|at| args.get(at..))
+        .and_then(<[Word]>::split_first)
+    else {
         return Ok(());
     };
-    let group = args[at].text.as_str();
-    let rest = &args[at + 1..];
+    let group = group.text.as_str();
     if group == "api" {
         return api(rest);
     }
@@ -61,57 +64,75 @@ pub(super) fn gh(args: &[Word]) -> Result<(), Denial> {
 /// `gh api` with GET: no `--method` but GET, no field or input (which
 /// make it a POST).
 fn api(args: &[Word]) -> Result<(), Denial> {
-    let sends = |flag: &str| {
-        Err(Denial::new(format!(
-            "`gh api {flag}` sends data, which makes the call a write."
-        )))
-    };
-    let method = |method: &str| {
-        if method.eq_ignore_ascii_case("GET") {
-            Ok(())
-        } else {
-            Err(Denial::new(format!(
-                "`gh api --method {method}` writes; only GET reads."
-            )))
-        }
-    };
     let mut words = args.iter();
     while let Some(word) = words.next() {
         let text = word.text.as_str();
         if let Some(long) = text.strip_prefix("--") {
-            let (flag, value) = long
-                .split_once('=')
-                .map_or((long, None), |(flag, value)| (flag, Some(value)));
-            if let Some(flag) = long_match(&["--field", "--raw-field", "--input"], flag) {
-                return sends(flag);
-            }
-            if long_match(&["--method"], flag).is_some() {
-                let value = value.or_else(|| words.next().map(|word| word.text.as_str()));
-                method(value.unwrap_or_default())?;
-            }
+            api_long(long, &mut words)?;
         } else if let Some(letters) = text.strip_prefix('-') {
-            for (at, letter) in letters.char_indices() {
-                match letter {
-                    'f' | 'F' => return sends(if letter == 'f' { "-f" } else { "-F" }),
-                    'X' => {
-                        let attached = &letters[at + 1..];
-                        let value = if attached.is_empty() {
-                            words.next().map_or("", |word| word.text.as_str())
-                        } else {
-                            attached
-                        };
-                        method(value)?;
-                        break;
-                    }
-                    'H' | 'p' | 'q' | 't' => {
-                        if at + 1 == letters.len() {
-                            words.next();
-                        }
-                        break;
-                    }
-                    _ => {}
-                }
+            api_short(letters, &mut words)?;
+        }
+    }
+    Ok(())
+}
+
+/// Refuses `gh api`'s option `flag`, which sends data.
+fn api_sends(flag: &str) -> Result<(), Denial> {
+    Err(Denial::new(format!(
+        "`gh api {flag}` sends data, which makes the call a write."
+    )))
+}
+
+/// Refuses a `gh api` method that isn't GET.
+fn api_method(method: &str) -> Result<(), Denial> {
+    if method.eq_ignore_ascii_case("GET") {
+        Ok(())
+    } else {
+        Err(Denial::new(format!(
+            "`gh api --method {method}` writes; only GET reads."
+        )))
+    }
+}
+
+/// A long option of `gh api` (past its `--`); `--method`'s value may be
+/// the next of `words`.
+fn api_long(long: &str, words: &mut std::slice::Iter<'_, Word>) -> Result<(), Denial> {
+    let (flag, value) = long
+        .split_once('=')
+        .map_or((long, None), |(flag, value)| (flag, Some(value)));
+    if let Some(flag) = long_match(&["--field", "--raw-field", "--input"], flag) {
+        return api_sends(flag);
+    }
+    if long_match(&["--method"], flag).is_some() {
+        let value = value.or_else(|| words.next().map(|word| word.text.as_str()));
+        api_method(value.unwrap_or_default())?;
+    }
+    Ok(())
+}
+
+/// Short options of `gh api`; `-X`'s value is attached or the next of
+/// `words`, as are those of `-H`, `-p`, `-q` and `-t`.
+fn api_short(letters: &str, words: &mut std::slice::Iter<'_, Word>) -> Result<(), Denial> {
+    for (at, letter) in letters.char_indices() {
+        match letter {
+            'f' => return api_sends("-f"),
+            'F' => return api_sends("-F"),
+            'X' => {
+                let attached = letters.get(at + 1..).unwrap_or_default();
+                let value = if attached.is_empty() {
+                    words.next().map_or("", |word| word.text.as_str())
+                } else {
+                    attached
+                };
+                return api_method(value);
             }
+            'H' | 'p' | 'q' | 't' => {
+                if at + 1 == letters.len() {
+                    words.next();
+                }
+                return Ok(());
+            }
+            _ => {}
         }
     }
     Ok(())
@@ -283,7 +304,7 @@ pub(super) fn test(name: &str, args: &[Word]) -> Result<(), Denial> {
 /// `printf` without `-v`, which sets a shell variable.
 pub(super) fn printf(args: &[Word]) -> Result<(), Denial> {
     match args.first() {
-        Some(first) if first.opaque => opaque("printf", &args[..1]),
+        Some(first) if first.opaque => opaque("printf", std::slice::from_ref(first)),
         Some(first)
             if first.text.starts_with('-') && first.text != "--" && first.text.contains('v') =>
         {

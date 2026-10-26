@@ -146,15 +146,16 @@ fn normalise<'a>(words: &[&'a str]) -> Vec<&'a str> {
     };
     let head = basename(head);
     let first = rest.first().copied().unwrap_or_default();
+    let tail = rest.get(1..).unwrap_or_default();
     let script = |rest: &[&'a str]| -> Vec<&'a str> {
         std::iter::once("run").chain(rest.iter().copied()).collect()
     };
     match head {
         "npx" | "bunx" => normalise(skip_options(rest)),
-        "pnpm" | "yarn" if matches!(first, "dlx" | "exec") => normalise(skip_options(&rest[1..])),
-        _ if head.starts_with("python") && first == "-m" => normalise(&rest[1..]),
-        "npm" if matches!(first, "run" | "run-script") => script(&rest[1..]),
-        "pnpm" | "yarn" | "bun" if first == "run" => script(&rest[1..]),
+        "pnpm" | "yarn" if matches!(first, "dlx" | "exec") => normalise(skip_options(tail)),
+        _ if head.starts_with("python") && first == "-m" => normalise(tail),
+        "npm" if matches!(first, "run" | "run-script") => script(tail),
+        "pnpm" | "yarn" | "bun" if first == "run" => script(tail),
         "npm" | "pnpm" | "yarn" if matches!(first, "test" | "t") => script(&["test"]),
         "bun"
             if !first.is_empty()
@@ -188,7 +189,7 @@ fn skip_options<'a, 'b>(words: &'b [&'a str]) -> &'b [&'a str] {
         .iter()
         .take_while(|word| word.starts_with('-'))
         .count();
-    &words[options..]
+    words.get(options..).unwrap_or_default()
 }
 
 /// What `words` match of `pattern` (its tokens, each a glob with `*`), as
@@ -201,7 +202,14 @@ fn matches(pattern: &str, words: &[&str]) -> Option<String> {
             .iter()
             .zip(words)
             .all(|(token, word)| glob(token, word));
-    fits.then(|| words[..tokens.len()].join(" "))
+    fits.then(|| {
+        words
+            .iter()
+            .take(tokens.len())
+            .copied()
+            .collect::<Vec<_>>()
+            .join(" ")
+    })
 }
 
 /// Whether `text` matches `pattern`, where `*` stands for any run of
@@ -210,9 +218,7 @@ fn glob(pattern: &str, text: &str) -> bool {
     match pattern.split_once('*') {
         None => pattern == text,
         Some((prefix, rest)) => text.strip_prefix(prefix).is_some_and(|text| {
-            (0..=text.len())
-                .filter(|at| text.is_char_boundary(*at))
-                .any(|at| glob(rest, &text[at..]))
+            (0..=text.len()).any(|at| text.get(at..).is_some_and(|tail| glob(rest, tail)))
         }),
     }
 }

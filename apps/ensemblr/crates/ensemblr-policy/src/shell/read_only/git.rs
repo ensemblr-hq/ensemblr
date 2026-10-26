@@ -50,6 +50,18 @@ fn deny<T>(message: String) -> Result<T, Denial> {
 /// Whether `git args` only reads.
 pub(super) fn git(args: &[Word]) -> Result<(), Denial> {
     opaque("git", args)?;
+    let Some(at) = global_options(args)? else {
+        return Ok(());
+    };
+    match args.get(at..).and_then(<[Word]>::split_first) {
+        Some((sub, rest)) => subcommand(sub.text.as_str(), rest),
+        None => Ok(()),
+    }
+}
+
+/// Where `args`' subcommand is, past the global options git reads with;
+/// `None` when `--version` or `--help` is the whole call.
+fn global_options(args: &[Word]) -> Result<Option<usize>, Denial> {
     let mut at = 0;
     while let Some(word) = args.get(at) {
         let text = word.text.as_str();
@@ -60,36 +72,37 @@ pub(super) fn git(args: &[Word]) -> Result<(), Denial> {
             "-C" | "--git-dir" | "--work-tree" => 2,
             "--no-pager" | "-P" | "--no-optional-locks" | "--literal-pathspecs" => 1,
             _ if text.starts_with("--git-dir=") || text.starts_with("--work-tree=") => 1,
-            "--version" | "--help" | "-h" => return Ok(()),
-            _ if text.starts_with("-c") || text.starts_with("--config-env") => {
-                return deny(format!(
-                    "`git {text}` sets configuration for the call, and keys like \
-                     `diff.external`, `core.fsmonitor`, `core.pager` and `textconv` name \
-                     programs git runs."
-                ));
-            }
-            _ if text.starts_with("--exec-path") => {
-                return deny("`git --exec-path` points git at other programs to run.".to_owned());
-            }
-            "-p" | "--paginate" => {
-                return deny(format!("`git {text}` runs a pager program."));
-            }
-            _ => {
-                return deny(format!(
-                    "`git {text}` isn't a global option known to only read."
-                ));
-            }
+            "--version" | "--help" | "-h" => return Ok(None),
+            _ => return deny(global_refused(text)),
         };
     }
-    let Some(sub) = args.get(at) else {
-        return Ok(());
-    };
-    let rest = &args[at + 1..];
-    match sub.text.as_str() {
+    Ok(Some(at))
+}
+
+/// Why the global option `text` is refused.
+fn global_refused(text: &str) -> String {
+    if text.starts_with("-c") || text.starts_with("--config-env") {
+        format!(
+            "`git {text}` sets configuration for the call, and keys like `diff.external`, \
+             `core.fsmonitor`, `core.pager` and `textconv` name programs git runs."
+        )
+    } else if text.starts_with("--exec-path") {
+        "`git --exec-path` points git at other programs to run.".to_owned()
+    } else if matches!(text, "-p" | "--paginate") {
+        format!("`git {text}` runs a pager program.")
+    } else {
+        format!("`git {text}` isn't a global option known to only read.")
+    }
+}
+
+/// Whether `git sub rest` only reads.
+fn subcommand(sub: &str, rest: &[Word]) -> Result<(), Denial> {
+    match sub {
         sub if READERS.contains(&sub) => reader(sub, rest),
         "branch" => listing(&BRANCH, rest),
         "tag" => listing(&TAG, rest),
         "config" => config(rest),
+        "symbolic-ref" => symbolic_ref(rest),
         "remote" => match first_operand(rest) {
             None | Some("show" | "get-url") => Ok(()),
             Some(other) => deny(format!("`git remote {other}` changes remotes.")),
@@ -101,6 +114,14 @@ pub(super) fn git(args: &[Word]) -> Result<(), Denial> {
                 "`git stash {other}` changes the stash or the files."
             )),
         },
+        _ => by_operand(sub, rest),
+    }
+}
+
+/// The subcommands that read or write by their first operand, and the
+/// rest, which write.
+fn by_operand(sub: &str, rest: &[Word]) -> Result<(), Denial> {
+    match sub {
         "worktree" => match first_operand(rest) {
             Some("list") => Ok(()),
             _ => deny("`git worktree` reads only as `git worktree list`.".to_owned()),
@@ -109,40 +130,107 @@ pub(super) fn git(args: &[Word]) -> Result<(), Denial> {
             None | Some("show" | "list" | "exists") => Ok(()),
             Some(other) => deny(format!("`git reflog {other}` changes the reflog.")),
         },
-        "notes" => {
-            let at = match rest.first().map(|word| word.text.as_str()) {
-                Some("--ref") => 2,
-                Some(text) if text.starts_with("--ref=") => 1,
-                _ => 0,
-            };
-            match first_operand(rest.get(at..).unwrap_or_default()) {
-                None | Some("list" | "show") => Ok(()),
-                Some(other) => deny(format!("`git notes {other}` changes notes.")),
-            }
-        }
+        "notes" => notes(rest),
         "submodule" => match first_operand(rest) {
             None | Some("status") => Ok(()),
             Some(other) => deny(format!("`git submodule {other}` changes submodules.")),
         },
-        "symbolic-ref" => symbolic_ref(rest),
         other => deny(format!(
             "`git {other}` changes the repository, or isn't a read git is known for."
         )),
     }
 }
 
+/// `notes`, past its `--ref`: it lists and shows.
+fn notes(rest: &[Word]) -> Result<(), Denial> {
+    let at = match rest.first().map(|word| word.text.as_str()) {
+        Some("--ref") => 2,
+        Some(text) if text.starts_with("--ref=") => 1,
+        _ => 0,
+    };
+    match first_operand(rest.get(at..).unwrap_or_default()) {
+        None | Some("list" | "show") => Ok(()),
+        Some(other) => deny(format!("`git notes {other}` changes notes.")),
+    }
+}
+
+/// What a reading subcommand's own flags may do past `--output` and
+/// `--ext-diff`, which every one refuses.
+struct Flags {
+    /// Its long flags that run a program.
+    long: &'static [&'static str],
+    /// Its short ones.
+    short: &'static str,
+    /// Its short flags whose value follows them.
+    values: &'static str,
+    /// What they do.
+    does: &'static str,
+}
+
+impl Flags {
+    fn of(sub: &str) -> Self {
+        let (long, short, values, does): (&'static [&'static str], _, _, _) = match sub {
+            "grep" => (
+                &["--open-files-in-pager"],
+                "O",
+                "efABCm",
+                "runs a pager program",
+            ),
+            "ls-remote" => (&["--upload-pack"], "u", "o", "runs a program"),
+            _ => (&[], "", "", ""),
+        };
+        Self {
+            long,
+            short,
+            values,
+            does,
+        }
+    }
+
+    /// Refuses the long option `name` (past its `--`) of `git sub` if it
+    /// writes or runs a program.
+    fn long(&self, sub: &str, name: &str) -> Result<(), Denial> {
+        let name = name.split('=').next().unwrap_or(name);
+        if long_match(&["--output"], name).is_some() {
+            return deny(format!("`git {sub} --output` writes a file."));
+        }
+        if long_match(&["--ext-diff"], name).is_some() {
+            return deny(format!(
+                "`git {sub} --ext-diff` runs an external diff program."
+            ));
+        }
+        match long_match(self.long, name) {
+            Some(flag) => deny(format!("`git {sub} {flag}` {}.", self.does)),
+            None => Ok(()),
+        }
+    }
+
+    /// Refuses the short options `letters` of `git sub` if one runs a
+    /// program; one whose value is the next word takes it from `words`.
+    fn short(
+        &self,
+        sub: &str,
+        letters: &str,
+        words: &mut std::slice::Iter<'_, Word>,
+    ) -> Result<(), Denial> {
+        for (at, letter) in letters.char_indices() {
+            if self.short.contains(letter) {
+                return deny(format!("`git {sub} -{letter}` {}.", self.does));
+            }
+            if self.values.contains(letter) {
+                if at + 1 == letters.len() {
+                    words.next();
+                }
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// A reading subcommand, without the flags that write or run a program.
 fn reader(sub: &str, args: &[Word]) -> Result<(), Denial> {
-    let (long, short, values, does): (&[&str], &str, &str, &str) = match sub {
-        "grep" => (
-            &["--open-files-in-pager"],
-            "O",
-            "efABCm",
-            "runs a pager program",
-        ),
-        "ls-remote" => (&["--upload-pack"], "u", "o", "runs a program"),
-        _ => (&[], "", "", ""),
-    };
+    let flags = Flags::of(sub);
     let mut words = args.iter();
     while let Some(word) = words.next() {
         let text = word.text.as_str();
@@ -150,30 +238,9 @@ fn reader(sub: &str, args: &[Word]) -> Result<(), Denial> {
             break;
         }
         if let Some(name) = text.strip_prefix("--") {
-            let name = name.split('=').next().unwrap_or(name);
-            if long_match(&["--output"], name).is_some() {
-                return deny(format!("`git {sub} --output` writes a file."));
-            }
-            if long_match(&["--ext-diff"], name).is_some() {
-                return deny(format!(
-                    "`git {sub} --ext-diff` runs an external diff program."
-                ));
-            }
-            if let Some(flag) = long_match(long, name) {
-                return deny(format!("`git {sub} {flag}` {does}."));
-            }
+            flags.long(sub, name)?;
         } else if let Some(letters) = text.strip_prefix('-') {
-            for (at, letter) in letters.char_indices() {
-                if short.contains(letter) {
-                    return deny(format!("`git {sub} -{letter}` {does}."));
-                }
-                if values.contains(letter) {
-                    if at + 1 == letters.len() {
-                        words.next();
-                    }
-                    break;
-                }
-            }
+            flags.short(sub, letters, &mut words)?;
         }
     }
     Ok(())
@@ -271,12 +338,15 @@ fn listing(form: &Listing, args: &[Word]) -> Result<(), Denial> {
             if let Some(flag) = long_match(form.denied, name) {
                 return deny(format!("`git {sub} {flag}` changes it."));
             }
-            lists |= form.lists.iter().any(|flag| flag[2..] == *name);
+            lists |= form
+                .lists
+                .iter()
+                .any(|flag| flag.strip_prefix("--") == Some(name));
             if value.is_none() && long_match(form.valued, name).is_some() {
                 words.next();
             }
         } else {
-            for letter in text[1..].chars() {
+            for letter in text.chars().skip(1) {
                 if form.short.contains(letter) {
                     return deny(format!("`git {sub} -{letter}` changes it."));
                 }
@@ -296,6 +366,36 @@ fn listing(form: &Listing, args: &[Word]) -> Result<(), Denial> {
 /// `config` with `--get…` or `--list` (or the `get` and `list`
 /// subcommands), and nothing that changes it.
 fn config(args: &[Word]) -> Result<(), Denial> {
+    let mut reads = false;
+    let mut first = true;
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        let text = word.text.as_str();
+        reads |= if let Some(long) = text.strip_prefix("--") {
+            config_long(long, &mut words)?
+        } else if let Some(letters) = text.strip_prefix('-').filter(|letters| !letters.is_empty()) {
+            config_short(letters, &mut words)?
+        } else if std::mem::take(&mut first) {
+            config_verb(text)?
+        } else {
+            false
+        };
+    }
+    if reads {
+        Ok(())
+    } else {
+        deny(
+            "`git config` without `--get` or `--list` may set a value; read with `git config \
+             --get <key>` or `git config list`."
+                .to_owned(),
+        )
+    }
+}
+
+/// A long option of `config` (past its `--`): whether it reads. One that
+/// changes the configuration is refused; one whose value is the next word
+/// takes it from `words`.
+fn config_long(long: &str, words: &mut std::slice::Iter<'_, Word>) -> Result<bool, Denial> {
     const DENIED: &[&str] = &[
         "--unset",
         "--unset-all",
@@ -315,56 +415,55 @@ fn config(args: &[Word]) -> Result<(), Denial> {
         "--list",
     ];
     const VALUED: &[&str] = &["--file", "--blob", "--type", "--default", "--comment"];
-    let changes = |what: &str| deny(format!("`git config {what}` changes the configuration."));
+    let (name, value) = long
+        .split_once('=')
+        .map_or((long, None), |(name, value)| (name, Some(value)));
+    if let Some(flag) = long_match(DENIED, name) {
+        return config_changes(flag);
+    }
+    let spelled = |flags: &[&str]| {
+        flags
+            .iter()
+            .any(|flag| flag.strip_prefix("--") == Some(name))
+    };
+    if value.is_none() && spelled(VALUED) {
+        words.next();
+    }
+    Ok(spelled(READS))
+}
+
+/// Short options of `config`: whether they read. `-e` edits; `-f`'s value
+/// may be the next word.
+fn config_short(letters: &str, words: &mut std::slice::Iter<'_, Word>) -> Result<bool, Denial> {
     let mut reads = false;
-    let mut first = true;
-    let mut words = args.iter();
-    while let Some(word) = words.next() {
-        let text = word.text.as_str();
-        if let Some(long) = text.strip_prefix("--") {
-            let (name, value) = long
-                .split_once('=')
-                .map_or((long, None), |(name, value)| (name, Some(value)));
-            if let Some(flag) = long_match(DENIED, name) {
-                return changes(flag);
-            }
-            reads |= READS.iter().any(|flag| flag[2..] == *name);
-            if value.is_none() && VALUED.iter().any(|flag| flag[2..] == *name) {
-                words.next();
-            }
-        } else if let Some(letters) = text.strip_prefix('-').filter(|letters| !letters.is_empty()) {
-            for (at, letter) in letters.char_indices() {
-                match letter {
-                    'e' => return changes("-e"),
-                    'l' => reads = true,
-                    'f' => {
-                        if at + 1 == letters.len() {
-                            words.next();
-                        }
-                        break;
-                    }
-                    _ => {}
+    for (at, letter) in letters.char_indices() {
+        match letter {
+            'e' => return config_changes("-e"),
+            'l' => reads = true,
+            'f' => {
+                if at + 1 == letters.len() {
+                    words.next();
                 }
+                break;
             }
-        } else if std::mem::take(&mut first) {
-            match text {
-                "get" | "list" => reads = true,
-                "set" | "unset" | "rename-section" | "remove-section" | "edit" => {
-                    return changes(text);
-                }
-                _ => {}
-            }
+            _ => {}
         }
     }
-    if reads {
-        Ok(())
-    } else {
-        deny(
-            "`git config` without `--get` or `--list` may set a value; read with `git config \
-             --get <key>` or `git config list`."
-                .to_owned(),
-        )
+    Ok(reads)
+}
+
+/// `config`'s subcommand `text`: whether it reads; one that changes the
+/// configuration is refused.
+fn config_verb(text: &str) -> Result<bool, Denial> {
+    match text {
+        "get" | "list" => Ok(true),
+        "set" | "unset" | "rename-section" | "remove-section" | "edit" => config_changes(text),
+        _ => Ok(false),
     }
+}
+
+fn config_changes<T>(what: &str) -> Result<T, Denial> {
+    deny(format!("`git config {what}` changes the configuration."))
 }
 
 /// `symbolic-ref` with one operand, reading it.

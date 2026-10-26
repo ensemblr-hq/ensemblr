@@ -12,11 +12,14 @@
 mod queue;
 mod review;
 
-use ensemblr_client::PlanAnswer;
+use ensemblr_client::{FileRef, PlanAnswer};
 use ensemblr_core::activity::Mark;
 use ensemblr_core::modes::SessionModes;
+use ensemblr_core::{RepoPath, WorkspaceId};
+use gpui::base::Root;
 use gpui::{
-    AnyElement, App, Entity, Hsla, IntoElement, ParentElement as _, Styled as _, Window, canvas, px,
+    AnyElement, AnyWindowHandle, App, Entity, Hsla, IntoElement, ParentElement as _, Styled as _,
+    Window, canvas, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex};
@@ -28,8 +31,10 @@ use crate::model::status::Tone;
 use crate::state::agent::modes::{self as state, ModesWatch, Queue, Reveal};
 use crate::state::app::AppState;
 use crate::state::chat::composer::ComposerState;
+use crate::state::review::Preview;
 use crate::strings::agent::modes as words;
 use crate::ui::chat::view::ChatTabsView;
+use crate::ui::main_window::MainWindow;
 use crate::ui::status_mark;
 
 pub(crate) use queue::QueuePanel;
@@ -195,18 +200,90 @@ pub(crate) fn run(
             );
         }
         (AgentCommand::OpenPlan, Some(_)) => {
-            if let Some(timeline) = state::composer_of(tab, cx)
-                .and_then(|composer| composer.read(cx).timeline().cloned())
-            {
-                state::reveal_plan(&timeline, cx);
+            if let Some(composer) = state::composer_of(tab, cx) {
+                open_plan(&composer, handle, cx);
             }
         }
         _ => tracing::debug!(?id, "no Session's plan waits in the open tab"),
     }
 }
 
+/// Opens `composer`'s plan: its file in a preview tab (phase 10's code
+/// surface), else its card in the timeline.
+fn open_plan(composer: &Entity<ComposerState>, window: AnyWindowHandle, cx: &mut App) {
+    let state = composer.read(cx);
+    let timeline = state.timeline().cloned();
+    let TabKey::Session(session) = state.tab() else {
+        return;
+    };
+    let app = state.app().clone();
+    let plan = timeline
+        .as_ref()
+        .and_then(|timeline| timeline.read(cx).detail())
+        .and_then(|detail| detail.plan.as_ref())
+        .map(|plan| plan.path.clone());
+    let workspace = app
+        .read(cx)
+        .store()
+        .sessions
+        .get(&session)
+        .map(|summary| summary.workspace);
+    match (plan, workspace) {
+        (Some(path), Some(workspace)) => open_file(&app, workspace, &path, window, cx),
+        _ => {
+            if let Some(timeline) = timeline {
+                state::reveal_plan(&timeline, cx);
+            }
+        }
+    }
+}
+
+/// Opens `path`, relative to `workspace`'s worktree, for reading in a
+/// preview tab of `window`'s Main window; a toast names it where there is
+/// none (a window of the tests').
+fn open_file(
+    app: &Entity<AppState>,
+    workspace: WorkspaceId,
+    path: &str,
+    window: AnyWindowHandle,
+    cx: &mut App,
+) {
+    let place = app
+        .read(cx)
+        .store()
+        .workspaces
+        .get(&workspace)
+        .map(|workspace| workspace.name.to_string())
+        .unwrap_or_default();
+    let toast = words::file_at(path, &place);
+    let Ok(path) = RepoPath::parse(path) else {
+        say(window, &toast, cx);
+        return;
+    };
+    // Deferred: a click's window is out of reach until its handler returns.
+    cx.defer(move |cx| {
+        let review = window.update(cx, |root, _, cx| {
+            let main = root.downcast::<Root>().ok()?.read(cx).view().clone();
+            Some(
+                main.downcast::<MainWindow>()
+                    .ok()?
+                    .read(cx)
+                    .review()
+                    .clone(),
+            )
+        });
+        match review {
+            Ok(Some(review)) => review.update(cx, |review, cx| {
+                let file = FileRef::Workspace { path };
+                review.open(Preview::File { workspace, file }, cx);
+            }),
+            _ => say(window, &toast, cx),
+        }
+    });
+}
+
 /// Says `text` in `window`, as a toast.
-fn say(window: gpui::AnyWindowHandle, text: &str, cx: &mut App) {
+fn say(window: AnyWindowHandle, text: &str, cx: &mut App) {
     use gpui_component::WindowExt as _;
     let _closed = window.update(cx, |_, window, cx| {
         window.push_notification(

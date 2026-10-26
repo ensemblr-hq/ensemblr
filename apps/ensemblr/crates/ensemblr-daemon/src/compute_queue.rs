@@ -18,6 +18,7 @@
 mod runner;
 mod slots;
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
 
@@ -33,7 +34,7 @@ use self::slots::Slotted;
 use crate::outbox::{ConnectionId, Delivery, Subscriber};
 use crate::shared::Shared;
 use crate::state::lock;
-use crate::workspaces;
+use crate::{terminals, workspaces};
 
 /// How many ended jobs the queue keeps, for the panel and `wait`.
 const ENDED_KEPT: usize = 50;
@@ -65,6 +66,9 @@ struct Job {
     cwd: PathBuf,
     /// Its Workspace's worktree, where its log goes.
     worktree: PathBuf,
+    /// The environment the Workspace's terminals get (phase 9), as it was
+    /// when the job was queued.
+    env: Vec<(OsString, Option<OsString>)>,
     /// The process group it leads while it runs.
     leader: Option<u32>,
     /// Its state once it ended, for `wait`.
@@ -122,8 +126,13 @@ pub(crate) struct Submit {
 ///
 /// `no_live_workspace` and the Workspace's lookups.
 #[expect(dead_code, reason = "phase 12's run_queued submits")]
-pub(crate) fn submit(shared: &Arc<Shared>, submit: Submit) -> Result<JobView, Failure> {
+pub(crate) async fn submit(shared: &Arc<Shared>, submit: Submit) -> Result<JobView, Failure> {
     let worktree = workspaces::live_worktree(shared, submit.workspace)?;
+    let (_, env) = terminals::environment(shared, submit.workspace)
+        .await
+        .ok_or(Failure::UnknownWorkspace {
+            workspace: submit.workspace,
+        })?;
     let id = JobId::from_uuid(uuid::Uuid::now_v7());
     let view = JobView {
         id,
@@ -139,6 +148,7 @@ pub(crate) fn submit(shared: &Arc<Shared>, submit: Submit) -> Result<JobView, Fa
         view,
         cwd: submit.cwd.unwrap_or_else(|| worktree.clone()),
         worktree,
+        env,
         leader: None,
         ended: watch::channel(None).0,
     };
@@ -189,10 +199,6 @@ impl Drop for SlotHeld {
 
 /// Takes a slot at once, whatever waits, for one of the user's own heavy
 /// scripts (phase 9's `Admission`): the user's own work never queues.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "phase 9's Admission seam calls it")
-)]
 pub(crate) fn hold_slot(shared: &Arc<Shared>) -> SlotHeld {
     lock(&shared.agent.queue.inner).held += 1;
     SlotHeld {
@@ -362,6 +368,7 @@ fn launch(shared: &Arc<Shared>, at: usize) -> bool {
         command: &job.view.command,
         cwd: &job.cwd,
         worktree: &job.worktree,
+        env: &job.env,
         niceness,
     };
     let workspace = job.view.workspace;

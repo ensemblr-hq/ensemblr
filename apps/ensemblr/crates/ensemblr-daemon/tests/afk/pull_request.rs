@@ -117,7 +117,6 @@ async fn world() -> (World, FakeJournal) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs part A: AFK's history deny list and the delivery loop's preamble"]
 async fn afk_delivers_a_pull_request_through_a_fake_gh() {
     let (world, journal) = world().await;
 

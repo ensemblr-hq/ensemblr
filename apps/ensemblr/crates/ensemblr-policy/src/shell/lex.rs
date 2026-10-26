@@ -187,6 +187,16 @@ impl<'a> Lexer<'a> {
         self.src.get(self.pos + offset).copied()
     }
 
+    /// The input from the cursor on.
+    fn rest(&self) -> &'a [u8] {
+        self.slice(self.pos..)
+    }
+
+    /// The input over `range`, as far as it reaches.
+    fn slice(&self, range: impl std::slice::SliceIndex<[u8], Output = [u8]>) -> &'a [u8] {
+        self.src.get(range).unwrap_or_default()
+    }
+
     /// Fails with `violation` in Strict mode.
     const fn refuse(&self, violation: Violation) -> Result<(), Violation> {
         if self.strict() {
@@ -200,71 +210,83 @@ impl<'a> Lexer<'a> {
     fn list(&mut self, close: Close) -> Result<(), Violation> {
         let mut segment = Segment::default();
         while let Some(byte) = self.peek() {
-            match byte {
-                b' ' | b'\t' => self.pos += 1,
-                b'\n' => {
-                    self.pos += 1;
-                    self.push(&mut segment)?;
-                    self.bodies();
-                }
-                b';' => {
-                    self.pos += 1;
-                    self.push(&mut segment)?;
-                }
-                b'&' => match self.at(1) {
-                    Some(b'&') => {
-                        self.pos += 2;
-                        self.push(&mut segment)?;
-                    }
-                    Some(b'>') => self.redirect(&mut segment)?,
-                    _ => {
-                        self.refuse(BACKGROUND)?;
-                        self.pos += 1;
-                        self.push(&mut segment)?;
-                    }
-                },
-                b'|' => {
-                    self.pos += 1;
-                    if matches!(self.peek(), Some(b'|' | b'&')) {
-                        self.pos += 1;
-                    }
-                    self.push(&mut segment)?;
-                }
-                b'<' | b'>' => self.redirect(&mut segment)?,
-                b'(' => {
-                    self.refuse(SUBSHELL)?;
-                    self.pos += 1;
-                    self.push(&mut segment)?;
-                    self.list(Close::Paren)?;
-                }
-                b')' => {
-                    self.pos += 1;
-                    if close == Close::Paren {
-                        return self.push(&mut segment);
-                    }
-                    self.refuse(SUBSHELL)?;
-                    self.push(&mut segment)?;
-                }
-                b'`' if self.backticks > 0 => return self.push(&mut segment),
-                b'#' => {
-                    while self.peek().is_some_and(|byte| byte != b'\n') {
-                        self.pos += 1;
-                    }
-                }
-                _ => {
-                    let Some(word) = self.word()? else { continue };
-                    let descriptor = word.literal
-                        && word.text.bytes().all(|byte| byte.is_ascii_digit())
-                        && matches!(self.peek(), Some(b'<' | b'>'));
-                    if descriptor {
-                        self.redirect(&mut segment)?;
-                    } else {
-                        segment.words.push(word);
-                    }
-                }
+            if self.step(byte, close, &mut segment)? {
+                return Ok(());
             }
         }
         self.push(&mut segment)
+    }
+
+    /// Reads what starts with `byte` into `segment`; `true` once it ended
+    /// the list.
+    fn step(&mut self, byte: u8, close: Close, segment: &mut Segment) -> Result<bool, Violation> {
+        match byte {
+            b' ' | b'\t' => self.pos += 1,
+            b'\n' | b';' | b'&' | b'|' => self.separator(byte, segment)?,
+            b'<' | b'>' => self.redirect(segment)?,
+            b'(' | b')' => return self.paren(byte, close, segment),
+            b'`' if self.backticks > 0 => {
+                self.push(segment)?;
+                return Ok(true);
+            }
+            b'#' => {
+                while self.peek().is_some_and(|byte| byte != b'\n') {
+                    self.pos += 1;
+                }
+            }
+            _ => self.command_word(segment)?,
+        }
+        Ok(false)
+    }
+
+    /// A separator, or the `&>` that starts a redirection, the cursor on
+    /// `byte`.
+    fn separator(&mut self, byte: u8, segment: &mut Segment) -> Result<(), Violation> {
+        match (byte, self.at(1)) {
+            (b'&', Some(b'>')) => return self.redirect(segment),
+            (b'&', Some(b'&')) | (b'|', Some(b'|' | b'&')) => self.pos += 2,
+            (b'&', _) => {
+                self.refuse(BACKGROUND)?;
+                self.pos += 1;
+            }
+            _ => self.pos += 1,
+        }
+        self.push(segment)?;
+        if byte == b'\n' {
+            self.bodies();
+        }
+        Ok(())
+    }
+
+    /// A `(` or `)`, the cursor on `byte`; `true` when it closes the list.
+    fn paren(&mut self, byte: u8, close: Close, segment: &mut Segment) -> Result<bool, Violation> {
+        self.pos += 1;
+        if byte == b')' && close == Close::Paren {
+            self.push(segment)?;
+            return Ok(true);
+        }
+        self.refuse(SUBSHELL)?;
+        self.push(segment)?;
+        if byte == b'(' {
+            self.list(Close::Paren)?;
+        }
+        Ok(false)
+    }
+
+    /// A word of the command, or the descriptor a redirection starts with.
+    fn command_word(&mut self, segment: &mut Segment) -> Result<(), Violation> {
+        let Some(word) = self.word()? else {
+            return Ok(());
+        };
+        let descriptor = word.literal
+            && word.text.bytes().all(|byte| byte.is_ascii_digit())
+            && matches!(self.peek(), Some(b'<' | b'>'));
+        if descriptor {
+            self.redirect(segment)
+        } else {
+            segment.words.push(word);
+            Ok(())
+        }
     }
 
     /// Ends `segment`: pushes it if it has anything, after Strict's checks
@@ -292,13 +314,12 @@ impl<'a> Lexer<'a> {
     fn bodies(&mut self) {
         for (delimiter, tabs) in std::mem::take(&mut self.heredocs) {
             while self.pos < self.src.len() {
-                let rest = &self.src[self.pos..];
-                let end = rest.iter().position(|&byte| byte == b'\n');
-                let line = &rest[..end.unwrap_or(rest.len())];
-                self.pos += end.map_or(rest.len(), |end| end + 1);
+                let rest = self.rest();
+                let line = rest.split(|&byte| byte == b'\n').next().unwrap_or_default();
+                self.pos += (line.len() + 1).min(rest.len());
                 let content = if tabs {
-                    let start = line.iter().position(|&byte| byte != b'\t');
-                    &line[start.unwrap_or(line.len())..]
+                    let tabs = line.iter().take_while(|&&byte| byte == b'\t').count();
+                    line.get(tabs..).unwrap_or_default()
                 } else {
                     line
                 };
@@ -320,7 +341,7 @@ impl<'a> Lexer<'a> {
 
     /// Reads one redirection at the cursor, and its target.
     fn redirect(&mut self, segment: &mut Segment) -> Result<(), Violation> {
-        let rest = &self.src[self.pos..];
+        let rest = self.rest();
         let operators: [(&[u8], RedirectOp); 11] = [
             (b"&>>", RedirectOp::Append),
             (b"&>", RedirectOp::Write),
@@ -388,60 +409,62 @@ impl<'a> Lexer<'a> {
     fn word(&mut self) -> Result<Option<Word>, Violation> {
         let mut word = Build::new();
         while let Some(byte) = self.peek() {
-            match byte {
-                b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'<' | b'>' | b')' => break,
-                b'(' => {
-                    self.refuse(SUBSHELL)?;
-                    break;
-                }
-                b'`' if self.backticks > 0 => break,
-                b'`' => self.backtick(&mut word, false)?,
-                b'\\' => {
-                    self.pos += 1;
-                    match self.peek() {
-                        Some(b'\n') => self.pos += 1,
-                        Some(escaped) => {
-                            word.quoted(escaped);
-                            self.pos += 1;
-                        }
-                        None => {}
-                    }
-                }
-                b'\'' => self.single(&mut word)?,
-                b'"' => self.double(&mut word)?,
-                b'$' => self.dollar(&mut word, false)?,
-                b'*' | b'?' => {
-                    word.expands_here();
-                    word.unquoted(byte);
-                    self.pos += 1;
-                }
-                b'[' => {
-                    word.bracket.get_or_insert(word.text.len());
-                    word.unquoted(byte);
-                    self.pos += 1;
-                }
-                b'{' => {
-                    word.brace.get_or_insert(word.text.len());
-                    word.unquoted(byte);
-                    self.pos += 1;
-                }
-                _ => {
-                    word.unquoted(byte);
-                    self.pos += 1;
-                }
+            if !self.word_part(byte, &mut word)? {
+                break;
             }
         }
         Ok(word.started.then(|| word.finish()))
+    }
+
+    /// Reads what starts with `byte` into `word`; `false` where the word
+    /// ends.
+    fn word_part(&mut self, byte: u8, word: &mut Build) -> Result<bool, Violation> {
+        match byte {
+            b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'<' | b'>' | b')' => return Ok(false),
+            b'(' => {
+                self.refuse(SUBSHELL)?;
+                return Ok(false);
+            }
+            b'`' if self.backticks > 0 => return Ok(false),
+            b'`' => self.backtick(word, false)?,
+            b'\\' => self.escape(word),
+            b'\'' => self.single(word)?,
+            b'"' => self.double(word)?,
+            b'$' => self.dollar(word, false)?,
+            _ => {
+                word.plain(byte);
+                self.pos += 1;
+            }
+        }
+        Ok(true)
+    }
+
+    /// A backslash outside quotes, the cursor on it: the next character is
+    /// literal, and a newline joins the lines.
+    fn escape(&mut self, word: &mut Build) {
+        self.pos += 1;
+        match self.peek() {
+            Some(b'\n') => self.pos += 1,
+            Some(escaped) => {
+                word.quoted(escaped);
+                self.pos += 1;
+            }
+            None => {}
+        }
     }
 
     /// A single-quoted string, the cursor on its opening quote.
     fn single(&mut self, word: &mut Build) -> Result<(), Violation> {
         self.pos += 1;
         word.mark_quoted();
-        let rest = &self.src[self.pos..];
-        if let Some(end) = rest.iter().position(|&byte| byte == b'\'') {
-            word.text.extend_from_slice(&rest[..end]);
-            self.pos += end + 1;
+        let rest = self.rest();
+        if let Some((text, _)) = rest
+            .iter()
+            .position(|&byte| byte == b'\'')
+            .and_then(|end| rest.split_at_checked(end))
+        {
+            word.text.extend_from_slice(text);
+            self.pos += text.len() + 1;
             Ok(())
         } else {
             self.refuse(UNTERMINATED)?;
@@ -484,7 +507,10 @@ impl<'a> Lexer<'a> {
             }
         }
     }
+}
 
+/// The expansions: substitutions, `$` and `${…}`.
+impl Lexer<'_> {
     /// A backtick substitution, the cursor on its opening backtick.
     fn backtick(&mut self, word: &mut Build, quoted: bool) -> Result<(), Violation> {
         self.refuse(COMMAND_SUBSTITUTION)?;
@@ -502,47 +528,12 @@ impl<'a> Lexer<'a> {
     /// What follows a `$`, the cursor on it.
     fn dollar(&mut self, word: &mut Build, quoted: bool) -> Result<(), Violation> {
         match self.at(1) {
-            Some(b'\'') if !quoted => {
-                self.refuse(ANSI_C)?;
-                self.pos += 2;
-                word.mark_quoted();
-                while let Some(byte) = self.peek() {
-                    self.pos += 1;
-                    match byte {
-                        b'\'' => break,
-                        b'\\' => {
-                            if let Some(escaped) = self.peek() {
-                                word.quoted(escaped);
-                                self.pos += 1;
-                            }
-                        }
-                        _ => word.quoted(byte),
-                    }
-                }
-                Ok(())
-            }
+            Some(b'\'') if !quoted => self.ansi_c(word),
             Some(b'"') if !quoted => {
                 self.pos += 1;
                 self.double(word)
             }
-            Some(b'(') if self.at(2) == Some(b'(') => {
-                self.refuse(ARITHMETIC)?;
-                self.pos += 3;
-                let mut depth = 2_u32;
-                while let Some(byte) = self.peek() {
-                    self.pos += 1;
-                    match byte {
-                        b'(' => depth += 1,
-                        b')' => depth -= 1,
-                        _ => {}
-                    }
-                    if depth == 0 {
-                        break;
-                    }
-                }
-                word.expansion(b"$((...))", quoted);
-                Ok(())
-            }
+            Some(b'(') if self.at(2) == Some(b'(') => self.arithmetic(word, quoted),
             Some(b'(') => {
                 self.refuse(COMMAND_SUBSTITUTION)?;
                 self.pos += 2;
@@ -551,23 +542,69 @@ impl<'a> Lexer<'a> {
                 Ok(())
             }
             Some(b'{') => self.parameter(word, quoted),
+            _ => {
+                self.variable(word, quoted);
+                Ok(())
+            }
+        }
+    }
+
+    /// `$'…'`, the cursor on its `$`.
+    fn ansi_c(&mut self, word: &mut Build) -> Result<(), Violation> {
+        self.refuse(ANSI_C)?;
+        self.pos += 2;
+        word.mark_quoted();
+        while let Some(byte) = self.peek() {
+            self.pos += 1;
+            match byte {
+                b'\'' => break,
+                b'\\' => {
+                    if let Some(escaped) = self.peek() {
+                        word.quoted(escaped);
+                        self.pos += 1;
+                    }
+                }
+                _ => word.quoted(byte),
+            }
+        }
+        Ok(())
+    }
+
+    /// `$((…))`, the cursor on its `$`.
+    fn arithmetic(&mut self, word: &mut Build, quoted: bool) -> Result<(), Violation> {
+        self.refuse(ARITHMETIC)?;
+        self.pos += 3;
+        let mut depth = 2_u32;
+        while let Some(byte) = self.peek() {
+            self.pos += 1;
+            match byte {
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                _ => {}
+            }
+            if depth == 0 {
+                break;
+            }
+        }
+        word.expansion(b"$((...))", quoted);
+        Ok(())
+    }
+
+    /// `$NAME`, `$1`, `$@` and the like, the cursor on the `$`; a `$` that
+    /// starts none of them is itself.
+    fn variable(&mut self, word: &mut Build, quoted: bool) {
+        let start = self.pos;
+        match self.at(1) {
             Some(byte) if byte == b'_' || byte.is_ascii_alphabetic() => {
-                let start = self.pos;
-                self.pos += 1;
+                self.pos += 2;
                 while self
                     .peek()
                     .is_some_and(|byte| byte == b'_' || byte.is_ascii_alphanumeric())
                 {
                     self.pos += 1;
                 }
-                word.expansion(&self.src[start..self.pos], quoted);
-                Ok(())
             }
-            Some(byte) if byte.is_ascii_digit() || b"@*#?$!-".contains(&byte) => {
-                word.expansion(&self.src[self.pos..self.pos + 2], quoted);
-                self.pos += 2;
-                Ok(())
-            }
+            Some(byte) if byte.is_ascii_digit() || b"@*#?$!-".contains(&byte) => self.pos += 2,
             _ => {
                 if quoted {
                     word.quoted(b'$');
@@ -575,9 +612,10 @@ impl<'a> Lexer<'a> {
                     word.unquoted(b'$');
                 }
                 self.pos += 1;
-                Ok(())
+                return;
             }
         }
+        word.expansion(self.slice(start..self.pos), quoted);
     }
 
     /// A `${…}` parameter expansion, the cursor on its `$`.
@@ -604,13 +642,12 @@ impl<'a> Lexer<'a> {
         }
         let Some(end) = end else {
             self.refuse(UNTERMINATED)?;
-            let inner = &self.src[open.min(self.src.len())..];
-            self.nested(inner);
-            word.expansion(&self.src[start..], quoted);
+            self.nested(self.slice(open..));
+            word.expansion(self.slice(start..), quoted);
             self.pos = self.src.len();
             return Ok(());
         };
-        let inner = &self.src[open..end];
+        let inner = self.slice(open..end);
         let runs = |needle: &[u8]| inner.windows(needle.len()).any(|window| window == needle);
         if runs(b"$(") || inner.contains(&b'`') {
             self.refuse(COMMAND_SUBSTITUTION)?;
@@ -626,7 +663,7 @@ impl<'a> Lexer<'a> {
         if runs(b"$(") || inner.contains(&b'`') {
             self.nested(inner);
         }
-        word.expansion(&self.src[start..=end], quoted);
+        word.expansion(self.slice(start..=end), quoted);
         self.pos = end + 1;
         Ok(())
     }
@@ -686,6 +723,22 @@ impl Build {
         };
     }
 
+    /// A byte outside quotes that isn't an escape or an expansion: a glob's,
+    /// a bracket's or a brace's is marked where it is.
+    fn plain(&mut self, byte: u8) {
+        match byte {
+            b'*' | b'?' => self.expands_here(),
+            b'[' => {
+                self.bracket.get_or_insert(self.text.len());
+            }
+            b'{' => {
+                self.brace.get_or_insert(self.text.len());
+            }
+            _ => {}
+        }
+        self.unquoted(byte);
+    }
+
     fn quoted(&mut self, byte: u8) {
         self.mark_quoted();
         self.text.push(byte);
@@ -713,35 +766,35 @@ impl Build {
     }
 
     fn finish(self) -> Word {
-        let text = String::from_utf8_lossy(&self.text).into_owned();
+        let bytes = self.text.as_slice();
+        let after = |at: usize| bytes.get(at + 1..).unwrap_or_default();
         let mut at = self.expands_at;
         let mut earliest = |candidate: usize| {
             at = Some(at.map_or(candidate, |at| at.min(candidate)));
         };
         if let Some(bracket) = self.bracket
-            && text[bracket + 1..].contains(']')
+            && after(bracket).contains(&b']')
         {
             earliest(bracket);
         }
         if let Some(brace) = self.brace
-            && let Some(close) = text[brace + 1..].find('}')
+            && let Some(inner) = after(brace).split(|&byte| byte == b'}').next()
+            && inner.len() < after(brace).len()
+            && (inner.contains(&b',') || inner.windows(2).any(|pair| pair == b".."))
         {
-            let inner = &text[brace + 1..brace + 1 + close];
-            if inner.contains(',') || inner.contains("..") {
-                earliest(brace);
-            }
+            earliest(brace);
         }
         let opaque = self.splits
             || at.is_some_and(|at| {
-                let prefix = &text[..at];
-                prefix.is_empty() || prefix.starts_with('-')
+                let prefix = bytes.get(..at).unwrap_or_default();
+                prefix.is_empty() || prefix.starts_with(b"-")
             });
         Word {
             expands: self.splits || at.is_some(),
             literal: self.literal && at.is_none(),
             assignment: self.name == Name::Assigned,
             opaque,
-            text,
+            text: String::from_utf8_lossy(bytes).into_owned(),
         }
     }
 }
