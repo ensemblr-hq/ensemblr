@@ -12,5 +12,8 @@
 # Ensemblr compute-queue logs
 /.context/
 
+# Conductor machine-local project overrides
+/.conductor/settings.local.toml
+
 # Playwright
 .playwright-mcp/
