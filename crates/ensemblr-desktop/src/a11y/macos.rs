@@ -15,6 +15,10 @@ pub(super) fn read() -> Desktop {
 }
 
 /// Sends [`read`] once: the app reads again when it comes to the front.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Linux's follow keeps the sender, and both share one signature"
+)]
 pub(super) fn follow(changes: UnboundedSender<Desktop>) -> std::future::Ready<()> {
     let _gone = changes.send(read());
     std::future::ready(())

@@ -116,14 +116,18 @@ impl Render for Shown {
 /// Every scene at each of its sizes, light and dark, in its chromes, into
 /// `target/ui-snapshots/ensemblr/`, each rendered twice and the two the
 /// same; then how many files changed since the last run.
+/// `ENSEMBLR_SCENES=settings-,palette-` renders only the scenes whose
+/// names start with one of its comma-separated prefixes.
 #[test]
 #[ignore = "renders on the GPU into target/ui-snapshots; run with just ui-snapshots"]
 fn render_the_ensemblr_app() {
     let dir =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots/ensemblr");
     let before = read_manifest(&dir);
+    let only = std::env::var("ENSEMBLR_SCENES").unwrap_or_default();
+    let wanted = |name: &str| only.is_empty() || only.split(',').any(|p| name.starts_with(p));
     let (mut taken, mut changed) = (0_usize, 0_usize);
-    for scene in scenes() {
+    for scene in scenes().into_iter().filter(|scene| wanted(scene.name)) {
         for &(size_name, width, height) in scene.sizes {
             for (mode_name, mode) in [("light", ThemeMode::Light), ("dark", ThemeMode::Dark)] {
                 for (chrome_name, chrome) in scene.chromes.each() {
