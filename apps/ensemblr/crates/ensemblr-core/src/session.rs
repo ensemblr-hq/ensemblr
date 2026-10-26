@@ -6,6 +6,8 @@ use ensemblr_base::ThinkingLevel;
 use serde::{Deserialize, Serialize};
 
 use crate::id::{HarnessSessionId, SessionId};
+use crate::modes::SessionModes;
+use crate::plan::PlanRecord;
 use crate::timeline::TimelineSeq;
 
 /// The Harness a Session runs on, pinned for its whole life. `Fake` is
@@ -90,6 +92,13 @@ pub struct SessionRecord {
     /// empty rank of a tab never moved sorts first, by creation (phase 8).
     #[serde(default)]
     pub rank: String,
+    /// Plan Mode and AFK (phase 11): a sub-agent's are its parent's as it
+    /// was spawned.
+    #[serde(default)]
+    pub modes: SessionModes,
+    /// Its plan, once it submitted one (phase 11).
+    #[serde(default)]
+    pub plan: Option<PlanRecord>,
 }
 
 impl SessionRecord {
@@ -107,6 +116,8 @@ impl SessionRecord {
             read_through: TimelineSeq(0),
             closed: false,
             rank: String::new(),
+            modes: SessionModes::OFF,
+            plan: None,
         }
     }
 }

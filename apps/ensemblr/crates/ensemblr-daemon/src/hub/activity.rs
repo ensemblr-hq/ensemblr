@@ -96,6 +96,9 @@ pub(super) const fn mark(summary: &SessionSummary) -> Mark {
         SessionState::AwaitingAnswer => Mark::NeedsYou {
             why: NeedsYou::Question,
         },
+        SessionState::AwaitingPlanReview => Mark::NeedsYou {
+            why: NeedsYou::Plan,
+        },
         SessionState::Failed { failure } => Mark::Failed { failure },
         SessionState::Idle if summary.unread > 0 => Mark::Finished,
         SessionState::Idle | SessionState::Closed => Mark::Idle,

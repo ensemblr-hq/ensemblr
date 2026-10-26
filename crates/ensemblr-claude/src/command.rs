@@ -234,6 +234,8 @@ mod tests {
             codex_apps: vec![("connector_76".to_owned(), ConnectorSetting::Off)],
             environment: vec![("ENSEMBLR_CONTROL_TOKEN".into(), None)],
             setting_sources: None,
+            // The hook is the initialize request's, not the command line's.
+            gate_tool_calls: true,
         }
     }
 

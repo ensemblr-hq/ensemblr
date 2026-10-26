@@ -7,6 +7,7 @@
 //! B `setup`, `palette`, `shortcuts`, `open_in`; C `onboarding`,
 //! `appearance`. Phase 8: `chat`, the chat tabs).
 
+pub(crate) mod agent;
 pub(crate) mod appearance;
 pub(crate) mod board;
 pub(crate) mod chat;

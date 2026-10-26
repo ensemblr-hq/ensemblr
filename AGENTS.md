@@ -219,6 +219,7 @@ apps/ensemblr/
     ensemblr-client/       the client the app and the CLI use (ADR 0105)
     ensemblr-daemon/       the headless daemon: Projects, Workspaces, git, the watcher (ADR 0105, 0108, 0113)
     ensemblr-terminal/     the daemon's terminals: a PTY and an alacritty_terminal grid each, and frames of the rows that changed (ADR 0114)
+    ensemblr-policy/       the one gate on agent tool calls, the shell classifiers and the per-turn preamble, pure (ADR 0121)
     ensemblr-cli/          `ensemblr`, the terminal client
     ensemblr-app/          the GPUI app for Linux and macOS, a thin client of the daemon (ADR 0105, 0116, 0119)
     ensemblr-bench/        `just bench`: ADR 0108's scenario against the daemon, measured against its budgets
@@ -294,6 +295,10 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   every terminal, setup and run script and Terminal agent starts through the
   daemon's `terminals` module, never through `spawn::command`, whose quieting
   variables mustn't reach a terminal (ADR 0114).
+- Every agent tool call, on every Harness, goes through `ensemblr_policy::gate`
+  in the daemon (ADR 0121): Plan Mode, Read only, AFK and the compute queue
+  have no other enforcer. Never turn on a Harness's own plan mode, and never
+  answer a tool call without asking the gate.
 
 ## Rust conventions
 

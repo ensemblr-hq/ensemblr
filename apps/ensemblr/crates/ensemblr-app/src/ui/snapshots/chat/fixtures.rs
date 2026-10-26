@@ -98,6 +98,8 @@ pub(crate) fn prompt(seq: u64, turn: u32, text: &str) -> Row {
             steered: false,
             tokens: Vec::new(),
             tray: Vec::new(),
+            linked: Vec::new(),
+            checkpoint: None,
         },
     ))
 }
@@ -242,6 +244,8 @@ fn lights_prompt(seq: u64) -> Row {
                     "test title_bar_leaves_the_lights_alone ... FAILED\n  left: 74.0, right: 76.0",
                 ),
             )],
+            linked: Vec::new(),
+            checkpoint: None,
         },
     ))
 }
@@ -420,6 +424,8 @@ pub(crate) fn kinds() -> Vec<Row> {
                 steered: true,
                 tokens: Vec::new(),
                 tray: Vec::new(),
+                linked: Vec::new(),
+                checkpoint: None,
             },
         )),
         text(
@@ -810,6 +816,8 @@ pub(crate) fn clamped() -> Vec<Row> {
                         "thread 'main' panicked at src/state/chat/timeline.rs:148:\nindex out of bounds",
                     ),
                 )],
+                linked: Vec::new(),
+                checkpoint: None,
             },
         )),
         text(

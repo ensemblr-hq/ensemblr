@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use ensemblr_core::BoardColumn;
 
+use super::agent::AgentCommand;
 use super::chat::ChatTabCommand;
 use super::review::ReviewCommand;
 use super::{Availability, CommandId, Ctx, Keys, MenuPlace, Scope, all, availability, find};
@@ -65,6 +66,7 @@ fn every_id() -> Vec<CommandId> {
     ids.extend(super::settings::every_id());
     // Phase 8's table has no `ALL`; `command::chat`'s own test counts it.
     ids.extend(super::chat::COMMANDS.iter().map(|command| command.id));
+    ids.extend(AgentCommand::ALL.map(CommandId::Agent));
     ids.iter().copied().for_each(exhaustive);
     ids
 }
@@ -125,7 +127,8 @@ const fn exhaustive(id: CommandId) {
         | CommandId::Terminal(_)
         | CommandId::Review(_)
         | CommandId::Settings(_)
-        | CommandId::ChatTab(_) => {}
+        | CommandId::ChatTab(_)
+        | CommandId::Agent(_) => {}
     }
 }
 
@@ -143,6 +146,7 @@ pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
         terminals: super::terminals::TerminalCtx::default(),
         review: super::review::Facts::default(),
         chat: crate::model::chat::ChatCtx::default(),
+        agent: crate::model::agent::AgentCtx::default(),
     };
     vec![
         (
@@ -282,7 +286,8 @@ fn every_command_is_live_somewhere_or_says_why() {
         // Stop needs a running turn and the terminals a Workspace's dock,
         // which `command::chat`'s and `command::terminals`' own tests set
         // up; Mark Ready, Merge and Fix Errors need a pull request, which
-        // `command::review`'s does.
+        // `command::review`'s does, and the plan's four a plan waiting,
+        // which `command::agent`'s does.
         let later = matches!(
             command.id,
             CommandId::Terminal(_)
@@ -290,6 +295,12 @@ fn every_command_is_live_somewhere_or_says_why() {
                     ReviewCommand::MarkPrReady | ReviewCommand::MergePr | ReviewCommand::FixErrors
                 )
                 | CommandId::ChatTab(ChatTabCommand::Stop)
+                | CommandId::Agent(
+                    AgentCommand::ApprovePlan
+                        | AgentCommand::RefinePlan
+                        | AgentCommand::HandOffPlan
+                        | AgentCommand::OpenPlan
+                )
         );
         assert!(live || later, "{:?} is never live", command.id);
     }

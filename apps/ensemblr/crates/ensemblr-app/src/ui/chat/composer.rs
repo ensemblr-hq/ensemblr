@@ -431,7 +431,11 @@ impl ComposerView {
             .w_full()
             .rounded_xl()
             .border_1()
-            .border_color(if lit { ink } else { cx.theme().input })
+            .border_color(if lit {
+                ink
+            } else {
+                crate::ui::agent::modes::border(&self.state, cx).unwrap_or(cx.theme().input)
+            })
             .bg(cx.theme().background)
             .shadow_sm()
             .px_1p5()
@@ -468,6 +472,7 @@ impl Render for ComposerView {
             .relative()
             .w_full()
             .gap_2()
+            .children(crate::ui::agent::modes::plan_bar(&self.state, cx))
             .children(parts::queue_strip(
                 &self.facts.queue,
                 self.facts.parked,
@@ -475,6 +480,7 @@ impl Render for ComposerView {
                 cx,
             ))
             .children(parts::tray(self.state.read(cx).tray(), &self.state, cx))
+            .children(crate::ui::agent::files::linked_row(&self.state, cx))
             .child(self.field_box(window, cx))
             .child(
                 canvas(

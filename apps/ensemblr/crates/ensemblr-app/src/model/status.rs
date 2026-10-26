@@ -52,6 +52,8 @@ pub(crate) enum MarkName {
     NeedsAnswer,
     /// Needs you, for a script's password (phase 9).
     NeedsPassword,
+    /// Needs you, for a plan's review (phase 11).
+    NeedsReview,
     /// Failed, and why.
     Failed(TurnFailure),
     /// Finished, unread.
@@ -104,6 +106,9 @@ pub(crate) const fn name(mark: &Mark) -> MarkName {
         Mark::NeedsYou {
             why: NeedsYou::Password,
         } => MarkName::NeedsPassword,
+        Mark::NeedsYou {
+            why: NeedsYou::Plan,
+        } => MarkName::NeedsReview,
         Mark::Failed { failure } => MarkName::Failed(*failure),
         Mark::Finished => MarkName::Finished,
     }

@@ -45,7 +45,7 @@ pub(super) fn answer(
         );
     v_flex()
         .w_full()
-        .child(menu::with_menu(body, state, None))
+        .child(menu::with_menu(body, state, None, None))
         .when(incomplete, |answer| {
             answer.child(
                 div()
@@ -107,7 +107,7 @@ pub(super) fn thinking(
     v_flex()
         .w_full()
         .child(line)
-        .child(menu::with_menu(body, state, None))
+        .child(menu::with_menu(body, state, None, None))
         .into_any_element()
 }
 

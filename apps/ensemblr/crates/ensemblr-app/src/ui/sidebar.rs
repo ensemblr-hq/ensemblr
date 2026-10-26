@@ -54,6 +54,8 @@ pub(crate) struct Sidebar {
     menu_for: Option<ensemblr_core::WorkspaceId>,
     /// Kept for as long as the view lives.
     subscriptions: Vec<Subscription>,
+    /// The compute queue's panel above the footer (phase 11, Builder A).
+    queue: Entity<crate::ui::agent::modes::QueuePanel>,
 }
 
 impl Sidebar {
@@ -80,7 +82,9 @@ impl Sidebar {
                 }
             }),
         ];
+        let queue = cx.new(|cx| crate::ui::agent::modes::QueuePanel::new(app.clone(), cx));
         let mut sidebar = Self {
+            queue,
             app,
             layout,
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
@@ -253,6 +257,7 @@ impl Render for Sidebar {
                         list(self.list.clone(), view).size_full().into_any_element()
                     })),
             )
+            .child(self.queue.clone())
             .child(footer::footer(self, app, cx))
             .when_some(self.menu.as_ref(), |sidebar, menu| {
                 sidebar.child(menu.render())

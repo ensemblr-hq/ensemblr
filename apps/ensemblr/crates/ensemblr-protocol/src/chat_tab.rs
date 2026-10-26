@@ -122,6 +122,12 @@ pub enum AttachmentProblem {
         /// The most the store takes.
         cap: u64,
     },
+    /// A folder outside the Workspace (phase 11): it isn't attached, and
+    /// the app offers to link it instead.
+    FolderOutsideWorkspace {
+        /// The folder.
+        path: PathBuf,
+    },
 }
 
 /// One file or folder that matched a search.

@@ -35,6 +35,7 @@ ensemblr-fake-harness = { path = "crates/ensemblr-fake-harness" }
 ensemblr-harness = { path = "crates/ensemblr-harness" }
 ensemblr-log = { path = "crates/ensemblr-log" }
 ensemblr-pi = { path = "crates/ensemblr-pi" }
+ensemblr-policy = { path = "apps/ensemblr/crates/ensemblr-policy" }
 ensemblr-protocol = { path = "apps/ensemblr/crates/ensemblr-protocol" }
 ensemblr-runtime = { path = "crates/ensemblr-runtime" }
 ensemblr-sandbox = { path = "crates/ensemblr-sandbox" }

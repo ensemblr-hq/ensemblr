@@ -105,12 +105,37 @@ pub enum AskReason {
     OutsideWorkspace,
 }
 
-/// Why a call was refused without asking.
+/// Why a call was refused without asking: the Permission mode's own, and
+/// from phase 11 the gate's (`ensemblr-policy`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RefuseReason {
     /// The Workspace is Read only.
     ReadOnly,
+    /// Plan Mode is on, and the call writes or runs what the read-only
+    /// classifier can't vouch for (phase 11).
+    PlanMode,
+    /// While classifying, a tool Ensemblr can't vouch for: a user MCP tool
+    /// not on the trust list, or one it doesn't know.
+    Unvouched,
+    /// AFK is on: a question, or an action that needs the user's
+    /// confirmation.
+    Afk,
+    /// AFK is on, and the command merges, rewrites published history or
+    /// answers review threads.
+    AfkHistory,
+    /// A heavy command outside the compute queue.
+    ComputeQueue,
+    /// A write under a linked directory, which is read-only in every mode.
+    LinkedDirectory,
+    /// `ExitPlanMode` outside Plan Mode.
+    NotPlanning,
+    /// `EnterPlanMode`: Plan Mode is the user's toggle.
+    PlanEnter,
+    /// A planning investigator tried to submit a plan or ask the user.
+    Descendant,
+    /// The gate couldn't judge the call, so it was blocked.
+    Unreachable,
 }
 
 /// The user's answer to a permission request.

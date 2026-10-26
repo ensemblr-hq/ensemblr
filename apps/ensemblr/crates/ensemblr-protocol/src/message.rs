@@ -6,6 +6,7 @@ use ensemblr_core::terminal::Frame;
 use ensemblr_core::{ProjectId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
+use crate::agent::AgentUpdate;
 use crate::failure::Failure;
 use crate::harness::HarnessInfo;
 use crate::info::{ProjectInfo, WorkspaceDetail, WorkspaceSummary};
@@ -135,6 +136,8 @@ pub enum Update {
     },
     /// A review subscription's value changed (phase 10).
     Review(ReviewUpdate),
+    /// A phase 11 subscription's value changed: the compute queue's.
+    Agent(AgentUpdate),
     /// Phase 15's: the config and the setup checks changed.
     #[serde(untagged)]
     Settings(SettingsUpdate),

@@ -27,6 +27,9 @@
 //!   ([`terminal`], ADR 0114).
 //! - Review, diff and pull requests ([`review`], phase 10), and the one
 //!   validated path inside a worktree ([`RepoPath`]).
+//! - Phase 11: Plan Mode and AFK ([`modes`]), a planning Session's
+//!   [`plan`], each turn's [`checkpoint`], [`links`] (linked directories)
+//!   and the compute [`queue`]'s ids and settings.
 //! - Phase 15: every `config.json` key the Settings window shows
 //!   ([`config::spec`]), how a value resolves and a patch applies, the root
 //!   directory's verdict ([`root`]), the setup checks ([`setup`]), and the
@@ -40,6 +43,7 @@ pub mod attachment;
 pub mod board;
 pub mod branch;
 pub mod catalogue;
+pub mod checkpoint;
 pub mod config;
 pub mod desktop_entry;
 mod diagnostics;
@@ -49,13 +53,17 @@ pub mod fingerprint;
 pub mod followup;
 mod id;
 pub mod layers;
+pub mod links;
 pub mod message;
+pub mod modes;
 mod name;
 pub mod naming;
 pub mod paths;
 pub mod permission;
+pub mod plan;
 pub mod port;
 mod project;
+pub mod queue;
 mod repo_path;
 pub mod resume;
 pub mod review;

@@ -44,6 +44,8 @@ pub enum NeedsYou {
     Question,
     /// Type a password: a setup or run script waits at a prompt (phase 9).
     Password,
+    /// Review a plan: Approve, Refine or Hand off (phase 11).
+    Plan,
 }
 
 impl Mark {

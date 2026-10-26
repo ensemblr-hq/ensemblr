@@ -73,6 +73,7 @@ fn event_kind(event: &Event) -> String {
         Event::Background(Background::Ended(_)) => "background:ended".to_owned(),
         Event::CommandOutput(_) => "command_output".to_owned(),
         Event::PermissionRequest(_) => "permission_request".to_owned(),
+        Event::ToolGate(_) => "tool_gate".to_owned(),
         Event::Question(_) => "question".to_owned(),
         Event::PermissionCancelled(_) => "permission_cancelled".to_owned(),
         Event::RateLimit(_) => "rate_limit".to_owned(),

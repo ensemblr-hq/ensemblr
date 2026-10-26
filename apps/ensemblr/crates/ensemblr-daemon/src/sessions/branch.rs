@@ -197,6 +197,8 @@ pub(super) async fn branch(
     let launch = Launch {
         model: open::harness_model(&fork.parent),
         thinking: fork.parent.thinking,
+        // A branch starts with no linked directories and its modes off.
+        linked: Vec::new(),
     };
     let settings = launch::settings(shared, fork.workspace, launch)?;
     let id = SessionId::from_uuid(uuid::Uuid::now_v7());
@@ -248,6 +250,7 @@ fn open_branch(
         thinking: record.thinking,
         harness_session: record.harness_session,
         branch_of: record.branch_of,
+        modes: record.modes,
     };
     let tail = fork.point.clone().map(|point| (TAIL, point));
     workspaces::record(shared, workspace, &opened, |sql| {

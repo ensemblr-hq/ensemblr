@@ -17,6 +17,8 @@ ensemblr-core.workspace = true
 # The fake Harness, which `Config::fake` turns on (phase 5).
 ensemblr-fake-harness.workspace = true
 ensemblr-protocol.workspace = true
+# Phase 11: the gate on every tool call, and the per-turn preamble.
+ensemblr-policy.workspace = true
 rustix = { workspace = true, features = ["fs", "process", "stdio"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = [

@@ -17,6 +17,7 @@ use ensemblr_base::ThinkingLevel;
 
 use crate::branch::{BaseBranch, BranchName};
 use crate::id::{HarnessSessionId, ProjectId, SessionId, WorkspaceId};
+use crate::modes::{ModeEvent, SessionModes};
 use crate::permission::PermissionMode;
 use crate::project::{Project, ProjectName};
 use crate::review::ReviewEvent;
@@ -139,6 +140,10 @@ pub enum WorkspaceEvent {
         /// The Session it was branched from.
         #[serde(default)]
         branch_of: Option<BranchOrigin>,
+        /// Its modes from the start: a sub-agent's are a snapshot of its
+        /// parent's, a new chat's what its draft tab set (phase 11).
+        #[serde(default)]
+        modes: SessionModes,
     },
     /// The Harness picked its id for a Session's conversation: Codex's
     /// thread, recorded before the first message (Concierge ADR 0087).
@@ -202,6 +207,8 @@ pub enum WorkspaceEvent {
     /// Something happened to its review (phase 10), folded apart from the
     /// record ([`crate::review::ReviewState`]): the record ignores it.
     Review(ReviewEvent),
+    /// A Session's modes or plan changed (phase 11, [`crate::modes::fold`]).
+    Mode(ModeEvent),
 }
 
 impl NamedBy {
@@ -339,6 +346,7 @@ fn changed(workspace: Workspace, event: &WorkspaceEvent) -> Workspace {
             thinking,
             harness_session,
             branch_of,
+            modes,
         } => {
             let mut sessions = workspace.sessions;
             // A second open of the same Session keeps the first record.
@@ -346,6 +354,7 @@ fn changed(workspace: Workspace, event: &WorkspaceEvent) -> Workspace {
                 thinking: *thinking,
                 harness_session: *harness_session,
                 branch_of: *branch_of,
+                modes: modes.normalized(),
                 ..SessionRecord::opened(*harness, model.clone())
             });
             Workspace {
@@ -353,6 +362,10 @@ fn changed(workspace: Workspace, event: &WorkspaceEvent) -> Workspace {
                 ..workspace
             }
         }
+        WorkspaceEvent::Mode(event) => Workspace {
+            sessions: crate::modes::fold(workspace.sessions, event),
+            ..workspace
+        },
         session_event => Workspace {
             sessions: session_changed(workspace.sessions, session_event),
             ..workspace
@@ -401,6 +414,7 @@ fn session_changed(
 #[cfg(test)]
 mod tests {
     use super::{NamedBy, ProjectEvent, WorkspaceEvent, fold_project, fold_workspace};
+    use crate::modes::{ModeEvent, SessionModes};
     use crate::permission::PermissionMode;
     use crate::timeline::TimelineSeq;
     use crate::{
@@ -558,6 +572,7 @@ mod tests {
             thinking: None,
             harness_session: None,
             branch_of: None,
+            modes: SessionModes::OFF,
         };
 
         let workspace = fold(&[created(), opened("fake/mix-a"), opened("fake/mix-b")]).unwrap();
@@ -583,11 +598,31 @@ mod tests {
             thinking: None,
             harness_session: None,
             branch_of: None,
+            // A stale spawn that states both opens in Plan Mode.
+            modes: SessionModes {
+                plan: true,
+                afk: true,
+            },
         };
 
+        let inherited = fold(&[created(), opened.clone()]).unwrap();
+        assert_eq!(
+            inherited.sessions[&session].modes,
+            SessionModes {
+                plan: true,
+                afk: false
+            }
+        );
         let workspace = fold(&[
             created(),
             opened,
+            WorkspaceEvent::Mode(ModeEvent::ModesChanged {
+                session,
+                modes: SessionModes {
+                    plan: false,
+                    afk: true,
+                },
+            }),
             WorkspaceEvent::SessionHarnessStarted {
                 session,
                 harness_session: thread,
@@ -623,6 +658,7 @@ mod tests {
         assert_eq!(record.read_through, TimelineSeq(7));
         assert_eq!(record.rank, "V");
         assert!(record.closed);
+        assert!(record.modes.afk && !record.modes.plan);
         assert_eq!(workspace.permission_mode, Some(PermissionMode::ReadOnly));
     }
 

@@ -4,6 +4,7 @@
 //! `target/ui-snapshots/ensemblr/` (phase 7, Builder A runs it; each part
 //! lists its scenes in its own file beside this one).
 
+mod agent;
 mod appearance;
 mod board;
 pub(crate) mod chat;
@@ -72,6 +73,7 @@ fn scenes() -> Vec<Scene> {
         shortcuts::scenes(),
         open_in::scenes(),
         chat::scenes(),
+        agent::scenes(),
     ]
     .into_iter()
     .flatten()

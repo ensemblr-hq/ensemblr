@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ensemblr_base::ThinkingLevel;
+use ensemblr_core::checkpoint::TurnId;
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::followup::{Disposition, SendHow, on_message};
 use ensemblr_core::message::Message;
@@ -178,6 +179,14 @@ pub(super) struct Publisher {
     costed: bool,
 }
 
+/// What a prompt's turn started with (phase 11).
+struct Started {
+    /// The Session's linked directories.
+    linked: Vec<PathBuf>,
+    /// The turn's checkpoint, if one was taken.
+    checkpoint: Option<TurnId>,
+}
+
 /// Why the actor's loop ended.
 enum Ending {
     /// The Harness exited.
@@ -293,11 +302,33 @@ impl Actor {
     /// Records `message` as the prompt of a new turn, then sends the
     /// Harness its prompt, attachments in place. A send that fails holds
     /// the queue.
+    ///
+    /// Phase 11: the turn's checkpoint is taken first, so the agent's first
+    /// edit can't race it (a failed one never holds the turn back: a
+    /// notice says so), then the preamble the Session's modes, plan,
+    /// linked directories and a restore make goes before the prompt.
     async fn start_turn(&mut self, message: Message) -> Result<(), Failure> {
         self.out.turn += 1;
         self.out.turn_open = true;
-        let sent = self.session.send_user_message(&message.compose()).await;
-        self.out.prompt(message, false).await;
+        let turn = TurnId::from_uuid(uuid::Uuid::now_v7());
+        let (shared, workspace, id) = (
+            Arc::clone(&self.out.shared),
+            self.out.workspace,
+            self.out.id,
+        );
+        let checkpoint = crate::checkpoints::capture(&shared, workspace, id, turn).await;
+        let preamble = super::modes::preamble(&shared, id);
+        let text = ensemblr_policy::brief::compose_turn(preamble.as_deref(), &message.compose());
+        let sent = self.session.send_user_message(&text).await;
+        let started = Started {
+            linked: crate::links::dirs(&shared, id),
+            checkpoint: checkpoint.as_ref().ok().copied().flatten(),
+        };
+        self.out.prompt(message, false, started).await;
+        if let Err(problem) = checkpoint {
+            let notice = SessionNotice::CheckpointFailed { problem };
+            self.out.record(EntryKind::Notice { notice }, None).await;
+        }
         if let Err(error) = sent {
             tracing::warn!(session = %self.out.id, %error, "couldn't send a Session a message");
             self.out.turn_open = false;
@@ -315,7 +346,11 @@ impl Actor {
     async fn steer(&mut self, message: Message) -> Result<Disposition, Failure> {
         match self.session.steer(&message.compose()).await {
             Ok(()) => {
-                self.out.prompt(message, true).await;
+                let started = Started {
+                    linked: crate::links::dirs(&self.out.shared, self.out.id),
+                    checkpoint: None,
+                };
+                self.out.prompt(message, true, started).await;
                 Ok(Disposition::Steer)
             }
             Err(SessionError::Refused(reason)) => {
@@ -382,6 +417,7 @@ impl Actor {
         }
         match event {
             Event::PermissionRequest(request) => self.permission(request).await,
+            Event::ToolGate(request) => self.tool_gate(request).await,
             Event::Question(question) => self.question(question).await,
             Event::PermissionCancelled(request) => self.withdrawn(&request).await,
             event => {
@@ -514,14 +550,21 @@ impl Publisher {
     }
 
     /// Records the user's prompt in the turn that runs now: as they wrote
-    /// it, with its attachments, never the composed prompt.
-    async fn prompt(&mut self, message: Message, steered: bool) {
+    /// it, with its attachments, never the composed prompt. A blank one
+    /// isn't recorded: a turn Approve starts (phase 11) shows its decision
+    /// instead.
+    async fn prompt(&mut self, message: Message, steered: bool, started: Started) {
+        if message.is_blank() {
+            return;
+        }
         let Message { text, tokens, tray } = message;
         let kind = EntryKind::UserPrompt {
             text,
             steered,
             tokens,
             tray,
+            linked: started.linked,
+            checkpoint: started.checkpoint,
         };
         self.record(kind, None).await;
         self.unkept.push(self.seq);

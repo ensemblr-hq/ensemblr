@@ -24,6 +24,7 @@ use super::menu;
 use crate::model::chat::timeline::rows::EntryRow;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::chat::timeline as words;
+use crate::ui::agent::files::RestorePoint;
 
 /// A prompt longer than this many lines is cut, with Show more.
 pub(super) const CLAMP_LINES: usize = 16;
@@ -51,6 +52,8 @@ pub(super) fn prompt(
         steered,
         tokens,
         tray,
+        checkpoint,
+        ..
     } = &entry.entry.kind
     else {
         return None;
@@ -65,6 +68,12 @@ pub(super) fn prompt(
         .detail()
         .is_some_and(|detail| detail.can_branch)
         .then(|| (read.session(), seq));
+    let restore = checkpoint
+        .zip(read.summary())
+        .map(|(turn, summary)| RestorePoint {
+            workspace: summary.workspace,
+            turn,
+        });
     let meta = steered.then_some(words::STEERED);
     let block = Block {
         id: seq.0,
@@ -74,6 +83,7 @@ pub(super) fn prompt(
         tray,
         meta,
         branch,
+        restore,
     };
     Some(block.render(&state, expanded, timeline, cx))
 }
@@ -96,6 +106,7 @@ pub(super) fn pending(
         tray: &message.tray,
         meta: Some(words::SENDING),
         branch: None,
+        restore: None,
     };
     block.render(&state, true, timeline, cx)
 }
@@ -113,6 +124,8 @@ struct Block<'a> {
     meta: Option<&'static str>,
     /// Where Branch from here branches, when the Harness can.
     branch: Option<(SessionId, TimelineSeq)>,
+    /// The checkpoint its turn started with (phase 11).
+    restore: Option<RestorePoint>,
 }
 
 impl Block<'_> {
@@ -166,7 +179,7 @@ impl Block<'_> {
             .when_some(self.branch, |block, (session, seq)| {
                 block.child(branch_button(&group, session, seq, cx))
             });
-        let block = menu::with_menu(block, state.clone(), self.branch);
+        let block = menu::with_menu(block, state.clone(), self.branch, self.restore);
         v_flex()
             .w_full()
             .gap_1()

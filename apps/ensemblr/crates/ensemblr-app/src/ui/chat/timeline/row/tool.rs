@@ -235,7 +235,7 @@ fn selectable(
                 .selectable(true)
                 .style(TextViewStyle::default().code_block(block)),
         );
-    menu::with_menu(body, state, None).into_any_element()
+    menu::with_menu(body, state, None, None).into_any_element()
 }
 
 /// An edit's two sides: the lines taken out and the lines put in.

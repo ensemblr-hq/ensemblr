@@ -191,6 +191,17 @@ impl QuestionRequest {
     pub fn decline(&self) -> PermissionDecision {
         PermissionDecision::deny(DECLINED)
     }
+
+    /// Refuses to put the Questions to the user at all: the tool doesn't
+    /// run, and the agent is told `message`, what to do instead (Ensemblr's
+    /// AFK). Claude Code reads it as the denial's message; Pi's driver
+    /// hands it to its extension as `{"refused": message}`, which returns
+    /// it as the tool's text; Codex's answer carries no text
+    /// ([`Backend::REFUSAL_REACHES_MODEL`](crate::Backend::REFUSAL_REACHES_MODEL)).
+    #[must_use]
+    pub fn refuse(&self, message: &str) -> PermissionDecision {
+        PermissionDecision::deny(message)
+    }
 }
 
 /// A reply checked against its Question.

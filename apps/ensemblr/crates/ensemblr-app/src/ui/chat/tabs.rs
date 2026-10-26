@@ -14,6 +14,7 @@ mod tab;
 
 use ensemblr_core::SessionId;
 use ensemblr_core::activity::Mark;
+use ensemblr_core::modes::SessionModes;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AppContext as _, Bounds, Context, DismissEvent, Entity, Focusable as _,
@@ -52,6 +53,9 @@ pub(crate) struct TabFacts {
     pub(crate) tooltip: Option<SharedString>,
     /// How wide it is.
     pub(crate) width: f32,
+    /// Plan Mode and AFK (phase 11): a Session's from its summary, a draft
+    /// tab's from its draft.
+    pub(crate) modes: SessionModes,
 }
 
 /// What one preview tab shows.
@@ -130,7 +134,8 @@ impl TabStrip {
     /// What each tab shows, worked out again; a notify only if it changed.
     fn refresh(&mut self, cx: &mut Context<'_, Self>) {
         let tabs = self.tabs.read(cx);
-        let store = self.app.read(cx).store();
+        let app = self.app.read(cx);
+        let store = app.store();
         let facts: Vec<TabFacts> = tabs
             .order()
             .iter()
@@ -149,6 +154,16 @@ impl TabStrip {
                     }),
                     unread: summary.is_some_and(|summary| summary.unread > 0),
                     tooltip: summary.map(|summary| words::tooltip(summary).into()),
+                    modes: summary.map_or_else(
+                        || {
+                            app.chat()
+                                .drafts
+                                .get(key)
+                                .map(|draft| draft.modes)
+                                .unwrap_or_default()
+                        },
+                        |summary| summary.modes,
+                    ),
                 }
             })
             .collect();

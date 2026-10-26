@@ -60,5 +60,10 @@ pub(crate) fn attachment(problem: &AttachmentProblem) -> String {
             "That's too large to attach: {} MB at most.",
             cap / (1024 * 1024)
         ),
+        // Phase 11: the composer offers Link Directory… beside it.
+        AttachmentProblem::FolderOutsideWorkspace { path } => format!(
+            "{} is outside this workspace. Link it to let the agent read it.",
+            path.display()
+        ),
     }
 }

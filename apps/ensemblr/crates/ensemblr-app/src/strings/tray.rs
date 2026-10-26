@@ -55,6 +55,7 @@ pub(crate) const fn needs_you(why: NeedsYou) -> &'static str {
         NeedsYou::Approval => "An agent needs your approval",
         NeedsYou::Question => "An agent has a question for you",
         NeedsYou::Password => "A script is waiting for a password",
+        NeedsYou::Plan => "An agent's plan is ready for your review",
     }
 }
 

@@ -21,6 +21,7 @@ use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::message::{Message, Token};
 use ensemblr_core::paths::Places;
 use ensemblr_core::permission::{ApprovalAnswer, AskReason, PermissionMode, RefuseReason};
+use ensemblr_core::plan::PlanDecision;
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::settings::{Infisical, RepoSettings, Scripts};
 use ensemblr_core::timeline::{
@@ -157,6 +158,9 @@ fn session_detail() -> SessionDetail {
             at: TimelineSeq(4),
         }),
         can_branch: true,
+        plan: None,
+        linked: Vec::new(),
+        links_pending: false,
     }
 }
 
@@ -171,6 +175,8 @@ fn session_view() -> SessionView {
                 steered: false,
                 tokens: Vec::new(),
                 tray: Vec::new(),
+                linked: Vec::new(),
+                checkpoint: None,
             },
         )],
         live: vec![LiveBlock {
@@ -317,6 +323,18 @@ fn message() -> Message {
 }
 
 /// Writes `value`, checks its `field` is `tag`, and reads it back.
+/// What `start_session` opens a fake Session with.
+fn new_session(thinking: Option<ThinkingLevel>) -> NewSession {
+    NewSession {
+        workspace: workspace(),
+        model: Some("fake/mix-a".to_owned()),
+        thinking,
+        prompt: Some(Message::text("go")),
+        modes: None,
+        linked: Vec::new(),
+    }
+}
+
 fn round_trip<T>(value: &T, field: &str, tag: &str)
 where
     T: Serialize + DeserializeOwned + PartialEq + Debug,
@@ -389,6 +407,8 @@ const fn request_tag(request: &Request) -> &'static str {
         // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Request::Settings(_) => "settings",
         Request::ChatTab(_) => "chat_tab",
+        // Phase 11's, round-tripped in `tests/agent.rs`.
+        Request::Agent(_) => "agent",
     }
 }
 
@@ -476,12 +496,7 @@ fn every_request_reads_back_as_it_was_written() {
                 subscription: RequestId(3),
             },
             Request::Review(ReviewRequest::AppFocused { workspace: None }),
-            Request::StartSession(NewSession {
-                workspace: workspace(),
-                model: Some("fake/mix-a".to_owned()),
-                thinking: Some(ThinkingLevel::Low),
-                prompt: Some(Message::text("go")),
-            }),
+            Request::StartSession(new_session(Some(ThinkingLevel::Low))),
             Request::SendMessage {
                 session: session(),
                 message: message(),
@@ -609,6 +624,7 @@ const fn response_tag(response: &Response) -> &'static str {
         // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Response::Settings(_) => "settings",
         Response::ChatTab(_) => "chat_tab",
+        Response::Agent(_) => "agent",
     }
 }
 
@@ -725,6 +741,7 @@ const fn update_tag(update: &Update) -> &'static str {
         Update::SessionResync { .. } => "session_resync",
         Update::TerminalFrame { .. } => "terminal_frame",
         Update::Review(_) => "review",
+        Update::Agent(_) => "agent",
         // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Update::Settings(_) => "settings",
     }
@@ -819,6 +836,7 @@ const fn failure_tag(failure: &Failure) -> &'static str {
         Failure::NotNameable => "not_nameable",
         Failure::Terminal(_) => "terminal",
         Failure::Review(_) => "review",
+        Failure::Agent(_) => "agent",
         // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Failure::Settings(_) => "settings",
     }
@@ -1020,6 +1038,8 @@ fn every_entry_kind_reads_back_as_it_was_written() {
             steered: true,
             tokens: message().tokens,
             tray: message().tray,
+            linked: vec![PathBuf::from("/home/user/code/sibling")],
+            checkpoint: Some("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d72".parse().unwrap()),
         },
         EntryKind::Text {
             text: "Done.".to_owned(),
@@ -1076,6 +1096,15 @@ fn every_entry_kind_reads_back_as_it_was_written() {
             request: "perm-2".to_owned(),
             answers: vec![Some("parser".to_owned())],
             declined: false,
+        },
+        EntryKind::Plan {
+            title: "Parser".to_owned(),
+            path: ".context/plans/20261025-1400-parser.md".to_owned(),
+            revision: 2,
+            markdown: "# Parser\n".to_owned(),
+        },
+        EntryKind::PlanDecided {
+            decision: PlanDecision::HandedOff { to: session() },
         },
         EntryKind::Notice {
             notice: SessionNotice::SteerQueued,
@@ -1155,15 +1184,7 @@ fn what_phase_8_added_defaults_when_left_out() {
     }))
     .unwrap();
 
-    assert_eq!(
-        start,
-        Request::StartSession(NewSession {
-            workspace: workspace(),
-            model: Some("fake/mix-a".to_owned()),
-            thinking: None,
-            prompt: Some(Message::text("go")),
-        })
-    );
+    assert_eq!(start, Request::StartSession(new_session(None)));
     assert_eq!(
         send,
         Request::SendMessage {
@@ -1182,6 +1203,8 @@ fn what_phase_8_added_defaults_when_left_out() {
             steered: false,
             tokens: Vec::new(),
             tray: Vec::new(),
+            linked: Vec::new(),
+            checkpoint: None,
         }
     );
 }

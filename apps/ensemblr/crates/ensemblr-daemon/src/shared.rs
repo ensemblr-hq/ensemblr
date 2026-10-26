@@ -40,6 +40,13 @@ pub(crate) struct Shared {
     /// Phase 15's services: the config, the setup checks, the palette,
     /// Open in.
     pub(crate) settings: Services,
+    /// Phase 11's parts' state: the gate's snapshot, plans, the compute
+    /// queue, the inhibitor, linked directories, restores' notes.
+    #[expect(
+        dead_code,
+        reason = "phase 11 step 0: the first Builder to read a part deletes this"
+    )]
+    pub(crate) agent: crate::agent::Agent,
 }
 
 impl Shared {
@@ -62,6 +69,7 @@ impl Shared {
             metrics: Metrics::default(),
             review,
             settings,
+            agent: crate::agent::Agent::default(),
         });
         ops::started(&shared);
         Ok(shared)

@@ -33,7 +33,16 @@ pub(crate) struct Launch {
     pub(crate) model: Option<String>,
     /// The thinking level.
     pub(crate) thinking: Option<ThinkingLevel>,
+    /// The Session's linked directories (phase 11): Claude Code's
+    /// `--add-dir`, from `crate::links::for_launch`.
+    pub(crate) linked: Vec<PathBuf>,
 }
+
+/// Claude Code's own checkpoints stay off: Ensemblr's are the daemon's
+/// (phase 11; Claude Code 2.1.309 checks it beside
+/// `fileCheckpointingEnabled`). Codex 0.163 removed its own, and Pi has
+/// none.
+const NO_HARNESS_CHECKPOINTS: (&str, &str) = ("CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING", "1");
 
 /// The settings `workspace`'s Session starts its Harness with.
 ///
@@ -67,7 +76,9 @@ pub(crate) fn settings(
     {
         variables.extend(layer.clone());
     }
-    let environment = environment(std::env::vars_os().map(|(name, _)| name), variables, own);
+    let mut environment = environment(std::env::vars_os().map(|(name, _)| name), variables, own);
+    let (name, value) = NO_HARNESS_CHECKPOINTS;
+    environment.push((OsString::from(name), Some(OsString::from(value))));
     Ok(SpawnSettings {
         permission_mode: Some(PermissionMode::Default),
         settings: Some(ASK_RULES.to_owned()),
@@ -75,6 +86,9 @@ pub(crate) fn settings(
         effort: launch.thinking,
         environment,
         setting_sources: setting_sources(workspace),
+        additional_directories: launch.linked,
+        // Every call goes through the gate (phase 11, ADR 0121).
+        gate_tool_calls: true,
         ..SpawnSettings::new(worktree)
     })
 }

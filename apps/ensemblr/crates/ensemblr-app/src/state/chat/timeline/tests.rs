@@ -39,6 +39,8 @@ fn prompt(seq: u64, words: &str) -> TimelineEntry {
             steered: false,
             tokens: Vec::new(),
             tray: Vec::new(),
+            linked: Vec::new(),
+            checkpoint: None,
         },
         ..text(seq, "")
     }

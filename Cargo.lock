@@ -2532,6 +2532,7 @@ dependencies = [
  "ensemblr-harness",
  "ensemblr-log",
  "ensemblr-pi",
+ "ensemblr-policy",
  "ensemblr-protocol",
  "ensemblr-terminal",
  "gix",
@@ -2650,6 +2651,14 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "ensemblr-policy"
+version = "0.1.0"
+dependencies = [
+ "ensemblr-core",
+ "serde_json",
 ]
 
 [[package]]

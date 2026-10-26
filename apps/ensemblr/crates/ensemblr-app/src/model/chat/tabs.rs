@@ -69,6 +69,9 @@ pub(crate) const fn mark(state: SessionState, unread: bool) -> Mark {
         SessionState::AwaitingAnswer => Mark::NeedsYou {
             why: NeedsYou::Question,
         },
+        SessionState::AwaitingPlanReview => Mark::NeedsYou {
+            why: NeedsYou::Plan,
+        },
         SessionState::Failed { failure } => Mark::Failed { failure },
         SessionState::Idle if unread => Mark::Finished,
         SessionState::Idle | SessionState::Closed => Mark::Idle,

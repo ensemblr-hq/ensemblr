@@ -35,6 +35,8 @@ impl Client {
             model: Some(model.into()),
             thinking: None,
             prompt: Some(Message::text(prompt)),
+            modes: None,
+            linked: Vec::new(),
         })
         .await
     }

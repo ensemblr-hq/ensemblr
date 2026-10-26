@@ -17,13 +17,15 @@ use gpui_component::{Icon, IconName, WindowExt as _};
 use super::frame::{self, Drawn};
 use crate::strings::chat::timeline as words;
 use crate::strings::failures;
+use crate::ui::agent::files::RestorePoint;
 
 /// `element`, whose right click opens the text menu for `text`, with Branch
-/// from here at `branching`.
+/// from here at `branching` and phase 11's Restore item at `restoring`.
 pub(super) fn with_menu(
     element: Stateful<Div>,
     text: Entity<TextViewState>,
     branching: Option<(SessionId, TimelineSeq)>,
+    restoring: Option<RestorePoint>,
 ) -> impl IntoElement {
     element.context_menu(move |menu, window, cx| {
         let selected = TextSelection::selected_text(window, cx).trim().to_owned();
@@ -46,12 +48,16 @@ pub(super) fn with_menu(
                         text.update(cx, TextViewState::select_all);
                     }),
             );
-        match branching {
+        let menu = match branching {
             Some((session, seq)) => menu.separator().item(
                 PopupMenuItem::new(words::BRANCH)
                     .icon(Icon::from(Drawn::GitBranch))
                     .on_click(move |_, window, cx| branch(session, seq, window, cx)),
             ),
+            None => menu,
+        };
+        match restoring {
+            Some(point) => crate::ui::agent::files::restore_item(menu, point),
             None => menu,
         }
     })

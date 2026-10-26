@@ -4,8 +4,11 @@
 //! composer's place, but not a restart (phase 8 Q18). A message leaves it
 //! when sent; one the daemon refuses comes back.
 
+use std::path::PathBuf;
+
 use ensemblr_core::ThinkingLevel;
 use ensemblr_core::message::Message;
+use ensemblr_core::modes::SessionModes;
 
 /// One tab's draft.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -21,4 +24,10 @@ pub(crate) struct Draft {
     pub(crate) model: Option<String>,
     /// A draft tab's thinking level (`None`: the model's default).
     pub(crate) thinking: Option<ThinkingLevel>,
+    /// A draft tab's Plan Mode and AFK, which its first message opens the
+    /// Session with (phase 11).
+    pub(crate) modes: SessionModes,
+    /// A draft tab's linked directories, which its first message opens
+    /// the Session with (phase 11).
+    pub(crate) linked: Vec<PathBuf>,
 }

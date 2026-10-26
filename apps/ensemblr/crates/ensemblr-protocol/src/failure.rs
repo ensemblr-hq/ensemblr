@@ -10,6 +10,7 @@ use ensemblr_core::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::agent::AgentFailure;
 use crate::chat_tab::AttachmentProblem;
 use crate::review::ReviewFailure;
 use crate::settings::SettingsFailure;
@@ -370,6 +371,10 @@ pub enum Failure {
     /// A review, diff or pull request code (phase 10).
     #[error(transparent)]
     Review(ReviewFailure),
+    /// A Plan Mode, AFK, plan, checkpoint, linked directory or compute
+    /// queue code (phase 11).
+    #[error(transparent)]
+    Agent(AgentFailure),
     /// Phase 15's.
     #[serde(untagged)]
     #[error(transparent)]

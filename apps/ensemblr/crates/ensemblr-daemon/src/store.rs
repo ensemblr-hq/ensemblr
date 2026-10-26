@@ -153,8 +153,20 @@ ALTER TABLE queued_messages ADD COLUMN message TEXT;
 ";
 
 /// The store's migrations, in order. Append only.
-const MIGRATIONS: [&str; 8] = [
-    LOG_V1, LOCAL_V1, LOCAL_V2, LOCAL_V3, LOCAL_V4, LOCAL_V5, LOCAL_V6, LOCAL_V7,
+/// Each chat's linked directories (phase 11, Q14): local, since paths
+/// are per Machine; the recents are the newest by `added_at`.
+const LOCAL_V8: &str = r"
+CREATE TABLE session_links (
+    session TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (session, position)
+) STRICT;
+";
+
+const MIGRATIONS: [&str; 9] = [
+    LOG_V1, LOCAL_V1, LOCAL_V2, LOCAL_V3, LOCAL_V4, LOCAL_V5, LOCAL_V6, LOCAL_V7, LOCAL_V8,
 ];
 
 /// How many events the startup fold reads at once, so the daemon never

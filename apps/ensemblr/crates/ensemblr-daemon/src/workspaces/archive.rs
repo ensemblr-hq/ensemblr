@@ -416,6 +416,7 @@ pub(crate) async fn delete(
         if base::exists(&root, &name)? {
             cli::delete_ref(&shared.config, &root, &name).await?;
         }
+        crate::checkpoints::forget(shared, &root, workspace).await;
         Ok::<(), Failure>(())
     }
     .await;

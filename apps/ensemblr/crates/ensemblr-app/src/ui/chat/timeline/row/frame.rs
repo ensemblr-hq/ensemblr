@@ -76,10 +76,11 @@ fn kind(row: &Row) -> Kind {
             | EntryKind::ApprovalWithdrawn { .. }
             | EntryKind::ApprovalAnswered { .. }
             | EntryKind::QuestionAnswered { .. } => Kind::Nothing,
-            EntryKind::SubagentStarted { .. } => Kind::Card,
+            EntryKind::SubagentStarted { .. } | EntryKind::Plan { .. } => Kind::Card,
             EntryKind::Text { .. }
             | EntryKind::ToolRefused { .. }
             | EntryKind::Notice { .. }
+            | EntryKind::PlanDecided { .. }
             | EntryKind::Failure { .. } => Kind::Block,
         },
     }

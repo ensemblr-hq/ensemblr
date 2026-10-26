@@ -67,6 +67,7 @@ pub(crate) fn label(id: CommandId) -> &'static str {
         CommandId::Review(command) => super::review::label(command),
         CommandId::Settings(command) => super::settings::label(command),
         CommandId::ChatTab(id) => super::chat::label(id),
+        CommandId::Agent(id) => super::agent::label(id),
         id => LABELS
             .iter()
             .find(|(listed, _)| *listed == id)
@@ -136,6 +137,8 @@ pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
         DisabledReason::NoTurn => "No turn is running in this tab.",
         DisabledReason::Terminal(reason) => super::terminals::reason(reason),
         DisabledReason::Review(reason) => super::review::reason(reason),
+        DisabledReason::NoPlan => "No plan is waiting for review in this tab.",
+        DisabledReason::TurnsRunning => "Wait for this workspace's agents to finish.",
     }
 }
 

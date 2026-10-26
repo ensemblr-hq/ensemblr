@@ -47,6 +47,8 @@ fn start(model: &str) -> Request {
         model: Some(model.to_owned()),
         thinking: None,
         prompt: None,
+        modes: None,
+        linked: Vec::new(),
     })
 }
 

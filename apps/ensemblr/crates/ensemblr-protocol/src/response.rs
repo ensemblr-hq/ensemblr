@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use ensemblr_core::catalogue::Catalogue;
 use ensemblr_core::followup::Disposition;
 
+use crate::agent::AgentResponse;
 use crate::chat_tab::ChatTabResponse;
 use crate::harness::HarnessInfo;
 use crate::info::{DaemonStatus, ProjectInfo, WorkspaceDetail, WorkspaceSummary};
@@ -123,6 +124,8 @@ pub enum Response {
     Terminal(TerminalResponse),
     /// An answer to a [`crate::Request::Review`] (phase 10).
     Review(ReviewResponse),
+    /// An answer to a [`crate::Request::Agent`] (phase 11).
+    Agent(AgentResponse),
     /// Phase 15's answers.
     #[serde(untagged)]
     Settings(SettingsResponse),

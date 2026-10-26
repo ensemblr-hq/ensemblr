@@ -7,6 +7,7 @@
 //! `setup`, `palette` and `open_in`; A `repo_settings`. Phase 8: `chat`,
 //! the chat tabs).
 
+pub(crate) mod agent;
 pub(crate) mod app;
 pub(crate) mod appearance;
 pub(crate) mod board;

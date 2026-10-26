@@ -17,6 +17,10 @@
 //! [`Client::subscribe_checks`]), each a [`Feed`] that reconnects the same
 //! way.
 //!
+//! Phase 11's requests are in `agent`: modes, plans, checkpoints, linked
+//! directories, and the compute queue, which
+//! [`Client::subscribe_queue`] follows as a [`QueueFeed`].
+//!
 //! Phase 15's requests and their wire types are in [`settings`]: the
 //! config, the root, the setup checks, the palette, Open in and new
 //! Projects.
@@ -30,6 +34,7 @@
 //! starts over with `Resubscribed`. One whose reader falls 1024 updates
 //! behind is dropped and opened again the same way.
 
+mod agent;
 mod chat_tab;
 mod client;
 mod connection;
@@ -41,8 +46,12 @@ mod start;
 mod subscription;
 mod terminals;
 
+pub use agent::{Linked, QueueFeed, Restored};
 pub use chat_tab::FileMatches;
 pub use client::{Archived, Changed, Client};
+pub use ensemblr_protocol::{
+    AgentFailure, CheckpointInfo, CheckpointPreview, JobState, JobView, PlanAnswer,
+};
 pub use ensemblr_protocol::{
     AttachmentProblem, AttachmentSource, Capture, ChangeTotals, ContextUsage, DaemonMetrics,
     DaemonStatus, Failure, FileChange, FileMatch, FileStatus, GhCommand, GitCommand, HarnessInfo,

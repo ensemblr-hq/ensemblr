@@ -114,6 +114,8 @@ async fn open(
         model: if review { config.review_model } else { None },
         thinking: if review { config.review_thinking } else { None },
         prompt: None,
+        modes: None,
+        linked: Vec::new(),
     };
     let started = sessions::handle(shared, Request::StartSession(new)).await?;
     let Response::SessionStarted { summary } = started else {

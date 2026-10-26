@@ -90,8 +90,15 @@ pub(super) fn tab(
         .pr_1()
         .gap_2()
         .rounded_t_md()
+        .when_some(
+            crate::ui::agent::modes::tab_tint(facts.modes, cx),
+            gpui::Styled::bg,
+        )
         .hover(|style| style.bg(cx.theme().list_hover))
-        .child(status_mark(facts.mark, cx))
+        .child(
+            crate::ui::agent::modes::afk_mark(facts.mark, facts.modes, cx)
+                .unwrap_or_else(|| status_mark(facts.mark, cx).into_any_element()),
+        )
         .child(label)
         .child(close_button(("chat-tab-close", index), active, &group, {
             let tabs = tabs.clone();

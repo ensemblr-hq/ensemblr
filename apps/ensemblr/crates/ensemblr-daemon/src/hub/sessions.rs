@@ -123,6 +123,7 @@ impl Altered {
             cost_micros,
             plan,
             rank,
+            modes,
         } = after;
         if (
             id, workspace, harness, model, thinking, name, state, unread, queued,
@@ -137,6 +138,7 @@ impl Altered {
             &before.unread,
             &before.queued,
         ) || rank != &before.rank
+            || modes != &before.modes
         {
             Self::Loudly
         } else if (last_line, context, cost_micros, plan)
@@ -185,10 +187,12 @@ impl SessionFeed {
             thinking: record.thinking,
             name: record.name,
             rank: record.rank,
+            modes: record.modes,
             ..SessionSummary::new(id, workspace, record.harness, record.model, state)
         };
         let detail = SessionDetail {
             branch_of: record.branch_of,
+            plan: record.plan,
             ..SessionDetail::default()
         };
         Self {

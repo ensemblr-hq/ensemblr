@@ -150,6 +150,22 @@ macro_rules! either {
     };
 }
 
+impl HarnessSession {
+    /// Whether a denial's message reaches the model
+    /// (`Backend::REFUSAL_REACHES_MODEL`): not on Codex, whose declined
+    /// call carries no text, so the gate steers the reason in after
+    /// (phase 11).
+    #[expect(dead_code, reason = "phase 11 step 0: Builder B's gate reads it")]
+    pub(crate) const fn refusal_reaches_model(&self) -> bool {
+        match self {
+            Self::ClaudeCode(_) => <CliBackend as Backend>::REFUSAL_REACHES_MODEL,
+            Self::Codex(_) => <CodexBackend as Backend>::REFUSAL_REACHES_MODEL,
+            Self::Pi(_) => <PiBackend as Backend>::REFUSAL_REACHES_MODEL,
+            Self::Fake(_) => <FakeBackend as Backend>::REFUSAL_REACHES_MODEL,
+        }
+    }
+}
+
 impl Session for HarnessSession {
     fn session_id(&self) -> ensemblr_base::SessionId {
         either!(self, session => session.session_id())

@@ -29,6 +29,8 @@
 //! - `timeline`: pages of a timeline from the store (C; phase 8 pages
 //!   after a point too);
 //! - `tabs`: the chat tabs' order, `MoveSession` (phase 8, A);
+//! - `modes`: Plan Mode and AFK, and each turn's preamble (phase 11, B);
+//!   `gate`: the gate on every tool call (phase 11, B);
 //! - `crate::hub::sessions`: each Session's feed and its subscribers,
 //!   coalesced per frame and bounded (C).
 
@@ -37,9 +39,11 @@ mod approvals;
 mod branch;
 mod edit;
 mod followup;
+mod gate;
 mod harness;
 mod harnesses;
 mod launch;
+pub(crate) mod modes;
 mod naming;
 mod normalize;
 mod open;

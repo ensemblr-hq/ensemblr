@@ -120,6 +120,17 @@ pub(crate) const fn notice(notice: SessionNotice) -> &'static str {
     match notice {
         SessionNotice::Compacted => "Context compacted",
         SessionNotice::SteerQueued => "Your message waits in the queue: the turn couldn't take it",
+        SessionNotice::PlanSubmitted => "Plan submitted for your review",
+        SessionNotice::CheckpointFailed { .. } => {
+            "This turn has no checkpoint: it couldn't be recorded"
+        }
+        SessionNotice::CheckpointRestored { .. } => "Files restored to an earlier checkpoint",
+        SessionNotice::LinkedDirectoriesApplied => "Linked directories updated",
+        SessionNotice::ModesChanged { modes } => match (modes.plan, modes.afk) {
+            (true, _) => "Plan Mode on",
+            (false, true) => "AFK on",
+            (false, false) => "Plan Mode and AFK off",
+        },
     }
 }
 

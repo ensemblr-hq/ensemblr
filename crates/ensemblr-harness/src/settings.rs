@@ -73,6 +73,13 @@ pub struct SpawnSettings {
     /// the default, passes no flag, so it loads what an interactive
     /// `claude` loads. Only Claude Code reads it.
     pub setting_sources: Option<Vec<SettingSource>>,
+    /// Ask the caller about every tool call before Claude Code's own
+    /// permission flow runs: a `PreToolUse` hook over stream-json, each
+    /// call arriving as [`Event::ToolGate`](crate::Event::ToolGate) (ADR
+    /// 0104's mechanism; Ensemblr's gate, phase 11). Only Claude Code reads
+    /// it: Codex and Pi already ask about every call they make. `false`,
+    /// the default, registers no hook.
+    pub gate_tool_calls: bool,
 }
 
 /// One of the places Claude Code reads settings from, as
@@ -135,6 +142,7 @@ impl SpawnSettings {
             codex_apps: Vec::new(),
             environment: Vec::new(),
             setting_sources: None,
+            gate_tool_calls: false,
         }
     }
 
@@ -258,6 +266,7 @@ mod tests {
         assert_eq!(settings.model, None);
         assert_eq!(settings.wrapper, None);
         assert_eq!(settings.mcp_configs, Vec::<String>::new());
+        assert!(!settings.gate_tool_calls);
     }
 
     #[test]

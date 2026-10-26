@@ -148,6 +148,8 @@ pub(crate) async fn session(client: &Client, command: SessionCommand) -> Result<
                 model,
                 thinking,
                 prompt: message.map(Message::text),
+                modes: None,
+                linked: Vec::new(),
             };
             let summary = client.open_session(new).await?;
             if json {
@@ -368,7 +370,9 @@ const fn waits_for_nothing(state: SessionState) -> bool {
 const fn stops_waiting(state: SessionState, started: bool) -> bool {
     matches!(
         state,
-        SessionState::AwaitingApproval | SessionState::AwaitingAnswer
+        SessionState::AwaitingApproval
+            | SessionState::AwaitingAnswer
+            | SessionState::AwaitingPlanReview
     ) || (started && waits_for_nothing(state))
 }
 
@@ -406,6 +410,7 @@ const fn state_word(state: SessionState) -> &'static str {
         SessionState::Running => "running",
         SessionState::AwaitingApproval => "awaiting-approval",
         SessionState::AwaitingAnswer => "awaiting-answer",
+        SessionState::AwaitingPlanReview => "awaiting-plan-review",
         SessionState::Idle => "idle",
         SessionState::Failed { .. } => "failed",
         SessionState::Closed => "closed",

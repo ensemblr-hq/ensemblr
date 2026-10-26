@@ -33,6 +33,8 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
         model,
         thinking,
         prompt,
+        modes,
+        linked,
     } = new;
     if let Some(message) = &prompt {
         checked(message)?;
@@ -48,17 +50,20 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
     let backend = harnesses
         .backend(harness)
         .ok_or(Failure::HarnessUnavailable { harness })?;
+    let id = SessionId::from_uuid(uuid::Uuid::now_v7());
+    crate::links::opened(shared, id, workspace, &linked)?;
     let launch = Launch {
         model: choice.harness_model,
         thinking: choice.thinking,
+        linked: crate::links::for_launch(shared, id),
     };
     let settings = launch::settings(shared, workspace, launch)?;
-    let id = SessionId::from_uuid(uuid::Uuid::now_v7());
     let own = HarnessSessionId::from_uuid(id.uuid());
     let picks = backend.picks_id();
     let record = SessionRecord {
         thinking: choice.thinking,
         harness_session: (!picks).then_some(own),
+        modes: modes.unwrap_or_default().normalized(),
         ..SessionRecord::opened(harness, choice.model)
     };
     let opened = WorkspaceEvent::SessionOpened {
@@ -68,6 +73,7 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
         thinking: record.thinking,
         harness_session: record.harness_session,
         branch_of: None,
+        modes: record.modes,
     };
     workspaces::record(shared, workspace, &opened, |_| Ok(()))?;
     let feed = Arc::new(SessionFeed::new(
@@ -134,6 +140,8 @@ pub(super) async fn send(
     how: SendHow,
 ) -> Result<Response, Failure> {
     checked(&message)?;
+    super::modes::check_send(shared, session)?;
+    crate::links::settle(shared, session).await?;
     let commands = running(shared, session).await?;
     let (workspace, _) = super::recorded(shared, session)?;
     let disposition = deliver(shared, workspace, session, &commands, message, how).await?;
@@ -203,6 +211,7 @@ async fn reopen(
     let launch = Launch {
         model: harness_model(&record),
         thinking: record.thinking,
+        linked: crate::links::for_launch(shared, session),
     };
     let settings = launch::settings(shared, workspace, launch)?;
     let feed = shared

@@ -44,6 +44,8 @@ fn start(model: &str) -> Request {
         model: Some(model.to_owned()),
         thinking: None,
         prompt: Some(ensemblr_core::message::Message::text("go")),
+        modes: None,
+        linked: Vec::new(),
     })
 }
 

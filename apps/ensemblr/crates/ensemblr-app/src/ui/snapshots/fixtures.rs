@@ -123,6 +123,9 @@ fn last_line(n: u128, mark: Mark) -> &'static str {
         Mark::NeedsYou {
             why: NeedsYou::Password,
         } => "[sudo] password for you:",
+        Mark::NeedsYou {
+            why: NeedsYou::Plan,
+        } => "Plan ready: move the queue into the daemon",
         Mark::Failed {
             failure: TurnFailure::RateLimit { .. },
         } => "Rate limited until 14:05",
@@ -237,6 +240,7 @@ fn sessions(workspaces: &[WorkspaceSummary]) -> Vec<SessionSummary> {
                 context: None,
                 cost_micros: None,
                 plan: None,
+                modes: ensemblr_core::modes::SessionModes::OFF,
             })
         })
         .collect()

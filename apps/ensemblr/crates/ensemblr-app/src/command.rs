@@ -11,7 +11,8 @@
 //!   asks for every menu item, agrees with it.
 //! - A later phase's commands keep a table of their own, registered in
 //!   `TABLES` after phase 7's [`COMMANDS`] and read through [`all`]
-//!   (phase 9's `terminals`, phase 10's `review`, phase 15's `settings`).
+//!   (phase 9's `terminals`, phase 10's `review`, phase 15's `settings`,
+//!   phase 8's `chat`, phase 11's `agent`).
 //! - A command gets a chord in a menu only when that chord means one
 //!   thing app-wide ([`Keys::Global`]): AppKit claims a menu item's key
 //!   equivalent before the view sees the key (Ensemblr 0.2 ADR 0046). A
@@ -21,6 +22,7 @@
 //!   context key with no menu place ([`Command::is_binding`]), which the
 //!   shortcut reference alone lists (phase 15).
 
+pub(crate) mod agent;
 pub(crate) mod chat;
 pub(crate) mod handlers;
 pub(crate) mod keys;
@@ -32,6 +34,7 @@ pub(crate) mod terminals;
 use ensemblr_core::{BoardColumn, WorkspaceId};
 use gpui::{Action, actions};
 
+use crate::model::agent::AgentCtx;
 use crate::model::chat::ChatCtx;
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
@@ -212,6 +215,9 @@ pub(crate) enum CommandId {
     Settings(settings::SettingsCommand),
     /// The chat tabs' commands (phase 8, `command::chat`).
     ChatTab(chat::ChatTabCommand),
+    /// Phase 11's: Plan Mode, AFK, the plan's review, checkpoints, folders,
+    /// linked directories, the compute queue (`command::agent`).
+    Agent(agent::AgentCommand),
 }
 
 /// Where a command shows in a menu.
@@ -665,6 +671,7 @@ const TABLES: &[&[Command]] = &[
     review::COMMANDS,
     settings::COMMANDS,
     chat::COMMANDS,
+    agent::COMMANDS,
 ];
 
 /// Every command of every table, in table order. Menus, keys, the palette
@@ -701,6 +708,8 @@ pub(crate) struct Ctx {
     pub(crate) review: review::Facts,
     /// The selected Workspace's chat tabs (phase 8).
     pub(crate) chat: ChatCtx,
+    /// The open tab's plan and the Workspace's turns (phase 11).
+    pub(crate) agent: AgentCtx,
 }
 
 impl Ctx {
@@ -708,6 +717,7 @@ impl Ctx {
     /// not.
     pub(crate) fn of(app: &AppState, layout: &SavedLayout, window_open: bool) -> Self {
         let store = app.store();
+        let chat = ChatCtx::of(store, app.chat(), app.selected());
         Self {
             window_open,
             connected: app.connection() == Connection::Ready,
@@ -718,7 +728,8 @@ impl Ctx {
             sidebar: layout.open.sidebar,
             terminals: terminals::TerminalCtx::of(app, layout),
             review: review::Facts::of(app),
-            chat: ChatCtx::of(store, app.chat(), app.selected()),
+            agent: AgentCtx::of(store, &chat, app.selected()),
+            chat,
         }
     }
 
@@ -774,6 +785,10 @@ pub(crate) enum DisabledReason {
     Terminal(terminals::TerminalReason),
     /// Why a review command can't run (phase 10).
     Review(review::ReviewReason),
+    /// No plan waits for review in the open chat tab (phase 11).
+    NoPlan,
+    /// Turns run in the selected Workspace (phase 11).
+    TurnsRunning,
 }
 
 /// Whether `id` can run in `ctx`: one arm per command.
@@ -787,6 +802,7 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         CommandId::Review(command) => review::availability(command, ctx),
         CommandId::Settings(command) => settings::availability(command, ctx),
         CommandId::ChatTab(id) => chat::availability(id, ctx),
+        CommandId::Agent(id) => agent::availability(id, ctx),
         id => shell_availability(id, ctx),
     }
 }
@@ -879,7 +895,8 @@ fn shell_availability(id: CommandId, ctx: &Ctx) -> Availability {
         CommandId::Terminal(_)
         | CommandId::Review(_)
         | CommandId::Settings(_)
-        | CommandId::ChatTab(_) => availability(id, ctx),
+        | CommandId::ChatTab(_)
+        | CommandId::Agent(_) => availability(id, ctx),
     }
 }
 
@@ -948,6 +965,7 @@ pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
         CommandId::Review(command) => review::action(command),
         CommandId::Settings(command) => settings::action(command),
         CommandId::ChatTab(id) => chat::action(id),
+        CommandId::Agent(id) => agent::action(id),
         id => UNIT_ACTIONS
             .iter()
             .find(|(listed, _)| *listed == id)

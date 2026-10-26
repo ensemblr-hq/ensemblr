@@ -47,6 +47,7 @@ pub(super) async fn close(shared: &Arc<Shared>, session: SessionId) -> Result<Re
     }
     let event = WorkspaceEvent::SessionClosed { session };
     workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+    crate::compute_queue::session_ended(shared, session);
     let dropped = followup::clear(shared, session)?;
     if let Some(feed) = shared.live.hub.session(session) {
         followup::publish(shared, &feed);

@@ -1,0 +1,38 @@
+//! Shell command lines, read without running them.
+//!
+//! - [`lex`] splits a command line the way bash would, quote-aware, into
+//!   segments at `;`, `&&`, `||`, `|`, `|&` and newlines, each a list of
+//!   words. [`LexMode::Strict`] refuses what the read-only classifier can't
+//!   vouch for (substitutions, heredocs, subshells, background jobs, an
+//!   assignment at the head); [`LexMode::Tolerant`] reads what it can, for
+//!   the deny lists and the heavy classifier.
+//! - [`read_only`] passes a command only if every segment is a reader the
+//!   allowlist knows, in a reading form (the plan's §1.1.1). It denies by
+//!   default; each denial names its cause and ends with the escape hatch.
+//! - [`afk_denial`]: AFK's history deny list (merge, force-push, amend,
+//!   rebase, pull, review-thread replies), recursing into `bash -c`,
+//!   `sh -c` and `nix develop -c`. A guard against the model's habits, not
+//!   a boundary.
+//! - [`heavy`]: whether a command is one the compute queue holds (phase
+//!   12's §4 list, `extraPatterns`, `exemptPatterns`; exempt wins).
+//!
+//! The tests read `tests/fixtures/plan-bash.tsv` (at least 200 rows),
+//! `afk-bash.tsv` and `heavy.tsv`: `verdict<TAB>command<TAB>why`.
+
+mod afk;
+mod heavy;
+pub mod lex;
+mod read_only;
+
+pub use afk::afk_denial;
+pub use heavy::{HeavyMatch, heavy};
+pub use lex::{LexMode, Segment, Violation, Word, lex};
+pub use read_only::read_only;
+
+/// Why a command line is refused: the sentence the model reads, which
+/// names the cause ("`sort -o` writes a file").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Denial {
+    /// The sentence.
+    pub message: String,
+}

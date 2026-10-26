@@ -21,6 +21,11 @@ pub trait Backend: Send + Sync {
     /// A running session.
     type Session: Session;
 
+    /// Whether a denial's message reaches the model. Codex's declined call
+    /// carries no text, so a caller that refuses one tells the agent why
+    /// some other way, a Steer say (ADR 0104's mechanism, phase 11).
+    const REFUSAL_REACHES_MODEL: bool = true;
+
     /// Starts a session with `settings`, new or resumed.
     ///
     /// It's ready when this returns: the next step is

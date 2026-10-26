@@ -49,6 +49,8 @@ async fn session(daemon: &InProcess, workspace: WorkspaceId) -> SessionId {
         model: Some("fake/hello".to_owned()),
         thinking: None,
         prompt: None,
+        modes: None,
+        linked: Vec::new(),
     };
     match daemon.request(Request::StartSession(new)).await {
         Ok(Response::SessionStarted { summary }) => summary.id,

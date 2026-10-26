@@ -27,6 +27,7 @@ use spec::SettingId;
 mod agents;
 mod managed;
 pub mod patch;
+pub mod policy;
 pub mod resolve;
 pub mod spec;
 mod typed;
@@ -63,6 +64,9 @@ pub struct UserConfig {
     pub review_model: Option<String>,
     /// `app.models.reviewThinkingLevel`; `None` takes `default_thinking`.
     pub review_thinking: Option<ThinkingLevel>,
+    /// What the gate, the compute queue and the sleep inhibitor read
+    /// (phase 11), from the raw file.
+    pub policy: policy::PolicyConfig,
 }
 
 /// `app.git`.
@@ -246,6 +250,7 @@ pub fn parse(text: &str) -> Result<Loaded, Unparseable> {
     let read = reader.root(&raw);
     let config = UserConfig {
         terminal: TerminalConfig::from_raw(&raw),
+        policy: policy::PolicyConfig::from_raw(&raw),
         ..typed::with_app(read, &resolve::resolve_raw(&raw))
     };
     Ok(Loaded {

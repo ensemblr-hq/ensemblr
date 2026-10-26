@@ -10,7 +10,7 @@ use ensemblr_protocol::{Failure, Request, Response};
 
 use crate::shared::Shared;
 use crate::{
-    projects, review, sessions, settings, settings_ops, terminals, user_config, workspaces,
+    agent, projects, review, sessions, settings, settings_ops, terminals, user_config, workspaces,
 };
 
 /// The answer to `request`; [`answer`] routes later phases' first.
@@ -25,6 +25,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         // `answer` routes these.
         | Request::Terminal(_)
         | Request::Review(_)
+        | Request::Agent(_)
         | Request::Settings(_) => Err(Failure::Unsupported),
         Request::ListProjects => Ok(projects::list(shared)),
         Request::AddProject { path } => projects::add(shared, path).await,
@@ -103,6 +104,7 @@ pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Res
     match request {
         Request::Terminal(request) => terminals::handle(shared, request).await,
         Request::Review(request) => review::handle(shared, request).await,
+        Request::Agent(request) => agent::handle(shared, request).await,
         Request::Settings(request) => settings_ops::handle(shared, request).await,
         request => handle(shared, request).await,
     }
@@ -120,6 +122,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     log_strays(shared);
     user_config::follow(shared);
     settings_ops::started(shared);
+    agent::started(shared);
 }
 
 /// Logs folders under `workspaces/` no Workspace holds, and leaves them
@@ -157,4 +160,5 @@ pub(crate) fn stopping(shared: &Shared) {
     terminals::stopping(shared);
     sessions::stopping(shared);
     review::stopping(shared);
+    agent::stopping(shared);
 }

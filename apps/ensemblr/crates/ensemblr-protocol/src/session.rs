@@ -3,8 +3,12 @@
 //! what one starts from or catches up with (ADR 0108).
 
 use ensemblr_core::catalogue::ModelEntry;
+use std::path::PathBuf;
+
 use ensemblr_core::message::Message;
+use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{AskReason, PermissionMode};
+use ensemblr_core::plan::PlanRecord;
 use ensemblr_core::timeline::{QuestionItem, TimelineEntry, TurnFailure};
 use ensemblr_core::{BranchOrigin, HarnessId, SessionId, ThinkingLevel, WorkspaceId};
 use serde::{Deserialize, Serialize};
@@ -50,6 +54,10 @@ pub struct SessionSummary {
     /// id)` (phase 8, `ensemblr_core::SessionRecord::rank`).
     #[serde(default)]
     pub rank: String,
+    /// Plan Mode and AFK (phase 11): the tab's tint and the composer's
+    /// toggles.
+    #[serde(default)]
+    pub modes: SessionModes,
 }
 
 impl SessionSummary {
@@ -77,6 +85,7 @@ impl SessionSummary {
             cost_micros: None,
             plan: None,
             rank: String::new(),
+            modes: SessionModes::OFF,
         }
     }
 }
@@ -120,6 +129,9 @@ pub enum SessionState {
     AwaitingApproval,
     /// A turn waits for the user to answer Questions.
     AwaitingAnswer,
+    /// Its plan waits for the user's review: no turn runs, and it takes no
+    /// message until the plan is decided (phase 11).
+    AwaitingPlanReview,
     /// No turn runs; it takes a message.
     Idle,
     /// Its last turn failed, or its Harness exited. It takes a message
@@ -238,6 +250,16 @@ pub struct SessionDetail {
     pub branch_of: Option<BranchOrigin>,
     /// Its Harness can branch it.
     pub can_branch: bool,
+    /// Its plan, once it submitted one (phase 11): the review bar shows it
+    /// while it is pending; `ReadPlan` has the Markdown.
+    #[serde(default)]
+    pub plan: Option<PlanRecord>,
+    /// Its linked directories, in order (phase 11).
+    #[serde(default)]
+    pub linked: Vec<PathBuf>,
+    /// They changed while a turn ran: they apply on the next send.
+    #[serde(default)]
+    pub links_pending: bool,
 }
 
 /// A permission request waiting for the user.
@@ -312,6 +334,13 @@ pub struct NewSession {
     /// (phase 8).
     #[serde(default)]
     pub prompt: Option<Message>,
+    /// Its modes from the start, as the draft tab set them (phase 11):
+    /// both on is Plan Mode.
+    #[serde(default)]
+    pub modes: Option<SessionModes>,
+    /// Its linked directories from the start (phase 11).
+    #[serde(default)]
+    pub linked: Vec<PathBuf>,
 }
 
 /// One page of a Session's timeline (`Request::ReadTimeline`).

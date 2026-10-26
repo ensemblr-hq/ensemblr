@@ -273,7 +273,10 @@ fn in_order(states: &[SessionState]) -> bool {
     let rank = |state: &SessionState| match state {
         SessionState::Starting => 0,
         SessionState::Running | SessionState::AwaitingApproval | SessionState::AwaitingAnswer => 1,
-        SessionState::Idle | SessionState::Failed { .. } | SessionState::Closed => 2,
+        SessionState::Idle
+        | SessionState::Failed { .. }
+        | SessionState::Closed
+        | SessionState::AwaitingPlanReview => 2,
     };
     states
         .windows(2)
@@ -421,6 +424,8 @@ fn prompt(text: &str) -> EntryKind {
         steered: false,
         tokens: Vec::new(),
         tray: Vec::new(),
+        linked: Vec::new(),
+        checkpoint: None,
     }
 }
 

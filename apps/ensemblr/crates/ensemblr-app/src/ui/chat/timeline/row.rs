@@ -95,6 +95,9 @@ fn entry_row(
             cx,
         )),
         EntryKind::Notice { notice } => Some(resolved::notice(*notice, cx)),
+        // Phase 11's, Builder A's.
+        EntryKind::Plan { .. } => crate::ui::agent::modes::plan_card(entry, timeline, cx),
+        EntryKind::PlanDecided { decision } => crate::ui::agent::modes::plan_decided(*decision, cx),
         EntryKind::Failure { failure } => {
             Some(failure::failure(entry, *failure, timeline, window, cx))
         }

@@ -172,6 +172,9 @@ async fn list_mcp_servers(
 impl Backend for CodexBackend {
     type Session = CodexSession;
 
+    /// A declined approval carries no text (`translate/asks.rs`).
+    const REFUSAL_REACHES_MODEL: bool = false;
+
     /// Spawns `codex app-server`, checks the sign-in, and starts or resumes
     /// the thread.
     ///

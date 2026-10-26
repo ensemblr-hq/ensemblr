@@ -280,6 +280,13 @@ pub enum Budget {
     /// A key into the command palette over the 10,000-file Workspace to
     /// the frame that shows it, p99: at most 16 ms (phase 15).
     AppPaletteInputP99,
+    /// A tool call's gate, from its request's dequeue to its answer, p99,
+    /// with the 50 fake Sessions' calls all gated: at most 1 ms (phase 11,
+    /// Builder B).
+    GateP99,
+    /// One checkpoint of a clone of this checkout with 20 files dirty and
+    /// 5 untracked, p99 of 200: at most 50 ms (phase 11, Builder C).
+    CheckpointP99,
 }
 
 impl Budget {
@@ -295,6 +302,8 @@ impl Budget {
             Self::DaemonCpuIdle => "daemon_cpu_idle",
             Self::SoakRssGrowth => "soak_rss_growth",
             Self::TerminalLatencyP99 => "terminal_latency_p99",
+            Self::GateP99 => "gate_p99",
+            Self::CheckpointP99 => "checkpoint_p99",
             Self::AppColdStart
             | Self::AppFrameP99
             | Self::AppFrameMax
@@ -349,7 +358,9 @@ impl Budget {
             | Self::DaemonCpuLoad
             | Self::DaemonRssLoad
             | Self::DaemonCpuIdle
-            | Self::SoakRssGrowth => self.id(),
+            | Self::SoakRssGrowth
+            | Self::GateP99
+            | Self::CheckpointP99 => self.id(),
         }
     }
 
@@ -374,9 +385,9 @@ impl Budget {
         match self {
             Self::DaemonReady | Self::DaemonReadyLoaded => 200.0,
             Self::UpdateLatencyP99 | Self::TerminalLatencyP99 => 20.0,
-            Self::DaemonCpuLoad => 50.0,
+            Self::DaemonCpuLoad | Self::CheckpointP99 => 50.0,
             Self::DaemonRssLoad => 250.0,
-            Self::DaemonCpuIdle | Self::AppDaemonCpuIdle => 1.0,
+            Self::DaemonCpuIdle | Self::AppDaemonCpuIdle | Self::GateP99 => 1.0,
             Self::SoakRssGrowth | Self::AppSoakRssGrowth => 5.0,
             Self::AppColdStart => 500.0,
             Self::AppFrameP99 | Self::AppFlingFrameP99 | Self::AppDiffScrollFrameP99 => 8.3,
@@ -413,7 +424,9 @@ impl Budget {
             | Self::AppDiffScrollFrameP99
             | Self::AppDiffScrollFrameMax
             | Self::AppSettingsOpenP99
-            | Self::AppPaletteInputP99 => "ms",
+            | Self::AppPaletteInputP99
+            | Self::GateP99
+            | Self::CheckpointP99 => "ms",
             Self::DaemonCpuLoad
             | Self::DaemonCpuIdle
             | Self::SoakRssGrowth

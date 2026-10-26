@@ -4,9 +4,10 @@
 //! `status_mark`; phase 9: C `dock`, `terminal`; phase 10's C `review`;
 //! phase 15: A and C `settings`, as its module says; C
 //! `onboarding`; B `palette`, `shortcuts`, `open_in`, `setup`, `projects`;
-//! phase 8: `chat`, the chat tabs), and a part's private views go in its
-//! own module's directory.
+//! phase 8: `chat`, the chat tabs; phase 11: A and C `agent`, as its module
+//! says), and a part's private views go in its own module's directory.
 
+pub(crate) mod agent;
 pub(crate) mod board;
 pub(crate) mod chat;
 pub(crate) mod dock;

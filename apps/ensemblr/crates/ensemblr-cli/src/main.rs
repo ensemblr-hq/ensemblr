@@ -5,8 +5,9 @@
 //! list|start|stop|snapshot`, `ensemblr harness list`, `ensemblr model
 //! list`, `ensemblr changes|diff|comment|pr` (phase 10), `ensemblr daemon
 //! start|stop|logs`, `ensemblr config get|set|path`, `ensemblr setup`,
-//! `ensemblr diagnostics` and `ensemblr open-in`, with
-//! `--json` on every listing. It talks to the daemon
+//! `ensemblr diagnostics` and `ensemblr open-in`, `ensemblr
+//! mode|plan|checkpoint|link|queue` (phase 11), with `--json` on every
+//! listing. It talks to the daemon
 //! through `ensemblr-client` as the app does, and starts the daemon when
 //! none answers.
 //!
@@ -14,6 +15,7 @@
 //! usage error exits 2 and sends the daemon nothing; any other failure
 //! exits 1 with the code's English text (ADR 0115).
 
+mod agent;
 mod config;
 mod daemon;
 mod project;
@@ -102,6 +104,9 @@ enum Command {
     /// Phase 15's: config, setup, diagnostics, open-in.
     #[command(flatten)]
     Settings(settings::SettingsCommand),
+    /// Phase 11's: mode, plan, checkpoint, link, queue.
+    #[command(flatten)]
+    Agent(agent::AgentCommand),
 }
 
 /// A listing.
@@ -220,6 +225,7 @@ async fn answer(client: &Client, command: Command) -> Result<(), CliError> {
             command: ListCommand::List { json },
         } => session::models(client, json).await,
         Command::Settings(command) => settings::run(client, command).await,
+        Command::Agent(command) => agent::run(client, command).await,
         // `run` answers these itself.
         Command::Review(_) | Command::Daemon { .. } => Ok(()),
     }

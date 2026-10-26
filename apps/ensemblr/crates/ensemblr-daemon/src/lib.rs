@@ -27,9 +27,15 @@
 //!   `quick_start`.
 //! - The chat tab (phase 8): `chat_tab`, which routes its requests, and
 //!   `attachments`, the store; the file index is `files::index`.
+//! - Phase 11: `agent`, which routes `Request::Agent` and keeps its parts'
+//!   state; `sessions::{modes, gate}`, `plans`, `compute_queue` and `power`
+//!   (Builder B); `checkpoints` and `links` (Builder C).
 
+mod agent;
 mod attachments;
 mod chat_tab;
+mod checkpoints;
+mod compute_queue;
 mod config;
 mod connection;
 mod daemon;
@@ -39,12 +45,15 @@ mod files;
 mod gh;
 mod git;
 mod hub;
+mod links;
 mod live;
 mod metrics;
 mod open_in;
 mod ops;
 mod outbox;
 mod palette;
+mod plans;
+mod power;
 mod projects;
 mod quick_start;
 mod repo_settings;

@@ -11,6 +11,7 @@ use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{BoardColumn, ProjectId, SessionId, ThinkingLevel, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
+use crate::agent::AgentRequest;
 use crate::chat_tab::ChatTabRequest;
 use crate::message::RequestId;
 use crate::review::ReviewRequest;
@@ -308,6 +309,10 @@ pub enum Request {
     /// Review, diff and pull requests (phase 10): `ReviewRequest` says which
     /// answer each gets.
     Review(ReviewRequest),
+    /// Plan Mode, AFK, plans, checkpoints, linked directories and the
+    /// compute queue (phase 11): `AgentRequest` says which answer each
+    /// gets; its `subscribe_queue` opens a subscription.
+    Agent(AgentRequest),
     /// Phase 15's: settings, setup, diagnostics, the palette, Open in, new
     /// Projects.
     #[serde(untagged)]

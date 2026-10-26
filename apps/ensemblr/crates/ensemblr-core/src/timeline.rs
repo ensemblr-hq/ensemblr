@@ -9,12 +9,17 @@
 //! a phase 5 row is read. Where a branch at a user prompt forks is the
 //! daemon's own table (`branch_points`), not part of the entry.
 
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::attachment::Attachment;
+use crate::checkpoint::{CheckpointProblem, TurnId};
 use crate::message::Token;
+use crate::modes::SessionModes;
 use crate::permission::{ApprovalAnswer, AskReason, RefuseReason};
+use crate::plan::PlanDecision;
 
 /// An entry's place in its Session's timeline, from 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -55,6 +60,13 @@ pub enum EntryKind {
         /// The stored text pinned above it (phase 8).
         #[serde(default)]
         tray: Vec<Attachment>,
+        /// The Session's linked directories when it was sent (phase 11).
+        #[serde(default)]
+        linked: Vec<PathBuf>,
+        /// The checkpoint taken as its turn started, which a restore puts
+        /// back (phase 11); `None` for a Steer, or when none was taken.
+        #[serde(default)]
+        checkpoint: Option<TurnId>,
     },
     /// A finished block of the answer.
     Text {
@@ -165,6 +177,23 @@ pub enum EntryKind {
         /// The user declined to answer.
         declined: bool,
     },
+    /// A planning Session submitted its plan, or a revision of it (phase
+    /// 11): built from what it submitted, never from its prose.
+    Plan {
+        /// Its title.
+        title: String,
+        /// Its file, relative to the worktree.
+        path: String,
+        /// Its revision, from 1.
+        revision: u32,
+        /// The plan.
+        markdown: String,
+    },
+    /// The user decided on the plan (phase 11).
+    PlanDecided {
+        /// What they decided.
+        decision: PlanDecision,
+    },
     /// Something happened to the Session that isn't the agent's work.
     Notice {
         /// What.
@@ -208,6 +237,27 @@ pub enum SessionNotice {
     Compacted,
     /// A Steer the Harness couldn't take went into the queue instead.
     SteerQueued,
+    /// The turn ended because its plan was submitted (phase 11).
+    PlanSubmitted,
+    /// The turn's checkpoint wasn't recorded; the turn went ahead.
+    CheckpointFailed {
+        /// Why.
+        problem: CheckpointProblem,
+    },
+    /// The user put the Workspace's files back to how they were before the
+    /// turn whose checkpoint is `turn`.
+    CheckpointRestored {
+        /// The checkpoint.
+        turn: TurnId,
+    },
+    /// The Session's linked directories changed, and the Harness has them
+    /// from this turn on.
+    LinkedDirectoriesApplied,
+    /// The Session's modes changed.
+    ModesChanged {
+        /// Its modes now.
+        modes: SessionModes,
+    },
 }
 
 /// The most of a tool's output an entry keeps, in bytes (16 KiB). Cut on a
@@ -233,6 +283,8 @@ impl EntryKind {
             Self::ToolRefused { .. } => "tool_refused",
             Self::QuestionAsked { .. } => "question_asked",
             Self::QuestionAnswered { .. } => "question_answered",
+            Self::Plan { .. } => "plan",
+            Self::PlanDecided { .. } => "plan_decided",
             Self::Notice { .. } => "notice",
             Self::Failure { .. } => "failure",
         }

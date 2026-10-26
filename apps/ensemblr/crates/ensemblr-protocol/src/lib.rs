@@ -19,12 +19,15 @@
 //!   [`Request::Unsubscribe`] or a disconnect.
 //!
 //! Phase 15's requests, answers, updates, failures and notices are in
-//! [`settings`], each behind one variant of the shared enum.
+//! [`settings`], each behind one variant of the shared enum; phase 11's
+//! (modes, plans, checkpoints, linked directories, the compute queue) in
+//! `agent`, behind [`Request::Agent`] and its siblings.
 //!
 //! Whatever a person reads is a code with arguments, never a sentence
 //! ([`Failure`], [`Notice`], ADR 0115). Each code's `Display` is the
 //! English fallback for logs and the CLI.
 
+mod agent;
 mod chat_tab;
 mod failure;
 pub mod frame;
@@ -41,6 +44,10 @@ mod session;
 pub mod settings;
 mod terminals;
 
+pub use agent::{
+    AgentFailure, AgentRequest, AgentResponse, AgentUpdate, CheckpointInfo, CheckpointPreview,
+    JobState, JobView, PlanAnswer,
+};
 pub use chat_tab::{
     AttachmentProblem, AttachmentSource, ChatTabRequest, ChatTabResponse, FileMatch, IndexState,
     SEARCH_MAX,
