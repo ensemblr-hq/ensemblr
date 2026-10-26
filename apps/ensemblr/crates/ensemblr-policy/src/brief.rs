@@ -6,10 +6,10 @@
 //!
 //! The blocks, each `None` when it has nothing to say, in this order:
 //!
-//! - [`plan_block`]: read and plan, then submit the whole plan with the
-//!   submit tool the caller has, or, until phase 12 serves
-//!   `exit_plan_mode`, as the turn's final message (Q2); a planning
-//!   investigator reports instead.
+//! - [`plan_block`]: read and plan, then submit the whole plan with
+//!   `exit_plan_mode`, which every Harness holds from phase 12 (Claude
+//!   Code's own `ExitPlanMode` works too); a planning investigator reports
+//!   instead.
 //! - [`approved_block`]: the user approved the plan at its path; implement
 //!   it. Once, on the turn Approve starts.
 //! - [`refinement_block`]: revise, then submit the whole plan again.
@@ -39,7 +39,8 @@ use crate::gate::{Role, Spelling};
 pub enum Mechanism {
     /// Ensemblr's `start_conversation` and `wait_for_agents`.
     Ensemblr,
-    /// The Harness's own sub-agents: until phase 12, every Session's.
+    /// The Harness's own sub-agents: a Claude Code root's when the user
+    /// picked them (`app.providers.claudeSubagentMode`, pinned at open).
     #[default]
     Native,
 }
@@ -84,8 +85,10 @@ pub const OPEN: &str = "<ensemblr-context>\nFrom Ensemblr, the app this conversa
 pub const CLOSE: &str = "</ensemblr-context>";
 
 /// `text` with each `{tool:x}` as `spelling` holds the control tool `x`,
-/// its trailing newline gone.
-fn render(text: &str, spelling: Spelling) -> String {
+/// its trailing newline gone. Phase 12's playbooks and tool descriptions
+/// render through it too.
+#[must_use]
+pub fn render(text: &str, spelling: Spelling) -> String {
     let mut rendered = String::with_capacity(text.len() + 64);
     let mut rest = text;
     while let Some((before, after)) = rest.split_once("{tool:") {

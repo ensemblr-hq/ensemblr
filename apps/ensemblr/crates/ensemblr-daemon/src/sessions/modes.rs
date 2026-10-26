@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use ensemblr_core::control::{Delegation, Lineage};
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::Message;
@@ -25,7 +26,9 @@ use ensemblr_core::plan::{PlanDecision, PlanState};
 use ensemblr_core::queue::QueueSettings;
 use ensemblr_core::timeline::{EntryKind, SessionNotice};
 use ensemblr_core::{HarnessId, SessionId};
-use ensemblr_policy::brief::{BriefFacts, Mechanism};
+use ensemblr_policy::brief::{
+    BriefFacts, Mechanism, afk_block, delivery_block, linked_block, plan_block, refinement_block,
+};
 use ensemblr_policy::{Role, Spelling};
 use ensemblr_protocol::{AgentFailure, AgentResponse, Failure, NewSession, Response};
 
@@ -62,6 +65,10 @@ pub(crate) struct Facts {
     pub(crate) linked: Vec<PathBuf>,
     /// A turn runs.
     pub(crate) running: bool,
+    /// Its role, from its recorded lineage (phase 12).
+    pub(crate) role: Role,
+    /// How it delegates, pinned when it opened (phase 12).
+    pub(crate) mechanism: Mechanism,
 }
 
 impl Modes {
@@ -100,7 +107,7 @@ impl Modes {
 /// `session`'s facts as its record, its Workspace and config.json have
 /// them now. `None` for a Session that isn't recorded.
 pub(crate) fn read_facts(shared: &Shared, session: SessionId) -> Option<Facts> {
-    let (modes, plan_pending, harness, mode) = {
+    let (modes, plan_pending, harness, mode, lineage) = {
         let records = shared.state.records();
         records.workspaces.values().find_map(|entry| {
             let record = entry.workspace.sessions.get(&session)?;
@@ -109,7 +116,7 @@ pub(crate) fn read_facts(shared: &Shared, session: SessionId) -> Option<Facts> {
                 .as_ref()
                 .is_some_and(|plan| plan.state == PlanState::Pending);
             let mode = super::mode_of(shared, &records, entry);
-            Some((record.modes, pending, record.harness, mode))
+            Some((record.modes, pending, record.harness, mode, record.lineage))
         })?
     };
     let policy = shared.state.user_config().policy;
@@ -128,7 +135,66 @@ pub(crate) fn read_facts(shared: &Shared, session: SessionId) -> Option<Facts> {
         queue: policy.compute_queue,
         linked: crate::links::dirs(shared, session),
         running: false,
+        role: role_of(&lineage),
+        mechanism: match lineage.delegation {
+            Delegation::Ensemblr => Mechanism::Ensemblr,
+            Delegation::Native => Mechanism::Native,
+        },
     })
+}
+
+/// The role a Session with `lineage` plays (phase 12): a root at depth 0,
+/// a manager at depth 1 with a proven root, a leaf otherwise, as
+/// `ensemblr_control::Origin::role` reads a caller.
+#[must_use]
+pub(crate) const fn role_of(lineage: &Lineage) -> Role {
+    match (lineage.depth, lineage.root) {
+        (0, _) => Role::Root,
+        (1, Some(_)) => Role::Manager,
+        _ => Role::Leaf,
+    }
+}
+
+/// The per-turn blocks of `session`'s brief as they stand, for the
+/// control layer's `getSessionBrief` (phase 12): what the preamble would
+/// say about its modes and links, without spending the once-only notes
+/// (an approved plan, a restore). `None` for a Session that isn't
+/// recorded.
+pub(crate) fn brief(shared: &Shared, session: SessionId) -> Option<Brief> {
+    let facts = read_facts(shared, session)?;
+    let plan = super::recorded(shared, session)
+        .ok()
+        .and_then(|(_, record)| record.plan);
+    let brief = BriefFacts {
+        modes: facts.modes,
+        role: facts.role,
+        spelling: Spelling::of(facts.harness),
+        mechanism: facts.mechanism,
+        plan: plan.as_ref(),
+        approved: None,
+        linked: &facts.linked,
+        restored: None,
+    };
+    let joined = |blocks: [Option<String>; 2]| {
+        let said: Vec<String> = blocks.into_iter().flatten().collect();
+        (!said.is_empty()).then(|| said.join("\n\n"))
+    };
+    Some(Brief {
+        upkeep: joined([plan_block(&brief), linked_block(&brief)]),
+        refinement: refinement_block(&brief),
+        afk: joined([afk_block(&brief), delivery_block(&brief)]),
+    })
+}
+
+/// A Session's per-turn blocks, each `None` when it has nothing to say.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Brief {
+    /// Plan Mode's block and the linked directories'.
+    pub(crate) upkeep: Option<String>,
+    /// The refinement's, while its plan is sent back.
+    pub(crate) refinement: Option<String>,
+    /// AFK's directive and its delivery loop.
+    pub(crate) afk: Option<String>,
 }
 
 /// `SetSessionModes` → `Agent(Modes)`: records the change, updates the
@@ -232,10 +298,9 @@ pub(crate) fn preamble(shared: &Shared, session: SessionId) -> Option<String> {
     let approved = shared.agent.plans.take_approved(session);
     let brief = BriefFacts {
         modes: facts.modes,
-        // Every Session is a root until phase 12 records lineage.
-        role: Role::Root,
+        role: facts.role,
         spelling: Spelling::of(facts.harness),
-        mechanism: Mechanism::default(),
+        mechanism: facts.mechanism,
         plan: plan.as_ref(),
         approved: approved.as_deref(),
         linked: &facts.linked,
@@ -266,7 +331,11 @@ mod tests {
     use ensemblr_core::queue::QueueSettings;
     use ensemblr_core::{HarnessId, SessionId};
 
-    use super::{Facts, Modes};
+    use ensemblr_core::control::{Lineage, SpawnKind};
+    use ensemblr_policy::Role;
+    use ensemblr_policy::brief::Mechanism;
+
+    use super::{Facts, Modes, role_of};
 
     fn facts(afk: bool, running: bool) -> Facts {
         Facts {
@@ -278,6 +347,8 @@ mod tests {
             queue: QueueSettings::default(),
             linked: Vec::new(),
             running,
+            role: Role::Root,
+            mechanism: Mechanism::Ensemblr,
         }
     }
 
@@ -313,5 +384,20 @@ mod tests {
             "what the gate holds doesn't change under it"
         );
         assert!(modes.facts(id(1)).unwrap().modes.afk);
+    }
+
+    #[test]
+    fn a_sessions_role_comes_from_its_lineage() {
+        let root = id(1);
+        let manager = Lineage::spawned(root, Some(&Lineage::ROOT), true, SpawnKind::Child);
+        let leaf = Lineage::spawned(id(2), Some(&manager), true, SpawnKind::Child);
+        let unproven = Lineage::spawned(id(2), None, true, SpawnKind::Child);
+        let peer = Lineage::spawned(root, None, true, SpawnKind::Peer);
+
+        assert_eq!(role_of(&Lineage::ROOT), Role::Root);
+        assert_eq!(role_of(&manager), Role::Manager);
+        assert_eq!(role_of(&leaf), Role::Leaf);
+        assert_eq!(role_of(&unproven), Role::Leaf);
+        assert_eq!(role_of(&peer), Role::Root);
     }
 }

@@ -16,6 +16,12 @@
 //! A plan that waits for review shows the Session `AwaitingPlanReview`.
 //! The gate's snapshot of the Session ([`super::modes::Modes`]) lives as
 //! long as this does.
+//!
+//! Phase 12 (Builder C): a call of one of Ensemblr's own control tools
+//! is allowed at once, since the control layer judges it itself (no
+//! double ask); `ask_user_question`'s Questions take the same slot as a
+//! Harness's own ([`ask`]), one at a time, withdrawn when the turn ends or
+//! the call goes away.
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
@@ -37,7 +43,11 @@ use ensemblr_protocol::{
     SessionState,
 };
 use rusqlite::params;
+use tokio::sync::oneshot;
 
+mod asked;
+
+pub(crate) use self::asked::{Answered, Asked, ask};
 use super::actor::Actor;
 use crate::shared::Shared;
 
@@ -67,6 +77,9 @@ pub(super) struct Gate {
     pub(super) worktree: PathBuf,
     /// Its `.context/`.
     context: PathBuf,
+    /// Its tab was closed while a turn ran (phase 12's `close_tab`): it
+    /// shows closed, and stops once the turn ends.
+    pub(super) closing: bool,
 }
 
 impl Drop for Gate {
@@ -95,13 +108,20 @@ enum Pending {
         request: QuestionRequest,
         shown: PendingQuestion,
     },
+    /// `ask_user_question`'s Questions (phase 12): answered through
+    /// `reply`, never the Harness.
+    Asked {
+        request: QuestionRequest,
+        shown: PendingQuestion,
+        reply: oneshot::Sender<Answered>,
+    },
 }
 
 impl Pending {
     fn id(&self) -> &str {
         match self {
             Self::Approval { id, .. } => id.as_str(),
-            Self::Question { request, .. } => request.id.as_str(),
+            Self::Question { request, .. } | Self::Asked { request, .. } => request.id.as_str(),
         }
     }
 }
@@ -139,6 +159,7 @@ impl Gate {
             subagents: HashMap::new(),
             context: worktree.join(".context"),
             worktree,
+            closing: false,
         }
     }
 
@@ -163,7 +184,9 @@ impl Gate {
                 .facts(self.id)
                 .is_some_and(|facts| facts.plan_pending)
         };
-        if waiting(true) {
+        if self.closing {
+            SessionState::Closed
+        } else if waiting(true) {
             SessionState::AwaitingApproval
         } else if waiting(false) {
             SessionState::AwaitingAnswer
@@ -223,6 +246,11 @@ impl Actor {
                 return self.submit_plan(request, title, plan, parent_call).await;
             }
         }
+        // The control layer judges its own tools (phase 12): asking here
+        // too would ask twice.
+        if self.controls(&request.tool_name) {
+            return self.answer(&request.id, PermissionDecision::allow()).await;
+        }
         // Under Read only the gate classified the call, and it passed as a
         // read (ADR 0109 over phase 6's table, Q22).
         let class = if mode == PermissionMode::ReadOnly {
@@ -265,11 +293,19 @@ impl Actor {
                 };
                 self.out.record(kind, parent_call).await;
             }
-            Decision::Ask(reason) => self.ask(request, reason, key, parent_call).await,
+            Decision::Ask(reason) => self.ask_approval(request, reason, key, parent_call).await,
         }
     }
 
-    async fn ask(
+    /// Whether `tool` is one of Ensemblr's control tools as this
+    /// Session's Harness spells them.
+    fn controls(&self, tool: &str) -> bool {
+        let prefix = ensemblr_policy::Spelling::of(self.out.harness).tool("");
+        tool.strip_prefix(prefix.as_str())
+            .is_some_and(|op| !op.is_empty())
+    }
+
+    async fn ask_approval(
         &mut self,
         request: PermissionRequest,
         reason: AskReason,
@@ -419,6 +455,9 @@ impl Actor {
             request: request.to_owned(),
         };
         let index = self.gate.position(request).ok_or_else(unknown)?;
+        if matches!(self.gate.pending.get(index), Some(Pending::Asked { .. })) {
+            return self.answer_asked(index, request, answer).await;
+        }
         let Some(Pending::Question { request: asked, .. }) = self.gate.pending.get(index) else {
             return Err(unknown());
         };
@@ -499,7 +538,9 @@ impl Actor {
         for pending in &self.gate.pending {
             match pending {
                 Pending::Approval { shown, .. } => approvals.push(shown.clone()),
-                Pending::Question { shown, .. } => questions.push(shown.clone()),
+                Pending::Question { shown, .. } | Pending::Asked { shown, .. } => {
+                    questions.push(shown.clone());
+                }
             }
         }
         self.out.feed.update_detail(|detail| {

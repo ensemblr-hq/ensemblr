@@ -71,6 +71,8 @@ pub(super) fn first_message(
         tracing::warn!(%session, ?failure, "couldn't name a Session");
         return;
     }
+    // Not the user's choice, so an agent's `set_name` may replace it.
+    crate::control::ops::conversation::named(shared, session, &name);
     if let Some(feed) = shared.live.hub.session(session) {
         feed.update_summary(&shared.live.hub, |summary| summary.name = Some(name));
     }

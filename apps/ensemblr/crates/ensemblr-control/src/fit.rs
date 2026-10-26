@@ -37,9 +37,71 @@ pub fn tail(text: &str, limit: usize) -> Fitted {
     }
 }
 
+/// The most characters one field of a conversation page carries
+/// (`read_conversation`).
+pub const FIELD_CHARS: usize = 2_000;
+
+/// `items`, in order, as many whole as fit in `budget` by `weight`, and
+/// the rest, which didn't: a diff cut on whole files, a page on whole
+/// entries. The first item that doesn't fit ends the kept run, so what is
+/// kept is a prefix.
+pub fn whole<T>(
+    items: impl IntoIterator<Item = T>,
+    budget: usize,
+    weight: impl Fn(&T) -> usize,
+) -> (Vec<T>, Vec<T>) {
+    let mut used = 0usize;
+    let mut kept = Vec::new();
+    let mut omitted = Vec::new();
+    for item in items {
+        let cost = weight(&item);
+        if omitted.is_empty() && used.saturating_add(cost) <= budget {
+            used += cost;
+            kept.push(item);
+        } else {
+            omitted.push(item);
+        }
+    }
+    (kept, omitted)
+}
+
+/// `value` with every string in it cut to its first `limit` characters,
+/// and whether any was cut: one entry of a conversation page.
+#[must_use]
+pub fn strings(value: serde_json::Value, limit: usize) -> (serde_json::Value, bool) {
+    use serde_json::Value;
+    match value {
+        Value::String(text) => {
+            let fitted = head(&text, limit);
+            let cut = fitted.omitted > 0;
+            (Value::String(fitted.text), cut)
+        }
+        Value::Array(items) => {
+            let (items, cut): (Vec<_>, Vec<_>) =
+                items.into_iter().map(|item| strings(item, limit)).unzip();
+            (Value::Array(items), cut.into_iter().any(|cut| cut))
+        }
+        Value::Object(fields) => {
+            let mut any = false;
+            let fields = fields
+                .into_iter()
+                .map(|(key, field)| {
+                    let (field, cut) = strings(field, limit);
+                    any |= cut;
+                    (key, field)
+                })
+                .collect();
+            (Value::Object(fields), any)
+        }
+        other => (other, false),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{head, tail};
+    use serde_json::json;
+
+    use super::{head, strings, tail, whole};
 
     #[test]
     fn a_cut_keeps_whole_characters_and_counts_what_it_dropped() {
@@ -51,5 +113,30 @@ mod tests {
         assert_eq!(head(text, 99).omitted, 0);
         assert_eq!(tail(text, 99).text, text);
         assert_eq!(tail("", 0).text, "");
+    }
+
+    #[test]
+    fn whole_items_fit_as_a_prefix_and_the_rest_is_named() {
+        let (kept, omitted) = whole(["aaaa", "bb", "cccc", "d"], 7, |item| item.len());
+        assert_eq!(kept, ["aaaa", "bb"]);
+        assert_eq!(
+            omitted,
+            ["cccc", "d"],
+            "a small item after a big cut stays cut"
+        );
+        let (kept, omitted) = whole(Vec::<&str>::new(), 0, |item| item.len());
+        assert!(kept.is_empty() && omitted.is_empty());
+    }
+
+    #[test]
+    fn every_string_in_an_entry_is_capped() {
+        let entry = json!({"kind": "tool_result", "output": "x".repeat(10), "lines": ["abcdef", "ab"], "n": 3});
+        let (capped, cut) = strings(entry, 4);
+        assert!(cut);
+        assert_eq!(capped["output"], "xxxx");
+        assert_eq!(capped["lines"], json!(["abcd", "ab"]));
+        assert_eq!(capped["n"], 3);
+        let (_, cut) = strings(json!({"kind": "text"}), 4);
+        assert!(!cut);
     }
 }

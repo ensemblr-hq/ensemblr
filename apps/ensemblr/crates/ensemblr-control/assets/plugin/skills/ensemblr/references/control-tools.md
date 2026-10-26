@@ -1,0 +1,62 @@
+# Ensemblr's control tools
+
+Tools are written bare here; Claude Code and Codex prefix each with `mcp__ensemblr__`. Your own tool list is the truth about which you hold.
+
+## By what they are for
+
+| To | Use |
+| --- | --- |
+| Start a sub-agent in a chat tab of its own | `ensemblr_start_conversation`, with a short `title`; keep its `agentSessionId` and `chatTabId` |
+| Open an empty chat tab first | `ensemblr_spawn_chat_tab`, then `ensemblr_start_conversation` with its `chatTabId` |
+| Pick a model and thinking level for it | `ensemblr_list_models` |
+| Wait for sub-agents to finish | `ensemblr_wait_for_agents`, never a polling loop |
+| Steer one | `ensemblr_send_follow_up` |
+| Read its report, or audit what it ran | `ensemblr_get_last_message`, `ensemblr_read_conversation` (`stat: true` first) |
+| Learn how full a context window is | `ensemblr_get_conversation_status`, yours when you name no Session |
+| Tell the Session that started you something | `ensemblr_notify_orchestrator` |
+| Close a tab you opened | `ensemblr_close_tab` |
+| Ask the user to decide | `ensemblr_ask_user_question` |
+| Submit a plan in Plan Mode | `ensemblr_exit_plan_mode` |
+| Name your tab, the Workspace, what you did | `ensemblr_set_name`, `ensemblr_set_branch_name`, `ensemblr_set_summary` |
+| Run a heavy command | `ensemblr_run_queued`, then `ensemblr_wait_for_job`; `ensemblr_cancel_job` drops one |
+| Start, type into, read and stop terminals | `ensemblr_start_terminal`, `ensemblr_write_terminal`, `ensemblr_read_terminal_output`, `ensemblr_stop_terminal` |
+| Find a run script or a terminal | `ensemblr_list_run_scripts`, `ensemblr_list_terminals` |
+| Read the change | `ensemblr_get_workspace_diff` (`stat: true` first, then whole or one `filePath`) |
+| Read, leave and resolve review comments | `ensemblr_get_diff_comments`, `ensemblr_add_diff_comments`, `ensemblr_resolve_diff_comments` |
+| Have the change reviewed, when the user asks | `ensemblr_start_review` |
+| Merge the pull request, when the user asks | `ensemblr_merge_pull_request` |
+| Show the user something | `ensemblr_focus_tab`, `ensemblr_focus_dock_tab`, `ensemblr_focus_panel`, `ensemblr_open_tab` |
+| See the Workspaces and their tabs | `ensemblr_list_workspaces`, `ensemblr_list_tabs`, `ensemblr_get_workspace_status` |
+| Move the Workspace on the Board | `ensemblr_set_workspace_status` |
+| Read Linear | `ensemblr_linear_list_issues`, `ensemblr_linear_get_issue`, `ensemblr_linear_get_metadata` |
+| Write to Linear | `ensemblr_linear_create_comment`, `ensemblr_linear_update_issue`, `ensemblr_linear_create_issue` |
+
+The Concierge alone holds `ensemblr_list_projects`, `ensemblr_create_workspace`, `ensemblr_focus_workspace`, `ensemblr_get_app_settings` and `ensemblr_update_app_settings`.
+
+## Answers that aren't failures
+
+- A wait that ends with `timedOut: true` is a lap. `ensemblr_wait_for_agents`, `ensemblr_run_queued`, `ensemblr_wait_for_job`, and a spawn or follow-up with `wait: true`, wait five minutes at most; what they watched keeps running. Wait again on what is still pending.
+- `interrupted: "user-message"` means the user wrote to you while you waited. Answer them first, then wait again. Nothing was stopped.
+- `applied: false` from a naming tool means the name stays as it is, by design. Don't retry.
+- Linear answers carry a `status`. `not-connected` means the user hasn't linked Linear, which is not an empty result; `refused` means Ensemblr's rules stopped the write and nothing changed.
+- A merge that fails answers `failed` with the reason, as its result.
+
+## Failure codes
+
+A refused or failed call answers `{ok: false, code, error}`; `error` says what to do instead.
+
+| Code | Means |
+| --- | --- |
+| `invalid-args` | The arguments don't fit the tool: an unknown or missing key, a wrong type, a rule between fields. The message names the keys it takes. |
+| `denied-scope` | You may not use this tool, or not on that target: your role withholds it, the mode does (Plan Mode, AFK), or the target is outside what you may reach. |
+| `denied-permission` | The Workspace's Permission mode refused it, or the user declined. |
+| `denied-quota` | A budget of your tree is spent: sub-agents started, terminals open, jobs unfinished. Closing things doesn't refund the spawn budget. |
+| `denied-rate` | Too many in the last minute. Wait, then try once more. |
+| `not-found` | What you named doesn't exist, or isn't available in this build. |
+| `conflict` | It collides with something already there, such as a run script holding its slot. |
+| `timeout` | The call outlasted Ensemblr's deadline. Its effect may still land: check the state before you retry. |
+| `internal` | Ensemblr failed. Say so in your report. |
+
+## Limits
+
+A delegation tree goes two levels below its root: an Orchestrator, its Managers, their Leaves. It may start 20 sub-agents in its life and 10 in a minute, hold 8 terminals open and start 10 a minute, and keep 6 compute-queue jobs unfinished and queue 20 a minute. The user can change these in Ensemblr's settings.

@@ -1,0 +1,668 @@
+# Ensemblr's control tools
+
+Generated from the control layer's table by
+`apps/ensemblr/crates/ensemblr-control/tests/reference.rs`. Don't edit it by hand: change the
+table, an argument's doc comment or a tool's description, then run
+`GOLDEN_UPDATE=1 cargo nextest run -p ensemblr-control --test reference`.
+
+Agents drive Ensemblr with these tools. Pi holds each tool as it is named here, and Claude Code
+and Codex hold it with the prefix `mcp__ensemblr__`. The five ops at the end have no tool: only
+`POST /invoke` serves them.
+
+Each tool lists:
+
+- its gate. A read runs in every Permission mode and may look at any Workspace. A write follows
+  the Workspace's Permission mode and acts only on the caller's own Workspace. A settings change
+  always asks the user, and a plan submission asks only under Read only. Spawn, terminal and
+  queue mean the call also spends that budget of the caller's tree.
+- who it is withheld from. They don't see the tool, and a call to it is refused with
+  `denied-scope`.
+- whether it blocks. A blocking tool has no dispatch deadline, and over MCP it streams
+  heartbeats while it waits.
+
+## Tools
+
+### `ensemblr_spawn_chat_tab`
+
+Op `spawnChatTab`. Gate: write, spawn. Withheld from sub-agents; the Concierge; roots that delegate through their Harness.
+
+Opens an empty chat tab in your Workspace, with `title` if you pass one, and answers its `chatTabId`. The tab holds no Session until `ensemblr_start_conversation` starts one in it with that `chatTabId`. Start a sub-agent with `ensemblr_start_conversation` alone unless you need the tab first: this spends your tree's spawn budget like a sub-agent does.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `title` | string | no | The new chat tab's title. |
+
+### `ensemblr_start_conversation`
+
+Op `startConversation`. Gate: write, spawn. Withheld from Leaves; roots that delegate through their Harness. Blocks.
+
+Starts a Session in a new chat tab and sends it `prompt`: a sub-agent of yours, one level down, unless you pass `peer: true`. Answers `{chatTabId, agentSessionId}`; keep both, for `ensemblr_wait_for_agents`, `ensemblr_send_follow_up` and `ensemblr_close_tab`. Give it a short `title`. Leaving out `model` keeps it on your model; `ensemblr_list_models` lists the ones you may name, and `thinkingLevel` must be on the chosen model's ladder. With `wait: true` it blocks until the sub-agent's first turn ends and adds `result` (`completed`, `timeout` or `interrupted`), `report` (its last message) and `reportTruncated`; without it, collect the report with `ensemblr_wait_for_agents`. `peer: true` opens a second Orchestrator in your Workspace: it needs a `title`, refuses `wait`, and always asks the user first. A model of the frontier tier asks the user first too. Every start spends your tree's spawn budget, which closing a tab doesn't refund; `denied-quota` and `denied-rate` mean it is spent for now.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `afkMode` | boolean | no | Start it with AFK on (the Concierge only). |
+| `chatTabId` | string | no | An empty chat tab from `spawn_chat_tab` to start it in. |
+| `model` | string | no | The model id, from `list_models`; inherited when left out. |
+| `peer` | boolean | no | Start a peer orchestrator rather than a sub-agent; needs `title`. |
+| `planMode` | boolean | no | Start it in Plan Mode (the Concierge only). |
+| `prompt` | string | yes | What the new conversation is asked to do. |
+| `thinkingLevel` | string | no | A thinking level on the model's own ladder. |
+| `title` | string | no | The chat tab's title. |
+| `wait` | boolean | no | Wait for its first report before answering. |
+| `workspaceId` | string | no | The Workspace to start it in (the Concierge only). |
+
+### `ensemblr_send_follow_up`
+
+Op `sendFollowUp`. Gate: write. Withheld from Leaves; roots that delegate through their Harness. Blocks.
+
+Sends `prompt` to a Session you started (`agentSessionId`). It never cuts into a running turn: it waits in that Session's queue and starts when the turn ends. Answers `{agentSessionId, delivered}`, where `delivered` is `started` or `queued`; with `wait: true` it blocks until that turn ends and adds `result` (`completed`, `timeout` or `interrupted`), `report` and `reportTruncated`. A stopped sub-agent of yours resumes with its history. Another Orchestrator's sub-agent, or a stopped root, is refused with `denied-scope`; a closed chat tab can't be reopened in this build and answers `not-found`.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `agentSessionId` | string | yes | The conversation to send it to. |
+| `prompt` | string | yes | The message. |
+| `wait` | boolean | no | Wait for its report before answering. |
+
+### `ensemblr_wait_for_agents`
+
+Op `waitForAgents`. Gate: read. Withheld from Leaves; roots that delegate through their Harness. Blocks.
+
+Blocks until Sessions you started settle, without polling. `targets` defaults to your own sub-agents that are still open; a peer or a review has to be named. A target has settled when no turn runs in it. `mode: "first"` (the default) returns when one target settles, `mode: "all"` when every one has; in either mode a target that signals `need_decision` or `blocked` ends the wait at once. Answers `{completed, pending, timedOut, interrupted?, note?}`; each entry is `{agentSessionId, chatTabId, title, status, lastMessage, reportTruncated?, signal?, contextUsage}`, with `status` one of `starting`, `running`, `awaiting-approval`, `awaiting-answer`, `awaiting-plan-review`, `idle`, `failed` or `closed`. `reports: "brief"` cuts each `lastMessage` to its opening; read the whole of one with `ensemblr_get_last_message`. The wait lasts at most 300000 ms, and `timeoutMs` can only shorten it: `timedOut: true` is a lap, not a failure, so wait again on what is `pending`. `interrupted: "user-message"` means the user wrote to you: answer them first, then wait again. Waiting on a Session above you, or on another branch of your tree, would deadlock and is refused with `denied-scope`. Steer a target with `ensemblr_send_follow_up`.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `mode` | 'first' \| 'all' | no | `first` (the default) or `all`. |
+| `reports` | 'full' \| 'brief' | no | `full` (the default) or `brief`. |
+| `targets` | string[] | no | The conversations to wait on; your own live sub-agents when left out. |
+| `timeoutMs` | number | no | How long to wait, at most 300000. |
+
+### `ensemblr_notify_orchestrator`
+
+Op `notifyOrchestrator`. Gate: read. Withheld from the Concierge.
+
+Tells the Session that started you something, with `reason` and `message`. `need_decision` and `blocked` end its wait at once, so use them only when you can't produce your deliverable until someone answers; `progress` and `done` only inform. The signal is kept until its next wait reports it, and the answer is `{notified: true}`. Decisions you could take yourself belong in the `Open questions` of your final message instead. A Session nobody started gets `not-found`.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `message` | string | yes | What the orchestrator should read. |
+| `reason` | 'need_decision' \| 'blocked' \| 'progress' \| 'done' | yes | Why. |
+
+### `ensemblr_message_concierge`
+
+Op `messageConcierge`. Gate: write. Withheld from sub-agents; the Concierge.
+
+Writes to the user's Concierge, with `reason` and `message` (at most 4000 characters); the sender is you, from your token. No Concierge is connected in this build, so this answers `not-found`: put what you meant to say in your final message instead.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `message` | string | yes | The message, at most 4000 characters. |
+| `reason` | 'need_decision' \| 'blocked' \| 'brief_wrong' \| 'progress' \| 'done' | yes | Why. |
+
+### `ensemblr_list_models`
+
+Op `listModels`. Gate: read. Withheld from Leaves; roots that delegate through their Harness.
+
+Lists the models you may start a Session on: `{allowedRuntimes, callerRuntime, crossRuntimeDelegationEnabled, defaultModelId, models}`, each model `{id, runtime, vendor, displayName, roles, tier, thinkingLevels, thinkingAxis}`. `runtime` is the Harness (`claude`, `codex` or `pi`), not the company behind the model (`vendor`). The list holds only your Harness's models unless the user allowed delegating across Harnesses. `roles` are the advisory roles the user tagged the model for, `thinkingLevels` its ladder for `thinkingLevel`, and a `frontier` `tier` asks the user before a Session starts on it. Pass a model's `id` as `ensemblr_start_conversation`'s `model`.
+
+No arguments.
+
+### `ensemblr_close_tab`
+
+Op `closeTab`. Gate: write. Withheld from Leaves.
+
+Closes a chat tab of your Workspace by its `chatTabId`: the tab goes now, and a Session still running its turn finishes it and then stops. Its record and last message stay readable. Answers `{closed}`; a tab that is closed already, or the Workspace's last open chat tab, is left as it is. Close a sub-agent's tab as soon as you hold its report.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `chatTabId` | string | yes | The chat tab to close. |
+
+### `ensemblr_launch_harness`
+
+Op `launchHarness`. Gate: write, spawn. Withheld from sub-agents; the Concierge; everyone while `app.experimental.tuiHarnesses` is off.
+
+Starts a Terminal agent (`claude`, `codex` or `vibe`) in a new dock terminal of your Workspace and answers `{chatTabId, terminalId}`. It has no chat tab, no Plan Mode and none of Ensemblr's turn context, and it spends your tree's spawn budget. Refused while planning.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `harnessId` | string | yes | The Terminal agent to open: `claude`, `codex` or `vibe`. |
+
+### `ensemblr_start_terminal`
+
+Op `startTerminal`. Gate: write, terminal. Withheld from sub-agents; the Concierge.
+
+Starts a terminal of your Workspace: its setup script (`kind: "setup"`), a run script (`kind: "run"`, with `scriptName` from `ensemblr_list_run_scripts`; without one, the repository's default), or a shell (`kind: "spawn"`). `restart: true` replaces a setup or run script already running; without it that is `conflict`, naming the terminal that holds the slot. A heavy script waits in the compute queue and answers `{queued, note}`; otherwise `{terminalId}`. Read it with `ensemblr_read_terminal_output` and stop it with `ensemblr_stop_terminal`. At most 8 terminals open per tree and 10 starts a minute; a refused start costs nothing. Refused while planning.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `kind` | 'setup' \| 'run' \| 'spawn' | yes | `setup`, `run` or `spawn` (a shell). |
+| `restart` | boolean | no | Stop the one already running and start it again (with `setup` or `run` only). |
+| `scriptName` | string | no | Which run script, from `list_run_scripts` (with `run` only). |
+
+### `ensemblr_list_run_scripts`
+
+Op `listRunScripts`. Gate: read. Withheld from sub-agents' lists (still callable); the Concierge.
+
+Lists the run scripts `.ensemblr/settings.toml` declares: `{scripts}`, each `{name, command, default, icon?}`. Pass a `name` as `ensemblr_start_terminal`'s `scriptName` with `kind: "run"`.
+
+No arguments.
+
+### `ensemblr_stop_terminal`
+
+Op `stopTerminal`. Gate: write. Withheld from sub-agents; the Concierge.
+
+Stops a terminal of your Workspace, named by `terminalId` or by `kind` (`setup` or `run`), exactly one of them. `close: true` also closes its dock tab, which frees its place in your tree's open-terminal count. Answers `{terminalId, stopped, closed}`. `ensemblr_list_terminals` shows the ids.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `close` | boolean | no | Also close its dock tab. |
+| `kind` | 'setup' \| 'run' | no | `setup` or `run`; or name it by `terminalId`, not both. |
+| `terminalId` | string | no | The terminal; or name it by `kind`, not both. |
+
+### `ensemblr_write_terminal`
+
+Op `writeTerminal`. Gate: write. Withheld from sub-agents; the Concierge.
+
+Types `input` into a terminal of your Workspace; end it with a newline to submit a line. Answers `{terminalId, written}`. A heavy command typed at a shell is refused with `denied-scope`: run it with `ensemblr_run_queued`. Read what it printed with `ensemblr_read_terminal_output`. Refused while planning.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `input` | string | yes | What to type; end a line with `\n` to submit it. |
+| `terminalId` | string | yes | The terminal. |
+
+### `ensemblr_read_terminal_output`
+
+Op `readTerminalOutput`. Gate: read. Withheld from nobody.
+
+Reads what a terminal printed, named by `terminalId` or by `kind` (`setup` or `run`), exactly one of them: `{terminalId, output, truncated}`. The output is made readable (escape codes dropped, carriage returns and backspaces applied) unless you pass `ansi: true`. `ensemblr_list_terminals` shows the ids.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `ansi` | boolean | no | Keep the escape codes. |
+| `kind` | 'setup' \| 'run' | no | `setup` or `run`; or name it by `terminalId`, not both. |
+| `terminalId` | string | no | The terminal; or name it by `kind`, not both. |
+
+### `ensemblr_run_queued`
+
+Op `runQueued`. Gate: write, queue. Withheld from the Concierge. Blocks.
+
+Runs a heavy `command` (a test suite, a build, a type check, an install, a Nix build) through Ensemblr's compute queue, which every agent of the app shares, in your Workspace with its full environment; `cwd` is a directory relative to the Workspace's root. Ensemblr refuses those commands in a shell. By default it blocks until the job ends and answers `{jobs, timedOut?, interrupted?, note}`, each job `{jobId, label, state, position, exitCode, signal, waitedMs, ranMs, tail, omittedChars, logPath}`: the end of the output in `tail`, the whole of it at `logPath`. The wait lasts at most 300000 ms: `timedOut: true` is a lap, not a failure, and the job keeps its place, so collect it with `ensemblr_wait_for_job`. `wait: false` queues it and answers at once. `interrupted: "user-message"` means the user wrote to you: answer them first. Queue a command once: a duplicate takes a second slot. A tree may hold 6 unfinished jobs, and queue 20 a minute.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `command` | string | yes | The heavy command: a build, a test suite, a typecheck. |
+| `cwd` | string | no | Where it runs, relative to the Workspace's root. |
+| `label` | string | no | What the queue shows it as. |
+| `timeoutMs` | number | no | How long to wait, at most 300000. |
+| `wait` | boolean | no | Wait for it (the default); `false` queues it and answers at once. |
+
+### `ensemblr_wait_for_job`
+
+Op `waitForJob`. Gate: read. Withheld from the Concierge. Blocks.
+
+Blocks until compute-queue jobs end: `jobIds`, or every unfinished job your Session queued. Answers like `ensemblr_run_queued`, with the same lap: `timedOut: true` means wait again on the same ids, not queue them again; `interrupted: "user-message"` means answer the user first. A job of another Workspace is `not-found`.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `jobIds` | string[] | no | The jobs; every unfinished job of yours when left out. |
+| `timeoutMs` | number | no | How long to wait, at most 300000. |
+
+### `ensemblr_cancel_job`
+
+Op `cancelJob`. Gate: write. Withheld from the Concierge.
+
+Cancels a compute-queue job of your Workspace, waiting or running, by `jobId`, and answers `{job}` with its last state.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `jobId` | string | yes | The job. |
+
+### `ensemblr_open_tab`
+
+Op `openTab`. Gate: write, spawn. Withheld from sub-agents; the Concierge.
+
+Opens a view in the user's window: a file (`variant: "file"` with `filePath`), a file's diff (`"diff"` with `filePath`), or a comment (`"comment"` with `commentBody`). `filePath` is relative to the Workspace's root and stays inside it. Answers `{chatTabId}` for the view, and succeeds with a note when no window is open. Spends your tree's spawn budget.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `commentBody` | string | no | The comment's text (`comment`). |
+| `filePath` | string | no | The file, relative to the Workspace's root (`file` and `diff`). |
+| `prNumber` | number | no | A pull request's number. |
+| `turnId` | string | no | The turn whose change to show. |
+| `variant` | 'file' \| 'diff' \| 'comment' | yes | `file`, `diff` or `comment`. |
+
+### `ensemblr_focus_tab`
+
+Op `focusTab`. Gate: write. Withheld from nobody.
+
+Brings a chat tab of your Workspace to the front of the user's window, by `chatTabId`, and answers `{focused}`. `ensemblr_list_tabs` shows the ids.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `chatTabId` | string | yes | The chat tab to bring forward. |
+
+### `ensemblr_focus_dock_tab`
+
+Op `focusDockTab`. Gate: write. Withheld from nobody.
+
+Brings a dock terminal to the front, named by `terminalId` or by `kind` (`setup` or `run`), exactly one of them, and answers `{focused}`. `ensemblr_list_terminals` shows the ids.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `kind` | 'setup' \| 'run' | no | `setup` or `run`; or name it by `terminalId`, not both. |
+| `terminalId` | string | no | The terminal; or name it by `kind`, not both. |
+| `workspaceId` | string | no | Another Workspace; your own when left out. |
+
+### `ensemblr_focus_panel`
+
+Op `focusPanel`. Gate: write. Withheld from nobody.
+
+Brings a panel of the Workspace to the front: `agents`, `files`, `changes` or `checks`. Answers `{focused}`. After review comments or a push, end with `checks`.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `panel` | 'agents' \| 'files' \| 'changes' \| 'checks' | yes | `agents`, `files`, `changes` or `checks`. |
+| `workspaceId` | string | no | Another Workspace; your own when left out. |
+
+### `ensemblr_focus_workspace`
+
+Op `focusWorkspace`. Gate: write. Withheld from every Workspace agent.
+
+Brings a Workspace to the front of the user's window, by `workspaceId`, and answers `{focused}`. `ensemblr_list_workspaces` shows the ids.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `workspaceId` | string | yes | The Workspace to bring forward. |
+
+### `ensemblr_create_workspace`
+
+Op `createWorkspace`. Gate: write, spawn. Withheld from every Workspace agent.
+
+Creates a Workspace in a Project (`projectId`) with a `name` that says what it is for, from `baseBranch` or the Project's default, and brings it to the front. Answers `{workspaceId, name, branch}`. A placeholder name such as `workspace`, `task`, `temp` or `test` is refused. `ensemblr_list_projects` shows the Projects.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `baseBranch` | string | no | The branch to start from; the Project's base when left out. |
+| `name` | string | yes | The Workspace's name and branch: what the work is, never a placeholder such as `task`. |
+| `projectId` | string | yes | The Project, from `list_projects`. |
+
+### `ensemblr_set_workspace_status`
+
+Op `setWorkspaceStatus`. Gate: write. Withheld from sub-agents.
+
+Moves your Workspace on the Board: `backlog`, `in-progress`, `in-review`, `done` or `canceled`. Answers `{workspaceId, status}`; `ensemblr_get_workspace_status` reads it.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `status` | 'backlog' \| 'in-progress' \| 'in-review' \| 'done' \| 'canceled' | yes | The column. |
+| `workspaceId` | string | no | Another Workspace (the Concierge only); your own when left out. |
+
+### `ensemblr_merge_pull_request`
+
+Op `mergePullRequest`. Gate: write. Withheld from sub-agents; the Concierge.
+
+Merges your Workspace's pull request as the Merge button does, with `method` `squash` (the default), `merge` or `rebase`. Answers the outcome: `merged` (with the pull request's number, its close-out and the base branch), `queued` (a merge queue took it), or `failed` with the reason; a failed merge is an answer, not an error. It never archives the Workspace. Refused while planning and under AFK. Merge only when the user asked you to.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `method` | 'squash' \| 'merge' \| 'rebase' | no | `squash` (the default), `merge` or `rebase`. |
+
+### `ensemblr_get_workspace_status`
+
+Op `getWorkspaceStatus`. Gate: read. Withheld from nobody.
+
+Reads a Workspace's place on the Board: `{workspaceId, status}`. Yours unless you pass `workspaceId`.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `workspaceId` | string | no | Another Workspace; your own when left out. |
+
+### `ensemblr_list_projects`
+
+Op `listProjects`. Gate: read. Withheld from every Workspace agent.
+
+Lists the Projects: `{projects}`, each `{projectId, name, workspaceCount}`. Pass a `projectId` to `ensemblr_create_workspace`.
+
+No arguments.
+
+### `ensemblr_list_workspaces`
+
+Op `listWorkspaces`. Gate: read. Withheld from nobody.
+
+Lists the open Workspaces: `{workspaces}`, each `{workspaceId, projectId, name, branch, status}`.
+
+No arguments.
+
+### `ensemblr_list_tabs`
+
+Op `listTabs`. Gate: read. Withheld from nobody.
+
+Lists a Workspace's chat tabs, yours unless you pass `workspaceId`: `{tabs}`, each `{chatTabId, agentSessionId, title, subAgent, running, closed}`. `ensemblr_focus_tab` brings one to the front.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `workspaceId` | string | no | Another Workspace's tabs; your own when left out. |
+
+### `ensemblr_list_terminals`
+
+Op `listTerminals`. Gate: read. Withheld from nobody.
+
+Lists a Workspace's terminals, yours unless you pass `workspaceId`: `{terminals}`, each `{terminalId, kind, scriptName?, running, exitCode?}`. `ensemblr_read_terminal_output` reads one.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `workspaceId` | string | no | Another Workspace's terminals; your own when left out. |
+
+### `ensemblr_set_name`
+
+Op `setName`. Gate: write. Withheld from callers without a chat tab; the Concierge.
+
+Names your chat tab with `title`: a few words for what this Session is doing. Answers `{applied, title, message}`. A title the user chose stays, and the answer is `applied: false`; that isn't an error, so don't retry.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `title` | string | yes | Your chat tab's title. |
+
+### `ensemblr_set_branch_name`
+
+Op `setBranchName`. Gate: write. Withheld from sub-agents; the Concierge.
+
+Names your Workspace and its branch with `name` (at most 120 characters), once. Answers `{applied, name, branchName, message}`. Once the Workspace is named it answers `applied: false`, unless you pass `userRequested: true` because the user asked for this name; a branch the Workspace adopted never moves, and the user's `git.renameWorkspaceOnBranch` setting decides over everything. `applied: false` isn't an error: don't retry, and never rename the branch with git.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `name` | string | yes | The Workspace's name and branch, at most 120 characters. |
+| `userRequested` | boolean | no | The user asked for this name, so it replaces one already set. |
+
+### `ensemblr_set_summary`
+
+Op `setSummary`. Gate: write. Withheld from callers without a chat tab; the Concierge.
+
+Records what this Session has covered: a `title` (at most 80 characters) and a `summary` (at most 4000). Longer fields are cut, not refused. Answers `{capturedAtOrdinal, message, truncated?}`. Keep it current as the work moves.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `summary` | string | yes | What was done, at most 4000 characters. |
+| `title` | string | yes | A short title, at most 80 characters. |
+
+### `ensemblr_get_architecture_diagram`
+
+Op `getArchitectureDiagram`. Gate: read. Withheld from sub-agents; the Concierge; everyone while `app.experimental.architectureDiagram` is off.
+
+Reads your Workspace's architecture diagram: `{diagram, message}`, with `diagram` null when there is none. Store a new one with `ensemblr_update_architecture_diagram`.
+
+No arguments.
+
+### `ensemblr_update_architecture_diagram`
+
+Op `updateArchitectureDiagram`. Gate: write. Withheld from sub-agents; the Concierge; everyone while `app.experimental.architectureDiagram` is off.
+
+Stores your Workspace's architecture diagram whole: `diagram` is an object, or a JSON string of one. At most 64 components, 160 connections and 24 boundaries. Answers `{stored, message}`. `ensemblr_get_architecture_diagram` reads it back. Refused while planning.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `diagram` | JSON | yes | The whole diagram, as an object or its JSON text. |
+
+### `ensemblr_get_conversation_status`
+
+Op `getConversationStatus`. Gate: read. Withheld from nobody.
+
+Reads a Session's status: yours, unless you pass `agentSessionId`. Answers `{agentSessionId, status, hasFinalMessage, contextUsage, note?}`, with `contextUsage` `{contextWindow, tokens, percent}` or null when its Harness isn't running. At 50 % or more, `note` says what to do about a filling window. `hasFinalMessage: true` means its last report can still be read with `ensemblr_get_last_message`, even when it is closed. Don't poll this to wait for a Session; read its record with `ensemblr_read_conversation`.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `agentSessionId` | string | no | The conversation; your own when left out. |
+
+### `ensemblr_get_last_message`
+
+Op `getLastMessage`. Gate: read. Withheld from nobody.
+
+Reads a Session's last turn whole, joined: `{agentSessionId, message, truncated}`. At most 32000 characters, cut from the oldest end, so the report that closed the turn is kept. It is there after the Session stops or its tab closes. To see what the Session ran, use `ensemblr_read_conversation`.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `agentSessionId` | string | yes | The conversation. |
+
+### `ensemblr_read_conversation`
+
+Op `readConversation`. Gate: read. Withheld from nobody.
+
+Reads a Session's record, its tool calls with their arguments and results included, to check what it actually ran. Call it with `stat: true` first: `{entries, firstOrdinal, lastOrdinal}`. Then read a page from `fromOrdinal`: `{entries, nextOrdinal?, truncated}`, each entry with its `ordinal` and `kind`; a page cuts each field at 2000 characters and stops at 32000. `ordinal` reads one entry whole, up to 32000. `stat`, `ordinal` and `fromOrdinal` are alternatives, honoured in that order. `ensemblr_get_last_message` reads just the last turn.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `agentSessionId` | string | yes | The conversation. |
+| `fromOrdinal` | number | no | A page starting at this entry. |
+| `ordinal` | number | no | This one entry, whole. |
+| `stat` | boolean | no | Only how many entries it has; read this first. |
+
+### `ensemblr_get_workspace_diff`
+
+Op `getWorkspaceDiff`. Gate: read. Withheld from nobody.
+
+Reads your Workspace's change against its base branch: from where it left the base to the working tree, untracked files included. Call it with `stat: true` first: `{baseRef, files, summary}`, with no patch. Then read the whole diff, cut at 32000 characters on whole files with the rest named in `omittedFiles`, or one file with `filePath`, cut on its hunks. `filePath` and `stat` don't go together; `filePath` is relative to the Workspace's root.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `filePath` | string | no | One file's diff, relative to the Workspace's root; not with `stat`. |
+| `stat` | boolean | no | Only the files and their counts; read this first. |
+| `workspaceId` | string | no | Another Workspace; your own when left out. |
+
+### `ensemblr_get_diff_comments`
+
+Op `getDiffComments`. Gate: read. Withheld from nobody.
+
+Lists the review comments on your Workspace's diff, or on one `filePath`: `{comments}`, each `{commentId, filePath, lineNumber, body, origin, resolved}`. Only Ensemblr's own comments; a pull request's threads on GitHub aren't here. Add one with `ensemblr_add_diff_comments`; close what you fixed with `ensemblr_resolve_diff_comments`.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `filePath` | string | no | One file's comments, relative to the Workspace's root. |
+| `workspaceId` | string | no | Another Workspace; your own when left out. |
+
+### `ensemblr_add_diff_comments`
+
+Op `addDiffComments`. Gate: write. Withheld from nobody.
+
+Leaves review comments on lines of your Workspace's diff: `comments`, one to 50, each `{filePath, lineNumber?, body}` (a `body` of at most 4000 characters, `lineNumber` null for the whole file). They show as yours in the Changes panel and the Checks list. Answers `{added, commentIds, message}`. `ensemblr_get_diff_comments` lists what is there.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `comments` | object[] | yes | One to 50 comments. |
+| `workspaceId` | string | no | Another Workspace; your own when left out. |
+
+### `ensemblr_resolve_diff_comments`
+
+Op `resolveDiffComments`. Gate: write. Withheld from nobody.
+
+Marks review comments of your Workspace resolved by `commentIds`, one to 50. Resolve only what you fixed, in the turn you fixed it, and say what you left open. Answers `{resolved, resolvedIds, alreadyResolved, notFound, message}`; an id of another Workspace, or unknown, lands in `notFound`. `ensemblr_get_diff_comments` shows the ids. Refused while planning.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `commentIds` | string[] | yes | One to 50 comment ids. |
+| `workspaceId` | string | no | Another Workspace; your own when left out. |
+
+### `ensemblr_start_review`
+
+Op `startReview`. Gate: write, spawn. Withheld from sub-agents; the Concierge; roots that delegate through their Harness.
+
+Opens your Workspace's review Session over your change, as the Review button does, on the model and instructions the user set for reviews, with `title` if you pass one. Only when the user asked for a review. Answers `{chatTabId, agentSessionId, reused, message}`; a second call hands back the same review (`reused: true`). The review is a root of its own: `ensemblr_wait_for_agents` waits on it only when you name it in `targets`. It shares your checkout, so don't write while it works; you stay the one who commits, and `ensemblr_send_follow_up` sends its findings back to it to fix. A review can't open a review. Spends your tree's spawn budget; refused while planning.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `title` | string | no | The review tab's title. |
+
+### `ensemblr_linear_list_issues`
+
+Op `linearListIssues`. Gate: read. Withheld from nobody.
+
+Searches Linear's issues across every connected account, or `accountId`'s, by `query` and `teamId`: `{status, message, issues, omittedIssues}`, without descriptions. Check `status` first: `not-connected` means the user hasn't linked Linear, which is not an empty list. `refresh: true` reads past the cache. `ensemblr_linear_get_issue` reads one issue whole; `ensemblr_linear_get_metadata` has the ids of teams, states, users, projects and labels.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `accountId` | string | no | The Linear account, when more than one is connected. |
+| `query` | string | no | Words to search for. |
+| `refresh` | boolean | no | Read Linear again rather than the cache. |
+| `teamId` | string | no | One team's issues. |
+
+### `ensemblr_linear_get_issue`
+
+Op `linearGetIssue`. Gate: read. Withheld from nobody.
+
+Reads one Linear issue by `issueId` (a uuid, or a key such as `ENG-123`), with its comments: `{status, message, issue, omittedComments}`. Check `status` first: `not-connected` isn't an empty answer.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `accountId` | string | no | The Linear account, when more than one is connected. |
+| `issueId` | string | yes | The issue: its id or its key, `ENG-123`. |
+| `refresh` | boolean | no | Read Linear again rather than the cache. |
+
+### `ensemblr_linear_get_metadata`
+
+Op `linearGetMetadata`. Gate: read. Withheld from nobody.
+
+Reads the ids a Linear update takes: `{status, message, states, teams, users, projects, labels, viewer}`, where `viewer` is the user the account is connected as. Check `status` first: `not-connected` isn't an empty answer.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `accountId` | string | no | The Linear account, when more than one is connected. |
+| `refresh` | boolean | no | Read Linear again rather than the cache. |
+
+### `ensemblr_linear_create_comment`
+
+Op `linearCreateComment`. Gate: write. Withheld from sub-agents.
+
+Comments on a Linear issue (`issueId`) with `commentBody`, at most 8000 characters. Answers `{status, message, commentId?}`. Comment for the whole of the work, not for each part of it.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `accountId` | string | no | The Linear account, when more than one is connected. |
+| `commentBody` | string | yes | The comment, at most 8000 characters. |
+| `issueId` | string | yes | The issue: its id or its key, `ENG-123`. |
+
+### `ensemblr_linear_create_issue`
+
+Op `linearCreateIssue`. Gate: write. Withheld from sub-agents.
+
+Files a Linear issue in `teamId` with a `title` (at most 255 characters) and optionally a `description` (at most 32000), `assigneeId`, `labelIds` (up to 10), `priority` (0 to 4), `projectId` and `stateId`. Search with `ensemblr_linear_list_issues` first: Ensemblr refuses the issue (`status: "refused"`, nothing filed) unless you have listed issues, the team is known, the account matches, and the state is a backlog, triage or unstarted one. `ensemblr_linear_get_metadata` has the ids. Answers `{status, message, issue?}`. Refused while planning.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `accountId` | string | no | The Linear account, when more than one is connected. |
+| `assigneeId` | string | no | Who it goes to. |
+| `description` | string | no | The issue's text, at most 32000 characters. |
+| `labelIds` | string[] | no | At most 10 labels. |
+| `priority` | number | no | 0 (none) to 4 (low). |
+| `projectId` | string | no | The Linear project. |
+| `stateId` | string | no | A backlog, triage or unstarted state. |
+| `teamId` | string | yes | The team, from `linear_get_metadata`. |
+| `title` | string | yes | The title, at most 255 characters. |
+
+### `ensemblr_linear_update_issue`
+
+Op `linearUpdateIssue`. Gate: write. Withheld from sub-agents.
+
+Changes a Linear issue (`issueId`): its `stateId`, `assigneeId`, `priority` (0 to 4), `title` (at most 255 characters) or `description` (at most 32000), at least one of them. A completed or canceled state is refused, and so is a state Ensemblr can't classify; nothing of the call is applied, and the answer lists the team's states you may use. Take finished work to In Review. `ensemblr_linear_get_metadata` has the ids. Answers `{status, message, issue?}`. Refused while planning.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `accountId` | string | no | The Linear account, when more than one is connected. |
+| `assigneeId` | string | no | Who it goes to. |
+| `description` | string | no | The issue's text, at most 32000 characters. |
+| `issueId` | string | yes | The issue: its id or its key, `ENG-123`. |
+| `priority` | number | no | 0 (none) to 4 (low). |
+| `stateId` | string | no | A state that isn't completed or canceled. |
+| `title` | string | no | The title, at most 255 characters. |
+
+### `ensemblr_recall_memory`
+
+Op `recallMemory`. Gate: read. Withheld from everyone (retired).
+
+Retired: Project Memory belongs to the Concierge app now, and Ensemblr refuses this for everyone with `denied-scope`.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `limit` | number | no | How many memories. |
+| `query` | string | yes | What to recall. |
+
+### `ensemblr_get_app_settings`
+
+Op `getAppSettings`. Gate: read. Withheld from every Workspace agent.
+
+Reads the editable sections of the app's settings: general, models, providers, git, appearance, concierge and experimental. Change them with `ensemblr_update_app_settings`.
+
+No arguments.
+
+### `ensemblr_update_app_settings`
+
+Op `updateAppSettings`. Gate: settings change. Withheld from every Workspace agent.
+
+Changes the app's settings with a patch of the sections `ensemblr_get_app_settings` reads: only the keys you pass change. Every change asks the user first. The compute queue's settings, the control layer's limits and the read-only tool lists can't be changed here. Answers the saved sections.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `appearance` | object | no | `app.appearance`. |
+| `concierge` | object | no | `app.concierge`. |
+| `experimental` | object | no | `app.experimental`. |
+| `general` | object | no | `app.general`. |
+| `git` | object | no | `app.git`. |
+| `models` | object | no | `app.models`. |
+| `providers` | object | no | `app.providers`. |
+
+### `ensemblr_ask_user_question`
+
+Op `askUserQuestion`. Gate: read. Withheld from sub-agents; callers without a chat tab. Blocks.
+
+Puts one to four questions to the user in your chat tab, in place of the composer, and blocks until they answer, with no time limit. Each question has two to six options with distinct labels (at most 80 characters; `other`, `next` and `type something` are reserved), an optional `header` (cut at 64 characters) and `multiSelect`; the user may also type an answer of their own. Answers `{answers, cancelled, summary}`, each answer `{question, picked, other}`. One questionnaire at a time: a second call while one is open comes back unanswered, and a turn that ends withdraws it; in both cases `summary` says it wasn't a decline, so you may ask again. Refused under AFK: decide, and record the assumption.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `questions` | object[] | yes | One to four questions. |
+
+### `ensemblr_exit_plan_mode`
+
+Op `exitPlanMode`. Gate: plan submission. Withheld from sub-agents; callers without a chat tab; the Concierge.
+
+Submits your plan for the user's review while Plan Mode is on: a `title` (at most 80 characters) and the whole `plan` as Markdown (at most 60000). Ensemblr saves it under `.context/plans/`, answers `{planPath, summary}` and ends your turn; the user's decision arrives as your next message. Submit the whole plan each time, never a summary or the changes since the last one. Refused when you aren't planning.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `plan` | string | yes | The whole plan, as Markdown, at most 60000 characters. |
+| `title` | string | yes | The plan's title, at most 80 characters. |
+
+## Served only over `/invoke`
+
+### `getSessionBrief`
+
+`/invoke` only. The blocks Ensemblr puts at the start of the Session's next turn: `{rolePlaybook, upkeep, planRefinement, afkDirective, issueDirective, language}`, each null when it has nothing to say.
+
+No arguments.
+
+### `checkPlanModeTool`
+
+`/invoke` only. Whether a tool call (`tool`, and `command` for a shell call) would pass Ensemblr's gate now: `{allowed, reason?}`, the same verdict its permission request gets.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `command` | string | no | A shell tool's command line. |
+| `tool` | string | yes | The tool, as the Harness names it. |
+
+### `reportToolInventory`
+
+`/invoke` only. The names of every tool the Session holds (`tools`), so Ensemblr shows them and spells its control tools as the Session does. Answers `{}`.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `tools` | string[] | yes | Every tool the Session holds, by name. |
+
+### `redactText`
+
+`/invoke` only. `text` (at most 500000 characters) with every live control token and every secret value of the Workspace replaced by `[redacted:NAME]`: `{text, redacted}`.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `text` | string | yes | The text, at most 500000 characters. |
+
+### `getLinkedIssue`
+
+`/invoke` only. The Linear issue the Workspace was created from, its description cut at 8000 characters: `{issue}`, null when there is none or Linear can't be read.
+
+No arguments.

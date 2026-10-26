@@ -23,7 +23,7 @@ use std::path::Path;
 use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_harness::{PermissionDecision, PermissionRequest, PermissionRequestId, Session as _};
-use ensemblr_policy::{Call, Gate, Moment, Refusal, Role, Spelling, reason};
+use ensemblr_policy::{Call, Gate, Moment, Refusal, Spelling, reason};
 use ensemblr_protocol::{AgentFailure, Failure};
 
 use super::actor::Actor;
@@ -177,8 +177,7 @@ fn verdict(
         plan: facts.modes.plan,
         afk: facts.modes.afk,
         mode: mode.unwrap_or(facts.mode),
-        // Every Session is a root until phase 12 records lineage.
-        role: Role::Root,
+        role: facts.role,
         harness: facts.harness,
         spelling: Spelling::of(facts.harness),
         trusted: &facts.trusted,
@@ -234,6 +233,8 @@ mod tests {
             queue: QueueSettings::default(),
             linked: Vec::new(),
             running: true,
+            role: ensemblr_policy::Role::Root,
+            mechanism: ensemblr_policy::brief::Mechanism::Ensemblr,
         }
     }
 

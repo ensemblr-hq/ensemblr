@@ -18,17 +18,68 @@ use crate::shared::Shared;
 use crate::workspaces;
 
 /// `InterruptSession`: stops the turn and holds the queue. A Session that
-/// isn't running has no turn to stop.
+/// isn't running has no turn to stop. Every sub-agent below it, from
+/// persisted lineage, is stopped too (phase 12's §3.6): collected even
+/// when its own stop fails, so nothing is left running that nobody can
+/// steer or read.
 pub(super) async fn interrupt(
     shared: &Arc<Shared>,
     session: SessionId,
 ) -> Result<Response, Failure> {
+    let stopped = stop_turn(shared, session).await;
+    for child in super::descendants(shared, session) {
+        if shared.sessions.commands(child).is_none() {
+            continue;
+        }
+        if let Err(failure) = stop_turn(shared, child).await {
+            tracing::warn!(%session, %child, ?failure, "couldn't stop a sub-agent of a stopped Session");
+        }
+    }
+    stopped.map(|()| Response::Done)
+}
+
+/// Stops `session`'s turn and holds its queue.
+async fn stop_turn(shared: &Arc<Shared>, session: SessionId) -> Result<(), Failure> {
     if !told(shared, session, |done| Command::Interrupt { done }).await? {
         let feed = super::open_feed(shared, session)?;
         followup::set_parked(shared, Some(session), true)?;
         followup::publish(shared, &feed);
     }
-    Ok(Response::Done)
+    Ok(())
+}
+
+/// Closes `session` for the control layer's `close_tab` (phase 12 Q18):
+/// its tab goes at once, recorded closed with its queue dropped, but a
+/// turn that runs finishes, and its Harness stops when it is idle. Whether
+/// it was closed already.
+///
+/// # Errors
+///
+/// `unknown_session`, or what recording fails with.
+pub(crate) async fn close_when_idle(
+    shared: &Arc<Shared>,
+    session: SessionId,
+) -> Result<bool, Failure> {
+    let (workspace, record) = super::recorded(shared, session)?;
+    if record.closed {
+        return Ok(true);
+    }
+    if let Some(commands) = shared.sessions.commands(session) {
+        let (done, told) = oneshot::channel();
+        if commands.send(Command::CloseWhenIdle { done }).await.is_ok() {
+            let _closed_now = told.await;
+        }
+    } else {
+        crate::compute_queue::session_ended(shared, session);
+    }
+    let event = WorkspaceEvent::SessionClosed { session };
+    workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+    followup::clear(shared, session)?;
+    if let Some(feed) = shared.live.hub.session(session) {
+        followup::publish(shared, &feed);
+        feed.set_state(&shared.live.hub, SessionState::Closed);
+    }
+    Ok(false)
 }
 
 /// `CloseSession`: stops the Harness, records the Session closed, and

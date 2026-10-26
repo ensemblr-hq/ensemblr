@@ -66,7 +66,11 @@ use rusqlite::OptionalExtension as _;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 
+pub(crate) use self::approvals::{Answered, Asked, ask};
+pub(crate) use self::edit::close_when_idle;
+pub(crate) use self::harnesses::Choice;
 pub(crate) use self::notes::{flush_timeline, note, stop};
+pub(crate) use self::open::{Opened, open, send};
 
 use self::actor::Command;
 use self::harnesses::Harnesses;
@@ -82,8 +86,8 @@ use crate::workspaces;
 /// The Sessions this daemon runs.
 #[derive(Debug)]
 pub(crate) struct Sessions {
-    /// The Harnesses it offers.
-    harnesses: Harnesses,
+    /// The Harnesses it offers, and their models.
+    pub(crate) harnesses: Harnesses,
     /// The Sessions with a Harness running, by id.
     running: Mutex<HashMap<SessionId, Running>>,
     /// Where entries wait for the store.
@@ -126,7 +130,9 @@ impl Sessions {
         }
     }
 
-    fn commands(&self, session: SessionId) -> Option<mpsc::Sender<Command>> {
+    /// Where a running Session's commands go; `None` while its Harness
+    /// doesn't run.
+    pub(crate) fn commands(&self, session: SessionId) -> Option<mpsc::Sender<Command>> {
         lock(&self.running)
             .get(&session)
             .map(|running| running.commands.clone())
@@ -280,7 +286,7 @@ async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Resp
             session,
             message,
             how,
-        } => open::send(shared, session, message, how).await,
+        } => send(shared, session, message, how).await,
         Request::InterruptSession { session } => edit::interrupt(shared, session).await,
         Request::CloseSession { session } => edit::close(shared, session).await,
         Request::BranchSession { session, at } => branch::branch(shared, session, at).await,
@@ -353,7 +359,10 @@ async fn command<T>(
 }
 
 /// `session`'s Workspace and record.
-fn recorded(shared: &Shared, session: SessionId) -> Result<(WorkspaceId, SessionRecord), Failure> {
+pub(crate) fn recorded(
+    shared: &Shared,
+    session: SessionId,
+) -> Result<(WorkspaceId, SessionRecord), Failure> {
     shared
         .state
         .records()
@@ -527,7 +536,7 @@ fn unread(shared: &Shared, session: SessionId, through: u64) -> u32 {
 /// the primary key, so the start reads one row per Session however long
 /// the timelines are. A turn never goes down as `seq` goes up, so that
 /// row's turn is the last.
-fn timeline_end(shared: &Shared, session: SessionId) -> Position {
+pub(crate) fn timeline_end(shared: &Shared, session: SessionId) -> Position {
     let read = shared.state.store().read(|sql| {
         let last: Option<(i64, u32)> = sql
             .prepare_cached(
@@ -551,6 +560,39 @@ fn timeline_end(shared: &Shared, session: SessionId) -> Position {
             Position::default()
         }
     }
+}
+
+/// The sub-agents `parent` spawned (phase 12): the Sessions whose
+/// recorded lineage names it as their parent and which it opened as
+/// children, not peers or reviews, closed ones included.
+pub(crate) fn children(records: &Records, parent: SessionId) -> Vec<SessionId> {
+    records
+        .workspaces
+        .values()
+        .flat_map(|entry| entry.workspace.sessions.iter())
+        .filter(|(_, record)| {
+            record.lineage.parent == Some(parent)
+                && record.lineage.spawn == Some(ensemblr_core::control::SpawnKind::Child)
+        })
+        .map(|(id, _)| *id)
+        .collect()
+}
+
+/// Every sub-agent below `session`, from persisted lineage: its children,
+/// theirs, and so on, each once.
+pub(crate) fn descendants(shared: &Shared, session: SessionId) -> Vec<SessionId> {
+    let records = shared.state.records();
+    let mut found: Vec<SessionId> = Vec::new();
+    let mut next = vec![session];
+    while let Some(parent) = next.pop() {
+        for child in children(&records, parent) {
+            if child != session && !found.contains(&child) {
+                found.push(child);
+                next.push(child);
+            }
+        }
+    }
+    found
 }
 
 /// Logs that `workspace`'s running Sessions keep running through what is

@@ -1,0 +1,372 @@
+//! What the model reads, held to the table (phase 12's §6, after Ensemblr
+//! 0.2 ADR 0053): every tool a playbook, a description or the skill names
+//! is in `TOOLS`; a playbook and a description name only tools their
+//! audience holds; every `settings.toml` key the skill names is in the
+//! schema; the plugin is a Claude Code plugin.
+//!
+//! Who holds what is worked out here from the table's `Withheld` sets, not
+//! from `policy::listed`, so the texts are checked against the plan's sets
+//! however the policy grows.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use ensemblr_control::audience::{Audience, AudienceKind, Features};
+use ensemblr_control::describe::{description, instructions};
+use ensemblr_control::op::Op;
+use ensemblr_control::plugin::FILES;
+use ensemblr_control::table::{TOOLS, ToolDef, Withheld};
+use ensemblr_core::control::Delegation;
+use ensemblr_policy::Spelling;
+use serde_json::Value;
+
+const ON: Features = Features {
+    tui_harnesses: true,
+    architecture_diagram: true,
+};
+
+fn audience(kind: AudienceKind) -> Audience {
+    Audience {
+        kind,
+        has_chat_tab: !matches!(kind, AudienceKind::Terminal | AudienceKind::Concierge),
+        delegation: Delegation::Ensemblr,
+        review: false,
+        features: Features::default(),
+        retired: false,
+    }
+}
+
+/// Every audience a playbook is written for, with the flags off and on.
+fn audiences() -> Vec<Audience> {
+    let kinds = [
+        AudienceKind::Root,
+        AudienceKind::Manager,
+        AudienceKind::Leaf,
+        AudienceKind::Terminal,
+        AudienceKind::Concierge,
+    ];
+    let mut all: Vec<Audience> = kinds.into_iter().map(audience).collect();
+    let root = audience(AudienceKind::Root);
+    all.push(Audience {
+        delegation: Delegation::Native,
+        ..root
+    });
+    all.push(Audience {
+        review: true,
+        ..root
+    });
+    all.push(Audience {
+        review: true,
+        delegation: Delegation::Native,
+        ..root
+    });
+    let flagged: Vec<Audience> = all
+        .iter()
+        .map(|audience| Audience {
+            features: ON,
+            ..*audience
+        })
+        .collect();
+    all.extend(flagged);
+    all
+}
+
+/// Whether `audience` holds `def` as an MCP tool, by the plan's §2.4 sets.
+fn holds(audience: Audience, def: &ToolDef) -> bool {
+    let kind = audience.kind;
+    let descendant = matches!(kind, AudienceKind::Manager | AudienceKind::Leaf);
+    let concierge = kind == AudienceKind::Concierge;
+    let native = kind == AudienceKind::Root && audience.delegation == Delegation::Native;
+    let applies = [
+        (Withheld::EVERYONE, true),
+        (Withheld::TUI, !audience.features.tui_harnesses),
+        (Withheld::DIAGRAM, !audience.features.architecture_diagram),
+        (Withheld::SUB, descendant),
+        (Withheld::SUB_UNLISTED, descendant),
+        (Withheld::LEAF, kind == AudienceKind::Leaf),
+        (Withheld::NO_TAB, !audience.has_chat_tab),
+        (Withheld::WORKSPACE, !concierge),
+        (Withheld::CONCIERGE, concierge),
+        (Withheld::NATIVE, native),
+    ];
+    let withheld = applies
+        .iter()
+        .any(|(flag, applies)| *applies && def.withheld.has(*flag));
+    // A review may not open a review.
+    let reviews_a_review = audience.review && def.op == Op::StartReview;
+    def.tool.is_some() && !withheld && !reviews_a_review
+}
+
+fn held(audience: Audience) -> BTreeSet<&'static str> {
+    TOOLS
+        .iter()
+        .filter(|def| holds(audience, def))
+        .filter_map(|def| def.tool)
+        .collect()
+}
+
+/// Every control tool `text` names, spelled `ensemblr_<name>`; a
+/// placeholder such as `ensemblr_<name>` names none.
+fn named(text: &str) -> BTreeSet<String> {
+    let text = text.replace("mcp__ensemblr__", "");
+    let mut found = BTreeSet::new();
+    for (at, _) in text.match_indices("ensemblr_") {
+        let before = text[..at].chars().next_back();
+        if before.is_some_and(|letter| letter.is_ascii_alphanumeric() || letter == '_') {
+            continue;
+        }
+        let name: String = text[at..]
+            .chars()
+            .take_while(|letter| letter.is_ascii_lowercase() || *letter == '_')
+            .collect();
+        if name != "ensemblr_" {
+            found.insert(name.trim_end_matches('_').to_owned());
+        }
+    }
+    found
+}
+
+fn tools() -> BTreeSet<&'static str> {
+    TOOLS.iter().filter_map(|def| def.tool).collect()
+}
+
+#[test]
+fn every_tool_a_text_names_is_in_the_table() {
+    let tools = tools();
+    let mut texts: Vec<(String, String)> = audiences()
+        .iter()
+        .map(|audience| {
+            (
+                format!("{audience:?}"),
+                instructions(audience, Spelling::Bare),
+            )
+        })
+        .collect();
+    texts.extend(
+        Op::ALL
+            .iter()
+            .map(|op| (op.name().to_owned(), description(*op, Spelling::Bare))),
+    );
+    texts.extend(
+        FILES
+            .iter()
+            .map(|(path, text)| ((*path).to_owned(), (*text).to_owned())),
+    );
+    for (what, text) in texts {
+        for tool in named(&text) {
+            assert!(tools.contains(tool.as_str()), "{what} names {tool}");
+        }
+    }
+}
+
+#[test]
+fn no_playbook_names_a_tool_its_audience_is_withheld() {
+    for audience in audiences() {
+        let held = held(audience);
+        let text = instructions(&audience, Spelling::Bare);
+        assert!(!text.is_empty(), "{audience:?} has no playbook");
+        assert!(!text.contains("{tool:"), "{audience:?}: {text}");
+        for tool in named(&text) {
+            assert!(
+                held.contains(tool.as_str()),
+                "{audience:?} is told of {tool}, which it doesn't hold"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_description_names_only_tools_everyone_who_holds_it_holds() {
+    for audience in audiences() {
+        let held = held(audience);
+        for def in TOOLS.iter().filter(|def| holds(audience, def)) {
+            for tool in named(&description(def.op, Spelling::Bare)) {
+                assert!(
+                    held.contains(tool.as_str()),
+                    "{audience:?}: {}'s description names {tool}",
+                    def.name
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn every_op_is_described_in_the_callers_spelling() {
+    for op in Op::ALL {
+        let bare = description(op, Spelling::Bare);
+        let mcp = description(op, Spelling::Mcp);
+        assert!(bare.len() > 40, "{} has no description", op.name());
+        assert!(!bare.contains("{tool:") && !bare.contains('\n'), "{bare}");
+        if bare.contains("`ensemblr_") {
+            assert!(mcp.contains("`mcp__ensemblr__ensemblr_"), "{mcp}");
+            assert!(!bare.contains("mcp__"), "{bare}");
+        }
+    }
+}
+
+#[test]
+fn a_playbook_follows_the_role_the_flags_and_the_spelling() {
+    let root = audience(AudienceKind::Root);
+    let orchestrator = instructions(&root, Spelling::Bare);
+    assert!(orchestrator.contains("`ensemblr_start_conversation`"));
+    assert!(orchestrator.contains("`ensemblr_start_review`"));
+    assert!(!orchestrator.contains("ensemblr_launch_harness"));
+    let flagged = instructions(
+        &Audience {
+            features: ON,
+            ..root
+        },
+        Spelling::Mcp,
+    );
+    assert!(flagged.contains("`mcp__ensemblr__ensemblr_launch_harness`"));
+    assert!(flagged.contains("`mcp__ensemblr__ensemblr_get_architecture_diagram`"));
+    let native = instructions(
+        &Audience {
+            delegation: Delegation::Native,
+            ..root
+        },
+        Spelling::Bare,
+    );
+    assert!(native.contains("`Agent`"));
+    let review = instructions(
+        &Audience {
+            review: true,
+            ..root
+        },
+        Spelling::Bare,
+    );
+    assert!(review.contains("can't open a review"));
+    for kind in [AudienceKind::Manager, AudienceKind::Leaf] {
+        assert!(instructions(&audience(kind), Spelling::Bare).contains("`Open questions`"));
+    }
+    let terminal = instructions(&audience(AudienceKind::Terminal), Spelling::Bare);
+    assert!(terminal.contains("explicit `model`"));
+    let retired = Audience {
+        retired: true,
+        ..audience(AudienceKind::Concierge)
+    };
+    assert_eq!(instructions(&retired, Spelling::Bare), "");
+}
+
+/// The schema of `.ensemblr/settings.toml`, as phase 4 copied it.
+fn schema() -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/settings.schema.json");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{error}"));
+    serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// `node` with `$ref`s followed into `root`'s `$defs`.
+fn deref<'a>(root: &'a Value, node: &'a Value) -> &'a Value {
+    node.get("$ref")
+        .and_then(Value::as_str)
+        .and_then(|reference| reference.strip_prefix("#/$defs/"))
+        .and_then(|name| root["$defs"].get(name))
+        .unwrap_or(node)
+}
+
+/// Whether `path` (`scripts.run.<name>.command`) is a key of `node`.
+fn resolves(root: &Value, node: &Value, path: &[&str]) -> bool {
+    let node = deref(root, node);
+    let Some((first, rest)) = path.split_first() else {
+        return true;
+    };
+    let branches = ["oneOf", "anyOf"]
+        .iter()
+        .filter_map(|key| node.get(*key).and_then(Value::as_array))
+        .flatten();
+    let next = if *first == "<name>" {
+        node.get("additionalProperties")
+            .filter(|next| next.is_object())
+    } else {
+        node.get("properties")
+            .and_then(|properties| properties.get(*first))
+    };
+    next.is_some_and(|next| resolves(root, next, rest))
+        || branches
+            .into_iter()
+            .any(|branch| resolves(root, branch, path))
+}
+
+/// The `settings.toml` keys `text` names: each inline code span that is a
+/// dotted path, or a `[table]` header, starting at one of the schema's
+/// top-level keys. Fenced blocks are examples and left out.
+fn keys(text: &str, top: &BTreeSet<String>) -> Vec<String> {
+    let prose: String = text.split("```").step_by(2).collect::<Vec<_>>().join("\n");
+    prose
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .map(|span| span.trim_start_matches('[').trim_end_matches(']'))
+        .filter(|span| {
+            !span.is_empty()
+                && span.split('.').all(|part| {
+                    part == "<name>" || part.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+                })
+        })
+        .filter(|span| {
+            span.split('.')
+                .next()
+                .is_some_and(|first| top.contains(first))
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn every_settings_key_the_skill_names_is_in_the_schema() {
+    let schema = schema();
+    let top: BTreeSet<String> = schema["properties"]
+        .as_object()
+        .map(|properties| properties.keys().cloned().collect())
+        .unwrap_or_default();
+    let mut checked = 0;
+    for (path, text) in FILES {
+        for key in keys(text, &top) {
+            let parts: Vec<&str> = key.split('.').collect();
+            assert!(resolves(&schema, &schema, &parts), "{path} names `{key}`");
+            checked += 1;
+        }
+    }
+    assert!(checked >= 30, "the settings reference names {checked} keys");
+}
+
+#[test]
+fn the_plugin_is_a_claude_code_plugin_with_one_skill() {
+    let paths: BTreeSet<&str> = FILES.iter().map(|(path, _)| *path).collect();
+    assert_eq!(paths.len(), FILES.len(), "a path twice");
+    for path in &paths {
+        assert!(
+            !path.starts_with('/') && !path.split('/').any(|part| part == ".."),
+            "{path}"
+        );
+    }
+    let manifest = FILES
+        .iter()
+        .find(|(path, _)| *path == ".claude-plugin/plugin.json")
+        .map(|(_, text)| serde_json::from_str::<Value>(text).ok());
+    assert_eq!(
+        manifest
+            .flatten()
+            .and_then(|manifest| manifest["name"].as_str().map(str::to_owned)),
+        Some("ensemblr".to_owned())
+    );
+    let skill = FILES
+        .iter()
+        .find(|(path, _)| *path == "skills/ensemblr/SKILL.md")
+        .map_or("", |(_, text)| *text);
+    let front = skill
+        .strip_prefix("---\n")
+        .and_then(|rest| rest.split_once("\n---\n"))
+        .map_or("", |(front, _)| front);
+    assert!(
+        front.lines().any(|line| line == "name: ensemblr"),
+        "{front}"
+    );
+    assert!(front.lines().any(|line| line.starts_with("description: ")));
+    for reference in ["control-tools", "settings-toml", "workspaces-and-git"] {
+        let path = format!("skills/ensemblr/references/{reference}.md");
+        assert!(paths.contains(path.as_str()), "{path}");
+        assert!(skill.contains(&format!("`references/{reference}.md`")));
+    }
+}

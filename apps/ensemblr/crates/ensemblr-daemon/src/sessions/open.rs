@@ -4,15 +4,19 @@
 //! as `ensemblr_core::resume::opening` says, and a resume that fails
 //! answers `resume_failed`, never a fresh conversation.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use ensemblr_core::control::Lineage;
+use ensemblr_base::ThinkingLevel;
+use ensemblr_core::config::spec::SettingId;
+use ensemblr_core::control::{Delegation, Lineage};
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::Message;
+use ensemblr_core::modes::SessionModes;
 use ensemblr_core::resume::{Opening, opening};
 use ensemblr_core::session::resolve;
-use ensemblr_core::{HarnessSessionId, SessionId, SessionRecord, WorkspaceId};
+use ensemblr_core::{HarnessId, HarnessSessionId, SessionId, SessionRecord, WorkspaceId};
 use ensemblr_harness::{Session, SessionStart, SpawnSettings, StartError};
 use ensemblr_protocol::{Failure, NewSession, Response, ResumeProblem, SessionState};
 use tokio::sync::mpsc;
@@ -26,8 +30,33 @@ use crate::hub::sessions::SessionFeed;
 use crate::shared::Shared;
 use crate::workspaces;
 
-/// `StartSession`: opens a Session on the Harness its model runs on,
-/// records it, starts the Harness new, and sends it its first message →
+/// What a Session opens with: the user's `StartSession`, or a spawn of
+/// the control layer's (phase 12), which names its lineage, its name and
+/// whether its Harness starts now.
+#[derive(Debug, Clone)]
+pub(crate) struct Opened {
+    /// Its Workspace, which must be live.
+    pub(crate) workspace: WorkspaceId,
+    /// The model id; `None` takes config.json's default.
+    pub(crate) model: Option<String>,
+    /// The thinking level; `None` takes config.json's, else the model's.
+    pub(crate) thinking: Option<ThinkingLevel>,
+    /// Its modes from the start.
+    pub(crate) modes: SessionModes,
+    /// Its linked directories from the start.
+    pub(crate) linked: Vec<PathBuf>,
+    /// Where it sits in its delegation tree; [`open`] pins its delegation.
+    pub(crate) lineage: Lineage,
+    /// Its tab's name, if it has one before its first message.
+    pub(crate) name: Option<String>,
+    /// Its first message.
+    pub(crate) prompt: Option<Message>,
+    /// Its Harness starts now; else it starts with its first message, as
+    /// a recorded Session's does (`spawn_chat_tab`'s empty tab).
+    pub(crate) start: bool,
+}
+
+/// `StartSession`: opens a Session the user asked for, a root, →
 /// `SessionStarted`.
 pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Response, Failure> {
     let NewSession {
@@ -38,44 +67,104 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
         modes,
         linked,
     } = new;
-    if let Some(message) = &prompt {
+    let opened = Opened {
+        workspace,
+        model,
+        thinking,
+        modes: modes.unwrap_or_default().normalized(),
+        linked,
+        lineage: Lineage::ROOT,
+        name: None,
+        prompt,
+        start: true,
+    };
+    let feed = open(shared, opened).await?;
+    Ok(Response::SessionStarted {
+        summary: feed.summary(),
+    })
+}
+
+/// Opens a Session on the Harness its model runs on and records it, with
+/// its lineage's delegation pinned (ADR 0111); unless `start` is off,
+/// starts the Harness new and sends it its first message. Answers its
+/// feed.
+///
+/// # Errors
+///
+/// What choosing the model, launching or recording fails with.
+pub(crate) async fn open(
+    shared: &Arc<Shared>,
+    opened: Opened,
+) -> Result<Arc<SessionFeed>, Failure> {
+    if let Some(message) = &opened.prompt {
         checked(message)?;
     }
     let harnesses = &shared.sessions.harnesses;
     let config = shared.state.user_config();
-    let asked = model.as_deref().or(config.default_model.as_deref());
+    let asked = opened.model.as_deref().or(config.default_model.as_deref());
     harnesses
         .probed(asked.and_then(resolve).map(|(harness, _)| harness))
         .await;
-    let choice = harnesses.choose(model.as_deref(), thinking, &config)?;
+    let choice = harnesses.choose(opened.model.as_deref(), opened.thinking, &config)?;
     let harness = choice.harness;
     let backend = harnesses
         .backend(harness)
         .ok_or(Failure::HarnessUnavailable { harness })?;
     let id = SessionId::from_uuid(uuid::Uuid::now_v7());
-    crate::links::opened(shared, id, workspace, &linked)?;
-    let launch = Launch {
-        model: choice.harness_model,
-        thinking: choice.thinking,
-        linked: crate::links::for_launch(shared, id),
-        control: Some(Caller {
-            session: id,
-            harness,
-            lineage: Lineage::ROOT,
-        }),
+    crate::links::opened(shared, id, opened.workspace, &opened.linked)?;
+    let lineage = pinned(shared, harness, opened.lineage);
+    let settings = if opened.start {
+        let launch = Launch {
+            model: choice.harness_model.clone(),
+            thinking: choice.thinking,
+            linked: crate::links::for_launch(shared, id),
+            control: Some(Caller {
+                session: id,
+                harness,
+                lineage,
+            }),
+        };
+        Some(launch::settings(shared, opened.workspace, launch)?)
+    } else {
+        None
     };
-    let settings = launch::settings(shared, workspace, launch)?;
+    let feed = record_opened(shared, &opened, id, choice, lineage, backend.picks_id())?;
+    let Some(settings) = settings else {
+        return Ok(feed);
+    };
+    let first = First {
+        workspace: opened.workspace,
+        id,
+        backend,
+        settings,
+        prompt: opened.prompt,
+    };
+    begin(shared, first, &feed).await?;
+    Ok(feed)
+}
+
+/// Records a Session [`open`] opens, and its name if it has one, and puts
+/// its feed in the hub: `Starting` when its Harness starts now, else idle.
+fn record_opened(
+    shared: &Shared,
+    opened: &Opened,
+    id: SessionId,
+    choice: super::harnesses::Choice,
+    lineage: Lineage,
+    picks: bool,
+) -> Result<Arc<SessionFeed>, Failure> {
     let own = HarnessSessionId::from_uuid(id.uuid());
-    let picks = backend.picks_id();
     let record = SessionRecord {
         thinking: choice.thinking,
         harness_session: (!picks).then_some(own),
-        modes: modes.unwrap_or_default().normalized(),
-        ..SessionRecord::opened(harness, choice.model)
+        modes: opened.modes.normalized(),
+        lineage,
+        name: opened.name.clone(),
+        ..SessionRecord::opened(choice.harness, choice.model)
     };
-    let opened = WorkspaceEvent::SessionOpened {
+    let event = WorkspaceEvent::SessionOpened {
         session: id,
-        harness,
+        harness: choice.harness,
         model: record.model.clone(),
         thinking: record.thinking,
         harness_session: record.harness_session,
@@ -83,15 +172,44 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
         modes: record.modes,
         lineage: record.lineage,
     };
-    workspaces::record(shared, workspace, &opened, |_| Ok(()))?;
-    let feed = Arc::new(SessionFeed::new(
-        id,
-        workspace,
-        record,
-        SessionState::Starting,
-        false,
-    ));
+    workspaces::record(shared, opened.workspace, &event, |_| Ok(()))?;
+    if let Some(name) = &opened.name {
+        let named = WorkspaceEvent::SessionRenamed {
+            session: id,
+            name: name.clone(),
+        };
+        workspaces::record(shared, opened.workspace, &named, |_| Ok(()))?;
+    }
+    let state = if opened.start {
+        SessionState::Starting
+    } else {
+        SessionState::Idle
+    };
+    let feed = Arc::new(SessionFeed::new(id, opened.workspace, record, state, false));
     shared.live.hub.put_session(Arc::clone(&feed));
+    Ok(feed)
+}
+
+/// A new Session's Harness, and what it is sent first.
+struct First {
+    workspace: WorkspaceId,
+    id: SessionId,
+    backend: HarnessBackend,
+    settings: SpawnSettings,
+    prompt: Option<Message>,
+}
+
+/// Starts `first`'s Harness new, its actor, and sends its first message.
+async fn begin(shared: &Arc<Shared>, first: First, feed: &Arc<SessionFeed>) -> Result<(), Failure> {
+    let First {
+        workspace,
+        id,
+        backend,
+        settings,
+        prompt,
+    } = first;
+    let harness = backend.harness();
+    let own = HarnessSessionId::from_uuid(id.uuid());
     let session = match backend
         .start(&settings, SessionStart::New(own.to_base()))
         .await
@@ -103,7 +221,7 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
             return Err(Failure::HarnessStartFailed { harness });
         }
     };
-    if picks {
+    if backend.picks_id() {
         named(shared, workspace, id, &session)?;
     }
     let spawn = Spawn {
@@ -115,13 +233,33 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
         resumable: false,
         can_branch: backend.can_branch(),
     };
-    let commands = actor::spawn(shared, &spawn, session, Arc::clone(&feed));
+    let commands = actor::spawn(shared, &spawn, session, Arc::clone(feed));
     if let Some(message) = prompt {
         deliver(shared, workspace, id, &commands, message, SendHow::Auto).await?;
     }
-    Ok(Response::SessionStarted {
-        summary: feed.summary(),
-    })
+    Ok(())
+}
+
+/// `lineage` with its delegation pinned for a Session on `harness` (ADR
+/// 0111, Q8): a root on Claude Code delegates as
+/// `app.providers.claudeSubagentMode` says when it opens, a root on Codex
+/// or Pi through Ensemblr, and every descendant through Ensemblr.
+fn pinned(shared: &Shared, harness: HarnessId, lineage: Lineage) -> Lineage {
+    let native = lineage.depth == 0
+        && harness == HarnessId::ClaudeCode
+        && crate::user_config::resolved(shared)
+            .into_iter()
+            .find(|setting| setting.id == SettingId::ClaudeSubagentMode)
+            .is_some_and(|setting| setting.value.as_str() == Some("native"));
+    let delegation = if native {
+        Delegation::Native
+    } else {
+        Delegation::Ensemblr
+    };
+    Lineage {
+        delegation,
+        ..lineage
+    }
 }
 
 /// Records the id a Harness that picks its own gave the conversation,
@@ -140,8 +278,9 @@ fn named(
 }
 
 /// `SendMessage` → `Sent`. A recorded Session whose Harness doesn't run
-/// starts it again first, resumed.
-pub(super) async fn send(
+/// starts it again first, resumed. The control layer's follow-ups come
+/// here too, as `SendHow::Queue`.
+pub(crate) async fn send(
     shared: &Arc<Shared>,
     session: SessionId,
     message: Message,

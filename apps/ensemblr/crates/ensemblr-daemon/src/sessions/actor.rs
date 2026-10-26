@@ -11,15 +11,12 @@ use std::sync::Arc;
 
 use ensemblr_base::ThinkingLevel;
 use ensemblr_core::checkpoint::TurnId;
-use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::followup::{Disposition, SendHow, on_message};
 use ensemblr_core::message::Message;
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::timeline::{EntryKind, SessionNotice, TimelineEntry, TimelineSeq, TurnFailure};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
-use ensemblr_harness::{
-    Background, Delta, Event, PartialMessage, Session, SessionError, StreamEvent,
-};
+use ensemblr_harness::{Background, Event, QuestionRequest, Session, SessionError};
 use ensemblr_protocol::{Failure, QuestionAnswer, SessionState, SlashCommandInfo};
 use tokio::sync::{mpsc, oneshot};
 
@@ -27,12 +24,17 @@ use super::approvals::Gate;
 use super::harness::HarnessSession;
 use super::normalize::{Change, Normalizer};
 use super::{Position, Running, followup};
+use crate::control::ops::conversation;
 use crate::hub::sessions::SessionFeed;
 use crate::metrics::add;
 use crate::shared::Shared;
 use crate::state::lock;
 use crate::store::TimelineRow;
-use crate::workspaces;
+
+mod points;
+mod usage;
+
+use self::usage::{cost_after, is_delta};
 
 /// How many commands may wait for an actor.
 const COMMANDS: usize = 64;
@@ -85,6 +87,18 @@ pub(crate) enum Command {
         entries: Vec<EntryKind>,
         done: Reply<()>,
     },
+    /// Phase 12's `close_tab`: stop now if no turn runs (`true`), else
+    /// show closed, let the turn finish and stop then (`false`).
+    CloseWhenIdle { done: oneshot::Sender<bool> },
+    /// Phase 12's `ask_user_question`: Questions in the question slot,
+    /// answered through `reply`.
+    Ask {
+        request: QuestionRequest,
+        reply: oneshot::Sender<super::approvals::Answered>,
+        done: oneshot::Sender<super::approvals::Asked>,
+    },
+    /// The control call that asked `request` went away: withdraw it.
+    Unask { request: String },
 }
 
 /// What an actor starts from.
@@ -168,7 +182,7 @@ pub(super) struct Publisher {
     /// Reused for each event's changes.
     changes: Vec<Change>,
     /// The last entry's place.
-    seq: u64,
+    pub(super) seq: u64,
     /// The turn entries belong to now.
     turn: u32,
     /// A turn was started and hasn't ended.
@@ -177,10 +191,10 @@ pub(super) struct Publisher {
     /// request shows over it.
     pub(super) state: SessionState,
     /// `SessionResumable` is recorded.
-    resumable: bool,
+    pub(super) resumable: bool,
     /// The prompts sent since the Harness last replayed one, oldest first:
     /// a branch at the first of them forks at the replay's point.
-    unkept: Vec<u64>,
+    pub(super) unkept: Vec<u64>,
     /// This Harness process has reported a cost.
     costed: bool,
 }
@@ -201,6 +215,9 @@ enum Ending {
     Closed(oneshot::Sender<()>),
     /// The daemon let go of it.
     Dropped,
+    /// Its tab was closed (phase 12's `close_tab`): at once, answered
+    /// through `done`, or once its turn ended.
+    Finished(Option<oneshot::Sender<bool>>),
 }
 
 impl Actor {
@@ -209,6 +226,9 @@ impl Actor {
             tokio::select! {
                 command = commands.recv() => match command {
                     Some(Command::Close { done }) => break Ending::Closed(done),
+                    Some(Command::CloseWhenIdle { done }) if !self.out.turn_open => {
+                        break Ending::Finished(Some(done));
+                    }
                     Some(command) => self.command(command).await,
                     None => break Ending::Dropped,
                 },
@@ -218,6 +238,9 @@ impl Actor {
                     Some(event) => self.event(event).await,
                     None => break Ending::Exited,
                 },
+            }
+            if self.gate.closing && !self.out.turn_open {
+                break Ending::Finished(None);
             }
         };
         let Self {
@@ -243,6 +266,15 @@ impl Actor {
                 let _gone = done.send(());
             }
             Ending::Dropped => out.ended(),
+            Ending::Finished(done) => {
+                out.ended();
+                crate::compute_queue::session_ended(&out.shared, out.id);
+                out.feed
+                    .set_state(&out.shared.live.hub, SessionState::Closed);
+                if let Some(done) = done {
+                    let _gone = done.send(true);
+                }
+            }
         }
     }
 
@@ -284,6 +316,22 @@ impl Actor {
                 self.record_entries(entries).await;
                 let _gone = done.send(Ok(()));
             }
+            Command::CloseWhenIdle { done } => {
+                self.gate.closing = true;
+                self.publish_gate();
+                let _gone = done.send(false);
+            }
+            Command::Ask {
+                request,
+                reply,
+                done,
+            } => {
+                let _gone = done.send(self.ask(request, reply).await);
+            }
+            Command::Unask { request } => {
+                let id = ensemblr_harness::PermissionRequestId::new(request);
+                self.withdrawn(&id).await;
+            }
             // `run` takes it.
             Command::Close { done } => {
                 let _gone = done.send(());
@@ -320,6 +368,7 @@ impl Actor {
     async fn start_turn(&mut self, message: Message) -> Result<(), Failure> {
         self.out.turn += 1;
         self.out.turn_open = true;
+        conversation::turn(&self.out.shared, self.out.id, true);
         let turn = TurnId::from_uuid(uuid::Uuid::now_v7());
         let (shared, workspace, id) = (
             Arc::clone(&self.out.shared),
@@ -342,6 +391,7 @@ impl Actor {
         if let Err(error) = sent {
             tracing::warn!(session = %self.out.id, %error, "couldn't send a Session a message");
             self.out.turn_open = false;
+            conversation::turn(&self.out.shared, self.out.id, false);
             self.out.park();
             return Err(Failure::SessionNotRunning {
                 session: self.out.id,
@@ -361,6 +411,7 @@ impl Actor {
                     checkpoint: None,
                 };
                 self.out.prompt(message, true, started).await;
+                conversation::steered(&self.out.shared, self.out.id);
                 Ok(Disposition::Steer)
             }
             Err(SessionError::Refused(reason)) => {
@@ -461,7 +512,14 @@ impl Actor {
                 kind,
                 parent_call,
                 completes,
-            } => self.out.entry(kind, parent_call, completes).await,
+            } => {
+                // The Harness hands a Steer to the model with a main
+                // thread's tool result (phase 12's §3.10).
+                if parent_call.is_none() && matches!(kind, EntryKind::ToolResult { .. }) {
+                    conversation::delivered(&self.out.shared, self.out.id);
+                }
+                self.out.entry(kind, parent_call, completes).await;
+            }
             Change::Kept { branch_point } => self.out.kept(branch_point),
             Change::Tail { point } => self.out.tail(&point),
             Change::Usage {
@@ -525,8 +583,15 @@ impl Actor {
     /// message starts, unless the turn failed, which holds the queue.
     async fn turn_ended(&mut self) {
         self.out.turn_open = false;
+        // Before the queue's next turn starts, so a wait sees this one end.
+        conversation::turn(&self.out.shared, self.out.id, false);
+        conversation::delivered(&self.out.shared, self.out.id);
         self.out.feed.end_turn();
         self.turn_over().await;
+        // A Session whose tab closed while the turn ran stops now.
+        if self.gate.closing {
+            return;
+        }
         if matches!(self.out.feed.summary().state, SessionState::Failed { .. }) {
             self.out.park();
         } else {
@@ -628,60 +693,6 @@ impl Publisher {
         }
     }
 
-    /// The Harness kept a prompt it replayed: the Session resumes from now
-    /// on, and a branch at the first prompt since the last replay forks at
-    /// `branch_point`.
-    fn kept(&mut self, branch_point: Option<String>) {
-        let branch_point = branch_point.or_else(|| self.last_tail());
-        let prompts = std::mem::take(&mut self.unkept);
-        let point = prompts.first().copied().zip(branch_point);
-        let first = !std::mem::replace(&mut self.resumable, true);
-        let id = self.id;
-        let stored = if !first && point.is_none() {
-            Ok(())
-        } else if first {
-            let event = WorkspaceEvent::SessionResumable { session: id };
-            workspaces::record(&self.shared, self.workspace, &event, |sql| {
-                super::branch::put_point(sql, id, point.as_ref())
-            })
-        } else {
-            self.shared
-                .state
-                .store()
-                .local(|sql| super::branch::put_point(sql, id, point.as_ref()))
-                .map_err(|error| workspaces::internal(&error))
-        };
-        if let Err(failure) = stored {
-            tracing::warn!(session = %id, ?failure, "couldn't record that a Harness kept a prompt");
-        }
-    }
-
-    /// Keeps where the conversation stood when a turn ended.
-    fn tail(&self, point: &str) {
-        let tail = (super::branch::TAIL, point.to_owned());
-        let stored = self
-            .shared
-            .state
-            .store()
-            .local(|sql| super::branch::put_point(sql, self.id, Some(&tail)));
-        if let Err(error) = stored {
-            tracing::warn!(session = %self.id, %error, "couldn't keep where a turn ended");
-        }
-    }
-
-    /// Where the conversation stood when the last turn ended, as kept.
-    fn last_tail(&self) -> Option<String> {
-        let read = self
-            .shared
-            .state
-            .store()
-            .read(|sql| super::branch::tail(sql, self.id));
-        read.unwrap_or_else(|error| {
-            tracing::warn!(session = %self.id, %error, "couldn't read where a turn ended");
-            None
-        })
-    }
-
     /// Puts `message` at the end of the queue.
     fn enqueue(&self, message: &Message) -> Result<(), Failure> {
         followup::push(&self.shared, self.id, message)?;
@@ -722,6 +733,8 @@ impl Publisher {
     /// The Harness exited, with `exit` if it said: the turn fails as a
     /// crash, and the queue is held.
     async fn exited(&mut self, exit: Option<i32>) {
+        self.turn_open = false;
+        conversation::turn(&self.shared, self.id, false);
         let failure = TurnFailure::Crash { exit };
         self.record(EntryKind::Failure { failure }, None).await;
         self.feed.end_turn();
@@ -738,51 +751,7 @@ impl Publisher {
             seq: self.seq,
             turn: self.turn,
         };
+        conversation::turn(&self.shared, self.id, false);
         self.shared.sessions.ended(self.id, position, &self.shared);
-    }
-}
-
-/// A Session's cost after its Harness reported `reported` more, given it
-/// had `known`. A Harness process starts counting from nothing, so the
-/// first cost a new process reports (`first`) is its whole total: for
-/// Claude Code, whose total survives a resume, that holds what the
-/// Session cost before, which counts once. A first report below what is
-/// known is a process that counts only itself, and adds.
-fn cost_after(known: Option<u64>, reported: u64, first: bool) -> u64 {
-    let known = known.unwrap_or(0);
-    if first && reported >= known {
-        reported
-    } else {
-        known.saturating_add(reported)
-    }
-}
-
-/// Whether `event` is a text, thinking or tool-input delta.
-const fn is_delta(event: &Event) -> bool {
-    matches!(
-        event,
-        Event::Partial(PartialMessage {
-            event: StreamEvent::ContentBlockDelta {
-                delta: Delta::Text { .. } | Delta::Thinking { .. } | Delta::InputJson { .. },
-                ..
-            },
-            ..
-        })
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::cost_after;
-
-    #[test]
-    fn a_new_processs_first_cost_counts_what_it_holds_once() {
-        // Claude Code resumed: its first total holds the 300 the Session cost.
-        assert_eq!(cost_after(Some(300), 450, true), 450);
-        // Then each turn adds.
-        assert_eq!(cost_after(Some(450), 20, false), 470);
-        // A process that counts only itself adds from the start.
-        assert_eq!(cost_after(Some(300), 40, true), 340);
-        assert_eq!(cost_after(None, 40, true), 40);
     }
 }

@@ -5,6 +5,12 @@
 //! opened, and with several Questions a step for each and a review before
 //! sending. The row the keyboard is on takes the 7% ink fill and an ink
 //! edge, never a colour (blue means needs you). `keys` has the keyboard.
+//!
+//! Phase 12's `ask_user_question` reaches the card the same way, at its
+//! limits: four Questions whose headers run to 64 characters, six options
+//! and "Something else". So the steps shrink to share the strip, each cut
+//! with an ellipsis, and the body scrolls the row the keyboard moves to
+//! into view.
 
 pub(super) mod form;
 mod keys;
@@ -14,11 +20,13 @@ use ensemblr_core::timeline::QuestionItem;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Focusable as _, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    IntoElement, ParentElement as _, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::Input;
+use gpui_component::scroll::{ScrollableElement as _, ScrollbarAxis};
+use gpui_component::tooltip::Tooltip;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
@@ -40,6 +48,19 @@ const CHECKBOX: f32 = 16.;
 const REVIEW_HEADER: f32 = 88.;
 /// How thick the line under the open step is.
 const STEP_MARK: f32 = 2.;
+/// The widest a step's label grows, and the narrowest it is cut to when
+/// four long headers share the strip.
+const STEP_MAX: f32 = 160.;
+const STEP_MIN: f32 = 48.;
+
+/// The body's scroll, and the step and choice it last brought into view:
+/// kept beside the card while it draws, so the keyboard's row is followed
+/// only when it moves, never against the user's own scrolling.
+#[derive(Default)]
+struct Follow {
+    scroll: ScrollHandle,
+    shown: Option<(Step, usize)>,
+}
 
 /// The card for the Questions that wait.
 pub(super) fn card(
@@ -58,9 +79,16 @@ pub(super) fn card(
             .as_ref()
             .is_some_and(|other| other.read(cx).focus_handle(cx).is_focused(window));
     let engaged = on_card || typing;
+    let scroll = follow(&form, window, cx);
+    let body = v_flex()
+        .id("question-body")
+        .min_h_0()
+        .gap_0p5()
+        .overflow_y_scroll()
+        .track_scroll(&scroll);
     let body = match form.step() {
-        Step::Question(_) => question(card, &form, on_card, cx),
-        Step::Review => review(&form, cx),
+        Step::Question(_) => body.children(question(card, &form, on_card, cx)),
+        Step::Review => body.child(review(&form, cx)),
     };
     let most = (window.viewport_size().height - px(WINDOW_ROOM)).max(px(LEAST_HEIGHT));
     let title = words::has_a_question(agent);
@@ -79,11 +107,11 @@ pub(super) fn card(
         .max_h(most)
         .child(div().flex_none().child(header(&form, agent, cx)))
         .child(
-            div()
-                .id("question-body")
+            v_flex()
+                .relative()
                 .min_h_0()
-                .overflow_y_scroll()
-                .child(body),
+                .child(body)
+                .scrollbar(&scroll, ScrollbarAxis::Vertical),
         )
         .children(
             card.failed
@@ -91,6 +119,39 @@ pub(super) fn card(
         )
         .child(div().flex_none().child(footer(card, &form, engaged, cx)))
         .into_any_element()
+}
+
+/// The body's scroll handle, after asking it to bring the open step's top
+/// into view when the step changed, or the keyboard's choice when only it
+/// moved. A choice is the body's child after the Question's text.
+fn follow(
+    form: &QuestionForm,
+    window: &mut Window,
+    cx: &mut Context<'_, AttentionCard>,
+) -> ScrollHandle {
+    let now = (form.step(), form.focus());
+    let follow = window.use_keyed_state("question-follow", cx, |_, _| Follow::default());
+    follow.update(cx, |follow, _| {
+        if let Some(child) = to_show(follow.shown, now) {
+            follow.scroll.scroll_to_item(child);
+        }
+        follow.shown = Some(now);
+        follow.scroll.clone()
+    })
+}
+
+/// Which of the body's children to bring into view, now that the card is
+/// at `now` (its step and the keyboard's choice) after `shown`: the top
+/// when the step changed, the choice when only it moved, else none.
+fn to_show(shown: Option<(Step, usize)>, now: (Step, usize)) -> Option<usize> {
+    let (step, choice) = shown?;
+    if step != now.0 {
+        Some(0)
+    } else if choice != now.1 && matches!(now.0, Step::Question(_)) {
+        Some(now.1 + 1)
+    } else {
+        None
+    }
 }
 
 /// The header: with one Question, who asks; with more, a step for each and
@@ -137,7 +198,7 @@ fn header(
             let answered = form.draft(index).is_some_and(Draft::is_answered);
             step(
                 index,
-                question.header.clone(),
+                (question.header.clone(), Some(question.question.clone())),
                 Step::Question(index),
                 (form.step() == Step::Question(index), answered),
                 cx,
@@ -147,7 +208,7 @@ fn header(
     let review = form.questions().len();
     steps.push(step(
         review,
-        words::REVIEW.to_owned(),
+        (words::REVIEW.to_owned(), None),
         Step::Review,
         (form.step() == Step::Review, false),
         cx,
@@ -175,10 +236,13 @@ fn header(
 }
 
 /// One step: its label, secondary unless the card is on it, a check once
-/// answered and an ink line under the one the card is on.
+/// answered and an ink line under the one the card is on. A Question's
+/// step shrinks to share the strip and cuts its label; its accessible name
+/// is the whole header, and its tooltip the Question. The review's stays
+/// whole.
 fn step(
     index: usize,
-    label: String,
+    (label, asks): (String, Option<String>),
     at: Step,
     (open, answered): (bool, bool),
     cx: &mut Context<'_, AttentionCard>,
@@ -187,7 +251,17 @@ fn step(
     let (foreground, muted) = (theme.foreground, theme.muted_foreground);
     v_flex()
         .id(("question-step", index))
-        .flex_none()
+        .role(gpui::Role::Tab)
+        .aria_label(SharedString::from(label.clone()))
+        .map(|step| match asks {
+            Some(asks) => {
+                let asks = SharedString::from(asks);
+                step.min_w(px(STEP_MIN))
+                    .max_w(px(STEP_MAX))
+                    .tooltip(move |window, cx| Tooltip::new(asks.clone()).build(window, cx))
+            }
+            None => step.flex_none(),
+        })
         .gap_1()
         .pt(px(STEP_MARK + 2.))
         .cursor_pointer()
@@ -204,9 +278,9 @@ fn step(
             h_flex()
                 .gap_1()
                 .when(answered, |line| {
-                    line.child(Icon::new(IconName::Check).size(px(12.)))
+                    line.child(Icon::new(IconName::Check).size(px(12.)).flex_none())
                 })
-                .child(label),
+                .child(div().min_w_0().truncate().child(label)),
         )
         .child(
             div()
@@ -223,67 +297,69 @@ fn step(
         .into_any_element()
 }
 
-/// The open Question: its text, its choices with "Something else" last,
-/// and the note once opened.
+/// The open Question as the body's children, so the body can scroll to
+/// each choice: its text, its choices with "Something else" last, and the
+/// note once opened.
 fn question(
     card: &AttentionCard,
     form: &QuestionForm,
     lit: bool,
     cx: &mut Context<'_, AttentionCard>,
-) -> AnyElement {
+) -> Vec<AnyElement> {
     let Some((_, question, draft)) = form.current() else {
-        return gpui::Empty.into_any_element();
+        return Vec::new();
     };
-    let rows: Vec<AnyElement> = question
-        .options
-        .iter()
-        .enumerate()
-        .map(|(index, option)| {
-            let choice = Choice {
-                index,
-                multi: question.multi_select,
-                picked: draft.is_picked(index),
-                lit: lit && form.focus() == index,
-            };
-            option_row(choice, &option.label, &option.description, cx)
-        })
-        .collect();
+    let mut children = vec![
+        div()
+            .flex_none()
+            .pb_2p5()
+            .child(question_text(question, cx))
+            .into_any_element(),
+    ];
+    children.extend(question.options.iter().enumerate().map(|(index, option)| {
+        let choice = Choice {
+            index,
+            multi: question.multi_select,
+            picked: draft.is_picked(index),
+            lit: lit && form.focus() == index,
+        };
+        option_row(choice, &option.label, &option.description, cx)
+    }));
     let other = Choice {
         index: question.options.len(),
         multi: question.multi_select,
         picked: draft.is_other_chosen(),
         lit: lit && form.is_on_other(),
     };
-    let other = other_row(card, other, cx);
+    children.push(other_row(card, other, cx));
     let theme = cx.theme();
-    v_flex()
-        .gap_3()
-        .child(question_text(question, cx))
-        .child(v_flex().gap_0p5().children(rows).child(other))
-        .when(draft.is_note_open(), |body| {
-            body.children(card.notes.as_ref().map(|notes| {
-                h_flex()
-                    .gap_2p5()
-                    .px_2p5()
-                    .py_1()
-                    .rounded_lg()
-                    .bg(theme.muted)
-                    .child(
-                        div().w(px(CELL)).flex().justify_center().child(
-                            Icon::new(gpui::assets::IconName::StickyNote)
-                                .size(px(14.))
-                                .text_color(theme.muted_foreground),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Input::new(notes).appearance(false).small().px_0().text_sm()),
-                    )
-            }))
-        })
-        .into_any_element()
+    if draft.is_note_open() {
+        children.extend(card.notes.as_ref().map(|notes| {
+            h_flex()
+                .flex_none()
+                .mt_2p5()
+                .gap_2p5()
+                .px_2p5()
+                .py_1()
+                .rounded_lg()
+                .bg(theme.muted)
+                .child(
+                    div().w(px(CELL)).flex().justify_center().child(
+                        Icon::new(gpui::assets::IconName::StickyNote)
+                            .size(px(14.))
+                            .text_color(theme.muted_foreground),
+                    ),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(Input::new(notes).appearance(false).small().px_0().text_sm()),
+                )
+                .into_any_element()
+        }));
+    }
+    children
 }
 
 /// A Question's text, and under a multi-select one that several may be
@@ -325,6 +401,7 @@ fn choice_frame(choice: Choice, cx: &App) -> gpui::Stateful<gpui::Div> {
     let hover = theme.list_hover;
     h_flex()
         .id(("question-choice", choice.index))
+        .flex_none()
         .items_start()
         .gap_2p5()
         .px_2p5()
@@ -412,8 +489,12 @@ fn other_row(
 /// check once picked, or a checkbox in a multi-select Question.
 fn cell(choice: Choice, cx: &App) -> AnyElement {
     let theme = cx.theme();
+    // An empty checkbox is its choice's only mark, so its edge takes the
+    // secondary grey: the input border is under 3:1 on the card.
     let edge = if choice.picked || choice.lit {
         theme.foreground
+    } else if choice.multi {
+        theme.muted_foreground
     } else {
         theme.input
     };
@@ -686,5 +767,28 @@ impl AttentionCard {
             }
         }
         open
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Step, to_show};
+
+    #[test]
+    fn the_body_follows_the_keyboard_and_starts_each_step_at_its_top() {
+        let first = Step::Question(0);
+        assert_eq!(to_show(None, (first, 0)), None, "the first frame stays put");
+        assert_eq!(to_show(Some((first, 0)), (first, 0)), None);
+        assert_eq!(
+            to_show(Some((first, 0)), (first, 6)),
+            Some(7),
+            "the seventh choice is the body's eighth child, after the text"
+        );
+        assert_eq!(to_show(Some((first, 6)), (Step::Question(1), 0)), Some(0));
+        assert_eq!(
+            to_show(Some((Step::Question(3), 1)), (Step::Review, 0)),
+            Some(0)
+        );
+        assert_eq!(to_show(Some((Step::Review, 0)), (Step::Review, 2)), None);
     }
 }

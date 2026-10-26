@@ -13,6 +13,7 @@ pub(crate) mod fixtures;
 mod onboarding;
 mod open_in;
 mod palette;
+mod questions;
 mod repo_settings;
 mod review;
 mod settings;
@@ -78,6 +79,7 @@ fn scenes() -> Vec<Scene> {
         agent::scenes(),
         control::scenes(),
         sync::scenes(),
+        questions::scenes(),
     ]
     .into_iter()
     .flatten()

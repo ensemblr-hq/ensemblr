@@ -44,7 +44,6 @@ pub(crate) struct Control {
     /// approved, the control subscribers (B).
     pub(crate) policy: dispatch::Policy,
     /// The waits, the interjections, the questionnaires (C).
-    #[expect(dead_code, reason = "step 0: C reads it")]
     pub(crate) conversations: ops::conversation::Conversations,
 }
 

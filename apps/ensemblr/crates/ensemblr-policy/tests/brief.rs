@@ -247,10 +247,29 @@ fn the_spelling_renders_per_caller() {
     assert!(bare.contains("`ensemblr_start_conversation`"));
     assert!(!bare.contains("mcp__ensemblr__"));
     let plan = preamble(&facts(PLAN, Role::Root, Mechanism::Native)).unwrap();
-    assert!(
-        plan.contains("`ExitPlanMode` or `ensemblr_exit_plan_mode`"),
-        "{plan}"
-    );
+    assert!(plan.contains("`ensemblr_exit_plan_mode`"), "{plan}");
+    let mcp_plan = preamble(&BriefFacts {
+        spelling: Spelling::Mcp,
+        ..facts(PLAN, Role::Root, Mechanism::Native)
+    })
+    .unwrap();
+    assert!(mcp_plan.contains("`mcp__ensemblr__ensemblr_exit_plan_mode`"));
+}
+
+#[test]
+fn every_harness_submits_its_plan_through_exit_plan_mode() {
+    for spelling in [Spelling::Mcp, Spelling::Bare] {
+        let plan = preamble(&BriefFacts {
+            spelling,
+            ..facts(PLAN, Role::Root, Mechanism::Ensemblr)
+        })
+        .unwrap();
+        assert!(plan.contains(&spelling.tool("exit_plan_mode")), "{plan}");
+        assert!(
+            !plan.contains("final message"),
+            "no Harness ends its turn with the plan any more: {plan}"
+        );
+    }
 }
 
 #[test]

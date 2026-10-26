@@ -1,0 +1,934 @@
+//! The conversation ops on the fake Harness, called as the dispatcher
+//! calls them once the policy, the scope and the budgets passed (the
+//! server and the dispatcher are Builders A's and B's): a root spawns,
+//! waits, follows up and closes; signals and steers end waits; stopping
+//! cascades; scope refuses deadlocks; reviews; the questionnaire; plans;
+//! the reads and records.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use ensemblr_control::{Code, Op, OpArgs, Origin, OriginKind, Reply};
+use ensemblr_core::control::{Lineage, SpawnKind};
+use ensemblr_core::events::WorkspaceEvent;
+use ensemblr_core::followup::SendHow;
+use ensemblr_core::message::Message;
+use ensemblr_core::modes::SessionModes;
+use ensemblr_core::paths::Places;
+use ensemblr_core::permission::PermissionMode;
+use ensemblr_core::timeline::EntryKind;
+use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId};
+use ensemblr_fake_harness::{FakeConfig, Script};
+use ensemblr_policy::Spelling;
+use ensemblr_protocol::{
+    NewSession, NewWorkspace, QuestionAnswer, QuestionReply, Request, Response, SourceRequest,
+};
+use serde_json::{Value, json};
+use tokio::time::{sleep, timeout};
+
+use crate::config::Config;
+use crate::shared::Shared;
+use crate::{ops, sessions, spawn, workspaces};
+
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// How much faster than real time the fake plays: `long`'s pause lasts a
+/// minute.
+const RATE: f64 = 10.0;
+
+const SCRIPTS: [(&str, &str); 3] = [
+    ("hello", r#"{"step":"text","literal":"Hello."}"#),
+    (
+        "long",
+        "{\"step\":\"text\",\"literal\":\"Working.\"}\n{\"step\":\"pause\",\"ms\":600000}\n{\"step\":\"text\",\"literal\":\"Done.\"}",
+    ),
+    (
+        "control",
+        r#"{"step":"tool","name":"mcp__ensemblr__ensemblr_get_workspace_status","input":{},"result":"ok","permission":{"wait_ms":30000000,"on_timeout":"deny"}}"#,
+    ),
+];
+
+const GIT_ENV: [(&str, &str); 6] = [
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    ("GIT_CONFIG_NOSYSTEM", "1"),
+    ("GIT_AUTHOR_NAME", "Test"),
+    ("GIT_AUTHOR_EMAIL", "test@example.com"),
+    ("GIT_COMMITTER_NAME", "Test"),
+    ("GIT_COMMITTER_EMAIL", "test@example.com"),
+];
+
+fn fake() -> FakeConfig {
+    let scripts = SCRIPTS
+        .iter()
+        .map(|(name, text)| {
+            let script = Script::parse(Path::new(&format!("{name}.jsonl")), text).unwrap();
+            ((*name).to_owned(), script)
+        })
+        .collect();
+    FakeConfig {
+        rate: RATE,
+        ..FakeConfig::new(scripts)
+    }
+}
+
+fn config(top: &Path) -> Config {
+    Config {
+        gh: top.join("no-gh"),
+        git_env: GIT_ENV
+            .iter()
+            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+            .collect(),
+        harnesses: false,
+        fake: Some(fake()),
+        ..Config::new(Places::under(&top.join("dirs")))
+    }
+}
+
+/// A daemon's state on the fake with one Workspace, in a temporary
+/// directory.
+struct World {
+    temp: tempfile::TempDir,
+    shared: Arc<Shared>,
+    workspace: WorkspaceId,
+}
+
+async fn world() -> World {
+    let temp = tempfile::tempdir().unwrap();
+    let top = temp.path().to_owned();
+    let root = top.join("repo");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("README.md"), "# repo\n").unwrap();
+    let config = config(&top);
+    let made = spawn::script(
+        &config,
+        "git init --quiet --initial-branch main && git add . && git commit --quiet --message first",
+    )
+    .current_dir(&root)
+    .envs(config.git_env.iter().map(|(name, value)| (name, value)))
+    .status()
+    .await
+    .unwrap();
+    assert!(made.success());
+    let shared = Shared::open(config).unwrap();
+    let Ok(Response::Project { project }) =
+        ops::handle(&shared, Request::AddProject { path: root }).await
+    else {
+        panic!("no Project");
+    };
+    let created = ops::handle(
+        &shared,
+        Request::CreateWorkspace(NewWorkspace {
+            project: project.id,
+            source: SourceRequest::DefaultBranch,
+            base: None,
+            name: None,
+            prompt: None,
+        }),
+    )
+    .await;
+    let Ok(Response::Workspace { summary, .. }) = created else {
+        panic!("{created:?}");
+    };
+    World {
+        temp,
+        shared,
+        workspace: summary.id,
+    }
+}
+
+impl World {
+    /// A Session the user opens on `model`, with `modes`, sent `prompt`.
+    async fn root(
+        &self,
+        model: &str,
+        toggles: Option<SessionModes>,
+        prompt: Option<&str>,
+    ) -> SessionId {
+        let new = NewSession {
+            workspace: self.workspace,
+            model: Some(model.to_owned()),
+            thinking: None,
+            prompt: prompt.map(Message::text),
+            modes: toggles,
+            linked: Vec::new(),
+        };
+        let started = ops::handle(&self.shared, Request::StartSession(new)).await;
+        let Ok(Response::SessionStarted { summary }) = started else {
+            panic!("{started:?}");
+        };
+        summary.id
+    }
+
+    fn record(&self, session: SessionId) -> SessionRecord {
+        sessions::recorded(&self.shared, session).unwrap().1
+    }
+
+    /// The origin `session`'s Harness calls with, as its token stands for.
+    fn origin(&self, session: SessionId) -> Origin {
+        Origin {
+            kind: OriginKind::Session {
+                session,
+                harness: HarnessId::Fake,
+            },
+            workspace: Some(self.workspace),
+            lineage: self.record(session).lineage,
+            has_chat_tab: true,
+            spelling: Spelling::Mcp,
+        }
+    }
+
+    async fn call(&self, origin: &Origin, op: Op, args: Value) -> Reply {
+        call(Arc::clone(&self.shared), origin.clone(), op, args).await
+    }
+
+    /// Spawns a sub-agent of `parent` on `model`, sent `prompt`.
+    async fn child(&self, parent: SessionId, model: &str) -> SessionId {
+        let started = self
+            .call(
+                &self.origin(parent),
+                Op::StartConversation,
+                json!({ "prompt": "Work on it.", "model": model }),
+            )
+            .await
+            .unwrap();
+        id(&started["agentSessionId"])
+    }
+
+    async fn until(&self, what: &str, done: impl Fn(&Shared) -> bool) {
+        let waited = timeout(PATIENCE, async {
+            while !done(&self.shared) {
+                sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
+        assert!(waited.is_ok(), "never: {what}");
+    }
+
+    /// Until `session`'s first turn has ended.
+    async fn settled(&self, session: SessionId) {
+        self.until("the turn ended", |shared| {
+            let conversations = &shared.control.conversations;
+            let inner = crate::state::lock(&conversations.inner);
+            inner
+                .turns
+                .get(&session)
+                .is_some_and(|turns| turns.ended >= 1 && !turns.open)
+        })
+        .await;
+    }
+
+    fn detail(&self, session: SessionId) -> ensemblr_protocol::SessionDetail {
+        self.shared.live.hub.session(session).unwrap().detail()
+    }
+
+    fn worktree(&self) -> PathBuf {
+        self.shared.state.records().workspaces[&self.workspace]
+            .place
+            .path
+            .clone()
+    }
+
+    fn close(self) -> tempfile::TempDir {
+        self.shared.close();
+        self.temp
+    }
+}
+
+/// Parses `args` for `op` as the server does, then runs the handler.
+async fn call(shared: Arc<Shared>, origin: Origin, op: Op, args: Value) -> Reply {
+    let Ok(OpArgs::Conversation(args)) = ensemblr_control::args::parse(op, args) else {
+        panic!("{op:?}'s arguments don't parse");
+    };
+    super::run(&shared, &origin, args).await
+}
+
+fn id(value: &Value) -> SessionId {
+    value.as_str().unwrap().parse().unwrap()
+}
+
+fn code(reply: &Reply) -> Option<Code> {
+    reply.as_ref().err().map(|envelope| envelope.code)
+}
+
+#[tokio::test]
+async fn a_root_spawns_a_child_waits_for_its_report_follows_up_and_closes_it() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let me = world.origin(root);
+
+    let started = world
+        .call(
+            &me,
+            Op::StartConversation,
+            json!({"prompt": "Say hello.", "title": "Greeter", "wait": true}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(started["result"], "completed", "{started}");
+    assert_eq!(started["report"], "Hello.");
+    let child = id(&started["agentSessionId"]);
+    let lineage = world.record(child).lineage;
+    assert_eq!(
+        (lineage.parent, lineage.root, lineage.depth, lineage.spawn),
+        (Some(root), Some(root), 1, Some(SpawnKind::Child))
+    );
+    assert_eq!(world.record(child).name.as_deref(), Some("Greeter"));
+    let waited = world
+        .call(&me, Op::WaitForAgents, json!({"timeoutMs": 5000}))
+        .await
+        .unwrap();
+    assert_eq!(waited["completed"][0]["agentSessionId"], child.to_string());
+    assert_eq!(waited["completed"][0]["lastMessage"], "Hello.");
+    assert_eq!(waited["completed"][0]["status"], "idle");
+    assert_eq!(waited["timedOut"], false);
+    let followed = world
+        .call(
+            &me,
+            Op::SendFollowUp,
+            json!({"agentSessionId": child.to_string(), "prompt": "Again.", "wait": true}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (&followed["delivered"], &followed["result"]),
+        (&json!("started"), &json!("completed"))
+    );
+    let tabs = world.call(&me, Op::ListTabs, json!({})).await.unwrap();
+    let row = tabs["tabs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["agentSessionId"] == child.to_string())
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        (&row["subAgent"], &row["title"]),
+        (&json!(true), &json!("Greeter"))
+    );
+
+    let closed = world
+        .call(&me, Op::CloseTab, json!({"chatTabId": child.to_string()}))
+        .await
+        .unwrap();
+
+    assert_eq!(closed["closed"], true);
+    assert!(world.record(child).closed);
+    let waited = world.call(&me, Op::WaitForAgents, json!({})).await.unwrap();
+    assert_eq!(waited["completed"], json!([]));
+    let refused = world
+        .call(
+            &me,
+            Op::SendFollowUp,
+            json!({"agentSessionId": child.to_string(), "prompt": "Still there?"}),
+        )
+        .await;
+    assert_eq!(code(&refused), Some(Code::NotFound));
+    world.close();
+}
+
+#[tokio::test]
+async fn a_need_decision_signal_ends_a_wait_at_once() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let child = world.child(root, "fake/long").await;
+    let waiting = tokio::spawn(call(
+        Arc::clone(&world.shared),
+        world.origin(root),
+        Op::WaitForAgents,
+        json!({"timeoutMs": 120_000}),
+    ));
+
+    let notified = world
+        .call(
+            &world.origin(child),
+            Op::NotifyOrchestrator,
+            json!({"reason": "need_decision", "message": "Which parser?"}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(notified["notified"], true);
+    let waited = timeout(PATIENCE, waiting).await.unwrap().unwrap().unwrap();
+    assert_eq!(waited["timedOut"], false);
+    let entry = &waited["completed"][0];
+    assert_eq!(entry["signal"]["reason"], "need_decision");
+    assert_eq!(entry["signal"]["message"], "Which parser?");
+    assert_eq!(entry["status"], "running", "the child goes on working");
+    let refused = world
+        .call(
+            &world.origin(root),
+            Op::NotifyOrchestrator,
+            json!({"reason": "done", "message": "x"}),
+        )
+        .await;
+    assert_eq!(
+        code(&refused),
+        Some(Code::NotFound),
+        "a root has nobody to notify"
+    );
+    world.close();
+}
+
+#[tokio::test]
+async fn a_user_message_ends_a_wait_early_and_stops_nothing() {
+    let world = world().await;
+    let root = world.root("fake/long", None, Some("Plan the work.")).await;
+    let child = world.child(root, "fake/long").await;
+    let waiting = tokio::spawn(call(
+        Arc::clone(&world.shared),
+        world.origin(root),
+        Op::WaitForAgents,
+        json!({"timeoutMs": 120_000}),
+    ));
+    world
+        .until("the wait waits", |shared| {
+            crate::state::lock(&shared.control.conversations.inner)
+                .steers
+                .get(&root)
+                .is_some_and(|steers| steers.waiting > 0)
+        })
+        .await;
+
+    let sent = ops::handle(
+        &world.shared,
+        Request::SendMessage {
+            session: root,
+            message: Message::text("Stop and look at this."),
+            how: SendHow::Steer,
+        },
+    )
+    .await;
+
+    assert!(sent.is_ok(), "{sent:?}");
+    let waited = timeout(PATIENCE, waiting).await.unwrap().unwrap().unwrap();
+    assert_eq!(waited["interrupted"], "user-message");
+    assert_eq!(waited["pending"][0]["agentSessionId"], child.to_string());
+    assert!(
+        waited["note"]
+            .as_str()
+            .unwrap()
+            .contains("mcp__ensemblr__ensemblr_wait_for_agents")
+    );
+    assert!(super::running(&world.shared, child), "the child runs on");
+    world.close();
+}
+
+#[tokio::test]
+async fn stopping_a_conversation_stops_every_sub_agent_below_it() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let manager = world.child(root, "fake/long").await;
+    let leaf = world.child(manager, "fake/long").await;
+    assert_eq!(world.record(leaf).lineage.depth, 2);
+    assert_eq!(world.record(leaf).lineage.root, Some(root));
+    world
+        .until("both run", |shared| {
+            super::running(shared, manager) && super::running(shared, leaf)
+        })
+        .await;
+
+    ops::handle(&world.shared, Request::InterruptSession { session: root })
+        .await
+        .unwrap();
+
+    world
+        .until("both stopped", |shared| {
+            !super::running(shared, manager) && !super::running(shared, leaf)
+        })
+        .await;
+    world.close();
+}
+
+#[tokio::test]
+async fn nobody_waits_on_an_ancestor_or_a_siblings_leaf() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let first = world.child(root, "fake/hello").await;
+    let second = world.child(root, "fake/hello").await;
+    let leaf = world.child(second, "fake/hello").await;
+    let wait_on = |target: SessionId| json!({"targets": [target.to_string()], "timeoutMs": 2000});
+
+    let sideways = world
+        .call(&world.origin(first), Op::WaitForAgents, wait_on(leaf))
+        .await;
+    let upwards = world
+        .call(&world.origin(leaf), Op::WaitForAgents, wait_on(root))
+        .await;
+    let itself = world
+        .call(&world.origin(root), Op::WaitForAgents, wait_on(root))
+        .await;
+    let downwards = world
+        .call(&world.origin(root), Op::WaitForAgents, wait_on(leaf))
+        .await;
+
+    assert_eq!(code(&sideways), Some(Code::DeniedScope));
+    assert_eq!(code(&upwards), Some(Code::DeniedScope));
+    assert_eq!(code(&itself), Some(Code::DeniedScope));
+    assert!(downwards.is_ok(), "{downwards:?}");
+    let steered = world
+        .call(
+            &world.origin(first),
+            Op::SendFollowUp,
+            json!({"agentSessionId": leaf.to_string(), "prompt": "x"}),
+        )
+        .await;
+    assert_eq!(
+        code(&steered),
+        Some(Code::DeniedScope),
+        "a manager steers only its own"
+    );
+    world.close();
+}
+
+#[tokio::test]
+async fn a_spawn_from_an_unproven_parent_is_a_rootless_leaf() {
+    let world = world().await;
+    let unproven = SessionId::from_uuid(uuid::Uuid::now_v7());
+    let lineage = Lineage {
+        parent: Some(SessionId::from_uuid(uuid::Uuid::now_v7())),
+        root: None,
+        depth: 1,
+        ..Lineage::ROOT
+    };
+    let opened = WorkspaceEvent::SessionOpened {
+        session: unproven,
+        harness: HarnessId::Fake,
+        model: Some("fake/hello".to_owned()),
+        thinking: None,
+        harness_session: None,
+        branch_of: None,
+        modes: SessionModes::default(),
+        lineage,
+    };
+    workspaces::record(&world.shared, world.workspace, &opened, |_| Ok(())).unwrap();
+
+    let tab = world
+        .call(
+            &world.origin(unproven),
+            Op::SpawnChatTab,
+            json!({"title": "Probe"}),
+        )
+        .await
+        .unwrap();
+
+    let spawned = world.record(id(&tab["chatTabId"])).lineage;
+    assert_eq!((spawned.depth, spawned.root), (2, None));
+    assert_eq!(spawned.parent, Some(unproven));
+    world.close();
+}
+
+#[tokio::test]
+async fn an_empty_tab_takes_the_conversation_its_opener_starts_in_it() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let me = world.origin(root);
+    let tab = world
+        .call(&me, Op::SpawnChatTab, json!({"title": "Later"}))
+        .await
+        .unwrap();
+    let tab = id(&tab["chatTabId"]);
+    assert!(
+        world.shared.sessions.commands(tab).is_none(),
+        "nothing runs yet"
+    );
+
+    let started = world
+        .call(
+            &me,
+            Op::StartConversation,
+            json!({"prompt": "Say hello.", "chatTabId": tab.to_string(), "wait": true}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(id(&started["agentSessionId"]), tab);
+    assert_eq!(started["report"], "Hello.");
+    let again = world
+        .call(
+            &me,
+            Op::StartConversation,
+            json!({"prompt": "Again.", "chatTabId": tab.to_string()}),
+        )
+        .await;
+    assert_eq!(
+        code(&again),
+        Some(Code::DeniedScope),
+        "the tab isn't empty any more"
+    );
+    world.close();
+}
+
+#[tokio::test]
+async fn a_review_is_one_per_caller_and_never_opens_a_review_even_after_a_restart() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let me = world.origin(root);
+
+    let opened = world.call(&me, Op::StartReview, json!({})).await.unwrap();
+    let again = world.call(&me, Op::StartReview, json!({})).await.unwrap();
+
+    assert_eq!(opened["reused"], false, "{opened}");
+    assert_eq!(again["reused"], true);
+    assert_eq!(opened["agentSessionId"], again["agentSessionId"]);
+    let review = id(&opened["agentSessionId"]);
+    assert_eq!(world.record(review).lineage.spawn, Some(SpawnKind::Review));
+    assert_eq!(world.record(review).lineage.depth, 0);
+    let nested = world
+        .call(&world.origin(review), Op::StartReview, json!({}))
+        .await;
+    assert_eq!(code(&nested), Some(Code::DeniedScope));
+    let workspace = world.workspace;
+    let temp = world.close();
+    let shared = Shared::open(config(temp.path())).unwrap();
+    let world = World {
+        temp,
+        shared,
+        workspace,
+    };
+    let after = world
+        .call(&world.origin(review), Op::StartReview, json!({}))
+        .await;
+    assert_eq!(code(&after), Some(Code::DeniedScope), "the log remembers");
+    world.close();
+}
+
+#[tokio::test]
+async fn a_control_tools_permission_request_is_answered_without_asking() {
+    let world = world().await;
+    let mode = Some(PermissionMode::ApprovalRequired);
+    ops::handle(
+        &world.shared,
+        Request::SetPermissionMode {
+            workspace: world.workspace,
+            mode,
+        },
+    )
+    .await
+    .unwrap();
+
+    let root = world
+        .root("fake/control", None, Some("Check the status."))
+        .await;
+
+    world.settled(root).await;
+    let page = ops::handle(
+        &world.shared,
+        Request::ReadTimeline {
+            session: root,
+            before: None,
+            after: None,
+            limit: 100,
+        },
+    )
+    .await;
+    let Ok(Response::Timeline { page }) = page else {
+        panic!("{page:?}");
+    };
+    let kinds: Vec<&EntryKind> = page.entries.iter().map(|entry| &entry.kind).collect();
+    assert!(
+        !kinds
+            .iter()
+            .any(|kind| matches!(kind, EntryKind::ApprovalRequested { .. })),
+        "{kinds:?}"
+    );
+    assert!(
+        kinds.iter().any(|kind| matches!(
+            kind,
+            EntryKind::ToolResult {
+                is_error: false,
+                ..
+            }
+        )),
+        "{kinds:?}"
+    );
+    world.close();
+}
+
+/// The questionnaire's arguments: one question with `header`.
+fn questions(header: &str) -> Value {
+    json!({"questions": [{
+        "question": "Which parser?",
+        "header": header,
+        "options": [{"label": "pest", "description": "PEG"}, {"label": "nom"}],
+    }]})
+}
+
+#[tokio::test]
+async fn a_questionnaire_waits_for_its_answer_and_one_waits_at_a_time() {
+    let world = world().await;
+    let root = world.root("fake/long", None, Some("Plan the work.")).await;
+    let header = "h".repeat(70);
+    let asking = tokio::spawn(call(
+        Arc::clone(&world.shared),
+        world.origin(root),
+        Op::AskUserQuestion,
+        questions(&header),
+    ));
+    world
+        .until("the question shows", |shared| {
+            !shared
+                .live
+                .hub
+                .session(root)
+                .unwrap()
+                .detail()
+                .questions
+                .is_empty()
+        })
+        .await;
+    let shown = world.detail(root).questions[0].clone();
+    assert_eq!(
+        shown.questions[0].header.chars().count(),
+        64,
+        "the header is trimmed"
+    );
+
+    let second = world
+        .call(&world.origin(root), Op::AskUserQuestion, questions("Two"))
+        .await
+        .unwrap();
+    assert_eq!(second["answers"], json!([]));
+    assert!(
+        second["summary"]
+            .as_str()
+            .unwrap()
+            .contains("wasn't a decline")
+    );
+    let answer = QuestionAnswer::Replies {
+        replies: vec![QuestionReply {
+            picked: vec!["pest".to_owned()],
+            ..QuestionReply::default()
+        }],
+    };
+    ops::handle(
+        &world.shared,
+        Request::AnswerQuestion {
+            session: root,
+            request: shown.request,
+            answer,
+        },
+    )
+    .await
+    .unwrap();
+
+    let answered = timeout(PATIENCE, asking).await.unwrap().unwrap().unwrap();
+    assert_eq!(answered["cancelled"], false);
+    assert_eq!(answered["answers"][0]["picked"], json!(["pest"]));
+    assert!(answered["summary"].as_str().unwrap().contains("pest"));
+    assert_eq!(world.detail(root).questions, []);
+    world.close();
+}
+
+#[tokio::test]
+async fn a_questionnaire_whose_caller_goes_away_is_withdrawn() {
+    let world = world().await;
+    let root = world.root("fake/long", None, Some("Plan the work.")).await;
+    let asking = tokio::spawn(call(
+        Arc::clone(&world.shared),
+        world.origin(root),
+        Op::AskUserQuestion,
+        questions("Parser"),
+    ));
+    world
+        .until("the question shows", |shared| {
+            !shared
+                .live
+                .hub
+                .session(root)
+                .unwrap()
+                .detail()
+                .questions
+                .is_empty()
+        })
+        .await;
+
+    asking.abort();
+
+    world
+        .until("the question goes", |shared| {
+            shared
+                .live
+                .hub
+                .session(root)
+                .unwrap()
+                .detail()
+                .questions
+                .is_empty()
+        })
+        .await;
+    world.close();
+}
+
+#[tokio::test]
+async fn a_questionnaire_is_refused_while_afk() {
+    let world = world().await;
+    let afk = Some(SessionModes {
+        plan: false,
+        afk: true,
+    });
+    let root = world.root("fake/long", afk, Some("Work.")).await;
+
+    let refused = world
+        .call(
+            &world.origin(root),
+            Op::AskUserQuestion,
+            questions("Parser"),
+        )
+        .await;
+
+    assert_eq!(code(&refused), Some(Code::DeniedScope));
+    let brief = world
+        .call(&world.origin(root), Op::GetSessionBrief, json!({}))
+        .await
+        .unwrap();
+    assert!(brief["afkDirective"].as_str().unwrap().contains("AFK"));
+    world.close();
+}
+
+#[tokio::test]
+async fn a_plan_is_submitted_only_while_planning() {
+    let world = world().await;
+    let doing = world.root("fake/hello", None, None).await;
+    let plan = json!({"title": "Parser", "plan": "# Parser\n\n1. Read it."});
+    let refused = world
+        .call(&world.origin(doing), Op::ExitPlanMode, plan.clone())
+        .await;
+    assert_eq!(code(&refused), Some(Code::DeniedScope));
+    let planning = Some(SessionModes {
+        plan: true,
+        afk: false,
+    });
+    let root = world.root("fake/hello", planning, None).await;
+
+    let submitted = world
+        .call(&world.origin(root), Op::ExitPlanMode, plan)
+        .await
+        .unwrap();
+
+    let path = submitted["planPath"].as_str().unwrap();
+    assert!(path.starts_with(".context/plans/"), "{path}");
+    let written = std::fs::read_to_string(world.worktree().join(path)).unwrap();
+    assert!(written.contains("1. Read it."));
+    assert!(world.detail(root).plan.is_some());
+    world.close();
+}
+
+#[tokio::test]
+async fn the_reads_answer_for_the_caller() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, Some("Fix the parser")).await;
+    world.settled(root).await;
+    let me = world.origin(root);
+
+    let last = world
+        .call(
+            &me,
+            Op::GetLastMessage,
+            json!({"agentSessionId": root.to_string()}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (&last["message"], &last["truncated"]),
+        (&json!("Hello."), &json!(false))
+    );
+    let stat = world
+        .call(
+            &me,
+            Op::ReadConversation,
+            json!({"agentSessionId": root.to_string(), "stat": true}),
+        )
+        .await
+        .unwrap();
+    assert!(stat["entries"].as_i64().unwrap() >= 2, "{stat}");
+    let page = world
+        .call(
+            &me,
+            Op::ReadConversation,
+            json!({"agentSessionId": root.to_string(), "fromOrdinal": 1}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(page["entries"][0]["type"], "user_prompt", "{page}");
+    assert_eq!(page["entries"][0]["ordinal"], 1);
+    let status = world
+        .call(&me, Op::GetConversationStatus, json!({}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (&status["status"], &status["hasFinalMessage"]),
+        (&json!("idle"), &json!(true))
+    );
+
+    let models = world.call(&me, Op::ListModels, json!({})).await.unwrap();
+    let shown: Vec<&str> = models["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|model| model["displayName"].as_str())
+        .collect();
+    assert!(shown.contains(&"hello"), "{models}");
+    assert_eq!(models["callerRuntime"], "fake");
+    assert_eq!(models["models"][0]["tier"], "standard");
+    world.close();
+}
+
+#[tokio::test]
+async fn the_records_keep_what_the_caller_set() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, Some("Fix the parser")).await;
+    world.settled(root).await;
+    let me = world.origin(root);
+
+    let named = world
+        .call(&me, Op::SetName, json!({"title": "Parser fix"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        named["applied"], true,
+        "the first message's name isn't the user's"
+    );
+    ops::handle(
+        &world.shared,
+        Request::RenameSession {
+            session: root,
+            name: "Mine".to_owned(),
+        },
+    )
+    .await
+    .unwrap();
+    let outranked = world
+        .call(&me, Op::SetName, json!({"title": "Theirs"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (&outranked["applied"], &outranked["title"]),
+        (&json!(false), &json!("Mine"))
+    );
+    let summary = world
+        .call(
+            &me,
+            Op::SetSummary,
+            json!({"title": "t".repeat(100), "summary": "Fixed it."}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(summary["truncated"][0]["field"], "title");
+    assert_eq!(summary["truncated"][0]["length"], 100);
+    world
+        .call(
+            &me,
+            Op::ReportToolInventory,
+            json!({"tools": ["Read", "Bash"]}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        world.detail(root).tools,
+        Some(vec!["Read".to_owned(), "Bash".to_owned()])
+    );
+    world.close();
+}

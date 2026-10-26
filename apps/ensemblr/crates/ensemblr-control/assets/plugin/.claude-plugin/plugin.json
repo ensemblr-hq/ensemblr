@@ -1,0 +1,4 @@
+{
+  "name": "ensemblr",
+  "description": "Working inside Ensemblr: its control tools, .ensemblr/settings.toml, Workspaces and git."
+}
