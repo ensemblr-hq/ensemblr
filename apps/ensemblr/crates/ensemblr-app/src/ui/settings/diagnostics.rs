@@ -95,7 +95,9 @@ impl DiagnosticsPane {
             Some(report) => report
                 .checks
                 .iter()
-                .map(|check| crate::ui::setup::check_row(check, false, cx))
+                .map(|check| {
+                    crate::ui::setup::check_row(check, crate::model::setup::dimmed(check), cx)
+                })
                 .collect(),
             None => vec![
                 div()

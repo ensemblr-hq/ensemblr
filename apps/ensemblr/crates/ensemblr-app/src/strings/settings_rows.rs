@@ -21,13 +21,15 @@ pub(crate) const fn pane_line(pane: SettingsPane) -> &'static str {
         SettingsPane::Diagnostics => "Whether everything Ensemblr needs is in place.",
         SettingsPane::Shortcuts => "Every command's keys. Shortcuts can't be changed yet.",
         SettingsPane::Experimental => "Features still taking shape.",
-        SettingsPane::RepoEnvironment
-        | SettingsPane::RepoSecrets
-        | SettingsPane::RepoGit
-        | SettingsPane::RepoScripts
-        | SettingsPane::RepoSettingsFile
-        | SettingsPane::RepoActions
-        | SettingsPane::RepoSecurity => "",
+        SettingsPane::RepoEnvironment => "This project's variables, shared and your own.",
+        SettingsPane::RepoSecrets => "The secrets this project's agents get.",
+        SettingsPane::RepoGit => "How this project's workspaces branch, push and merge.",
+        SettingsPane::RepoScripts => "The commands this project's workspaces run.",
+        SettingsPane::RepoSettingsFile => {
+            "The project's settings file and edits not on a branch yet."
+        }
+        SettingsPane::RepoActions => "The extra instructions agents get for each action.",
+        SettingsPane::RepoSecurity => "How freely this project's agents act.",
     }
 }
 
@@ -898,8 +900,7 @@ pub(crate) mod diagnostics {
 /// Environment's words.
 pub(crate) mod environment {
     /// Under Variables.
-    pub(crate) const LINE: &str =
-        "Every agent, run script and terminal gets these. A project's own win over yours.";
+    pub(crate) const LINE: &str = "A project's own variables win over yours.";
     /// The name field.
     pub(crate) const NAME: &str = "NAME";
     /// The value field.
@@ -951,7 +952,7 @@ pub(crate) const ACCOUNTS: &str = "Accounts";
 
 /// Until phase 14 brings Linear and Infisical.
 pub(crate) const ACCOUNTS_LATER: &str =
-    "Linear and Infisical accounts appear here once their integrations arrive.";
+    "Linear and Infisical accounts can't be connected in this version yet.";
 
 /// The Shortcuts pane's filter.
 pub(crate) const FILTER_SHORTCUTS: &str = "Filter shortcuts";

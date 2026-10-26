@@ -149,7 +149,7 @@ pub(crate) const fn fix(fix: &Fix) -> &'static str {
 /// Linear's row on its step.
 pub(crate) const LINEAR: &str = "Linear";
 /// Why Linear can't be connected from here yet.
-pub(crate) const LINEAR_LATER: &str = "Connecting arrives with the Linear integration.";
+pub(crate) const LINEAR_LATER: &str = "Linear can't be connected in this version yet.";
 /// Linear, connected.
 pub(crate) const CONNECTED: &str = "Connected";
 /// Linear, not connected.

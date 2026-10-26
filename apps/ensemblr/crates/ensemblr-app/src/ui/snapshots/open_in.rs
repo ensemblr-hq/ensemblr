@@ -166,7 +166,7 @@ fn repositories() -> Vec<GhRepo> {
     ];
     (0..120_usize)
         .map(|n| {
-            let owner = ["you", "acme", "acme-labs"][n % 3];
+            let owner = ["you", "ensemblr-hq", "ledgerline"][n % 3];
             let name = names[n % names.len()];
             let suffix = if n < names.len() {
                 String::new()

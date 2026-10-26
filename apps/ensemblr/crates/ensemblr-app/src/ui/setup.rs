@@ -121,7 +121,12 @@ pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
         .gap_2p5()
         .py_2()
         .when(dimmed, |row| row.opacity(DIMMED))
-        .child(div().flex_none().pt(px(4.)).child(mark(&check.state, cx)))
+        .child(div().flex_none().pt(px(4.)).child(if dimmed {
+            // An optional Harness's mark stays grey, never red.
+            mark(&CheckState::Pending, cx)
+        } else {
+            mark(&check.state, cx)
+        }))
         .child(
             v_flex()
                 .flex_1()

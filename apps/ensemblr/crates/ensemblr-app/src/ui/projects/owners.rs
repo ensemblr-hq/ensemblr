@@ -71,10 +71,10 @@ pub(crate) mod testing {
         };
         GhOwners {
             owners: vec![
-                owner("octocat", OwnerKind::User, None),
-                owner("acme", OwnerKind::Organization, None),
+                owner("sam", OwnerKind::User, None),
+                owner("ensemblr-hq", OwnerKind::Organization, None),
                 owner(
-                    "big-corp",
+                    "ledgerline",
                     OwnerKind::Organization,
                     Some(OwnerBlock::OwnersOnly),
                 ),
@@ -95,7 +95,7 @@ mod tests {
     fn quick_start_without_orgs_hides_the_picker() {
         let alone = GhOwners {
             owners: vec![GhOwner {
-                login: "octocat".to_owned(),
+                login: "sam".to_owned(),
                 kind: OwnerKind::User,
                 blocked: None,
             }],
@@ -105,7 +105,7 @@ mod tests {
         assert_eq!(
             choice(Some(&alone)),
             OwnerChoice::Hidden {
-                owner: Some("octocat".to_owned())
+                owner: Some("sam".to_owned())
             }
         );
         assert_eq!(choice(None), OwnerChoice::Hidden { owner: None });
@@ -118,8 +118,8 @@ mod tests {
             OwnerChoice::Hidden { .. } => panic!("no picker"),
         };
 
-        assert_eq!(picked(Some("acme")), "acme");
-        assert_eq!(picked(Some("big-corp")), "octocat");
-        assert_eq!(picked(None), "octocat");
+        assert_eq!(picked(Some("ensemblr-hq")), "ensemblr-hq");
+        assert_eq!(picked(Some("ledgerline")), "sam");
+        assert_eq!(picked(None), "sam");
     }
 }

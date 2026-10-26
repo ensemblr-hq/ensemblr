@@ -36,7 +36,7 @@ const SIDES: f32 = 48.;
 /// The owners Quick start's scenes and tests pick from.
 #[cfg(test)]
 pub(crate) fn testing_owners() -> ensemblr_client::settings::GhOwners {
-    owners::testing::owners(Some("acme"))
+    owners::testing::owners(Some("ensemblr-hq"))
 }
 
 /// What a dialog asked the daemon for, as it stands.
