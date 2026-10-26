@@ -344,12 +344,13 @@ pub(crate) fn environment(
     shared: &Shared,
     workspace: WorkspaceId,
 ) -> Option<(PathBuf, Vec<(&'static str, OsString)>)> {
+    let root = crate::root::current(shared);
     let records = shared.state.records();
     let entry = records.workspaces.get(&workspace)?;
     let vars = WorkspaceVars {
         name: entry.workspace.name.as_str(),
         path: &entry.place.path,
-        root: &shared.config.places.root,
+        root: &root,
         default_branch: entry
             .workspace
             .base
@@ -362,15 +363,14 @@ pub(crate) fn environment(
 
 /// The folder `project`'s worktrees go in.
 fn project_folder(shared: &Shared, slug: &str) -> PathBuf {
-    shared.config.places.workspaces().join(slug)
+    crate::root::places(shared).workspaces().join(slug)
 }
 
 /// Whether `path` is somewhere a residue sweep may delete: inside the
 /// root's `workspaces/`, holding no `.git`.
 fn sweepable(shared: &Shared, path: &Path) -> bool {
-    path.starts_with(shared.config.places.workspaces())
-        && path != shared.config.places.workspaces()
-        && !path.join(".git").exists()
+    let workspaces = crate::root::places(shared).workspaces();
+    path.starts_with(&workspaces) && path != workspaces && !path.join(".git").exists()
 }
 
 /// Removes what is left at `path` after git removed a worktree there, if

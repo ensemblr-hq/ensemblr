@@ -1,38 +1,17 @@
-//! The keys of `config.json` agent Sessions read (phase 6): the follow-up
-//! behaviour, the model and thinking level new Sessions open on, the
-//! environment they get, the Permission mode's layers, and each Harness's
-//! executable.
+//! The keys of `config.json` agent Sessions read (phase 6) outside `app`:
+//! the environment they get, the Permission mode's layers, and each
+//! Harness's executable. The follow-up behaviour and the models are
+//! settings in `app`, read through their specs (phase 15).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use ensemblr_base::ThinkingLevel;
 use serde_json::Value;
 
-use super::{Reader, RepoLayer, UserConfig};
+use super::{Reader, RepoLayer};
 use crate::diagnostics::{DiagnosticCode, child};
-use crate::followup::FollowUp;
 use crate::permission::PermissionMode;
 
-/// `app.general` keys this crate doesn't model.
-const GENERAL_PASS_THROUGH: [&str; 9] = [
-    "sendShortcut",
-    "language",
-    "desktopNotifications",
-    "notificationSound",
-    "autoConvertLongText",
-    "alwaysShowContextUsage",
-    "caffeinateWhileRunning",
-    "automaticUpdates",
-    "toolCallCollapse",
-];
-/// `app.models` keys this crate doesn't model.
-const MODELS_PASS_THROUGH: [&str; 4] = [
-    "hiddenModels",
-    "allowCrossRuntimeDelegation",
-    "delegationInitiative",
-    "roleAssignments",
-];
 /// The `repositorySettings` keys this module reads.
 pub(super) const LAYER_KEYS: [&str; 5] = [
     "security",
@@ -43,63 +22,6 @@ pub(super) const LAYER_KEYS: [&str; 5] = [
 ];
 
 impl Reader {
-    /// `app.general`, of which only `followUpBehavior` is modelled.
-    pub(super) fn general(&mut self, path: &str, value: &Value, config: &mut UserConfig) {
-        for (key, value) in self.object(path, value).into_iter().flatten() {
-            let path = child(path, key);
-            match key.as_str() {
-                "followUpBehavior" => {
-                    config.follow_up = self.follow_up(&path, value).unwrap_or_default();
-                }
-                key if GENERAL_PASS_THROUGH.contains(&key) => {}
-                _ => self.notes.unknown(&path),
-            }
-        }
-    }
-
-    fn follow_up(&mut self, path: &str, value: &Value) -> Option<FollowUp> {
-        let word = self.notes.string(path, value)?;
-        let follow_up = FollowUp::from_word(&word);
-        if follow_up.is_none() {
-            self.notes.warn(path, DiagnosticCode::InvalidValue);
-        }
-        follow_up
-    }
-
-    /// `app.models`: the model and thinking level new Sessions open on. A
-    /// level Ensemblr doesn't offer, such as Pi's `off` or Codex's `ultra`
-    /// (phase 6 Q5), reads as none: the schema allows any id.
-    pub(super) fn models(&mut self, path: &str, value: &Value, config: &mut UserConfig) {
-        for (key, value) in self.object(path, value).into_iter().flatten() {
-            let path = child(path, key);
-            match key.as_str() {
-                "defaultModel" => {
-                    config.default_model = self
-                        .nullable_string(&path, value)
-                        .filter(|model| !model.is_empty());
-                }
-                "defaultThinkingLevel" => {
-                    config.default_thinking = self
-                        .nullable_string(&path, value)
-                        .and_then(|word| ThinkingLevel::from_word(&word));
-                }
-                // The Review action's Session (phase 10).
-                "reviewModel" => {
-                    config.review_model = self
-                        .nullable_string(&path, value)
-                        .filter(|model| !model.is_empty());
-                }
-                "reviewThinkingLevel" => {
-                    config.review_thinking = self
-                        .nullable_string(&path, value)
-                        .and_then(|word| ThinkingLevel::from_word(&word));
-                }
-                key if MODELS_PASS_THROUGH.contains(&key) => {}
-                _ => self.notes.unknown(&path),
-            }
-        }
-    }
-
     /// `security`, at the root or in a `repositorySettings`: its
     /// `permissionMode`.
     pub(super) fn security(&mut self, path: &str, value: &Value) -> Option<PermissionMode> {
@@ -175,7 +97,7 @@ impl Reader {
 
 /// Whether `name` is a variable name a shell takes:
 /// `[A-Za-z_][A-Za-z0-9_]*`.
-fn is_variable_name(name: &str) -> bool {
+pub(super) fn is_variable_name(name: &str) -> bool {
     let mut characters = name.chars();
     characters
         .next()

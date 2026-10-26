@@ -26,7 +26,6 @@ use crate::{diagnostics, open_in, palette, quick_start, repo_settings, root, set
 #[derive(Debug)]
 pub(crate) struct Services {
     /// `config.json`'s (A).
-    #[expect(dead_code, reason = "phase 15 step 0: Builder A reads it")]
     pub(crate) config: user_config::Service,
     /// The setup checks' (B).
     #[expect(dead_code, reason = "phase 15 step 0: Builder B reads it")]

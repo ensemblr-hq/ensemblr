@@ -21,11 +21,15 @@ use crate::permission::PermissionMode;
 use crate::terminal::TerminalConfig;
 
 use crate::diagnostics::{self, Diagnostic, DiagnosticCode, Node, Notes, ValueKind, child};
+use crate::settings::Prompts;
+use spec::SettingId;
 
 mod agents;
+mod managed;
 pub mod patch;
 pub mod resolve;
 pub mod spec;
+mod typed;
 
 /// The file's name, in the config directory.
 pub const FILE: &str = "config.json";
@@ -149,6 +153,11 @@ pub struct RepoLayer {
     pub update_base_after_merge: Option<bool>,
     /// `setUpstreamOnPush` (phase 10).
     pub set_upstream_on_push: Option<bool>,
+    /// `showUpstreamIssues` (phase 15's Repo panes).
+    pub show_upstream_issues: Option<bool>,
+    /// `actionPreferences`: the action prompts, under the committed
+    /// `[prompts]` (phase 15 Q8).
+    pub action_preferences: Prompts,
 }
 
 /// Which repositories a rule applies to.
@@ -234,8 +243,11 @@ pub fn parse(text: &str) -> Result<Loaded, Unparseable> {
         column: diagnostics::position(error.column()),
     })?;
     let mut reader = Reader::default();
-    let mut config = reader.root(&raw);
-    config.terminal = TerminalConfig::from_raw(&raw);
+    let read = reader.root(&raw);
+    let config = UserConfig {
+        terminal: TerminalConfig::from_raw(&raw),
+        ..typed::with_app(read, &resolve::resolve_raw(&raw))
+    };
     Ok(Loaded {
         config,
         raw,
@@ -244,19 +256,9 @@ pub fn parse(text: &str) -> Result<Loaded, Unparseable> {
 }
 
 /// Keys this crate doesn't model, kept in [`Loaded::raw`] as they are.
-const ROOT_PASS_THROUGH: [&str; 3] = ["$schema", "managed", "ui"];
-const APP_PASS_THROUGH: [&str; 7] = [
-    "appearance",
-    "computeQueue",
-    "concierge",
-    "dictation",
-    "experimental",
-    "onboarding",
-    "providers",
-];
-const REPOSITORY_PASS_THROUGH: [&str; 12] = [
+const ROOT_PASS_THROUGH: [&str; 2] = ["$schema", "ui"];
+const REPOSITORY_PASS_THROUGH: [&str; 10] = [
     "autoRunAfterSetup",
-    "showUpstreamIssues",
     "runScriptMode",
     "previewUrls",
     "previewUrlTemplate",
@@ -266,7 +268,6 @@ const REPOSITORY_PASS_THROUGH: [&str; 12] = [
     "copilotExecutablePath",
     "geminiExecutablePath",
     "opencodeExecutablePath",
-    "actionPreferences",
 ];
 const SCRIPTS_PASS_THROUGH: [&str; 2] = ["run", "runScripts"];
 
@@ -316,13 +317,14 @@ impl Reader {
             let path = child("$", key);
             match key.as_str() {
                 "schemaVersion" => {}
-                "app" => self.app(&path, value, &mut config),
+                "app" => self.app(&path, value),
                 "repositoryDefaults" => config.repository_defaults = self.layer(&path, value),
                 "repositoryRules" => config.repository_rules = self.rules(&path, value),
                 "environment" => {
                     config.environment = self.environment(&path, value).unwrap_or_default();
                 }
                 "security" => config.permission_mode = self.security(&path, value),
+                "managed" => self.managed(raw),
                 key if ROOT_PASS_THROUGH.contains(&key) => {}
                 _ => self.notes.unknown(&path),
             }
@@ -330,82 +332,30 @@ impl Reader {
         config
     }
 
-    /// `app`, of which `git`, `general` and `models` are modelled.
-    fn app(&mut self, path: &str, value: &Value, config: &mut UserConfig) {
-        for (key, value) in self.object(path, value).into_iter().flatten() {
-            let path = child(path, key);
-            match key.as_str() {
-                "git" => config.git = self.app_git(&path, value),
-                "general" => self.general(&path, value, config),
-                "models" => self.models(&path, value, config),
-                key if APP_PASS_THROUGH.contains(&key) => {}
-                _ => self.notes.unknown(&path),
+    /// `app`: each key is a setting, checked against its spec on its own
+    /// (phase 15); the typed fields come from the resolved values.
+    fn app(&mut self, path: &str, value: &Value) {
+        for (group, value) in self.object(path, value).into_iter().flatten() {
+            let path = child(path, group);
+            if !is_app_group(group) {
+                self.notes.unknown(&path);
+                continue;
+            }
+            for (key, value) in self.object(&path, value).into_iter().flatten() {
+                let path = child(&path, key);
+                match SettingId::from_key(&format!("app.{group}.{key}")) {
+                    Some(id) => self.setting(&path, id, value),
+                    None => self.notes.unknown(&path),
+                }
             }
         }
     }
 
-    fn app_git(&mut self, path: &str, value: &Value) -> AppGit {
-        let defaults = AppGit::default();
-        let mut git = AppGit::default();
-        for (key, value) in self.object(path, value).into_iter().flatten() {
-            let path = child(path, key);
-            match key.as_str() {
-                "branchPrefixSource" => {
-                    git.branch_prefix_source = self
-                        .prefix_source(&path, value)
-                        .unwrap_or(defaults.branch_prefix_source);
-                }
-                "branchPrefixCustom" => {
-                    git.branch_prefix_custom = self.notes.string(&path, value).unwrap_or_default();
-                }
-                "renameWorkspaceOnBranch" => {
-                    git.rename_workspace_on_branch = self
-                        .notes
-                        .boolean(&path, value)
-                        .unwrap_or(defaults.rename_workspace_on_branch);
-                }
-                "deleteLocalBranchOnArchive" => {
-                    git.delete_local_branch_on_archive = self
-                        .notes
-                        .boolean(&path, value)
-                        .unwrap_or(defaults.delete_local_branch_on_archive);
-                }
-                key => self.review_git(&path, key, value, &mut git),
-            }
+    /// One setting's value, or its diagnostic.
+    fn setting(&mut self, path: &str, id: SettingId, value: &Value) {
+        if let Err(code) = patch::validate(id, value) {
+            self.notes.warn(path, code);
         }
-        git
-    }
-
-    /// `app.git`'s phase 10 switches; anything else is unknown.
-    fn review_git(&mut self, path: &str, key: &str, value: &Value, git: &mut AppGit) {
-        let defaults = AppGit::default();
-        let (field, default) = match key {
-            "archiveAfterMerge" => (&mut git.archive_after_merge, defaults.archive_after_merge),
-            "updateBaseAfterMerge" => (
-                &mut git.update_base_after_merge,
-                defaults.update_base_after_merge,
-            ),
-            "setUpstreamOnPush" => (&mut git.set_upstream_on_push, defaults.set_upstream_on_push),
-            "coAuthorEnsemblr" => (&mut git.co_author_ensemblr, defaults.co_author_ensemblr),
-            _ => {
-                self.notes.unknown(path);
-                return;
-            }
-        };
-        *field = self.notes.boolean(path, value).unwrap_or(default);
-    }
-
-    fn prefix_source(&mut self, path: &str, value: &Value) -> Option<BranchPrefixSource> {
-        let source = match self.notes.string(path, value)?.as_str() {
-            "github-username" => BranchPrefixSource::GithubUsername,
-            "custom" => BranchPrefixSource::Custom,
-            "none" => BranchPrefixSource::None,
-            _ => {
-                self.notes.warn(path, DiagnosticCode::InvalidValue);
-                return None;
-            }
-        };
-        Some(source)
     }
 
     /// A `repositorySettings` object.
@@ -421,6 +371,10 @@ impl Reader {
                     layer.delete_local_branch_on_archive = self.notes.boolean(&path, value);
                 }
                 "filesToCopy" => layer.files_to_copy = self.notes.strings(&path, value),
+                "showUpstreamIssues" => {
+                    layer.show_upstream_issues = self.notes.boolean(&path, value);
+                }
+                "actionPreferences" => layer.action_preferences = self.prompts(&path, value),
                 "scripts" => {
                     for (key, value) in self.object(&path, value).into_iter().flatten() {
                         let path = child(&path, key);
@@ -527,290 +481,40 @@ impl Reader {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::path::Path;
+/// Whether `app.<group>` holds settings: the schema closes every group,
+/// so a key in one that no [`SettingId`] names is unknown.
+fn is_app_group(group: &str) -> bool {
+    SettingId::ALL.iter().any(|id| {
+        id.key()
+            .strip_prefix("app.")
+            .and_then(|key| key.strip_prefix(group))
+            .is_some_and(|key| key.starts_with('.'))
+    })
+}
 
-    use serde_json::json;
-
-    use super::{AppGit, BranchPrefixSource, RepoLayer, RepoRule, RuleMatch, Unparseable, parse};
-    use crate::{Diagnostic, DiagnosticCode, Severity, ValueKind};
-
-    fn warning(path: &str, code: DiagnosticCode) -> Diagnostic {
-        Diagnostic {
-            severity: Severity::Warning,
-            path: path.to_owned(),
-            code,
+impl Reader {
+    /// `actionPreferences`: each prompt a string, or `null` for none.
+    fn prompts(&mut self, path: &str, value: &Value) -> Prompts {
+        let mut prompts = Prompts::default();
+        for (key, value) in self.object(path, value).into_iter().flatten() {
+            let path = child(path, key);
+            let slot = match key.as_str() {
+                "codeReview" => &mut prompts.code_review,
+                "createPr" => &mut prompts.create_pr,
+                "fixErrors" => &mut prompts.fix_errors,
+                "resolveConflicts" => &mut prompts.resolve_conflicts,
+                "branchRename" => &mut prompts.branch_rename,
+                "general" => &mut prompts.general,
+                _ => {
+                    self.notes.unknown(&path);
+                    continue;
+                }
+            };
+            *slot = self.nullable_string(&path, value);
         }
-    }
-
-    #[test]
-    fn an_empty_object_is_every_default() {
-        let loaded = parse("{}").unwrap();
-
-        assert_eq!(loaded.config, super::UserConfig::default());
-        assert_eq!(loaded.diagnostics, []);
-    }
-
-    #[test]
-    fn the_modelled_fields_are_read() {
-        let loaded = parse(
-            r#"{
-                "$schema": "https://www.ensemblr.dev/schemas/config.schema.json",
-                "schemaVersion": 1,
-                "app": { "git": {
-                    "branchPrefixSource": "custom",
-                    "branchPrefixCustom": "feat/",
-                    "renameWorkspaceOnBranch": false,
-                    "deleteLocalBranchOnArchive": true
-                } },
-                "repositoryDefaults": {
-                    "branchFrom": "develop", "remoteOrigin": null,
-                    "filesToCopy": [".env", ".npmrc"],
-                    "scripts": { "setup": "bun ci", "archive": null }
-                },
-                "repositoryRules": [
-                    { "match": { "path": "api" }, "settings": { "branchPrefix": "api/" } },
-                    { "settings": { "deleteLocalBranchOnArchive": true } }
-                ]
-            }"#,
-        )
-        .unwrap();
-
-        assert_eq!(loaded.diagnostics, []);
-        assert_eq!(
-            loaded.config.git,
-            AppGit {
-                branch_prefix_source: BranchPrefixSource::Custom,
-                branch_prefix_custom: "feat/".to_owned(),
-                rename_workspace_on_branch: false,
-                delete_local_branch_on_archive: true,
-                ..AppGit::default()
-            }
-        );
-        assert_eq!(
-            loaded.config.repository_defaults,
-            RepoLayer {
-                branch_from: Some("develop".to_owned()),
-                files_to_copy: Some(vec![".env".to_owned(), ".npmrc".to_owned()]),
-                setup: Some("bun ci".to_owned()),
-                ..RepoLayer::default()
-            }
-        );
-        assert_eq!(
-            loaded.config.repository_rules,
-            [
-                RepoRule {
-                    matches: RuleMatch::Path("api".to_owned()),
-                    settings: RepoLayer {
-                        branch_prefix: Some("api/".to_owned()),
-                        ..RepoLayer::default()
-                    },
-                },
-                RepoRule {
-                    matches: RuleMatch::All,
-                    settings: RepoLayer {
-                        delete_local_branch_on_archive: Some(true),
-                        ..RepoLayer::default()
-                    },
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn phase_10s_switches_and_review_model_are_read() {
-        let loaded = parse(
-            r#"{
-                "app": {
-                    "git": {
-                        "archiveAfterMerge": true, "updateBaseAfterMerge": false,
-                        "setUpstreamOnPush": false, "coAuthorEnsemblr": false
-                    },
-                    "models": { "reviewModel": "claude-opus-4-1", "reviewThinkingLevel": "high" }
-                },
-                "repositoryDefaults": {
-                    "archiveAfterMerge": false, "updateBaseAfterMerge": true,
-                    "setUpstreamOnPush": true
-                }
-            }"#,
-        )
-        .unwrap();
-
-        assert_eq!(loaded.diagnostics, []);
-        let git = &loaded.config.git;
-        assert!(git.archive_after_merge);
-        assert!(!git.update_base_after_merge);
-        assert!(!git.set_upstream_on_push);
-        assert!(!git.co_author_ensemblr);
-        assert_eq!(
-            loaded.config.review_model.as_deref(),
-            Some("claude-opus-4-1")
-        );
-        assert_eq!(
-            loaded.config.review_thinking,
-            Some(ensemblr_base::ThinkingLevel::High)
-        );
-        let layer = &loaded.config.repository_defaults;
-        assert_eq!(layer.archive_after_merge, Some(false));
-        assert_eq!(layer.update_base_after_merge, Some(true));
-        assert_eq!(layer.set_upstream_on_push, Some(true));
-
-        let wrong = parse(r#"{ "app": { "git": { "coAuthorEnsemblr": "yes" } } }"#).unwrap();
-        assert!(
-            wrong.config.git.co_author_ensemblr,
-            "falls back to the default"
-        );
-        assert_eq!(wrong.diagnostics.len(), 1);
-    }
-
-    #[test]
-    fn one_bad_field_falls_back_alone() {
-        let loaded = parse(
-            r#"{ "app": { "git": {
-                "branchPrefixSource": "gitlab-username",
-                "branchPrefixCustom": "feat/",
-                "renameWorkspaceOnBranch": "yes"
-            } } }"#,
-        )
-        .unwrap();
-
-        assert_eq!(
-            loaded.config.git,
-            AppGit {
-                branch_prefix_custom: "feat/".to_owned(),
-                ..AppGit::default()
-            }
-        );
-        assert_eq!(
-            loaded.diagnostics,
-            [
-                warning("$.app.git.branchPrefixSource", DiagnosticCode::InvalidValue),
-                warning(
-                    "$.app.git.renameWorkspaceOnBranch",
-                    DiagnosticCode::WrongType {
-                        expected: ValueKind::Boolean
-                    }
-                ),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_list_with_a_bad_item_falls_back_whole() {
-        let loaded = parse(r#"{ "repositoryDefaults": { "filesToCopy": [".env", 3] } }"#).unwrap();
-
-        assert_eq!(loaded.config.repository_defaults.files_to_copy, None);
-        assert_eq!(
-            loaded.diagnostics,
-            [warning(
-                "$.repositoryDefaults.filesToCopy[1]",
-                DiagnosticCode::WrongType {
-                    expected: ValueKind::String
-                }
-            )]
-        );
-    }
-
-    #[test]
-    fn an_unknown_key_is_diagnosed_and_kept() {
-        let loaded =
-            parse(r#"{ "theme": "dark", "app": { "git": { "signCommits": true } } }"#).unwrap();
-        // Key order is the file's or sorted, whether or not another crate in
-        // the build turns on serde_json's `preserve_order`.
-        let mut diagnostics = loaded.diagnostics.clone();
-        diagnostics.sort_by(|a, b| a.path.cmp(&b.path));
-
-        assert_eq!(
-            diagnostics,
-            [
-                warning("$.app.git.signCommits", DiagnosticCode::UnknownKey),
-                warning("$.theme", DiagnosticCode::UnknownKey),
-            ]
-        );
-        assert_eq!(loaded.raw["theme"], json!("dark"));
-        assert_eq!(loaded.raw["app"]["git"]["signCommits"], json!(true));
-    }
-
-    #[test]
-    fn what_isnt_modelled_passes_through_undiagnosed() {
-        let loaded = parse(
-            r#"{ "ui": { "anything": 1 }, "app": { "appearance": { "x": 2 }, "git": { "coAuthorEnsemblr": false } } }"#,
-        )
-        .unwrap();
-
-        assert_eq!(loaded.diagnostics, []);
-        assert_eq!(loaded.raw["ui"]["anything"], json!(1));
-    }
-
-    #[test]
-    fn another_schema_version_falls_back_whole() {
-        let loaded =
-            parse(r#"{ "schemaVersion": 2, "app": { "git": { "branchPrefixSource": "none" } } }"#)
-                .unwrap();
-
-        assert_eq!(loaded.config, super::UserConfig::default());
-        assert_eq!(
-            loaded.diagnostics,
-            [Diagnostic {
-                severity: Severity::Error,
-                path: "$.schemaVersion".to_owned(),
-                code: DiagnosticCode::UnsupportedSchemaVersion { found: json!(2) },
-            }]
-        );
-        assert_eq!(loaded.raw["schemaVersion"], json!(2));
-    }
-
-    #[test]
-    fn text_that_isnt_json_is_unparseable_with_its_position() {
-        assert_eq!(
-            parse("{\n  \"app\": }"),
-            Err(Unparseable {
-                line: 2,
-                column: 10
-            })
-        );
-    }
-
-    #[test]
-    fn a_match_without_a_usable_path_matches_nothing() {
-        let loaded = parse(
-            r#"{ "repositoryRules": [ { "match": { "path": "" } }, { "match": { "other": 1 } }, { "match": {} } ] }"#,
-        )
-        .unwrap();
-        let matches: Vec<&RuleMatch> = loaded
-            .config
-            .repository_rules
-            .iter()
-            .map(|rule| &rule.matches)
-            .collect();
-
-        assert_eq!(
-            matches,
-            [&RuleMatch::Nothing, &RuleMatch::Nothing, &RuleMatch::All]
-        );
-        assert_eq!(loaded.diagnostics.len(), 3, "{:?}", loaded.diagnostics);
-    }
-
-    #[test]
-    fn a_rule_path_matches_on_segment_boundaries_ignoring_case() {
-        let rule = |path: &str| RepoRule {
-            matches: RuleMatch::Path(path.to_owned()),
-            settings: RepoLayer::default(),
-        };
-
-        assert!(rule("api").applies_to(Path::new("/repos/api")));
-        assert!(rule("API").applies_to(Path::new("/repos/api/")));
-        assert!(rule("octocat/api").applies_to(Path::new("/home/u/octocat/api")));
-        assert!(!rule("api").applies_to(Path::new("/repos/legacy-api")));
-        assert!(!rule("octocat/api").applies_to(Path::new("/octocat/x/api")));
-        assert!(RepoRule::default().applies_to(Path::new("/anything")));
-        assert!(
-            !RepoRule {
-                matches: RuleMatch::Nothing,
-                ..RepoRule::default()
-            }
-            .applies_to(Path::new("/anything"))
-        );
+        prompts
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -222,7 +222,7 @@ fn archived(
         && earlier.directory != directory
         && earlier
             .directory
-            .starts_with(shared.config.places.archived_contexts())
+            .starts_with(crate::root::places(shared).archived_contexts())
     {
         let _gone = std::fs::remove_dir_all(&earlier.directory);
     }
@@ -239,7 +239,9 @@ fn archived(
 
 /// A new, never used folder for an archive of `slug`.
 fn new_directory(shared: &Shared, project_slug: &str, slug: &str) -> Result<PathBuf, Failure> {
-    let parent = shared.config.places.archived_contexts().join(project_slug);
+    let parent = crate::root::places(shared)
+        .archived_contexts()
+        .join(project_slug);
     let failed = |error: std::io::Error| {
         tracing::warn!(%error, "couldn't make the archive's folder");
         Failure::CaptureFailed {
@@ -424,7 +426,7 @@ pub(crate) async fn delete(
     if let Some(archive) = &entry.archive
         && archive
             .directory
-            .starts_with(shared.config.places.archived_contexts())
+            .starts_with(crate::root::places(shared).archived_contexts())
         && let Err(error) = std::fs::remove_dir_all(&archive.directory)
     {
         tracing::warn!(%error, "couldn't remove the archive's folder");

@@ -2,7 +2,9 @@
 //! effect with its badge and, in a disclosure, its other layers, shadowed
 //! ones marked; writes go to the Personal table, or to a live Workspace's
 //! `settings.toml` the user names, never the Project's checkout. `secrets`
-//! hosts phase 14's body.
+//! hosts phase 14's body. This module holds what the panes share: the
+//! state each is built on, the empty, loading and refused states, a key's
+//! row and the pickers.
 
 mod actions;
 mod environment;
@@ -12,10 +14,25 @@ mod secrets;
 mod security;
 mod settings_file;
 
-use gpui::{AnyView, App, Window};
+use ensemblr_client::settings::{RepoFile, RepoSettingsView};
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::layers::Provenance;
+use ensemblr_ui::settings_parts::choices::{Pick, picker};
+use ensemblr_ui::settings_parts::{alert, alert_of, note, note_with_code, with_code};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, AnyView, App, AppContext as _, Context, ElementId, Entity, IntoElement as _,
+    ParentElement as _, SharedString, Styled as _, Window, div,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
 use super::pane::PaneContext;
+use super::row::{Badge, RowState, setting_row};
 use crate::model::settings::Pane;
+use crate::model::settings::repo::{KeyRow, Target, targets};
+use crate::state::repo_settings::RepoSettings;
+use crate::strings::repo_settings as words;
 
 /// The Repository pane `pane`.
 pub(super) fn pane(
@@ -24,13 +41,352 @@ pub(super) fn pane(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
-    match pane {
-        Pane::RepoSecrets => secrets::pane(context, window, cx),
-        Pane::RepoGit => git::pane(context, window, cx),
-        Pane::RepoScripts => scripts::pane(context, window, cx),
-        Pane::RepoSettingsFile => settings_file::pane(context, window, cx),
-        Pane::RepoActions => actions::pane(context, window, cx),
-        Pane::RepoSecurity => security::pane(context, window, cx),
-        _ => environment::pane(context, window, cx),
+    if pane == Pane::RepoSecrets {
+        return secrets::pane(context, window, cx);
     }
+    let (app, project) = (context.app.clone(), context.project);
+    let state = cx.new(|cx| RepoSettings::new(app, project, cx));
+    view(pane, state, window, cx)
+}
+
+/// The Repository pane `pane` over `state`.
+fn view(pane: Pane, state: Entity<RepoSettings>, window: &mut Window, cx: &mut App) -> AnyView {
+    match pane {
+        Pane::RepoGit => cx.new(|cx| git::GitPane::new(state, window, cx)).into(),
+        Pane::RepoScripts => cx
+            .new(|cx| scripts::ScriptsPane::new(state, window, cx))
+            .into(),
+        Pane::RepoSettingsFile => cx
+            .new(|cx| settings_file::SettingsFilePane::new(state, cx))
+            .into(),
+        Pane::RepoActions => cx
+            .new(|cx| actions::ActionsPane::new(state, window, cx))
+            .into(),
+        Pane::RepoSecurity => cx.new(|cx| security::SecurityPane::new(state, cx)).into(),
+        _ => cx
+            .new(|cx| environment::EnvironmentPane::new(state, window, cx))
+            .into(),
+    }
+}
+
+/// The settings `state` shows, or what the pane shows in their place: no
+/// Project picked, still reading, or the read refused.
+fn loaded<'a>(state: &'a RepoSettings, cx: &App) -> Result<&'a RepoSettingsView, AnyElement> {
+    if state.project().is_none() {
+        return Err(empty(words::NO_PROJECT, cx));
+    }
+    match (state.view(), state.failure()) {
+        (Some(view), _) => Ok(view),
+        (None, Some(failure)) => Err(refused(failure, cx)),
+        (None, None) => Err(empty(words::LOADING, cx)),
+    }
+}
+
+/// One quiet sentence where the rows would be.
+fn empty(text: &'static str, cx: &App) -> AnyElement {
+    div()
+        .px_3()
+        .py_3()
+        .rounded_lg()
+        .border_1()
+        .border_dashed()
+        .border_color(cx.theme().input)
+        .child(note(text, cx))
+        .into_any_element()
+}
+
+/// An empty pane: its title, why it is empty, and the way out.
+fn empty_with_action(
+    title: &'static str,
+    text: &'static str,
+    action: AnyElement,
+    cx: &App,
+) -> AnyElement {
+    v_flex()
+        .gap_2()
+        .px_4()
+        .py_4()
+        .rounded_lg()
+        .border_1()
+        .border_dashed()
+        .border_color(cx.theme().input)
+        .child(
+            div()
+                .text_sm()
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .child(title),
+        )
+        .child(note_with_code(text, cx))
+        .child(action)
+        .into_any_element()
+}
+
+/// What the daemon refused, over the rows.
+fn refused(text: &str, cx: &App) -> AnyElement {
+    alert(IconName::CircleX, cx.theme().danger, text.to_owned(), cx)
+}
+
+/// The line over a pane: which file its values come from, and the file's
+/// state when it isn't plain.
+fn source(view: &RepoSettingsView, branch: Option<&str>, cx: &App) -> AnyElement {
+    let line = note_with_code(&words::reading(branch), cx);
+    let file = match view.file {
+        RepoFile::Parsed => None,
+        RepoFile::Missing => Some(note_with_code(words::NO_FILE, cx).into_any_element()),
+        RepoFile::Unparseable { line, column } => Some(alert_of(
+            IconName::TriangleAlert,
+            cx.theme().warning,
+            with_code(&words::unparseable(line, column), cx.theme().foreground, cx),
+            cx,
+        )),
+    };
+    v_flex()
+        .gap_2()
+        .child(line)
+        .children(file)
+        .into_any_element()
+}
+
+/// The refusal of the last write, if there was one, over the rows.
+fn last_failure(state: &RepoSettings, cx: &App) -> Option<AnyElement> {
+    state.failure().map(|failure| refused(failure, cx))
+}
+
+/// A layer's badge on its row.
+const fn badge(provenance: Provenance) -> Option<Badge> {
+    match provenance {
+        Provenance::WorktreeInclude => Some(Badge::WorktreeInclude),
+        Provenance::Committed => Some(Badge::SettingsToml),
+        Provenance::Personal => Some(Badge::Personal),
+        Provenance::UserRule | Provenance::UserDefault => Some(Badge::UserDefault),
+        Provenance::BuiltIn => None,
+    }
+}
+
+/// A row's state: its value's badge, and whether a change is on its way.
+fn row_state(row: &KeyRow, pending: bool) -> RowState {
+    RowState {
+        badge: row
+            .effective
+            .as_ref()
+            .and_then(|effective| badge(effective.provenance)),
+        off: None,
+        problem: None,
+        pending,
+    }
+}
+
+/// What a key's row says under it: the value in effect and where it comes
+/// from, the user's value when a layer above hides it, and, opened, every
+/// layer.
+fn below(row: &KeyRow, open: bool, toggle: AnyElement, cx: &App) -> AnyElement {
+    let shown = |value: &serde_json::Value| words::shown(row.key, value);
+    // The control shows the user's own value, and a row nothing sets says
+    // so in its field.
+    let effect = row
+        .effective
+        .as_ref()
+        .filter(|effective| effective.provenance != Provenance::Personal)
+        .map(|effective| {
+            note_with_code(
+                &words::in_effect(&shown(&effective.value), effective.provenance),
+                cx,
+            )
+        });
+    let hidden = row
+        .personal
+        .as_ref()
+        .zip(row.effective.as_ref())
+        .filter(|_| row.shadowed)
+        .map(|(yours, winner)| {
+            note_with_code(&words::shadowed(&shown(yours), winner.provenance), cx)
+        });
+    let layers = open.then(|| {
+        v_flex()
+            .gap_0p5()
+            .pl_3()
+            .children(row.layers.iter().map(|layer| {
+                note_with_code(
+                    &words::layer_line(layer.provenance, &shown(&layer.value)),
+                    cx,
+                )
+            }))
+    });
+    let has_layers = row.layers.len() > 1;
+    if effect.is_none() && hidden.is_none() && !has_layers {
+        return div().into_any_element();
+    }
+    v_flex()
+        .gap_1()
+        .px_3()
+        .pb_2p5()
+        .children(effect)
+        .children(hidden)
+        .when(has_layers, |below| below.child(h_flex().child(toggle)))
+        .children(layers)
+        .into_any_element()
+}
+
+/// The text button that opens or closes a row's layers.
+fn layers_button(id: impl Into<ElementId>, row: &KeyRow, open: bool) -> Button {
+    Button::new(id)
+        .ghost()
+        .xsmall()
+        .icon(if open {
+            IconName::ChevronDown
+        } else {
+            IconName::ChevronRight
+        })
+        .label(words::layers_toggle(row.layers.len(), open))
+}
+
+/// A key's row: `label` and `description` beside `control`, its badge,
+/// and under it what `below` says.
+fn key_row(
+    label: &'static str,
+    description: &'static str,
+    control: AnyElement,
+    state: &RowState,
+    below: AnyElement,
+    cx: &App,
+) -> AnyElement {
+    v_flex()
+        .child(setting_row(
+            label,
+            Some(description.into()),
+            control,
+            state,
+            cx,
+        ))
+        .child(below)
+        .into_any_element()
+}
+
+/// The workspace picker: `targets`, `chosen` checked.
+fn target_picker(
+    id: &'static str,
+    targets: &[Target],
+    chosen: Option<WorkspaceId>,
+    disabled: bool,
+    choose: impl Fn(WorkspaceId, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let shown: SharedString = targets
+        .iter()
+        .find(|target| Some(target.id) == chosen)
+        .map_or_else(SharedString::default, |target| target.name.clone().into());
+    let picks = targets
+        .iter()
+        .map(|target| Pick {
+            label: target.name.clone().into(),
+            detail: words::on_branch(&target.branch).into(),
+            checked: Some(target.id) == chosen,
+        })
+        .collect();
+    let ids: Vec<WorkspaceId> = targets.iter().map(|target| target.id).collect();
+    picker(id, shown, disabled, picks, move |index, window, cx| {
+        if let Some(id) = ids.get(index) {
+            choose(*id, window, cx);
+        }
+    })
+    .into_any_element()
+}
+
+/// The Project's live Workspaces, from the app's summaries.
+fn live_targets(state: &RepoSettings, cx: &App) -> Vec<Target> {
+    state.project().map_or_else(Vec::new, |project| {
+        targets(state.app().read(cx).store().workspaces(), project)
+    })
+}
+
+/// A Workspace's branch, from the app's summaries.
+fn workspace_branch(
+    state: &RepoSettings,
+    workspace: Option<WorkspaceId>,
+    cx: &App,
+) -> Option<String> {
+    let workspace = workspace?;
+    state
+        .app()
+        .read(cx)
+        .store()
+        .workspace(workspace)
+        .map(|summary| summary.branch.as_str().to_owned())
+}
+
+/// `input` as a row's control `width` wide, no wider than the row
+/// (Concierge's Account pane).
+fn field(input: impl gpui::IntoElement, width: f32) -> AnyElement {
+    div()
+        .w(gpui::px(width))
+        .max_w_full()
+        .child(input)
+        .into_any_element()
+}
+
+/// A pane's column: its sections one over another.
+fn column(sections: Vec<AnyElement>) -> AnyElement {
+    v_flex().gap_6().children(sections).into_any_element()
+}
+
+/// A button sat on the left of its row, at its own width.
+fn on_left(button: impl gpui::IntoElement) -> AnyElement {
+    h_flex().child(button).into_any_element()
+}
+
+/// The tri-state picker of a switch the user may leave to the layers
+/// below: follow them, on or off. `chosen` is the user's own value.
+fn switch_picker(
+    id: &'static str,
+    fallback: Option<bool>,
+    chosen: Option<bool>,
+    committed: bool,
+    disabled: bool,
+    choose: impl Fn(Option<bool>, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let (follow, follow_line) = words::follow(fallback);
+    let word = |on| {
+        if committed {
+            words::committed_switch(on)
+        } else {
+            words::switch(on)
+        }
+    };
+    let (on, on_line) = word(true);
+    let (off, off_line) = word(false);
+    let shown: SharedString = match chosen {
+        None => follow.clone().into(),
+        Some(true) => on.into(),
+        Some(false) => off.into(),
+    };
+    let picks = vec![
+        Pick {
+            label: follow.into(),
+            detail: follow_line.into(),
+            checked: chosen.is_none(),
+        },
+        Pick {
+            label: on.into(),
+            detail: on_line.into(),
+            checked: chosen == Some(true),
+        },
+        Pick {
+            label: off.into(),
+            detail: off_line.into(),
+            checked: chosen == Some(false),
+        },
+    ];
+    picker(id, shown, disabled, picks, move |index, window, cx| {
+        let value = match index {
+            1 => Some(true),
+            2 => Some(false),
+            _ => None,
+        };
+        choose(value, window, cx);
+    })
+    .into_any_element()
+}
+
+/// Notifies `cx`'s view whenever `state` changes.
+fn follow<V: 'static>(state: &Entity<RepoSettings>, cx: &mut Context<'_, V>) -> gpui::Subscription {
+    cx.observe(state, |_, _, cx| cx.notify())
 }

@@ -58,13 +58,17 @@ impl PromptKey {
 
 /// The text `key` steers its action with, and the layer it came from:
 /// personal, then committed, then a matching rule's `actionPreferences`,
-/// then `repositoryDefaults`'; `None` when no layer sets it.
+/// then `repositoryDefaults`'; `None` when no layer sets it. Blank text at
+/// any layer says nothing, so clearing yours falls back to the shared one.
 #[must_use]
-#[expect(
-    clippy::unimplemented,
-    reason = "phase 15 step 0: Builder A writes the layering"
-)]
 pub fn effective(layers: &Layers<'_>, key: PromptKey) -> Option<(String, Provenance)> {
-    let _ = (layers, key);
-    unimplemented!("phase 15, Builder A")
+    let said = |prompts: &Prompts| {
+        key.of(prompts)
+            .filter(|text| !text.trim().is_empty())
+            .map(str::to_owned)
+    };
+    said(&layers.personal.prompts)
+        .map(|text| (text, Provenance::Personal))
+        .or_else(|| said(&layers.committed.prompts).map(|text| (text, Provenance::Committed)))
+        .or_else(|| layers.user(|layer| said(&layer.action_preferences)))
 }

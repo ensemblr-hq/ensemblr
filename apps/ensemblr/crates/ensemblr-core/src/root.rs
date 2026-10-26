@@ -119,16 +119,63 @@ pub struct RootInfo {
     pub source: RootSource,
 }
 
+/// What may sit at a root's top level besides the managed folders.
+const ALSO_ALLOWED: &str = ".DS_Store";
+
 /// `listing`'s verdict. `home` is the user's home, which the forbidden
-/// places are under.
+/// places are under. The first problem wins, in this order: a relative
+/// path, a forbidden place, something that isn't a folder, a folder the
+/// daemon can't write, content it doesn't manage.
 #[must_use]
-#[expect(
-    clippy::unimplemented,
-    reason = "phase 15 step 0: Builder A writes the rules"
-)]
 pub fn verdict(listing: &RootListing, home: &Path) -> RootVerdict {
-    let _ = (listing, home);
-    unimplemented!("phase 15, Builder A")
+    let refused = |problem| RootVerdict::Refused { problem };
+    if !listing.path.is_absolute() {
+        return refused(RootProblem::Relative);
+    }
+    if is_forbidden(&listing.path, home) {
+        return refused(RootProblem::Forbidden);
+    }
+    if listing.exists && !listing.is_dir {
+        return refused(RootProblem::NotADirectory);
+    }
+    if !listing.writable {
+        return refused(RootProblem::NotWritable);
+    }
+    let unmanaged = listing
+        .entries
+        .iter()
+        .filter(|name| {
+            name.as_str() != ALSO_ALLOWED
+                && !ManagedDir::ALL
+                    .iter()
+                    .any(|dir| dir.name() == name.as_str())
+        })
+        .count();
+    if unmanaged > 0 {
+        return refused(RootProblem::UnmanagedContent {
+            entries: u32::try_from(unmanaged).unwrap_or(u32::MAX),
+        });
+    }
+    if listing.nonempty.is_empty() {
+        RootVerdict::Usable
+    } else {
+        let mut dirs = listing.nonempty.clone();
+        dirs.sort_unstable();
+        dirs.dedup();
+        RootVerdict::Shared { dirs }
+    }
+}
+
+/// Whether `path` is, or is under, a place Ensemblr Next never touches
+/// until cutover: [`crate::paths::forbidden`] is the one list of them.
+fn is_forbidden(path: &Path, home: &Path) -> bool {
+    let only = Places {
+        root: path.to_owned(),
+        config_dir: path.to_owned(),
+        data_dir: path.to_owned(),
+        socket: path.to_owned(),
+    };
+    crate::paths::forbidden(&only, home).is_some()
 }
 
 /// The places, with the root the local table keeps (`stored`) unless the
@@ -138,15 +185,31 @@ pub fn verdict(listing: &RootListing, home: &Path) -> RootVerdict {
 /// # Errors
 ///
 /// What [`crate::paths::resolve`] refuses.
-#[expect(
-    clippy::unimplemented,
-    reason = "phase 15 step 0: Builder A writes the precedence"
-)]
 pub fn places(
     env: &Env,
     platform: Platform,
     stored: Option<&Path>,
 ) -> Result<(Places, RootSource), PlacesError> {
-    let _ = (env, platform, stored);
-    unimplemented!("phase 15, Builder A")
+    let set =
+        |value: &Option<std::ffi::OsString>| value.as_ref().is_some_and(|value| !value.is_empty());
+    if set(&env.root) || set(&env.dirs) {
+        return Ok((
+            crate::paths::resolve(env, platform)?,
+            RootSource::Environment,
+        ));
+    }
+    let Some(stored) = stored else {
+        return Ok((crate::paths::resolve(env, platform)?, RootSource::Default));
+    };
+    let with_root = Env {
+        root: Some(stored.as_os_str().to_owned()),
+        ..env.clone()
+    };
+    Ok((
+        crate::paths::resolve(&with_root, platform)?,
+        RootSource::Stored,
+    ))
 }
+
+#[cfg(test)]
+mod tests;

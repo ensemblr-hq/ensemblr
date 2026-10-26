@@ -39,10 +39,6 @@ pub(crate) struct Shared {
     pub(crate) review: Review,
     /// Phase 15's services: the config, the setup checks, the palette,
     /// Open in.
-    #[expect(
-        dead_code,
-        reason = "phase 15 step 0: the first Builder to read a service deletes this"
-    )]
     pub(crate) settings: Services,
 }
 

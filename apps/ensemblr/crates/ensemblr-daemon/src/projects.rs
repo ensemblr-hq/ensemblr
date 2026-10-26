@@ -145,7 +145,7 @@ pub(crate) async fn clone(
         })
         .ok_or_else(invalid)?
         .to_owned();
-    let repos = shared.config.places.repos();
+    let repos = crate::root::places(shared).repos();
     let destination = repos.join(&name);
     if destination.symlink_metadata().is_ok() {
         return Err(Failure::CloneDestinationExists { path: destination });
@@ -193,7 +193,7 @@ fn register(
         .to_owned();
     let name = ProjectName::new(folder_name).map_err(|problem| Failure::InvalidName { problem })?;
     let mut taken = Taken::default();
-    if let Ok(entries) = std::fs::read_dir(shared.config.places.workspaces()) {
+    if let Ok(entries) = std::fs::read_dir(crate::root::places(shared).workspaces()) {
         taken
             .slugs
             .extend(entries.filter_map(|entry| entry.ok()?.file_name().into_string().ok()));

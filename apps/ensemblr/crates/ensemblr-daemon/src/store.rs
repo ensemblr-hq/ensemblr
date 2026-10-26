@@ -592,13 +592,6 @@ pub(crate) fn put_archive(
 }
 
 /// One of `local_settings`' values (phase 15).
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "phase 15 step 0: Builders A and B read the root, the primary target and the last owner"
-    )
-)]
 pub(crate) fn local_setting(
     connection: &Connection,
     key: &str,
@@ -613,13 +606,6 @@ pub(crate) fn local_setting(
 
 /// Sets one of `local_settings`' values, or with `None` removes it (phase
 /// 15).
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "phase 15 step 0: Builders A and B write the root, the primary target and the last owner"
-    )
-)]
 pub(crate) fn put_local_setting(
     sql: &Transaction<'_>,
     key: &str,

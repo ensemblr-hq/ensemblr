@@ -88,6 +88,7 @@ const fn setting_sources(workspace: WorkspaceId) -> Option<Vec<SettingSource>> {
 
 /// The live Workspace's worktree, and the variables its processes get.
 fn workspace_vars(shared: &Shared, workspace: WorkspaceId) -> Result<(PathBuf, Vars), Failure> {
+    let root = crate::root::current(shared);
     let records = shared.state.records();
     let entry = records
         .workspaces
@@ -99,7 +100,7 @@ fn workspace_vars(shared: &Shared, workspace: WorkspaceId) -> Result<(PathBuf, V
     let vars = WorkspaceVars {
         name: entry.workspace.name.as_str(),
         path: &entry.place.path,
-        root: &shared.config.places.root,
+        root: &root,
         default_branch: entry
             .workspace
             .base

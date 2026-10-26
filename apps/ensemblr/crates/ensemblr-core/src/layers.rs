@@ -255,11 +255,13 @@ pub fn branch_from(layers: &Layers<'_>) -> Option<String> {
         })
 }
 
-/// The remote, [`DEFAULT_REMOTE`] unless a layer names another. A blank
+/// The remote, [`DEFAULT_REMOTE`] unless a layer names another: the
+/// committed one, the personal one (phase 15), `config.json`'s. A blank
 /// value says nothing.
 #[must_use]
 pub fn remote(layers: &Layers<'_>) -> String {
     named(layers.committed.git.remote_origin.as_deref())
+        .or_else(|| named(layers.personal.remote_origin.as_deref()))
         .or_else(|| {
             layers
                 .user(|layer| named(layer.remote_origin.as_deref()))

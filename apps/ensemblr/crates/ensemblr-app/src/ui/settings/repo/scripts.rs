@@ -1,13 +1,440 @@
 //! Repository → Scripts: `[scripts]` written onto the live Workspace named
 //! in Writes to, with a diagnostic per key; with none live, why not (phase
-//! 15 §1.10, Builder A).
+//! 15 §1.10, Builder A; Ensemblr 0.2 ADR 0070: the app never writes the
+//! Project's checkout). Every change writes the whole `[scripts]` at once,
+//! as the file read has it with that one change, and the pane reads the
+//! file again.
 
-use gpui::{AnyView, App, Window};
+use std::collections::BTreeSet;
 
-use super::super::pane::{Blank, PaneContext};
+use ensemblr_client::settings::{RepoFile, RepoKey, RepoSettingsView};
+use ensemblr_core::settings::Scripts;
+use ensemblr_ui::settings_parts::{group, note, section};
+use gpui::{
+    AnyElement, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _,
+    Render, SharedString, Styled as _, Subscription, Window,
+};
+use gpui_component::button::Button;
+use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::{Disableable as _, IconName, Sizable as _, h_flex};
+
+use super::{
+    below, column, empty_with_action, field, follow, key_row, last_failure, layers_button,
+    live_targets, loaded, on_left, row_state, source, target_picker, workspace_branch,
+};
+use crate::model::settings::repo::{
+    Target, diagnostics_under, row, text_value, with_command, with_new,
+};
+use crate::state::repo_settings::RepoSettings;
+use crate::strings::{config_diag, repo_settings as words};
+use crate::ui::settings::row::{RowState, setting_row};
+
+mod rows;
+
+/// How wide a command field is.
+const COMMAND_WIDTH: f32 = 260.;
+
+/// How wide the new script's name field is.
+const NAME_WIDTH: f32 = 120.;
 
 /// The pane.
-pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
-    let _ = (context, window);
-    Blank::view(cx)
+pub(in super::super) struct ScriptsPane {
+    state: Entity<RepoSettings>,
+    setup: Entity<InputState>,
+    archive: Entity<InputState>,
+    /// Each run script's command field, by its name.
+    commands: Vec<(String, Entity<InputState>)>,
+    new_name: Entity<InputState>,
+    new_command: Entity<InputState>,
+    /// The rows whose layers are open.
+    open: BTreeSet<RepoKey>,
+    subscriptions: Vec<Subscription>,
+}
+
+impl ScriptsPane {
+    pub(in super::super) fn new(
+        state: Entity<RepoSettings>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let setup = cx.new(|cx| InputState::new(window, cx).placeholder(words::NO_COMMAND));
+        let archive = cx.new(|cx| InputState::new(window, cx).placeholder(words::NO_COMMAND));
+        let new_name = cx.new(|cx| InputState::new(window, cx).placeholder(words::NEW_NAME));
+        let new_command = cx.new(|cx| InputState::new(window, cx).placeholder(words::NEW_COMMAND));
+        let subscriptions = vec![
+            follow(&state, cx),
+            cx.observe_in(&state, window, |this, _, window, cx| this.sync(window, cx)),
+            commit_on_leave(&setup, window, cx, |this, cx| {
+                this.commit_lifecycle(true, cx);
+            }),
+            commit_on_leave(&archive, window, cx, |this, cx| {
+                this.commit_lifecycle(false, cx);
+            }),
+        ];
+        let mut pane = Self {
+            state,
+            setup,
+            archive,
+            commands: Vec::new(),
+            new_name,
+            new_command,
+            open: BTreeSet::new(),
+            subscriptions,
+        };
+        pane.pick_first_target(cx);
+        pane.sync(window, cx);
+        pane
+    }
+
+    /// Reads the first live Workspace's file when none is read yet.
+    fn pick_first_target(&self, cx: &mut Context<'_, Self>) {
+        let state = self.state.read(cx);
+        if state.workspace().is_some() {
+            return;
+        }
+        if let Some(first) = live_targets(state, cx).first().map(|target| target.id) {
+            self.state
+                .update(cx, |state, cx| state.read_from(Some(first), cx));
+        }
+    }
+
+    /// The file read, when it is a Workspace's.
+    fn scripts(&self, cx: &gpui::App) -> Option<Scripts> {
+        let state = self.state.read(cx);
+        state.workspace()?;
+        state.view().map(|view| view.scripts.clone())
+    }
+
+    /// Puts the file's commands in the fields the user isn't typing in, and
+    /// gives each run script a field.
+    fn sync(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(scripts) = self.scripts(cx) else {
+            return;
+        };
+        set_unless_typing(&self.setup, scripts.setup.as_deref(), window, cx);
+        set_unless_typing(&self.archive, scripts.archive.as_deref(), window, cx);
+        let names: Vec<&str> = scripts
+            .run
+            .iter()
+            .map(|script| script.name.as_str())
+            .collect();
+        let kept: Vec<&str> = self
+            .commands
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect();
+        if names != kept {
+            self.commands = scripts
+                .run
+                .iter()
+                .enumerate()
+                .map(|(index, script)| {
+                    let field = cx.new(|cx| {
+                        InputState::new(window, cx)
+                            .placeholder(words::NO_COMMAND)
+                            .default_value(script.command.clone())
+                    });
+                    self.subscriptions.push(commit_on_leave(
+                        &field,
+                        window,
+                        cx,
+                        move |this, cx| this.commit_command(index, cx),
+                    ));
+                    (script.name.clone(), field)
+                })
+                .collect();
+        }
+        for ((_, field), script) in self.commands.iter().zip(&scripts.run) {
+            set_unless_typing(field, Some(&script.command), window, cx);
+        }
+    }
+
+    /// Writes `next` onto the Workspace read, when it changed anything.
+    fn write(&self, next: Option<Scripts>, cx: &mut Context<'_, Self>) {
+        if let Some(next) = next {
+            self.state
+                .update(cx, |state, cx| state.write_scripts(next, cx));
+        }
+    }
+
+    fn commit_lifecycle(&self, setup: bool, cx: &mut Context<'_, Self>) {
+        let Some(scripts) = self.scripts(cx) else {
+            return;
+        };
+        let field = if setup { &self.setup } else { &self.archive };
+        let typed = text_value(&field.read(cx).value());
+        let mut next = scripts.clone();
+        if setup {
+            next.setup = typed;
+        } else {
+            next.archive = typed;
+        }
+        self.write((next != scripts).then_some(next), cx);
+    }
+
+    fn commit_command(&self, index: usize, cx: &mut Context<'_, Self>) {
+        let (Some(scripts), Some((_, field))) = (self.scripts(cx), self.commands.get(index)) else {
+            return;
+        };
+        let typed = field.read(cx).value().to_string();
+        self.write(with_command(&scripts, index, &typed), cx);
+    }
+
+    fn add(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(scripts) = self.scripts(cx) else {
+            return;
+        };
+        let name = self.new_name.read(cx).value().to_string();
+        let command = self.new_command.read(cx).value().to_string();
+        let next = with_new(&scripts, &name, &command);
+        if next.is_some() {
+            for field in [&self.new_name, &self.new_command] {
+                field.update(cx, |field, cx| field.set_value("", window, cx));
+            }
+        }
+        self.write(next, cx);
+    }
+
+    /// The Writes to row.
+    fn writes_to(&self, targets: &[Target], disabled: bool, cx: &Context<'_, Self>) -> AnyElement {
+        let state = self.state.clone();
+        let chosen = self.state.read(cx).workspace();
+        let picker = target_picker(
+            "scripts-writes-to",
+            targets,
+            chosen,
+            disabled,
+            move |id, _, cx| {
+                state.update(cx, |state, cx| state.read_from(Some(id), cx));
+            },
+        );
+        let (label, description) = words::WRITES_TO;
+        group(
+            vec![setting_row(
+                label,
+                Some(description.into()),
+                picker,
+                &RowState::default(),
+                cx,
+            )],
+            cx,
+        )
+        .into_any_element()
+    }
+
+    /// The setup, archive, run mode and run-after-setup rows.
+    fn lifecycle(
+        &self,
+        view: &RepoSettingsView,
+        locked: bool,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let off = self.state.read(cx).pending() || locked;
+        let rows = vec![
+            self.command_row(view, RepoKey::SetupScript, off, cx),
+            self.command_row(view, RepoKey::ArchiveScript, off, cx),
+            rows::run_mode(view, off, cx),
+            rows::auto_run(view, off, cx),
+        ];
+        section(words::LIFECYCLE, None, group(rows, cx), cx).into_any_element()
+    }
+
+    /// The setup or archive script's row, with where its command comes
+    /// from under it.
+    fn command_row(
+        &self,
+        view: &RepoSettingsView,
+        key: RepoKey,
+        off: bool,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let setup = key == RepoKey::SetupScript;
+        let shown = row(view, key);
+        let open = self.open.contains(&key);
+        let id = if setup {
+            "scripts-setup-layers"
+        } else {
+            "scripts-archive-layers"
+        };
+        let toggle = layers_button(id, &shown, open)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !this.open.remove(&key) {
+                    this.open.insert(key);
+                }
+                cx.notify();
+            }))
+            .into_any_element();
+        let mut state = row_state(&shown, self.state.read(cx).pending());
+        let (path, (label, description), input) = if setup {
+            ("$.scripts.setup", words::SETUP, &self.setup)
+        } else {
+            ("$.scripts.archive", words::ARCHIVE, &self.archive)
+        };
+        state.problem = problem(view, path);
+        key_row(
+            label,
+            description,
+            field(Input::new(input).small().disabled(off), COMMAND_WIDTH),
+            &state,
+            below(&shown, open, toggle, cx),
+            cx,
+        )
+    }
+
+    /// The run scripts, the default's picker and the new script's row.
+    fn run_scripts(
+        &self,
+        view: &RepoSettingsView,
+        off: bool,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let mut rows: Vec<AnyElement> = view
+            .scripts
+            .run
+            .iter()
+            .enumerate()
+            .zip(&self.commands)
+            .map(|((index, script), (_, command))| {
+                rows::run_script(view, index, script, command, off, cx)
+            })
+            .collect();
+        if rows.is_empty() {
+            rows.push(
+                h_flex()
+                    .px_3()
+                    .py_2p5()
+                    .child(note(words::NO_RUN_SCRIPTS, cx))
+                    .into_any_element(),
+            );
+        } else {
+            rows.push(rows::default_script(view, off, cx));
+        }
+        rows.push(self.new_script(off, cx));
+        section(
+            words::RUN_SCRIPTS,
+            Some(words::RUN_SCRIPTS_LINE),
+            group(rows, cx),
+            cx,
+        )
+        .into_any_element()
+    }
+
+    fn new_script(&self, off: bool, cx: &Context<'_, Self>) -> AnyElement {
+        let control = h_flex()
+            .gap_2()
+            .flex_wrap()
+            .child(field(
+                Input::new(&self.new_name).small().disabled(off),
+                NAME_WIDTH,
+            ))
+            .child(field(
+                Input::new(&self.new_command).small().disabled(off),
+                COMMAND_WIDTH,
+            ))
+            .child(
+                Button::new("scripts-add")
+                    .small()
+                    .outline()
+                    .label(words::ADD)
+                    .disabled(off)
+                    .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
+            )
+            .into_any_element();
+        setting_row(
+            words::ADD_SCRIPT.0,
+            Some(words::ADD_SCRIPT.1.into()),
+            control,
+            &RowState::default(),
+            cx,
+        )
+    }
+}
+
+/// What the file's diagnostics at `path` say, under its row.
+fn problem(view: &RepoSettingsView, path: &str) -> Option<SharedString> {
+    let texts: Vec<String> = diagnostics_under(view, path)
+        .map(|diagnostic| config_diag::toml_text(&diagnostic.code))
+        .collect();
+    (!texts.is_empty()).then(|| texts.join(" ").into())
+}
+
+/// Sets `field` to `value` unless the user is typing in it.
+fn set_unless_typing(
+    field: &Entity<InputState>,
+    value: Option<&str>,
+    window: &mut Window,
+    cx: &mut Context<'_, ScriptsPane>,
+) {
+    let value = value.unwrap_or_default();
+    let typing = field.read(cx).focus_handle(cx).is_focused(window);
+    if !typing && field.read(cx).value() != value {
+        field.update(cx, |field, cx| {
+            field.set_value(value.to_owned(), window, cx);
+        });
+    }
+}
+
+/// Runs `commit` when the user presses Enter in `field` or leaves it.
+fn commit_on_leave(
+    field: &Entity<InputState>,
+    window: &mut Window,
+    cx: &mut Context<'_, ScriptsPane>,
+    commit: impl Fn(&mut ScriptsPane, &mut Context<'_, ScriptsPane>) + 'static,
+) -> Subscription {
+    cx.subscribe_in(field, window, move |this, _, event: &InputEvent, _, cx| {
+        if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+            commit(this, cx);
+        }
+    })
+}
+
+impl Render for ScriptsPane {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let state = self.state.read(cx);
+        let targets = live_targets(state, cx);
+        if state.project().is_some() && targets.is_empty() {
+            return column(vec![self.no_workspace(cx)]);
+        }
+        let view = match loaded(state, cx) {
+            Ok(view) => view.clone(),
+            Err(empty) => return column(vec![empty]),
+        };
+        let locked = matches!(view.file, RepoFile::Unparseable { .. });
+        let workspace = workspace_branch(state, view.workspace, cx);
+        let mut sections = vec![
+            source(&view, workspace.as_deref(), cx),
+            self.writes_to(&targets, state.pending(), cx),
+        ];
+        sections.extend(last_failure(state, cx));
+        sections.push(self.lifecycle(&view, locked, cx));
+        sections.push(self.run_scripts(&view, locked || state.pending(), cx));
+        column(sections)
+    }
+}
+
+impl ScriptsPane {
+    /// No live Workspace: why the pane writes nowhere, and a way to make one.
+    fn no_workspace(&self, cx: &Context<'_, Self>) -> AnyElement {
+        let state = self.state.read(cx);
+        let (app, project) = (state.app().clone(), state.project());
+        let button = Button::new("scripts-new-workspace")
+            .small()
+            .outline()
+            .icon(IconName::Plus)
+            .label(words::NEW_WORKSPACE)
+            .on_click(move |_, window, cx| {
+                if let Some(project) = project {
+                    let handle = window.window_handle();
+                    app.update(cx, |app, cx| {
+                        app.create_workspace(project, Some(handle), cx).detach();
+                    });
+                }
+            });
+        empty_with_action(
+            words::NO_WORKSPACE_TITLE,
+            words::NO_WORKSPACE,
+            on_left(button),
+            cx,
+        )
+    }
 }

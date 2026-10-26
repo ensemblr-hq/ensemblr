@@ -9,6 +9,7 @@
 use std::collections::BTreeSet;
 
 use ensemblr_core::PermissionMode;
+use ensemblr_core::config::spec::{Kind, SPECS, SettingId};
 use ensemblr_core::config::{self, BranchPrefixSource};
 use ensemblr_core::followup::FollowUp;
 use ensemblr_core::settings::{self, RunIcon};
@@ -57,6 +58,7 @@ fn example(node: &Value, schema: &Value) -> Value {
         kind => Some(kind.clone()),
     };
     match kind.as_ref().and_then(Value::as_str) {
+        Some("string") if node["format"] == "date-time" => json!("2026-10-24T14:02:00Z"),
         Some("string") if node["format"].is_string() => json!("https://example.com/x"),
         Some("string") => json!("x"),
         Some("boolean") => json!(true),
@@ -103,6 +105,15 @@ fn settings_example(schema: &Value) -> Value {
     let script = example(&schema["$defs"]["runScript"], schema);
     let mut value = example(schema, schema);
     value["scripts"]["run"] = json!({ "dev": script });
+    value
+}
+
+/// The config example: every key, with Claude Code's read-only tools an
+/// MCP tool's name, which the schema doesn't require and Ensemblr
+/// diagnoses otherwise (phase 15, `ToolNotMcp`).
+fn config_example(schema: &Value) -> Value {
+    let mut value = example(schema, schema);
+    value["app"]["providers"]["claudeReadOnlyTools"] = json!(["mcp__server__tool"]);
     value
 }
 
@@ -236,7 +247,7 @@ fn the_icons_are_the_schemas_57() {
 #[test]
 fn every_key_the_config_schema_declares_loads_without_a_diagnostic() {
     let schema = schema(CONFIG);
-    let example = example(&schema, &schema);
+    let example = config_example(&schema);
 
     let loaded = config::parse(&example.to_string()).unwrap();
 
@@ -284,7 +295,7 @@ fn every_block_the_config_reads_rejects_a_stranger_as_the_schema_does() {
         ),
     ];
     for (path, pointer) in blocks {
-        let mut example = example(&schema, &schema);
+        let mut example = config_example(&schema);
         example.pointer_mut(pointer).unwrap()[STRANGER] = json!("x");
 
         let diagnostics = config::parse(&example.to_string()).unwrap().diagnostics;
@@ -345,7 +356,7 @@ fn every_branch_prefix_source_the_config_schema_names_loads() {
 #[test]
 fn an_environment_takes_any_variable_name_as_the_schema_does() {
     let schema = schema(CONFIG);
-    let mut example = example(&schema, &schema);
+    let mut example = config_example(&schema);
     example["environment"][STRANGER] = json!("x");
     example["repositoryDefaults"]["environmentVariables"][STRANGER] = json!("y");
 
@@ -386,4 +397,89 @@ fn every_follow_up_behaviour_and_permission_mode_the_config_schema_names_loads()
         [FollowUp::Steer, FollowUp::Queue, FollowUp::Block]
     );
     assert_eq!(modes, PermissionMode::ALL.map(Some));
+}
+
+/// The schema's leaves that aren't settings (phase 15 departure 4): the
+/// file's gate, the managed layer, the legacy theme, and the Repo panes'
+/// read-only User default layer.
+const NOT_SETTINGS: [&str; 5] = [
+    "$schema",
+    "schemaVersion",
+    "managed",
+    "ui.theme",
+    "repositoryRules",
+];
+
+/// Every leaf of the config schema, by dotted key: each key of each `app`
+/// group, each key of `repositoryDefaults`, `security`'s and `ui`'s keys,
+/// and the other top-level keys whole.
+fn config_leaves(schema: &Value) -> Vec<(String, Value)> {
+    let mut leaves = Vec::new();
+    for (key, node) in schema["properties"].as_object().unwrap() {
+        let node = resolve(node, schema);
+        match key.as_str() {
+            "app" => {
+                for (group, node) in node["properties"].as_object().unwrap() {
+                    let node = resolve(node, schema);
+                    for (leaf, node) in node["properties"].as_object().unwrap() {
+                        leaves.push((format!("app.{group}.{leaf}"), resolve(node, schema).clone()));
+                    }
+                }
+            }
+            "repositoryDefaults" | "security" | "ui" => {
+                for (leaf, node) in node["properties"].as_object().unwrap() {
+                    leaves.push((format!("{key}.{leaf}"), resolve(node, schema).clone()));
+                }
+            }
+            _ => leaves.push((key.clone(), node.clone())),
+        }
+    }
+    leaves
+}
+
+#[test]
+fn every_schema_leaf_has_a_spec() {
+    let schema = schema(CONFIG);
+    let leaves = config_leaves(&schema);
+    let mut settings = Vec::new();
+    for (key, _) in &leaves {
+        match SettingId::from_key(key) {
+            Some(id) => settings.push(id),
+            None => assert!(
+                NOT_SETTINGS.contains(&key.as_str()) || key.starts_with("repositoryDefaults."),
+                "{key} is neither a setting nor listed as not one"
+            ),
+        }
+    }
+    settings.sort();
+    let mut all = SettingId::ALL.to_vec();
+    all.sort();
+
+    assert_eq!(settings, all, "every setting is a leaf of the schema, once");
+}
+
+#[test]
+fn every_spec_agrees_with_its_leaf() {
+    let schema = schema(CONFIG);
+    for (key, node) in config_leaves(&schema) {
+        let Some(spec) = SettingId::from_key(&key).and_then(SettingId::spec) else {
+            continue;
+        };
+        if let Some(default) = node.get("default") {
+            assert_eq!(&(spec.default)(), default, "{key}'s default");
+        }
+        match spec.kind {
+            Kind::Choice(choices) => assert_eq!(names(&node["enum"]), choices, "{key}'s choices"),
+            Kind::Int { min, max } => {
+                assert_eq!(
+                    (node["minimum"].as_i64(), node["maximum"].as_i64()),
+                    (Some(min), Some(max)),
+                    "{key}"
+                );
+            }
+            Kind::Bool => assert_eq!(node["type"], "boolean", "{key}"),
+            _ => {}
+        }
+    }
+    assert_eq!(SPECS.len(), SettingId::ALL.len());
 }
