@@ -146,9 +146,6 @@ pub(crate) const fn fix(fix: &Fix) -> &'static str {
     }
 }
 
-/// The line before a command to copy.
-pub(crate) const RUN_THIS: &str = "Run this in a terminal, then check again:";
-
 /// Linear's row on its step.
 pub(crate) const LINEAR: &str = "Linear";
 /// Why Linear can't be connected from here yet.

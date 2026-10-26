@@ -64,11 +64,6 @@ pub(crate) const DELETE: &str = "Delete";
 /// Cancel, in every dialog.
 pub(crate) const CANCEL: &str = "Cancel";
 
-/// The shortcuts dialog's title.
-pub(crate) const SHORTCUTS_TITLE: &str = "Keyboard shortcuts";
-/// Its close button.
-pub(crate) const CLOSE: &str = "Close";
-
 /// A Harness's name.
 pub(crate) const fn harness(harness: HarnessId) -> &'static str {
     match harness {

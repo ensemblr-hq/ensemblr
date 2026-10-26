@@ -22,9 +22,6 @@ pub(crate) const HINT_OPEN: &str = "open";
 /// Escape.
 pub(crate) const HINT_CLOSE: &str = "close";
 
-/// The palette's accessible name.
-pub(crate) const NAME: &str = "Command palette";
-
 /// A group's heading.
 pub(crate) const fn group(group: Group) -> &'static str {
     match group {

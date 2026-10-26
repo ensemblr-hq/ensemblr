@@ -11,7 +11,7 @@
 use std::path::Path;
 
 use ensemblr_core::config::{self, UserConfig};
-use ensemblr_core::layers::prompts::{PromptKey, effective};
+use ensemblr_core::layers::prompts::{PromptKey, effective, resolved};
 use ensemblr_core::layers::{Layers, PersonalSetting, PersonalSettings, Provenance};
 use ensemblr_core::settings::{self, RepoSettings};
 
@@ -123,4 +123,20 @@ fn aliases_resolve_without_warning() {
         text(&all, PromptKey::CodeReview),
         Some(("Check the migrations.".to_owned(), Provenance::Committed))
     );
+}
+
+#[test]
+fn the_action_prompts_get_every_keys_effective_text() {
+    let committed = committed();
+    let config = user();
+    let mine = PersonalSettings::default().with(PersonalSetting::PromptCodeReview(Some(
+        "Only the API.".to_owned(),
+    )));
+    let prompts = resolved(&layers(&committed, &mine, &config));
+
+    assert_eq!(prompts.code_review.as_deref(), Some("Only the API."));
+    assert_eq!(prompts.branch_rename.as_deref(), Some("Short names."));
+    assert_eq!(prompts.general.as_deref(), Some("Rule."));
+    assert_eq!(prompts.create_pr.as_deref(), Some("Add a test plan."));
+    assert_eq!(prompts.fix_errors, None);
 }

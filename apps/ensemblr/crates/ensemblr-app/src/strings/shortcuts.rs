@@ -16,9 +16,6 @@ pub(crate) const FILTER: &str = "Filter shortcuts";
 /// When the filter leaves nothing.
 pub(crate) const NOTHING: &str = "No shortcut matches.";
 
-/// Closes the dialog.
-pub(crate) const CLOSE: &str = "Close";
-
 /// A scope's heading.
 pub(crate) const fn scope(scope: Scope) -> &'static str {
     match scope {

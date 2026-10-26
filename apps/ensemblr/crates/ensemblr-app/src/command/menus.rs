@@ -167,6 +167,8 @@ struct BarState {
     checks: Checks,
     /// The run scripts of the Workspace on screen, by name.
     scripts: Vec<String>,
+    /// Terminal agents are on (`app.experimental.tuiHarnesses`).
+    agents: bool,
 }
 
 impl Global for BarState {}
@@ -179,19 +181,19 @@ pub(crate) fn bar(open_at_login: bool) -> Vec<Menu> {
             open_at_login,
             theme: None,
         },
-        scripts: Vec::new(),
+        ..BarState::default()
     })
 }
 
-/// The menu bar `state` makes. Terminal agents are off until phase 15's
-/// config says otherwise, so Launch Terminal Agent is absent from it.
+/// The menu bar `state` makes. Launch Terminal Agent is absent from it
+/// while Terminal agents are off.
 fn bar_with(state: &BarState) -> Vec<Menu> {
     BAR.iter()
         .map(|(name, place)| {
             let items = place.map_or_else(edit, |place| {
                 entries(place)
                     .into_iter()
-                    .filter(|entry| *entry != Entry::Command(LAUNCH_AGENT))
+                    .filter(|entry| state.agents || *entry != Entry::Command(LAUNCH_AGENT))
                     .filter_map(|entry| bar_item(&entry, state))
                     .collect()
             });
@@ -259,8 +261,9 @@ fn bar_action(id: CommandId, checks: Checks) -> MenuItem {
 
 /// Sets the macOS menu bar, with Open at Login checked when `open_at_login`
 /// says. The start calls it once, and again when that setting changes;
-/// nothing else rebuilds it but [`set_run_scripts`] and
-/// [`set_theme_check`] (AppKit asks `is_action_available` for each item).
+/// nothing else rebuilds it but [`set_run_scripts`], [`set_theme_check`]
+/// and [`set_terminal_agents`] (AppKit asks `is_action_available` for each
+/// item).
 pub(crate) fn set_menu_bar(open_at_login: bool, cx: &mut App) {
     let before = cx.try_global::<BarState>().cloned().unwrap_or_default();
     let state = BarState {
@@ -278,37 +281,34 @@ pub(crate) fn set_menu_bar(open_at_login: bool, cx: &mut App) {
 /// menu: the appearance (Builder C) calls it when `app.appearance.theme`
 /// changes.
 pub(crate) fn set_theme_check(theme: ThemeChoice, cx: &mut App) {
-    let before = cx.try_global::<BarState>().cloned().unwrap_or_default();
-    if before.checks.theme == Some(theme) {
-        return;
-    }
-    let state = BarState {
-        checks: Checks {
-            theme: Some(theme),
-            ..before.checks
-        },
-        ..before
-    };
-    cx.set_menus(bar_with(&state));
-    cx.set_global(state);
+    reset_bar(cx, |state| state.checks.theme = Some(theme));
 }
 
 /// Sets the menu bar again when the run scripts of the Workspace on screen
 /// changed: its Run submenu lists them (phase 9).
 pub(crate) fn set_run_scripts(scripts: Vec<String>, cx: &mut App) {
+    reset_bar(cx, |state| state.scripts = scripts);
+}
+
+/// Sets the menu bar again when Terminal agents were turned on or off:
+/// Launch Terminal Agent is in it only while they are on.
+pub(crate) fn set_terminal_agents(agents: bool, cx: &mut App) {
+    reset_bar(cx, |state| state.agents = agents);
+}
+
+/// Sets the menu bar again with `change` made to what it was last set
+/// with, if that changes anything.
+fn reset_bar(cx: &mut App, change: impl FnOnce(&mut BarState)) {
     let Some(before) = cx.try_global::<BarState>() else {
         // No menu bar was set: a test or a snapshot.
         return;
     };
-    if before.scripts == scripts {
-        return;
+    let mut state = before.clone();
+    change(&mut state);
+    if state != *before {
+        cx.set_menus(bar_with(&state));
+        cx.set_global(state);
     }
-    let state = BarState {
-        scripts,
-        ..before.clone()
-    };
-    cx.set_menus(bar_with(&state));
-    cx.set_global(state);
 }
 
 /// `menu` with the Linux title-band menu's five submenus, items disabled
@@ -591,6 +591,7 @@ mod tests {
         let state = super::BarState {
             checks: super::Checks::default(),
             scripts: vec!["dev-server".to_owned(), "storybook".to_owned()],
+            agents: false,
         };
         let view = &super::bar_with(&state)[3];
         let run = view.items.iter().find_map(|item| match item {
@@ -609,17 +610,24 @@ mod tests {
             })
             .unwrap_or_default();
         assert_eq!(names, ["Dev server", "Storybook"]);
-        let launches = view.items.iter().any(|item| {
-            matches!(item, MenuItem::Action { name, .. } if name.as_ref() == "Launch Terminal Agent…")
-        });
-        assert!(!launches);
-        // With no scripts, no empty submenu.
+        let launches = |view: &gpui::Menu| {
+            view.items.iter().any(|item| {
+                matches!(item, MenuItem::Action { name, .. } if name.as_ref() == "Launch Terminal Agent…")
+            })
+        };
+        assert!(!launches(view));
+        let on = super::BarState {
+            agents: true,
+            ..state
+        };
+        assert!(launches(&super::bar_with(&on)[3]), "on, it is there");
+        // With no scripts, no empty Run submenu.
         let none = &bar(false)[3];
         assert!(
             !none
                 .items
                 .iter()
-                .any(|item| matches!(item, MenuItem::Submenu(_)))
+                .any(|item| matches!(item, MenuItem::Submenu(menu) if menu.name == "Run"))
         );
     }
 
@@ -656,7 +664,7 @@ mod tests {
         };
         let state = super::BarState {
             checks: dark,
-            scripts: Vec::new(),
+            ..super::BarState::default()
         };
         let checked: Vec<String> = super::bar_with(&state)[3]
             .items

@@ -302,8 +302,23 @@ pub(crate) fn set_personal(
         .store()
         .local(|sql| store::put_personal(sql, project, &setting))
         .map_err(|error| workspaces::internal(&error))?;
+    let mode = matches!(setting, PersonalSetting::PermissionMode(_));
     if let Some(entry) = shared.state.records().projects.get_mut(&project) {
         entry.personal = entry.personal.with(setting);
+    }
+    if mode {
+        // Its Workspaces' summaries carry the mode they run in.
+        let workspaces: Vec<_> = shared
+            .state
+            .records()
+            .workspaces
+            .values()
+            .filter(|entry| entry.workspace.project == project)
+            .map(|entry| entry.workspace.id)
+            .collect();
+        for workspace in workspaces {
+            workspaces::publish(shared, workspace);
+        }
     }
     Ok(Response::Done)
 }

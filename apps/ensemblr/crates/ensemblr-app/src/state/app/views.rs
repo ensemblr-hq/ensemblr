@@ -38,10 +38,6 @@ impl AppState {
     }
 
     /// Leaves Settings or the wizard for the view under it (phase 15).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "phase 15 step 0: its Builders reach it")
-    )]
     pub(crate) fn back(&mut self, cx: &mut Context<'_, Self>) {
         let under = self.under;
         self.show(under, cx);

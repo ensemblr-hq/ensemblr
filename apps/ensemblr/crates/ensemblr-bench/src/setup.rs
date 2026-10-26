@@ -50,6 +50,10 @@ const GIT_ENV: [(&str, &str); 6] = [
 /// How many files each repo gets.
 const FILES: usize = 30;
 
+/// How many more the first repo gets for the palette's file index, a
+/// hundred to a folder, when the app runs (phase 15).
+const PALETTE_FILES: usize = 10_000;
+
 /// Between two attempts to reach a starting daemon.
 const READY_POLL: Duration = Duration::from_millis(5);
 
@@ -178,8 +182,9 @@ async fn git(dir: &Path, args: &[&str]) -> Result<(), BenchError> {
 
 /// `src/p<n>` for each of `projects`: a repo on `main` with [`FILES`]
 /// small files and, given a `printer`, its `.ensemblr/settings.toml`
-/// (phase 9) in one commit; the first also the diff fixture's base, when
-/// `diff` asks for it (phase 10).
+/// (phase 9) in one commit; the first also the diff fixture's base and
+/// [`PALETTE_FILES`] more, when `diff` asks for the app's fixtures (phases
+/// 10 and 15).
 pub(crate) async fn repos(
     root: &Root,
     projects: u32,
@@ -206,6 +211,7 @@ pub(crate) async fn repos(
         if diff && project == 0 {
             crate::diff::seed_base(&repo)
                 .map_err(|error| setup_failed("the diff fixture's base", &error))?;
+            many_files(&repo).map_err(|error| setup_failed("the palette's files", &error))?;
         }
         git(&repo, &["add", "."]).await?;
         git(
@@ -216,6 +222,19 @@ pub(crate) async fn repos(
         repos.push(repo);
     }
     Ok(repos)
+}
+
+/// [`PALETTE_FILES`] small files under `repo/notes/`, a hundred to a
+/// folder.
+fn many_files(repo: &Path) -> std::io::Result<()> {
+    for file in 0..PALETTE_FILES {
+        let folder = repo.join("notes").join(format!("n{:03}", file / 100));
+        if file % 100 == 0 {
+            fs::create_dir_all(&folder)?;
+        }
+        fs::write(folder.join(format!("note-{file}.md")), "A note.\n")?;
+    }
+    Ok(())
 }
 
 /// The daemon's command on `root`: no inherited `ENSEMBLR_*`, its places

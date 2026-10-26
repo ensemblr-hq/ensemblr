@@ -62,6 +62,7 @@ pub(crate) fn settings(
         .filter_map(|rule| rule.settings.environment_variables.as_ref());
     for layer in user
         .chain(rules)
+        .chain(&layers.personal.environment_variables)
         .chain(&layers.committed.environment_variables)
     {
         variables.extend(layer.clone());

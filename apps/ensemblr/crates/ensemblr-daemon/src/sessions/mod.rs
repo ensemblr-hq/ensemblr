@@ -66,7 +66,7 @@ use crate::hub::sessions::{SessionFeed, deliver};
 use crate::metrics::add;
 use crate::outbox::{ConnectionId, Subscriber};
 use crate::shared::Shared;
-use crate::state::{WorkspaceEntry, lock};
+use crate::state::{Records, WorkspaceEntry, lock};
 use crate::workspaces;
 
 /// The Sessions this daemon runs.
@@ -246,13 +246,13 @@ fn set_permission_mode(
         let event = WorkspaceEvent::PermissionModeChanged { mode };
         workspaces::record(shared, workspace, &event, |_| Ok(()))?;
     }
-    let effective = shared
-        .state
-        .records()
+    let records = shared.state.records();
+    let effective = records
         .workspaces
         .get(&workspace)
-        .map(|entry| mode_of(shared, entry))
+        .map(|entry| mode_of(shared, &records, entry))
         .unwrap_or_default();
+    drop(records);
     for feed in shared.live.hub.session_feeds() {
         if feed.summary().workspace == workspace {
             feed.update_detail(|detail| detail.mode = effective);
@@ -368,13 +368,22 @@ fn open_feed(shared: &Shared, session: SessionId) -> Result<Arc<SessionFeed>, Fa
         .ok_or(Failure::UnknownSession { session })
 }
 
-/// The Permission mode `entry`'s agents run in now: its own, else
-/// config.json's layers for its Project (`effective_mode`). Called with
-/// the records' lock held, so it never takes it.
-pub(crate) fn mode_of(shared: &Shared, entry: &WorkspaceEntry) -> PermissionMode {
+/// The Permission mode `entry`'s agents run in now: its own, else the
+/// user's personal one for its Project (phase 15), else config.json's
+/// layers for it (`effective_mode`). Called with the records' lock held,
+/// as `records`, so it never takes it.
+pub(crate) fn mode_of(
+    shared: &Shared,
+    records: &Records,
+    entry: &WorkspaceEntry,
+) -> PermissionMode {
     let project = shared.sessions.project_path(entry);
+    let personal = records
+        .projects
+        .get(&entry.workspace.project)
+        .and_then(|project| project.personal.permission_mode);
     effective_mode(
-        entry.workspace.permission_mode,
+        entry.workspace.permission_mode.or(personal),
         &shared.state.user_config(),
         project.as_deref().unwrap_or_else(|| Path::new("")),
     )

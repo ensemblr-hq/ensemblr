@@ -19,8 +19,8 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 use serde_json::{Map, Value};
 
-use super::pane::{Blank, PaneContext};
-use super::row::form::{Form, config_of, stack};
+use super::pane::PaneContext;
+use super::row::form::{Form, pane_view, stack};
 use super::row::{RowState, setting_row};
 use crate::model::settings::Pane;
 use crate::model::settings::panes::{DOCUMENTED, GroupId, RESERVED, is_secret};
@@ -33,10 +33,7 @@ const NAME_WIDTH: f32 = 220.;
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
     let _ = context;
-    let Some(config) = config_of(cx) else {
-        return Blank::view(cx);
-    };
-    cx.new(|cx| EnvironmentPane::new(config, window, cx)).into()
+    pane_view(window, cx, EnvironmentPane::new)
 }
 
 /// Environment, while it shows.

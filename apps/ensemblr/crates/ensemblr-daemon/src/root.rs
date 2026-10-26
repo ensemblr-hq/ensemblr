@@ -11,14 +11,13 @@
 //! there.
 
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_core::Lifecycle;
 use ensemblr_core::paths::{self, Places};
 use ensemblr_core::root::{ManagedDir, RootInfo, RootListing, RootSource, RootVerdict, verdict};
-use ensemblr_protocol::settings::{IoKind, SettingsFailure, SettingsNotice, SettingsResponse};
+use ensemblr_protocol::settings::{SettingsFailure, SettingsNotice, SettingsResponse};
 use ensemblr_protocol::{Failure, Notice, Response, WorkState};
 
 use crate::shared::Shared;
@@ -156,7 +155,9 @@ fn prepare(path: &Path, known: &[PathBuf]) -> Result<u32, Failure> {
     }
     for dir in ManagedDir::ALL {
         let folder = path.join(dir.name());
-        fs::create_dir_all(&folder).map_err(|error| write_failed(&folder, &error))?;
+        fs::create_dir_all(&folder).map_err(|error| {
+            user_config::write::write_failed(&folder, &error, "make the root's folder")
+        })?;
     }
     let known: Vec<PathBuf> = known
         .iter()
@@ -243,18 +244,4 @@ fn recheck_missing(shared: &Shared) {
     if changed {
         workspaces::publish_all(shared);
     }
-}
-
-fn write_failed(path: &Path, error: &io::Error) -> Failure {
-    tracing::warn!(%error, path = %path.display(), "couldn't make the root's folder");
-    let kind = match error.kind() {
-        io::ErrorKind::PermissionDenied => IoKind::PermissionDenied,
-        io::ErrorKind::StorageFull => IoKind::NoSpace,
-        io::ErrorKind::ReadOnlyFilesystem => IoKind::ReadOnly,
-        _ => IoKind::Other,
-    };
-    Failure::Settings(SettingsFailure::WriteFailed {
-        path: path.to_owned(),
-        kind,
-    })
 }

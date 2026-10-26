@@ -54,7 +54,8 @@ pub(super) fn patch(path: &Path, changes: &[ConfigChange]) -> Result<Option<Vec<
         if read(path)? != before {
             continue;
         }
-        files::write_atomic(path, &bytes).map_err(|error| write_failed(path, &error))?;
+        files::write_atomic(path, &bytes)
+            .map_err(|error| write_failed(path, &error, "write config.json"))?;
         return Ok(Some(bytes));
     }
     Err(Failure::Settings(SettingsFailure::ConfigChangedOnDisk))
@@ -65,7 +66,7 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>, Failure> {
     match std::fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(write_failed(path, &error)),
+        Err(error) => Err(write_failed(path, &error, "write config.json")),
     }
 }
 
@@ -80,8 +81,9 @@ fn refused(refusal: PatchRefusal) -> Failure {
     })
 }
 
-fn write_failed(path: &Path, error: &io::Error) -> Failure {
-    tracing::warn!(%error, path = %path.display(), "couldn't write config.json");
+/// `write_failed` for `path`, logged as what the daemon couldn't `do_`.
+pub(crate) fn write_failed(path: &Path, error: &io::Error, do_: &str) -> Failure {
+    tracing::warn!(%error, path = %path.display(), "couldn't {do_}");
     let kind = match error.kind() {
         io::ErrorKind::PermissionDenied => IoKind::PermissionDenied,
         io::ErrorKind::StorageFull => IoKind::NoSpace,

@@ -520,6 +520,12 @@ fn app_measures(app: &AppInfo, daemon_idle: f64) -> Vec<Measure> {
                 Budget::AppDiffOpenFirstPaint,
                 first_paint_ms.max,
             )),
+            AppPhase::OpenSettings { open_ms, .. } => {
+                measures.push(Measure::new(Budget::AppSettingsOpenP99, open_ms.p99));
+            }
+            AppPhase::PaletteTyping { input_ms, .. } => {
+                measures.push(Measure::new(Budget::AppPaletteInputP99, input_ms.p99));
+            }
             AppPhase::Stream { .. }
             | AppPhase::DiffScroll { .. }
             | AppPhase::ComposerTyping { .. }

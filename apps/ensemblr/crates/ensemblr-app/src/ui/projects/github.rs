@@ -107,21 +107,6 @@ impl GithubDialog {
         self.refilter(cx);
     }
 
-    /// Types `text` into the filter, as the scenes do.
-    #[cfg(test)]
-    pub(crate) fn type_filter(
-        &mut self,
-        text: &str,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        self.filter.update(cx, |filter, cx| {
-            filter.set_value(text.to_owned(), window, cx);
-        });
-        self.text = text.to_owned();
-        self.refilter(cx);
-    }
-
     /// Sets the Location, as the scenes do.
     #[cfg(test)]
     pub(crate) fn set_location(&mut self, location: PathBuf, cx: &mut Context<'_, Self>) {

@@ -471,9 +471,6 @@ pub(crate) const PICK_PROJECT: &str = "Choose a project";
 /// The Project picker with no Project at all.
 pub(crate) const NO_PROJECTS: &str = "No projects yet";
 
-/// The Settings title, for the band and the accessible name.
-pub(crate) const SETTINGS: &str = "Settings";
-
 /// What the block error says while `config.json` doesn't parse:
 /// `when` is the last good copy's time, if any.
 pub(crate) fn unparseable(line: u32, column: u32, when: Option<&str>) -> String {

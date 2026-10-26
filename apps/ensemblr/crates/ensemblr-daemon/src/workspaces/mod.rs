@@ -38,7 +38,7 @@ pub(crate) use setup::stop_all as stop_setups;
 use crate::git::{WorkspaceGit, read};
 use crate::settings::{self, LayerData};
 use crate::shared::Shared;
-use crate::state::WorkspaceEntry;
+use crate::state::{Records, WorkspaceEntry};
 use crate::store::StoreError;
 use crate::{gh, sessions, store};
 
@@ -126,7 +126,7 @@ pub(crate) fn reread_settings(shared: &Shared, workspace: WorkspaceId) {
 }
 
 /// `entry` as every list shows it.
-fn summary_of(shared: &Shared, entry: &WorkspaceEntry) -> WorkspaceSummary {
+fn summary_of(shared: &Shared, records: &Records, entry: &WorkspaceEntry) -> WorkspaceSummary {
     let workspace = &entry.workspace;
     WorkspaceSummary {
         id: workspace.id,
@@ -143,16 +143,16 @@ fn summary_of(shared: &Shared, entry: &WorkspaceEntry) -> WorkspaceSummary {
         state: entry.work,
         setup: entry.setup,
         changes: shared.live.hub.changes(workspace.id),
-        permission_mode: sessions::mode_of(shared, entry),
+        permission_mode: sessions::mode_of(shared, records, entry),
         activity: shared.live.hub.activity(workspace.id),
         pr: shared.live.hub.pr(workspace.id),
     }
 }
 
 /// `entry` in full. The hub keeps its own `files`, `watch` and changes.
-fn detail_of(shared: &Shared, entry: &WorkspaceEntry) -> WorkspaceDetail {
+fn detail_of(shared: &Shared, records: &Records, entry: &WorkspaceEntry) -> WorkspaceDetail {
     WorkspaceDetail {
-        summary: summary_of(shared, entry),
+        summary: summary_of(shared, records, entry),
         path: entry.place.path.clone(),
         port: entry.place.port,
         source: entry.workspace.source.clone(),
@@ -166,12 +166,12 @@ fn detail_of(shared: &Shared, entry: &WorkspaceEntry) -> WorkspaceDetail {
 
 /// Puts `workspace`'s detail to the hub.
 pub(crate) fn publish(shared: &Shared, workspace: WorkspaceId) {
-    let detail = shared
-        .state
-        .records()
+    let records = shared.state.records();
+    let detail = records
         .workspaces
         .get(&workspace)
-        .map(|entry| detail_of(shared, entry));
+        .map(|entry| detail_of(shared, &records, entry));
+    drop(records);
     if let Some(detail) = detail {
         shared.live.hub.put_workspace(detail);
     }
@@ -179,13 +179,13 @@ pub(crate) fn publish(shared: &Shared, workspace: WorkspaceId) {
 
 /// Every Workspace's detail, for the hub as the daemon starts.
 pub(crate) fn publish_all(shared: &Shared) {
-    let details: Vec<_> = shared
-        .state
-        .records()
+    let records = shared.state.records();
+    let details: Vec<_> = records
         .workspaces
         .values()
-        .map(|entry| detail_of(shared, entry))
+        .map(|entry| detail_of(shared, &records, entry))
         .collect();
+    drop(records);
     for detail in details {
         shared.live.hub.put_workspace(detail);
     }
@@ -198,13 +198,13 @@ pub(crate) fn answer(
     notices: Vec<Notice>,
 ) -> Result<Response, Failure> {
     publish(shared, workspace);
-    let summary = shared
-        .state
-        .records()
+    let records = shared.state.records();
+    let summary = records
         .workspaces
         .get(&workspace)
-        .map(|entry| summary_of(shared, entry))
+        .map(|entry| summary_of(shared, &records, entry))
         .ok_or(Failure::UnknownWorkspace { workspace })?;
+    drop(records);
     Ok(Response::Workspace { summary, notices })
 }
 
@@ -215,15 +215,15 @@ pub(crate) fn list(shared: &Shared, project: Option<ProjectId>, archived: bool) 
     } else {
         Lifecycle::Live
     };
-    let mut workspaces: Vec<_> = shared
-        .state
-        .records()
+    let records = shared.state.records();
+    let mut workspaces: Vec<_> = records
         .workspaces
         .values()
         .filter(|entry| entry.workspace.lifecycle == wanted)
         .filter(|entry| project.is_none_or(|project| entry.workspace.project == project))
-        .map(|entry| summary_of(shared, entry))
+        .map(|entry| summary_of(shared, &records, entry))
         .collect();
+    drop(records);
     workspaces.sort_by(|one, two| (one.project, &one.name).cmp(&(two.project, &two.name)));
     Response::Workspaces { workspaces }
 }

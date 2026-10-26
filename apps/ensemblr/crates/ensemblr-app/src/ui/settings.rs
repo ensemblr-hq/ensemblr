@@ -16,7 +16,6 @@
 //! It is Concierge's Settings (ADR 0116) but for one call: the nav takes
 //! the sidebar's 252 px rather than a second list inside the panel, which
 //! at the 960 px minimum would leave the rows about 450.
-#![expect(dead_code, reason = "phase 15 step 0: its Builders reach these")]
 
 mod appearance;
 mod confirm_root;

@@ -156,17 +156,10 @@ impl SettingsView {
         }
         let context = PaneContext {
             app: self.app.clone(),
-            layout: self.layout.clone(),
             project,
         };
         let view = pane::build(route.pane, &context, window, cx);
         self.panes.insert(key, view);
-    }
-
-    /// The panes built so far, for the tests.
-    #[cfg(test)]
-    pub(crate) fn built(&self) -> usize {
-        self.panes.len()
     }
 
     /// The header: the pane's name and what it is for.

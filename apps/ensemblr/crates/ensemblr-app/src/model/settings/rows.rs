@@ -7,9 +7,6 @@ use ensemblr_core::config::resolve::Source;
 use ensemblr_core::config::spec::{INERT, SettingId};
 use serde_json::Value;
 
-use super::Pane;
-use super::panes;
-
 /// Where a value comes from, as its badge says; the built-in value has
 /// none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,8 +182,9 @@ pub(crate) fn row(id: SettingId, facts: &Facts<'_>) -> RowModel {
 }
 
 /// Every row `pane` shows, group by group.
-pub(crate) fn rows(pane: Pane, facts: &Facts<'_>) -> Vec<RowModel> {
-    panes::groups(pane)
+#[cfg(test)]
+pub(crate) fn rows(pane: super::Pane, facts: &Facts<'_>) -> Vec<RowModel> {
+    super::panes::groups(pane)
         .iter()
         .flat_map(|group| group.settings)
         .map(|id| row(*id, facts))
@@ -275,8 +273,6 @@ mod tests {
             inert,
             [
                 SettingId::Language,
-                SettingId::DesktopNotifications,
-                SettingId::NotificationSound,
                 SettingId::CaffeinateWhileRunning,
                 SettingId::AutomaticUpdates,
                 SettingId::AllowCrossRuntimeDelegation,

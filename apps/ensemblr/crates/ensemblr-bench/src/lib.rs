@@ -274,6 +274,12 @@ pub enum Budget {
     /// The app's RSS growth over the soak after its 5-minute warm-up: at
     /// most 5% (ADR 0108; phase 10).
     AppSoakRssGrowth,
+    /// Opening Settings cold to the first frame showing its pane, p99:
+    /// under 100 ms (phase 15).
+    AppSettingsOpenP99,
+    /// A key into the command palette over the 10,000-file Workspace to
+    /// the frame that shows it, p99: at most 16 ms (phase 15).
+    AppPaletteInputP99,
 }
 
 impl Budget {
@@ -306,7 +312,9 @@ impl Budget {
             | Self::AppDiffOpenFirstPaint
             | Self::AppDiffScrollFrameP99
             | Self::AppDiffScrollFrameMax
-            | Self::AppSoakRssGrowth => self.app_id(),
+            | Self::AppSoakRssGrowth
+            | Self::AppSettingsOpenP99
+            | Self::AppPaletteInputP99 => self.app_id(),
         }
     }
 
@@ -331,7 +339,9 @@ impl Budget {
             | Self::AppDiffOpenFirstPaint
             | Self::AppDiffScrollFrameP99
             | Self::AppDiffScrollFrameMax
-            | Self::AppSoakRssGrowth => self.later_app_id(),
+            | Self::AppSoakRssGrowth
+            | Self::AppSettingsOpenP99
+            | Self::AppPaletteInputP99 => self.later_app_id(),
             Self::DaemonReady
             | Self::DaemonReadyLoaded
             | Self::UpdateLatencyP99
@@ -343,7 +353,7 @@ impl Budget {
         }
     }
 
-    /// [`Budget::app_id`] of the budgets phases 9 and 10 added.
+    /// [`Budget::app_id`] of the budgets phases 9, 10 and 15 added.
     const fn later_app_id(self) -> &'static str {
         match self {
             Self::AppTerminalFramesHidden => "app_terminal_frames_hidden",
@@ -352,6 +362,8 @@ impl Budget {
             Self::AppDiffScrollFrameP99 => "app_diff_scroll_frame_p99",
             Self::AppDiffScrollFrameMax => "app_diff_scroll_frame_max",
             Self::AppSoakRssGrowth => "app_soak_rss_growth",
+            Self::AppSettingsOpenP99 => "app_settings_open_p99",
+            Self::AppPaletteInputP99 => "app_palette_input_p99",
             _ => self.app_id(),
         }
     }
@@ -369,9 +381,9 @@ impl Budget {
             Self::AppColdStart => 500.0,
             Self::AppFrameP99 | Self::AppFlingFrameP99 | Self::AppDiffScrollFrameP99 => 8.3,
             Self::AppFrameMax | Self::AppFlingFrameMax | Self::AppDiffScrollFrameMax => 16.7,
-            Self::AppInputP99 | Self::AppComposerInputP99 => 16.0,
+            Self::AppInputP99 | Self::AppComposerInputP99 | Self::AppPaletteInputP99 => 16.0,
             Self::AppTranscriptFirstPaint | Self::AppDiffOpenFirstPaint => 150.0,
-            Self::AppSwitchP99 => 100.0,
+            Self::AppSwitchP99 | Self::AppSettingsOpenP99 => 100.0,
             Self::AppCpuLoad => 60.0,
             Self::AppRssLoad => 400.0,
             Self::AppTerminalFramesHidden => 0.0,
@@ -399,7 +411,9 @@ impl Budget {
             | Self::AppComposerInputP99
             | Self::AppDiffOpenFirstPaint
             | Self::AppDiffScrollFrameP99
-            | Self::AppDiffScrollFrameMax => "ms",
+            | Self::AppDiffScrollFrameMax
+            | Self::AppSettingsOpenP99
+            | Self::AppPaletteInputP99 => "ms",
             Self::DaemonCpuLoad
             | Self::DaemonCpuIdle
             | Self::SoakRssGrowth

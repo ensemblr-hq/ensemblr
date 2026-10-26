@@ -230,8 +230,8 @@ pub(crate) struct TerminalCtx {
     /// The run scripts, by name, each with whether this Machine is
     /// offered it: the Run menu's items.
     pub(crate) scripts: Vec<(String, bool)>,
-    /// Terminal agents are on in `config.json`: phase 15's config model
-    /// will say; off until then, so their command is absent.
+    /// Terminal agents are on in `config.json`
+    /// (`app.experimental.tuiHarnesses`); off, their command is absent.
     pub(crate) agents: bool,
 }
 
@@ -244,6 +244,7 @@ impl TerminalCtx {
         let open = layout.open.dock;
         let base = Self {
             open,
+            agents: app.terminal_agents(),
             ..Self::default()
         };
         let Some(facts) = app

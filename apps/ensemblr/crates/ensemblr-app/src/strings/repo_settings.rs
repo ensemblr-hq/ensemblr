@@ -17,9 +17,6 @@ pub(crate) const NO_PROJECT: &str = "Choose a project in the list on the left to
 /// The settings are on their way.
 pub(crate) const LOADING: &str = "Reading the project's settings…";
 
-/// Read the settings again after a failure.
-pub(crate) const RETRY: &str = "Try again";
-
 /// Where the values come from, over a pane: the file read, the checkout's
 /// or the one on a Workspace's `branch`, and the other layers.
 pub(crate) fn reading(branch: Option<&str>) -> String {

@@ -29,13 +29,6 @@
 //! frame after the last flush, or the next quiet moment if only quiet
 //! changes wait. A sooner need plans a sooner flush, and the later plan
 //! does nothing when it wakes.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the lifecycle and the server reach these once they merge"
-    )
-)]
 
 mod activity;
 pub(crate) mod sessions;

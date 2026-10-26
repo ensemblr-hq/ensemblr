@@ -19,6 +19,7 @@ use crate::state::setup::Setup;
 pub(crate) struct Onboarding {
     app: Entity<AppState>,
     config: Entity<ConfigModel>,
+    setup: Entity<Setup>,
     wizard: Wizard,
     report: SetupReport,
     /// The start's look at `completedAt` happened: on its own the wizard
@@ -29,19 +30,8 @@ pub(crate) struct Onboarding {
     _subscriptions: Vec<Subscription>,
 }
 
-/// The setup report B's [`Setup`] holds.
-// shortcut: B's Setup has no accessor in this tree; at the merge this becomes setup.report().cloned(), when B lands.
-const fn report_of(setup: &Setup) -> Option<SetupReport> {
-    let _ = setup;
-    None
-}
-
 impl Onboarding {
     /// Follows `config` and `setup`, and shows the wizard through `app`.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "the contract's signature takes every entity by value; setup is only followed"
-    )]
     pub(crate) fn new(
         app: Entity<AppState>,
         config: Entity<ConfigModel>,
@@ -51,7 +41,7 @@ impl Onboarding {
         let subscriptions = vec![
             cx.observe(&config, |this, _, cx| this.look(cx)),
             cx.observe(&setup, |this, setup, cx| {
-                if let Some(report) = report_of(setup.read(cx)) {
+                if let Some(report) = setup.read(cx).report().cloned() {
                     this.set_report(report, cx);
                 }
             }),
@@ -59,6 +49,7 @@ impl Onboarding {
         Self {
             app,
             config,
+            setup,
             wizard: Wizard::default(),
             report: SetupReport::default(),
             looked: false,
@@ -111,10 +102,11 @@ impl Onboarding {
         }
     }
 
-    /// Shows the wizard from its first step.
+    /// Shows the wizard from its first step, with the checks run again.
     fn show(&mut self, rerun: bool, cx: &mut Context<'_, Self>) {
         self.wizard = Wizard::new(rerun);
         self.performed = None;
+        self.setup.update(cx, |setup, cx| setup.recheck(None, cx));
         self.app
             .update(cx, |app, cx| app.show(View::Onboarding, cx));
         cx.notify();

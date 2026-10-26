@@ -19,6 +19,7 @@ use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::Connection;
+use crate::model::chat::Preferences;
 use crate::model::settings::rows::Pending;
 use crate::runtime::Io;
 use crate::state::app::AppState;
@@ -157,7 +158,29 @@ impl ConfigModel {
         // A change the daemon wrote at this revision or before is in it now.
         self.changes
             .retain(|_, change| change.revision.is_none_or(|at| at > revision));
+        self.hand_on(cx);
         cx.notify();
+    }
+
+    /// Hands what the rest of the app reads to `AppState`: the chat tabs'
+    /// preferences (phase 8) and whether Terminal agents are on (phase 9).
+    fn hand_on(&self, cx: &mut Context<'_, Self>) {
+        let Some(snapshot) = self.snapshot.as_deref() else {
+            return;
+        };
+        let value = |id: SettingId| {
+            snapshot
+                .values
+                .iter()
+                .find(|resolved| resolved.id == id)
+                .map(|resolved| &resolved.value)
+        };
+        let preferences = Preferences::from_config(value);
+        let agents = value(SettingId::TuiHarnesses)
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        self.app
+            .update(cx, |app, cx| app.take_config(preferences, agents, cx));
     }
 
     /// Sets `id` to `value` (`None` removes it, so its default fills in):

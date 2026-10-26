@@ -1,40 +1,12 @@
-//! What each `config.json` diagnostic says under its row: "Ignored
-//! `"blue"`: expected "system", "light" or "dark". Using "system"." (phase
-//! 15, Builder A; ADR 0115), and what a `settings.toml` one says under the
-//! Repository panes' rows. Values are written as config.json holds them,
-//! JSON quotes and all, since that file is where they get fixed.
+//! What a `settings.toml` diagnostic says under the Repository panes'
+//! rows (phase 15, Builder A; ADR 0115): what is wrong, as [`problem`]
+//! words it. Values are written as the file holds them, JSON quotes and
+//! all, since that file is where they get fixed. A `config.json` row's
+//! sentence is `strings::settings_rows::diagnostic`'s.
 
-use ensemblr_client::settings::ConfigDiagnostic;
-use ensemblr_core::config::spec::{Kind, SettingId};
+use ensemblr_core::config::spec::Kind;
 use ensemblr_core::{DiagnosticCode, Format, ValueKind};
 use serde_json::Value;
-
-/// What `diagnostic` says: the value ignored, what the setting takes, and
-/// the value used instead, which is the setting's built-in one: a value
-/// that fails is ignored for every layer under it too, and the built-in is
-/// what the row shows then unless the managed layer gives another (the
-/// row's badge says so).
-pub(crate) fn text(diagnostic: &ConfigDiagnostic) -> String {
-    let spec = diagnostic.setting.and_then(SettingId::spec);
-    let kind = spec.map(|spec| spec.kind);
-    let code = &diagnostic.diagnostic.code;
-    match (code, &diagnostic.found) {
-        (
-            DiagnosticCode::Unparseable { .. }
-            | DiagnosticCode::UnsupportedSchemaVersion { .. }
-            | DiagnosticCode::LockedWithoutValue,
-            _,
-        )
-        | (_, None) => sentence(&problem(code, kind)),
-        (code, Some(found)) => {
-            let using = spec.map_or_else(
-                || "Using its default.".to_owned(),
-                |spec| using(&(spec.default)()),
-            );
-            format!("Ignored {}: {}. {using}", json(found), problem(code, kind))
-        }
-    }
-}
 
 /// What a `settings.toml` diagnostic says under a Repository pane's row.
 pub(crate) fn toml_text(code: &DiagnosticCode) -> String {
@@ -72,24 +44,6 @@ pub(crate) fn problem(code: &DiagnosticCode, kind: Option<Kind>) -> String {
                 .to_owned()
         }
         DiagnosticCode::ToolNotMcp => "expected an MCP tool, mcp__<server>__<tool>".to_owned(),
-    }
-}
-
-/// `text` with a capital and a full stop.
-fn sentence(text: &str) -> String {
-    let mut characters = text.chars();
-    characters.next().map_or_else(String::new, |first| {
-        format!("{}{}.", first.to_uppercase(), characters.as_str())
-    })
-}
-
-/// The value used instead.
-fn using(default: &Value) -> String {
-    match default {
-        Value::Null => "Using none.".to_owned(),
-        Value::Array(items) if items.is_empty() => "Using none.".to_owned(),
-        Value::Object(names) if names.is_empty() => "Using none.".to_owned(),
-        value => format!("Using {}.", json(value)),
     }
 }
 
@@ -131,88 +85,51 @@ const fn format(format: Format) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_client::settings::ConfigDiagnostic;
-    use ensemblr_core::config::spec::SettingId;
-    use ensemblr_core::{Diagnostic, DiagnosticCode, Severity, ValueKind};
+    use ensemblr_core::config::spec::{Kind, SettingId};
+    use ensemblr_core::{DiagnosticCode, ValueKind};
     use serde_json::{Number, json};
 
-    use super::{text, toml_text};
+    use super::{problem, toml_text};
 
-    fn diagnostic(
-        setting: Option<SettingId>,
-        found: Option<serde_json::Value>,
-        code: DiagnosticCode,
-    ) -> ConfigDiagnostic {
-        ConfigDiagnostic {
-            setting,
-            found,
-            diagnostic: Diagnostic {
-                severity: Severity::Warning,
-                path: "$.app.appearance.theme".to_owned(),
-                code,
-            },
-        }
+    fn kind(id: SettingId) -> Option<Kind> {
+        id.spec().map(|spec| spec.kind)
     }
 
     #[test]
-    fn an_ignored_choice_lists_what_the_setting_takes_and_what_it_uses() {
-        let ignored = diagnostic(
-            Some(SettingId::Theme),
-            Some(json!("blue")),
-            DiagnosticCode::InvalidValue,
-        );
-
+    fn an_ignored_choice_lists_what_the_setting_takes() {
         assert_eq!(
-            text(&ignored),
-            r#"Ignored "blue": expected "system", "light" or "dark". Using "system"."#
+            problem(&DiagnosticCode::InvalidValue, kind(SettingId::Theme)),
+            r#"expected "system", "light" or "dark""#
         );
     }
 
     #[test]
     fn a_number_out_of_range_says_the_range() {
-        let ignored = diagnostic(
-            Some(SettingId::TerminalFontSize),
-            Some(json!(40)),
-            DiagnosticCode::OutOfRange {
-                min: Number::from(8),
-                max: Number::from(24),
-            },
-        );
+        let code = DiagnosticCode::OutOfRange {
+            min: Number::from(8),
+            max: Number::from(24),
+        };
 
         assert_eq!(
-            text(&ignored),
-            "Ignored 40: expected a whole number from 8 to 24. Using 12."
+            problem(&code, kind(SettingId::TerminalFontSize)),
+            "expected a whole number from 8 to 24"
         );
     }
 
     #[test]
-    fn a_wrong_type_with_no_default_uses_none() {
-        let ignored = diagnostic(
-            Some(SettingId::DefaultModel),
-            Some(json!(3)),
-            DiagnosticCode::WrongType {
-                expected: ValueKind::String,
-            },
-        );
+    fn a_wrong_type_names_the_type() {
+        let code = DiagnosticCode::WrongType {
+            expected: ValueKind::String,
+        };
 
-        assert_eq!(
-            text(&ignored),
-            "Ignored 3: expected text in quotes. Using none."
-        );
+        assert_eq!(problem(&code, None), "expected text in quotes");
     }
 
     #[test]
-    fn a_problem_without_a_value_is_one_sentence() {
-        let locked = diagnostic(
-            Some(SettingId::Language),
-            None,
-            DiagnosticCode::LockedWithoutValue,
-        );
-        let unknown = diagnostic(None, None, DiagnosticCode::UnknownKey);
+    fn a_settings_toml_problem_is_one_sentence() {
+        let version = DiagnosticCode::UnsupportedSchemaVersion { found: json!(2) };
 
-        assert!(text(&locked).starts_with("The managed settings lock this"));
-        assert!(text(&locked).ends_with('.'));
-        assert_eq!(text(&unknown), "Ensemblr doesn't know this key.");
+        assert!(problem(&version, None).starts_with("schema version 2 isn't"));
         assert_eq!(
             toml_text(&DiagnosticCode::SecondDefault),
             "Ignored: another run script is already the default."

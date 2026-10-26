@@ -94,9 +94,9 @@ pub(crate) enum ThemeChoice {
     Dark,
 }
 
-#[expect(dead_code, reason = "phase 15 step 0: its Builders reach these")]
 impl ThemeChoice {
     /// Every one, in the menu's order.
+    #[cfg(test)]
     pub(crate) const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
 
     /// Its value in `config.json`.

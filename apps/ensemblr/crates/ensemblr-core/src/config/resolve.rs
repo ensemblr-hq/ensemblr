@@ -179,19 +179,19 @@ pub fn value_at<'a>(raw: &'a Value, path: &str) -> Option<&'a Value> {
     while !rest.is_empty() {
         if let Some(after) = rest.strip_prefix('.') {
             let end = after.find(['.', '[']).unwrap_or(after.len());
-            node = node.get(&after[..end])?;
-            rest = &after[end..];
+            let (key, next) = after.split_at_checked(end)?;
+            node = node.get(key)?;
+            rest = next;
         } else if rest.starts_with("[\"") {
-            let quoted = &rest[1..];
+            let quoted = rest.strip_prefix('[')?;
             let mut stream = serde_json::Deserializer::from_str(quoted).into_iter::<String>();
             let key = stream.next()?.ok()?;
             node = node.get(&key)?;
             rest = quoted.get(stream.byte_offset()..)?.strip_prefix(']')?;
         } else {
-            let after = rest.strip_prefix('[')?;
-            let end = after.find(']')?;
-            node = node.get(after[..end].parse::<usize>().ok()?)?;
-            rest = &after[end + 1..];
+            let (index, next) = rest.strip_prefix('[')?.split_once(']')?;
+            node = node.get(index.parse::<usize>().ok()?)?;
+            rest = next;
         }
     }
     Some(node)

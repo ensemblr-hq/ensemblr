@@ -363,44 +363,38 @@ impl Reader {
         let mut layer = RepoLayer::default();
         for (key, value) in self.object(path, value).into_iter().flatten() {
             let path = child(path, key);
+            if let Some(flag) = flag_of(&mut layer, key) {
+                *flag = self.notes.boolean(&path, value);
+                continue;
+            }
             match key.as_str() {
                 "branchFrom" => layer.branch_from = self.nullable_string(&path, value),
                 "branchPrefix" => layer.branch_prefix = self.notes.string(&path, value),
                 "remoteOrigin" => layer.remote_origin = self.nullable_string(&path, value),
-                "deleteLocalBranchOnArchive" => {
-                    layer.delete_local_branch_on_archive = self.notes.boolean(&path, value);
-                }
                 "filesToCopy" => layer.files_to_copy = self.notes.strings(&path, value),
-                "showUpstreamIssues" => {
-                    layer.show_upstream_issues = self.notes.boolean(&path, value);
-                }
                 "actionPreferences" => layer.action_preferences = self.prompts(&path, value),
-                "scripts" => {
-                    for (key, value) in self.object(&path, value).into_iter().flatten() {
-                        let path = child(&path, key);
-                        match key.as_str() {
-                            "setup" => layer.setup = self.nullable_string(&path, value),
-                            "archive" => layer.archive = self.nullable_string(&path, value),
-                            key if SCRIPTS_PASS_THROUGH.contains(&key) => {}
-                            _ => self.notes.unknown(&path),
-                        }
-                    }
-                }
+                "scripts" => self.scripts(&path, value, &mut layer),
                 key if agents::LAYER_KEYS.contains(&key) => {
                     self.agent_layer(&path, key, value, &mut layer);
-                }
-                "archiveAfterMerge" => layer.archive_after_merge = self.notes.boolean(&path, value),
-                "updateBaseAfterMerge" => {
-                    layer.update_base_after_merge = self.notes.boolean(&path, value);
-                }
-                "setUpstreamOnPush" => {
-                    layer.set_upstream_on_push = self.notes.boolean(&path, value);
                 }
                 key if REPOSITORY_PASS_THROUGH.contains(&key) => {}
                 _ => self.notes.unknown(&path),
             }
         }
         layer
+    }
+
+    /// A layer's `scripts`: `setup` and `archive`.
+    fn scripts(&mut self, path: &str, value: &Value, layer: &mut RepoLayer) {
+        for (key, value) in self.object(path, value).into_iter().flatten() {
+            let path = child(path, key);
+            match key.as_str() {
+                "setup" => layer.setup = self.nullable_string(&path, value),
+                "archive" => layer.archive = self.nullable_string(&path, value),
+                key if SCRIPTS_PASS_THROUGH.contains(&key) => {}
+                _ => self.notes.unknown(&path),
+            }
+        }
     }
 
     fn rules(&mut self, path: &str, value: &Value) -> Vec<RepoRule> {
@@ -479,6 +473,18 @@ impl Reader {
             self.notes.string(path, value)
         }
     }
+}
+
+/// The switch of `layer` that `key` names, if it is one.
+fn flag_of<'a>(layer: &'a mut RepoLayer, key: &str) -> Option<&'a mut Option<bool>> {
+    Some(match key {
+        "deleteLocalBranchOnArchive" => &mut layer.delete_local_branch_on_archive,
+        "showUpstreamIssues" => &mut layer.show_upstream_issues,
+        "archiveAfterMerge" => &mut layer.archive_after_merge,
+        "updateBaseAfterMerge" => &mut layer.update_base_after_merge,
+        "setUpstreamOnPush" => &mut layer.set_upstream_on_push,
+        _ => return None,
+    })
 }
 
 /// Whether `app.<group>` holds settings: the schema closes every group,

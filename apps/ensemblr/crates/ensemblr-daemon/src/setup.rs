@@ -145,11 +145,12 @@ pub(crate) fn unsubscribe(
     subscription: RequestId,
 ) -> bool {
     let mut inner = shared.settings.setup.lock();
-    let before = inner.followers.len();
-    inner
+    // A subscription's id is its connection's own: one follower at most.
+    let at = inner
         .followers
-        .retain(|follower| !follower.subscriber.is(connection, subscription));
-    inner.followers.len() != before
+        .iter()
+        .position(|follower| follower.subscriber.is(connection, subscription));
+    at.map(|at| inner.followers.remove(at)).is_some()
 }
 
 /// Ends every setup subscription of `connection`, which has gone.

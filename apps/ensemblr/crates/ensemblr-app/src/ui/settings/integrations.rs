@@ -3,26 +3,21 @@
 
 use ensemblr_ui::settings_parts::{group, section};
 use gpui::{
-    AnyView, App, AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _,
-    Window, div,
+    AnyView, App, Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div,
 };
 use gpui_component::ActiveTheme as _;
 
-use super::pane::{Blank, PaneContext};
-use super::row::form::{Form, config_of, stack};
+use super::pane::PaneContext;
+use super::row::form::{Form, pane_view, stack};
 use crate::model::settings::Pane;
 use crate::strings::settings_rows as words;
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
     let _ = context;
-    let Some(config) = config_of(cx) else {
-        return Blank::view(cx);
-    };
-    cx.new(|cx| IntegrationsPane {
+    pane_view(window, cx, |config, window, cx| IntegrationsPane {
         form: Form::new(Pane::Integrations, config, window, cx),
     })
-    .into()
 }
 
 /// Integrations, while it shows.

@@ -7,7 +7,7 @@ use ensemblr_core::permission::PermissionMode;
 use gpui::{AnyWindowHandle, Context, Task};
 
 use super::{AppState, changed};
-use crate::model::chat::ChatTabs;
+use crate::model::chat::{ChatTabs, Preferences};
 use crate::runtime::Io;
 
 impl AppState {
@@ -27,6 +27,25 @@ impl AppState {
     /// 0043); whoever changes which tab is open notifies.
     pub(crate) const fn chat_mut(&mut self) -> &mut ChatTabs {
         &mut self.chat
+    }
+
+    /// Takes what `config.json` says about the chat tabs, and whether
+    /// Terminal agents are on: phase 15's config model hands both on.
+    pub(crate) fn take_config(
+        &mut self,
+        preferences: Preferences,
+        terminal_agents: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.chat.preferences == preferences && self.terminal_agents == terminal_agents {
+            return;
+        }
+        if self.terminal_agents != terminal_agents {
+            crate::command::menus::set_terminal_agents(terminal_agents, cx);
+        }
+        self.chat.preferences = preferences;
+        self.terminal_agents = terminal_agents;
+        cx.notify();
     }
 
     /// Sets `workspace`'s own Permission mode, or with `None` goes back to

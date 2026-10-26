@@ -87,8 +87,10 @@ pub(in crate::review) async fn send(
 fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> String {
     let pr = linked(shared, facts.workspace);
     let co_author = shared.state.user_config().git.co_author_ensemblr;
+    // Yours over the committed text, then config.json's (phase 15).
+    let steering = ensemblr_core::layers::prompts::resolved(&facts.layers.layers());
     let context = BriefContext {
-        prompts: &facts.layers.committed.prompts,
+        prompts: &steering,
         co_author,
         branch: &facts.branch,
         base: facts.base.as_ref(),

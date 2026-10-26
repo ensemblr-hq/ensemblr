@@ -10,7 +10,7 @@
 
 use std::rc::Rc;
 
-use ensemblr_client::settings::PaletteResults;
+use ensemblr_client::settings::{FilesIndex, PaletteResults};
 use ensemblr_core::WorkspaceId;
 use gpui::{Context, Entity, Subscription};
 
@@ -113,9 +113,12 @@ impl Palette {
         Rc::clone(&self.lines)
     }
 
-    /// What was typed.
-    pub(crate) fn query(&self) -> &str {
-        &self.query
+    /// The Workspace's files are still being listed: a file may match
+    /// once they are.
+    pub(crate) fn indexing(&self) -> bool {
+        self.results
+            .as_ref()
+            .is_some_and(|results| results.files_index == FilesIndex::Building)
     }
 
     /// The daemon's answer for the latest query, as fixtures give it.

@@ -8,16 +8,16 @@ use std::path::PathBuf;
 use ensemblr_desktop::login::DecidedBy;
 use ensemblr_ui::settings_parts::{fact, group, note, section};
 use gpui::{
-    Action as _, AnyElement, AnyView, App, AppContext as _, ClipboardItem, Context, Entity,
-    FontWeight, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div,
+    Action as _, AnyElement, AnyView, App, ClipboardItem, Context, Entity, FontWeight, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex};
 
 use super::confirm_root;
-use super::pane::{Blank, PaneContext};
-use super::row::form::{Form, config_of, stack};
+use super::pane::PaneContext;
+use super::row::form::{Form, pane_view, stack};
 use super::row::{RowState, badge_pill, setting_row};
 use crate::command::OpenAtLogin;
 use crate::model::settings::panes::GroupId;
@@ -28,13 +28,9 @@ use crate::strings::settings_rows::{self as words, Install};
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
     let _ = context;
-    let Some(config) = config_of(cx) else {
-        return Blank::view(cx);
-    };
-    cx.new(|cx| GeneralPane {
+    pane_view(window, cx, |config, window, cx| GeneralPane {
         form: Form::new(Pane::General, config, window, cx),
     })
-    .into()
 }
 
 /// General, while it shows.

@@ -14,15 +14,12 @@ use super::{
 };
 use crate::model::settings::Pane;
 use crate::state::app::AppState;
-use crate::state::layout::Layout;
 
 /// What a pane is built from.
 #[derive(Debug, Clone)]
 pub(crate) struct PaneContext {
     /// The app's state.
     pub(crate) app: Entity<AppState>,
-    /// The window's layout.
-    pub(crate) layout: Entity<Layout>,
     /// The Project a Repository pane is about.
     pub(crate) project: Option<ProjectId>,
 }

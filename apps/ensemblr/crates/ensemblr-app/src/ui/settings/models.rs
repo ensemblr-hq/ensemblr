@@ -23,8 +23,8 @@ use gpui_component::{
 };
 use serde_json::{Value, json};
 
-use super::pane::{Blank, PaneContext};
-use super::row::form::{Form, config_of, stack};
+use super::pane::PaneContext;
+use super::row::form::{Form, pane_view, stack};
 use super::row::setting_row;
 use crate::model::settings::Pane;
 use crate::model::settings::panes::GroupId;
@@ -41,11 +41,10 @@ const LIST_HEIGHT: f32 = 360.;
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
     let _ = context;
-    let Some(config) = config_of(cx) else {
-        return Blank::view(cx);
-    };
-    config.update(cx, ConfigModel::load_catalogue);
-    cx.new(|cx| ModelsPane::new(config, window, cx)).into()
+    pane_view(window, cx, |config, window, cx| {
+        config.update(cx, ConfigModel::load_catalogue);
+        ModelsPane::new(config, window, cx)
+    })
 }
 
 /// One line of the visibility list: a provider's heading or one model.

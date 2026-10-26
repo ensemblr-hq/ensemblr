@@ -280,7 +280,7 @@ fn send_paste(model: &Entity<TerminalModel>, text: String, window: &mut Window, 
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let takes_input = self.model.read(cx).takes_input();
-        let palette = palette::palette(cx.theme().is_dark(), ColourSet::default());
+        let palette = palette::palette(cx.theme().is_dark(), ColourSet::of(cx));
         let look = Look {
             face: self.face.clone(),
             palette,

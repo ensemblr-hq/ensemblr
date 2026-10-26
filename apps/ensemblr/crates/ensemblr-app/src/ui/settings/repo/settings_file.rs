@@ -9,8 +9,8 @@ use ensemblr_core::WorkspaceId;
 use ensemblr_ui::settings_parts::{alert_of, code, group, note_with_code, section, with_code};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Entity, Hsla, IntoElement, ParentElement as _, Render, Styled as _,
-    Subscription, Window, div, rgb,
+    AnyElement, App, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
+    Subscription, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
@@ -20,11 +20,6 @@ use crate::model::settings::repo::Target;
 use crate::state::repo_settings::{Merge, RepoSettings};
 use crate::strings::repo_settings as words;
 use crate::ui::settings::row::{RowState, setting_row};
-
-/// The diff's colours, from the design language's §2.4: the sign, and
-/// the line's fill, light then dark.
-const ADDED: [(u32, u32); 2] = [(0x1c_6e37, 0xe6_eee7), (0x6c_cf87, 0x28_372b)];
-const REMOVED: [(u32, u32); 2] = [(0xb0_212e, 0xf4_e6e6), (0xff_8c92, 0x3f_2c2c)];
 
 /// The pane.
 pub(in super::super) struct SettingsFilePane {
@@ -244,13 +239,9 @@ fn warning(text: &str, cx: &App) -> AnyElement {
 }
 
 /// The merge's diff against the Workspace's file: each line on its fill,
-/// its sign in the diff's colour.
+/// its sign in the diff's colour, as review's diff wears them.
 fn diff_view(lines: &[DiffLine], cx: &App) -> AnyElement {
-    let dark = usize::from(cx.theme().is_dark());
-    let colours = |pair: [(u32, u32); 2]| -> (Hsla, Hsla) {
-        let (sign, fill) = pair[dark];
-        (rgb(sign).into(), rgb(fill).into())
-    };
+    let colours = crate::ui::review::palette::colors(cx);
     v_flex()
         .py_1()
         .rounded_md()
@@ -260,8 +251,8 @@ fn diff_view(lines: &[DiffLine], cx: &App) -> AnyElement {
         .overflow_hidden()
         .children(lines.iter().map(|line| {
             let (sign, colour) = match line.kind {
-                DiffLineKind::Added => ("+", Some(colours(ADDED))),
-                DiffLineKind::Removed => ("-", Some(colours(REMOVED))),
+                DiffLineKind::Added => ("+", Some((colours.add, colours.add_line))),
+                DiffLineKind::Removed => ("-", Some((colours.remove, colours.remove_line))),
                 DiffLineKind::Context => (" ", None),
             };
             h_flex()

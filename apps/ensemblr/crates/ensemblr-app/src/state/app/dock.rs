@@ -24,6 +24,11 @@ impl AppState {
         }
     }
 
+    /// Terminal agents are on in `config.json`.
+    pub(crate) const fn terminal_agents(&self) -> bool {
+        self.terminal_agents
+    }
+
     /// The selected Workspace's model, whose detail holds its dock.
     pub(crate) fn selected_model(&self) -> Option<&Entity<WorkspaceModel>> {
         self.selected

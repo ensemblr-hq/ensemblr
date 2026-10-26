@@ -13,6 +13,8 @@ use ensemblr_ui::theme::{self, Look as Family};
 use gpui::{App, Context, Entity, Subscription, Task, Window};
 use gpui_component::{Theme, ThemeMode};
 
+use crate::command::menus::set_theme_check;
+use crate::command::settings::ThemeChoice;
 use crate::model::appearance::{Look, Mode, Settings, resolve};
 use crate::state::config::ConfigModel;
 use crate::state::prefs::Prefs;
@@ -51,12 +53,6 @@ impl Appearance {
         };
         appearance.follow_desktop(cx);
         appearance
-    }
-
-    /// What was applied last.
-    #[cfg(test)]
-    pub(crate) const fn look(&self) -> Option<Look> {
-        self.applied
     }
 
     /// Follows the portal on Linux; macOS answers at once, and again on
@@ -134,6 +130,14 @@ impl Appearance {
         let painted = |look: &Look| (look.palette, look.contrast, look.code);
         if before.as_ref().map(painted) != Some(painted(&look)) {
             theme::apply(Family::Ensemblr, look.palette, look.contrast, look.code, cx);
+        }
+        if before.map(|before| before.mode) != Some(look.mode) {
+            let theme = match look.mode {
+                Mode::System => ThemeChoice::System,
+                Mode::Light => ThemeChoice::Light,
+                Mode::Dark => ThemeChoice::Dark,
+            };
+            set_theme_check(theme, cx);
         }
         if !live {
             return;

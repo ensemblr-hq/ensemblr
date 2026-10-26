@@ -165,6 +165,14 @@ fn phase_row(phase: &AppPhase) -> (&str, String) {
             split,
             ..
         } => (label.as_str(), diff_scroll(*frames, frame_ms, *split)),
+        AppPhase::OpenSettings { opens, open_ms, .. } => (
+            "Open Settings",
+            format!("{opens} opens, open {} ms", stats(open_ms)),
+        ),
+        AppPhase::PaletteTyping { keys, input_ms, .. } => (
+            "Palette typing",
+            format!("{keys} keys, {} ms", stats(input_ms)),
+        ),
         AppPhase::TerminalsHidden {
             from_ns,
             to_ns,
@@ -359,6 +367,29 @@ pub enum AppPhase {
         /// The surface showed old and new side by side.
         split: bool,
     },
+    /// Settings opened cold, again and again (phase 15).
+    OpenSettings {
+        /// When it started.
+        from_ns: u64,
+        /// When it ended.
+        to_ns: u64,
+        /// Opens made.
+        opens: u64,
+        /// The command to the present of the first frame showing the pane.
+        open_ms: AppStats,
+    },
+    /// Keys into the command palette over the 10,000-file Workspace
+    /// (phase 15).
+    PaletteTyping {
+        /// When it started.
+        from_ns: u64,
+        /// When it ended.
+        to_ns: u64,
+        /// Keys sent.
+        keys: u64,
+        /// A key's dispatch to the present of the frame that shows it.
+        input_ms: AppStats,
+    },
 }
 
 /// A distribution, ms.
@@ -497,6 +528,33 @@ mod tests {
             md.contains(
                 "| diff-scroll-split | 2000 frames, frame p50 3.0 / p99 6.5 / max 9.0 ms, split |"
             ),
+            "{md}"
+        );
+    }
+
+    /// Phase 15's phases, as the app writes them; keep them the same as
+    /// `ensemblr-app`'s `PHASE_15` (`src/app/bench/report.rs`).
+    const PHASE_15: &str = r#"[{"measure":"open_settings","from_ns":13,"to_ns":14,"opens":30,"open_ms":{"p50":30.0,"p99":60.0,"max":70.0}},{"measure":"palette_typing","from_ns":15,"to_ns":16,"keys":200,"input_ms":{"p50":4.0,"p99":9.0,"max":13.0}}]"#;
+
+    #[test]
+    fn phase_15_s_phases_read_back_and_show_in_the_markdown() {
+        let phases: Vec<AppPhase> = serde_json::from_str(PHASE_15).unwrap();
+        let mut info = info(serde_json::from_str(REPORT).unwrap());
+        info.report.phases = phases;
+        let mut md = String::new();
+
+        info.markdown(&mut md);
+
+        assert_eq!(
+            serde_json::to_string(&info.report.phases).unwrap(),
+            PHASE_15
+        );
+        assert!(
+            md.contains("| Open Settings | 30 opens, open p50 30.0 / p99 60.0 / max 70.0 ms |"),
+            "{md}"
+        );
+        assert!(
+            md.contains("| Palette typing | 200 keys, p50 4.0 / p99 9.0 / max 13.0 ms |"),
             "{md}"
         );
     }

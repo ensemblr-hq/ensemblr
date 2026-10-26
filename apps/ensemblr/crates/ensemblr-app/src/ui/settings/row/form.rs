@@ -529,6 +529,19 @@ pub(crate) fn config_of(cx: &App) -> Option<Entity<ConfigModel>> {
     crate::state::prefs::Prefs::get(cx).map(|prefs| prefs.config.clone())
 }
 
+/// The view `make` builds with the config model; blank with no config to
+/// follow.
+pub(crate) fn pane_view<V: gpui::Render>(
+    window: &mut Window,
+    cx: &mut App,
+    make: impl FnOnce(Entity<ConfigModel>, &mut Window, &mut Context<'_, V>) -> V,
+) -> gpui::AnyView {
+    let Some(config) = config_of(cx) else {
+        return super::super::pane::Blank::view(cx);
+    };
+    cx.new(|cx| make(config, window, cx)).into()
+}
+
 /// A pane that is its form alone: Git, Experimental.
 pub(crate) struct FormPane {
     form: Form,
@@ -545,13 +558,9 @@ impl std::fmt::Debug for FormPane {
 impl FormPane {
     /// `pane`, as a view; blank with no config to follow.
     pub(crate) fn view(pane: Pane, window: &mut Window, cx: &mut App) -> gpui::AnyView {
-        let Some(config) = config_of(cx) else {
-            return super::super::pane::Blank::view(cx);
-        };
-        cx.new(|cx| Self {
+        pane_view(window, cx, |config, window, cx| Self {
             form: Form::new(pane, config, window, cx),
         })
-        .into()
     }
 }
 

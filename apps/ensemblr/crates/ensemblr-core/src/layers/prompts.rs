@@ -72,3 +72,18 @@ pub fn effective(layers: &Layers<'_>, key: PromptKey) -> Option<(String, Provena
         .or_else(|| said(&layers.committed.prompts).map(|text| (text, Provenance::Committed)))
         .or_else(|| layers.user(|layer| said(&layer.action_preferences)))
 }
+
+/// Every key's [`effective`] text, as the `[prompts]` phase 10's action
+/// prompts compose.
+#[must_use]
+pub fn resolved(layers: &Layers<'_>) -> Prompts {
+    let text = |key| effective(layers, key).map(|(text, _)| text);
+    Prompts {
+        code_review: text(PromptKey::CodeReview),
+        create_pr: text(PromptKey::CreatePr),
+        fix_errors: text(PromptKey::FixErrors),
+        resolve_conflicts: text(PromptKey::ResolveConflicts),
+        branch_rename: text(PromptKey::BranchRename),
+        general: text(PromptKey::General),
+    }
+}

@@ -10,10 +10,6 @@ use gpui::{Hsla, Rgba};
 
 /// The colour-blind set the theme is in (phase 15's Appearance picks one).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "phase 15's Appearance picks the colour-blind set")
-)]
 pub(crate) enum ColourSet {
     /// Red and green as they are.
     #[default]
@@ -22,6 +18,17 @@ pub(crate) enum ColourSet {
     RedGreen,
     /// Tritanopia.
     BlueYellow,
+}
+
+impl ColourSet {
+    /// The set of the palette Appearance applied.
+    pub(crate) fn of(cx: &gpui::App) -> Self {
+        match ensemblr_ui::theme::palette(cx) {
+            ensemblr_ui::theme::Palette::Default => Self::Default,
+            ensemblr_ui::theme::Palette::ProtanDeutan => Self::RedGreen,
+            ensemblr_ui::theme::Palette::Tritan => Self::BlueYellow,
+        }
+    }
 }
 
 /// Light mode: the sunken surface, the ink, colours 0 to 15.

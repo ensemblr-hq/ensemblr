@@ -259,42 +259,37 @@ pub(super) fn snapshot(
     Ok(path)
 }
 
-/// The lines from `before` to `after`, as a diff over their longest
-/// common subsequence. The files are small.
+/// The lines from `before` to `after`, by phase 10's line diff
+/// (histogram, as review's).
 pub(super) fn diff(before: &[u8], after: &[u8]) -> Vec<DiffLine> {
-    let before = String::from_utf8_lossy(before);
-    let after = String::from_utf8_lossy(after);
-    let old: Vec<&str> = before.lines().collect();
-    let new: Vec<&str> = after.lines().collect();
-    // common[i][j]: the longest common run of old[i..] and new[j..].
-    let mut common = vec![vec![0_u32; new.len() + 1]; old.len() + 1];
-    for i in (0..old.len()).rev() {
-        for j in (0..new.len()).rev() {
-            common[i][j] = if old[i] == new[j] {
-                common[i + 1][j + 1] + 1
-            } else {
-                common[i + 1][j].max(common[i][j + 1])
-            };
-        }
-    }
-    let line = |kind, text: &str| DiffLine {
-        kind,
-        text: text.to_owned(),
+    let (old_text, new_text) = (
+        String::from_utf8_lossy(before),
+        String::from_utf8_lossy(after),
+    );
+    let old: Vec<&str> = old_text.lines().collect();
+    let new: Vec<&str> = new_text.lines().collect();
+    let lines = |kind, from: &[&str], range: std::ops::Range<usize>| {
+        from.get(range)
+            .unwrap_or_default()
+            .iter()
+            .map(move |text| DiffLine {
+                kind,
+                text: (*text).to_owned(),
+            })
+            .collect::<Vec<_>>()
     };
-    let (mut i, mut j, mut lines) = (0, 0, Vec::new());
-    while i < old.len() || j < new.len() {
-        if i < old.len() && j < new.len() && old[i] == new[j] {
-            lines.push(line(DiffLineKind::Context, old[i]));
-            (i, j) = (i + 1, j + 1);
-        } else if j < new.len() && (i == old.len() || common[i][j + 1] >= common[i + 1][j]) {
-            lines.push(line(DiffLineKind::Added, new[j]));
-            j += 1;
-        } else {
-            lines.push(line(DiffLineKind::Removed, old[i]));
-            i += 1;
-        }
+    let index = |line: u32| usize::try_from(line).unwrap_or(usize::MAX);
+    let span = |range: std::ops::Range<u32>| index(range.start)..index(range.end);
+    let (mut out, mut at) = (Vec::new(), 0);
+    for hunk in crate::stats::side::hunks(old_text.as_bytes(), new_text.as_bytes()) {
+        let (gone, came) = (span(hunk.old), span(hunk.new));
+        out.extend(lines(DiffLineKind::Context, &old, at..gone.start));
+        out.extend(lines(DiffLineKind::Removed, &old, gone.clone()));
+        out.extend(lines(DiffLineKind::Added, &new, came));
+        at = gone.end;
     }
-    lines
+    out.extend(lines(DiffLineKind::Context, &old, at..old.len()));
+    out
 }
 
 #[cfg(test)]

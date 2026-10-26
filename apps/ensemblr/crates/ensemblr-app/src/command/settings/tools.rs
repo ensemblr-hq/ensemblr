@@ -223,8 +223,14 @@ fn facts(window: &Window, cx: &App) -> AppFacts {
         window_width: whole(size.width.as_f32() * scale),
         window_height: whole(size.height.as_f32() * scale),
         reduce_motion: cx.reduce_motion(),
-        increase_contrast: false,
-        palette: "default".to_owned(),
+        increase_contrast: ensemblr_ui::theme::contrast(cx)
+            == ensemblr_ui::theme::Contrast::Increased,
+        palette: match ensemblr_ui::theme::palette(cx) {
+            ensemblr_ui::theme::Palette::Default => "default",
+            ensemblr_ui::theme::Palette::ProtanDeutan => "protan-deutan",
+            ensemblr_ui::theme::Palette::Tritan => "tritan",
+        }
+        .to_owned(),
     }
 }
 

@@ -5,7 +5,6 @@
 //! tests), so the view falls back to what it showed before phase 15.
 //! Snapshots and view tests make an offline one with [`Prefs::offline`]
 //! and feed its entities fixtures, as phase 7's `AppState::offline` is fed.
-#![expect(dead_code, reason = "phase 15 step 0: its Builders reach these")]
 
 use gpui::{App, AppContext as _, Entity, Global};
 

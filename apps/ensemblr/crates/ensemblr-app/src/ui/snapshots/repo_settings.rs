@@ -1,13 +1,8 @@
 //! Builder A's scenes: the Repository panes (plan §3.6 #18–26) for the
 //! concierge Project of the crowded fixture, from fixture
 //! `RepoSettingsView`s fed straight to each pane's state. Secrets is phase
-//! 14's body and has no scene yet.
-//!
-//! The Settings shell is Builder C's, so each pane sits in a stand-in
-//! frame here: the title band, the nav's 252 px, and the pane in the
-//! panel's centred 720 px column under its name. Once C's `SettingsView`
-//! draws, these scenes should open the Main window on
-//! `View::Settings(Route { pane, project })` instead.
+//! 14's body and has no scene yet. Each opens the Main window on
+//! `View::Settings(Route { pane, project })`, in C's shell.
 
 use std::path::PathBuf;
 
@@ -18,26 +13,22 @@ use ensemblr_client::settings::{
 };
 use ensemblr_core::layers::Provenance;
 use ensemblr_core::layers::prompts::PromptKey;
-use ensemblr_ui::chrome;
 use ensemblr_ui::snapshots::SIZES;
-use ensemblr_ui::title_bar::{Chrome, TitleBar};
-use gpui::{
-    AnyView, App, AppContext as _, Context, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled as _, Window, div, px,
-};
-use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+use ensemblr_ui::title_bar::Chrome;
+use gpui::{AnyView, App, AppContext as _, Window};
 use serde_json::{Value, json};
 
 use super::fixtures::crowded;
+use super::settings::{snapshot, usual};
 use super::{Chromes, Scene};
-use crate::model::settings::Pane;
+use crate::model::View;
+use crate::model::settings::{Pane, Route};
 use crate::model::workspaces::testing::{project, project_id, workspace_id};
 use crate::state::app::{AppState, Feed};
 use crate::state::layout::Layout;
+use crate::state::prefs::Prefs;
 use crate::state::repo_settings::{Fixture, Merge};
-use crate::strings::settings::pane_name;
-use crate::ui::settings::pane::{PaneContext, build};
+use crate::ui::main_window::MainWindow;
 
 /// The concierge Project of [`crowded`], and its first live Workspace.
 const PROJECT: u128 = 2;
@@ -46,12 +37,6 @@ const WORKSPACE: u128 = 6;
 /// The committed file the fixture reads: the concierge repository's own.
 const COMMITTED: &str =
     include_str!("../../../../ensemblr-core/tests/fixtures/concierge.settings.toml");
-
-/// The nav's width, which C's shell takes from the sidebar.
-const NAV_WIDTH: f32 = 252.;
-
-/// How wide a pane's column gets.
-const COLUMN_WIDTH: f32 = 720.;
 
 /// Every Repository scene.
 pub(super) fn scenes() -> Vec<Scene> {
@@ -187,7 +172,8 @@ fn scripts_no_workspace(chrome: Chrome, window: &mut Window, cx: &mut App) -> An
     )
 }
 
-/// `pane` over `view`, in the stand-in frame.
+/// The Main window on Settings at `pane` for the concierge Project, its
+/// pane's state fed `view` and `merge`.
 fn framed(
     pane: Pane,
     app: AppState,
@@ -198,60 +184,19 @@ fn framed(
     cx: &mut App,
 ) -> AnyView {
     cx.set_global(Fixture { view, merge });
-    let context = PaneContext {
-        app: cx.new(|_| app),
-        layout: cx.new(|_| Layout::in_memory()),
+    let app = cx.new(|_| app);
+    Prefs::offline(&app, cx);
+    if let Some(config) = Prefs::get(cx).map(|prefs| prefs.config.clone()) {
+        config.update(cx, |config, cx| config.receive(snapshot(&usual()), cx));
+    }
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+    let route = Route {
+        pane,
         project: Some(project_id(PROJECT)),
     };
-    let shown = build(pane, &context, window, cx);
-    cx.new(|_| Frame {
-        chrome,
-        pane,
-        shown,
-    })
-    .into()
-}
-
-/// The stand-in for C's shell.
-struct Frame {
-    chrome: Chrome,
-    pane: Pane,
-    shown: AnyView,
-}
-
-impl Render for Frame {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let column = v_flex()
-            .w_full()
-            .max_w(px(COLUMN_WIDTH))
-            .mx_auto()
-            .gap_5()
-            .px_6()
-            .py_6()
-            .child(
-                div()
-                    .text_size(px(20.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(pane_name(self.pane)),
-            )
-            .child(self.shown.clone());
-        let body = div()
-            .id("repo-pane")
-            .size_full()
-            .overflow_y_scrollbar()
-            .child(column);
-        v_flex()
-            .size_full()
-            .text_color(cx.theme().foreground)
-            .child(TitleBar::new(self.chrome))
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(div().w(px(NAV_WIDTH)).h_full().flex_none())
-                    .child(chrome::panel(false, body.into_any_element(), cx)),
-            )
-    }
+    app.update(cx, |app, cx| app.show(View::Settings(route), cx));
+    main.into()
 }
 
 fn layer(provenance: Provenance, value: Value) -> LayerValue {

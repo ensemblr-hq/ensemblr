@@ -119,6 +119,8 @@ pub(crate) struct AppState {
     chat: ChatTabs,
     /// The dock of the Workspace on screen (phase 9, `app/dock.rs`).
     dock: Option<crate::model::dock::DockFacts>,
+    /// Terminal agents are on in `config.json` (phase 15's config model).
+    terminal_agents: bool,
 }
 
 impl fmt::Debug for AppState {

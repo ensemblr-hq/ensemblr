@@ -87,7 +87,6 @@ async fn palette_refuses_an_unknown_workspace() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs phase 8, part A: files::index::search"]
 async fn palette_finds_a_workspace_project_session_and_file() {
     let (world, session) = named().await;
 

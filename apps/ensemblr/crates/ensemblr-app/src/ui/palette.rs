@@ -275,7 +275,10 @@ fn open_chat(workspace: WorkspaceId, session: SessionId, app: &Entity<AppState>,
 
 impl Render for PaletteView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let lines = self.palette.read(cx).lines();
+        let (lines, indexing) = {
+            let palette = self.palette.read(cx);
+            (palette.lines(), palette.indexing())
+        };
         let count = lines.len();
         let selected = rows(&lines).get(self.selected).copied();
         let height = ROW * f32::from(u16::try_from(count.clamp(1, VISIBLE)).unwrap_or(1));
@@ -313,7 +316,11 @@ impl Render for PaletteView {
                     .px_2()
                     .text_sm()
                     .text_color(muted)
-                    .child(words::NOTHING)
+                    .child(if indexing {
+                        words::INDEXING
+                    } else {
+                        words::NOTHING
+                    })
                     .into_any_element()
             } else {
                 uniform_list("palette-rows", count, move |range: Range<usize>, _, cx| {

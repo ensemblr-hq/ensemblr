@@ -13,9 +13,9 @@
 //! (`write`). Phase 12's `update_app_settings` goes through
 //! [`patch_as_agent`], never a writer of its own.
 
-mod write;
+pub(crate) mod write;
 
-use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::hash::{BuildHasher as _, BuildHasherDefault, DefaultHasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
@@ -369,9 +369,7 @@ fn snapshot(path: &Path, now: &Now) -> ConfigSnapshot {
 }
 
 fn hash(bytes: &[u8]) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    bytes.hash(&mut hasher);
-    hasher.finish()
+    BuildHasherDefault::<DefaultHasher>::default().hash_one(bytes)
 }
 
 /// Now, in ms since the epoch.

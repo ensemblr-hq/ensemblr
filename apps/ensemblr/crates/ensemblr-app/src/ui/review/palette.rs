@@ -1,26 +1,12 @@
 //! The diff's colours (DL §2.4) and their colour-blind swaps (DL §2.5):
 //! the gutter sign and counts, the line backgrounds, the changed words.
 //! The diff sits on the opaque surface, so these hold whatever is behind
-//! the window. Only the hues change between sets; phase 15's Appearance
-//! picks the set with [`DiffSet`], a global, as the user's palette says.
+//! the window. Only the hues change between sets; the set is the palette
+//! phase 15's Appearance applied (`ensemblr_ui::theme::palette`).
 
-use gpui::{App, Global, Hsla, rgb};
+use ensemblr_ui::theme::Palette;
+use gpui::{App, Hsla, rgb};
 use gpui_component::ActiveTheme as _;
-
-/// Which colour-blind set the diff wears.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[expect(dead_code, reason = "phase 15's Appearance picks the colour-blind set")]
-pub(crate) enum DiffSet {
-    /// The default greens and reds.
-    #[default]
-    Default,
-    /// Protanopia and deuteranopia: blue and orange.
-    RedGreen,
-    /// Tritanopia: blue and red.
-    Tritan,
-}
-
-impl Global for DiffSet {}
 
 /// A diff's colours in one mode.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -105,11 +91,10 @@ const TRITAN: [Hues; 2] = [
 
 /// The diff's colours now: the set the user chose, in the theme's mode.
 pub(crate) fn colors(cx: &App) -> DiffColors {
-    let set = cx.try_global::<DiffSet>().copied().unwrap_or_default();
-    let table = match set {
-        DiffSet::Default => &DEFAULT,
-        DiffSet::RedGreen => &RED_GREEN,
-        DiffSet::Tritan => &TRITAN,
+    let table = match ensemblr_ui::theme::palette(cx) {
+        Palette::Default => &DEFAULT,
+        Palette::ProtanDeutan => &RED_GREEN,
+        Palette::Tritan => &TRITAN,
     };
     let [light, dark] = table;
     let hues = if cx.theme().is_dark() { dark } else { light };

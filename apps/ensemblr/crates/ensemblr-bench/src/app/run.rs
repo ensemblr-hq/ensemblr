@@ -122,6 +122,19 @@ pub(crate) enum AppStep {
         px_per_s: u32,
         split: bool,
     },
+    /// Opens Settings `count` times, round `panes`, leaving it between two
+    /// (phase 15).
+    OpenSettings {
+        count: u32,
+        panes: Vec<String>,
+    },
+    /// Opens the command palette over `workspace` and types `keys` keys
+    /// (phase 15).
+    PaletteTyping {
+        keys: u32,
+        keys_per_s: u32,
+        workspace: Option<String>,
+    },
 }
 
 /// The dock's tab a step shows.
@@ -147,8 +160,9 @@ pub(crate) enum AppView {
 /// filter and the composer, the `long` transcript opened and flung
 /// through where setup made one (phase 8), the big diffs opened and
 /// scrolled through where setup made them (phase 10), switching round
-/// `workspaces`, and the Board; then back to the Workspace, whose
-/// collapsed dock the hidden window measures.
+/// `workspaces`, Settings opened and the palette typed into over the
+/// 10,000 files (phase 15), and the Board; then back to the Workspace,
+/// whose collapsed dock the hidden window measures.
 fn measured(
     visible: WorkspaceId,
     workspaces: &[WorkspaceId],
@@ -169,6 +183,7 @@ fn measured(
         ]
     });
     let diffs = diff.then(diff_steps).into_iter().flatten();
+    let settings = diff.then(|| settings_steps(visible)).into_iter().flatten();
     AppScenario {
         window: AppSize {
             width: 1920.,
@@ -215,6 +230,7 @@ fn measured(
         .into_iter()
         .chain(transcript)
         .chain(diffs)
+        .chain(settings)
         .chain([
             AppStep::Switch {
                 count: 60,
@@ -263,6 +279,24 @@ fn diff_steps() -> [AppStep; 4] {
         },
         scroll("diff-scroll", 30_000, false),
         scroll("diff-scroll-split", 15_000, true),
+    ]
+}
+
+/// Phase 15's steps: 30 cold opens of Settings round three panes, then
+/// 200 keys into the palette over `visible`, which holds the 10,000 files.
+fn settings_steps(visible: WorkspaceId) -> [AppStep; 2] {
+    [
+        AppStep::OpenSettings {
+            count: 30,
+            panes: ["general", "models", "harnesses"]
+                .map(str::to_owned)
+                .to_vec(),
+        },
+        AppStep::PaletteTyping {
+            keys: 200,
+            keys_per_s: 12,
+            workspace: Some(visible.to_string()),
+        },
     ]
 }
 
@@ -401,7 +435,12 @@ fn length(scenario: &AppScenario) -> Duration {
                 } => u64::from(*count) * every_ms,
                 // Each open waits for its first paint, well under a second.
                 AppStep::OpenTranscript { repeat, .. } => u64::from(*repeat) * 1000,
-                AppStep::DiffOpen { count, .. } => u64::from(*count) * 1000,
+                AppStep::DiffOpen { count, .. } | AppStep::OpenSettings { count, .. } => {
+                    u64::from(*count) * 1000
+                }
+                AppStep::PaletteTyping {
+                    keys, keys_per_s, ..
+                } => u64::from(*keys) * 1000 / u64::from((*keys_per_s).max(1)),
                 AppStep::View { .. } | AppStep::Dock { .. } => 0,
             })
             .sum::<u64>();
@@ -545,7 +584,9 @@ fn soak_growth(report: &AppReport, samples: &[Sample]) -> (Option<f64>, Vec<(u64
         | AppPhase::ComposerTyping { from_ns, to_ns, .. }
         | AppPhase::TerminalsHidden { from_ns, to_ns, .. }
         | AppPhase::DiffOpen { from_ns, to_ns, .. }
-        | AppPhase::DiffScroll { from_ns, to_ns, .. } => (*from_ns, *to_ns),
+        | AppPhase::DiffScroll { from_ns, to_ns, .. }
+        | AppPhase::OpenSettings { from_ns, to_ns, .. }
+        | AppPhase::PaletteTyping { from_ns, to_ns, .. } => (*from_ns, *to_ns),
     };
     let (Some(first), Some(last)) = (
         report.phases.first().map(bounds),
@@ -680,18 +721,20 @@ mod tests {
     }
 
     #[test]
-    fn the_diff_fixture_adds_phase_10_s_steps_before_the_switches() {
+    fn the_app_fixtures_add_phase_10_s_and_15_s_steps_before_the_switches() {
         let [visible, _] = workspaces();
         let scenario = measured(visible, &workspaces(), (None, true), 60.0);
         let json = serde_json::to_string(&scenario).unwrap();
 
         assert!(
-            json.contains(r#"{"step":"diff_open","label":"diff-open","files":["big.rs","big.ts"],"count":30,"cold":true},{"step":"diff_open","label":"diff-open-warm","files":["big.rs","big.ts"],"count":30,"cold":false},{"step":"diff_scroll","label":"diff-scroll","file":"big.rs","ms":30000,"px_per_s":3000,"split":false},{"step":"diff_scroll","label":"diff-scroll-split","file":"big.rs","ms":15000,"px_per_s":3000,"split":true},{"step":"switch""#),
+            json.contains(r#"{"step":"diff_open","label":"diff-open","files":["big.rs","big.ts"],"count":30,"cold":true},{"step":"diff_open","label":"diff-open-warm","files":["big.rs","big.ts"],"count":30,"cold":false},{"step":"diff_scroll","label":"diff-scroll","file":"big.rs","ms":30000,"px_per_s":3000,"split":false},{"step":"diff_scroll","label":"diff-scroll-split","file":"big.rs","ms":15000,"px_per_s":3000,"split":true},{"step":"open_settings","count":30,"panes":["general","models","harnesses"]},{"step":"palette_typing","keys":200,"keys_per_s":12,"workspace":"0192f2a0-7c1e-7d3a-9b4e-000000000001"},{"step":"switch""#),
             "{json}"
         );
+        let before = 3 + 60 + 30 + 15 + 20 + 20 + 10 + 30 + 30 + 30 + 30 + 30 + 15;
+        // 30 opens at a second each, 200 keys at 12 a second.
         assert_eq!(
             length(&scenario),
-            Duration::from_secs(3 + 60 + 30 + 15 + 20 + 20 + 10 + 30 + 30 + 30 + 30 + 30 + 15)
+            Duration::from_millis((before + 30) * 1000 + 16_666)
         );
     }
 

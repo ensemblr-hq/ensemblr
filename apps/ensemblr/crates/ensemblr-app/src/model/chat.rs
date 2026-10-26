@@ -26,8 +26,10 @@ pub(crate) mod timeline;
 use std::collections::HashMap;
 
 use ensemblr_client::{SessionDetail, SessionState};
+use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::followup::FollowUp;
 use ensemblr_core::{SessionId, WorkspaceId};
+use serde_json::Value;
 
 use crate::model::workspaces::Store;
 
@@ -49,13 +51,6 @@ pub(crate) enum SendKey {
     #[default]
     Enter,
     /// ⌘↵ (Ctrl+↵ on Linux) sends.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "phase 15 B's config subscription reads it from config.json"
-        )
-    )]
     ModEnter,
 }
 
@@ -71,8 +66,7 @@ pub(crate) enum ToolCalls {
 }
 
 /// What config.json says about chat tabs, with Ensemblr 0.2's defaults
-/// (its `config.schema.json`) until phase 15's config subscription fills
-/// it in.
+/// (its `config.schema.json`) until phase 15's config model fills it in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Preferences {
     /// `app.general.sendShortcut`.
@@ -102,6 +96,41 @@ impl Default for Preferences {
             },
             auto_convert_long_text: true,
             always_show_context: true,
+        }
+    }
+}
+
+impl Preferences {
+    /// What the settings say, `value` giving each one's resolved value; one
+    /// that isn't a value it takes keeps the default.
+    pub(crate) fn from_config<'a>(value: impl Fn(SettingId) -> Option<&'a Value>) -> Self {
+        let defaults = Self::default();
+        let text = |id| value(id).and_then(Value::as_str);
+        let flag = |id, default| value(id).and_then(Value::as_bool).unwrap_or(default);
+        Self {
+            send_with: match text(SettingId::SendShortcut) {
+                Some("mod+enter") => SendKey::ModEnter,
+                _ => SendKey::Enter,
+            },
+            follow_up: text(SettingId::FollowUpBehavior)
+                .and_then(FollowUp::from_word)
+                .unwrap_or(defaults.follow_up),
+            tool_calls: match text(SettingId::ToolCallCollapse) {
+                Some("expanded") => ToolCalls::Expanded,
+                _ => ToolCalls::Collapsed,
+            },
+            notifications: Notifications {
+                desktop: flag(SettingId::DesktopNotifications, true),
+                sound: flag(SettingId::NotificationSound, true),
+            },
+            auto_convert_long_text: flag(
+                SettingId::AutoConvertLongText,
+                defaults.auto_convert_long_text,
+            ),
+            always_show_context: flag(
+                SettingId::AlwaysShowContextUsage,
+                defaults.always_show_context,
+            ),
         }
     }
 }
@@ -198,7 +227,7 @@ mod tests {
     use ensemblr_client::{PendingApproval, PendingQuestion, SessionDetail};
     use ensemblr_core::permission::AskReason;
 
-    use super::{Slot, slot};
+    use super::{Preferences, SendKey, Slot, ToolCalls, slot};
 
     #[test]
     fn a_waiting_approval_comes_before_questions_and_both_before_the_composer() {
@@ -220,5 +249,37 @@ mod tests {
         assert_eq!(slot(&detail), Slot::Question);
         detail.approvals.extend([approval(), approval()]);
         assert_eq!(slot(&detail), Slot::Approval { index: 0, of: 2 });
+    }
+
+    #[test]
+    fn the_settings_fill_the_preferences_and_a_bad_value_keeps_its_default() {
+        use ensemblr_core::config::spec::SettingId;
+        use ensemblr_core::followup::FollowUp;
+        use serde_json::{Value, json};
+
+        let values: Vec<(SettingId, Value)> = vec![
+            (SettingId::SendShortcut, json!("mod+enter")),
+            (SettingId::FollowUpBehavior, json!("queue")),
+            (SettingId::ToolCallCollapse, json!("expanded")),
+            (SettingId::DesktopNotifications, json!(false)),
+            (SettingId::AlwaysShowContextUsage, json!("yes")),
+        ];
+        let preferences = Preferences::from_config(|id| {
+            values
+                .iter()
+                .find(|(set, _)| *set == id)
+                .map(|(_, value)| value)
+        });
+
+        assert_eq!(preferences.send_with, SendKey::ModEnter);
+        assert_eq!(preferences.follow_up, FollowUp::Queue);
+        assert_eq!(preferences.tool_calls, ToolCalls::Expanded);
+        assert!(!preferences.notifications.desktop);
+        assert!(preferences.notifications.sound);
+        assert!(
+            preferences.always_show_context,
+            "not a boolean: the default"
+        );
+        assert_eq!(Preferences::from_config(|_| None), Preferences::default());
     }
 }

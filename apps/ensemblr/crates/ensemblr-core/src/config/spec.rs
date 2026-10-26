@@ -509,8 +509,6 @@ pub const HIDDEN: &[(SettingId, HiddenWhy)] = &[
 /// phase 15.
 pub const INERT: &[SettingId] = &[
     S::Language,
-    S::DesktopNotifications,
-    S::NotificationSound,
     S::CaffeinateWhileRunning,
     S::AutomaticUpdates,
     S::AllowCrossRuntimeDelegation,

@@ -509,7 +509,7 @@ impl Publisher {
         records
             .workspaces
             .get(&self.workspace)
-            .map(|entry| super::mode_of(&self.shared, entry))
+            .map(|entry| super::mode_of(&self.shared, &records, entry))
             .unwrap_or_default()
     }
 

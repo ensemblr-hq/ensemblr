@@ -175,18 +175,17 @@ fn date_time(value: &Value) -> Result<(), DiagnosticCode> {
 }
 
 fn is_date_time(text: &str) -> bool {
-    let bytes = text.as_bytes();
+    let at = |index: usize| text.as_bytes().get(index).copied();
     let digits = |from: usize, to: usize| -> Option<u32> {
         text.get(from..to)
             .filter(|part| part.bytes().all(|b| b.is_ascii_digit()))
             .and_then(|part| part.parse().ok())
     };
-    let separators = bytes.len() >= 20
-        && bytes[4] == b'-'
-        && bytes[7] == b'-'
-        && matches!(bytes[10], b'T' | b't')
-        && bytes[13] == b':'
-        && bytes[16] == b':';
+    let separators = at(4) == Some(b'-')
+        && at(7) == Some(b'-')
+        && matches!(at(10), Some(b'T' | b't'))
+        && at(13) == Some(b':')
+        && at(16) == Some(b':');
     let fields = (
         digits(0, 4),
         digits(5, 7),
@@ -203,7 +202,11 @@ fn is_date_time(text: &str) -> bool {
         && hour < 24
         && minute < 60
         && second <= 60;
-    separators && in_range && is_offset(fraction_end(&text[19..]))
+    separators
+        && in_range
+        && text
+            .get(19..)
+            .is_some_and(|rest| is_offset(fraction_end(rest)))
 }
 
 /// `rest` after a fraction of a second, if it starts with one.
@@ -213,7 +216,7 @@ fn fraction_end(rest: &str) -> &str {
         if digits == 0 {
             rest
         } else {
-            &fraction[digits..]
+            fraction.get(digits..).unwrap_or(rest)
         }
     })
 }
@@ -223,11 +226,13 @@ fn is_offset(text: &str) -> bool {
     if text.eq_ignore_ascii_case("z") {
         return true;
     }
-    let bytes = text.as_bytes();
-    bytes.len() == 6
-        && matches!(bytes[0], b'+' | b'-')
-        && bytes[3] == b':'
-        && [1, 2, 4, 5].iter().all(|&at| bytes[at].is_ascii_digit())
+    let at = |index: usize| text.as_bytes().get(index).copied();
+    text.len() == 6
+        && matches!(at(0), Some(b'+' | b'-'))
+        && at(3) == Some(b':')
+        && [1, 2, 4, 5]
+            .iter()
+            .all(|&index| at(index).is_some_and(|byte| byte.is_ascii_digit()))
 }
 
 fn strings(value: &Value) -> Result<Vec<&str>, DiagnosticCode> {

@@ -65,7 +65,7 @@ pub enum PromptAction {
 /// What a prompt is written for.
 #[derive(Debug, Clone, Copy)]
 pub struct BriefContext<'a> {
-    /// The repository's `[prompts]`.
+    /// The `[prompts]` text, the user's own over the repository's (phase 15).
     pub prompts: &'a Prompts,
     /// `coAuthorEnsemblr` is on.
     pub co_author: bool,
