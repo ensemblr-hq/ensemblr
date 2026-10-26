@@ -19,6 +19,12 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-10-26 06:00 · Phase 9 (TSC-321)
+- **Decision:** When the daemon starts, a Session's unread count is 1 if anything after its read marker isn't the user's own prompt, else 0. Entries that arrive after the start add to it as before. Where each timeline ends is read from its last row, one row per Session.
+- **Why:** the start counted every unread entry of every Session and grouped the whole `timeline` table. On the soak's 236 MB store that took 65 ms with the store in the page cache and 2 s without, and it grew with the store, against the 200 ms `daemon_ready` budget. The app only shows whether a Session has something unread.
+- **How to undo:** `ensemblr-daemon`'s `sessions::unread` back to a `COUNT(*)`, a few lines. An exact count that doesn't grow with the store needs the count kept in the store.
+- **ADR:** none.
+
 ### 2026-10-25 HH:MM · Phase 8 (TSC-320)
 - **Decision:** The landing card is gone. While the app connects, the centre shows the chat tabs' frame (a strip with two flat tab bars, the composer's box with bars) instead of the card's; with Projects but no Workspace selected it still says "Choose a workspace in the sidebar." Phase 7's `landing` scene is dropped (`timeline-kinds` is the same crowded window) and `landing-sidebar-hidden` became `workspace-sidebar-hidden`, showing the Workspace's chat.
 - **Why:** a Workspace always has a chat tab, so the card was never on screen; a card-shaped skeleton would have jumped into the chat tabs when the daemon answered.

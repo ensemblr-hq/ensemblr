@@ -62,6 +62,7 @@ use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::permission::{PermissionMode, effective_mode};
 use ensemblr_core::{ProjectId, SessionId, SessionRecord, WorkspaceId};
 use ensemblr_protocol::{Failure, Request, RequestId, Response, SessionState};
+use rusqlite::OptionalExtension as _;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 
@@ -477,9 +478,8 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     if let Err(failure) = followup::set_parked(shared, None, true) {
         tracing::warn!(?failure, "couldn't hold the queues as the daemon started");
     }
-    let ends = timeline_ends(shared);
     for (id, workspace, record) in recorded {
-        let position = ends.get(&id).copied().unwrap_or_default();
+        let position = timeline_end(shared, id);
         let unread = if position.seq > record.read_through.0 {
             unread(shared, id, record.read_through.0)
         } else {
@@ -499,48 +499,57 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     }
 }
 
-/// How many of `session`'s entries after `through` aren't the user's own
-/// prompts: what it said that the user hasn't read.
+/// What `session` has unread after `through` as the daemon starts: 1 when
+/// an entry after it isn't the user's own prompt, else 0. Counting them all
+/// read every unread entry of every Session, so the start grew with the
+/// store; the clients show only whether something is unread.
 fn unread(shared: &Shared, session: SessionId, through: u64) -> u32 {
-    let counted = shared.state.store().read(|sql| {
-        let count: i64 = sql.query_row(
-            "SELECT COUNT(*) FROM timeline WHERE session = ?1 AND seq > ?2 AND kind <> 'user_prompt'",
-            rusqlite::params![session.to_string(), i64::try_from(through).unwrap_or(i64::MAX)],
-            |row| row.get(0),
-        )?;
-        Ok(count)
+    let found = shared.state.store().read(|sql| {
+        let found: bool = sql
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM timeline \
+                 WHERE session = ?1 AND seq > ?2 AND kind <> 'user_prompt')",
+            )?
+            .query_row(
+                rusqlite::params![
+                    session.to_string(),
+                    i64::try_from(through).unwrap_or(i64::MAX)
+                ],
+                |row| row.get(0),
+            )?;
+        Ok(found)
     });
-    counted
-        .ok()
-        .and_then(|count| u32::try_from(count).ok())
-        .unwrap_or_default()
+    u32::from(found.unwrap_or_default())
 }
 
-/// Where each Session's timeline ends in the store.
-fn timeline_ends(shared: &Shared) -> HashMap<SessionId, Position> {
+/// Where `session`'s timeline ends in the store: its last row, found by
+/// the primary key, so the start reads one row per Session however long
+/// the timelines are. A turn never goes down as `seq` goes up, so that
+/// row's turn is the last.
+fn timeline_end(shared: &Shared, session: SessionId) -> Position {
     let read = shared.state.store().read(|sql| {
-        let mut select =
-            sql.prepare("SELECT session, MAX(seq), MAX(turn) FROM timeline GROUP BY session")?;
-        let rows = select
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get(2)?))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
+        let last: Option<(i64, u32)> = sql
+            .prepare_cached(
+                "SELECT seq, turn FROM timeline WHERE session = ?1 ORDER BY seq DESC LIMIT 1",
+            )?
+            .query_row([session.to_string()], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        Ok(last)
     });
-    let rows = read.unwrap_or_else(|error| {
-        tracing::warn!(%error, "couldn't read where the timelines end");
-        Vec::new()
-    });
-    rows.into_iter()
-        .filter_map(|(session, seq, turn)| {
-            let position = Position {
-                seq: u64::try_from(seq).ok()?,
-                turn,
-            };
-            Some((session.parse().ok()?, position))
-        })
-        .collect()
+    match read {
+        Ok(last) => last
+            .and_then(|(seq, turn)| {
+                Some(Position {
+                    seq: u64::try_from(seq).ok()?,
+                    turn,
+                })
+            })
+            .unwrap_or_default(),
+        Err(error) => {
+            tracing::warn!(%error, %session, "couldn't read where a timeline ends");
+            Position::default()
+        }
+    }
 }
 
 /// Logs that `workspace`'s running Sessions keep running through what is

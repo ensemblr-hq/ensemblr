@@ -36,7 +36,8 @@ pub struct SessionSummary {
     /// What it is doing.
     pub state: SessionState,
     /// How many entries arrived since the user last read it
-    /// (`Request::MarkRead`).
+    /// (`Request::MarkRead`); those from before the daemon last started
+    /// count as one.
     pub unread: u32,
     /// The last line of what it said, at most [`LAST_LINE_MAX`]
     /// characters.

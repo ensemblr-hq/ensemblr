@@ -30,9 +30,10 @@ async fn a_recorded_session_takes_a_message_after_a_restart() {
 
     world.restart(None).await;
     let summaries = world.client.subscribe_workspaces().await.unwrap();
-    let state =
-        support::sessions::session_in(summaries.sessions(), session).map(|summary| summary.state);
-    assert_eq!(state, Some(SessionState::Idle));
+    let state = support::sessions::session_in(summaries.sessions(), session)
+        .map(|summary| (summary.state, summary.unread));
+    // Its unread answer counts as one after a restart, however long.
+    assert_eq!(state, Some((SessionState::Idle, 1)));
     let before = world.stored(session).len();
     let mut follow = world.follow(session).await;
 
