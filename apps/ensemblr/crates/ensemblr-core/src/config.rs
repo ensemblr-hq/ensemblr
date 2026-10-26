@@ -347,6 +347,10 @@ impl Reader {
     fn app(&mut self, path: &str, value: &Value) {
         for (group, value) in self.object(path, value).into_iter().flatten() {
             let path = child(path, group);
+            if group == "agentControl" {
+                control::read(&mut self.notes, &path, value);
+                continue;
+            }
             if !is_app_group(group) {
                 self.notes.unknown(&path);
                 continue;

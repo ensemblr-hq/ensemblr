@@ -19,11 +19,12 @@
 //!
 //! [`ReviewState`]: ensemblr_core::review::ReviewState
 
-mod changes;
-mod comments;
+// Phase 12's control ops read and write through these three directly.
+pub(crate) mod changes;
+pub(crate) mod comments;
 mod feeds;
 mod github;
-mod merge;
+pub(crate) mod merge;
 mod records;
 mod run;
 

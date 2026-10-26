@@ -1,0 +1,171 @@
+//! The confirmation boundary (phase 12's §3.8): what the user is asked,
+//! the wait for the answer (no timeout: it ends with the answer or with
+//! the call), AFK's approval of a control write and a settings change at
+//! this boundary only, and the frontier models approved per Workspace for
+//! the daemon's run. A decline isn't remembered; its refusal tells the
+//! agent not to ask again.
+
+use std::sync::{Arc, Weak};
+
+use ensemblr_control::args::{conversation, workspace};
+use ensemblr_control::audience::OpFacts;
+use ensemblr_control::envelope::Code;
+use ensemblr_control::{ConfirmKind, Envelope, Moment, OpArgs, Origin};
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::control::ConfirmationId;
+use ensemblr_protocol::{ConfirmationKind, PendingConfirmation};
+
+use crate::control::feed;
+use crate::shared::Shared;
+use crate::state::lock;
+
+/// What the user is asked, in order, for a call `decide` answered
+/// `Confirm(kind)`: a peer that names a frontier model asks for both.
+pub(super) fn asks(kind: ConfirmKind, facts: OpFacts) -> Vec<ConfirmKind> {
+    if kind == ConfirmKind::Peer && facts.frontier_model {
+        vec![ConfirmKind::Peer, ConfirmKind::Frontier]
+    } else {
+        vec![kind]
+    }
+}
+
+/// Asks the user `kind` about `args`, from `origin`, in `workspace`, and
+/// waits for the answer.
+///
+/// # Errors
+///
+/// `denied-permission` when the user declines, or when there is no
+/// Workspace to ask in.
+pub(super) async fn confirm(
+    shared: &Arc<Shared>,
+    origin: &Origin,
+    workspace: Option<WorkspaceId>,
+    moment: &Moment,
+    kind: ConfirmKind,
+    args: &OpArgs,
+) -> Result<(), Envelope> {
+    if moment.afk && matches!(kind, ConfirmKind::ControlWrite | ConfirmKind::AppSettings) {
+        return Ok(());
+    }
+    let Some(workspace) = workspace else {
+        return Err(Envelope::new(
+            Code::DeniedPermission,
+            "This needs the user's confirmation, and Ensemblr asks in a workspace's window; the \
+             call names none. Leave it for the user and say so.",
+        ));
+    };
+    let id = ConfirmationId::from_uuid(uuid::Uuid::now_v7());
+    let pending = PendingConfirmation {
+        id,
+        workspace,
+        session: origin.session(),
+        kind: wording(kind, args),
+    };
+    let answered = feed::raise(shared, pending);
+    let withdraw = Withdraw {
+        shared: Arc::downgrade(shared),
+        id,
+    };
+    let approved = answered.await.unwrap_or(false);
+    drop(withdraw);
+    if !approved {
+        return Err(declined(kind, args, origin));
+    }
+    if kind == ConfirmKind::Frontier
+        && let Some(model) = model(args)
+    {
+        lock(&shared.control.policy.frontier).insert((workspace, model.to_owned()));
+    }
+    Ok(())
+}
+
+/// Takes the confirmation back when the call goes before the user answers
+/// (and does nothing once it was answered).
+struct Withdraw {
+    shared: Weak<Shared>,
+    id: ConfirmationId,
+}
+
+impl Drop for Withdraw {
+    fn drop(&mut self) {
+        if let Some(shared) = self.shared.upgrade() {
+            feed::withdraw(&shared, self.id);
+        }
+    }
+}
+
+/// The model a spawn names.
+fn model(args: &OpArgs) -> Option<&str> {
+    match args {
+        OpArgs::Conversation(conversation::Args::StartConversation(start)) => {
+            start.model.as_deref()
+        }
+        _ => None,
+    }
+}
+
+/// What the app shows for `kind` of `args`.
+fn wording(kind: ConfirmKind, args: &OpArgs) -> ConfirmationKind {
+    match kind {
+        ConfirmKind::ControlWrite => ConfirmationKind::ControlWrite {
+            op: args.op().name().to_owned(),
+        },
+        ConfirmKind::Peer => ConfirmationKind::Peer {
+            title: match args {
+                OpArgs::Conversation(conversation::Args::StartConversation(start)) => {
+                    start.title.clone()
+                }
+                _ => None,
+            },
+        },
+        ConfirmKind::Frontier => ConfirmationKind::Frontier {
+            model: model(args).unwrap_or_default().to_owned(),
+        },
+        ConfirmKind::AppSettings => ConfirmationKind::AppSettings {
+            sections: match args {
+                OpArgs::Workspace(workspace::Args::UpdateAppSettings(patch)) => [
+                    ("general", patch.general.is_some()),
+                    ("models", patch.models.is_some()),
+                    ("providers", patch.providers.is_some()),
+                    ("git", patch.git.is_some()),
+                    ("appearance", patch.appearance.is_some()),
+                    ("concierge", patch.concierge.is_some()),
+                    ("experimental", patch.experimental.is_some()),
+                ]
+                .into_iter()
+                .filter(|(_, set)| *set)
+                .map(|(section, _)| section.to_owned())
+                .collect(),
+                _ => Vec::new(),
+            },
+        },
+    }
+}
+
+/// The user said no.
+fn declined(kind: ConfirmKind, args: &OpArgs, origin: &Origin) -> Envelope {
+    let op = args.op();
+    let tool = |name: &str| format!("`{}`", origin.spelling.tool(name));
+    let error = match kind {
+        ConfirmKind::ControlWrite => format!(
+            "The user declined {}. Don't call it again for this; carry on without it, or say in \
+             your report what it would have done.",
+            op.tool()
+                .and_then(|name| name.strip_prefix("ensemblr_"))
+                .map_or_else(|| format!("`{}`", op.name()), tool)
+        ),
+        ConfirmKind::Peer => "The user declined the peer conversation. Carry on in this one, or \
+             start a sub-agent instead."
+            .to_owned(),
+        ConfirmKind::Frontier => format!(
+            "The user declined the frontier model `{}` for this workspace. Don't ask for it \
+             again: pick a standard model from {}, or leave `model` out to inherit one.",
+            model(args).unwrap_or_default(),
+            tool("list_models"),
+        ),
+        ConfirmKind::AppSettings => {
+            "The user declined the settings change. Leave the settings as they are.".to_owned()
+        }
+    };
+    Envelope::new(Code::DeniedPermission, error)
+}

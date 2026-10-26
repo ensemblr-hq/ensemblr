@@ -103,7 +103,9 @@ impl ChatTabsView {
         // Branch from here and the Permission mode menu act through it.
         row::reach(&app, cx);
         // Cached in the window: it draws again only when it notifies.
+        let confirmations = crate::state::control::Confirmations::of(cx);
         let subscriptions = vec![
+            cx.observe(&confirmations, |_, _, cx| cx.notify()),
             cx.observe(&app, |this, _, cx| {
                 this.follow_selection(cx);
                 cx.notify();
@@ -489,7 +491,8 @@ impl ChatTabsView {
     /// The timeline's place: its view, cached, or a draft tab's empty
     /// state, with the composer's height free under it.
     fn timeline_area(&self, shown: &Shown, cx: &Context<'_, Self>) -> AnyElement {
-        let room = if shown.slot == Slot::Composer {
+        let waits = crate::ui::control::waits(shown.tabs.read(cx).workspace(), cx);
+        let room = if shown.slot == Slot::Composer && !waits {
             shown.composer_height
         } else {
             0.
@@ -546,8 +549,10 @@ impl Render for ChatTabsView {
                 .child(div().flex_1().min_h_0().child(region(surface.clone())));
         }
         let card = match (&shown.slot, &shown.timeline) {
-            (Slot::Approval { .. } | Slot::Question, Some((_, _, card))) => Some(card.clone()),
-            _ => None,
+            (Slot::Approval { .. } | Slot::Question, Some((_, _, card))) => {
+                Some(card.clone().into_any_element())
+            }
+            _ => crate::ui::control::card(&self.app, shown.tabs.read(cx).workspace(), cx),
         };
         let composer = shown
             .composer

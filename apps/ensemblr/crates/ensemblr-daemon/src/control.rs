@@ -46,7 +46,6 @@ pub(crate) struct Control {
     pub(crate) server: server::Server,
     /// The ledger's lock, the confirmations waiting, the frontier models
     /// approved, the control subscribers (B).
-    #[expect(dead_code, reason = "step 0: B reads it")]
     pub(crate) policy: dispatch::Policy,
     /// The waits, the interjections, the questionnaires (C).
     #[expect(dead_code, reason = "step 0: C reads it")]

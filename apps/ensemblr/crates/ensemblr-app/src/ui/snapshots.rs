@@ -8,6 +8,7 @@ mod agent;
 mod appearance;
 mod board;
 pub(crate) mod chat;
+mod control;
 pub(crate) mod fixtures;
 mod onboarding;
 mod open_in;
@@ -75,6 +76,7 @@ fn scenes() -> Vec<Scene> {
         open_in::scenes(),
         chat::scenes(),
         agent::scenes(),
+        control::scenes(),
         sync::scenes(),
     ]
     .into_iter()

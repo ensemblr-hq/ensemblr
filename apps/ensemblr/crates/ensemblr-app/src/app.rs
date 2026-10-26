@@ -255,6 +255,7 @@ fn start(
     command::handlers::app_actions(&app, cx);
     app_actions(cx);
     crate::state::prefs::Prefs::start(&app, io, cx);
+    crate::ui::control::start(&app, &layout, cx);
     cx.set_global(Ensemblr {
         io: io.clone(),
         app: app.clone(),

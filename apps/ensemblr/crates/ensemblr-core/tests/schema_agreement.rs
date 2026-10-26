@@ -277,6 +277,7 @@ fn every_block_the_config_reads_rejects_a_stranger_as_the_schema_does() {
         ("$.app.git", "/app/git"),
         ("$.app.general", "/app/general"),
         ("$.app.models", "/app/models"),
+        ("$.app.agentControl", "/app/agentControl"),
         ("$.security", "/security"),
         (
             "$.repositoryDefaults.security",
@@ -446,7 +447,9 @@ fn every_schema_leaf_has_a_spec() {
         match SettingId::from_key(key) {
             Some(id) => settings.push(id),
             None => assert!(
-                NOT_SETTINGS.contains(&key.as_str()) || key.starts_with("repositoryDefaults."),
+                NOT_SETTINGS.contains(&key.as_str())
+                    || key.starts_with("repositoryDefaults.")
+                    || key.starts_with("app.agentControl."),
                 "{key} is neither a setting nor listed as not one"
             ),
         }

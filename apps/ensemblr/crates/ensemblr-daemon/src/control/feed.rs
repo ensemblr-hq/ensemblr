@@ -1,22 +1,124 @@
 //! The control subscription (Builder B): the confirmations waiting and
 //! the focus requests `open_tab` and the focus ops broadcast, to every
 //! connected app, and the user's answers.
+//!
+//! Every app that subscribes gets the confirmations waiting in its answer,
+//! then each change. An update never waits for a slow app (ADR 0108): one
+//! that finds its queue full waits in that app's own backlog, where a
+//! confirmation answered before it went out cancels its own notice, and
+//! the backlog is tried again a frame later. A confirmation waits with no
+//! timeout, until the user answers it or the call that raised it goes.
+#![cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "A's server raises confirmations and the focus ops broadcast through the dispatcher"
+    )
+)]
 
-use std::sync::Arc;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
 
+use ensemblr_core::WorkspaceId;
 use ensemblr_core::control::ConfirmationId;
-use ensemblr_protocol::{ControlFailure, ControlResponse, Failure, RequestId, Response};
+use ensemblr_protocol::{
+    ControlFailure, ControlResponse, ControlUpdate, Failure, FocusTarget, PendingConfirmation,
+    RequestId, Response, Update,
+};
+use tokio::sync::oneshot;
 
-use crate::outbox::{ConnectionId, Subscriber};
+use crate::outbox::{ConnectionId, Delivery, Subscriber};
 use crate::shared::Shared;
+use crate::state::lock;
 
-/// `ControlRequest::Subscribe` → `Control(Subscribed)`. Step 0: nothing
-/// waits, and nothing is sent after.
+/// The most updates one slow app's backlog keeps; past it the oldest focus
+/// request goes first, then the oldest of anything.
+const BACKLOG_MAX: usize = 256;
+
+/// The confirmations waiting and the apps following them.
+#[derive(Debug, Default)]
+pub(crate) struct Feed {
+    inner: Mutex<Inner>,
+}
+
+#[derive(Debug, Default)]
+struct Inner {
+    /// Oldest first.
+    waiting: Vec<Waiting>,
+    followers: Vec<Follower>,
+    /// A retry of the backlogs is planned.
+    planned: bool,
+}
+
+#[derive(Debug)]
+struct Waiting {
+    confirmation: PendingConfirmation,
+    answer: oneshot::Sender<bool>,
+}
+
+#[derive(Debug)]
+struct Follower {
+    subscriber: Subscriber,
+    /// What found its queue full, in order.
+    backlog: VecDeque<ControlUpdate>,
+}
+
+impl Follower {
+    /// Sends `update` after whatever waits before it. Whether the app is
+    /// still there.
+    fn push(&mut self, update: ControlUpdate) -> bool {
+        if let ControlUpdate::ConfirmationResolved { confirmation } = &update
+            && let Some(at) = self.backlog.iter().position(|held| {
+                matches!(held, ControlUpdate::ConfirmationPending { confirmation: pending }
+                    if pending.id == *confirmation)
+            })
+        {
+            // It never went out, so neither need its end.
+            self.backlog.remove(at);
+            return self.drain();
+        }
+        if self.backlog.len() >= BACKLOG_MAX {
+            let oldest = self
+                .backlog
+                .iter()
+                .position(|held| matches!(held, ControlUpdate::Focus { .. }))
+                .unwrap_or(0);
+            self.backlog.remove(oldest);
+        }
+        self.backlog.push_back(update);
+        self.drain()
+    }
+
+    /// Sends the backlog until the queue is full. Whether the app is still
+    /// there.
+    fn drain(&mut self) -> bool {
+        while let Some(update) = self.backlog.front() {
+            match self.subscriber.send(Update::Control(update.clone())) {
+                Delivery::Sent => {
+                    self.backlog.pop_front();
+                }
+                Delivery::Full => return true,
+                Delivery::Closed => return false,
+            }
+        }
+        true
+    }
+}
+
+/// `ControlRequest::Subscribe` → `Control(Subscribed)` with every
+/// confirmation waiting, then [`ControlUpdate`]s.
 pub(crate) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Response {
-    let _ = (shared, subscriber);
-    Response::Control(ControlResponse::Subscribed {
-        pending: Vec::new(),
-    })
+    let mut inner = lock(&shared.control.policy.feed.inner);
+    let pending = inner
+        .waiting
+        .iter()
+        .map(|waiting| waiting.confirmation.clone())
+        .collect();
+    inner.followers.push(Follower {
+        subscriber,
+        backlog: VecDeque::new(),
+    });
+    Response::Control(ControlResponse::Subscribed { pending })
 }
 
 /// Ends a control subscription. Whether `subscription` was one.
@@ -25,27 +127,296 @@ pub(crate) fn unsubscribe(
     connection: ConnectionId,
     subscription: RequestId,
 ) -> bool {
-    let _ = (shared, connection, subscription);
-    false
+    let mut inner = lock(&shared.control.policy.feed.inner);
+    let before = inner.followers.len();
+    inner
+        .followers
+        .retain(|follower| !follower.subscriber.is(connection, subscription));
+    inner.followers.len() != before
 }
 
 /// `connection` has gone.
 pub(crate) fn disconnected(shared: &Shared, connection: ConnectionId) {
-    let _ = (shared, connection);
+    lock(&shared.control.policy.feed.inner)
+        .followers
+        .retain(|follower| follower.subscriber.connection() != connection);
 }
 
-/// `ControlRequest::AnswerConfirmation` → `Done`.
+/// `ControlRequest::AnswerConfirmation` → `Done`: the call waiting on it
+/// runs, or is declined.
 ///
 /// # Errors
 ///
-/// `unknown_confirmation` when none such waits.
+/// `unknown_confirmation` when none such waits: answered, withdrawn, or
+/// never raised.
 pub(crate) fn answer(
     shared: &Arc<Shared>,
     confirmation: ConfirmationId,
     approve: bool,
 ) -> Result<Response, Failure> {
-    let _ = (shared, approve);
-    Err(Failure::Control(ControlFailure::UnknownConfirmation {
-        confirmation,
-    }))
+    let waiting = {
+        let mut inner = lock(&shared.control.policy.feed.inner);
+        let at = inner
+            .waiting
+            .iter()
+            .position(|waiting| waiting.confirmation.id == confirmation);
+        at.map(|at| inner.waiting.remove(at))
+    };
+    let Some(waiting) = waiting else {
+        return Err(Failure::Control(ControlFailure::UnknownConfirmation {
+            confirmation,
+        }));
+    };
+    // The call may have gone in the meantime; then nothing waits for this.
+    let _gone = waiting.answer.send(approve);
+    broadcast(
+        shared,
+        &ControlUpdate::ConfirmationResolved { confirmation },
+    );
+    Ok(Response::Done)
+}
+
+/// Puts `confirmation` in front of every app: the receiver gets the user's
+/// answer. Withdraw it with [`withdraw`] when the call goes first.
+pub(crate) fn raise(
+    shared: &Arc<Shared>,
+    confirmation: PendingConfirmation,
+) -> oneshot::Receiver<bool> {
+    let (answer, answered) = oneshot::channel();
+    lock(&shared.control.policy.feed.inner)
+        .waiting
+        .push(Waiting {
+            confirmation: confirmation.clone(),
+            answer,
+        });
+    broadcast(shared, &ControlUpdate::ConfirmationPending { confirmation });
+    answered
+}
+
+/// Takes `confirmation` away from the apps, if it still waits: its call
+/// went before the user answered.
+pub(crate) fn withdraw(shared: &Arc<Shared>, confirmation: ConfirmationId) {
+    let removed = {
+        let mut inner = lock(&shared.control.policy.feed.inner);
+        let before = inner.waiting.len();
+        inner
+            .waiting
+            .retain(|waiting| waiting.confirmation.id != confirmation);
+        inner.waiting.len() != before
+    };
+    if removed {
+        broadcast(
+            shared,
+            &ControlUpdate::ConfirmationResolved { confirmation },
+        );
+    }
+}
+
+/// Asks every app to bring `target` of `workspace` forward. Whether an app
+/// was there to be asked.
+pub(crate) fn focus(shared: &Arc<Shared>, workspace: WorkspaceId, target: FocusTarget) -> bool {
+    broadcast(shared, &ControlUpdate::Focus { workspace, target })
+}
+
+/// The confirmations waiting, oldest first.
+#[cfg(test)]
+pub(crate) fn pending(shared: &Shared) -> Vec<PendingConfirmation> {
+    lock(&shared.control.policy.feed.inner)
+        .waiting
+        .iter()
+        .map(|waiting| waiting.confirmation.clone())
+        .collect()
+}
+
+/// Sends `update` to every follower; one whose queue is full keeps it for
+/// a retry. Whether any follower was there.
+fn broadcast(shared: &Arc<Shared>, update: &ControlUpdate) -> bool {
+    let mut inner = lock(&shared.control.policy.feed.inner);
+    inner
+        .followers
+        .retain_mut(|follower| follower.push(update.clone()));
+    let followed = !inner.followers.is_empty();
+    let behind = inner
+        .followers
+        .iter()
+        .any(|follower| !follower.backlog.is_empty());
+    if behind && !std::mem::replace(&mut inner.planned, true) {
+        drop(inner);
+        retry(shared);
+    }
+    followed
+}
+
+/// Tries every backlog again a frame from now, and again after that while
+/// one is still behind.
+fn retry(shared: &Arc<Shared>) {
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        // No runtime (the daemon is stopping): the backlog goes with it.
+        lock(&shared.control.policy.feed.inner).planned = false;
+        return;
+    };
+    let shared = Arc::downgrade(shared);
+    runtime.spawn(async move {
+        loop {
+            tokio::time::sleep(crate::hub::FRAME).await;
+            let Some(shared) = shared.upgrade() else {
+                return;
+            };
+            let mut inner = lock(&shared.control.policy.feed.inner);
+            inner.followers.retain_mut(Follower::drain);
+            if inner
+                .followers
+                .iter()
+                .all(|follower| follower.backlog.is_empty())
+            {
+                inner.planned = false;
+                return;
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use ensemblr_core::WorkspaceId;
+    use ensemblr_core::control::ConfirmationId;
+    use ensemblr_core::paths::Places;
+    use ensemblr_protocol::{
+        ConfirmationKind, ControlFailure, ControlResponse, ControlUpdate, Failure, FocusPanel,
+        FocusTarget, PendingConfirmation, RequestId, Response, ServerFrame, Update,
+    };
+    use tokio::sync::mpsc;
+
+    use super::{answer, focus, raise, subscribe, unsubscribe, withdraw};
+    use crate::config::Config;
+    use crate::outbox::{ConnectionId, Outbox, Subscriber};
+    use crate::shared::Shared;
+
+    fn pending(n: u128) -> PendingConfirmation {
+        PendingConfirmation {
+            id: ConfirmationId::from_uuid(uuid::Uuid::from_u128(n)),
+            workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(7)),
+            session: None,
+            kind: ConfirmationKind::ControlWrite {
+                op: "setWorkspaceStatus".to_owned(),
+            },
+        }
+    }
+
+    fn updates(received: &mut mpsc::Receiver<ServerFrame>) -> Vec<ControlUpdate> {
+        let mut found = Vec::new();
+        while let Ok(frame) = received.try_recv() {
+            if let ServerFrame::Update {
+                update: Update::Control(update),
+                ..
+            } = frame
+            {
+                found.push(update);
+            }
+        }
+        found
+    }
+
+    #[tokio::test]
+    async fn every_app_sees_what_waits_and_the_answer_reaches_the_call() {
+        let temp = tempfile::tempdir().unwrap();
+        let shared = Shared::open(Config {
+            harnesses: false,
+            ..Config::new(Places::under(&temp.path().join("dirs")))
+        })
+        .unwrap();
+        let (frames, mut received) = mpsc::channel(64);
+        let outbox = Outbox::new(ConnectionId(1), frames);
+
+        let first = raise(&shared, pending(1));
+        let Response::Control(ControlResponse::Subscribed { pending: before }) =
+            subscribe(&shared, Subscriber::new(RequestId(3), outbox))
+        else {
+            panic!("subscribed");
+        };
+        assert_eq!(before, [pending(1)]);
+        let _second = raise(&shared, pending(2));
+        assert!(focus(
+            &shared,
+            pending(1).workspace,
+            FocusTarget::Panel {
+                panel: FocusPanel::Checks
+            }
+        ));
+
+        answer(&shared, pending(1).id, true).unwrap();
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(5), first).await,
+            Ok(Ok(true))
+        );
+        withdraw(&shared, pending(2).id);
+        assert_eq!(
+            answer(&shared, pending(2).id, true),
+            Err(Failure::Control(ControlFailure::UnknownConfirmation {
+                confirmation: pending(2).id
+            }))
+        );
+        let seen = updates(&mut received);
+        assert_eq!(seen.len(), 4, "{seen:#?}");
+        assert!(
+            matches!(&seen[0], ControlUpdate::ConfirmationPending { confirmation } if *confirmation == pending(2))
+        );
+        assert!(matches!(&seen[1], ControlUpdate::Focus { .. }));
+        assert_eq!(
+            seen[2],
+            ControlUpdate::ConfirmationResolved {
+                confirmation: pending(1).id
+            }
+        );
+        assert_eq!(
+            seen[3],
+            ControlUpdate::ConfirmationResolved {
+                confirmation: pending(2).id
+            }
+        );
+
+        assert!(unsubscribe(&shared, ConnectionId(1), RequestId(3)));
+        assert!(!focus(
+            &shared,
+            pending(1).workspace,
+            FocusTarget::Workspace
+        ));
+        shared.close();
+    }
+
+    #[tokio::test]
+    async fn a_slow_app_gets_its_backlog_later_without_what_was_answered_meanwhile() {
+        let temp = tempfile::tempdir().unwrap();
+        let shared = Shared::open(Config {
+            harnesses: false,
+            ..Config::new(Places::under(&temp.path().join("dirs")))
+        })
+        .unwrap();
+        // Room for one frame only: the second update waits in the backlog.
+        let (frames, mut received) = mpsc::channel(1);
+        let outbox = Outbox::new(ConnectionId(1), frames);
+        let _subscribed = subscribe(&shared, Subscriber::new(RequestId(3), outbox));
+
+        let _first = raise(&shared, pending(1));
+        let _second = raise(&shared, pending(2));
+        let _third = raise(&shared, pending(3));
+        withdraw(&shared, pending(2).id);
+        assert_eq!(updates(&mut received).len(), 1, "the queue held one");
+
+        let mut later = Vec::new();
+        for _ in 0..100 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            later.extend(updates(&mut received));
+            if !later.is_empty() {
+                break;
+            }
+        }
+        assert!(
+            matches!(later.as_slice(), [ControlUpdate::ConfirmationPending { confirmation }] if *confirmation == pending(3)),
+            "{later:#?}"
+        );
+        shared.close();
+    }
 }

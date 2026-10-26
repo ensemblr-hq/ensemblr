@@ -24,6 +24,7 @@ use std::time::Duration;
 
 use ensemblr_claude::CliBackend;
 use ensemblr_codex::CodexBackend;
+use ensemblr_control::frontier::is_frontier;
 use ensemblr_core::catalogue::{Catalogue, ModelEntry, harness_for_model};
 use ensemblr_core::config::UserConfig;
 use ensemblr_core::env::is_inherited_ensemblr;
@@ -210,7 +211,9 @@ impl Harnesses {
     }
 
     /// The first Harness that runs, on its own default model; the fake,
-    /// which has none, on its first script.
+    /// which has none, on its first script. A default is never of the
+    /// frontier tier (phase 12's §3.8): when the Harness's own default is,
+    /// its first standard model is named instead.
     fn default_choice(&self, thinking: Option<ThinkingLevel>) -> Result<Choice, Failure> {
         let harness = HarnessId::ALL
             .into_iter()
@@ -218,18 +221,19 @@ impl Harnesses {
             .ok_or(Failure::HarnessUnavailable {
                 harness: HarnessId::ClaudeCode,
             })?;
-        let model = (harness == HarnessId::Fake)
-            .then(|| {
-                self.models(harness)
-                    .into_iter()
-                    .find(|entry| entry.is_default)
-            })
-            .flatten()
-            .map(|entry| entry.id);
-        let harness_model = model
-            .as_deref()
-            .and_then(resolve)
-            .map(|(_, rest)| rest.to_owned());
+        let models = self.models(harness);
+        let frontier = |entry: &ModelEntry| is_frontier(&entry.id, Some(&entry.display_name));
+        let model = match models.iter().find(|entry| entry.is_default) {
+            Some(entry) if frontier(entry) => models
+                .iter()
+                .find(|entry| !frontier(entry))
+                .map(|entry| entry.id.clone()),
+            Some(entry) if harness == HarnessId::Fake => Some(entry.id.clone()),
+            _ => None,
+        };
+        let harness_model = model.as_deref().map(|model| {
+            resolve(model).map_or_else(|| model.to_owned(), |(_, rest)| rest.to_owned())
+        });
         Ok(Choice {
             harness,
             model,
@@ -502,6 +506,19 @@ impl Found {
             readiness: Readiness::Unprobed,
             program: None,
         }
+    }
+}
+
+impl super::Sessions {
+    /// What the catalogue calls `model`, for the control layer's frontier
+    /// tier (phase 12): `None` when no Harness offers it.
+    pub(crate) fn model_display_name(&self, model: &str) -> Option<String> {
+        let id = resolve(model).map_or(model, |(_, rest)| rest);
+        lock(&self.harnesses.models)
+            .values()
+            .flatten()
+            .find(|entry| entry.id == model || entry.id == id)
+            .map(|entry| entry.display_name.clone())
     }
 }
 

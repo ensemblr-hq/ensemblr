@@ -487,6 +487,90 @@
 						}
 					}
 				},
+				"agentControl": {
+					"type": "object",
+					"description": "Guardrails on what agents may do through Ensemblr\u2019s control tools: how deep delegation goes and how many conversations, terminals, queued jobs and Concierge messages they may spend. Agent settings tools cannot change this section.",
+					"additionalProperties": false,
+					"properties": {
+						"maxDepth": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 2,
+							"default": 2,
+							"description": "How deep a delegation tree may go: 1 lets a conversation open sub-agents that can't delegate further; 2 lets those open leaves of their own. Out-of-range values are clamped."
+						},
+						"spawnsPerTree": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 200,
+							"default": 20,
+							"description": "Conversations, chat tabs, views, reviews and Workspaces one delegation tree may open in its lifetime. Closing one doesn't give the spawn back."
+						},
+						"spawnsPerMinute": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 60,
+							"default": 10,
+							"description": "Spawns one delegation tree may make in any rolling minute."
+						},
+						"terminalsOpen": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 32,
+							"default": 8,
+							"description": "Terminals one delegation tree may hold open at once: a dock terminal while it is listed, a script terminal while it runs."
+						},
+						"terminalStartsPerMinute": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 60,
+							"default": 10,
+							"description": "Terminals one delegation tree may start in any rolling minute."
+						},
+						"queuedJobs": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 32,
+							"default": 6,
+							"description": "Compute-queue jobs one delegation tree may have unfinished at once."
+						},
+						"enqueuesPerMinute": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 120,
+							"default": 20,
+							"description": "Compute-queue jobs one delegation tree may enqueue in any rolling minute."
+						},
+						"conciergeMessagesPerSession": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 100,
+							"default": 10,
+							"description": "Messages one conversation may send the Concierge in its lifetime. A delivery that fails still counts."
+						},
+						"conciergeMessagesPerMinute": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 30,
+							"default": 3,
+							"description": "Messages one conversation may send the Concierge in any rolling minute."
+						},
+						"waitTimeoutMs": {
+							"type": "integer",
+							"minimum": 1000,
+							"maximum": 1800000,
+							"default": 300000,
+							"description": "The longest an agent's wait for other agents or for queued jobs may last, in milliseconds. A wait may ask for less, never more."
+						},
+						"dispatchTimeoutMs": {
+							"type": "integer",
+							"minimum": 1000,
+							"maximum": 600000,
+							"default": 120000,
+							"description": "How long a control call that doesn't wait by design may run before the agent is told it timed out, in milliseconds. The call itself keeps running."
+						}
+					}
+				},
 				"onboarding": {
 					"type": "object",
 					"description": "First-run state, not a preference.",

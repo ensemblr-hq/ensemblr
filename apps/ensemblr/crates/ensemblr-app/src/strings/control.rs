@@ -1,8 +1,12 @@
-//! Phase 12's words (ADR 0115): what each `control` failure code says, the
-//! lead's. Builder B's words for the confirmation card and the focus
-//! requests go beside these; Builder C's questionnaire reuses phase 8's.
+//! Phase 12's words (ADR 0115): what each `control` failure code says (the
+//! lead's), and the confirmation card's (Builder B): what an agent asks to
+//! do, why Ensemblr asks, and the two answers. Builder C's questionnaire
+//! reuses phase 8's.
 
-use ensemblr_client::ControlFailure;
+use ensemblr_client::{ConfirmationKind, ControlFailure};
+use ensemblr_core::HarnessId;
+
+use crate::strings::sidebar::harness;
 
 /// What `failure` says.
 pub(crate) fn failure(failure: &ControlFailure) -> String {
@@ -11,5 +15,185 @@ pub(crate) fn failure(failure: &ControlFailure) -> String {
         ControlFailure::UnknownConfirmation { .. } => {
             "That request was already answered or withdrawn.".to_owned()
         }
+    }
+}
+
+/// Who asks: the Harness of the asking tab, a Workspace's terminal, or an
+/// agent whose tab the app doesn't know yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Asker {
+    /// A chat tab running this Harness.
+    Tab(HarnessId),
+    /// A chat tab whose summary hasn't come yet.
+    UnknownTab,
+    /// An agent in one of the Workspace's terminals.
+    Terminal,
+}
+
+/// The asker as a sentence's subject.
+const fn subject(asker: Asker) -> &'static str {
+    match asker {
+        Asker::Tab(agent) => harness(agent),
+        Asker::UnknownTab => "An agent",
+        Asker::Terminal => "An agent in a terminal",
+    }
+}
+
+/// The card's title: "Claude Code wants to merge the pull request".
+pub(crate) fn title(asker: Asker, kind: &ConfirmationKind) -> String {
+    let who = subject(asker);
+    match kind {
+        ConfirmationKind::ControlWrite { op } => format!("{who} wants to {}", action(op)),
+        ConfirmationKind::Peer { .. } => format!("{who} wants to start a peer conversation"),
+        ConfirmationKind::Frontier { model } => format!("{who} wants to use {model}"),
+        ConfirmationKind::AppSettings { .. } => {
+            format!("{who} wants to change Ensemblr's settings")
+        }
+    }
+}
+
+/// Why Ensemblr asks, under the title.
+pub(crate) const fn why(kind: &ConfirmationKind) -> &'static str {
+    match kind {
+        ConfirmationKind::ControlWrite { .. } => {
+            "This workspace asks before an agent changes anything in it."
+        }
+        ConfirmationKind::Peer { .. } => {
+            "A peer is a second agent working in this same checkout, so Ensemblr always asks."
+        }
+        ConfirmationKind::Frontier { .. } => {
+            "It's a frontier model, which costs more. If you approve, agents in this workspace \
+             can use it until Ensemblr restarts."
+        }
+        ConfirmationKind::AppSettings { .. } => {
+            "Ensemblr always asks before an agent changes its settings."
+        }
+    }
+}
+
+/// What the call names, shown on the sunken step under the reason, if
+/// anything: a peer's title, the settings sections, an op this module has
+/// no words for (in mono: it is a code).
+pub(crate) fn detail(kind: &ConfirmationKind) -> Option<String> {
+    match kind {
+        ConfirmationKind::ControlWrite { op } if !known(op) => Some(op.clone()),
+        ConfirmationKind::ControlWrite { .. } | ConfirmationKind::Frontier { .. } => None,
+        ConfirmationKind::Peer { title } => title.clone(),
+        ConfirmationKind::AppSettings { sections } => Some(
+            sections
+                .iter()
+                .map(|section| section_name(section))
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
+    }
+}
+
+/// The line that says which tab asked, when it isn't the one in front.
+pub(crate) fn from_tab(tab: &str) -> String {
+    format!("From the tab “{tab}”")
+}
+
+/// The card's answers.
+pub(crate) const APPROVE: &str = "Approve";
+pub(crate) const DECLINE: &str = "Decline";
+
+/// The answer didn't reach the daemon.
+pub(crate) const NOT_SENT: &str = "Couldn't send your answer. Try again.";
+
+/// What each control write (camelCase, as the daemon names its op) does,
+/// as the rest of "wants to …".
+const ACTIONS: &[(&str, &str)] = &[
+    ("spawnChatTab", "open a chat tab"),
+    ("startConversation", "start a conversation"),
+    ("sendFollowUp", "send a follow-up to another chat"),
+    ("messageConcierge", "message the Concierge"),
+    ("closeTab", "close a chat tab"),
+    ("launchHarness", "start a coding agent in a terminal"),
+    ("startTerminal", "start a terminal"),
+    ("stopTerminal", "stop a terminal"),
+    ("writeTerminal", "type into a terminal"),
+    ("runQueued", "run a command in the compute queue"),
+    ("cancelJob", "cancel a compute queue job"),
+    ("openTab", "open a tab"),
+    ("focusTab", "bring a chat tab forward"),
+    ("focusDockTab", "bring a terminal forward"),
+    ("focusPanel", "bring a panel forward"),
+    ("focusWorkspace", "switch to another workspace"),
+    ("createWorkspace", "create a workspace"),
+    ("setWorkspaceStatus", "move this workspace on the board"),
+    ("mergePullRequest", "merge the pull request"),
+    ("setName", "rename its chat"),
+    ("setBranchName", "rename the branch"),
+    ("setSummary", "set its chat's summary"),
+    (
+        "updateArchitectureDiagram",
+        "update the architecture diagram",
+    ),
+    ("addDiffComments", "add review comments"),
+    ("resolveDiffComments", "resolve review comments"),
+    ("startReview", "start a review"),
+    ("linearCreateComment", "comment on a Linear issue"),
+    ("linearCreateIssue", "file a Linear issue"),
+    ("linearUpdateIssue", "update a Linear issue"),
+];
+
+/// What a control write `op` does, as the rest of "wants to …"; an op
+/// this table doesn't know yet says so in general.
+fn action(op: &str) -> &'static str {
+    ACTIONS
+        .iter()
+        .find(|(name, _)| *name == op)
+        .map_or("change something in this workspace", |(_, words)| words)
+}
+
+/// Whether [`ACTIONS`] has words of its own for `op`.
+fn known(op: &str) -> bool {
+    ACTIONS.iter().any(|(name, _)| *name == op)
+}
+
+/// A settings section, as Settings names it.
+fn section_name(section: &str) -> &str {
+    match section {
+        "general" => "General",
+        "models" => "Models",
+        "providers" => "Providers",
+        "git" => "Git",
+        "appearance" => "Appearance",
+        "concierge" => "Concierge",
+        "experimental" => "Experimental",
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::ConfirmationKind;
+    use ensemblr_core::HarnessId;
+
+    use super::{Asker, detail, title};
+
+    #[test]
+    fn each_kind_says_who_asks_for_what() {
+        let write = ConfirmationKind::ControlWrite {
+            op: "mergePullRequest".to_owned(),
+        };
+        assert_eq!(
+            title(Asker::Tab(HarnessId::ClaudeCode), &write),
+            "Claude Code wants to merge the pull request"
+        );
+        assert_eq!(detail(&write), None);
+        let unknown = ConfirmationKind::ControlWrite {
+            op: "somethingNew".to_owned(),
+        };
+        assert_eq!(
+            title(Asker::Terminal, &unknown),
+            "An agent in a terminal wants to change something in this workspace"
+        );
+        assert_eq!(detail(&unknown).as_deref(), Some("somethingNew"));
+        let settings = ConfirmationKind::AppSettings {
+            sections: vec!["models".to_owned(), "git".to_owned()],
+        };
+        assert_eq!(detail(&settings).as_deref(), Some("Models, Git"));
     }
 }

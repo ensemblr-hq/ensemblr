@@ -11,6 +11,7 @@ pub(crate) mod agent;
 pub(crate) mod appearance;
 pub(crate) mod board;
 pub(crate) mod chat;
+pub(crate) mod control;
 pub(crate) mod dock;
 pub(crate) mod health;
 pub(crate) mod layout;

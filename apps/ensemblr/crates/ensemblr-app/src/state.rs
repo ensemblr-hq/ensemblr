@@ -13,6 +13,7 @@ pub(crate) mod appearance;
 pub(crate) mod board;
 pub(crate) mod chat;
 pub(crate) mod config;
+pub(crate) mod control;
 pub(crate) mod dock;
 #[cfg(test)]
 pub(crate) mod fake_daemon;

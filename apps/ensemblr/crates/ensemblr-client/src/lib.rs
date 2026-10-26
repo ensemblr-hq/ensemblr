@@ -21,6 +21,10 @@
 //! directories, and the compute queue, which
 //! [`Client::subscribe_queue`] follows as a [`QueueFeed`].
 //!
+//! Phase 12's requests are in `control`: confirmations, the server's
+//! status, and the control subscription, which [`Client::subscribe_control`]
+//! follows as a [`ControlFeed`].
+//!
 //! Phase 16's requests are in `sync`: the Account, Move here, Projects on
 //! this Machine, Collaborators, and the overview, which
 //! [`Client::subscribe_sync`] follows as a [`SyncFeed`].
@@ -55,6 +59,7 @@ mod terminals;
 pub use agent::{Linked, QueueFeed, Restored};
 pub use chat_tab::FileMatches;
 pub use client::{Archived, Changed, Client};
+pub use control::{ControlEvent, ControlFeed};
 pub use ensemblr_protocol::{
     AccountView, Busy, CollaboratorView, LeaseView, MachineApp, MachineView, OrphanedRef,
     RemoteWorkspace, SyncFailure, SyncOverview, SyncStatus, WorkspaceSyncView,

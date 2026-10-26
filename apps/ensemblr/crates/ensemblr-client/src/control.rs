@@ -1,12 +1,20 @@
 //! [`Client`]'s phase 12 requests: the control layer's confirmations and
-//! status. Builder B adds the control subscription's feed here (the
-//! confirmations waiting and the focus requests an agent broadcasts).
+//! status, and the control subscription, which [`Client::subscribe_control`]
+//! follows as a [`ControlFeed`]: the confirmations waiting, and the focus
+//! requests an agent broadcasts to every connected app.
 
+use std::fmt;
+
+use ensemblr_core::WorkspaceId;
 use ensemblr_core::control::ConfirmationId;
-use ensemblr_protocol::{ControlRequest, ControlResponse, ControlStatus, Request, Response};
+use ensemblr_protocol::{
+    ControlRequest, ControlResponse, ControlStatus, ControlUpdate, FocusTarget,
+    PendingConfirmation, Request, Response, Update,
+};
 
 use crate::client::Client;
 use crate::error::ClientError;
+use crate::subscription::{Live, reopen};
 
 impl Client {
     /// Answers a confirmation an agent's call waits on.
@@ -40,4 +48,115 @@ impl Client {
             _ => Err(ClientError::Unexpected),
         }
     }
+
+    /// Follows the control layer: every confirmation waiting now, then each
+    /// change, and every focus request an agent sends.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn subscribe_control(&self) -> Result<ControlFeed, ClientError> {
+        let (live, pending) = open_control(self).await?;
+        Ok(ControlFeed {
+            client: self.clone(),
+            live: Some(live),
+            pending,
+        })
+    }
+}
+
+/// What the control subscription says next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ControlEvent {
+    /// The confirmations waiting changed: all of them, oldest first.
+    Confirmations(Vec<PendingConfirmation>),
+    /// An agent asked the app to bring something forward.
+    Focus {
+        /// Its Workspace.
+        workspace: WorkspaceId,
+        /// What.
+        target: FocusTarget,
+    },
+    /// The connection dropped; the next call subscribes again.
+    Disconnected,
+    /// The subscription is back after a dropped connection, with every
+    /// confirmation waiting now.
+    Resubscribed(Vec<PendingConfirmation>),
+}
+
+/// Follows the control layer. Dropping it ends the subscription.
+pub struct ControlFeed {
+    client: Client,
+    live: Option<Live>,
+    pending: Vec<PendingConfirmation>,
+}
+
+impl fmt::Debug for ControlFeed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ControlFeed")
+            .field("connected", &self.live.is_some())
+            .field("pending", &self.pending.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl ControlFeed {
+    /// The confirmations waiting, oldest first.
+    #[must_use]
+    pub fn pending(&self) -> &[PendingConfirmation] {
+        &self.pending
+    }
+
+    /// The next change, reconnecting like
+    /// [`crate::WorkspacesSubscription::next`]. Cancel safe.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] that waiting won't fix, such as another protocol
+    /// version.
+    pub async fn next(&mut self) -> Result<ControlEvent, ClientError> {
+        if let Some(live) = &mut self.live {
+            while let Some(update) = live.recv().await {
+                let Update::Control(update) = update else {
+                    continue;
+                };
+                match update {
+                    ControlUpdate::ConfirmationPending { confirmation } => {
+                        self.pending.retain(|held| held.id != confirmation.id);
+                        self.pending.push(confirmation);
+                    }
+                    ControlUpdate::ConfirmationResolved { confirmation } => {
+                        let before = self.pending.len();
+                        self.pending.retain(|held| held.id != confirmation);
+                        if self.pending.len() == before {
+                            continue;
+                        }
+                    }
+                    ControlUpdate::Focus { workspace, target } => {
+                        return Ok(ControlEvent::Focus { workspace, target });
+                    }
+                }
+                return Ok(ControlEvent::Confirmations(self.pending.clone()));
+            }
+            self.live = None;
+            return Ok(ControlEvent::Disconnected);
+        }
+        let (live, pending) = reopen(|| open_control(&self.client)).await?;
+        self.live = Some(live);
+        self.pending.clone_from(&pending);
+        Ok(ControlEvent::Resubscribed(pending))
+    }
+}
+
+/// Opens the control subscription on the current connection.
+async fn open_control(client: &Client) -> Result<(Live, Vec<PendingConfirmation>), ClientError> {
+    client
+        .open_subscription(
+            Request::Control(ControlRequest::Subscribe),
+            |response| match response {
+                Response::Control(ControlResponse::Subscribed { pending }) => Some(pending),
+                _ => None,
+            },
+        )
+        .await
 }

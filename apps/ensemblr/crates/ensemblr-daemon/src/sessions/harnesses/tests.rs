@@ -229,3 +229,34 @@ async fn a_request_waits_for_the_probe_to_find_its_harness_but_not_past_its_pati
     assert_eq!(again, codex);
     assert_eq!(started.elapsed(), codex);
 }
+
+#[test]
+fn a_default_never_picks_a_frontier_model() {
+    let harnesses = with_codex();
+    let mut models = super::lock(&harnesses.models);
+    let pro = ModelEntry {
+        is_default: true,
+        display_name: "GPT-6 Pro".to_owned(),
+        ..entry("gpt-6-pro", HarnessId::Codex, &[])
+    };
+    let codex = models.entry(HarnessId::Codex).or_default();
+    codex.insert(0, pro);
+    drop(models);
+
+    let first = harnesses
+        .choose(None, None, &UserConfig::default())
+        .unwrap();
+
+    assert_eq!(
+        first.model.as_deref(),
+        Some("gpt-6"),
+        "the first standard one"
+    );
+    assert_eq!(first.harness_model.as_deref(), Some("gpt-6"));
+    let named = harnesses.choose(Some("gpt-6-pro"), None, &UserConfig::default());
+    assert_eq!(
+        named.map(|choice| choice.model),
+        Ok(Some("gpt-6-pro".to_owned())),
+        "a caller that names the tier gets it"
+    );
+}

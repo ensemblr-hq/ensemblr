@@ -1,0 +1,197 @@
+//! The ledger on a fake clock (phase 12's §8 test 3, the daemon's half):
+//! the lifetime and per-minute counts, the minute rolling over, a refund,
+//! two reservations racing for the last slot, the slots held, and a
+//! restart keeping the lifetime count.
+
+use std::path::Path;
+use std::sync::{Arc, Barrier};
+
+use ensemblr_control::envelope::Code;
+use ensemblr_control::guardrails::{Spend, WINDOW_MS};
+use ensemblr_core::config::control::ControlConfig;
+use ensemblr_core::paths::Places;
+use ensemblr_policy::Spelling;
+
+use super::{Ask, refund, reserve, settle};
+use crate::config::Config;
+use crate::shared::Shared;
+
+const T0: i64 = 1_800_000_000_000;
+
+fn open(top: &Path) -> Arc<Shared> {
+    Shared::open(Config {
+        harnesses: false,
+        ..Config::new(Places::under(&top.join("dirs")))
+    })
+    .unwrap()
+}
+
+fn ask(spend: Spend, key: &str) -> Ask<'_> {
+    Ask {
+        spend,
+        key,
+        depth: 0,
+        observed: 0,
+        spelling: Spelling::Mcp,
+    }
+}
+
+fn code(shared: &Shared, ask: Ask<'_>, now: i64) -> Result<super::Reservation, Option<Code>> {
+    reserve(shared, ask, &ControlConfig::default(), now).map_err(|envelope| Some(envelope.code))
+}
+
+#[tokio::test]
+async fn spawns_count_for_good_and_per_minute_and_the_minute_rolls_over() {
+    let temp = tempfile::tempdir().unwrap();
+    let shared = open(temp.path());
+    let tree = ask(Spend::Spawn, "root-a");
+    for n in 0..10 {
+        settle(&shared, code(&shared, tree, T0 + n).unwrap());
+    }
+    assert_eq!(
+        code(&shared, tree, T0 + 10).err(),
+        Some(Some(Code::DeniedRate))
+    );
+    let later = T0 + WINDOW_MS + 10;
+    for n in 0..10 {
+        settle(&shared, code(&shared, tree, later + n).unwrap());
+    }
+    let much_later = later + 2 * WINDOW_MS;
+    assert_eq!(
+        code(&shared, tree, much_later).err(),
+        Some(Some(Code::DeniedQuota)),
+        "the 21st in the tree's lifetime"
+    );
+    assert!(code(&shared, ask(Spend::Spawn, "root-b"), much_later).is_ok());
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_failed_creation_refunds_and_a_settled_one_stays_spent() {
+    let temp = tempfile::tempdir().unwrap();
+    let shared = open(temp.path());
+    let tree = ask(Spend::Spawn, "root");
+    for n in 0..19 {
+        settle(&shared, code(&shared, tree, T0 + n * WINDOW_MS).unwrap());
+    }
+    let last = code(&shared, tree, T0 + 40 * WINDOW_MS).unwrap();
+    assert!(code(&shared, tree, T0 + 41 * WINDOW_MS).is_err());
+    refund(&shared, last);
+    let again = code(&shared, tree, T0 + 42 * WINDOW_MS).unwrap();
+    settle(&shared, again);
+    assert_eq!(
+        code(&shared, tree, T0 + 43 * WINDOW_MS).err(),
+        Some(Some(Code::DeniedQuota)),
+        "closing a child gives nothing back: only a refund does"
+    );
+    shared.close();
+}
+
+#[tokio::test]
+async fn two_reservations_racing_for_the_last_slot_take_it_once() {
+    let temp = tempfile::tempdir().unwrap();
+    let shared = open(temp.path());
+    for n in 0..19 {
+        settle(
+            &shared,
+            code(&shared, ask(Spend::Spawn, "root"), T0 + n * WINDOW_MS).unwrap(),
+        );
+    }
+    let start = Arc::new(Barrier::new(2));
+    let racers: Vec<_> = (0..2)
+        .map(|_| {
+            let (shared, start) = (Arc::clone(&shared), Arc::clone(&start));
+            std::thread::spawn(move || {
+                start.wait();
+                code(&shared, ask(Spend::Spawn, "root"), T0 + 30 * WINDOW_MS).is_ok()
+            })
+        })
+        .collect();
+    let won: Vec<bool> = racers
+        .into_iter()
+        .map(|racer| racer.join().unwrap())
+        .collect();
+    assert_eq!(won.iter().filter(|won| **won).count(), 1, "{won:?}");
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_slot_is_held_until_it_settles_and_the_ninth_terminal_is_refused() {
+    let temp = tempfile::tempdir().unwrap();
+    let shared = open(temp.path());
+    let terminals = |observed| Ask {
+        observed,
+        ..ask(Spend::Terminal, "ws:x:run")
+    };
+    // Eight starts in flight, minutes apart so the rate never bites.
+    let mut flying: Vec<_> = (0..8)
+        .map(|n| code(&shared, terminals(0), T0 + n * WINDOW_MS).unwrap())
+        .collect();
+    assert_eq!(
+        code(&shared, terminals(0), T0 + 9 * WINDOW_MS).err(),
+        Some(Some(Code::DeniedQuota))
+    );
+    // One lands: the service sees it open now instead.
+    settle(&shared, flying.remove(0));
+    assert_eq!(
+        code(&shared, terminals(1), T0 + 10 * WINDOW_MS).err(),
+        Some(Some(Code::DeniedQuota))
+    );
+    // The user closes it: the slot is free again.
+    assert!(code(&shared, terminals(0), T0 + 11 * WINDOW_MS).is_ok());
+    for reservation in flying {
+        refund(&shared, reservation);
+    }
+    let queue = Ask {
+        observed: 6,
+        ..ask(Spend::Queue, "root")
+    };
+    assert_eq!(
+        code(&shared, queue, T0).err(),
+        Some(Some(Code::DeniedQuota))
+    );
+    let messages = ask(Spend::ConciergeMessage, "session");
+    for n in 0..3 {
+        settle(&shared, code(&shared, messages, T0 + n).unwrap());
+    }
+    assert_eq!(
+        code(&shared, messages, T0 + 3).err(),
+        Some(Some(Code::DeniedRate))
+    );
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_restart_keeps_the_lifetime_count_and_forgets_the_minute() {
+    let temp = tempfile::tempdir().unwrap();
+    let shared = open(temp.path());
+    for n in 0..20 {
+        settle(
+            &shared,
+            code(&shared, ask(Spend::Spawn, "root"), T0 + n * WINDOW_MS).unwrap(),
+        );
+    }
+    for n in 0..10 {
+        settle(
+            &shared,
+            code(&shared, ask(Spend::Terminal, "ws:x:run"), T0 + n).unwrap(),
+        );
+    }
+    shared.close();
+    drop(shared);
+
+    let shared = open(temp.path());
+    assert_eq!(
+        code(&shared, ask(Spend::Spawn, "root"), T0 + 99 * WINDOW_MS).err(),
+        Some(Some(Code::DeniedQuota))
+    );
+    assert!(
+        code(
+            &shared,
+            ask(Spend::Terminal, "ws:x:run"),
+            T0 + 2 * WINDOW_MS
+        )
+        .is_ok()
+    );
+    shared.close();
+}

@@ -10,6 +10,7 @@
 pub(crate) mod agent;
 pub(crate) mod board;
 pub(crate) mod chat;
+pub(crate) mod control;
 pub(crate) mod dock;
 pub(crate) mod history;
 pub(crate) mod main_window;

@@ -3,15 +3,88 @@
 //! Linear behind its port and a double until phase 14, the Concierge's
 //! own ops (phase 13 serves the origin), the gate's and the issue's
 //! `/invoke` ops.
+//!
+//! Each handler runs after the dispatcher's decision, scope, spend and
+//! confirmation, resolves the Workspace it acts on through
+//! `dispatch::scope::target`, calls the service another phase owns, and
+//! answers the op's result as Ensemblr 0.2's reference shapes it (ADR
+//! 0107), fitted to `fit::MAX_AGENT_PAYLOAD_CHARS`.
 
-use std::sync::Arc;
+mod board;
+mod focus;
+pub(crate) mod linear;
+mod review;
+mod settings;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use ensemblr_control::args::workspace::Args;
-use ensemblr_control::{Origin, Reply};
+use ensemblr_control::envelope::Code;
+use ensemblr_control::{Envelope, Origin, Reply};
+use ensemblr_core::WorkspaceId;
+use ensemblr_protocol::Failure;
+use serde_json::Value;
 
 use crate::shared::Shared;
 
-/// Runs a Workspace op. Step 0: none is built.
-pub(crate) async fn run(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
-    super::unbuilt(shared, origin, ensemblr_control::OpArgs::Workspace(args)).await
+/// What the Workspace ops keep between calls.
+#[derive(Debug, Default)]
+pub(crate) struct State {
+    /// The Linear port: its rules, its cache, its backend.
+    pub(crate) linear: linear::Port,
+    /// When each Workspace's Checks panel was last pulled forward after a
+    /// comment op: one pull per batch.
+    checks_pulled: Mutex<HashMap<WorkspaceId, Instant>>,
 }
+
+/// Runs a Workspace op: each area routes its own.
+pub(crate) async fn run(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
+    if let Some(reply) = focus::route(shared, origin, &args).await {
+        return reply;
+    }
+    if let Some(reply) = board::route(shared, origin, &args).await {
+        return reply;
+    }
+    if let Some(reply) = review::route(shared, origin, &args).await {
+        return reply;
+    }
+    if let Some(answer) = linear::route(shared, origin, &args) {
+        return Ok(answer);
+    }
+    settings::route(shared, origin, &args).await
+}
+
+/// `answer`, an object, with `key` set to `value`.
+fn with(mut answer: Value, key: &str, value: impl Into<Value>) -> Value {
+    if let Some(object) = answer.as_object_mut() {
+        object.insert(key.to_owned(), value.into());
+    }
+    answer
+}
+
+/// The envelope for a service's `failure` while doing `what`: the codes
+/// the agent can act on, `internal` for the rest (logged).
+fn failed(what: &str, failure: &Failure) -> Envelope {
+    match failure {
+        Failure::UnknownWorkspace { .. } | Failure::UnknownProject { .. } => Envelope::new(
+            Code::NotFound,
+            format!("{what}: Ensemblr doesn't know that workspace or project. List them first."),
+        ),
+        Failure::WorkspaceBusy { .. } => Envelope::new(
+            Code::Conflict,
+            format!("{what}: the workspace is busy with another change. Try again in a moment."),
+        ),
+        failure => {
+            tracing::warn!(%failure, "{what}");
+            Envelope::new(
+                Code::Internal,
+                format!("{what} failed in Ensemblr. Retry once; if it fails again, tell the user."),
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests;
