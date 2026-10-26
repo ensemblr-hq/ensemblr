@@ -1,6 +1,6 @@
 # Progress
 
-**Resume here (2026-10-26 14:30):** Phases 1–11 and 15 are In Review. Wave 5 (phases 12 and 16) has its step 0s merged and green (afa9fe3d: protocol 6, `LOCAL_V9`/`LOCAL_V10`, ADRs 0122 and 0123; the Sync server, client and crypto moved to `crates/ensemblr-{server,sync,crypto}`). Six Builders work in `/tmp/tsc312/w5-{12,16}-{a,b,c}/` (base `/tmp/tsc312/w5s-base/`, brief `/tmp/tsc312/briefs/w5-common.md`) and deliver `/tmp/tsc312/patches/w5/<NN>-<part>.{patch,md}`. When all six report: one integrator applies 12 (merge order B, A, C) then 16 with `/tmp/tsc312/briefs/w5-integrate.md`, gates per phase, one soak at the end. After them: 13 and 14 (need 12), 17, 18.
+**Resume here (2026-10-26 18:00):** Phases 1–11 and 15 are In Review. Phase 12 is integrated and gated (396289b3, bench e14344d8), awaiting its integrator's final report to go In Review. Phase 16 is being integrated in the worktree by the same integrator (parts 4409f7a5, 085c24ee, 60155598; brief `/tmp/tsc312/briefs/w5-integrate.md`, notes `/tmp/tsc312/patches/w5/integrator-notes.md`), then one soak for 12+16. Wave 6 (13 Concierge Bridge, 14 Linear/GitHub issues/Infisical): step 0s pre-merged in a copy on e14344d8 (`/tmp/tsc312/patches/w6/s0-{13,14,fix}.patch` + `s0.md`: ADRs 0124/0125, Ensemblr protocol 7, Concierge protocol 44, `LOCAL_V11`); six Builders in `/tmp/tsc312/w6-{13,14}-{a,b,c}/` (brief `w6-common.md`) deliver `/tmp/tsc312/patches/w6/<NN>-<part>.{patch,md}`. After 16 lands: apply the three s0 patches in the worktree (expect a clash in the store's `MIGRATIONS` list with 16), then 13's and 14's parts, gates, soak. Then 17 and 18.
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
 
@@ -13,7 +13,7 @@ This file is the source of truth for where the work stands. Read it first after 
 
 ## Current phase
 
-Phases 12 and 16 (wave 5), Builders.
+Phase 16 integrating; phases 13 and 14 (wave 6), Builders.
 
 ## Linear ids
 
@@ -58,9 +58,9 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 9 | Terminals and run scripts | TSC-321 | In Review | terminals and run scripts in the dock; terminal p99 0.6 ms; soak green with 10, 11, 15 |
 | 10 | Review, diff and pull requests | TSC-322 | In Review | review surface, diffs, PRs through `gh`; diff open 36 ms, scroll p99 5.5 ms; app jemalloc ADR 0120 |
 | 11 | Plan Mode, AFK, checkpoints and attachments | TSC-323 | In Review | one gate in `ensemblr-policy` (ADR 0121), Plan Mode, AFK, checkpoints p99 20.1 ms, compute queue |
-| 12 | Control layer | TSC-324 | In progress | step 0 merged (ADR 0122); Builders A, B, C |
-| 13 | Concierge Bridge | TSC-325 | Todo | |
-| 14 | Linear, GitHub issues and Infisical | TSC-326 | Todo | |
+| 12 | Control layer | TSC-324 | In progress | integrated and gated; control p99 0.1 ms; awaiting the report |
+| 13 | Concierge Bridge | TSC-325 | In progress | step 0 pre-merged (ADR 0124, `crates/ensemblr-bridge`); Builders |
+| 14 | Linear, GitHub issues and Infisical | TSC-326 | In progress | step 0 pre-merged (ADR 0125, protocol 7); Builders |
 | 15 | Settings, onboarding and the command palette | TSC-327 | In Review | config writer, Settings, setup wizard, palette (key p99 3.8 ms), Open in |
 | 16 | Workspaces sync between Machines | TSC-328 | In progress | step 0 merged, server moved to `crates/` (ADR 0123); Builders A, B, C |
 | 17 | Linux packaging and cutover | TSC-329 | Todo | |
@@ -71,6 +71,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 Anything that stopped a phase: what blocked it, what was tried, and which phase work moved on to instead.
 
 - 2026-10-24 03:40 · The root disk filled (target/ at 441 GB plus scratch copies), failing every build. Freed with `cargo clean` and by deleting finished scratch copies; builders now build only their own crates in copies. Resolved.
+- 2026-10-26 17:30 · Phase 14: Linear's OAuth needs an app the user registers ("Ensemblr Next", loopback redirect URIs on ports 41783–41787). Until then Connect Linear is disabled and says why; `app.linear.clientId` supplies the id. Everything else is tested against a fake. Open (the user's call).
 - 2026-10-24 17:00 · Phase 6: Pi's live smoke test fails because this machine's Pi uses an OpenAI provider through a ChatGPT account, which refuses every model. Pi's fixture tests pass. Needs a working provider in `ENSEMBLR_LIVE_PI_MODEL` (the user's call). Open.
 - Resolved 2026-10-24 12:40 (jemalloc in one arena, ADR 0118): phase 5's `just bench-soak` missed `soak_rss_growth`: 9.7% against ≤5% (RSS 36.7 → 39.8 MB over 30 minutes). heaptrack shows a flat live heap, so it is glibc's allocator keeping freed memory; `MALLOC_ARENA_MAX=2` halved it but it still rose. Being fixed with a modern allocator for the daemon (ADR 0118). Meanwhile phases 6 and 7's contracts are drafted in a plain copy, as the parts that don't need the fix.
 - TSC-331: `concierge-cli`'s account test failed some full `just check` runs on master and here. It was a daemon bug (a stale "needs Recovery key" problem after unlock), fixed in a0308395. Resolved.
@@ -93,6 +94,8 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
 
+- 2026-10-26 17:40 · Wave 6 (TSC-325, TSC-326) · step 0s for 13 and 14 pre-merged in a copy on e14344d8 while 16 integrates (ADRs 0124/0125, Ensemblr protocol 7, Concierge protocol 44, `LOCAL_V11`; gates 195fae31: rust-doctor 0, 5128 tests); six Builders started.
+- 2026-10-26 16:50 · Phase 12 (TSC-324) · parts B, A, C (7c9c7891, 9423fea9, 8c116f3e), integration 396289b3, bench e14344d8: every budget, control p99 0.1 ms, daemon CPU 11.4%.
 - 2026-10-26 14:20 · Wave 5 (TSC-324, TSC-328) · step 0s merged: 770fc9a5 (12: `ensemblr-control`, the 59-op table, lineage), 1a73cb4a (16: Sync server, client and crypto moved with `git mv` to `crates/ensemblr-{server,sync,crypto}`, Apache-2.0, binary still `concierge-server`), afa9fe3d (protocol 6, `LOCAL_V9`/`LOCAL_V10`, ADRs 0122/0123, rust-doctor fixes); `just check` (6223 tests), `just mac-check`, `just server-test` green. Six Builders started.
 - 2026-10-26 10:40 · Phases 9, 10, 15, 11 · combined `just bench-soak` (job cea09cbf, table in 910de79a) passed every budget: daemon RSS +1.9%, app −11.3%, `daemon_ready_loaded` 18.9 ms, hidden-terminal CPU 0.0%, all 192 cold diff opens painted. All four to In Review.
 - 2026-10-26 09:00 · Soak fix (TSC-321, TSC-322) · daemon start reads one row per Session instead of grouping the whole timeline (da8e0273): 2,055 ms → 40 ms cold on a 248 MB store; the bench's diff-open timeout says where the open stood (5c7973ad). The stall in the earlier soak was the machine under other jobs.
