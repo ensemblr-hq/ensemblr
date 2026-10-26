@@ -6,10 +6,11 @@
 /result-*
 .direnv/
 
-# Editors and OS
+# OS
 .DS_Store
-.idea/
-.vscode/
 
 # Ensemblr compute-queue logs
 /.context/
+
+# Playwright
+.playwright-mcp/
