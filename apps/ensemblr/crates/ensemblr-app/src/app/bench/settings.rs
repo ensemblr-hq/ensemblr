@@ -48,7 +48,7 @@ pub(super) async fn play(
     frames: &mut Frames,
     cx: &mut AsyncApp,
 ) -> Result<Phase, String> {
-    match step {
+    let played = match step {
         Step::OpenSettings { count, panes } => open(*count, panes, app, frames, cx).await,
         Step::PaletteTyping {
             keys,
@@ -56,7 +56,11 @@ pub(super) async fn play(
             workspace,
         } => palette(*keys, *keys_per_s, *workspace, app, main, cx).await,
         _ => Err("not a Settings step".to_owned()),
-    }
+    };
+    // As after the other typing steps: no caret blinks in the idle window.
+    cx.update_window(main.into(), |_, window, cx| window.blur(cx))
+        .map_err(|error| error.to_string())?;
+    played
 }
 
 /// `made` opens of Settings round `panes`, each left before the next.
