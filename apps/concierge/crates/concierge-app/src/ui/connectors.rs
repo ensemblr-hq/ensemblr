@@ -11,9 +11,12 @@ use concierge_core::{ConnectorKind, ConnectorSetting};
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Div, IntoElement, ParentElement as _, SharedString, Styled as _, div, px,
+    AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px,
 };
 use gpui_component::button::{Button, ButtonGroup};
+use gpui_component::scroll::Scrollbar;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex,
 };
@@ -31,6 +34,33 @@ use crate::ui::settings::parts::{Waiting, alert, waiting};
 
 /// How wide a status dot is.
 const DOT_SIZE: f32 = 6.;
+
+/// `list` in a box at most `most` tall that scrolls with the wheel and a
+/// scrollbar. The box can't be `overflow_y_scrollbar`: that wraps the
+/// scrolled area in a `size_full` one, which an auto-height parent
+/// doesn't bound, so the list was clipped at `most` and never scrolled.
+/// `id` keeps the scroll position across frames.
+pub(super) fn scrolling_list(
+    id: &'static str,
+    most: Pixels,
+    list: AnyElement,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
+    let scroll = window.use_keyed_state(ElementId::from(id), cx, |_, _| ScrollHandle::new());
+    let scroll = scroll.read(cx).clone();
+    div()
+        .relative()
+        .child(
+            div()
+                .id(id)
+                .max_h(most)
+                .overflow_y_scroll()
+                .track_scroll(&scroll)
+                .child(list),
+        )
+        .child(Scrollbar::vertical(&scroll))
+}
 
 /// What a list says while it has nothing to show yet.
 const WAITING: Waiting = Waiting {

@@ -5,14 +5,13 @@
 use concierge_client::ConnectorScope;
 use concierge_core::ProjectId;
 use gpui::{
-    AppContext as _, Entity, InteractiveElement as _, ParentElement as _, SharedString,
-    Styled as _, Window, div, px,
+    AppContext as _, Entity, IntoElement as _, ParentElement as _, SharedString, Styled as _,
+    Window, px,
 };
 use gpui_component::WindowExt as _;
-use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::v_flex;
 
-use super::{ConnectorList, Place};
+use super::{ConnectorList, Place, scrolling_list};
 use crate::model::connectors::PROJECT_LINE;
 use crate::state::app::AppState;
 use crate::state::connectors::{ConnectorsModel, Target};
@@ -46,18 +45,21 @@ pub(crate) fn show_project_connectors(
     cx: &mut gpui::App,
 ) {
     let list = cx.new(|cx| ConnectorList::new(model, Place::Project, cx));
-    window.open_dialog(cx, move |dialog, _, cx| {
+    window.open_dialog(cx, move |dialog, window, cx| {
         dialog
             .width(px(WIDTH))
             .title(format!("Connectors for “{name}”"))
             .child(
-                v_flex().gap_3().child(note(PROJECT_LINE, cx)).child(
-                    div()
-                        .id("project-connectors")
-                        .max_h(px(LIST_HEIGHT))
-                        .overflow_y_scrollbar()
-                        .child(list.clone()),
-                ),
+                v_flex()
+                    .gap_3()
+                    .child(note(PROJECT_LINE, cx))
+                    .child(scrolling_list(
+                        "project-connectors",
+                        px(LIST_HEIGHT),
+                        list.clone().into_any_element(),
+                        window,
+                        cx,
+                    )),
             )
     });
 }
