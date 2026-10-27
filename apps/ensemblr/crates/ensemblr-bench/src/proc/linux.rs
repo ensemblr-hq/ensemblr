@@ -21,6 +21,10 @@ fn cpu_ticks(stat: &str) -> Option<u64> {
 const PTY_THREADS: &str = "ens-pty-";
 
 /// The CPU time of process `pid`'s PTY threads, in nanoseconds.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the shared macOS signature returns None when PTY CPU is unavailable"
+)]
 pub(crate) fn pty_cpu_ns(pid: u32) -> Option<u64> {
     let ticks: u64 = fs::read_dir(format!("/proc/{pid}/task"))
         .ok()
