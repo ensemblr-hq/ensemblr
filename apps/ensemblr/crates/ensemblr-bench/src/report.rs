@@ -6,10 +6,19 @@ use serde::Serialize;
 
 use crate::Report;
 
+/// The JSON report's schema version.
+pub(crate) const REPORT_SCHEMA: u32 = 4;
+
 /// The machine a run measured on. A field the machine doesn't tell is
 /// `unknown` or 0.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Machine {
+    /// The operating system, `Linux` or `macOS`.
+    pub platform: String,
+    /// The machine architecture, such as `x86_64` or `arm64`.
+    pub architecture: String,
+    /// The operating system's release version.
+    pub os_version: String,
     /// The CPU's model name.
     pub cpu: String,
     /// Its hardware threads.
@@ -211,7 +220,7 @@ impl Report {
             modes.push_str(", soak");
         }
         format!(
-            "- Machine: {} ({} threads), {:.0} GiB RAM, {}, Linux {}, {}.\n\
+            "- Machine: {} ({} threads), {:.0} GiB RAM, {}, {} {} ({}, kernel {}), {}.\n\
              - Scenario: {} Sessions in {} Workspaces of {} Projects, {} on screen; \
              scripts {}; rate {}, seed {}; {} terminals at {} lines/s in all; \
              warm-up {} s, load {} s, hidden {} s, idle {} s{modes}.\n\
@@ -220,6 +229,9 @@ impl Report {
             machine.threads,
             bytes_in(machine.ram_bytes, GIB),
             machine.gpu,
+            machine.platform,
+            machine.os_version,
+            machine.architecture,
             machine.kernel,
             screens(&machine.displays),
             scenario.sessions,
@@ -377,10 +389,17 @@ fn screens(screens: &[Screen]) -> String {
     let each: Vec<_> = screens
         .iter()
         .map(|screen| {
-            format!(
-                "{} {}×{} @ {:.0} Hz",
-                screen.name, screen.width, screen.height, screen.refresh_hz
-            )
+            let size = if screen.width == 0 || screen.height == 0 {
+                "resolution unknown".to_owned()
+            } else {
+                format!("{}×{}", screen.width, screen.height)
+            };
+            let refresh = if screen.refresh_hz > 0.0 {
+                format!("{:.0} Hz", screen.refresh_hz)
+            } else {
+                "refresh unknown".to_owned()
+            };
+            format!("{} {size} @ {refresh}", screen.name)
         })
         .collect();
     each.join(", ")
@@ -400,23 +419,26 @@ fn bytes_in(bytes: u64, unit: f64) -> f64 {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::{Info, Machine, ScenarioInfo, Screen};
+    use super::{Info, Machine, REPORT_SCHEMA, ScenarioInfo, Screen};
     use crate::{Budget, Measure, Report};
 
     /// A report of `measures` on a made-up machine.
     pub(crate) fn report(measures: Vec<Measure>) -> Report {
         Report {
-            schema: 3,
+            schema: REPORT_SCHEMA,
             commit: "abc123".to_owned(),
             dirty: false,
             started_at: "2026-10-24T08:00:00+00:00".to_owned(),
             profile: "release".to_owned(),
             machine: Machine {
+                platform: "macOS".to_owned(),
+                architecture: "arm64".to_owned(),
+                os_version: "27.0.1".to_owned(),
                 cpu: "Some CPU".to_owned(),
                 threads: 24,
                 ram_bytes: 64 << 30,
                 gpu: "Some GPU".to_owned(),
-                kernel: "6.18.57".to_owned(),
+                kernel: "27.0.0".to_owned(),
                 displays: vec![Screen {
                     name: "DP-1".to_owned(),
                     width: 3840,
@@ -458,7 +480,12 @@ pub(crate) mod tests {
         ])
         .markdown();
 
-        assert!(md.contains("Some CPU (24 threads), 64 GiB RAM, Some GPU, Linux 6.18.57, DP-1 3840×2160 @ 144 Hz."), "{md}");
+        assert!(
+            md.contains(
+                "Some CPU (24 threads), 64 GiB RAM, Some GPU, macOS 27.0.1 (arm64, kernel 27.0.0), DP-1 3840×2160 @ 144 Hz."
+            ),
+            "{md}"
+        );
         assert!(
             md.contains(
                 "50 Sessions in 10 Workspaces of 2 Projects, 5 on screen; scripts mix-a, mix-b"
@@ -476,6 +503,7 @@ pub(crate) mod tests {
         assert!(md.contains("| Latency p50 | 2.5 ms |"), "{md}");
         assert!(md.contains("; 10 terminals at 200 lines/s in all;"), "{md}");
         assert!(md.contains("| Terminal latency p50 | – |"), "{md}");
+        assert!(md.contains("| Daemon CPU per terminal | – |"), "{md}");
         assert!(md.contains("| Latency p95 | – |"), "{md}");
         assert!(
             md.contains("Profile the miss: `just bench-profile`."),
@@ -498,5 +526,38 @@ pub(crate) mod tests {
         );
         assert!(!md.contains("Profile the miss"), "{md}");
         assert!(md.contains(", soak."), "{md}");
+    }
+
+    #[test]
+    fn an_unknown_display_mode_is_never_reported_as_zero() {
+        let mut report = report(Vec::new());
+        report.machine.displays[0].width = 0;
+        report.machine.displays[0].height = 0;
+        report.machine.displays[0].refresh_hz = 0.0;
+
+        let md = report.markdown();
+
+        assert!(
+            md.contains("DP-1 resolution unknown @ refresh unknown"),
+            "{md}"
+        );
+        assert!(!md.contains("0×0 @ 0 Hz"), "{md}");
+    }
+
+    #[test]
+    fn the_machine_headline_uses_the_platform_the_report_names() {
+        let mut report = report(Vec::new());
+        report.machine.platform = "Linux".to_owned();
+        report.machine.architecture = "x86_64".to_owned();
+        report.machine.os_version = "NixOS 26.11".to_owned();
+        report.machine.kernel = "6.18.57".to_owned();
+
+        let md = report.markdown();
+
+        assert!(
+            md.contains("Linux NixOS 26.11 (x86_64, kernel 6.18.57)"),
+            "{md}"
+        );
+        assert!(!md.contains("macOS 27.0.1"), "{md}");
     }
 }

@@ -1,6 +1,5 @@
-//! Percentiles, window means and growth. CPU is judged on window means:
-//! at 100 clock ticks a second, one 100 ms sample only tells CPU in steps
-//! of 10%, a 60-second window in steps of 0.017%.
+//! Percentiles, window means and growth. CPU is judged on window means
+//! from cumulative nanosecond counters on every supported platform.
 
 use std::time::Instant;
 
@@ -27,33 +26,29 @@ pub(crate) fn window(samples: &[Sample], start: Instant, end: Instant) -> &[Samp
 }
 
 /// A process's CPU from one sample to a later one, in % of one core.
-fn cpu(from: &Sample, to: &Sample, ticks: fn(&Sample) -> u64, per_second: u64) -> Option<f64> {
+fn cpu(from: &Sample, to: &Sample, cpu_ns: fn(&Sample) -> u64) -> Option<f64> {
     let wall = to.at.checked_duration_since(from.at)?.as_secs_f64();
-    if wall <= 0.0 || per_second == 0 {
+    if wall <= 0.0 {
         return None;
     }
-    let used = float(ticks(to).saturating_sub(ticks(from))) / float(per_second);
+    let used = float(cpu_ns(to).saturating_sub(cpu_ns(from))) / 1e9;
     Some(used / wall * 100.0)
 }
 
 /// A process's mean CPU over `window`, its first sample to its last, in %
 /// of one core.
-pub(crate) fn mean_cpu(
-    window: &[Sample],
-    ticks: fn(&Sample) -> u64,
-    per_second: u64,
-) -> Option<f64> {
-    cpu(window.first()?, window.last()?, ticks, per_second)
+pub(crate) fn mean_cpu(window: &[Sample], cpu_ns: fn(&Sample) -> u64) -> Option<f64> {
+    cpu(window.first()?, window.last()?, cpu_ns)
 }
 
 /// The p95 of the daemon's CPU over the 1-second spans of `window`.
-pub(crate) fn daemon_cpu_p95_of_seconds(window: &[Sample], per_second: u64) -> Option<f64> {
+pub(crate) fn daemon_cpu_p95_of_seconds(window: &[Sample]) -> Option<f64> {
     let per_span = usize::try_from(1000 / PERIOD.as_millis()).unwrap_or(1);
     let starts: Vec<_> = window.iter().step_by(per_span).collect();
     let mut spans: Vec<f64> = starts
         .windows(2)
         .filter_map(|pair| match pair {
-            [from, to] => cpu(from, to, |sample| sample.daemon_ticks, per_second),
+            [from, to] => cpu(from, to, |sample| sample.daemon_cpu_ns),
             _ => None,
         })
         .collect();
@@ -113,23 +108,23 @@ mod tests {
     use crate::proc::Sample;
 
     fn daemon(sample: &Sample) -> u64 {
-        sample.daemon_ticks
+        sample.daemon_cpu_ns
     }
 
-    /// Samples every 100 ms from `epoch`: the daemon uses `ticks(i)`
-    /// clock ticks in all by sample `i`, at `rss(i)` bytes.
+    /// Samples every 100 ms from `epoch`: the daemon uses `cpu_ns(i)`
+    /// nanoseconds in all by sample `i`, at `rss(i)` bytes.
     fn samples(
         epoch: Instant,
         count: u32,
-        ticks: impl Fn(u64) -> u64,
+        cpu_ns: impl Fn(u64) -> u64,
         rss: impl Fn(u64) -> u64,
     ) -> Vec<Sample> {
         (0..count)
             .map(|i| Sample {
                 at: epoch + Duration::from_millis(100) * i,
-                daemon_ticks: ticks(i.into()),
+                daemon_cpu_ns: cpu_ns(i.into()),
                 daemon_rss: rss(i.into()),
-                bench_ticks: 0,
+                bench_cpu_ns: 0,
             })
             .collect()
     }
@@ -166,8 +161,8 @@ mod tests {
     #[test]
     fn cpu_is_the_mean_over_the_window_not_one_sample() {
         let epoch = Instant::now();
-        // 5 ticks per 100 ms at 100 ticks a second: half a core; then idle.
-        let all = samples(epoch, 31, |i| i.min(20) * 5, |_| 1);
+        // 50 ms of CPU per 100 ms: half a core; then idle.
+        let all = samples(epoch, 31, |i| i.min(20) * 50_000_000, |_| 1);
 
         let busy = window(&all, epoch, epoch + Duration::from_secs(2));
         let idle = window(
@@ -177,18 +172,42 @@ mod tests {
         );
 
         assert_eq!(busy.len(), 21);
-        assert!((mean_cpu(busy, daemon, 100).unwrap() - 50.0).abs() < 1e-9);
-        assert!(mean_cpu(idle, daemon, 100).unwrap().abs() < 1e-9);
-        assert!(mean_cpu(&busy[..1], daemon, 100).is_none());
+        assert!((mean_cpu(busy, daemon).unwrap() - 50.0).abs() < 1e-9);
+        assert!(mean_cpu(idle, daemon).unwrap().abs() < 1e-9);
+        assert!(mean_cpu(&busy[..1], daemon).is_none());
+    }
+
+    #[test]
+    fn cpu_nanoseconds_are_compared_to_wall_nanoseconds() {
+        let epoch = Instant::now();
+        let samples = [
+            Sample {
+                at: epoch,
+                daemon_cpu_ns: 1_000_000_000,
+                daemon_rss: 1,
+                bench_cpu_ns: 0,
+            },
+            Sample {
+                at: epoch + Duration::from_secs(1),
+                daemon_cpu_ns: 1_500_000_000,
+                daemon_rss: 1,
+                bench_cpu_ns: 0,
+            },
+        ];
+
+        assert_eq!(
+            mean_cpu(&samples, |sample| sample.daemon_cpu_ns),
+            Some(50.0)
+        );
     }
 
     #[test]
     fn two_busy_seconds_in_twenty_show_in_the_p95_of_seconds() {
         let epoch = Instant::now();
         // Idle for 18 seconds, then a whole core for 2.
-        let all = samples(epoch, 201, |i| i.saturating_sub(180) * 10, |_| 1);
+        let all = samples(epoch, 201, |i| i.saturating_sub(180) * 100_000_000, |_| 1);
 
-        let p95 = daemon_cpu_p95_of_seconds(&all, 100).unwrap();
+        let p95 = daemon_cpu_p95_of_seconds(&all).unwrap();
 
         assert!((p95 - 100.0).abs() < 1e-9, "{p95}");
     }

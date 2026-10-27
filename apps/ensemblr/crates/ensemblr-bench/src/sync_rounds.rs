@@ -84,6 +84,7 @@ impl Synced {
     }
 
     /// The client of the second daemon, once [`Self::start`] returned.
+    #[cfg(target_os = "linux")]
     pub(crate) fn puller_client(&self) -> Option<&Client> {
         self.puller.as_ref().map(|puller| &puller.client)
     }

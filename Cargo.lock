@@ -2412,6 +2412,7 @@ dependencies = [
  "ensemblr-linear",
  "ensemblr-policy",
  "ensemblr-server",
+ "libc",
  "rustix",
  "serde",
  "serde_json",

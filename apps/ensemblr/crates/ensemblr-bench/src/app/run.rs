@@ -1,5 +1,5 @@
-//! Running the app (Linux): its cold starts, then the measured run in its
-//! real window, sampled from `/proc`, left open idle until the bench's
+//! Running the app: its cold starts, then the measured run in its
+//! real window, sampled through the operating system, left open idle until the bench's
 //! idle window ends. The display must be this desktop's, visible and
 //! uncovered: a compositor sends a hidden window no frame callbacks, so
 //! its frames would vanish and look cheap.
@@ -466,11 +466,7 @@ pub(crate) async fn start(
     workspaces: &[WorkspaceId],
     (refresh_hz, soak): (f64, bool),
 ) -> Result<Running, BenchError> {
-    if std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_none() {
-        return Err(BenchError::Setup(
-            "the app's measures need a graphical session: no WAYLAND_DISPLAY or DISPLAY".to_owned(),
-        ));
-    }
+    graphical_session()?;
     let visible = *workspaces
         .first()
         .ok_or_else(|| BenchError::Setup("no Workspace".to_owned()))?;
@@ -507,6 +503,44 @@ pub(crate) async fn start(
     })
 }
 
+/// Refuses an app measurement before its long setup when this process has
+/// no graphical login to put the real window in.
+#[cfg(target_os = "linux")]
+fn graphical_session() -> Result<(), BenchError> {
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some() {
+        return Ok(());
+    }
+    Err(BenchError::Setup(
+        "the app's measures need a graphical session: no WAYLAND_DISPLAY or DISPLAY".to_owned(),
+    ))
+}
+
+/// Refuses an SSH-only session with no logged-in Aqua domain. `launchctl`
+/// is the system's source of truth for whether this user's GUI session exists.
+#[cfg(target_os = "macos")]
+fn graphical_session() -> Result<(), BenchError> {
+    let uid = std::process::Command::new("/usr/bin/id")
+        .arg("-u")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        .filter(|uid| !uid.is_empty())
+        .ok_or_else(|| BenchError::Setup("couldn't determine the macOS user id".to_owned()))?;
+    let status = std::process::Command::new("/bin/launchctl")
+        .args(["print", &format!("gui/{uid}")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|error| BenchError::Setup(format!("couldn't check the Aqua session: {error}")))?;
+    if status.success() {
+        return Ok(());
+    }
+    Err(BenchError::Setup(format!(
+        "the app's measures need the logged-in macOS graphical session gui/{uid}"
+    )))
+}
+
 /// The bench's windows after the load: the hidden one, the printers
 /// printing with nobody watching, and the idle one, nothing running.
 #[derive(Debug, Clone, Copy)]
@@ -522,9 +556,8 @@ impl Running {
         let _killed = self.child.start_kill();
         let _quit = self.child.wait().await;
         let samples = self.sampler.finish();
-        let ticks = rustix::param::clock_ticks_per_second();
         let cpu = |window: &[Sample], what: &str| {
-            stats::mean_cpu(window, |sample| sample.daemon_ticks, ticks)
+            stats::mean_cpu(window, |sample| sample.daemon_cpu_ns)
                 .ok_or_else(|| BenchError::Run(format!("no app CPU was measured {what}")))
         };
         let mut cpu_by_stream = Vec::new();

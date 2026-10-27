@@ -10,15 +10,8 @@ use std::process::ExitCode;
 /// When it couldn't measure.
 const COULDNT: u8 = 2;
 
-#[cfg(not(target_os = "linux"))]
 fn main() -> ExitCode {
-    eprintln!("ensemblr-bench: the bench runs on Linux only for now");
-    ExitCode::from(COULDNT)
-}
-
-#[cfg(target_os = "linux")]
-fn main() -> ExitCode {
-    linux::main()
+    cli::main()
 }
 
 /// `ensemblr-bench checkpoint …` (phase 11).
@@ -29,8 +22,7 @@ mod checkpoint;
 #[cfg(target_os = "linux")]
 mod sync_move;
 
-#[cfg(target_os = "linux")]
-mod linux {
+mod cli {
     use std::path::PathBuf;
     use std::process::ExitCode;
     use std::time::Duration;
@@ -139,13 +131,13 @@ mod linux {
             .nth(1)
             .is_some_and(|word| word == "checkpoint")
         {
-            return super::checkpoint::main();
+            return checkpoint();
         }
         if std::env::args_os()
             .nth(1)
             .is_some_and(|word| word == "sync-move")
         {
-            return super::sync_move::main();
+            return sync_move();
         }
         let cli = Cli::parse();
         let options = match options(cli) {
@@ -182,8 +174,35 @@ mod linux {
         ExitCode::from(COULDNT)
     }
 
+    #[cfg(target_os = "linux")]
+    fn checkpoint() -> ExitCode {
+        super::checkpoint::main()
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn checkpoint() -> ExitCode {
+        couldnt(&"checkpoint runs on Linux only")
+    }
+
+    #[cfg(target_os = "linux")]
+    fn sync_move() -> ExitCode {
+        super::sync_move::main()
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn sync_move() -> ExitCode {
+        couldnt(&"sync-move runs on Linux only")
+    }
+
     /// The options `cli` asks for, its paths made absolute.
     fn options(cli: Cli) -> std::io::Result<Options> {
+        #[cfg(target_os = "macos")]
+        if cli.flamegraph.is_some() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "flamegraphs run on Linux only",
+            ));
+        }
         Ok(Options {
             daemon: std::path::absolute(cli.daemon)?,
             scripts: std::path::absolute(cli.scripts)?,
@@ -232,6 +251,25 @@ mod linux {
             let options = options(cli).unwrap();
 
             assert_eq!(options.warm_up, Some(Duration::from_secs(60)));
+        }
+
+        #[cfg(target_os = "macos")]
+        #[test]
+        fn a_flamegraph_is_refused_before_the_mac_benchmark_starts() {
+            let cli = Cli::try_parse_from([
+                "ensemblr-bench",
+                "--daemon",
+                "/x/ensemblr-daemon",
+                "--scripts",
+                "/x/scripts",
+                "--flamegraph",
+                "/x/flamegraph.svg",
+            ])
+            .unwrap();
+
+            let error = options(cli).unwrap_err();
+
+            assert_eq!(error.to_string(), "flamegraphs run on Linux only");
         }
     }
 }

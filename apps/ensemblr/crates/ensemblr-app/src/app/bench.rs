@@ -15,8 +15,8 @@
 //!   app is connected, its summaries applied and its window open, on
 //!   `CLOCK_MONOTONIC`, which the bench reads before it spawns the app.
 //!
-//! The bench samples the app's CPU and RSS from `/proc` itself, in the
-//! steps' windows and after them, while the window stays open idle.
+//! The bench samples the app's CPU and RSS from the operating system, in
+//! the steps' windows and after them, while the window stays open idle.
 
 mod diff;
 mod dock;

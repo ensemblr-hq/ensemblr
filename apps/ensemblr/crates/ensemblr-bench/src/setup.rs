@@ -297,6 +297,7 @@ impl Daemon {
     /// Starts the daemon on `root`, and waits until it answers `Status`.
     /// Its output goes to `root/daemon.out`; it logs to
     /// `root/data/daemon.log`.
+    #[cfg(target_os = "linux")]
     pub(crate) async fn start(options: &Options, root: &Path) -> Result<Self, BenchError> {
         Self::start_with(options, root, &[]).await
     }

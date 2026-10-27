@@ -395,7 +395,6 @@ ensemblr-test-live-gh:
 # report.md. Needs a quiet machine and a graphical session, so `check` and CI
 # never run it. Arguments go to ensemblr-bench: `just bench --keep`.
 # Run the 50-agent benchmark; fails on a missed budget.
-[linux]
 [positional-arguments]
 bench *args:
     cargo build --release --locked -p ensemblr-daemon -p ensemblr-bench --bins
@@ -408,7 +407,6 @@ bench *args:
 # again and again for about 36 minutes. Needs a quiet machine, so `check` and
 # CI never run it.
 # Run the benchmark for 30 minutes; fails if the daemon's or the app's RSS grows over 5%.
-[linux]
 [positional-arguments]
 bench-soak *args:
     just bench --soak "$@"

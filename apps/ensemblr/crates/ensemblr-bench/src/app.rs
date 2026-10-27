@@ -2,13 +2,12 @@
 //! switch budgets): `ensemblr-app`, built with `--features bench`, plays a
 //! scenario in its real window against the bench's daemon while the
 //! agents stream, and reports what GPUI's profiler saw. The bench times
-//! its cold starts and samples its CPU and RSS from `/proc`.
+//! its cold starts and samples its CPU and RSS through the operating system.
 //!
 //! The scenario and the report are the app's types, copied
 //! (`ensemblr-app/src/app/bench/report.rs`, phase 7 Q11): each side refuses
 //! a field it doesn't know, and each side's test reads the same JSON.
 
-#[cfg(target_os = "linux")]
 pub(crate) mod run;
 
 use std::fmt::Write as _;
@@ -404,8 +403,7 @@ pub struct AppStats {
     pub max: f64,
 }
 
-// serde_json, like the rest of the run, is a Linux dependency.
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

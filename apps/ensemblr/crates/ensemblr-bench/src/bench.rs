@@ -1,6 +1,6 @@
-//! [`crate::run`] on Linux: the root, the daemon and its load, the hidden
-//! and idle windows, the daemon's restart, then the verdict and the report
-//! files.
+//! [`crate::run`] on Linux and macOS: the root, the daemon and its load,
+//! the hidden and idle windows, the daemon's restart, then the verdict and
+//! the report files.
 
 use std::fs;
 use std::io::Write as _;
@@ -15,21 +15,29 @@ use tokio::time::sleep;
 use crate::app::run::{self as app, Quiet};
 use crate::load::{self, Load, Seen};
 use crate::proc::{self as process, Sample, Sampler};
+#[cfg(target_os = "linux")]
 use crate::profile::{self, Recording};
+use crate::report::REPORT_SCHEMA;
 use crate::setup::{self, Daemon, Root};
 use crate::stats::{self, float, percentile};
 use crate::sync_rounds::Synced;
 use crate::terminals::{self, Printers};
 use crate::{
-    AppInfo, AppPhase, BenchError, Budget, ConciergeInfo, Info, Measure, Miss, Options, Report,
-    Scenario, ScenarioInfo, concierge, control, gate, machine,
+    AppInfo, AppPhase, BenchError, Budget, ConciergeInfo, Info, Machine, Measure, Miss, Options,
+    Report, Scenario, ScenarioInfo, concierge, control, gate, machine,
 };
+
+#[cfg(target_os = "macos")]
+type Recording = ();
 
 /// How far back the soak's medians reach.
 const SOAK_MEDIAN: Duration = Duration::from_mins(1);
 
 /// After the printers start, when their RSS is read.
 const PRINTERS_GROWN: Duration = Duration::from_secs(5);
+
+/// What an app run says when the display did not expose its refresh rate.
+const MISSING_REFRESH: &str = "no display refresh rate was measured; pass --refresh-hz";
 
 /// See [`crate::run`].
 pub(crate) async fn run(options: Options) -> Result<Report, BenchError> {
@@ -55,17 +63,33 @@ async fn measure_and_report(
     root: &Root,
 ) -> Result<Report, BenchError> {
     let started_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let Measured { daemon, mut load } = measure(options, scenario, root).await?;
-    let flamegraph = match (load.recording.take(), &options.flamegraph) {
-        (Some(recording), Some(svg)) => {
-            recording.draw(svg).await?;
-            Some(svg.clone())
-        }
-        _ => None,
+    let machine = machine::gather(options.refresh_hz);
+    let refresh_hz = app_refresh_hz(options, &machine)?;
+    let Measured { daemon, mut load } = measure(options, scenario, root, refresh_hz).await?;
+    #[cfg(target_os = "linux")]
+    let flamegraph = draw_flamegraph(&mut load, options).await?;
+    #[cfg(target_os = "macos")]
+    let flamegraph = {
+        debug_assert!(load.recording.take().is_none());
+        None
     };
-    let mut report = report(options, scenario, &daemon, &load, started_at)?;
+    let mut report = report(options, scenario, &daemon, &load, machine, started_at)?;
     report.flamegraph = flamegraph;
     Ok(report)
+}
+
+#[cfg(target_os = "linux")]
+async fn draw_flamegraph(
+    load: &mut Loaded,
+    options: &Options,
+) -> Result<Option<PathBuf>, BenchError> {
+    match (load.recording.take(), &options.flamegraph) {
+        (Some(recording), Some(svg)) => {
+            recording.draw(svg).await?;
+            Ok(Some(svg.clone()))
+        }
+        _ => Ok(None),
+    }
 }
 
 /// The scenario `options` ask for, checked.
@@ -76,6 +100,10 @@ fn scenario(options: &Options) -> Result<Scenario, BenchError> {
     }
     if !(options.rate.is_finite() && options.rate > 0.0) {
         return refuse("the rate must be above 0");
+    }
+    #[cfg(target_os = "macos")]
+    if options.flamegraph.is_some() {
+        return refuse("flamegraph profiling is available on Linux only");
     }
     let base = if options.soak {
         options.scenario.soak()
@@ -136,6 +164,7 @@ async fn measure(
     options: &Options,
     scenario: &Scenario,
     root: &Root,
+    refresh_hz: Option<f64>,
 ) -> Result<Measured, BenchError> {
     let repos = setup::repos(
         root,
@@ -165,7 +194,7 @@ async fn measure(
     let synced = Synced::start(options, root.path(), &daemon.client).await?;
     let sampling = Sampler::start(daemon.pid)?;
     let epoch = Instant::now();
-    let loaded = drive(options, scenario, &daemon, &repos, root.path()).await;
+    let loaded = drive(options, scenario, &daemon, &repos, root.path(), refresh_hz).await;
     let samples = sampling.finish();
     let loaded = loaded?;
     let ready = daemon.ready;
@@ -206,8 +235,9 @@ struct Loaded {
     terminals: usize,
     /// When the printers started.
     printers_started: Instant,
-    /// The daemon's PTY threads' clock ticks as the load started and ended.
-    pty_ticks: (u64, u64),
+    /// The daemon's PTY threads' CPU nanoseconds as the load started and
+    /// ended; unavailable on macOS.
+    pty_cpu_ns: (Option<u64>, Option<u64>),
     /// The control agents' calls, as the daemon timed them (phase 12).
     control: Measure,
     /// The Concierge load's, with `--concierge` (phase 13).
@@ -230,6 +260,7 @@ async fn drive(
     daemon: &Daemon,
     repos: &[PathBuf],
     root: &Path,
+    refresh_hz: Option<f64>,
 ) -> Result<Loaded, BenchError> {
     let client = &daemon.client;
     let Underway {
@@ -241,11 +272,11 @@ async fn drive(
     } = start(options, scenario, client, repos, root).await?;
     sleep(scenario.warm_up).await;
     let before = metrics(client).await?;
-    let recording = match options.flamegraph {
-        Some(_) => Some(profile::record(daemon.pid, scenario.load, &options.out)?),
-        None => None,
-    };
-    let pty_before = process::pty_ticks(daemon.pid);
+    #[cfg(target_os = "linux")]
+    let recording = start_recording(options, daemon.pid, scenario.load)?;
+    #[cfg(target_os = "macos")]
+    let recording = None;
+    let pty_before = process::pty_cpu_ns(daemon.pid);
     load.measure(true);
     printers.measure(true);
     let started = Instant::now();
@@ -266,19 +297,15 @@ async fn drive(
     load.measure(false);
     printers.measure(false);
     let ended = Instant::now();
-    let pty_after = process::pty_ticks(daemon.pid);
+    let pty_after = process::pty_cpu_ns(daemon.pid);
     let after = metrics(client).await?;
     let switches = load.switch_probe(&workspaces, scenario.switches).await?;
     let app = match &options.app {
-        Some(binary) => Some(
-            app::start(
-                binary,
-                root,
-                &workspaces,
-                (refresh_hz(options), options.soak),
-            )
-            .await?,
-        ),
+        Some(binary) => {
+            let refresh_hz =
+                refresh_hz.ok_or_else(|| BenchError::Setup(MISSING_REFRESH.to_owned()))?;
+            Some(app::start(binary, root, &workspaces, (refresh_hz, options.soak)).await?)
+        }
         None => None,
     };
     let terminals = printers.count();
@@ -299,10 +326,22 @@ async fn drive(
         terminal,
         terminals,
         printers_started,
-        pty_ticks: (pty_before, pty_after),
+        pty_cpu_ns: (pty_before, pty_after),
         control,
         concierge,
     })
+}
+
+#[cfg(target_os = "linux")]
+fn start_recording(
+    options: &Options,
+    pid: u32,
+    load: Duration,
+) -> Result<Option<Recording>, BenchError> {
+    options
+        .flamegraph
+        .map(|_| profile::record(pid, load, &options.out))
+        .transpose()
 }
 
 /// What [`start`] started.
@@ -386,13 +425,20 @@ async fn diff_fixture(
         .map_err(|error| BenchError::Setup(format!("changing the diff fixture: {error}")))
 }
 
-/// The display's refresh rate: the machine's first display's, else what
-/// the options say, else 60 Hz.
-fn refresh_hz(options: &Options) -> f64 {
-    machine::gather(options.refresh_hz)
+/// The display refresh rate the app measures against. A daemon-only run
+/// does not need one; an app run fails before its long scenario when the
+/// machine and `--refresh-hz` supplied none.
+fn app_refresh_hz(options: &Options, machine: &Machine) -> Result<Option<f64>, BenchError> {
+    if options.app.is_none() {
+        return Ok(None);
+    }
+    machine
         .displays
-        .first()
-        .map_or(60.0, |screen| screen.refresh_hz)
+        .iter()
+        .map(|screen| screen.refresh_hz)
+        .find(|refresh| refresh.is_finite() && *refresh > 0.0)
+        .map(Some)
+        .ok_or_else(|| BenchError::Setup(MISSING_REFRESH.to_owned()))
 }
 
 /// Stops the streams, lets the daemon settle, stops following the visible
@@ -428,17 +474,18 @@ fn report(
     scenario: &Scenario,
     daemon: &DaemonSide,
     loaded: &Loaded,
+    machine: Machine,
     started_at: String,
 ) -> Result<Report, BenchError> {
     // Read once the measuring is over, so these commands cost it nothing.
     let (commit, dirty) = machine::commit();
     Ok(Report {
-        schema: 3,
+        schema: REPORT_SCHEMA,
         commit,
         dirty,
         started_at,
         profile: profile_of(&options.daemon),
-        machine: machine::gather(options.refresh_hz),
+        machine,
         scenario: scenario_info(options, scenario),
         measures: measures(options.soak, daemon, loaded)?,
         info: info(scenario, daemon, loaded),
@@ -491,7 +538,6 @@ fn duration_ms(duration: Duration) -> f64 {
 /// Each gated budget, measured.
 fn measures(soak: bool, daemon: &DaemonSide, loaded: &Loaded) -> Result<Vec<Measure>, BenchError> {
     let unmeasured = |what: &str| BenchError::Run(format!("no {what} was measured"));
-    let ticks = rustix::param::clock_ticks_per_second();
     let (load_start, load_end) = loaded.load;
     let load = stats::window(&daemon.samples, load_start, load_end);
     let (idle_start, idle_end) = loaded.quiet.idle;
@@ -506,8 +552,7 @@ fn measures(soak: bool, daemon: &DaemonSide, loaded: &Loaded) -> Result<Vec<Meas
         _ => Some(percentile(&lines, 990).ok_or_else(|| unmeasured("stamped terminal line"))?),
     };
     let cpu = |window: &[Sample]| {
-        stats::mean_cpu(window, |sample| sample.daemon_ticks, ticks)
-            .ok_or_else(|| unmeasured("CPU"))
+        stats::mean_cpu(window, |sample| sample.daemon_cpu_ns).ok_or_else(|| unmeasured("CPU"))
     };
     let rss = stats::max_rss(load).ok_or_else(|| unmeasured("RSS"))?;
     let mut measures = vec![
@@ -663,7 +708,6 @@ fn worst_of_steps(app: &AppInfo) -> Vec<Measure> {
 
 /// What was measured without a budget.
 fn info(scenario: &Scenario, daemon: &DaemonSide, loaded: &Loaded) -> Info {
-    let ticks = rustix::param::clock_ticks_per_second();
     let load = stats::window(&daemon.samples, loaded.load.0, loaded.load.1);
     let seconds = loaded.load.1.duration_since(loaded.load.0).as_secs_f64();
     let per_second = |count: u64| float(count) / seconds;
@@ -698,21 +742,23 @@ fn info(scenario: &Scenario, daemon: &DaemonSide, loaded: &Loaded) -> Info {
         switch_p99_ms: percentile(&switches, 990).map(ms),
         words_per_s_per_session: per_second(seen.latency.words) / visible,
         tool_calls_per_min_per_session: per_second(seen.latency.tool_calls) * 60.0 / visible,
-        daemon_cpu_load_p95_1s: stats::daemon_cpu_p95_of_seconds(load, ticks),
-        bench_cpu_load: stats::mean_cpu(load, |sample| sample.bench_ticks, ticks),
+        daemon_cpu_load_p95_1s: stats::daemon_cpu_p95_of_seconds(load),
+        bench_cpu_load: stats::mean_cpu(load, |sample| sample.bench_cpu_ns),
         concierge: loaded.concierge.clone(),
-        ..terminal_info(daemon, loaded, seconds, ticks)
+        ..terminal_info(daemon, loaded, seconds)
     }
 }
 
 /// What the terminals showed, without a budget.
-fn terminal_info(daemon: &DaemonSide, loaded: &Loaded, seconds: f64, ticks: u64) -> Info {
+fn terminal_info(daemon: &DaemonSide, loaded: &Loaded, seconds: f64) -> Info {
     let mut lines = loaded.terminal.samples.clone();
     lines.sort_unstable();
     let terminals = u32::try_from(loaded.terminals).unwrap_or(u32::MAX);
     let per_terminal = |value: f64| (terminals > 0).then(|| value / f64::from(terminals));
-    let (pty_before, pty_after) = loaded.pty_ticks;
-    let pty_seconds = float(pty_after.saturating_sub(pty_before)) / float(ticks.max(1));
+    let (pty_before, pty_after) = loaded.pty_cpu_ns;
+    let pty_cpu = pty_before
+        .zip(pty_after)
+        .map(|(before, after)| float(after.saturating_sub(before)) / 1e9 / seconds * 100.0);
     let rss = |at| stats::rss_at(&daemon.samples, at);
     let grown = match (
         rss(loaded.printers_started),
@@ -725,7 +771,7 @@ fn terminal_info(daemon: &DaemonSide, loaded: &Loaded, seconds: f64, ticks: u64)
         terminal_latency_p50_ms: percentile(&lines, 500).map(ms),
         terminal_latency_max_ms: lines.last().copied().map(ms),
         terminal_latency_samples: u64::try_from(lines.len()).unwrap_or(u64::MAX),
-        daemon_cpu_per_terminal: per_terminal(pty_seconds / seconds * 100.0),
+        daemon_cpu_per_terminal: pty_cpu.and_then(per_terminal),
         daemon_rss_per_terminal: grown,
         terminal_frames_out_per_s: float(loaded.terminal.frames) / seconds,
         terminal_bytes_out_per_s: float(loaded.terminal.bytes) / seconds,
@@ -764,8 +810,8 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    use super::{ControlTiming, control_timing, profile_of, scenario};
-    use crate::{Options, Scenario};
+    use super::{ControlTiming, app_refresh_hz, control_timing, profile_of, scenario};
+    use crate::{Machine, Options, Scenario, Screen};
 
     fn options() -> Options {
         Options {
@@ -852,6 +898,32 @@ mod tests {
                 ..options()
             })
             .is_err()
+        );
+    }
+
+    #[test]
+    fn an_app_requires_a_real_display_refresh_rate() {
+        let with_app = Options {
+            app: Some("/x/ensemblr-app".into()),
+            ..options()
+        };
+
+        let error = app_refresh_hz(&with_app, &Machine::default()).unwrap_err();
+        assert!(error.to_string().contains("pass --refresh-hz"), "{error}");
+
+        let machine = Machine {
+            displays: vec![Screen {
+                name: "Built-in Display".to_owned(),
+                width: 3024,
+                height: 1964,
+                refresh_hz: 120.0,
+            }],
+            ..Machine::default()
+        };
+        assert_eq!(app_refresh_hz(&with_app, &machine).unwrap(), Some(120.0));
+        assert_eq!(
+            app_refresh_hz(&options(), &Machine::default()).unwrap(),
+            None
         );
     }
 

@@ -1,21 +1,15 @@
-//! The machine a run measured on (ADR 0108: CPU, RAM, GPU, kernel and
-//! display refresh rate), best effort: what can't be read is `unknown`.
+//! Linux machine discovery.
 
 use std::fs;
 use std::path::Path;
 
 use serde::Deserialize;
 
+use super::{UNKNOWN, architecture, run};
 use crate::proc::kib_field;
 use crate::report::{Machine, Screen};
-use crate::setup::command;
 
-/// What a field is when the machine doesn't say.
-const UNKNOWN: &str = "unknown";
-
-/// The machine, with `refresh_hz` as its one display when none can be
-/// found.
-pub(crate) fn gather(refresh_hz: Option<f64>) -> Machine {
+pub(super) fn gather(refresh_hz: Option<f64>) -> Machine {
     let cpuinfo = fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
     let (cpu, threads) = cpu(&cpuinfo);
     let mut displays = run("kscreen-doctor", &["-j"])
@@ -35,6 +29,9 @@ pub(crate) fn gather(refresh_hz: Option<f64>) -> Machine {
         }));
     }
     Machine {
+        platform: "Linux".to_owned(),
+        architecture: architecture(),
+        os_version: linux_version(),
         cpu,
         threads,
         ram_bytes: fs::read_to_string("/proc/meminfo")
@@ -50,25 +47,20 @@ pub(crate) fn gather(refresh_hz: Option<f64>) -> Machine {
     }
 }
 
-/// The checkout's commit, and whether it has changes the commit doesn't
-/// hold.
-pub(crate) fn commit() -> (String, bool) {
-    let head = run("git", &["rev-parse", "HEAD"]).map(|out| out.trim().to_owned());
-    let dirty = run("git", &["status", "--porcelain"]).is_some_and(|out| !out.trim().is_empty());
-    (head.unwrap_or_else(|| UNKNOWN.to_owned()), dirty)
+fn linux_version() -> String {
+    fs::read_to_string("/etc/os-release")
+        .ok()
+        .and_then(|text| os_release(&text))
+        .unwrap_or_else(|| UNKNOWN.to_owned())
 }
 
-/// What `program args` prints, if it ran and succeeded.
-fn run(program: &str, args: &[&str]) -> Option<String> {
-    let output = command(program).args(args).output().ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+fn os_release(text: &str) -> Option<String> {
+    let value = text
+        .lines()
+        .find_map(|line| line.strip_prefix("PRETTY_NAME="))?;
+    Some(value.trim_matches('"').to_owned())
 }
 
-/// The first `model name` in `/proc/cpuinfo`, and how many processors it
-/// lists.
 fn cpu(cpuinfo: &str) -> (String, u32) {
     let field = |line: &str, name: &str| {
         let (key, value) = line.split_once(':')?;
@@ -85,8 +77,6 @@ fn cpu(cpuinfo: &str) -> (String, u32) {
     )
 }
 
-/// Every display controller (VGA and 3D), from `lspci`, else the DRM
-/// cards' drivers and PCI ids.
 fn gpu() -> String {
     let mut gpus: Vec<String> = ["::0300", "::0302"]
         .iter()
@@ -102,20 +92,15 @@ fn gpu() -> String {
     gpus.join("; ")
 }
 
-/// Vendor and device of each line of `lspci -mm`: `03:00.0 "VGA
-/// compatible controller" "Advanced Micro Devices, Inc. [AMD/ATI]" "Navi
-/// 31 [Radeon RX 7900 XT/7900 XTX/7900 GRE/7900M]" …`.
 fn lspci(out: &str) -> Vec<String> {
     out.lines()
         .filter_map(|line| {
-            // The quoted fields are the odd pieces between quotes.
             let quoted: Vec<_> = line.split('"').skip(1).step_by(2).collect();
             Some(format!("{} {}", quoted.get(1)?, quoted.get(2)?))
         })
         .collect()
 }
 
-/// `amdgpu 1002:744C`, for each DRM card's `device/uevent`.
 fn drm_cards(drm: &Path) -> Vec<String> {
     let Ok(entries) = fs::read_dir(drm) else {
         return Vec::new();
@@ -143,7 +128,6 @@ fn drm_cards(drm: &Path) -> Vec<String> {
     cards
 }
 
-/// What `kscreen-doctor -j` (KDE) says, the parts read.
 #[derive(Debug, Deserialize)]
 struct Kscreen {
     outputs: Vec<Output>,
@@ -172,7 +156,6 @@ struct Size {
     height: u32,
 }
 
-/// The enabled outputs of `kscreen-doctor -j`, each at its current mode.
 fn kscreen(json: &str) -> Vec<Screen> {
     let Ok(kscreen) = serde_json::from_str::<Kscreen>(json) else {
         return Vec::new();
@@ -196,8 +179,6 @@ fn kscreen(json: &str) -> Vec<Screen> {
         .collect()
 }
 
-/// The connected outputs of `xrandr --current`, each at the mode marked
-/// `*`: `DP-1 connected …` then `   3840x2160    143.99*+  60.00`.
 fn xrandr(out: &str) -> Vec<Screen> {
     let mut screens = Vec::new();
     let mut output = None;
@@ -231,7 +212,7 @@ fn xrandr(out: &str) -> Vec<Screen> {
 mod tests {
     use std::fs;
 
-    use super::{cpu, drm_cards, kscreen, lspci, xrandr};
+    use super::{cpu, drm_cards, kscreen, lspci, os_release, xrandr};
     use crate::proc::kib_field;
     use crate::report::Screen;
 
@@ -239,12 +220,20 @@ mod tests {
     fn the_cpu_is_its_first_model_name_and_its_processors() {
         let cpuinfo = "processor\t: 0\nmodel name\t: 12th Gen Intel(R) Core(TM) i9-12900K\n\n\
                        processor\t: 1\nmodel name\t: 12th Gen Intel(R) Core(TM) i9-12900K\n";
-
         assert_eq!(
             cpu(cpuinfo),
             ("12th Gen Intel(R) Core(TM) i9-12900K".to_owned(), 2)
         );
         assert_eq!(cpu(""), ("unknown".to_owned(), 0));
+    }
+
+    #[test]
+    fn the_linux_version_is_the_pretty_name() {
+        assert_eq!(
+            os_release("NAME=NixOS\nPRETTY_NAME=\"NixOS 26.11 (Xantusia)\"\n"),
+            Some("NixOS 26.11 (Xantusia)".to_owned())
+        );
+        assert_eq!(os_release("NAME=NixOS\n"), None);
     }
 
     #[test]
@@ -259,7 +248,6 @@ mod tests {
     fn lspci_gives_vendor_and_device() {
         let out = "03:00.0 \"VGA compatible controller\" \"Advanced Micro Devices, Inc. [AMD/ATI]\" \
                    \"Navi 31 [Radeon RX 7900 XT/7900 XTX/7900 GRE/7900M]\" -rc8 -p00 \"Sapphire\" \"NITRO+\"\n";
-
         assert_eq!(
             lspci(out),
             [
@@ -279,7 +267,6 @@ mod tests {
             )
             .unwrap();
         }
-
         assert_eq!(drm_cards(drm.path()), ["amdgpu 1002:744C"]);
     }
 
@@ -290,7 +277,6 @@ mod tests {
                 {"id": "1", "refreshRate": 143.99899291992188, "size": {"width": 3840, "height": 2160}},
                 {"id": "10", "refreshRate": 60, "size": {"width": 1280, "height": 720}}]},
             {"name": "HDMI-A-1", "enabled": false, "currentModeId": "2", "modes": []}]}"#;
-
         assert_eq!(
             kscreen(json),
             [Screen {
@@ -311,7 +297,6 @@ mod tests {
                    \x20  1920x1080     60.00 \n\
                    HDMI-1 disconnected (normal)\n\
                    \x20  1280x720      60.00 \n";
-
         assert_eq!(
             xrandr(out),
             [Screen {

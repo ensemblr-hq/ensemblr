@@ -7,7 +7,7 @@
 //! [`Scenario`]'s Projects and Workspaces in temporary git repos, starts its
 //! fake Sessions, follows them the way the app does (full detail for the
 //! visible Workspace, summaries for the rest), samples the daemon's CPU and
-//! RSS from `/proc`, and answers a [`Report`]. [`Report::misses`] are the
+//! RSS from the operating system, and answers a [`Report`]. [`Report::misses`] are the
 //! budgets it missed; `main` exits 1 on any.
 //!
 //! With [`Options::app`] (phase 7) it also runs `ensemblr-app`, built with
@@ -22,45 +22,30 @@
 //! still running and nobody watching them, which the app's CPU must not
 //! notice.
 //!
-//! Linux only for now; the parts that read `/proc` are
-//! `#[cfg(target_os = "linux")]`, so the workspace still builds on macOS.
+//! The same scenario and budgets run on Linux and macOS. Platform modules
+//! only collect the process and machine facts that differ between them.
 
 mod app;
-#[cfg(target_os = "linux")]
 mod bench;
 // Phase 12, A: the control layer's budget, its agents beside the load.
-#[cfg(target_os = "linux")]
 mod concierge;
-#[cfg(target_os = "linux")]
 mod control;
-#[cfg(target_os = "linux")]
 mod diff;
-#[cfg(target_os = "linux")]
 mod gate;
-#[cfg(target_os = "linux")]
 mod integrations;
-#[cfg(target_os = "linux")]
 mod latency;
-#[cfg(target_os = "linux")]
 mod load;
-#[cfg(target_os = "linux")]
 mod machine;
-#[cfg(target_os = "linux")]
 mod printer;
-#[cfg(target_os = "linux")]
 mod proc;
 #[cfg(target_os = "linux")]
 mod profile;
 mod report;
-#[cfg(target_os = "linux")]
 mod setup;
-#[cfg(target_os = "linux")]
 mod stats;
 #[cfg(target_os = "linux")]
 mod sync_move_bench;
-#[cfg(target_os = "linux")]
 mod sync_rounds;
-#[cfg(target_os = "linux")]
 mod terminals;
 
 use std::fmt;
@@ -70,7 +55,6 @@ use std::time::Duration;
 use serde::Serialize;
 
 pub use app::{AppInfo, AppPhase, AppReport, AppStats, AppWindow};
-#[cfg(target_os = "linux")]
 pub use printer::print_lines;
 pub use report::{ConciergeInfo, Info, Machine, ScenarioInfo, Screen};
 #[cfg(target_os = "linux")]
@@ -538,7 +522,8 @@ impl fmt::Display for Miss {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Report {
     /// The report's format: 2 since phase 7 added the app's measures, 3
-    /// since phase 9 added the terminals'.
+    /// since phase 9 added the terminals', 4 since phase 18 added the
+    /// platform, architecture and OS version.
     pub schema: u32,
     /// The checkout's commit, or `unknown`.
     pub commit: String,
@@ -602,25 +587,9 @@ pub enum BenchError {
 /// # Errors
 ///
 /// A [`BenchError`] when it couldn't measure; a missed budget is a
-/// [`Report::misses`] entry, not an error. On any platform but Linux,
-/// always [`BenchError::Setup`].
-#[cfg_attr(
-    not(target_os = "linux"),
-    expect(
-        clippy::unused_async,
-        reason = "async for its Linux body; elsewhere it only refuses"
-    )
-)]
+/// [`Report::misses`] entry, not an error.
 pub async fn run(options: Options) -> Result<Report, BenchError> {
-    #[cfg(target_os = "linux")]
-    {
-        bench::run(options).await
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        drop(options);
-        Err(BenchError::Setup("the bench runs on Linux only".to_owned()))
-    }
+    bench::run(options).await
 }
 
 #[cfg(test)]
