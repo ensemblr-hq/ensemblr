@@ -30,3 +30,4 @@ pub(crate) mod snapshots;
 pub(crate) mod status_mark;
 pub(crate) mod sync;
 pub(crate) mod terminal;
+pub(crate) mod wordmark;

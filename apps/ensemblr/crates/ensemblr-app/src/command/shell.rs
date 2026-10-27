@@ -46,7 +46,6 @@ pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::StopAllAndQuit => Live,
         CommandId::ShowBoard
         | CommandId::ShowHistory
-        | CommandId::ToggleRightPanel
         | CommandId::NextWorkspace
         | CommandId::PreviousWorkspace
         | CommandId::ToggleSidebar
@@ -58,8 +57,7 @@ pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::Minimize
         | CommandId::Zoom
         | CommandId::ShowShortcuts => window(Live),
-        // The dock shows under a Workspace's view (phase 9).
-        CommandId::ToggleDock => window(terminals::dock_shown(ctx)),
+        CommandId::ToggleDock | CommandId::ToggleRightPanel => window(workspace_region(id, ctx)),
         CommandId::Retry => window(if ctx.connected {
             Disabled(DisabledReason::Connected)
         } else {
@@ -97,5 +95,17 @@ pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::Sync(_)
         | CommandId::Integrations(_)
         | CommandId::Cutover(_) => super::availability(id, ctx),
+    }
+}
+
+/// The dock and the right panel show under a Workspace's view (phases 9
+/// and 10): nothing to toggle on the welcome screen, the Board or History.
+fn workspace_region(id: CommandId, ctx: &Ctx) -> Availability {
+    if matches!(id, CommandId::ToggleDock) {
+        terminals::dock_shown(ctx)
+    } else if ctx.view == View::Workspace && ctx.selected.is_some() {
+        Availability::Live
+    } else {
+        Availability::Disabled(DisabledReason::NothingSelected)
     }
 }

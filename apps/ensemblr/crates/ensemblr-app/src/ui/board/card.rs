@@ -19,7 +19,6 @@ use super::column::{HEADER, INSET};
 use crate::model::board::{CARD_HEIGHT, PITCH};
 use crate::model::status::{self, Tone, Weight};
 use crate::state::board::DraggedCard;
-use crate::strings::board as words;
 use crate::ui::status_mark::{color, status_mark};
 
 /// Where the name starts, past the mark.
@@ -32,7 +31,7 @@ struct Face {
     unread: bool,
     second: gpui::Div,
     project: SharedString,
-    stats: String,
+    stats: Option<gpui::Div>,
 }
 
 fn face(view: &BoardView, id: WorkspaceId, cx: &App) -> Option<Face> {
@@ -48,7 +47,7 @@ fn face(view: &BoardView, id: WorkspaceId, cx: &App) -> Option<Face> {
             .map(|project| project.name.as_str().to_owned())
             .unwrap_or_default()
             .into(),
-        stats: words::changes(summary.changes.as_ref()),
+        stats: crate::ui::review::parts::change_stats(summary.changes.as_ref(), cx),
     })
 }
 
@@ -93,7 +92,7 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
                 .text_size(px(12.))
                 .text_color(cx.theme().muted_foreground)
                 .child(div().min_w_0().truncate().child(face.project.clone()))
-                .child(div().flex_none().child(face.stats.clone())),
+                .children(face.stats),
         )
 }
 

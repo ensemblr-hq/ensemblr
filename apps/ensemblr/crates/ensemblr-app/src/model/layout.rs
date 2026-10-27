@@ -20,8 +20,8 @@ const HAIRLINE: f32 = 1.;
 pub(crate) const CENTRE_MIN: f32 = 520.;
 
 /// The right panel's narrowest and widest.
-const RIGHT_MIN: f32 = 320.;
-const RIGHT_MAX: f32 = 960.;
+pub(crate) const RIGHT_MIN: f32 = 320.;
+pub(crate) const RIGHT_MAX: f32 = 960.;
 
 /// From this window width the right panel takes 40% instead of 30%.
 const RIGHT_WIDE_FROM: f32 = 1920.;
@@ -68,13 +68,16 @@ pub(crate) fn both_fit(window_width: f32, sidebar_width: f32) -> bool {
 /// The regions of a window `window_width` by `window_height`, with the
 /// sidebar `sidebar_width` wide, and the sidebar and the right panel open
 /// as the layout says. When both are open but don't fit, the sidebar shows
-/// and the right panel waits for a wider window.
+/// and the right panel waits for a wider window. The right panel takes
+/// `right_width` when the user dragged it, else its share of the window,
+/// and never so much that the centre runs under [`CENTRE_MIN`].
 pub(crate) fn regions(
     window_width: f32,
     window_height: f32,
     sidebar_width: f32,
     sidebar_open: bool,
     right_open: bool,
+    right_width: Option<f32>,
 ) -> Regions {
     let right_open = right_open && (!sidebar_open || both_fit(window_width, sidebar_width));
     let sidebar = sidebar_open.then_some(sidebar_width);
@@ -85,10 +88,12 @@ pub(crate) fn regions(
     } else {
         0.3
     };
+    let widest = (inner - HAIRLINE - CENTRE_MIN).clamp(RIGHT_MIN, RIGHT_MAX);
     let right_panel = right_open.then(|| {
-        ((window_width - sidebar.unwrap_or(0.)) * share)
+        right_width
+            .unwrap_or((window_width - sidebar.unwrap_or(0.)) * share)
             .round()
-            .clamp(RIGHT_MIN, RIGHT_MAX)
+            .clamp(RIGHT_MIN, widest)
     });
     let centre = right_panel.map_or(inner, |right| inner - right - HAIRLINE);
     let panel_height = window_height - TITLE_BAND - INSET - EDGES;
@@ -125,7 +130,7 @@ mod tests {
     fn every_window_size_has_the_design_languages_regions() {
         for (width, height, centre, right_panel, timeline, dock_open, dock_max) in TABLE {
             assert_eq!(
-                regions(width, height, SIDEBAR_WIDTH, true, true),
+                regions(width, height, SIDEBAR_WIDTH, true, true, None),
                 Regions {
                     sidebar: Some(SIDEBAR_WIDTH),
                     centre,
@@ -149,7 +154,7 @@ mod tests {
 
     #[test]
     fn the_right_panel_alone_leaves_the_minimum_window_a_625_px_centre() {
-        let alone = regions(960., 600., SIDEBAR_WIDTH, false, true);
+        let alone = regions(960., 600., SIDEBAR_WIDTH, false, true, None);
         assert_eq!(alone.sidebar, None);
         assert_eq!(alone.right_panel, Some(320.));
         assert!((alone.centre - 625.).abs() < f32::EPSILON);
@@ -157,7 +162,7 @@ mod tests {
 
     #[test]
     fn a_narrow_window_with_both_open_shows_the_sidebar() {
-        let both = regions(1000., 700., SIDEBAR_WIDTH, true, true);
+        let both = regions(1000., 700., SIDEBAR_WIDTH, true, true, None);
         assert_eq!(both.sidebar, Some(SIDEBAR_WIDTH));
         assert_eq!(both.right_panel, None);
     }
@@ -165,14 +170,29 @@ mod tests {
     #[test]
     fn the_centre_is_never_narrower_than_520_when_both_show() {
         for width in (1101_u16..=2560).step_by(7) {
-            let shown = regions(f32::from(width), 800., SIDEBAR_WIDTH, true, true);
+            let shown = regions(f32::from(width), 800., SIDEBAR_WIDTH, true, true, None);
             assert!(shown.centre >= super::CENTRE_MIN, "{width}: {shown:?}");
         }
     }
 
     #[test]
+    fn a_dragged_right_panel_keeps_its_width_but_never_squeezes_the_centre() {
+        let dragged = regions(1440., 900., SIDEBAR_WIDTH, true, true, Some(500.));
+        assert_eq!(dragged.right_panel, Some(500.));
+        // Dragged wider than the window allows: the centre keeps its 520.
+        let wide = regions(1440., 900., SIDEBAR_WIDTH, true, true, Some(900.));
+        assert!(
+            (wide.centre - super::CENTRE_MIN).abs() < f32::EPSILON,
+            "{wide:?}"
+        );
+        // Dragged narrower than the least: the least.
+        let narrow = regions(1440., 900., SIDEBAR_WIDTH, true, true, Some(100.));
+        assert_eq!(narrow.right_panel, Some(super::RIGHT_MIN));
+    }
+
+    #[test]
     fn a_hidden_sidebar_insets_the_panel_on_the_left() {
-        let hidden = regions(1280., 800., SIDEBAR_WIDTH, false, false);
+        let hidden = regions(1280., 800., SIDEBAR_WIDTH, false, false, None);
         assert!((hidden.centre - (1280. - 14.)).abs() < f32::EPSILON);
     }
 }

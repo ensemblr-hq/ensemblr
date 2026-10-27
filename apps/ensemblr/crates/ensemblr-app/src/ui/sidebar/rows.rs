@@ -19,7 +19,7 @@ use crate::model::sidebar::{HEADER_HEIGHT, ROW_HEIGHT, Row, workspaces_of};
 use crate::model::status::{self, Weight};
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
-use crate::strings::{board as board_words, sidebar as words};
+use crate::strings::sidebar as words;
 use crate::ui::status_mark::status_mark;
 
 /// Below this width the change stats leave the rows (the design language,
@@ -148,6 +148,7 @@ pub(super) fn row(
 fn header(id: ElementId, cx: &App) -> gpui::Stateful<gpui::Div> {
     h_flex()
         .id(id)
+        .w_full()
         .h(px(HEADER_HEIGHT))
         .gap_2()
         .px_2()
@@ -215,8 +216,9 @@ fn preview(name: SharedString, cx: &App) -> impl IntoElement {
         .child(name)
 }
 
-/// A Project's header: the chevron, its name and count, and + on hover.
-/// A click folds it; dragging it orders the Projects.
+/// A Project's header: the chevron, its name and count, and +, which
+/// makes a Workspace in this Project and says so. A click folds it;
+/// dragging it orders the Projects.
 fn project_header(
     sidebar: &Sidebar,
     id: ProjectId,
@@ -231,7 +233,6 @@ fn project_header(
         .map(|project| project.name.as_str().to_owned())
         .unwrap_or_default()
         .into();
-    let group: SharedString = format!("project-{id}").into();
     let chevron = if collapsed {
         IconName::ChevronRight
     } else {
@@ -244,7 +245,6 @@ fn project_header(
         ElementId::from(SharedString::from(format!("project-{id}"))),
         cx,
     )
-    .group(group.clone())
     .cursor_pointer()
     .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
     .child(
@@ -261,7 +261,6 @@ fn project_header(
             .text_size(px(12.))
             .font_weight(FontWeight::NORMAL)
             .text_color(cx.theme().muted_foreground)
-            .group_hover(group.clone(), gpui::Styled::invisible)
             .child(count.to_string()),
     )
     .child(
@@ -270,8 +269,6 @@ fn project_header(
                 "project-new-{id}"
             ))))
             .flex_none()
-            .invisible()
-            .group_hover(group, gpui::Styled::visible)
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(
                 Button::new(ElementId::from(SharedString::from(format!(
@@ -280,7 +277,7 @@ fn project_header(
                 .ghost()
                 .xsmall()
                 .icon(IconName::Plus)
-                .tooltip(words::NEW_IN_PROJECT)
+                .tooltip(words::new_in(&name))
                 .on_click(move |_, window, cx| {
                     let handle = Some(window.window_handle());
                     creator.update(cx, |app, cx| app.create_workspace(id, handle, cx).detach());
@@ -473,17 +470,14 @@ fn trailing(
     group: &SharedString,
     cx: &Context<'_, Sidebar>,
 ) -> impl IntoElement {
+    let stats = stats
+        .then(|| crate::ui::review::parts::change_stats(summary.changes.as_ref(), cx))
+        .flatten();
     div()
         .relative()
         .flex_none()
-        .when(stats, |slot| {
-            slot.child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(cx.theme().muted_foreground)
-                    .group_hover(group.clone(), gpui::Styled::invisible)
-                    .child(board_words::changes(summary.changes.as_ref())),
-            )
+        .when_some(stats, |slot, stats| {
+            slot.child(stats.group_hover(group.clone(), gpui::Styled::invisible))
         })
         .child(glyphs(
             sidebar,

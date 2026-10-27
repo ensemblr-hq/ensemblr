@@ -2,6 +2,7 @@
 //! panel row's frame, a section heading, change stats, a status letter,
 //! the pull request's pill and mark, and a tab that follows the review.
 
+use ensemblr_client::ChangeTotals;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::review::{ChangeStatus, Lines};
@@ -162,6 +163,21 @@ pub(crate) fn diff_stats(lines: Option<Lines>, cx: &App) -> Option<Div> {
                         .child(format!("\u{2212}{}", lines.removed)),
                 )
             }),
+    )
+}
+
+/// A Workspace's change totals as [`diff_stats`] draws them, green and
+/// red; nothing while they aren't known or the diff is empty, so a row
+/// with no changes says nothing rather than `±0`.
+pub(crate) fn change_stats(totals: Option<&ChangeTotals>, cx: &App) -> Option<Div> {
+    let totals = totals.filter(|totals| totals.added > 0 || totals.removed > 0)?;
+    let lines = |count: u64| u32::try_from(count).unwrap_or(u32::MAX);
+    diff_stats(
+        Some(Lines {
+            added: lines(totals.added),
+            removed: lines(totals.removed),
+        }),
+        cx,
     )
 }
 

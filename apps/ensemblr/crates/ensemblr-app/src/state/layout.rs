@@ -34,6 +34,9 @@ pub(crate) struct SavedLayout {
     pub(crate) open: Open,
     /// The sidebar's width, 200 to 360.
     pub(crate) sidebar_width: f32,
+    /// The right panel's width once the user dragged its edge; none takes
+    /// its share of the window.
+    pub(crate) right_panel_width: Option<f32>,
     /// The Projects in the sidebar, in the user's order; one missing goes
     /// last, by creation.
     pub(crate) project_order: Vec<ProjectId>,
@@ -64,6 +67,7 @@ impl Default for SavedLayout {
                 dock: false,
             },
             sidebar_width: SIDEBAR_WIDTH,
+            right_panel_width: None,
             project_order: Vec::new(),
             workspace_order: BTreeMap::new(),
             collapsed: BTreeSet::new(),
@@ -298,6 +302,7 @@ mod tests {
             layout.update(
                 |saved| {
                     saved.sidebar_width = 300.;
+                    saved.right_panel_width = Some(480.);
                     saved.told_about_tray = true;
                     saved.linear.assignee = AssigneeFilter::Unassigned;
                     saved.window = Some(SavedWindow {

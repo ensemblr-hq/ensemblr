@@ -1,5 +1,5 @@
 # Ensemblr for Linux: the release-channel daemon, CLI and GPUI app, with the
-# daemon's systemd user unit, desktop entry and scalable icon.
+# daemon's systemd user unit, desktop entry and icon sizes.
 {
   lib,
   stdenv,
@@ -61,7 +61,7 @@ rustPlatform.buildRustPackage {
       ../crates
       ../apps/ensemblr/crates/ensemblr-daemon/systemd/ensemblr-daemon.service
       ../packaging/linux/dev.soldunov.ensemblr.desktop
-      ../packaging/linux/dev.soldunov.ensemblr.svg
+      ../packaging/linux/ensemblr-icons
       ../LICENSE-APACHE
     ];
   };
@@ -124,8 +124,12 @@ rustPlatform.buildRustPackage {
       $out/share/applications/${appId}.desktop
     substituteInPlace $out/share/applications/${appId}.desktop \
       --replace-fail Exec=ensemblr-app Exec=$out/bin/ensemblr-app
-    install -Dm644 packaging/linux/${appId}.svg \
-      $out/share/icons/hicolor/scalable/apps/${appId}.svg
+    # Raster sizes only: the SVG master clips and blurs, which Qt's SVG
+    # renderer drops, so KDE would draw a scalable icon wrong (ADR 0128).
+    for size in 16 24 32 48 64 128 256 512; do
+      install -Dm644 packaging/linux/ensemblr-icons/$size.png \
+        $out/share/icons/hicolor/''${size}x''${size}/apps/${appId}.png
+    done
   '';
 
   postFixup = ''

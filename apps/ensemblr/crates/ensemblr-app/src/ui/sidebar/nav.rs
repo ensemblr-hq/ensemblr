@@ -1,4 +1,4 @@
-//! The sidebar's top: New workspace and search, raised off the chrome as
+//! The sidebar's top: New project and search, raised off the chrome as
 //! Concierge's are, the filter field while searching, then Board, History
 //! and Needs you, the one row with colour (the design language, §3.5).
 
@@ -10,10 +10,12 @@ use gpui::{
 };
 use gpui_component::button::Button;
 use gpui_component::input::{Escape, Input, InputState};
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::Sidebar;
-use crate::command::{CommandId, JumpToNeedsYou, NewWorkspace, ShowBoard, ShowHistory, find};
+use crate::command::settings::{OpenGithubProject, QuickStartProject};
+use crate::command::{CommandId, JumpToNeedsYou, OpenProject, ShowBoard, ShowHistory, find};
 use crate::model::View;
 use crate::model::status::Tone;
 use crate::state::app::AppState;
@@ -32,23 +34,25 @@ pub(crate) fn chord_of(id: CommandId) -> Option<String> {
     find(id)?.keys.global().map(chord)
 }
 
-/// `label`, with `id`'s chord after it in brackets when it has one.
-fn with_chord(label: &str, id: CommandId) -> String {
-    chord_of(id).map_or_else(|| label.to_owned(), |keys| format!("{label} ({keys})"))
-}
-
-/// New workspace and search, and the filter while searching.
+/// New project and search, and the filter while searching. A new
+/// Workspace comes from its Project's header, which names where it goes.
 pub(super) fn top(
     sidebar: &Sidebar,
     filter: &Entity<InputState>,
     cx: &Context<'_, Sidebar>,
 ) -> impl IntoElement {
-    let new = ensemblr_ui::chrome::raised(Button::new("new-workspace"), cx)
-        .flex_1()
-        .icon(IconName::Plus)
-        .label(words::NEW_WORKSPACE)
-        .tooltip(with_chord(words::NEW_WORKSPACE, CommandId::NewWorkspace))
-        .on_click(|_, window, cx| window.dispatch_action(NewWorkspace.boxed_clone(), cx));
+    // A block box, so the menu's trigger stretches across the row.
+    let new = div().flex_1().min_w_0().child(
+        ensemblr_ui::chrome::raised(Button::new("new-project"), cx)
+            .w_full()
+            .icon(IconName::Plus)
+            .label(words::NEW_PROJECT)
+            .dropdown_menu(|menu, _, _| {
+                menu.menu(words::OPEN_PROJECT, OpenProject.boxed_clone())
+                    .menu(words::OPEN_GITHUB_PROJECT, OpenGithubProject.boxed_clone())
+                    .menu(words::QUICK_START, QuickStartProject.boxed_clone())
+            }),
+    );
     let search = ensemblr_ui::chrome::raised(Button::new("search-workspaces"), cx)
         .icon(IconName::Search)
         .tooltip(words::SEARCH)

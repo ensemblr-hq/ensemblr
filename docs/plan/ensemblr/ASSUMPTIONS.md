@@ -19,6 +19,36 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-10-27 18:00 · QA pass (TSC-312)
+- **Decision:** On macOS, when launchd has the daemon agent loaded for a program other than this bundle's daemon (a scratch build run from `/tmp`, a moved copy), the app boots the agent out and registers it again instead of kickstarting it.
+- **Why:** BigMac's agent pointed at a deleted `/tmp` build and exited 78 on every kickstart, so the installed app never reached a daemon. The check reads the `"Executable"` path from `launchctl print`, whose format is undocumented; if it ever changes, the agent is registered again on each start that finds no daemon, which is slower but still works.
+- **How to undo:** `crates/ensemblr-desktop/src/launchd.rs` (`runs_this_program`), an hour.
+- **ADR:** none.
+
+### 2026-10-27 18:00 · QA pass (TSC-312)
+- **Decision:** A background `git fetch` (the base refresh, adopting a branch, the post-merge base sync, a handover) runs with no askpass helper, git's or ssh's, so a key the agent doesn't hold fails the fetch instead of opening a passphrase dialog. Pushes the user asks for are unchanged. A Base branch checked out elsewhere no longer raises a notice, because the Workspace still forks from the fetched upstream.
+- **Why:** every new Workspace opened a passphrase dialog and then said "The base branch wasn't refreshed first: it's checked out elsewhere", which is always true for a Project opened in place and changed nothing about where the Workspace forked. The askpass variables stay out of `spawn::QUIET` because terminals strip those names, and a terminal keeps the user's own `GIT_ASKPASS`.
+- **How to undo:** `NO_ASKPASS` in `ensemblr-daemon/src/git/cli.rs`; the notice in `ensemblr-daemon/src/workspaces/base.rs`. Half an hour.
+- **ADR:** none.
+
+### 2026-10-27 18:00 · QA pass (TSC-312)
+- **Decision:** The right panel's left edge drags its width, kept in the layout file as `right_panel_width` and clamped so the centre keeps its 520 px; until dragged, the panel takes its share of the window as before. The sidebar is still a fixed width. The right panel's toggle shows, and its command runs, only on a Workspace's view.
+- **Why:** the user asked for a resizable right panel and for no toggle outside a Workspace; they didn't ask for a resizable sidebar.
+- **How to undo:** `model/layout.rs` (`regions`), `ui/main_window/panels.rs` (`right_edge`), `command/shell.rs`. An hour.
+- **ADR:** none.
+
+### 2026-10-27 18:00 · QA pass (TSC-312)
+- **Decision:** Archiving the selected Workspace, from anywhere, drops the selection, so the centre shows the welcome screen. A Workspace row and a Board card show no change stats when the diff is empty or not known yet, and show `+a −r` in the diff's green and red otherwise. The dock's + starts its Shell in the dock's own Workspace.
+- **Why:** an archived Workspace's view had no worktree behind it and every part of it failed; `±0` and the dash were noise on every quiet row.
+- **How to undo:** `forget_the_gone` in `state/app.rs`; `change_stats` in `ui/review/parts.rs`. Half an hour.
+- **ADR:** none.
+
+### 2026-10-27 18:00 · QA pass (TSC-312)
+- **Decision:** 0.2's icon and dot-matrix wordmark carry over, and a welcome screen with Open a project, Open a GitHub project and Quick start shows whenever no Workspace does. The sidebar's top button is New project; a Workspace comes from its Project header's +.
+- **Why:** the user asked for 0.2's identity and its welcome screen, and found New workspace with no Project, or with several, unclear.
+- **How to undo:** see the ADR.
+- **ADR:** [0128](../../adr/0128-ensemblr-keeps-0-2s-identity-and-its-welcome-screen.md).
+
 ### 2026-10-27 08:20 · Phase 18 (TSC-330)
 - **Decision:** The packaged app uses launchd only for the Release channel's default Places. Tests, cutover previews and any other custom Places start the daemon directly, so launchd can never redirect them into the user's Release data. A first start may take up to 10 seconds on a cold disk or under Rosetta.
 - **Why:** A launch agent has fixed arguments and cannot safely represent caller-supplied Places. The longer first-start allowance covers Rosetta translation without weakening the normal reconnect path.

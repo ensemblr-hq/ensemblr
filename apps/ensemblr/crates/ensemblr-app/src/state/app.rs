@@ -329,7 +329,12 @@ impl AppState {
     /// Applies one feed: the one entry point every change goes through.
     pub(crate) fn receive(&mut self, feed: Feed, cx: &mut Context<'_, Self>) {
         let connected = matches!(&feed, Feed::Connected { .. });
+        let before = self.selected;
         let changed = self.fold(feed);
+        // Archived while shown: stop following the detail it no longer has.
+        if let Some(left) = before.filter(|_| self.selected.is_none()) {
+            self.close(left, cx);
+        }
         if connected {
             self.follow_integrations(cx);
         }
@@ -388,11 +393,12 @@ impl AppState {
     }
 
     /// Drops the selection, the Board's and the cache of Workspaces that
-    /// are no longer there.
+    /// are no longer there; an archived one leaves the selection too.
     fn forget_the_gone(&mut self) {
         let store = &self.store;
         let gone = |id: &WorkspaceId| store.workspace(*id).is_none();
-        if self.selected.as_ref().is_some_and(gone) {
+        let live = |id: &WorkspaceId| store.live().any(|workspace| workspace.id == *id);
+        if self.selected.as_ref().is_some_and(|id| !live(id)) {
             self.selected = None;
             self.selected_model = None;
         }

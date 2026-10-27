@@ -59,6 +59,7 @@ use crate::ui::history::HistoryView;
 use crate::ui::integrations::linear::LinearView;
 use crate::ui::review::RightPanel;
 use crate::ui::sidebar::Sidebar;
+use crate::ui::wordmark::Wordmark;
 use panels::Side;
 
 /// A region F6 moves to, in the order it moves (the design language,
@@ -125,6 +126,9 @@ pub(crate) struct MainWindow {
     /// request (phase 10), and the right panel that shows them.
     review: Entity<ReviewState>,
     right_panel: Entity<RightPanel>,
+    /// The welcome screen's wordmark, its own view so its twinkle draws
+    /// nothing else.
+    wordmark: Entity<Wordmark>,
     /// The window's own focus, where the keyboard goes when nothing else
     /// has it, so window-scope commands always reach their handlers.
     focus: FocusHandle,
@@ -187,6 +191,7 @@ impl MainWindow {
             dock,
             review,
             right_panel,
+            wordmark: cx.new(|_| Wordmark::new(centre::WORDMARK_PITCH)),
             focus,
             areas: Areas {
                 sidebar: cx.focus_handle(),
@@ -254,6 +259,7 @@ impl MainWindow {
             saved.sidebar_width,
             saved.open.sidebar,
             saved.open.right_panel && workspace,
+            saved.right_panel_width,
         );
         (regions, workspace)
     }
@@ -370,10 +376,12 @@ impl MainWindow {
                         row.child(
                             panels::hairline(div(), Side::Left, window, cx)
                                 .track_focus(self.areas.of(Area::RightPanel))
+                                .relative()
                                 .w(px(width))
                                 .h_full()
                                 .flex_none()
-                                .child(region(self.right_panel.clone())),
+                                .child(region(self.right_panel.clone()))
+                                .child(panels::right_edge(self.layout.clone())),
                         )
                     }),
             )

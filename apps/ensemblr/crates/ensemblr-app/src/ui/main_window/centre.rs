@@ -6,19 +6,27 @@
 
 use ensemblr_core::activity::Mark;
 use ensemblr_core::timeline::TurnFailure;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px,
+    AnyElement, AnyView, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, StyleRefinement,
+    Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
+};
 
 use super::{MainWindow, region};
+use crate::command::settings::SettingsCommand;
 use crate::command::{self, CommandId, Ctx};
 use crate::model::layout::TIMELINE_MAX;
+use crate::model::onboarding::Start;
 use crate::model::{Connection, View};
-use crate::strings::shell;
+use crate::strings::{onboarding, shell};
 use crate::ui::chat::tabs::STRIP_HEIGHT;
 use crate::ui::status_mark::status_mark;
+use crate::ui::wordmark;
 
 impl MainWindow {
     /// The centre, for where the connection stands and what the user
@@ -37,17 +45,10 @@ impl MainWindow {
                 View::Board => region(self.board.clone()),
                 View::History => region(self.history.clone()),
                 View::Linear => region(self.linear.clone()),
-                View::Workspace if app.store().projects().next().is_none() => {
-                    no_projects(ctx, cx).into_any_element()
+                View::Workspace if app.selected().is_none() => {
+                    let first = app.store().projects().next().is_none();
+                    self.welcome(first, ctx, cx).into_any_element()
                 }
-                View::Workspace if app.selected().is_none() => middle()
-                    .child(
-                        div()
-                            .text_size(px(14.))
-                            .text_color(cx.theme().muted_foreground)
-                            .child(shell::NOTHING_SELECTED),
-                    )
-                    .into_any_element(),
                 View::Workspace => region(self.chat.clone()),
                 // Full-window views cover the body, centre and all.
                 View::Cutover | View::Settings(_) | View::Onboarding => {
@@ -68,24 +69,113 @@ fn middle() -> gpui::Div {
         .p_6()
 }
 
-/// No Projects yet: the first thing to do is open one.
-fn no_projects(ctx: &Ctx, cx: &App) -> impl IntoElement {
-    let live = command::availability(CommandId::OpenProject, ctx).is_live();
-    middle()
+impl MainWindow {
+    /// The welcome screen, while no Workspace shows: the wordmark, one
+    /// line, and the three ways to add a Project, as 0.2 had it (ADR
+    /// 0128). `first` says there is no Project yet.
+    fn welcome(&self, first: bool, ctx: &Ctx, cx: &App) -> impl IntoElement {
+        let (width, height) = wordmark::extent(WORDMARK_PITCH);
+        let mark = AnyView::from(self.wordmark.clone())
+            .cached(StyleRefinement::default().w(px(width)).h(px(height)));
+        middle()
+            .gap_0()
+            .child(mark)
+            .child(
+                div()
+                    .pt_5()
+                    .pb_8()
+                    .text_size(px(14.))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(if first {
+                        shell::WELCOME_FIRST
+                    } else {
+                        shell::WELCOME_AGAIN
+                    }),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .max_w(px(CARDS_MAX))
+                    .items_stretch()
+                    .gap_3()
+                    .children(STARTS.map(|start| start_card(start, ctx, cx))),
+            )
+    }
+}
+
+/// The wordmark's cell pitch on the welcome screen.
+pub(super) const WORDMARK_PITCH: f32 = 9.;
+
+/// The widest the start cards' row runs.
+const CARDS_MAX: f32 = 680.;
+
+/// The starts, in the order the welcome screen offers them.
+const STARTS: [Start; 3] = [Start::Folder, Start::Github, Start::New];
+
+/// The command a start runs: the same ones the menus and the palette do.
+const fn start_command(start: Start) -> CommandId {
+    match start {
+        Start::Folder => CommandId::OpenProject,
+        Start::Github => CommandId::Settings(SettingsCommand::OpenGithubProject),
+        Start::New => CommandId::Settings(SettingsCommand::QuickStartProject),
+    }
+}
+
+/// One way to add a Project, as a card that runs its command.
+fn start_card(start: Start, ctx: &Ctx, cx: &App) -> impl IntoElement {
+    let command = start_command(start);
+    let live = command::availability(command, ctx).is_live();
+    let icon = match start {
+        Start::Folder => IconName::FolderOpen,
+        Start::Github => IconName::Github,
+        Start::New => IconName::Plus,
+    };
+    v_flex()
+        .id(ElementId::from(SharedString::from(format!(
+            "welcome-{start:?}"
+        ))))
+        .flex_1()
+        .min_w_0()
+        .gap_2()
+        .p_4()
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().background)
+        .when(live, |card| {
+            card.cursor_pointer()
+                .hover(|style| {
+                    style
+                        .border_color(cx.theme().input)
+                        .bg(cx.theme().secondary)
+                })
+                .on_click(move |_, window, cx| {
+                    window.dispatch_action(command::action(command), cx);
+                })
+        })
+        .when(!live, |card| card.opacity(0.5))
+        // The icon sits before the title, not over it: three cards topped
+        // by icons read as a template's feature row.
         .child(
-            div()
-                .text_size(px(14.))
-                .text_color(cx.theme().muted_foreground)
-                .child(shell::NO_PROJECTS),
+            h_flex()
+                .gap_2()
+                .child(
+                    Icon::new(icon)
+                        .size(px(16.))
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(onboarding::start(start)),
+                ),
         )
         .child(
-            Button::new("open-first-project")
-                .primary()
-                .label(shell::OPEN_PROJECT)
-                .disabled(!live)
-                .on_click(|_, window, cx| {
-                    window.dispatch_action(command::action(CommandId::OpenProject), cx);
-                }),
+            div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(onboarding::start_line(start)),
         )
 }
 
