@@ -340,6 +340,7 @@ fn start_recording(
 ) -> Result<Option<Recording>, BenchError> {
     options
         .flamegraph
+        .as_ref()
         .map(|_| profile::record(pid, load, &options.out))
         .transpose()
 }
