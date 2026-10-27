@@ -1,0 +1,399 @@
+//! What a client asks the daemon.
+
+use std::path::PathBuf;
+
+use ensemblr_core::followup::SendHow;
+use ensemblr_core::integrations::{LinearAccountId, LinearIssueId};
+use ensemblr_core::layers::PersonalSetting;
+use ensemblr_core::message::Message;
+use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
+use ensemblr_core::settings::{Infisical, Scripts};
+use ensemblr_core::timeline::TimelineSeq;
+use ensemblr_core::{BoardColumn, ProjectId, SessionId, ThinkingLevel, WorkspaceId};
+use serde::{Deserialize, Serialize};
+
+use crate::agent::AgentRequest;
+use crate::chat_tab::ChatTabRequest;
+use crate::control::ControlRequest;
+use crate::cutover::CutoverRequest;
+use crate::integrations::IntegrationsRequest;
+use crate::message::RequestId;
+use crate::review::ReviewRequest;
+use crate::session::{NewSession, QuestionAnswer};
+use crate::settings::SettingsRequest;
+use crate::sync::SyncRequest;
+use crate::terminals::TerminalRequest;
+
+/// A request. The comment on each names the [`crate::Response`] it gets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Request {
+    /// The daemon's version, process and places → `Status`.
+    Status,
+    /// Scan or apply the one-time Release cutover (phase 17).
+    Cutover(CutoverRequest),
+    /// Stop the daemon → `Done`, then it shuts down.
+    Stop,
+    /// Every Project → `Projects`.
+    ListProjects,
+    /// Open the git checkout at `path` in place; opening it again returns
+    /// the same Project → `Project`.
+    AddProject {
+        /// The checkout's root.
+        path: PathBuf,
+    },
+    /// `gh repo clone` into `<root>/repos/<repo-slug>`, or into
+    /// `destination/<repo-slug>` → `Project`.
+    CloneProject {
+        /// `owner/repo` or a URL.
+        repository: String,
+        /// The folder the clone goes in, instead of `<root>/repos/` (phase
+        /// 15: the wizard's Location).
+        #[serde(default)]
+        destination: Option<PathBuf>,
+    },
+    /// Forget a Project; its files stay. Refused while it has live
+    /// Workspaces → `Done`.
+    RemoveProject {
+        /// The Project.
+        project: ProjectId,
+    },
+    /// Workspaces, of one Project or all → `Workspaces`.
+    ListWorkspaces {
+        /// Only this Project's.
+        project: Option<ProjectId>,
+        /// Archived ones instead of live ones.
+        archived: bool,
+    },
+    /// Create a Workspace → `Workspace`, with notices.
+    CreateWorkspace(NewWorkspace),
+    /// Rename a Workspace, its branch, or both; a user rename stops all
+    /// automatic naming → `Workspace`.
+    RenameWorkspace {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// Its new name.
+        name: Option<String>,
+        /// Its branch's new name.
+        branch: Option<String>,
+    },
+    /// Name a Workspace provisionally from its first prompt (Ensemblr 0.2
+    /// ADR 0050); a Workspace that isn't nameable keeps its name, with a
+    /// `name_kept` notice → `Workspace`.
+    ProposeName {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// The prompt.
+        prompt: String,
+    },
+    /// Move a Workspace to a Board column, or to another place in its own,
+    /// before the card `before` or at the column's end → `Workspace`
+    /// (phase 7: the Board's order is the daemon's).
+    SetColumn {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// The column.
+        column: BoardColumn,
+        /// The card it goes before; `None` puts it last.
+        #[serde(default)]
+        before: Option<WorkspaceId>,
+    },
+    /// Pin or unpin a Workspace → `Workspace`.
+    SetPinned {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// Whether it is pinned.
+        pinned: bool,
+    },
+    /// Archive a Workspace: keep its work, remove its worktree →
+    /// `Archived`.
+    ArchiveWorkspace {
+        /// The Workspace.
+        workspace: WorkspaceId,
+    },
+    /// Put an archived Workspace's worktree back → `Workspace`.
+    RestoreWorkspace {
+        /// The Workspace.
+        workspace: WorkspaceId,
+    },
+    /// Delete a Workspace for good: its archive, worktree, cut branch and
+    /// record → `Done`. The CLI asks for `--yes` before it sends this.
+    DeleteWorkspace {
+        /// The Workspace.
+        workspace: WorkspaceId,
+    },
+    /// Write `[scripts]` into the live Workspace's `.ensemblr/settings.toml`
+    /// → `Workspace`.
+    WriteScripts {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// The scripts.
+        scripts: Scripts,
+    },
+    /// Write `[infisical]` into the live Workspace's
+    /// `.ensemblr/settings.toml`, or remove it → `Workspace`.
+    WriteInfisical {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// The block, or `None` to remove it.
+        infisical: Option<Infisical>,
+    },
+    /// Set or clear one of the user's personal overrides for a Project,
+    /// kept on this Machine only → `Done`.
+    SetPersonalSetting {
+        /// The Project.
+        project: ProjectId,
+        /// The setting.
+        setting: PersonalSetting,
+    },
+    /// Open a Session in a live Workspace on the Harness its model runs on
+    /// (ADR 0110), and send it its first message if it has one →
+    /// `SessionStarted`.
+    StartSession(NewSession),
+    /// Send a Session a message: it starts a turn, or, while one runs,
+    /// does what config.json's `followUpBehavior` says, unless `how` asks
+    /// for a Steer or the queue → `Sent`. A recorded Session whose Harness
+    /// doesn't run starts it again, resumed (spec 5). A message whose
+    /// tokens don't fit its text is refused as `invalid_request` (field
+    /// `message`).
+    SendMessage {
+        /// The Session.
+        session: SessionId,
+        /// The message, with its attachments (phase 8).
+        message: Message,
+        /// What it does while a turn runs.
+        #[serde(default)]
+        how: SendHow,
+    },
+    /// Stop the turn a Session runs; its queue is held → `Done`.
+    InterruptSession {
+        /// The Session.
+        session: SessionId,
+    },
+    /// Close a Session: its Harness stops and its queue is dropped →
+    /// `Closed`.
+    CloseSession {
+        /// The Session.
+        session: SessionId,
+    },
+    /// Branch a Session at one of its user prompts: a new Session that
+    /// keeps everything before it → `SessionStarted`, or
+    /// `branch_unsupported`.
+    BranchSession {
+        /// The Session.
+        session: SessionId,
+        /// The prompt's entry.
+        at: TimelineSeq,
+    },
+    /// Move a Session to another model of its Harness → `Session`.
+    SetSessionModel {
+        /// The Session.
+        session: SessionId,
+        /// The model id; `None` for the Harness's default.
+        model: Option<String>,
+    },
+    /// Change a Session's thinking level → `Session`.
+    SetSessionThinking {
+        /// The Session.
+        session: SessionId,
+        /// The level; `None` for the model's default.
+        thinking: Option<ThinkingLevel>,
+    },
+    /// Name a Session's chat tab → `Session`.
+    RenameSession {
+        /// The Session.
+        session: SessionId,
+        /// Its name.
+        name: String,
+    },
+    /// The user has read a Session up to its latest entry → `Done`.
+    MarkRead {
+        /// The Session.
+        session: SessionId,
+    },
+    /// Answer a permission request → `Done`.
+    AnswerApproval {
+        /// The Session.
+        session: SessionId,
+        /// The request's id.
+        request: String,
+        /// The answer.
+        answer: ApprovalAnswer,
+    },
+    /// Answer Questions, or decline to → `Done`.
+    AnswerQuestion {
+        /// The Session.
+        session: SessionId,
+        /// The request's id.
+        request: String,
+        /// The answer.
+        answer: QuestionAnswer,
+    },
+    /// Replace a Session's queue: reorder, edit and remove at once →
+    /// `Done`.
+    EditQueue {
+        /// The Session.
+        session: SessionId,
+        /// The messages, in the order they go.
+        queue: Vec<Message>,
+    },
+    /// Let a held queue go again → `Done`.
+    ResumeQueue {
+        /// The Session.
+        session: SessionId,
+    },
+    /// A page of a Session's timeline, newest last: the `limit` entries
+    /// before `before`, the `limit` after `after` (phase 8: a window
+    /// coming back down), or the latest → `Timeline`. Both is
+    /// `invalid_request`.
+    ReadTimeline {
+        /// The Session.
+        session: SessionId,
+        /// Entries before this one; `None` for the latest.
+        before: Option<TimelineSeq>,
+        /// Entries after this one.
+        #[serde(default)]
+        after: Option<TimelineSeq>,
+        /// The most entries, at most 500.
+        limit: u32,
+    },
+    /// A chat tab's requests: attachments, the `@` file search, its place
+    /// (phase 8) → see [`ChatTabRequest`].
+    ChatTab(ChatTabRequest),
+    /// Each Harness and whether it runs → `Harnesses`.
+    ListHarnesses,
+    /// Ask each Harness again, then → `Harnesses`.
+    ProbeHarnesses,
+    /// Every model the Ready Harnesses offer → `Models`.
+    ListModels,
+    /// Set a Workspace's own Permission mode, or with `None` go back to
+    /// config.json's → `Workspace`.
+    SetPermissionMode {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// The mode.
+        mode: Option<PermissionMode>,
+    },
+    /// Name a Workspace's branch as an agent would (phase 12's
+    /// `ensemblr_set_branch_name`): refused with `not_nameable` once the
+    /// user renamed it → `Workspace`.
+    SetBranchName {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// The name.
+        name: String,
+    },
+    /// The daemon's counters → `Metrics`.
+    Metrics,
+    /// Follow every Project and Workspace summary and every Session's
+    /// summary → `WorkspacesSubscribed`, then `project_changed`,
+    /// `project_removed`, `workspace_changed`, `workspace_removed` and
+    /// `sessions_changed` updates.
+    SubscribeWorkspaces,
+    /// Follow one Workspace's detail → `WorkspaceSubscribed`, then `detail`
+    /// updates. The first subscriber opens the Workspace: its watcher
+    /// starts, and its setup script runs unless its fingerprint is
+    /// unchanged. The last one to leave closes it.
+    SubscribeWorkspace {
+        /// The Workspace.
+        workspace: WorkspaceId,
+    },
+    /// Follow one Session in full → `SessionSubscribed`, then
+    /// `session_changes` updates, at most one per frame, or a
+    /// `session_resync` when the client fell behind.
+    SubscribeSession {
+        /// The Session.
+        session: SessionId,
+    },
+    /// End a subscription → `Done`.
+    Unsubscribe {
+        /// The id of the request that opened it.
+        subscription: RequestId,
+    },
+    /// A Workspace's terminals and run scripts (phase 9); its `subscribe`
+    /// opens a subscription.
+    Terminal(TerminalRequest),
+    /// Review, diff and pull requests (phase 10): `ReviewRequest` says which
+    /// answer each gets.
+    Review(ReviewRequest),
+    /// Plan Mode, AFK, plans, checkpoints, linked directories and the
+    /// compute queue (phase 11): `AgentRequest` says which answer each
+    /// gets; its `subscribe_queue` opens a subscription.
+    Agent(AgentRequest),
+    /// The control layer's confirmations, focus requests and status
+    /// (phase 12); its `subscribe` opens a subscription.
+    Control(ControlRequest),
+    /// The Account, sync, the Workspace lease, Projects here and
+    /// Collaborators (phase 16): `SyncRequest` says which answer each gets;
+    /// its `subscribe` opens a subscription.
+    Sync(SyncRequest),
+    /// The keyring, Linear, Infisical, Secret rows and the Backlog's
+    /// Tracker issues (phase 14): `IntegrationsRequest` says which answer
+    /// each gets; its `subscribe` and `subscribe_trackers` open
+    /// subscriptions.
+    Integrations(IntegrationsRequest),
+    /// Phase 15's: settings, setup, diagnostics, the palette, Open in, new
+    /// Projects.
+    #[serde(untagged)]
+    Settings(SettingsRequest),
+}
+
+/// What to create a Workspace from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewWorkspace {
+    /// Its Project.
+    pub project: ProjectId,
+    /// Its source.
+    pub source: SourceRequest,
+    /// Its Base branch, if not the source's or the Project's own.
+    pub base: Option<String>,
+    /// Its name, instead of a generated placeholder.
+    pub name: Option<String>,
+    /// The first prompt, which names it provisionally.
+    pub prompt: Option<String>,
+}
+
+/// Where a new Workspace's branch comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SourceRequest {
+    /// Cut a new branch from `branch_from` or the default branch.
+    DefaultBranch,
+    /// Adopt this branch, or with `duplicate` cut a new one from its tip.
+    Branch {
+        /// The branch.
+        name: String,
+        /// Cut a new branch from its tip instead.
+        duplicate: bool,
+    },
+    /// Adopt this pull request's head branch.
+    PullRequest {
+        /// Its number.
+        number: u64,
+    },
+    /// Cut a branch for this GitHub issue.
+    Issue {
+        /// Its `owner/name`, when the issue came from the Backlog. `None`
+        /// asks the Project's repository, as the CLI did before phase 14.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repo: Option<String>,
+        /// Its number.
+        number: u64,
+    },
+    /// Cut a branch for a Linear issue, from the cache or Linear
+    /// (phase 14); refused with `issue_not_taken` for a Project whose
+    /// `[linear] teams` don't take it.
+    LinearIssue {
+        /// The account it came through.
+        account: LinearAccountId,
+        /// Its id.
+        issue: LinearIssueId,
+    },
+    /// Cut a branch for an issue elsewhere.
+    IssueLink {
+        /// Its title.
+        title: String,
+        /// Its link.
+        url: String,
+    },
+}

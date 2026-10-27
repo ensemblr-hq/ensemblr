@@ -1,0 +1,120 @@
+//! The keyring's, Machine Identities' and Secret rows' words.
+
+use ensemblr_client::integrations::{
+    InfisicalNarrowed, InfisicalProblem, IntegrationsFailure, IntegrationsNotice,
+};
+
+/// Why one Machine Identity's projects are missing from a merged picker.
+pub(crate) fn narrowed(narrowed: &InfisicalNarrowed) -> String {
+    let reason = match narrowed.problem {
+        InfisicalProblem::AuthFailed => "its client credentials were refused",
+        InfisicalProblem::Unreachable => "its instance could not be reached",
+    };
+    format!(
+        "Couldn't list Infisical projects for {}: {reason}.",
+        narrowed.label
+    )
+}
+
+/// What `failure` says.
+pub(super) fn failure(failure: &IntegrationsFailure) -> String {
+    use IntegrationsFailure as F;
+    match failure {
+        F::KeyringUnavailable { .. } => {
+            "No keyring is available. Choose the encrypted file store before saving a secret."
+                .to_owned()
+        }
+        F::InfisicalInsecureUrl => {
+            "Use HTTPS for Infisical, except for an instance on this computer.".to_owned()
+        }
+        F::InfisicalAuthFailed => "Infisical refused that client ID and client secret.".to_owned(),
+        F::InfisicalUnreachable => "Infisical could not be reached.".to_owned(),
+        F::UnknownInfisicalAccount { .. } => {
+            "That Machine Identity is no longer on this computer.".to_owned()
+        }
+        F::InfisicalNoAccount => {
+            "No Machine Identity reaches the linked Infisical instance.".to_owned()
+        }
+        F::InfisicalAmbiguousAccount { .. } => {
+            "Choose which Machine Identity should resolve this Secrets link.".to_owned()
+        }
+        F::InvalidEnvName { .. } => {
+            "Use an environment variable name such as API_KEY. ENSEMBLR_ names are reserved."
+                .to_owned()
+        }
+        _ => failure.to_string(),
+    }
+}
+
+/// What `notice` says.
+pub(super) fn notice(notice: &IntegrationsNotice) -> String {
+    use IntegrationsNotice as N;
+    match notice {
+        N::InfisicalFallbackUsed { .. } => {
+            "Infisical did not answer, so this launch used the last values it returned.".to_owned()
+        }
+        N::InfisicalUnavailable => {
+            "Infisical did not answer. The process started without its variables.".to_owned()
+        }
+        N::InfisicalNoAccountForLink => {
+            "This Secrets link has no matching Machine Identity on this computer.".to_owned()
+        }
+        N::WeakSecretStoreInUse => {
+            "Secrets are in an encrypted file whose key is beside it. This is weaker than the system keyring."
+                .to_owned()
+        }
+        _ => notice.to_string(),
+    }
+}
+
+pub(crate) const KEYRING: &str = "Secret storage";
+pub(crate) const KEYRING_LINE: &str = "Credentials and Secret rows stay on this computer.";
+pub(crate) const SYSTEM_KEYRING: &str = "System keyring";
+pub(crate) const WEAK_FILE: &str = "Encrypted file (weaker)";
+pub(crate) const MEMORY: &str = "Memory only";
+pub(crate) const UNAVAILABLE: &str = "Unavailable";
+pub(crate) const ACCEPT_WEAK: &str = "Use encrypted file…";
+pub(crate) const CONFIRM_WEAK: &str = "Confirm weaker storage";
+pub(crate) const WEAK_WARNING: &str = "The file is encrypted, but its key is stored beside it. Anyone who can read both files can recover the secrets.";
+pub(crate) const IDENTITIES: &str = "Infisical Machine Identities";
+pub(crate) const IDENTITIES_LINE: &str = "Each identity is local to this computer and can read only the Infisical projects it was granted.";
+pub(crate) const ADD_IDENTITY: &str = "Add Machine Identity";
+pub(crate) const RECHECK: &str = "Re-check";
+pub(crate) const REMOVE: &str = "Remove";
+pub(crate) const CONFIRM_REMOVE: &str = "Confirm remove";
+pub(crate) const CONNECTED: &str = "Connected";
+pub(crate) const AUTH_FAILED: &str = "Client credentials refused";
+pub(crate) const UNREACHABLE: &str = "Instance unreachable";
+pub(crate) const LABEL: &str = "Name";
+pub(crate) const SITE: &str = "Instance";
+pub(crate) const US_CLOUD: &str = "https://app.infisical.com";
+pub(crate) const EU_CLOUD: &str = "https://eu.infisical.com";
+pub(crate) const CLIENT_ID: &str = "Client ID";
+pub(crate) const CLIENT_SECRET: &str = "Client secret";
+pub(crate) const ADD: &str = "Add";
+pub(crate) const CANCEL: &str = "Cancel";
+pub(crate) const REPO_LINK: &str = "Secrets link";
+pub(crate) const REPO_LINK_LINE: &str = "A link names an Infisical project, environment and path. Values are resolved only when a terminal or script starts.";
+pub(crate) const SECRET_ROWS: &str = "Secret rows";
+pub(crate) const SECRET_ROWS_LINE: &str =
+    "Values are write-only. Ensemblr shows names and replacement fields, never stored values.";
+pub(crate) const NAME: &str = "VARIABLE_NAME";
+pub(crate) const VALUE: &str = "New value";
+pub(crate) const DELETE: &str = "Delete";
+pub(crate) const CONFIRM_DELETE: &str = "Confirm delete";
+pub(crate) const NO_LINK: &str = "No Infisical link is set for this repository.";
+pub(crate) const LOADING: &str = "Reading secrets…";
+pub(crate) const APP_SCOPE: &str = "App";
+pub(crate) const REPOSITORY_SCOPE: &str = "Repository";
+pub(crate) const WORKSPACE_SCOPE: &str = "Workspace";
+pub(crate) const LINK_PROJECT: &str = "Project";
+pub(crate) const LINK_ENVIRONMENT: &str = "Environment";
+pub(crate) const LINK_PATH: &str = "Path";
+pub(crate) const SAVE_LINK: &str = "Save link";
+pub(crate) const SAVE_DETECTED_LINE: &str =
+    "Save writes this selection to .ensemblr/settings.toml.";
+pub(crate) const DETECTED: &str = "Detected from .infisical.json";
+pub(crate) const COMMITTED: &str = "Saved in .ensemblr/settings.toml";
+pub(crate) const DISMISS: &str = "Dismiss";
+pub(crate) const CHOOSE_IDENTITY: &str = "Choose identity";
+pub(crate) const WORKSPACE: &str = "Write through workspace";

@@ -1,0 +1,338 @@
+//! Permission modes (ADR 0109, GLOSSARY): how far a Workspace's agents act
+//! without asking, and the daemon's answer to each permission request a
+//! Harness sends, as Concierge answers by Approval mode (Concierge ADR
+//! 0084).
+//!
+//! Pure: the daemon canonicalises the paths in [`Place`] and keeps the
+//! allowances; this module only decides.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::config::UserConfig;
+use crate::paths::lexical;
+
+/// How far a Workspace's agents act without asking. Per Workspace
+/// (phase 6 Q2), written as config.json writes it.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum PermissionMode {
+    /// Work inside the Workspace runs freely; leaving it asks.
+    #[default]
+    WorkspaceTrusted,
+    /// Every write asks first.
+    ApprovalRequired,
+    /// Nothing writes.
+    ReadOnly,
+}
+
+impl PermissionMode {
+    /// Every mode, the most trusting first.
+    pub const ALL: [Self; 3] = [
+        Self::WorkspaceTrusted,
+        Self::ApprovalRequired,
+        Self::ReadOnly,
+    ];
+}
+
+/// What a tool call does, as far as a Permission mode cares, from its
+/// Claude Code name (every driver reports Claude's names, ADR 0087, 0089).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolClass {
+    /// Reads files: `Read`, `Grep`, `Glob`, `LS`, `NotebookRead`; or
+    /// touches only the agent's own state, as `TodoWrite` and
+    /// `ExitPlanMode` do.
+    Read,
+    /// Writes these files: `Edit`, `Write`, `MultiEdit`, `NotebookEdit`.
+    Write {
+        /// The paths it writes, as the call named them.
+        paths: Vec<PathBuf>,
+    },
+    /// Runs a command: `Bash`, and the tools that start or stop processes.
+    Shell {
+        /// The command's first word, when it has one.
+        program: Option<String>,
+    },
+    /// An MCP server's tool, `mcp__<server>__<tool>`.
+    Mcp {
+        /// The server.
+        server: String,
+        /// The tool.
+        tool: String,
+    },
+    /// Starts a Subagent: `Agent`, `Task`.
+    Subagent,
+    /// Reads the web: `WebFetch`, `WebSearch`.
+    Web,
+    /// Anything else.
+    Other,
+}
+
+/// Where a Workspace's agents work: the worktree and its `.context/`
+/// folder, both canonical.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place<'a> {
+    /// The Workspace's worktree.
+    pub worktree: &'a Path,
+    /// Its `.context/` folder.
+    pub context: &'a Path,
+}
+
+/// The daemon's answer to one permission request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    /// Let it run.
+    Allow,
+    /// Ask the user.
+    Ask(AskReason),
+    /// Refuse it without asking.
+    Refuse(RefuseReason),
+}
+
+/// Why the user is asked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AskReason {
+    /// The Workspace is Approval required.
+    #[default]
+    ApprovalRequired,
+    /// The call writes outside the Workspace.
+    OutsideWorkspace,
+}
+
+/// Why a call was refused without asking: the Permission mode's own, and
+/// from phase 11 the gate's (`ensemblr-policy`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RefuseReason {
+    /// The Workspace is Read only.
+    ReadOnly,
+    /// Plan Mode is on, and the call writes or runs what the read-only
+    /// classifier can't vouch for (phase 11).
+    PlanMode,
+    /// While classifying, a tool Ensemblr can't vouch for: a user MCP tool
+    /// not on the trust list, or one it doesn't know.
+    Unvouched,
+    /// AFK is on: a question, or an action that needs the user's
+    /// confirmation.
+    Afk,
+    /// AFK is on, and the command merges, rewrites published history or
+    /// answers review threads.
+    AfkHistory,
+    /// A heavy command outside the compute queue.
+    ComputeQueue,
+    /// A write under a linked directory, which is read-only in every mode.
+    LinkedDirectory,
+    /// `ExitPlanMode` outside Plan Mode.
+    NotPlanning,
+    /// `EnterPlanMode`: Plan Mode is the user's toggle.
+    PlanEnter,
+    /// A planning investigator tried to submit a plan or ask the user.
+    Descendant,
+    /// The gate couldn't judge the call, so it was blocked.
+    Unreachable,
+}
+
+/// The user's answer to a permission request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalAnswer {
+    /// Run it, this once.
+    Allow,
+    /// Run it, and the same kind of call for the rest of the Session
+    /// ([`allowance_key`]).
+    AllowForSession,
+    /// Don't run it.
+    Deny,
+}
+
+/// The control-layer operations that always ask, whatever the mode (ADR
+/// 0109): merging, changing the app's settings, removing a Project,
+/// moving the root, and deleting an archive for good. Phase 12's ports
+/// enforce them; this is their list.
+pub const ALWAYS_ASK: [&str; 5] = [
+    "merge_pull_request",
+    "write_app_settings",
+    "remove_project",
+    "set_root_directory",
+    "delete_archive",
+];
+
+/// Tools that read files.
+const READS: [&str; 5] = ["Read", "Grep", "Glob", "LS", "NotebookRead"];
+/// Tools that touch only the agent's own state: its task list, its plan
+/// mode, a background shell's output, MCP resources. They write nothing,
+/// so they count as reads.
+const OWN_STATE: [&str; 7] = [
+    "TodoWrite",
+    "TodoRead",
+    "ExitPlanMode",
+    "EnterPlanMode",
+    "BashOutput",
+    "ListMcpResourcesTool",
+    "ReadMcpResourceTool",
+];
+/// Tools that write the file their input names.
+const WRITES: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
+/// Tools besides `Bash` that start or stop processes.
+const PROCESSES: [&str; 3] = ["Monitor", "KillShell", "EnterWorktree"];
+/// The input keys a write names its file under: Claude Code's, Codex's
+/// and Pi's as their drivers report them, then a notebook's.
+const PATH_KEYS: [&str; 3] = ["file_path", "notebook_path", "path"];
+
+/// What `tool` called with `input` does.
+#[must_use]
+pub fn classify(tool: &str, input: &Value) -> ToolClass {
+    if READS.contains(&tool) || OWN_STATE.contains(&tool) {
+        ToolClass::Read
+    } else if WRITES.contains(&tool) {
+        let paths = PATH_KEYS
+            .iter()
+            .find_map(|key| input.get(*key).and_then(Value::as_str))
+            .map(PathBuf::from);
+        ToolClass::Write {
+            paths: paths.into_iter().collect(),
+        }
+    } else if tool == "Bash" {
+        let command = input.get("command").and_then(Value::as_str);
+        ToolClass::Shell {
+            program: command.and_then(program),
+        }
+    } else if PROCESSES.contains(&tool) {
+        ToolClass::Shell { program: None }
+    } else if matches!(tool, "Agent" | "Task") {
+        ToolClass::Subagent
+    } else if matches!(tool, "WebFetch" | "WebSearch") {
+        ToolClass::Web
+    } else if let Some((server, tool)) = tool
+        .strip_prefix("mcp__")
+        .and_then(|rest| rest.split_once("__"))
+        .filter(|(server, tool)| !server.is_empty() && !tool.is_empty())
+    {
+        ToolClass::Mcp {
+            server: server.to_owned(),
+            tool: tool.to_owned(),
+        }
+    } else {
+        ToolClass::Other
+    }
+}
+
+/// The program a shell command runs first: its first word after any
+/// `NAME=value` assignments, without its directory. `None` for a command
+/// with none.
+fn program(command: &str) -> Option<String> {
+    let word = command
+        .split_whitespace()
+        .find(|word| !is_assignment(word))?;
+    let name = word.rsplit('/').next().unwrap_or(word);
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// Whether `word` sets a variable for the command after it.
+fn is_assignment(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, _)| {
+        !name.is_empty()
+            && name
+                .chars()
+                .all(|character| character == '_' || character.is_ascii_alphanumeric())
+            && !name.starts_with(|character: char| character.is_ascii_digit())
+    })
+}
+
+/// The answer to a call of `class` in a Workspace at `place` under `mode`.
+/// `allowed` holds the Session's allowances that match the call: the
+/// daemon looks up the call's [`allowance_key`], since `class` doesn't
+/// carry the tool's name. Any key in it turns an Ask into an Allow; Read
+/// only never consults it.
+///
+/// | Class | Workspace trusted | Approval required | Read only |
+/// |---|---|---|---|
+/// | Read, Web | Allow | Allow | Allow |
+/// | Write inside the worktree or `.context/` | Allow | Ask | Refuse |
+/// | Write outside them | Ask (outside) | Ask | Refuse |
+/// | Shell, MCP, Subagent, other | Allow | Ask | Refuse |
+///
+/// A write that names no path, or a path under `~`, counts as outside.
+#[must_use]
+pub fn decide(
+    mode: PermissionMode,
+    class: &ToolClass,
+    place: &Place<'_>,
+    allowed: &BTreeSet<String>,
+) -> Decision {
+    let asked = match (mode, class) {
+        (_, ToolClass::Read | ToolClass::Web) => return Decision::Allow,
+        (PermissionMode::ReadOnly, _) => return Decision::Refuse(RefuseReason::ReadOnly),
+        (PermissionMode::ApprovalRequired, _) => AskReason::ApprovalRequired,
+        (PermissionMode::WorkspaceTrusted, ToolClass::Write { paths }) => {
+            if !paths.is_empty() && paths.iter().all(|path| place.holds(path)) {
+                return Decision::Allow;
+            }
+            AskReason::OutsideWorkspace
+        }
+        (PermissionMode::WorkspaceTrusted, _) => return Decision::Allow,
+    };
+    if allowed.is_empty() {
+        Decision::Ask(asked)
+    } else {
+        Decision::Allow
+    }
+}
+
+impl Place<'_> {
+    /// Whether `path`, relative to the worktree unless absolute, is inside
+    /// the worktree or its `.context/`, read without touching the disk.
+    fn holds(&self, path: &Path) -> bool {
+        if path.starts_with("~") {
+            return false;
+        }
+        let path = lexical(&self.worktree.join(path));
+        path.starts_with(self.worktree) || path.starts_with(self.context)
+    }
+}
+
+/// What "Allow for this session" remembers for a call of `tool`: the tool,
+/// or for `Bash` the tool and its program (`Bash:git`, phase 6 Q11). An
+/// MCP tool is its full name, `mcp__<server>__<tool>`.
+#[must_use]
+pub fn allowance_key(tool: &str, class: &ToolClass) -> String {
+    match class {
+        ToolClass::Shell {
+            program: Some(program),
+        } => format!("{tool}:{program}"),
+        _ => tool.to_owned(),
+    }
+}
+
+/// The mode a Workspace of the Project at `project` runs in: its own
+/// (`workspace`, from `PermissionModeChanged`), else the last matching
+/// `repositoryRules` entry's, else `repositoryDefaults`', else config.json's
+/// `security.permissionMode`, else Workspace trusted.
+#[must_use]
+pub fn effective_mode(
+    workspace: Option<PermissionMode>,
+    config: &UserConfig,
+    project: &Path,
+) -> PermissionMode {
+    workspace
+        .or_else(|| {
+            config
+                .repository_rules
+                .iter()
+                .rev()
+                .filter(|rule| rule.applies_to(project))
+                .find_map(|rule| rule.settings.permission_mode)
+        })
+        .or(config.repository_defaults.permission_mode)
+        .or(config.permission_mode)
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests;

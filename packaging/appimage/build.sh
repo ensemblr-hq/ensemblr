@@ -37,7 +37,7 @@ runtime_sha256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 
 # The Cargo packages whose binaries ship, and the binaries. The daemon finds
 # concierge-sandbox-init and concierge-computer-use-mcp next to itself.
-packages=(concierge-daemon concierge-sandbox concierge-computer-use concierge-cli concierge-app)
+packages=(concierge-daemon ensemblr-sandbox concierge-computer-use concierge-cli concierge-app)
 binaries=(concierge-daemon concierge-sandbox-init concierge-computer-use-mcp concierge concierge-app)
 
 # Neither GPU drivers nor PipeWire come from the AppImage; see above.

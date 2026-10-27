@@ -1,0 +1,643 @@
+//! The review dialogs (plan §3.3; DL §4: 560 wide): Merge in two steps,
+//! its summary and then the merge itself; Discard with its counts and its
+//! re-confirm when the files changed meanwhile; Reply; Delete comment.
+//! Escape or Cancel does nothing; the frame dims the window behind them.
+
+use ensemblr_client::{ClientError, DiscardPreview, DiscardScope, Failure, ReviewFailure};
+use ensemblr_core::review::CommentId;
+use ensemblr_core::review::merge::{MergeMethod, MergePreview};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
+    Render, SharedString, Styled as _, Window, div, px,
+};
+use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_component::checkbox::Checkbox;
+use gpui_component::input::{Textarea, TextareaState};
+use gpui_component::notification::Notification;
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, WindowExt as _, h_flex,
+    v_flex,
+};
+
+use super::parts;
+use crate::model::review::checks::tally;
+use crate::model::review::merge::{Confirm, confirm, methods};
+use crate::state::review::ReviewState;
+use crate::state::review::actions::toast;
+use crate::strings::failures;
+use crate::strings::review::{checks as checks_words, dialogs as words, said, surface};
+
+/// A large dialog's width (DL §4).
+const WIDE: f32 = 560.;
+
+/// A small dialog's width.
+const NARROW: f32 = 440.;
+
+/// Where the merge dialog stands.
+#[derive(Debug)]
+pub(crate) enum MergeStep {
+    /// Asking GitHub what a merge would do.
+    Preparing,
+    /// The summary: the first step.
+    Summary(Box<MergePreview>),
+    /// The merge runs: the second step.
+    Merging(Box<MergePreview>),
+    /// The summary couldn't be made.
+    Failed(SharedString),
+}
+
+/// The merge dialog's content.
+pub(crate) struct MergeDialog {
+    review: Entity<ReviewState>,
+    step: MergeStep,
+    method: MergeMethod,
+    ticked: bool,
+}
+
+/// Opens the merge dialog: its summary first, from a fresh refresh.
+pub(crate) fn merge(review: Entity<ReviewState>, window: &mut Window, cx: &mut App) {
+    let view = cx.new(|cx| MergeDialog::new(review, cx));
+    let number = view.read(cx).number();
+    window.open_dialog(cx, move |dialog, _, _| {
+        dialog
+            .width(px(WIDE))
+            .title(number.map_or_else(|| words::MERGE.to_owned(), words::merge_title))
+            .child(view.clone())
+    });
+}
+
+impl MergeDialog {
+    /// The dialog for `review`'s pull request, its summary on its way.
+    pub(crate) fn new(review: Entity<ReviewState>, cx: &mut Context<'_, Self>) -> Self {
+        let asked = review.update(cx, |review, cx| review.preview_merge(cx));
+        cx.spawn(async move |this, cx| {
+            let answer = asked.await;
+            let _gone = this.update(cx, |dialog, cx| dialog.receive(answer, cx));
+        })
+        .detach();
+        Self {
+            review,
+            step: MergeStep::Preparing,
+            method: MergeMethod::default(),
+            ticked: false,
+        }
+    }
+
+    /// The dialog showing `preview`: snapshots' and tests' way in.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn showing(review: Entity<ReviewState>, preview: MergePreview) -> Self {
+        let method = methods(&preview)[0];
+        Self {
+            review,
+            step: MergeStep::Summary(Box::new(preview)),
+            method,
+            ticked: false,
+        }
+    }
+
+    /// Where it stands.
+    #[cfg(test)]
+    pub(crate) const fn step(&self) -> &MergeStep {
+        &self.step
+    }
+
+    /// The pull request's number, once known from the panel.
+    fn number(&self) -> Option<u64> {
+        match &self.step {
+            MergeStep::Summary(preview) | MergeStep::Merging(preview) => Some(preview.pr.number),
+            MergeStep::Preparing | MergeStep::Failed(_) => None,
+        }
+    }
+
+    fn receive(
+        &mut self,
+        answer: Result<Box<MergePreview>, ClientError>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.step = match answer {
+            Ok(preview) => {
+                self.method = methods(&preview).first().copied().unwrap_or_default();
+                MergeStep::Summary(preview)
+            }
+            Err(error) => MergeStep::Failed(failures::of(&error).into()),
+        };
+        cx.notify();
+    }
+
+    /// Ticks the override, or unticks it.
+    pub(crate) fn set_ticked(&mut self, ticked: bool, cx: &mut Context<'_, Self>) {
+        self.ticked = ticked;
+        cx.notify();
+    }
+
+    /// The second step: merges, against the head the summary showed. A
+    /// push since fails as `head_moved`, and the summary is made again.
+    pub(crate) fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let MergeStep::Summary(preview) = &self.step else {
+            return;
+        };
+        let check = confirm(preview, self.ticked);
+        if !check.allowed() {
+            return;
+        }
+        let (method, head, override_checks) = (self.method, preview.head, check.danger());
+        let merged = self.review.update(cx, |review, cx| {
+            review.merge(method, override_checks, head, cx)
+        });
+        let MergeStep::Summary(preview) = std::mem::replace(&mut self.step, MergeStep::Preparing)
+        else {
+            return;
+        };
+        self.step = MergeStep::Merging(preview);
+        cx.notify();
+        let handle = window.window_handle();
+        cx.spawn_in(window, async move |this, cx| {
+            let merged = merged.await;
+            let _gone = this.update_in(cx, |dialog, window, cx| match merged {
+                Ok(outcome) => {
+                    window.close_dialog(cx);
+                    toast(handle, Notification::success(words::merged(&outcome)), cx);
+                }
+                Err(
+                    error @ ClientError::Daemon(Failure::Review(ReviewFailure::HeadMoved {
+                        ..
+                    })),
+                ) => {
+                    toast(handle, Notification::info(failures::of(&error)), cx);
+                    *dialog = Self::new(dialog.review.clone(), cx);
+                    cx.notify();
+                }
+                Err(error) => {
+                    toast(handle, Notification::error(failures::of(&error)), cx);
+                    if let MergeStep::Merging(preview) =
+                        std::mem::replace(&mut dialog.step, MergeStep::Preparing)
+                    {
+                        dialog.step = MergeStep::Summary(preview);
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The summary's rows.
+    fn summary(preview: &MergePreview, cx: &App) -> AnyElement {
+        let row = |label: &'static str, value: AnyElement| {
+            h_flex()
+                .items_start()
+                .gap_3()
+                .min_h(px(24.))
+                .child(
+                    div()
+                        .w(px(112.))
+                        .flex_none()
+                        .text_size(px(13.))
+                        .text_color(cx.theme().muted_foreground)
+                        .child(label),
+                )
+                .child(div().flex_1().min_w_0().text_size(px(13.)).child(value))
+        };
+        let tally = checks_words::tally(tally(&preview.checks));
+        let checks = if tally.is_empty() {
+            checks_words::empty(crate::model::review::checks::Section::Checks).to_owned()
+        } else {
+            tally
+        };
+        let base = preview
+            .after
+            .base
+            .as_ref()
+            .map_or("main", |base| base.as_str());
+        let after = v_flex()
+            .gap_0p5()
+            .when(preview.after.card_done, |after| {
+                after.child(words::CARD_DONE)
+            })
+            .children(
+                preview
+                    .after
+                    .issue
+                    .as_ref()
+                    .map(|issue| words::closes(&issue.url)),
+            )
+            .child(words::base_sync(preview.after.base_sync, base))
+            .child(words::archive(preview.after.archive));
+        v_flex()
+            .gap_1()
+            .child(
+                div()
+                    .pb_2()
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(preview.title.clone()),
+            )
+            .child(row(
+                words::BRANCH,
+                div()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_size(px(12.))
+                    .child(checks_words::branches(
+                        preview.pr.number,
+                        preview.pr.head.as_str(),
+                        preview.pr.base.as_str(),
+                    ))
+                    .into_any_element(),
+            ))
+            .child(row(words::CHECKS, div().child(checks).into_any_element()))
+            .child(row(
+                words::COMMENTS,
+                div()
+                    .child(words::comments(preview.unresolved_comments))
+                    .into_any_element(),
+            ))
+            .child(row(
+                words::TODOS,
+                div()
+                    .child(words::todos(preview.open_todos))
+                    .into_any_element(),
+            ))
+            .child(row(words::AFTER, after.into_any_element()))
+            .into_any_element()
+    }
+
+    /// What stands in the way, each one line with the failed mark.
+    fn blockers(preview: &MergePreview, cx: &App) -> Option<AnyElement> {
+        (!preview.blockers.is_empty()).then(|| {
+            v_flex()
+                .mt_2()
+                .p_2p5()
+                .gap_1()
+                .rounded_lg()
+                .bg(cx.theme().muted)
+                .children(preview.blockers.iter().map(|blocker| {
+                    h_flex()
+                        .gap_2()
+                        .items_start()
+                        .text_size(px(13.))
+                        .child(div().mt(px(3.)).child(crate::ui::status_mark::status_mark(
+                            ensemblr_core::activity::Mark::Failed {
+                                failure: ensemblr_core::timeline::TurnFailure::Refusal,
+                            },
+                            cx,
+                        )))
+                        .child(div().min_w_0().child(words::blocker(blocker)))
+                }))
+                .into_any_element()
+        })
+    }
+
+    /// The method picker: the repository's methods, the default first.
+    fn method_picker(&self, preview: &MergePreview, cx: &mut Context<'_, Self>) -> AnyElement {
+        let mut row = h_flex().gap_1();
+        for method in methods(preview) {
+            let chosen = method == self.method;
+            row = row.child(
+                Button::new(words::method(method))
+                    .small()
+                    .when(chosen, |button| button.outline().selected(true))
+                    .when(!chosen, Button::ghost)
+                    .label(words::method(method))
+                    .on_click(cx.listener(move |dialog, _, _, cx| {
+                        dialog.method = method;
+                        cx.notify();
+                    })),
+            );
+        }
+        row.into_any_element()
+    }
+
+    /// Cancel and Merge, on the right; with blockers, the override first.
+    fn footer(
+        &self,
+        preview: &MergePreview,
+        merging: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let check = confirm(preview, self.ticked);
+        let ok = Button::new("merge-confirm")
+            .small()
+            .label(if merging {
+                words::MERGING
+            } else {
+                words::MERGE
+            })
+            .disabled(merging || !check.allowed())
+            .map(|button| {
+                if check.danger() {
+                    button.with_variant(ButtonVariant::Danger)
+                } else {
+                    button.primary()
+                }
+            })
+            .on_click(cx.listener(|dialog, _, window, cx| dialog.confirm(window, cx)));
+        let ok = match &check {
+            Confirm::Refused(blocker) => ok.tooltip(words::blocker(blocker)),
+            _ => ok,
+        };
+        h_flex()
+            .pt_3()
+            .gap_2()
+            .when(matches!(check, Confirm::Override { .. }), |row| {
+                row.child(
+                    Checkbox::new("merge-override")
+                        .checked(self.ticked)
+                        .label(words::OVERRIDE)
+                        .on_click(cx.listener(|dialog, ticked: &bool, _, cx| {
+                            dialog.set_ticked(*ticked, cx);
+                        })),
+                )
+            })
+            .child(div().flex_1())
+            .child(
+                Button::new("merge-cancel")
+                    .small()
+                    .outline()
+                    .label(words::CANCEL)
+                    .on_click(|_, window, cx| window.close_dialog(cx)),
+            )
+            .child(ok)
+            .into_any_element()
+    }
+}
+
+impl Render for MergeDialog {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let (preview, merging) = match &self.step {
+            MergeStep::Preparing => {
+                return parts::quiet(words::PREPARING, cx).px_0().into_any_element();
+            }
+            MergeStep::Failed(why) => {
+                return parts::quiet(why.clone(), cx).px_0().into_any_element();
+            }
+            MergeStep::Summary(preview) => (preview.clone(), false),
+            MergeStep::Merging(preview) => (preview.clone(), true),
+        };
+        v_flex()
+            .gap_1()
+            .child(Self::summary(&preview, cx))
+            .children(Self::blockers(&preview, cx))
+            .child(
+                h_flex()
+                    .pt_2()
+                    .gap_3()
+                    .child(
+                        div()
+                            .w(px(112.))
+                            .text_size(px(13.))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(words::METHOD),
+                    )
+                    .child(self.method_picker(&preview, cx)),
+            )
+            .child(self.footer(&preview, merging, cx))
+            .into_any_element()
+    }
+}
+
+/// The discard dialog's content: the counts, then the confirm.
+pub(crate) struct DiscardDialog {
+    review: Entity<ReviewState>,
+    scope: DiscardScope,
+    preview: Option<Result<DiscardPreview, SharedString>>,
+    /// The files changed since the dialog opened: these are the new counts.
+    stale: bool,
+    busy: bool,
+}
+
+/// Opens the discard dialog for `scope`, `file` naming one file.
+pub(crate) fn discard(
+    review: Entity<ReviewState>,
+    scope: DiscardScope,
+    file: Option<&str>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let title = words::discard_title(file);
+    let view = cx.new(|cx| DiscardDialog::new(review, scope, cx));
+    window.open_dialog(cx, move |dialog, _, _| {
+        dialog
+            .width(px(NARROW))
+            .title(title.clone())
+            .child(view.clone())
+    });
+}
+
+impl DiscardDialog {
+    fn new(review: Entity<ReviewState>, scope: DiscardScope, cx: &mut Context<'_, Self>) -> Self {
+        let mut dialog = Self {
+            review,
+            scope,
+            preview: None,
+            stale: false,
+            busy: false,
+        };
+        dialog.ask(cx);
+        dialog
+    }
+
+    /// The dialog showing `preview`: the snapshots' way in.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn showing(
+        review: Entity<ReviewState>,
+        scope: DiscardScope,
+        preview: DiscardPreview,
+    ) -> Self {
+        Self {
+            review,
+            scope,
+            preview: Some(Ok(preview)),
+            stale: false,
+            busy: false,
+        }
+    }
+
+    /// What the discard would do now.
+    fn ask(&mut self, cx: &mut Context<'_, Self>) {
+        let scope = self.scope.clone();
+        let asked = self
+            .review
+            .update(cx, |review, cx| review.preview_discard(scope, cx));
+        cx.spawn(async move |this, cx| {
+            let answer = asked.await;
+            let _gone = this.update(cx, |dialog, cx| {
+                dialog.preview = Some(answer.map_err(|error| failures::of(&error).into()));
+                dialog.busy = false;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Discards, against the counts shown; when the files changed since,
+    /// the new counts show and the user confirms again.
+    fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(Ok(preview)) = &self.preview else {
+            return;
+        };
+        let (scope, token) = (self.scope.clone(), preview.token.clone());
+        let done = self
+            .review
+            .update(cx, |review, cx| review.discard(scope, token, cx));
+        self.busy = true;
+        cx.notify();
+        let handle = window.window_handle();
+        cx.spawn_in(window, async move |this, cx| {
+            let done = done.await;
+            let _gone = this.update_in(cx, |dialog, window, cx| match done {
+                Ok(discarded) => {
+                    window.close_dialog(cx);
+                    toast(
+                        handle,
+                        Notification::info(said::discarded(discarded.tracked, discarded.untracked)),
+                        cx,
+                    );
+                }
+                Err(ClientError::Daemon(Failure::Review(ReviewFailure::DiscardStale))) => {
+                    dialog.stale = true;
+                    dialog.ask(cx);
+                }
+                Err(error) => {
+                    window.close_dialog(cx);
+                    toast(handle, Notification::error(failures::of(&error)), cx);
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+impl Render for DiscardDialog {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let preview = match &self.preview {
+            None => return parts::quiet(surface::LOADING, cx).px_0().into_any_element(),
+            Some(Err(why)) => return parts::quiet(why.clone(), cx).px_0().into_any_element(),
+            Some(Ok(preview)) => preview.clone(),
+        };
+        let nothing = preview.tracked + preview.untracked == 0;
+        let muted = cx.theme().muted_foreground;
+        v_flex()
+            .gap_2()
+            .text_size(px(13.))
+            .when(self.stale, |body| {
+                body.child(div().font_weight(FontWeight::MEDIUM).child(words::STALE))
+            })
+            .child(words::discard_body(preview.tracked, preview.untracked))
+            .children(
+                words::running(preview.sessions_running)
+                    .map(|running| div().text_color(muted).child(running)),
+            )
+            .child(
+                h_flex()
+                    .pt_2()
+                    .gap_2()
+                    .justify_end()
+                    .child(
+                        Button::new("discard-cancel")
+                            .small()
+                            .outline()
+                            .label(words::CANCEL)
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        Button::new("discard-confirm")
+                            .small()
+                            .with_variant(ButtonVariant::Danger)
+                            .label(words::discard(preview.tracked, preview.untracked))
+                            .disabled(nothing || self.busy)
+                            .on_click(
+                                cx.listener(|dialog, _, window, cx| dialog.confirm(window, cx)),
+                            ),
+                    ),
+            )
+            .into_any_element()
+    }
+}
+
+/// Opens a reply to `comment`.
+pub(crate) fn reply(
+    review: Entity<ReviewState>,
+    comment: CommentId,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let input = cx.new(|cx| {
+        TextareaState::new(window, cx)
+            .placeholder(surface::REPLY)
+            .submit_on_enter(false)
+    });
+    input.update(cx, |input, cx| input.focus(window, cx));
+    window.open_dialog(cx, move |dialog, _, _| {
+        let (review, input) = (review.clone(), input.clone());
+        dialog
+            .width(px(NARROW))
+            .title(surface::REPLY)
+            .child(div().h(px(96.)).child(Textarea::new(&input).h(px(96.))))
+            .footer(
+                h_flex()
+                    .gap_2()
+                    .justify_end()
+                    .child(
+                        Button::new("reply-cancel")
+                            .small()
+                            .outline()
+                            .label(surface::CANCEL)
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        Button::new("reply-send")
+                            .small()
+                            .primary()
+                            .label(surface::REPLY)
+                            .on_click(move |_, window, cx| {
+                                let body = input.read(cx).value().trim().to_owned();
+                                if body.is_empty() {
+                                    return;
+                                }
+                                let handle = window.window_handle();
+                                let sent =
+                                    review.update(cx, |review, cx| review.reply(comment, body, cx));
+                                window.close_dialog(cx);
+                                cx.spawn(async move |cx| {
+                                    if let Err(error) = sent.await {
+                                        cx.update(|cx| {
+                                            toast(
+                                                handle,
+                                                Notification::error(failures::of(&error)),
+                                                cx,
+                                            );
+                                        });
+                                    }
+                                })
+                                .detach();
+                            }),
+                    ),
+            )
+    });
+}
+
+/// Asks before deleting `comment` with its replies.
+pub(crate) fn delete_comment(
+    review: Entity<ReviewState>,
+    comment: CommentId,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        let review = review.clone();
+        alert
+            .confirm()
+            .width(px(NARROW))
+            .title(words::DELETE_COMMENT_TITLE)
+            .description(words::DELETE_COMMENT_BODY)
+            .ok_text(surface::DELETE)
+            .ok_variant(ButtonVariant::Danger)
+            .cancel_text(surface::CANCEL)
+            .on_ok(move |_, window, cx| {
+                let handle = Some(window.window_handle());
+                review.update(cx, |review, cx| review.delete_comment(comment, handle, cx));
+                true
+            })
+    });
+}

@@ -1,0 +1,233 @@
+//! Phase 13's Concierge load (`--concierge`; ADR 0124). During the load
+//! window the bench plays Concierge's daemon: on the Bridge token from the
+//! root's `control.json` it holds `takeConciergeMessages` open and
+//! acknowledges each message as soon as it has it, while 50 fake agents
+//! (Sessions on the `control-concierge` script) each call
+//! `ensemblr_message_concierge` once a minute. It reports, without a
+//! budget (ADR 0108 sets none for the Bridge):
+//!
+//! - each delivery, from the agent's call to its answer as the daemon
+//!   recorded both, p50 and p99;
+//! - `tools/list` for a Concierge Task token, round trip on loopback, p99;
+//! - how often a poll with nothing to hand over answered before its wait
+//!   ran out, which nothing should make it do (the mailbox never wakes an
+//!   idle poll).
+
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use ensemblr_bridge::ControlFile;
+use ensemblr_bridge::ops::{self, Ack, MintConciergeToken, Minted, TakeConciergeMessages, Taken};
+use ensemblr_client::Client;
+use ensemblr_core::paths::Places;
+use ensemblr_core::timeline::EntryKind;
+use ensemblr_core::{SessionId, WorkspaceId};
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+use crate::stats::{float, percentile};
+use crate::{BenchError, ConciergeInfo, Scenario};
+
+/// The script the agents play
+/// (`apps/ensemblr/bench/scripts/control-concierge.jsonl`), named to sort
+/// after `control`, the fake's default.
+const SCRIPT: &str = "fake/control-concierge";
+
+/// The tool whose calls are timed.
+const TOOL: &str = "mcp__ensemblr__ensemblr_message_concierge";
+
+/// How long the poller's polls wait.
+const WAIT_MS: u32 = 25_000;
+
+/// An empty answer this much before its wait ran out was woken.
+const EARLY: Duration = Duration::from_secs(1);
+
+/// How many `tools/list` calls are timed.
+const LISTS: usize = 200;
+
+/// The daemon's largest accepted timeline page.
+const TIMELINE_PAGE: u32 = 500;
+
+/// Runs the Concierge load beside the load window of `scenario`, with an
+/// agent for each of its Sessions, round-robin over `workspaces`.
+///
+/// # Errors
+///
+/// No control file, a mint or an agent that doesn't start, a timeline the
+/// daemon doesn't give.
+pub(crate) async fn alongside(
+    client: &Client,
+    workspaces: &[WorkspaceId],
+    scenario: &Scenario,
+    root: &Path,
+) -> Result<ConciergeInfo, BenchError> {
+    let started = Instant::now();
+    let file = control_file(root)?;
+    let early = Arc::new(AtomicU64::new(0));
+    let poller = tokio::spawn(poll(file.clone(), Arc::clone(&early)));
+    let tools_list_p99_ms = tools_list(&file).await?;
+    let count =
+        scenario.projects * scenario.workspaces_per_project * scenario.sessions_per_workspace;
+    let agents = start(client, workspaces, usize::try_from(count).unwrap_or(0)).await?;
+    tokio::time::sleep(scenario.load.saturating_sub(started.elapsed())).await;
+    for agent in &agents {
+        // The window is over; an agent that already stopped is fine.
+        let _stopped = client.interrupt_session(*agent).await;
+    }
+    poller.abort();
+    let mut deliveries = Vec::new();
+    for agent in &agents {
+        deliveries.extend(delivered(client, *agent).await?);
+    }
+    deliveries.sort_unstable();
+    Ok(ConciergeInfo {
+        delivery_p50_ms: percentile(&deliveries, 500).map(float),
+        delivery_p99_ms: percentile(&deliveries, 990).map(float),
+        deliveries: u64::try_from(deliveries.len()).unwrap_or(u64::MAX),
+        tools_list_p99_ms,
+        idle_poll_wakeups: early.load(Ordering::Relaxed),
+    })
+}
+
+/// The root's control file, as Concierge would read it.
+fn control_file(root: &Path) -> Result<ControlFile, BenchError> {
+    let path = Places::under(root).control_file();
+    let bytes = std::fs::read(&path)
+        .map_err(|error| BenchError::Setup(format!("reading {}: {error}", path.display())))?;
+    ControlFile::parse(&bytes)
+        .map_err(|error| BenchError::Setup(format!("the control file: {error}")))
+}
+
+/// Polls until aborted, acknowledging each message with the next poll,
+/// and counts the empty answers that came early.
+async fn poll(file: ControlFile, early: Arc<AtomicU64>) {
+    let mut acks = Vec::new();
+    loop {
+        let args = TakeConciergeMessages {
+            wait_ms: Some(WAIT_MS),
+            acks: std::mem::take(&mut acks),
+        };
+        let asked = Instant::now();
+        let body = ops::invoke_body(ops::TAKE, &args).to_string();
+        let Ok(answer) = post(&file, &file.token, "/invoke", &body).await else {
+            return;
+        };
+        let Ok(taken) = ops::answer::<Taken>(&answer) else {
+            return;
+        };
+        if taken.messages.is_empty()
+            && asked.elapsed() + EARLY < Duration::from_millis(u64::from(WAIT_MS))
+        {
+            early.fetch_add(1, Ordering::Relaxed);
+        }
+        acks = taken
+            .messages
+            .into_iter()
+            .map(|message| Ack {
+                id: message.id,
+                delivered: true,
+                reason: None,
+            })
+            .collect();
+    }
+}
+
+/// Mints a Concierge Task token and times [`LISTS`] `tools/list` calls
+/// with it: their p99, ms.
+async fn tools_list(file: &ControlFile) -> Result<Option<f64>, BenchError> {
+    let mint = MintConciergeToken::new("bench", "Bench");
+    let body = ops::invoke_body(ops::MINT, &mint).to_string();
+    let answer = post(file, &file.token, "/invoke", &body).await?;
+    let token = ops::answer::<Minted>(&answer)
+        .map_err(|error| BenchError::Setup(format!("minting a Concierge Task token: {error}")))?
+        .token;
+    let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string();
+    let mut took = Vec::with_capacity(LISTS);
+    for _ in 0..LISTS {
+        let asked = Instant::now();
+        let answer = post(file, &token, "/mcp", &list).await?;
+        took.push(asked.elapsed());
+        let tools: Value = serde_json::from_slice(&answer).unwrap_or_default();
+        if !tools.pointer("/result/tools").is_some_and(Value::is_array) {
+            return Err(BenchError::Run("tools/list gave no tools".to_owned()));
+        }
+    }
+    took.sort_unstable();
+    Ok(percentile(&took, 990).map(|took| took.as_secs_f64() * 1e3))
+}
+
+/// Opens `count` agents, round-robin over `workspaces`.
+async fn start(
+    client: &Client,
+    workspaces: &[WorkspaceId],
+    count: usize,
+) -> Result<Vec<SessionId>, BenchError> {
+    let mut agents = Vec::with_capacity(count);
+    for workspace in workspaces.iter().cycle().take(count) {
+        let summary = client
+            .start_session(*workspace, SCRIPT, "go")
+            .await
+            .map_err(|error| BenchError::Setup(format!("starting a Concierge agent: {error}")))?;
+        agents.push(summary.id);
+    }
+    Ok(agents)
+}
+
+/// Each `message_concierge` call `agent` made that was answered, refusals
+/// left out, from the call to its answer as the daemon recorded both, ms.
+async fn delivered(client: &Client, agent: SessionId) -> Result<Vec<u64>, BenchError> {
+    let page = client
+        .read_timeline(agent, None, TIMELINE_PAGE)
+        .await
+        .map_err(|error| BenchError::Run(format!("reading an agent's timeline: {error}")))?;
+    let mut calls = Vec::new();
+    let mut took = Vec::new();
+    for entry in page.entries {
+        match entry.kind {
+            EntryKind::ToolCall { call, tool, .. } if tool == TOOL => calls.push((call, entry.at)),
+            EntryKind::ToolResult {
+                call,
+                is_error: false,
+                ..
+            } => {
+                if let Some((_, at)) = calls.iter().find(|(id, _)| *id == call) {
+                    took.push(u64::try_from(entry.at - at).unwrap_or(0));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(took)
+}
+
+/// The answer's body to a `POST` of `body` to `path` with `token`. One request a
+/// connection, as Concierge's daemon sends them.
+async fn post(
+    file: &ControlFile,
+    token: &str,
+    path: &str,
+    body: &str,
+) -> Result<Vec<u8>, BenchError> {
+    let failed = |error: std::io::Error| BenchError::Run(format!("the control server: {error}"));
+    let address = file
+        .url
+        .strip_prefix("http://")
+        .ok_or_else(|| BenchError::Setup("the control file's URL".to_owned()))?;
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {token}\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let mut stream = TcpStream::connect(address).await.map_err(failed)?;
+    stream.write_all(request.as_bytes()).await.map_err(failed)?;
+    let mut read = Vec::new();
+    stream.read_to_end(&mut read).await.map_err(failed)?;
+    let split = read
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .ok_or_else(|| BenchError::Run("an answer with no body".to_owned()))?;
+    Ok(read.split_off(split + 4))
+}

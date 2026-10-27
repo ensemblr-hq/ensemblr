@@ -1,0 +1,546 @@
+//! The one entry point: [`gate`] judges one tool call in one [`Moment`].
+//!
+//! The order inside it (the plan's §2.1), each step answering only if the
+//! one before passed:
+//!
+//! 1. Ensemblr's own control tools pass: the control layer gates them
+//!    itself (phase 12, with [`crate::control`]'s lists). A bare
+//!    `ensemblr_*` is one only to a caller that spells them so (Pi).
+//! 2. A write under a linked directory is refused in every mode (ADR 0109:
+//!    read-only without a sandbox).
+//! 3. `EnterPlanMode` is refused in every mode: Plan Mode is the user's
+//!    toggle. `ExitPlanMode` from a planning root is the plan's
+//!    submission; from a descendant, or outside Plan Mode, it is refused.
+//! 4. While classifying (Plan Mode, or the Workspace Read only): the tool's
+//!    kind ([`crate::kind`]), the read-only shell classifier for a shell
+//!    command, then the trust list, which only clears a tool neither
+//!    knows. A planning descendant doesn't ask the user.
+//! 5. AFK: a question is refused with what to do instead, the shell's
+//!    history deny list, a user MCP tool named for merging.
+//! 6. Heavy, only while the queue is served (`Moment::queue` is `Some` and
+//!    enabled): a heavy command outside the queue is refused, naming
+//!    `run_queued`.
+//! 7. Pass.
+
+use std::borrow::Cow;
+use std::path::{Path, PathBuf};
+
+use ensemblr_core::HarnessId;
+use ensemblr_core::links::lexical;
+use ensemblr_core::permission::{PermissionMode, RefuseReason};
+use ensemblr_core::queue::QueueSettings;
+use serde_json::Value;
+
+use crate::reason;
+use crate::shell::{self, HeavyMatch};
+use crate::tool::{self, ToolKind, kind};
+
+/// Where the caller stands in its delegation tree (ADR 0111), from its
+/// lineage's depth. A sub-agent whose lineage can't be proven is a Leaf.
+/// Until phase 12 records lineage, every Session is a Root.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Role {
+    /// Depth 0.
+    Root,
+    /// Depth 1.
+    Manager,
+    /// Depth 2, or unproven.
+    Leaf,
+}
+
+/// How a caller spells Ensemblr's control tools, so a refusal names the
+/// tool it holds: `mcp__ensemblr__ensemblr_exit_plan_mode` on Claude Code
+/// and Codex, `ensemblr_exit_plan_mode` on Pi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Spelling {
+    /// `mcp__ensemblr__ensemblr_<name>`.
+    Mcp,
+    /// `ensemblr_<name>`.
+    Bare,
+}
+
+impl Spelling {
+    /// How `harness` spells them.
+    #[must_use]
+    pub const fn of(harness: HarnessId) -> Self {
+        match harness {
+            HarnessId::Pi => Self::Bare,
+            HarnessId::ClaudeCode | HarnessId::Codex | HarnessId::Fake => Self::Mcp,
+        }
+    }
+
+    /// The control tool `name` (`exit_plan_mode`) as the caller holds it.
+    #[must_use]
+    pub fn tool(self, name: &str) -> String {
+        match self {
+            Self::Mcp => format!("mcp__ensemblr__ensemblr_{name}"),
+            Self::Bare => format!("ensemblr_{name}"),
+        }
+    }
+}
+
+/// Everything about the Session a call comes from that the gate reads,
+/// from the daemon's in-memory snapshot: no I/O on the hot path.
+#[derive(Debug, Clone, Copy)]
+pub struct Moment<'a> {
+    /// Plan Mode is on.
+    pub plan: bool,
+    /// AFK is on.
+    pub afk: bool,
+    /// The Workspace's Permission mode.
+    pub mode: PermissionMode,
+    /// The Session's role.
+    pub role: Role,
+    /// Its Harness.
+    pub harness: HarnessId,
+    /// How it spells the control tools.
+    pub spelling: Spelling,
+    /// The tools the user vouched for as read-only: config.json's
+    /// `providers.claudeReadOnlyTools` on Claude Code (only `mcp__` names
+    /// count), `providers.piReadOnlyTools` on Pi, none on Codex (Q14).
+    pub trusted: &'a [String],
+    /// The compute queue's settings, while the control layer serves
+    /// `run_queued` (`None` until phase 12, Q17).
+    pub queue: Option<&'a QueueSettings>,
+    /// The Session's linked directories, as the user picked them.
+    pub linked: &'a [PathBuf],
+    /// The Workspace's worktree, canonical: the cwd relative paths are in.
+    pub worktree: &'a Path,
+}
+
+impl Moment<'_> {
+    /// Whether the classifier runs: Plan Mode, or the Workspace Read only
+    /// (ADR 0109: Read only runs Plan Mode's classifier on every call).
+    #[must_use]
+    pub const fn classifying(&self) -> bool {
+        self.plan || matches!(self.mode, PermissionMode::ReadOnly)
+    }
+}
+
+/// One tool call, as a driver reported it.
+#[derive(Debug, Clone, Copy)]
+pub struct Call<'a> {
+    /// The tool, in Claude Code's names (every driver reports them, ADR
+    /// 0087, 0089): `Bash`, `Write`, `mcp__server__tool`.
+    pub tool: &'a str,
+    /// Its input.
+    pub input: &'a Value,
+    /// It comes from one of the Harness's own sub-agents (Claude Code's
+    /// `agent_id` is set): a native sub-agent never submits a plan or asks
+    /// the user.
+    pub sub_agent: bool,
+}
+
+/// The gate's answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Gate {
+    /// Let it through: the Permission mode and the Harness's own rules
+    /// still apply after.
+    Pass,
+    /// Refuse it.
+    Refuse(Refusal),
+    /// A planning root submitted its plan through Claude Code's own
+    /// `ExitPlanMode`: the daemon saves it and ends the turn.
+    SubmitPlan {
+        /// Its title, when the input names one.
+        title: Option<String>,
+        /// The plan, as Markdown.
+        plan: String,
+    },
+}
+
+/// A refusal: the code the timeline records and the app words (ADR 0115),
+/// and the sentence the model reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// Why, as a code.
+    pub code: RefuseReason,
+    /// What the model is told, in English, ending with what to do instead.
+    pub message: String,
+}
+
+impl Refusal {
+    /// The gate couldn't judge the call, so it is blocked: the daemon's
+    /// answer when the Session's [`Moment`] can't be read.
+    #[must_use]
+    pub fn unreachable() -> Self {
+        Self::new(RefuseReason::Unreachable, reason::UNREACHABLE)
+    }
+
+    fn new(code: RefuseReason, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+/// Pi's tools the trust list never clears (its schema): the trust list
+/// clears only a tool nothing else knows.
+const NEVER_TRUSTED: &[&str] = &["bash", "edit", "write", "powershell", "mcp", "mcpScript"];
+
+/// Judges `call` in `moment`. Total: what it can't classify while
+/// classifying is refused. Under 1 µs typical. It allocates only to read
+/// what it must: a shell command it classifies, or a write's path while
+/// the Session has linked directories; a pass of anything else allocates
+/// nothing.
+#[must_use]
+pub fn gate(moment: &Moment<'_>, call: &Call<'_>) -> Gate {
+    let kind = match kind(call.tool, call.input) {
+        ToolKind::Control if tool::control(call.tool) || moment.spelling == Spelling::Bare => {
+            return Gate::Pass;
+        }
+        ToolKind::Control => ToolKind::Unknown { name: call.tool },
+        kind => kind,
+    };
+    if let ToolKind::Write { path, from } = kind
+        && let Some(refusal) = linked(moment, call.tool, [path, from])
+    {
+        return Gate::Refuse(refusal);
+    }
+    match kind {
+        ToolKind::PlanEnter => {
+            return Gate::Refuse(Refusal::new(RefuseReason::PlanEnter, reason::PLAN_ENTER));
+        }
+        ToolKind::PlanExit { plan, title } => return plan_exit(moment, call, plan, title),
+        _ => {}
+    }
+    if moment.classifying()
+        && let Some(refusal) = classify(moment, call, kind)
+    {
+        return Gate::Refuse(refusal);
+    }
+    if moment.afk
+        && let Some(refusal) = afk(kind)
+    {
+        return Gate::Refuse(refusal);
+    }
+    if let (
+        Some(queue),
+        ToolKind::Shell {
+            command: Some(command),
+        },
+    ) = (moment.queue, kind)
+        && let Some(found) = shell::heavy(command, queue)
+    {
+        return Gate::Refuse(queued(moment, &found, command));
+    }
+    Gate::Pass
+}
+
+/// `ExitPlanMode`: a planning root's plan, or a refusal.
+fn plan_exit(
+    moment: &Moment<'_>,
+    call: &Call<'_>,
+    plan: Option<&str>,
+    title: Option<&str>,
+) -> Gate {
+    if !moment.plan {
+        return Gate::Refuse(Refusal::new(
+            RefuseReason::NotPlanning,
+            reason::NOT_PLANNING,
+        ));
+    }
+    if descends(moment, call) {
+        return Gate::Refuse(Refusal::new(RefuseReason::Descendant, reason::DESCENDANT));
+    }
+    match plan.filter(|plan| !plan.trim().is_empty()) {
+        Some(plan) => Gate::SubmitPlan {
+            title: title.map(str::to_owned),
+            plan: plan.to_owned(),
+        },
+        None => Gate::Refuse(held(
+            moment,
+            call,
+            RefuseReason::PlanMode,
+            "`ExitPlanMode` needs the whole plan in its `plan` input.",
+        )),
+    }
+}
+
+/// While classifying: the refusal of a call that may not only read.
+fn classify(moment: &Moment<'_>, call: &Call<'_>, kind: ToolKind<'_>) -> Option<Refusal> {
+    let code = if moment.plan {
+        RefuseReason::PlanMode
+    } else {
+        RefuseReason::ReadOnly
+    };
+    let tool = call.tool;
+    match kind {
+        ToolKind::Read
+        | ToolKind::Web
+        | ToolKind::OwnTasks
+        | ToolKind::StopShell
+        | ToolKind::SubAgent
+        | ToolKind::Control
+        | ToolKind::PlanExit { .. }
+        | ToolKind::PlanEnter => None,
+        ToolKind::Question => (moment.plan && descends(moment, call))
+            .then(|| Refusal::new(RefuseReason::Descendant, reason::DESCENDANT)),
+        ToolKind::Write { path, .. } => {
+            let what = path.map_or(Cow::Borrowed("a file"), |path| {
+                Cow::Owned(format!("`{path}`"))
+            });
+            Some(held(moment, call, code, format!("`{tool}` writes {what}.")))
+        }
+        ToolKind::Shell { command: None } => Some(held(
+            moment,
+            call,
+            code,
+            format!("Ensemblr can't read the command `{tool}` would run."),
+        )),
+        ToolKind::Shell {
+            command: Some(command),
+        } => shell::read_only(command)
+            .err()
+            .map(|denial| held(moment, call, code, denial.message)),
+        ToolKind::Worktree => Some(held(
+            moment,
+            call,
+            code,
+            format!("`{tool}` moves the session to another worktree."),
+        )),
+        ToolKind::Mcp { name } | ToolKind::Unknown { name } => (!trusted(moment, name)).then(|| {
+            held(
+                moment,
+                call,
+                RefuseReason::Unvouched,
+                format!(
+                    "Ensemblr can't vouch for `{name}` as read-only; if it only reads, the user \
+                     can trust it in Ensemblr's settings."
+                ),
+            )
+        }),
+    }
+}
+
+/// Whether the trust list clears `name` on the caller's Harness.
+fn trusted(moment: &Moment<'_>, name: &str) -> bool {
+    let listed = moment.trusted.iter().any(|trusted| trusted == name);
+    match moment.harness {
+        HarnessId::ClaudeCode | HarnessId::Fake => listed && name.starts_with("mcp__"),
+        HarnessId::Pi => listed && !NEVER_TRUSTED.contains(&name),
+        HarnessId::Codex => false,
+    }
+}
+
+/// While AFK is on: the refusal of a question, a command on the history
+/// deny list, or a user MCP tool named for merging.
+fn afk(kind: ToolKind<'_>) -> Option<Refusal> {
+    match kind {
+        ToolKind::Question => Some(Refusal::new(RefuseReason::Afk, reason::AFK_QUESTION)),
+        ToolKind::Shell {
+            command: Some(command),
+        } => shell::afk_denial(command).map(|denial| {
+            Refusal::new(
+                RefuseReason::AfkHistory,
+                format!("{} {}", denial.message, reason::AFK_HISTORY),
+            )
+        }),
+        ToolKind::Mcp { name } if merge_named(name) => Some(Refusal::new(
+            RefuseReason::AfkHistory,
+            format!("`{name}` merges a pull request. {}", reason::AFK_HISTORY),
+        )),
+        _ => None,
+    }
+}
+
+/// A user MCP tool named for merging a pull request: a word holding
+/// `merge` beside `pull` or `pr` (best effort).
+fn merge_named(name: &str) -> bool {
+    let has = |word: &str, part: &str| {
+        word.as_bytes()
+            .windows(part.len())
+            .any(|window| window.eq_ignore_ascii_case(part.as_bytes()))
+    };
+    let pulls = |word: &str| {
+        ["pull", "pulls", "pr", "prs", "pullrequest", "pullrequests"]
+            .iter()
+            .any(|pull| word.eq_ignore_ascii_case(pull))
+    };
+    words(name).any(|word| has(word, "merge")) && words(name).any(pulls)
+}
+
+/// `name`'s words, split at what isn't a letter or a digit and where a
+/// lowercase letter meets an uppercase one.
+fn words(name: &str) -> impl Iterator<Item = &str> {
+    let mut rest = name;
+    std::iter::from_fn(move || {
+        rest = rest.trim_start_matches(|letter: char| !letter.is_ascii_alphanumeric());
+        let bytes = rest.as_bytes();
+        if bytes.is_empty() {
+            return None;
+        }
+        let end = bytes
+            .windows(2)
+            .position(|pair| {
+                matches!(pair, [before, at] if !at.is_ascii_alphanumeric()
+                    || (at.is_ascii_uppercase() && before.is_ascii_lowercase()))
+            })
+            .map_or(bytes.len(), |before| before + 1);
+        let (word, after) = rest.split_at(end);
+        rest = after;
+        Some(word)
+    })
+}
+
+/// The refusal of a heavy command outside the queue.
+fn queued(moment: &Moment<'_>, found: &HeavyMatch, command: &str) -> Refusal {
+    Refusal::new(
+        RefuseReason::ComputeQueue,
+        format!(
+            "`{}` is a heavy command, and heavy commands run through Ensemblr's compute queue so \
+             the machine stays usable: call `{}` with `command` set to this command line \
+             instead: {command}",
+            found.label,
+            moment.spelling.tool("run_queued"),
+        ),
+    )
+}
+
+/// The refusal of a write under one of the Session's linked directories.
+fn linked(moment: &Moment<'_>, tool: &str, paths: [Option<&str>; 2]) -> Option<Refusal> {
+    if moment.linked.is_empty() {
+        return None;
+    }
+    paths.into_iter().flatten().find_map(|path| {
+        let target = lexical(&moment.worktree.join(path));
+        let dir = moment
+            .linked
+            .iter()
+            .find(|dir| target.starts_with(lexical(dir)))?;
+        Some(Refusal::new(
+            RefuseReason::LinkedDirectory,
+            format!(
+                "`{tool}` writes `{}`, under the linked directory `{}`, which this chat may read \
+                 but never change. Make the change in the workspace, or tell the user what should \
+                 change there.",
+                target.display(),
+                dir.display()
+            ),
+        ))
+    })
+}
+
+/// The caller is a planning descendant: a native sub-agent, or a Session
+/// below the root.
+fn descends(moment: &Moment<'_>, call: &Call<'_>) -> bool {
+    call.sub_agent || moment.role != Role::Root
+}
+
+/// A refusal while classifying: `cause`, then what to do instead.
+fn held(
+    moment: &Moment<'_>,
+    call: &Call<'_>,
+    code: RefuseReason,
+    cause: impl AsRef<str>,
+) -> Refusal {
+    let cause = cause.as_ref();
+    let message = if !moment.plan {
+        format!("{cause} {}", reason::READ_ONLY)
+    } else if descends(moment, call) {
+        format!("{cause} {}", reason::DESCENDANT)
+    } else {
+        format!("{cause} {}", escape_hatch(moment))
+    };
+    Refusal::new(code, message)
+}
+
+/// The escape hatch, its `{exit}` the way this caller submits a plan:
+/// Claude Code's own `ExitPlanMode`; elsewhere the control tool, or,
+/// until phase 12 serves it, the turn's final message (Q2).
+fn escape_hatch(moment: &Moment<'_>) -> String {
+    let exit = match moment.harness {
+        HarnessId::ClaudeCode | HarnessId::Fake => "`ExitPlanMode`".to_owned(),
+        HarnessId::Codex | HarnessId::Pi => format!(
+            "`{}`, or, if you don't have that tool, by ending your turn with the whole plan as \
+             your final message",
+            moment.spelling.tool("exit_plan_mode")
+        ),
+    };
+    reason::ESCAPE_HATCH.replace("{exit}", &exit)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use ensemblr_core::HarnessId;
+    use ensemblr_core::permission::{PermissionMode, RefuseReason};
+    use serde_json::json;
+
+    use super::{Call, Gate, Moment, Role, Spelling, gate, merge_named};
+
+    fn moment(plan: bool, mode: PermissionMode) -> Moment<'static> {
+        Moment {
+            plan,
+            afk: false,
+            mode,
+            role: Role::Root,
+            harness: HarnessId::ClaudeCode,
+            spelling: Spelling::Mcp,
+            trusted: &[],
+            queue: None,
+            linked: &[],
+            worktree: Path::new("/work"),
+        }
+    }
+
+    #[test]
+    fn a_write_while_classifying_is_refused_with_the_modes_code() {
+        let input = json!({"file_path": "a.rs", "content": ""});
+        let call = Call {
+            tool: "Write",
+            input: &input,
+            sub_agent: false,
+        };
+
+        for (classifying, code) in [
+            (
+                moment(true, PermissionMode::WorkspaceTrusted),
+                RefuseReason::PlanMode,
+            ),
+            (
+                moment(false, PermissionMode::ReadOnly),
+                RefuseReason::ReadOnly,
+            ),
+            (
+                moment(true, PermissionMode::ReadOnly),
+                RefuseReason::PlanMode,
+            ),
+        ] {
+            let Gate::Refuse(refusal) = gate(&classifying, &call) else {
+                panic!("a write passed while classifying");
+            };
+            assert_eq!(refusal.code, code);
+            assert!(refusal.message.starts_with("`Write` writes `a.rs`."));
+        }
+    }
+
+    #[test]
+    fn control_tools_are_spelled_as_the_caller_holds_them() {
+        assert_eq!(
+            Spelling::of(HarnessId::Pi).tool("exit_plan_mode"),
+            "ensemblr_exit_plan_mode"
+        );
+        assert_eq!(
+            Spelling::of(HarnessId::Codex).tool("run_queued"),
+            "mcp__ensemblr__ensemblr_run_queued"
+        );
+    }
+
+    #[test]
+    fn a_tool_named_for_merging_a_pull_request_is_spotted() {
+        for name in [
+            "mcp__github__merge_pull_request",
+            "mcp__gh__mergePullRequest",
+            "mcp__forge__pr_merge",
+            "mcp__forge__automerge_pr",
+        ] {
+            assert!(merge_named(name), "{name}");
+        }
+        for name in ["mcp__github__merge_branch", "mcp__github__get_pull_request"] {
+            assert!(!merge_named(name), "{name}");
+        }
+    }
+}

@@ -1,0 +1,322 @@
+//! Tracker issue cards in the Backlog. They use the same 80 px surface as
+//! Workspace cards, with the issue identifier where a Workspace has its
+//! activity mark. A drag to a working well creates a Workspace; a drag to
+//! Canceled dismisses the issue on this Machine.
+
+use ensemblr_core::integrations::{IssueSource, TrackerIssue, TrackerKey};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, AppContext as _, Context, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, px,
+};
+use gpui_component::menu::{ContextMenuExt as _, PopupMenuItem};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+
+use super::BoardView;
+use super::card::COMPACT_PITCH;
+use crate::model::board::{CARD_HEIGHT, PITCH};
+use crate::strings::integrations::trackers as words;
+
+/// An issue being dragged from the Backlog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct DraggedIssue {
+    pub(super) key: TrackerKey,
+    title: SharedString,
+}
+
+/// The values a card draws, detached from the Backlog borrow.
+#[derive(Clone)]
+struct Face {
+    issue: TrackerIssue,
+    project: String,
+    pending: bool,
+}
+
+fn face(view: &BoardView, index: u32, cx: &App) -> Option<Face> {
+    let app = view.app.read(cx);
+    let index = usize::try_from(index).ok()?;
+    let issue = app.trackers.backlog.issues().get(index)?.clone();
+    let project = match issue.takers.as_slice() {
+        [project] => app
+            .store()
+            .project(*project)
+            .map(|project| project.name.as_str().to_owned())
+            .unwrap_or_default(),
+        [] => String::new(),
+        projects => format!("{} repositories", projects.len()),
+    };
+    let pending = app.trackers.backlog.pending.as_ref() == Some(&issue.key);
+    Some(Face {
+        issue,
+        project,
+        pending,
+    })
+}
+
+fn source(issue: &TrackerIssue) -> &'static str {
+    match issue.key.source() {
+        IssueSource::Linear => "Linear",
+        IssueSource::Github => "GitHub",
+    }
+}
+
+fn source_icon(issue: &TrackerIssue) -> IconName {
+    match issue.key.source() {
+        IssueSource::Linear => IconName::Square,
+        IssueSource::Github => IconName::Github,
+    }
+}
+
+fn surface(face: &Face, cx: &App) -> gpui::Div {
+    let muted = cx.theme().muted_foreground;
+    let assignee = face
+        .issue
+        .assignee
+        .as_ref()
+        .map_or("Unassigned", |person| person.name.as_str());
+    let meta = if face.pending {
+        words::CREATING.to_owned()
+    } else {
+        format!(
+            "{} · {} · {}",
+            source(&face.issue),
+            words::priority(face.issue.priority),
+            assignee
+        )
+    };
+    v_flex()
+        .h(px(CARD_HEIGHT))
+        .justify_center()
+        .gap(px(3.))
+        .px_3()
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().background)
+        .text_color(cx.theme().foreground)
+        .child(
+            h_flex()
+                .min_w_0()
+                .gap_2()
+                .child(
+                    Icon::new(source_icon(&face.issue))
+                        .small()
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_size(px(12.))
+                        .text_color(cx.theme().link)
+                        .child(face.issue.identifier.clone()),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .truncate()
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(face.issue.title.clone()),
+                ),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(px(12.))
+                .text_color(muted)
+                .child(meta),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(px(12.))
+                .text_color(muted)
+                .child(face.project.clone()),
+        )
+}
+
+/// One full Tracker issue card.
+pub(super) fn card(view: &BoardView, index: u32, cx: &Context<'_, BoardView>) -> AnyElement {
+    let Some(face) = face(view, index, cx) else {
+        return div().h(px(PITCH)).into_any_element();
+    };
+    let selected = view.app.read(cx).trackers.backlog.selected.as_ref() == Some(&face.issue.key);
+    let key = face.issue.key.clone();
+    let dragged = DraggedIssue {
+        key: key.clone(),
+        title: face.issue.title.clone().into(),
+    };
+    let focus = view.focus.clone();
+    let menu_app = view.app.clone();
+    let issue_source = face.issue.key.source();
+    div()
+        .h(px(PITCH))
+        .child(
+            surface(&face, cx)
+                .id(SharedString::from(format!(
+                    "issue-{}",
+                    face.issue.identifier
+                )))
+                .cursor_pointer()
+                .hover(|style| style.border_color(cx.theme().input))
+                .when(selected, |card| card.bg(cx.theme().list_active))
+                .on_click({
+                    let key = key.clone();
+                    cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                        this.select_issue(key.clone(), cx);
+                        if event.click_count() >= 2
+                            && let Some(issue) = this.app.read(cx).trackers.backlog.issue(&key)
+                        {
+                            crate::state::trackers::open(issue, cx);
+                        }
+                    })
+                })
+                .on_drag(dragged, move |dragged, _, window, cx| {
+                    window.focus(&focus, cx);
+                    cx.new(|_| dragged.clone())
+                })
+                .context_menu(move |menu, _, _| issue_menu(menu, &menu_app, &key, issue_source)),
+        )
+        .into_any_element()
+}
+
+/// A Tracker issue in a collapsed Backlog well.
+pub(super) fn compact(view: &BoardView, index: u32, cx: &Context<'_, BoardView>) -> AnyElement {
+    let Some(face) = face(view, index, cx) else {
+        return div().h(px(COMPACT_PITCH)).into_any_element();
+    };
+    let key = face.issue.key.clone();
+    let dragged = DraggedIssue {
+        key: key.clone(),
+        title: face.issue.title.clone().into(),
+    };
+    let focus = view.focus.clone();
+    let menu_app = view.app.clone();
+    let issue_source = face.issue.key.source();
+    div()
+        .h(px(COMPACT_PITCH))
+        .child(
+            h_flex()
+                .id(SharedString::from(format!(
+                    "compact-issue-{}",
+                    face.issue.identifier
+                )))
+                .h(px(26.))
+                .gap_2()
+                .px_2()
+                .rounded_md()
+                .cursor_pointer()
+                .hover(|style| style.bg(cx.theme().list_hover))
+                .child(
+                    Icon::new(source_icon(&face.issue))
+                        .small()
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_size(px(11.))
+                        .text_color(cx.theme().link)
+                        .child(face.issue.identifier),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .truncate()
+                        .text_sm()
+                        .child(face.issue.title),
+                )
+                .on_click({
+                    let key = key.clone();
+                    cx.listener(move |this, _, _, cx| this.select_issue(key.clone(), cx))
+                })
+                .on_drag(dragged, move |dragged, _, window, cx| {
+                    window.focus(&focus, cx);
+                    cx.new(|_| dragged.clone())
+                })
+                .context_menu(move |menu, _, _| issue_menu(menu, &menu_app, &key, issue_source)),
+        )
+        .into_any_element()
+}
+
+fn issue_menu(
+    menu: gpui_component::menu::PopupMenu,
+    app: &gpui::Entity<crate::state::app::AppState>,
+    key: &TrackerKey,
+    source: IssueSource,
+) -> gpui_component::menu::PopupMenu {
+    let open_app = app.clone();
+    let open_key = key.clone();
+    let create_app = app.clone();
+    let create_key = key.clone();
+    let dismiss_app = app.clone();
+    let dismiss_key = key.clone();
+    let open_label = match source {
+        IssueSource::Linear => words::OPEN_IN_LINEAR,
+        IssueSource::Github => words::OPEN_IN_GITHUB,
+    };
+    menu.item(
+        PopupMenuItem::new(open_label)
+            .icon(IconName::ExternalLink)
+            .on_click(move |_, _, cx| {
+                if let Some(issue) = open_app.read(cx).trackers.backlog.issue(&open_key) {
+                    crate::state::trackers::open(issue, cx);
+                }
+            }),
+    )
+    .item(
+        PopupMenuItem::new(words::CREATE_WORKSPACE).on_click(move |_, window, cx| {
+            crate::ui::integrations::trackers::choose(
+                &create_app,
+                Some(create_key.clone()),
+                window,
+                cx,
+            );
+        }),
+    )
+    .separator()
+    .item(
+        PopupMenuItem::new(words::DISMISS).on_click(move |_, window, cx| {
+            crate::state::trackers::dismiss(
+                &dismiss_app,
+                dismiss_key.clone(),
+                Some(window.window_handle()),
+                cx,
+            );
+        }),
+    )
+}
+
+impl Render for DraggedIssue {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        v_flex()
+            .w(px(240.))
+            .gap_1()
+            .px_3()
+            .py_2()
+            .rounded_lg()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().background)
+            .shadow_lg()
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(self.title.clone()),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(words::CREATE_WORKSPACE),
+            )
+    }
+}

@@ -1,0 +1,222 @@
+//! The tasks that own a `claude` process's pipes.
+//!
+//! Only the writer touches stdin, so a line is never half written and the
+//! stdout reader never waits on stdin to keep reading.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use ensemblr_harness::{Event, Lines, PermissionDecision, PermissionRequestId};
+use serde_json::Value;
+use tokio::process::ChildStdout;
+use tokio::sync::{mpsc, oneshot};
+
+use crate::control::{ControlRequest, ControlResponse};
+use crate::incoming::{self, Incoming};
+use crate::outgoing::{self, AskedPermission};
+
+/// The control request a hook answers through.
+const HOOK_CALLBACK: &str = "hook_callback";
+
+/// What the model is told of a call the gate couldn't judge: Claude Code's
+/// hook came in a shape the session can't read, or the session was gone.
+const UNREADABLE: &str = "The call couldn't be checked, so it was blocked.";
+
+/// What the session waits on, shared with the stdout reader.
+#[derive(Debug, Default)]
+pub(super) struct Pending {
+    /// The session's own control requests, by id, until answered.
+    pub(super) controls: HashMap<String, oneshot::Sender<Result<Value, String>>>,
+    /// Permission requests until the user answers or Claude Code withdraws
+    /// them.
+    pub(super) permissions: HashMap<PermissionRequestId, AskedPermission>,
+    /// The gate's `hook_callback`s until they are answered.
+    pub(super) gates: HashSet<PermissionRequestId>,
+    /// Whether stdout has ended, after which nothing gets answered.
+    pub(super) closed: bool,
+}
+
+/// Reads stdout to the end: answers to the session's control requests go
+/// to whoever waits on them, unsupported control requests get turned down,
+/// and everything else becomes an event.
+pub(super) async fn read_stdout(
+    stdout: ChildStdout,
+    events: mpsc::UnboundedSender<Event>,
+    pending: Arc<Mutex<Pending>>,
+    stdin: mpsc::WeakUnboundedSender<String>,
+) {
+    let mut lines = Lines::new(stdout);
+    while let Some(line) = lines.next_line().await {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let event = match incoming::parse_line(line) {
+            Ok(Incoming::Event(event)) => {
+                track_permissions(&pending, &event);
+                *event
+            }
+            Ok(Incoming::ControlResponse(response)) => {
+                deliver(&pending, response);
+                continue;
+            }
+            Ok(Incoming::ControlRequest(request)) => turn_down(&stdin, request),
+            Err(error) => {
+                tracing::warn!(%error, "skipping a line from claude");
+                continue;
+            }
+        };
+        if let Err(undelivered) = events.send(event) {
+            // The session is gone, and its process with it.
+            refuse_undelivered(&stdin, &undelivered.0);
+            break;
+        }
+    }
+    close(&pending);
+}
+
+/// Marks stdout as ended: nothing waiting gets answered any more.
+pub(super) fn close(pending: &Mutex<Pending>) {
+    let mut pending = lock(pending);
+    pending.closed = true;
+    // Dropping the senders wakes every waiting control request.
+    pending.controls.clear();
+    pending.permissions.clear();
+    pending.gates.clear();
+}
+
+/// Keeps the inputs of open permission requests, so an answer can repeat
+/// them, and forgets the ones Claude Code withdraws.
+fn track_permissions(pending: &Mutex<Pending>, event: &Event) {
+    match event {
+        Event::PermissionRequest(request) => {
+            let asked = AskedPermission {
+                input: request.input.clone(),
+                tool_use_id: request.tool_use_id.clone(),
+            };
+            lock(pending).permissions.insert(request.id.clone(), asked);
+        }
+        // Answered like a permission request. An answer carries its own
+        // input; an allow without one runs the tool as Claude asked.
+        Event::Question(request) => {
+            let asked = AskedPermission {
+                input: Value::Object(request.input.clone()),
+                tool_use_id: request.tool_use_id.clone(),
+            };
+            lock(pending).permissions.insert(request.id.clone(), asked);
+        }
+        Event::ToolGate(request) => {
+            lock(pending).gates.insert(request.id.clone());
+        }
+        Event::PermissionCancelled(id) => {
+            lock(pending).permissions.remove(id);
+        }
+        _ => {}
+    }
+}
+
+fn deliver(pending: &Mutex<Pending>, response: ControlResponse) {
+    let waiting = lock(pending).controls.remove(&response.request_id);
+    let delivered = waiting.is_some_and(|sender| sender.send(response.outcome).is_ok());
+    if !delivered {
+        // It came after its request timed out, or answers nothing we sent.
+        tracing::debug!(id = %response.request_id, "a control response nobody is waiting for");
+    }
+}
+
+/// Answers a control request Concierge doesn't support with an error, so
+/// Claude Code doesn't wait on it, and hands it on raw as an event. A
+/// `hook_callback` the session can't read is refused instead: Claude Code
+/// lets a call through when its hook errors, and the gate fails closed.
+fn turn_down(stdin: &mpsc::WeakUnboundedSender<String>, request: ControlRequest) -> Event {
+    tracing::warn!(subtype = %request.subtype, "claude sent a control request Concierge doesn't support");
+    let answer = if request.subtype == HOOK_CALLBACK {
+        outgoing::gate_answer(&request.request_id, PermissionDecision::deny(UNREADABLE))
+    } else {
+        let message = format!("Concierge doesn't support {}", request.subtype);
+        outgoing::error_answer(&request.request_id, &message)
+    };
+    if !queue(stdin, answer) {
+        tracing::debug!("stdin is closed; can't turn the control request down");
+    }
+    Event::Unknown(request.raw)
+}
+
+/// Refuses a gate nobody is left to answer: its event couldn't be handed
+/// on, so the session that would have answered it is gone.
+fn refuse_undelivered(stdin: &mpsc::WeakUnboundedSender<String>, event: &Event) {
+    if let Event::ToolGate(request) = event {
+        let answer =
+            outgoing::gate_answer(request.id.as_str(), PermissionDecision::deny(UNREADABLE));
+        queue(stdin, answer);
+    }
+}
+
+/// Queues `line` for stdin. Whether it could be.
+fn queue(stdin: &mpsc::WeakUnboundedSender<String>, line: String) -> bool {
+    stdin
+        .upgrade()
+        .is_some_and(|stdin| stdin.send(line).is_ok())
+}
+
+/// Locks `mutex`, taking its data back from a holder that panicked.
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_harness::{Event, PermissionRequest, PermissionRequestId};
+    use serde_json::{Map, Value, json};
+    use tokio::sync::mpsc;
+
+    use super::{refuse_undelivered, turn_down};
+    use crate::control::ControlRequest;
+
+    fn refusal(line: &str) -> Value {
+        let answer: Value = serde_json::from_str(line).unwrap();
+        answer["response"]["response"].clone()
+    }
+
+    #[test]
+    fn a_gate_nobody_is_left_to_answer_is_refused() {
+        let (stdin, mut written) = mpsc::unbounded_channel();
+        let gate = Event::ToolGate(PermissionRequest {
+            id: PermissionRequestId::new("h-1".to_owned()),
+            tool_name: "Read".to_owned(),
+            input: json!({}),
+            tool_use_id: None,
+            display_name: None,
+            description: None,
+            decision_reason: None,
+            blocked_path: None,
+            agent_id: None,
+            extra: Map::new(),
+        });
+
+        refuse_undelivered(&stdin.downgrade(), &gate);
+        refuse_undelivered(&stdin.downgrade(), &Event::Unknown(json!({})));
+
+        let answer = refusal(&written.try_recv().unwrap());
+        assert_eq!(answer["hookSpecificOutput"]["permissionDecision"], "deny");
+        assert!(written.try_recv().is_err(), "only the gate is answered");
+    }
+
+    #[test]
+    fn a_hook_callback_the_session_cant_read_is_refused_not_failed() {
+        let (stdin, mut written) = mpsc::unbounded_channel();
+        let request = |subtype: &str| ControlRequest {
+            request_id: "r-1".to_owned(),
+            subtype: subtype.to_owned(),
+            raw: json!({"type": "control_request"}),
+        };
+
+        turn_down(&stdin.downgrade(), request("hook_callback"));
+        turn_down(&stdin.downgrade(), request("elicitation"));
+
+        let hook = refusal(&written.try_recv().unwrap());
+        assert_eq!(hook["hookSpecificOutput"]["permissionDecision"], "deny");
+        let other: Value = serde_json::from_str(&written.try_recv().unwrap()).unwrap();
+        assert_eq!(other["response"]["subtype"], "error");
+    }
+}

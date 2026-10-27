@@ -1,0 +1,22 @@
+Ok(
+    Some(
+        Project(
+            Created(
+                Project {
+                    id: ProjectId(
+                        01a16aa8-41b6-721c-9ce5-fbfe5e751bb2,
+                    ),
+                    name: Name(
+                        "Journal",
+                    ),
+                    folders: [
+                        Folder {
+                            path: "/tmp/nix-shell.PotUPP/.tmptFXnbX/folders/notes",
+                        },
+                    ],
+                    read_only: [],
+                },
+            ),
+        ),
+    ),
+)

@@ -1,0 +1,611 @@
+//! Linear's app-side I/O: one integrations feed, list and detail reads,
+//! OAuth, disconnect and one-request optimistic edits.
+
+use std::collections::BTreeSet;
+
+use ensemblr_client::integrations::{
+    IntegrationsEvent, IntegrationsInfo, IssuePatch, LinearAccountInfo,
+};
+use ensemblr_client::{Client, ClientError};
+use ensemblr_core::integrations::{LinearAccountId, SignInId, TrackerKey};
+use gpui::{AnyWindowHandle, App, Context};
+use tokio::sync::mpsc::UnboundedSender;
+
+use super::app::AppState;
+use crate::model::View;
+use crate::model::linear::{LinearModel, LinearSaved, LinkedIssue};
+use crate::strings::failures;
+use crate::strings::integrations;
+
+fn apply_optimistic_edit(linear: &mut LinearModel, account: LinearAccountId, patch: &IssuePatch) {
+    let assignee = match patch.assignee.as_ref() {
+        Some(ensemblr_client::integrations::Assignee::Nobody) => Some(None),
+        Some(ensemblr_client::integrations::Assignee::User { id }) => linear
+            .metadata
+            .get(&account)
+            .and_then(|metadata| metadata.users.iter().find(|user| user.id.as_str() == id))
+            .cloned()
+            .map(Some),
+        None => None,
+    };
+    let state = patch.state.as_ref().and_then(|id| {
+        linear
+            .metadata
+            .get(&account)
+            .into_iter()
+            .flat_map(|metadata| metadata.teams.iter())
+            .flat_map(|team| team.states.iter())
+            .find(|state| state.id.as_str() == id)
+            .cloned()
+    });
+    let Some(detail) = &mut linear.detail else {
+        return;
+    };
+    if let Some(priority) = patch.priority {
+        detail.issue.priority = priority;
+    }
+    if let Some(title) = &patch.title {
+        detail.issue.title.clone_from(title);
+    }
+    if let Some(description) = &patch.description {
+        detail.description = Some(description.clone());
+    }
+    if let Some(state) = state {
+        detail.state_id = state.id;
+        detail.state_name = state.name;
+        if let Some(kind) = state.state {
+            detail.issue.state = kind;
+        }
+    }
+    if let Some(assignee) = assignee {
+        detail.issue.assignee = assignee;
+    }
+}
+
+impl AppState {
+    /// Linear and the Integrations pane's model.
+    pub(crate) const fn linear(&self) -> &LinearModel {
+        &self.linear
+    }
+
+    /// Restores this surface's filters, then reloads it.
+    pub(crate) fn reset_linear_filters(&mut self, cx: &mut Context<'_, Self>) {
+        self.linear.reset_filter();
+        self.refresh_linear(cx);
+    }
+
+    /// Advances this surface's compact Assignee filter.
+    pub(crate) fn step_linear_assignee(&mut self, cx: &mut Context<'_, Self>) {
+        self.linear.assignee = self.linear.assignee.next();
+        cx.notify();
+    }
+
+    /// Advances the organization filter and reloads the merged list.
+    pub(crate) fn step_linear_account(&mut self, cx: &mut Context<'_, Self>) {
+        self.linear.step_account();
+        self.refresh_linear(cx);
+    }
+
+    /// Advances the team filter and reloads its cached scope.
+    pub(crate) fn step_linear_team(&mut self, cx: &mut Context<'_, Self>) {
+        self.linear.step_team();
+        self.refresh_linear(cx);
+    }
+
+    /// Advances the issue window and reloads it.
+    pub(crate) fn step_linear_scope(&mut self, cx: &mut Context<'_, Self>) {
+        self.linear.step_scope();
+        self.refresh_linear(cx);
+    }
+
+    /// Restores the filters kept in the app layout.
+    pub(crate) fn restore_linear_filters(
+        &mut self,
+        saved: LinearSaved,
+        cx: &mut Context<'_, Self>,
+    ) {
+        (self.linear.filter, self.linear.assignee) = (saved.filter, saved.assignee);
+        cx.notify();
+    }
+
+    /// The selected Workspace's issue, resolved to this Machine's Linear
+    /// account where possible.
+    pub(crate) fn linked_issue(&self, cx: &App) -> Option<LinkedIssue> {
+        use ensemblr_core::{Source, Tracker};
+
+        #[cfg(any(test, feature = "ui-snapshots"))]
+        if let Some(linked) = &self.linear.linked_fixture {
+            return Some(linked.clone());
+        }
+
+        let detail = self.selected.and_then(|id| self.models.get(&id))?;
+        let model = detail.read(cx);
+        let Source::Issue {
+            title,
+            url,
+            tracker,
+        } = &model.detail()?.source
+        else {
+            return None;
+        };
+        match tracker {
+            Tracker::Linear(issue) => {
+                let account = self.linear.info.as_ref().and_then(|info| {
+                    info.linear
+                        .iter()
+                        .find(|account| account.organization == issue.organization)
+                        .map(|account| account.id)
+                });
+                Some(LinkedIssue::Linear {
+                    account,
+                    identifier: issue.identifier.clone(),
+                    title: title.clone(),
+                })
+            }
+            Tracker::Github { number } => Some(LinkedIssue::Web {
+                label: format!("#{number}"),
+                title: title.clone(),
+                url: url.clone(),
+            }),
+            Tracker::Other => Some(LinkedIssue::Web {
+                label: "Issue".to_owned(),
+                title: title.clone(),
+                url: url.clone(),
+            }),
+        }
+    }
+
+    /// The model, for deterministic scenes.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn set_linear_fixture(&mut self, model: LinearModel, cx: &mut Context<'_, Self>) {
+        self.linear = model;
+        cx.notify();
+    }
+
+    /// Opens the integrations subscription once the workspace feed has a
+    /// client. It reconnects inside the client feed.
+    pub(super) fn follow_integrations(&mut self, cx: &mut Context<'_, Self>) {
+        if self.integrations_pump.is_some() {
+            return;
+        }
+        let (Some(client), Some(io)) = (&self.client, &self.io) else {
+            return;
+        };
+        let client = client.clone();
+        let mut feed = io.forward(move |sender| pump(client, sender));
+        self.integrations_pump = Some(cx.spawn(async move |this, cx| {
+            while let Some(update) = feed.recv().await {
+                if this
+                    .update(cx, |app, cx| {
+                        let changed = matches!(&update, IntegrationFeed::Info(_));
+                        match update {
+                            IntegrationFeed::Info(info) => app.linear.info = Some(info),
+                            IntegrationFeed::Notice(notice) => {
+                                app.linear.notice = Some(integrations::notice(&notice));
+                            }
+                        }
+                        if changed && app.view() == View::Linear {
+                            app.refresh_linear(cx);
+                        }
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            let _gone = this.update(cx, |app, _| app.integrations_pump = None);
+        }));
+    }
+
+    /// Loads the Linear view's cached window.
+    pub(crate) fn refresh_linear(&mut self, cx: &mut Context<'_, Self>) {
+        let (Some(client), Some(io)) = (&self.client, &self.io) else {
+            return;
+        };
+        self.linear.loading = true;
+        self.linear.failure = None;
+        self.linear.list_request = self.linear.list_request.wrapping_add(1);
+        let request = self.linear.list_request;
+        let filter = self.linear.filter.clone();
+        let asked = io.run({
+            let client = client.clone();
+            async move { client.linear_issues(filter).await }
+        });
+        cx.spawn(async move |this, cx| {
+            let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
+            let _gone = this.update(cx, |app, cx| {
+                if app.linear.list_request != request {
+                    return;
+                }
+                match answer {
+                    Ok(list) => app.linear.set_list(list.issues, list.narrowed),
+                    Err(error) => {
+                        app.linear.loading = false;
+                        app.linear.failure = Some(failures::of(&error).clone());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Opens `identifier` in the detail pane.
+    pub(crate) fn open_linear_issue(
+        &mut self,
+        account: Option<LinearAccountId>,
+        identifier: String,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (Some(client), Some(io)) = (&self.client, &self.io) else {
+            return;
+        };
+        self.linear.loading = true;
+        self.linear.failure = None;
+        self.linear.detail_request = self.linear.detail_request.wrapping_add(1);
+        self.linear.edit_request = self.linear.edit_request.wrapping_add(1);
+        let request = self.linear.detail_request;
+        let asked = io.run({
+            let client = client.clone();
+            async move { client.linear_issue(account, &identifier).await }
+        });
+        cx.spawn(async move |this, cx| {
+            let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
+            let _gone = this.update(cx, |app, cx| {
+                if app.linear.detail_request != request {
+                    return;
+                }
+                app.linear.loading = false;
+                match answer {
+                    Ok(detail) => {
+                        app.linear.detail = Some(detail.clone());
+                        app.load_linear_assets(&detail, request, cx);
+                        app.load_linear_metadata(&detail, cx);
+                    }
+                    Err(error) => app.linear.failure = Some(failures::of(&error).clone()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn load_linear_assets(
+        &mut self,
+        detail: &ensemblr_client::integrations::LinearIssueDetail,
+        request: u64,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (Some(client), Some(io), Some(account)) =
+            (&self.client, &self.io, detail.issue.account)
+        else {
+            return;
+        };
+        self.linear.assets.clear();
+        for url in asset_urls(detail) {
+            let asked = io.run({
+                let client = client.clone();
+                let url = url.clone();
+                async move { client.linear_asset(account, &url).await }
+            });
+            cx.spawn(async move |this, cx| {
+                let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
+                let _gone = this.update(cx, |app, cx| {
+                    if app.linear.detail_request != request {
+                        return;
+                    }
+                    match answer {
+                        Ok(path) => {
+                            app.linear.assets.insert(url, path);
+                        }
+                        Err(error) => tracing::warn!(%error, "a Linear image could not be read"),
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+
+    fn load_linear_metadata(
+        &mut self,
+        detail: &ensemblr_client::integrations::LinearIssueDetail,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (Some(client), Some(io), Some(account)) =
+            (&self.client, &self.io, detail.issue.account)
+        else {
+            return;
+        };
+        if self.linear.metadata.contains_key(&account) {
+            return;
+        }
+        let asked = io.run({
+            let client = client.clone();
+            async move { client.linear_metadata(account).await }
+        });
+        cx.spawn(async move |this, cx| {
+            let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
+            let _gone = this.update(cx, |app, cx| {
+                match answer {
+                    Ok(metadata) => {
+                        app.linear.metadata.insert(account, metadata);
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "Linear's editor choices could not be read");
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Shows or hides the editor rail.
+    pub(crate) fn edit_linear(&mut self, editing: bool, cx: &mut Context<'_, Self>) {
+        self.linear.editing = editing;
+        cx.notify();
+    }
+
+    /// Changes one field optimistically; a refusal restores the detail.
+    pub(crate) fn update_linear_issue(&mut self, patch: IssuePatch, cx: &mut Context<'_, Self>) {
+        let (Some(client), Some(io), Some(detail), Some(account)) = (
+            &self.client,
+            &self.io,
+            self.linear.detail.clone(),
+            self.linear.selected_account(),
+        ) else {
+            return;
+        };
+        let TrackerKey::Linear { issue, .. } = &detail.issue.key else {
+            return;
+        };
+        let issue = issue.clone();
+        let previous = detail;
+        let edited_key = previous.issue.key.clone();
+        self.linear.edit_request = self.linear.edit_request.wrapping_add(1);
+        let request = self.linear.edit_request;
+        self.linear.failure = None;
+        apply_optimistic_edit(&mut self.linear, account, &patch);
+        let asked = io.run({
+            let client = client.clone();
+            async move { client.linear_update_issue(account, issue, patch).await }
+        });
+        cx.spawn(async move |this, cx| {
+            let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
+            let _gone = this.update(cx, |app, cx| {
+                if app.linear.edit_request != request
+                    || app
+                        .linear
+                        .detail
+                        .as_ref()
+                        .is_none_or(|detail| detail.issue.key != edited_key)
+                {
+                    return;
+                }
+                match answer {
+                    Ok(detail) => {
+                        app.linear.failure = None;
+                        app.linear.detail = Some(detail.clone());
+                        let request = app.linear.detail_request;
+                        app.load_linear_assets(&detail, request, cx);
+                        app.load_linear_metadata(&detail, cx);
+                    }
+                    Err(error) => {
+                        app.linear.detail = Some(previous);
+                        app.linear.failure = Some(failures::of(&error).clone());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Starts OAuth, opens Linear, then waits for the loopback callback.
+    pub(crate) fn connect_linear(
+        &mut self,
+        _window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.linear.sign_in_starting || self.linear.sign_in.is_some() {
+            return;
+        }
+        let (Some(client), Some(io)) = (&self.client, &self.io) else {
+            return;
+        };
+        self.linear.sign_in_starting = true;
+        self.linear.failure = None;
+        let started = io.run({
+            let client = client.clone();
+            async move { client.linear_sign_in().await }
+        });
+        let io = io.clone();
+        let client = client.clone();
+        cx.spawn(async move |this, cx| {
+            let start = match started.await.unwrap_or(Err(ClientError::Disconnected)) {
+                Ok(start) => start,
+                Err(error) => {
+                    let _gone = this.update(cx, |app, cx| {
+                        app.linear.sign_in_starting = false;
+                        app.linear.failure = Some(failures::of(&error).clone());
+                        cx.notify();
+                    });
+                    return;
+                }
+            };
+            let attempt = start.attempt;
+            let _gone = this.update(cx, |app, cx| {
+                app.linear.sign_in_starting = false;
+                app.linear.sign_in = Some(attempt);
+                cx.notify();
+            });
+            cx.update(|cx| cx.open_url(&start.url));
+            let done = io.run(async move { client.await_linear_sign_in(attempt).await });
+            let answer = done.await.unwrap_or(Err(ClientError::Disconnected));
+            let _gone = this.update(cx, |app, cx| {
+                if app.linear.sign_in != Some(attempt) {
+                    return;
+                }
+                app.linear.sign_in = None;
+                match answer {
+                    Ok(account) => {
+                        app.linear.failure = None;
+                        upsert_account(&mut app.linear, account);
+                    }
+                    Err(error) => app.linear.failure = Some(failures::of(&error).clone()),
+                }
+                app.refresh_linear(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Stops the browser sign-in that is waiting now.
+    pub(crate) fn cancel_linear_sign_in(&mut self, attempt: SignInId, cx: &mut Context<'_, Self>) {
+        let (Some(client), Some(io)) = (&self.client, &self.io) else {
+            return;
+        };
+        self.linear.sign_in = None;
+        let asked = io.run({
+            let client = client.clone();
+            async move { client.cancel_linear_sign_in(attempt).await }
+        });
+        cx.spawn(async move |this, cx| {
+            if let Err(error) = asked.await.unwrap_or(Err(ClientError::Disconnected)) {
+                let _gone = this.update(cx, |app, cx| {
+                    app.linear.failure = Some(failures::of(&error).clone());
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Disconnects one account after the UI's confirmation.
+    pub(crate) fn disconnect_linear(
+        &mut self,
+        account: LinearAccountId,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (Some(client), Some(io)) = (&self.client, &self.io) else {
+            return;
+        };
+        self.linear.failure = None;
+        let asked = io.run({
+            let client = client.clone();
+            async move { client.linear_sign_out(account).await }
+        });
+        cx.spawn(async move |this, cx| {
+            let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
+            let _gone = this.update(cx, |app, cx| {
+                match answer {
+                    Ok(info) => {
+                        app.linear.failure = None;
+                        app.linear.info = Some(info);
+                    }
+                    Err(error) => app.linear.failure = Some(failures::of(&error).clone()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+}
+
+fn asset_urls(detail: &ensemblr_client::integrations::LinearIssueDetail) -> Vec<String> {
+    let texts = detail
+        .description
+        .iter()
+        .map(String::as_str)
+        .chain(detail.comments.iter().map(|comment| comment.body.as_str()));
+    texts
+        .flat_map(asset_urls_in)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+fn asset_urls_in(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split_whitespace().filter_map(|word| {
+        let at = word.find("https://uploads.linear.app")?;
+        let (_, url) = word.split_at_checked(at)?;
+        Some(
+            url.trim_end_matches([')', ']', '}', '>', ',', '.', '\'', '"'])
+                .to_owned(),
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::asset_urls_in;
+
+    #[test]
+    fn only_linear_upload_urls_are_picked_from_markdown() {
+        assert_eq!(
+            asset_urls_in(
+                "![graph](https://uploads.linear.app/example/graph.png) \
+                 [elsewhere](https://example.com/a.png)"
+            )
+            .collect::<Vec<_>>(),
+            ["https://uploads.linear.app/example/graph.png"]
+        );
+        assert_eq!(
+            asset_urls_in("<img src=\"https://uploads.linear.app/example/two.png\">")
+                .collect::<Vec<_>>(),
+            ["https://uploads.linear.app/example/two.png"]
+        );
+    }
+}
+
+fn upsert_account(model: &mut LinearModel, account: LinearAccountInfo) {
+    let Some(info) = &mut model.info else {
+        return;
+    };
+    info.linear
+        .retain(|current| current.organization != account.organization);
+    info.linear.push(account);
+}
+
+#[derive(Debug)]
+enum IntegrationFeed {
+    Info(IntegrationsInfo),
+    Notice(ensemblr_client::integrations::IntegrationsNotice),
+}
+
+async fn pump(client: Client, sender: UnboundedSender<IntegrationFeed>) {
+    let Ok(mut feed) = client.subscribe_integrations().await else {
+        return;
+    };
+    if sender
+        .send(IntegrationFeed::Info(feed.info().clone()))
+        .is_err()
+    {
+        return;
+    }
+    loop {
+        let update = match feed.next().await {
+            Ok(IntegrationsEvent::Changed(info) | IntegrationsEvent::Resubscribed(info)) => {
+                IntegrationFeed::Info(info)
+            }
+            Ok(IntegrationsEvent::Notice { notice, .. }) => IntegrationFeed::Notice(notice),
+            Ok(IntegrationsEvent::Disconnected) => continue,
+            Err(error) => {
+                tracing::warn!(%error, "the integrations feed stopped");
+                return;
+            }
+        };
+        if sender.send(update).is_err() {
+            return;
+        }
+    }
+}

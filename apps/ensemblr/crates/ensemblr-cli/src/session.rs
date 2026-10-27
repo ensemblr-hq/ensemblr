@@ -1,0 +1,525 @@
+//! `ensemblr session list|open|send|stop|close|log|branch|approve|deny`,
+//! `ensemblr harness list` and `ensemblr model list` (phase 6, plan §3.16).
+//! A Session is named by its tab's name, its id, or the start of its id.
+
+use std::fmt::Write as _;
+use std::path::PathBuf;
+
+use clap::Subcommand;
+use ensemblr_client::{
+    AttachmentSource, Client, ClientError, Failure, HarnessInfo, NewSession, Readiness,
+    SessionChange, SessionEvent, SessionState, SessionSubscription, SessionSummary,
+};
+use ensemblr_core::attachment::Attachment;
+use ensemblr_core::catalogue::Catalogue;
+use ensemblr_core::followup::{Disposition, SendHow};
+use ensemblr_core::message::Message;
+use ensemblr_core::permission::ApprovalAnswer;
+use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
+use ensemblr_core::{SessionId, ThinkingLevel};
+
+use crate::refs::{SessionRef, WorkspaceRef};
+use crate::render::visible;
+use crate::{CliError, json, out};
+
+/// What to do with Sessions.
+#[derive(Debug, Subcommand)]
+pub(crate) enum SessionCommand {
+    /// List every Session.
+    List {
+        /// Print them as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Open a Session in a live Workspace. The model picks its Harness.
+    Open {
+        /// The Workspace: a name, an id, or the start of an id.
+        workspace: WorkspaceRef,
+        /// The model, as `ensemblr model list` names it; config.json's
+        /// default without it.
+        #[arg(long)]
+        model: Option<String>,
+        /// The thinking level: low, medium, high, xhigh or max.
+        #[arg(long, value_parser = thinking)]
+        thinking: Option<ThinkingLevel>,
+        /// The first message.
+        #[arg(short = 'm', long = "message", value_name = "TEXT")]
+        message: Option<String>,
+        /// Print the Session as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Send a Session a message. While a turn runs it Steers, waits in the
+    /// queue or is refused, as config.json says.
+    Send {
+        /// The Session.
+        session: SessionRef,
+        /// The message.
+        text: String,
+        /// Send it into the turn that runs, whatever config.json says.
+        #[arg(long)]
+        steer: bool,
+        /// Print what the Session says until its turn ends.
+        #[arg(long)]
+        wait: bool,
+        /// Attach a file or folder, pinned before the message: one of the
+        /// Workspace's is referenced, any other file stored. Repeatable.
+        #[arg(long, value_name = "PATH")]
+        attach: Vec<PathBuf>,
+    },
+    /// Stop the turn a Session runs; its queue is held.
+    Stop {
+        /// The Session.
+        session: SessionRef,
+    },
+    /// Close a Session: its Harness stops and its queue is dropped.
+    Close {
+        /// The Session.
+        session: SessionRef,
+    },
+    /// Print a Session's timeline, newest last.
+    Log {
+        /// The Session.
+        session: SessionRef,
+        /// Only entries before this one.
+        #[arg(long, value_name = "SEQ")]
+        before: Option<u64>,
+        /// The most entries.
+        #[arg(long, default_value_t = 100)]
+        limit: u32,
+        /// Print them as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Branch a Session at one of its prompts: a new Session that keeps
+    /// everything before it.
+    Branch {
+        /// The Session.
+        session: SessionRef,
+        /// The prompt's entry, as `ensemblr session log` numbers it.
+        seq: u64,
+    },
+    /// Allow a permission request.
+    Approve {
+        /// The Session.
+        session: SessionRef,
+        /// The request, as the Session names it.
+        request: String,
+        /// Allow calls like it for the rest of the Session.
+        #[arg(long)]
+        for_session: bool,
+    },
+    /// Deny a permission request.
+    Deny {
+        /// The Session.
+        session: SessionRef,
+        /// The request.
+        request: String,
+    },
+}
+
+/// A thinking level from its word.
+fn thinking(word: &str) -> Result<ThinkingLevel, String> {
+    ThinkingLevel::from_word(word)
+        .ok_or_else(|| format!("{word:?} isn't one of low, medium, high, xhigh, max"))
+}
+
+/// Carries out a `session` command.
+pub(crate) async fn session(client: &Client, command: SessionCommand) -> Result<(), CliError> {
+    match command {
+        SessionCommand::List { json } => {
+            let subscription = client.subscribe_workspaces().await?;
+            let sessions = subscription.sessions();
+            if json {
+                out(&json::pretty(&sessions)?)
+            } else {
+                out(&session_table(sessions))
+            }
+        }
+        SessionCommand::Open {
+            workspace,
+            model,
+            thinking,
+            message,
+            json,
+        } => {
+            let new = NewSession {
+                workspace: workspace.resolve(client).await?,
+                model,
+                thinking,
+                prompt: message.map(Message::text),
+                modes: None,
+                linked: Vec::new(),
+            };
+            let summary = client.open_session(new).await?;
+            if json {
+                out(&json::pretty(&summary)?)
+            } else {
+                out(&session_line(&summary))
+            }
+        }
+        SessionCommand::Send {
+            session,
+            text,
+            steer,
+            wait,
+            attach,
+        } => {
+            let id = session.resolve(client).await?;
+            let message = Message {
+                tray: attached(client, id, attach).await?,
+                ..Message::text(text)
+            };
+            send(client, id, message, steer, wait).await
+        }
+        SessionCommand::Log {
+            session,
+            before,
+            limit,
+            json,
+        } => {
+            let id = session.resolve(client).await?;
+            let page = client
+                .read_timeline(id, before.map(TimelineSeq), limit)
+                .await?;
+            if json {
+                out(&json::pretty(&page)?)
+            } else {
+                out(&page.entries.iter().map(entry_line).collect::<String>())
+            }
+        }
+        command => act(client, command).await,
+    }
+}
+
+/// Stops, closes, branches or answers, and says so on standard error.
+async fn act(client: &Client, command: SessionCommand) -> Result<(), CliError> {
+    match command {
+        SessionCommand::Stop { session } => {
+            client
+                .interrupt_session(session.resolve(client).await?)
+                .await?;
+            eprintln!("Stopped the turn; the queue is held.");
+        }
+        SessionCommand::Close { session } => {
+            let dropped = client.close_session(session.resolve(client).await?).await?;
+            eprintln!("Closed the Session; {dropped} queued messages went with it.");
+        }
+        SessionCommand::Branch { session, seq } => {
+            let id = session.resolve(client).await?;
+            let branch = client.branch_session(id, TimelineSeq(seq)).await?;
+            out(&session_line(&branch))?;
+        }
+        SessionCommand::Approve {
+            session,
+            request,
+            for_session,
+        } => {
+            let answer = if for_session {
+                ApprovalAnswer::AllowForSession
+            } else {
+                ApprovalAnswer::Allow
+            };
+            let id = session.resolve(client).await?;
+            client.answer_approval(id, &request, answer).await?;
+            eprintln!("Allowed.");
+        }
+        SessionCommand::Deny { session, request } => {
+            let id = session.resolve(client).await?;
+            client
+                .answer_approval(id, &request, ApprovalAnswer::Deny)
+                .await?;
+            eprintln!("Denied.");
+        }
+        SessionCommand::List { .. }
+        | SessionCommand::Open { .. }
+        | SessionCommand::Send { .. }
+        | SessionCommand::Log { .. } => {}
+    }
+    Ok(())
+}
+
+/// Sends a message, and with `wait` prints what the Session says until
+/// its turn ends, or it waits for an answer.
+async fn send(
+    client: &Client,
+    id: SessionId,
+    message: Message,
+    steer: bool,
+    wait: bool,
+) -> Result<(), CliError> {
+    let mut subscription = if wait {
+        Some(client.subscribe_session(id).await?)
+    } else {
+        None
+    };
+    let how = if steer { SendHow::Steer } else { SendHow::Auto };
+    let disposition = client.send(id, message, how).await?;
+    eprintln!("{}", disposition_text(disposition));
+    match subscription.as_mut() {
+        Some(subscription) if disposition != Disposition::Queue => print_turn(subscription).await,
+        _ => Ok(()),
+    }
+}
+
+/// `paths`, attached for `session`'s Workspace: a path of its worktree is
+/// referenced where it is; the daemon refuses any other as a Workspace
+/// path, and then stores it or references it as a file from outside.
+async fn attached(
+    client: &Client,
+    session: SessionId,
+    paths: Vec<PathBuf>,
+) -> Result<Vec<Attachment>, CliError> {
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let summaries = client.subscribe_workspaces().await?;
+    let workspace = summaries
+        .sessions()
+        .iter()
+        .find(|summary| summary.id == session)
+        .map(|summary| summary.workspace)
+        .ok_or_else(|| CliError::Usage("that Session has gone".to_owned()))?;
+    let mut tray = Vec::with_capacity(paths.len());
+    for path in paths {
+        let path = std::path::absolute(&path).map_err(|source| CliError::Path { path, source })?;
+        let attachment = match client.attach_path(workspace, path.clone()).await {
+            Err(ClientError::Daemon(Failure::InvalidRequest { field })) if field == "path" => {
+                let source = AttachmentSource::External {
+                    path,
+                    remove_after: false,
+                };
+                client.store_attachment(workspace, source).await?
+            }
+            attached => attached?,
+        };
+        tray.push(attachment);
+    }
+    Ok(tray)
+}
+
+/// Prints what the Session says until its turn ends, or it waits for an
+/// answer.
+async fn print_turn(subscription: &mut SessionSubscription) -> Result<(), CliError> {
+    let mut started = false;
+    loop {
+        match subscription.next().await? {
+            SessionEvent::Changes(changes) => {
+                for change in changes {
+                    if print_change(change, &mut started)? {
+                        return Ok(());
+                    }
+                }
+            }
+            SessionEvent::Resync(view) | SessionEvent::Resubscribed(view) => {
+                if stops_waiting(view.summary.state, started) {
+                    return Ok(());
+                }
+            }
+            SessionEvent::Disconnected => {}
+        }
+    }
+}
+
+/// Prints `change` if it is an entry, and says whether `--wait` is done.
+fn print_change(change: SessionChange, started: &mut bool) -> Result<bool, CliError> {
+    match change {
+        SessionChange::Entry { entry, .. } => {
+            *started |= !matches!(entry.kind, EntryKind::UserPrompt { .. });
+            out(&entry_line(&entry))?;
+            Ok(false)
+        }
+        SessionChange::Summary { summary } => {
+            *started |= !waits_for_nothing(summary.state);
+            Ok(stops_waiting(summary.state, *started))
+        }
+        _ => Ok(false),
+    }
+}
+
+/// `ensemblr harness list`.
+pub(crate) async fn harnesses(client: &Client, json: bool) -> Result<(), CliError> {
+    let harnesses = client.list_harnesses().await?;
+    if json {
+        out(&json::pretty(&harnesses)?)
+    } else {
+        out(&harness_table(&harnesses))
+    }
+}
+
+/// `ensemblr model list`.
+pub(crate) async fn models(client: &Client, json: bool) -> Result<(), CliError> {
+    let catalogue = client.list_models().await?;
+    if json {
+        out(&json::pretty(&catalogue)?)
+    } else {
+        out(&model_table(&catalogue))
+    }
+}
+
+/// Whether a Session in `state` runs no turn.
+const fn waits_for_nothing(state: SessionState) -> bool {
+    matches!(
+        state,
+        SessionState::Idle | SessionState::Failed { .. } | SessionState::Closed
+    )
+}
+
+/// Whether `--wait` is done: the turn that `started` ended, or it waits
+/// for the user, who answers with another command.
+const fn stops_waiting(state: SessionState, started: bool) -> bool {
+    matches!(
+        state,
+        SessionState::AwaitingApproval
+            | SessionState::AwaitingAnswer
+            | SessionState::AwaitingPlanReview
+    ) || (started && waits_for_nothing(state))
+}
+
+fn disposition_text(disposition: Disposition) -> &'static str {
+    match disposition {
+        Disposition::Start => "Sent; a turn started.",
+        Disposition::Steer => "Sent into the turn that runs.",
+        Disposition::Queue => "Queued for the next turn.",
+        Disposition::Refuse => "Refused: a turn runs.",
+    }
+}
+
+/// One Session's line: id, Harness, model, state, name.
+fn session_line(session: &SessionSummary) -> String {
+    format!(
+        "{}  {}  {}  {}  {}\n",
+        session.id,
+        session.harness.word(),
+        visible(session.model.as_deref().unwrap_or("default")),
+        state_word(session.state),
+        visible(session.name.as_deref().unwrap_or_default()),
+    )
+}
+
+fn session_table(sessions: &[SessionSummary]) -> String {
+    if sessions.is_empty() {
+        return "No Sessions yet. Open one with `ensemblr session open <WORKSPACE>`.\n".to_owned();
+    }
+    sessions.iter().map(session_line).collect()
+}
+
+const fn state_word(state: SessionState) -> &'static str {
+    match state {
+        SessionState::Starting => "starting",
+        SessionState::Running => "running",
+        SessionState::AwaitingApproval => "awaiting-approval",
+        SessionState::AwaitingAnswer => "awaiting-answer",
+        SessionState::AwaitingPlanReview => "awaiting-plan-review",
+        SessionState::Idle => "idle",
+        SessionState::Failed { .. } => "failed",
+        SessionState::Closed => "closed",
+    }
+}
+
+/// One entry's line: its place, its turn, and what it says, cut short.
+fn entry_line(entry: &TimelineEntry) -> String {
+    let said = match &entry.kind {
+        EntryKind::UserPrompt { text, .. } => format!("you: {text}"),
+        EntryKind::Text { text, .. } => text.clone(),
+        EntryKind::Thinking { .. } => "(thinking)".to_owned(),
+        EntryKind::ToolCall { tool, .. } => format!("{tool} …"),
+        EntryKind::ToolResult { is_error, .. } => {
+            (if *is_error { "→ failed" } else { "→ done" }).to_owned()
+        }
+        EntryKind::ApprovalRequested { request, tool, .. } => {
+            format!("asks to run {tool}: `ensemblr session approve <SESSION> {request}`")
+        }
+        EntryKind::QuestionAsked { request, .. } => format!("asks Questions ({request})"),
+        EntryKind::Failure { failure } => format!("failed: {failure:?}"),
+        other => other.code().replace('_', " "),
+    };
+    let first = said.lines().next().unwrap_or_default();
+    format!(
+        "{:>5}  {:>3}  {}\n",
+        entry.seq.0,
+        entry.turn,
+        visible(first)
+    )
+}
+
+/// `harness list`: each Harness and whether it runs.
+fn harness_table(harnesses: &[HarnessInfo]) -> String {
+    harnesses.iter().fold(String::new(), |mut table, info| {
+        let readiness = match &info.readiness {
+            Readiness::Ready { version, .. } => format!("ready {}", visible(version)),
+            other => format!("{other:?}"),
+        };
+        let program = info
+            .program
+            .as_ref()
+            .map(|path| visible(&path.display().to_string()))
+            .unwrap_or_default();
+        // Writing to a String can't fail.
+        let _infallible = writeln!(table, "{}  {readiness}  {program}", info.harness.word());
+        table
+    })
+}
+
+/// `model list`: each model by provider.
+fn model_table(catalogue: &Catalogue) -> String {
+    let lines = catalogue
+        .groups
+        .iter()
+        .flat_map(|group| group.models.iter())
+        .fold(String::new(), |mut lines, model| {
+            let default = if model.is_default { "  (default)" } else { "" };
+            // Writing to a String can't fail.
+            let _infallible = writeln!(
+                lines,
+                "{}  {}  {}{default}",
+                visible(&model.provider),
+                visible(&model.id),
+                visible(&model.display_name)
+            );
+            lines
+        });
+    if lines.is_empty() {
+        "No Harness offers a model yet; see `ensemblr harness list`.\n".to_owned()
+    } else {
+        lines
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::SessionState;
+    use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
+
+    use super::{entry_line, stops_waiting, thinking};
+
+    #[test]
+    fn a_thinking_level_reads_from_its_word() {
+        assert!(thinking("high").is_ok());
+        assert!(thinking("ultra").is_err());
+    }
+
+    #[test]
+    fn waiting_ends_with_the_turn_or_a_question_for_the_user() {
+        assert!(!stops_waiting(SessionState::Idle, false));
+        assert!(stops_waiting(SessionState::Idle, true));
+        assert!(stops_waiting(SessionState::AwaitingApproval, false));
+        assert!(!stops_waiting(SessionState::Running, true));
+    }
+
+    #[test]
+    fn an_entry_is_one_visible_line() {
+        let entry = TimelineEntry {
+            seq: TimelineSeq(12),
+            turn: 2,
+            at: 0,
+            parent_call: None,
+            kind: EntryKind::Text {
+                text: "Done.\u{1b}[2J\nmore".to_owned(),
+                incomplete: false,
+            },
+        };
+
+        assert_eq!(entry_line(&entry), "   12    2  Done.\\u{1b}[2J\n");
+    }
+}

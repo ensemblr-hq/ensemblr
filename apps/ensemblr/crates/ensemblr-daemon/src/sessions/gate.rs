@@ -1,0 +1,272 @@
+//! The gate on every tool call (phase 11, Builder B; ADR 0121): the
+//! actor's answer to `Event::ToolGate` (Claude Code's `PreToolUse` hook)
+//! and, through `approvals`, to every permission request of every Harness.
+//!
+//! Each answer is synchronous, with no `.await` between receipt and the
+//! answer but the answer itself: load the Session's `Moment` from the
+//! daemon's memory (a missing record or a poisoned lock is
+//! `Refuse(Unreachable)`), ask `ensemblr_policy::gate`, then:
+//!
+//! - `Refuse`: answer deny with its message, record `ToolRefused` with its
+//!   code, and on a Harness whose refusal doesn't reach the model
+//!   (`HarnessSession::refusal_reaches_model`, Codex) steer the message in
+//!   after;
+//! - `SubmitPlan`: `crate::plans::submit` (once per tool call), then deny
+//!   with `ensemblr_policy::reason::PLAN_SUBMITTED` and `interrupt`, the
+//!   turn ending as `Notice::PlanSubmitted`;
+//! - `Pass` on the hook: allow, so Claude Code's own permission flow runs;
+//!   on a permission request, phase 6's `decide`, AFK approving an
+//!   `Ask(ApprovalRequired)` and refusing an `Ask(OutsideWorkspace)`.
+
+use std::path::Path;
+
+use ensemblr_core::permission::PermissionMode;
+use ensemblr_core::timeline::EntryKind;
+use ensemblr_harness::{PermissionDecision, PermissionRequest, PermissionRequestId, Session as _};
+use ensemblr_policy::{Call, Gate, Moment, Refusal, Spelling, reason};
+use ensemblr_protocol::{AgentFailure, Failure};
+
+use super::actor::Actor;
+use super::modes::Facts;
+
+/// What the model is told when its plan is longer than phase 12's limit.
+const PLAN_TOO_LONG: &str = "The plan is longer than Ensemblr keeps (60,000 characters). \
+     Shorten it, then submit the whole plan again.";
+/// What the model is told when its plan couldn't be saved.
+const PLAN_NOT_SAVED: &str = "Ensemblr couldn't save the plan. Submit the whole plan again.";
+
+impl Actor {
+    /// A tool call about to run, from Claude Code's `PreToolUse` hook.
+    pub(super) async fn tool_gate(&mut self, request: PermissionRequest) {
+        let parent_call = self.parent_call(&request);
+        match self.judge(&request, None) {
+            Gate::Pass => {
+                self.answer_gate(&request.id, PermissionDecision::allow())
+                    .await;
+            }
+            Gate::Refuse(refusal) => self.refuse(request, refusal, parent_call).await,
+            Gate::SubmitPlan { title, plan } => {
+                self.submit_plan(request, title, plan, parent_call).await;
+            }
+        }
+    }
+
+    /// The gate's verdict on `request`, in the Workspace's Permission mode
+    /// `mode` when the caller read it live, else the snapshot's.
+    pub(super) fn judge(&self, request: &PermissionRequest, mode: Option<PermissionMode>) -> Gate {
+        let shared = &self.out.shared;
+        let facts = shared.agent.modes.facts(self.out.id);
+        let served = shared.agent.queue.ops_served();
+        verdict(facts.as_deref(), served, &self.gate.worktree, request, mode)
+    }
+
+    /// The call that launched the Subagent `request` comes from, if any.
+    pub(super) fn parent_call(&self, request: &PermissionRequest) -> Option<String> {
+        request
+            .agent_id
+            .as_ref()
+            .and_then(|agent| self.gate.subagents.get(agent))
+            .cloned()
+    }
+
+    /// Refuses `request` with `refusal`: the model reads its message, the
+    /// timeline its code. A Harness that doesn't hand a refusal's message
+    /// to its model (Codex) is told it in a Steer.
+    pub(super) async fn refuse(
+        &mut self,
+        request: PermissionRequest,
+        refusal: Refusal,
+        parent_call: Option<String>,
+    ) {
+        let Refusal { code, message } = refusal;
+        self.answer_gate(&request.id, PermissionDecision::deny(message.as_str()))
+            .await;
+        let kind = EntryKind::ToolRefused {
+            request: request.id.as_str().to_owned(),
+            tool: request.tool_name.clone(),
+            reason: code,
+        };
+        self.out.record(kind, parent_call).await;
+        self.tell_model(&request.tool_name, &message).await;
+    }
+
+    /// Steers `message` about the refused `tool` into the turn on a Harness
+    /// whose refusal carries no text (D11).
+    pub(super) async fn tell_model(&mut self, tool: &str, message: &str) {
+        if self.session.refusal_reaches_model() {
+            return;
+        }
+        let text = format!("Ensemblr refused {tool}: {message}");
+        if let Err(error) = self.session.steer(&text).await {
+            tracing::warn!(session = %self.out.id, %error, "couldn't tell a Harness why a call was refused");
+        }
+    }
+
+    /// A planning root submitted its plan: saved, put in front of the
+    /// user, and the turn ends. A plan that can't be saved is refused with
+    /// what to do instead, and the turn goes on.
+    pub(super) async fn submit_plan(
+        &mut self,
+        request: PermissionRequest,
+        title: Option<String>,
+        plan: String,
+        parent_call: Option<String>,
+    ) {
+        let call = request
+            .tool_use_id
+            .clone()
+            .unwrap_or_else(|| request.id.as_str().to_owned());
+        let shared = std::sync::Arc::clone(&self.out.shared);
+        let submitted =
+            crate::plans::submit(&shared, self.out.id, &call, title.as_deref(), &plan).await;
+        let record = match submitted {
+            Ok(record) => record,
+            Err(failure) => {
+                let message = match failure {
+                    Failure::Agent(AgentFailure::NotPlanning { .. }) => reason::NOT_PLANNING,
+                    Failure::Agent(AgentFailure::PlanTooLong { .. }) => PLAN_TOO_LONG,
+                    _ => PLAN_NOT_SAVED,
+                };
+                self.answer_gate(&request.id, PermissionDecision::deny(message))
+                    .await;
+                self.tell_model(&request.tool_name, message).await;
+                return;
+            }
+        };
+        let ends = PermissionDecision::Deny {
+            message: reason::PLAN_SUBMITTED.to_owned(),
+            interrupt: true,
+        };
+        self.out.normalizer.plan_submitted();
+        self.answer_gate(&request.id, ends).await;
+        let kind = EntryKind::Plan {
+            title: record.title,
+            path: record.path,
+            revision: record.revision,
+            markdown: plan,
+        };
+        self.out.record(kind, parent_call).await;
+    }
+
+    /// Answers the Harness for a call the gate decided.
+    pub(super) async fn answer_gate(
+        &mut self,
+        id: &PermissionRequestId,
+        decision: PermissionDecision,
+    ) {
+        if let Err(error) = self.session.answer_permission(id, decision).await {
+            tracing::warn!(session = %self.out.id, %error, "couldn't answer a tool call's gate");
+        }
+    }
+}
+
+/// The gate's verdict on `request` from a Session with `facts`, with the
+/// compute queue `served` or not. A Session the snapshot doesn't hold is
+/// refused: the gate couldn't judge it.
+fn verdict(
+    facts: Option<&Facts>,
+    served: bool,
+    worktree: &Path,
+    request: &PermissionRequest,
+    mode: Option<PermissionMode>,
+) -> Gate {
+    let Some(facts) = facts else {
+        return Gate::Refuse(Refusal::unreachable());
+    };
+    let moment = Moment {
+        plan: facts.modes.plan,
+        afk: facts.modes.afk,
+        mode: mode.unwrap_or(facts.mode),
+        role: facts.role,
+        harness: facts.harness,
+        spelling: Spelling::of(facts.harness),
+        trusted: &facts.trusted,
+        queue: served.then_some(&facts.queue),
+        linked: &facts.linked,
+        worktree,
+    };
+    let call = Call {
+        tool: &request.tool_name,
+        input: &request.input,
+        sub_agent: request.agent_id.is_some(),
+    };
+    ensemblr_policy::gate(&moment, &call)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use ensemblr_core::HarnessId;
+    use ensemblr_core::modes::SessionModes;
+    use ensemblr_core::permission::{PermissionMode, RefuseReason};
+    use ensemblr_core::queue::QueueSettings;
+    use ensemblr_harness::{PermissionRequest, PermissionRequestId};
+    use ensemblr_policy::Gate;
+    use serde_json::{Map, json};
+
+    use super::verdict;
+    use crate::sessions::modes::Facts;
+
+    fn write() -> PermissionRequest {
+        PermissionRequest {
+            id: PermissionRequestId::new("gate-1".to_owned()),
+            tool_name: "Write".to_owned(),
+            input: json!({"file_path": "a.rs", "content": ""}),
+            tool_use_id: Some("call-1".to_owned()),
+            display_name: None,
+            description: None,
+            decision_reason: None,
+            blocked_path: None,
+            agent_id: None,
+            extra: Map::new(),
+        }
+    }
+
+    fn facts(plan: bool) -> Facts {
+        Facts {
+            modes: SessionModes { plan, afk: false },
+            plan_pending: false,
+            mode: PermissionMode::WorkspaceTrusted,
+            harness: HarnessId::ClaudeCode,
+            trusted: Vec::new(),
+            queue: QueueSettings::default(),
+            linked: Vec::new(),
+            running: true,
+            role: ensemblr_policy::Role::Root,
+            mechanism: ensemblr_policy::brief::Mechanism::Ensemblr,
+        }
+    }
+
+    #[test]
+    fn an_unreachable_classifier_blocks_the_call() {
+        let worktree = Path::new("/work");
+
+        let unknown = verdict(None, false, worktree, &write(), None);
+
+        let Gate::Refuse(refusal) = unknown else {
+            panic!("a Session the gate can't read passed: {unknown:?}");
+        };
+        assert_eq!(refusal.code, RefuseReason::Unreachable);
+    }
+
+    #[test]
+    fn the_moment_is_the_sessions_and_a_live_mode_wins_over_the_snapshot() {
+        let worktree = Path::new("/work");
+        let trusting = facts(false);
+
+        assert_eq!(
+            verdict(Some(&trusting), false, worktree, &write(), None),
+            Gate::Pass
+        );
+        let read_only = Some(PermissionMode::ReadOnly);
+        assert!(matches!(
+            verdict(Some(&trusting), false, worktree, &write(), read_only),
+            Gate::Refuse(_)
+        ));
+        assert!(matches!(
+            verdict(Some(&facts(true)), false, worktree, &write(), None),
+            Gate::Refuse(_)
+        ));
+    }
+}

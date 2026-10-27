@@ -1,0 +1,53 @@
+//! Each worktree's login-shell `PATH`, asked once per daemon run: the
+//! user's login shell started in the worktree, so `.nvmrc`, `mise.toml`
+//! and the like count, through `ensemblr_harness::login_path`.
+
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use tokio::sync::OnceCell;
+
+use crate::shared::Shared;
+use crate::state::lock;
+
+/// How long a login shell gets to say its `PATH`.
+const LIMIT: Duration = Duration::from_secs(3);
+
+/// The `PATH`s found, by worktree; `None` where the shell wouldn't say.
+#[derive(Debug, Default)]
+pub(super) struct LoginPaths {
+    found: Mutex<HashMap<PathBuf, Arc<OnceCell<Option<OsString>>>>>,
+}
+
+impl LoginPaths {
+    /// `worktree`'s `PATH` as `shell` sets it up, asked the first time and
+    /// remembered; callers that come meanwhile wait for the same answer.
+    pub(super) async fn get(&self, shell: &Path, worktree: &Path) -> Option<OsString> {
+        let cell = Arc::clone(lock(&self.found).entry(worktree.to_owned()).or_default());
+        cell.get_or_init(|| async {
+            let path = ensemblr_harness::login_path(shell, worktree, LIMIT).await;
+            if path.is_none() {
+                tracing::warn!(
+                    worktree = %worktree.display(),
+                    "the login shell gave no PATH; the worktree's terminals get the daemon's"
+                );
+            }
+            path
+        })
+        .await
+        .clone()
+    }
+}
+
+/// `worktree`'s login-shell `PATH`, unless this daemon runs none of the
+/// user's own startup files.
+pub(super) async fn get(shared: &Shared, worktree: &Path) -> Option<OsString> {
+    let terminals = &shared.terminals;
+    if !terminals.capture {
+        return None;
+    }
+    terminals.paths.get(&terminals.login_shell, worktree).await
+}

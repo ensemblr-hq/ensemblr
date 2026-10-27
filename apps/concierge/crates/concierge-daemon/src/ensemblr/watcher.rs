@@ -1,0 +1,149 @@
+//! Noticing Ensemblr start, stop and restart (ADR 0124): an inotify watch
+//! through `notify` on the control file's directory, never a timer
+//! (ADR 0108). Before Ensemblr first runs the directory may not be there,
+//! so the watch sits on its nearest ancestor that is, and moves down once
+//! the directory appears, or back up when it goes.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher as _};
+use tokio::sync::{mpsc, watch};
+use tokio::time::sleep;
+
+use crate::registry::Shared;
+
+/// How long a burst of changes, a write and a rename, settles before the
+/// file is read again.
+const SETTLE: Duration = Duration::from_millis(100);
+
+/// Reads the control file at `file` now and after each change to it,
+/// until `stopping`.
+pub(super) async fn run(shared: Arc<Shared>, file: PathBuf, mut stopping: watch::Receiver<bool>) {
+    // One wake is enough: each wake rereads the final file after the burst.
+    let (sender, mut changes) = mpsc::channel(1);
+    let watched_file = watch_path(&file);
+    let toward = watched_file.clone();
+    let watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
+        // The engine may have stopped; then nothing needs telling.
+        if event.is_ok_and(|event| event.paths.iter().any(|path| concerns(path, &toward))) {
+            let _coalesced_or_gone = sender.try_send(());
+        }
+    });
+    let mut watching = match watcher {
+        Ok(watcher) => Some(Watching {
+            watcher,
+            directory: None,
+        }),
+        Err(error) => {
+            tracing::warn!(%error, "couldn't watch Ensemblr's control file; it is read before each launch instead");
+            None
+        }
+    };
+    loop {
+        if let Some(watching) = &mut watching {
+            watching.aim(&watched_file);
+        }
+        super::refresh(&shared).await;
+        tokio::select! {
+            _ = stopping.changed() => return,
+            change = changes.recv() => {
+                if change.is_none() {
+                    return;
+                }
+                sleep(SETTLE).await;
+                while changes.try_recv().is_ok() {}
+            }
+        }
+    }
+}
+
+/// `file` through the canonical spelling of its nearest existing parent.
+/// macOS reports `/private/var/...` for a watch registered as `/var/...`;
+/// comparing both in the same spelling keeps those events from being lost.
+/// The final component is never canonicalized, because the control file may
+/// not exist yet and a link there must remain visible to the trust check.
+fn watch_path(file: &Path) -> PathBuf {
+    let directory = file.parent().unwrap_or(file);
+    directory
+        .ancestors()
+        .find_map(|ancestor| {
+            let canonical = ancestor.canonicalize().ok()?;
+            let suffix = file.strip_prefix(ancestor).ok()?;
+            Some(canonical.join(suffix))
+        })
+        .unwrap_or_else(|| file.to_owned())
+}
+
+/// The watcher and the directory it watches.
+struct Watching {
+    watcher: RecommendedWatcher,
+    directory: Option<PathBuf>,
+}
+
+impl Watching {
+    /// Watches the nearest directory of `file`'s that is there, if it isn't
+    /// the one watched already.
+    fn aim(&mut self, file: &Path) {
+        let wanted = file
+            .ancestors()
+            .skip(1)
+            .find(|directory| directory.is_dir());
+        if wanted == self.directory.as_deref() {
+            return;
+        }
+        if let Some(old) = self.directory.take() {
+            // It may have gone, and its watch with it.
+            let _gone = self.watcher.unwatch(&old);
+        }
+        let Some(wanted) = wanted else {
+            return;
+        };
+        match self.watcher.watch(wanted, RecursiveMode::NonRecursive) {
+            Ok(()) => self.directory = Some(wanted.to_owned()),
+            Err(error) => {
+                tracing::warn!(%error, directory = %wanted.display(), "couldn't watch for Ensemblr's control file");
+            }
+        }
+    }
+}
+
+/// Whether a change at `path` can concern `file`: it is the file's
+/// directory or in it, or a directory on the way to it.
+fn concerns(path: &Path, file: &Path) -> bool {
+    let directory = file.parent().unwrap_or(file);
+    path.starts_with(directory) || directory.starts_with(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::{concerns, watch_path};
+
+    #[test]
+    fn only_the_files_directory_and_the_way_to_it_concern_the_watch() {
+        let file = Path::new("/run/user/1000/ensemblr-next/control.json");
+
+        assert!(concerns(
+            Path::new("/run/user/1000/ensemblr-next/control.json.x.tmp"),
+            file
+        ));
+        assert!(concerns(Path::new("/run/user/1000/ensemblr-next"), file));
+        assert!(!concerns(Path::new("/run/user/1000/pulse/native"), file));
+    }
+
+    #[test]
+    fn the_watch_path_canonicalizes_an_existing_parent_not_the_control_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("not-here-yet").join("control.json");
+        let watched = watch_path(&file);
+
+        assert_eq!(
+            watched.parent().and_then(Path::parent),
+            directory.path().canonicalize().ok().as_deref()
+        );
+        assert!(watched.ends_with("not-here-yet/control.json"));
+    }
+}

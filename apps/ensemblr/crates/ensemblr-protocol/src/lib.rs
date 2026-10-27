@@ -1,0 +1,108 @@
+//! The wire between Ensemblr's daemon and its clients over the local
+//! socket (ADR 0105; Concierge ADR 0003, 0012).
+//!
+//! Internal: only `ensemblr-daemon` and `ensemblr-client` depend on this
+//! crate. The app and the CLI go through `ensemblr-client`.
+//!
+//! - Each message is one frame: a 4-byte big-endian length, then that many
+//!   bytes of JSON.
+//! - A connection opens with a handshake in which the client names the
+//!   protocol version it speaks.
+//! - Then the client sends [`ClientFrame`]s, each a [`Request`] with an id,
+//!   and the daemon answers each with a [`ServerFrame::Response`] under the
+//!   same id.
+//! - [`Request::SubscribeWorkspaces`], [`Request::SubscribeWorkspace`] and
+//!   [`Request::SubscribeSession`] open subscriptions: the summaries of
+//!   every Workspace and Session, one Workspace's detail, or one Session in
+//!   full, so a client pays only for what it shows (ADR 0108). The daemon
+//!   pushes [`ServerFrame::Update`]s for them, coalesced, until
+//!   [`Request::Unsubscribe`] or a disconnect.
+//!
+//! Phase 15's requests, answers, updates, failures and notices are in
+//! [`settings`], each behind one variant of the shared enum; phase 11's
+//! (modes, plans, checkpoints, linked directories, the compute queue) in
+//! `agent`, behind [`Request::Agent`] and its siblings; phase 12's (the
+//! control layer's confirmations, focus requests and status) in `control`,
+//! behind [`Request::Control`]; phase 16's (the Account, sync, the
+//! Workspace lease, Collaborators) in `sync`, behind [`Request::Sync`] and
+//! its siblings; phase 14's (the keyring, Linear, Infisical, Secret rows,
+//! the Backlog's Tracker issues) in `integrations`, behind
+//! [`Request::Integrations`] and its siblings.
+//!
+//! Whatever a person reads is a code with arguments, never a sentence
+//! ([`Failure`], [`Notice`], ADR 0115). Each code's `Display` is the
+//! English fallback for logs and the CLI.
+
+mod agent;
+mod chat_tab;
+mod control;
+mod cutover;
+mod failure;
+pub mod frame;
+pub mod handshake;
+mod harness;
+mod info;
+mod integrations;
+mod message;
+mod notice;
+pub mod places;
+mod request;
+mod response;
+mod review;
+mod session;
+pub mod settings;
+mod sync;
+mod terminals;
+
+pub use agent::{
+    AgentFailure, AgentRequest, AgentResponse, AgentUpdate, CheckpointInfo, CheckpointPreview,
+    JobState, JobView, PlanAnswer,
+};
+pub use chat_tab::{
+    AttachmentProblem, AttachmentSource, ChatTabRequest, ChatTabResponse, FileMatch, IndexState,
+    SEARCH_MAX,
+};
+pub use control::{
+    ConfirmationKind, ControlFailure, ControlRequest, ControlResponse, ControlStatus,
+    ControlUpdate, FocusPanel, FocusTarget, OpenView, PendingConfirmation,
+};
+pub use cutover::{
+    CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,
+    CutoverScanProblem,
+};
+pub use failure::{Capture, Failure, GhCommand, GitCommand, ReplyProblem, ResumeProblem};
+pub use handshake::PROTOCOL_VERSION;
+pub use harness::{HarnessInfo, Readiness};
+pub use info::{
+    ChangeTotals, DaemonStatus, FileChange, FileStatus, LineCounts, ProjectInfo, SetupState,
+    WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
+};
+pub use integrations::{
+    AccountFailure, AccountMatch, Assignee, InfisicalAccountInfo, InfisicalEnvironment,
+    InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem, InfisicalProject,
+    IntegrationsFailure, IntegrationsInfo, IntegrationsNotice, IntegrationsRequest,
+    IntegrationsResponse, IntegrationsUpdate, IssuePatch, KeyringProblem, KeyringState,
+    LinearAccountInfo, LinearAccountState, LinearComment, LinearFilter, LinearIssueDetail,
+    LinearMetadata, LinearNamed, LinearProblem, LinearScope, LinearState, LinearTeam, LinkOrigin,
+    SecretRow, SecretValue, SourceFreshness, SourceProblem, TrackerSource,
+};
+pub use message::{ClientFrame, Outcome, RequestId, ServerFrame, Update};
+pub use notice::{KeptBecause, Notice, RefreshSkip};
+pub use request::{NewWorkspace, Request, SourceRequest};
+pub use response::Response;
+pub use review::*;
+pub use session::{
+    ContextUsage, DaemonMetrics, LAST_LINE_MAX, LiveBlock, LiveKind, McpServerInfo, NewSession,
+    PendingApproval, PendingQuestion, PlanUsage, PlanWindow, QuestionAnswer, QuestionReply,
+    QueuedMessage, SessionChange, SessionDetail, SessionState, SessionSummary, SessionView,
+    SlashCommandInfo, TimelinePage,
+};
+pub use sync::{
+    AccountView, Busy, CollaboratorView, LeaseView, MachineApp, MachineView, OrphanedRef,
+    RemoteWorkspace, SyncFailure, SyncOverview, SyncRequest, SyncResponse, SyncStatus, SyncUpdate,
+    WorkspaceSyncView,
+};
+pub use terminals::{
+    Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp, TerminalRequest,
+    TerminalResponse,
+};

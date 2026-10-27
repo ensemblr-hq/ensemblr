@@ -1,0 +1,110 @@
+//! The one client the Ensemblr app and the `ensemblr` CLI talk to the
+//! daemon through (ADR 0105; Concierge ADR 0003). Nothing else speaks
+//! `ensemblr-protocol`, so this crate re-exports the wire's types its
+//! callers need.
+//!
+//! A [`Client`] holds one connection to the daemon and opens it again when
+//! it drops: the next call reconnects. A call already in flight when the
+//! connection drops fails with [`ClientError::Disconnected`] and isn't
+//! retried, because the daemon may have acted on it.
+//!
+//! When there is no socket, [`connect_or_start`] starts the daemon through
+//! its channel's launchd agent in a macOS app bundle, or as a detached child
+//! elsewhere, and connects once it answers. The child gets this process's
+//! channel-specific variables and no other channel's `ENSEMBLR_*` ones.
+//!
+//! Phase 10's review requests are in `review`: three more subscriptions
+//! ([`Client::subscribe_changes`], [`Client::subscribe_review`],
+//! [`Client::subscribe_checks`]), each a [`Feed`] that reconnects the same
+//! way.
+//!
+//! Phase 11's requests are in `agent`: modes, plans, checkpoints, linked
+//! directories, and the compute queue, which
+//! [`Client::subscribe_queue`] follows as a [`QueueFeed`].
+//!
+//! Phase 12's requests are in `control`: confirmations, the server's
+//! status, and the control subscription, which [`Client::subscribe_control`]
+//! follows as a [`ControlFeed`].
+//!
+//! Phase 16's requests are in `sync`: the Account, Move here, Projects on
+//! this Machine, Collaborators, and the overview, which
+//! [`Client::subscribe_sync`] follows as a [`SyncFeed`].
+//!
+//! Phase 15's requests and their wire types are in [`settings`]: the
+//! config, the root, the setup checks, the palette, Open in and new
+//! Projects.
+//!
+//! [`Client::subscribe_workspaces`] follows every summary, Sessions'
+//! included, [`Client::subscribe_workspace`] one Workspace's detail and
+//! [`Client::subscribe_session`] one Session in full, so a client pays only
+//! for what it shows (ADR 0108), and [`Client::subscribe_terminal`] the
+//! rows of a terminal on screen (phase 9). A subscription outlives a dropped
+//! connection: it reports `Disconnected`, then reconnects by itself and
+//! starts over with `Resubscribed`. One whose reader falls 1024 updates
+//! behind is dropped and opened again the same way.
+
+mod agent;
+mod chat_tab;
+mod client;
+mod connection;
+mod control;
+mod cutover;
+mod error;
+pub mod integrations;
+mod review;
+mod session;
+pub mod settings;
+mod start;
+mod subscription;
+mod sync;
+mod terminals;
+
+pub use agent::{Linked, QueueFeed, Restored};
+pub use chat_tab::FileMatches;
+pub use client::{Archived, Changed, Client};
+pub use control::{ControlEvent, ControlFeed};
+pub use ensemblr_protocol::{
+    AccountView, Busy, CollaboratorView, LeaseView, MachineApp, MachineView, OrphanedRef,
+    RemoteWorkspace, SyncFailure, SyncOverview, SyncStatus, WorkspaceSyncView,
+};
+pub use ensemblr_protocol::{
+    AgentFailure, CheckpointInfo, CheckpointPreview, JobState, JobView, PlanAnswer,
+};
+pub use ensemblr_protocol::{
+    AttachmentProblem, AttachmentSource, Capture, ChangeTotals, ContextUsage, DaemonMetrics,
+    DaemonStatus, Failure, FileChange, FileMatch, FileStatus, GhCommand, GitCommand, HarnessInfo,
+    IndexState, KeptBecause, LAST_LINE_MAX, LineCounts, LiveBlock, LiveKind, McpServerInfo,
+    NewSession, NewWorkspace, Notice, PROTOCOL_VERSION, PendingApproval, PendingQuestion,
+    PlanUsage, PlanWindow, ProjectInfo, QuestionAnswer, QuestionReply, QueuedMessage, Readiness,
+    RefreshSkip, ReplyProblem, ResumeProblem, SEARCH_MAX, SessionChange, SessionDetail,
+    SessionState, SessionSummary, SessionView, SetupState, SlashCommandInfo, SourceRequest,
+    TimelinePage, WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, places,
+};
+pub use ensemblr_protocol::{
+    ChangeList, ChangesProblem, ChecksView, CommentView, CommitInfo, ConflictDiff, ConflictKind,
+    ConflictList, DiffKey, DirEntry, DirEntryKind, DirListing, DiscardPreview, DiscardScope,
+    DiscardToken, DocumentSelection, FileDiff, FileRef, GitOperation, GitStatusView, GithubThreads,
+    HunkWords, LineWords, MergeRefusal, NewComment, PushRejection, RefreshFailure, RefreshProblem,
+    ReviewFailure, ReviewGh, ReviewGit, ReviewView, SideText, TextAnswer, TextMeta, TextRef,
+};
+pub use ensemblr_protocol::{
+    ConfirmationKind, ControlFailure, ControlStatus, ControlUpdate, FocusPanel, FocusTarget,
+    OpenView, PendingConfirmation,
+};
+pub use ensemblr_protocol::{
+    CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,
+    CutoverScanProblem,
+};
+pub use ensemblr_protocol::{Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp};
+pub use error::ClientError;
+pub use review::{
+    ActionSent, ChangesFeed, ChecksFeed, Discarded, Documents, Feed, FeedEvent, Resolved,
+    ReviewFeed,
+};
+pub use start::{connect_or_start, daemon_program};
+pub use subscription::{
+    SessionEvent, SessionSubscription, WorkspaceEvent, WorkspaceSubscription, WorkspacesEvent,
+    WorkspacesSubscription,
+};
+pub use sync::{SignedIn, SyncFeed};
+pub use terminals::{TerminalEvent, TerminalSubscription};

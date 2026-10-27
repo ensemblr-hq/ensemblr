@@ -1,0 +1,336 @@
+//! Open in (phase 15 §1.12, Builder B): the split button with the primary
+//! target's own icon and name, and its menu of every target with keys 1 to
+//! 9 and Copy path.
+//!
+//! The button sits in the title band while a Workspace shows. ⌘O opens the
+//! primary; the chevron, a row's Open In… and the palette open the menu,
+//! which `state::open_in` holds so the button draws it whoever opened it.
+
+use std::path::Path;
+
+use ensemblr_client::settings::OpenTarget;
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::desktop_entry::TargetKind;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Anchor, AnyElement, App, ClipboardItem, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement, KeyBinding, ParentElement as _, SharedString, Styled as _, Window, anchored,
+    deferred, div, img, px,
+};
+use gpui_component::button::Button;
+use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use gpui_component::notification::Notification;
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex};
+
+use crate::command::settings::OpenInTarget;
+use crate::model::open_in::{Entry, entries};
+use crate::state::app::AppState;
+use crate::state::open_in::OpenIn;
+use crate::state::prefs::Prefs;
+use crate::strings::{failures, open_in as words};
+
+/// The key context the menu's number keys are bound in.
+pub(crate) const MENU_CONTEXT: &str = "OpenInMenu";
+
+/// A target's icon's side.
+const ICON: f32 = 16.;
+
+/// The menu's width.
+const MENU_WIDTH: f32 = 260.;
+
+/// gpui-base's popup priority: above a dialog's layer, as its own menus.
+pub(crate) const POPUP: usize = 100;
+
+/// Binds 1 to 9 to the menu's targets, in its own key context only.
+pub(crate) fn bind_keys(cx: &mut App) {
+    let keys = (0..9_u8).map(|index| {
+        KeyBinding::new(
+            &format!("{}", index + 1),
+            OpenInTarget { index },
+            Some(MENU_CONTEXT),
+        )
+    });
+    cx.bind_keys(keys.collect::<Vec<_>>());
+}
+
+/// A target's icon: its own picture, else a glyph for its kind.
+fn target_icon(target: &OpenTarget, cx: &App) -> AnyElement {
+    match &target.icon {
+        Some(path) => img(path.clone())
+            .size(px(ICON))
+            .flex_none()
+            .into_any_element(),
+        None => Icon::new(match target.kind {
+            TargetKind::Editor => IconName::FileText,
+            TargetKind::Terminal => IconName::SquareTerminal,
+            TargetKind::FileManager => IconName::FolderOpen,
+        })
+        .size(px(ICON))
+        .text_color(cx.theme().muted_foreground)
+        .into_any_element(),
+    }
+}
+
+/// The split button for `workspace`: the primary's icon and name, which
+/// open it, and the chevron, which opens the menu.
+pub(crate) fn button(
+    app: &Entity<AppState>,
+    workspace: WorkspaceId,
+    cx: &App,
+) -> Option<AnyElement> {
+    let open_in = Prefs::get(cx)?.open_in.clone();
+    let state = open_in.read(cx);
+    let primary = state.primary().cloned();
+    let menu = state
+        .menu()
+        .filter(|menu| menu.workspace == workspace)
+        .map(|menu| menu.menu.clone());
+    let label: SharedString = primary
+        .as_ref()
+        .map_or(words::OPEN_IN.into(), |target| target.name.clone().into());
+    let main = ensemblr_ui::chrome::raised(Button::new("open-in-primary"), cx)
+        .small()
+        .rounded_r_none()
+        .child(
+            h_flex()
+                .gap_1p5()
+                .when_some(primary.as_ref(), |row, target| {
+                    row.child(target_icon(target, cx))
+                })
+                .child(div().max_w(px(140.)).truncate().child(label)),
+        )
+        .when_some(primary.as_ref(), |button, target| {
+            button.tooltip(words::open_in(&target.name))
+        })
+        .on_click({
+            let open_in = open_in.clone();
+            move |_, window, cx| launch(&open_in, workspace, None, window, cx)
+        });
+    let more = ensemblr_ui::chrome::raised(Button::new("open-in-more"), cx)
+        .small()
+        .rounded_l_none()
+        .icon(IconName::ChevronDown)
+        .tooltip(words::MORE)
+        .on_click({
+            let (app, open_in) = (app.clone(), open_in.clone());
+            move |_, window, cx| show_menu(&app, &open_in, workspace, window, cx)
+        });
+    Some(
+        div()
+            .relative()
+            .flex_none()
+            .child(h_flex().gap(px(1.)).child(main).child(more))
+            .when_some(menu, |button, menu| {
+                button.child(
+                    div().absolute().top_full().right_0().child(
+                        deferred(
+                            anchored()
+                                .anchor(Anchor::TopRight)
+                                .snap_to_window_with_margin(px(8.))
+                                .child(menu_frame(&open_in, workspace, menu)),
+                        )
+                        .with_priority(POPUP),
+                    ),
+                )
+            })
+            .into_any_element(),
+    )
+}
+
+/// The menu inside the key context its number keys live in.
+fn menu_frame(
+    open_in: &Entity<OpenIn>,
+    workspace: WorkspaceId,
+    menu: Entity<PopupMenu>,
+) -> AnyElement {
+    let open_in = open_in.clone();
+    div()
+        .key_context(MENU_CONTEXT)
+        .mt_1()
+        .on_action(move |picked: &OpenInTarget, window, cx| {
+            cx.stop_propagation();
+            open_in.update(cx, OpenIn::close_menu);
+            launch(
+                &open_in,
+                workspace,
+                Some(usize::from(picked.index)),
+                window,
+                cx,
+            );
+        })
+        .child(menu)
+        .into_any_element()
+}
+
+/// Opens `workspace`'s Open in menu, with the keyboard in it.
+pub(crate) fn show_menu(
+    app: &Entity<AppState>,
+    open_in: &Entity<OpenIn>,
+    workspace: WorkspaceId,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let (targets, primary) = {
+        let state = open_in.read(cx);
+        (
+            state.targets().to_vec(),
+            state.primary_id().map(str::to_owned),
+        )
+    };
+    let (app, held) = (app.clone(), open_in.clone());
+    let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+        let shown = Shown {
+            app: &app,
+            open_in: &held,
+            workspace,
+        };
+        items(
+            menu.min_w(px(MENU_WIDTH)),
+            &shown,
+            &targets,
+            primary.as_deref(),
+        )
+    });
+    menu.focus_handle(cx).focus(window, cx);
+    open_in.update(cx, |open_in, cx| open_in.show_menu(workspace, menu, cx));
+}
+
+/// What a menu is for.
+struct Shown<'a> {
+    app: &'a Entity<AppState>,
+    open_in: &'a Entity<OpenIn>,
+    workspace: WorkspaceId,
+}
+
+/// The menu's items: each target with its number, then Copy path and
+/// Refresh.
+fn items(
+    menu: PopupMenu,
+    shown: &Shown<'_>,
+    targets: &[OpenTarget],
+    primary: Option<&str>,
+) -> PopupMenu {
+    let workspace = shown.workspace;
+    let mut menu = menu;
+    if targets.is_empty() {
+        menu = menu.label(words::NONE_FOUND);
+    }
+    for entry in entries(targets, primary) {
+        menu = match entry {
+            Entry::Separator => menu.separator(),
+            Entry::Target { index, key, .. } => {
+                let Some(target) = targets.get(usize::from(index)).cloned() else {
+                    continue;
+                };
+                let open_in = shown.open_in.clone();
+                menu.item(
+                    PopupMenuItem::element(move |_, cx| {
+                        h_flex()
+                            .w_full()
+                            .gap_2()
+                            .child(target_icon(&target, cx))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(target.name.clone()),
+                            )
+                            .when_some(key, |row, key| {
+                                row.child(
+                                    div()
+                                        .flex_none()
+                                        .text_size(px(12.))
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(key.to_string()),
+                                )
+                            })
+                    })
+                    .on_click(move |_, window, cx| {
+                        launch(&open_in, workspace, Some(usize::from(index)), window, cx);
+                    }),
+                )
+            }
+        };
+    }
+    let (app, refresh) = (shown.app.clone(), shown.open_in.clone());
+    menu.separator()
+        .item(
+            PopupMenuItem::element(|_, cx| glyph_row(IconName::Copy, words::COPY_PATH, cx))
+                .on_click(move |_, window, cx| copy_path(&app, workspace, window, cx)),
+        )
+        .item(
+            PopupMenuItem::element(|_, cx| glyph_row(IconName::RefreshCw, words::REFRESH, cx))
+                .on_click(move |_, _, cx| {
+                    refresh.update(cx, |open_in, cx| open_in.refresh(true, cx));
+                }),
+        )
+}
+
+/// A menu row with a glyph in the targets' icon column, so every row's
+/// words start on one edge.
+fn glyph_row(icon: IconName, label: &'static str, cx: &App) -> impl IntoElement + use<> {
+    h_flex()
+        .w_full()
+        .gap_2()
+        .child(
+            div()
+                .size(px(ICON))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    Icon::new(icon)
+                        .size(px(14.))
+                        .text_color(cx.theme().muted_foreground),
+                ),
+        )
+        .child(label)
+}
+
+/// Opens `workspace` in target `index`, or the primary, saying in a toast
+/// when it didn't start.
+pub(crate) fn launch(
+    open_in: &Entity<OpenIn>,
+    workspace: WorkspaceId,
+    index: Option<usize>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let opened = open_in.update(cx, |open_in, cx| open_in.open(workspace, index, cx));
+    let handle = window.window_handle();
+    cx.spawn(async move |cx| {
+        if let Err(error) = opened.await {
+            let text = failures::of(&error);
+            let _closed = handle.update(cx, |_, window, cx| {
+                window.push_notification(Notification::error(text), cx);
+            });
+        }
+    })
+    .detach();
+}
+
+/// Copies `workspace`'s folder, from its detail, which the app keeps for
+/// the Workspaces shown lately.
+pub(crate) fn copy_path(
+    app: &Entity<AppState>,
+    workspace: WorkspaceId,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let path = app
+        .read(cx)
+        .model(workspace)
+        .and_then(|model| model.read(cx).detail().map(|detail| detail.path.clone()));
+    match path {
+        Some(path) => {
+            cx.write_to_clipboard(ClipboardItem::new_string(display(&path)));
+            window.push_notification(Notification::info(words::COPIED), cx);
+        }
+        None => window.push_notification(Notification::info(words::OPEN_FIRST), cx),
+    }
+}
+
+fn display(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}

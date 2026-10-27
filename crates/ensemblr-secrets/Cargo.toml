@@ -1,0 +1,33 @@
+[package]
+name = "ensemblr-secrets"
+description = "Where an app keeps its users' secrets: the OS keyring, a weaker file store on consent, or memory"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+
+[dependencies]
+thiserror.workspace = true
+zeroize.workspace = true
+
+# A: the Secret Service and the weak file store, oo7's (its features pinned
+# in the workspace), with the weak store's random key.
+[target.'cfg(target_os = "linux")'.dependencies]
+getrandom.workspace = true
+oo7.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+
+# Phase 18: blocking Security.framework calls stay off tokio's workers.
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation.workspace = true
+security-framework.workspace = true
+tokio = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[lints]
+workspace = true

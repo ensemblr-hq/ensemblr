@@ -1,0 +1,233 @@
+//! The composer's popups: `@` searches the daemon's file index after 80 ms
+//! of no typing and drops answers to an older query; `/` lists the
+//! Session's slash commands; `#` has one row until an issue tracker is
+//! connected (phase 14). ↑ ↓ move, ↵ or ⇥ pick, ⎋ closes (the view takes
+//! those keys first while a popup is open).
+
+use std::ops::Range;
+use std::time::Duration;
+
+use ensemblr_client::{FileMatch, IndexState, SEARCH_MAX, SlashCommandInfo};
+use gpui::{Context, SharedString};
+
+use super::{ComposerEvent, ComposerState};
+use crate::model::chat::composer::{self, Sigil, Trigger};
+use crate::strings::chat::composer as words;
+
+/// How long the `@` popup waits for the typing to stop before it asks.
+const SEARCH_DELAY: Duration = Duration::from_millis(80);
+
+/// An open popup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Popup {
+    /// What opened it.
+    pub(crate) trigger: Trigger,
+    /// Its rows.
+    pub(crate) items: Vec<PopupItem>,
+    /// The row ↵ picks.
+    pub(crate) selected: usize,
+    /// How far the file index is, for `@`.
+    pub(crate) index: Option<IndexState>,
+}
+
+/// One row of a popup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PopupItem {
+    /// A file or folder of the Workspace.
+    File(FileMatch),
+    /// A slash command.
+    Command(SlashCommandInfo),
+    /// A sentence in place of rows, which nothing picks.
+    Note(&'static str),
+}
+
+impl Popup {
+    /// Whether ↵ picks something.
+    pub(crate) fn has_items(&self) -> bool {
+        self.items
+            .iter()
+            .any(|item| !matches!(item, PopupItem::Note(_)))
+    }
+}
+
+impl ComposerState {
+    /// Opens, moves or closes the popup for the word at `cursor` of
+    /// `text`.
+    pub(super) fn follow_caret(
+        &mut self,
+        text: &str,
+        cursor: usize,
+        tokens: &[Range<usize>],
+        cx: &mut Context<'_, Self>,
+    ) {
+        let trigger = composer::trigger_at(text, cursor, tokens)
+            .filter(|trigger| self.dismissed_at() != Some(trigger.at));
+        let Some(trigger) = trigger else {
+            self.close_popup(cx);
+            return;
+        };
+        if self
+            .popup
+            .as_ref()
+            .is_some_and(|popup| popup.trigger == trigger)
+        {
+            return;
+        }
+        let (items, index) = match trigger.sigil {
+            // The rows the last query found stay until the next answer.
+            Sigil::Files => {
+                let kept = self
+                    .popup
+                    .as_ref()
+                    .filter(|popup| popup.trigger.sigil == Sigil::Files)
+                    .map(|popup| (popup.items.clone(), popup.index));
+                self.search(trigger.query.clone(), cx);
+                kept.unwrap_or_default()
+            }
+            Sigil::Commands => (self.commands(&trigger.query, cx), None),
+            Sigil::Issues => (vec![PopupItem::Note(words::NO_TRACKER)], None),
+        };
+        self.popup = Some(Popup {
+            trigger,
+            items,
+            selected: 0,
+            index,
+        });
+        cx.notify();
+    }
+
+    /// Moves the popup's selection `delta` rows, round the ends.
+    pub(crate) fn move_selection(&mut self, delta: isize, cx: &mut Context<'_, Self>) {
+        let Some(popup) = self.popup.as_mut().filter(|popup| popup.has_items()) else {
+            return;
+        };
+        let count = isize::try_from(popup.items.len()).unwrap_or(isize::MAX);
+        let at = isize::try_from(popup.selected).unwrap_or(0);
+        popup.selected = usize::try_from((at + delta).rem_euclid(count)).unwrap_or(0);
+        cx.notify();
+    }
+
+    /// Picks the selected row.
+    pub(crate) fn pick_selected(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        let selected = self.popup.as_ref().map(|popup| popup.selected);
+        selected.is_some_and(|selected| self.pick(selected, cx))
+    }
+
+    /// Picks row `index`: a file becomes a token in place of the query, a
+    /// command replaces it with its name.
+    pub(crate) fn pick(&mut self, index: usize, cx: &mut Context<'_, Self>) -> bool {
+        let Some(popup) = self.popup.take() else {
+            return false;
+        };
+        let range = popup.trigger.range();
+        match popup.items.get(index).cloned() {
+            Some(PopupItem::File(found)) => self.attach_found(found, range, cx),
+            Some(PopupItem::Command(command)) => cx.emit(ComposerEvent::Text {
+                range,
+                text: format!("/{} ", command.name),
+            }),
+            Some(PopupItem::Note(_)) | None => {
+                self.popup = Some(popup);
+                return false;
+            }
+        }
+        self.search = None;
+        cx.notify();
+        true
+    }
+
+    /// Escape: closes the popup, which stays closed for this word.
+    pub(crate) fn dismiss(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        let Some(at) = self.popup.as_ref().map(|popup| popup.trigger.at) else {
+            return false;
+        };
+        self.close_popup(cx);
+        self.dismissed = Some(at);
+        true
+    }
+
+    /// Where the popup Escape closed starts, while the word is there.
+    const fn dismissed_at(&self) -> Option<usize> {
+        self.dismissed
+    }
+
+    fn close_popup(&mut self, cx: &mut Context<'_, Self>) {
+        self.dismissed = None;
+        self.search = None;
+        if self.popup.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The Session's slash commands matching `query`.
+    fn commands(&self, query: &str, cx: &Context<'_, Self>) -> Vec<PopupItem> {
+        let commands = self
+            .timeline
+            .as_ref()
+            .and_then(|timeline| timeline.read(cx).detail())
+            .map(|detail| detail.commands.clone())
+            .unwrap_or_default();
+        let matched: Vec<PopupItem> = composer::commands(&commands, query)
+            .into_iter()
+            .filter_map(|index| commands.get(index).cloned().map(PopupItem::Command))
+            .collect();
+        if matched.is_empty() {
+            vec![PopupItem::Note(words::NO_COMMANDS)]
+        } else {
+            matched
+        }
+    }
+
+    /// Asks the daemon's index for `query` once the typing pauses; an
+    /// answer to an older query is dropped.
+    fn search(&mut self, query: String, cx: &mut Context<'_, Self>) {
+        self.searches += 1;
+        let generation = self.searches;
+        let app = self.app.read(cx);
+        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+            self.search = None;
+            return;
+        };
+        let workspace = self.workspace;
+        self.search = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SEARCH_DELAY).await;
+            let found = io
+                .run(async move { client.search_files(workspace, query, SEARCH_MAX).await })
+                .await;
+            let _closed = this.update(cx, |this, cx| {
+                if this.searches != generation {
+                    return;
+                }
+                let Some(popup) = this.popup.as_mut() else {
+                    return;
+                };
+                match found {
+                    Some(Ok(found)) => {
+                        popup.items = if found.matches.is_empty() {
+                            vec![PopupItem::Note(words::NO_FILES)]
+                        } else {
+                            found.matches.into_iter().map(PopupItem::File).collect()
+                        };
+                        popup.index = Some(found.state);
+                    }
+                    Some(Err(error)) => {
+                        tracing::warn!(%error, "couldn't search the Workspace's files");
+                        popup.items = vec![PopupItem::Note(words::SEARCH_FAILED)];
+                    }
+                    None => popup.items = vec![PopupItem::Note(words::SEARCH_FAILED)],
+                }
+                popup.selected = 0;
+                cx.notify();
+            });
+        }));
+    }
+}
+
+/// A popup row's words, for the view and its accessible name.
+pub(crate) fn label(item: &PopupItem) -> SharedString {
+    match item {
+        PopupItem::File(found) => found.path.to_string_lossy().into_owned().into(),
+        PopupItem::Command(command) => format!("/{}", command.name).into(),
+        PopupItem::Note(note) => (*note).into(),
+    }
+}

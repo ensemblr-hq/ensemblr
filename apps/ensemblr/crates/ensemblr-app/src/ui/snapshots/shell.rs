@@ -1,0 +1,92 @@
+//! The shell scenes (phase 7, Builder A; plan §4.1 #1-5, 12 and 14): a
+//! crowded window with the sidebar hidden, its Workspace's chat in the
+//! centre (phase 8's `timeline-kinds` is the same window with it shown);
+//! no Projects; connecting; no daemon; History; and the Linux title band's
+//! menu, open.
+
+use ensemblr_client::SessionState;
+use ensemblr_ui::snapshots::SIZES;
+use ensemblr_ui::title_bar::Chrome;
+use gpui::{AnyView, App, AppContext as _, Entity, Window};
+
+use super::{Chromes, Scene, chat, fixtures};
+use crate::model::View;
+use crate::state::app::AppState;
+use crate::state::layout::Layout;
+use crate::ui::main_window::MainWindow;
+
+/// Every shell scene.
+pub(super) fn scenes() -> Vec<Scene> {
+    let scene = |name, chromes, build| Scene {
+        name,
+        sizes: &SIZES,
+        chromes,
+        build,
+    };
+    vec![
+        scene(
+            "workspace-sidebar-hidden",
+            Chromes::Both,
+            workspace_sidebar_hidden,
+        ),
+        scene("empty", Chromes::Both, empty),
+        scene("connecting", Chromes::Both, connecting),
+        scene("no-daemon", Chromes::Both, no_daemon),
+        scene("history", Chromes::Both, history),
+        scene("linux-main-menu", Chromes::Linux, linux_main_menu),
+    ]
+}
+
+/// The Main window on `app` in `chrome`, laid out by default, after
+/// `setup` has had its way with both.
+fn main_window(
+    app: AppState,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+    setup: impl FnOnce(&Entity<AppState>, &Entity<Layout>, &mut App),
+) -> Entity<MainWindow> {
+    let app = cx.new(|_| app);
+    let layout = cx.new(|_| Layout::in_memory());
+    setup(&app, &layout, cx);
+    cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx))
+}
+
+/// No setup.
+fn as_it_is(_: &Entity<AppState>, _: &Entity<Layout>, _: &mut App) {}
+
+fn workspace_sidebar_hidden(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = chat::timeline::app(SessionState::Idle);
+    let main = main_window(app, chrome, window, cx, |_, layout, cx| {
+        layout.update(cx, |layout, cx| {
+            layout.update(|saved| saved.open.sidebar = false, cx);
+        });
+    });
+    chat::timeline::open_kinds(&main, window, cx);
+    main.into()
+}
+
+fn empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    main_window(fixtures::empty(), chrome, window, cx, as_it_is).into()
+}
+
+fn connecting(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    main_window(fixtures::connecting(), chrome, window, cx, as_it_is).into()
+}
+
+fn no_daemon(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    main_window(fixtures::unreachable(), chrome, window, cx, as_it_is).into()
+}
+
+fn history(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    main_window(fixtures::crowded(), chrome, window, cx, |app, _, cx| {
+        app.update(cx, |app, cx| app.show(View::History, cx));
+    })
+    .into()
+}
+
+fn linux_main_menu(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let main = main_window(fixtures::crowded(), chrome, window, cx, as_it_is);
+    main.update(cx, |main, cx| main.open_main_menu(window, cx));
+    main.into()
+}

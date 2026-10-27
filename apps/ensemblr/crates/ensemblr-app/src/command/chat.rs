@@ -1,0 +1,334 @@
+//! The chat tabs' commands (phase 8): phase 7's table gets them through
+//! one [`CommandId::ChatTab`], so this file is their table, availability
+//! and actions, and [`super::all`] lays them out with the rest.
+//!
+//! Every handler sits on the Main window's root (`handlers::attach`,
+//! Builder C), so a command is live exactly when [`availability`] says,
+//! wherever the keyboard is; a context chord (`Composer`, `Timeline`) only
+//! narrows where its key works. The send key itself isn't a binding: the
+//! composer takes ↵ or ⌘↵ as config.json says (Concierge's capture), and
+//! the popups and the question card read their own keys.
+
+pub(crate) mod handlers;
+
+use gpui::{Action, actions};
+
+use super::{
+    Availability, Command, CommandId, Ctx, DisabledReason, Keys, MenuPlace, Scope, WINDOW_CONTEXT,
+};
+use crate::model::View;
+use crate::model::chat::failure::Recovery;
+
+/// The composer's key context.
+pub(crate) const COMPOSER_CONTEXT: &str = "Composer";
+
+/// The timeline's key context.
+pub(crate) const TIMELINE_CONTEXT: &str = "Timeline";
+
+actions!(
+    ensemblr,
+    [
+        /// Opens a new chat tab: a draft until its first message.
+        NewChatTab,
+        /// Closes the open chat tab; its Session closes and its queue goes.
+        CloseTab,
+        /// Opens the next chat tab, round to the first.
+        NextTab,
+        /// Opens the previous chat tab, round to the last.
+        PreviousTab,
+        /// Opens the last chat tab (⌘9).
+        GoToLastTab,
+        /// Sends the draft: config.json's follow-up behaviour while a turn
+        /// runs.
+        SendMessage,
+        /// Sends the draft into the turn that runs, whatever the behaviour.
+        SendNow,
+        /// Puts the draft in the queue, whatever the behaviour.
+        QueueMessage,
+        /// Stops the open tab's turn. Escape never does (DL §4.3).
+        StopTurn,
+        /// Expands every tool call of the open tab, or collapses them.
+        CollapseToolCalls,
+        /// Puts the keyboard in the composer.
+        FocusComposer,
+        /// Shows the draft as Markdown, or as text again.
+        TogglePreview,
+        /// Scrolls the timeline to its newest entry and follows it again.
+        JumpToLatest,
+        /// Picks files to attach.
+        AttachFile,
+        /// Opens or closes the model picker.
+        ToggleModelPicker,
+        /// Moves the thinking level to the next one.
+        CycleThinking,
+    ]
+);
+
+/// Opens the chat tab at a place in the strip, from 1 (⌘1–⌘8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, gpui::Action)]
+#[action(namespace = ensemblr, no_json)]
+pub(crate) struct GoToTab {
+    /// Its place, from 1.
+    pub(crate) index: u8,
+}
+
+/// What a failure row asks the composer to do (Builder B's rows dispatch
+/// it; Builder C handles it on the chat tabs' view): not in the table, as
+/// it has no label of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, gpui::Action)]
+#[action(namespace = ensemblr, no_json)]
+pub(crate) struct Recover {
+    /// What to do: [`Recovery::Continue`], [`Recovery::Retry`] or
+    /// [`Recovery::EditPrompt`].
+    pub(crate) recovery: Recovery,
+    /// The turn that failed, whose prompt Retry and Edit prompt take.
+    pub(crate) turn: u32,
+}
+
+/// Every chat tab command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum ChatTabCommand {
+    NewTab,
+    CloseTab,
+    NextTab,
+    PreviousTab,
+    /// ⌘1–⌘8.
+    GoToTab(u8),
+    GoToLastTab,
+    Send,
+    SendNow,
+    Queue,
+    Stop,
+    CollapseToolCalls,
+    FocusComposer,
+    TogglePreview,
+    JumpToLatest,
+    AttachFile,
+    ToggleModelPicker,
+    CycleThinking,
+}
+
+/// A chat tab command's entry.
+const fn command(id: ChatTabCommand, places: &'static [(MenuPlace, u8)], keys: Keys) -> Command {
+    Command {
+        id: CommandId::ChatTab(id),
+        places,
+        keys,
+        scope: Scope::Window,
+    }
+}
+
+/// The ⌘1–⌘8 entries: bindings on the Main window's root, as phase 15's
+/// table asks of a command with no menu place.
+const fn go_to(index: u8, chord: &'static str) -> Command {
+    command(
+        ChatTabCommand::GoToTab(index),
+        &[],
+        Keys::Context(WINDOW_CONTEXT, chord),
+    )
+}
+
+/// The chat tabs' table, in menu order within each place (phase 8 Q4–Q6:
+/// Queue is ⌥↵, Close Tab takes ⌘W from Close Window, Stop is ⌘.).
+pub(crate) const COMMANDS: &[Command] = &[
+    // File.
+    command(
+        ChatTabCommand::NewTab,
+        &[(MenuPlace::File, 0)],
+        Keys::Global("secondary-t"),
+    ),
+    command(
+        ChatTabCommand::AttachFile,
+        &[(MenuPlace::File, 0)],
+        Keys::None,
+    ),
+    command(
+        ChatTabCommand::CloseTab,
+        &[(MenuPlace::File, 8)],
+        Keys::Global("secondary-w"),
+    ),
+    // Edit.
+    command(ChatTabCommand::Send, &[(MenuPlace::Edit, 0)], Keys::None),
+    command(
+        ChatTabCommand::Stop,
+        &[(MenuPlace::Edit, 0)],
+        Keys::Global("secondary-."),
+    ),
+    // View.
+    command(
+        ChatTabCommand::FocusComposer,
+        &[(MenuPlace::View, 10)],
+        Keys::Global("secondary-l"),
+    ),
+    command(
+        ChatTabCommand::CollapseToolCalls,
+        &[(MenuPlace::View, 10)],
+        // Ctrl+O is ⌘O's on Linux (Open in), so there it is Alt+O.
+        Keys::Platform {
+            mac: "ctrl-o",
+            linux: "alt-o",
+        },
+    ),
+    command(
+        ChatTabCommand::TogglePreview,
+        &[(MenuPlace::View, 10)],
+        Keys::None,
+    ),
+    // Window.
+    command(
+        ChatTabCommand::NextTab,
+        &[(MenuPlace::Window, 1)],
+        Keys::Global("secondary-}"),
+    ),
+    command(
+        ChatTabCommand::PreviousTab,
+        &[(MenuPlace::Window, 1)],
+        Keys::Global("secondary-{"),
+    ),
+    // Keys only.
+    command(
+        ChatTabCommand::SendNow,
+        &[],
+        Keys::Context(COMPOSER_CONTEXT, "secondary-shift-enter"),
+    ),
+    command(
+        ChatTabCommand::Queue,
+        &[],
+        Keys::Context(COMPOSER_CONTEXT, "alt-enter"),
+    ),
+    command(
+        ChatTabCommand::ToggleModelPicker,
+        &[],
+        Keys::Context(COMPOSER_CONTEXT, "alt-p"),
+    ),
+    command(
+        ChatTabCommand::CycleThinking,
+        &[],
+        Keys::Context(COMPOSER_CONTEXT, "alt-t"),
+    ),
+    command(
+        ChatTabCommand::JumpToLatest,
+        &[],
+        Keys::Context(TIMELINE_CONTEXT, "end"),
+    ),
+    go_to(1, "secondary-1"),
+    go_to(2, "secondary-2"),
+    go_to(3, "secondary-3"),
+    go_to(4, "secondary-4"),
+    go_to(5, "secondary-5"),
+    go_to(6, "secondary-6"),
+    go_to(7, "secondary-7"),
+    go_to(8, "secondary-8"),
+    command(
+        ChatTabCommand::GoToLastTab,
+        &[],
+        Keys::Context(WINDOW_CONTEXT, "secondary-9"),
+    ),
+];
+
+/// Whether `id` can run in `ctx`: in the Main window, on a selected
+/// Workspace's chat tabs, connected; Stop only while the open tab's turn
+/// runs.
+pub(crate) fn availability(id: ChatTabCommand, ctx: &Ctx) -> Availability {
+    use Availability::{Disabled, Live};
+    let shown = if !ctx.window_open {
+        Disabled(DisabledReason::NoWindow)
+    } else if ctx.view != View::Workspace || ctx.selected.is_none() {
+        Disabled(DisabledReason::NoChatTabs)
+    } else if !ctx.connected {
+        Disabled(DisabledReason::Disconnected)
+    } else {
+        Live
+    };
+    match id {
+        ChatTabCommand::Stop if shown.is_live() && !ctx.chat.running => {
+            Disabled(DisabledReason::NoTurn)
+        }
+        _ => shown,
+    }
+}
+
+/// The action `id` dispatches.
+pub(crate) fn action(id: ChatTabCommand) -> Box<dyn Action> {
+    match id {
+        ChatTabCommand::NewTab => Box::new(NewChatTab),
+        ChatTabCommand::CloseTab => Box::new(CloseTab),
+        ChatTabCommand::NextTab => Box::new(NextTab),
+        ChatTabCommand::PreviousTab => Box::new(PreviousTab),
+        ChatTabCommand::GoToTab(index) => Box::new(GoToTab { index }),
+        ChatTabCommand::GoToLastTab => Box::new(GoToLastTab),
+        ChatTabCommand::Send => Box::new(SendMessage),
+        ChatTabCommand::SendNow => Box::new(SendNow),
+        ChatTabCommand::Queue => Box::new(QueueMessage),
+        ChatTabCommand::Stop => Box::new(StopTurn),
+        ChatTabCommand::CollapseToolCalls => Box::new(CollapseToolCalls),
+        ChatTabCommand::FocusComposer => Box::new(FocusComposer),
+        ChatTabCommand::TogglePreview => Box::new(TogglePreview),
+        ChatTabCommand::JumpToLatest => Box::new(JumpToLatest),
+        ChatTabCommand::AttachFile => Box::new(AttachFile),
+        ChatTabCommand::ToggleModelPicker => Box::new(ToggleModelPicker),
+        ChatTabCommand::CycleThinking => Box::new(CycleThinking),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use ensemblr_core::SessionId;
+
+    use super::{COMMANDS, ChatTabCommand, action, availability};
+    use crate::command::tests::contexts;
+    use crate::command::{CommandId, Keys};
+    use crate::model::chat::{ChatCtx, TabKey};
+    use crate::strings::commands::{label, reason};
+
+    #[test]
+    fn every_chat_tab_command_has_its_words_its_action_and_a_way_in() {
+        let mut ids = BTreeSet::new();
+        for command in COMMANDS {
+            let CommandId::ChatTab(id) = command.id else {
+                panic!("{:?} isn't a chat tab command", command.id);
+            };
+            assert!(ids.insert(id), "{id:?} is in the table twice");
+            assert!(!label(command.id).trim().is_empty(), "{id:?} has no label");
+            assert!(!gpui::is_no_action(action(id).as_ref()), "{id:?}");
+            assert!(
+                !command.places.is_empty() || command.keys != Keys::None,
+                "{id:?} can't be reached"
+            );
+        }
+        assert_eq!(ids.len(), 24);
+    }
+
+    #[test]
+    fn chat_tab_commands_are_live_on_a_selected_workspace_and_stop_while_a_turn_runs() {
+        let contexts = contexts();
+        let selected = &contexts[3].1;
+        let running = crate::command::Ctx {
+            chat: ChatCtx {
+                active: Some(TabKey::Session(SessionId::from_uuid(
+                    uuid::Uuid::from_u128(9),
+                ))),
+                running: true,
+            },
+            ..selected.clone()
+        };
+        for command in COMMANDS {
+            let CommandId::ChatTab(id) = command.id else {
+                continue;
+            };
+            for (name, ctx) in &contexts {
+                if let crate::command::Availability::Disabled(why) = availability(id, ctx) {
+                    assert!(!reason(why).trim().is_empty(), "{id:?} in {name}");
+                }
+            }
+            assert!(availability(id, &running).is_live(), "{id:?}");
+            assert_eq!(
+                availability(id, selected).is_live(),
+                id != ChatTabCommand::Stop,
+                "{id:?}"
+            );
+        }
+    }
+}

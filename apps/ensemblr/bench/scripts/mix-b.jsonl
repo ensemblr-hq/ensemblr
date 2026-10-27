@@ -1,0 +1,16 @@
+{"step":"script","name":"mix-b","version":1}
+// mix-a's mix in another order, with more thinking: about 1,400 tokens and
+// six tool calls a turn, one of them inside a Subagent.
+{"step":"thinking","tokens":170}
+{"step":"tool","name":"Grep","input":{"pattern":"fn render","path":"src"},"result":{"lines":8},"took_ms":300}
+{"step":"text","tokens":200}
+{"step":"thinking","tokens":90}
+{"step":"tool","name":"Read","input":{"file_path":"src/render.rs"},"result":{"lines":80},"took_ms":120}
+{"step":"text","tokens":260}
+{"step":"subagent","description":"Check the layout tests","prompt":"Run the layout tests and say which fail","steps":[{"step":"thinking","tokens":40},{"step":"tool","name":"Bash","input":{"command":"cargo test layout","description":"Run the layout tests"},"result":{"lines":24},"took_ms":1800},{"step":"text","tokens":100}],"summary":"Two layout tests fail on wide glyphs."}
+{"step":"thinking","tokens":120}
+{"step":"text","tokens":230}
+{"step":"tasks","todos":[{"content":"Measure wide glyphs","status":"completed","active_form":"Measuring wide glyphs"},{"content":"Fix the layout","status":"in_progress","active_form":"Fixing the layout"}]}
+{"step":"tool","name":"Edit","input":{"file_path":"src/render.rs","old_string":"let width = 1;","new_string":"let width = glyph.width();"},"result":"The file src/render.rs has been updated."}
+{"step":"text","tokens":210}
+{"step":"end"}

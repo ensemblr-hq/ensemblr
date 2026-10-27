@@ -1,0 +1,190 @@
+//! What the title band holds (the design language, §3.2): the sidebar's
+//! toggle, on Linux the menu that stands in for the menu bar, the mark,
+//! where the user is, and the right panel's toggle. The band's geometry,
+//! moves and window controls are `ensemblr_ui::title_bar`'s.
+
+use ensemblr_ui::title_bar::{Chrome, TitleBar};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    App, Context, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
+    div, px, svg,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::popover::Popover;
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex};
+
+use super::MainWindow;
+use crate::command::{self, Availability, CommandId, Ctx};
+use crate::model::{Connection, View};
+use crate::strings::{commands, shell};
+
+/// Below this window width the branch leaves the breadcrumb.
+const BRANCH_FROM: f32 = 1280.;
+
+/// Below this window width the Project leaves the breadcrumb.
+const PROJECT_FROM: f32 = 1100.;
+
+/// The side of the band's buttons.
+const BUTTON: f32 = 30.;
+
+/// The mark's side.
+const MARK: f32 = 16.;
+
+impl MainWindow {
+    /// The band, in this window's chrome.
+    pub(super) fn title_band(
+        &self,
+        ctx: &Ctx,
+        window: &Window,
+        cx: &Context<'_, Self>,
+    ) -> TitleBar {
+        let width = window.viewport_size().width.as_f32();
+        let band = TitleBar::new(self.chrome).leading(command_button(
+            "toggle-sidebar",
+            IconName::PanelLeft,
+            CommandId::ToggleSidebar,
+            ctx,
+        ));
+        let band = if matches!(self.chrome, Chrome::Linux { .. }) {
+            band.leading(self.main_menu_button(cx))
+        } else {
+            band
+        };
+        let band = band
+            .leading(
+                div().px_1().child(
+                    svg()
+                        .path("icons/ensemblr.svg")
+                        .size(px(MARK))
+                        .text_color(cx.theme().foreground),
+                ),
+            )
+            .center(self.breadcrumb(width, cx));
+        let band = crate::ui::sync::title_band(band, &self.app, cx);
+        let linked = (self.app.read(cx).view() == View::Workspace)
+            .then(|| crate::ui::integrations::linear::linked_issue(&self.app, cx))
+            .flatten();
+        let band = match linked {
+            Some(issue) => band.trailing(issue),
+            None => band,
+        };
+        // Open in, while a Workspace shows (phase 15, Builder B).
+        let shown = self.app.read(cx);
+        let open_in = (shown.connection() == Connection::Ready && shown.view() == View::Workspace)
+            .then(|| shown.target())
+            .flatten()
+            .and_then(|workspace| crate::ui::open_in::button(&self.app, workspace, cx));
+        let band = match open_in {
+            Some(button) => band.trailing(button),
+            None => band,
+        };
+        band.trailing(command_button(
+            "toggle-right-panel",
+            IconName::PanelRight,
+            CommandId::ToggleRightPanel,
+            ctx,
+        ))
+    }
+
+    /// Where the user is: the Project and the Workspace, then its branch,
+    /// as room allows; the view's name on the Board and in History; the
+    /// product's name otherwise.
+    fn breadcrumb(&self, width: f32, cx: &App) -> impl IntoElement {
+        let app = self.app.read(cx);
+        let store = app.store();
+        let crumbs: (Option<SharedString>, SharedString, Option<SharedString>) =
+            match (app.connection(), app.view()) {
+                (Connection::Ready, View::Workspace) => {
+                    match app.selected().and_then(|id| store.workspace(id)) {
+                        Some(workspace) => (
+                            store
+                                .project(workspace.project)
+                                .map(|project| project.name.to_string().into()),
+                            workspace.name.to_string().into(),
+                            Some(workspace.branch.to_string().into()),
+                        ),
+                        None => (None, shell::PRODUCT.into(), None),
+                    }
+                }
+                (Connection::Ready, view) => (None, shell::view(view).into(), None),
+                (_, _) => (None, shell::PRODUCT.into(), None),
+            };
+        let (project, name, branch) = crumbs;
+        let muted = cx.theme().muted_foreground;
+        h_flex()
+            .min_w_0()
+            .gap_2()
+            .text_sm()
+            .when_some(project.filter(|_| width >= PROJECT_FROM), |row, project| {
+                row.child(div().flex_none().text_color(muted).child(project))
+                    .child(div().flex_none().text_color(muted.opacity(0.6)).child("/"))
+            })
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(name),
+            )
+            .when_some(branch.filter(|_| width >= BRANCH_FROM), |row, branch| {
+                row.child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_size(px(12.))
+                        .text_color(muted)
+                        .child(branch),
+                )
+            })
+    }
+
+    /// The Linux menu: the menu bar's five menus, from the command table
+    /// (phase 7 Q12).
+    fn main_menu_button(&self, cx: &Context<'_, Self>) -> impl IntoElement {
+        let open = self.main_menu.clone();
+        Popover::new("main-menu")
+            .appearance(false)
+            .overlay_closable(false)
+            .trigger(
+                Button::new("main-menu-button")
+                    .ghost()
+                    .icon(IconName::Menu)
+                    .size(px(BUTTON))
+                    .tooltip(shell::MAIN_MENU),
+            )
+            .open(open.is_some())
+            .on_open_change(cx.listener(|this, open: &bool, window, cx| {
+                if *open {
+                    this.open_main_menu(window, cx);
+                } else {
+                    this.close_main_menu(cx);
+                }
+            }))
+            .when_some(open, |popover, menu| {
+                popover.content(move |_, _, _| menu.clone())
+            })
+    }
+}
+
+/// A ghost button in the band for `command`: it dispatches the command's
+/// action, and is disabled, saying why, where the table says so.
+fn command_button(
+    id: &'static str,
+    icon: IconName,
+    command: CommandId,
+    ctx: &Ctx,
+) -> impl IntoElement {
+    let label = commands::label(command);
+    let (live, tooltip) = match command::availability(command, ctx) {
+        Availability::Live => (true, SharedString::from(label)),
+        Availability::Disabled(reason) => (false, shell::disabled(label, commands::reason(reason))),
+    };
+    Button::new(id)
+        .ghost()
+        .icon(icon)
+        .size(px(BUTTON))
+        .disabled(!live)
+        .tooltip(tooltip)
+        .on_click(move |_, window, cx| window.dispatch_action(command::action(command), cx))
+}

@@ -1,0 +1,71 @@
+[package]
+name = "ensemblr-ui"
+description = "The look both apps can share: theme, fonts, icons, window frame, blur, Markdown and small parts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+
+[features]
+# The headless snapshot helper; GPUI's HeadlessAppContext is test-support
+# only. It encodes each render as a PNG and records its SHA-256.
+test-support = ["gpui/test-support", "dep:image", "dep:sha2"]
+# Ensemblr's mono font, the JetBrains Mono Nerd Font (4.8 MB). Only Ensemblr
+# turns it on, so Concierge's binary doesn't carry glyphs it never draws;
+# without it `Look::Ensemblr` sets code in plain JetBrains Mono.
+nerd-font = []
+# The tree-sitter grammars Ensemblr highlights code with: phase 8's
+# timeline and phase 10's code surface (phase 10 Q11). Only Ensemblr turns
+# them on, so a build of Concierge alone highlights Markdown and JSON, as
+# before. `tree-sitter` itself brings JSON. SQL's grammar pins `cc` 1.2,
+# below the 1.6 the workspace locks, so it's left out.
+code-grammars = [
+  "gpui-component/tree-sitter-bash",
+  "gpui-component/tree-sitter-css",
+  "gpui-component/tree-sitter-go",
+  "gpui-component/tree-sitter-html",
+  "gpui-component/tree-sitter-javascript",
+  "gpui-component/tree-sitter-markdown",
+  "gpui-component/tree-sitter-markdown-inline",
+  "gpui-component/tree-sitter-python",
+  "gpui-component/tree-sitter-rust",
+  "gpui-component/tree-sitter-toml",
+  "gpui-component/tree-sitter-tsx",
+  "gpui-component/tree-sitter-typescript",
+  "gpui-component/tree-sitter-yaml",
+]
+
+[dependencies]
+gpui.workspace = true
+gpui-component.workspace = true
+image = { workspace = true, optional = true }
+raw-window-handle.workspace = true
+serde_json.workspace = true
+sha2 = { workspace = true, optional = true }
+tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wayland-backend.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-app-kit = { workspace = true, features = [
+  "NSAccessibility",
+  "NSResponder",
+  "NSView",
+  "NSWindow",
+  "NSWorkspace",
+] }
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+# The code themes' tests read them with the real highlighter, as the app
+# does; without `tree-sitter` gpui-component has a stub of another shape.
+gpui-component = { workspace = true, features = ["tree-sitter"] }
+
+[lints]
+workspace = true

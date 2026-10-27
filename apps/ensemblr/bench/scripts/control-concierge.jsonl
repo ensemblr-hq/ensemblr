@@ -1,0 +1,24 @@
+{"step":"script","name":"control-concierge","version":1}
+// Phase 13: a Concierge agent. Each call goes to the daemon's control server
+// through the fake's control calls and waits for the bench's poller to
+// acknowledge it; one a minute for 10 minutes, the guardrail's 10 a
+// Session, longer than the load window, which the bench interrupts at its end.
+{"step":"tool","name":"mcp__ensemblr__ensemblr_message_concierge","input":{"reason":"progress","message":"Still on the rate limit headers."},"result":"scripted"}
+{"step":"pause","ms":60000}
+{"step":"tool","name":"mcp__ensemblr__ensemblr_message_concierge","input":{"reason":"progress","message":"Still on the rate limit headers."},"result":"scripted"}
+{"step":"pause","ms":60000}
+{"step":"tool","name":"mcp__ensemblr__ensemblr_message_concierge","input":{"reason":"progress","message":"Still on the rate limit headers."},"result":"scripted"}
+{"step":"pause","ms":60000}
+{"step":"tool","name":"mcp__ensemblr__ensemblr_message_concierge","input":{"reason":"progress","message":"Still on the rate limit headers."},"result":"scripted"}
+{"step":"pause","ms":60000}
+{"step":"tool","name":"mcp__ensemblr__ensemblr_message_concierge","input":{"reason":"progress","message":"Still on the rate limit headers."},"result":"scripted"}
+{"step":"pause","ms":60000}
+{"step":"tool","name":"mcp__ensemblr__ensemblr_message_concierge","input":{"reason":"progress","message":"Still on the rate limit headers."},"result":"scripted"}
+{"step":"pause","ms":60000}
+{"step":"tool","name":"mcp__ensemblr__ensemblr_message_concierge","input":{"reason":"progress","message":"Still on the rate limit headers."},"result":"scripted"}
+{"step":"pause","ms":60000}
+{"step":"tool","name":"mcp__ensemblr__ensemblr_message_concierge","input":{"reason":"progress","message":"Still on the rate limit headers."},"result":"scripted"}
+{"step":"pause","ms":60000}
+{"step":"tool","name":"mcp__ensemblr__ensemblr_message_concierge","input":{"reason":"progress","message":"Still on the rate limit headers."},"result":"scripted"}
+{"step":"pause","ms":60000}
+{"step":"tool","name":"mcp__ensemblr__ensemblr_message_concierge","input":{"reason":"progress","message":"Still on the rate limit headers."},"result":"scripted"}

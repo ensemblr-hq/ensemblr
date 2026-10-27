@@ -1,0 +1,446 @@
+//! Archive, restore and delete (the guide's "Archiving and history";
+//! Ensemblr 0.2 ADR 0027).
+//!
+//! Archiving keeps what git can't: `.context/` and the files to copy go
+//! into a fresh `archived-contexts/<project>/<workspace>-<timestamp>/`,
+//! uncommitted and untracked work into a snapshot commit at
+//! `refs/ensemblr/archived/<id>` on top of the branch tip. Only once all of
+//! it is kept does the worktree go; the branch stays unless the settings
+//! say to delete a branch the Workspace cut. Restoring puts it all back,
+//! the snapshot unstaged. Deleting removes everything for good.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Arc;
+
+use ensemblr_core::branch::may_delete_branch;
+use ensemblr_core::events::WorkspaceEvent;
+use ensemblr_core::{Lifecycle, WorkspaceId, layers};
+use ensemblr_protocol::{Capture, Failure, KeptBecause, Notice, Response, SetupState, WorkState};
+
+use super::{base, copy_files, setup};
+use crate::files;
+use crate::git::cli;
+use crate::settings::{self, LayerData};
+use crate::shared::Shared;
+use crate::state::WorkspaceEntry;
+use crate::store::{self, ArchiveRow};
+use crate::{spawn, terminals, workspaces};
+
+/// The file beside an archive's `.context/` that says what it is.
+const METADATA: &str = "archive-metadata.json";
+
+/// The ref that pins `workspace`'s snapshot and branch history.
+fn snapshot_ref(workspace: WorkspaceId) -> String {
+    format!("refs/ensemblr/archived/{workspace}")
+}
+
+/// The Workspace's entry, its Project's checkout and folder slug.
+pub(super) fn current(
+    shared: &Shared,
+    workspace: WorkspaceId,
+) -> Result<(WorkspaceEntry, PathBuf, String), Failure> {
+    let records = shared.state.records();
+    let entry = records
+        .workspaces
+        .get(&workspace)
+        .ok_or(Failure::UnknownWorkspace { workspace })?;
+    let project =
+        records
+            .projects
+            .get(&entry.workspace.project)
+            .ok_or(Failure::UnknownProject {
+                project: entry.workspace.project,
+            })?;
+    Ok((
+        entry.clone(),
+        project.place.path.clone(),
+        project.place.slug.clone(),
+    ))
+}
+
+pub(super) fn blocking_failed(error: &tokio::task::JoinError) -> Failure {
+    tracing::error!(%error, "a file operation stopped");
+    Failure::Internal
+}
+
+/// `ArchiveWorkspace`.
+pub(crate) async fn archive(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+) -> Result<Response, Failure> {
+    let _held = shared.state.workspace_lock(workspace)?;
+    let (entry, root, project_slug) = current(shared, workspace)?;
+    if entry.workspace.lifecycle == Lifecycle::Archived {
+        return Err(Failure::AlreadyArchived);
+    }
+    setup::stop(shared, workspace);
+    workspaces::set_work(shared, workspace, WorkState::Archiving);
+    let archived = archive_live(shared, &entry, &root, &project_slug).await;
+    if archived.is_err() {
+        workspaces::set_work(shared, workspace, entry.work);
+        if let Ok(git) = workspaces::git(shared, workspace) {
+            shared.live.worktree_changed(workspace, Some(&git));
+        }
+    }
+    archived
+}
+
+async fn archive_live(
+    shared: &Arc<Shared>,
+    entry: &WorkspaceEntry,
+    root: &Path,
+    project_slug: &str,
+) -> Result<Response, Failure> {
+    let workspace = entry.workspace.id;
+    let present = entry.place.path.is_dir();
+    let layers = settings::workspace_layers(shared, workspace)?;
+    // Their scrollback goes into `.context/` before it is kept.
+    terminals::close_workspace(shared, workspace).await;
+    // Its terminals' control token goes with them (phase 12, closes CT-06).
+    crate::control::launch::workspace_closed(shared, workspace);
+    let mut notices = Vec::new();
+    if present {
+        notices.extend(archive_script(shared, entry, &layers).await);
+    }
+    let delete_branch = branch_goes(entry, &layers, &mut notices);
+    shared.live.worktree_changed(workspace, None);
+
+    let directory = new_directory(shared, project_slug, &entry.place.slug)?;
+    let kept = if present {
+        keep(shared, entry, root, &layers, &directory, delete_branch).await
+    } else {
+        Ok((None, None))
+    };
+    let (snapshot, files_dir) = kept.inspect_err(|_| {
+        let _gone = std::fs::remove_dir_all(&directory);
+    })?;
+    let bytes_reclaimed = if present {
+        let measured = entry.place.path.clone();
+        tokio::task::spawn_blocking(move || files::dir_size(&measured))
+            .await
+            .map_err(|error| blocking_failed(&error))?
+    } else {
+        0
+    };
+    remove(shared, entry, root, delete_branch).await?;
+    let row = ArchiveRow {
+        directory,
+        snapshot_ref: snapshot,
+        branch_deleted: delete_branch,
+        files_dir,
+        bytes_reclaimed,
+        archived_at: chrono::Utc::now().to_rfc3339(),
+    };
+    archived(shared, entry, row, notices)
+}
+
+/// Runs the archive script, best effort: a failure is a notice.
+async fn archive_script(
+    shared: &Shared,
+    entry: &WorkspaceEntry,
+    layers: &LayerData,
+) -> Option<Notice> {
+    let workspace = entry.workspace.id;
+    let command = layers::archive_command(&layers.layers())?;
+    let (worktree, environment) = terminals::environment(shared, workspace).await?;
+    let status = run_script(shared, &worktree, &command, environment).await;
+    (status != Some(0)).then_some(Notice::ArchiveScriptFailed { status })
+}
+
+/// Runs `command` in `worktree` with the terminals' environment, its own
+/// process group and no pane: its output goes nowhere, and a prompt in it
+/// waits for nothing. Its exit status; `None` when it couldn't start or a
+/// signal ended it.
+async fn run_script(
+    shared: &Shared,
+    worktree: &Path,
+    command: &str,
+    environment: Vec<(OsString, Option<OsString>)>,
+) -> Option<i32> {
+    let mut script = spawn::script(&shared.config, command);
+    script
+        .current_dir(worktree)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    for (name, value) in environment {
+        match value {
+            Some(value) => script.env(name, value),
+            None => script.env_remove(name),
+        };
+    }
+    // With no pane nothing can answer a prompt, so it doesn't get to ask.
+    script.envs(spawn::QUIET);
+    let mut child = script
+        .spawn()
+        .inspect_err(|error| tracing::warn!(%error, "couldn't start the archive script"))
+        .ok()?;
+    match child.wait().await {
+        Ok(status) => status.code(),
+        Err(error) => {
+            tracing::warn!(%error, "lost the archive script");
+            None
+        }
+    }
+}
+
+/// Whether archiving deletes the branch: when the settings say so and the
+/// Workspace cut it; an adopted one is kept, with a notice.
+fn branch_goes(entry: &WorkspaceEntry, layers: &LayerData, notices: &mut Vec<Notice>) -> bool {
+    let asked = layers::delete_local_branch_on_archive(&layers.layers());
+    let goes = asked && may_delete_branch(entry.workspace.ownership);
+    if asked && !goes {
+        notices.push(Notice::BranchKept {
+            reason: KeptBecause::Adopted,
+        });
+    }
+    goes
+}
+
+/// Records the archive and answers with what it reclaimed.
+fn archived(
+    shared: &Shared,
+    entry: &WorkspaceEntry,
+    row: ArchiveRow,
+    notices: Vec<Notice>,
+) -> Result<Response, Failure> {
+    let workspace = entry.workspace.id;
+    let event = WorkspaceEvent::Archived {
+        branch_deleted: row.branch_deleted,
+    };
+    workspaces::record(shared, workspace, &event, |sql| {
+        store::put_archive(sql, workspace, &row)
+    })?;
+    let (directory, bytes_reclaimed) = (row.directory.clone(), row.bytes_reclaimed);
+    if let Some(stored) = shared.state.records().workspaces.get_mut(&workspace) {
+        stored.archive = Some(row);
+        stored.work = WorkState::Ready;
+        stored.setup = SetupState::NotRun;
+        stored.settings = ensemblr_core::settings::Parsed::default();
+    }
+    // An earlier archive's folder was restored from, and this one replaces it.
+    if let Some(earlier) = &entry.archive
+        && earlier.directory != directory
+        && earlier
+            .directory
+            .starts_with(crate::root::places(shared).archived_contexts())
+    {
+        let _gone = std::fs::remove_dir_all(&earlier.directory);
+    }
+    let Response::Workspace { summary, .. } = workspaces::answer(shared, workspace, Vec::new())?
+    else {
+        return Err(Failure::Internal);
+    };
+    Ok(Response::Archived {
+        summary,
+        bytes_reclaimed,
+        notices,
+    })
+}
+
+/// A new, never used folder for an archive of `slug`.
+fn new_directory(shared: &Shared, project_slug: &str, slug: &str) -> Result<PathBuf, Failure> {
+    let parent = crate::root::places(shared)
+        .archived_contexts()
+        .join(project_slug);
+    let failed = |error: std::io::Error| {
+        tracing::warn!(%error, "couldn't make the archive's folder");
+        Failure::CaptureFailed {
+            what: Capture::Context,
+        }
+    };
+    std::fs::create_dir_all(&parent).map_err(failed)?;
+    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
+    for attempt in 1_u32.. {
+        let name = if attempt == 1 {
+            format!("{slug}-{stamp}")
+        } else {
+            format!("{slug}-{stamp}-{attempt}")
+        };
+        let directory = parent.join(name);
+        match std::fs::create_dir(&directory) {
+            Ok(()) => return Ok(directory),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(failed(error)),
+        }
+    }
+    Err(Failure::Internal)
+}
+
+/// Keeps what removing the worktree would lose: `.context/`, the files to
+/// copy, and unless the branch goes, the snapshot. Its ref and the files'
+/// folder. Any of them failing fails the archive, and nothing is removed.
+async fn keep(
+    shared: &Shared,
+    entry: &WorkspaceEntry,
+    root: &Path,
+    layers: &LayerData,
+    directory: &Path,
+    delete_branch: bool,
+) -> Result<(Option<String>, Option<PathBuf>), Failure> {
+    let workspace = entry.workspace.id;
+    let path = &entry.place.path;
+    let (context, kept_context) = (path.join(".context"), directory.join(".context"));
+    tokio::task::spawn_blocking(move || files::copy_tree(&context, &kept_context))
+        .await
+        .map_err(|error| blocking_failed(&error))?
+        .map_err(|error| {
+            tracing::warn!(%error, "couldn't keep .context/");
+            Failure::CaptureFailed {
+                what: Capture::Context,
+            }
+        })?;
+    let files_failed = || Failure::CaptureFailed {
+        what: Capture::Files,
+    };
+    let preserved = copy_files::matching(shared, path, path, root, layers)
+        .await
+        .map_err(|_| files_failed())?;
+    let files_dir = directory.join("files");
+    let (from, to, list) = (path.clone(), files_dir.clone(), preserved.clone());
+    tokio::task::spawn_blocking(move || {
+        list.iter()
+            .try_for_each(|relative| files::copy_file(&from.join(relative), &to.join(relative)))
+    })
+    .await
+    .map_err(|error| blocking_failed(&error))?
+    .map_err(|error| {
+        tracing::warn!(%error, "couldn't keep the files to copy");
+        files_failed()
+    })?;
+    let snapshot = if delete_branch {
+        None
+    } else {
+        Some(take_snapshot(shared, workspace, path, root).await?)
+    };
+    let metadata = serde_json::json!({
+        "workspace": workspace,
+        "project": entry.workspace.project,
+        "name": entry.workspace.name,
+        "branch": entry.workspace.branch,
+        "ownership": entry.workspace.ownership,
+        "base": entry.workspace.base,
+        "snapshot_ref": snapshot,
+        "files": preserved,
+        "archived_at": chrono::Utc::now().to_rfc3339(),
+    });
+    files::write_atomic(&directory.join(METADATA), metadata.to_string().as_bytes()).map_err(
+        |error| {
+            tracing::warn!(%error, "couldn't write the archive's metadata");
+            Failure::CaptureFailed {
+                what: Capture::Context,
+            }
+        },
+    )?;
+    Ok((snapshot, Some(files_dir)))
+}
+
+/// Commits the worktree's uncommitted and untracked work onto its branch
+/// tip, and pins it at the Workspace's archive ref.
+async fn take_snapshot(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    path: &Path,
+    root: &Path,
+) -> Result<String, Failure> {
+    let failed = || Failure::CaptureFailed {
+        what: Capture::Snapshot,
+    };
+    let (git_dir, _) = workspaces::git_dirs(path).ok_or_else(failed)?;
+    let index = shared
+        .config
+        .places
+        .data_dir
+        .join("tmp")
+        .join(format!("archive-{workspace}.index"));
+    let message = format!("ensemblr archive {workspace}");
+    let commit = cli::snapshot(&shared.config, path, &git_dir, &index, &message).await;
+    let _gone = std::fs::remove_file(&index);
+    let commit = commit.map_err(|_| failed())?;
+    let name = snapshot_ref(workspace);
+    cli::update_ref(&shared.config, root, &name, &commit, None)
+        .await
+        .map_err(|_| failed())?;
+    Ok(name)
+}
+
+/// Removes the worktree, sweeps what a running build left, and deletes the
+/// branch if `delete_branch`.
+pub(super) async fn remove(
+    shared: &Shared,
+    entry: &WorkspaceEntry,
+    root: &Path,
+    delete_branch: bool,
+) -> Result<(), Failure> {
+    let config = &shared.config;
+    let path = &entry.place.path;
+    let git_lock = shared.state.project_lock(entry.workspace.project);
+    let _held = git_lock.lock().await;
+    if path.join(".git").exists() {
+        cli::worktree_remove(config, root, path).await?;
+    }
+    workspaces::sweep(shared, path);
+    if let Err(failure) = cli::worktree_prune(config, root).await {
+        tracing::warn!(%failure, "couldn't prune worktrees");
+    }
+    let branch = &entry.workspace.branch;
+    if delete_branch
+        && base::exists(root, &format!("refs/heads/{branch}"))?
+        && let Err(failure) = cli::branch_delete(config, root, branch).await
+    {
+        tracing::warn!(%failure, %branch, "couldn't delete the archived branch");
+    }
+    Ok(())
+}
+
+/// `DeleteWorkspace`: its worktree, its cut branch, its archive ref and
+/// folder, and its record go, for good. An adopted branch stays.
+pub(crate) async fn delete(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+) -> Result<Response, Failure> {
+    let _held = shared.state.workspace_lock(workspace)?;
+    let (entry, root, _) = current(shared, workspace)?;
+    setup::stop(shared, workspace);
+    workspaces::set_work(shared, workspace, WorkState::Deleting);
+    shared.live.worktree_changed(workspace, None);
+    terminals::close_workspace(shared, workspace).await;
+    crate::control::launch::workspace_closed(shared, workspace);
+    let removed = async {
+        remove(
+            shared,
+            &entry,
+            &root,
+            may_delete_branch(entry.workspace.ownership),
+        )
+        .await?;
+        let name = snapshot_ref(workspace);
+        if base::exists(&root, &name)? {
+            cli::delete_ref(&shared.config, &root, &name).await?;
+        }
+        crate::checkpoints::forget(shared, &root, workspace).await;
+        Ok::<(), Failure>(())
+    }
+    .await;
+    if let Err(failure) = removed {
+        workspaces::set_work(shared, workspace, entry.work);
+        return Err(failure);
+    }
+    if let Some(archive) = &entry.archive
+        && archive
+            .directory
+            .starts_with(crate::root::places(shared).archived_contexts())
+        && let Err(error) = std::fs::remove_dir_all(&archive.directory)
+    {
+        tracing::warn!(%error, "couldn't remove the archive's folder");
+    }
+    workspaces::record(
+        shared,
+        workspace,
+        &WorkspaceEvent::Deleted,
+        workspaces::drop_rows(workspace),
+    )?;
+    shared.live.hub.remove_workspace(workspace);
+    Ok(Response::Done)
+}

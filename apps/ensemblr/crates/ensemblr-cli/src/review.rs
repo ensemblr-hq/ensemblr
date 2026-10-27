@@ -1,0 +1,510 @@
+//! `ensemblr changes|diff|comment|pr` (phase 10, Builder B): thin, enough
+//! for tests and the bench client. A merge without `--yes` prints the
+//! preview and exits 2, sending nothing.
+
+use std::fmt::Write as _;
+use std::process::ExitCode;
+use std::str::FromStr as _;
+
+use clap::{Args, Subcommand, ValueEnum};
+use ensemblr_client::{ChecksView, Client, DocumentSelection, NewComment, ReviewView};
+use ensemblr_core::RepoPath;
+use ensemblr_core::review::anchor::{Placement, Side};
+use ensemblr_core::review::comment::CommentAuthor;
+use ensemblr_core::review::merge::{MergeMethod, MergeOutcome, MergePreview};
+use ensemblr_core::review::{ChangedFile, CommentId, CommitId, DiffSource};
+
+use crate::refs::WorkspaceRef;
+use crate::{CliError, json, out};
+
+/// Phase 10's commands, flattened into the top level.
+#[derive(Debug, Subcommand)]
+pub(crate) enum ReviewCommand {
+    /// List a Workspace's changed files.
+    Changes {
+        /// The Workspace: a name, an id, or the start of an id.
+        workspace: WorkspaceRef,
+        /// Which changes.
+        #[command(flatten)]
+        source: Source,
+        /// Print them as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show one file's diff.
+    Diff {
+        /// The Workspace: a name, an id, or the start of an id.
+        workspace: WorkspaceRef,
+        /// The file, relative to the worktree.
+        path: String,
+        /// Which changes.
+        #[command(flatten)]
+        source: Source,
+        /// Print it as patch text.
+        #[arg(long)]
+        patch: bool,
+    },
+    /// Review comments.
+    Comment {
+        #[command(subcommand)]
+        command: CommentCommand,
+    },
+    /// The Workspace's pull request.
+    Pr {
+        #[command(subcommand)]
+        command: PrCommand,
+    },
+}
+
+/// Which changes a listing or a diff shows; All changes by default.
+#[derive(Debug, Args)]
+pub(crate) struct Source {
+    /// Only what isn't committed.
+    #[arg(long, conflicts_with = "commit")]
+    pub(crate) uncommitted: bool,
+    /// One commit, against its first parent.
+    #[arg(long, value_name = "COMMIT")]
+    pub(crate) commit: Option<String>,
+}
+
+/// What to do with comments.
+#[derive(Debug, Subcommand)]
+pub(crate) enum CommentCommand {
+    /// Comment on a file, or a line of it (`PATH:LINE`, 1-based).
+    Add {
+        /// The Workspace.
+        workspace: WorkspaceRef,
+        /// The file, or `file:line`.
+        at: String,
+        /// What the comment says.
+        text: String,
+    },
+    /// List the Workspace's comments.
+    List {
+        /// The Workspace.
+        workspace: WorkspaceRef,
+        /// Print them as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Resolve comments.
+    Resolve {
+        /// The Workspace.
+        workspace: WorkspaceRef,
+        /// The comments' ids.
+        #[arg(required = true)]
+        comments: Vec<String>,
+    },
+}
+
+/// How a pull request merges.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub(crate) enum Method {
+    /// One squashed commit.
+    Squash,
+    /// A merge commit.
+    Merge,
+    /// Rebased onto the base.
+    Rebase,
+}
+
+/// What to do with the pull request.
+#[derive(Debug, Subcommand)]
+pub(crate) enum PrCommand {
+    /// Its state, checks and git status.
+    Status {
+        /// The Workspace.
+        workspace: WorkspaceRef,
+        /// Print it as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Push the branch.
+    Push {
+        /// The Workspace.
+        workspace: WorkspaceRef,
+    },
+    /// Merge it: without `--yes`, print what would happen and exit 2.
+    Merge {
+        /// The Workspace.
+        workspace: WorkspaceRef,
+        /// How.
+        #[arg(long, value_enum, default_value_t = Method::Squash)]
+        method: Method,
+        /// Merge despite failing or pending checks, where policy allows.
+        #[arg(long)]
+        admin: bool,
+        /// Merge, rather than only show what would happen.
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+/// Runs `command`.
+pub(crate) async fn review(client: &Client, command: ReviewCommand) -> Result<ExitCode, CliError> {
+    match command {
+        ReviewCommand::Changes {
+            workspace,
+            source,
+            json,
+        } => changes(client, &workspace, &source, json).await?,
+        ReviewCommand::Diff {
+            workspace,
+            path,
+            source,
+            patch,
+        } => diff(client, &workspace, &path, &source, patch).await?,
+        ReviewCommand::Comment { command } => comment(client, command).await?,
+        ReviewCommand::Pr { command } => return pr(client, command).await,
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+impl Source {
+    fn source(&self) -> Result<DiffSource, CliError> {
+        if self.uncommitted {
+            return Ok(DiffSource::Uncommitted);
+        }
+        match &self.commit {
+            None => Ok(DiffSource::AllChanges),
+            Some(commit) => CommitId::from_str(commit)
+                .map(|commit| DiffSource::Commit { commit })
+                .map_err(|_| CliError::Usage(format!("{commit} isn't a full commit id"))),
+        }
+    }
+}
+
+fn repo_path(path: &str) -> Result<RepoPath, CliError> {
+    RepoPath::parse(path).map_err(|problem| CliError::Usage(format!("{path}: {problem}")))
+}
+
+async fn changes(
+    client: &Client,
+    workspace: &WorkspaceRef,
+    source: &Source,
+    as_json: bool,
+) -> Result<(), CliError> {
+    let workspace = workspace.resolve(client).await?;
+    let feed = client
+        .subscribe_changes(workspace, source.source()?)
+        .await?;
+    let list = feed.start();
+    if as_json {
+        return out(&json::pretty(list)?);
+    }
+    let mut text = String::new();
+    for file in &list.files {
+        let _infallible = writeln!(text, "{}", file_line(file));
+    }
+    out(&text)
+}
+
+fn file_line(file: &ChangedFile) -> String {
+    let status = format!("{:?}", file.status).to_lowercase();
+    let status = status
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+    match &file.lines {
+        Some(lines) => format!(
+            "{status:<10} {}  +{} -{}",
+            file.path, lines.added, lines.removed
+        ),
+        None if file.binary => format!("{status:<10} {}  binary", file.path),
+        None => format!("{status:<10} {}", file.path),
+    }
+}
+
+async fn diff(
+    client: &Client,
+    workspace: &WorkspaceRef,
+    path: &str,
+    source: &Source,
+    as_patch: bool,
+) -> Result<(), CliError> {
+    let workspace = workspace.resolve(client).await?;
+    let (path, source) = (repo_path(path)?, source.source()?);
+    if as_patch {
+        let selection = DocumentSelection::Diff { source, path };
+        let documents = client.render_documents(workspace, selection).await?;
+        let text: String = documents
+            .documents
+            .iter()
+            .map(|document| document.markdown.as_str())
+            .collect();
+        return out(&text);
+    }
+    let diff = client
+        .read_file_diff(workspace, source, path, Vec::new())
+        .await?;
+    out(&json::pretty(&diff)?)
+}
+
+async fn comment(client: &Client, command: CommentCommand) -> Result<(), CliError> {
+    match command {
+        CommentCommand::Add {
+            workspace,
+            at,
+            text,
+        } => {
+            let (path, line) = at_line(&at)?;
+            let workspace = workspace.resolve(client).await?;
+            let new = NewComment {
+                path,
+                line,
+                side: Side::New,
+                body: text,
+            };
+            let ids = client.add_comments(workspace, vec![new]).await?;
+            let ids: Vec<String> = ids.iter().map(|id| format!("{id}\n")).collect();
+            out(&ids.concat())
+        }
+        CommentCommand::List { workspace, json } => {
+            let workspace = workspace.resolve(client).await?;
+            let feed = client.subscribe_review(workspace).await?;
+            let view: &ReviewView = feed.start();
+            if json {
+                return out(&json::pretty(view)?);
+            }
+            out(&comment_lines(view))
+        }
+        CommentCommand::Resolve {
+            workspace,
+            comments,
+        } => {
+            let ids = comments
+                .iter()
+                .map(|id| {
+                    CommentId::from_str(id)
+                        .map_err(|_| CliError::Usage(format!("{id} isn't a comment's id")))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let workspace = workspace.resolve(client).await?;
+            let resolved = client.set_resolved(workspace, ids, true).await?;
+            let mut text = String::new();
+            for id in &resolved.changed {
+                let _infallible = writeln!(text, "resolved {id}");
+            }
+            for id in &resolved.not_found {
+                let _infallible = writeln!(text, "not found {id}");
+            }
+            out(&text)
+        }
+    }
+}
+
+/// `PATH` or `PATH:LINE`, the line 1-based.
+fn at_line(at: &str) -> Result<(RepoPath, Option<u32>), CliError> {
+    if let Some((path, line)) = at.rsplit_once(':')
+        && !line.is_empty()
+        && line.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        let line: u32 = line
+            .parse()
+            .ok()
+            .filter(|line| *line > 0)
+            .ok_or_else(|| CliError::Usage(format!("{at}: lines count from 1")))?;
+        return Ok((repo_path(path)?, Some(line - 1)));
+    }
+    Ok((repo_path(at)?, None))
+}
+
+fn comment_lines(view: &ReviewView) -> String {
+    let mut text = String::new();
+    for comment in &view.comments {
+        let place = match comment.placement {
+            Placement::At { line } => format!("{}:{}", comment.comment.path, line + 1),
+            Placement::File => comment.comment.path.to_string(),
+            Placement::Outdated => format!("{} (outdated)", comment.comment.path),
+        };
+        let author = match &comment.comment.author {
+            CommentAuthor::User => "you".to_owned(),
+            CommentAuthor::Agent { session } => format!("agent {session}"),
+            CommentAuthor::Github { login, .. } => format!("@{login}"),
+        };
+        let status = if comment.comment.resolved.is_some() {
+            " resolved"
+        } else {
+            ""
+        };
+        let body = comment.comment.body.lines().next().unwrap_or_default();
+        let _infallible = writeln!(
+            text,
+            "{}  {place}  {author}{status}: {body}",
+            comment.comment.id
+        );
+    }
+    for todo in &view.todos {
+        let mark = if todo.done { 'x' } else { ' ' };
+        let _infallible = writeln!(text, "[{mark}] {}", todo.text);
+    }
+    text
+}
+
+async fn pr(client: &Client, command: PrCommand) -> Result<ExitCode, CliError> {
+    match command {
+        PrCommand::Status { workspace, json } => {
+            let workspace = workspace.resolve(client).await?;
+            // The view says why a refresh failed; it is the answer either way.
+            let _refreshed = client.refresh_pull_request(workspace).await;
+            let feed = client.subscribe_checks(workspace).await?;
+            let checks: &ChecksView = feed.start();
+            if json {
+                out(&json::pretty(checks)?)?;
+            } else {
+                out(&status_lines(checks))?;
+            }
+        }
+        PrCommand::Push { workspace } => {
+            let workspace = workspace.resolve(client).await?;
+            let set_upstream = client.push(workspace).await?;
+            out(if set_upstream {
+                "Pushed, and set the upstream.\n"
+            } else {
+                "Pushed.\n"
+            })?;
+        }
+        PrCommand::Merge {
+            workspace,
+            method,
+            admin,
+            yes,
+        } => return merge(client, &workspace, method, admin, yes).await,
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn status_lines(checks: &ChecksView) -> String {
+    let mut text = String::new();
+    if !checks.github {
+        text.push_str("The remote isn't GitHub.\n");
+    }
+    match &checks.pr {
+        Some(pr) => {
+            let _infallible = writeln!(
+                text,
+                "#{} {:?}: {}\n{}",
+                pr.pr.number, pr.state, pr.title, pr.pr.url
+            );
+            if let Some(pill) = checks.pill {
+                let _infallible = writeln!(text, "pill: {pill:?}");
+            }
+            for check in &pr.checks {
+                let _infallible =
+                    writeln!(text, "{:<10} {}", format!("{:?}", check.state), check.name);
+            }
+        }
+        None => text.push_str("No pull request.\n"),
+    }
+    let git = &checks.git;
+    let _infallible = writeln!(
+        text,
+        "uncommitted {}, unpushed {}, ahead {}, behind {}, upstream {}",
+        git.uncommitted,
+        git.unpushed,
+        git.ahead,
+        git.behind,
+        git.upstream.as_deref().unwrap_or("none")
+    );
+    if let Some(failure) = checks.failure {
+        let _infallible = writeln!(text, "couldn't refresh from GitHub: {:?}", failure.problem);
+    }
+    text
+}
+
+async fn merge(
+    client: &Client,
+    workspace: &WorkspaceRef,
+    method: Method,
+    admin: bool,
+    yes: bool,
+) -> Result<ExitCode, CliError> {
+    let workspace = workspace.resolve(client).await?;
+    let preview = client.preview_merge(workspace).await?;
+    if !yes {
+        out(&preview_lines(&preview))?;
+        eprintln!("ensemblr: nothing merged; pass --yes to merge");
+        return Ok(ExitCode::from(2));
+    }
+    let method = match method {
+        Method::Squash => MergeMethod::Squash,
+        Method::Merge => MergeMethod::Merge,
+        Method::Rebase => MergeMethod::Rebase,
+    };
+    let outcome = client
+        .merge_pull_request(workspace, method, admin, preview.head)
+        .await?;
+    out(&match outcome {
+        MergeOutcome::Merged {
+            number,
+            issue,
+            base,
+            archived,
+        } => format!(
+            "Merged #{number}. Issue: {issue:?}. Base: {base:?}. {}\n",
+            if archived { "Archived." } else { "Kept." }
+        ),
+        MergeOutcome::Queued { number } => format!("#{number} is in the merge queue.\n"),
+    })?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn preview_lines(preview: &MergePreview) -> String {
+    let mut text = format!(
+        "#{} {}\n{} into {}\n",
+        preview.pr.number, preview.title, preview.pr.head, preview.pr.base
+    );
+    for check in &preview.checks {
+        let required = if check.required == Some(true) {
+            " (required)"
+        } else {
+            ""
+        };
+        let _infallible = writeln!(
+            text,
+            "{:<10} {}{required}",
+            format!("{:?}", check.state),
+            check.name
+        );
+    }
+    let _infallible = writeln!(
+        text,
+        "unresolved comments {}, open todos {}, conflicts {}",
+        preview.unresolved_comments,
+        preview.open_todos,
+        preview.conflicts.len()
+    );
+    for blocker in &preview.blockers {
+        let _infallible = writeln!(text, "blocked: {blocker:?}");
+    }
+    let after = &preview.after;
+    let _infallible = writeln!(
+        text,
+        "after: card to Done, issue {}, base {:?}, {}",
+        after
+            .issue
+            .as_ref()
+            .map_or("none", |issue| issue.url.as_str()),
+        after.base_sync,
+        if after.archive { "archived" } else { "kept" }
+    );
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::at_line;
+
+    #[test]
+    fn a_comment_goes_on_a_file_or_a_line_counted_from_one() {
+        assert_eq!(
+            at_line("src/lib.rs").unwrap(),
+            (ensemblr_core::RepoPath::parse("src/lib.rs").unwrap(), None)
+        );
+        assert_eq!(at_line("src/lib.rs:12").unwrap().1, Some(11));
+        assert_eq!(at_line("a:b.rs").unwrap().0.as_str(), "a:b.rs");
+        assert!(at_line("src/lib.rs:0").is_err());
+        assert!(at_line("../up.rs:3").is_err());
+    }
+}

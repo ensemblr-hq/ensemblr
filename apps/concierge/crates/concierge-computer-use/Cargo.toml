@@ -1,0 +1,83 @@
+[package]
+name = "concierge-computer-use"
+description = "Computer use: its tools, the MCP server Claude Code starts, and the backends that capture the screen and inject input"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+license = "LicenseRef-Proprietary"
+
+[[bin]]
+name = "concierge-computer-use-mcp"
+path = "src/main.rs"
+
+[dependencies]
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = [
+  "io-std",
+  "io-util",
+  "macros",
+  "net",
+  "rt",
+  "sync",
+  "time",
+] }
+
+# The portal backend and the kill switch (ADR 0022).
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd.workspace = true
+futures-util.workspace = true
+pipewire.workspace = true
+png.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+
+# ScreenCaptureKit, CGEvent, the kill switch's event tap and the two
+# permissions (ADR 0069).
+[target.'cfg(target_os = "macos")'.dependencies]
+block2.workspace = true
+objc2.workspace = true
+objc2-application-services = { workspace = true, features = ["AXUIElement", "HIServices"] }
+objc2-core-foundation = { workspace = true, features = [
+  "CFCGTypes",
+  "CFDate",
+  "CFDictionary",
+  "CFMachPort",
+  "CFNumber",
+  "CFRunLoop",
+  "CFString",
+] }
+objc2-core-graphics = { workspace = true, features = [
+  "CGBitmapContext",
+  "CGColorSpace",
+  "CGContext",
+  "CGDirectDisplay",
+  "CGEvent",
+  "CGEventSource",
+  "CGEventTypes",
+  "CGImage",
+  "CGRemoteOperation",
+  "CGWindow",
+] }
+objc2-foundation = { workspace = true, features = ["NSArray", "NSEnumerator", "NSError", "NSString"] }
+objc2-screen-capture-kit = { workspace = true, features = [
+  "SCScreenshotManager",
+  "SCShareableContent",
+  "SCStream",
+  "block2",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+] }
+png.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["time"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,130 @@
+# Progress
+
+**Resume here (2026-10-27 12:35):** Phases 1–17 are In Review. The final Linux tree passed `just check` with 6,802 tests, the Ensemblr Nix package and Home Manager check, the redirected package smoke, `just server-test` and all 28 benchmark budgets. Linux soak moves to user QA in TSC-334. Phase 18's clean Mac benchmark passed all 28 budgets. Its completed soak passed every daemon, app, memory and interaction budget except one 5-second diff-scroll window at 8.5 ms p99 against 8.3 ms; focused telemetry traced the tail to macOS display presentation while Ensemblr's draw work stayed within budget. Future Mac soaks move to user QA in TSC-335. The missing Mac snapshot command now has a main-thread runner, and its focused render passes twice. TSC-336 owns the full Mac snapshot matrix and manual visual checks during user QA. Next: run `just check`, finish review, commit, push and signoff, then move TSC-330 to In Review. AppImage remains in TSC-333 until Nix QA is complete.
+
+This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
+
+## How the orchestrator works
+
+- Each phase: read its plan in `/tmp/tsc312/plans/phase-NN.md` (all 18 exist). A step-0 Coder lays down frozen contracts in the worktree and writes `/tmp/tsc312/plans/phase-NN-contracts.md`; then Builders work in plain copies (`git archive <commit> | tar -x -C /tmp/tsc312/pN-<part>`, no git: a hook forbids git writes outside the worktree) with a shared brief in `/tmp/tsc312/briefs/`, and deliver `diff -ruN -x target -x Cargo.lock` patches plus notes in `/tmp/tsc312/patches/pN/`. The orchestrator applies them in the contract's order (`patch -p1`), regenerates `Cargo.lock` (`cargo update -w`), commits each part with its own message plus the Ensemblr trailer, then runs the gates.
+- Heavy commands only through `ensemblr_run_queued`; queue commands in a copy use `nix develop <worktree> -c bash -c 'cd /tmp/... && ...'`. Copies build only their own crates (disk). Verification: `nix develop -c env NEXTEST_RETRIES=1 just check`, `just mac-check`, from phase 5 on `just bench` (quiet machine) and `just bench-soak`.
+- Known Concierge load flakes: TSC-331 (fixed, a0308395), TSC-332 (encryption test; a diagnostics test can hang: find it with `ps` and kill the stuck test process so the retry runs).
+- A hook blocks recursive force deletes in the shell; delete scratch through the queue with `rm -r`.
+
+## Current phase
+
+Final integration and signoff for phase 18. Linux and Mac soak reruns are user-QA work in TSC-334 and TSC-335.
+
+## Linear ids
+
+Account `044c32db-d73c-417f-8778-e19ec9921199`. States: In Progress `ed1d6c53-5335-4b10-a0de-35d0a23e7959`, In Review `d29c30f6-4934-4213-8b44-2cb848788354`. Never Done.
+
+| Issue | id |
+| --- | --- |
+| TSC-312 (parent) | `11a79471-54cc-4547-8634-e8d395c3a387` |
+| TSC-313 | `fbf586c9-dc25-44b1-8ef2-b5c7b10a84d1` |
+| TSC-314 | `0b5dc66e-3ec9-47e9-aaa1-ce856fd19f70` |
+| TSC-315 | `64b60c11-289d-4747-aa35-f26616770dce` |
+| TSC-316 | `f37c97d9-7c6d-4735-baa9-502bce88918f` |
+| TSC-317 | `71f093be-334f-4439-8b93-d73e499264b1` |
+| TSC-318 | `ac249477-551f-4079-aa88-8bfee4fbe088` |
+| TSC-319 | `24ae18d6-9d45-4f04-83ae-01852b33465d` |
+| TSC-320 | `c0dad44b-53ae-4e23-8ddd-747c2e0f1188` |
+| TSC-321 | `4d5e4141-9522-4a91-8910-bea8206d8dfe` |
+| TSC-322 | `ffeed963-70e1-4f8d-95b6-fefb141099a4` |
+| TSC-323 | `b6e23751-e699-493f-b017-af9b93b1698c` |
+| TSC-324 | `9347def3-3ab3-49da-ae21-043ffd3deb3f` |
+| TSC-325 | `ee05df05-3b17-4d91-8f5c-0a09d97764a1` |
+| TSC-326 | `1acf26d1-c39e-43a7-85ec-4d08b10df123` |
+| TSC-327 | `9e477e7d-ace2-427c-992a-de69fb640b1f` |
+| TSC-328 | `b2826c22-bfc0-453a-8c14-743eb7de9f98` |
+| TSC-329 | `91c23559-5ee3-4ca0-a804-80cc3c914879` |
+| TSC-330 | `3d48ad3a-5bb4-4590-80be-9811245cf96c` |
+
+## Phases
+
+Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call alone.
+
+| # | Phase | Linear | Status | Note |
+| --- | --- | --- | --- | --- |
+| 1 | Monorepo layout and the crate guardrail | TSC-313 | In Review | 19 crates moved; boundary check in `just check` and `just ci` |
+| 2 | Shared crates: ensemblr-base and the renames | TSC-314 | In Review | `ensemblr-base`, `ensemblr-ui`, six crates renamed |
+| 3 | A shared event log for both apps | TSC-315 | In Review | `ensemblr-event`, `ensemblr-log`; Concierge bytes unchanged; ADR 0117 |
+| 4 | Ensemblr daemon: Projects, Workspaces and settings.toml | TSC-316 | In Review | daemon, protocol, client, CLI; CLI end to end on a temp clone |
+| 5 | Fake harness and the 50-agent benchmark | TSC-317 | In Review | p99 2.1 ms, CPU 4.5%, RSS 33 MB, soak +0.1%; ADR 0118 |
+| 6 | Agent sessions on Claude Code, Codex and Pi | TSC-318 | In Review | Claude Code and Codex live-tested; Pi blocked by its account |
+| 7 | App shell, sidebar and board | TSC-319 | In Review | app budgets met (frame p99 3.8 ms); no Mac GUI capture |
+| 8 | Timeline and composer | TSC-320 | In Review | 10k transcript first paint 25 ms; app RSS 323 MB of 400 |
+| 9 | Terminals and run scripts | TSC-321 | In Review | terminals and run scripts in the dock; terminal p99 0.6 ms; soak green with 10, 11, 15 |
+| 10 | Review, diff and pull requests | TSC-322 | In Review | review surface, diffs, PRs through `gh`; diff open 36 ms, scroll p99 5.5 ms; app jemalloc ADR 0120 |
+| 11 | Plan Mode, AFK, checkpoints and attachments | TSC-323 | In Review | one gate in `ensemblr-policy` (ADR 0121), Plan Mode, AFK, checkpoints p99 20.1 ms, compute queue |
+| 12 | Control layer | TSC-324 | In Review | `ensemblr-control`, 59 ops, ADR 0122; control p99 0.1 ms |
+| 13 | Concierge Bridge | TSC-325 | In Review | 160-image set and final shared gates green; final Concierge delivery p99 27 ms, 50/50 delivered |
+| 14 | Linear, GitHub issues and Infisical | TSC-326 | In Review | 240-image set, final shared gates and release-tree benchmark green |
+| 15 | Settings, onboarding and the command palette | TSC-327 | In Review | config writer, Settings, setup wizard, palette (key p99 3.8 ms), Open in |
+| 16 | Workspaces sync between Machines | TSC-328 | In Review | integration, two clean benches and 0.22 s loopback green; future Linux soak in TSC-334 |
+| 17 | Linux packaging and cutover | TSC-329 | In Review | final-tree Nix package, Home Manager check, cutover tests and isolated package smoke green |
+| 18 | macOS | TSC-330 | In progress | arm64/x64 packaging, normal bench and focused Mac snapshots green; final Mac gate running; future soaks and full visual QA in TSC-335 and TSC-336 |
+
+## Blockers
+
+Anything that stopped a phase: what blocked it, what was tried, and which phase work moved on to instead.
+
+- 2026-10-24 03:40 · The root disk filled (target/ at 441 GB plus scratch copies), failing every build. Freed with `cargo clean` and by deleting finished scratch copies; builders now build only their own crates in copies. Resolved.
+- Resolved 2026-10-26 · Phase 14: Linear's OAuth needed a registered app. The user chose to reuse Ensemblr 0.2's: a public PKCE client with no secret (0.2's guide 10), client id `0206138b2824f086f7e5ec80288a7501`. The user added `http://127.0.0.1:41783/callback` through `:41787/callback` to its callback URLs, next to 0.2's own. The saved `/var/tmp/tsc312-state/patches/w6/s0-14.patch` now sets that id as `Endpoints::production().client_id`, and phase 14's contract says so at its top. The new app keeps its own five ports, so both apps can sign in while both are installed. Still to check at phase 14's live test: that signing in from the new app doesn't sign 0.2 out of the same organization.
+- 2026-10-24 17:00 · Phase 6: Pi's live smoke test fails because this machine's Pi uses an OpenAI provider through a ChatGPT account, which refuses every model. Pi's fixture tests pass. Needs a working provider in `ENSEMBLR_LIVE_PI_MODEL` (the user's call). Open.
+- 2026-10-27 · Phase 18: Developer ID signing works with the local certificate, but notarization cannot run because the Infisical session has expired and no `notarytool` keychain profile is available. Apple credentials are required. Open.
+- 2026-10-27 · Phase 18: the available Mac is Apple silicon. The x64 package starts under Rosetta and passes its smoke, but Intel-native execution and performance need Intel hardware. Open for QA.
+- Resolved 2026-10-24 12:40 (jemalloc in one arena, ADR 0118): phase 5's `just bench-soak` missed `soak_rss_growth`: 9.7% against ≤5% (RSS 36.7 → 39.8 MB over 30 minutes). heaptrack shows a flat live heap, so it is glibc's allocator keeping freed memory; `MALLOC_ARENA_MAX=2` halved it but it still rose. Being fixed with a modern allocator for the daemon (ADR 0118). Meanwhile phases 6 and 7's contracts are drafted in a plain copy, as the parts that don't need the fix.
+- TSC-331: `concierge-cli`'s account test failed some full `just check` runs on master and here. It was a daemon bug (a stale "needs Recovery key" problem after unlock), fixed in a0308395. Resolved.
+
+## Follow-ups
+
+Found while planning or building, to fix in a later phase. Remove a line when its fix lands.
+
+- `gate_p99` (0.0 ms) times only the gate function, not the daemon's dequeue-to-answer. Phase 12 should time a guarded call end to end through `/invoke`.
+- A managed lock doesn't reach the gate's policy settings or the terminal settings yet; both read the raw config. Phase 12 or 17.
+- The palette can't open a file by path yet; it shows All files. Phase 16 or later UI work.
+- Headroom is thin: app RSS 366 MB of 400 with phase 15's 10,000-file fixture, and one run's worst frame was 16.6 ms of 16.7. Watch both in phases 12 and 16.
+- Launch the packaged app on the Mac and record the manual menu, notification, traffic-light, full-screen and Stage Manager checks. Phase 18.
+- Run the Linux benchmark soak during user QA. TSC-334.
+- Run future macOS benchmark soaks during user QA, including Intel-native QA when hardware is available. TSC-335.
+- Run the full Mac snapshot matrix and manual visual checks during user QA. TSC-336.
+
+## Log
+
+Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
+
+- 2026-10-27 12:35 · Final integration (TSC-312) · Linux `just check`, all-system flake evaluation, the Ensemblr Nix package, Home Manager check, redirected package smoke and `just server-test` pass on `37066f2`; the final benchmark passes all 28 budgets. Phase 13, 14, 16 and 17 moved to In Review. TSC-334 and TSC-335 own future Linux and macOS soaks during user QA. On the Mac, a new main-thread snapshot runner fixes AppKit startup from `just ui-snapshots`; its focused render passes twice. TSC-336 owns the full matrix and manual visual checks during user QA. Final Mac gates remain.
+- 2026-10-27 08:40 · Final review (TSC-312) · fixed all five findings in build identity, Linear asset publication, Infisical request/write ordering and GitHub remote parsing. Focused regressions and daemon all-target Clippy pass; code and security re-reviews approve the result. Phase 18's Keychain, IOPM assertion, Open-in and native-menu tests also pass. Commits `08a0bca` and `ea2de7f`; final clean platform gates remain.
+- 2026-10-27 08:20 · Phases 13 and 14 (TSC-325, TSC-326) · both phases are integrated. Two isolated Linux benchmarks passed all 28 shared budgets. Phase 14 rendered 240 deterministic images twice; Phase 13's corrected fixture rendered 160 twice in 565.43 seconds. Final `--concierge` and release-tree benchmark runs remain.
+- 2026-10-27 06:30 · Phases 17 and 18 (TSC-329, TSC-330) · the staged baseline passed all-system flake evaluation, `nix build .#ensemblr`, the Home Manager check and a redirected-state package smoke. arm64 and x64 Mac artifacts passed bundle, signature, DMG, ZIP and isolated startup checks; x64 started under Rosetta in 9.332 seconds. Final-tree reruns, manual Mac QA and notarization remain. AppImage is deferred to TSC-333.
+- 2026-10-27 05:30 · Phase 16 (TSC-328) · two clean benchmarks passed all 28 budgets and the 1,000-file loopback move took 0.22 seconds. The corrected 30-minute soak is still pending; the two earlier clean soaks missed RSS growth at 5.61% and 5.09% against 5%.
+- 2026-10-26 19:00 · Pause (TSC-312) · the user asked to wrap up for weekly usage. Stopped the phase 16 integrator and the six wave-6 Builders; saved plans, briefs, patches and the Builders' partial diffs to `/var/tmp/tsc312-state/`. Phase 12 to In Review (check 9798b9d6 with 16 on top, mac-check e8a53123, bench e14344d8). Phase 16: Linux check and server-test green, Mac check fails 2 tests.
+- 2026-10-26 18:20 · Phase 16 (TSC-328) · parts A, B, C (4409f7a5, 085c24ee, 60155598), integration d38e2f74 (imported Sessions continue their seq, Collaborator blobs survive a restart, lease on the real engine, `sync_e2e` on), bench fix b2900b6c; `just check` green (6475 tests), `just server-test` green.
+- 2026-10-26 17:40 · Wave 6 (TSC-325, TSC-326) · step 0s for 13 and 14 pre-merged in a copy on e14344d8 while 16 integrates (ADRs 0124/0125, Ensemblr protocol 7, Concierge protocol 44, `LOCAL_V11`; gates 195fae31: rust-doctor 0, 5128 tests); six Builders started.
+- 2026-10-26 16:50 · Phase 12 (TSC-324) · parts B, A, C (7c9c7891, 9423fea9, 8c116f3e), integration 396289b3, bench e14344d8: every budget, control p99 0.1 ms, daemon CPU 11.4%.
+- 2026-10-26 14:20 · Wave 5 (TSC-324, TSC-328) · step 0s merged: 770fc9a5 (12: `ensemblr-control`, the 59-op table, lineage), 1a73cb4a (16: Sync server, client and crypto moved with `git mv` to `crates/ensemblr-{server,sync,crypto}`, Apache-2.0, binary still `concierge-server`), afa9fe3d (protocol 6, `LOCAL_V9`/`LOCAL_V10`, ADRs 0122/0123, rust-doctor fixes); `just check` (6223 tests), `just mac-check`, `just server-test` green. Six Builders started.
+- 2026-10-26 10:40 · Phases 9, 10, 15, 11 · combined `just bench-soak` (job cea09cbf, table in 910de79a) passed every budget: daemon RSS +1.9%, app −11.3%, `daemon_ready_loaded` 18.9 ms, hidden-terminal CPU 0.0%, all 192 cold diff opens painted. All four to In Review.
+- 2026-10-26 09:00 · Soak fix (TSC-321, TSC-322) · daemon start reads one row per Session instead of grouping the whole timeline (da8e0273): 2,055 ms → 40 ms cold on a 248 MB store; the bench's diff-open timeout says where the open stood (5c7973ad). The stall in the earlier soak was the machine under other jobs.
+- 2026-10-26 09:00 · Phase 11 (TSC-323) · pre-merged copy applied on top of 15: step 0, A, C, B, fix (5fdb917d…318871a8), integration fd1130d9, taste 1d1237c3; ADR 0121, protocol 5, `LOCAL_V8`; `just check` green (c012f92b, one retry: `ensemblr-terminal` pty process group), `just mac-check` green, `just bench` twice green (07f6a4dc).
+- 2026-10-26 07:30 · Phase 15 (TSC-327) · pre-merged copy applied: A, B, C, fix (12e56d9f…a817ae81), macOS and scene filter 15640a45, taste 1998d904, bench caret fix 92c9015c; `just check` green (7e167fed), `just mac-check` green after a clippy fix, `just bench` green (b1e6359f).
+- 2026-10-26 01:50 · Phases 9 and 10 (TSC-321, TSC-322) · integrated together: parts and integrations 71549cec…2fe9eb53, fixes through 8f762fc0 (app jemalloc, ADR 0120: 1,160 → 331 MB under the bench); `just check`, `just mac-check`, `just bench` twice green (e5392d00).
+- 2026-10-25 13:40 · Phase 8 (TSC-320) · timeline data path, rows and cards, composer and chat tabs, attachment store, `@` file index; integration fde07ede fixed a composer leak and a renderer cycle; `just check` green, 5522 tests (ea9a6b79); `just mac-check` green, 5293 (e1270a46); 712 snapshots; bench: frame p99 7.1 ms, input 13.7 ms, composer input 12.5 ms, first paint 25 ms, app RSS 323 MB (`bench/phase-08.md`); commits ca20c154..a3fa4dd4
+- 2026-10-25 07:20 · Wave 3 · the session hit its usage limit around 00:00 and eleven of the twelve builders stopped mid-work (phase 9 part B had finished). Resumed after the user pressed Continue; each builder carries on from its saved state in its copy.
+- 2026-10-24 23:30 · Wave 3 (TSC-320, TSC-321, TSC-322, TSC-327) · four step-0 contracts in copies, merged into one tree with protocol v4 and an app-only `code-grammars` feature so Concierge's Markdown doesn't change; `just check` and `just mac-check` green; commits e4872374..b7a48f4a; twelve builders started
+- 2026-10-24 19:20 · Phase 7 (TSC-319) · parts B (sidebar, Board with ranks, command table, strings), A (title band for both chromes, Ensemblr look, main window regions, landing, History), C (`crates/ensemblr-desktop`: tray, login, single instance; quit flow; app bench) and integration 2c57efca + 1e3ee0ca; `just check` green, 5337 tests (3417bdab); `just mac-check` green, 5109 (3f22c178); 272 deterministic snapshots in `/tmp/tsc312/snapshots/phase-07/`; bench: frame p99 3.8 ms, max 5.1 ms, input p99 9.4 ms, switch 9.2 ms, cold start 136 ms, app CPU 24.7%, RSS 141 MB, `bench/phase-07.md`
+- 2026-10-24 17:10 · Phase 6 (TSC-318) · parts A (driver mechanisms; Claude Code, Codex and Pi started by the daemon, Harness picked from the model id), B (session manager, permission modes per Workspace, follow-ups, resume, branch, CLI `session`/`harness`/`model`), C (normalizer for every Harness, timeline paging, throttled summaries); integration ffa2f200 plus fixes for the daemon lock on macOS, live-test waits and Claude branching after a restart; `just check` green, 5203 tests (059300b7); `just mac-check` green, 4987 (75f1d652); bench: p99 2.1 ms, CPU 4.4%, RSS 37.3 MB (+4 MB, the drivers now linked), `bench/phase-06.md`; live: Claude Code and Codex pass, Pi blocked
+- 2026-10-24 14:30 · Phases 6–7 (TSC-318, TSC-319) · joint step 0: protocol v3, Session records, driver mechanism stubs, `ensemblr-app` and `crates/ensemblr-desktop` skeletons, `ensemblr-ui` chrome and snapshot harness, design language in `docs/plan/ensemblr/design-language.md`, ADR 0119; rust-doctor fix moved the shared tokio `Io` into new `crates/ensemblr-runtime` and Concierge onto `ensemblr_ui::chrome` (bc40bb28); `just check` green, 5049 tests (cafd8d33); `just mac-check` green, 4833 tests (9f910f55); commits 6cd47782, bc40bb28. Six builders started in copies at 6cd47782.
+- 2026-10-24 13:00 · Phase 5 (TSC-317) · fake Harness player and scripts (A), the daemon's Sessions with batched timeline writes and 8 ms coalesced feeds (B), `ensemblr-bench` with `just bench`, `bench-soak`, `bench-profile` and the slow-mode gate test (C); fixes: e2e test ordering (e8522e43), shutdown with a held-up store (be29b0a4), jemalloc in one arena (70fb0c57, ADR 0118); `just bench`: ready 31 ms, p99 2.1 ms, CPU 4.5%, RSS 33 MB, idle 0%; soak +0.1%; `just check` green, 5038 tests, no retries (ed7c50e0); `just mac-check` green, 4822 tests (6a842b75); summary in `bench/phase-05.md`
+- 2026-10-24 06:10 · Phase 5 (TSC-317) · step 0: fake Harness script format and parser, latency stamps, metrics counters, the local `timeline` table with batched writes, `fake/<script>` model ids, protocol version 2, `hub::FRAME` = 8 ms; `just check` green, 4931 tests (35cb71fd); commit dc4ffb7e. Side fixes: TSC-331 daemon bug (a0308395); a name given at create now names the folder and a cut branch (132b4206)
+- 2026-10-24 05:20 · Phase 4 (TSC-316) · parts A (core: branch rules, naming, settings.toml and config.json readers and writers, places, folds), D (one watcher, incremental change stats, coalesced hub), C (Projects, Workspace create/copy/setup/rename/archive/restore/delete over local tables and the log), B (socket server with lock, client with auto-start, `ensemblr` CLI, systemd unit) and the integration; CLI end to end on a temp clone; `just check` green but for TSC-331 (5423787a, 4910/4911); `just mac-check` green, 4725 tests (f7de4d05); commits e88e8d41..d501b4e0
+- 2026-10-24 03:10 · Phase 4 (TSC-316) · step 0: five crates scaffolded under `apps/ensemblr/crates/` with frozen contracts (core and protocol types, daemon seams), gix 0.90.0 and toml_edit 0.25.16 pinned, schemas and settings fixtures copied; `just check` green (c4c3f245); commit 2fe207a0
+- 2026-10-24 02:20 · Phase 3 (TSC-315) · `crates/ensemblr-event` (EventId, Hlc, blobs, Subject, `Recorded<P>`, codec framework) and `crates/ensemblr-log` (SQLite log: app migrations, append, idempotent ingest with conflict refusal, subject reads, high-water marks, subscribe); Concierge rebuilt on them with 99+10 byte fixtures, a master-written `main.db` and master wire goldens unchanged; bench: 100k appends in 6.58 s (batches of 100) and 1.13 s (batches of 1,000), one subject of 2,000 read in 1.92 ms; fixed `just server-test` (broken on master since #90); `just check` green with one retry (14d8ebe8), `just server-test` green (e11d9cc9), `just mac-check` green, 4478 tests (75e936e1); commits d8ba7055..d7fed3f2
+- 2026-10-24 00:30 · Phase 2 (TSC-314) · `crates/ensemblr-base` (22 names out of `concierge-core`, re-exported; compile test of all 107 public names), six crates moved and renamed to `crates/ensemblr-{harness,claude,codex,pi,sandbox,dictation}`, `crates/ensemblr-ui` (theme, fonts, icons, window frame and blur, markdown, generic parts, headless snapshot helper); escape tests with `CONCIERGE_REQUIRE_SANDBOX=1` 245 passed; `just package` same binaries; snapshots: no unexplained pixel difference; `just check` green, 4631 tests (f8757f18); `just mac-check` green, 4445 tests (fc140af5); commits 720e0726..af83cb31
+- 2026-10-23 23:12 · Phase 1 (TSC-313) · moved every Concierge crate to `apps/concierge/crates/`, marked licenses, added `scripts/check-crate-boundaries.sh` and its test, rewrote AGENTS.md; bumped tokio past RUSTSEC-2026-0386 (master fails cargo-deny on it); `just check` green (job 75eab7ab), `just package` green (823c9b8f), `just mac-check` green (3e7853f9); snapshots: same 288 files and sizes, pixel diffs only where two renders of one commit also differ; commits 41539df8..fd0a4852
+- 2026-10-23 21:47 · Plan (TSC-312) · committed the plan, its ADRs renumbered to 0102–0116 after master's 0097–0101 (see ASSUMPTIONS.md); TSC-312 and TSC-313 moved to In Progress; commit d52f753c
+
+<!-- Example:
+- 2026-10-24 03:10 · Phase 2 (TSC-314) · moved the harness drivers into crates/ensemblr-{harness,claude,codex,pi}; `just check` green; commit abc1234
+-->

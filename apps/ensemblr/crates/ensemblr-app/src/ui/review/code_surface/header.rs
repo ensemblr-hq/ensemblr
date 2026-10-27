@@ -1,0 +1,267 @@
+//! The code surface's header (plan §3.2): the file, its status and
+//! `+a −r`, the Outside workspace badge; the toolbar (unified or split,
+//! wrap, hidden characters, whole file, a Markdown file's preview or
+//! source, Viewed); and the notices under it: a side over the display
+//! limit, a binary file, a conflict with Ask the agent to resolve.
+
+use ensemblr_client::ConflictKind;
+use ensemblr_core::review::ChangeStatus;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Entity, FontWeight, IntoElement, ParentElement as _, Styled as _, Window, div,
+    px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::checkbox::Checkbox;
+use gpui_component::{ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, h_flex};
+
+use crate::command::review::ReviewCommand;
+use crate::model::review::language;
+use crate::state::review::code_doc::{CodeDoc, Content};
+use crate::state::review::{Prefs, ReviewState};
+use crate::strings::review::{self as review_words, surface as words};
+use crate::ui::review::{commands, parts};
+
+/// The header's height (DL §2.8: the strips are 36).
+pub(super) const HEIGHT: f32 = 36.;
+
+/// A toolbar toggle that runs `command`.
+fn toggle(
+    id: &'static str,
+    label: &'static str,
+    on: bool,
+    command: ReviewCommand,
+    review: &Entity<ReviewState>,
+) -> Button {
+    let review = review.clone();
+    Button::new(id)
+        .ghost()
+        .xsmall()
+        .label(label)
+        .selected(on)
+        .on_click(move |_, window, cx| commands::run(command, &review, window, cx))
+}
+
+/// One side of a two-way choice: runs `command` only when it isn't the
+/// one chosen already.
+fn choice(
+    id: &'static str,
+    label: &'static str,
+    chosen: bool,
+    command: ReviewCommand,
+    review: &Entity<ReviewState>,
+) -> Button {
+    let review = review.clone();
+    Button::new(id)
+        .ghost()
+        .xsmall()
+        .label(label)
+        .selected(chosen)
+        .on_click(move |_, window, cx| {
+            if !chosen {
+                commands::run(command, &review, window, cx);
+            }
+        })
+}
+
+/// The header.
+pub(super) fn header(
+    doc: &CodeDoc,
+    review: &Entity<ReviewState>,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let title = doc.title();
+    let (dir, name) = match title.rsplit_once('/') {
+        Some((dir, name)) => (Some(dir.to_owned()), name.to_owned()),
+        None => (None, title.clone()),
+    };
+    let (status, lines, outside) = match doc.content() {
+        Content::Diff { diff, conflict, .. } => (
+            Some(if conflict.is_some() {
+                ChangeStatus::Conflicted
+            } else {
+                diff.status.clone()
+            }),
+            diff.lines,
+            false,
+        ),
+        Content::File { answer, .. } => (None, None, answer.outside),
+        Content::Loading | Content::Failed(_) => (None, None, false),
+    };
+    parts::hairline_bottom(h_flex(), window, cx)
+        .h(px(HEIGHT))
+        .flex_none()
+        .px_3()
+        .gap_2()
+        .children(
+            status
+                .as_ref()
+                .map(|status| parts::status_letter(status, cx)),
+        )
+        .child(
+            h_flex()
+                .min_w_0()
+                .gap_1p5()
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .when(
+                            status == Some(ChangeStatus::Deleted),
+                            gpui::Styled::line_through,
+                        )
+                        .child(name),
+                )
+                .children(dir.map(|dir| {
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_size(px(12.))
+                        .text_color(cx.theme().muted_foreground)
+                        .child(dir)
+                })),
+        )
+        .when(outside, |row| {
+            row.child(parts::pill(parts::Tone::Neutral, words::OUTSIDE, cx))
+        })
+        .children(parts::diff_stats(lines, cx))
+        .child(div().flex_1())
+        .child(toolbar(doc, review, cx))
+        .into_any_element()
+}
+
+/// The toolbar.
+fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement {
+    let prefs: Prefs = review.read(cx).prefs();
+    let diff = doc.content_is_diff();
+    let markdown = !diff && language::is_markdown(&doc.title());
+    let split_on = prefs.split && doc.can_split();
+    let viewed = doc.path().and_then(|path| {
+        let list = review.read(cx).shown().changes.clone()?;
+        list.files
+            .iter()
+            .any(|file| &file.path == path)
+            .then(|| list.viewed.contains(path))
+    });
+    h_flex()
+        .flex_none()
+        .gap_0p5()
+        .when(diff, |bar| {
+            bar.child(choice("surface-unified", words::UNIFIED, !split_on, ReviewCommand::ToggleSplit, review))
+                .child(
+                    choice("surface-split", words::SPLIT, split_on, ReviewCommand::ToggleSplit, review)
+                        .disabled(!doc.can_split())
+                        .when(!doc.can_split(), |button| button.tooltip(words::SPLIT_NARROW)),
+                )
+                .child(div().w(px(6.)))
+        })
+        .when(markdown, |bar| {
+            bar.child(choice("surface-preview", words::PREVIEW, !prefs.source, ReviewCommand::ToggleMarkdownSource, review))
+                .child(choice("surface-source", words::SOURCE, prefs.source, ReviewCommand::ToggleMarkdownSource, review))
+                .child(div().w(px(6.)))
+        })
+        // A Markdown preview draws prose: wrap and hidden characters are the
+        // source's.
+        .when(!markdown || prefs.source, |bar| {
+            bar.child(toggle("surface-wrap", words::WRAP, prefs.wrap, ReviewCommand::ToggleWrap, review))
+                .child(toggle("surface-hidden", words::HIDDEN, prefs.hidden, ReviewCommand::ToggleHiddenChars, review))
+        })
+        .when(diff, |bar| {
+            bar.child(toggle("surface-whole", words::WHOLE, prefs.whole, ReviewCommand::ToggleFileMode, review))
+        })
+        .children(viewed.map(|viewed| {
+            let review = review.clone();
+            div().pl_2().child(
+                Checkbox::new("surface-viewed")
+                    .small()
+                    .checked(viewed)
+                    .label(words::VIEWED)
+                    .on_click(move |_, window, cx| {
+                        commands::run(ReviewCommand::ToggleViewed, &review, window, cx);
+                    }),
+            )
+        }))
+        .into_any_element()
+}
+
+/// The notices under the header: a truncated side, a binary file, a
+/// conflict and its one action.
+pub(super) fn notices(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> Vec<AnyElement> {
+    let strip = |text: String| {
+        div()
+            .flex_none()
+            .px_3()
+            .py_1p5()
+            .bg(cx.theme().muted)
+            .text_size(px(12.))
+            .text_color(cx.theme().muted_foreground)
+            .child(text)
+            .into_any_element()
+    };
+    let mut notices = Vec::new();
+    match doc.content() {
+        Content::Diff {
+            old, new, conflict, ..
+        } => {
+            if old.meta.binary || new.meta.binary {
+                let size = |meta: &ensemblr_client::TextMeta| {
+                    meta.hash.map(|_| review_words::size(meta.bytes))
+                };
+                notices.push(strip(words::binary(size(&old.meta), size(&new.meta))));
+            }
+            if let Some(meta) = [&old.meta, &new.meta]
+                .into_iter()
+                .find(|meta| meta.truncated)
+            {
+                notices.push(strip(words::truncated(meta.lines)));
+            }
+            if let Some(kind) = conflict {
+                let split = review.read(cx).prefs().split && doc.can_split();
+                notices.push(conflict_bar(*kind, split, review, cx));
+            }
+        }
+        Content::File { answer, .. } if answer.truncated => {
+            notices.push(strip(words::truncated(answer.lines)));
+        }
+        Content::File { answer, .. } if answer.text.is_none() => {
+            notices.push(strip(words::binary(
+                None,
+                Some(review_words::size(answer.bytes)),
+            )));
+        }
+        Content::File { .. } | Content::Loading | Content::Failed(_) => {}
+    }
+    notices
+}
+
+/// A conflict's line: which kind, where each side shows, and Ask the agent
+/// to resolve.
+fn conflict_bar(
+    kind: ConflictKind,
+    split: bool,
+    review: &Entity<ReviewState>,
+    cx: &App,
+) -> AnyElement {
+    let review = review.clone();
+    h_flex()
+        .flex_none()
+        .px_3()
+        .py_1p5()
+        .gap_3()
+        .bg(cx.theme().muted)
+        .text_size(px(12.))
+        .child(div().flex_1().min_w_0().child(words::conflict(kind, split)))
+        .child(
+            Button::new("conflict-ask")
+                .small()
+                .outline()
+                .label(words::ASK_AGENT)
+                .on_click(move |_, window, cx| {
+                    commands::run(ReviewCommand::ResolveConflicts, &review, window, cx);
+                }),
+        )
+        .into_any_element()
+}

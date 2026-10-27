@@ -1,0 +1,51 @@
+[package]
+name = "ensemblr-control"
+description = "Ensemblr's control layer: the one table of tools agents drive the app with, their arguments, the policy and guardrails that cut them per caller, and the loopback server that serves them"
+license = "Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+# Phase 12 (TSC-324, ADR 0111). The daemon depends on this crate and
+# implements its `Dispatch`; nothing here reaches the daemon's state. Each
+# Builder adds its dependencies under its own heading, so their patches
+# don't touch the same lines.
+[dependencies]
+# Step 0: the ids, the lineage, the Permission mode.
+ensemblr-core.workspace = true
+# Step 0: how a caller spells the tools, its role, and the Plan Mode and
+# AFK denials `decide` folds in (phase 11).
+ensemblr-policy.workspace = true
+# Step 0: the arguments, their schemas and the envelope.
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# A: the server, its listener and the origins: axum on the hyper and
+# tower already in the tree, the tokens from getrandom compared with
+# subtle, the SSE stream on futures-util.
+axum.workspace = true
+futures-util.workspace = true
+getrandom.workspace = true
+subtle.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
+tracing.workspace = true
+
+# B: the policy, the guardrails and the frontier tier.
+
+# C: the descriptions, the playbooks and the skill.
+
+# Phase 13, A: the Concierge Bridge's wire (ADR 0124): the three ops'
+# names and arguments, and the mailbox's limits.
+ensemblr-bridge.workspace = true
+
+[dev-dependencies]
+# A: the transport and MCP tests run a real server on a multi-threaded
+# runtime and talk raw HTTP/1.1 to it; phase 13's mailbox tests run on
+# paused time.
+tokio = { workspace = true, features = ["io-util", "rt-multi-thread", "test-util"] }
+
+[lints]
+workspace = true

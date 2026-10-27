@@ -1,0 +1,120 @@
+//! Discard (plan §2.9): what it would revert, confirmed by a token over the
+//! files and their contents, so a write between the preview and the
+//! confirmation refuses it; then `git restore` for tracked files and
+//! `git clean` for untracked ones, never `-x`.
+
+use std::fmt::Write as _;
+
+use ensemblr_core::RepoPath;
+use ensemblr_core::review::ChangeStatus;
+use ensemblr_protocol::{DiscardScope, DiscardToken, Failure, ReviewFailure, ReviewGit};
+
+use crate::config::Config;
+use crate::git::WorkspaceGit;
+use crate::review::run;
+use crate::stats::Stats;
+use crate::stats::side::blob_hash;
+
+/// What a discard of one scope would do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Plan {
+    /// Tracked paths to restore from `HEAD`: both sides of a rename.
+    pub(super) tracked: Vec<RepoPath>,
+    /// How many tracked files that is, a rename counted once.
+    pub(super) tracked_files: u32,
+    /// Untracked files to delete.
+    pub(super) untracked: Vec<RepoPath>,
+    /// What it confirms against.
+    pub(super) token: DiscardToken,
+}
+
+/// What discarding `scope` would do now, from the Uncommitted source.
+pub(super) fn plan(git: &WorkspaceGit, scope: &DiscardScope) -> gix::Result<Plan> {
+    let stats = Stats::uncommitted(git)?;
+    let wanted = |file: &RepoPath| match scope {
+        DiscardScope::Files { paths } => paths.contains(file),
+        DiscardScope::AllUncommitted => true,
+    };
+    let mut plan = Plan {
+        tracked: Vec::new(),
+        tracked_files: 0,
+        untracked: Vec::new(),
+        token: DiscardToken(String::new()),
+    };
+    let mut fingerprint = String::new();
+    for (file, _) in stats.changed() {
+        let from = match &file.status {
+            ChangeStatus::Renamed { from } => Some(from.clone()),
+            _ => None,
+        };
+        if !wanted(&file.path) && !from.as_ref().is_some_and(wanted) {
+            continue;
+        }
+        let hash = file.new.map(|hash| hash.to_string()).unwrap_or_default();
+        let _ = writeln!(fingerprint, "{}\0{hash}", file.path);
+        if file.status == ChangeStatus::Untracked {
+            plan.untracked.push(file.path);
+        } else {
+            plan.tracked_files += 1;
+            plan.tracked.push(file.path);
+            plan.tracked.extend(from);
+        }
+    }
+    plan.token = DiscardToken(blob_hash(fingerprint.as_bytes())?.to_string());
+    Ok(plan)
+}
+
+/// Discards what `plan` names. `all` cleans every untracked file of the
+/// worktree, not only those listed. Paths are literal, after `--`.
+pub(super) async fn run(
+    config: &Config,
+    git: &WorkspaceGit,
+    plan: &Plan,
+    all: bool,
+) -> Result<(), Failure> {
+    let dir = &git.worktree;
+    if !plan.tracked.is_empty() {
+        let mut args = vec![
+            "--literal-pathspecs",
+            "restore",
+            "--source=HEAD",
+            "--staged",
+            "--worktree",
+            "--",
+        ];
+        args.extend(plan.tracked.iter().map(RepoPath::as_str));
+        check(
+            &run::git(config, dir, args, ReviewGit::Restore).await?,
+            ReviewGit::Restore,
+        )?;
+    }
+    if all || !plan.untracked.is_empty() {
+        let mut args = vec!["--literal-pathspecs", "clean", "-f"];
+        if all {
+            args.extend(["-d", "--", "."]);
+        } else {
+            args.push("--");
+            args.extend(plan.untracked.iter().map(RepoPath::as_str));
+        }
+        check(
+            &run::git(config, dir, args, ReviewGit::Clean).await?,
+            ReviewGit::Clean,
+        )?;
+    }
+    Ok(())
+}
+
+fn check(ran: &run::Ran, command: ReviewGit) -> Result<(), Failure> {
+    if ran.succeeded() {
+        return Ok(());
+    }
+    tracing::warn!(
+        ?command,
+        error = ran.first_error_line(),
+        "a discard's git failed"
+    );
+    Err(Failure::Review(ReviewFailure::Git {
+        command,
+        status: ran.status,
+    }))
+}

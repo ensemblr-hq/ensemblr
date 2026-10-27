@@ -6,10 +6,14 @@
 /result-*
 .direnv/
 
-# Editors and OS
+# OS
 .DS_Store
-.idea/
-.vscode/
 
 # Ensemblr compute-queue logs
 /.context/
+
+# Conductor machine-local project overrides
+/.conductor/settings.local.toml
+
+# Playwright
+.playwright-mcp/

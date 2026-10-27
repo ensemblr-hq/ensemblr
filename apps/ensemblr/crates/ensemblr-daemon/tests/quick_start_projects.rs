@@ -1,0 +1,251 @@
+//! The wizard's GitHub side (phase 15 plan §1.6, §2.5): the owners with
+//! their blocks, the repositories newest first, and Quick start making a
+//! local repository with one empty commit and publishing it, or keeping it
+//! local with a notice when publishing fails. `gh` is a fake that logs its
+//! arguments.
+#![expect(
+    clippy::unwrap_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
+
+use std::ffi::OsString;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use ensemblr_core::paths::Places;
+use ensemblr_daemon::Config;
+use ensemblr_daemon::testing::InProcess;
+use ensemblr_protocol::settings::{
+    GhOwner, OwnerBlock, OwnerKind, PublishProblem, SettingsNotice, SettingsRequest,
+    SettingsResponse,
+};
+use ensemblr_protocol::{Failure, Notice, Request, Response};
+
+/// A `gh` that answers the owners' and repositories' calls from fixtures,
+/// logs every call to `log`, and fails `repo create` when `refuse` is
+/// beside it.
+const FAKE_GH: &str = r#"#!/bin/sh
+here="$(dirname "$0")"
+printf '%s\n' "$*" >> "$here/log"
+case "$1 $2 $3" in
+  "api user ") echo '{"login":"octocat","id":1}' ;;
+  "api --paginate user/memberships/orgs")
+    echo '[{"organization":{"login":"zeta-admins"},"role":"admin","state":"active"},
+           {"organization":{"login":"Acme"},"role":"member","state":"active"},
+           {"organization":{"login":"saml-corp"},"role":"member","state":"active"},
+           {"organization":{"login":"invited"},"role":"member","state":"pending"}]' ;;
+  "api orgs/Acme ") echo '{"login":"Acme","members_can_create_repositories":false}' ;;
+  "api orgs/saml-corp ") echo 'gh: Resource protected by organization SAML enforcement (HTTP 403)' >&2; exit 1 ;;
+  "repo list --json")
+    echo '[{"nameWithOwner":"octocat/old","description":"","isPrivate":false,"updatedAt":"2025-01-01T00:00:00Z"},
+           {"nameWithOwner":"octocat/new","description":"Fresh","isPrivate":true,"updatedAt":"2026-10-01T00:00:00Z"}]' ;;
+  "repo create "*)
+    if [ -f "$here/refuse" ]; then echo 'HTTP 422: name already exists' >&2; exit 1; fi
+    exit 0 ;;
+  *) echo "fake gh: $*" >&2; exit 2 ;;
+esac
+"#;
+
+/// Git with an identity and no user config.
+const GIT_ENV: [(&str, &str); 6] = [
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    ("GIT_CONFIG_NOSYSTEM", "1"),
+    ("GIT_AUTHOR_NAME", "Ensemblr Tests"),
+    ("GIT_AUTHOR_EMAIL", "tests@ensemblr.invalid"),
+    ("GIT_COMMITTER_NAME", "Ensemblr Tests"),
+    ("GIT_COMMITTER_EMAIL", "tests@ensemblr.invalid"),
+];
+
+/// A daemon under `directory` running the fake `gh`, which it returns.
+fn daemon(directory: &Path) -> (InProcess, PathBuf) {
+    let bin = directory.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let gh = bin.join("gh");
+    fs::write(&gh, FAKE_GH).unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    let daemon = InProcess::open(Config {
+        gh,
+        harnesses: false,
+        git_env: GIT_ENV
+            .iter()
+            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+            .collect(),
+        ..Config::new(Places::under(&directory.join("dirs")))
+    })
+    .unwrap();
+    (daemon, bin)
+}
+
+async fn settings(
+    daemon: &InProcess,
+    request: SettingsRequest,
+) -> Result<SettingsResponse, Failure> {
+    match daemon.request(Request::Settings(request)).await? {
+        Response::Settings(response) => Ok(response),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn the_owners_are_the_user_then_the_organizations_with_their_blocks() {
+    let directory = tempfile::tempdir().unwrap();
+    let (daemon, _) = daemon(directory.path());
+
+    let answer = settings(&daemon, SettingsRequest::ListGhOwners)
+        .await
+        .unwrap();
+
+    let SettingsResponse::GhOwners { owners, last } = answer else {
+        panic!("{answer:?}");
+    };
+    let owner = |login: &str, kind, blocked| GhOwner {
+        login: login.to_owned(),
+        kind,
+        blocked,
+    };
+    assert_eq!(
+        owners,
+        [
+            owner("octocat", OwnerKind::User, None),
+            owner(
+                "Acme",
+                OwnerKind::Organization,
+                Some(OwnerBlock::OwnersOnly)
+            ),
+            owner(
+                "saml-corp",
+                OwnerKind::Organization,
+                Some(OwnerBlock::NoAccess)
+            ),
+            owner("zeta-admins", OwnerKind::Organization, None),
+        ]
+    );
+    assert_eq!(last, None);
+    daemon.close();
+}
+
+#[tokio::test]
+async fn the_repositories_come_newest_first() {
+    let directory = tempfile::tempdir().unwrap();
+    let (daemon, _) = daemon(directory.path());
+
+    let answer = settings(&daemon, SettingsRequest::ListGhRepositories { owner: None })
+        .await
+        .unwrap();
+
+    let SettingsResponse::GhRepositories { repositories } = answer else {
+        panic!("{answer:?}");
+    };
+    let names: Vec<&str> = repositories
+        .iter()
+        .map(|repository| repository.name_with_owner.as_str())
+        .collect();
+    assert_eq!(names, ["octocat/new", "octocat/old"]);
+    assert!(repositories[0].private);
+    assert_eq!(repositories[1].description, None);
+    daemon.close();
+}
+
+#[tokio::test]
+async fn quick_start_makes_a_project_and_publishes_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let (daemon, bin) = daemon(directory.path());
+    let parent = directory.path().join("code");
+
+    let answer = settings(
+        &daemon,
+        SettingsRequest::CreateProject {
+            name: "fresh-app".to_owned(),
+            parent: Some(parent.clone()),
+            owner: Some("Acme".to_owned()),
+        },
+    )
+    .await
+    .unwrap();
+    let owners = settings(&daemon, SettingsRequest::ListGhOwners)
+        .await
+        .unwrap();
+
+    let SettingsResponse::ProjectCreated { project, notices } = answer else {
+        panic!("{answer:?}");
+    };
+    assert_eq!(project.name.as_str(), "fresh-app");
+    assert_eq!(notices, []);
+    let commits = Command::new("git")
+        .args(["-C"])
+        .arg(parent.join("fresh-app"))
+        .args(["rev-list", "--count", "HEAD"])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&commits.stdout).trim(), "1");
+    let log = fs::read_to_string(bin.join("log")).unwrap();
+    assert!(
+        log.contains("repo create Acme/fresh-app --private --source . --push"),
+        "{log}"
+    );
+    assert!(matches!(
+        owners,
+        SettingsResponse::GhOwners { last: Some(last), .. } if last == "Acme"
+    ));
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_failed_publish_keeps_the_local_project_with_a_notice() {
+    let directory = tempfile::tempdir().unwrap();
+    let (daemon, bin) = daemon(directory.path());
+    fs::write(bin.join("refuse"), "").unwrap();
+    let parent = directory.path().join("code");
+    fs::create_dir_all(parent.join("taken")).unwrap();
+
+    let answer = settings(
+        &daemon,
+        SettingsRequest::CreateProject {
+            name: "kept".to_owned(),
+            parent: Some(parent.clone()),
+            owner: Some("octocat".to_owned()),
+        },
+    )
+    .await
+    .unwrap();
+    let taken = settings(
+        &daemon,
+        SettingsRequest::CreateProject {
+            name: "taken".to_owned(),
+            parent: Some(parent.clone()),
+            owner: None,
+        },
+    )
+    .await;
+    let invalid = settings(
+        &daemon,
+        SettingsRequest::CreateProject {
+            name: "no/slashes".to_owned(),
+            parent: None,
+            owner: None,
+        },
+    )
+    .await;
+
+    let SettingsResponse::ProjectCreated { notices, .. } = answer else {
+        panic!("{answer:?}");
+    };
+    assert_eq!(
+        notices,
+        [Notice::Settings(SettingsNotice::PublishSkipped {
+            reason: PublishProblem::Failed
+        })]
+    );
+    assert!(parent.join("kept/.git").is_dir());
+    assert!(
+        matches!(taken, Err(Failure::DestinationExists { .. })),
+        "{taken:?}"
+    );
+    assert!(
+        matches!(invalid, Err(Failure::InvalidName { .. })),
+        "{invalid:?}"
+    );
+    daemon.close();
+}

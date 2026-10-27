@@ -1,0 +1,51 @@
+[package]
+name = "ensemblr-desktop"
+description = "What keeps both apps in reach with no window open: the tray or menu-bar icon, opening at login, and the single instance"
+license = "Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+# Phase 7, Builder C moves Concierge's tray (ksni on Linux, tray-icon on
+# macOS), open-at-login and single-instance code here and adds what it
+# needs under these headings.
+[dependencies]
+gpui.workspace = true
+# `net`, `io-util` and `time`: the single instance's socket.
+tokio = { workspace = true, features = ["io-util", "net", "rt", "sync", "time"] }
+tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The tray's glyph follows the panel's light and dark through the settings
+# portal.
+ashpd.workspace = true
+# The user's autostart folder.
+dirs.workspace = true
+futures-util.workspace = true
+ksni.workspace = true
+zbus.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+# Accessibility's Reduce motion and Increase contrast, for `a11y`.
+objc2-app-kit = { workspace = true, features = ["NSAccessibility", "NSWorkspace"] }
+objc2-foundation = { workspace = true, features = [
+  "NSAppleEventDescriptor",
+  "NSAppleEventManager",
+  "NSBundle",
+  "NSError",
+  "NSString",
+  "objc2-core-services",
+] }
+objc2-service-management.workspace = true
+rustix = { workspace = true, features = ["process"] }
+tray-icon.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

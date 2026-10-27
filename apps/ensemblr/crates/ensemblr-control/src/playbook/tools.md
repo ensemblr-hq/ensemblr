@@ -1,0 +1,196 @@
+# Tool descriptions
+
+One section per op, under its `/invoke` name. A section is one paragraph
+the model reads as the tool's description; its line breaks are joined.
+
+## spawnChatTab
+Opens an empty chat tab in your Workspace, with `title` if you pass one, and answers its `chatTabId`. The tab holds no Session until `{tool:start_conversation}` starts one in it with that `chatTabId`. Start a sub-agent with `{tool:start_conversation}` alone unless you need the tab first: this spends your tree's spawn budget like a sub-agent does.
+
+## startConversation
+Starts a Session in a new chat tab and sends it `prompt`: a sub-agent of yours, one level down, unless you pass `peer: true`. Answers `{chatTabId, agentSessionId}`; keep both, for `{tool:wait_for_agents}`, `{tool:send_follow_up}` and `{tool:close_tab}`. Give it a short `title`. Leaving out `model` keeps it on your model; `{tool:list_models}` lists the ones you may name, and `thinkingLevel` must be on the chosen model's ladder. With `wait: true` it blocks until the sub-agent's first turn ends and adds `result` (`completed`, `timeout` or `interrupted`), `report` (its last message) and `reportTruncated`; without it, collect the report with `{tool:wait_for_agents}`. `peer: true` opens a second Orchestrator in your Workspace: it needs a `title`, refuses `wait`, and always asks the user first. A model of the frontier tier asks the user first too. Every start spends your tree's spawn budget, which closing a tab doesn't refund; `denied-quota` and `denied-rate` mean it is spent for now.
+
+## sendFollowUp
+Sends `prompt` to a Session you started (`agentSessionId`). It never cuts into a running turn: it waits in that Session's queue and starts when the turn ends. Answers `{agentSessionId, delivered}`, where `delivered` is `started` or `queued`; with `wait: true` it blocks until that turn ends and adds `result` (`completed`, `timeout` or `interrupted`), `report` and `reportTruncated`. A stopped sub-agent of yours resumes with its history. Another Orchestrator's sub-agent, or a stopped root, is refused with `denied-scope`; a closed chat tab can't be reopened in this build and answers `not-found`.
+
+## waitForAgents
+Blocks until Sessions you started settle, without polling. `targets` defaults to your own sub-agents that are still open; a peer or a review has to be named. A target has settled when no turn runs in it. `mode: "first"` (the default) returns when one target settles, `mode: "all"` when every one has; in either mode a target that signals `need_decision` or `blocked` ends the wait at once. Answers `{completed, pending, timedOut, interrupted?, note?}`; each entry is `{agentSessionId, chatTabId, title, status, lastMessage, reportTruncated?, signal?, contextUsage}`, with `status` one of `starting`, `running`, `awaiting-approval`, `awaiting-answer`, `awaiting-plan-review`, `idle`, `failed` or `closed`. `reports: "brief"` cuts each `lastMessage` to its opening; read the whole of one with `{tool:get_last_message}`. The wait lasts at most 300000 ms, and `timeoutMs` can only shorten it: `timedOut: true` is a lap, not a failure, so wait again on what is `pending`. `interrupted: "user-message"` means the user wrote to you: answer them first, then wait again. Waiting on a Session above you, or on another branch of your tree, would deadlock and is refused with `denied-scope`. Steer a target with `{tool:send_follow_up}`.
+
+## notifyOrchestrator
+Tells the Session that started you something, with `reason` and `message`. `need_decision` and `blocked` end its wait at once, so use them only when you can't produce your deliverable until someone answers; `progress` and `done` only inform. The signal is kept until its next wait reports it, and the answer is `{notified: true}`. Decisions you could take yourself belong in the `Open questions` of your final message instead. A Session nobody started gets `not-found`.
+
+## messageConcierge
+Writes to the user's Concierge, with `reason` and `message` (at most 4000 characters); the sender is you, from your token. It answers once Concierge has it: `{status: "delivered"}`, or `{status: "failed", reason}`. With no Concierge listening it answers `not-found` and nothing is kept: put what you meant to say in your final message instead. A conversation may send 10, and 3 a minute.
+
+## listModels
+Lists the models you may start a Session on: `{allowedRuntimes, callerRuntime, crossRuntimeDelegationEnabled, defaultModelId, models}`, each model `{id, runtime, vendor, displayName, roles, tier, thinkingLevels, thinkingAxis}`. `runtime` is the Harness (`claude`, `codex` or `pi`), not the company behind the model (`vendor`). The list holds only your Harness's models unless the user allowed delegating across Harnesses. `roles` are the advisory roles the user tagged the model for, `thinkingLevels` its ladder for `thinkingLevel`, and a `frontier` `tier` asks the user before a Session starts on it. Pass a model's `id` as `{tool:start_conversation}`'s `model`.
+
+## closeTab
+Closes a chat tab of your Workspace by its `chatTabId`: the tab goes now, and a Session still running its turn finishes it and then stops. Its record and last message stay readable. Answers `{closed}`; a tab that is closed already, or the Workspace's last open chat tab, is left as it is. Close a sub-agent's tab as soon as you hold its report.
+
+## launchHarness
+Starts a Terminal agent (`claude`, `codex` or `vibe`) in a new dock terminal of your Workspace and answers `{chatTabId, terminalId}`. It has no chat tab, no Plan Mode and none of Ensemblr's turn context, and it spends your tree's spawn budget. Refused while planning.
+
+## startTerminal
+Starts a terminal of your Workspace: its setup script (`kind: "setup"`), a run script (`kind: "run"`, with `scriptName` from `{tool:list_run_scripts}`; without one, the repository's default), or a shell (`kind: "spawn"`). `restart: true` replaces a setup or run script already running; without it that is `conflict`, naming the terminal that holds the slot. A heavy script waits in the compute queue and answers `{queued, note}`; otherwise `{terminalId}`. Read it with `{tool:read_terminal_output}` and stop it with `{tool:stop_terminal}`. At most 8 terminals open per tree and 10 starts a minute; a refused start costs nothing. Refused while planning.
+
+## listRunScripts
+Lists the run scripts `.ensemblr/settings.toml` declares: `{scripts}`, each `{name, command, default, icon?}`. Pass a `name` as `{tool:start_terminal}`'s `scriptName` with `kind: "run"`.
+
+## stopTerminal
+Stops a terminal of your Workspace, named by `terminalId` or by `kind` (`setup` or `run`), exactly one of them. `close: true` also closes its dock tab, which frees its place in your tree's open-terminal count. Answers `{terminalId, stopped, closed}`. `{tool:list_terminals}` shows the ids.
+
+## writeTerminal
+Types `input` into a terminal of your Workspace; end it with a newline to submit a line. Answers `{terminalId, written}`. A heavy command typed at a shell is refused with `denied-scope`: run it with `{tool:run_queued}`. Read what it printed with `{tool:read_terminal_output}`. Refused while planning.
+
+## readTerminalOutput
+Reads what a terminal printed, named by `terminalId` or by `kind` (`setup` or `run`), exactly one of them: `{terminalId, output, truncated}`. The output is made readable (escape codes dropped, carriage returns and backspaces applied) unless you pass `ansi: true`. `{tool:list_terminals}` shows the ids.
+
+## runQueued
+Runs a heavy `command` (a test suite, a build, a type check, an install, a Nix build) through Ensemblr's compute queue, which every agent of the app shares, in your Workspace with its full environment; `cwd` is a directory relative to the Workspace's root. Ensemblr refuses those commands in a shell. By default it blocks until the job ends and answers `{jobs, timedOut?, interrupted?, note}`, each job `{jobId, label, state, position, exitCode, signal, waitedMs, ranMs, tail, omittedChars, logPath}`: the end of the output in `tail`, the whole of it at `logPath`. The wait lasts at most 300000 ms: `timedOut: true` is a lap, not a failure, and the job keeps its place, so collect it with `{tool:wait_for_job}`. `wait: false` queues it and answers at once. `interrupted: "user-message"` means the user wrote to you: answer them first. Queue a command once: a duplicate takes a second slot. A tree may hold 6 unfinished jobs, and queue 20 a minute.
+
+## waitForJob
+Blocks until compute-queue jobs end: `jobIds`, or every unfinished job your Session queued. Answers like `{tool:run_queued}`, with the same lap: `timedOut: true` means wait again on the same ids, not queue them again; `interrupted: "user-message"` means answer the user first. A job of another Workspace is `not-found`.
+
+## cancelJob
+Cancels a compute-queue job of your Workspace, waiting or running, by `jobId`, and answers `{job}` with its last state.
+
+## openTab
+Opens a view in the user's window: a file (`variant: "file"` with `filePath`), a file's diff (`"diff"` with `filePath`), or a comment (`"comment"` with `commentBody`). `filePath` is relative to the Workspace's root and stays inside it. Answers `{chatTabId}` for the view, and succeeds with a note when no window is open. Spends your tree's spawn budget.
+
+## focusTab
+Brings a chat tab of your Workspace to the front of the user's window, by `chatTabId`, and answers `{focused}`. `{tool:list_tabs}` shows the ids.
+
+## focusDockTab
+Brings a dock terminal to the front, named by `terminalId` or by `kind` (`setup` or `run`), exactly one of them, and answers `{focused}`. `{tool:list_terminals}` shows the ids.
+
+## focusPanel
+Brings a panel of the Workspace to the front: `agents`, `files`, `changes` or `checks`. Answers `{focused}`. After review comments or a push, end with `checks`.
+
+## focusWorkspace
+Brings a Workspace to the front of the user's window, by `workspaceId`, and answers `{focused}`. `{tool:list_workspaces}` shows the ids.
+
+## createWorkspace
+Creates a Workspace in a Project (`projectId`) with a `name` that says what it is for, from `baseBranch` or the Project's default, and brings it to the front. Answers `{workspaceId, name, branch}`. A placeholder name such as `workspace`, `task`, `temp` or `test` is refused. `{tool:list_projects}` shows the Projects.
+
+## setWorkspaceStatus
+Moves your Workspace on the Board: `backlog`, `in-progress`, `in-review`, `done` or `canceled`. Answers `{workspaceId, status}`; `{tool:get_workspace_status}` reads it.
+
+## mergePullRequest
+Merges your Workspace's pull request as the Merge button does, with `method` `squash` (the default), `merge` or `rebase`. Answers the outcome: `merged` (with the pull request's number, its close-out and the base branch), `queued` (a merge queue took it), or `failed` with the reason; a failed merge is an answer, not an error. It never archives the Workspace. Refused while planning and under AFK. Merge only when the user asked you to.
+
+## getWorkspaceStatus
+Reads a Workspace's place on the Board: `{workspaceId, status}`. Yours unless you pass `workspaceId`.
+
+## listProjects
+Lists the Projects: `{projects}`, each `{projectId, name, workspaceCount}`. Pass a `projectId` to `{tool:create_workspace}`.
+
+## listWorkspaces
+Lists the open Workspaces: `{workspaces}`, each `{workspaceId, projectId, name, branch, status}`.
+
+## listTabs
+Lists a Workspace's chat tabs, yours unless you pass `workspaceId`: `{tabs}`, each `{chatTabId, agentSessionId, title, subAgent, running, closed}`. `{tool:focus_tab}` brings one to the front.
+
+## listTerminals
+Lists a Workspace's terminals, yours unless you pass `workspaceId`: `{terminals}`, each `{terminalId, kind, scriptName?, running, exitCode?}`. `{tool:read_terminal_output}` reads one.
+
+## setName
+Names your chat tab with `title`: a few words for what this Session is doing. Answers `{applied, title, message}`. A title the user chose stays, and the answer is `applied: false`; that isn't an error, so don't retry.
+
+## setBranchName
+Names your Workspace and its branch with `name` (at most 120 characters), once. Answers `{applied, name, branchName, message}`. Once the Workspace is named it answers `applied: false`, unless you pass `userRequested: true` because the user asked for this name; a branch the Workspace adopted never moves, and the user's `git.renameWorkspaceOnBranch` setting decides over everything. `applied: false` isn't an error: don't retry, and never rename the branch with git.
+
+## setSummary
+Records what this Session has covered: a `title` (at most 80 characters) and a `summary` (at most 4000). Longer fields are cut, not refused. Answers `{capturedAtOrdinal, message, truncated?}`. Keep it current as the work moves.
+
+## getArchitectureDiagram
+Reads your Workspace's architecture diagram: `{diagram, message}`, with `diagram` null when there is none. Store a new one with `{tool:update_architecture_diagram}`.
+
+## updateArchitectureDiagram
+Stores your Workspace's architecture diagram whole: `diagram` is an object, or a JSON string of one. At most 64 components, 160 connections and 24 boundaries. Answers `{stored, message}`. `{tool:get_architecture_diagram}` reads it back. Refused while planning.
+
+## getConversationStatus
+Reads a Session's status: yours, unless you pass `agentSessionId`. Answers `{agentSessionId, status, hasFinalMessage, contextUsage, note?}`, with `contextUsage` `{contextWindow, tokens, percent}` or null when its Harness isn't running. At 50 % or more, `note` says what to do about a filling window. `hasFinalMessage: true` means its last report can still be read with `{tool:get_last_message}`, even when it is closed. Don't poll this to wait for a Session; read its record with `{tool:read_conversation}`.
+
+## getLastMessage
+Reads a Session's last turn whole, joined: `{agentSessionId, message, truncated}`. At most 32000 characters, cut from the oldest end, so the report that closed the turn is kept. It is there after the Session stops or its tab closes. To see what the Session ran, use `{tool:read_conversation}`.
+
+## readConversation
+Reads a Session's record, its tool calls with their arguments and results included, to check what it actually ran. Call it with `stat: true` first: `{entries, firstOrdinal, lastOrdinal}`. Then read a page from `fromOrdinal`: `{entries, nextOrdinal?, truncated}`, each entry with its `ordinal` and `kind`; a page cuts each field at 2000 characters and stops at 32000. `ordinal` reads one entry whole, up to 32000. `stat`, `ordinal` and `fromOrdinal` are alternatives, honoured in that order. `{tool:get_last_message}` reads just the last turn.
+
+## getWorkspaceDiff
+Reads your Workspace's change against its base branch: from where it left the base to the working tree, untracked files included. Call it with `stat: true` first: `{baseRef, files, summary}`, with no patch. Then read the whole diff, cut at 32000 characters on whole files with the rest named in `omittedFiles`, or one file with `filePath`, cut on its hunks. `filePath` and `stat` don't go together; `filePath` is relative to the Workspace's root.
+
+## getDiffComments
+Lists the review comments on your Workspace's diff, or on one `filePath`: `{comments}`, each `{commentId, filePath, lineNumber, body, origin, resolved}`. Only Ensemblr's own comments; a pull request's threads on GitHub aren't here. Add one with `{tool:add_diff_comments}`; close what you fixed with `{tool:resolve_diff_comments}`.
+
+## addDiffComments
+Leaves review comments on lines of your Workspace's diff: `comments`, one to 50, each `{filePath, lineNumber?, body}` (a `body` of at most 4000 characters, `lineNumber` null for the whole file). They show as yours in the Changes panel and the Checks list. Answers `{added, commentIds, message}`. `{tool:get_diff_comments}` lists what is there.
+
+## resolveDiffComments
+Marks review comments of your Workspace resolved by `commentIds`, one to 50. Resolve only what you fixed, in the turn you fixed it, and say what you left open. Answers `{resolved, resolvedIds, alreadyResolved, notFound, message}`; an id of another Workspace, or unknown, lands in `notFound`. `{tool:get_diff_comments}` shows the ids. Refused while planning.
+
+## startReview
+Opens your Workspace's review Session over your change, as the Review button does, on the model and instructions the user set for reviews, with `title` if you pass one. Only when the user asked for a review. Answers `{chatTabId, agentSessionId, reused, message}`; a second call hands back the same review (`reused: true`). The review is a root of its own: `{tool:wait_for_agents}` waits on it only when you name it in `targets`. It shares your checkout, so don't write while it works; you stay the one who commits, and `{tool:send_follow_up}` sends its findings back to it to fix. A review can't open a review. Spends your tree's spawn budget; refused while planning.
+
+## linearListIssues
+Searches Linear's issues across every connected account, or `accountId`'s, by `query` and `teamId`: `{status, message, issues, omittedIssues}`, without descriptions. Check `status` first: `not-connected` means the user hasn't linked Linear, which is not an empty list. `refresh: true` reads past the cache. `{tool:linear_get_issue}` reads one issue whole; `{tool:linear_get_metadata}` has the ids of teams, states, users, projects and labels.
+
+## linearGetIssue
+Reads one Linear issue by `issueId` (a uuid, or a key such as `ENG-123`), with its comments: `{status, message, issue, omittedComments}`. Check `status` first: `not-connected` isn't an empty answer.
+
+## linearGetMetadata
+Reads the ids a Linear update takes: `{status, message, states, teams, users, projects, labels, viewer}`, where `viewer` is the user the account is connected as. Check `status` first: `not-connected` isn't an empty answer.
+
+## linearCreateComment
+Comments on a Linear issue (`issueId`) with `commentBody`, at most 8000 characters. Answers `{status, message, commentId?}`. Comment for the whole of the work, not for each part of it.
+
+## linearCreateIssue
+Files a Linear issue in `teamId` with a `title` (at most 255 characters) and optionally a `description` (at most 32000), `assigneeId`, `labelIds` (up to 10), `priority` (0 to 4), `projectId` and `stateId`. Search with `{tool:linear_list_issues}` first: Ensemblr refuses the issue (`status: "refused"`, nothing filed) unless you have listed issues, the team is known, the account matches, and the state is a backlog, triage or unstarted one. `{tool:linear_get_metadata}` has the ids. Answers `{status, message, issue?}`. Refused while planning.
+
+## linearUpdateIssue
+Changes a Linear issue (`issueId`): its `stateId`, `assigneeId`, `priority` (0 to 4), `title` (at most 255 characters) or `description` (at most 32000), at least one of them. A completed or canceled state is refused, and so is a state Ensemblr can't classify; nothing of the call is applied, and the answer lists the team's states you may use. Take finished work to In Review. `{tool:linear_get_metadata}` has the ids. Answers `{status, message, issue?}`. Refused while planning.
+
+## recallMemory
+Retired: Project Memory belongs to the Concierge app now, and Ensemblr refuses this for everyone with `denied-scope`.
+
+## getAppSettings
+Reads the editable sections of the app's settings: general, models, providers, git, appearance and experimental. Change them with `{tool:update_app_settings}`.
+
+## updateAppSettings
+Changes the app's settings with a patch of the sections `{tool:get_app_settings}` reads: only the keys you pass change. Every change asks the user first. The compute queue's settings, the control layer's limits and the read-only tool lists can't be changed here, and the `concierge` section is refused: Ensemblr has no built-in Concierge any more. Answers the saved sections.
+
+## askUserQuestion
+Puts one to four questions to the user in your chat tab, in place of the composer, and blocks until they answer, with no time limit. Each question has two to six options with distinct labels (at most 80 characters; `other`, `next` and `type something` are reserved), an optional `header` (cut at 64 characters) and `multiSelect`; the user may also type an answer of their own. Answers `{answers, cancelled, summary}`, each answer `{question, picked, other}`. One questionnaire at a time: a second call while one is open comes back unanswered, and a turn that ends withdraws it; in both cases `summary` says it wasn't a decline, so you may ask again. Refused under AFK: decide, and record the assumption.
+
+## exitPlanMode
+Submits your plan for the user's review while Plan Mode is on: a `title` (at most 80 characters) and the whole `plan` as Markdown (at most 60000). Ensemblr saves it under `.context/plans/`, answers `{planPath, summary}` and ends your turn; the user's decision arrives as your next message. Submit the whole plan each time, never a summary or the changes since the last one. Refused when you aren't planning.
+
+## getSessionBrief
+`/invoke` only. The blocks Ensemblr puts at the start of the Session's next turn: `{rolePlaybook, upkeep, planRefinement, afkDirective, issueDirective, language}`, each null when it has nothing to say.
+
+## checkPlanModeTool
+`/invoke` only. Whether a tool call (`tool`, and `command` for a shell call) would pass Ensemblr's gate now: `{allowed, reason?}`, the same verdict its permission request gets.
+
+## reportToolInventory
+`/invoke` only. The names of every tool the Session holds (`tools`), so Ensemblr shows them and spells its control tools as the Session does. Answers `{}`.
+
+## redactText
+`/invoke` only. `text` (at most 500000 characters) with every live control token and every secret value of the Workspace replaced by `[redacted:NAME]`: `{text, redacted}`.
+
+## getLinkedIssue
+`/invoke` only. The Linear issue the Workspace was created from, its description cut at 8000 characters: `{issue}`, null when there is none or Linear can't be read.
+
+## mintConciergeToken
+`/invoke` only, for the Concierge Bridge's token. A 120-second Concierge Task token for one Harness process of the Concierge Task `task` (1 to 64 letters, digits or hyphens), whose `title` is one trimmed line of at most 120 characters: `{token}`. It stands for the Concierge and replaces the Task's earlier one. Renew it with `renewConciergeToken` while the process lives. Refused with `denied-quota` while 64 are live.
+
+## releaseConciergeToken
+`/invoke` only, for the Concierge Bridge's token. The Concierge Task token `token` goes, as its process stops: `{released}`, false when it had gone already.
+
+## takeConciergeMessages
+`/invoke` only, for the Concierge Bridge's token. The long poll for agents' `message_concierge` messages: it acknowledges the last answer's messages (`acks`, at most 32, each `{id, delivered, reason?}`), redelivers any unacknowledged messages, then waits up to `waitMs` (1000 to 60000, 25000 by default) for a new batch and answers `{messages}`, at most 8, oldest first. A newer poll makes an open one answer no messages at once.
+
+## approveConciergeSettings
+`/invoke` only, for the Concierge Bridge's token. Grants the live Concierge Task `token` one 120-second permit for the exact strictly parsed `updateAppSettings` `input`: `{approved: true}`. The matching settings call consumes it once; another input, a replay, an expired permit or a replaced token is refused with `denied-permission`.
+
+## renewConciergeToken
+`/invoke` only, for the Concierge Bridge's token. Starts the live Concierge Task `token`'s 120-second lease again: `{renewed: true}`. An expired, released or replaced token is refused with `denied-permission` and must be minted again.

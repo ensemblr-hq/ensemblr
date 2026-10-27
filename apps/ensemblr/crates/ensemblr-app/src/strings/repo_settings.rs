@@ -1,0 +1,551 @@
+//! The Repository panes' words (phase 15, Builder A; ADR 0115): one
+//! function or constant per thing named. `backticked` parts are paths,
+//! branches and commands, which the panes set in the code font.
+
+use std::path::Path;
+
+use ensemblr_client::settings::RepoKey;
+use ensemblr_core::layers::Provenance;
+use ensemblr_core::layers::prompts::PromptKey;
+use ensemblr_core::permission::PermissionMode;
+use ensemblr_core::settings::RunMode;
+use serde_json::Value;
+
+/// No Project is picked yet.
+pub(crate) const NO_PROJECT: &str = "Choose a project in the list on the left to see its settings.";
+
+/// The settings are on their way.
+pub(crate) const LOADING: &str = "Reading the project's settings…";
+
+/// Where the values come from, over a pane: the file read, the checkout's
+/// or the one on a Workspace's `branch`, and the other layers.
+pub(crate) fn reading(branch: Option<&str>) -> String {
+    let file = branch.map_or_else(
+        || "in the project's checkout".to_owned(),
+        |branch| format!("on `{branch}`"),
+    );
+    format!(
+        "From `.ensemblr/settings.toml` {file}, with your own values for this project and \
+         config.json's."
+    )
+}
+
+/// The project has no `.ensemblr/settings.toml`.
+pub(crate) const NO_FILE: &str = "The project commits no `.ensemblr/settings.toml`, so these are your own values and config.json's.";
+
+/// The file doesn't parse, so its values are ignored and nothing writes to
+/// it.
+pub(crate) fn unparseable(line: u32, column: u32) -> String {
+    format!(
+        "`.ensemblr/settings.toml` doesn't parse (line {line}, column {column}), so its values \
+         are ignored and nothing writes to it until it's fixed."
+    )
+}
+
+/// A layer's name, as a row says where its value comes from.
+pub(crate) const fn source(provenance: Provenance) -> &'static str {
+    match provenance {
+        Provenance::WorktreeInclude => ".worktreeinclude",
+        Provenance::Committed => "settings.toml",
+        Provenance::Personal => "your own value",
+        Provenance::UserRule => "a config.json rule",
+        Provenance::UserDefault => "config.json",
+        Provenance::BuiltIn => "the default",
+    }
+}
+
+/// What a row shows in effect: `value`, as [`shown`] writes it, from
+/// `provenance`.
+pub(crate) fn in_effect(value: &str, provenance: Provenance) -> String {
+    match provenance {
+        Provenance::BuiltIn => format!("Using {value}, the default."),
+        Provenance::Personal => format!("Using your own value, {value}."),
+        other => format!("Using {value} from {}.", source(other)),
+    }
+}
+
+/// The user's value is stored, but a layer above it wins.
+pub(crate) fn shadowed(yours: &str, winner: Provenance) -> String {
+    format!(
+        "Your own value, {yours}, is kept for this project, but {}'s wins.",
+        source(winner)
+    )
+}
+
+/// The disclosure that lists every layer of a key.
+pub(crate) fn layers_toggle(count: usize, open: bool) -> String {
+    if open {
+        "Hide where it comes from".to_owned()
+    } else {
+        format!("Set in {count} places")
+    }
+}
+
+/// One layer in that list.
+pub(crate) fn layer_line(provenance: Provenance, value: &str) -> String {
+    let source = match provenance {
+        Provenance::Personal => "Yours",
+        Provenance::Committed => "settings.toml",
+        other => source(other),
+    };
+    format!("{source}: {value}")
+}
+
+/// `value` of `key` as a line of text says it: text and lists in the code
+/// font, words as words.
+pub(crate) fn shown(key: RepoKey, value: &Value) -> String {
+    match value {
+        Value::String(_) if matches!(key, RepoKey::RunMode | RepoKey::PermissionMode) => {
+            self::value(key, value)
+        }
+        Value::String(_) | Value::Array(_) => format!("`{}`", self::value(key, value)),
+        _ => self::value(key, value),
+    }
+}
+
+/// `value` of `key` as a row says it.
+pub(crate) fn value(key: RepoKey, value: &Value) -> String {
+    match (key, value) {
+        (RepoKey::RunMode, Value::String(mode)) => run_mode_word(mode).to_owned(),
+        (RepoKey::PermissionMode, Value::String(mode)) => mode_word(mode).to_owned(),
+        (_, Value::String(text)) => text.clone(),
+        (_, Value::Bool(true)) => "On".to_owned(),
+        (_, Value::Bool(false)) => "Off".to_owned(),
+        (_, Value::Array(items)) if items.is_empty() => "nothing".to_owned(),
+        (_, Value::Array(items)) => items
+            .iter()
+            .map(|item| {
+                item.as_str()
+                    .map_or_else(|| item.to_string(), str::to_owned)
+            })
+            .collect::<Vec<_>>()
+            .join(", "),
+        (_, Value::Object(names)) => variables(names.len()),
+        (_, other) => other.to_string(),
+    }
+}
+
+/// How many variables.
+pub(crate) fn variables(count: usize) -> String {
+    match count {
+        1 => "1 variable".to_owned(),
+        count => format!("{count} variables"),
+    }
+}
+
+fn run_mode_word(mode: &str) -> &'static str {
+    match mode {
+        "nonconcurrent" => run_mode(RunMode::Nonconcurrent).0,
+        _ => run_mode(RunMode::Concurrent).0,
+    }
+}
+
+fn mode_word(mode: &str) -> &'static str {
+    PermissionMode::ALL
+        .into_iter()
+        .find(|known| serde_json::to_value(known).is_ok_and(|word| word == mode))
+        .map_or("", |known| permission_mode(known).0)
+}
+
+// The Git pane.
+
+/// Its sections.
+pub(crate) const BRANCHES: &str = "Branches";
+/// Archive and merge.
+pub(crate) const ARCHIVE_AND_MERGE: &str = "Archive and merge";
+/// Push and issues.
+pub(crate) const UPSTREAM: &str = "Push and issues";
+/// New workspaces' files.
+pub(crate) const NEW_WORKSPACES: &str = "New workspaces";
+
+/// A Git key's label and the line under it.
+pub(crate) const fn git_key(key: RepoKey) -> (&'static str, &'static str) {
+    match key {
+        RepoKey::BranchFrom => (
+            "Branch from",
+            "New workspaces fork from this branch. Empty uses the project's default branch.",
+        ),
+        RepoKey::BranchPrefix => (
+            "Branch prefix",
+            "Starts the name of every branch a workspace cuts.",
+        ),
+        RepoKey::RemoteOrigin => ("Remote", "The remote workspaces fetch from and push to."),
+        RepoKey::DeleteLocalBranchOnArchive => (
+            "Delete the branch on archive",
+            "Archiving a workspace deletes the local branch it cut. The remote branch stays.",
+        ),
+        RepoKey::ArchiveAfterMerge => (
+            "Archive after merge",
+            "A workspace whose pull request merges is archived.",
+        ),
+        RepoKey::UpdateBaseAfterMerge => (
+            "Update the base after merge",
+            "A merge fast-forwards the local base branch. One with commits of its own is left alone.",
+        ),
+        RepoKey::SetUpstreamOnPush => (
+            "Set the upstream on push",
+            "A plain git push from a new workspace sets its branch's upstream.",
+        ),
+        RepoKey::ShowUpstreamIssues => (
+            "Upstream issues",
+            "In a fork, issues come from the repository it was forked from.",
+        ),
+        RepoKey::FilesToCopy => (
+            "Files to copy",
+            "Ignored files a new workspace gets from the checkout. Separate patterns with commas.",
+        ),
+        _ => ("", ""),
+    }
+}
+
+/// What a text field holds while it is empty: what it falls back to.
+pub(crate) fn falls_back_to(value: Option<&str>) -> String {
+    match value {
+        Some(value) if !value.is_empty() => value.to_owned(),
+        _ => "Not set".to_owned(),
+    }
+}
+
+/// The three choices of a switch a layer below may decide: the fallback,
+/// on, off.
+pub(crate) fn follow(fallback: Option<bool>) -> (String, &'static str) {
+    let label = match fallback {
+        Some(true) => "Follow the default: on".to_owned(),
+        Some(false) => "Follow the default: off".to_owned(),
+        None => "Follow the default".to_owned(),
+    };
+    (
+        label,
+        "Takes the value from settings.toml, config.json or the default.",
+    )
+}
+
+/// A switch's own choice.
+pub(crate) const fn switch(on: bool) -> (&'static str, &'static str) {
+    if on {
+        ("On", "For this project, whatever config.json says.")
+    } else {
+        ("Off", "For this project, whatever config.json says.")
+    }
+}
+
+/// The same, writing the committed file.
+pub(crate) const fn committed_switch(on: bool) -> (&'static str, &'static str) {
+    if on {
+        ("On", "Written to the workspace's settings.toml.")
+    } else {
+        ("Off", "Written to the workspace's settings.toml.")
+    }
+}
+
+// The Scripts pane.
+
+/// The row that names the Workspace written to.
+pub(crate) const WRITES_TO: (&str, &str) = (
+    "Writes to",
+    "The workspace whose settings.toml takes your changes. They reach the project when its branch merges.",
+);
+
+/// A Workspace in that picker.
+pub(crate) fn on_branch(branch: &str) -> String {
+    format!("On branch {branch}")
+}
+
+/// No live Workspace to write `[scripts]` onto.
+pub(crate) const NO_WORKSPACE_TITLE: &str = "No workspace to write to";
+
+/// Why.
+pub(crate) const NO_WORKSPACE: &str = "Scripts are saved in a workspace's `.ensemblr/settings.toml` \
+     and reach the project when that branch merges. Ensemblr never writes the project's own \
+     checkout.";
+
+/// Make one.
+pub(crate) const NEW_WORKSPACE: &str = "New workspace";
+
+/// The lifecycle section.
+pub(crate) const LIFECYCLE: &str = "Lifecycle";
+
+/// The setup script's row.
+pub(crate) const SETUP: (&str, &str) = (
+    "Setup",
+    "Runs when a workspace opens, unless nothing it depends on changed.",
+);
+
+/// The archive script's row.
+pub(crate) const ARCHIVE: (&str, &str) = ("Archive", "Runs before a workspace is archived.");
+
+/// A command field's empty text.
+pub(crate) const NO_COMMAND: &str = "No command";
+
+/// `run_mode`'s row.
+pub(crate) const RUN_MODE: (&str, &str) = (
+    "Run scripts in",
+    "Whether a run script may run in several workspaces at once.",
+);
+
+/// A run mode's name and the line under it.
+pub(crate) const fn run_mode(mode: RunMode) -> (&'static str, &'static str) {
+    match mode {
+        RunMode::Concurrent => (
+            "Several workspaces at once",
+            "Starting a script leaves it running elsewhere.",
+        ),
+        RunMode::Nonconcurrent => (
+            "One workspace at a time",
+            "Starting a script stops it in the workspace it runs in.",
+        ),
+    }
+}
+
+/// `auto_run_after_setup`'s row.
+pub(crate) const AUTO_RUN: (&str, &str) = (
+    "Run after setup",
+    "Starts the default run script once setup finishes.",
+);
+
+/// The run scripts' section and the line under it.
+pub(crate) const RUN_SCRIPTS: &str = "Run scripts";
+
+/// The line under it.
+pub(crate) const RUN_SCRIPTS_LINE: &str = "Commands the dock's Run tab starts.";
+
+/// No run script yet.
+pub(crate) const NO_RUN_SCRIPTS: &str = "No run scripts yet.";
+
+/// A run script's line: its icon, and whether it is the default.
+pub(crate) fn run_script_line(
+    icon: &str,
+    default: bool,
+    available_in: Option<&[String]>,
+) -> String {
+    let default = if default { ", the default" } else { "" };
+    let places = available_in.map_or_else(String::new, |places| {
+        format!(", available in {}", places.join(", "))
+    });
+    format!("Icon {icon}{default}{places}")
+}
+
+/// The default script's row.
+pub(crate) const DEFAULT_SCRIPT: (&str, &str) = (
+    "Default script",
+    "The one the dock starts first, and Run after setup starts.",
+);
+
+/// The icon picker's name for an icon.
+pub(crate) fn icon(name: &str) -> String {
+    name.to_owned()
+}
+
+/// Remove a run script.
+pub(crate) fn remove(name: &str) -> String {
+    format!("Remove {name}")
+}
+
+/// The new script's fields.
+pub(crate) const NEW_NAME: &str = "Name";
+/// Its command.
+pub(crate) const NEW_COMMAND: &str = "Command";
+/// Add it.
+pub(crate) const ADD: &str = "Add";
+/// The new script's row.
+pub(crate) const ADD_SCRIPT: (&str, &str) = (
+    "Add a run script",
+    "A name, such as dev, and the command it runs.",
+);
+
+// The Settings file pane.
+
+/// The status section.
+pub(crate) const STRANDED_SECTION: &str = "Edits in the checkout";
+
+/// The checkout's file has edits on no branch.
+pub(crate) const STRANDED: &str = "The checkout's `.ensemblr/settings.toml` has edits that aren't \
+     on any branch. Publish them to a workspace, and they reach the project when its branch merges.";
+
+/// Nothing stranded.
+pub(crate) const NOT_STRANDED: &str =
+    "The checkout's `.ensemblr/settings.toml` matches its last commit: nothing to publish.";
+
+/// The workspace picker's row here.
+pub(crate) const PUBLISH_TO: (&str, &str) = (
+    "Publish to",
+    "The workspace whose settings.toml takes the checkout's edits.",
+);
+
+/// Preview the merge.
+pub(crate) const PREVIEW: &str = "Preview merge";
+
+/// Publish onto `workspace`.
+pub(crate) fn publish(workspace: &str) -> String {
+    format!("Publish to {workspace}")
+}
+
+/// What the preview's diff is.
+pub(crate) fn preview_heading(workspace: &str) -> String {
+    format!("These lines change in {workspace}'s settings.toml:")
+}
+
+/// The merge changes nothing.
+pub(crate) fn nothing_to_merge(workspace: &str) -> String {
+    format!("Nothing to merge: {workspace} already has these settings.")
+}
+
+/// The merge conflicts.
+pub(crate) fn conflicted(count: u32, workspace: &str) -> String {
+    let conflicts = if count == 1 {
+        "1 conflict".to_owned()
+    } else {
+        format!("{count} conflicts")
+    };
+    format!("The merge has {conflicts}, so neither file changed. Edit {workspace}'s file by hand.")
+}
+
+/// Published, with where the old file is.
+pub(crate) fn published(workspace: &str, snapshot: &Path) -> String {
+    format!(
+        "Published to {workspace}. Its file from before is at `{}`.",
+        snapshot.display()
+    )
+}
+
+/// The restore row.
+pub(crate) const RESTORE: (&str, &str) = (
+    "Restore the checkout's copy",
+    "Puts the checkout's file back to its last commit, once the edits are safe on a branch.",
+);
+
+/// Its button.
+pub(crate) const RESTORE_BUTTON: &str = "Restore…";
+
+/// The question before it.
+pub(crate) const RESTORE_QUESTION: &str = "Put the checkout's `.ensemblr/settings.toml` back to \
+     its last commit? A copy of the edited file is kept first.";
+
+/// Confirm.
+pub(crate) const RESTORE_CONFIRM: &str = "Restore";
+
+/// Cancel.
+pub(crate) const CANCEL: &str = "Cancel";
+
+/// Restored, with where the edited copy is.
+pub(crate) fn restored(snapshot: &Path) -> String {
+    format!(
+        "Restored. The checkout's edited copy is at `{}`.",
+        snapshot.display()
+    )
+}
+
+// The Actions pane.
+
+/// The line over the prompts.
+pub(crate) const ACTIONS_LINE: &str = "Your own text steers each action for you only. Your team \
+     gets the shared text from settings.toml.";
+
+/// The prompts' section.
+pub(crate) const PROMPTS: &str = "Action prompts";
+
+/// A prompt's label and the line under it.
+pub(crate) const fn prompt(key: PromptKey) -> (&'static str, &'static str) {
+    match key {
+        PromptKey::CodeReview => ("Code review", "Steers the Review button."),
+        PromptKey::CreatePr => ("Create pull request", "Steers Create pull request."),
+        PromptKey::FixErrors => ("Fix errors", "Steers Fix errors."),
+        PromptKey::ResolveConflicts => ("Resolve conflicts", "Steers Resolve conflicts."),
+        PromptKey::BranchRename => ("Branch names", "Steers the names agents give branches."),
+        PromptKey::General => (
+            "Every new chat",
+            "Goes before the first message of every new chat in this project.",
+        ),
+    }
+}
+
+/// The committed text's label.
+pub(crate) const SHARED: &str = "Shared in settings.toml";
+
+/// Where the shared text comes from instead, when it isn't committed.
+pub(crate) fn shared_from(provenance: Provenance) -> String {
+    format!("From {}", source(provenance))
+}
+
+/// No shared text.
+pub(crate) const NO_SHARED: &str = "No shared text.";
+
+/// The user's own text's label.
+pub(crate) const YOURS_LABEL: &str = "Yours";
+
+/// The user's own text's empty field.
+pub(crate) const YOURS_PLACEHOLDER: &str = "Your own text for this action";
+
+/// The user's own text wins.
+pub(crate) const YOURS_WINS: &str = "Yours is used, for you only.";
+
+// The Security pane.
+
+/// The section.
+pub(crate) const PERMISSION_MODE: &str = "Permission mode";
+
+/// The line under it.
+pub(crate) const PERMISSION_LINE: &str = "How far this project's agents act without asking, on \
+     this computer. A workspace's own mode wins over it.";
+
+/// Following the lower layers, which give `mode` now.
+pub(crate) fn follow_mode(mode: Option<PermissionMode>) -> (String, &'static str) {
+    let label = mode.map_or_else(
+        || "Follow config.json".to_owned(),
+        |mode| format!("Follow config.json: {}", permission_mode(mode).0),
+    );
+    (label, "The mode config.json gives this project.")
+}
+
+/// A Permission mode's name and the line under it.
+pub(crate) const fn permission_mode(mode: PermissionMode) -> (&'static str, &'static str) {
+    match mode {
+        PermissionMode::WorkspaceTrusted => (
+            "Workspace trusted",
+            "Work inside the workspace runs freely; leaving it asks first.",
+        ),
+        PermissionMode::ApprovalRequired => ("Approval required", "Every write asks first."),
+        PermissionMode::ReadOnly => ("Read only", "Agents change nothing."),
+    }
+}
+
+// The Environment pane.
+
+/// The variables in effect.
+pub(crate) const IN_EFFECT: &str = "In effect";
+
+/// The line under them.
+pub(crate) const IN_EFFECT_LINE: &str =
+    "What this project's agents, run scripts and terminals get, and where each comes from.";
+
+/// None.
+pub(crate) const NO_VARIABLES: &str = "No variables for this project.";
+
+/// A variable's source, and whether a higher layer hides the user's.
+pub(crate) fn variable_source(provenance: Provenance, shadowed: bool) -> String {
+    let from = match provenance {
+        Provenance::Personal => "Yours".to_owned(),
+        other => format!("From {}", source(other)),
+    };
+    if shadowed {
+        format!("{from}, over yours")
+    } else {
+        from
+    }
+}
+
+/// The user's own variables.
+pub(crate) const YOURS: &str = "Yours";
+
+/// The line under them.
+pub(crate) const YOURS_LINE: &str = "One NAME=value a line, for this project on this computer. settings.toml wins over them name by name; they win over config.json.";
+
+/// Their empty field.
+pub(crate) const VARIABLES_PLACEHOLDER: &str = "RUST_LOG=debug";
+
+/// A line that isn't `NAME=value`.
+pub(crate) fn bad_variable(line: usize) -> String {
+    format!(
+        "Line {line} isn't NAME=value with a name of letters, digits and _, so nothing was saved."
+    )
+}

@@ -1,0 +1,26 @@
+[package]
+name = "ensemblr-claude"
+description = "Drives the user's own claude CLI over stream-json"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+
+[dependencies]
+ensemblr-base.workspace = true
+ensemblr-harness.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "process", "rt", "sync", "time"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+uuid.workspace = true
+
+[lints]
+workspace = true

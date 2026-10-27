@@ -1,0 +1,373 @@
+//! The chat tabs' scenes of part B (phase 8): the timeline with every entry kind, streaming, failures, empty, 10,000 entries scrolled up, expanded, Subagents, a clamped prompt (T1–T8), and the approval and question cards (A1–A3).
+//!
+//! Each is the Main window on the crowded fixtures, the selected
+//! Workspace's own Session open in its chat tabs with B's rows in part A's
+//! `TimelineView`, under it part C's composer or the card that takes its
+//! place.
+
+use ensemblr_client::{ContextUsage, SessionDetail, SessionState, SessionSummary, WorkspacesEvent};
+use ensemblr_core::timeline::TimelineSeq;
+use ensemblr_core::{HarnessId, ThinkingLevel};
+use ensemblr_ui::snapshots::SIZES;
+use ensemblr_ui::title_bar::Chrome;
+use gpui::{AnyView, App, AppContext as _, Entity, Window};
+
+use super::super::{Chromes, Scene, fixtures as app_fixtures};
+use super::composer::{self, MakeTimeline, open_tab, timeline_window};
+use super::fixtures;
+use crate::model::chat::TabKey;
+use crate::model::chat::timeline::Row;
+use crate::model::workspaces::testing::workspace_id;
+use crate::state::app::{AppState, Feed};
+use crate::state::chat::timeline::{LiveView, SessionTimeline};
+use crate::ui::chat::attention::AttentionCard;
+use crate::ui::chat::view::ChatTabsView;
+use crate::ui::main_window::MainWindow;
+
+/// This part's scenes.
+pub(super) fn scenes() -> Vec<Scene> {
+    let scene = |name, build| Scene {
+        name,
+        sizes: &SIZES,
+        chromes: Chromes::Both,
+        build,
+    };
+    vec![
+        scene("timeline-kinds", kinds),
+        scene("timeline-streaming", streaming),
+        scene("timeline-failures", failures),
+        scene("timeline-empty", empty_tab),
+        scene("timeline-long", long),
+        scene("timeline-expanded-all", expanded_all),
+        scene("timeline-subagents", subagents),
+        scene("timeline-prompt-clamped", clamped),
+        scene("approval-pending", approval),
+        scene("question-single", question_single),
+        scene("question-multi-other", question_multi),
+    ]
+}
+
+/// The crowded fixtures with the selected Workspace's own Session named,
+/// in `state` and open, and two more tabs beside it.
+pub(in crate::ui::snapshots) fn app(state: SessionState) -> AppState {
+    let mut app = app_fixtures::crowded();
+    let ours = SessionSummary {
+        name: Some("Fix the login redirect".to_owned()),
+        rank: "0000".to_owned(),
+        thinking: Some(ThinkingLevel::High),
+        context: Some(ContextUsage {
+            used: 64_210,
+            window: 200_000,
+        }),
+        ..SessionSummary::new(
+            fixtures::session(),
+            workspace_id(app_fixtures::SELECTED),
+            HarnessId::ClaudeCode,
+            Some("claude-opus-4-1".to_owned()),
+            state,
+        )
+    };
+    app.fold(Feed::Event(WorkspacesEvent::SessionsChanged(vec![
+        ours,
+        composer::session(2, "Review the diff", SessionState::Idle, 4),
+        composer::session(3, "Bench the switch time", SessionState::Idle, 0),
+    ])));
+    app.chat_mut()
+        .workspaces
+        .entry(workspace_id(app_fixtures::SELECTED))
+        .or_default()
+        .active = Some(TabKey::Session(fixtures::session()));
+    app
+}
+
+/// A timeline of `rows` with `live` and `detail`, its rows in `open`
+/// toggled open.
+fn timeline(
+    rows: Vec<Row>,
+    live: Vec<LiveView>,
+    detail: SessionDetail,
+    open: &[TimelineSeq],
+    cx: &mut App,
+) -> Entity<SessionTimeline> {
+    let timeline =
+        cx.new(|_| SessionTimeline::with_rows(fixtures::session(), rows, live, Some(detail)));
+    timeline.update(cx, |timeline, cx| {
+        for seq in open {
+            timeline.toggle(*seq, cx);
+        }
+    });
+    timeline
+}
+
+/// The Main window on `app(state)`, its open tab showing what `make`
+/// makes; `then` sets the chat tabs up once their views are made.
+fn scene(
+    state: SessionState,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+    make: impl FnOnce(&mut App) -> Entity<SessionTimeline> + 'static,
+    then: impl FnOnce(&Entity<ChatTabsView>, &mut Window, &mut App),
+) -> AnyView {
+    let make: MakeTimeline = Box::new(move |_, cx| make(cx));
+    timeline_window(
+        app(state),
+        Some(make),
+        chrome,
+        window,
+        cx,
+        |chat, _, window, cx| {
+            then(chat, window, cx);
+        },
+    )
+}
+
+/// Nothing more to set up.
+fn as_made(_: &Entity<ChatTabsView>, _: &mut Window, _: &mut App) {}
+
+/// T1: every kind, the Edit and a thought open.
+fn kinds(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let make = |cx: &mut App| {
+        timeline(
+            fixtures::kinds(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            &fixtures::KINDS_OPEN,
+            cx,
+        )
+    };
+    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+}
+
+/// Shows T1's timeline in `main`'s open tab: the shell's scene of the
+/// Workspace with the sidebar hidden.
+pub(in crate::ui::snapshots) fn open_kinds(
+    main: &Entity<MainWindow>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let make: MakeTimeline = Box::new(|_, cx| {
+        timeline(
+            fixtures::kinds(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            &fixtures::KINDS_OPEN,
+            cx,
+        )
+    });
+    open_tab(main, Some(make), window, cx, |_, _, _, _| {});
+}
+
+/// T2: a turn running, streaming.
+fn streaming(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let make = |cx: &mut App| {
+        let live = fixtures::live(cx);
+        timeline(
+            fixtures::streaming(),
+            live,
+            fixtures::idle_detail(),
+            &[],
+            cx,
+        )
+    };
+    scene(SessionState::Running, chrome, window, cx, make, as_made)
+}
+
+/// T3: every failure.
+fn failures(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let make = |cx: &mut App| {
+        timeline(
+            fixtures::failures(),
+            Vec::new(),
+            fixtures::read_only_detail(),
+            &[],
+            cx,
+        )
+    };
+    // The last turn was stopped, which leaves the Session idle.
+    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+}
+
+/// T4: a new draft tab beside the Workspace's Sessions.
+fn empty_tab(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut app = app(SessionState::Idle);
+    let tabs = app
+        .chat_mut()
+        .workspaces
+        .entry(workspace_id(app_fixtures::SELECTED))
+        .or_default();
+    tabs.drafts.push(1);
+    tabs.active = Some(TabKey::Draft(1));
+    timeline_window(app, None, chrome, window, cx, |_, _, _, _| {})
+}
+
+/// T5: far into a long session, scrolled to where older entries load,
+/// Jump to latest showing.
+fn long(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let make = |cx: &mut App| {
+        timeline(
+            fixtures::long(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            &[],
+            cx,
+        )
+    };
+    scene(
+        SessionState::Idle,
+        chrome,
+        window,
+        cx,
+        make,
+        |chat, _, cx| {
+            let tabs = chat.read(cx).current().cloned();
+            if let Some(timeline) = tabs.and_then(|tabs| tabs.read(cx).timeline().cloned()) {
+                // Home, as the user would: the view stops following.
+                timeline.update(cx, SessionTimeline::scroll_to_top);
+            }
+        },
+    )
+}
+
+/// T6: after Collapse all, every tool call open.
+fn expanded_all(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let make = |cx: &mut App| {
+        let timeline = timeline(
+            fixtures::kinds(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            &[],
+            cx,
+        );
+        timeline.update(cx, SessionTimeline::collapse_all);
+        timeline
+    };
+    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+}
+
+/// T7: three Subagents started together, the first open.
+fn subagents(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let make = |cx: &mut App| {
+        timeline(
+            fixtures::subagents(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            &[fixtures::OPEN_SUBAGENT],
+            cx,
+        )
+    };
+    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+}
+
+/// T8: a long prompt cut short, with its attachments.
+fn clamped(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let make = |cx: &mut App| {
+        timeline(
+            fixtures::clamped(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            &[],
+            cx,
+        )
+    };
+    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+}
+
+/// A card scene: `rows` waiting on `detail`, in `state`; `then` sets the
+/// card up.
+fn card_scene(
+    (rows, detail): (Vec<Row>, SessionDetail),
+    state: SessionState,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+    then: impl FnOnce(&Entity<AttentionCard>, &mut Window, &mut App),
+) -> AnyView {
+    let make = move |cx: &mut App| timeline(rows, Vec::new(), detail, &[], cx);
+    scene(state, chrome, window, cx, make, |chat, window, cx| {
+        if let Some(card) = chat.read(cx).card().cloned() {
+            then(&card, window, cx);
+        }
+    })
+}
+
+/// A1: the first of two permission requests.
+fn approval(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    card_scene(
+        fixtures::approvals(),
+        SessionState::AwaitingApproval,
+        chrome,
+        window,
+        cx,
+        |_, _, _| {},
+    )
+}
+
+/// A2: one Question, the keyboard on the card.
+fn question_single(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    card_scene(
+        fixtures::questions(false),
+        SessionState::AwaitingAnswer,
+        chrome,
+        window,
+        cx,
+        |card, window, cx| card.update(cx, |card, cx| card.scene(&[], None, window, cx)),
+    )
+}
+
+/// A3: the second of two Questions, two options picked, the keyboard on
+/// the second, a note written.
+fn question_multi(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    card_scene(
+        fixtures::questions(true),
+        SessionState::AwaitingAnswer,
+        chrome,
+        window,
+        cx,
+        |card, window, cx| {
+            card.update(cx, |card, cx| {
+                card.scene(
+                    &[1, 1, 2],
+                    Some("Keep In review expanded whatever the width."),
+                    window,
+                    cx,
+                );
+            });
+        },
+    )
+}
+
+/// Only this part's scenes, into `target/ui-snapshots/ensemblr/`, as
+/// `just ui-snapshots` renders every part's: for working on the rows.
+#[test]
+#[ignore = "renders on the GPU into target/ui-snapshots; run with just ui-snapshots"]
+fn render_the_timeline_scenes() {
+    use std::path::Path;
+
+    use ensemblr_ui::snapshots::{Shot, shoot};
+    use ensemblr_ui::theme::Look;
+    use gpui::{px, size};
+    use gpui_component::ThemeMode;
+
+    let dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots/ensemblr");
+    for scene in scenes() {
+        for &(size_name, width, height) in scene.sizes {
+            for (mode_name, mode) in [("light", ThemeMode::Light), ("dark", ThemeMode::Dark)] {
+                for (chrome_name, chrome) in scene.chromes.each() {
+                    let name = format!("{}-{size_name}-{mode_name}-{chrome_name}", scene.name);
+                    let shot = Shot {
+                        name: &name,
+                        size: size(px(width), px(height)),
+                        mode,
+                        chrome,
+                    };
+                    shoot(&dir, &shot, Look::Ensemblr, |window, cx| {
+                        let view = (scene.build)(chrome, window, cx);
+                        cx.new(|_| super::super::Shown(view))
+                    });
+                }
+            }
+        }
+    }
+}

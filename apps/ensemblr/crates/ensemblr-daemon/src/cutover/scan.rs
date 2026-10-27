@@ -1,0 +1,924 @@
+//! A bounded, deterministic and read-only scan of the legacy places.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
+use std::fs::{self, File};
+use std::io::{self, Read as _};
+use std::os::unix::ffi::OsStringExt as _;
+use std::os::unix::process::CommandExt as _;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use ensemblr_core::cutover::{
+    ConfigDigest, CutoverFacts, CutoverNotMigrated, CutoverPath, CutoverPathProblem, CutoverPlaces,
+    CutoverPlan, CutoverProject, CutoverSession, CutoverSkip, CutoverSkipReason, CutoverVerdict,
+    CutoverWorkspace, NotMigratedKind,
+};
+use ensemblr_core::{HarnessId, ProjectId};
+use ensemblr_harness::{DiscoveryBudget, DiscoveryError, DiscoveryLimits, DiscoveryOverflow};
+use ensemblr_protocol::{CutoverFailure, CutoverResource, CutoverScanProblem, Failure};
+
+use crate::config::Config;
+use crate::projects;
+use crate::shared::Shared;
+
+const CONFIG_BYTES_MAX: u64 = 1024 * 1024;
+const DIRECTORY_ENTRIES_MAX: u64 = 10_000;
+const HARNESS_ENTRIES_MAX: u64 = 100_000;
+const HARNESS_BYTES_MAX: u64 = 16 * 1024 * 1024 * 1024;
+const HARNESS_RESULTS_MAX: u64 = 10_000;
+const GIT_OUTPUT_BYTES_MAX: usize = 64 * 1024;
+const GIT_DEADLINE: Duration = Duration::from_secs(5);
+const GIT_POLL_INTERVAL: Duration = Duration::from_millis(5);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct GitFacts {
+    top: PathBuf,
+    common: PathBuf,
+    branch: Option<String>,
+    head: String,
+    remote: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct WorkspaceFound {
+    project: String,
+    source: PathBuf,
+    common: PathBuf,
+    name: String,
+    branch: String,
+    head: String,
+}
+
+#[derive(Debug)]
+struct ScanBasis {
+    source_root: PathBuf,
+    repos: PathBuf,
+    worktree_root: PathBuf,
+    config_bytes: Vec<u8>,
+    places: CutoverPlaces,
+}
+
+type ProjectScan = (Vec<CutoverProject>, BTreeMap<PathBuf, Option<ProjectId>>);
+
+#[derive(Debug, Clone)]
+enum SessionClaim {
+    Existing(PathBuf),
+    Planned(PathBuf),
+}
+
+#[derive(Debug, Default)]
+struct EntryBudget {
+    entries: u64,
+}
+
+#[derive(Debug)]
+struct GitCommandOutput {
+    status: ExitStatus,
+    stdout: Vec<u8>,
+}
+
+#[derive(Debug)]
+enum GitCommandError {
+    Io(io::Error),
+    Timeout,
+    OutputOverflow,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum PipeSignal {
+    Done,
+    ReadError,
+    OutputOverflow,
+}
+
+impl EntryBudget {
+    fn add(&mut self, count: usize) -> Result<(), Failure> {
+        self.entries = self
+            .entries
+            .checked_add(u64::try_from(count).map_err(|_| directory_overflow())?)
+            .ok_or_else(directory_overflow)?;
+        if self.entries > DIRECTORY_ENTRIES_MAX {
+            return Err(directory_overflow());
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn plan(shared: &Shared) -> Result<CutoverPlan, Failure> {
+    let ScanBasis {
+        source_root,
+        repos,
+        worktree_root,
+        config_bytes,
+        places,
+    } = scan_basis(&shared.config)?;
+    let mut skips = Vec::new();
+    let mut budget = EntryBudget::default();
+    let mut repositories = repositories(&shared.config, &repos, &mut budget, &mut skips)?;
+    let mut discovered_workspaces =
+        workspace_facts(&shared.config, &worktree_root, &mut budget, &mut skips)?;
+    infer_external_projects(&shared.config, &mut repositories, &discovered_workspaces)?;
+    assign_projects(&repositories, &mut discovered_workspaces, &mut skips);
+    let (projects, project_ids) = projects(shared, repositories)?;
+    let workspaces = workspaces(shared, discovered_workspaces, &project_ids, &mut skips)?;
+    let sessions = sessions(shared, &source_root, &workspaces)?;
+    let facts = CutoverFacts {
+        places,
+        config_digest: ConfigDigest::of(&config_bytes),
+        projects,
+        workspaces,
+        sessions,
+        skips,
+        not_migrated: [
+            NotMigratedKind::Board,
+            NotMigratedKind::Pins,
+            NotMigratedKind::ChatTabs,
+            NotMigratedKind::UiPreferences,
+        ]
+        .into_iter()
+        .map(|kind| CutoverNotMigrated { kind, count: None })
+        .collect(),
+    };
+    CutoverPlan::from_facts(facts).map_err(|error| {
+        tracing::error!(%error, "couldn't fingerprint the cutover scan");
+        Failure::Internal
+    })
+}
+
+fn scan_basis(config: &Config) -> Result<ScanBasis, Failure> {
+    let source_root = container(&config.places.root, None)?;
+    let source_config = container(&config.places.config_dir, None)?;
+    let repos = container(&source_root.join("repos"), Some(&source_root))?;
+    let worktree_root = container(&source_root.join("workspaces"), Some(&source_root))?;
+    let config_file = source_config.join(ensemblr_core::config::FILE);
+    let config_bytes = legacy_config(&config_file)?;
+    let places = cutover_places(config, &source_root, &source_config)?;
+    Ok(ScanBasis {
+        source_root,
+        repos,
+        worktree_root,
+        config_bytes,
+        places,
+    })
+}
+
+fn legacy_config(config_file: &Path) -> Result<Vec<u8>, Failure> {
+    validate_config_metadata(config_file)?;
+    let config_handle = open_config(config_file)?;
+    let config_bytes = read_config(config_file, config_handle)?;
+    validate_config(config_file, &config_bytes)?;
+    Ok(config_bytes)
+}
+
+fn validate_config_metadata(config_file: &Path) -> Result<(), Failure> {
+    let config_metadata = fs::symlink_metadata(config_file)
+        .map_err(|error| scan_error(CutoverScanProblem::ConfigRead, config_file, &error))?;
+    if !config_metadata.file_type().is_file() {
+        return Err(unsafe_source(if config_metadata.file_type().is_symlink() {
+            CutoverPathProblem::Symlink
+        } else {
+            CutoverPathProblem::NotDirectory
+        }));
+    }
+    if config_metadata.len() > CONFIG_BYTES_MAX {
+        return Err(resource_limit(CutoverResource::ConfigBytes));
+    }
+    Ok(())
+}
+
+fn open_config(config_file: &Path) -> Result<File, Failure> {
+    let descriptor = rustix::fs::open(
+        config_file,
+        rustix::fs::OFlags::RDONLY
+            | rustix::fs::OFlags::CLOEXEC
+            | rustix::fs::OFlags::NONBLOCK
+            | rustix::fs::OFlags::NOFOLLOW,
+        rustix::fs::Mode::empty(),
+    )
+    .map_err(|error| scan_error(CutoverScanProblem::ConfigRead, config_file, &error))?;
+    let config_handle = File::from(descriptor);
+    if !config_handle
+        .metadata()
+        .is_ok_and(|metadata| metadata.is_file())
+    {
+        return Err(unsafe_source(CutoverPathProblem::NotDirectory));
+    }
+    Ok(config_handle)
+}
+
+fn read_config(config_file: &Path, config_handle: File) -> Result<Vec<u8>, Failure> {
+    let mut config_reader = config_handle.take(CONFIG_BYTES_MAX.saturating_add(1));
+    let mut config_bytes = Vec::new();
+    config_reader
+        .read_to_end(&mut config_bytes)
+        .map_err(|error| scan_error(CutoverScanProblem::ConfigRead, config_file, &error))?;
+    if u64::try_from(config_bytes.len()).map_or(true, |size| size > CONFIG_BYTES_MAX) {
+        return Err(resource_limit(CutoverResource::ConfigBytes));
+    }
+    Ok(config_bytes)
+}
+
+fn validate_config(config_file: &Path, config_bytes: &[u8]) -> Result<(), Failure> {
+    if !serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(config_bytes)
+        .is_ok_and(|config| config.contains_key("schemaVersion"))
+    {
+        tracing::warn!(path = %config_file.display(), "the legacy config is malformed");
+        return Err(scan_failure(CutoverScanProblem::ConfigParse));
+    }
+    Ok(())
+}
+
+fn cutover_places(
+    config: &Config,
+    source_root: &Path,
+    source_config: &Path,
+) -> Result<CutoverPlaces, Failure> {
+    Ok(CutoverPlaces {
+        source_root: path(source_root)?,
+        source_config: path(source_config)?,
+        destination_root: path(source_root)?,
+        destination_config: path(source_config)?,
+        destination_data: path(&container(&config.places.data_dir, None)?)?,
+    })
+}
+
+fn repositories(
+    config: &Config,
+    repos: &Path,
+    budget: &mut EntryBudget,
+    skips: &mut Vec<CutoverSkip>,
+) -> Result<BTreeMap<PathBuf, (String, GitFacts)>, Failure> {
+    let mut found = BTreeMap::new();
+    for entry in entries(repos, budget)? {
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            skips.push(unsafe_skip(None, CutoverPathProblem::NonUtf8));
+            continue;
+        };
+        let item = Some(format!("repos/{name}"));
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            skips.push(CutoverSkip {
+                item,
+                reason: CutoverSkipReason::NotDirectory,
+            });
+            continue;
+        }
+        let candidate = container(&entry.path(), Some(repos))?;
+        match git_facts(config, &candidate)? {
+            Some(facts) if facts.top == candidate && candidate.parent() == Some(repos) => {
+                found.insert(facts.common.clone(), (name, facts));
+            }
+            _ => skips.push(CutoverSkip {
+                item,
+                reason: CutoverSkipReason::NotRepository,
+            }),
+        }
+    }
+    Ok(found)
+}
+
+fn workspace_facts(
+    config: &Config,
+    worktree_root: &Path,
+    budget: &mut EntryBudget,
+    skips: &mut Vec<CutoverSkip>,
+) -> Result<Vec<WorkspaceFound>, Failure> {
+    let mut found = Vec::new();
+    for group in entries(worktree_root, budget)? {
+        let Some(project) = group.file_name().to_str().map(str::to_owned) else {
+            skips.push(unsafe_skip(None, CutoverPathProblem::NonUtf8));
+            continue;
+        };
+        if !group.file_type().is_ok_and(|kind| kind.is_dir()) {
+            skips.push(CutoverSkip {
+                item: Some(format!("workspaces/{project}")),
+                reason: CutoverSkipReason::NotDirectory,
+            });
+            continue;
+        }
+        let group = container(&group.path(), Some(worktree_root))?;
+        for entry in entries(&group, budget)? {
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                skips.push(unsafe_skip(None, CutoverPathProblem::NonUtf8));
+                continue;
+            };
+            let item = Some(format!("workspaces/{project}/{name}"));
+            if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                skips.push(CutoverSkip {
+                    item,
+                    reason: CutoverSkipReason::NotDirectory,
+                });
+                continue;
+            }
+            let candidate = container(&entry.path(), Some(&group))?;
+            let Some(facts) = git_facts(config, &candidate)? else {
+                skips.push(CutoverSkip {
+                    item,
+                    reason: CutoverSkipReason::BrokenWorktree,
+                });
+                continue;
+            };
+            if facts.top != candidate || candidate.parent() != Some(group.as_path()) {
+                skips.push(CutoverSkip {
+                    item,
+                    reason: CutoverSkipReason::BrokenWorktree,
+                });
+                continue;
+            }
+            let Some(branch) = facts.branch else {
+                skips.push(CutoverSkip {
+                    item,
+                    reason: CutoverSkipReason::BrokenWorktree,
+                });
+                continue;
+            };
+            found.push(WorkspaceFound {
+                project: project.clone(),
+                source: facts.top,
+                common: facts.common,
+                name,
+                branch,
+                head: facts.head,
+            });
+        }
+    }
+    Ok(found)
+}
+
+fn infer_external_projects(
+    config: &Config,
+    repositories: &mut BTreeMap<PathBuf, (String, GitFacts)>,
+    workspaces: &[WorkspaceFound],
+) -> Result<(), Failure> {
+    for workspace in workspaces {
+        if repositories.contains_key(&workspace.common) {
+            continue;
+        }
+        let Some(candidate) = workspace.common.parent() else {
+            continue;
+        };
+        if let Some(facts) = git_facts(config, candidate)?
+            && facts.common == workspace.common
+            && same_file(&facts.top, candidate)
+        {
+            repositories.insert(workspace.common.clone(), (workspace.project.clone(), facts));
+        }
+    }
+    Ok(())
+}
+
+fn assign_projects(
+    repositories: &BTreeMap<PathBuf, (String, GitFacts)>,
+    workspaces: &mut Vec<WorkspaceFound>,
+    skips: &mut Vec<CutoverSkip>,
+) {
+    workspaces.retain(|workspace| {
+        if repositories.contains_key(&workspace.common) {
+            true
+        } else {
+            skips.push(CutoverSkip {
+                item: Some(format!(
+                    "workspaces/{}/{}",
+                    workspace.project, workspace.name
+                )),
+                reason: CutoverSkipReason::NotRepository,
+            });
+            false
+        }
+    });
+}
+
+fn projects(
+    shared: &Shared,
+    repositories: BTreeMap<PathBuf, (String, GitFacts)>,
+) -> Result<ProjectScan, Failure> {
+    let records = shared.state.records();
+    let mut ids = BTreeMap::new();
+    let mut projects = Vec::with_capacity(repositories.len());
+    for (common, (name, facts)) in repositories {
+        let existing = records
+            .projects
+            .iter()
+            .find_map(|(id, entry)| same_file(&entry.place.path, &facts.top).then_some(*id));
+        ids.insert(common.clone(), existing);
+        projects.push(CutoverProject {
+            name,
+            source: path(&facts.top)?,
+            destination: path(&facts.top)?,
+            remote: facts.remote,
+            branch: facts.branch,
+            head: Some(facts.head),
+            common_dir: path(&common)?,
+            verdict: existing.map_or(CutoverVerdict::Adopt, |_| CutoverVerdict::AlreadyPresent),
+        });
+    }
+    Ok((projects, ids))
+}
+
+fn workspaces(
+    shared: &Shared,
+    mut found: Vec<WorkspaceFound>,
+    project_ids: &BTreeMap<PathBuf, Option<ProjectId>>,
+    skips: &mut Vec<CutoverSkip>,
+) -> Result<Vec<CutoverWorkspace>, Failure> {
+    found.sort_by(|one, two| one.source.cmp(&two.source));
+    let records = shared.state.records();
+    let mut source_branches = BTreeSet::new();
+    let mut result = Vec::new();
+    for found in found {
+        let item = Some(format!("workspaces/{}/{}", found.project, found.name));
+        if !source_branches.insert((found.common.clone(), found.branch.clone())) {
+            skips.push(CutoverSkip {
+                item,
+                reason: CutoverSkipReason::BranchCollision,
+            });
+            continue;
+        }
+        let existing = records
+            .workspaces
+            .values()
+            .find(|entry| same_file(&entry.place.path, &found.source));
+        let collision = project_ids
+            .get(&found.common)
+            .copied()
+            .flatten()
+            .is_some_and(|project| {
+                records.workspaces.values().any(|entry| {
+                    entry.workspace.project == project
+                        && entry.workspace.branch.as_str() == found.branch
+                        && !same_file(&entry.place.path, &found.source)
+                })
+            });
+        let verdict = if existing.is_some() {
+            CutoverVerdict::AlreadyPresent
+        } else if collision {
+            CutoverVerdict::Skip {
+                reason: CutoverSkipReason::BranchCollision,
+            }
+        } else {
+            CutoverVerdict::Adopt
+        };
+        result.push(CutoverWorkspace {
+            project: found.project,
+            name: found.name,
+            source: path(&found.source)?,
+            destination: path(&found.source)?,
+            branch: found.branch,
+            head: found.head,
+            common_dir: path(&found.common)?,
+            verdict,
+        });
+    }
+    Ok(result)
+}
+
+fn sessions(
+    shared: &Shared,
+    root: &Path,
+    workspaces: &[CutoverWorkspace],
+) -> Result<Vec<CutoverSession>, Failure> {
+    let home = root.parent().ok_or_else(|| {
+        Failure::Cutover(CutoverFailure::UnsafeSource {
+            path_problem: CutoverPathProblem::Relative,
+        })
+    })?;
+    let limits = DiscoveryLimits {
+        entries: HARNESS_ENTRIES_MAX,
+        bytes: HARNESS_BYTES_MAX,
+    };
+    let mut budget = DiscoveryBudget::new(limits);
+    let claude_home = home.join(".claude");
+    let codex_home = home.join(".codex");
+    let pi_home = home.join(".pi/agent");
+    let claude = ensemblr_claude::transcripts_by_cwd(&claude_home, &mut budget)
+        .map_err(|error| discovery_error(&claude_home, &error))?;
+    let codex = ensemblr_codex::rollouts_by_cwd(&codex_home, &mut budget)
+        .map_err(|error| discovery_error(&codex_home, &error))?;
+    let pi = ensemblr_pi::sessions_by_cwd(&pi_home, &mut budget)
+        .map_err(|error| discovery_error(&pi_home, &error))?;
+    let result_count = index_count(&claude)
+        .and_then(|count| count.checked_add(index_count(&codex)?))
+        .and_then(|count| count.checked_add(index_count(&pi)?))
+        .filter(|count| *count <= HARNESS_RESULTS_MAX)
+        .ok_or_else(|| resource_limit(CutoverResource::HarnessResults))?;
+    tracing::debug!(result_count, "indexed the legacy Harness Sessions");
+    let records = shared.state.records();
+    let mut claimed = BTreeMap::new();
+    for entry in records.workspaces.values() {
+        for session in entry.workspace.sessions.values() {
+            if let Some(id) = session.harness_session {
+                claimed
+                    .entry((session.harness, id.to_string()))
+                    .or_insert_with(|| SessionClaim::Existing(entry.place.path.clone()));
+            }
+        }
+    }
+    drop(records);
+    let mut sessions = Vec::new();
+    for workspace in workspaces.iter().filter(|workspace| {
+        matches!(
+            workspace.verdict,
+            CutoverVerdict::Adopt | CutoverVerdict::AlreadyPresent
+        )
+    }) {
+        let cwd = Path::new(workspace.source.as_str());
+        add_sessions(
+            &mut sessions,
+            &mut claimed,
+            workspace,
+            cwd,
+            HarnessId::ClaudeCode,
+            claude
+                .get(cwd)
+                .into_iter()
+                .flatten()
+                .map(|session| session.id.to_string()),
+        );
+        add_sessions(
+            &mut sessions,
+            &mut claimed,
+            workspace,
+            cwd,
+            HarnessId::Codex,
+            codex
+                .get(cwd)
+                .into_iter()
+                .flatten()
+                .map(|session| session.id.to_string()),
+        );
+        add_sessions(
+            &mut sessions,
+            &mut claimed,
+            workspace,
+            cwd,
+            HarnessId::Pi,
+            pi.get(cwd)
+                .into_iter()
+                .flatten()
+                .map(|session| session.id.to_string()),
+        );
+    }
+    Ok(sessions)
+}
+
+fn index_count<T>(index: &BTreeMap<PathBuf, Vec<T>>) -> Option<u64> {
+    index.values().try_fold(0_u64, |total, sessions| {
+        total.checked_add(u64::try_from(sessions.len()).ok()?)
+    })
+}
+
+fn add_sessions(
+    sessions: &mut Vec<CutoverSession>,
+    claimed: &mut BTreeMap<(HarnessId, String), SessionClaim>,
+    workspace: &CutoverWorkspace,
+    cwd: &Path,
+    harness: HarnessId,
+    ids: impl Iterator<Item = String>,
+) {
+    for id in ids {
+        let key = (harness, id.clone());
+        let verdict = match claimed.get(&key) {
+            Some(SessionClaim::Existing(path)) if same_file(path, cwd) => {
+                CutoverVerdict::AlreadyPresent
+            }
+            Some(SessionClaim::Planned(path)) if same_file(path, cwd) => continue,
+            Some(SessionClaim::Existing(_) | SessionClaim::Planned(_)) => CutoverVerdict::Skip {
+                reason: CutoverSkipReason::SessionCollision,
+            },
+            None => {
+                claimed.insert(key, SessionClaim::Planned(cwd.to_owned()));
+                CutoverVerdict::Adopt
+            }
+        };
+        sessions.push(CutoverSession {
+            project: workspace.project.clone(),
+            workspace: workspace.name.clone(),
+            harness,
+            harness_session: id,
+            verdict,
+        });
+    }
+}
+
+fn entries(path: &Path, budget: &mut EntryBudget) -> Result<Vec<fs::DirEntry>, Failure> {
+    let directory = fs::read_dir(path)
+        .map_err(|error| scan_error(CutoverScanProblem::DirectoryRead, path, &error))?;
+    let mut entries = Vec::new();
+    for entry in directory {
+        let entry =
+            entry.map_err(|error| scan_error(CutoverScanProblem::DirectoryRead, path, &error))?;
+        budget.add(1)?;
+        entries.push(entry);
+    }
+    entries.sort_by_key(fs::DirEntry::file_name);
+    Ok(entries)
+}
+
+fn git_facts(config: &Config, candidate: &Path) -> Result<Option<GitFacts>, Failure> {
+    let Some(top) = git_path(config, candidate, &["rev-parse", "--show-toplevel"])? else {
+        return Ok(None);
+    };
+    let Some(common) = git_path(
+        config,
+        candidate,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?
+    else {
+        return Ok(None);
+    };
+    let Some(head) = git_line(config, candidate, &["rev-parse", "HEAD"])? else {
+        return Ok(None);
+    };
+    let branch = git_line(config, candidate, &["symbolic-ref", "--short", "HEAD"])?;
+    let remote = git_line(config, candidate, &["remote", "get-url", "origin"])?
+        .and_then(|url| projects::github_repository(&url));
+    Ok(Some(GitFacts {
+        top: canonical(&top),
+        common: canonical(&common),
+        branch,
+        head,
+        remote,
+    }))
+}
+
+pub(super) fn project_still_matches(
+    config: &Config,
+    project: &CutoverProject,
+) -> Result<bool, Failure> {
+    let source = Path::new(project.source.as_str());
+    if project.source != project.destination || !real_directory(source) {
+        return Ok(false);
+    }
+    let Some(current) = git_facts(config, source)? else {
+        return Ok(false);
+    };
+    Ok(current
+        == GitFacts {
+            top: source.to_owned(),
+            common: PathBuf::from(project.common_dir.as_str()),
+            branch: project.branch.clone(),
+            head: project.head.clone().unwrap_or_default(),
+            remote: project.remote.clone(),
+        })
+}
+
+pub(super) fn workspace_still_matches(
+    config: &Config,
+    workspace: &CutoverWorkspace,
+) -> Result<bool, Failure> {
+    let source = Path::new(workspace.source.as_str());
+    if workspace.source != workspace.destination || !real_directory(source) {
+        return Ok(false);
+    }
+    let Some(current) = git_facts(config, source)? else {
+        return Ok(false);
+    };
+    Ok(current.top == source
+        && current.common == Path::new(workspace.common_dir.as_str())
+        && current.branch.as_deref() == Some(workspace.branch.as_str())
+        && current.head == workspace.head)
+}
+
+fn real_directory(path: &Path) -> bool {
+    fs::symlink_metadata(path)
+        .is_ok_and(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink())
+}
+
+fn git_line(config: &Config, cwd: &Path, args: &[&str]) -> Result<Option<String>, Failure> {
+    git_output(config, cwd, args)
+        .map(|output| output.and_then(|bytes| String::from_utf8(bytes).ok()))
+}
+
+fn git_path(config: &Config, cwd: &Path, args: &[&str]) -> Result<Option<PathBuf>, Failure> {
+    git_output(config, cwd, args)
+        .map(|output| output.map(|bytes| PathBuf::from(OsString::from_vec(bytes))))
+}
+
+fn git_output(config: &Config, cwd: &Path, args: &[&str]) -> Result<Option<Vec<u8>>, Failure> {
+    let mut command = Command::new(&config.git);
+    command
+        .env_clear()
+        .env("PATH", &config.path)
+        .envs(config.git_env.iter().map(|(name, value)| (name, value)))
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .arg("--no-optional-locks")
+        .arg("-C")
+        .arg(cwd)
+        .args(args);
+    let output = bounded_git_output(command).map_err(|error| git_command_failure(cwd, &error))?;
+    Ok(output.status.success().then(|| trim_line(output.stdout)))
+}
+
+fn bounded_git_output(mut command: Command) -> Result<GitCommandOutput, GitCommandError> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    let mut child = command.spawn().map_err(GitCommandError::Io)?;
+    let Some(stdout) = child.stdout.take() else {
+        kill_and_reap(&mut child);
+        return Err(GitCommandError::Io(io::Error::other(
+            "the Git command has no stdout pipe",
+        )));
+    };
+    let Some(stderr) = child.stderr.take() else {
+        kill_and_reap(&mut child);
+        return Err(GitCommandError::Io(io::Error::other(
+            "the Git command has no stderr pipe",
+        )));
+    };
+    let started = Instant::now();
+    thread::scope(|scope| {
+        let (signals, events) = mpsc::channel();
+        let stdout_signals = signals.clone();
+        let stdout = scope.spawn(move || read_capped(stdout, &stdout_signals));
+        let stderr = scope.spawn(move || read_capped(stderr, &signals));
+        let termination = wait_for_git(&mut child, &events, started);
+        if termination.is_err() {
+            kill_and_reap(&mut child);
+        }
+        let stdout = stdout
+            .join()
+            .map_err(|_| GitCommandError::Io(io::Error::other("the stdout reader panicked")))?
+            .map_err(GitCommandError::Io)?;
+        stderr
+            .join()
+            .map_err(|_| GitCommandError::Io(io::Error::other("the stderr reader panicked")))?
+            .map_err(GitCommandError::Io)?;
+        let status = termination?;
+        Ok(GitCommandOutput { status, stdout })
+    })
+}
+
+fn wait_for_git(
+    child: &mut Child,
+    events: &mpsc::Receiver<PipeSignal>,
+    started: Instant,
+) -> Result<ExitStatus, GitCommandError> {
+    let mut status = None;
+    let mut finished_pipes = 0_u8;
+    loop {
+        while let Ok(signal) = events.try_recv() {
+            match signal {
+                PipeSignal::Done => finished_pipes = finished_pipes.saturating_add(1),
+                PipeSignal::ReadError => {
+                    return Err(GitCommandError::Io(io::Error::other(
+                        "couldn't read a Git command pipe",
+                    )));
+                }
+                PipeSignal::OutputOverflow => return Err(GitCommandError::OutputOverflow),
+            }
+        }
+        if status.is_none() {
+            status = child.try_wait().map_err(GitCommandError::Io)?;
+        }
+        if let Some(status) = status.filter(|_| finished_pipes == 2) {
+            return Ok(status);
+        }
+        if started.elapsed() >= GIT_DEADLINE {
+            return Err(GitCommandError::Timeout);
+        }
+        thread::sleep(GIT_POLL_INTERVAL);
+    }
+}
+
+fn read_capped(mut pipe: impl io::Read, signals: &mpsc::Sender<PipeSignal>) -> io::Result<Vec<u8>> {
+    let mut output = Vec::new();
+    let mut buffer = [0_u8; 8192];
+    let mut overflowed = false;
+    loop {
+        let read = match pipe.read(&mut buffer) {
+            Ok(read) => read,
+            Err(error) => {
+                let _sent = signals.send(PipeSignal::ReadError);
+                return Err(error);
+            }
+        };
+        if read == 0 {
+            let _sent = signals.send(PipeSignal::Done);
+            return Ok(output);
+        }
+        let available = GIT_OUTPUT_BYTES_MAX.saturating_sub(output.len());
+        let Some(chunk) = buffer.get(..read.min(available)) else {
+            let _sent = signals.send(PipeSignal::ReadError);
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "a Git command returned an invalid pipe read length",
+            ));
+        };
+        output.extend_from_slice(chunk);
+        if read > available && !overflowed {
+            overflowed = true;
+            let _sent = signals.send(PipeSignal::OutputOverflow);
+        }
+    }
+}
+
+fn kill_and_reap(child: &mut Child) {
+    let group = i32::try_from(child.id())
+        .ok()
+        .and_then(rustix::process::Pid::from_raw);
+    if let Some(group) = group {
+        let _killed = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+    }
+    let _killed = child.kill();
+    let _reaped = child.wait();
+}
+
+fn git_command_failure(path: &Path, error: &GitCommandError) -> Failure {
+    match error {
+        GitCommandError::Io(error) => scan_error(CutoverScanProblem::GitFacts, path, error),
+        GitCommandError::Timeout => {
+            tracing::warn!(path = %path.display(), "the cutover Git command timed out");
+            scan_failure(CutoverScanProblem::GitTimeout)
+        }
+        GitCommandError::OutputOverflow => {
+            tracing::warn!(path = %path.display(), "the cutover Git command output was too large");
+            resource_limit(CutoverResource::GitOutputBytes)
+        }
+    }
+}
+
+fn trim_line(mut bytes: Vec<u8>) -> Vec<u8> {
+    while matches!(bytes.last(), Some(b'\n' | b'\r')) {
+        bytes.pop();
+    }
+    bytes
+}
+
+fn canonical(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
+}
+
+fn container(path: &Path, within: Option<&Path>) -> Result<PathBuf, Failure> {
+    let metadata = fs::symlink_metadata(path)
+        .map_err(|error| scan_error(CutoverScanProblem::DirectoryRead, path, &error))?;
+    if metadata.file_type().is_symlink() {
+        return Err(unsafe_source(CutoverPathProblem::Symlink));
+    }
+    if !metadata.is_dir() {
+        return Err(unsafe_source(CutoverPathProblem::NotDirectory));
+    }
+    let canonical = fs::canonicalize(path)
+        .map_err(|error| scan_error(CutoverScanProblem::DirectoryRead, path, &error))?;
+    if within.is_some_and(|root| canonical == root || !canonical.starts_with(root)) {
+        return Err(unsafe_source(CutoverPathProblem::EscapesRoot));
+    }
+    Ok(canonical)
+}
+
+fn same_file(one: &Path, two: &Path) -> bool {
+    canonical(one) == canonical(two)
+}
+
+fn path(path: &Path) -> Result<CutoverPath, Failure> {
+    CutoverPath::from_path(path)
+        .map_err(|path_problem| Failure::Cutover(CutoverFailure::UnsafeSource { path_problem }))
+}
+
+fn unsafe_skip(item: Option<String>, problem: CutoverPathProblem) -> CutoverSkip {
+    CutoverSkip {
+        item,
+        reason: CutoverSkipReason::UnsafePath { problem },
+    }
+}
+
+fn scan_failure(detail: CutoverScanProblem) -> Failure {
+    Failure::Cutover(CutoverFailure::Scan { detail })
+}
+
+fn unsafe_source(path_problem: CutoverPathProblem) -> Failure {
+    Failure::Cutover(CutoverFailure::UnsafeSource { path_problem })
+}
+
+fn resource_limit(resource: CutoverResource) -> Failure {
+    Failure::Cutover(CutoverFailure::Scan {
+        detail: CutoverScanProblem::ResourceLimit { resource },
+    })
+}
+
+fn directory_overflow() -> Failure {
+    resource_limit(CutoverResource::DirectoryEntries)
+}
+
+fn discovery_error(path: &Path, error: &DiscoveryError) -> Failure {
+    let detail = match error {
+        DiscoveryError::Overflow(DiscoveryOverflow::Entries { .. }) => {
+            return resource_limit(CutoverResource::HarnessEntries);
+        }
+        DiscoveryError::Overflow(DiscoveryOverflow::Bytes { .. }) => {
+            return resource_limit(CutoverResource::HarnessBytes);
+        }
+        DiscoveryError::Io(_) => CutoverScanProblem::HarnessSessions,
+    };
+    scan_error(detail, path, &error)
+}
+
+fn scan_error(detail: CutoverScanProblem, path: &Path, error: &dyn std::fmt::Display) -> Failure {
+    tracing::warn!(%error, path = %path.display(), ?detail, "the cutover scan failed");
+    scan_failure(detail)
+}

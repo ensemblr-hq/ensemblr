@@ -1,0 +1,186 @@
+//! What a tool is, as far as the gate cares, by the names the drivers
+//! report (the plan's §1.1 table). Pi and Codex map their tools to Claude
+//! Code's names in their drivers (`write`/`edit` to `Write`/`MultiEdit`, a
+//! command to `Bash`, already unwrapped from `zsh -lc`, a question to
+//! `AskUserQuestion`), so one table serves the three. A tool none of the
+//! rows names is [`ToolKind::Unknown`], which the gate refuses while
+//! classifying: a new Claude Code tool fails closed until it is classified.
+//!
+//! The rows are seeded from the tools Claude Code 2.1.310's bundle defines
+//! (its `isReadOnly` answers checked for the reads): what it has besides
+//! (`Workflow`, `CronCreate`, `SendMessage`, `RemoteTrigger`,
+//! `PushNotification`, `PowerShell`, …) stays unknown.
+
+use serde_json::Value;
+
+/// A tool's kind, borrowing from its call, so sorting it allocates
+/// nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolKind<'a> {
+    /// Reads files or the agent's own state: `Read`, `Grep`, `Glob`, `LS`,
+    /// `NotebookRead`, `LSP`, `ToolSearch`, `TaskOutput`, `BashOutput`,
+    /// MCP resources, `Skill`.
+    Read,
+    /// Reads the web: `WebFetch`, `WebSearch`.
+    Web,
+    /// The agent's own task list: `TodoWrite`, `TaskCreate`, `TaskUpdate`,
+    /// `TaskList`, `TaskGet`.
+    OwnTasks,
+    /// Writes a file: `Edit`, `Write`, `MultiEdit`, `NotebookEdit`.
+    Write {
+        /// The path it names, if it names one.
+        path: Option<&'a str>,
+        /// The path a move takes it from (Codex's `moved_from`).
+        from: Option<&'a str>,
+    },
+    /// Runs a command: `Bash`, and `Monitor` with its command.
+    Shell {
+        /// The command line, if it has one.
+        command: Option<&'a str>,
+    },
+    /// Stops a background shell: `KillShell`, `TaskStop`.
+    StopShell,
+    /// Enters or leaves a worktree: `EnterWorktree`, `ExitWorktree`.
+    Worktree,
+    /// Starts a sub-agent: `Agent`, `Task`.
+    SubAgent,
+    /// Asks the user: `AskUserQuestion` (Codex's `requestUserInput` comes
+    /// as it).
+    Question,
+    /// `ExitPlanMode`, with the plan its input carries.
+    PlanExit {
+        /// The plan.
+        plan: Option<&'a str>,
+        /// Its title, when the input names one.
+        title: Option<&'a str>,
+    },
+    /// `EnterPlanMode`.
+    PlanEnter,
+    /// One of Ensemblr's control tools: `mcp__ensemblr__ensemblr_*`, or
+    /// Pi's `ensemblr_*`.
+    Control,
+    /// A user MCP server's tool, `mcp__<server>__<tool>`.
+    Mcp {
+        /// Its whole name.
+        name: &'a str,
+    },
+    /// Anything else: a Pi extension's tool, a tool added after the table.
+    Unknown {
+        /// Its name.
+        name: &'a str,
+    },
+}
+
+/// The input keys a write names its file under: Claude Code's, Codex's
+/// and Pi's as their drivers report them, then a notebook's.
+const PATH_KEYS: [&str; 3] = ["file_path", "notebook_path", "path"];
+
+/// The kind of `tool` called with `input`. `ensemblr_*` without the MCP
+/// prefix is a control tool only to a caller that spells them so (Pi):
+/// [`crate::gate`] checks that.
+#[must_use]
+pub fn kind<'a>(tool: &'a str, input: &'a Value) -> ToolKind<'a> {
+    let text = |key: &str| input.get(key).and_then(Value::as_str);
+    match tool {
+        "Read"
+        | "Grep"
+        | "Glob"
+        | "LS"
+        | "NotebookRead"
+        | "LSP"
+        | "ToolSearch"
+        | "TaskOutput"
+        | "BashOutput"
+        | "ListMcpResourcesTool"
+        | "ReadMcpResourceTool"
+        | "Skill" => ToolKind::Read,
+        "WebFetch" | "WebSearch" => ToolKind::Web,
+        "TodoWrite" | "TodoRead" | "TaskCreate" | "TaskUpdate" | "TaskList" | "TaskGet" => {
+            ToolKind::OwnTasks
+        }
+        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => ToolKind::Write {
+            path: PATH_KEYS.iter().find_map(|key| text(key)),
+            from: text("moved_from"),
+        },
+        "Bash" | "Monitor" => ToolKind::Shell {
+            command: text("command"),
+        },
+        "KillShell" | "TaskStop" => ToolKind::StopShell,
+        "EnterWorktree" | "ExitWorktree" => ToolKind::Worktree,
+        "Agent" | "Task" => ToolKind::SubAgent,
+        "AskUserQuestion" => ToolKind::Question,
+        "ExitPlanMode" => ToolKind::PlanExit {
+            plan: text("plan"),
+            title: text("title"),
+        },
+        "EnterPlanMode" => ToolKind::PlanEnter,
+        _ if control(tool) || bare_control(tool) => ToolKind::Control,
+        _ if mcp(tool) => ToolKind::Mcp { name: tool },
+        _ => ToolKind::Unknown { name: tool },
+    }
+}
+
+/// `mcp__ensemblr__ensemblr_<op>`.
+pub(crate) fn control(tool: &str) -> bool {
+    tool.strip_prefix("mcp__ensemblr__ensemblr_")
+        .is_some_and(|op| !op.is_empty())
+}
+
+/// `ensemblr_<op>`, as Pi holds them.
+pub(crate) fn bare_control(tool: &str) -> bool {
+    tool.strip_prefix("ensemblr_")
+        .is_some_and(|op| !op.is_empty())
+}
+
+/// `mcp__<server>__<tool>`, both parts named.
+fn mcp(tool: &str) -> bool {
+    tool.strip_prefix("mcp__")
+        .and_then(|rest| rest.split_once("__"))
+        .is_some_and(|(server, tool)| !server.is_empty() && !tool.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{ToolKind, kind};
+
+    #[test]
+    fn tools_sort_by_the_names_the_drivers_report() {
+        let input = json!({"file_path": "src/a.rs", "command": "ls", "plan": "# P"});
+        assert_eq!(kind("Grep", &input), ToolKind::Read);
+        assert_eq!(
+            kind("MultiEdit", &input),
+            ToolKind::Write {
+                path: Some("src/a.rs"),
+                from: None
+            }
+        );
+        assert_eq!(
+            kind("Bash", &input),
+            ToolKind::Shell {
+                command: Some("ls")
+            }
+        );
+        assert_eq!(
+            kind("mcp__ensemblr__ensemblr_run_queued", &input),
+            ToolKind::Control
+        );
+        assert_eq!(
+            kind("mcp__github__get_pr", &input),
+            ToolKind::Mcp {
+                name: "mcp__github__get_pr"
+            }
+        );
+        assert_eq!(
+            kind("mcp__ensemblr__", &input),
+            ToolKind::Unknown {
+                name: "mcp__ensemblr__"
+            }
+        );
+        assert_eq!(
+            kind("Workflow", &input),
+            ToolKind::Unknown { name: "Workflow" }
+        );
+    }
+}

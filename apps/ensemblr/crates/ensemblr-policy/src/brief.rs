@@ -1,0 +1,253 @@
+//! The per-turn preamble: the only channel that tells an agent its modes,
+//! since a Harness's system prompt is fixed when it starts and the modes
+//! move per turn (Ensemblr 0.2 ADR 0057, 0060). The daemon gathers
+//! [`BriefFacts`] for each turn it starts and wraps the user's prompt in
+//! [`preamble`]'s blocks with [`compose_turn`].
+//!
+//! The blocks, each `None` when it has nothing to say, in this order:
+//!
+//! - [`plan_block`]: read and plan, then submit the whole plan with
+//!   `exit_plan_mode`, which every Harness holds from phase 12 (Claude
+//!   Code's own `ExitPlanMode` works too); a planning investigator reports
+//!   instead.
+//! - [`approved_block`]: the user approved the plan at its path; implement
+//!   it. Once, on the turn Approve starts.
+//! - [`refinement_block`]: revise, then submit the whole plan again.
+//! - [`afk_block`]: the directive, and [`delivery_block`], the delivery
+//!   loop (the plan's §1.3), written fresh in `brief/*.md` and rendered
+//!   per role and delegation mechanism, `{tool:x}` in the caller's
+//!   [`crate::Spelling`].
+//! - [`linked_block`]: read-only references, not copies, not a new
+//!   working directory, no permission to edit.
+//! - [`restored_block`]: the user restored the workspace's files to
+//!   before turn N. Once.
+//!
+//! A brief that can't be built is sent empty: enforcement never depends on
+//! it (Ensemblr 0.2 ADR 0044 §2).
+
+use std::path::PathBuf;
+
+use ensemblr_core::modes::SessionModes;
+use ensemblr_core::plan::{PlanRecord, PlanState};
+
+use crate::gate::{Role, Spelling};
+
+/// How a root delegates (phase 12): through Ensemblr's control layer, or
+/// the Harness's own sub-agents. The delivery loop names the tools each
+/// holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Mechanism {
+    /// Ensemblr's `start_conversation` and `wait_for_agents`.
+    Ensemblr,
+    /// The Harness's own sub-agents: a Claude Code root's when the user
+    /// picked them (`app.providers.claudeSubagentMode`, pinned at open).
+    #[default]
+    Native,
+}
+
+/// What a turn's preamble is made from.
+#[derive(Debug, Clone, Copy)]
+pub struct BriefFacts<'a> {
+    /// The Session's modes now.
+    pub modes: SessionModes,
+    /// Its role.
+    pub role: Role,
+    /// How it spells the control tools.
+    pub spelling: Spelling,
+    /// How it delegates.
+    pub mechanism: Mechanism,
+    /// Its plan, if it has submitted one: refining asks for the whole plan
+    /// again.
+    pub plan: Option<&'a PlanRecord>,
+    /// The plan the user approved for this turn, by its path in the
+    /// worktree: once, on the turn Approve starts.
+    pub approved: Option<&'a str>,
+    /// Its linked directories.
+    pub linked: &'a [PathBuf],
+    /// The turn the user restored the files to before: once, on the next
+    /// turn.
+    pub restored: Option<u32>,
+}
+
+const PLAN: &str = include_str!("brief/plan.md");
+const PLAN_INVESTIGATOR: &str = include_str!("brief/plan-investigator.md");
+const AFK: &str = include_str!("brief/afk.md");
+const DELIVERY: &str = include_str!("brief/delivery.md");
+const DELEGATION_ENSEMBLR: &str = include_str!("brief/delegation-ensemblr.md");
+const DELEGATION_NATIVE: &str = include_str!("brief/delegation-native.md");
+const DELIVERY_SUB_AGENT: &str = include_str!("brief/delivery-sub-agent.md");
+
+/// What opens the preamble in the text a Harness is sent.
+pub const OPEN: &str = "<ensemblr-context>\nFrom Ensemblr, the app this conversation runs in, \
+                        for this turn; the user's message, if any, follows it.";
+
+/// What closes it.
+pub const CLOSE: &str = "</ensemblr-context>";
+
+/// `text` with each `{tool:x}` as `spelling` holds the control tool `x`,
+/// its trailing newline gone. Phase 12's playbooks and tool descriptions
+/// render through it too.
+#[must_use]
+pub fn render(text: &str, spelling: Spelling) -> String {
+    let mut rendered = String::with_capacity(text.len() + 64);
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once("{tool:") {
+        let Some((tool, next)) = after.split_once('}') else {
+            break;
+        };
+        rendered.push_str(before);
+        rendered.push_str(&spelling.tool(tool));
+        rest = next;
+    }
+    rendered.push_str(rest);
+    rendered.truncate(rendered.trim_end().len());
+    rendered
+}
+
+/// Plan Mode's block: a root's, or a planning investigator's.
+#[must_use]
+pub fn plan_block(facts: &BriefFacts<'_>) -> Option<String> {
+    facts.modes.normalized().plan.then(|| match facts.role {
+        Role::Root => render(PLAN, facts.spelling),
+        Role::Manager | Role::Leaf => render(PLAN_INVESTIGATOR, facts.spelling),
+    })
+}
+
+/// The approved plan's block, on the turn Approve starts.
+#[must_use]
+pub fn approved_block(facts: &BriefFacts<'_>) -> Option<String> {
+    facts.approved.map(|path| {
+        format!(
+            "The user approved the plan in `{path}`, and Plan Mode is off: implement it now. \
+             Where you have to depart from the plan, say where and why in your final message."
+        )
+    })
+}
+
+/// The refinement's block, while a planning root's plan is being refined.
+#[must_use]
+pub fn refinement_block(facts: &BriefFacts<'_>) -> Option<String> {
+    let plan = facts.plan?;
+    let refining = facts.modes.normalized().plan
+        && facts.role == Role::Root
+        && plan.state == PlanState::Refining;
+    refining.then(|| {
+        format!(
+            "The user sent your plan in `{}` (revision {}) back for changes; their message \
+             follows. Revise the plan, then submit the whole revised plan again, the same way as \
+             before, rather than answering in prose: only a submitted plan reaches their review.",
+            plan.path, plan.revision
+        )
+    })
+}
+
+/// AFK's directive.
+#[must_use]
+pub fn afk_block(facts: &BriefFacts<'_>) -> Option<String> {
+    facts
+        .modes
+        .normalized()
+        .afk
+        .then(|| render(AFK, facts.spelling))
+}
+
+/// AFK's delivery loop: a root's on its delegation mechanism, or a
+/// sub-agent's body (no loop, no sizing, no pull request).
+#[must_use]
+pub fn delivery_block(facts: &BriefFacts<'_>) -> Option<String> {
+    facts.modes.normalized().afk.then(|| match facts.role {
+        Role::Root => {
+            let delegation = match facts.mechanism {
+                Mechanism::Ensemblr => DELEGATION_ENSEMBLR,
+                Mechanism::Native => DELEGATION_NATIVE,
+            };
+            render(
+                &DELIVERY.replace("{delegation}", delegation.trim_end()),
+                facts.spelling,
+            )
+        }
+        Role::Manager | Role::Leaf => render(DELIVERY_SUB_AGENT, facts.spelling),
+    })
+}
+
+/// The linked directories' block, every turn while there are some.
+#[must_use]
+pub fn linked_block(facts: &BriefFacts<'_>) -> Option<String> {
+    (!facts.linked.is_empty()).then(|| {
+        let dirs: Vec<String> = facts
+            .linked
+            .iter()
+            .map(|dir| format!("`{}`", dir.display()))
+            .collect();
+        format!(
+            "Linked directories, read-only references (not copies, not a new working directory, \
+             and no permission to edit): {}. Read them as you need, but don't change anything \
+             under them, with any tool.",
+            dirs.join(", ")
+        )
+    })
+}
+
+/// A restore's note, on the next turn.
+#[must_use]
+pub fn restored_block(facts: &BriefFacts<'_>) -> Option<String> {
+    facts.restored.map(|turn| {
+        format!(
+            "The user restored the workspace's files to how they were before turn {turn}; the \
+             changes made since then are gone from the working tree. Earlier messages describe \
+             work that is no longer there, so check the files before you rely on it."
+        )
+    })
+}
+
+/// The preamble of a turn with `facts`: every block that has something to
+/// say, in the order of this module's doc, or `None` when none has.
+#[must_use]
+pub fn preamble(facts: &BriefFacts<'_>) -> Option<String> {
+    let blocks: [fn(&BriefFacts<'_>) -> Option<String>; 7] = [
+        plan_block,
+        approved_block,
+        refinement_block,
+        afk_block,
+        delivery_block,
+        linked_block,
+        restored_block,
+    ];
+    let said: Vec<String> = blocks.iter().filter_map(|block| block(facts)).collect();
+    (!said.is_empty()).then(|| said.join("\n\n"))
+}
+
+/// What the Harness is sent for a turn: `prompt` (the message the user
+/// sent, composed with its attachments) after the preamble, which
+/// [`OPEN`] and [`CLOSE`] set apart. Without one it is `prompt`, byte for
+/// byte; with a blank prompt (Approve with no draft) it is the preamble.
+#[must_use]
+pub fn compose_turn(preamble: Option<&str>, prompt: &str) -> String {
+    let Some(preamble) = preamble
+        .map(str::trim)
+        .filter(|preamble| !preamble.is_empty())
+    else {
+        return prompt.to_owned();
+    };
+    let context = format!("{OPEN}\n\n{preamble}\n{CLOSE}");
+    if prompt.trim().is_empty() {
+        context
+    } else {
+        format!("{context}\n\n{prompt}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CLOSE, OPEN, compose_turn};
+
+    #[test]
+    fn a_turn_without_a_preamble_is_its_prompt() {
+        assert_eq!(compose_turn(None, "fix it"), "fix it");
+        assert_eq!(compose_turn(Some("  "), "fix it"), "fix it");
+        let turn = compose_turn(Some("Plan Mode is on."), "fix it");
+        assert!(turn.starts_with(OPEN));
+        assert!(turn.ends_with(&format!("{CLOSE}\n\nfix it")));
+        assert!(compose_turn(Some("Plan Mode is on."), "").ends_with(CLOSE));
+    }
+}

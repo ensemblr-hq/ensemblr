@@ -1,0 +1,278 @@
+//! What summaries subscribers hear of Sessions (phase 6): each Workspace's
+//! Activity, the quarter-second throttle on quiet changes, and the
+//! Harnesses.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use ensemblr_core::activity::{Activity, Mark, NeedsYou};
+use ensemblr_core::timeline::TurnFailure;
+use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId};
+use ensemblr_protocol::{HarnessInfo, LiveKind, Readiness, SessionState, Update};
+
+use super::{detail, subscriber, updates, workspace_id};
+use crate::hub::sessions::SessionFeed;
+use crate::hub::{FRAME, Hub, QUIET};
+
+fn session_id(n: u8) -> SessionId {
+    format!("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5e{n:02x}")
+        .parse()
+        .unwrap()
+}
+
+/// A Session of `workspace` the hub knows, running.
+fn session(hub: &Hub, n: u8, workspace: WorkspaceId) -> Arc<SessionFeed> {
+    let feed = Arc::new(SessionFeed::new(
+        session_id(n),
+        workspace,
+        SessionRecord::opened(HarnessId::Fake, Some("fake/e2e".to_owned())),
+        SessionState::Starting,
+        false,
+    ));
+    hub.put_session(Arc::clone(&feed));
+    feed
+}
+
+/// The Activity of each `WorkspaceChanged` in `updates`.
+fn activities(updates: &[Update]) -> Vec<Activity> {
+    updates
+        .iter()
+        .filter_map(|update| match update {
+            Update::WorkspaceChanged { summary } => Some(summary.activity.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn sessions_changed(updates: &[Update]) -> usize {
+    updates
+        .iter()
+        .filter(|update| matches!(update, Update::SessionsChanged { .. }))
+        .count()
+}
+
+#[test]
+fn a_workspace_shows_its_most_urgent_sessions_mark_and_line() {
+    let hub = Hub::new();
+    let id = workspace_id(1);
+    hub.put_workspace(detail(id, "bach"));
+    let (reading, asking) = (session(&hub, 1, id), session(&hub, 2, id));
+    hub.flush();
+    let (summaries, mut received) = subscriber(1, 1, 16);
+    hub.subscribe_summaries(summaries);
+
+    reading.begin(&hub, 0, LiveKind::Text);
+    reading.append(&hub, 0, "Reading the module");
+    reading.set_state(&hub, SessionState::Running);
+    hub.flush();
+    let working = activities(&updates(&mut received));
+    asking.update_summary(&hub, |summary| {
+        summary.state = SessionState::AwaitingApproval;
+    });
+    hub.flush();
+    let waiting = activities(&updates(&mut received));
+
+    // The other one is starting, which is working too.
+    assert_eq!(
+        working,
+        [Activity {
+            mark: Mark::Working,
+            last_line: Some("Reading the module".to_owned()),
+            unread: false,
+            running: 2,
+            waiting: 0,
+        }]
+    );
+    let needs_you = Activity {
+        mark: Mark::NeedsYou {
+            why: NeedsYou::Approval,
+        },
+        last_line: None,
+        unread: false,
+        running: 1,
+        waiting: 1,
+    };
+    assert_eq!(waiting, std::slice::from_ref(&needs_you));
+    assert_eq!(hub.activity(id), needs_you);
+    assert_eq!(hub.summaries()[0].activity, needs_you);
+}
+
+#[test]
+fn an_idle_session_with_unread_entries_is_finished_and_a_failed_one_failed() {
+    let hub = Hub::new();
+    let id = workspace_id(1);
+    hub.put_workspace(detail(id, "bach"));
+    let feed = session(&hub, 1, id);
+
+    feed.update_summary(&hub, |summary| {
+        summary.state = SessionState::Idle;
+        summary.unread = 3;
+    });
+    hub.flush();
+    let finished = hub.activity(id);
+    let failure = TurnFailure::RateLimit { resets_at: None };
+    feed.set_state(&hub, SessionState::Failed { failure });
+    hub.flush();
+    let failed = hub.activity(id);
+    feed.set_state(&hub, SessionState::Closed);
+    hub.flush();
+
+    assert_eq!((finished.mark, finished.unread), (Mark::Finished, true));
+    assert_eq!(failed.mark, Mark::Failed { failure });
+    // A closed Session counts for nothing.
+    assert_eq!(hub.activity(id), Activity::default());
+}
+
+#[test]
+fn the_lifecycle_cannot_overwrite_the_activity_the_hub_folds() {
+    let hub = Hub::new();
+    let id = workspace_id(1);
+    session(&hub, 1, id).set_state(&hub, SessionState::Running);
+    hub.flush();
+    let mut stale = detail(id, "bach");
+    stale.summary.activity.mark = Mark::Finished;
+
+    hub.put_workspace(stale);
+
+    assert_eq!(hub.summaries()[0].activity.mark, Mark::Working);
+    let (follower, _received) = subscriber(1, 1, 1);
+    let (detail, _) = hub.subscribe_detail(id, follower).unwrap();
+    assert_eq!(detail.summary.activity.mark, Mark::Working);
+}
+
+#[tokio::test(start_paused = true)]
+async fn quiet_changes_go_at_most_every_quarter_second_and_a_state_change_at_once() {
+    let hub = Hub::new();
+    let id = workspace_id(1);
+    hub.put_workspace(detail(id, "bach"));
+    let feed = session(&hub, 1, id);
+    let (summaries, mut received) = subscriber(1, 1, 256);
+    hub.subscribe_summaries(summaries);
+    tokio::time::sleep(QUIET * 2).await;
+    updates(&mut received);
+    feed.begin(&hub, 0, LiveKind::Text);
+
+    // A new last line every 10 ms for a second.
+    for line in 0..100 {
+        feed.append(&hub, 0, &format!("\nline {line}"));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    tokio::time::sleep(QUIET).await;
+    let quiet = updates(&mut received);
+    feed.set_state(&hub, SessionState::Idle);
+    tokio::time::sleep(FRAME + Duration::from_millis(1)).await;
+    let loud = updates(&mut received);
+
+    let sent = sessions_changed(&quiet);
+    assert!((4..=6).contains(&sent), "{sent} quiet updates in 1.25 s");
+    // The Workspace's last line follows them, as often and no more.
+    let lines = activities(&quiet);
+    assert!(lines.len() <= sent, "{lines:?}");
+    assert_eq!(
+        lines
+            .last()
+            .and_then(|activity| activity.last_line.as_deref()),
+        Some("line 99")
+    );
+    let idle = loud.iter().find_map(|update| match update {
+        Update::SessionsChanged { sessions } => Some(sessions[0].state),
+        _ => None,
+    });
+    assert_eq!(idle, Some(SessionState::Idle), "{loud:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_state_change_overtakes_a_quiet_one_waiting_for_its_turn() {
+    let hub = Hub::new();
+    let id = workspace_id(1);
+    hub.put_workspace(detail(id, "bach"));
+    let (quiet, loud) = (session(&hub, 1, id), session(&hub, 2, id));
+    let (summaries, mut received) = subscriber(1, 1, 64);
+    hub.subscribe_summaries(summaries);
+    tokio::time::sleep(QUIET * 2).await;
+    updates(&mut received);
+    quiet.begin(&hub, 0, LiveKind::Text);
+    quiet.append(&hub, 0, "first");
+    tokio::time::sleep(FRAME * 2).await;
+    updates(&mut received);
+
+    // Within the quarter second: this one waits, the state change doesn't.
+    quiet.append(&hub, 0, "\nsecond");
+    loud.set_state(&hub, SessionState::Running);
+    tokio::time::sleep(FRAME * 2).await;
+    let soon = updates(&mut received);
+    tokio::time::sleep(QUIET).await;
+    let later = updates(&mut received);
+
+    let ids = |updates: &[Update]| -> Vec<SessionId> {
+        updates
+            .iter()
+            .filter_map(|update| match update {
+                Update::SessionsChanged { sessions } => Some(sessions.iter().map(|s| s.id)),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    };
+    assert_eq!(ids(&soon), [session_id(2)]);
+    assert_eq!(ids(&later), [session_id(1)]);
+}
+
+#[test]
+fn summaries_subscribers_hear_of_the_harnesses_only_when_they_change() {
+    let hub = Hub::new();
+    let info = |readiness| HarnessInfo {
+        harness: HarnessId::Codex,
+        readiness,
+        program: None,
+        can_branch: true,
+    };
+    hub.put_harnesses(vec![info(Readiness::Unprobed)]);
+    let (summaries, mut received) = subscriber(1, 1, 8);
+    hub.subscribe_summaries(summaries);
+
+    hub.put_harnesses(vec![info(Readiness::Unprobed)]);
+    hub.flush();
+    let same = updates(&mut received);
+    hub.put_harnesses(vec![info(Readiness::NotSignedIn)]);
+    hub.flush();
+    let changed = updates(&mut received);
+
+    assert_eq!(same, []);
+    assert_eq!(
+        changed,
+        [Update::HarnessesChanged {
+            harnesses: vec![info(Readiness::NotSignedIn)]
+        }]
+    );
+    assert_eq!(hub.harnesses(), [info(Readiness::NotSignedIn)]);
+}
+
+#[test]
+fn a_pull_request_pill_reaches_summaries_and_answers() {
+    use ensemblr_core::review::pr::PrPill;
+
+    let hub = Hub::new();
+    let id = workspace_id(1);
+    hub.put_workspace(detail(id, "bach"));
+    hub.flush();
+    let (summaries, mut received) = subscriber(1, 1, 16);
+    hub.subscribe_summaries(summaries);
+
+    hub.put_pr(id, Some(PrPill::Checking));
+    hub.put_pr(id, Some(PrPill::Checking));
+    hub.flush();
+
+    let pills: Vec<_> = updates(&mut received)
+        .into_iter()
+        .filter_map(|update| match update {
+            Update::WorkspaceChanged { summary } => Some(summary.pr),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(pills, [Some(PrPill::Checking)]);
+    assert_eq!(hub.pr(id), Some(PrPill::Checking));
+    // The lifecycle's view of the Workspace doesn't reset it.
+    hub.put_workspace(detail(id, "bach"));
+    assert_eq!(hub.summaries()[0].pr, Some(PrPill::Checking));
+}

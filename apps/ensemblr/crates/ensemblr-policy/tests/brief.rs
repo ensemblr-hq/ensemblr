@@ -1,0 +1,334 @@
+//! The per-turn preamble (the plan's §1.3 tests): each variant names only
+//! the control tools its audience holds (phase 12's §2.4 sets), the
+//! one-line correction is named once, the sub-agent's body ships nothing,
+//! the spelling is the caller's, and each block speaks only when it holds.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+use ensemblr_core::modes::SessionModes;
+use ensemblr_core::plan::{PlanRecord, PlanState};
+use ensemblr_policy::brief::{BriefFacts, Mechanism, compose_turn, delivery_block, preamble};
+use ensemblr_policy::{Role, Spelling};
+
+/// Phase 12's 54 MCP tools, `ensemblr_<op>` without the prefix.
+const TOOLS: [&str; 54] = [
+    "spawn_chat_tab",
+    "start_conversation",
+    "send_follow_up",
+    "wait_for_agents",
+    "notify_orchestrator",
+    "message_concierge",
+    "list_models",
+    "close_tab",
+    "launch_harness",
+    "start_terminal",
+    "list_run_scripts",
+    "stop_terminal",
+    "write_terminal",
+    "read_terminal_output",
+    "run_queued",
+    "wait_for_job",
+    "cancel_job",
+    "open_tab",
+    "focus_tab",
+    "focus_dock_tab",
+    "focus_panel",
+    "focus_workspace",
+    "create_workspace",
+    "set_workspace_status",
+    "merge_pull_request",
+    "get_workspace_status",
+    "list_projects",
+    "list_workspaces",
+    "list_tabs",
+    "list_terminals",
+    "set_name",
+    "set_branch_name",
+    "set_summary",
+    "get_architecture_diagram",
+    "update_architecture_diagram",
+    "get_conversation_status",
+    "get_last_message",
+    "read_conversation",
+    "get_workspace_diff",
+    "get_diff_comments",
+    "add_diff_comments",
+    "resolve_diff_comments",
+    "start_review",
+    "linear_list_issues",
+    "linear_get_issue",
+    "linear_get_metadata",
+    "linear_create_comment",
+    "linear_create_issue",
+    "linear_update_issue",
+    "recall_memory",
+    "get_app_settings",
+    "update_app_settings",
+    "ask_user_question",
+    "exit_plan_mode",
+];
+
+/// What a workspace agent never holds: the Concierge's own, and the
+/// retired `recall_memory`.
+const NOT_WORKSPACE: [&str; 6] = [
+    "focus_workspace",
+    "create_workspace",
+    "list_projects",
+    "get_app_settings",
+    "update_app_settings",
+    "recall_memory",
+];
+
+/// What a root delegating natively doesn't hold.
+const NATIVE: [&str; 6] = [
+    "spawn_chat_tab",
+    "start_conversation",
+    "send_follow_up",
+    "wait_for_agents",
+    "list_models",
+    "start_review",
+];
+
+/// What a leaf doesn't hold (23), and `list_run_scripts`, left out for
+/// every descendant.
+const LEAF: [&str; 24] = [
+    "spawn_chat_tab",
+    "start_conversation",
+    "start_review",
+    "send_follow_up",
+    "launch_harness",
+    "list_models",
+    "start_terminal",
+    "stop_terminal",
+    "wait_for_agents",
+    "write_terminal",
+    "open_tab",
+    "close_tab",
+    "set_branch_name",
+    "set_workspace_status",
+    "merge_pull_request",
+    "get_architecture_diagram",
+    "update_architecture_diagram",
+    "ask_user_question",
+    "exit_plan_mode",
+    "linear_create_comment",
+    "linear_create_issue",
+    "linear_update_issue",
+    "message_concierge",
+    "list_run_scripts",
+];
+
+/// What a manager holds of the leaf's set: fresh, immediate leaves only.
+const MANAGER_KEEPS: [&str; 5] = [
+    "start_conversation",
+    "list_models",
+    "wait_for_agents",
+    "send_follow_up",
+    "close_tab",
+];
+
+fn holds(role: Role, mechanism: Mechanism) -> BTreeSet<&'static str> {
+    TOOLS
+        .iter()
+        .copied()
+        .filter(|tool| !NOT_WORKSPACE.contains(tool))
+        .filter(|tool| match (role, mechanism) {
+            (Role::Root, Mechanism::Ensemblr) => true,
+            (Role::Root, Mechanism::Native) => !NATIVE.contains(tool),
+            (Role::Manager, _) => !LEAF.contains(tool) || MANAGER_KEEPS.contains(tool),
+            (Role::Leaf, _) => !LEAF.contains(tool),
+        })
+        .collect()
+}
+
+fn facts(modes: SessionModes, role: Role, mechanism: Mechanism) -> BriefFacts<'static> {
+    BriefFacts {
+        modes,
+        role,
+        spelling: Spelling::Bare,
+        mechanism,
+        plan: None,
+        approved: None,
+        linked: &[],
+        restored: None,
+    }
+}
+
+const PLAN: SessionModes = SessionModes {
+    plan: true,
+    afk: false,
+};
+const AFK: SessionModes = SessionModes {
+    plan: false,
+    afk: true,
+};
+
+/// Every `ensemblr_<tool>` `text` names.
+fn named(text: &str) -> BTreeSet<String> {
+    text.match_indices("ensemblr_")
+        .map(|(at, _)| {
+            text[at + "ensemblr_".len()..]
+                .chars()
+                .take_while(|letter| letter.is_ascii_lowercase() || *letter == '_')
+                .collect()
+        })
+        .collect()
+}
+
+const AUDIENCES: [(Role, Mechanism); 5] = [
+    (Role::Root, Mechanism::Ensemblr),
+    (Role::Root, Mechanism::Native),
+    (Role::Manager, Mechanism::Ensemblr),
+    (Role::Manager, Mechanism::Native),
+    (Role::Leaf, Mechanism::Native),
+];
+
+#[test]
+fn each_delivery_variant_names_only_tools_its_audience_holds() {
+    for (role, mechanism) in AUDIENCES {
+        let held = holds(role, mechanism);
+        for modes in [PLAN, AFK] {
+            let text = preamble(&facts(modes, role, mechanism)).unwrap();
+            for tool in named(&text) {
+                assert!(
+                    held.contains(tool.as_str()),
+                    "{role:?} on {mechanism:?} is told of ensemblr_{tool}, which it doesn't hold"
+                );
+            }
+            assert!(
+                !text.contains("{tool:") && !text.contains("{delegation}"),
+                "{text}"
+            );
+        }
+    }
+    let ensemblr = delivery_block(&facts(AFK, Role::Root, Mechanism::Ensemblr)).unwrap();
+    assert!(ensemblr.contains("ensemblr_start_conversation"));
+    assert!(ensemblr.contains("ensemblr_wait_for_agents"));
+    assert!(ensemblr.contains(r#"reports: "brief""#));
+    let native = delivery_block(&facts(AFK, Role::Root, Mechanism::Native)).unwrap();
+    assert!(named(&native).is_empty(), "{native}");
+    assert!(native.contains("sub-agent you start yourself"));
+}
+
+#[test]
+fn the_one_line_correction_is_named_once_and_only_to_a_root() {
+    let phrase = "one-line correction the user named";
+    for mechanism in [Mechanism::Ensemblr, Mechanism::Native] {
+        let root = delivery_block(&facts(AFK, Role::Root, mechanism)).unwrap();
+        assert_eq!(root.matches(phrase).count(), 1, "{mechanism:?}");
+    }
+    let leaf = delivery_block(&facts(AFK, Role::Leaf, Mechanism::Native)).unwrap();
+    assert!(!leaf.contains(phrase));
+}
+
+#[test]
+fn the_sub_agent_body_ships_nothing() {
+    for role in [Role::Manager, Role::Leaf] {
+        let body = delivery_block(&facts(AFK, role, Mechanism::Ensemblr)).unwrap();
+        for step in ["gh pr", "Ship", "pull request", "sizing", "short path"] {
+            assert!(!body.contains(step), "{role:?}: {step}");
+        }
+        assert!(body.contains("before your first edit"));
+        assert!(body.contains("working tree"));
+    }
+}
+
+#[test]
+fn the_spelling_renders_per_caller() {
+    let bare = facts(AFK, Role::Root, Mechanism::Ensemblr);
+    let mcp = BriefFacts {
+        spelling: Spelling::Mcp,
+        ..bare
+    };
+    let bare = preamble(&bare).unwrap();
+    let mcp = preamble(&mcp).unwrap();
+    assert!(mcp.contains("`mcp__ensemblr__ensemblr_start_conversation`"));
+    assert!(bare.contains("`ensemblr_start_conversation`"));
+    assert!(!bare.contains("mcp__ensemblr__"));
+    let plan = preamble(&facts(PLAN, Role::Root, Mechanism::Native)).unwrap();
+    assert!(plan.contains("`ensemblr_exit_plan_mode`"), "{plan}");
+    let mcp_plan = preamble(&BriefFacts {
+        spelling: Spelling::Mcp,
+        ..facts(PLAN, Role::Root, Mechanism::Native)
+    })
+    .unwrap();
+    assert!(mcp_plan.contains("`mcp__ensemblr__ensemblr_exit_plan_mode`"));
+}
+
+#[test]
+fn every_harness_submits_its_plan_through_exit_plan_mode() {
+    for spelling in [Spelling::Mcp, Spelling::Bare] {
+        let plan = preamble(&BriefFacts {
+            spelling,
+            ..facts(PLAN, Role::Root, Mechanism::Ensemblr)
+        })
+        .unwrap();
+        assert!(plan.contains(&spelling.tool("exit_plan_mode")), "{plan}");
+        assert!(
+            !plan.contains("final message"),
+            "no Harness ends its turn with the plan any more: {plan}"
+        );
+    }
+}
+
+#[test]
+fn each_block_speaks_only_when_it_holds_in_order() {
+    let off = facts(SessionModes::OFF, Role::Root, Mechanism::Native);
+    assert_eq!(preamble(&off), None);
+    assert_eq!(compose_turn(preamble(&off).as_deref(), "fix it"), "fix it");
+
+    let plan = PlanRecord {
+        path: ".context/plans/20261025-1400-parser.md".to_owned(),
+        title: "Parser".to_owned(),
+        revision: 2,
+        state: PlanState::Refining,
+    };
+    let linked = [PathBuf::from("/home/u/sibling")];
+    let refining = BriefFacts {
+        plan: Some(&plan),
+        linked: &linked,
+        restored: Some(3),
+        ..facts(PLAN, Role::Root, Mechanism::Native)
+    };
+    let text = preamble(&refining).unwrap();
+    let at = |needle: &str| {
+        text.find(needle)
+            .unwrap_or_else(|| panic!("{needle}: {text}"))
+    };
+    assert!(at("Plan Mode is on") < at("(revision 2) back for changes"));
+    assert!(at("(revision 2)") < at("`/home/u/sibling`"));
+    assert!(at("`/home/u/sibling`") < at("before turn 3"));
+    assert!(!text.contains("AFK"));
+
+    let pending = PlanRecord {
+        state: PlanState::Pending,
+        ..plan.clone()
+    };
+    let waiting = BriefFacts {
+        plan: Some(&pending),
+        ..facts(PLAN, Role::Root, Mechanism::Native)
+    };
+    assert!(!preamble(&waiting).unwrap().contains("back for changes"));
+
+    let approved = BriefFacts {
+        approved: Some(plan.path.as_str()),
+        ..off
+    };
+    let text = preamble(&approved).unwrap();
+    assert!(text.contains("approved the plan in `.context/plans/20261025-1400-parser.md`"));
+    assert!(!text.contains("Plan Mode is on"));
+
+    let both = facts(
+        SessionModes {
+            plan: true,
+            afk: true,
+        },
+        Role::Root,
+        Mechanism::Native,
+    );
+    assert!(
+        !preamble(&both).unwrap().contains("AFK is on"),
+        "both on is Plan Mode"
+    );
+}

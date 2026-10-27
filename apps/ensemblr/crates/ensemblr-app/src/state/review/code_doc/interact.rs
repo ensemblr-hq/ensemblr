@@ -1,0 +1,298 @@
+//! What the user does in a document: opening a gap, moving between
+//! changes, writing a comment, copying a line or a hunk, scrolling
+//! sideways, and the changed words of the hunks near the viewport, asked
+//! for once the scroll rests.
+
+use std::ops::Range;
+use std::time::Duration;
+
+use ensemblr_client::{HunkWords, NewComment};
+use ensemblr_core::review::anchor::Side;
+use ensemblr_core::review::rows::{FILE_MODE, GAP_STEP};
+use gpui::{AppContext as _, Context, Window};
+use gpui_component::input::TextareaState;
+
+use super::{CodeDoc, Composer, Content, slot_mut};
+use crate::model::review::diff_rows::{self, DiffRow, Kind, Piece};
+use crate::state::review::actions::toast;
+use crate::strings::{failures, review::surface as words};
+
+/// How long the scroll rests before the words near it are asked for.
+const WORDS_AFTER: Duration = Duration::from_millis(60);
+
+/// How a gap opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Open {
+    /// 20 more lines from its top.
+    Up,
+    /// 20 more lines from its bottom.
+    Down,
+    /// All of it.
+    All,
+}
+
+impl CodeDoc {
+    /// Opens the gap `key` as `how` says: its rows splice in, app-side.
+    pub(crate) fn open_gap(&mut self, key: u32, how: Open, cx: &mut Context<'_, Self>) {
+        let opened = self.expanded.gaps.entry(key).or_default();
+        match how {
+            Open::Up => opened.above = opened.above.saturating_add(GAP_STEP),
+            Open::Down => opened.below = opened.below.saturating_add(GAP_STEP),
+            Open::All => opened.above = FILE_MODE,
+        }
+        self.relayout(cx);
+    }
+
+    /// Moves the keyboard to row `row`.
+    pub(crate) fn set_cursor(&mut self, row: usize, cx: &mut Context<'_, Self>) {
+        self.cursor = row.min(self.rows.len().saturating_sub(1));
+        self.list.scroll_to_reveal_item(self.cursor);
+        cx.notify();
+    }
+
+    /// Moves to the next change (F7), or the one before (⇧F7).
+    pub(crate) fn step_change(&mut self, forward: bool, cx: &mut Context<'_, Self>) {
+        let found = if forward {
+            diff_rows::next_change(&self.rows, self.cursor)
+        } else {
+            diff_rows::previous_change(&self.rows, self.cursor)
+        };
+        if let Some(row) = found {
+            self.set_cursor(row, cx);
+        }
+    }
+
+    /// Where a comment on row `row` goes: its line and side.
+    pub(crate) fn line_of(&self, row: usize) -> Option<(Side, u32)> {
+        match self.rows.get(row)? {
+            DiffRow::Line {
+                piece:
+                    Piece {
+                        kind: Kind::Removed,
+                        line,
+                        ..
+                    },
+                ..
+            } => Some((Side::Old, *line)),
+            DiffRow::Line { new: Some(new), .. } => Some((Side::New, *new)),
+            DiffRow::Split {
+                right: Some(piece), ..
+            } => Some((Side::New, piece.line)),
+            DiffRow::Split {
+                left: Some(piece), ..
+            } => Some((Side::Old, piece.line)),
+            _ => None,
+        }
+    }
+
+    /// Opens the composer on `at` (`None`: the whole file), with the
+    /// keyboard in it (a gutter click, Enter on the row).
+    pub(crate) fn start_comment(
+        &mut self,
+        at: Option<(Side, u32)>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.path().is_none() || matches!(self.content, Content::Loading | Content::Failed(_)) {
+            return;
+        }
+        let (side, line) = at.map_or((Side::New, None), |(side, line)| (side, Some(line)));
+        let input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .placeholder(words::COMPOSER_PLACEHOLDER)
+                .submit_on_enter(false)
+        });
+        input.update(cx, |input, cx| input.focus(window, cx));
+        self.composer = Some(Composer {
+            side,
+            line,
+            input,
+            sending: false,
+        });
+        self.relayout(cx);
+    }
+
+    /// Closes the composer (Escape); the keyboard goes back to the rows.
+    pub(crate) fn cancel_comment(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.composer.take().is_some() {
+            window.focus(&self.focus, cx);
+            self.relayout(cx);
+        }
+    }
+
+    /// Sends the comment being written (⌘↵): it closes once the daemon
+    /// took it, and stays with its text when it refused.
+    pub(crate) fn submit_comment(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let (Some(path), Some(composer)) = (self.path().cloned(), self.composer.as_mut()) else {
+            return;
+        };
+        let body = composer.input.read(cx).value().trim().to_owned();
+        if body.is_empty() || composer.sending {
+            return;
+        }
+        composer.sending = true;
+        let comment = NewComment {
+            path,
+            line: composer.line,
+            side: composer.side,
+            body,
+        };
+        let sent = self
+            .review
+            .update(cx, |review, cx| review.add_comment(comment, cx));
+        let handle = window.window_handle();
+        self.tasks.push(cx.spawn(async move |this, cx| {
+            let sent = sent.await;
+            let _gone = this.update(cx, |doc, cx| match sent {
+                Ok(_) => {
+                    doc.composer = None;
+                    doc.relayout(cx);
+                }
+                Err(error) => {
+                    if let Some(composer) = doc.composer.as_mut() {
+                        composer.sending = false;
+                    }
+                    toast(
+                        handle,
+                        gpui_component::notification::Notification::error(failures::of(&error)),
+                        cx,
+                    );
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// The text of row `row`'s line.
+    pub(crate) fn line_text(&self, row: usize) -> Option<String> {
+        let (side, line) = self.line_of(row)?;
+        Some(self.lines(side)?.line(line).to_owned())
+    }
+
+    /// The hunk row `row` is in, as patch text: its removed lines, then
+    /// its added ones.
+    pub(crate) fn hunk_text(&self, row: usize) -> Option<String> {
+        let Content::Diff { diff, .. } = &self.content else {
+            return None;
+        };
+        let (side, line) = self.line_of(row)?;
+        let hunk = diff.hunks.iter().find(|hunk| match side {
+            Side::Old => hunk.old.contains(&line),
+            Side::New => hunk.new.contains(&line),
+        })?;
+        let mut text = String::new();
+        let mut add =
+            |sign: char, lines: Option<&crate::model::review::text::Lines>, range: Range<u32>| {
+                let Some(lines) = lines else { return };
+                for line in range {
+                    text.push(sign);
+                    text.push_str(lines.line(line));
+                    text.push('\n');
+                }
+            };
+        add('-', self.lines(Side::Old), hunk.old.clone());
+        add('+', self.lines(Side::New), hunk.new.clone());
+        Some(text)
+    }
+
+    /// Scrolls sideways by `delta`, within `widest` columns of `column`
+    /// pixels in a text area `area` wide.
+    pub(crate) fn scroll_x(
+        &mut self,
+        delta: f32,
+        widest: f32,
+        area: f32,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let most = (widest - area).max(0.);
+        let offset = (self.offset - delta).clamp(0., most);
+        if (offset - self.offset).abs() > f32::EPSILON {
+            self.offset = offset;
+            cx.notify();
+        }
+    }
+
+    /// The rows `visible` show now: once the scroll rests, the changed
+    /// words of the hunks a screen either side are asked for.
+    pub(crate) fn scrolled(&mut self, visible: Range<usize>, cx: &mut Context<'_, Self>) {
+        let Some(hunks) = self.hunks_near(visible) else {
+            return;
+        };
+        let review = self.review.clone();
+        let workspace = Some(self.workspace());
+        let Content::Diff { diff, .. } = &self.content else {
+            return;
+        };
+        let key = diff.key;
+        let timer = cx.background_executor().timer(WORDS_AFTER);
+        // A newer scroll drops this one before it asks.
+        self.words_task = Some(cx.spawn(async move |this, cx| {
+            timer.await;
+            let marked = this.update(cx, |doc, _| doc.asked.extend(hunks.clone()));
+            if marked.is_err() {
+                return;
+            }
+            let asked = review.update(cx, |review, cx| {
+                review.call_in(
+                    workspace,
+                    move |client, workspace| async move {
+                        client.read_words(workspace, key, hunks).await
+                    },
+                    cx,
+                )
+            });
+            let Ok(words) = asked.await else {
+                return;
+            };
+            let _gone = this.update(cx, |doc, cx| doc.take_words(words, cx));
+        }));
+    }
+
+    /// Takes in hunks' changed words.
+    pub(crate) fn take_words(&mut self, words: Vec<HunkWords>, cx: &mut Context<'_, Self>) {
+        for hunk in words {
+            for (side, lines) in [(Side::Old, hunk.old), (Side::New, hunk.new)] {
+                for line in lines {
+                    let ranges = line
+                        .ranges
+                        .iter()
+                        .map(|range| range.start as usize..range.end as usize)
+                        .collect();
+                    slot_mut(&mut self.words, side).insert(line.line, ranges);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// The hunks a screen either side of `visible` covers that weren't
+    /// asked for yet, as one range of their indices.
+    fn hunks_near(&self, visible: Range<usize>) -> Option<Range<u32>> {
+        let Content::Diff { diff, .. } = &self.content else {
+            return None;
+        };
+        let screen = visible.len().max(1);
+        let from = visible.start.saturating_sub(screen);
+        let to = (visible.end + screen).min(self.rows.len());
+        let mut found: Option<Range<u32>> = None;
+        for row in from..to {
+            let Some((side, line)) = self.line_of(row) else {
+                continue;
+            };
+            let hunk = diff.hunks.iter().position(|hunk| match side {
+                Side::Old => hunk.old.contains(&line),
+                Side::New => hunk.new.contains(&line),
+            });
+            let Some(hunk) = hunk.and_then(|hunk| u32::try_from(hunk).ok()) else {
+                continue;
+            };
+            if self.asked.contains(&hunk) {
+                continue;
+            }
+            found = Some(found.map_or(hunk..hunk + 1, |range| {
+                range.start.min(hunk)..range.end.max(hunk + 1)
+            }));
+        }
+        found
+    }
+}

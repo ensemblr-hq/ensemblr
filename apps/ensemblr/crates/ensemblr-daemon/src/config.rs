@@ -1,0 +1,63 @@
+//! What the daemon runs with: its places, the `PATH`, programs and git
+//! variables its children get, and which Harnesses it offers.
+//! Tests point every place at a temporary directory and put a fake `gh`
+//! first on `PATH`.
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+use ensemblr_core::paths::Places;
+use ensemblr_core::product::Product;
+use ensemblr_fake_harness::FakeConfig;
+
+/// The daemon's configuration.
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// The identity injected by the production entry point or a test.
+    pub product: Product,
+    /// Where it keeps everything (ADR 0106).
+    pub places: Places,
+    /// The `PATH` every child gets. Phase 9 replaces it with the login
+    /// shell's.
+    pub path: OsString,
+    /// The `git` program.
+    pub git: PathBuf,
+    /// The `gh` program.
+    pub gh: PathBuf,
+    /// Variables every `git` command gets on top, such as tests'
+    /// `GIT_AUTHOR_*`, `GIT_COMMITTER_*` and `GIT_CONFIG_GLOBAL`.
+    pub git_env: Vec<(OsString, OsString)>,
+    /// The fake Harness, which runs the `fake/<script>` models (phase 5).
+    /// `None`, the default, refuses them with `harness_unavailable`;
+    /// `main.rs` sets it only under `ENSEMBLR_NEXT_FAKE_HARNESS=1`
+    /// ([`crate::fake_from_env`]).
+    pub fake: Option<FakeConfig>,
+    /// Whether it looks for Claude Code, Codex and Pi (phase 6). `true` in
+    /// [`Config::new`]; tests set it `false`, and `main.rs` under
+    /// `ENSEMBLR_NEXT_HARNESSES=0`, so they never start the user's own
+    /// agents, their hooks or their MCP servers. A daemon that runs the
+    /// fake runs only the fake either way.
+    pub harnesses: bool,
+    /// Where Linear is and which store secrets go to (phase 14). The
+    /// default reaches nothing and keeps secrets in memory; `main.rs` sets
+    /// [`crate::IntegrationsConfig::production`].
+    pub integrations: crate::IntegrationsConfig,
+}
+
+impl Config {
+    /// `places`, with this process's `PATH`, and `git` and `gh` found on it.
+    #[must_use]
+    pub fn new(places: Places) -> Self {
+        Self {
+            product: Product::development(),
+            places,
+            path: std::env::var_os("PATH").unwrap_or_default(),
+            git: PathBuf::from("git"),
+            gh: PathBuf::from("gh"),
+            git_env: Vec::new(),
+            fake: None,
+            harnesses: true,
+            integrations: crate::IntegrationsConfig::default(),
+        }
+    }
+}

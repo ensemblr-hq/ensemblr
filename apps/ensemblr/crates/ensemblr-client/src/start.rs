@@ -1,0 +1,314 @@
+//! Starting the daemon when no socket answers (phase 4 plan §4.3).
+//!
+//! A client in the macOS app bundle starts its channel's launchd agent, so
+//! the daemon belongs to the system and survives the app or CLI. An
+//! unbundled developer build, and every other platform, spawns the daemon
+//! with no arguments and its standard streams on `/dev/null`, and with this
+//! process's environment minus every
+//! `ENSEMBLR_*` variable but Ensemblr Next's own (ADR 0106): Ensemblr 0.2
+//! sets them in every terminal, its control token among them. The daemon
+//! calls `setsid` itself, so it outlives the client. Two clients racing
+//! start two daemons; the one that loses the socket exits 0, and both
+//! clients connect to the winner.
+
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use ensemblr_core::env::{is_inherited_ensemblr, is_ours};
+use ensemblr_core::paths::Places;
+use ensemblr_core::product::Product;
+use tokio::process::{Child, Command};
+use tokio::time::{Instant, sleep};
+
+use crate::client::Client;
+use crate::error::ClientError;
+
+/// The daemon's program name.
+const DAEMON: &str = "ensemblr-daemon";
+
+/// How long a client waits for a daemon it started to answer. ADR 0108's
+/// steady-state budget is 200 ms; this ceiling also leaves room for a
+/// packaged binary's first signature check or Rosetta translation.
+const START_PATIENCE: Duration = Duration::from_secs(10);
+
+/// How often it tries to connect meanwhile.
+const START_RETRY: Duration = Duration::from_millis(20);
+
+/// The daemon's program: `ensemblr-daemon` beside this process's own
+/// executable, else `ensemblr-daemon` on `PATH`.
+#[must_use]
+pub fn daemon_program() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .map(|exe| exe.with_file_name(DAEMON))
+        .filter(|program| program.is_file())
+        .unwrap_or_else(|| PathBuf::from(DAEMON))
+}
+
+/// Connects to the daemon at `places.socket`, starting `daemon` first when
+/// nothing is there to answer. The daemon is told `places` through its
+/// `ENSEMBLR_NEXT_*` variables, so it listens where this client looks.
+///
+/// # Errors
+///
+/// The errors of [`Client::connect`], and [`ClientError::Spawn`],
+/// [`ClientError::DaemonFailed`] or [`ClientError::NotReady`] when the
+/// daemon couldn't be started.
+pub async fn connect_or_start(
+    places: &Places,
+    name: &str,
+    daemon: &Path,
+) -> Result<Client, ClientError> {
+    match Client::connect(&places.socket, name).await {
+        Err(ClientError::Unreachable { source, .. }) if is_absent(&source) => {}
+        connected => return connected,
+    }
+    tracing::debug!(program = %daemon.display(), "starting the daemon");
+    let mut started = start(places, daemon).await?;
+    let deadline = Instant::now() + START_PATIENCE;
+    loop {
+        sleep(START_RETRY).await;
+        match Client::connect(&places.socket, name).await {
+            Err(ClientError::Unreachable { source, .. }) if is_absent(&source) => {}
+            connected => return connected,
+        }
+        // Exiting 0 is losing the race to another daemon, which will
+        // answer; anything else is a daemon that can't run.
+        if let Some(status) = started.failed() {
+            return Err(ClientError::DaemonFailed {
+                status: status.0,
+                log: places.log_file(),
+            });
+        }
+        if Instant::now() >= deadline {
+            return Err(ClientError::NotReady {
+                socket: places.socket.clone(),
+                log: places.log_file(),
+            });
+        }
+    }
+}
+
+/// How this client asked the daemon to start.
+enum Started {
+    /// A development or non-macOS daemon process, which this client can
+    /// observe until it answers.
+    Child(Child),
+    /// The app bundle's launchd agent; launchd owns and observes it.
+    #[cfg(target_os = "macos")]
+    Launchd,
+}
+
+/// A child exited unsuccessfully, with a code when the OS supplied one.
+struct Failed(Option<i32>);
+
+impl Started {
+    /// A child that stopped unsuccessfully before its socket answered.
+    fn failed(&mut self) -> Option<Failed> {
+        match self {
+            Self::Child(child) => child
+                .try_wait()
+                .ok()
+                .flatten()
+                .filter(|status| !status.success())
+                .map(|status| Failed(status.code())),
+            #[cfg(target_os = "macos")]
+            Self::Launchd => None,
+        }
+    }
+}
+
+/// Starts this product's packaged launchd agent on macOS. A binary outside
+/// the bundle keeps the development direct-spawn path.
+#[cfg(target_os = "macos")]
+async fn start(places: &Places, daemon: &Path) -> Result<Started, ClientError> {
+    if launchd_compatible(places, daemon) {
+        let app_id = Product::built().channel.spec().app_id;
+        let started = tokio::task::spawn_blocking(move || {
+            let agent =
+                ensemblr_desktop::launchd::Agent::for_main_bundle(app_id).ok_or_else(|| {
+                    "the process left its app bundle before launchd started".to_owned()
+                })?;
+            agent.start()
+        })
+        .await
+        .map_err(|error| ClientError::Launchd {
+            reason: format!("the launchd request task failed: {error}"),
+        })?;
+        started.map_err(|reason| ClientError::Launchd { reason })?;
+        return Ok(Started::Launchd);
+    }
+    spawn(places, daemon).map(Started::Child)
+}
+
+/// Starts a detached child on platforms without launchd.
+#[cfg(not(target_os = "macos"))]
+fn start(places: &Places, daemon: &Path) -> std::future::Ready<Result<Started, ClientError>> {
+    std::future::ready(spawn(places, daemon).map(Started::Child))
+}
+
+/// Whether launchd can reproduce exactly this request. A custom daemon,
+/// any channel-owned runtime override, or non-default Places must keep the
+/// direct-spawn path, whose environment carries those values.
+#[cfg(target_os = "macos")]
+fn launchd_compatible(places: &Places, daemon: &Path) -> bool {
+    let product = Product::built();
+    let overridden = product
+        .channel
+        .spec()
+        .environment
+        .variables()
+        .iter()
+        .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()));
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let login_home = PathBuf::from(objc2_foundation::NSHomeDirectory().to_string());
+    matches_launchd_defaults(
+        places,
+        daemon,
+        &daemon_program(),
+        home.as_deref(),
+        Some(&login_home),
+        product,
+        overridden,
+    ) && ensemblr_desktop::login::main_app::from_bundle(product.channel.spec().app_id)
+}
+
+/// Pure half of [`launchd_compatible`], also exercised on Linux.
+#[cfg(any(target_os = "macos", test))]
+fn matches_launchd_defaults(
+    places: &Places,
+    daemon: &Path,
+    bundled_daemon: &Path,
+    process_home: Option<&Path>,
+    login_home: Option<&Path>,
+    product: Product,
+    overridden: bool,
+) -> bool {
+    if overridden || daemon != bundled_daemon || process_home != login_home {
+        return false;
+    }
+    let Some(home) = process_home else {
+        return false;
+    };
+    let env = ensemblr_core::paths::Env {
+        home: Some(home.as_os_str().to_owned()),
+        ..ensemblr_core::paths::Env::default()
+    };
+    ensemblr_core::paths::resolve(&env, ensemblr_core::paths::Platform::Macos, product.channel)
+        .is_ok_and(|defaults| defaults == *places)
+}
+
+/// Whether a failed connect means no daemon is there: no socket, or a
+/// socket nobody listens on.
+fn is_absent(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::NotFound | ErrorKind::ConnectionRefused
+    )
+}
+
+/// Starts `daemon`, detached from this process's standard streams. The
+/// child isn't waited for; tokio reaps it if it exits first.
+fn spawn(places: &Places, daemon: &Path) -> Result<Child, ClientError> {
+    let product = Product::built();
+    let variables = product.channel.spec().environment;
+    let mut command = Command::new(daemon);
+    for (name, _) in std::env::vars_os() {
+        if is_inherited_ensemblr(&name) && !is_ours(&name, product.channel) {
+            command.env_remove(name);
+        }
+    }
+    command
+        // Its standard error isn't the journal, whatever this process's is.
+        .env_remove("JOURNAL_STREAM")
+        .env(variables.root, &places.root)
+        .env(variables.config_dir, &places.config_dir)
+        .env(variables.data_dir, &places.data_dir)
+        .env(variables.socket, &places.socket)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    command.spawn().map_err(|source| ClientError::Spawn {
+        program: daemon.to_owned(),
+        source,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use ensemblr_core::paths::{Env, Platform, resolve};
+    use ensemblr_core::product::{Channel, Product, UpdatePolicy};
+
+    use super::matches_launchd_defaults;
+
+    #[test]
+    fn launchd_is_only_for_the_bundled_daemon_at_channel_defaults() {
+        let home = Path::new("/Users/tester");
+        let bundled = Path::new("/Applications/Ensemblr.app/Contents/MacOS/ensemblr-daemon");
+        for channel in [Channel::Release, Channel::Canary, Channel::Dev] {
+            let product = Product {
+                channel,
+                update_policy: UpdatePolicy::Developer,
+            };
+            let defaults = resolve(
+                &Env {
+                    home: Some(home.as_os_str().to_owned()),
+                    ..Env::default()
+                },
+                Platform::Macos,
+                channel,
+            )
+            .unwrap();
+
+            assert!(matches_launchd_defaults(
+                &defaults,
+                bundled,
+                bundled,
+                Some(home),
+                Some(home),
+                product,
+                false,
+            ));
+            assert!(!matches_launchd_defaults(
+                &ensemblr_core::paths::Places::under(Path::new("/tmp/isolated")),
+                bundled,
+                bundled,
+                Some(home),
+                Some(home),
+                product,
+                false,
+            ));
+            assert!(!matches_launchd_defaults(
+                &defaults,
+                Path::new("/tmp/custom-daemon"),
+                bundled,
+                Some(home),
+                Some(home),
+                product,
+                false,
+            ));
+            assert!(!matches_launchd_defaults(
+                &defaults,
+                bundled,
+                bundled,
+                Some(home),
+                Some(home),
+                product,
+                true,
+            ));
+            assert!(!matches_launchd_defaults(
+                &defaults,
+                bundled,
+                bundled,
+                Some(Path::new("/tmp/custom-home")),
+                Some(home),
+                product,
+                false,
+            ));
+        }
+    }
+}

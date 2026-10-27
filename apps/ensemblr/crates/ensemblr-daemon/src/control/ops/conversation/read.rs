@@ -1,0 +1,513 @@
+//! The conversation reads: the models a caller may delegate to, a
+//! Workspace's chat tabs, a conversation's status, its last message and
+//! its record, page by page. Each reads what the daemon already holds (a
+//! Session's feed, the catalogue) or one indexed page of the store, and
+//! fits what it answers to 32 000 characters (phase 12's §3.10).
+
+use std::sync::Arc;
+
+use ensemblr_control::args::conversation::{
+    GetConversationStatus, GetLastMessage, ListTabs, ReadConversation,
+};
+use ensemblr_control::fit::{self, FIELD_CHARS, MAX_AGENT_PAYLOAD_CHARS};
+use ensemblr_control::frontier::is_frontier;
+use ensemblr_control::{Envelope, Origin, Reply};
+use ensemblr_core::catalogue::ModelEntry;
+use ensemblr_core::config::spec::SettingId;
+use ensemblr_core::control::{Delegation, SpawnKind};
+use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
+use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
+use ensemblr_policy::Role;
+use ensemblr_protocol::{ContextUsage, Request, Response, SessionState, TimelinePage};
+use serde_json::{Value, json};
+
+use super::scope::{self, Caller, not_found, tool};
+use crate::sessions;
+use crate::shared::Shared;
+use crate::state::lock;
+
+/// The most entries one `read_conversation` page reads from the store.
+const PAGE_ENTRIES: u32 = 100;
+/// The most pages `get_last_message` reads back for one turn.
+const TURN_PAGES: usize = 8;
+/// A context window this full gets a note, in percent.
+const PRESSURE_PERCENT: u64 = 50;
+
+/// `state` as a wait or a status names it.
+pub(super) const fn status_word(state: &SessionState) -> &'static str {
+    match state {
+        SessionState::Starting => "starting",
+        SessionState::Running => "running",
+        SessionState::AwaitingApproval => "awaiting-approval",
+        SessionState::AwaitingAnswer => "awaiting-answer",
+        SessionState::AwaitingPlanReview => "awaiting-plan-review",
+        SessionState::Idle => "idle",
+        SessionState::Failed { .. } => "failed",
+        SessionState::Closed => "closed",
+    }
+}
+
+/// A context window's reading as the model reads it.
+pub(super) fn usage(context: ContextUsage) -> Value {
+    let percent = context
+        .used
+        .saturating_mul(100)
+        .checked_div(context.window)
+        .unwrap_or(0);
+    json!({ "contextWindow": context.window, "tokens": context.used, "percent": percent })
+}
+
+/// The runtime name a model's Harness has in `list_models` (Ensemblr
+/// 0.2's field, ADR 0107).
+const fn runtime(harness: HarnessId) -> &'static str {
+    match harness {
+        HarnessId::ClaudeCode => "claude",
+        HarnessId::Codex => "codex",
+        HarnessId::Pi => "pi",
+        HarnessId::Fake => "fake",
+    }
+}
+
+/// What a runtime calls its thinking dial.
+const fn axis(harness: HarnessId) -> &'static str {
+    match harness {
+        HarnessId::Pi => "thinking",
+        HarnessId::ClaudeCode | HarnessId::Codex | HarnessId::Fake => "effort",
+    }
+}
+
+/// `list_models`: what a caller may start a conversation on, cut to its
+/// own Harness unless delegating across Harnesses is on (a Terminal agent
+/// gets every Harness), hidden models left out, each with its tier and
+/// the advisory roles the user gave it.
+pub(super) fn models(shared: &Shared, origin: &Origin) -> Reply {
+    let caller = Caller::of(shared, origin)?;
+    let across = super::spawn::across(shared);
+    let settings = crate::user_config::resolved(shared);
+    let setting = |id: SettingId| {
+        settings
+            .iter()
+            .find(|setting| setting.id == id)
+            .map(|setting| setting.value.clone())
+            .unwrap_or_default()
+    };
+    let hidden = setting(SettingId::HiddenModels);
+    let roles = setting(SettingId::RoleAssignments);
+    let catalogue = shared.sessions.harnesses.catalogue();
+    let entries: Vec<&ModelEntry> = catalogue
+        .groups
+        .iter()
+        .flat_map(|group| group.models.iter())
+        .filter(|entry| {
+            caller
+                .harness
+                .is_none_or(|own| across || entry.harness == own)
+        })
+        .filter(|entry| !named_in(&hidden, &entry.id))
+        .collect();
+    let mut allowed: Vec<&str> = entries.iter().map(|entry| runtime(entry.harness)).collect();
+    allowed.dedup();
+    let default = default_model(shared, &caller, &entries);
+    let models: Vec<Value> = entries.iter().map(|entry| model(entry, &roles)).collect();
+    Ok(json!({
+        "allowedRuntimes": allowed,
+        "callerRuntime": caller.harness.map(runtime),
+        "crossRuntimeDelegationEnabled": across,
+        "defaultModelId": default,
+        "models": models,
+    }))
+}
+
+fn model(entry: &ModelEntry, roles: &Value) -> Value {
+    let frontier = is_frontier(&entry.id, Some(&entry.display_name));
+    let levels: Vec<&str> = entry.levels.iter().map(|level| level.word()).collect();
+    json!({
+        "id": entry.id,
+        "runtime": runtime(entry.harness),
+        "vendor": entry.provider,
+        "displayName": entry.display_name,
+        "roles": roles_of(roles, entry),
+        "tier": if frontier { "frontier" } else { "standard" },
+        "thinkingLevels": levels,
+        "thinkingAxis": axis(entry.harness),
+    })
+}
+
+/// Whether the JSON list `list` names `id`.
+fn named_in(list: &Value, id: &str) -> bool {
+    list.as_array()
+        .is_some_and(|ids| ids.iter().any(|named| named.as_str() == Some(id)))
+}
+
+/// The roles `app.models.roleAssignments` gives `entry`.
+fn roles_of(assignments: &Value, entry: &ModelEntry) -> Value {
+    assignments
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|assigned| {
+            assigned.get("modelId").and_then(Value::as_str) == Some(entry.id.as_str())
+                && assigned.get("runtime").and_then(Value::as_str) == Some(runtime(entry.harness))
+        })
+        .map_or_else(
+            || json!([]),
+            |assigned| assigned.get("roles").cloned().unwrap_or_else(|| json!([])),
+        )
+}
+
+/// The model a spawn that names none opens on: the caller's own, else the
+/// config's default, else the first standard default among `entries`. A
+/// default never lands on the frontier tier (phase 12's §3.8).
+fn default_model(shared: &Shared, caller: &Caller, entries: &[&ModelEntry]) -> Option<String> {
+    if caller.model.is_some() {
+        return caller.model.clone();
+    }
+    let standard = |entry: &&&ModelEntry| !is_frontier(&entry.id, Some(&entry.display_name));
+    shared
+        .state
+        .user_config()
+        .default_model
+        .filter(|id| entries.iter().filter(standard).any(|entry| entry.id == *id))
+        .or_else(|| {
+            entries
+                .iter()
+                .filter(standard)
+                .find(|entry| {
+                    entry.is_default && caller.harness.is_none_or(|own| own == entry.harness)
+                })
+                .or_else(|| entries.iter().find(standard))
+                .map(|entry| entry.id.clone())
+        })
+}
+
+/// `list_tabs`: a Workspace's chat tabs, the open ones in their order, then
+/// the closed ones, newest first, as many as fit.
+pub(super) fn tabs(shared: &Shared, origin: &Origin, args: &ListTabs) -> Reply {
+    let workspace = match &args.workspace_id {
+        Some(named) => named.trim().parse::<WorkspaceId>().map_err(|_| {
+            scope::invalid(format!(
+                "`{named}` isn't a Workspace id. {} lists them.",
+                tool(origin, "list_workspaces")
+            ))
+        })?,
+        None => scope::home(origin, None)?,
+    };
+    let listed: Vec<(SessionId, ensemblr_core::SessionRecord)> = {
+        let records = shared.state.records();
+        let entry = records.workspaces.get(&workspace).ok_or_else(|| {
+            not_found(format!(
+                "There is no Workspace `{workspace}`. {} lists them.",
+                tool(origin, "list_workspaces")
+            ))
+        })?;
+        let mut open: Vec<_> = entry
+            .workspace
+            .sessions
+            .iter()
+            .filter(|(_, record)| !record.closed)
+            .collect();
+        open.sort_by(|(a, left), (b, right)| (&left.rank, a).cmp(&(&right.rank, b)));
+        let closed = entry
+            .workspace
+            .sessions
+            .iter()
+            .rev()
+            .filter(|(_, record)| record.closed);
+        open.into_iter()
+            .chain(closed)
+            .map(|(id, record)| (*id, record.clone()))
+            .collect()
+    };
+    let rows: Vec<Value> = listed
+        .into_iter()
+        .map(|(id, record)| {
+            json!({
+                "chatTabId": scope::id(id),
+                "agentSessionId": scope::id(id),
+                "title": record.name,
+                "subAgent": record.lineage.spawn == Some(SpawnKind::Child),
+                "running": super::running(shared, id),
+                "closed": record.closed,
+            })
+        })
+        .collect();
+    let (tabs, omitted) = fit::whole(rows, MAX_AGENT_PAYLOAD_CHARS, |row| row.to_string().len());
+    let mut answer = json!({ "tabs": tabs });
+    if !omitted.is_empty() {
+        scope::put(
+            &mut answer,
+            "note",
+            json!(format!(
+                "{} older closed tabs aren't listed, to fit.",
+                omitted.len()
+            )),
+        );
+    }
+    Ok(answer)
+}
+
+/// `get_conversation_status`: a conversation's state and how full its
+/// window is, the caller's own when it names none.
+pub(super) async fn status(
+    shared: &Arc<Shared>,
+    origin: &Origin,
+    args: &GetConversationStatus,
+) -> Reply {
+    let target = match &args.agent_session_id {
+        Some(id) => scope::session_id(id)?,
+        None => scope::own(origin)?,
+    };
+    scope::recorded(shared, origin, target)?;
+    let summary = shared
+        .live
+        .hub
+        .session(target)
+        .map(|feed| feed.summary())
+        .ok_or_else(|| not_found(format!("There is no conversation `{target}`.")))?;
+    let final_message = !last_turn(shared, target).await.trim().is_empty();
+    let mut answer = json!({
+        "agentSessionId": scope::id(target),
+        "status": status_word(&summary.state),
+        "hasFinalMessage": final_message,
+        "contextUsage": summary.context.map(usage),
+    });
+    let kept = lock(&shared.control.conversations.inner)
+        .summaries
+        .get(&target)
+        .cloned();
+    if let Some(kept) = kept {
+        scope::put(
+            &mut answer,
+            "summary",
+            json!({
+                "title": kept.title,
+                "summary": kept.text,
+                "capturedAtOrdinal": kept.at,
+            }),
+        );
+    }
+    let full = summary
+        .context
+        .map(usage)
+        .and_then(|usage| usage.get("percent").and_then(Value::as_u64));
+    if full.is_some_and(|percent| percent >= PRESSURE_PERCENT) {
+        scope::put(
+            &mut answer,
+            "note",
+            json!(pressure(origin, origin.session() == Some(target))),
+        );
+    }
+    Ok(answer)
+}
+
+/// What to do about a window half full or more, cut to what the caller
+/// can do: its own window, or one it steers.
+fn pressure(origin: &Origin, own: bool) -> String {
+    let start = tool(origin, "start_conversation");
+    match (own, origin.role(), origin.lineage.delegation) {
+        (true, Role::Leaf, _) => "Your context window is half full or more. Wrap up, and say in \
+                                  your report that your window is filling."
+            .to_owned(),
+        (true, Role::Root, Delegation::Native) => "Your context window is half full or more. \
+                                                    Move the next piece of reading out of this \
+                                                    conversation, to a sub-agent of your own \
+                                                    Harness."
+            .to_owned(),
+        (true, ..) => format!(
+            "Your context window is half full or more. Move the next piece of reading out of this \
+             conversation: delegate it to a fresh sub-agent with {start}."
+        ),
+        (false, _, _) => format!(
+            "That conversation's window is half full or more. For new work, brief a fresh \
+             sub-agent with {start} rather than following up, unless the work needs what it \
+             already holds."
+        ),
+    }
+}
+
+/// `get_last_message`: a conversation's last turn, its answer joined, cut
+/// from the front to 32 000 characters.
+pub(super) async fn last_message(
+    shared: &Arc<Shared>,
+    origin: &Origin,
+    args: &GetLastMessage,
+) -> Reply {
+    let target = scope::session_id(&args.agent_session_id)?;
+    scope::recorded(shared, origin, target)?;
+    let message = last_turn(shared, target).await;
+    let fitted = fit::tail(&message, MAX_AGENT_PAYLOAD_CHARS);
+    Ok(json!({
+        "agentSessionId": scope::id(target),
+        "message": fitted.text,
+        "truncated": fitted.omitted > 0,
+    }))
+}
+
+/// What `session`'s last turn said: its main thread's text, joined.
+pub(super) async fn last_turn(shared: &Arc<Shared>, session: SessionId) -> String {
+    let mut texts: Vec<String> = Vec::new();
+    let mut turn = None;
+    let mut before = None;
+    for _ in 0..TURN_PAGES {
+        let Some(page) = page(shared, session, before, None, PAGE_ENTRIES).await else {
+            break;
+        };
+        let Some(first) = page.entries.first() else {
+            break;
+        };
+        let last = *turn.get_or_insert_with(|| page.entries.last().map_or(0, |entry| entry.turn));
+        let reached = first.turn < last;
+        before = Some(first.seq);
+        let said = page.entries.iter().rev().filter(|entry| entry.turn == last);
+        texts.extend(
+            said.filter_map(|entry| match (&entry.kind, &entry.parent_call) {
+                (EntryKind::Text { text, .. }, None) => Some(text.clone()),
+                _ => None,
+            }),
+        );
+        if reached || !page.more {
+            break;
+        }
+    }
+    texts.reverse();
+    texts.join("\n\n")
+}
+
+/// One page of `session`'s timeline, through phase 6's `ReadTimeline`.
+async fn page(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    before: Option<TimelineSeq>,
+    after: Option<TimelineSeq>,
+    limit: u32,
+) -> Option<TimelinePage> {
+    let read = Request::ReadTimeline {
+        session,
+        before,
+        after,
+        limit,
+    };
+    match sessions::handle(shared, read).await {
+        Ok(Response::Timeline { page }) => Some(page),
+        Ok(_) => None,
+        Err(failure) => {
+            tracing::warn!(%session, ?failure, "couldn't read a conversation for an agent");
+            None
+        }
+    }
+}
+
+/// `read_conversation`: how many entries (`stat`), one entry whole
+/// (`ordinal`), or a page from `fromOrdinal`, honoured in that order.
+pub(super) async fn conversation(
+    shared: &Arc<Shared>,
+    origin: &Origin,
+    args: &ReadConversation,
+) -> Reply {
+    let target = scope::session_id(&args.agent_session_id)?;
+    scope::recorded(shared, origin, target)?;
+    if args.stat == Some(true) {
+        return stat(shared, target).await;
+    }
+    if let Some(ordinal) = args.ordinal {
+        let after = Some(TimelineSeq(ordinal.saturating_sub(1)));
+        let entry = page(shared, target, None, after, 1)
+            .await
+            .and_then(|page| page.entries.into_iter().next())
+            .filter(|entry| entry.seq.0 == ordinal)
+            .ok_or_else(|| missing(origin, ordinal))?;
+        let (entry, cut) = fit::strings(shown(&entry), MAX_AGENT_PAYLOAD_CHARS);
+        return Ok(json!({ "entries": [entry], "truncated": cut }));
+    }
+    let from = args.from_ordinal.unwrap_or(1);
+    let after = Some(TimelineSeq(from.saturating_sub(1)));
+    let Some(page) = page(shared, target, None, after, PAGE_ENTRIES).await else {
+        return Err(missing(origin, from));
+    };
+    let mut cut = false;
+    let entries: Vec<(u64, Value)> = page
+        .entries
+        .iter()
+        .map(|entry| {
+            let (shown, trimmed) = fit::strings(shown(entry), FIELD_CHARS);
+            cut |= trimmed;
+            (entry.seq.0, shown)
+        })
+        .collect();
+    let (kept, omitted) = fit::whole(entries, MAX_AGENT_PAYLOAD_CHARS, |(_, entry)| {
+        entry.to_string().len()
+    });
+    let next = omitted.first().map(|(ordinal, _)| *ordinal).or_else(|| {
+        page.more_after
+            .then(|| kept.last().map_or(from, |(ordinal, _)| ordinal + 1))
+    });
+    let mut answer = json!({
+        "entries": kept.into_iter().map(|(_, entry)| entry).collect::<Vec<_>>(),
+        "truncated": cut || !omitted.is_empty(),
+    });
+    if let Some(next) = next {
+        scope::put(&mut answer, "nextOrdinal", json!(next));
+    }
+    Ok(answer)
+}
+
+fn missing(origin: &Origin, ordinal: u64) -> Envelope {
+    not_found(format!(
+        "There's no entry {ordinal}. Read the range with {} and `stat: true` first.",
+        tool(origin, "read_conversation")
+    ))
+}
+
+/// An entry as `read_conversation` shows it: its kind's fields, with its
+/// ordinal and turn.
+fn shown(entry: &TimelineEntry) -> Value {
+    let mut shown = serde_json::to_value(&entry.kind).unwrap_or_else(|_| json!({}));
+    if let Some(fields) = shown.as_object_mut() {
+        fields.insert("ordinal".to_owned(), json!(entry.seq.0));
+        fields.insert("turn".to_owned(), json!(entry.turn));
+        if let Some(call) = &entry.parent_call {
+            fields.insert("parentCall".to_owned(), json!(call));
+        }
+    }
+    shown
+}
+
+/// How many entries `session` has, and the first and last ordinals.
+async fn stat(shared: &Arc<Shared>, session: SessionId) -> Reply {
+    let reading = Arc::clone(shared);
+    let counted = tokio::task::spawn_blocking(move || {
+        sessions::flush_timeline(&reading);
+        reading.state.store().read(|sql| {
+            let counted: (i64, Option<i64>, Option<i64>) = sql
+                .prepare_cached(
+                    "SELECT COUNT(*), MIN(seq), MAX(seq) FROM timeline WHERE session = ?1",
+                )?
+                .query_row([session.to_string()], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })?;
+            Ok(counted)
+        })
+    })
+    .await;
+    match counted {
+        Ok(Ok((entries, first, last))) => Ok(json!({
+            "entries": entries,
+            "firstOrdinal": first,
+            "lastOrdinal": last,
+        })),
+        Ok(Err(error)) => {
+            tracing::error!(%session, %error, "couldn't count a conversation's entries");
+            Err(Envelope::new(
+                ensemblr_control::Code::Internal,
+                "Ensemblr couldn't read that conversation. Retry once.",
+            ))
+        }
+        Err(error) => {
+            tracing::error!(%session, %error, "counting a conversation's entries panicked");
+            Err(Envelope::new(
+                ensemblr_control::Code::Internal,
+                "Ensemblr couldn't read that conversation. Retry once.",
+            ))
+        }
+    }
+}

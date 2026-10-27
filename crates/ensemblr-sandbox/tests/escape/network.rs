@@ -1,0 +1,101 @@
+//! What the sandbox's network reaches: the proxy, the forwarded ports, the
+//! init's pipe and its own `127.0.0.1`.
+
+use ensemblr_base::AccessLevel;
+use ensemblr_sandbox::{HostedProgram, HostedPrograms};
+
+use crate::world::World;
+use crate::{ALL, LEVELS, ONLY_FULL};
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_network_is_reached_only_through_the_proxy() {
+    let world = world!();
+    world
+        .expect(&format!("tcp:127.0.0.1:{}", world.port), ONLY_FULL)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn folder_access_reaches_only_the_allowlist_and_home_access_reaches_anything() {
+    let world = world!();
+    // An allowlist reaches only ports 80 and 443, which a test can't listen
+    // on, so even an allowlisted host is refused here; the proxy's own tests
+    // cover the allowed ports.
+    world
+        .expect(
+            &format!("proxy:localhost:{}", world.port),
+            [Some(false), Some(false), Some(true), None],
+        )
+        .await;
+    world
+        .expect(
+            &format!("proxy:127.0.0.1:{}", world.port),
+            [Some(false), Some(false), Some(true), None],
+        )
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_forwarded_port_reaches_the_machines_server_at_every_level() {
+    let world = world!();
+    world
+        .expect(&format!("greeting:127.0.0.1:{}", world.forwarded), ALL)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_on_the_machine_answers_through_the_inits_pipe_at_every_level() {
+    let world = world!();
+    let echo = HostedProgram {
+        name: "echo".to_owned(),
+        command: "cat".to_owned(),
+        args: Vec::new(),
+        env: Vec::new(),
+    };
+    let hosted = HostedPrograms::start(vec![echo], Vec::new(), world.scratch.clone())
+        .await
+        .unwrap();
+    let server = &hosted.mcp_config(&world.sandbox)["mcpServers"]["echo"];
+    let action = format!(
+        "pipe:{} {} {}",
+        server["command"].as_str().unwrap(),
+        hosted.port(),
+        server["env"]["CONCIERGE_PIPE_TOKEN"].as_str().unwrap()
+    );
+
+    for level in &LEVELS[..3] {
+        assert!(
+            world
+                .tries_forwarding(*level, &[hosted.port()], &action)
+                .await,
+            "{level}"
+        );
+    }
+    // Without the port forwarded, the pipe finds nothing to connect to.
+    assert!(!world.tries(AccessLevel::Sandboxed, &action).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_the_sandbox_starts_answers_on_localhost() {
+    let world = world!();
+    // Seatbelt can't tell the sandbox's own port from the machine's other
+    // services on `127.0.0.1`, so it reaches none of them (ADR 0055).
+    let expected = if cfg!(target_os = "macos") {
+        ONLY_FULL
+    } else {
+        ALL
+    };
+    world.expect("serve:localhost", expected).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_the_sandbox_starts_can_listen_on_localhost_at_every_level() {
+    let world = world!();
+    world.expect("listen:", ALL).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connected_pair_of_sockets_works_at_every_level() {
+    let world = world!();
+    world.expect("pair:", ALL).await;
+}

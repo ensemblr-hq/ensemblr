@@ -1,0 +1,332 @@
+//! What arrives, folded in: the feed's view and changes and the pages read
+//! (phase 8, Builder A). Entries go to the window and its row operations to
+//! the list as they come, each in the numbering the last one left; the
+//! sentinels around the window's rows follow ([`SessionTimeline::settle`]),
+//! and the rows the view reads are copied once at the end.
+
+use ensemblr_client::{LiveKind, SessionChange, SessionView, TimelinePage};
+use ensemblr_core::timeline::{EntryKind, TimelineEntry};
+use gpui::{AppContext as _, Context};
+use gpui_component::text::TextViewState;
+
+use super::{Asked, LiveView, SessionTimeline, Shown};
+use crate::model::chat::timeline::Row;
+use crate::model::chat::timeline::live::{Block, LiveTail};
+use crate::model::chat::timeline::window::{CAP, RowOp, Window};
+use crate::state::chat::render_cache;
+
+impl SessionTimeline {
+    /// The feed's view: the Session as it is now. One that continues the
+    /// window adds what is new; one that doesn't starts it over.
+    pub(super) fn take_view(&mut self, view: SessionView, cx: &mut Context<'_, Self>) {
+        let SessionView {
+            summary,
+            detail,
+            entries,
+            live,
+            earlier,
+        } = view;
+        let opened = self.opened();
+        self.summary = Some(summary);
+        self.detail = Some(detail);
+        self.settle_prompts(&entries);
+        if opened && self.window.continues(&entries, earlier) {
+            let before = self.window.rows().len();
+            let ops = self.window.live(entries);
+            self.apply(ops);
+            self.count_below(before);
+        } else {
+            let (window, _) = Window::open(entries, earlier, false);
+            self.start_over(window);
+        }
+        self.tail = LiveTail::of(&live);
+        self.live = self
+            .tail
+            .blocks()
+            .iter()
+            .map(|block| live_view(block, cx))
+            .collect();
+        self.evict();
+    }
+
+    /// What changed, in order.
+    pub(super) fn take_changes(&mut self, changes: Vec<SessionChange>, cx: &mut Context<'_, Self>) {
+        let mut entries = Vec::new();
+        for change in changes {
+            if !matches!(change, SessionChange::Entry { .. }) {
+                self.take_entries(std::mem::take(&mut entries));
+            }
+            match change {
+                SessionChange::Begin { block, kind } => {
+                    let index = self.tail.begin(block, kind);
+                    if index == self.live.len()
+                        && let Some(begun) = self.tail.blocks().get(index)
+                    {
+                        self.live.push(live_view(begun, cx));
+                    }
+                }
+                SessionChange::Append { block, text } => self.grow(block, &text, cx),
+                SessionChange::Entry { entry, completes } => {
+                    if let Some(block) = completes {
+                        self.take_entries(std::mem::take(&mut entries));
+                        self.seal(block, &entry);
+                    }
+                    entries.push(entry);
+                }
+                SessionChange::Summary { summary } => self.summary = Some(summary),
+                SessionChange::Detail { detail } => self.detail = Some(*detail),
+            }
+        }
+        self.take_entries(entries);
+    }
+
+    /// A page asked for.
+    pub(super) fn take_page(&mut self, page: TimelinePage) {
+        self.stalled = false;
+        match self.asked.take() {
+            Some(Asked::Older) => {
+                let ops = self.window.prepend(page);
+                self.apply(ops);
+            }
+            Some(Asked::Newer) => {
+                let ops = self.window.append(page);
+                self.apply(ops);
+            }
+            Some(Asked::Latest) | None => {
+                let (window, _) = Window::of_page(page);
+                self.start_over(window);
+                self.following = true;
+                self.below = 0;
+            }
+        }
+        self.evict();
+        #[cfg(feature = "bench")]
+        {
+            self.paging.held_max = self.paging.held_max.max(self.window.rows().len());
+        }
+    }
+
+    /// Lays the sentinels out around the window's rows as they should be
+    /// now, and copies the rows the view reads.
+    pub(in crate::state::chat) fn settle(&mut self) {
+        let wanted = self.wanted();
+        if wanted.older != self.shown.older {
+            if wanted.older {
+                self.list.splice(0..0, 1);
+            } else {
+                self.list.splice(0..1, 0);
+            }
+            self.shown.older = wanted.older;
+        }
+        let after = usize::from(self.shown.older) + self.shown.entries;
+        if wanted.pending != self.shown.pending {
+            self.list
+                .splice(after..after + self.shown.pending, wanted.pending);
+            self.shown.pending = wanted.pending;
+        }
+        let at = after + self.shown.pending;
+        match (self.shown.live, wanted.live) {
+            (false, true) => self.list.splice(at..at, 1),
+            (true, false) => self.list.splice(at..at + 1, 0),
+            _ => {}
+        }
+        self.shown.live = wanted.live;
+        self.mirror();
+    }
+
+    /// What the list should hold around the window's rows.
+    fn wanted(&self) -> Shown {
+        if let Some(fixed) = &self.fixed {
+            return Shown {
+                older: false,
+                entries: fixed.len(),
+                pending: self.pending.len(),
+                live: false,
+            };
+        }
+        let attached = self.window.attached();
+        Shown {
+            older: self.window.more_before(),
+            entries: self.window.rows().len(),
+            pending: if attached { self.pending.len() } else { 0 },
+            live: attached && !self.live.is_empty(),
+        }
+    }
+
+    /// Copies the window's rows and the sentinels into the rows the view
+    /// reads: a clone of each row's `Arc`.
+    fn mirror(&mut self) {
+        let shown = self.shown;
+        let mut rows = Vec::with_capacity(shown.total());
+        if shown.older {
+            rows.push(Row::LoadingOlder);
+        }
+        match &self.fixed {
+            Some(fixed) => rows.extend(fixed.iter().cloned()),
+            None => rows.extend(self.window.rows().iter().cloned().map(Row::Entry)),
+        }
+        rows.extend(
+            self.pending
+                .iter()
+                .take(shown.pending)
+                .map(|(id, message)| Row::Pending {
+                    id: *id,
+                    message: message.clone(),
+                }),
+        );
+        if shown.live {
+            rows.push(Row::Live);
+        }
+        self.rows = rows;
+    }
+
+    /// Starts the list over from `window`.
+    fn start_over(&mut self, window: Window) {
+        self.window = window;
+        self.shown = self.wanted();
+        self.list.reset(self.shown.total());
+        self.visible = None;
+    }
+
+    /// Applies the window's row operations to the list.
+    fn apply(&mut self, ops: Vec<RowOp>) {
+        let lead = usize::from(self.shown.older);
+        for op in ops {
+            match op {
+                RowOp::Reset(_) => {
+                    let window = std::mem::take(&mut self.window);
+                    self.start_over(window);
+                    return;
+                }
+                RowOp::Splice { range, count } => {
+                    if range == (0..0) && lead == 1 && self.list.logical_scroll_top().item_ix == 0 {
+                        self.prepend_under_loading(count);
+                    } else {
+                        self.list
+                            .splice(range.start + lead..range.end + lead, count);
+                    }
+                    self.shown.entries = self.shown.entries + count - range.len();
+                    if let Some(visible) = &mut self.visible
+                        && range.start <= visible.start
+                    {
+                        let moved = |at: usize| (at + count).saturating_sub(range.len());
+                        *visible = moved(visible.start)..moved(visible.end);
+                    }
+                }
+                RowOp::Remeasure(range) => {
+                    self.list
+                        .remeasure_items(range.start + lead..range.end + lead);
+                }
+            }
+        }
+    }
+
+    /// Older rows go in while the view's top is the `LoadingOlder` row
+    /// itself, which the list anchors on: spliced in under it, they would
+    /// push every row in view down by the page. They go in above it, it
+    /// goes, and it comes back first, so the anchor moves to the row that
+    /// was under it.
+    fn prepend_under_loading(&mut self, count: usize) {
+        self.list.splice(0..0, count);
+        self.list.splice(count..count + 1, 0);
+        self.list.splice(0..0, 1);
+    }
+
+    /// Entries the feed sent, in order.
+    fn take_entries(&mut self, entries: Vec<TimelineEntry>) {
+        if entries.is_empty() {
+            return;
+        }
+        self.settle_prompts(&entries);
+        let before = self.window.rows().len();
+        let ops = self.window.live(entries);
+        self.apply(ops);
+        self.count_below(before);
+        self.evict();
+    }
+
+    /// Rows added below a view that doesn't follow count for Jump to
+    /// latest.
+    fn count_below(&mut self, before: usize) {
+        if !self.following && self.window.attached() {
+            let added = self.window.rows().len().saturating_sub(before);
+            self.below = self
+                .below
+                .saturating_add(u32::try_from(added).unwrap_or(u32::MAX));
+        }
+    }
+
+    /// Past the cap, drops the side away from the view.
+    fn evict(&mut self) {
+        let visible = self.visible();
+        let ops = self.window.evict(&visible, CAP);
+        self.apply(ops);
+    }
+
+    /// The daemon recorded prompts: each takes the place of the pending one
+    /// with its text, or else of the oldest.
+    fn settle_prompts(&mut self, entries: &[TimelineEntry]) {
+        for entry in entries {
+            let EntryKind::UserPrompt { text, .. } = &entry.kind else {
+                continue;
+            };
+            if self.pending.is_empty() {
+                return;
+            }
+            let at = self
+                .pending
+                .iter()
+                .position(|(_, message)| message.text == *text)
+                .unwrap_or(0);
+            self.pending.remove(at);
+        }
+    }
+
+    /// More of block `block`: its text grows, parsed from where it was.
+    fn grow(&mut self, block: u32, text: &str, cx: &mut Context<'_, Self>) {
+        let Some(index) = self.tail.append(block, text) else {
+            return;
+        };
+        let (Some(live), Some(grown)) = (self.live.get_mut(index), self.tail.blocks().get(index))
+        else {
+            return;
+        };
+        live.text = grown.tail().to_owned().into();
+        if let Some(view) = &live.view {
+            view.update(cx, |view, cx| view.push_str(text, cx));
+        }
+        if self.shown.live {
+            let at = self.shown.total() - 1;
+            self.list.remeasure_items(at..at + 1);
+        }
+    }
+
+    /// Block `block` ended with `entry`: its parsed text, when it is the
+    /// entry's, moves into the render cache as part 0.
+    fn seal(&mut self, block: u32, entry: &TimelineEntry) {
+        let Some((index, sealed)) = self.tail.complete(block) else {
+            return;
+        };
+        let live = (index < self.live.len()).then(|| self.live.remove(index));
+        let (EntryKind::Text { text, .. } | EntryKind::Thinking { text, .. }) = &entry.kind else {
+            return;
+        };
+        if let Some(view) = live.and_then(|live| live.view)
+            && sealed.text == *text
+        {
+            self.cache
+                .put((entry.seq, 0), render_cache::hash(text), view, None);
+        }
+    }
+}
+
+/// How the live row shows `block`: text and thinking parsed as they grow.
+fn live_view(block: &Block, cx: &mut Context<'_, SessionTimeline>) -> LiveView {
+    let view = matches!(block.kind, LiveKind::Text | LiveKind::Thinking)
+        .then(|| cx.new(|cx| TextViewState::markdown(&block.text, cx).selectable(true)));
+    LiveView {
+        kind: block.kind.clone(),
+        text: block.tail().to_owned().into(),
+        view,
+    }
+}

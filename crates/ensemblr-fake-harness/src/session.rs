@@ -1,0 +1,357 @@
+//! [`FakeSession`]: one session playing one script on its schedule.
+//!
+//! The player ([`crate::player`]) says what happens and at which offset
+//! from the turn's start; the session waits for each offset and hands the
+//! event out. [`Session::next_event`] changes nothing before its only
+//! waits end, and an event leaves `ready` only when it is returned, so a
+//! caller may drop that future at any point and lose nothing.
+
+use std::collections::VecDeque;
+use std::future::{Future, pending, ready};
+use std::sync::Arc;
+use std::time::Duration;
+
+use ensemblr_base::{SessionId, ThinkingLevel};
+use ensemblr_harness::{
+    Event, Exit, ModelOption, Output, PendingMcpStatus, PendingTitle, PermissionDecision,
+    PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions, SpawnSettings,
+    Turns, build,
+};
+use serde_json::Map;
+use tokio::sync::Mutex;
+use tokio::task::JoinHandle;
+use tokio::time::{Instant, sleep, sleep_until};
+
+use crate::player::{Item, Player};
+use crate::script::Script;
+use crate::stamp::monotonic_nanos;
+use crate::{FakeCall, FakeConfig};
+
+/// Slow mode's lock, one for the whole process: while a session holds it
+/// for its stall, no other session hands out an event.
+static STALL: Mutex<()> = Mutex::const_new(());
+
+/// How a session that didn't crash exits.
+const EXITED: Exit = Exit {
+    code: Some(0),
+    stderr: String::new(),
+};
+
+/// How many words of a description a title keeps.
+const TITLE_WORDS: usize = 5;
+
+/// A session playing one script. Dropping it ends it.
+#[derive(Debug)]
+pub struct FakeSession {
+    id: SessionId,
+    options: SessionOptions,
+    config: Arc<FakeConfig>,
+    player: Player,
+    /// Events due and not handed out yet.
+    ready: VecDeque<Event>,
+    /// The player's next item, taken from it and not due yet.
+    upcoming: Option<Item>,
+    /// When the turn that plays started.
+    start: Instant,
+    /// Messages sent while a turn runs.
+    waiting: Vec<String>,
+    /// How the Harness exited, once it has.
+    exit: Option<Exit>,
+    /// The turns its conversation holds that a branch could fork after;
+    /// a resumed or branched session starts with one.
+    turns: u64,
+    /// The control call in flight (`FakeConfig::control_calls`), cut off
+    /// when the session goes or the turn is interrupted.
+    control: Option<ControlCall>,
+}
+
+/// A control call on its own task: dropping it hangs up, as a Harness's
+/// MCP client does when its process ends.
+#[derive(Debug)]
+struct ControlCall(JoinHandle<(String, bool)>);
+
+impl Drop for ControlCall {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+impl FakeSession {
+    /// `id` playing `script` as `settings` start it: in their working
+    /// directory, its tool calls gated when they ask for it.
+    pub(crate) fn new(
+        id: SessionId,
+        script: &Script,
+        settings: &SpawnSettings,
+        config: Arc<FakeConfig>,
+        history: bool,
+    ) -> Self {
+        let player = Player::new(
+            id.to_string(),
+            Arc::new(script.clone()),
+            settings.working_directory.display().to_string(),
+            &config,
+            settings.gate_tool_calls,
+        )
+        .with_environment(settings.environment.clone());
+        Self {
+            id,
+            options: SessionOptions {
+                models: vec![ModelOption {
+                    value: script.name.clone(),
+                    display_name: script.name.clone(),
+                    description: String::new(),
+                    extra: Map::new(),
+                }],
+                commands: Vec::new(),
+            },
+            config,
+            player,
+            ready: VecDeque::new(),
+            upcoming: None,
+            start: Instant::now(),
+            waiting: Vec::new(),
+            exit: None,
+            turns: u64::from(history),
+            control: None,
+        }
+    }
+
+    /// Writes `call` down, if the config keeps a journal.
+    fn note(&self, call: FakeCall) {
+        if let Some(journal) = &self.config.journal {
+            journal.push(call);
+        }
+    }
+
+    /// When the next thing happens: the next item, or a permission request
+    /// timing out. `None` while no turn plays.
+    fn deadline(&mut self) -> Option<Instant> {
+        if self.upcoming.is_none() {
+            self.upcoming = self.player.next();
+        }
+        let at = match &self.upcoming {
+            Some(item) => item.at(),
+            None => self.player.asking_until()?,
+        };
+        self.start.checked_add(at)
+    }
+
+    /// The deadline has come: the upcoming item happens, or the permission
+    /// request times out. A turn that ends starts the messages that waited.
+    fn arrive(&mut self) {
+        match self.upcoming.take() {
+            Some(Item::Event(_, event)) => {
+                self.ready.push_back(event);
+                if self.is_idle() {
+                    self.start_waiting(&mut Vec::new());
+                }
+            }
+            Some(Item::Exit(_, exit)) => self.exit = Some(exit),
+            None => self.player.time_out(),
+        }
+    }
+}
+
+/// Slow mode: holds the process-wide lock for `stall`.
+async fn hold(stall: Duration) {
+    let _held = STALL.lock().await;
+    sleep(stall).await;
+}
+
+impl Turns for FakeSession {
+    fn is_idle(&self) -> bool {
+        self.exit.is_none() && self.upcoming.is_none() && self.player.is_idle()
+    }
+
+    fn waiting(&mut self) -> &mut Vec<String> {
+        &mut self.waiting
+    }
+
+    fn start_turn(&mut self, text: String, _out: &mut Vec<Output>) {
+        // Taken together, so stamps and deadlines count from one moment.
+        self.start = Instant::now();
+        // Where a branch at this prompt forks, when the fake branches: after
+        // the turn before it.
+        let point =
+            (self.config.branches && self.turns > 0).then(|| format!("{}/{}", self.id, self.turns));
+        self.turns += 1;
+        self.player
+            .start_turn(&text, monotonic_nanos(), point.as_deref());
+    }
+}
+
+impl Session for FakeSession {
+    fn session_id(&self) -> SessionId {
+        self.id
+    }
+
+    async fn next_event(&mut self) -> Option<Event> {
+        loop {
+            if !self.ready.is_empty() {
+                if let Some(stall) = self.config.stall {
+                    hold(stall).await;
+                }
+                return self.ready.pop_front();
+            }
+            if self.exit.is_some() {
+                return None;
+            }
+            if let Some(call) = &mut self.control {
+                // Waiting on the task keeps its answer if this is dropped.
+                let answered = (&mut call.0).await;
+                self.control = None;
+                let (text, failed) = answered.unwrap_or_else(|_| {
+                    (
+                        r#"{"ok":false,"code":"internal","error":"The call was lost."}"#.to_owned(),
+                        true,
+                    )
+                });
+                self.player
+                    .control_answered(text, failed, self.start.elapsed());
+                continue;
+            }
+            let Some(deadline) = self.deadline() else {
+                if let Some((endpoint, request)) = self.player.control_request() {
+                    let task = tokio::spawn(crate::control::invoke(endpoint, request));
+                    self.control = Some(ControlCall(task));
+                    continue;
+                }
+                return pending().await;
+            };
+            if deadline > Instant::now() {
+                sleep_until(deadline).await;
+            }
+            self.arrive();
+        }
+    }
+
+    fn send_user_message(
+        &mut self,
+        text: &str,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.note(FakeCall::Send {
+            session: self.id,
+            text: text.to_owned(),
+        });
+        let sent = if self.exit.is_some() {
+            Err(SessionError::Exited)
+        } else {
+            // A fake turn writes nothing back to a process.
+            let _nothing_to_write = self.user_message(text);
+            Ok(())
+        };
+        ready(sent)
+    }
+
+    /// Takes `text` into the turn that runs, as Claude Code does: its
+    /// replay comes next, and the turn goes on. With `steers` off, a turn
+    /// that runs refuses it; with none running it starts one.
+    fn steer(&mut self, text: &str) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.note(FakeCall::Steer {
+            session: self.id,
+            text: text.to_owned(),
+        });
+        let steered = if self.exit.is_some() {
+            Err(SessionError::Exited)
+        } else if self.is_idle() {
+            let _nothing_to_write = self.user_message(text);
+            Ok(())
+        } else if self.config.steers {
+            self.ready
+                .push_back(build::replay(&self.id.to_string(), text));
+            Ok(())
+        } else {
+            Err(SessionError::Refused(
+                "this turn can't be steered".to_owned(),
+            ))
+        };
+        ready(steered)
+    }
+
+    fn interrupt(&mut self) -> impl Future<Output = Result<(), SessionError>> + Send {
+        let interrupted = if self.exit.is_some() {
+            Err(SessionError::Exited)
+        } else {
+            if self.player.plays() {
+                self.upcoming = None;
+                self.control = None;
+                self.player.interrupt(self.start.elapsed());
+            }
+            Ok(())
+        };
+        ready(interrupted)
+    }
+
+    fn stop_background(
+        &mut self,
+        _id: &str,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        ready(Ok(()))
+    }
+
+    fn set_permission_mode(
+        &mut self,
+        _mode: PermissionMode,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        ready(Ok(()))
+    }
+
+    fn set_model(
+        &mut self,
+        _model: Option<&str>,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        ready(Ok(()))
+    }
+
+    fn set_thinking_level(
+        &mut self,
+        _level: ThinkingLevel,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        ready(Ok(()))
+    }
+
+    fn options(&self) -> &SessionOptions {
+        &self.options
+    }
+
+    fn request_title(&mut self, description: &str) -> Result<PendingTitle, SessionError> {
+        let words: Vec<&str> = description.split_whitespace().take(TITLE_WORDS).collect();
+        let title = (!words.is_empty()).then(|| words.join(" "));
+        Ok(Box::pin(ready(Ok(title))))
+    }
+
+    fn request_mcp_status(&mut self) -> Result<PendingMcpStatus, SessionError> {
+        Ok(Box::pin(ready(Ok(Vec::new()))))
+    }
+
+    fn answer_permission(
+        &mut self,
+        request: &PermissionRequestId,
+        decision: PermissionDecision,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        let answered = if self.player.permission() == Some(request) {
+            self.player.answer(&decision, self.start.elapsed());
+            Ok(())
+        } else {
+            Err(SessionError::UnknownPermissionRequest(request.clone()))
+        };
+        ready(answered)
+    }
+
+    fn has_exited(&mut self) -> bool {
+        self.exit.is_some()
+    }
+
+    fn stop(self) -> impl Future<Output = Result<Exit, SessionError>> + Send {
+        ready(Ok(self.exit.unwrap_or(EXITED)))
+    }
+
+    fn terminate(self) -> impl Future<Output = Result<Exit, SessionError>> + Send {
+        // Nothing runs that a kill would cut short.
+        self.stop()
+    }
+}
+
+#[cfg(test)]
+mod tests;

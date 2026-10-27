@@ -1,0 +1,448 @@
+//! The chat tab strip (phase 8, Builder C; DL §4.1 Chat tab): 36 px; each
+//! tab 96 to 220 wide with its status mark and label, the close × on hover
+//! and on the open tab; what doesn't fit in an "N more" menu that keeps
+//! the open tab in the strip; drag to reorder (`MoveSession`), rename in
+//! place, and the new tab button. Then the preview tabs (phase 10): a
+//! file's name, italic until kept, a double click keeping it. Its own
+//! private views go in `tabs/`.
+//!
+//! What it draws is worked out when the tabs or the summaries change, and
+//! it notifies only when that changed, so a summary that moves nothing
+//! here draws nothing.
+
+mod tab;
+
+use ensemblr_core::SessionId;
+use ensemblr_core::activity::Mark;
+use ensemblr_core::modes::SessionModes;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Anchor, AppContext as _, Bounds, Context, DismissEvent, Entity, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, canvas,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::input::{InputEvent, InputState};
+use gpui_component::menu::PopupMenu;
+use gpui_component::popover::Popover;
+use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex};
+
+use crate::model::chat::TabKey;
+use crate::model::chat::previews;
+use crate::model::chat::tabs::{self, Fit, fit, tab_width};
+use crate::state::app::AppState;
+use crate::state::chat::tabs::TabsModel;
+use crate::strings::chat::tabs as words;
+use crate::ui::sidebar::menu::OpenMenu;
+
+/// The strip's height.
+pub(crate) const STRIP_HEIGHT: f32 = 36.;
+
+/// What one tab shows.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct TabFacts {
+    /// Its tab.
+    pub(crate) key: TabKey,
+    /// Its label.
+    pub(crate) label: SharedString,
+    /// Its mark.
+    pub(crate) mark: Mark,
+    /// Its Session has entries the user hasn't read.
+    pub(crate) unread: bool,
+    /// Harness · model · level · context, for a Session's.
+    pub(crate) tooltip: Option<SharedString>,
+    /// How wide it is.
+    pub(crate) width: f32,
+    /// Plan Mode and AFK (phase 11): a Session's from its summary, a draft
+    /// tab's from its draft.
+    pub(crate) modes: SessionModes,
+}
+
+/// What one preview tab shows.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PreviewFacts {
+    /// Its file's name.
+    pub(crate) label: SharedString,
+    /// The file's whole path.
+    pub(crate) path: SharedString,
+    /// Kept: the next file doesn't take its place.
+    pub(crate) kept: bool,
+    /// How wide it is.
+    pub(crate) width: f32,
+}
+
+/// One Workspace's tab strip.
+pub(crate) struct TabStrip {
+    tabs: Entity<TabsModel>,
+    app: Entity<AppState>,
+    facts: Vec<TabFacts>,
+    /// The chat tab in front, unless a preview tab is.
+    active: Option<TabKey>,
+    previews: Vec<PreviewFacts>,
+    /// The preview tab in front.
+    preview: Option<usize>,
+    /// The strip's width, as it last drew.
+    width: f32,
+    /// A tab's menu, while open.
+    menu: Option<OpenMenu>,
+    /// The "N more" menu, while open.
+    more: Option<Entity<PopupMenu>>,
+    renaming: Option<Renaming>,
+    #[cfg(test)]
+    renders: u32,
+    _subscriptions: Vec<Subscription>,
+}
+
+/// A tab's name being edited in place.
+struct Renaming {
+    session: SessionId,
+    input: Entity<InputState>,
+    _events: Subscription,
+}
+
+impl TabStrip {
+    /// The strip of `tabs`, its marks and names from `app`'s summaries.
+    pub(crate) fn new(
+        tabs: Entity<TabsModel>,
+        app: Entity<AppState>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let subscriptions = vec![
+            cx.observe(&tabs, |this, _, cx| this.refresh(cx)),
+            cx.observe(&app, |this, _, cx| this.refresh(cx)),
+        ];
+        let mut this = Self {
+            tabs,
+            app,
+            facts: Vec::new(),
+            active: None,
+            previews: Vec::new(),
+            preview: None,
+            // Every tab, until the strip has drawn once and knows its width.
+            width: f32::MAX,
+            menu: None,
+            more: None,
+            renaming: None,
+            #[cfg(test)]
+            renders: 0,
+            _subscriptions: subscriptions,
+        };
+        this.refresh(cx);
+        this
+    }
+
+    /// What each tab shows, worked out again; a notify only if it changed.
+    fn refresh(&mut self, cx: &mut Context<'_, Self>) {
+        let tabs = self.tabs.read(cx);
+        let app = self.app.read(cx);
+        let store = app.store();
+        let facts: Vec<TabFacts> = tabs
+            .order()
+            .iter()
+            .map(|key| {
+                let summary = match key {
+                    TabKey::Session(session) => store.sessions.get(session),
+                    TabKey::Draft(_) => None,
+                };
+                let label = words::label(summary).to_owned();
+                TabFacts {
+                    key: *key,
+                    width: tab_width(&label),
+                    label: label.into(),
+                    mark: summary.map_or(Mark::Idle, |summary| {
+                        tabs::mark(summary.state, summary.unread > 0)
+                    }),
+                    unread: summary.is_some_and(|summary| summary.unread > 0),
+                    tooltip: summary.map(|summary| words::tooltip(summary).into()),
+                    modes: summary.map_or_else(
+                        || {
+                            app.chat()
+                                .drafts
+                                .get(key)
+                                .map(|draft| draft.modes)
+                                .unwrap_or_default()
+                        },
+                        |summary| summary.modes,
+                    ),
+                }
+            })
+            .collect();
+        let preview = tabs.previews().shown();
+        let active = tabs.active().filter(|_| preview.is_none());
+        let previews: Vec<PreviewFacts> = tabs
+            .previews()
+            .tabs()
+            .iter()
+            .map(|tab| {
+                let (label, path) = previews::label(&tab.preview);
+                PreviewFacts {
+                    width: tab_width(&label),
+                    label: label.into(),
+                    path: path.into(),
+                    kept: tab.kept,
+                }
+            })
+            .collect();
+        if facts != self.facts
+            || active != self.active
+            || previews != self.previews
+            || preview != self.preview
+        {
+            self.facts = facts;
+            self.active = active;
+            self.previews = previews;
+            self.preview = preview;
+            cx.notify();
+        }
+    }
+
+    /// The tabs that fit, and the rest.
+    fn fit(&self) -> Fit {
+        let widths: Vec<f32> = self.facts.iter().map(|facts| facts.width).collect();
+        let active = self
+            .facts
+            .iter()
+            .position(|facts| Some(facts.key) == self.active);
+        // shortcut: preview tabs always show and never go in "N more"; give
+        // them an overflow of their own if people keep many open.
+        let previews: f32 = self.previews.iter().map(|facts| facts.width).sum();
+        // The new tab button's room, and the strip's padding.
+        fit(&widths, self.width - NEW_TAB_ROOM - previews, active)
+    }
+
+    /// Edits `session`'s name in place.
+    pub(crate) fn start_rename(
+        &mut self,
+        session: SessionId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let name = self
+            .facts
+            .iter()
+            .find(|facts| facts.key == TabKey::Session(session))
+            .map(|facts| facts.label.clone())
+            .unwrap_or_default();
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(words::RENAME_PLACEHOLDER)
+                .default_value(name)
+        });
+        let events =
+            cx.subscribe_in(
+                &input,
+                window,
+                |this, input, event: &InputEvent, _, cx| match event {
+                    InputEvent::PressEnter { .. } => {
+                        let name = input.read(cx).value().to_string();
+                        this.finish_rename(Some(name), cx);
+                    }
+                    InputEvent::Blur => this.finish_rename(None, cx),
+                    InputEvent::Change | InputEvent::Focus => {}
+                },
+            );
+        input.update(cx, |input, cx| input.focus(window, cx));
+        self.renaming = Some(Renaming {
+            session,
+            input,
+            _events: events,
+        });
+        cx.notify();
+    }
+
+    /// Ends renaming: `Some` names the tab, `None` keeps its name.
+    fn finish_rename(&mut self, name: Option<String>, cx: &mut Context<'_, Self>) {
+        let Some(renaming) = self.renaming.take() else {
+            return;
+        };
+        if let Some(name) = name {
+            let session = renaming.session;
+            self.tabs
+                .update(cx, |tabs, cx| tabs.rename(session, &name, cx));
+        }
+        cx.notify();
+    }
+
+    /// Opens the "N more" menu under its button: the tabs that didn't fit.
+    fn open_more(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let (more, tabs) = (self.overflow(), self.tabs.clone());
+        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+            tab::more_menu(menu, &more, &tabs)
+        });
+        cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, _, cx| {
+            this.more = None;
+            cx.notify();
+        })
+        .detach();
+        menu.focus_handle(cx).focus(window, cx);
+        self.more = Some(menu);
+        cx.notify();
+    }
+
+    /// The tabs that don't fit, in order.
+    fn overflow(&self) -> Vec<TabFacts> {
+        self.fit()
+            .more
+            .into_iter()
+            .filter_map(|index| self.facts.get(index).cloned())
+            .collect()
+    }
+
+    /// The strip drew `width` wide: what fits follows, and an open "N
+    /// more" menu lists what no longer does.
+    fn resized(&mut self, width: f32, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if (self.width - width).abs() <= 0.5 {
+            return;
+        }
+        self.width = width;
+        if let Some(menu) = self.more.clone() {
+            let (more, tabs) = (self.overflow(), self.tabs.clone());
+            menu.update(cx, |menu, cx| {
+                menu.rebuild(window, cx, move |menu, _, _| {
+                    tab::more_menu(menu, &more, &tabs)
+                });
+            });
+        }
+        cx.notify();
+    }
+
+    /// Opens a tab's own menu at `at`: Rename and Close.
+    fn open_tab_menu(
+        &mut self,
+        key: TabKey,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (tabs, strip) = (self.tabs.clone(), cx.entity().downgrade());
+        self.menu = Some(OpenMenu::open(
+            at,
+            window,
+            cx,
+            move |menu, _, _| tab::tab_menu(menu, key, &tabs, &strip),
+            |this, cx| {
+                this.menu = None;
+                cx.notify();
+            },
+        ));
+        cx.notify();
+    }
+
+    /// The "N more" button, its menu dropping under it.
+    fn more_button(&self, count: usize, cx: &Context<'_, Self>) -> impl IntoElement {
+        let open = self.more.clone();
+        Popover::new("chat-tabs-more")
+            .appearance(false)
+            .overlay_closable(false)
+            .anchor(Anchor::TopRight)
+            .trigger(
+                Button::new("chat-tabs-more-button")
+                    .ghost()
+                    .small()
+                    .label(words::more(count))
+                    .dropdown_caret(true),
+            )
+            .open(open.is_some())
+            .on_open_change(cx.listener(|this, open: &bool, window, cx| {
+                if *open {
+                    this.open_more(window, cx);
+                } else if this.more.take().is_some() {
+                    cx.notify();
+                }
+            }))
+            .when_some(open, |popover, menu| {
+                popover.content(move |_, _, _| menu.clone())
+            })
+    }
+}
+
+/// The room the new tab button and the strip's padding take.
+const NEW_TAB_ROOM: f32 = 44.;
+
+impl Render for TabStrip {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        #[cfg(test)]
+        {
+            self.renders += 1;
+        }
+        let Fit { shown, more } = self.fit();
+        let strip = cx.entity().downgrade();
+        let tabs: Vec<_> = shown
+            .into_iter()
+            .filter_map(|index| self.facts.get(index).map(|facts| (index, facts)))
+            .map(|(index, facts)| {
+                let active = Some(facts.key) == self.active;
+                let renaming = self
+                    .renaming
+                    .as_ref()
+                    .filter(|renaming| facts.key == TabKey::Session(renaming.session))
+                    .map(|renaming| renaming.input.clone());
+                tab::tab(index, facts, active, renaming, &self.tabs, &strip, cx)
+            })
+            .collect();
+        let measured = cx.entity().downgrade();
+        h_flex()
+            .id("chat-tab-strip")
+            .role(gpui::Role::TabList)
+            .aria_label(words::STRIP)
+            .size_full()
+            .relative()
+            .px_2()
+            .gap_0p5()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(
+                canvas(
+                    move |bounds: Bounds<Pixels>, window, cx| {
+                        let width = f32::from(bounds.size.width);
+                        let _gone = measured.update(cx, |this, cx| {
+                            this.resized(width, window, cx);
+                        });
+                    },
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+            .children(tabs)
+            .children(self.previews.iter().enumerate().map(|(at, facts)| {
+                tab::preview_tab(at, facts, self.preview == Some(at), &self.tabs, cx)
+            }))
+            .when(!more.is_empty(), |strip| {
+                strip.child(self.more_button(more.len(), cx))
+            })
+            .child(
+                Button::new("chat-tabs-new")
+                    .ghost()
+                    .small()
+                    .icon(IconName::Plus)
+                    .tooltip(words::NEW_TAB)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.tabs.update(cx, TabsModel::new_tab);
+                    })),
+            )
+            .when_some(self.menu.as_ref(), |strip, menu| strip.child(menu.render()))
+    }
+}
+
+#[cfg(any(test, feature = "ui-snapshots"))]
+impl TabStrip {
+    /// How many times it rendered.
+    #[cfg(test)]
+    pub(crate) const fn renders(&self) -> u32 {
+        self.renders
+    }
+
+    /// The preview tabs it draws, and the one in front.
+    #[cfg(test)]
+    pub(crate) fn previews(&self) -> (&[PreviewFacts], Option<usize>) {
+        (&self.previews, self.preview)
+    }
+
+    /// Opens the "N more" menu, as a click would, for the snapshots.
+    pub(crate) fn show_more(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.open_more(window, cx);
+    }
+}

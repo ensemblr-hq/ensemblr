@@ -1,0 +1,689 @@
+//! Sessions: one Harness per running Session, its events turned into
+//! timeline entries and live blocks, the entries batched into the store,
+//! and both published to the Session's subscribers. Claude Code, Codex,
+//! Pi and the fake are equal Harnesses (ADR 0110): nothing outside the
+//! Harness enum knows which one runs.
+//!
+//! The daemon picks the Harness from the model id (ADR 0110). A Session is
+//! pinned to it for life; its records (name, model, level, read marker,
+//! the Harness's conversation id) are `ensemblr/workspace` events, and
+//! whether it runs is this Machine's (phase 6 Q3). After a restart a
+//! recorded Session shows idle and its queue held; the next message starts
+//! its Harness again, resumed (spec 5).
+//!
+//! The layout (the phase 6 contracts say which Builder owns each file):
+//!
+//! - this file: [`Sessions`], the requests ([`handle`] and its parts,
+//!   [`subscribe`]), the daemon's start and stop, [`mode_of`] (B);
+//! - `open`: opening a Session, sending it a message, starting a recorded
+//!   one again (B); `edit`: the requests that change its record (B);
+//!   `branch`: Session branches (B); `naming`: names from the first
+//!   message (B);
+//! - `actor`: one task per running Session (B), with `approvals`, how it
+//!   answers permission requests and Questions, and `followup`, its queue;
+//!   `launch`: what its Harness starts with (B);
+//! - `harness`: the enums over each Harness's backend and session (A);
+//! - `harnesses`: which Harnesses run here, their readiness and models (A);
+//! - `normalize`: events into entries, live blocks and states, pure (C);
+//! - `writer`: entries into the store, a batch per tick (C);
+//! - `timeline`: pages of a timeline from the store (C; phase 8 pages
+//!   after a point too);
+//! - `tabs`: the chat tabs' order, `MoveSession` (phase 8, A);
+//! - `modes`: Plan Mode and AFK, and each turn's preamble (phase 11, B);
+//!   `gate`: the gate on every tool call (phase 11, B); `notes`: what
+//!   checkpoints and linked directories ask of a Session, a stop and a
+//!   notice (phase 11, C);
+//! - `crate::hub::sessions`: each Session's feed and its subscribers,
+//!   coalesced per frame and bounded (C).
+
+mod actor;
+mod approvals;
+mod branch;
+mod edit;
+mod followup;
+mod gate;
+mod harness;
+mod harnesses;
+pub(crate) mod launch;
+pub(crate) mod modes;
+mod naming;
+mod normalize;
+mod notes;
+mod open;
+pub(crate) mod tabs;
+mod timeline;
+mod writer;
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use ensemblr_core::events::WorkspaceEvent;
+use ensemblr_core::permission::{PermissionMode, effective_mode};
+use ensemblr_core::{ProjectId, SessionId, SessionRecord, WorkspaceId};
+use ensemblr_protocol::{Failure, Request, RequestId, Response, SessionState};
+use rusqlite::OptionalExtension as _;
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::AbortHandle;
+
+pub(crate) use self::approvals::{Answered, Asked, ask, confirming};
+pub(crate) use self::edit::close_when_idle;
+pub(crate) use self::harnesses::Choice;
+pub(crate) use self::notes::{flush_timeline, note, stop};
+pub(crate) use self::open::{Opened, open, send};
+
+use self::actor::Command;
+use self::harnesses::Harnesses;
+use self::writer::EntryWriter;
+use crate::config::Config;
+use crate::hub::sessions::{SessionFeed, deliver};
+use crate::metrics::add;
+use crate::outbox::{ConnectionId, Subscriber};
+use crate::shared::Shared;
+use crate::state::{Records, WorkspaceEntry, lock};
+use crate::workspaces;
+
+/// The Sessions this daemon runs.
+#[derive(Debug)]
+pub(crate) struct Sessions {
+    /// The Harnesses it offers, and their models.
+    pub(crate) harnesses: Harnesses,
+    /// The Sessions with a Harness running, by id.
+    running: Mutex<HashMap<SessionId, Running>>,
+    /// Where entries wait for the store.
+    writer: Arc<EntryWriter>,
+    /// Where each Session's timeline ends while its Harness doesn't run.
+    positions: Mutex<HashMap<SessionId, Position>>,
+    /// Each Project's checkout, which config.json's rules match, so a
+    /// Workspace's summary finds its mode without the records' lock.
+    projects: Mutex<HashMap<ProjectId, PathBuf>>,
+    /// Held while a recorded Session's Harness starts again.
+    reopening: tokio::sync::Mutex<()>,
+}
+
+/// A Session whose actor runs.
+#[derive(Debug)]
+struct Running {
+    commands: mpsc::Sender<Command>,
+    task: AbortHandle,
+}
+
+/// Where a Session's timeline ends: its last entry, and its last turn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Position {
+    /// The last entry's place; 0 for none.
+    pub(crate) seq: u64,
+    /// The last turn; 0 for none.
+    pub(crate) turn: u32,
+}
+
+impl Sessions {
+    /// None running; the fake offered if `config` turns it on.
+    pub(crate) fn new(config: &Config) -> Self {
+        Self {
+            harnesses: Harnesses::new(config),
+            running: Mutex::default(),
+            writer: Arc::new(EntryWriter::new()),
+            positions: Mutex::default(),
+            projects: Mutex::default(),
+            reopening: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    /// Where a running Session's commands go; `None` while its Harness
+    /// doesn't run.
+    pub(crate) fn commands(&self, session: SessionId) -> Option<mpsc::Sender<Command>> {
+        lock(&self.running)
+            .get(&session)
+            .map(|running| running.commands.clone())
+    }
+
+    /// Where `session`'s timeline ended when its actor last stopped, or as
+    /// the store had it at start.
+    fn position(&self, session: SessionId) -> Position {
+        lock(&self.positions)
+            .get(&session)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// `session`'s actor ended at `position`: it isn't running any more.
+    fn ended(&self, session: SessionId, position: Position, shared: &Shared) {
+        lock(&self.positions).insert(session, position);
+        crate::control::process_ended(shared, session);
+        if lock(&self.running).remove(&session).is_some() {
+            shared
+                .metrics
+                .sessions
+                .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// The checkout of `entry`'s Project: as the daemon started, or read
+    /// from the worktree's `.git` the first time a new Project's Workspace
+    /// is asked about.
+    fn project_path(&self, entry: &WorkspaceEntry) -> Option<PathBuf> {
+        let project = entry.workspace.project;
+        if let Some(path) = lock(&self.projects).get(&project) {
+            return Some(path.clone());
+        }
+        let path = checkout_of(&entry.place.path)?;
+        lock(&self.projects).insert(project, path.clone());
+        Some(path)
+    }
+}
+
+/// The main checkout a linked worktree at `worktree` belongs to, from its
+/// `.git` file: `gitdir: <checkout>/.git/worktrees/<name>`.
+fn checkout_of(worktree: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(worktree.join(".git")).ok()?;
+    let git_dir = worktree.join(text.trim().strip_prefix("gitdir:")?.trim());
+    let dot_git = git_dir.parent()?.parent()?;
+    if dot_git.file_name()? != ".git" {
+        return None;
+    }
+    dot_git.parent().map(Path::to_path_buf)
+}
+
+/// Answers every Session request, the Harnesses' and models' and the two
+/// Workspace requests phase 6 adds; `ops::handle` sends them here. Each
+/// group goes to its own part, so no function grows past what rust-doctor
+/// allows.
+pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
+    match request {
+        Request::Metrics => Ok(Response::Metrics {
+            metrics: shared.metrics.snapshot(),
+        }),
+        Request::ReadTimeline {
+            session,
+            before,
+            after,
+            limit,
+        } => timeline::read(shared, session, timeline::Page::of(before, after)?, limit).await,
+        Request::ChatTab(request) => crate::chat_tab::handle(shared, request).await,
+        request @ (Request::ListHarnesses | Request::ProbeHarnesses | Request::ListModels) => {
+            harness_requests(shared, request).await
+        }
+        request @ (Request::SetPermissionMode { .. } | Request::SetBranchName { .. }) => {
+            workspace_requests(shared, request).await
+        }
+        request => session_requests(shared, request).await,
+    }
+}
+
+/// `ListHarnesses`, `ProbeHarnesses` and `ListModels`.
+async fn harness_requests(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
+    let harnesses = &shared.sessions.harnesses;
+    match request {
+        Request::ListHarnesses => Ok(Response::Harnesses {
+            harnesses: harnesses.infos(),
+        }),
+        Request::ProbeHarnesses => {
+            harnesses.probe(shared).await;
+            Ok(Response::Harnesses {
+                harnesses: harnesses.infos(),
+            })
+        }
+        Request::ListModels => Ok(Response::Models {
+            catalogue: harnesses.catalogue(),
+        }),
+        _ => Err(Failure::Unsupported),
+    }
+}
+
+/// `SetPermissionMode` and `SetBranchName`.
+async fn workspace_requests(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
+    match request {
+        Request::SetBranchName { workspace, name } => {
+            workspaces::set_branch_name(shared, workspace, name).await
+        }
+        Request::SetPermissionMode { workspace, mode } => {
+            set_permission_mode(shared, workspace, mode)
+        }
+        _ => Err(Failure::Unsupported),
+    }
+}
+
+/// `SetPermissionMode`: the Workspace's own mode, or with `None` back to
+/// config.json's → `Workspace`. Nothing restarts: the next request a
+/// Harness sends is decided by the new mode.
+fn set_permission_mode(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    mode: Option<PermissionMode>,
+) -> Result<Response, Failure> {
+    let current = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .map(|entry| entry.workspace.permission_mode)
+        .ok_or(Failure::UnknownWorkspace { workspace })?;
+    if current != mode {
+        let event = WorkspaceEvent::PermissionModeChanged { mode };
+        workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+    }
+    let records = shared.state.records();
+    let effective = records
+        .workspaces
+        .get(&workspace)
+        .map(|entry| mode_of(shared, &records, entry))
+        .unwrap_or_default();
+    drop(records);
+    for feed in shared.live.hub.session_feeds() {
+        if feed.summary().workspace == workspace {
+            feed.update_detail(|detail| detail.mode = effective);
+        }
+    }
+    workspaces::answer(shared, workspace, Vec::new())
+}
+
+/// The requests about one Session.
+async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
+    match request {
+        Request::StartSession(new) => open::start(shared, new).await,
+        Request::SendMessage {
+            session,
+            message,
+            how,
+        } => send(shared, session, message, how).await,
+        Request::InterruptSession { session } => edit::interrupt(shared, session).await,
+        Request::CloseSession { session } => edit::close(shared, session).await,
+        Request::BranchSession { session, at } => branch::branch(shared, session, at).await,
+        Request::SetSessionModel { session, model } => {
+            edit::set_model(shared, session, model).await
+        }
+        Request::SetSessionThinking { session, thinking } => {
+            edit::set_thinking(shared, session, thinking).await
+        }
+        Request::RenameSession { session, name } => edit::rename(shared, session, &name),
+        Request::MarkRead { session } => edit::mark_read(shared, session).await,
+        Request::AnswerApproval {
+            session,
+            request,
+            answer,
+        } => {
+            answer_prompt(shared, session, &request, |done| Command::Approval {
+                request: request.clone(),
+                answer,
+                done,
+            })
+            .await
+        }
+        Request::AnswerQuestion {
+            session,
+            request,
+            answer,
+        } => {
+            answer_prompt(shared, session, &request, |done| Command::Question {
+                request: request.clone(),
+                answer,
+                done,
+            })
+            .await
+        }
+        Request::EditQueue { session, queue } => followup::edit(shared, session, &queue),
+        Request::ResumeQueue { session } => followup::resume(shared, session).await,
+        _ => Err(Failure::Unsupported),
+    }
+}
+
+/// Gives a running Session the answer `make` makes → `Done`. Nothing waits
+/// in a Session whose Harness doesn't run.
+async fn answer_prompt(
+    shared: &Shared,
+    session: SessionId,
+    request: &str,
+    make: impl FnOnce(oneshot::Sender<Result<(), Failure>>) -> Command,
+) -> Result<Response, Failure> {
+    let Some(commands) = shared.sessions.commands(session) else {
+        recorded(shared, session)?;
+        return Err(Failure::UnknownPrompt {
+            request: request.to_owned(),
+        });
+    };
+    command(session, &commands, make).await?;
+    Ok(Response::Done)
+}
+
+/// Sends `commands` the command `make` makes, and waits for its answer.
+async fn command<T>(
+    session: SessionId,
+    commands: &mpsc::Sender<Command>,
+    make: impl FnOnce(oneshot::Sender<Result<T, Failure>>) -> Command,
+) -> Result<T, Failure> {
+    let gone = Failure::SessionNotRunning { session };
+    let (done, answer) = oneshot::channel();
+    commands.send(make(done)).await.map_err(|_| gone.clone())?;
+    answer.await.unwrap_or(Err(gone))
+}
+
+/// `session`'s Workspace and record.
+pub(crate) fn recorded(
+    shared: &Shared,
+    session: SessionId,
+) -> Result<(WorkspaceId, SessionRecord), Failure> {
+    shared
+        .state
+        .records()
+        .workspaces
+        .values()
+        .find_map(|entry| {
+            let record = entry.workspace.sessions.get(&session)?;
+            Some((entry.workspace.id, record.clone()))
+        })
+        .ok_or(Failure::UnknownSession { session })
+}
+
+/// The feed of `session`, which must be recorded and not closed.
+fn open_feed(shared: &Shared, session: SessionId) -> Result<Arc<SessionFeed>, Failure> {
+    let (_, record) = recorded(shared, session)?;
+    if record.closed {
+        return Err(Failure::SessionClosed { session });
+    }
+    shared
+        .live
+        .hub
+        .session(session)
+        .ok_or(Failure::UnknownSession { session })
+}
+
+/// The Permission mode `entry`'s agents run in now: its own, else the
+/// user's personal one for its Project (phase 15), else config.json's
+/// layers for it (`effective_mode`). Called with the records' lock held,
+/// as `records`, so it never takes it.
+pub(crate) fn mode_of(
+    shared: &Shared,
+    records: &Records,
+    entry: &WorkspaceEntry,
+) -> PermissionMode {
+    let project = shared.sessions.project_path(entry);
+    let personal = records
+        .projects
+        .get(&entry.workspace.project)
+        .and_then(|project| project.personal.permission_mode);
+    effective_mode(
+        entry.workspace.permission_mode.or(personal),
+        &shared.state.user_config(),
+        project.as_deref().unwrap_or_else(|| Path::new("")),
+    )
+}
+
+/// Opens a Session subscription → `SessionSubscribed`.
+pub(crate) fn subscribe(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    subscriber: Subscriber,
+) -> Result<Response, Failure> {
+    let feed = shared
+        .live
+        .hub
+        .session(session)
+        .ok_or(Failure::UnknownSession { session })?;
+    let (watcher, view) = feed.watch(subscriber);
+    let daemon = Arc::downgrade(shared);
+    tokio::spawn(deliver(watcher, feed, move || {
+        if let Some(shared) = daemon.upgrade() {
+            add(&shared.metrics.resyncs, 1);
+        }
+    }));
+    Ok(Response::SessionSubscribed {
+        view: Box::new(view),
+    })
+}
+
+/// Ends the Session subscription `subscription` on `connection`. Whether
+/// there was one.
+pub(crate) fn unsubscribe(
+    shared: &Shared,
+    connection: ConnectionId,
+    subscription: RequestId,
+) -> bool {
+    shared
+        .live
+        .hub
+        .session_feeds()
+        .iter()
+        .any(|feed| feed.unwatch(|subscriber| subscriber.is(connection, subscription)))
+}
+
+/// Ends every Session subscription of `connection`, which has gone.
+pub(crate) fn disconnected(shared: &Shared, connection: ConnectionId) {
+    for feed in shared.live.hub.session_feeds() {
+        feed.unwatch(|subscriber| subscriber.connection() == connection);
+    }
+}
+
+/// Runs once the daemon's state is open: starts the store writer, probes
+/// the Harnesses in the background, holds every queue, and tells the hub
+/// of every recorded Session. None of those runs: they show as idle, and
+/// the next message resumes one (spec 5).
+pub(crate) fn started(shared: &Arc<Shared>) {
+    let writer = Arc::clone(&shared.sessions.writer);
+    tokio::spawn(writer::run(writer, Arc::downgrade(shared)));
+    let probing = Arc::clone(shared);
+    tokio::spawn(async move { probing.sessions.harnesses.probe(&probing).await });
+    let (recorded, projects) = {
+        let records = shared.state.records();
+        let projects: HashMap<_, _> = records
+            .projects
+            .iter()
+            .map(|(id, entry)| (*id, entry.place.path.clone()))
+            .collect();
+        let recorded: Vec<_> = records
+            .workspaces
+            .values()
+            .flat_map(|entry| {
+                let workspace = entry.workspace.id;
+                entry
+                    .workspace
+                    .sessions
+                    .iter()
+                    .map(move |(id, record)| (*id, workspace, record.clone()))
+            })
+            .collect();
+        (recorded, projects)
+    };
+    lock(&shared.sessions.projects).extend(projects);
+    if let Err(failure) = followup::set_parked(shared, None, true) {
+        tracing::warn!(?failure, "couldn't hold the queues as the daemon started");
+    }
+    for (id, workspace, record) in recorded {
+        register(shared, id, workspace, record);
+    }
+}
+
+/// Takes in the Sessions of `workspace` as the hand-over brought it from
+/// another Machine (phase 16): a feed for each one the hub doesn't know
+/// yet, and for every one with no Harness running here, its timeline's end
+/// as the store has it now, after the imported rows, so the next turn
+/// continues after them rather than writing over them from the start.
+pub(crate) fn imported(shared: &Shared, workspace: WorkspaceId) {
+    let recorded: Vec<(SessionId, SessionRecord)> = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .map(|entry| {
+            let sessions = &entry.workspace.sessions;
+            sessions
+                .iter()
+                .map(|(id, record)| (*id, record.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    for (id, record) in recorded {
+        if shared.sessions.commands(id).is_some() {
+            continue;
+        }
+        if shared.live.hub.session(id).is_some() {
+            lock(&shared.sessions.positions).insert(id, timeline_end(shared, id));
+        } else {
+            register(shared, id, workspace, record);
+        }
+    }
+}
+
+/// Tells the hub of the recorded Session `id`, idle (or closed), and keeps
+/// where its timeline ends for its next turn.
+fn register(shared: &Shared, id: SessionId, workspace: WorkspaceId, record: SessionRecord) {
+    let position = timeline_end(shared, id);
+    let unread = if position.seq > record.read_through.0 {
+        unread(shared, id, record.read_through.0)
+    } else {
+        0
+    };
+    let state = if record.closed {
+        SessionState::Closed
+    } else {
+        SessionState::Idle
+    };
+    let feed = Arc::new(SessionFeed::new(id, workspace, record, state, true));
+    let hub = &shared.live.hub;
+    hub.put_session(Arc::clone(&feed));
+    feed.update_summary(hub, |summary| summary.unread = unread);
+    followup::publish(shared, &feed);
+    lock(&shared.sessions.positions).insert(id, position);
+}
+
+/// What `session` has unread after `through` as the daemon starts: 1 when
+/// an entry after it isn't the user's own prompt, else 0. Counting them all
+/// read every unread entry of every Session, so the start grew with the
+/// store; the clients show only whether something is unread.
+fn unread(shared: &Shared, session: SessionId, through: u64) -> u32 {
+    let found = shared.state.store().read(|sql| {
+        let found: bool = sql
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM timeline \
+                 WHERE session = ?1 AND seq > ?2 AND kind <> 'user_prompt')",
+            )?
+            .query_row(
+                rusqlite::params![
+                    session.to_string(),
+                    i64::try_from(through).unwrap_or(i64::MAX)
+                ],
+                |row| row.get(0),
+            )?;
+        Ok(found)
+    });
+    u32::from(found.unwrap_or_default())
+}
+
+/// Where `session`'s timeline ends in the store: its last row, found by
+/// the primary key, so the start reads one row per Session however long
+/// the timelines are. A turn never goes down as `seq` goes up, so that
+/// row's turn is the last.
+pub(crate) fn timeline_end(shared: &Shared, session: SessionId) -> Position {
+    let read = shared.state.store().read(|sql| {
+        let last: Option<(i64, u32)> = sql
+            .prepare_cached(
+                "SELECT seq, turn FROM timeline WHERE session = ?1 ORDER BY seq DESC LIMIT 1",
+            )?
+            .query_row([session.to_string()], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        Ok(last)
+    });
+    match read {
+        Ok(last) => last
+            .and_then(|(seq, turn)| {
+                Some(Position {
+                    seq: u64::try_from(seq).ok()?,
+                    turn,
+                })
+            })
+            .unwrap_or_default(),
+        Err(error) => {
+            tracing::warn!(%error, %session, "couldn't read where a timeline ends");
+            Position::default()
+        }
+    }
+}
+
+/// The sub-agents `parent` spawned (phase 12): the Sessions whose
+/// recorded lineage names it as their parent and which it opened as
+/// children, not peers or reviews, closed ones included.
+pub(crate) fn children(records: &Records, parent: SessionId) -> Vec<SessionId> {
+    records
+        .workspaces
+        .values()
+        .flat_map(|entry| entry.workspace.sessions.iter())
+        .filter(|(_, record)| {
+            record.lineage.parent == Some(parent)
+                && record.lineage.spawn == Some(ensemblr_core::control::SpawnKind::Child)
+        })
+        .map(|(id, _)| *id)
+        .collect()
+}
+
+/// Every sub-agent below `session`, from persisted lineage: its children,
+/// theirs, and so on, each once.
+pub(crate) fn descendants(shared: &Shared, session: SessionId) -> Vec<SessionId> {
+    let records = shared.state.records();
+    let mut found: Vec<SessionId> = Vec::new();
+    let mut next = vec![session];
+    while let Some(parent) = next.pop() {
+        for child in children(&records, parent) {
+            if child != session && !found.contains(&child) {
+                found.push(child);
+                next.push(child);
+            }
+        }
+    }
+    found
+}
+
+/// Logs that `workspace`'s running Sessions keep running through what is
+/// done to it: phase 5 doesn't stop them.
+pub(crate) fn keep_running(shared: &Shared, workspace: WorkspaceId) {
+    let running: Vec<_> = lock(&shared.sessions.running).keys().copied().collect();
+    let affected = running
+        .into_iter()
+        .filter_map(|session| shared.live.hub.session(session))
+        .filter(|feed| feed.summary().workspace == workspace)
+        .count();
+    if affected > 0 {
+        tracing::warn!(%workspace, sessions = affected, "the Workspace's Sessions keep running");
+    }
+}
+
+/// Runs as the daemon stops: ends every Session's actor, then writes the
+/// entries still waiting.
+pub(crate) fn stopping(shared: &Shared) {
+    let running = std::mem::take(&mut *lock(&shared.sessions.running));
+    let count = running.len() as u64;
+    for running in running.into_values() {
+        running.task.abort();
+    }
+    shared
+        .metrics
+        .sessions
+        .fetch_sub(count, std::sync::atomic::Ordering::Relaxed);
+    shared.sessions.writer.flush(shared);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::checkout_of;
+
+    #[test]
+    fn a_worktree_names_its_checkout_in_its_git_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let worktree = dir.path().join("ws");
+        fs::create_dir_all(&worktree).unwrap();
+        fs::write(
+            worktree.join(".git"),
+            "gitdir: /repos/api/.git/worktrees/ws\n",
+        )
+        .unwrap();
+
+        assert_eq!(
+            checkout_of(&worktree),
+            Some(std::path::PathBuf::from("/repos/api"))
+        );
+        fs::write(worktree.join(".git"), "gitdir: /elsewhere/x\n").unwrap();
+        assert_eq!(checkout_of(&worktree), None);
+        assert_eq!(checkout_of(&dir.path().join("none")), None);
+    }
+}

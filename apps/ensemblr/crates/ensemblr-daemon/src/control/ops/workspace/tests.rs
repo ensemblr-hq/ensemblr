@@ -1,0 +1,368 @@
+//! The Workspace ops against a real daemon in a temporary directory
+//! (phase 12's §8 test 9, the Workspace half): Linear's rules on the
+//! double, a path that leads out, the board, the focus broadcasts, the
+//! settings patch, the gate's verdict.
+
+pub(crate) mod fixture;
+
+use std::sync::Arc;
+
+use ensemblr_control::args;
+use ensemblr_control::{Envelope, Op, OpArgs, Origin, Reply};
+use ensemblr_core::modes::SessionModes;
+use ensemblr_protocol::{ControlUpdate, FocusPanel, FocusTarget};
+use serde_json::{Value, json};
+
+use self::fixture::{Fixture, updates};
+use super::linear::double::{Account, Double};
+use crate::shared::Shared;
+
+/// Runs `op` with `arguments` for `origin`, past the dispatcher.
+async fn run(shared: &Arc<Shared>, origin: &Origin, op: Op, arguments: Value) -> Reply {
+    let parsed = args::parse(op, arguments).map_err(|envelope: Envelope| envelope)?;
+    let OpArgs::Workspace(parsed) = parsed else {
+        panic!("{op:?} isn't a Workspace op");
+    };
+    super::run(shared, origin, parsed).await
+}
+
+fn status(reply: &Reply) -> &str {
+    reply
+        .as_ref()
+        .ok()
+        .and_then(|answer| answer["status"].as_str())
+        .unwrap_or("not ok")
+}
+
+fn connect(shared: &Shared, accounts: Vec<Account>) -> Arc<Double> {
+    let double = Arc::new(Double {
+        accounts,
+        ..Double::default()
+    });
+    shared
+        .control
+        .policy
+        .workspace
+        .linear
+        .connect(Arc::clone(&double) as Arc<dyn super::linear::Backend>);
+    double
+}
+
+#[tokio::test]
+async fn linear_says_it_isnt_connected_until_an_account_is() {
+    let fixture = Fixture::new().await;
+    let origin = fixture.root(SessionModes::OFF);
+    let reply = run(&fixture.shared, &origin, Op::LinearListIssues, json!({})).await;
+    assert_eq!(status(&reply), "not-connected");
+    let linked = run(&fixture.shared, &origin, Op::GetLinkedIssue, json!({})).await;
+    assert_eq!(linked.ok(), Some(json!({"issue": null})));
+}
+
+#[tokio::test]
+async fn a_new_issue_needs_a_search_first_a_known_team_and_an_open_state() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let double = connect(shared, vec![Double::account("acme", "eng", &["ENG-1"])]);
+    let origin = fixture.root(SessionModes::OFF);
+    let create = |state: Option<&str>| {
+        let mut new = json!({"teamId": "eng", "title": "A new thing"});
+        if let Some(state) = state {
+            new["stateId"] = json!(state);
+        }
+        new
+    };
+
+    let first = run(shared, &origin, Op::LinearCreateIssue, create(None)).await;
+    assert_eq!(status(&first), "refused", "{first:?}");
+
+    let listed = run(shared, &origin, Op::LinearListIssues, json!({})).await;
+    assert_eq!(status(&listed), "ok");
+    assert!(
+        listed.as_ref().unwrap()["issues"][0]
+            .get("description")
+            .is_none()
+    );
+    let _metadata = run(shared, &origin, Op::LinearGetMetadata, json!({})).await;
+    let started = run(
+        shared,
+        &origin,
+        Op::LinearCreateIssue,
+        create(Some("eng-in-progress")),
+    )
+    .await;
+    assert_eq!(status(&started), "refused");
+    let unknown = run(
+        shared,
+        &origin,
+        Op::LinearCreateIssue,
+        create(Some("nowhere")),
+    )
+    .await;
+    assert_eq!(status(&unknown), "refused");
+    let wrong_team = json!({"teamId": "ops", "title": "x"});
+    assert_eq!(
+        status(&run(shared, &origin, Op::LinearCreateIssue, wrong_team).await),
+        "refused"
+    );
+    let mismatch = json!({"teamId": "eng", "title": "x", "accountId": "other"});
+    assert_eq!(
+        status(&run(shared, &origin, Op::LinearCreateIssue, mismatch).await),
+        "refused"
+    );
+    assert_eq!(double.writes.lock().unwrap().len(), 0, "nothing was filed");
+
+    let filed = run(
+        shared,
+        &origin,
+        Op::LinearCreateIssue,
+        create(Some("eng-backlog")),
+    )
+    .await;
+    assert_eq!(status(&filed), "ok", "{filed:?}");
+    assert_eq!(double.writes.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn an_issue_is_never_closed_and_an_unknown_state_fails_closed() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let double = connect(shared, vec![Double::account("acme", "eng", &["ENG-1"])]);
+    let origin = fixture.root(SessionModes::OFF);
+    let update = |state: &str| json!({"issueId": "ENG-1", "stateId": state, "title": "Renamed"});
+
+    let done = run(shared, &origin, Op::LinearUpdateIssue, update("eng-done")).await;
+    assert_eq!(status(&done), "refused");
+    let open = done.unwrap()["states"].as_array().unwrap().len();
+    assert_eq!(open, 4, "the team's states that don't close it");
+    let canceled = run(
+        shared,
+        &origin,
+        Op::LinearUpdateIssue,
+        update("eng-canceled"),
+    )
+    .await;
+    assert_eq!(status(&canceled), "refused");
+    let untyped = run(
+        shared,
+        &origin,
+        Op::LinearUpdateIssue,
+        update("eng-mystery"),
+    )
+    .await;
+    assert_eq!(status(&untyped), "refused");
+    let unknown = run(shared, &origin, Op::LinearUpdateIssue, update("gone")).await;
+    assert_eq!(status(&unknown), "refused");
+    assert_eq!(double.writes.lock().unwrap().len(), 0, "not even the title");
+
+    let review = run(
+        shared,
+        &origin,
+        Op::LinearUpdateIssue,
+        update("eng-in-review"),
+    )
+    .await;
+    assert_eq!(status(&review), "ok", "{review:?}");
+}
+
+#[tokio::test]
+async fn an_issue_in_two_accounts_is_refused_until_one_is_named() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    connect(
+        shared,
+        vec![
+            Double::account("acme", "eng", &["ENG-1"]),
+            Double::account("other", "eng2", &["ENG-1"]),
+        ],
+    );
+    let origin = fixture.root(SessionModes::OFF);
+
+    let ambiguous = run(
+        shared,
+        &origin,
+        Op::LinearGetIssue,
+        json!({"issueId": "ENG-1"}),
+    )
+    .await;
+    assert_eq!(status(&ambiguous), "refused");
+    assert_eq!(ambiguous.unwrap()["accounts"], json!(["acme", "other"]));
+    let named = json!({"issueId": "ENG-1", "accountId": "other"});
+    let found = run(shared, &origin, Op::LinearGetIssue, named).await;
+    assert_eq!(status(&found), "ok");
+    assert_eq!(found.unwrap()["issue"]["accountId"], "other");
+    let comment = json!({"issueId": "ENG-1", "commentBody": "Looked into it."});
+    assert_eq!(
+        status(&run(shared, &origin, Op::LinearCreateComment, comment).await),
+        "refused"
+    );
+}
+
+#[tokio::test]
+async fn a_tab_whose_path_leads_out_of_the_workspace_is_refused() {
+    let fixture = Fixture::new().await;
+    let origin = fixture.root(SessionModes::OFF);
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(fixture.temp.path(), fixture.worktree.join("out")).unwrap();
+
+    let escaped = run(
+        &fixture.shared,
+        &origin,
+        Op::OpenTab,
+        json!({"variant": "file", "filePath": "out/repo/README.md"}),
+    )
+    .await;
+    assert!(
+        matches!(&escaped, Err(envelope) if envelope.code == ensemblr_control::Code::InvalidArgs),
+        "{escaped:?}"
+    );
+    let lexical = args::parse(
+        Op::OpenTab,
+        json!({"variant": "diff", "filePath": "../repo/README.md"}),
+    );
+    assert!(lexical.is_err());
+
+    let mut app = fixture.app();
+    let opened = run(
+        &fixture.shared,
+        &origin,
+        Op::OpenTab,
+        json!({"variant": "file", "filePath": "README.md"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(opened["title"], "README.md");
+    assert!(matches!(
+        updates(&mut app).as_slice(),
+        [ControlUpdate::Focus {
+            target: FocusTarget::OpenView { .. },
+            ..
+        }]
+    ));
+}
+
+#[tokio::test]
+async fn the_board_moves_and_reads_the_workspaces_column() {
+    let fixture = Fixture::new().await;
+    let origin = fixture.root(SessionModes::OFF);
+    let shared = &fixture.shared;
+
+    let moved = run(
+        shared,
+        &origin,
+        Op::SetWorkspaceStatus,
+        json!({"status": "in-review"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(moved["status"], "in-review");
+    let read = run(shared, &origin, Op::GetWorkspaceStatus, json!({}))
+        .await
+        .unwrap();
+    assert_eq!(read["status"], "in-review");
+    let listed = run(shared, &origin, Op::ListWorkspaces, json!({}))
+        .await
+        .unwrap();
+    assert_eq!(listed["workspaces"][0]["name"], "control-tests");
+    let elsewhere = json!({"workspaceId": "0190f0e2-6c1e-7b1a-9f00-0000000000ff"});
+    let missing = run(shared, &origin, Op::GetWorkspaceStatus, elsewhere).await;
+    assert!(matches!(missing, Err(envelope) if envelope.code == ensemblr_control::Code::NotFound));
+}
+
+#[tokio::test]
+async fn a_focus_request_reaches_every_app_and_says_when_none_is_open() {
+    let fixture = Fixture::new().await;
+    let origin = fixture.root(SessionModes::OFF);
+    let shared = &fixture.shared;
+
+    let alone = run(shared, &origin, Op::FocusPanel, json!({"panel": "changes"}))
+        .await
+        .unwrap();
+    assert_eq!(alone["focused"], false);
+    assert!(alone["note"].is_string());
+
+    let mut app = fixture.app();
+    let shown = run(shared, &origin, Op::FocusPanel, json!({"panel": "checks"}))
+        .await
+        .unwrap();
+    assert_eq!(shown, json!({"focused": true}));
+    assert_eq!(
+        updates(&mut app),
+        [ControlUpdate::Focus {
+            workspace: fixture.workspace,
+            target: FocusTarget::Panel {
+                panel: FocusPanel::Checks
+            }
+        }]
+    );
+    let Some(session) = origin.session() else {
+        panic!("a Session");
+    };
+    let tab = json!({"chatTabId": session.to_string()});
+    assert_eq!(
+        run(shared, &origin, Op::FocusTab, tab).await.unwrap(),
+        json!({"focused": true})
+    );
+    let unknown = json!({"chatTabId": "0190f0e2-6c1e-7b1a-9f00-0000000000ff"});
+    assert!(run(shared, &origin, Op::FocusTab, unknown).await.is_err());
+}
+
+#[tokio::test]
+async fn a_settings_patch_saves_what_it_may_and_refuses_the_users_keys() {
+    let fixture = Fixture::new().await;
+    let origin = fixture.root(SessionModes::OFF);
+    let shared = &fixture.shared;
+
+    let read = run(shared, &origin, Op::GetAppSettings, json!({}))
+        .await
+        .unwrap();
+    assert!(read["git"].is_object(), "{read}");
+    let saved = run(
+        shared,
+        &origin,
+        Op::UpdateAppSettings,
+        json!({"git": {"setUpstreamOnPush": false}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(saved["git"]["setUpstreamOnPush"], false);
+    for invalid in [
+        json!({"git": {"glow": true}}),
+        json!({"general": {"desktopNotifications": "yes"}}),
+        json!({"appearance": {"theme": "ultraviolet"}}),
+        json!({"providers": {"piReadOnlyTools": []}}),
+    ] {
+        let refused = run(shared, &origin, Op::UpdateAppSettings, invalid.clone()).await;
+        assert!(
+            matches!(&refused, Err(envelope) if envelope.code == ensemblr_control::Code::InvalidArgs),
+            "{invalid}: {refused:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_gate_check_gives_the_permission_paths_verdict() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let terminal = fixture.terminal();
+    let read = json!({"tool": "Read"});
+    let answer = run(shared, &terminal, Op::CheckPlanModeTool, read)
+        .await
+        .unwrap();
+    assert_eq!(answer["allowed"], true);
+    let plan = json!({"tool": "EnterPlanMode"});
+    let refused = run(shared, &terminal, Op::CheckPlanModeTool, plan)
+        .await
+        .unwrap();
+    assert_eq!(refused["allowed"], false);
+    // A Session the gate's snapshot doesn't hold fails closed.
+    let origin = fixture.root(SessionModes::OFF);
+    let unheld = run(
+        shared,
+        &origin,
+        Op::CheckPlanModeTool,
+        json!({"tool": "Read"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(unheld["allowed"], false);
+}

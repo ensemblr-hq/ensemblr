@@ -18,14 +18,23 @@ Scratch files and Claude Code transcripts, and Published copies. Encrypting
 them is the next step. Until then, whoever runs the server, and anyone who can
 read its disk or its backups, can read those.
 
+Concierge and Ensemblr use the same server. From 0.2.0 it keeps each app's
+Machines apart: a Machine pulls only events written by Machines of its own
+app, and only hears about their turns. Both apps still share the Account and
+its list of Machines. Ensemblr refuses a server older than 0.2.0, which would
+hand its events to the Account's Concierge Machines, so update the server
+before you sign in an Ensemblr Machine. Concierge Machines that haven't
+updated keep working, since a Machine that doesn't say which app it runs
+counts as Concierge.
+
 The config file is documented key by key in
-`crates/concierge-server/config.example.toml`. The server reads it from
+`crates/ensemblr-server/config.example.toml`. The server reads it from
 `--config`, else from `CONCIERGE_SERVER_CONFIG`, else from
 `/etc/concierge-server/config.toml`. A key it doesn't know stops it with an
 error that names the key.
 
 It logs to stderr, which Docker and journald collect. `CONCIERGE_SERVER_LOG` sets
-the level, such as `info` (the default) or `info,concierge_server=debug`.
+the level, such as `info` (the default) or `info,ensemblr_server=debug`.
 
 ## Docker
 

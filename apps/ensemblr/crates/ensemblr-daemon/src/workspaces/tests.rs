@@ -1,0 +1,170 @@
+//! The setup script's fingerprint, through `opened` as the first detail
+//! subscriber would call it: in-crate, since subscriptions are the
+//! server's (phase plan §6.1 #9).
+
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::paths::Places;
+use ensemblr_protocol::{NewWorkspace, Request, Response, SetupState, SourceRequest};
+
+use crate::config::Config;
+use crate::shared::Shared;
+use crate::{ops, spawn};
+
+const GIT_ENV: [(&str, &str); 6] = [
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    ("GIT_CONFIG_NOSYSTEM", "1"),
+    ("GIT_AUTHOR_NAME", "Test"),
+    ("GIT_AUTHOR_EMAIL", "test@example.com"),
+    ("GIT_COMMITTER_NAME", "Test"),
+    ("GIT_COMMITTER_EMAIL", "test@example.com"),
+];
+
+/// Runs `script` in `dir` the way the daemon runs a script, with the
+/// test's git variables: no user or system config, none of Ensemblr's
+/// variables (ADR 0106).
+async fn shell(config: &Config, dir: &Path, script: &str) {
+    let status = spawn::script(config, script)
+        .current_dir(dir)
+        .envs(config.git_env.iter().map(|(name, value)| (name, value)))
+        .status()
+        .await
+        .unwrap();
+    assert!(status.success(), "{script} failed");
+}
+
+/// The settings file whose setup script runs `setup` after logging a line
+/// to `log`.
+fn settings(log: &Path, setup: &str) -> String {
+    format!(
+        "[git]\nbranch_prefix = \"t/\"\n\n[scripts]\nsetup = \"echo ran >> '{}'; {setup}\"\n",
+        log.display()
+    )
+}
+
+fn config(top: &Path) -> Config {
+    Config {
+        gh: top.join("no-gh"),
+        git_env: GIT_ENV
+            .iter()
+            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+            .collect(),
+        harnesses: false,
+        ..Config::new(Places::under(&top.join("dirs")))
+    }
+}
+
+/// Waits, at most 10 seconds, for `workspace`'s setup to finish, and says
+/// how.
+async fn finished(shared: &Shared, workspace: WorkspaceId) -> SetupState {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while shared.state.setups().contains_key(&workspace) && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    shared.state.records().workspaces[&workspace].setup
+}
+
+fn runs(log: &Path) -> usize {
+    fs::read_to_string(log).map_or(0, |log| log.lines().count())
+}
+
+/// Opens `workspace` as its first detail subscriber does, and waits.
+async fn open(shared: &Arc<Shared>, workspace: WorkspaceId) -> SetupState {
+    super::opened(shared, workspace);
+    finished(shared, workspace).await
+}
+
+/// Edits the worktree's settings and reads them again, as the watcher's
+/// batch would.
+fn edit(shared: &Shared, workspace: WorkspaceId, worktree: &Path, log: &Path, setup: &str) {
+    fs::write(
+        worktree.join(".ensemblr/settings.toml"),
+        settings(log, setup),
+    )
+    .unwrap();
+    super::reread_settings(shared, workspace);
+}
+
+#[tokio::test]
+async fn setup_runs_again_only_when_its_command_or_a_lockfile_changed() {
+    let temp = tempfile::tempdir().unwrap();
+    let top = temp.path();
+    let (root, log) = (top.join("repo"), top.join("setup.log"));
+    fs::create_dir_all(root.join(".ensemblr")).unwrap();
+    fs::write(root.join(".ensemblr/settings.toml"), settings(&log, "true")).unwrap();
+    fs::write(root.join("Cargo.lock"), "# one\n").unwrap();
+    shell(
+        &config(top),
+        &root,
+        "git init --quiet --initial-branch main && git add . && git commit --quiet --message first",
+    )
+    .await;
+    let shared = Shared::open(config(top)).unwrap();
+    let Ok(Response::Project { project }) =
+        ops::handle(&shared, Request::AddProject { path: root.clone() }).await
+    else {
+        panic!("no Project");
+    };
+    let created = ops::handle(
+        &shared,
+        Request::CreateWorkspace(NewWorkspace {
+            project: project.id,
+            source: SourceRequest::DefaultBranch,
+            base: None,
+            name: None,
+            prompt: None,
+        }),
+    )
+    .await;
+    let Ok(Response::Workspace { summary, .. }) = created else {
+        panic!("{created:?}");
+    };
+    let workspace = summary.id;
+    let worktree: PathBuf = shared.state.records().workspaces[&workspace]
+        .place
+        .path
+        .clone();
+    assert_eq!(finished(&shared, workspace).await, SetupState::Succeeded);
+    shared.close();
+    drop(shared);
+
+    let shared = Shared::open(config(top)).unwrap();
+    assert_eq!(open(&shared, workspace).await, SetupState::Skipped);
+    assert_eq!(runs(&log), 1);
+    fs::write(worktree.join("Cargo.lock"), "# two\n").unwrap();
+    assert_eq!(open(&shared, workspace).await, SetupState::Succeeded);
+    assert_eq!(runs(&log), 2);
+    edit(&shared, workspace, &worktree, &log, "true; true");
+    assert_eq!(open(&shared, workspace).await, SetupState::Succeeded);
+    assert_eq!(runs(&log), 3);
+    edit(&shared, workspace, &worktree, &log, "exit 1");
+    assert_eq!(
+        open(&shared, workspace).await,
+        SetupState::Failed { status: Some(1) }
+    );
+    assert_eq!(
+        open(&shared, workspace).await,
+        SetupState::Failed { status: Some(1) }
+    );
+    assert_eq!(runs(&log), 5);
+    edit(&shared, workspace, &worktree, &log, "true");
+    assert_eq!(open(&shared, workspace).await, SetupState::Succeeded);
+    assert_eq!(open(&shared, workspace).await, SetupState::Skipped);
+    assert_eq!(runs(&log), 6);
+
+    ops::handle(&shared, Request::ArchiveWorkspace { workspace })
+        .await
+        .unwrap();
+    ops::handle(&shared, Request::RestoreWorkspace { workspace })
+        .await
+        .unwrap();
+
+    assert_eq!(finished(&shared, workspace).await, SetupState::Succeeded);
+    assert_eq!(runs(&log), 7);
+    shared.close();
+}

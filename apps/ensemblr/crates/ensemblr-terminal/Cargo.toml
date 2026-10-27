@@ -1,0 +1,28 @@
+[package]
+name = "ensemblr-terminal"
+description = "The Ensemblr daemon's terminals: a PTY and an alacritty_terminal grid each, and frames of the rows that changed for the clients that show one"
+license = "Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+ensemblr-core.workspace = true
+thiserror.workspace = true
+# `exited()`'s watch channel.
+tokio = { workspace = true, features = ["sync"] }
+# Phase 9, A: the grid, the PTY, signals to a terminal's process group
+# without unsafe code, and the logs.
+alacritty_terminal.workspace = true
+portable-pty.workspace = true
+rustix = { workspace = true, features = ["process"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
+
+[lints]
+workspace = true

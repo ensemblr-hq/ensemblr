@@ -1,0 +1,376 @@
+//! [`Client`]'s Session requests (phases 5 and 6): open one, talk to it,
+//! answer what it asks, follow it, read its timeline, and the Harnesses and
+//! models behind them.
+
+use ensemblr_core::catalogue::Catalogue;
+use ensemblr_core::followup::{Disposition, SendHow};
+use ensemblr_core::message::Message;
+use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
+use ensemblr_core::timeline::TimelineSeq;
+use ensemblr_core::{SessionId, ThinkingLevel, WorkspaceId};
+use ensemblr_protocol::{
+    DaemonMetrics, HarnessInfo, NewSession, QuestionAnswer, Request, Response, SessionSummary,
+    SessionView, TimelinePage,
+};
+
+use crate::client::{Changed, Client};
+use crate::error::ClientError;
+use crate::subscription::{Live, SessionSubscription};
+
+impl Client {
+    /// Opens a Session in a live Workspace on the Harness `model` names
+    /// (`fake/mix-a`), and sends it `prompt`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn start_session(
+        &self,
+        workspace: WorkspaceId,
+        model: impl Into<String>,
+        prompt: impl Into<String>,
+    ) -> Result<SessionSummary, ClientError> {
+        self.open_session(NewSession {
+            workspace,
+            model: Some(model.into()),
+            thinking: None,
+            prompt: Some(Message::text(prompt)),
+            modes: None,
+            linked: Vec::new(),
+        })
+        .await
+    }
+
+    /// Opens a Session as `new` says.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn open_session(&self, new: NewSession) -> Result<SessionSummary, ClientError> {
+        self.started(Request::StartSession(new)).await
+    }
+
+    /// Sends a Session a message: it starts a turn, or, while one runs,
+    /// does what config.json's follow-up behaviour says.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn send_message(
+        &self,
+        session: SessionId,
+        text: impl Into<String>,
+    ) -> Result<Disposition, ClientError> {
+        self.send(session, Message::text(text), SendHow::Auto).await
+    }
+
+    /// Sends a message into the turn a Session runs, whatever the
+    /// follow-up behaviour says (the composer's Steer).
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn steer(
+        &self,
+        session: SessionId,
+        text: impl Into<String>,
+    ) -> Result<Disposition, ClientError> {
+        self.send(session, Message::text(text), SendHow::Steer)
+            .await
+    }
+
+    /// Stops the turn a Session runs.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn interrupt_session(&self, session: SessionId) -> Result<(), ClientError> {
+        self.done(Request::InterruptSession { session }).await
+    }
+
+    /// Closes a Session, and says how many queued messages went with it.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn close_session(&self, session: SessionId) -> Result<u32, ClientError> {
+        match self.request(Request::CloseSession { session }).await? {
+            Response::Closed { dropped } => Ok(dropped),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Branches a Session at the user prompt `at`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, as
+    /// with `branch_unsupported`.
+    pub async fn branch_session(
+        &self,
+        session: SessionId,
+        at: TimelineSeq,
+    ) -> Result<SessionSummary, ClientError> {
+        self.started(Request::BranchSession { session, at }).await
+    }
+
+    /// Moves a Session to another model of its Harness.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn set_session_model(
+        &self,
+        session: SessionId,
+        model: Option<String>,
+    ) -> Result<SessionSummary, ClientError> {
+        self.session(Request::SetSessionModel { session, model })
+            .await
+    }
+
+    /// Changes a Session's thinking level.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn set_session_thinking(
+        &self,
+        session: SessionId,
+        thinking: Option<ThinkingLevel>,
+    ) -> Result<SessionSummary, ClientError> {
+        self.session(Request::SetSessionThinking { session, thinking })
+            .await
+    }
+
+    /// Names a Session's chat tab.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn rename_session(
+        &self,
+        session: SessionId,
+        name: impl Into<String>,
+    ) -> Result<SessionSummary, ClientError> {
+        let name = name.into();
+        self.session(Request::RenameSession { session, name }).await
+    }
+
+    /// Tells the daemon the user has read a Session up to its latest entry.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn mark_read(&self, session: SessionId) -> Result<(), ClientError> {
+        self.done(Request::MarkRead { session }).await
+    }
+
+    /// Answers a permission request.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn answer_approval(
+        &self,
+        session: SessionId,
+        request: impl Into<String>,
+        answer: ApprovalAnswer,
+    ) -> Result<(), ClientError> {
+        let request = request.into();
+        self.done(Request::AnswerApproval {
+            session,
+            request,
+            answer,
+        })
+        .await
+    }
+
+    /// Answers Questions, or declines to.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn answer_question(
+        &self,
+        session: SessionId,
+        request: impl Into<String>,
+        answer: QuestionAnswer,
+    ) -> Result<(), ClientError> {
+        let request = request.into();
+        self.done(Request::AnswerQuestion {
+            session,
+            request,
+            answer,
+        })
+        .await
+    }
+
+    /// Replaces a Session's queue.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn edit_queue(
+        &self,
+        session: SessionId,
+        queue: Vec<Message>,
+    ) -> Result<(), ClientError> {
+        self.done(Request::EditQueue { session, queue }).await
+    }
+
+    /// Lets a held queue go again.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn resume_queue(&self, session: SessionId) -> Result<(), ClientError> {
+        self.done(Request::ResumeQueue { session }).await
+    }
+
+    /// A page of a Session's timeline: the `limit` entries before
+    /// `before`, or the latest.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn read_timeline(
+        &self,
+        session: SessionId,
+        before: Option<TimelineSeq>,
+        limit: u32,
+    ) -> Result<TimelinePage, ClientError> {
+        let request = Request::ReadTimeline {
+            session,
+            before,
+            after: None,
+            limit,
+        };
+        match self.request(request).await? {
+            Response::Timeline { page } => Ok(page),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Each Harness and whether it runs.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn list_harnesses(&self) -> Result<Vec<HarnessInfo>, ClientError> {
+        self.harnesses(Request::ListHarnesses).await
+    }
+
+    /// Asks each Harness again whether it runs.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn probe_harnesses(&self) -> Result<Vec<HarnessInfo>, ClientError> {
+        self.harnesses(Request::ProbeHarnesses).await
+    }
+
+    /// Every model the Ready Harnesses offer.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn list_models(&self) -> Result<Catalogue, ClientError> {
+        match self.request(Request::ListModels).await? {
+            Response::Models { catalogue } => Ok(catalogue),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Sets a Workspace's own Permission mode, or with `None` goes back to
+    /// config.json's.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn set_permission_mode(
+        &self,
+        workspace: WorkspaceId,
+        mode: Option<PermissionMode>,
+    ) -> Result<Changed, ClientError> {
+        self.changed(Request::SetPermissionMode { workspace, mode })
+            .await
+    }
+
+    /// Names a Workspace's branch as an agent would.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, as
+    /// with `not_nameable` once the user renamed it.
+    pub async fn set_branch_name(
+        &self,
+        workspace: WorkspaceId,
+        name: impl Into<String>,
+    ) -> Result<Changed, ClientError> {
+        let name = name.into();
+        self.changed(Request::SetBranchName { workspace, name })
+            .await
+    }
+
+    /// The daemon's counters since it started.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn metrics(&self) -> Result<DaemonMetrics, ClientError> {
+        match self.request(Request::Metrics).await? {
+            Response::Metrics { metrics } => Ok(metrics),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Follows one Session in full: its changes, at most one frame of them
+    /// at a time, or a resync when this client fell behind.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn subscribe_session(
+        &self,
+        session: SessionId,
+    ) -> Result<SessionSubscription, ClientError> {
+        let (live, view) = self.open_session_subscription(session).await?;
+        Ok(SessionSubscription::new(self.clone(), session, live, view))
+    }
+
+    /// Opens a Session subscription on the current connection.
+    pub(crate) async fn open_session_subscription(
+        &self,
+        session: SessionId,
+    ) -> Result<(Live, Box<SessionView>), ClientError> {
+        self.open_subscription(
+            Request::SubscribeSession { session },
+            |response| match response {
+                Response::SessionSubscribed { view } => Some(view),
+                _ => None,
+            },
+        )
+        .await
+    }
+
+    async fn started(&self, request: Request) -> Result<SessionSummary, ClientError> {
+        match self.request(request).await? {
+            Response::SessionStarted { summary } => Ok(summary),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    pub(crate) async fn session(&self, request: Request) -> Result<SessionSummary, ClientError> {
+        match self.request(request).await? {
+            Response::Session { summary } => Ok(summary),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    async fn harnesses(&self, request: Request) -> Result<Vec<HarnessInfo>, ClientError> {
+        match self.request(request).await? {
+            Response::Harnesses { harnesses } => Ok(harnesses),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+}

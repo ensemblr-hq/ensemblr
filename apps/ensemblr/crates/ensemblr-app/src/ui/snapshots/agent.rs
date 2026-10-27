@@ -1,0 +1,17 @@
+//! Phase 11's scenes: Builder A's in `modes` (composer with Plan on, with
+//! AFK on and the tabs tinted, the review pending and refining, the Plan
+//! card, the queue's panel queued and running), Builder C's in `files`
+//! (the checkpoint picker, the restore dialog with and without HEAD moved,
+//! chips of every kind and the tray, the linked row and its recents).
+
+mod files;
+mod modes;
+
+use super::Scene;
+
+/// Every phase 11 scene.
+pub(super) fn scenes() -> Vec<Scene> {
+    let mut scenes = modes::scenes();
+    scenes.extend(files::scenes());
+    scenes
+}

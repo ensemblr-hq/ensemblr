@@ -1,0 +1,201 @@
+//! The Account sheet's state (phase 16 §3): its fields and its step. Signed
+//! out it asks for a server and an address, then for the code the server
+//! mailed, and an existing Account's Recovery key once the daemon says
+//! it's needed (Concierge ADR 0070, ADR 0098); a new Account's Recovery key
+//! shows once, until the user says they kept it. Signed in, the sheet shows
+//! the Account from the overview, its Machines, and Sign out.
+
+use ensemblr_client::{ClientError, Failure, SyncFailure};
+use ensemblr_core::EmailAddress;
+use gpui::{AppContext as _, Context, Entity, SharedString, Subscription, Window};
+use gpui_component::input::InputState;
+
+use super::{ask, said};
+use crate::state::app::AppState;
+use crate::strings::sync as words;
+
+/// Where signing in stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Step {
+    /// The server and the address.
+    Start,
+    /// The code, and the Recovery key when `needs_key`.
+    Code {
+        /// The Account exists, so it takes its Recovery key.
+        needs_key: bool,
+    },
+    /// A new Account's Recovery key, shown once.
+    Key {
+        /// It.
+        recovery_key: String,
+    },
+}
+
+/// The Account sheet.
+pub(crate) struct AccountSheet {
+    pub(crate) app: Entity<AppState>,
+    pub(crate) step: Step,
+    pub(crate) server: Entity<InputState>,
+    pub(crate) email: Entity<InputState>,
+    pub(crate) code: Entity<InputState>,
+    pub(crate) recovery_key: Entity<InputState>,
+    /// A request is under way: the buttons wait.
+    pub(crate) busy: bool,
+    /// Why the last request failed, beside its button.
+    pub(crate) failure: Option<SharedString>,
+    _app: Subscription,
+}
+
+impl AccountSheet {
+    /// The sheet over `app`, at its first step.
+    pub(crate) fn new(
+        app: Entity<AppState>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let field = |placeholder: &'static str, window: &mut Window, cx: &mut Context<'_, Self>| {
+            cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
+        };
+        let server = field(words::SERVER_PLACEHOLDER, window, cx);
+        let email = field(words::EMAIL_PLACEHOLDER, window, cx);
+        let code = field(words::CODE_PLACEHOLDER, window, cx);
+        let recovery_key = field(words::RECOVERY_KEY_PLACEHOLDER, window, cx);
+        Self {
+            _app: cx.observe(&app, |_, _, cx| cx.notify()),
+            app,
+            step: Step::Start,
+            server,
+            email,
+            code,
+            recovery_key,
+            busy: false,
+            failure: None,
+        }
+    }
+
+    /// The server and the address as typed, the address checked.
+    fn where_to(&self, cx: &Context<'_, Self>) -> Result<(String, EmailAddress), SharedString> {
+        let server = self.server.read(cx).value().trim().to_owned();
+        let email = self.email.read(cx).value().trim().to_owned();
+        if server.is_empty() {
+            return Err(words::failure(&SyncFailure::InvalidServer { server }).into());
+        }
+        EmailAddress::parse(&email)
+            .map(|email| (server, email))
+            .map_err(|error| SharedString::from(error.to_string()))
+    }
+
+    /// Asks the server to mail a code: the code step once it did.
+    pub(crate) fn send_code(&mut self, cx: &mut Context<'_, Self>) {
+        let (server, email) = match self.where_to(cx) {
+            Ok(to) => to,
+            Err(why) => return self.settle(Err(why), cx),
+        };
+        let sheet = cx.entity().downgrade();
+        self.begin(cx);
+        let asked = ask(
+            &self.app,
+            move |client| async move { client.request_sign_in_code(server, email).await },
+            cx,
+            move |outcome, cx| {
+                let _gone = sheet.update(cx, |sheet, cx| match outcome {
+                    Ok(()) => sheet.settle(Ok(Step::Code { needs_key: false }), cx),
+                    Err(error) => sheet.settle(Err(said(&error)), cx),
+                });
+            },
+        );
+        if !asked {
+            self.settle(
+                Err(words::failure(&SyncFailure::ServerUnreachable).into()),
+                cx,
+            );
+        }
+    }
+
+    /// Signs in with the code, and the Recovery key when asked for: the
+    /// new Account's Recovery key, or the signed-in sheet.
+    pub(crate) fn sign_in(&mut self, cx: &mut Context<'_, Self>) {
+        let (server, email) = match self.where_to(cx) {
+            Ok(to) => to,
+            Err(why) => return self.settle(Err(why), cx),
+        };
+        let code = self.code.read(cx).value().trim().to_owned();
+        let needs_key = matches!(self.step, Step::Code { needs_key: true });
+        let key = needs_key.then(|| self.recovery_key.read(cx).value().trim().to_owned());
+        let sheet = cx.entity().downgrade();
+        self.begin(cx);
+        let asked = ask(
+            &self.app,
+            move |client| async move { client.sign_in(server, email, code, key).await },
+            cx,
+            move |outcome, cx| {
+                let _gone = sheet.update(cx, |sheet, cx| match outcome {
+                    Ok(signed) => match signed.recovery_key {
+                        Some(recovery_key) => sheet.settle(Ok(Step::Key { recovery_key }), cx),
+                        None => sheet.settle(Ok(Step::Start), cx),
+                    },
+                    Err(ClientError::Daemon(Failure::Sync(SyncFailure::RecoveryKeyNeeded))) => {
+                        sheet.settle(Ok(Step::Code { needs_key: true }), cx);
+                    }
+                    Err(error) => sheet.settle(Err(said(&error)), cx),
+                });
+            },
+        );
+        if !asked {
+            self.settle(
+                Err(words::failure(&SyncFailure::ServerUnreachable).into()),
+                cx,
+            );
+        }
+    }
+
+    /// Back to the server and the address.
+    pub(crate) fn back(&mut self, cx: &mut Context<'_, Self>) {
+        self.settle(Ok(Step::Start), cx);
+    }
+
+    /// The new Account's Recovery key is kept: it never shows again.
+    pub(crate) fn kept_it(&mut self, cx: &mut Context<'_, Self>) {
+        self.settle(Ok(Step::Start), cx);
+    }
+
+    fn begin(&mut self, cx: &mut Context<'_, Self>) {
+        self.busy = true;
+        self.failure = None;
+        cx.notify();
+    }
+
+    /// A request ended: at `step` when it moved on, else saying `why`.
+    fn settle(&mut self, step: Result<Step, SharedString>, cx: &mut Context<'_, Self>) {
+        self.busy = false;
+        match step {
+            Ok(step) => {
+                self.step = step;
+                self.failure = None;
+            }
+            Err(why) => self.failure = Some(why),
+        }
+        cx.notify();
+    }
+
+    /// The sheet at `step`, its fields holding `fields` (server, address,
+    /// code): the snapshots' way to show each step.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn showing(
+        &mut self,
+        step: Step,
+        fields: [&str; 3],
+        failure: Option<&'static str>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        for (field, text) in [&self.server, &self.email, &self.code]
+            .into_iter()
+            .zip(fields)
+        {
+            field.update(cx, |field, cx| field.set_value(text, window, cx));
+        }
+        self.step = step;
+        self.failure = failure.map(SharedString::from);
+    }
+}

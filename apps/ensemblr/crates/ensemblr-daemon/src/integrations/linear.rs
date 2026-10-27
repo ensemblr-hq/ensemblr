@@ -1,0 +1,309 @@
+//! Builder B: Linear in the daemon (plan §2.5). Accounts are this
+//! Machine's, one per organization; their tokens are in the keyring
+//! (`local::keys`), their identities in `linear_accounts`. The cache is
+//! `linear_issues`, synced by scope when something asks (ADR 0108). Reads
+//! merge every account and narrow on failures; a write goes to exactly
+//! one account and an ambiguous one is refused. B also brings the control
+//! port's real backend (`control::ops::workspace::linear`'s `Backend`, its
+//! rules unchanged), the close-out's `LinkedIssueCloser`, the linked-issue
+//! directive in the per-turn preamble, and the images.
+//!
+//! The frozen surface the other parts use: [`client_id`], [`accounts`]
+//! (the feed), [`account_for`], [`issue_source`], [`backlog`],
+//! [`freshness`] and [`refresh`] (C's Backlog and Workspaces from issues).
+//!
+//! Its parts: `accounts` (the rows), `sign_in`, `tokens` (refresh,
+//! single-flight per account), `call` (GraphQL as an account, two at a
+//! time), `cache` (the issue rows), `sync` (the scopes, coalesced),
+//! `reads` (the Linear view's requests), `assets` (the images), `port`
+//! (the control layer's backend), `close_out`, `directive`.
+
+mod accounts;
+mod assets;
+mod cache;
+mod call;
+mod close_out;
+mod directive;
+pub(crate) mod port;
+mod problem;
+mod reads;
+mod sign_in;
+mod sync;
+#[cfg(test)]
+mod tests;
+mod tokens;
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use ensemblr_core::Tracker;
+use ensemblr_core::integrations::{
+    LinearAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId, SignInId, TeamRef,
+    TrackerIssue,
+};
+use ensemblr_core::setup::{CheckProblem, CheckState};
+use ensemblr_protocol::{
+    Failure, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse, LinearAccountInfo,
+    LinearAccountState, LinearProblem, LinearScope, Response, SourceFreshness, SourceProblem,
+    TrackerSource,
+};
+use tokio::sync::{Semaphore, watch};
+
+pub(crate) use self::close_out::Closer;
+pub(crate) use self::directive::directive;
+use crate::shared::Shared;
+use crate::state;
+
+/// Linear's state: the sign-ins in flight, the short account-install gate,
+/// each account's token lock and call lane, the syncs in flight and when
+/// each scope last synced.
+#[derive(Debug, Default)]
+pub(crate) struct Linear {
+    sign_ins: Mutex<HashMap<SignInId, sign_in::Attempt>>,
+    connecting: tokio::sync::Mutex<()>,
+    refreshing: Mutex<HashMap<LinearAccountId, Arc<tokio::sync::Mutex<()>>>>,
+    lanes: Mutex<HashMap<LinearAccountId, Arc<Semaphore>>>,
+    syncs: Mutex<HashMap<sync::Key, watch::Receiver<Option<sync::Outcome>>>>,
+    synced: Mutex<HashMap<sync::Key, Instant>>,
+}
+
+/// A Linear issue as a new Workspace takes it: its `Source::Issue`'s
+/// tracker, title and page, its team for `[linear] teams`, and the issue
+/// written out as Markdown for the first message's Attachment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LinearIssueSource {
+    /// `Tracker::Linear` with the organization, id, identifier and team.
+    pub(crate) tracker: Tracker,
+    /// Its title.
+    pub(crate) title: String,
+    /// Its page.
+    pub(crate) url: String,
+    /// Its team.
+    pub(crate) team: TeamRef,
+    /// Its description and the fields an agent needs, as Markdown, image
+    /// addresses without their signature.
+    pub(crate) markdown: String,
+}
+
+/// The answer to one of Linear's requests.
+pub(super) async fn handle(
+    shared: &Arc<Shared>,
+    request: IntegrationsRequest,
+) -> Result<Response, Failure> {
+    use IntegrationsRequest as R;
+    match request {
+        R::LinearSignIn => sign_in::start(shared),
+        R::AwaitLinearSignIn { attempt } => sign_in::wait(shared, attempt).await,
+        R::CancelLinearSignIn { attempt } => sign_in::cancel(shared, attempt),
+        R::LinearSignOut { account } => sign_in::sign_out(shared, account).await,
+        R::LinearIssues { filter } => reads::issues(shared, &filter).await,
+        R::LinearSearch {
+            term,
+            account,
+            team,
+            started,
+        } => reads::search(shared, &term, account, team.as_ref(), started).await,
+        R::LinearIssue { account, issue } => {
+            reads::issue(shared, account, &issue).await.map(|detail| {
+                Response::Integrations(IntegrationsResponse::LinearIssue {
+                    detail: Box::new(detail),
+                })
+            })
+        }
+        R::LinearMetadata { account } => reads::metadata(shared, account).await,
+        R::LinearUpdateIssue {
+            account,
+            issue,
+            patch,
+        } => reads::update(shared, account, &issue, &patch).await,
+        R::LinearAsset { account, url } => assets::fetch(shared, account, &url).await,
+        _ => Err(Failure::Unsupported),
+    }
+}
+
+/// The OAuth client id this daemon signs in with: config.json's
+/// `app.linear.clientId`, else the one the build carries; `None` turns
+/// Connect off, and so does a daemon that reaches no Linear.
+pub(crate) fn client_id(shared: &Shared) -> Option<String> {
+    let endpoints = shared.config.integrations.linear.as_ref()?;
+    shared
+        .state
+        .user_config()
+        .linear
+        .client_id
+        .or_else(|| endpoints.client_id.clone())
+}
+
+/// Every Linear account on this Machine.
+pub(crate) fn accounts(shared: &Shared) -> Vec<LinearAccountInfo> {
+    accounts::all(shared)
+        .iter()
+        .map(accounts::Row::info)
+        .collect()
+}
+
+/// The account on this Machine for `organization`, connected or not.
+pub(crate) fn account_for(
+    shared: &Shared,
+    organization: &LinearOrganizationId,
+) -> Option<LinearAccountId> {
+    accounts::by_organization(shared, organization).map(|row| row.id)
+}
+
+/// `issue` of `account`, from Linear, as a new Workspace or its first
+/// message takes it.
+pub(crate) async fn issue_source(
+    shared: &Arc<Shared>,
+    account: LinearAccountId,
+    issue: &LinearIssueId,
+) -> Result<LinearIssueSource, Failure> {
+    let accounts = accounts::all(shared);
+    if accounts.is_empty() {
+        return Err(Failure::Integrations(
+            IntegrationsFailure::LinearNotConnected,
+        ));
+    }
+    let row = accounts
+        .into_iter()
+        .find(|row| row.id == account)
+        .ok_or(Failure::Integrations(
+            IntegrationsFailure::UnknownLinearAccount { account },
+        ))?;
+    let found = reads::fetch_detail(shared, account, issue.as_str())
+        .await
+        .map_err(|problem| problem.failure(account, issue.as_str()))?;
+    let team = TeamRef {
+        id: ensemblr_core::integrations::LinearTeamId::new(found.team.id.clone()),
+        key: found.team.key.clone(),
+    };
+    let reference = LinearIssueRef {
+        organization: row.organization.clone(),
+        issue: LinearIssueId::new(found.id.clone()),
+        identifier: found.identifier.clone(),
+        team: team.id.clone(),
+    };
+    let markdown = reads::markdown(shared, &row, &found);
+    Ok(LinearIssueSource {
+        tracker: Tracker::Linear(Box::new(reference)),
+        title: found.title,
+        url: found.url,
+        team,
+        markdown,
+    })
+}
+
+/// The unstarted issues of every connected account, from the cache, each
+/// with its team and organization; `takers` empty, as C fills them.
+pub(crate) fn backlog(shared: &Shared) -> Vec<TrackerIssue> {
+    let connected: Vec<accounts::Row> = accounts::all(shared)
+        .into_iter()
+        .filter(|row| !row.reconnect)
+        .collect();
+    cache::rows(
+        shared,
+        &connected,
+        crate::integrations::local::SCOPE_UNSTARTED,
+        None,
+    )
+}
+
+/// Where each account's unstarted source stands, from `tracker_sources`.
+pub(crate) fn freshness(shared: &Shared) -> Vec<SourceFreshness> {
+    let running = state::lock(&shared.integrations.linear.syncs)
+        .keys()
+        .copied()
+        .collect::<HashSet<sync::Key>>();
+    accounts::all(shared)
+        .into_iter()
+        .map(|row| {
+            let (fetched_at, failure, failure_since) = cache::source(shared, row.id);
+            let failure = if row.reconnect {
+                Some(LinearProblem::ReconnectRequired)
+            } else {
+                failure.and_then(|failure| serde_json::from_str(&failure).ok())
+            };
+            SourceFreshness {
+                source: TrackerSource::Linear { account: row.id },
+                fetched_at,
+                refreshing: running.contains(&(row.id, LinearScope::Unstarted)),
+                failure: failure.map(|linear| SourceProblem::Linear { linear }),
+                failure_since,
+            }
+        })
+        .collect()
+}
+
+/// Syncs each connected account's unstarted issues, one sync per account
+/// at a time (a second call joins it); `force` asks even a fresh one. Once
+/// every account has finished: where each stands. It calls
+/// `trackers::changed` when the cache changed.
+pub(crate) async fn refresh(shared: &Arc<Shared>, force: bool) -> Vec<SourceFreshness> {
+    let connected: Vec<LinearAccountId> = accounts::all(shared)
+        .into_iter()
+        .filter(|row| !row.reconnect)
+        .map(|row| row.id)
+        .collect();
+    let outcomes = sync::each(shared, &connected, LinearScope::Unstarted, force).await;
+    if outcomes.iter().any(|(_, outcome)| *outcome == Ok(true)) {
+        crate::integrations::trackers::changed(shared);
+    }
+    freshness(shared)
+}
+
+/// The Linear setup check: a warning while no account is connected, or
+/// while some must be connected again.
+pub(crate) fn check(shared: &Shared) -> CheckState {
+    let rows = accounts::all(shared);
+    let reconnect = rows.iter().filter(|row| row.reconnect).count();
+    if rows.is_empty() {
+        CheckState::Warning(CheckProblem::LinearNotConnected)
+    } else if reconnect > 0 {
+        CheckState::Warning(CheckProblem::LinearReconnect {
+            count: u32::try_from(reconnect).unwrap_or(u32::MAX),
+        })
+    } else {
+        CheckState::Passed
+    }
+}
+
+/// An account's state as the wire says it.
+const fn state_of(reconnect: bool) -> LinearAccountState {
+    if reconnect {
+        LinearAccountState::ReconnectRequired
+    } else {
+        LinearAccountState::Connected
+    }
+}
+
+/// Now, in ms since the epoch.
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+/// The accounts a call reaches and the ones it must leave out: `named`
+/// alone, or every account; one that must be connected again is left out.
+fn reach(
+    shared: &Shared,
+    named: Option<LinearAccountId>,
+) -> Result<(Vec<accounts::Row>, Vec<accounts::Row>), Failure> {
+    let all = accounts::all(shared);
+    if all.is_empty() {
+        return Err(Failure::Integrations(
+            IntegrationsFailure::LinearNotConnected,
+        ));
+    }
+    let wanted: Vec<accounts::Row> = match named {
+        Some(account) => {
+            let row =
+                all.into_iter()
+                    .find(|row| row.id == account)
+                    .ok_or(Failure::Integrations(
+                        IntegrationsFailure::UnknownLinearAccount { account },
+                    ))?;
+            vec![row]
+        }
+        None => all,
+    };
+    Ok(wanted.into_iter().partition(|row| !row.reconnect))
+}

@@ -28,7 +28,7 @@ version=$("$root/packaging/version.sh")
 label=dev.soldunov.concierge.daemon
 
 # The Cargo packages whose binaries ship, and the binaries.
-packages=(concierge-daemon concierge-sandbox concierge-computer-use concierge-cli concierge-app)
+packages=(concierge-daemon ensemblr-sandbox concierge-computer-use concierge-cli concierge-app)
 binaries=(concierge-app concierge-daemon concierge-sandbox-init concierge-computer-use-mcp concierge)
 
 fail() {
@@ -78,7 +78,7 @@ make_icon() {
 # the daemon inside the app instead of a path on this machine.
 make_agent() {
     local plist=$1
-    cp "$root/crates/concierge-daemon/launchd/$label.plist" "$plist"
+    cp "$root/apps/concierge/crates/concierge-daemon/launchd/$label.plist" "$plist"
     plutil -remove ProgramArguments "$plist"
     plutil -insert BundleProgram -string Contents/MacOS/concierge-daemon "$plist"
     plutil -lint -s "$plist"

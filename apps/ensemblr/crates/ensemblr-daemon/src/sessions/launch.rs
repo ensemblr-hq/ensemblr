@@ -1,0 +1,214 @@
+//! What a Session's Harness is started with (plan §3.3): the worktree as
+//! its cwd, Claude Code's own `default` permission mode so the daemon
+//! answers every request that matters (ADR 0109, as Concierge ADR 0084),
+//! fixed ask rules so a mode change needs no restart, the model and level,
+//! and the environment: config.json's, the repository's, the Workspace's
+//! own variables, and every inherited `ENSEMBLR_*` removed (ADR 0106).
+
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
+use std::path::PathBuf;
+
+use ensemblr_base::ThinkingLevel;
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::env::{WorkspaceVars, is_inherited_ensemblr, workspace_env};
+use ensemblr_harness::{PermissionMode, SettingSource, SpawnSettings};
+use ensemblr_protocol::Failure;
+
+use crate::settings;
+use crate::shared::Shared;
+
+/// Claude Code's ask rules: every tool that writes or runs something asks,
+/// even past a user's allow rule (deny > ask > allow), so the daemon
+/// decides each by the Workspace's mode. Codex and Pi ignore them.
+pub(crate) const ASK_RULES: &str = r#"{"permissions":{"ask":["Bash","Edit","Write","MultiEdit","NotebookEdit","Monitor","KillShell","EnterWorktree"]}}"#;
+
+/// The reserved variables a Workspace's processes get.
+type Vars = Vec<(&'static str, OsString)>;
+
+/// The control layer's variables (phase 12), which the daemon sets last.
+const CONTROL_PREFIX: &str = "ENSEMBLR_CONTROL_";
+
+/// What a Session's Harness is started with, besides the Workspace.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Launch {
+    /// The model the Harness is told, without a `<harness>/` prefix.
+    pub(crate) model: Option<String>,
+    /// The thinking level.
+    pub(crate) thinking: Option<ThinkingLevel>,
+    /// The Session's linked directories (phase 11): Claude Code's
+    /// `--add-dir`, from `crate::links::for_launch`.
+    pub(crate) linked: Vec<PathBuf>,
+    /// The Session whose Harness it starts, as the control layer mints
+    /// its token (phase 12).
+    pub(crate) control: Option<crate::control::launch::Caller>,
+}
+
+/// Claude Code's own checkpoints stay off: Ensemblr's are the daemon's
+/// (phase 11; Claude Code 2.1.309 checks it beside
+/// `fileCheckpointingEnabled`). Codex 0.163 removed its own, and Pi has
+/// none.
+const NO_HARNESS_CHECKPOINTS: (&str, &str) = ("CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING", "1");
+
+/// The settings `workspace`'s Session starts its Harness with.
+///
+/// # Errors
+///
+/// `unknown_workspace`, or `no_live_workspace` for one without a
+/// worktree.
+pub(crate) fn settings(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    launch: Launch,
+) -> Result<SpawnSettings, Failure> {
+    let (worktree, own) = workspace_vars(shared, workspace)?;
+    let caller = launch.control;
+    let layers = settings::workspace_layers(shared, workspace)?;
+    let mut variables = layers.config.environment.clone();
+    let user = layers
+        .config
+        .repository_defaults
+        .environment_variables
+        .iter();
+    let rules = layers
+        .config
+        .repository_rules
+        .iter()
+        .filter(|rule| rule.applies_to(&layers.project_path))
+        .filter_map(|rule| rule.settings.environment_variables.as_ref());
+    for layer in user
+        .chain(rules)
+        .chain(&layers.personal.environment_variables)
+        .chain(&layers.committed.environment_variables)
+    {
+        variables.extend(layer.clone());
+    }
+    let mut environment = environment(std::env::vars_os().map(|(name, _)| name), variables, own);
+    let (name, value) = NO_HARNESS_CHECKPOINTS;
+    environment.push((OsString::from(name), Some(OsString::from(value))));
+    let settings = SpawnSettings {
+        permission_mode: Some(PermissionMode::Default),
+        settings: Some(ASK_RULES.to_owned()),
+        model: launch.model,
+        effort: launch.thinking,
+        environment,
+        setting_sources: setting_sources(workspace),
+        additional_directories: launch.linked,
+        // Every call goes through the gate (phase 11, ADR 0121).
+        gate_tool_calls: true,
+        ..SpawnSettings::new(worktree)
+    };
+    // The control layer's environment goes last, over every layer (phase 12).
+    Ok(crate::control::launch::decorate(
+        shared, workspace, caller, settings,
+    ))
+}
+
+/// Which of Claude Code's setting sources a Session loads (ADR 0104): all
+/// of them, as an interactive `claude` does. The hook the app may narrow
+/// later.
+const fn setting_sources(workspace: WorkspaceId) -> Option<Vec<SettingSource>> {
+    let _ = workspace;
+    None
+}
+
+/// The live Workspace's worktree, and the variables its processes get.
+fn workspace_vars(shared: &Shared, workspace: WorkspaceId) -> Result<(PathBuf, Vars), Failure> {
+    let root = crate::root::current(shared);
+    let records = shared.state.records();
+    let entry = records
+        .workspaces
+        .get(&workspace)
+        .ok_or(Failure::UnknownWorkspace { workspace })?;
+    if entry.workspace.lifecycle != ensemblr_core::Lifecycle::Live {
+        return Err(Failure::NoLiveWorkspace);
+    }
+    let vars = WorkspaceVars {
+        name: entry.workspace.name.as_str(),
+        path: &entry.place.path,
+        root: &root,
+        default_branch: entry
+            .workspace
+            .base
+            .as_ref()
+            .map(ensemblr_core::BaseBranch::as_str),
+        port: entry.place.port,
+    };
+    Ok((entry.place.path.clone(), workspace_env(&vars)))
+}
+
+/// The environment entries a Harness gets, applied in order: every
+/// `inherited` `ENSEMBLR_*` removed, then the user's and the repository's
+/// `variables`, then the Workspace's `own`. An `ENSEMBLR_*` among
+/// `variables` is dropped: only the daemon sets those, and a control
+/// variable a layer sets is logged as dropped (phase 12), never its value.
+fn environment(
+    inherited: impl Iterator<Item = OsString>,
+    variables: BTreeMap<String, String>,
+    own: Vars,
+) -> Vec<(OsString, Option<OsString>)> {
+    let removed = inherited
+        .filter(|name| is_inherited_ensemblr(name))
+        .map(|name| (name, None));
+    let set = variables
+        .into_iter()
+        .filter(|(name, _)| {
+            if name.starts_with(CONTROL_PREFIX) {
+                tracing::warn!(
+                    variable = name.as_str(),
+                    "a settings layer sets a control variable, which only the daemon sets: it is dropped"
+                );
+            }
+            !is_inherited_ensemblr(OsStr::new(name))
+        })
+        .map(|(name, value)| (OsString::from(name), Some(OsString::from(value))));
+    let own = own
+        .into_iter()
+        .map(|(name, value)| (OsString::from(name), Some(value)));
+    removed.chain(set).chain(own).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::ffi::OsString;
+
+    use super::{ASK_RULES, environment};
+
+    #[test]
+    fn the_ask_rules_are_claude_code_settings_json() {
+        let rules: serde_json::Value = serde_json::from_str(ASK_RULES).unwrap();
+
+        let asked = rules["permissions"]["ask"].as_array().unwrap();
+        assert!(asked.iter().any(|tool| tool == "Bash"));
+        assert!(asked.iter().any(|tool| tool == "Write"));
+    }
+
+    #[test]
+    fn inherited_ensemblr_variables_go_and_the_workspaces_own_come_last() {
+        let inherited =
+            ["PATH", "ENSEMBLR_CONTROL_TOKEN", "ENSEMBLR_NEXT_DIRS"].map(OsString::from);
+        let variables = BTreeMap::from([
+            ("RUST_LOG".to_owned(), "debug".to_owned()),
+            ("ENSEMBLR_PORT".to_owned(), "1".to_owned()),
+            (
+                "ENSEMBLR_CONTROL_URL".to_owned(),
+                "http://127.0.0.1:9".to_owned(),
+            ),
+        ]);
+        let own = vec![("ENSEMBLR_PORT", OsString::from("4000"))];
+
+        let entries = environment(inherited.into_iter(), variables, own);
+
+        let os = |text: &str| OsString::from(text);
+        assert_eq!(
+            entries,
+            [
+                (os("ENSEMBLR_CONTROL_TOKEN"), None),
+                (os("ENSEMBLR_NEXT_DIRS"), None),
+                (os("RUST_LOG"), Some(os("debug"))),
+                (os("ENSEMBLR_PORT"), Some(os("4000"))),
+            ]
+        );
+    }
+}

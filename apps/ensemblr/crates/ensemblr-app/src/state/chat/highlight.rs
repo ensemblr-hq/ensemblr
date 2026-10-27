@@ -1,0 +1,272 @@
+//! Code highlighted off the UI thread (phase 8, Builder A; ADR 0108; the
+//! plan's §3.4): a `Global` LRU of highlights by language, code and theme,
+//! filled by a worker on the background executor with `gpui-component`'s
+//! tree-sitter highlighter, behind Ensemblr's own
+//! `TextViewDefaults::with_code_block_highlighter`, which answers from the
+//! cache and queues a miss. Installed after every theme change. Phase 10's
+//! diff extends it.
+//!
+//! A code block keeps the highlights it got while the installed highlighter
+//! is the same `Arc` (gpui-base's `CodeBlock::highlighted_styles`), so a
+//! miss shows the block plain until a fill, and every fill installs the
+//! highlighter again, as a new `Arc`, for the blocks on screen to ask again
+//! and find theirs. Installing it also tells this global's observers, so a
+//! cached view showing code draws again ([`SessionTimeline`] observes it).
+//! The first time a block shows it is plain for a frame; tree-sitter never
+//! runs on the UI thread.
+//!
+//! [`SessionTimeline`]: super::timeline::SessionTimeline
+
+use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use gpui::base::TextViewDefaults;
+use gpui::base::text::CodeBlock;
+use gpui::{
+    App, AppContext as _, BorrowAppContext as _, Global, HighlightStyle, SharedString,
+    Subscription, Task,
+};
+use gpui_component::Rope;
+use gpui_component::Theme;
+use gpui_component::highlighter::{HighlightTheme, SyntaxHighlighter};
+use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
+
+/// The most highlighted blocks kept.
+pub(crate) const CAPACITY: usize = 512;
+
+/// One block's highlights.
+type Styles = Arc<[(Range<usize>, HighlightStyle)]>;
+
+/// A block to highlight.
+struct Job {
+    key: u64,
+    lang: SharedString,
+    code: SharedString,
+    theme: Arc<HighlightTheme>,
+}
+
+/// What the highlighter, the worker and the app share.
+struct Shared {
+    /// By [`key`]: the highlights and when they were last asked for.
+    styles: Mutex<HashMap<u64, (Styles, u64)>>,
+    /// Blocks queued and not yet filled.
+    queued: Mutex<HashSet<u64>>,
+    jobs: UnboundedSender<Job>,
+    clock: AtomicU64,
+    /// Bumped at each theme change: highlights depend on the theme.
+    theme: AtomicU64,
+    hits: AtomicU64,
+    misses: AtomicU64,
+    /// Blocks the worker highlighted.
+    highlighted: AtomicU64,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Shared {
+    /// The highlights of `key`, if they were filled.
+    fn hit(&self, key: u64) -> Option<Styles> {
+        let tick = self.clock.fetch_add(1, Ordering::Relaxed);
+        let mut styles = lock(&self.styles);
+        let (found, used) = styles.get_mut(&key)?;
+        *used = tick;
+        Some(Arc::clone(found))
+    }
+
+    /// Queues `job`, unless it is queued.
+    fn queue(&self, job: Job) {
+        if lock(&self.queued).insert(job.key) {
+            let _gone = self.jobs.send(job);
+        }
+    }
+
+    /// Keeps `styles` for `key`; the block asked for longest ago goes past
+    /// [`CAPACITY`].
+    fn fill(&self, key: u64, styles: Styles) {
+        let tick = self.clock.fetch_add(1, Ordering::Relaxed);
+        let mut kept = lock(&self.styles);
+        kept.insert(key, (styles, tick));
+        if kept.len() > CAPACITY
+            && let Some(oldest) = kept
+                .iter()
+                .min_by_key(|(_, (_, used))| *used)
+                .map(|(key, _)| *key)
+        {
+            kept.remove(&oldest);
+        }
+        drop(kept);
+        lock(&self.queued).remove(&key);
+    }
+}
+
+/// The highlight cache and its worker.
+pub(crate) struct HighlightCache {
+    shared: Arc<Shared>,
+    _worker: Task<()>,
+    _filled: Task<()>,
+    _theme: Subscription,
+}
+
+impl Global for HighlightCache {}
+
+/// What the cache counted, for the tests.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Counts {
+    /// Blocks found highlighted.
+    pub(crate) hits: u64,
+    /// Blocks shown plain and queued.
+    pub(crate) misses: u64,
+    /// Blocks the worker highlighted.
+    pub(crate) highlighted: u64,
+}
+
+impl HighlightCache {
+    /// Installs the cache, its worker and its highlighter, once.
+    pub(crate) fn install(cx: &mut App) {
+        if cx.has_global::<Self>() {
+            return;
+        }
+        let (jobs, queue) = mpsc::unbounded_channel();
+        let (filled_tx, filled) = mpsc::unbounded_channel();
+        let shared = Arc::new(Shared {
+            styles: Mutex::default(),
+            queued: Mutex::default(),
+            jobs,
+            clock: AtomicU64::new(0),
+            theme: AtomicU64::new(0),
+            hits: AtomicU64::new(0),
+            misses: AtomicU64::new(0),
+            highlighted: AtomicU64::new(0),
+        });
+        let worker = cx.background_spawn(work(Arc::clone(&shared), queue, filled_tx));
+        let filled = cx.spawn(async move |cx| refill(filled, cx).await);
+        let theme = cx.observe_global::<Theme>(Self::theme_changed);
+        cx.set_global(Self {
+            shared,
+            _worker: worker,
+            _filled: filled,
+            _theme: theme,
+        });
+        Self::reinstall(cx);
+    }
+
+    /// What it counted.
+    #[cfg(test)]
+    pub(crate) fn counts(cx: &App) -> Counts {
+        let shared = &cx.global::<Self>().shared;
+        Counts {
+            hits: shared.hits.load(Ordering::Relaxed),
+            misses: shared.misses.load(Ordering::Relaxed),
+            highlighted: shared.highlighted.load(Ordering::Relaxed),
+        }
+    }
+
+    /// Forgets every highlight, for the bench's cold opens.
+    #[cfg(feature = "bench")]
+    pub(crate) fn forget(cx: &mut App) {
+        if let Some(cache) = cx.try_global::<Self>() {
+            lock(&cache.shared.styles).clear();
+        }
+    }
+
+    /// The theme changed, which installed gpui-component's highlighter:
+    /// highlights are made again in its colours, by Ensemblr's.
+    fn theme_changed(cx: &mut App) {
+        if let Some(cache) = cx.try_global::<Self>() {
+            cache.shared.theme.fetch_add(1, Ordering::Relaxed);
+            Self::reinstall(cx);
+        }
+    }
+
+    /// Installs a new highlighter over the current defaults, so every code
+    /// block asks again, and tells the observers.
+    fn reinstall(cx: &mut App) {
+        let Some(shared) = cx
+            .try_global::<Self>()
+            .map(|cache| Arc::clone(&cache.shared))
+        else {
+            return;
+        };
+        let theme = cx
+            .try_global::<Theme>()
+            .map_or_else(HighlightTheme::default_light, |theme| {
+                Arc::clone(&theme.highlight_theme)
+            });
+        let generation = shared.theme.load(Ordering::Relaxed);
+        TextViewDefaults::global(cx)
+            .with_code_block_highlighter(move |block: &CodeBlock| {
+                highlights(&shared, &theme, generation, block)
+            })
+            .install(cx);
+        cx.update_global::<Self, _>(|_, _| {});
+    }
+}
+
+/// What the installed highlighter answers for `block`: its highlights when
+/// the cache has them; otherwise nothing, and the block is queued.
+fn highlights(
+    shared: &Shared,
+    theme: &Arc<HighlightTheme>,
+    generation: u64,
+    block: &CodeBlock,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let Some(lang) = block.lang() else {
+        return Vec::new();
+    };
+    let code = block.code();
+    let key = key(&lang, &code, generation);
+    if let Some(styles) = shared.hit(key) {
+        shared.hits.fetch_add(1, Ordering::Relaxed);
+        return styles.to_vec();
+    }
+    shared.misses.fetch_add(1, Ordering::Relaxed);
+    shared.queue(Job {
+        key,
+        lang,
+        code,
+        theme: Arc::clone(theme),
+    });
+    Vec::new()
+}
+
+/// The key a block's highlights are kept by.
+fn key(lang: &str, code: &str, generation: u64) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (lang, code, generation).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The worker: highlights each queued block and says it did.
+async fn work(shared: Arc<Shared>, mut queue: UnboundedReceiver<Job>, filled: UnboundedSender<()>) {
+    while let Some(job) = queue.recv().await {
+        let mut highlighter = SyntaxHighlighter::new(&job.lang);
+        let rope = Rope::from_str(&job.code);
+        highlighter.update(None, &rope, None);
+        let styles: Styles = highlighter
+            .styles(&(0..job.code.len()), job.theme.as_ref())
+            .into();
+        shared.fill(job.key, styles);
+        shared.highlighted.fetch_add(1, Ordering::Relaxed);
+        if filled.send(()).is_err() {
+            return;
+        }
+    }
+}
+
+/// Installs the highlighter again after fills, once for all those that
+/// landed together.
+async fn refill(mut filled: UnboundedReceiver<()>, cx: &mut gpui::AsyncApp) {
+    while filled.recv().await.is_some() {
+        while filled.try_recv().is_ok() {}
+        cx.update(HighlightCache::reinstall);
+    }
+}
+
+#[cfg(test)]
+mod tests;

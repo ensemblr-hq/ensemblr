@@ -1,0 +1,15 @@
+Ok(
+    Some(
+        Skill(
+            Saved(
+                Skill {
+                    name: SkillName(
+                        "pdf-forms",
+                    ),
+                    description: "Fill in PDF forms",
+                    text: "---\nname: pdf-forms\ndescription: Fill in PDF forms\n---\nUse it.\n",
+                },
+            ),
+        ),
+    ),
+)

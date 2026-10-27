@@ -1,0 +1,796 @@
+//! The arguments of the Workspace ops (Builder B): tabs and focus, the
+//! board, pull requests, the diff and its comments, Linear, the
+//! Concierge's own ops and the `/invoke`-only gate and issue. Field names
+//! and required flags are frozen by the conformance test; the doc comments
+//! are what the model reads, and [`Args::check`]'s rules are B's.
+
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::{Map, Value};
+
+use super::terminal::ScriptKind;
+use super::{invalid, workspace_relative};
+use crate::envelope::Envelope;
+
+/// What `open_tab` opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TabVariant {
+    /// A file, read only.
+    File,
+    /// A file's diff.
+    Diff,
+    /// A review comment.
+    Comment,
+}
+
+/// `ensemblr_open_tab`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct OpenTab {
+    /// `file`, `diff` or `comment`.
+    pub variant: TabVariant,
+    /// The file, relative to the Workspace's root (`file` and `diff`).
+    pub file_path: Option<String>,
+    /// The turn whose change to show.
+    pub turn_id: Option<String>,
+    /// The comment's text (`comment`).
+    pub comment_body: Option<String>,
+    /// A pull request's number.
+    pub pr_number: Option<u64>,
+}
+
+/// `ensemblr_focus_tab`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct FocusTab {
+    /// The chat tab to bring forward.
+    pub chat_tab_id: String,
+}
+
+/// `ensemblr_focus_dock_tab`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct FocusDockTab {
+    /// The terminal; or name it by `kind`, not both.
+    pub terminal_id: Option<String>,
+    /// `setup` or `run`; or name it by `terminalId`, not both.
+    pub kind: Option<ScriptKind>,
+    /// Another Workspace; your own when left out.
+    pub workspace_id: Option<String>,
+}
+
+/// A panel of the Workspace's window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Panel {
+    /// The agents.
+    Agents,
+    /// The files.
+    Files,
+    /// The changes.
+    Changes,
+    /// The checks.
+    Checks,
+}
+
+/// `ensemblr_focus_panel`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct FocusPanel {
+    /// `agents`, `files`, `changes` or `checks`.
+    pub panel: Panel,
+    /// Another Workspace; your own when left out.
+    pub workspace_id: Option<String>,
+}
+
+/// `ensemblr_focus_workspace`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct FocusWorkspace {
+    /// The Workspace to bring forward.
+    pub workspace_id: String,
+}
+
+/// `ensemblr_create_workspace`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct CreateWorkspace {
+    /// The Project, from `list_projects`.
+    pub project_id: String,
+    /// The Workspace's name and branch: what the work is, never a
+    /// placeholder such as `task`.
+    pub name: String,
+    /// The branch to start from; the Project's base when left out.
+    pub base_branch: Option<String>,
+}
+
+/// A Workspace's column on the board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Status {
+    /// Not started.
+    Backlog,
+    /// Under way.
+    InProgress,
+    /// Waiting for review.
+    InReview,
+    /// Done.
+    Done,
+    /// Dropped.
+    Canceled,
+}
+
+/// `ensemblr_set_workspace_status`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct SetWorkspaceStatus {
+    /// The column.
+    pub status: Status,
+    /// Another Workspace (the Concierge only); your own when left out.
+    pub workspace_id: Option<String>,
+}
+
+/// How a pull request merges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeMethod {
+    /// One commit (the default).
+    Squash,
+    /// A merge commit.
+    Merge,
+    /// Rebased onto the base.
+    Rebase,
+}
+
+/// `ensemblr_merge_pull_request`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct MergePullRequest {
+    /// `squash` (the default), `merge` or `rebase`.
+    pub method: Option<MergeMethod>,
+}
+
+/// `ensemblr_get_workspace_status`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GetWorkspaceStatus {
+    /// Another Workspace; your own when left out.
+    pub workspace_id: Option<String>,
+}
+
+/// `ensemblr_list_projects`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListProjects {}
+
+/// `ensemblr_list_workspaces`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListWorkspaces {}
+
+/// `ensemblr_get_architecture_diagram`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GetArchitectureDiagram {}
+
+/// `ensemblr_update_architecture_diagram`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct UpdateArchitectureDiagram {
+    /// The whole diagram, as an object or its JSON text.
+    pub diagram: Value,
+}
+
+/// `ensemblr_get_workspace_diff`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GetWorkspaceDiff {
+    /// One file's diff, relative to the Workspace's root; not with `stat`.
+    pub file_path: Option<String>,
+    /// Only the files and their counts; read this first.
+    pub stat: Option<bool>,
+    /// Another Workspace; your own when left out.
+    pub workspace_id: Option<String>,
+}
+
+/// `ensemblr_get_diff_comments`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GetDiffComments {
+    /// One file's comments, relative to the Workspace's root.
+    pub file_path: Option<String>,
+    /// Another Workspace; your own when left out.
+    pub workspace_id: Option<String>,
+}
+
+/// One review comment to add.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct NewComment {
+    /// The file, relative to the Workspace's root.
+    pub file_path: String,
+    /// The line; the whole file when left out or `null`.
+    pub line_number: Option<u32>,
+    /// The comment, at most 4000 characters.
+    pub body: String,
+}
+
+/// `ensemblr_add_diff_comments`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct AddDiffComments {
+    /// One to 50 comments.
+    pub comments: Vec<NewComment>,
+    /// Another Workspace; your own when left out.
+    pub workspace_id: Option<String>,
+}
+
+/// `ensemblr_resolve_diff_comments`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ResolveDiffComments {
+    /// One to 50 comment ids.
+    pub comment_ids: Vec<String>,
+    /// Another Workspace; your own when left out.
+    pub workspace_id: Option<String>,
+}
+
+/// `ensemblr_linear_list_issues`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct LinearListIssues {
+    /// The Linear account, when more than one is connected.
+    pub account_id: Option<String>,
+    /// Words to search for.
+    pub query: Option<String>,
+    /// One team's issues.
+    pub team_id: Option<String>,
+    /// Read Linear again rather than the cache.
+    pub refresh: Option<bool>,
+}
+
+/// `ensemblr_linear_get_issue`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct LinearGetIssue {
+    /// The Linear account, when more than one is connected.
+    pub account_id: Option<String>,
+    /// The issue: its id or its key, `ENG-123`.
+    pub issue_id: String,
+    /// Read Linear again rather than the cache.
+    pub refresh: Option<bool>,
+}
+
+/// `ensemblr_linear_get_metadata`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct LinearGetMetadata {
+    /// The Linear account, when more than one is connected.
+    pub account_id: Option<String>,
+    /// Read Linear again rather than the cache.
+    pub refresh: Option<bool>,
+}
+
+/// `ensemblr_linear_create_comment`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct LinearCreateComment {
+    /// The Linear account, when more than one is connected.
+    pub account_id: Option<String>,
+    /// The issue: its id or its key, `ENG-123`.
+    pub issue_id: String,
+    /// The comment, at most 8000 characters.
+    pub comment_body: String,
+}
+
+/// `ensemblr_linear_create_issue`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct LinearCreateIssue {
+    /// The Linear account, when more than one is connected.
+    pub account_id: Option<String>,
+    /// Who it goes to.
+    pub assignee_id: Option<String>,
+    /// The issue's text, at most 32000 characters.
+    pub description: Option<String>,
+    /// At most 10 labels.
+    pub label_ids: Option<Vec<String>>,
+    /// 0 (none) to 4 (low).
+    pub priority: Option<u8>,
+    /// The Linear project.
+    pub project_id: Option<String>,
+    /// A backlog, triage or unstarted state.
+    pub state_id: Option<String>,
+    /// The team, from `linear_get_metadata`.
+    pub team_id: String,
+    /// The title, at most 255 characters.
+    pub title: String,
+}
+
+/// `ensemblr_linear_update_issue`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct LinearUpdateIssue {
+    /// The Linear account, when more than one is connected.
+    pub account_id: Option<String>,
+    /// The issue: its id or its key, `ENG-123`.
+    pub issue_id: String,
+    /// A state that isn't completed or canceled.
+    pub state_id: Option<String>,
+    /// Who it goes to.
+    pub assignee_id: Option<String>,
+    /// 0 (none) to 4 (low).
+    pub priority: Option<u8>,
+    /// The title, at most 255 characters.
+    pub title: Option<String>,
+    /// The issue's text, at most 32000 characters.
+    pub description: Option<String>,
+}
+
+/// `ensemblr_recall_memory` (retired, ADR 0112).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct RecallMemory {
+    /// What to recall.
+    pub query: String,
+    /// How many memories.
+    pub limit: Option<u32>,
+}
+
+/// `ensemblr_get_app_settings`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GetAppSettings {}
+
+/// `ensemblr_update_app_settings`: a patch of the editable sections.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct UpdateAppSettings {
+    /// `app.general`.
+    pub general: Option<Map<String, Value>>,
+    /// `app.models`.
+    pub models: Option<Map<String, Value>>,
+    /// `app.providers`.
+    pub providers: Option<Map<String, Value>>,
+    /// `app.git`.
+    pub git: Option<Map<String, Value>>,
+    /// `app.appearance`.
+    pub appearance: Option<Map<String, Value>>,
+    /// `app.concierge`: refused, since Ensemblr has no built-in Concierge
+    /// any more; kept so a patch that names it is told so.
+    pub concierge: Option<Map<String, Value>>,
+    /// `app.experimental`.
+    pub experimental: Option<Map<String, Value>>,
+}
+
+/// `checkPlanModeTool` (`/invoke` only), as Ensemblr 0.2 takes it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct CheckPlanModeTool {
+    /// The tool, as the Harness names it.
+    pub tool: String,
+    /// A shell tool's command line.
+    pub command: Option<String>,
+}
+
+/// `getLinkedIssue` (`/invoke` only).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GetLinkedIssue {}
+
+/// The Workspace ops' arguments, a variant per op, each its op's struct.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Args {
+    OpenTab(OpenTab),
+    FocusTab(FocusTab),
+    FocusDockTab(FocusDockTab),
+    FocusPanel(FocusPanel),
+    FocusWorkspace(FocusWorkspace),
+    CreateWorkspace(CreateWorkspace),
+    SetWorkspaceStatus(SetWorkspaceStatus),
+    MergePullRequest(MergePullRequest),
+    GetWorkspaceStatus(GetWorkspaceStatus),
+    ListProjects(ListProjects),
+    ListWorkspaces(ListWorkspaces),
+    GetArchitectureDiagram(GetArchitectureDiagram),
+    UpdateArchitectureDiagram(UpdateArchitectureDiagram),
+    GetWorkspaceDiff(GetWorkspaceDiff),
+    GetDiffComments(GetDiffComments),
+    AddDiffComments(AddDiffComments),
+    ResolveDiffComments(ResolveDiffComments),
+    LinearListIssues(LinearListIssues),
+    LinearGetIssue(LinearGetIssue),
+    LinearGetMetadata(LinearGetMetadata),
+    LinearCreateComment(LinearCreateComment),
+    LinearCreateIssue(LinearCreateIssue),
+    LinearUpdateIssue(LinearUpdateIssue),
+    RecallMemory(RecallMemory),
+    GetAppSettings(GetAppSettings),
+    // Boxed: seven maps are 504 bytes once the workspace turns on
+    // serde_json's `preserve_order`, and clippy's `large_enum_variant` fails.
+    UpdateAppSettings(Box<UpdateAppSettings>),
+    CheckPlanModeTool(CheckPlanModeTool),
+    GetLinkedIssue(GetLinkedIssue),
+}
+
+/// Names a Workspace may not take: they say nothing about the work.
+pub const PLACEHOLDER_NAMES: [&str; 12] = [
+    "workspace",
+    "task",
+    "temp",
+    "tmp",
+    "test",
+    "new",
+    "untitled",
+    "wip",
+    "todo",
+    "work",
+    "scratch",
+    "foo",
+];
+
+/// The most comments or comment ids one call takes.
+pub const COMMENTS_MAX: usize = 50;
+/// The longest review comment.
+pub const COMMENT_BODY_MAX: usize = 4_000;
+/// The longest Linear comment.
+pub const LINEAR_COMMENT_MAX: usize = 8_000;
+/// The longest Linear title.
+pub const LINEAR_TITLE_MAX: usize = 255;
+/// The longest Linear description.
+pub const LINEAR_DESCRIPTION_MAX: usize = 32_000;
+/// The most labels a new Linear issue takes.
+pub const LINEAR_LABELS_MAX: usize = 10;
+/// The lowest Linear priority (4, low); 0 is none.
+pub const LINEAR_PRIORITY_MAX: u8 = 4;
+
+impl Args {
+    /// The rules the schema can't say: `open_tab`'s variant needs, exactly
+    /// one terminal, the comments' and ids' counts, Linear's limits, a
+    /// placeholder Workspace name, a patch's refused keys, a diagram that
+    /// is an object.
+    ///
+    /// # Errors
+    ///
+    /// `invalid-args` naming the rule.
+    pub fn check(&self) -> Result<(), Envelope> {
+        match self {
+            Self::OpenTab(args) => open_tab(args),
+            Self::FocusDockTab(args) => one_terminal(args),
+            Self::CreateWorkspace(args) => workspace_name(&args.name),
+            Self::GetWorkspaceDiff(args) => diff(args),
+            Self::GetDiffComments(args) => relative(args.file_path.as_deref()),
+            Self::AddDiffComments(args) => new_comments(args),
+            Self::ResolveDiffComments(args) => count("commentIds", args.comment_ids.len()),
+            Self::LinearCreateComment(args) => {
+                text("commentBody", &args.comment_body, LINEAR_COMMENT_MAX)
+            }
+            Self::LinearCreateIssue(args) => new_issue(args),
+            Self::LinearUpdateIssue(args) => issue_change(args),
+            Self::UpdateAppSettings(args) => app_settings(args),
+            Self::UpdateArchitectureDiagram(args) => diagram(&args.diagram).map(|_| ()),
+            Self::CheckPlanModeTool(args) if args.tool.trim().is_empty() => {
+                Err(invalid("Name the `tool` to check."))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+fn one_terminal(args: &FocusDockTab) -> Result<(), Envelope> {
+    match (&args.terminal_id, &args.kind) {
+        (Some(_), None) | (None, Some(_)) => Ok(()),
+        _ => Err(invalid(
+            "Name the terminal by exactly one of `terminalId` or `kind`.",
+        )),
+    }
+}
+
+fn diff(args: &GetWorkspaceDiff) -> Result<(), Envelope> {
+    if args.file_path.is_some() && args.stat == Some(true) {
+        return Err(invalid("Ask for `filePath` or `stat`, not both."));
+    }
+    relative(args.file_path.as_deref())
+}
+
+fn new_comments(args: &AddDiffComments) -> Result<(), Envelope> {
+    count("comments", args.comments.len())?;
+    args.comments.iter().try_for_each(|comment| {
+        workspace_relative(&comment.file_path)?;
+        text("body", &comment.body, COMMENT_BODY_MAX)
+    })
+}
+
+fn new_issue(args: &LinearCreateIssue) -> Result<(), Envelope> {
+    text("title", &args.title, LINEAR_TITLE_MAX)?;
+    longest(
+        "description",
+        args.description.as_deref(),
+        LINEAR_DESCRIPTION_MAX,
+    )?;
+    priority(args.priority)?;
+    match &args.label_ids {
+        Some(labels) if labels.len() > LINEAR_LABELS_MAX => Err(invalid(format!(
+            "An issue takes at most {LINEAR_LABELS_MAX} labels."
+        ))),
+        _ => Ok(()),
+    }
+}
+
+fn issue_change(args: &LinearUpdateIssue) -> Result<(), Envelope> {
+    let fields = [
+        args.state_id.is_some(),
+        args.assignee_id.is_some(),
+        args.priority.is_some(),
+        args.title.is_some(),
+        args.description.is_some(),
+    ];
+    if !fields.contains(&true) {
+        return Err(invalid(
+            "Change at least one of `stateId`, `assigneeId`, `priority`, `title` or \
+             `description`.",
+        ));
+    }
+    if let Some(title) = &args.title {
+        text("title", title, LINEAR_TITLE_MAX)?;
+    }
+    longest(
+        "description",
+        args.description.as_deref(),
+        LINEAR_DESCRIPTION_MAX,
+    )?;
+    priority(args.priority)
+}
+
+fn open_tab(args: &OpenTab) -> Result<(), Envelope> {
+    relative(args.file_path.as_deref())?;
+    match args.variant {
+        TabVariant::File | TabVariant::Diff if args.file_path.is_none() => Err(invalid(
+            "A `file` or `diff` tab needs the `filePath` to open.",
+        )),
+        TabVariant::Comment
+            if args
+                .comment_body
+                .as_deref()
+                .is_none_or(|body| body.trim().is_empty()) =>
+        {
+            Err(invalid("A `comment` tab needs its `commentBody`."))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// A Workspace name that says what the work is.
+fn workspace_name(name: &str) -> Result<(), Envelope> {
+    let trimmed = name.trim();
+    if trimmed.is_empty()
+        || PLACEHOLDER_NAMES
+            .iter()
+            .any(|placeholder| trimmed.eq_ignore_ascii_case(placeholder))
+    {
+        return Err(invalid(format!(
+            "`{trimmed}` doesn't say what the work is. Name the Workspace after the change it \
+             makes, such as `fix-login-redirect`."
+        )));
+    }
+    Ok(())
+}
+
+fn relative(path: Option<&str>) -> Result<(), Envelope> {
+    path.map_or(Ok(()), workspace_relative)
+}
+
+fn count(field: &str, count: usize) -> Result<(), Envelope> {
+    if (1..=COMMENTS_MAX).contains(&count) {
+        Ok(())
+    } else {
+        Err(invalid(format!(
+            "`{field}` takes from 1 to {COMMENTS_MAX} entries; this has {count}."
+        )))
+    }
+}
+
+/// `value` isn't empty and is at most `limit` characters.
+fn text(field: &str, value: &str, limit: usize) -> Result<(), Envelope> {
+    if value.trim().is_empty() {
+        return Err(invalid(format!("`{field}` is empty.")));
+    }
+    longest(field, Some(value), limit)
+}
+
+fn longest(field: &str, value: Option<&str>, limit: usize) -> Result<(), Envelope> {
+    match value.map(|value| value.chars().count()) {
+        Some(length) if length > limit => Err(invalid(format!(
+            "`{field}` is {length} characters; it takes at most {limit}."
+        ))),
+        _ => Ok(()),
+    }
+}
+
+fn priority(priority: Option<u8>) -> Result<(), Envelope> {
+    match priority {
+        Some(priority) if priority > LINEAR_PRIORITY_MAX => {
+            Err(invalid("`priority` is 0 (none) to 4 (low)."))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// A patch that changes something, and nothing agents may not change: the
+/// read-only tool lists stay the user's, and the `concierge` section is
+/// refused (phase 13).
+fn app_settings(args: &UpdateAppSettings) -> Result<(), Envelope> {
+    let sections = [
+        &args.general,
+        &args.models,
+        &args.providers,
+        &args.git,
+        &args.appearance,
+        &args.concierge,
+        &args.experimental,
+    ];
+    if sections.iter().all(|section| section.is_none()) {
+        return Err(invalid(
+            "The patch changes nothing: name at least one section.",
+        ));
+    }
+    if args.concierge.is_some() {
+        return Err(invalid(
+            "Ensemblr has no built-in Concierge any more (ADR 0112): the Concierge app's own \
+             settings decide. Leave `concierge` out of the patch.",
+        ));
+    }
+    let refused = args
+        .providers
+        .iter()
+        .flat_map(Map::keys)
+        .find(|key| key.ends_with("ReadOnlyTools"));
+    match refused {
+        Some(key) => Err(invalid(format!(
+            "`providers.{key}` is the user's to change, not an agent's. Leave it out of the patch."
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// `value` as the diagram object it is, or the object its JSON text holds.
+///
+/// # Errors
+///
+/// `invalid-args` for anything else.
+pub fn diagram(value: &Value) -> Result<Map<String, Value>, Envelope> {
+    let decoded = match value {
+        Value::String(text) => serde_json::from_str(text).ok(),
+        value => Some(value.clone()),
+    };
+    match decoded {
+        Some(Value::Object(object)) => Ok(object),
+        _ => Err(invalid(
+            "`diagram` must be the whole diagram as an object, or its JSON text.",
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use crate::args::parse;
+    use crate::envelope::Code;
+    use crate::op::Op;
+
+    fn refused(op: Op, args: serde_json::Value) -> bool {
+        matches!(parse(op, args), Err(envelope) if envelope.code == Code::InvalidArgs)
+    }
+
+    #[test]
+    fn open_tab_needs_what_its_variant_shows_inside_the_workspace() {
+        assert!(refused(Op::OpenTab, json!({"variant": "file"})));
+        assert!(refused(Op::OpenTab, json!({"variant": "comment"})));
+        assert!(refused(
+            Op::OpenTab,
+            json!({"variant": "diff", "filePath": "../x"})
+        ));
+        assert!(refused(
+            Op::OpenTab,
+            json!({"variant": "file", "path": "/etc/passwd"})
+        ));
+        assert!(!refused(
+            Op::OpenTab,
+            json!({"variant": "diff", "file": "src/lib.rs"})
+        ));
+        assert!(!refused(
+            Op::OpenTab,
+            json!({"variant": "comment", "commentBody": "x"})
+        ));
+    }
+
+    #[test]
+    fn a_placeholder_workspace_name_is_refused() {
+        for name in ["", "  ", "Task", "temp", "WORKSPACE"] {
+            let args = json!({"projectId": "p", "name": name});
+            assert!(refused(Op::CreateWorkspace, args), "{name}");
+        }
+        let args = json!({"projectId": "p", "name": "fix-login"});
+        assert!(!refused(Op::CreateWorkspace, args));
+    }
+
+    #[test]
+    fn the_concierge_section_is_refused() {
+        let args = json!({"concierge": {"model": "x"}});
+        assert!(refused(Op::UpdateAppSettings, args));
+        let args = json!({"general": {"language": "en"}});
+        assert!(!refused(Op::UpdateAppSettings, args));
+    }
+
+    #[test]
+    fn comments_are_counted_and_their_bodies_bounded() {
+        assert!(refused(Op::AddDiffComments, json!({"comments": []})));
+        let long = "x".repeat(4_001);
+        let one = json!({"comments": [{"filePath": "a.rs", "body": long}]});
+        assert!(refused(Op::AddDiffComments, one));
+        let ids: Vec<String> = (0..51).map(|n| n.to_string()).collect();
+        assert!(refused(Op::ResolveDiffComments, json!({"commentIds": ids})));
+        let fine = json!({"comments": [{"filePath": "a.rs", "lineNumber": null, "body": "b"}]});
+        assert!(!refused(Op::AddDiffComments, fine));
+    }
+
+    #[test]
+    fn linear_limits_hold_and_an_update_changes_something() {
+        let issue = |title: &str, priority: u8| json!({"teamId": "t", "title": title, "priority": priority});
+        assert!(refused(Op::LinearCreateIssue, issue("", 1)));
+        assert!(refused(Op::LinearCreateIssue, issue(&"x".repeat(256), 1)));
+        assert!(refused(Op::LinearCreateIssue, issue("ok", 5)));
+        assert!(!refused(Op::LinearCreateIssue, issue("ok", 4)));
+        assert!(refused(Op::LinearUpdateIssue, json!({"issueId": "ENG-1"})));
+        assert!(!refused(
+            Op::LinearUpdateIssue,
+            json!({"issueId": "ENG-1", "priority": 2})
+        ));
+        let body = "x".repeat(8_001);
+        let comment = json!({"issueId": "ENG-1", "commentBody": body});
+        assert!(refused(Op::LinearCreateComment, comment));
+    }
+
+    #[test]
+    fn a_settings_patch_keeps_away_from_the_users_own_keys() {
+        assert!(refused(Op::UpdateAppSettings, json!({})));
+        assert!(refused(Op::UpdateAppSettings, json!({"computeQueue": {}})));
+        assert!(refused(Op::UpdateAppSettings, json!({"agentControl": {}})));
+        let trust = json!({"providers": {"claudeReadOnlyTools": ["mcp__x__y"]}});
+        assert!(refused(Op::UpdateAppSettings, trust));
+        assert!(!refused(
+            Op::UpdateAppSettings,
+            json!({"git": {"setUpstreamOnPush": false}})
+        ));
+    }
+
+    #[test]
+    fn a_diagram_is_an_object_or_its_json_text() {
+        let args = |diagram: serde_json::Value| json!({ "diagram": diagram });
+        assert!(!refused(
+            Op::UpdateArchitectureDiagram,
+            args(json!({"components": []}))
+        ));
+        assert!(!refused(
+            Op::UpdateArchitectureDiagram,
+            args(json!("{\"components\":[]}"))
+        ));
+        assert!(refused(
+            Op::UpdateArchitectureDiagram,
+            args(json!("not json"))
+        ));
+        assert!(refused(Op::UpdateArchitectureDiagram, args(json!([1]))));
+    }
+
+    #[test]
+    fn a_dock_tab_is_named_exactly_one_way() {
+        assert!(refused(Op::FocusDockTab, json!({})));
+        assert!(refused(
+            Op::FocusDockTab,
+            json!({"terminalId": "t", "kind": "run"})
+        ));
+        assert!(!refused(Op::FocusDockTab, json!({"kind": "setup"})));
+    }
+}

@@ -1,0 +1,399 @@
+//! The keyring, Infisical Machine Identities and their commands.
+
+use ensemblr_client::integrations::{InfisicalProblem, KeyringState};
+use ensemblr_ui::settings_parts::{alert, group, note, row, section};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, Window, div,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::input::{Input, InputState};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
+};
+
+use crate::command::integrations::IntegrationsCommand;
+use crate::model::View;
+use crate::model::settings::{Pane, Route};
+use crate::state::app::AppState;
+use crate::state::secrets::SecretsAccounts;
+use crate::strings::integrations::secrets as words;
+
+#[derive(Default)]
+struct Panels(Vec<(gpui::EntityId, Entity<AccountsPanel>)>);
+
+impl gpui::Global for Panels {}
+
+struct AccountsPanel {
+    state: Entity<SecretsAccounts>,
+    _state: Subscription,
+}
+
+impl AccountsPanel {
+    fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
+        let state = cx.new(|cx| SecretsAccounts::new(app, cx));
+        let follow = cx.observe(&state, |_, _, cx| cx.notify());
+        Self {
+            state,
+            _state: follow,
+        }
+    }
+}
+
+fn panel(app: &Entity<AppState>, cx: &mut App) -> Entity<AccountsPanel> {
+    let app_id = app.entity_id();
+    {
+        let panels = &mut cx.default_global::<Panels>().0;
+        panels.retain(|(id, _)| *id == app_id);
+        if let Some(panel) = panels
+            .iter()
+            .find_map(|(id, panel)| (*id == app_id).then(|| panel.clone()))
+        {
+            return panel;
+        }
+    }
+    let panel = cx.new(|cx| AccountsPanel::new(app.clone(), cx));
+    cx.global_mut::<Panels>().0.push((app_id, panel.clone()));
+    panel
+}
+
+/// Adds a Machine Identity or shows the selected repository's Secrets pane.
+pub(crate) fn run(
+    id: IntegrationsCommand,
+    app: &Entity<AppState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    match id {
+        IntegrationsCommand::AddInfisicalAccount => add_identity(app, window, cx),
+        IntegrationsCommand::ShowRepoSecrets => {
+            let project = app
+                .read(cx)
+                .selected()
+                .and_then(|workspace| app.read(cx).store().workspace(workspace))
+                .map(|workspace| workspace.project);
+            show_repo_secrets(app, project, cx);
+        }
+        _ => tracing::warn!(?id, "an integration command reached the wrong view owner"),
+    }
+}
+
+/// Shows the Secrets pane for `project`. Workspace row and card menus
+/// pass their own Project instead of changing the selected Workspace.
+pub(crate) fn show_repo_secrets(
+    app: &Entity<AppState>,
+    project: Option<ensemblr_core::ProjectId>,
+    cx: &mut App,
+) {
+    app.update(cx, |app, cx| {
+        app.show(
+            View::Settings(Route {
+                pane: Pane::RepoSecrets,
+                project,
+            }),
+            cx,
+        );
+    });
+}
+
+/// The keyring's and Machine Identities' sections of Settings → Integrations.
+pub(crate) fn sections(
+    app: &Entity<AppState>,
+    _window: &mut Window,
+    cx: &mut App,
+) -> Vec<AnyElement> {
+    vec![panel(app, cx).into_any_element()]
+}
+
+impl Render for AccountsPanel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let state = self.state.read(cx);
+        v_flex()
+            .gap_6()
+            .child(self.keyring_section(state, cx))
+            .child(self.identities_section(state, cx))
+    }
+}
+
+impl AccountsPanel {
+    fn keyring_section(&self, state: &SecretsAccounts, cx: &App) -> AnyElement {
+        let keyring = match state.keyring {
+            Some(KeyringState::SecretService | KeyringState::Keychain) => words::SYSTEM_KEYRING,
+            Some(KeyringState::WeakFile) => words::WEAK_FILE,
+            Some(KeyringState::Memory) => words::MEMORY,
+            Some(KeyringState::Unavailable { .. }) => words::UNAVAILABLE,
+            None => words::LOADING,
+        };
+        let weak = matches!(state.keyring, Some(KeyringState::Unavailable { .. }));
+        let target = self.state.clone();
+        let control = h_flex()
+            .flex_wrap()
+            .gap_2()
+            .gap_y_2()
+            .child(note(keyring, cx))
+            .when(weak, |controls| {
+                controls.child(
+                    Button::new("accept-weak-secret-store")
+                        .outline()
+                        .small()
+                        .label(if state.weak_armed {
+                            words::CONFIRM_WEAK
+                        } else {
+                            words::ACCEPT_WEAK
+                        })
+                        .disabled(state.busy)
+                        .on_click(move |_, _, cx| {
+                            target.update(cx, SecretsAccounts::accept_weak);
+                        }),
+                )
+            })
+            .into_any_element();
+        let row = row(
+            words::KEYRING,
+            Some(words::KEYRING_LINE.into()),
+            control,
+            weak.then(|| note(words::WEAK_WARNING, cx).into_any_element()),
+            cx,
+        );
+        section(
+            words::KEYRING,
+            Some(words::KEYRING_LINE),
+            group(vec![row], cx),
+            cx,
+        )
+        .into_any_element()
+    }
+
+    fn identities_section(&self, state: &SecretsAccounts, cx: &App) -> AnyElement {
+        let rows = state.accounts.iter().map(|account| {
+            let id = account.id;
+            let check = self.state.clone();
+            let remove = self.state.clone();
+            let status = match account.problem {
+                None => words::CONNECTED,
+                Some(InfisicalProblem::AuthFailed) => words::AUTH_FAILED,
+                Some(InfisicalProblem::Unreachable) => words::UNREACHABLE,
+            };
+            row(
+                account.label.clone(),
+                Some(format!("{} · {}", account.site_url, account.client_id).into()),
+                identity_controls(id, state.remove.is_armed(id), state.busy, check, remove),
+                Some(note(status, cx).into_any_element()),
+                cx,
+            )
+        });
+        let empty = state.accounts.is_empty().then(|| {
+            row(
+                "No Machine Identities",
+                Some(words::IDENTITIES_LINE.into()),
+                div().into_any_element(),
+                None,
+                cx,
+            )
+        });
+        let failure = state
+            .failure
+            .as_ref()
+            .map(|failure| alert(IconName::CircleX, cx.theme().danger, failure.clone(), cx));
+        let add = Button::new("infisical-add-from-settings")
+            .outline()
+            .small()
+            .label(words::ADD_IDENTITY)
+            .on_click(|_, window, cx| {
+                window.dispatch_action(
+                    Box::new(crate::command::integrations::AddInfisicalAccount),
+                    cx,
+                );
+            });
+        section(
+            words::IDENTITIES,
+            Some(words::IDENTITIES_LINE),
+            v_flex()
+                .gap_2()
+                .children(failure)
+                .child(group(empty.into_iter().chain(rows).collect(), cx))
+                .child(h_flex().justify_end().child(add)),
+            cx,
+        )
+        .into_any_element()
+    }
+}
+
+fn identity_controls(
+    id: ensemblr_core::integrations::InfisicalAccountId,
+    armed: bool,
+    busy: bool,
+    check: Entity<SecretsAccounts>,
+    remove: Entity<SecretsAccounts>,
+) -> AnyElement {
+    h_flex()
+        .flex_wrap()
+        .gap_1()
+        .gap_y_1()
+        .child(
+            Button::new(SharedString::from(format!("infisical-check-{id}")))
+                .ghost()
+                .small()
+                .label(words::RECHECK)
+                .disabled(busy)
+                .on_click(move |_, _, cx| check.update(cx, |state, cx| state.check(id, cx))),
+        )
+        .child(
+            Button::new(SharedString::from(format!("infisical-remove-{id}")))
+                .ghost()
+                .small()
+                .label(if armed {
+                    words::CONFIRM_REMOVE
+                } else {
+                    words::REMOVE
+                })
+                .disabled(busy)
+                .on_click(move |_, _, cx| remove.update(cx, |state, cx| state.remove(id, cx))),
+        )
+        .into_any_element()
+}
+
+struct AddIdentity {
+    accounts: Entity<SecretsAccounts>,
+    label: Entity<InputState>,
+    site: Entity<InputState>,
+    client_id: Entity<InputState>,
+    secret: Entity<InputState>,
+}
+
+impl AddIdentity {
+    fn new(
+        accounts: Entity<SecretsAccounts>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let field = |placeholder: &'static str, window: &mut Window, cx: &mut Context<'_, Self>| {
+            cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
+        };
+        Self {
+            accounts,
+            label: field(words::LABEL, window, cx),
+            site: cx.new(|cx| InputState::new(window, cx).default_value(words::US_CLOUD)),
+            client_id: field(words::CLIENT_ID, window, cx),
+            secret: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(words::CLIENT_SECRET)
+                    .masked(true)
+            }),
+        }
+    }
+
+    fn add(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let label = self.label.read(cx).value().trim().to_owned();
+        let label = (!label.is_empty()).then_some(label);
+        let site = self.site.read(cx).value().trim().to_owned();
+        let client_id = self.client_id.read(cx).value().trim().to_owned();
+        let secret = self.secret.read(cx).value().to_string();
+        self.accounts.update(cx, |accounts, cx| {
+            accounts.add(label, site, client_id, secret, cx);
+        });
+        window.close_dialog(cx);
+    }
+}
+
+impl Render for AddIdentity {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let input = |state: &Entity<InputState>, _masked| Input::new(state).small();
+        v_flex()
+            .gap_3()
+            .child(note(
+                "Choose the US or EU cloud address, or replace it with your own HTTPS instance.",
+                cx,
+            ))
+            .child(group(
+                vec![
+                    row(
+                        words::LABEL,
+                        None,
+                        input(&self.label, false).into_any_element(),
+                        None,
+                        cx,
+                    ),
+                    row(
+                        words::SITE,
+                        Some(format!("US: {} · EU: {}", words::US_CLOUD, words::EU_CLOUD).into()),
+                        input(&self.site, false).into_any_element(),
+                        None,
+                        cx,
+                    ),
+                    row(
+                        words::CLIENT_ID,
+                        None,
+                        input(&self.client_id, false).into_any_element(),
+                        None,
+                        cx,
+                    ),
+                    row(
+                        words::CLIENT_SECRET,
+                        Some("It is sent once and never shown again.".into()),
+                        input(&self.secret, true).into_any_element(),
+                        None,
+                        cx,
+                    ),
+                ],
+                cx,
+            ))
+            .child(
+                h_flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new("infisical-add-cancel")
+                            .ghost()
+                            .small()
+                            .label(words::CANCEL)
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        Button::new("infisical-add-confirm")
+                            .primary()
+                            .small()
+                            .label(words::ADD)
+                            .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
+                    ),
+            )
+    }
+}
+
+fn add_identity(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
+    let accounts = panel(app, cx).read(cx).state.clone();
+    let form = cx.new(|cx| AddIdentity::new(accounts, window, cx));
+    window.open_dialog(cx, move |dialog, _, _| {
+        dialog
+            .title(words::ADD_IDENTITY)
+            .w(gpui::px(560.))
+            .p(gpui::px(20.))
+            .child(form.clone())
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::show_repo_secrets;
+    use crate::model::View;
+    use crate::model::settings::{Pane, Route};
+    use crate::model::workspaces::testing::project_id;
+    use crate::state::app::AppState;
+
+    #[gpui::test]
+    fn a_workspace_menu_opens_that_projects_secrets(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::default());
+        let project = project_id(7);
+        cx.update(|cx| show_repo_secrets(&app, Some(project), cx));
+        assert_eq!(
+            app.read_with(cx, |app, _| app.view()),
+            View::Settings(Route {
+                pane: Pane::RepoSecrets,
+                project: Some(project),
+            })
+        );
+    }
+}

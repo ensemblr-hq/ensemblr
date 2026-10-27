@@ -1,0 +1,364 @@
+//! The Backlog's Tracker issues as GPUI state (phase 14, Builder C): the
+//! Trackers subscription, followed once the app has a client and folded
+//! into `AppState` (`model::trackers`), and the user's requests: Refresh,
+//! which spins until every source answered; a dismissal, with its Undo;
+//! opening an issue's page; and a Workspace from an issue, which waits as
+//! a pending card, then takes the seed into its first draft before it
+//! opens. Nothing is sent without the user (plan Q11). It decides nothing.
+
+use ensemblr_client::integrations::{IssueSeed, TrackersEvent};
+use ensemblr_client::{Client, ClientError, NewWorkspace, SourceRequest, WorkspacesEvent};
+use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
+use ensemblr_core::{ProjectId, WorkspaceId};
+use gpui::{AnyWindowHandle, App, Context, Entity, Task};
+use gpui_component::Sizable as _;
+use gpui_component::WindowExt as _;
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::notification::Notification;
+use tokio::sync::mpsc::UnboundedSender;
+
+use crate::model::chat::TabKey;
+use crate::model::chat::draft::Draft;
+use crate::model::trackers::{Backlog, seed_message};
+use crate::runtime::Io;
+use crate::state::app::{AppState, Feed};
+use crate::strings::failures;
+use crate::strings::integrations::trackers as words;
+
+/// What `AppState` keeps for the Backlog.
+#[derive(Default)]
+pub(crate) struct Trackers {
+    /// The Backlog, as the feed folded it.
+    pub(crate) backlog: Backlog,
+    /// The feed's pump, once following.
+    follow: Option<Task<()>>,
+}
+
+/// Follows the Trackers subscription once `app` has a client; the client's
+/// feed reconnects by itself after that. `AppState::receive` calls it.
+pub(crate) fn follow(app: &mut AppState, cx: &mut Context<'_, AppState>) {
+    if app.trackers.follow.is_some() {
+        return;
+    }
+    let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+        return;
+    };
+    let mut feed = io.forward(move |sender| follow_trackers(client, sender));
+    app.trackers.follow = Some(cx.spawn(async move |this, cx| {
+        while let Some(event) = feed.recv().await {
+            let folded = this.update(cx, |app, cx| {
+                receive(&mut app.trackers.backlog, event);
+                cx.notify();
+            });
+            if folded.is_err() {
+                return;
+            }
+        }
+    }));
+}
+
+/// Folds one of the feed's events into `backlog`.
+pub(crate) fn receive(backlog: &mut Backlog, event: TrackersEvent) {
+    match event {
+        TrackersEvent::Changed {
+            upserts,
+            removed,
+            freshness,
+        } => backlog.apply(upserts, &removed, freshness),
+        TrackersEvent::Resubscribed { issues, freshness } => backlog.reset(issues, freshness),
+        TrackersEvent::Disconnected => backlog.disconnected(),
+    }
+}
+
+/// Follows the Backlog until nobody listens.
+async fn follow_trackers(client: Client, sender: UnboundedSender<TrackersEvent>) {
+    tokio::select! {
+        () = sender.closed() => {}
+        () = pump(&client, &sender) => {}
+    }
+}
+
+/// Hands on the Backlog at the start, then each change.
+async fn pump(client: &Client, sender: &UnboundedSender<TrackersEvent>) {
+    let mut feed = match client.subscribe_trackers().await {
+        Ok(feed) => feed,
+        Err(error) => {
+            tracing::warn!(%error, "the Backlog can't be followed");
+            return;
+        }
+    };
+    let first = TrackersEvent::Resubscribed {
+        issues: feed.issues().to_vec(),
+        freshness: feed.freshness().to_vec(),
+    };
+    if sender.send(first).is_err() {
+        return;
+    }
+    loop {
+        let event = match feed.next().await {
+            Ok(event) => event,
+            Err(error) => {
+                tracing::warn!(%error, "the Backlog's feed stopped");
+                return;
+            }
+        };
+        if sender.send(event).is_err() {
+            return;
+        }
+    }
+}
+
+/// The client and the runtime, while connected.
+fn connected(app: &Entity<AppState>, cx: &App) -> Option<(Client, Io)> {
+    let app = app.read(cx);
+    Some((app.client()?.clone(), app.io()?.clone()))
+}
+
+/// Says `error` in `window`.
+fn refused(window: Option<AnyWindowHandle>, error: &ClientError, cx: &mut App) {
+    tracing::warn!(%error, "the daemon refused");
+    let Some(window) = window else {
+        return;
+    };
+    let text = failures::of(error);
+    let _closed = window.update(cx, |_, window, cx| {
+        window.push_notification(Notification::error(text), cx);
+    });
+}
+
+/// Refreshes every source from the network; the toolbar spins until each
+/// has answered.
+pub(crate) fn refresh(app: &Entity<AppState>, window: Option<AnyWindowHandle>, cx: &mut App) {
+    let Some((client, io)) = connected(app, cx) else {
+        return;
+    };
+    if app.read(cx).trackers.backlog.refreshing {
+        return;
+    }
+    app.update(cx, |app, cx| {
+        app.trackers.backlog.refreshing = true;
+        cx.notify();
+    });
+    let asked = io.run(async move { client.refresh_trackers(true).await });
+    let app = app.clone();
+    cx.spawn(async move |cx| {
+        let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
+        cx.update(|cx| {
+            app.update(cx, |app, cx| {
+                app.trackers.backlog.refreshing = false;
+                cx.notify();
+            });
+            if let Err(error) = answer {
+                refused(window, &error, cx);
+            }
+        });
+    })
+    .detach();
+}
+
+/// Leaves `key` off this Machine's Backlog, with an Undo in the toast.
+pub(crate) fn dismiss(
+    app: &Entity<AppState>,
+    key: TrackerKey,
+    window: Option<AnyWindowHandle>,
+    cx: &mut App,
+) {
+    let Some((client, io)) = connected(app, cx) else {
+        return;
+    };
+    let undo_key = key.clone();
+    let asked = io.run(async move { client.dismiss_tracker_issue(key).await });
+    let app = app.clone();
+    cx.spawn(async move |cx| {
+        let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
+        cx.update(|cx| match answer {
+            Ok(()) => undo_toast(&app, undo_key, window, cx),
+            Err(error) => refused(window, &error, cx),
+        });
+    })
+    .detach();
+}
+
+/// The toast that says an issue left the Backlog, with its Undo.
+fn undo_toast(
+    app: &Entity<AppState>,
+    key: TrackerKey,
+    window: Option<AnyWindowHandle>,
+    cx: &mut App,
+) {
+    let Some(window) = window else {
+        return;
+    };
+    let app = app.clone();
+    let _closed = window.update(cx, |_, window, cx| {
+        window.push_notification(
+            Notification::info(words::DISMISSED).action(move |_, _, _| {
+                let (app, key) = (app.clone(), key.clone());
+                Button::new("undo-dismiss")
+                    .ghost()
+                    .xsmall()
+                    .label(crate::strings::commands::UNDO)
+                    .on_click(move |_, window, cx| {
+                        restore(&app, key.clone(), Some(window.window_handle()), cx);
+                    })
+            }),
+            cx,
+        );
+    });
+}
+
+/// Puts a dismissed `key` back.
+pub(crate) fn restore(
+    app: &Entity<AppState>,
+    key: TrackerKey,
+    window: Option<AnyWindowHandle>,
+    cx: &mut App,
+) {
+    let Some((client, io)) = connected(app, cx) else {
+        return;
+    };
+    let asked = io.run(async move { client.restore_tracker_issue(key).await });
+    cx.spawn(async move |cx| {
+        if let Err(error) = asked.await.unwrap_or(Err(ClientError::Disconnected)) {
+            cx.update(|cx| refused(window, &error, cx));
+        }
+    })
+    .detach();
+}
+
+/// Opens `issue`'s page in the browser.
+pub(crate) fn open(issue: &TrackerIssue, cx: &App) {
+    cx.open_url(&issue.url);
+}
+
+/// What creating a Workspace from `issue` asks the daemon for; `None` for
+/// a Linear issue that came through no account here.
+pub(crate) fn source_of(issue: &TrackerIssue) -> Option<SourceRequest> {
+    match &issue.key {
+        TrackerKey::Github { repo, number } => Some(SourceRequest::Issue {
+            repo: Some(repo.clone()),
+            number: *number,
+        }),
+        TrackerKey::Linear { issue: id, .. } => Some(SourceRequest::LinearIssue {
+            account: issue.account?,
+            issue: id.clone(),
+        }),
+    }
+}
+
+/// Creates a Workspace of `project` from `issue`: the card waits as a
+/// pending one; once made, its first draft holds the seed and it opens.
+pub(crate) fn create(
+    app: &Entity<AppState>,
+    issue: &TrackerIssue,
+    project: ProjectId,
+    window: Option<AnyWindowHandle>,
+    cx: &mut App,
+) {
+    let (Some((client, io)), Some(source)) = (connected(app, cx), source_of(issue)) else {
+        return;
+    };
+    let key = issue.key.clone();
+    app.update(cx, |app, cx| {
+        app.trackers.backlog.pending = Some(key.clone());
+        cx.notify();
+    });
+    let new = NewWorkspace {
+        project,
+        source,
+        base: None,
+        name: None,
+        prompt: None,
+    };
+    let asked = io.run(async move {
+        let created = client.create_workspace(new).await?;
+        let seed = client.issue_seed(created.summary.id).await;
+        Ok::<_, ClientError>((created, seed))
+    });
+    let app = app.clone();
+    cx.spawn(async move |cx| {
+        let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
+        cx.update(|cx| {
+            app.update(cx, |app, cx| {
+                if app.trackers.backlog.pending.as_ref() == Some(&key) {
+                    app.trackers.backlog.pending = None;
+                }
+                cx.notify();
+            });
+            match answer {
+                Ok((created, seed)) => {
+                    let workspace = created.summary.id;
+                    app.update(cx, |app, cx| {
+                        let event = WorkspacesEvent::WorkspaceChanged(created.summary);
+                        app.receive(Feed::Event(event), cx);
+                        if let Ok(seed) = &seed {
+                            seed_draft(app, workspace, seed);
+                        }
+                        app.select(workspace, cx);
+                    });
+                    if let Err(error) = seed {
+                        refused(window, &error, cx);
+                    }
+                }
+                Err(error) => refused(window, &error, cx),
+            }
+        });
+    })
+    .detach();
+}
+
+/// Puts `seed` in a new draft tab of `workspace`, the one it opens on.
+fn seed_draft(app: &mut AppState, workspace: WorkspaceId, seed: &IssueSeed) {
+    let message = seed_message(&seed.prompt, &seed.attachments);
+    let key = crate::state::chat::tabs::next_draft();
+    let chat = app.chat_mut();
+    let tabs = chat.workspaces.entry(workspace).or_default();
+    tabs.drafts.push(key);
+    tabs.active = Some(TabKey::Draft(key));
+    chat.drafts.insert(
+        TabKey::Draft(key),
+        Draft {
+            cursor: message.text.len(),
+            message,
+            ..Draft::default()
+        },
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::SourceRequest;
+    use ensemblr_core::integrations::{IssueState, TrackerIssue, TrackerKey};
+
+    use super::source_of;
+
+    #[test]
+    fn a_github_issue_source_keeps_its_repository() {
+        let issue = TrackerIssue {
+            key: TrackerKey::Github {
+                repo: "octocat/upstream".to_owned(),
+                number: 7,
+            },
+            identifier: "#7".to_owned(),
+            title: "Fix upstream".to_owned(),
+            url: "https://github.com/octocat/upstream/issues/7".to_owned(),
+            team: None,
+            project_name: None,
+            priority: 0,
+            state: IssueState::Open,
+            assignee: None,
+            organization_name: None,
+            account: None,
+            takers: Vec::new(),
+            updated_at: "2026-10-27T00:00:00Z".to_owned(),
+        };
+
+        assert_eq!(
+            source_of(&issue),
+            Some(SourceRequest::Issue {
+                repo: Some("octocat/upstream".to_owned()),
+                number: 7,
+            })
+        );
+    }
+}

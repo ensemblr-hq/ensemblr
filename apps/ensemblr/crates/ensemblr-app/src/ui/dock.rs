@@ -1,0 +1,330 @@
+//! The dock (phase 9, Builder C; the design language §3.1): the tab bar,
+//! the Setup and Run headers with their actions and empty states, the
+//! script panes with the masked password field, which never takes focus by
+//! itself, and the terminal on screen.
+//!
+//! - `bar`: the 28 px tab bar, a mark on every tab, New Terminal and the
+//!   toggle at its end.
+//! - `pane`: what the open tab shows: a script's header, its output or
+//!   its empty state; a Shell's notices; the terminal.
+//! - `prompt`: the masked field over a script waiting at a password
+//!   prompt (Ensemblr 0.2 ADR 0078).
+//!
+//! It is a region of its own (`main_window::region`), so it notifies
+//! itself whenever what it shows changes.
+
+mod bar;
+mod pane;
+mod prompt;
+#[cfg(test)]
+mod tests;
+
+use ensemblr_client::StartTerminal;
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::settings::RunIcon;
+use ensemblr_core::terminal::TuiHarness;
+use gpui::{
+    App, AppContext as _, Context, Div, Entity, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, Window, px,
+};
+use gpui_component::button::{Button, ButtonVariant};
+use gpui_component::{ActiveTheme as _, Sizable as _, WindowExt as _, v_flex};
+
+use crate::command::handlers::on;
+use crate::command::terminals::{
+    AttachSelectionToChat, DOCK_CONTEXT, LaunchTerminalAgent, NewTerminal, TerminalCommand,
+    TerminalCopy, TerminalPaste,
+};
+use crate::command::{CommandId, Ctx};
+use crate::model::dock::{self, DockFacts, Shown};
+use crate::state::app::AppState;
+use crate::state::dock::DockState;
+use crate::state::layout::Layout;
+use crate::strings::terminals as words;
+use crate::ui::chat::view::ChatTabsView;
+use crate::ui::terminal::{self, TerminalView};
+use gpui::InteractiveElement as _;
+
+/// The dock's tab bar's height, collapsed or open.
+pub(crate) const BAR: f32 = 28.;
+
+/// Where everything in the dock starts from its left: the marks, the
+/// headers, the sentences and the terminal's first column.
+pub(crate) const EDGE: f32 = 12.;
+
+/// The dock of the Main window.
+pub(crate) struct DockView {
+    app: Entity<AppState>,
+    layout: Entity<Layout>,
+    state: Entity<DockState>,
+    /// The view of the terminal on screen.
+    terminal: Option<Entity<TerminalView>>,
+    /// The masked field over a script waiting at a prompt.
+    prompt: Option<prompt::Field>,
+    /// The dock and tab it last drew: `AppState` notifies for every
+    /// summary, and only a change of these redraws it.
+    seen: Option<(DockFacts, Shown)>,
+    /// The terminal font family the text system was readied for.
+    warmed: Option<String>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl DockView {
+    /// The dock of `app`'s Workspace on screen, in `window`.
+    pub(crate) fn new(
+        app: Entity<AppState>,
+        layout: Entity<Layout>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let handle = Some(window.window_handle());
+        let state = cx.new(|cx| DockState::new(app.clone(), layout.clone(), handle, cx));
+        let subscriptions = vec![
+            cx.observe_in(&state, window, |this, _, window, cx| {
+                this.refresh(window, cx);
+            }),
+            cx.observe_in(&app, window, |this, _, window, cx| this.refresh(window, cx)),
+            cx.observe(&layout, |_, _, cx| cx.notify()),
+        ];
+        let mut view = Self {
+            app,
+            layout,
+            state,
+            terminal: None,
+            prompt: None,
+            seen: None,
+            warmed: None,
+            _subscriptions: subscriptions,
+        };
+        view.refresh(window, cx);
+        view
+    }
+
+    /// Its state: the terminal on screen.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) const fn state(&self) -> &Entity<DockState> {
+        &self.state
+    }
+
+    /// Catches up with its state now, and types `value` into the password
+    /// field, if one shows: the snapshots' way to show it masked.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn type_password(
+        &mut self,
+        value: &str,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.refresh(window, cx);
+        if let Some(field) = &self.prompt {
+            field
+                .input()
+                .update(cx, |input, cx| input.set_value(value, window, cx));
+        }
+    }
+
+    /// The dock on screen and the tab it shows, when its Workspace is the
+    /// selected one.
+    fn shown(&self, cx: &App) -> Option<(DockFacts, Shown)> {
+        let app = self.app.read(cx);
+        let facts = app
+            .dock()
+            .filter(|facts| Some(facts.workspace) == app.selected())?
+            .clone();
+        let kept = self
+            .layout
+            .read(cx)
+            .saved()
+            .dock_tabs
+            .get(&facts.workspace)
+            .copied();
+        let shown = dock::shown(&facts, kept);
+        Some((facts, shown))
+    }
+
+    /// Follows the terminal on screen with a view of it, and the prompt
+    /// it waits at with a field.
+    fn refresh(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let model = self.state.read(cx).shown().cloned();
+        let current = self
+            .terminal
+            .as_ref()
+            .map(|view| view.read(cx).model().clone());
+        let shown = self.shown(cx);
+        if current == model && shown == self.seen {
+            return;
+        }
+        if let Some((facts, _)) = &shown
+            && self.warmed.as_ref() != Some(&facts.dock.font.family)
+        {
+            self.warmed = Some(facts.dock.font.family.clone());
+            terminal::prewarm(&facts.dock.font, cx);
+        }
+        if current != model {
+            let font = shown
+                .as_ref()
+                .map(|(facts, _)| facts.dock.font.clone())
+                .unwrap_or_default();
+            let (app, layout) = (self.app.clone(), self.layout.clone());
+            // shortcut: a font changed in config.json applies when the
+            // terminal shows next; follow it live if that's ever missed.
+            self.terminal = model
+                .map(|model| cx.new(|cx| TerminalView::new(model, app, layout, &font, window, cx)));
+            let focus = self.state.update(cx, |state, _| state.take_focus_request());
+            if let (true, Some(view)) = (focus, self.terminal.clone()) {
+                TerminalView::give_focus(&view, window, cx);
+            }
+        }
+        let waiting = shown.as_ref().and_then(|(facts, shown)| {
+            let info = dock::terminal_of(facts, *shown)?;
+            info.kind
+                .is_script()
+                .then(|| info.prompt.clone().map(|prompt| (info.id, prompt)))
+                .flatten()
+        });
+        prompt::follow(self, waiting, window, cx);
+        self.seen = shown;
+        cx.notify();
+    }
+
+    /// The default Terminal tab, clicked: its Shell starts now, even where
+    /// one started and closed before.
+    fn new_shell(&self, workspace: WorkspaceId, cx: &mut App) {
+        self.state.update(cx, |state, cx| {
+            state.open(workspace, StartTerminal::Shell, cx);
+        });
+    }
+}
+
+impl Render for DockView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let open = self.layout.read(cx).saved().open.dock;
+        let shown = self.shown(cx);
+        let root = v_flex()
+            .size_full()
+            .key_context(DOCK_CONTEXT)
+            .text_color(cx.theme().foreground)
+            .child(bar::bar(self, shown.as_ref(), open, cx));
+        if !open {
+            return root;
+        }
+        root.child(pane::pane(self, shown.as_ref(), window, cx))
+    }
+}
+
+/// The path a run script's icon is served at: `icons/<name>.svg`, every
+/// one of the 57 bundled (`ensemblr_ui::assets`).
+pub(crate) fn run_icon(icon: RunIcon) -> SharedString {
+    let name = serde_json::to_value(icon)
+        .ok()
+        .and_then(|name| name.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "play".to_owned());
+    format!("icons/{name}.svg").into()
+}
+
+/// `root`, the Main window's, with the terminal commands that need the
+/// dock's own state: New Terminal and Launch Terminal Agent, which give the
+/// new terminal the keyboard, and Copy and Paste, which act on the
+/// terminal on screen.
+pub(crate) fn attach(
+    root: Div,
+    ctx: &Ctx,
+    dock: &Entity<DockView>,
+    chat: &Entity<ChatTabsView>,
+) -> Div {
+    let id = CommandId::Terminal;
+    let new = dock.clone();
+    let root = on(
+        root,
+        id(TerminalCommand::NewTerminal),
+        ctx,
+        move |_: &NewTerminal, _, cx| {
+            open(&new, StartTerminal::Shell, cx);
+        },
+    );
+    let launch = dock.clone();
+    let root = on(
+        root,
+        id(TerminalCommand::LaunchTerminalAgent),
+        ctx,
+        move |_: &LaunchTerminalAgent, window, cx| pick_agent(&launch, window, cx),
+    );
+    let shown = |dock: &Entity<DockView>, cx: &App| dock.read(cx).state.read(cx).shown().cloned();
+    let copying = dock.clone();
+    let root = on(
+        root,
+        id(TerminalCommand::TerminalCopy),
+        ctx,
+        move |_: &TerminalCopy, _, cx| {
+            if let Some(model) = shown(&copying, cx) {
+                terminal::copy(&model, cx);
+            }
+        },
+    );
+    let attaching = (dock.clone(), chat.clone());
+    let root = on(
+        root,
+        id(TerminalCommand::AttachSelectionToChat),
+        ctx,
+        move |_: &AttachSelectionToChat, _, cx| {
+            let (dock, chat) = &attaching;
+            if let Some(model) = shown(dock, cx) {
+                terminal::attach_to_chat(&model, chat, cx);
+            }
+        },
+    );
+    let pasting = dock.clone();
+    on(
+        root,
+        id(TerminalCommand::TerminalPaste),
+        ctx,
+        move |_: &TerminalPaste, window, cx| {
+            if let Some(model) = shown(&pasting, cx) {
+                terminal::paste(&model, window, cx);
+            }
+        },
+    )
+}
+
+/// Opens `start` in the Workspace commands act on, in `dock`, its tab
+/// shown and given the keyboard.
+fn open(dock: &Entity<DockView>, start: StartTerminal, cx: &mut App) {
+    let (app, state) = {
+        let dock = dock.read(cx);
+        (dock.app.clone(), dock.state.clone())
+    };
+    let Some(workspace) = app.read(cx).target() else {
+        return;
+    };
+    state.update(cx, |state, cx| state.open(workspace, start, cx));
+}
+
+/// Asks which Terminal agent to launch, then launches it.
+fn pick_agent(dock: &Entity<DockView>, window: &mut Window, cx: &mut App) {
+    let dock = dock.clone();
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        let choices = TuiHarness::ALL
+            .into_iter()
+            .fold(v_flex().gap_2(), |list, harness| {
+                let dock = dock.clone();
+                list.child(
+                    Button::new(SharedString::from(harness.program()))
+                        .outline()
+                        .small()
+                        .w_full()
+                        .label(words::agent(harness))
+                        .on_click(move |_, window, cx| {
+                            open(&dock, StartTerminal::Agent { harness }, cx);
+                            window.close_dialog(cx);
+                        }),
+                )
+            });
+        // Its one button only closes it: each choice launches.
+        alert
+            .width(px(360.))
+            .title(words::label(TerminalCommand::LaunchTerminalAgent))
+            .description(choices)
+            .ok_text(crate::strings::sidebar::CANCEL)
+            .ok_variant(ButtonVariant::Default)
+    });
+}

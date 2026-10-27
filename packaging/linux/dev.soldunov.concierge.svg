@@ -2,7 +2,7 @@
 <!--
   The app icon: two glass discs on an ivory tile, one clear and one amber,
   meeting in a lit lens. The tray icon and the in-app mark draw the same two
-  discs flat (crates/concierge-app/src/mark.rs); change them together.
+  discs flat (apps/concierge/crates/concierge-app/src/mark.rs); change them together.
   Gradients only, no filters or masks, so Qt's SVG renderer draws it too.
 -->
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="128" height="128" viewBox="0 0 1024 1024">

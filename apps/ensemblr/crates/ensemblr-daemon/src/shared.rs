@@ -1,0 +1,152 @@
+//! What every part of the daemon reaches through one `Arc<Shared>`: its
+//! config, the lifecycle's state, what clients see change, the running
+//! Sessions and the counters.
+
+use std::error::Error;
+use std::io;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use crate::config::Config;
+use crate::files::index::Indexes;
+use crate::live::Live;
+use crate::metrics::Metrics;
+use crate::ops;
+use crate::review::Review;
+use crate::sessions::Sessions;
+use crate::settings_ops::Services;
+use crate::state::State;
+use crate::terminals::Terminals;
+
+/// The daemon's state, shared by every connection and task.
+#[derive(Debug)]
+pub(crate) struct Shared {
+    /// What it runs with.
+    pub(crate) config: Config,
+    /// Projects and Workspaces, the store and the locks.
+    pub(crate) state: State,
+    /// Subscribers, the watcher and change stats.
+    pub(crate) live: Live,
+    /// The Sessions with a Harness running.
+    pub(crate) sessions: Sessions,
+    /// Every terminal (phase 9).
+    pub(crate) terminals: Terminals,
+    /// Each open Workspace's file index (phase 8).
+    pub(crate) files: Indexes,
+    /// What the daemon has done, for `Request::Metrics`.
+    pub(crate) metrics: Metrics,
+    /// Review, diff and pull requests (phase 10).
+    pub(crate) review: Review,
+    /// Phase 15's services: the config, the setup checks, the palette,
+    /// Open in.
+    pub(crate) settings: Services,
+    /// Phase 11's parts' state: the gate's snapshot, plans, the compute
+    /// queue, the inhibitor, linked directories, restores' notes.
+    pub(crate) agent: crate::agent::Agent,
+    /// The control layer's state (phase 12): the server and its tokens,
+    /// the policy's ledger and confirmations, the conversations' waits.
+    pub(crate) control: crate::control::Control,
+    /// Phase 16's parts' state: the sync engine, its feed, the leases, the
+    /// hand-over.
+    pub(crate) sync: crate::sync::SyncState,
+    /// Phase 14's parts' state: the keyring, Linear, Infisical, the
+    /// Secret rows and the Backlog.
+    pub(crate) integrations: crate::integrations::Integrations,
+    /// Serializes each cutover scan and the writes made from its exact
+    /// fingerprint, so two clients cannot apply one reviewed plan twice.
+    #[cfg(target_os = "linux")]
+    pub(crate) cutover: tokio::sync::Mutex<()>,
+}
+
+impl Shared {
+    /// Opens the store and starts the watcher, then lets the lifecycle tell
+    /// the hub what it holds. Call it inside a tokio runtime.
+    pub(crate) fn open(config: Config) -> Result<Arc<Self>, StartError> {
+        let state = State::open(&config)?;
+        let live = Live::start(&config)?;
+        let sessions = Sessions::new(&config);
+        let terminals = Terminals::new(&config);
+        let review = Review::new(&config);
+        let settings = Services::new(&config);
+        let sync = crate::sync::SyncState::new(&config);
+        let integrations = crate::integrations::Integrations::new(&config);
+        let shared = Arc::new(Self {
+            config,
+            state,
+            live,
+            sessions,
+            terminals,
+            files: Indexes::default(),
+            metrics: Metrics::default(),
+            review,
+            settings,
+            agent: crate::agent::Agent::default(),
+            control: crate::control::Control::default(),
+            sync,
+            integrations,
+            #[cfg(target_os = "linux")]
+            cutover: tokio::sync::Mutex::new(()),
+        });
+        ops::started(&shared);
+        Ok(shared)
+    }
+
+    /// Stops what the daemon started: setup scripts and the watcher.
+    pub(crate) fn close(&self) {
+        ops::stopping(self);
+        self.live.stop();
+    }
+}
+
+/// Why the daemon couldn't start.
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    /// One of its places is Ensemblr 0.2's or Concierge's (ADR 0106).
+    #[error("{} belongs to Ensemblr 0.2 or Concierge", path.display())]
+    Forbidden {
+        /// The place.
+        path: PathBuf,
+    },
+    /// Another daemon answers on the socket.
+    #[error("another daemon is running on {}", socket.display())]
+    InUse {
+        /// The socket.
+        socket: PathBuf,
+    },
+    /// Something that isn't a socket is where the socket goes.
+    #[error("something that isn't a socket is at {}", socket.display())]
+    Occupied {
+        /// The socket's path.
+        socket: PathBuf,
+    },
+    /// Listening on the socket failed.
+    #[error("couldn't listen on {}", socket.display())]
+    Listen {
+        /// The socket.
+        socket: PathBuf,
+        /// Why.
+        #[source]
+        source: io::Error,
+    },
+    /// A directory the daemon needs couldn't be made ready.
+    #[error("couldn't prepare {}", path.display())]
+    Directory {
+        /// The directory.
+        path: PathBuf,
+        /// Why.
+        #[source]
+        source: io::Error,
+    },
+    /// The store couldn't be opened.
+    #[error("couldn't open the store at {}", path.display())]
+    Store {
+        /// The database.
+        path: PathBuf,
+        /// Why.
+        #[source]
+        source: Box<dyn Error + Send + Sync>,
+    },
+    /// The file watcher couldn't start.
+    #[error("couldn't start the file watcher")]
+    Watch(#[source] Box<dyn Error + Send + Sync>),
+}

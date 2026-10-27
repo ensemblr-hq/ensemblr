@@ -137,8 +137,20 @@ The Grant that lets Claude see the screen and drive the mouse and keyboard. It n
 _Avoid_: Desktop control, Screen control, Remote desktop
 
 **Connector**:
-An MCP server Claude Code would load in a Task: one claude.ai provides, one a plugin ships, one from the user's own settings or a Project's `.mcp.json`, or Concierge's own for Computer use. Each app of the user's Codex account is one too, named `Codex <app>`, which only a Codex Task gets. Each has one setting, Allowed, Ask first or Off. There is a default for all Tasks, and a Project, an Automation or a single Task can override it. An allowed Connector works at every Access level.
+An MCP server Claude Code would load in a Task: one claude.ai provides, one a plugin ships, one from the user's own settings or a Project's `.mcp.json`, or Concierge's own for Computer use and for Ensemblr. Each app of the user's Codex account is one too, named `Codex <app>`, which only a Codex Task gets. Each has one setting, Allowed, Ask first or Off. There is a default for all Tasks, and a Project, an Automation or a single Task can override it. An allowed Connector works at every Access level.
 _Avoid_: MCP server (in the UI), Integration, Plugin, Extension, Tool
+
+**Ensemblr Connector**:
+Concierge's Connector to Ensemblr's control layer on the same Machine, through the Concierge Bridge. It is Off unless a setting names it, and it works at every Access level, so a Task that has it can have Ensemblr's agents change the user's repositories (ADR 0124).
+_Avoid_: Ensemblr integration, Ensemblr plugin
+
+**Concierge Bridge**:
+How the Concierge app takes the role of 0.2's built-in Concierge: its daemon reads Ensemblr's control file on the same Machine, and each Concierge Task with the Ensemblr Connector on drives Ensemblr through the Control layer as the Concierge Origin (ADR 0112).
+_Avoid_: Concierge integration, Built-in Concierge
+
+**Bridge Task**:
+The Task the user picked in the Ensemblr Connector's settings to receive the messages Ensemblr's agents send Concierge. A message waits while the Task is working.
+_Avoid_: Inbox, Concierge conversation
 
 **Allowed**:
 The Connector setting where Claude uses the Connector and the Task's Approval mode applies to it like any other tool.
@@ -235,6 +247,10 @@ _Avoid_: Password, Passphrase, Backup code, Seed
 **Conflict copy**:
 The version of a Project's Instructions or Memory that lost when two Machines changed the same lines. It is kept beside the file, as `CLAUDE.conflict-<machine>.md` for the Instructions, until the user deletes it, and the Project shows a badge while one exists.
 _Avoid_: Backup, Merge file, Duplicate
+
+**Subject**:
+The one thing an event in the synced history is about, by its kind and its id: in Concierge, the Task the event belongs to. Each app names its own kinds, and an event can be about none.
+_Avoid_: Topic, Entity, Aggregate, Owner
 
 ### Sharing
 

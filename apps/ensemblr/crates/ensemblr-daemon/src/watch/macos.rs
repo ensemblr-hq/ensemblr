@@ -1,0 +1,22 @@
+//! macOS: one `FSEvents` stream covers a whole tree, and every path added
+//! restarts it, so a worktree gets one recursive watch and the watcher's
+//! thread drops what git ignores.
+
+use std::path::{Path, PathBuf};
+
+use notify::RecursiveMode;
+
+/// What to watch for a worktree: its root, recursively.
+pub(super) fn worktree(worktree: &Path) -> Vec<(PathBuf, RecursiveMode)> {
+    vec![(worktree.to_path_buf(), RecursiveMode::Recursive)]
+}
+
+/// What to watch for directories that appeared: nothing more, the
+/// worktree's watch covers them.
+pub(super) fn created(
+    _repo: Option<&gix::Repository>,
+    _worktree: &Path,
+    _directories: &[PathBuf],
+) -> Vec<(PathBuf, RecursiveMode)> {
+    Vec::new()
+}

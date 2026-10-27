@@ -16,14 +16,17 @@
   cargo-deny,
   cargo-llvm-cov,
   gh,
+  jq,
   just,
   nixfmt,
   # macOS
   resvg,
   # Linux
   bubblewrap,
+  cargo-flamegraph,
   cmake,
   dbus,
+  perf,
   pkg-config,
   fontconfig,
   freetype,
@@ -45,6 +48,8 @@ let
     cargo-llvm-cov
     # `just signoff` posts its result to GitHub with it (ADR 0019).
     gh
+    # `just boundaries` reads `cargo metadata` with it (ADR 0102).
+    jq
     just
     nixfmt
   ];
@@ -74,6 +79,10 @@ let
       rustPlatform.bindgenHook
       # whisper-rs-sys builds whisper.cpp from source with CMake.
       cmake
+      # `just bench-profile` records the daemon with perf and draws it with
+      # cargo-flamegraph's `flamegraph` (ADR 0108).
+      cargo-flamegraph
+      perf
     ];
     buildInputs = [
       fontconfig

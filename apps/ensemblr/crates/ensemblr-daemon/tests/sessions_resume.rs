@@ -1,0 +1,191 @@
+//! A recorded Session after a daemon restart (spec 5; plan §5.1 #5–7): the
+//! next message starts its Harness again on the same conversation, a
+//! conversation the Harness lost fails with a code and never starts
+//! fresh, and a Harness that picks its own ids has its id recorded before
+//! the first message, so the restart resumes it.
+
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of the support module"
+)]
+mod support;
+
+use ensemblr_client::{ClientError, Failure, ResumeProblem, SessionState};
+use ensemblr_core::followup::Disposition;
+use ensemblr_core::{HarnessId, SessionId};
+use ensemblr_fake_harness::harness::SessionStart;
+use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
+use support::sessions::{World, fake, prompts};
+
+/// The Harness's id for `session`'s conversation when the daemon picks it.
+fn own(session: SessionId) -> ensemblr_base::SessionId {
+    ensemblr_base::SessionId::from_uuid(session.uuid())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recorded_session_takes_a_message_after_a_restart() {
+    let mut world = World::new(fake(50.0), None).await;
+    let session = world.open("hello", "go").await.id;
+    world.follow(session).await.until_idle().await;
+
+    world.restart(None).await;
+    let summaries = world.client.subscribe_workspaces().await.unwrap();
+    let state = support::sessions::session_in(summaries.sessions(), session)
+        .map(|summary| (summary.state, summary.unread));
+    // Its unread answer counts as one after a restart, however long.
+    assert_eq!(state, Some((SessionState::Idle, 1)));
+    let before = world.stored(session).len();
+    let mut follow = world.follow(session).await;
+
+    let sent = world.client.send_message(session, "again").await.unwrap();
+
+    assert_eq!(sent, Disposition::Start);
+    follow
+        .until(|view| view.entries.len() > 1 && support::sessions::ended(view.summary.state))
+        .await;
+    assert_eq!(prompts(&follow.view.entries), [("again", false, 2)]);
+    assert_eq!(
+        follow.view.entries[0].seq.0,
+        u64::try_from(before).unwrap() + 1
+    );
+    drop(summaries);
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_resumes_the_same_conversation_after_a_restart() {
+    let journal = FakeJournal::default();
+    let config = FakeConfig {
+        journal: Some(journal.clone()),
+        ..fake(50.0)
+    };
+    let mut world = World::new(config, None).await;
+    let session = world.open("hello", "go").await.id;
+    world.follow(session).await.until_idle().await;
+
+    world.restart(None).await;
+    world.client.send_message(session, "again").await.unwrap();
+    world
+        .follow(session)
+        .await
+        .until(|view| !view.entries.is_empty())
+        .await;
+
+    let starts: Vec<_> = journal
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            FakeCall::Start(start) => Some(start),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        starts,
+        [
+            SessionStart::New(own(session)),
+            SessionStart::Resume(own(session))
+        ]
+    );
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_conversation_fails_resume_and_never_starts_fresh() {
+    let config = FakeConfig {
+        journal: Some(FakeJournal::default()),
+        ..fake(50.0)
+    };
+    let mut world = World::new(config, None).await;
+    let session = world.open("hello", "go").await.id;
+    world.follow(session).await.until_idle().await;
+    let forgetful = FakeJournal::default();
+
+    world
+        .restart(Some(FakeConfig {
+            journal: Some(forgetful.clone()),
+            ..fake(50.0)
+        }))
+        .await;
+    let refused = world.client.send_message(session, "again").await;
+
+    assert!(
+        matches!(
+            refused,
+            Err(ClientError::Daemon(Failure::ResumeFailed {
+                harness: HarnessId::Fake,
+                reason: ResumeProblem::NotFound
+            }))
+        ),
+        "{refused:?}"
+    );
+    let new = forgetful
+        .calls()
+        .into_iter()
+        .any(|call| matches!(call, FakeCall::Start(SessionStart::New(_))));
+    assert!(!new, "{:?}", forgetful.calls());
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_harness_picked_id_is_recorded_before_the_first_message() {
+    let journal = FakeJournal::default();
+    let config = FakeConfig {
+        picks_id: true,
+        journal: Some(journal.clone()),
+        ..fake(50.0)
+    };
+    let mut world = World::new(config, None).await;
+    let session = world.open("hello", "go").await.id;
+    world.follow(session).await.until_idle().await;
+    let picked = journal
+        .calls()
+        .into_iter()
+        .find_map(|call| match call {
+            FakeCall::Send { session, .. } => Some(session),
+            _ => None,
+        })
+        .unwrap();
+    assert_ne!(picked, own(session));
+
+    world.restart(None).await;
+    world.client.send_message(session, "again").await.unwrap();
+    world
+        .follow(session)
+        .await
+        .until(|view| !view.entries.is_empty())
+        .await;
+
+    assert!(
+        journal
+            .calls()
+            .contains(&FakeCall::Start(SessionStart::Resume(picked))),
+        "{:?}",
+        journal.calls()
+    );
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_closed_session_takes_no_message_after_a_restart() {
+    let mut world = World::new(fake(50.0), None).await;
+    let session = world.open("hello", "go").await.id;
+    world.follow(session).await.until_idle().await;
+    assert_eq!(world.client.close_session(session).await.unwrap(), 0);
+
+    world.restart(None).await;
+    let refused = world.client.send_message(session, "again").await;
+    let summaries = world.client.subscribe_workspaces().await.unwrap();
+
+    assert!(
+        matches!(
+            refused,
+            Err(ClientError::Daemon(Failure::SessionClosed { session: closed })) if closed == session
+        ),
+        "{refused:?}"
+    );
+    let state =
+        support::sessions::session_in(summaries.sessions(), session).map(|summary| summary.state);
+    assert_eq!(state, Some(SessionState::Closed));
+    drop(summaries);
+    world.shutdown().await;
+}

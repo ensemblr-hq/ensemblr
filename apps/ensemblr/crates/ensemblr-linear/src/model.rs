@@ -1,0 +1,272 @@
+//! What Linear's answers hold, as the documents in [`crate::queries`] ask
+//! for them. Plain rows; the daemon decides what they mean.
+
+use serde::{Deserialize, Serialize};
+
+/// A list of nodes.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Nodes<T> {
+    /// The nodes.
+    pub nodes: Vec<T>,
+}
+
+/// A user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct User {
+    /// Linear's id.
+    pub id: String,
+    /// The name it shows.
+    pub name: String,
+}
+
+/// Something only named.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Named {
+    /// Linear's id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+}
+
+/// A name alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NameOnly {
+    /// The name.
+    pub name: Option<String>,
+}
+
+/// An organization.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Organization {
+    /// Linear's id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Its slug.
+    pub url_key: String,
+}
+
+/// `Viewer`'s answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Viewer {
+    /// Who signed in.
+    pub viewer: User,
+    /// Where.
+    pub organization: Organization,
+}
+
+/// A workflow state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct State {
+    /// Linear's id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Its workflow type.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// Where the team's board puts it.
+    pub position: f64,
+}
+
+/// A team with its states.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Team {
+    /// Linear's id.
+    pub id: String,
+    /// `ENG`.
+    pub key: String,
+    /// Its name.
+    pub name: String,
+    /// Its states.
+    pub states: Nodes<State>,
+}
+
+/// `Metadata`'s answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Metadata {
+    /// Who the account is.
+    pub viewer: User,
+    /// Its teams.
+    pub teams: Nodes<Team>,
+    /// Its users.
+    pub users: Nodes<User>,
+    /// Its projects.
+    pub projects: Nodes<Named>,
+    /// Its labels.
+    pub issue_labels: Nodes<Named>,
+}
+
+/// An issue's state, as a row carries it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StateRef {
+    /// Linear's id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Its workflow type.
+    #[serde(rename = "type")]
+    pub kind: String,
+}
+
+/// An issue's team, as a row carries it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamKey {
+    /// Linear's id.
+    pub id: String,
+    /// `ENG`.
+    pub key: String,
+}
+
+/// A cycle.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Cycle {
+    /// Its name, if it has one.
+    pub name: Option<String>,
+    /// Its number.
+    pub number: Option<f64>,
+}
+
+/// A comment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Comment {
+    /// Linear's id.
+    pub id: String,
+    /// Markdown.
+    pub body: String,
+    /// RFC 3339.
+    pub created_at: String,
+    /// Who wrote it.
+    pub user: Option<NameOnly>,
+}
+
+/// An issue: a row's fields, and its detail's when asked for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Issue {
+    /// Linear's id.
+    pub id: String,
+    /// `ENG-1`.
+    pub identifier: String,
+    /// Its title.
+    pub title: String,
+    /// 0 (none) to 4 (low).
+    pub priority: f64,
+    /// Its page.
+    pub url: String,
+    /// The branch name Linear suggests.
+    pub branch_name: Option<String>,
+    /// RFC 3339.
+    pub updated_at: String,
+    /// Its state.
+    pub state: StateRef,
+    /// Its team.
+    pub team: TeamKey,
+    /// Who has it.
+    pub assignee: Option<User>,
+    /// Its project.
+    pub project: Option<NameOnly>,
+    /// Markdown, in a detail.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Its cycle, in a detail.
+    #[serde(default)]
+    pub cycle: Option<Cycle>,
+    /// Its comments, in a detail.
+    #[serde(default)]
+    pub comments: Option<Nodes<Comment>>,
+}
+
+/// Where a page ends.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageInfo {
+    /// Whether another page follows.
+    pub has_next_page: bool,
+    /// The cursor to ask it with.
+    pub end_cursor: Option<String>,
+}
+
+/// A page of issues.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Page {
+    /// The issues.
+    pub nodes: Vec<Issue>,
+    /// Where it ends.
+    pub page_info: PageInfo,
+}
+
+/// `IssuesPage`'s answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IssuesPage {
+    /// The page.
+    pub issues: Page,
+}
+
+/// `SearchIssues`' answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchIssues {
+    /// The hits.
+    pub search_issues: Nodes<Issue>,
+}
+
+/// `IssueDetail`'s answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IssueDetail {
+    /// The issue, `None` when there is none such.
+    pub issue: Option<Issue>,
+}
+
+/// A mutation's answer about an issue.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IssuePayload {
+    /// Whether it took.
+    pub success: bool,
+    /// The issue as it is now.
+    pub issue: Option<Issue>,
+}
+
+/// `IssueUpdate`'s answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueUpdate {
+    /// What happened.
+    pub issue_update: IssuePayload,
+}
+
+/// `IssueCreate`'s answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueCreate {
+    /// What happened.
+    pub issue_create: IssuePayload,
+}
+
+/// A new comment's id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommentId {
+    /// Linear's id.
+    pub id: String,
+}
+
+/// `CommentCreate`'s answer's payload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommentPayload {
+    /// Whether it took.
+    pub success: bool,
+    /// The comment.
+    pub comment: Option<CommentId>,
+}
+
+/// `CommentCreate`'s answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentCreate {
+    /// What happened.
+    pub comment_create: CommentPayload,
+}

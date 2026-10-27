@@ -1,0 +1,68 @@
+//! The task that reads a `codex app-server` process's stdout: it hands
+//! answers to whoever waits on them without waiting on anyone itself.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use ensemblr_harness::Lines;
+use serde_json::Value;
+use tokio::process::ChildStdout;
+use tokio::sync::{mpsc, oneshot};
+
+use crate::wire::{self, Incoming};
+
+/// The session's own requests that wait for their answers, by id, shared
+/// with the stdout reader; `None` once stdout has ended and nothing gets
+/// answered any more.
+pub(super) type Waiting = Option<HashMap<u64, oneshot::Sender<Result<Value, String>>>>;
+
+/// Reads stdout to the end: an answer to a request the session waits on
+/// goes to it, everything else to the session's translator.
+pub(super) async fn read_stdout(
+    stdout: ChildStdout,
+    incoming: mpsc::UnboundedSender<Incoming>,
+    waiting: Arc<Mutex<Waiting>>,
+) {
+    let mut lines = Lines::new(stdout);
+    while let Some(line) = lines.next_line().await {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Some(message) = wire::parse(line) else {
+            tracing::warn!("skipping a line from codex that isn't JSON-RPC");
+            continue;
+        };
+        let message = match message {
+            Incoming::Response { id, outcome } => {
+                let waiter = id
+                    .as_u64()
+                    .and_then(|id| lock(&waiting).as_mut()?.remove(&id));
+                match waiter {
+                    Some(waiter) => {
+                        // The wait may have given up already.
+                        drop(waiter.send(outcome));
+                        continue;
+                    }
+                    None => Incoming::Response { id, outcome },
+                }
+            }
+            other => other,
+        };
+        if incoming.send(message).is_err() {
+            // The session is gone, and its process with it.
+            break;
+        }
+    }
+    close(&waiting);
+}
+
+/// Marks stdout as ended. Dropping the senders wakes every waiting
+/// request.
+pub(super) fn close(waiting: &Mutex<Waiting>) {
+    lock(waiting).take();
+}
+
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}

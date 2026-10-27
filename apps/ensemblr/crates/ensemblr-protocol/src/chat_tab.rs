@@ -1,0 +1,158 @@
+//! The chat tab's requests (phase 8): storing an attachment for its
+//! composer, the `@` file search, and moving the tab among its Workspace's.
+//! One [`crate::Request::ChatTab`] carries them, and one
+//! [`crate::Response::ChatTab`] the answers that aren't a Session's
+//! summary.
+//!
+//! Sending stays `Request::SendMessage`, which carries a
+//! [`ensemblr_core::message::Message`] with its attachments in place.
+
+use std::path::PathBuf;
+
+use ensemblr_core::attachment::{Attachment, AttachmentKind};
+use ensemblr_core::{SessionId, WorkspaceId};
+use serde::{Deserialize, Serialize};
+
+/// The most matches one [`ChatTabRequest::SearchFiles`] answers.
+pub const SEARCH_MAX: u16 = 50;
+
+/// A chat tab's request. The comment on each names its answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "chat_tab", rename_all = "snake_case")]
+pub enum ChatTabRequest {
+    /// Store or reference an attachment for a live Workspace's composer, at
+    /// once, before any message names it → `ChatTab(Attached)`. Equal bytes
+    /// under an equal name are stored once.
+    StoreAttachment {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// What to attach.
+        source: AttachmentSource,
+    },
+    /// The Workspace's files and folders that match `query`, best first →
+    /// `ChatTab(FileMatches)`. An empty query lists the top of the tree.
+    SearchFiles {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// What the user typed after `@`.
+        query: String,
+        /// The most matches, at most [`SEARCH_MAX`].
+        limit: u16,
+    },
+    /// Move a Session's chat tab before the tab of `before`, or last →
+    /// `Session` (its summary, with its new rank).
+    MoveSession {
+        /// The Session.
+        session: SessionId,
+        /// The Session whose tab it goes before; `None` puts it last.
+        #[serde(default)]
+        before: Option<SessionId>,
+    },
+}
+
+/// A chat tab's answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "chat_tab", rename_all = "snake_case")]
+pub enum ChatTabResponse {
+    /// The attachment, stored or referenced.
+    Attached {
+        /// It.
+        attachment: Attachment,
+    },
+    /// Files and folders that matched.
+    FileMatches {
+        /// Best first.
+        matches: Vec<FileMatch>,
+        /// How far the Workspace's index is.
+        state: IndexState,
+    },
+}
+
+/// What to attach.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "from", rename_all = "snake_case")]
+pub enum AttachmentSource {
+    /// A file or folder of the Workspace, relative to its worktree:
+    /// referenced where it is, never copied.
+    Workspace {
+        /// Its path in the worktree.
+        path: PathBuf,
+    },
+    /// A file dropped or picked, absolute: copied into the store up to
+    /// [`ensemblr_core::attachment::COPY_MAX`], referenced where it is
+    /// above that. A picture the app pasted goes through a temporary file
+    /// it asks the daemon to remove once stored, so no image travels in a
+    /// frame.
+    External {
+        /// The file.
+        path: PathBuf,
+        /// The app wrote it for this, so the daemon removes it once stored;
+        /// such a file is always copied, up to
+        /// [`ensemblr_core::attachment::STORE_MAX`].
+        #[serde(default)]
+        remove_after: bool,
+    },
+    /// Text to store: a long paste, a terminal selection (phase 9), a diff
+    /// or review threads written out (phase 10), an issue (phase 14).
+    Text {
+        /// The text.
+        text: String,
+        /// What it is: `text`, `terminal_selection`, `diff`,
+        /// `review_threads` or `issue`.
+        kind: AttachmentKind,
+        /// What to call it: a terminal selection after its pane, so equal
+        /// bytes from two panes stay two attachments.
+        name: String,
+    },
+}
+
+/// Why an attachment couldn't be stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "problem", rename_all = "snake_case")]
+pub enum AttachmentProblem {
+    /// The file can't be read, or is gone.
+    Unreadable {
+        /// The file.
+        path: PathBuf,
+    },
+    /// It is larger than the store takes.
+    TooLarge {
+        /// Its size.
+        bytes: u64,
+        /// The most the store takes.
+        cap: u64,
+    },
+    /// A folder outside the Workspace (phase 11): it isn't attached, and
+    /// the app offers to link it instead.
+    FolderOutsideWorkspace {
+        /// The folder.
+        path: PathBuf,
+    },
+}
+
+/// One file or folder that matched a search.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileMatch {
+    /// Its path in the worktree.
+    pub path: PathBuf,
+    /// It is a folder.
+    pub dir: bool,
+    /// The character positions of `path`'s text that matched, for the
+    /// popup to bold.
+    pub positions: Vec<u32>,
+}
+
+/// How far a Workspace's file index is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum IndexState {
+    /// It is being walked: what matched so far.
+    Building,
+    /// It holds every file and folder git doesn't ignore.
+    Ready,
+    /// It stopped at its cap: what is past it doesn't match.
+    Capped {
+        /// The most paths it holds.
+        cap: u32,
+    },
+}

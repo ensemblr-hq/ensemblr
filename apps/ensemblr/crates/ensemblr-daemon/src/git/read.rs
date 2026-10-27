@@ -1,0 +1,330 @@
+//! Git reads through gix, for the change stats and the watcher (phase 4,
+//! Builder D).
+//!
+//! gix is pinned to 0.90.0 because its API moves between releases. These
+//! are the calls the stats and the watcher need, and the tests below run
+//! them against a real repository and worktree. Writes never come here:
+//! they go through the `git` CLI (`git::cli`).
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use gix::bstr::{BString, ByteSlice};
+use gix::index::entry::Mode;
+use gix::status::UntrackedFiles;
+use gix::status::tree_index::TrackRenames;
+use gix::worktree::stack::state::ignore::Source;
+use gix::{AttributeStack, ObjectId, Repository, Tree};
+
+/// The repository of the worktree at `worktree`.
+pub(crate) fn open(worktree: &Path) -> gix::Result<Repository> {
+    gix::open(worktree)
+}
+
+/// The commit `HEAD` points at, and the branch it names, without
+/// `refs/heads/`, unless it is detached.
+pub(crate) fn head(repo: &Repository) -> gix::Result<(ObjectId, Option<String>)> {
+    let id = repo.head_id()?.detach();
+    let branch = repo
+        .head_name()?
+        .map(|name| name.shorten().to_str_lossy().into_owned());
+    Ok((id, branch))
+}
+
+/// Every local branch, without `refs/heads/`.
+pub(crate) fn local_branches(repo: &Repository) -> gix::Result<Vec<String>> {
+    repo.references()?
+        .local_branches()?
+        .map(|reference| reference.map(|reference| reference.name().shorten().to_string()))
+        .collect()
+}
+
+/// The commit `revision` names: a branch, `origin/main`, or anything else
+/// `git rev-parse` takes.
+pub(crate) fn resolve(repo: &Repository, revision: &str) -> gix::Result<ObjectId> {
+    Ok(repo.rev_parse_single(revision)?.detach())
+}
+
+/// The best common ancestor of `one` and `two`, if they have one.
+pub(crate) fn merge_base(
+    repo: &Repository,
+    one: ObjectId,
+    two: ObjectId,
+) -> gix::Result<Option<ObjectId>> {
+    Ok(repo.merge_base(one, two)?.map(gix::Id::detach))
+}
+
+/// How many commits `head` has that `base` hasn't, and `base` has that
+/// `head` hasn't.
+pub(crate) fn ahead_behind(
+    repo: &Repository,
+    head: ObjectId,
+    base: ObjectId,
+) -> gix::Result<(u32, u32)> {
+    let only_in = |tip: ObjectId, hidden: ObjectId| -> gix::Result<u32> {
+        repo.rev_walk([tip])
+            .with_hidden([hidden])
+            .all()?
+            .try_fold(0_u32, |count, commit| {
+                commit.map(|_| count.saturating_add(1))
+            })
+    };
+    Ok((only_in(head, base)?, only_in(base, head)?))
+}
+
+/// The paths that differ between the trees of commits `old` and `new`,
+/// relative to the repository and `/`-separated.
+pub(crate) fn changed_between(
+    repo: &Repository,
+    old: ObjectId,
+    new: ObjectId,
+) -> gix::Result<Vec<String>> {
+    let old = repo.find_commit(old)?.tree()?;
+    let new = repo.find_commit(new)?.tree()?;
+    Ok(repo
+        .diff_tree_to_tree(&old, &new, None)?
+        .iter()
+        .map(|change| change.location().to_str_lossy().into_owned())
+        .collect())
+}
+
+/// The paths `git status` shows: staged, unstaged, and untracked files one
+/// by one, never ignored ones. A rename is both its paths: renames aren't
+/// tracked here (the stats pair them).
+pub(crate) fn status_paths(repo: &Repository) -> gix::Result<Vec<String>> {
+    repo.status(gix::progress::Discard)?
+        .tree_index_track_renames(TrackRenames::Disabled)
+        .index_worktree_rewrites(None)
+        .untracked_files(UntrackedFiles::Files)
+        .into_iter(Vec::<BString>::new())?
+        .map(|item| item.map(|item| item.location().to_str_lossy().into_owned()))
+        .collect()
+}
+
+/// The tree of commit `id`.
+pub(crate) fn tree(repo: &Repository, id: ObjectId) -> gix::Result<Tree<'_>> {
+    repo.find_commit(id)?.tree()
+}
+
+/// What a tree holds at a path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Held {
+    /// A file or a symbolic link: its blob, and the blob's size.
+    Blob {
+        /// The blob.
+        id: ObjectId,
+        /// Its size in bytes.
+        size: u64,
+    },
+    /// A directory, or a submodule's commit.
+    Other,
+}
+
+/// What `tree` holds at `path`, relative and `/`-separated, if anything.
+pub(crate) fn held(repo: &Repository, tree: &Tree<'_>, path: &str) -> gix::Result<Option<Held>> {
+    let Some(entry) = tree.lookup_entry_by_path(path)? else {
+        return Ok(None);
+    };
+    if !entry.mode().is_blob_or_symlink() {
+        return Ok(Some(Held::Other));
+    }
+    let id = entry.object_id();
+    let size = repo.find_header(id)?.size();
+    Ok(Some(Held::Blob { id, size }))
+}
+
+/// The bytes of blob `id`.
+pub(crate) fn blob(repo: &Repository, id: ObjectId) -> gix::Result<Vec<u8>> {
+    Ok(repo.find_blob(id)?.take_data())
+}
+
+/// The worktree's index, or an empty one if it has none yet.
+pub(crate) fn index(repo: &Repository) -> gix::Result<gix::worktree::Index> {
+    repo.index_or_empty()
+}
+
+/// Whether `index` tracks `path`, relative to the worktree.
+pub(crate) fn tracked(index: &gix::worktree::Index, path: &Path) -> bool {
+    gix::path::into_bstr(path).is_ok_and(|path| index.entry_by_path(&path).is_some())
+}
+
+/// What git leaves out of a worktree: what its `.gitignore` files,
+/// `info/exclude` and `core.excludesFile` ignore, less what is tracked, and
+/// other repositories inside it. Directories are looked up once each.
+pub(crate) struct Ignores<'repo> {
+    stack: AttributeStack<'repo>,
+    index: gix::worktree::Index,
+    worktree: PathBuf,
+    directories: HashMap<PathBuf, bool>,
+}
+
+impl<'repo> Ignores<'repo> {
+    /// The rules of `repo`'s worktree as they are now.
+    pub(crate) fn new(repo: &'repo Repository) -> gix::Result<Self> {
+        let index = index(repo)?;
+        let stack = repo.excludes(&index, None, Source::WorktreeThenIdMappingIfNotSkipped)?;
+        Ok(Self {
+            stack,
+            index,
+            worktree: repo.workdir().map(Path::to_path_buf).unwrap_or_default(),
+            directories: HashMap::new(),
+        })
+    }
+
+    /// Whether git leaves out `path`, relative to the worktree, because it
+    /// or a directory above it is ignored.
+    pub(crate) fn ignores(&mut self, path: &Path, is_dir: bool) -> bool {
+        let mut above = PathBuf::new();
+        let mut parts = path.components();
+        let leaf = parts.next_back();
+        for part in parts {
+            above.push(part);
+            if self.directory(&above) {
+                return true;
+            }
+        }
+        match leaf {
+            None => false,
+            Some(_) if is_dir => self.directory(path),
+            Some(_) => self.excluded(path, Mode::FILE) && !tracked(&self.index, path),
+        }
+    }
+
+    fn directory(&mut self, path: &Path) -> bool {
+        if let Some(&ignored) = self.directories.get(path) {
+            return ignored;
+        }
+        let ignored =
+            self.excluded(path, Mode::DIR) || self.worktree.join(path).join(".git").exists();
+        self.directories.insert(path.to_path_buf(), ignored);
+        ignored
+    }
+
+    fn excluded(&mut self, path: &Path, mode: Mode) -> bool {
+        // A rule that can't be read leaves the path in: one batch too many
+        // beats a change that never shows.
+        self.stack
+            .at_path(path, Some(mode))
+            .is_ok_and(|platform| platform.is_excluded())
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::fs;
+    use std::path::Path;
+    use std::process::Command;
+
+    use super::{
+        Held, Ignores, ahead_behind, changed_between, head, held, local_branches, merge_base, open,
+        resolve, status_paths, tree,
+    };
+
+    /// Runs `git` in `dir` with no user or system config and none of
+    /// Ensemblr's variables (ADR 0106).
+    pub(crate) fn git(dir: &Path, args: &[&str]) {
+        let mut command = Command::new("git");
+        for (name, _) in std::env::vars_os() {
+            if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
+                command.env_remove(name);
+            }
+        }
+        let status = command
+            .current_dir(dir)
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "Test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.com")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.com")
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?} failed");
+    }
+
+    #[test]
+    fn gix_reads_what_the_change_stats_need() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("repo");
+        let worktree = temp.path().join("bach");
+        fs::create_dir(&root).unwrap();
+        git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+        fs::write(root.join("a.txt"), "one\n").unwrap();
+        fs::write(root.join(".gitignore"), "ignored/\n").unwrap();
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "--quiet", "--message", "first"]);
+        git(
+            &root,
+            &[
+                "worktree", "add", "--quiet", "-b", "feature", "../bach", "main",
+            ],
+        );
+        fs::write(worktree.join("a.txt"), "one\ntwo\n").unwrap();
+        git(
+            &worktree,
+            &["commit", "--quiet", "--all", "--message", "two"],
+        );
+        fs::write(root.join("b.txt"), "b\n").unwrap();
+        git(&root, &["add", "b.txt"]);
+        git(&root, &["commit", "--quiet", "--message", "b"]);
+        fs::write(worktree.join("a.txt"), "one\nthree\n").unwrap();
+        fs::write(worktree.join("u.txt"), "u\n").unwrap();
+        fs::create_dir(worktree.join("ignored")).unwrap();
+        fs::write(worktree.join("ignored/x"), "x\n").unwrap();
+
+        let repo = open(&worktree).unwrap();
+        // gix doesn't normalise these: `common_dir` is `<git_dir>/../..`.
+        let real = |path: &Path| fs::canonicalize(path).unwrap();
+        assert_eq!(real(repo.workdir().unwrap()), real(&worktree));
+        assert_eq!(
+            real(repo.git_dir()),
+            real(&root.join(".git/worktrees/bach"))
+        );
+        assert_eq!(real(repo.common_dir()), real(&root.join(".git")));
+
+        let (tip, branch) = head(&repo).unwrap();
+        assert_eq!(branch.as_deref(), Some("feature"));
+        assert_eq!(local_branches(&repo).unwrap(), ["feature", "main"]);
+
+        let main = resolve(&repo, "main").unwrap();
+        let base = merge_base(&repo, tip, main).unwrap().unwrap();
+        assert_eq!(base, resolve(&repo, "main~1").unwrap());
+        assert_eq!(ahead_behind(&repo, tip, main).unwrap(), (1, 1));
+        assert_eq!(changed_between(&repo, base, tip).unwrap(), ["a.txt"]);
+
+        let mut changed = status_paths(&repo).unwrap();
+        changed.sort();
+        assert_eq!(changed, ["a.txt", "u.txt"]);
+
+        let base = tree(&repo, base).unwrap();
+        assert!(matches!(
+            held(&repo, &base, "a.txt").unwrap(),
+            Some(Held::Blob { size: 4, .. })
+        ));
+        assert_eq!(held(&repo, &base, "u.txt").unwrap(), None);
+    }
+
+    #[test]
+    fn ignores_leave_out_what_git_leaves_out() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        git(root, &["init", "--quiet", "--initial-branch", "main"]);
+        fs::write(root.join(".gitignore"), "node_modules/\n*.log\n").unwrap();
+        fs::write(root.join("kept.log"), "tracked anyway\n").unwrap();
+        git(root, &["add", "--force", ".gitignore", "kept.log"]);
+        git(root, &["commit", "--quiet", "--message", "first"]);
+        fs::create_dir_all(root.join("vendor/other/.git")).unwrap();
+
+        let repo = open(root).unwrap();
+        let mut ignores = Ignores::new(&repo).unwrap();
+
+        assert!(ignores.ignores(Path::new("node_modules"), true));
+        assert!(ignores.ignores(Path::new("node_modules/left-pad/index.js"), false));
+        assert!(ignores.ignores(Path::new("debug.log"), false));
+        assert!(ignores.ignores(Path::new("vendor/other/file"), false));
+        assert!(!ignores.ignores(Path::new("kept.log"), false));
+        assert!(!ignores.ignores(Path::new("src/main.rs"), false));
+        assert!(!ignores.ignores(Path::new("vendor"), true));
+    }
+}

@@ -1,0 +1,312 @@
+//! Harnesses (`app.providers` in the file; phase 15 Q1): one tab each for
+//! Claude Code, Codex and Pi, with the executable and its source, Claude
+//! Code's sub-agents, and the read-only tools (phase 15 §1.2, Builder C).
+
+use ensemblr_client::{HarnessInfo, Readiness};
+use ensemblr_core::HarnessId;
+use ensemblr_core::config::spec::SettingId;
+use ensemblr_core::setup::CheckId;
+use ensemblr_ui::settings_parts::{group, section};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, AnyView, App, AppContext as _, Context, Entity, FontWeight, IntoElement,
+    ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Window, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
+use serde_json::Value;
+
+use super::diagnostics::setup_report;
+use super::pane::{Blank, PaneContext};
+use super::row::form::{Form, config_of, stack};
+use super::row::{neutral_fill, setting_row};
+use crate::model::settings::Pane;
+use crate::model::settings::panes::GroupId;
+use crate::state::app::AppState;
+use crate::strings::settings_rows::{self as rows, harnesses as words};
+use crate::strings::sidebar::harness as harness_name;
+
+/// The Harnesses, in their tabs' order.
+const TABS: [HarnessId; 3] = [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi];
+
+/// The pane.
+pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
+    let Some(config) = config_of(cx) else {
+        return Blank::view(cx);
+    };
+    let app = context.app.clone();
+    cx.new(|cx| HarnessesPane {
+        form: Form::new(Pane::Harnesses, config, window, cx),
+        app,
+        tab: first_tab(cx),
+    })
+    .into()
+}
+
+/// The tab Harnesses opens on: a scene can pick it.
+fn first_tab(cx: &App) -> HarnessId {
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    if let Some(tab) = cx.try_global::<StartTab>() {
+        return tab.0;
+    }
+    let _ = cx;
+    HarnessId::ClaudeCode
+}
+
+/// The tab a scene opens Harnesses on.
+#[cfg(any(test, feature = "ui-snapshots"))]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct StartTab(pub(crate) HarnessId);
+
+#[cfg(any(test, feature = "ui-snapshots"))]
+impl gpui::Global for StartTab {}
+
+/// Harnesses, while it shows.
+struct HarnessesPane {
+    form: Form,
+    app: Entity<AppState>,
+    tab: HarnessId,
+}
+
+impl std::fmt::Debug for HarnessesPane {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HarnessesPane")
+            .field("tab", &self.tab)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Each Harness's executable setting.
+const fn executable(harness: HarnessId) -> SettingId {
+    match harness {
+        HarnessId::Codex => SettingId::CodexExecutablePath,
+        HarnessId::Pi => SettingId::PiExecutablePath,
+        HarnessId::ClaudeCode | HarnessId::Fake => SettingId::ClaudeExecutablePath,
+    }
+}
+
+/// A Harness's mark, from `ensemblr-ui`'s icons.
+fn mark(harness: HarnessId) -> Icon {
+    Icon::default().path(match harness {
+        HarnessId::Codex => "icons/codex.svg",
+        HarnessId::Pi => "icons/pi.svg",
+        HarnessId::ClaudeCode | HarnessId::Fake => "icons/claude.svg",
+    })
+}
+
+impl HarnessesPane {
+    /// The tabs: a segmented control of the three.
+    fn tabs(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        h_flex()
+            .p_0p5()
+            .gap_0p5()
+            .rounded_lg()
+            .bg(cx.theme().muted)
+            .children(TABS.map(|harness| {
+                let chosen = harness == self.tab;
+                Button::new(SharedString::from(format!("harness-tab-{harness:?}")))
+                    .ghost()
+                    .small()
+                    .flex_1()
+                    .child(
+                        h_flex()
+                            .gap_1p5()
+                            .child(mark(harness).small())
+                            .child(harness_name(harness)),
+                    )
+                    .when(chosen, |tab| {
+                        tab.bg(cx.theme().background)
+                            .font_weight(FontWeight::MEDIUM)
+                            .border_1()
+                            .border_color(cx.theme().border)
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.tab = harness;
+                        cx.notify();
+                    }))
+            }))
+            .into_any_element()
+    }
+
+    /// The Harness's status: its pill, version, program and the setup
+    /// check's fixes.
+    fn status(&self, cx: &App) -> AnyElement {
+        let info: Option<HarnessInfo> = self
+            .app
+            .read(cx)
+            .store()
+            .harnesses()
+            .iter()
+            .find(|info| info.harness == self.tab)
+            .cloned();
+        let readiness = info
+            .as_ref()
+            .map_or(Readiness::Unprobed, |info| info.readiness.clone());
+        let version = match &readiness {
+            Readiness::Ready { version, .. } => Some(version.clone()),
+            _ => None,
+        };
+        let program = info
+            .and_then(|info| info.program)
+            .map(|program| program.display().to_string());
+        let mono = |text: String| {
+            div()
+                .text_xs()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_color(cx.theme().muted_foreground)
+                .child(text)
+        };
+        let head = h_flex()
+            .gap_2()
+            .px_3()
+            .py_2p5()
+            .child(mark(self.tab).size(px(20.)))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(harness_name(self.tab)),
+                    )
+                    .children(program.map(mono)),
+            )
+            .children(version.map(mono))
+            .child(pill(&readiness, cx));
+        let fixes = setup_report(cx).and_then(|report| {
+            report
+                .checks
+                .iter()
+                .find(|check| check.id == CheckId::Harness(self.tab))
+                .map(|check| crate::ui::setup::check_row(check, false, cx))
+        });
+        group(
+            std::iter::once(head.into_any_element())
+                .chain(fixes)
+                .collect(),
+            cx,
+        )
+        .into_any_element()
+    }
+
+    /// The program: where it was found, the override, Choose… and Reset.
+    fn program(&self, cx: &App) -> AnyElement {
+        let id = executable(self.tab);
+        let Some(row) = self.form.row(id, cx) else {
+            return div().into_any_element();
+        };
+        let set = row.text().map(str::to_owned);
+        let off = row.off.is_some();
+        let config = self.form.config().clone();
+        let choose = Button::new("harness-choose")
+            .outline()
+            .small()
+            .label(words::CHOOSE)
+            .disabled(off)
+            .on_click(move |_, _, cx| choose(config.clone(), id, cx));
+        let config = self.form.config().clone();
+        let reset = Button::new("harness-reset")
+            .ghost()
+            .small()
+            .label(words::RESET)
+            .disabled(off || set.is_none())
+            .on_click(move |_, _, cx| {
+                config.update(cx, |config, cx| config.set(id, None, cx));
+            });
+        let description = set
+            .as_deref()
+            .map_or_else(|| words::FROM_PATH.to_owned(), words::overridden);
+        setting_row(
+            words::PROGRAM,
+            Some(description.into()),
+            h_flex()
+                .gap_1()
+                .child(choose)
+                .child(reset)
+                .into_any_element(),
+            &self.form.state(&row, cx),
+            cx,
+        )
+    }
+}
+
+/// Asks for a program file and sets `id` to it.
+fn choose(config: Entity<crate::state::config::ConfigModel>, id: SettingId, cx: &mut App) {
+    let paths = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: Some(words::CHOOSE_PROMPT.into()),
+    });
+    cx.spawn(async move |cx| {
+        let Ok(Ok(Some(paths))) = paths.await else {
+            return;
+        };
+        if let Some(path) = paths.into_iter().next() {
+            let value = Some(Value::String(path.display().to_string()));
+            cx.update(|cx| config.update(cx, |config, cx| config.set(id, value, cx)));
+        }
+    })
+    .detach();
+}
+
+/// A Harness's readiness as a 20 px pill: ready in the finished colour,
+/// a problem neutral with its words (the design language, §2.3).
+fn pill(readiness: &Readiness, cx: &App) -> AnyElement {
+    let ready = readiness.is_ready();
+    let color = if ready {
+        ensemblr_ui::theme::hues(cx).finished_text
+    } else {
+        cx.theme().muted_foreground
+    };
+    div()
+        .flex_none()
+        .h(px(20.))
+        .px_2()
+        .flex()
+        .items_center()
+        .rounded_full()
+        .bg(if ready {
+            color.opacity(0.12)
+        } else {
+            neutral_fill(cx)
+        })
+        .text_xs()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(color)
+        .child(words::readiness(readiness))
+        .into_any_element()
+}
+
+impl Render for HarnessesPane {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let mut sections = vec![self.tabs(cx), self.status(cx)];
+        let program = group(vec![self.program(cx)], cx);
+        sections
+            .push(section(rows::group(GroupId::Executable), None, program, cx).into_any_element());
+        let tools = match self.tab {
+            HarnessId::ClaudeCode => Some(SettingId::ClaudeReadOnlyTools),
+            HarnessId::Pi => Some(SettingId::PiReadOnlyTools),
+            HarnessId::Codex | HarnessId::Fake => None,
+        };
+        if self.tab == HarnessId::ClaudeCode {
+            sections.push(self.form.group(GroupId::SubAgents, window, cx));
+        }
+        if let Some(tools) = tools {
+            let body = self.form.body(&[tools], Vec::new(), window, cx);
+            sections.push(
+                section(
+                    rows::group(GroupId::ReadOnlyTools),
+                    rows::group_line(GroupId::ReadOnlyTools),
+                    body,
+                    cx,
+                )
+                .into_any_element(),
+            );
+        }
+        stack(sections)
+    }
+}

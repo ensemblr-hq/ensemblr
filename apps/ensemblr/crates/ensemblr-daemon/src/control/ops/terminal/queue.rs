@@ -1,0 +1,310 @@
+//! The compute queue's ops (§4; rows 15–17) on phase 11's queue:
+//! `run_queued` queues a heavy command and, by default, waits for it;
+//! `wait_for_job` waits for the caller's jobs; `cancel_job` cancels one. A
+//! wait is capped at `app.agentControl.waitTimeoutMs`, never polls (it
+//! waits on each job's end), and ends early when the user writes to the
+//! caller (C's `interjected`): the jobs keep their place either way, and
+//! the note names the call that waits again.
+//!
+//! Each job's report carries the end of its output, redacted and fitted
+//! from the front, the verdict being last.
+
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ensemblr_control::args::terminal::{CancelJob, RunQueued, WaitForJob};
+use ensemblr_control::fit::{self, MAX_AGENT_PAYLOAD_CHARS};
+use ensemblr_control::{Code, Envelope, Origin, Reply};
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::queue::JobId;
+use ensemblr_policy::Spelling;
+use ensemblr_protocol::JobState;
+use serde_json::{Value, json};
+
+use super::{own_workspace, redact, refused};
+use crate::compute_queue::{self, Report, Submit};
+use crate::control::ops::conversation::interjected;
+use crate::shared::Shared;
+
+/// How much of a log's end is read for its tail.
+const LOG_WINDOW: u64 = 1 << 20;
+
+/// The most of one job's tail a report carries.
+const TAIL_CHARS: usize = 8_000;
+
+/// What a report's other fields take of the payload.
+const REPORT_OVERHEAD: usize = 2_000;
+
+/// How a wait ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ended {
+    /// Every job it waited on ended (or nothing was waited on).
+    Settled,
+    /// The cap ran out first.
+    TimedOut,
+    /// The user wrote to the caller.
+    Interrupted,
+    /// Nothing was waited on: `wait: false`.
+    Queued,
+}
+
+/// `run_queued`: queues `command` in the caller's Workspace, spending its
+/// tree's queue budget, and waits for it unless `wait: false`.
+pub(super) async fn run_queued(shared: &Arc<Shared>, origin: &Origin, args: RunQueued) -> Reply {
+    let workspace = own_workspace(origin)?;
+    let worktree = crate::workspaces::live_worktree(shared, workspace)
+        .map_err(|failure| refused(&failure, origin.spelling))?;
+    let cwd = match args.cwd.as_deref() {
+        Some(cwd) => Some(inside(&worktree, cwd)?),
+        None => None,
+    };
+    let settings = shared.state.user_config().policy.compute_queue;
+    let label = args
+        .label
+        .filter(|label| !label.trim().is_empty())
+        .or_else(|| {
+            ensemblr_policy::shell::heavy(&args.command, &settings).map(|heavy| heavy.label)
+        })
+        .unwrap_or_else(|| first_words(&args.command));
+    let submit = Submit {
+        workspace,
+        session: origin.session(),
+        label,
+        command: args.command,
+        cwd,
+        tree: Some(origin.tree()),
+    };
+    let job = compute_queue::submit(shared, submit)
+        .await
+        .map_err(|failure| refused(&failure, origin.spelling))?;
+    if args.wait == Some(false) {
+        return Ok(reports(shared, origin, &[job.id], Ended::Queued));
+    }
+    let ended = wait(shared, origin, &[job.id], args.timeout_ms).await;
+    Ok(reports(shared, origin, &[job.id], ended))
+}
+
+/// `wait_for_job`: waits for `jobIds`, or the caller's unfinished jobs.
+pub(super) async fn wait_for_job(shared: &Arc<Shared>, origin: &Origin, args: WaitForJob) -> Reply {
+    let jobs = match args.job_ids {
+        Some(ids) => ids
+            .iter()
+            .map(|id| own_job(shared, origin, id))
+            .collect::<Result<Vec<_>, _>>()?,
+        None => compute_queue::unfinished_of(shared, &origin.tree(), origin.session()),
+    };
+    if jobs.is_empty() {
+        return Ok(json!({"jobs": [], "note": "You have no unfinished jobs."}));
+    }
+    let ended = wait(shared, origin, &jobs, args.timeout_ms).await;
+    Ok(reports(shared, origin, &jobs, ended))
+}
+
+/// `cancel_job`: a queued job leaves the queue, a running one stops.
+pub(super) fn cancel_job(shared: &Arc<Shared>, origin: &Origin, args: &CancelJob) -> Reply {
+    let job = own_job(shared, origin, &args.job_id)?;
+    compute_queue::cancel(shared, job).map_err(|failure| refused(&failure, origin.spelling))?;
+    let report = compute_queue::report(shared, job).map_or(Value::Null, |report| {
+        job_report(shared, &report, TAIL_CHARS)
+    });
+    Ok(json!({"job": report}))
+}
+
+/// The job `id` names, if it is one of the caller's Workspace's.
+fn own_job(shared: &Shared, origin: &Origin, id: &str) -> Result<JobId, Envelope> {
+    let unknown = || {
+        Envelope::new(
+            Code::NotFound,
+            format!(
+                "No job {id} in your Workspace. Pass the jobId {} answered.",
+                origin.spelling.tool("run_queued")
+            ),
+        )
+    };
+    let job: JobId = id.parse().map_err(|_| unknown())?;
+    let report = compute_queue::report(shared, job).ok_or_else(unknown)?;
+    if origin
+        .workspace
+        .is_some_and(|own| own != report.view.workspace)
+    {
+        return Err(unknown());
+    }
+    Ok(job)
+}
+
+/// Waits for every one of `jobs` to end, at most the asked time under the
+/// cap, ending early when the user writes to the caller.
+async fn wait(shared: &Arc<Shared>, origin: &Origin, jobs: &[JobId], asked: Option<u64>) -> Ended {
+    let cap = shared.state.user_config().control.wait_timeout_ms;
+    let limit = Duration::from_millis(asked.map_or(cap, |asked| asked.min(cap)));
+    let all = async {
+        for job in jobs {
+            // A job the queue forgot has ended as far as a wait goes.
+            let _ended = compute_queue::wait(shared, *job).await;
+        }
+    };
+    let interrupted = async {
+        match origin.session() {
+            Some(session) => interjected(shared, session).await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::select! {
+        () = all => Ended::Settled,
+        () = tokio::time::sleep(limit) => Ended::TimedOut,
+        () = interrupted => Ended::Interrupted,
+    }
+}
+
+/// The answer: each job's report, fitted to the payload, and the note.
+fn reports(shared: &Shared, origin: &Origin, jobs: &[JobId], ended: Ended) -> Value {
+    let budget = (MAX_AGENT_PAYLOAD_CHARS.saturating_sub(REPORT_OVERHEAD * jobs.len()))
+        .checked_div(jobs.len())
+        .unwrap_or(TAIL_CHARS)
+        .min(TAIL_CHARS);
+    let known: Vec<Report> = jobs
+        .iter()
+        .filter_map(|job| compute_queue::report(shared, *job))
+        .collect();
+    let mut answer = json!({
+        "jobs": known.iter().map(|report| job_report(shared, report, budget)).collect::<Vec<_>>(),
+        "note": note(&known, ended, origin.spelling),
+    });
+    if let Some(fields) = answer.as_object_mut() {
+        match ended {
+            Ended::TimedOut => {
+                fields.insert("timedOut".to_owned(), true.into());
+            }
+            Ended::Interrupted => {
+                fields.insert("interrupted".to_owned(), "user-message".into());
+            }
+            Ended::Settled | Ended::Queued => {}
+        }
+    }
+    answer
+}
+
+/// What the caller is told to do next.
+fn note(jobs: &[Report], ended: Ended, spelling: Spelling) -> String {
+    let waiting = spelling.tool("wait_for_job");
+    let unfinished: Vec<String> = jobs
+        .iter()
+        .filter(|report| {
+            matches!(
+                report.view.state,
+                JobState::Queued { .. } | JobState::Running { .. }
+            )
+        })
+        .map(|report| match report.view.state {
+            JobState::Queued { position } => {
+                format!("{} (queued, position {position})", report.view.id)
+            }
+            _ => format!("{} (running)", report.view.id),
+        })
+        .collect();
+    let ids: Vec<String> = jobs
+        .iter()
+        .map(|report| format!("\"{}\"", report.view.id))
+        .collect();
+    let again = format!("{waiting} with jobIds [{}]", ids.join(", "));
+    match ended {
+        Ended::Settled => "Every job has ended; the whole output is in each logPath.".to_owned(),
+        Ended::Queued => format!("Queued. Collect it with {again}."),
+        Ended::TimedOut => format!(
+            "The wait ended before the jobs did: {}. They keep their place and keep running; \
+             call {again} to wait again.",
+            unfinished.join(", ")
+        ),
+        Ended::Interrupted => format!(
+            "The user wrote to you, so the wait ended early; the jobs keep running. Answer \
+             them, then call {again}."
+        ),
+    }
+}
+
+/// One job as `QueuedJobReport` gives it, its tail at most `budget`
+/// characters.
+fn job_report(shared: &Shared, report: &Report, budget: usize) -> Value {
+    let view = &report.view;
+    let now = chrono::Utc::now().timestamp_millis();
+    let (state, position, exit) = match view.state {
+        JobState::Queued { position } => ("queued", Some(position), None),
+        JobState::Running { .. } => ("running", None, None),
+        JobState::Exited { code } => ("exited", None, code),
+        JobState::Cancelled => ("cancelled", None, None),
+    };
+    let waited = report.started_at.unwrap_or(now) - view.queued_at;
+    let ran = report
+        .started_at
+        .map(|started| report.ended_at.unwrap_or(now) - started);
+    let (tail, omitted) = tail(
+        shared,
+        view.workspace,
+        &report.worktree.join(&view.log),
+        budget,
+    );
+    json!({
+        "jobId": view.id,
+        "label": view.label,
+        "state": state,
+        "position": position,
+        "exitCode": exit,
+        "signal": Value::Null,
+        "waitedMs": waited.max(0),
+        "ranMs": ran.map(|ran| ran.max(0)),
+        "tail": tail,
+        "omittedChars": omitted,
+        "logPath": view.log,
+    })
+}
+
+/// The end of the log at `path`, redacted, at most `budget` characters,
+/// and about how many characters came before it.
+fn tail(shared: &Shared, workspace: WorkspaceId, path: &Path, budget: usize) -> (String, usize) {
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return (String::new(), 0);
+    };
+    let length = file.metadata().map_or(0, |metadata| metadata.len());
+    let skipped = length.saturating_sub(LOG_WINDOW);
+    let mut read = Vec::new();
+    if file.seek(SeekFrom::Start(skipped)).is_err() || file.read_to_end(&mut read).is_err() {
+        return (String::new(), 0);
+    }
+    let (text, _) = redact(shared, Some(workspace), &String::from_utf8_lossy(&read));
+    let fitted = fit::tail(&text, budget);
+    let before = usize::try_from(skipped).unwrap_or(usize::MAX);
+    (fitted.text, fitted.omitted.saturating_add(before))
+}
+
+/// `cwd` under `worktree`, refused if it leaves it through a link.
+fn inside(worktree: &Path, cwd: &str) -> Result<std::path::PathBuf, Envelope> {
+    let joined = worktree.join(cwd);
+    let escapes = match (joined.canonicalize(), worktree.canonicalize()) {
+        (Ok(resolved), Ok(root)) => !resolved.starts_with(root),
+        (Err(_), _) => {
+            return Err(Envelope::new(
+                Code::InvalidArgs,
+                format!("`{cwd}` isn't a directory of the Workspace."),
+            ));
+        }
+        (_, Err(_)) => false,
+    };
+    if escapes {
+        return Err(Envelope::new(
+            Code::InvalidArgs,
+            format!("`{cwd}` leads outside the Workspace. Pass a directory inside it."),
+        ));
+    }
+    Ok(joined)
+}
+
+/// What the panel calls a command nothing labels: its first words.
+fn first_words(command: &str) -> String {
+    command
+        .split_whitespace()
+        .take(3)
+        .collect::<Vec<_>>()
+        .join(" ")
+}

@@ -1,0 +1,203 @@
+//! A setting's row (phase 15 §1.1, §3.3, Builder C): Concierge's row from
+//! `ensemblr_ui::settings_parts`, with the badge that says where its value
+//! comes from, its control off and why (managed, inert, the file doesn't
+//! parse), the failure under it, and a spinner after 300 ms while a change
+//! is on its way. Every pane builds its rows with [`setting_row`], the
+//! Repository panes (A) too. `form` lays a pane's groups out from the
+//! config, one control per kind of setting.
+
+pub(crate) mod form;
+
+use ensemblr_ui::settings_parts;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Action as _, AnyElement, App, FontWeight, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::spinner::Spinner;
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
+
+use crate::model::settings::rows::RowModel;
+pub(crate) use crate::model::settings::rows::{Badge, Off};
+use crate::strings::settings_rows as words;
+
+/// A badge's height (the design language, §2.3's pills).
+const PILL_HEIGHT: f32 = 20.;
+
+/// A row's state.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct RowState {
+    /// Its badge.
+    pub(crate) badge: Option<Badge>,
+    /// Why its control is off.
+    pub(crate) off: Option<Off>,
+    /// What went wrong with it: an ignored value, a refused change.
+    pub(crate) problem: Option<SharedString>,
+    /// A change is on its way.
+    pub(crate) pending: bool,
+}
+
+impl RowState {
+    /// `row`'s state, with `refused`, why its last change was refused, or
+    /// else what the file's value got wrong.
+    pub(crate) fn of(row: &RowModel, refused: Option<&str>) -> Self {
+        Self {
+            badge: row.badge,
+            off: row.off,
+            problem: refused
+                .map(|refused| SharedString::from(refused.to_owned()))
+                .or_else(|| words::diagnostic(row).map(SharedString::from)),
+            pending: row.pending,
+        }
+    }
+}
+
+/// One setting's row: `label` and `description` beside `control`, as
+/// `state` says.
+pub(crate) fn setting_row(
+    label: impl Into<SharedString>,
+    description: Option<SharedString>,
+    control: AnyElement,
+    state: &RowState,
+    cx: &App,
+) -> AnyElement {
+    let below = state
+        .problem
+        .clone()
+        .map(|problem| problem_line(problem, cx));
+    let control = side(control, state, cx);
+    settings_parts::dimmable_row(label, description, control, below, state.off.is_none(), cx)
+}
+
+/// The right of a row: its spinner, inert mark and badge before
+/// `control`, which says why it's off in a tooltip.
+fn side(control: AnyElement, state: &RowState, cx: &App) -> AnyElement {
+    let control = h_flex()
+        .flex_none()
+        .gap_2()
+        .when(state.pending, |side| {
+            side.child(Spinner::new().small().color(cx.theme().muted_foreground))
+        })
+        .when(state.off == Some(Off::Inert), |side| {
+            side.child(pill(None, words::INERT, cx))
+        })
+        .when_some(state.badge, |side, badge| side.child(badge_pill(badge, cx)))
+        .child(control);
+    match state.off {
+        Some(off) => div()
+            .id(SharedString::from(format!("off-{}", words::off(off))))
+            .tooltip(move |window, cx| {
+                gpui_component::tooltip::Tooltip::new(words::off(off)).build(window, cx)
+            })
+            .child(control)
+            .into_any_element(),
+        None => control.into_any_element(),
+    }
+}
+
+/// A heading over a setting's own box (radios): `title` set as a section's
+/// title (`strong`) or a row's label, its line under it, and the row's
+/// spinner, inert mark and badge on the right. The words line up with the
+/// sections' titles.
+pub(crate) fn heading(
+    title: &'static str,
+    line: Option<&'static str>,
+    strong: bool,
+    state: &RowState,
+    cx: &App,
+) -> AnyElement {
+    let muted = state.off.is_some();
+    h_flex()
+        .items_start()
+        .gap_4()
+        .child(
+            gpui_component::v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(if strong {
+                            FontWeight::SEMIBOLD
+                        } else {
+                            FontWeight::MEDIUM
+                        })
+                        .when(muted, |title| title.text_color(cx.theme().muted_foreground))
+                        .child(title),
+                )
+                .children(line.map(|line| settings_parts::note(line, cx))),
+        )
+        .child(side(div().into_any_element(), state, cx))
+        .into_any_element()
+}
+
+/// What went wrong with a row: the failed mark and one sentence, in the
+/// failed colour, with Open config.json for a value the file got wrong.
+fn problem_line(problem: SharedString, cx: &App) -> AnyElement {
+    let failed = ensemblr_ui::theme::hues(cx).failed_text;
+    h_flex()
+        .debug_selector(|| "row-problem".to_owned())
+        .flex_wrap()
+        .gap_x_2()
+        .gap_y_1()
+        .items_center()
+        .child(
+            Icon::new(IconName::TriangleAlert)
+                .xsmall()
+                .text_color(failed),
+        )
+        .child(div().text_xs().text_color(failed).child(problem))
+        .child(
+            Button::new("row-open-config")
+                .ghost()
+                .xsmall()
+                .label(words::OPEN_CONFIG)
+                .on_click(|_, window, cx| {
+                    window.dispatch_action(
+                        crate::command::settings::OpenConfigFile.boxed_clone(),
+                        cx,
+                    );
+                }),
+        )
+        .into_any_element()
+}
+
+/// Where a value comes from, as a 20 px pill on the neutral fill.
+pub(crate) fn badge_pill(badge: Badge, cx: &App) -> AnyElement {
+    let icon = (badge == Badge::Locked).then(|| Icon::default().data(super::nav::icons::LOCK));
+    pill(icon, words::badge(badge), cx)
+}
+
+/// A neutral pill: `icon` then `text`.
+fn pill(icon: Option<Icon>, text: &'static str, cx: &App) -> AnyElement {
+    h_flex()
+        .flex_none()
+        .h(px(PILL_HEIGHT))
+        .px_2()
+        .gap_1()
+        .rounded_full()
+        .bg(neutral_fill(cx))
+        .text_xs()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(cx.theme().muted_foreground)
+        .children(icon.map(|icon| icon.size(px(12.)).text_color(cx.theme().muted_foreground)))
+        .child(text)
+        .into_any_element()
+}
+
+/// The neutral pill's fill (the design language, §2.3): ink at 6% on the
+/// surface.
+pub(crate) fn neutral_fill(cx: &App) -> gpui::Hsla {
+    cx.theme().foreground.opacity(0.06)
+}
+
+/// What the scenes reach inside Settings: a pane's starting state and the
+/// root's confirmation.
+#[cfg(any(test, feature = "ui-snapshots"))]
+pub(crate) mod scenes {
+    pub(crate) use super::super::confirm_root::open as open_root_confirm;
+    pub(crate) use super::super::harnesses::StartTab;
+    pub(crate) use super::super::models::StartFilter;
+}

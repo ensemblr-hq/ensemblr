@@ -1,0 +1,182 @@
+//! The daemon's answers to every request about Projects and Workspaces,
+//! and, through `sessions::handle`, about Sessions. `Status`, `Stop` and the
+//! subscriptions are the connection's and `live`'s; everything else comes
+//! here (phase 4, Builder C).
+
+use std::sync::Arc;
+
+use ensemblr_core::Lifecycle;
+use ensemblr_protocol::{Failure, Request, Response};
+
+use crate::shared::Shared;
+use crate::{
+    agent, projects, review, sessions, settings, settings_ops, terminals, user_config, workspaces,
+};
+
+/// The answer to `request`; [`answer`] routes later phases' first.
+pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
+    match request {
+        Request::Status
+        | Request::Stop
+        | Request::SubscribeWorkspaces
+        | Request::SubscribeWorkspace { .. }
+        | Request::SubscribeSession { .. }
+        | Request::Unsubscribe { .. }
+        // `answer` routes these.
+        | Request::Terminal(_)
+        | Request::Review(_)
+        | Request::Agent(_)
+        | Request::Control(_)
+        | Request::Sync(_)
+        | Request::Integrations(_)
+        | Request::Cutover(_)
+        | Request::Settings(_) => Err(Failure::Unsupported),
+        Request::ListProjects => Ok(projects::list(shared)),
+        Request::AddProject { path } => projects::add(shared, path).await,
+        Request::CloneProject {
+            repository,
+            destination,
+        } => projects::clone(shared, repository, destination).await,
+        Request::RemoveProject { project } => projects::remove(shared, project),
+        Request::SetPersonalSetting { project, setting } => {
+            projects::set_personal(shared, project, setting)
+        }
+        Request::ListWorkspaces { project, archived } => {
+            Ok(workspaces::list(shared, project, archived))
+        }
+        Request::CreateWorkspace(new) => Box::pin(workspaces::create(shared, new)).await,
+        Request::RenameWorkspace {
+            workspace,
+            name,
+            branch,
+        } => workspaces::rename(shared, workspace, name, branch).await,
+        Request::ProposeName { workspace, prompt } => {
+            workspaces::propose_name(shared, workspace, &prompt).await
+        }
+        Request::SetColumn {
+            workspace,
+            column,
+            before,
+        } => workspaces::set_column(shared, workspace, column, before),
+        Request::SetPinned { workspace, pinned } => {
+            workspaces::set_pinned(shared, workspace, pinned)
+        }
+        Request::ArchiveWorkspace { workspace } => {
+            sessions::keep_running(shared, workspace);
+            workspaces::archive(shared, workspace).await
+        }
+        Request::RestoreWorkspace { workspace } => workspaces::restore(shared, workspace).await,
+        Request::DeleteWorkspace { workspace } => {
+            sessions::keep_running(shared, workspace);
+            workspaces::delete(shared, workspace).await
+        }
+        Request::WriteScripts { workspace, scripts } => {
+            settings::write_scripts(shared, workspace, &scripts).await
+        }
+        Request::WriteInfisical {
+            workspace,
+            infisical,
+        } => settings::write_infisical(shared, workspace, infisical.as_ref()).await,
+        request @ (Request::StartSession(_)
+        | Request::SendMessage { .. }
+        | Request::InterruptSession { .. }
+        | Request::CloseSession { .. }
+        | Request::BranchSession { .. }
+        | Request::SetSessionModel { .. }
+        | Request::SetSessionThinking { .. }
+        | Request::RenameSession { .. }
+        | Request::MarkRead { .. }
+        | Request::AnswerApproval { .. }
+        | Request::AnswerQuestion { .. }
+        | Request::EditQueue { .. }
+        | Request::ResumeQueue { .. }
+        | Request::ReadTimeline { .. }
+        | Request::ListHarnesses
+        | Request::ProbeHarnesses
+        | Request::ListModels
+        | Request::SetPermissionMode { .. }
+        | Request::SetBranchName { .. }
+        | Request::Metrics
+        | Request::ChatTab(_)) => sessions::handle(shared, request).await,
+    }
+}
+
+/// The answer to `request`: later phases' own enums go straight to their
+/// modules, so [`handle`] stays within rust-doctor's complexity; the rest
+/// goes through it. The Workspace lease sees every request first (phase
+/// 16): one another Machine holds the Workspace for waits or is refused.
+pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
+    if let Some(answer) = crate::lease::intercept(shared, &request).await {
+        return answer;
+    }
+    match request {
+        Request::Terminal(request) => terminals::handle(shared, request).await,
+        Request::Review(request) => review::handle(shared, request).await,
+        Request::Agent(request) => agent::handle(shared, request).await,
+        Request::Control(request) => crate::control::handle(shared, &request),
+        Request::Sync(request) => crate::sync::handle(shared, request).await,
+        Request::Integrations(request) => {
+            Box::pin(crate::integrations::handle(shared, request)).await
+        }
+        Request::Cutover(request) => crate::cutover::handle(shared, request).await,
+        Request::Settings(request) => settings_ops::handle(shared, request).await,
+        request => handle(shared, request).await,
+    }
+}
+
+/// Runs once the daemon's state is open: tells the hub every Project,
+/// Workspace and Session, and marks a live Workspace whose worktree is gone
+/// `Missing`.
+pub(crate) fn started(shared: &Arc<Shared>) {
+    projects::publish_all(shared);
+    workspaces::publish_all(shared);
+    sessions::started(shared);
+    terminals::started(shared);
+    review::started(shared);
+    log_strays(shared);
+    user_config::follow(shared);
+    settings_ops::started(shared);
+    agent::started(shared);
+    crate::control::started(shared);
+    crate::sync::started(shared);
+}
+
+/// Logs folders under `workspaces/` no Workspace holds, and leaves them
+/// alone: Ensemblr adopts nothing it didn't create (Ensemblr 0.2
+/// ADR 0015).
+fn log_strays(shared: &Shared) {
+    let known: Vec<_> = shared
+        .state
+        .records()
+        .workspaces
+        .values()
+        .filter(|entry| entry.workspace.lifecycle == Lifecycle::Live)
+        .map(|entry| entry.place.path.clone())
+        .collect();
+    let Ok(projects) = std::fs::read_dir(shared.config.places.workspaces()) else {
+        return;
+    };
+    for folder in projects.filter_map(Result::ok) {
+        let Ok(entries) = std::fs::read_dir(folder.path()) else {
+            continue;
+        };
+        for entry in entries.filter_map(Result::ok) {
+            if !known.contains(&entry.path()) {
+                tracing::info!(path = %entry.path().display(), "leaving alone a folder no Workspace holds");
+            }
+        }
+    }
+}
+
+/// Runs as the daemon stops: ends the setup scripts and the Sessions it
+/// started, and writes what the Sessions left to store.
+pub(crate) fn stopping(shared: &Shared) {
+    shared.state.stop_tasks();
+    workspaces::stop_setups(shared);
+    terminals::stopping(shared);
+    sessions::stopping(shared);
+    review::stopping(shared);
+    agent::stopping(shared);
+    crate::control::stopping(shared);
+    crate::sync::stopping(shared);
+}

@@ -1,0 +1,19 @@
+[package]
+name = "ensemblr-bridge"
+description = "The Concierge Bridge's wire: Ensemblr's control file and the three ops only its Bridge token may call"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+
+[dependencies]
+# Ensemblr's control layer serves each op's arguments with their schema.
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,269 @@
+//! The sidebar (phase 7, Builder B; the design language, §3.5): New
+//! workspace and search, Board, History and Needs you, then the Projects
+//! and their Workspaces in a virtualized list (only what is on screen
+//! renders), and the footer's health. It reads summaries only (ADR 0108).
+//!
+//! The rows are worked out when the store's revision, the layout or the
+//! filter change; one Workspace changing in place re-lays out its row
+//! alone (`model::sidebar::splice`).
+
+pub(crate) mod dialogs;
+mod footer;
+pub(crate) mod menu;
+mod nav;
+pub(crate) mod rows;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    ListAlignment, ListState, ParentElement as _, Pixels, Point, Render, Styled as _, Subscription,
+    Window, div, list, px,
+};
+use gpui_component::input::{InputEvent, InputState};
+use gpui_component::v_flex;
+
+use crate::command::{Ctx, SIDEBAR_CONTEXT};
+use crate::model::sidebar::{self, Row};
+use crate::state::app::{AppState, Ask};
+use crate::state::layout::Layout;
+use crate::ui::sidebar::menu::OpenMenu;
+
+/// How far the list draws past its edges, so a fast scroll shows rows.
+const OVERDRAW: f32 = 200.;
+
+/// The sidebar's view.
+pub(crate) struct Sidebar {
+    app: Entity<AppState>,
+    layout: Entity<Layout>,
+    list: ListState,
+    rows: Vec<Row>,
+    /// The store's revision the rows were worked out at.
+    revision: Option<u64>,
+    /// The filter field, made with the first frame (it needs the window).
+    filter: Option<Entity<InputState>>,
+    filter_text: String,
+    /// The filter shows: the search button was pressed, or it holds text.
+    searching: bool,
+    /// `SearchWorkspaces` asked for the filter's focus.
+    focus_asked: bool,
+    /// The list's own focus, for its keys (`MoveWorkspaceUp`, `Down`).
+    focus: FocusHandle,
+    health_open: bool,
+    menu: Option<OpenMenu>,
+    /// The Workspace the open menu is for.
+    menu_for: Option<ensemblr_core::WorkspaceId>,
+    /// Kept for as long as the view lives.
+    subscriptions: Vec<Subscription>,
+    /// The compute queue's panel above the footer (phase 11, Builder A).
+    queue: Entity<crate::ui::agent::modes::QueuePanel>,
+}
+
+impl Sidebar {
+    /// The sidebar of `app`, in `layout`'s order and collapse.
+    pub(crate) fn new(
+        app: Entity<AppState>,
+        layout: Entity<Layout>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let subscriptions = vec![
+            cx.observe(&app, |this, _, cx| {
+                this.refresh(false, cx);
+                cx.notify();
+            }),
+            cx.observe(&layout, |this, _, cx| {
+                this.refresh(true, cx);
+                cx.notify();
+            }),
+            cx.subscribe(&app, |this, _, ask: &Ask, cx| {
+                if *ask == Ask::SearchWorkspaces {
+                    this.searching = true;
+                    this.focus_asked = true;
+                    cx.notify();
+                }
+            }),
+        ];
+        let queue = cx.new(|cx| crate::ui::agent::modes::QueuePanel::new(app.clone(), cx));
+        let mut sidebar = Self {
+            queue,
+            app,
+            layout,
+            list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
+            rows: Vec::new(),
+            revision: None,
+            filter: None,
+            filter_text: String::new(),
+            searching: false,
+            focus_asked: false,
+            focus: cx.focus_handle(),
+            health_open: false,
+            menu: None,
+            menu_for: None,
+            subscriptions,
+        };
+        sidebar.refresh(true, cx);
+        sidebar
+    }
+
+    /// Focuses the filter field: `SearchWorkspaces`, and the bench's typing
+    /// target (phase 7 Q6).
+    pub(crate) fn focus_filter(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.searching = true;
+        let filter = self.filter_field(window, cx);
+        filter.update(cx, |filter, cx| filter.focus(window, cx));
+        cx.notify();
+    }
+
+    /// Works the rows out again when the store or, with `force`, the
+    /// layout or filter changed, and splices what changed into the list.
+    fn refresh(&mut self, force: bool, cx: &mut Context<'_, Self>) {
+        let app = self.app.read(cx);
+        let revision = app.store().revision();
+        if !force && self.revision == Some(revision) {
+            return;
+        }
+        let rows = sidebar::rows(app.store(), self.layout.read(cx).saved(), &self.filter_text);
+        let changed = match app.last_change() {
+            Some(crate::model::workspaces::Changed::Workspace(id)) => Some(id),
+            _ => None,
+        };
+        if self.list.item_count() != self.rows.len() {
+            self.list.reset(rows.len());
+        } else if let Some((range, count)) = sidebar::splice(&self.rows, &rows, changed) {
+            self.list.splice(range, count);
+        }
+        self.rows = rows;
+        self.revision = Some(revision);
+    }
+
+    /// The filter field, made once.
+    fn filter_field(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Entity<InputState> {
+        if let Some(filter) = &self.filter {
+            return filter.clone();
+        }
+        let filter = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::strings::sidebar::FILTER_PLACEHOLDER)
+        });
+        let changes = cx.subscribe(
+            &filter,
+            |this, filter, event: &InputEvent, cx| match event {
+                InputEvent::Change => {
+                    this.filter_text = filter.read(cx).value().to_string();
+                    this.refresh(true, cx);
+                    cx.notify();
+                }
+                InputEvent::Blur if this.filter_text.trim().is_empty() => {
+                    this.searching = false;
+                    cx.notify();
+                }
+                InputEvent::Blur | InputEvent::Focus | InputEvent::PressEnter { .. } => {}
+            },
+        );
+        self.subscriptions.push(changes);
+        self.filter = Some(filter.clone());
+        filter
+    }
+
+    /// Empties the filter and puts it away.
+    fn clear_filter(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(filter) = &self.filter {
+            filter.update(cx, |filter, cx| filter.set_value("", window, cx));
+        }
+        self.filter_text.clear();
+        self.searching = false;
+        self.refresh(true, cx);
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// Opens `workspace`'s menu at `at`.
+    pub(crate) fn open_menu(
+        &mut self,
+        workspace: ensemblr_core::WorkspaceId,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(pinned) = self
+            .app
+            .read(cx)
+            .store()
+            .workspace(workspace)
+            .map(|summary| summary.pinned)
+        else {
+            return;
+        };
+        let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true, cx);
+        let app = self.app.clone();
+        self.menu = Some(OpenMenu::open(
+            at,
+            window,
+            cx,
+            move |menu, window, cx| {
+                let run = menu::runner(app.clone());
+                crate::command::menus::workspace_items(
+                    menu, &ctx, workspace, pinned, &run, window, cx,
+                )
+            },
+            |this: &mut Self, cx| {
+                this.menu = None;
+                this.menu_for = None;
+                cx.notify();
+            },
+        ));
+        self.menu_for = Some(workspace);
+        cx.notify();
+    }
+
+    /// Opens or closes the health popover.
+    pub(crate) fn set_health_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
+        if self.health_open != open {
+            self.health_open = open;
+            cx.notify();
+        }
+    }
+}
+
+impl Render for Sidebar {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let filter = self.filter_field(window, cx);
+        if std::mem::take(&mut self.focus_asked) {
+            filter.update(cx, |filter, cx| filter.focus(window, cx));
+        }
+        let app = self.app.read(cx);
+        let width = self.layout.read(cx).saved().sidebar_width;
+        let body = rows::body(self, app, cx);
+        // No background of its own: the sidebar is the frame's chrome.
+        ensemblr_ui::parts::no_text_selection(v_flex())
+            .id("sidebar")
+            .key_context(SIDEBAR_CONTEXT)
+            .track_focus(&self.focus)
+            .size_full()
+            .min_w_0()
+            .child(nav::top(self, &filter, cx))
+            .child(nav::nav(app, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .px_1p5()
+                    .child(body.unwrap_or_else(|| {
+                        let view = cx.processor(move |this: &mut Self, ix: usize, _, cx| {
+                            rows::row(this, ix, width, cx)
+                        });
+                        list(self.list.clone(), view).size_full().into_any_element()
+                    })),
+            )
+            .child(self.queue.clone())
+            .child(footer::footer(self, app, cx))
+            .when_some(self.menu.as_ref(), |sidebar, menu| {
+                sidebar.child(menu.render())
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests;

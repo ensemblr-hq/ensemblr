@@ -1,0 +1,201 @@
+//! The guardrails' ledger (Builder B; phase 12's §3.7): a local table
+//! (ADR 0113, never synced) of what each tree spent and when. Lifetime
+//! counts survive a restart; rate-only rows are pruned after a minute.
+//! Count-and-insert runs under one lock, the only writer in the process,
+//! and answers a reservation the call settles or refunds.
+//!
+//! A row is written when the call is reserved, so a reservation counts at
+//! once; a refund deletes it. What a tree holds open (terminals, jobs) is
+//! the services' to count; the reservations not settled yet are added here,
+//! so two calls racing for the last slot can't both take it.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use ensemblr_control::Envelope;
+use ensemblr_control::envelope::Code;
+use ensemblr_control::guardrails::{Counts, Spend, WINDOW_MS, check};
+use ensemblr_core::config::control::ControlConfig;
+use ensemblr_policy::Spelling;
+use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
+
+use crate::shared::Shared;
+use crate::state::lock;
+use crate::store::StoreError;
+
+/// The table, as the store's local migration `LOCAL_V9`.
+pub(crate) const LOCAL: &str = r"
+CREATE TABLE control_ledger (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,
+    key TEXT NOT NULL,
+    at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX control_ledger_by_key ON control_ledger (kind, key, at);
+";
+
+/// The ledger's lock and the slots reserved but not settled, per budget
+/// and key.
+#[derive(Debug, Default)]
+pub(crate) struct Ledger {
+    held: Mutex<HashMap<(Spend, String), u32>>,
+}
+
+/// One call's spend, until it is settled or refunded.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Reservation {
+    spend: Spend,
+    key: String,
+    row: i64,
+}
+
+/// What a reservation is checked against.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Ask<'a> {
+    /// The budget.
+    pub(crate) spend: Spend,
+    /// Its key: a tree, or a Session for the Concierge's messages.
+    pub(crate) key: &'a str,
+    /// The caller's depth.
+    pub(crate) depth: u8,
+    /// What the services see it hold now.
+    pub(crate) observed: usize,
+    /// How the caller spells the tools.
+    pub(crate) spelling: Spelling,
+}
+
+/// Reserves one of `ask`'s budget at `now` (milliseconds since the epoch),
+/// counted and written under the ledger's lock.
+///
+/// # Errors
+///
+/// The guardrail's `denied-quota` or `denied-rate`; `internal` when the
+/// ledger can't be read or written, so nothing is spent unchecked.
+pub(crate) fn reserve(
+    shared: &Shared,
+    ask: Ask<'_>,
+    limits: &ControlConfig,
+    now: i64,
+) -> Result<Reservation, Envelope> {
+    let ledger = &shared.control.policy.ledger;
+    let mut held = lock(&ledger.held);
+    let mut store = shared.state.store();
+    let (lifetime, last_minute) = store
+        .read(|connection| counts(connection, ask.spend, ask.key, now))
+        .map_err(|error| failed(&error))?;
+    let reserved = held
+        .get(&(ask.spend, ask.key.to_owned()))
+        .copied()
+        .unwrap_or(0);
+    let counts = Counts {
+        lifetime,
+        last_minute,
+        held: u32::try_from(ask.observed)
+            .unwrap_or(u32::MAX)
+            .saturating_add(reserved),
+    };
+    check(ask.spend, &counts, ask.depth, limits, ask.spelling)?;
+    let mut row = 0;
+    store
+        .local(|sql| {
+            prune(sql, now)?;
+            row = insert(sql, ask.spend, ask.key, now)?;
+            Ok(())
+        })
+        .map_err(|error| failed(&error))?;
+    if ask.spend.holds() {
+        *held.entry((ask.spend, ask.key.to_owned())).or_default() += 1;
+    }
+    Ok(Reservation {
+        spend: ask.spend,
+        key: ask.key.to_owned(),
+        row,
+    })
+}
+
+/// The call that reserved `reservation` happened: its row stays, and the
+/// slot it held is the service's to count now.
+pub(crate) fn settle(shared: &Shared, reservation: Reservation) {
+    let Reservation { spend, key, .. } = reservation;
+    release(shared, spend, key);
+}
+
+/// The call that reserved `reservation` created nothing: its row goes.
+pub(crate) fn refund(shared: &Shared, reservation: Reservation) {
+    let Reservation { spend, key, row } = reservation;
+    let deleted = shared.state.store().local(|sql| {
+        sql.execute("DELETE FROM control_ledger WHERE id = ?1", params![row])
+            .map_err(StoreError::from)?;
+        Ok(())
+    });
+    if let Err(error) = deleted {
+        tracing::warn!(%error, "couldn't refund a control-layer reservation; it stays spent");
+    }
+    release(shared, spend, key);
+}
+
+fn release(shared: &Shared, spend: Spend, key: String) {
+    if !spend.holds() {
+        return;
+    }
+    let mut held = lock(&shared.control.policy.ledger.held);
+    let key = (spend, key);
+    if let Some(count) = held.get_mut(&key) {
+        *count = count.saturating_sub(1);
+        if *count == 0 {
+            held.remove(&key);
+        }
+    }
+}
+
+/// `spend`'s rows for `key`: all of them, and those of the last minute.
+fn counts(
+    connection: &Connection,
+    spend: Spend,
+    key: &str,
+    now: i64,
+) -> Result<(u32, u32), StoreError> {
+    let (lifetime, last_minute): (i64, Option<i64>) = connection
+        .query_row(
+            "SELECT COUNT(*), SUM(at > ?3) FROM control_ledger WHERE kind = ?1 AND key = ?2",
+            params![spend.kind(), key, now - WINDOW_MS],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(StoreError::from)?
+        .unwrap_or((0, None));
+    let count = |value: i64| u32::try_from(value).unwrap_or(u32::MAX);
+    Ok((count(lifetime), count(last_minute.unwrap_or(0))))
+}
+
+/// Writes one row: its id.
+fn insert(sql: &Transaction<'_>, spend: Spend, key: &str, now: i64) -> Result<i64, StoreError> {
+    sql.execute(
+        "INSERT INTO control_ledger (kind, key, at) VALUES (?1, ?2, ?3)",
+        params![spend.kind(), key, now],
+    )
+    .map_err(StoreError::from)?;
+    Ok(sql.last_insert_rowid())
+}
+
+/// Drops the rate-only rows older than a minute.
+fn prune(sql: &Transaction<'_>, now: i64) -> Result<(), StoreError> {
+    sql.execute(
+        "DELETE FROM control_ledger WHERE kind IN (?1, ?2) AND at <= ?3",
+        params![Spend::Terminal.kind(), Spend::Queue.kind(), now - WINDOW_MS],
+    )
+    .map_err(StoreError::from)?;
+    Ok(())
+}
+
+fn failed(error: &StoreError) -> Envelope {
+    tracing::error!(%error, "the control layer's ledger failed");
+    Envelope::new(
+        Code::Internal,
+        "Ensemblr couldn't read its record of what this delegation tree spent, so it refused the \
+         call. Retry once; if it fails again, tell the user.",
+    )
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,407 @@
+//! One client's connection: the handshake, then each request answered
+//! from its own task, `Status`, `Stop` and subscriptions here, the rest by
+//! `ops::handle`, and every frame out through the connection's
+//! `outbox::Outbox` (as Concierge's `connection.rs`).
+//!
+//! Subscribing and unsubscribing go through one lane per connection, in
+//! the order they arrived, so an `Unsubscribe` can't overtake the
+//! subscription it ends. A client that disconnects doesn't cancel what it
+//! asked for: its requests finish, and their answers go nowhere.
+
+use std::pin::pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ensemblr_protocol::frame::{FrameError, read_message, write_frame, write_message};
+use ensemblr_protocol::handshake::{
+    HANDSHAKE_TIMEOUT, Hello, HelloReply, NOT_A_CLIENT, PROTOCOL_MISMATCH,
+};
+use ensemblr_protocol::{
+    ClientFrame, DaemonStatus, Failure, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
+    ServerFrame, TerminalRequest,
+};
+use tokio::net::UnixStream;
+use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio::task::JoinSet;
+use tokio::time::timeout;
+
+use crate::live;
+use crate::metrics::{Metrics, add};
+use crate::ops;
+use crate::outbox::{Backlog, ConnectionId, Outbox, Subscriber};
+use crate::review;
+use crate::sessions;
+use crate::settings_ops;
+use crate::shared::Shared;
+use crate::terminals;
+
+/// How many frames may wait for a slow client, as Concierge's. Responses
+/// wait for room; updates are coalesced by the hub instead (ADR 0108).
+const OUTBOX_CAPACITY: usize = 4096;
+
+/// How many requests one client may have waiting for an answer. Past it,
+/// the daemon reads nothing more from it until one is answered.
+const MAX_IN_FLIGHT: usize = 256;
+
+/// How long the requests in flight get to finish when the daemon stops.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
+
+/// How long a closing connection gets to write what was queued for it.
+const DRAIN: Duration = Duration::from_secs(1);
+
+/// What every connection reaches beyond its own socket.
+#[derive(Debug, Clone)]
+pub(crate) struct Server {
+    /// The daemon's state.
+    pub(crate) shared: Arc<Shared>,
+    /// Set once a client asks the daemon to stop.
+    pub(crate) stop: Arc<watch::Sender<bool>>,
+    /// Set once the daemon shuts down.
+    pub(crate) stopping: watch::Receiver<bool>,
+}
+
+/// Serves one client until it hangs up or the daemon stops.
+pub(crate) async fn serve(stream: UnixStream, server: Server, connection: ConnectionId) {
+    let Server {
+        shared,
+        stop,
+        mut stopping,
+    } = server;
+    let (mut reader, mut writer) = stream.into_split();
+    match timeout(HANDSHAKE_TIMEOUT, handshake(&mut reader, &mut writer)).await {
+        Ok(Ok(client)) => tracing::debug!(%connection, %client, "client connected"),
+        Ok(Err(reason)) => {
+            tracing::info!(%connection, %reason, "turned a client away");
+            return;
+        }
+        Err(_) => {
+            tracing::info!(%connection, "a client didn't finish the handshake in time");
+            return;
+        }
+    }
+
+    let (frames, outgoing) = mpsc::channel(OUTBOX_CAPACITY);
+    let outbox = Outbox::new(connection, frames);
+    let (closing, closed) = oneshot::channel();
+    let sender = tokio::spawn(send_frames(
+        writer,
+        outgoing,
+        closed,
+        Arc::clone(&shared),
+        outbox.backlog(),
+    ));
+    let (lane, queued) = mpsc::channel(MAX_IN_FLIGHT);
+    let subscriptions = tokio::spawn(subscribe_in_order(
+        Arc::clone(&shared),
+        outbox.clone(),
+        queued,
+    ));
+    let mut requests = JoinSet::new();
+    // Kept across turns of the loop: a frame half read stays half read.
+    let mut read = pin!(read_frame(reader));
+    loop {
+        tokio::select! {
+            (reader, frame) = &mut read, if requests.len() < MAX_IN_FLIGHT => {
+                match frame {
+                    Ok(Some(ClientFrame { id, request })) if is_subscription(&request) => {
+                        if lane.send((id, request)).await.is_err() {
+                            break;
+                        }
+                    }
+                    Ok(Some(ClientFrame { id, request })) => {
+                        requests.spawn(answer(
+                            Arc::clone(&shared),
+                            outbox.clone(),
+                            Arc::clone(&stop),
+                            id,
+                            request,
+                        ));
+                    }
+                    Ok(None) => break,
+                    Err(error) => {
+                        tracing::info!(%connection, %error, "closing a connection that sent something unreadable");
+                        break;
+                    }
+                }
+                read.set(read_frame(reader));
+            }
+            Some(finished) = requests.join_next(), if !requests.is_empty() => {
+                if let Err(error) = finished
+                    && error.is_panic()
+                {
+                    tracing::error!(%connection, %error, "a request failed");
+                }
+            }
+            _ = stopping.changed() => break,
+        }
+    }
+    if *stopping.borrow() {
+        let finish = async { while requests.join_next().await.is_some() {} };
+        if timeout(SHUTDOWN_GRACE, finish).await.is_err() {
+            tracing::warn!(%connection, "stopping requests that didn't finish in time");
+        }
+    } else {
+        requests.detach_all();
+    }
+    drop(lane);
+    if let Err(error) = subscriptions.await {
+        tracing::error!(%connection, %error, "a subscription request failed");
+    }
+    live::disconnected(&shared, connection);
+    drop(outbox);
+    // The hub may still hold the outbox for a moment; the writer stops
+    // taking frames now and sends what is already queued.
+    let _gone = closing.send(());
+    if let Err(error) = sender.await {
+        tracing::error!(%connection, %error, "a connection's writer failed");
+    }
+    tracing::debug!(%connection, "client disconnected");
+}
+
+/// Reads the next frame, handing the reader back with it.
+async fn read_frame(
+    mut reader: OwnedReadHalf,
+) -> (OwnedReadHalf, Result<Option<ClientFrame>, FrameError>) {
+    let frame = read_message(&mut reader).await;
+    (reader, frame)
+}
+
+/// Reads the client's hello and answers it. Returns who the client says it
+/// is, or why it was turned away, for the log.
+async fn handshake(
+    reader: &mut OwnedReadHalf,
+    writer: &mut OwnedWriteHalf,
+) -> Result<String, String> {
+    let hello: Hello = match read_message(reader).await {
+        Ok(Some(hello)) => hello,
+        Ok(None) => return Err("it hung up before saying hello".to_owned()),
+        Err(FrameError::Malformed(error)) => {
+            reject(writer, NOT_A_CLIENT).await;
+            return Err(format!("its hello didn't read: {error}"));
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+    if hello.protocol != PROTOCOL_VERSION {
+        reject(writer, PROTOCOL_MISMATCH).await;
+        return Err(format!(
+            "{} speaks protocol version {}, this daemon {PROTOCOL_VERSION}",
+            hello.client, hello.protocol
+        ));
+    }
+    let welcome = HelloReply::Welcome {
+        protocol: PROTOCOL_VERSION,
+        daemon: env!("CARGO_PKG_VERSION").to_owned(),
+    };
+    write_message(writer, &welcome)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(hello.client)
+}
+
+async fn reject(writer: &mut OwnedWriteHalf, reason: &str) {
+    let rejected = HelloReply::Rejected {
+        protocol: PROTOCOL_VERSION,
+        reason: reason.to_owned(),
+    };
+    if let Err(error) = write_message(writer, &rejected).await {
+        tracing::debug!(%error, "couldn't tell a client why it was turned away");
+    }
+}
+
+/// Writes queued frames until the connection closes, then what was still
+/// queued, for at most [`DRAIN`]: a `Stop`'s `Done`, say. Counts the
+/// update frames in `shared`'s metrics and gives their bytes back to
+/// `backlog`.
+async fn send_frames(
+    mut writer: OwnedWriteHalf,
+    mut outgoing: mpsc::Receiver<ServerFrame>,
+    closing: oneshot::Receiver<()>,
+    shared: Arc<Shared>,
+    backlog: Backlog,
+) {
+    let sent = &Sent {
+        metrics: &shared.metrics,
+        backlog: &backlog,
+    };
+    let mut closing = pin!(closing);
+    loop {
+        tokio::select! {
+            biased;
+            frame = outgoing.recv() => match frame {
+                Some(frame) => {
+                    if !write(&mut writer, &frame, sent).await {
+                        return;
+                    }
+                }
+                None => return,
+            },
+            _ = &mut closing => break,
+        }
+    }
+    outgoing.close();
+    let drain = async {
+        while let Some(frame) = outgoing.recv().await {
+            if !write(&mut writer, &frame, sent).await {
+                return;
+            }
+        }
+    };
+    if timeout(DRAIN, drain).await.is_err() {
+        tracing::debug!("a closing client didn't read what was left for it");
+    }
+}
+
+/// Where a written update is counted.
+struct Sent<'a> {
+    metrics: &'a Metrics,
+    backlog: &'a Backlog,
+}
+
+/// Writes one frame; whether the client is still there.
+async fn write(writer: &mut OwnedWriteHalf, frame: &ServerFrame, sent: &Sent<'_>) -> bool {
+    let body = match serde_json::to_vec(frame) {
+        Ok(body) => body,
+        Err(error) => {
+            tracing::error!(%error, "couldn't encode a frame; closing the connection");
+            return false;
+        }
+    };
+    let update = matches!(frame, ServerFrame::Update { .. });
+    let written = write_frame(writer, &body).await;
+    if update {
+        sent.backlog.written(body.len());
+    }
+    match written {
+        Ok(()) => {
+            if update {
+                add(&sent.metrics.frames_out, 1);
+                // The body and its 4-byte length.
+                add(&sent.metrics.bytes_out, body.len() as u64 + 4);
+            }
+            true
+        }
+        Err(error) => {
+            tracing::debug!(%error, "couldn't write to a client; closing its connection");
+            false
+        }
+    }
+}
+
+/// Whether `request` goes through the connection's subscription lane.
+const fn is_subscription(request: &Request) -> bool {
+    matches!(
+        request,
+        Request::SubscribeWorkspaces
+            | Request::SubscribeWorkspace { .. }
+            | Request::SubscribeSession { .. }
+            | Request::Unsubscribe { .. }
+            | Request::Terminal(TerminalRequest::Subscribe { .. })
+    ) || matches!(request, Request::Review(review) if review.subscribes())
+        || matches!(request, Request::Agent(agent) if agent.subscribes())
+        || matches!(request, Request::Control(control) if control.subscribes())
+        || matches!(request, Request::Sync(sync) if sync.subscribes())
+        || matches!(request, Request::Integrations(request) if request.subscribes())
+        || matches!(request, Request::Settings(request) if settings_ops::subscribes(request))
+}
+
+/// Answers a request that isn't a subscription's. `Stop` is answered
+/// before the daemon hears of it, so the client gets its `Done`.
+async fn answer(
+    shared: Arc<Shared>,
+    outbox: Outbox,
+    stop: Arc<watch::Sender<bool>>,
+    id: RequestId,
+    request: Request,
+) {
+    let stops = matches!(request, Request::Stop);
+    let answered = match request {
+        Request::Status => Ok(Response::Status {
+            status: status(&shared),
+        }),
+        Request::Stop => Ok(Response::Done),
+        request => ops::answer(&shared, request).await,
+    };
+    outbox.respond(id, outcome(answered)).await;
+    if stops {
+        tracing::info!("a client asked the daemon to stop");
+        stop.send_replace(true);
+    }
+}
+
+/// Opens and ends subscriptions one at a time, in the order they arrived.
+async fn subscribe_in_order(
+    shared: Arc<Shared>,
+    outbox: Outbox,
+    mut queued: mpsc::Receiver<(RequestId, Request)>,
+) {
+    while let Some((id, request)) = queued.recv().await {
+        let answered = subscription(&shared, &outbox, id, request).await;
+        outbox.respond(id, outcome(answered)).await;
+    }
+}
+
+async fn subscription(
+    shared: &Arc<Shared>,
+    outbox: &Outbox,
+    id: RequestId,
+    request: Request,
+) -> Result<Response, Failure> {
+    let subscriber = Subscriber::new(id, outbox.clone());
+    match request {
+        Request::SubscribeWorkspaces => Ok(live::subscribe_workspaces(shared, subscriber)),
+        Request::SubscribeWorkspace { workspace } => {
+            let shared = Arc::clone(shared);
+            // The first subscriber opens the Workspace, which can walk its
+            // whole tree: off the runtime's workers.
+            tokio::task::spawn_blocking(move || {
+                live::subscribe_workspace(&shared, workspace, subscriber)
+            })
+            .await
+            .unwrap_or_else(|error| {
+                tracing::error!(%error, %workspace, "opening a Workspace failed");
+                Err(Failure::Internal)
+            })
+        }
+        Request::SubscribeSession { session } => sessions::subscribe(shared, session, subscriber),
+        Request::Terminal(TerminalRequest::Subscribe {
+            terminal,
+            size,
+            cell,
+            palette,
+        }) => terminals::subscribe(shared, terminal, size, cell, palette, subscriber),
+        Request::Review(request) => review::subscribe(shared, request, subscriber).await,
+        Request::Settings(request) => settings_ops::subscribe(shared, &request, subscriber),
+        Request::Agent(request) => crate::agent::subscribe(shared, &request, subscriber),
+        Request::Control(request) => crate::control::subscribe(shared, &request, subscriber),
+        Request::Sync(request) => crate::sync::subscribe(shared, &request, subscriber),
+        Request::Integrations(request) => {
+            crate::integrations::subscribe(shared, &request, subscriber)
+        }
+        Request::Unsubscribe { subscription } => {
+            if live::unsubscribe(shared, outbox.connection(), subscription) {
+                Ok(Response::Done)
+            } else {
+                Err(Failure::UnknownSubscription)
+            }
+        }
+        _ => Err(Failure::Unsupported),
+    }
+}
+
+/// What `Status` answers.
+fn status(shared: &Shared) -> DaemonStatus {
+    DaemonStatus {
+        product: shared.config.product,
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+        pid: std::process::id(),
+        places: shared.config.places.clone(),
+    }
+}
+
+fn outcome(answered: Result<Response, Failure>) -> Outcome {
+    match answered {
+        Ok(response) => Outcome::Ok(response),
+        Err(failure) => Outcome::Err(failure),
+    }
+}

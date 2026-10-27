@@ -1,0 +1,412 @@
+//! The app's own view state, kept between runs in the layout file
+//! (`Places::app_layout`; ADR 0105: the app keeps only view state): which
+//! regions are open, the sidebar's width, order and collapse (phase 7 Q3),
+//! the window's size, and whether the tray was explained (phase 7,
+//! Builder A; B and C change their fields through [`Layout::update`]).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use ensemblr_core::{ProjectId, WorkspaceId};
+use gpui::{Context, Pixels, Task, WindowBounds};
+use serde::{Deserialize, Serialize};
+
+use crate::model::dock::DockTab;
+use crate::model::layout;
+use crate::model::linear::LinearSaved;
+use crate::model::palette::Pick;
+
+/// The default sidebar width (the design language, §3.1).
+pub(crate) const SIDEBAR_WIDTH: f32 = 252.;
+
+/// How long changes must pause before the file is written: a window drag
+/// or a sidebar drag writes once, when it ends.
+const SAVE_PAUSE: Duration = Duration::from_millis(500);
+
+/// What the layout file holds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct SavedLayout {
+    /// Which regions are open.
+    pub(crate) open: Open,
+    /// The sidebar's width, 200 to 360.
+    pub(crate) sidebar_width: f32,
+    /// The Projects in the sidebar, in the user's order; one missing goes
+    /// last, by creation.
+    pub(crate) project_order: Vec<ProjectId>,
+    /// Each Project's Workspaces, in the user's order, likewise.
+    pub(crate) workspace_order: BTreeMap<ProjectId, Vec<WorkspaceId>>,
+    /// The Projects whose Workspaces are folded away.
+    pub(crate) collapsed: BTreeSet<ProjectId>,
+    /// The app has said once that it stays in the tray when its window
+    /// closes (phase 7, Builder C).
+    pub(crate) told_about_tray: bool,
+    /// The Main window's size and place, where the platform gives one.
+    pub(crate) window: Option<SavedWindow>,
+    /// The dock's open tab in each Workspace (phase 9, Builder C).
+    pub(crate) dock_tabs: BTreeMap<WorkspaceId, DockTab>,
+    /// The command palette's last picks, newest first (phase 15, Builder
+    /// B).
+    pub(crate) palette_recent: Vec<Pick>,
+    /// The Linear surface's filters (phase 14).
+    pub(crate) linear: LinearSaved,
+}
+
+impl Default for SavedLayout {
+    fn default() -> Self {
+        Self {
+            open: Open {
+                sidebar: true,
+                right_panel: false,
+                dock: false,
+            },
+            sidebar_width: SIDEBAR_WIDTH,
+            project_order: Vec::new(),
+            workspace_order: BTreeMap::new(),
+            collapsed: BTreeSet::new(),
+            told_about_tray: false,
+            window: None,
+            dock_tabs: BTreeMap::new(),
+            palette_recent: Vec::new(),
+            linear: LinearSaved::default(),
+        }
+    }
+}
+
+/// Which regions are open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Open {
+    /// The sidebar shows.
+    pub(crate) sidebar: bool,
+    /// The right panel shows.
+    pub(crate) right_panel: bool,
+    /// The dock is open.
+    pub(crate) dock: bool,
+}
+
+/// The Main window's size, and its place where the platform reports one
+/// (X11 and macOS; Wayland never: ADR 0116).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub(crate) struct SavedWindow {
+    /// Its width, in logical pixels.
+    pub(crate) width: f32,
+    /// Its height.
+    pub(crate) height: f32,
+    /// Its left edge, where known.
+    pub(crate) x: Option<f32>,
+    /// Its top edge, where known.
+    pub(crate) y: Option<f32>,
+    /// It was maximized.
+    pub(crate) maximized: bool,
+}
+
+/// A region that opens and closes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Region {
+    /// The sidebar (⌘B).
+    Sidebar,
+    /// The right panel (⌥⌘B).
+    RightPanel,
+    /// The dock (Control and the backquote).
+    Dock,
+}
+
+impl SavedWindow {
+    /// What a window's `bounds` say to keep: the size it opens at again,
+    /// whether it was maximized, and its place only when `place_known`,
+    /// where the platform reports one (X11 and macOS, never Wayland).
+    pub(crate) fn of(bounds: WindowBounds, place_known: bool) -> Self {
+        let (restore, maximized) = match bounds {
+            WindowBounds::Windowed(restore) => (restore, false),
+            WindowBounds::Maximized(restore) | WindowBounds::Fullscreen(restore) => (restore, true),
+        };
+        Self {
+            width: restore.size.width.as_f32(),
+            height: restore.size.height.as_f32(),
+            x: place_known.then(|| restore.origin.x.as_f32()),
+            y: place_known.then(|| restore.origin.y.as_f32()),
+            maximized,
+        }
+    }
+}
+
+/// The layout, as a GPUI entity.
+#[derive(Debug)]
+pub(crate) struct Layout {
+    saved: SavedLayout,
+    /// Where it is kept; `None` keeps it in memory only.
+    file: Option<PathBuf>,
+    /// The save waiting for changes to pause; a newer change replaces it.
+    saving: Option<Task<()>>,
+}
+
+impl Layout {
+    /// The layout kept in `file`, or the defaults when there is none or it
+    /// doesn't read.
+    pub(crate) fn load(file: PathBuf) -> Self {
+        let saved = fs::read_to_string(&file)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        Self {
+            saved,
+            file: Some(file),
+            saving: None,
+        }
+    }
+
+    /// The defaults, kept nowhere: for tests and snapshots.
+    pub(crate) fn in_memory() -> Self {
+        Self {
+            saved: SavedLayout::default(),
+            file: None,
+            saving: None,
+        }
+    }
+
+    /// What it holds now.
+    pub(crate) const fn saved(&self) -> &SavedLayout {
+        &self.saved
+    }
+
+    /// Changes it as `change` says, redraws, and saves it once changes
+    /// pause, replacing the file whole, so a crash leaves the old layout or
+    /// the new one.
+    pub(crate) fn update(
+        &mut self,
+        change: impl FnOnce(&mut SavedLayout),
+        cx: &mut Context<'_, Self>,
+    ) {
+        let before = self.saved.clone();
+        change(&mut self.saved);
+        if self.saved == before {
+            return;
+        }
+        // The window's own size and place change no view: a window drag
+        // doesn't redraw the window on every move.
+        let only_window = SavedLayout {
+            window: before.window,
+            ..self.saved.clone()
+        } == before;
+        if !only_window {
+            cx.notify();
+        }
+        // shortcut: a change in the last half second before quitting isn't
+        // written; add a flush to the quit path if that ever matters.
+        let Some(file) = self.file.clone() else {
+            return;
+        };
+        self.saving = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SAVE_PAUSE).await;
+            let Ok(text) =
+                this.read_with(cx, |layout, _| serde_json::to_string_pretty(&layout.saved))
+            else {
+                return;
+            };
+            let written = match text {
+                Ok(text) => {
+                    let target = file.clone();
+                    cx.background_executor()
+                        .spawn(async move { write(&target, &text) })
+                        .await
+                }
+                Err(error) => Err(io::Error::other(error)),
+            };
+            if let Err(error) = written {
+                tracing::warn!(%error, file = %file.display(), "couldn't save the layout");
+            }
+        }));
+    }
+
+    /// Opens or closes `region` in a window `window_width` wide: below
+    /// 1101 px, opening the sidebar or the right panel closes the other
+    /// (the design language, §3.1).
+    pub(crate) fn toggle(
+        &mut self,
+        region: Region,
+        window_width: Pixels,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let narrow = !layout::both_fit(window_width.as_f32(), self.saved.sidebar_width);
+        self.update(
+            |saved| {
+                let open = &mut saved.open;
+                match region {
+                    Region::Sidebar => {
+                        open.sidebar = !open.sidebar;
+                        open.right_panel &= !(open.sidebar && narrow);
+                    }
+                    Region::RightPanel => {
+                        open.right_panel = !open.right_panel;
+                        open.sidebar &= !(open.right_panel && narrow);
+                    }
+                    Region::Dock => open.dock = !open.dock,
+                }
+            },
+            cx,
+        );
+    }
+}
+
+/// Replaces `file` with `text`: written beside it first, then renamed over
+/// it.
+fn write(file: &Path, text: &str) -> io::Result<()> {
+    if let Some(directory) = file.parent() {
+        fs::create_dir_all(directory)?;
+    }
+    let mut partial = file.as_os_str().to_owned();
+    partial.push(".partial");
+    fs::write(&partial, text)?;
+    fs::rename(&partial, file)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    use gpui::{AppContext as _, Bounds, Entity, TestAppContext, WindowBounds, point, px, size};
+
+    use super::{Layout, Region, SAVE_PAUSE, SavedLayout, SavedWindow};
+    use crate::model::linear::AssigneeFilter;
+
+    /// A layout kept in a fresh temporary directory (ADR 0106).
+    fn kept(cx: &mut TestAppContext) -> (Entity<Layout>, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("app/layout.json");
+        (cx.new(|_| Layout::load(file)), dir)
+    }
+
+    fn settle(cx: &mut TestAppContext) {
+        cx.executor()
+            .advance_clock(SAVE_PAUSE + Duration::from_millis(1));
+        cx.run_until_parked();
+    }
+
+    fn toggle(layout: &Entity<Layout>, region: Region, width: f32, cx: &mut TestAppContext) {
+        layout.update(cx, |layout, cx| layout.toggle(region, px(width), cx));
+    }
+
+    #[gpui::test]
+    fn a_saved_layout_comes_back_on_the_next_start(cx: &mut TestAppContext) {
+        let (layout, dir) = kept(cx);
+        layout.update(cx, |layout, cx| {
+            layout.update(
+                |saved| {
+                    saved.sidebar_width = 300.;
+                    saved.told_about_tray = true;
+                    saved.linear.assignee = AssigneeFilter::Unassigned;
+                    saved.window = Some(SavedWindow {
+                        width: 1500.,
+                        height: 900.,
+                        x: None,
+                        y: None,
+                        maximized: true,
+                    });
+                },
+                cx,
+            );
+        });
+        settle(cx);
+        let saved = layout.read_with(cx, |layout, _| layout.saved().clone());
+        let again = Layout::load(dir.path().join("app/layout.json"));
+        assert_eq!(again.saved(), &saved);
+        assert!(!dir.path().join("app/layout.json.partial").exists());
+    }
+
+    #[gpui::test]
+    fn changes_in_quick_succession_write_once_they_pause(cx: &mut TestAppContext) {
+        let (layout, dir) = kept(cx);
+        let file = dir.path().join("app/layout.json");
+        for width in [210., 220., 230.] {
+            layout.update(cx, |layout, cx| {
+                layout.update(|saved| saved.sidebar_width = width, cx);
+            });
+            cx.executor().advance_clock(SAVE_PAUSE / 2);
+            cx.run_until_parked();
+            assert!(!file.exists(), "written before the changes paused");
+        }
+        settle(cx);
+        assert!((Layout::load(file).saved().sidebar_width - 230.).abs() < f32::EPSILON);
+    }
+
+    #[gpui::test]
+    fn the_windows_own_bounds_are_kept_without_a_redraw(cx: &mut TestAppContext) {
+        let (layout, dir) = kept(cx);
+        let redraws = Rc::new(Cell::new(0));
+        let _watch = cx.update(|cx| {
+            let redraws = Rc::clone(&redraws);
+            cx.observe(&layout, move |_, _| redraws.set(redraws.get() + 1))
+        });
+        let moved = SavedWindow {
+            width: 1300.,
+            height: 820.,
+            x: Some(10.),
+            y: Some(20.),
+            maximized: false,
+        };
+        layout.update(cx, |layout, cx| {
+            layout.update(|saved| saved.window = Some(moved), cx);
+        });
+        settle(cx);
+        assert_eq!(redraws.get(), 0);
+        let again = Layout::load(dir.path().join("app/layout.json"));
+        assert_eq!(again.saved().window, Some(moved));
+    }
+
+    #[gpui::test]
+    fn a_layout_in_memory_writes_nothing(cx: &mut TestAppContext) {
+        let layout = cx.new(|_| Layout::in_memory());
+        toggle(&layout, Region::Sidebar, 1280., cx);
+        settle(cx);
+        assert!(!layout.read_with(cx, |layout, _| layout.saved().open.sidebar));
+    }
+
+    #[test]
+    fn a_layout_file_that_doesnt_read_gives_the_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("layout.json");
+        std::fs::write(&file, "{ not json").unwrap();
+        assert_eq!(Layout::load(file).saved(), &SavedLayout::default());
+    }
+
+    #[gpui::test]
+    fn below_1101_opening_one_side_closes_the_other(cx: &mut TestAppContext) {
+        let layout = cx.new(|_| Layout::in_memory());
+        let open = |cx: &mut TestAppContext| layout.read_with(cx, |layout, _| layout.saved().open);
+        toggle(&layout, Region::RightPanel, 960., cx);
+        assert!(open(cx).right_panel && !open(cx).sidebar);
+        toggle(&layout, Region::Sidebar, 960., cx);
+        assert!(open(cx).sidebar && !open(cx).right_panel);
+        // Wide enough, both stay open.
+        toggle(&layout, Region::RightPanel, 1101., cx);
+        assert!(open(cx).sidebar && open(cx).right_panel);
+        // The dock takes no turns.
+        toggle(&layout, Region::Dock, 960., cx);
+        assert!(open(cx).dock && open(cx).sidebar && open(cx).right_panel);
+    }
+
+    #[test]
+    fn wayland_keeps_the_size_and_x11_and_macos_the_place_too() {
+        let restore = Bounds {
+            origin: point(px(40.), px(30.)),
+            size: size(px(1400.), px(880.)),
+        };
+        let kept = |bounds, place_known| SavedWindow::of(bounds, place_known);
+        let wayland = kept(WindowBounds::Maximized(restore), false);
+        assert_eq!((wayland.width, wayland.height), (1400., 880.));
+        assert_eq!(
+            (wayland.x, wayland.y, wayland.maximized),
+            (None, None, true)
+        );
+        let placed = kept(WindowBounds::Windowed(restore), true);
+        assert_eq!(
+            (placed.x, placed.y, placed.maximized),
+            (Some(40.), Some(30.), false)
+        );
+    }
+}

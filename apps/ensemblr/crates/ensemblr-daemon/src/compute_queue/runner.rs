@@ -1,0 +1,189 @@
+//! How a job runs (departure 24): with the environment phase 9's terminal
+//! service gives a Workspace's terminals, as its archive script does, but
+//! with no pane, so nothing it runs gets to prompt: `nice -n <niceness> sh
+//! -c <command>` in its own process group, its output to
+//! `<worktree>/.context/compute-queue/<job>.log`. When the environment
+//! holds secrets, the output goes through a pipe and phase 14's redactor
+//! before it reaches the log, so neither the log nor a tail an agent reads
+//! carries one.
+
+use std::ffi::OsString;
+use std::fs::{self, File};
+use std::io::{self, Read as _, Write as _};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use ensemblr_core::queue::JobId;
+use ensemblr_core::terminal::Redactor;
+use tokio::process::Child;
+use tokio::sync::oneshot;
+
+use crate::config::Config;
+
+/// How long a job that exited waits for the rest of its output to reach
+/// the log: a process it left running may hold the pipe open.
+pub(super) const LOG_PATIENCE: Duration = Duration::from_secs(2);
+
+/// Where the queue's logs go, relative to the worktree.
+pub(super) const LOG_DIR: &str = ".context/compute-queue";
+
+/// A job's log, relative to the worktree.
+pub(super) fn log_path(job: JobId) -> String {
+    format!("{LOG_DIR}/{job}.log")
+}
+
+/// What a job runs.
+pub(super) struct Run<'a> {
+    pub(super) job: JobId,
+    pub(super) command: &'a str,
+    pub(super) cwd: &'a Path,
+    pub(super) worktree: &'a Path,
+    /// The Workspace's terminals' environment (`terminals::environment`).
+    pub(super) env: &'a [(OsString, Option<OsString>)],
+    /// What its output loses on the way to the log.
+    pub(super) redactor: &'a Redactor,
+    pub(super) niceness: u8,
+}
+
+/// A job that started.
+pub(super) struct Started {
+    /// Its process.
+    pub(super) child: Child,
+    /// Settles once its redacted output is all in the log; `None` when it
+    /// writes the log itself.
+    pub(super) copied: Option<oneshot::Receiver<()>>,
+}
+
+/// Starts `run`: the process leads its own group.
+pub(super) fn start(config: &Config, run: &Run<'_>) -> io::Result<Started> {
+    let directory: PathBuf = run.worktree.join(LOG_DIR);
+    fs::create_dir_all(&directory)?;
+    let log = File::create(run.worktree.join(log_path(run.job)))?;
+    let (stdout, stderr, copied) = if run.redactor.is_empty() {
+        (Stdio::from(log.try_clone()?), Stdio::from(log), None)
+    } else {
+        let (reader, writer) = io::pipe()?;
+        let (done, copied) = oneshot::channel();
+        let redactor = run.redactor.clone();
+        std::thread::Builder::new()
+            .name("queue-log".to_owned())
+            .spawn(move || {
+                copy(reader, log, redactor);
+                // Nobody waits once the job was forgotten.
+                let _waited = done.send(());
+            })?;
+        (
+            Stdio::from(writer.try_clone()?),
+            Stdio::from(writer),
+            Some(copied),
+        )
+    };
+    let mut command = crate::spawn::command(config, "nice");
+    command
+        .arg("-n")
+        .arg(run.niceness.to_string())
+        .args(["sh", "-c", run.command])
+        .current_dir(run.cwd)
+        .stdout(stdout)
+        .stderr(stderr)
+        .process_group(0);
+    for (name, value) in run.env {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+    // With no pane nothing can answer a prompt, so it doesn't get to ask.
+    command.envs(crate::spawn::QUIET);
+    let child = command.spawn()?;
+    Ok(Started { child, copied })
+}
+
+/// Copies `output` into `log` through `redactor` until it ends.
+fn copy(mut output: io::PipeReader, mut log: File, mut redactor: Redactor) {
+    let mut chunk = vec![0_u8; 16 * 1024];
+    let mut redacted = Vec::with_capacity(chunk.len());
+    loop {
+        let read = match output.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => {
+                tracing::warn!(%error, "a queued job's output couldn't be read");
+                break;
+            }
+        };
+        redactor.apply(chunk.get(..read).unwrap_or_default(), &mut redacted);
+        if let Err(error) = log.write_all(&redacted) {
+            tracing::warn!(%error, "a queued job's log couldn't be written");
+            return;
+        }
+        redacted.clear();
+    }
+    redactor.flush(&mut redacted);
+    if let Err(error) = log.write_all(&redacted) {
+        tracing::warn!(%error, "a queued job's log couldn't be written");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::paths::Places;
+    use ensemblr_core::queue::JobId;
+
+    use ensemblr_core::terminal::Redactor;
+
+    use super::{Run, log_path, start};
+    use crate::config::Config;
+
+    #[tokio::test]
+    async fn a_job_runs_where_it_was_asked_and_writes_its_log() {
+        let worktree = tempfile::tempdir().unwrap();
+        let config = Config::new(Places::under(worktree.path()));
+        let job = JobId::from_uuid(uuid::Uuid::from_u128(5));
+        let run = Run {
+            job,
+            command: "pwd; echo out $ENSEMBLR_QUEUE_TEST; echo err >&2; exit 3",
+            cwd: worktree.path(),
+            worktree: worktree.path(),
+            env: &[("ENSEMBLR_QUEUE_TEST".into(), Some("set".into()))],
+            redactor: &Redactor::none(),
+            niceness: 10,
+        };
+
+        let status = start(&config, &run).unwrap().child.wait().await.unwrap();
+
+        assert_eq!(status.code(), Some(3));
+        let log = std::fs::read_to_string(worktree.path().join(log_path(job))).unwrap();
+        let cwd = std::fs::canonicalize(worktree.path()).unwrap();
+        assert!(log.contains(&format!("{}\n", cwd.display())), "{log}");
+        assert!(log.contains("out set\n") && log.contains("err\n"), "{log}");
+    }
+
+    #[tokio::test]
+    async fn a_jobs_secrets_never_reach_its_log() {
+        let worktree = tempfile::tempdir().unwrap();
+        let config = Config::new(Places::under(worktree.path()));
+        let job = JobId::from_uuid(uuid::Uuid::from_u128(6));
+        let redactor = Redactor::with(vec![("API_KEY".to_owned(), b"sk-live-123".to_vec())]);
+        let run = Run {
+            job,
+            command: "echo key=$API_KEY; echo again sk-live-123 >&2",
+            cwd: worktree.path(),
+            worktree: worktree.path(),
+            env: &[("API_KEY".into(), Some("sk-live-123".into()))],
+            redactor: &redactor,
+            niceness: 10,
+        };
+
+        let mut started = start(&config, &run).unwrap();
+        started.child.wait().await.unwrap();
+        started.copied.unwrap().await.unwrap();
+
+        let log = std::fs::read_to_string(worktree.path().join(log_path(job))).unwrap();
+        assert!(!log.contains("sk-live-123"), "{log}");
+        assert!(log.contains("key=[redacted:API_KEY]\n"), "{log}");
+        assert!(log.contains("again [redacted:API_KEY]\n"), "{log}");
+    }
+}

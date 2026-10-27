@@ -1,0 +1,32 @@
+[package]
+name = "ensemblr-bench"
+description = "ADR 0108's 50-agent scenario against the Ensemblr daemon, measured against its budgets"
+license = "Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+clap.workspace = true
+ensemblr-bridge.workspace = true
+ensemblr-client.workspace = true
+ensemblr-core.workspace = true
+ensemblr-fake-harness.workspace = true
+ensemblr-linear = { workspace = true, features = ["fake"] }
+ensemblr-policy.workspace = true
+ensemblr-server.workspace = true
+rustix = { workspace = true, features = ["param", "time"] }
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "net", "process", "rt-multi-thread", "time"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+
+[lints]
+workspace = true

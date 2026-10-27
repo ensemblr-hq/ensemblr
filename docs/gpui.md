@@ -23,7 +23,7 @@ is fixed. On Linux it adds a 20 px padding for its shadow. With an opaque
 window background that padding shows as a black band around the window.
 
 Plugins run in the order they were registered, and the registry is never
-reset. `crates/concierge-app/src/ui/window_frame.rs` uses that to replace
+reset. `crates/ensemblr-ui/src/window_frame.rs` uses that to replace
 the border: a plugin registered before `gpui_component::init` takes the
 surface of a window that asked for it, and one registered after it drops
 `window_border`'s wrapper and draws its own frame. A plugin can't be
@@ -53,9 +53,14 @@ comes up behind the popover's panel, which covers its buttons. Hide the
 popover while a dialog is up: give a controlled one `open && !dialog_up`,
 with `dialog_up` read from `window.has_active_dialog(cx)` in the view's
 `render`. The Task header does this for its Collaborators and Publish
-panels (`crates/concierge-app/src/ui/task_view/header.rs`). The view still
+panels (`apps/concierge/crates/concierge-app/src/ui/task_view/header.rs`). The view still
 holds the panel as open, so it comes back when the dialog closes and shows
 how the request went.
+
+`window.open_dialog` draws in Ensemblr's Main window without an overlay of
+its own: the window's `Root` draws the dialog layer after the content, as
+it draws the stop-all alert. The checkpoint picker and the restore dialog
+open this way (`ensemblr-app/src/ui/agent/files.rs`).
 
 ## Rounded corners
 
@@ -89,6 +94,9 @@ and `Styled` has no method for any other width. At a fractional scale a
 1 px border lands across two device pixels and looks soft and heavy. For a
 hairline, set `style().border_widths` to `px(1. / window.scale_factor())`.
 
+`Styled::border_dashed` dashes a border at its width and colour. The
+Board's placeholder and the composer's AFK border use it.
+
 ## Wayland and KWin
 
 With `WindowDecorations::Client` the surface has an alpha channel whatever
@@ -109,7 +117,7 @@ left the quarter's bottom-right corner round.
 `WindowBackgroundAppearance::Blurred` only speaks KDE's
 `org_kde_kwin_blur`, and KWin 6.7 no longer offers it, so it does nothing
 there. KWin offers `ext_background_effect_manager_v1` instead.
-`crates/concierge-app/src/ui/background_blur.rs` binds it on GPUI's own
+`crates/ensemblr-ui/src/background_blur.rs` binds it on GPUI's own
 `wl_display` through `wayland-backend`'s guest mode and attaches the effect
 to GPUI's `wl_surface`. Things that matter:
 
@@ -149,7 +157,7 @@ gpui-component's `TitleBar` draws square, full-height window controls you
 can't restyle, and blends `title_bar` with `background` in a gradient even
 when `title_bar` is transparent; override that with `.bg(...)`. The Main
 window draws its own title bar
-(`crates/concierge-app/src/ui/main_window/title_bar.rs`), which has to:
+(`apps/concierge/crates/concierge-app/src/ui/main_window/title_bar.rs`), which has to:
 
 - start a move on the first mouse move after a press, not on the press, or
   a double click never arrives,
@@ -174,7 +182,7 @@ A window move or resize makes it worse: the compositor keeps the release,
 so a selection the press started never ends and follows the pointer until
 the next click.
 
-`no_text_selection` in `crates/concierge-app/src/ui/parts.rs` claims every
+`no_text_selection` in `crates/ensemblr-ui/src/parts.rs` claims every
 press on an element and its children. The title bar, the sidebar, the
 notices, the Task's header and footer, the Outputs panel and the frame's
 resize bands use it, so only the history starts a selection.
@@ -188,12 +196,12 @@ Every left press clears every selection in the window, in the capture
 phase, before anything under the pointer hears it; a right press doesn't.
 So a context menu's Copy finds nothing selected when it runs. Read
 `TextSelection::selected_text` while the menu is built and copy that, as
-`crates/concierge-app/src/ui/task_view/menu.rs` does.
+`apps/concierge/crates/concierge-app/src/ui/task_view/menu.rs` does.
 
 `TextView::markdown(id, text)` keeps its `TextViewState` in element state,
 out of reach. To select a message whole (`TextViewState::select_all`), make
 the state yourself and draw it with `TextView::new(&state)`;
-`crates/concierge-app/src/state/transcript.rs` keeps one per message.
+`apps/concierge/crates/concierge-app/src/state/transcript.rs` keeps one per message.
 
 `SelectableText` can't select all: it paints no selection for a select-all
 and copies nothing for one. Its runs also take `document_order` 0 unless
@@ -247,7 +255,7 @@ no baseline, so Taffy aligns the bottoms of the line boxes and the smaller
 text sits low. GPUI centres a line's ascent and descent in its line height,
 so with one line height for both, the baselines differ by half the
 difference in ascent minus descent. Storage's total
-(`crates/concierge-app/src/ui/settings/storage/totals.rs`) sets one line
+(`apps/concierge/crates/concierge-app/src/ui/settings/storage/totals.rs`) sets one line
 height and moves the note down by that much, with the metrics from
 `cx.text_system()`. On Linux `TextSystem::descent` comes back negative,
 which also makes `TextSystem::baseline_offset` wrong there; use the
@@ -295,7 +303,7 @@ for a table on a tinted surface.
 Text in a row (`h_flex`) doesn't wrap. A flex child is at least as wide as
 its content, so one long line runs past the window's edge. Give the row's
 child `min_w_0` to let it shrink and wrap, as a notice in the Task's
-history does (`crates/concierge-app/src/ui/task_view/history.rs`). For a
+history does (`apps/concierge/crates/concierge-app/src/ui/task_view/history.rs`). For a
 single line cut short, use `truncate`.
 
 Keep `min_w_0` off text inside a column (`v_flex`). When Taffy measures the
@@ -314,6 +322,20 @@ typographic family. Static TTFs are what is known to work. An element's
 `font_family("monospace")` goes through fontconfig; use
 `cx.theme().mono_font_family` to get the bundled mono.
 
+## Fonts
+
+The first line GPUI shapes in a font it hasn't matched before (a family,
+weight and style) costs a frame on Linux. cosmic-text works out the font's
+fallback order once, and to do it opens every face installed whose weight
+differs from the font's, to see whether it's a variable font that covers it.
+That took about 9 ms on the bench's machine and made the frame that opened
+the dock 15 to 22 ms long; prewarmed, the dock's worst frame is 6 ms.
+`TextSystem::prewarm_fonts` does the matching for the fonts it's given: call
+it on the background executor before the font is first drawn, as
+`ensemblr-app`'s `ui::terminal::prewarm` does for the terminal font and its
+bold and italic. It holds the text system's lock while it runs, so a frame
+that shapes text in the meantime waits for it.
+
 ## Markdown tables
 
 gpui-base lays a table out one of two ways, chosen in `render_table`
@@ -329,7 +351,7 @@ a trackpad or Shift+wheel, and with a plain mouse wheel looks cut off.
 Its scroll handle is private, so nothing outside can draw one.
 
 So Claude's tables are drawn by Concierge (ADR 0061).
-`crates/concierge-app/src/ui/markdown/table.rs` registers a
+`crates/ensemblr-ui/src/markdown/table.rs` registers a
 block parser and a block renderer through `MarkdownExtensions`, and every `TextView` of Claude's text takes them
 with `.plugin(markdown::Claude)`. The Question preview takes
 `markdown::pane_tables()` instead, which leaves the table on the pane's
@@ -364,7 +386,7 @@ text again.
 - `TextView::markdown` parses a cell as a whole document, so a cell that
   starts with `-`, `# of users`, `1.`, `> 5 ms` or `<br>` would draw as an
   empty list, a heading, a list, a quote or an HTML block. `inline` in
-  `crates/concierge-app/src/model/table/inline.rs` escapes the marker at
+  `crates/ensemblr-ui/src/model/table/inline.rs` escapes the marker at
   the start of a line and unescapes the table's `\|`, so a cell stays inline.
   Three backticks that close on the same line are a code span and are left
   alone.
@@ -400,7 +422,7 @@ gone in the flow, after its siblings, not at the parent's top left. A
 `gpui::assets::Assets` only embeds the icons gpui-component's own
 `IconName` uses. An `Icon` built from any other name finds no file and draws
 nothing, without an error. `gpui::assets::AllAssets` embeds all of them,
-close to two thousand. `crates/concierge-app/src/ui/assets.rs` instead
+close to two thousand. `crates/ensemblr-ui/src/assets.rs` instead
 serves the few extra icons the app uses and falls back to `Assets`; add an
 icon's SVG there when you use a new one.
 
@@ -408,14 +430,14 @@ icon's SVG there when you use a new one.
 
 A `PopupMenu` item's `.checked(true)` draws the check centred on the whole
 item, 4 px from its content. On an element item with a second line, that
-puts the check between the two lines. `crates/concierge-app/src/ui/access.rs`
+puts the check between the two lines. `apps/concierge/crates/concierge-app/src/ui/access.rs`
 leaves `checked` unset and draws the check beside the item's name itself.
 `checked` only draws the icon; it sets nothing for accessibility.
 
 A submenu row (`PopupMenu::submenu_with_icon`) is a plain label and a
 chevron. It takes no second line, no `checked` and no click, so the pick
 happens inside the submenu. It does take an icon, drawn in the check column.
-The model picker (`crates/concierge-app/src/ui/composer/model_menu.rs`)
+The model picker (`apps/concierge/crates/concierge-app/src/ui/composer/model_menu.rs`)
 gives the current row `IconName::Check` and the others `Icon::empty()`, so
 the column is there whichever row is current. A plain item next to them
 gets `Icon::empty()` too when it isn't checked: an item with an icon shows
@@ -426,7 +448,7 @@ A submenu opens on the right unless the menu's left edge plus the menu's
 own `max_w` would run past the window; the submenu's width never enters
 into it, and nothing pulls a submenu that runs past the window back in.
 The Task header's Access menu
-(`crates/concierge-app/src/ui/task_view/reach.rs`) sets its `max_w` to its
+(`apps/concierge/crates/concierge-app/src/ui/task_view/reach.rs`) sets its `max_w` to its
 width plus its submenus', which puts the switch exactly where a submenu
 stops fitting. Once a submenu opens on the left, the arrows swap: the left
 arrow opens it.
@@ -439,8 +461,8 @@ and adds a scrollbar; the arrow keys scroll the selected row into view, and
 a submenu still opens beside its row. Set it on every menu whose rows come
 from data: models (Pi lists dozens), Projects, Folders, Conflict copies.
 The composer's model menu
-(`crates/concierge-app/src/ui/composer/model_menu.rs`) and the Settings
-picker (`crates/concierge-app/src/ui/settings/choices.rs`) do.
+(`apps/concierge/crates/concierge-app/src/ui/composer/model_menu.rs`) and the Settings
+picker (`apps/concierge/crates/concierge-app/src/ui/settings/choices.rs`) do.
 
 Once a scrolling menu's rows overflow it, they shrink. A plain item
 (`PopupMenuItem::new`) has a fixed height of 26 px and shrinks to the
@@ -456,25 +478,32 @@ it. Any element takes `ContextMenuExt::context_menu`, but that opens on a
 right click only. A chip that drops a menu on a left click has to hold a
 `Button` for it. A Folder chip's leading icon is a ghost `xsmall` button
 for that reason (`mode_button` in
-`crates/concierge-app/src/ui/folder_mode.rs`).
+`apps/concierge/crates/concierge-app/src/ui/folder_mode.rs`).
 
 The macOS menu bar (`cx.set_menus`) hands a picked item's action to
 `App::dispatch_action`, which dispatches it inside the active window. GPUI
 holds that window while a global `cx.on_action` listener runs, and
 `window.update` on it fails with the same "window not found" a closed window
 gives. A listener that brings the Main window forward from there opens a
-second one. `crates/concierge-app/src/app/menu_bar.rs` runs every item
+second one. `apps/concierge/crates/concierge-app/src/app/menu_bar.rs` runs every item
 through `cx.defer`. AppKit enables an item when the window in front or a
 global listener handles its action, so with global listeners every item is
 always enabled. The key an item shows is read from the keymap when the
 menus are set; set them again after the keymap changes.
+
+gpui-component draws a disabled menu item in `muted_foreground`, which in
+Ensemblr's theme is close to the ink, so a disabled item barely looks
+disabled. Where "unavailable" has to read, as other Harnesses' models in
+Ensemblr's model picker do
+(`apps/ensemblr/crates/ensemblr-app/src/ui/chat/composer/toolbar.rs`), dim the
+item yourself.
 
 ## Clicks and drags
 
 A click on a `Button` inside a row that has its own `on_click` runs both
 handlers: the button's first, then the row's. gpui-component's `Button`
 doesn't stop the click, and neither does a `dropdown_menu` trigger. A
-Project row in `crates/concierge-app/src/ui/main_window/projects.rs` opens
+Project row in `apps/concierge/crates/concierge-app/src/ui/main_window/projects.rs` opens
 the Project's screen on click, so the box around its buttons takes the click
 with `on_click(|_, _, cx| cx.stop_propagation())`. The folder icon at the
 start of the row folds the Project's Tasks instead (`fold_button`).
@@ -494,6 +523,20 @@ the user asked for, and the switch doesn't move until its owner stores
 that value and draws it again. The Automation page's "Enabled" switch shows
 the value it asked the daemon for until the answer comes.
 
+Show controls under the pointer by visibility, never by display. A `div`
+that is `hidden()` and becomes `flex` through `hover` or `group_hover`
+crashes the window the first time the pointer rests on it: prepaint skips
+the children of an element whose style says `display: none`, then paint
+works the style out again with the pointer inside, finds `display: flex`
+and paints children that were never laid out ("must call prepaint before
+paint", `elements/div.rs` in `gpui-pre-0.3.8`). Snapshots never hover, so
+only a real window shows it. `invisible()` with `group_hover(.., visible)`
+lays the children out every frame and only skips painting them. An
+invisible element registers no mouse listeners either, so clicks go to
+what's under it. Ensemblr's sidebar rows lay their pin and menu glyphs over
+the change stats this way (`glyphs` in
+`apps/ensemblr/crates/ensemblr-app/src/ui/sidebar/rows.rs`).
+
 Dragging a row and clicking it don't clash on one element: once the pointer
 passes the drag threshold the drag starts and the click is dropped. Several
 drop targets can nest, a row inside a section: the innermost one under the
@@ -503,7 +546,7 @@ A gpui-component `Button` keeps a focus handle for its focus ring and takes
 the keyboard focus when clicked, so clicking one blurs the text field beside
 it. The box a new Project is named in closes on Blur, so the line under it
 that moves the Project to another Account is a plain `div` that stops the
-press (`naming_row` in `crates/concierge-app/src/ui/main_window/projects.rs`).
+press (`naming_row` in `apps/concierge/crates/concierge-app/src/ui/main_window/projects.rs`).
 
 ## Lists
 
@@ -529,16 +572,37 @@ does that for rows of any height, as the history does; it counts a row it
 hasn't drawn yet as 0 px, so its scrollbar is only right once every row has
 been seen. `uniform_list` measures one row and takes every row to be as
 tall, so its scrollbar is right from the start; the Outputs panel uses it
-(`crates/concierge-app/src/ui/outputs.rs`). Work out what the rows show
+(`apps/concierge/crates/concierge-app/src/ui/outputs.rs`). Work out what the rows show
 when the model changes, not in `render`. When only the answer streaming in
 grew, the Task view skips even that (`Timeline::revision`).
+
+A `list` with `ListAlignment::Bottom` keeps the rows in view where they are
+when older rows are spliced in above them, so a page of history can arrive
+while the user reads. Its `ListScrollEvent` reports the rows that were in
+view before the scroll, not after it, so paging driven by it reacts one
+wheel event late. Ensemblr's timeline
+(`apps/ensemblr/crates/ensemblr-app/src/ui/chat/timeline.rs`) accepts that.
+
+## Cached views
+
+A view embedded with `.cached(..)` is laid out from its own style and never
+measured, so a view as tall as its content, such as a composer, gets no
+height as a cached child in a column. Ensemblr's chat tabs
+(`apps/ensemblr/crates/ensemblr-app/src/ui/chat/view.rs`) cache the composer over
+the whole centre instead. It draws at its bottom from a root with no
+listeners and reports its height through a `canvas`; the timeline keeps
+that much padding under its last row.
+
+GPUI refreshes the whole window when the input modality changes from the
+pointer to the keyboard. The first keystroke after a click draws every
+cached view once. The keys after it draw only the view that changed.
 
 ## Rows wider than their pane
 
 A `Button` doesn't shrink, so a row of them wider than its pane runs past
 it and paints over whatever is beside it. To keep one line, put the buttons
 in a `flex_none` row inside a `min_w_0` box that scrolls sideways, as the
-Task header does (`crates/concierge-app/src/ui/task_view.rs`). The menus
+Task header does (`apps/concierge/crates/concierge-app/src/ui/task_view.rs`). The menus
 and popovers they open aren't clipped by it, because `deferred` draws with
 no content mask.
 
@@ -551,7 +615,7 @@ too: its track is 16 px tall, and while it shows it covers the buttons'
 lower edge and takes their clicks to jump the scroll.
 
 To let buttons drop under a heading instead, as a permission request's
-Deny and Allow do (`crates/concierge-app/src/ui/task_view/permission.rs`),
+Deny and Allow do (`apps/concierge/crates/concierge-app/src/ui/task_view/permission.rs`),
 `flex_wrap` the row, keep the buttons together in a `flex_none` group, and
 give the heading `flex_grow_1`, `min_w_0` and its natural basis. The buttons
 wrap when the heading's one-line width and theirs don't fit, and Taffy
@@ -560,7 +624,7 @@ never measures the heading's text at its narrowest.
 ## Measuring
 
 An element can't ask its own size while it renders. To lay a view out by
-its width, as `crates/concierge-app/src/ui/question.rs` does, give it a
+its width, as `apps/concierge/crates/concierge-app/src/ui/question.rs` does, give it a
 `canvas` child with `absolute().top_0().left_0().size_full()` whose prepaint
 stores the bounds on the view and notifies when they changed; the next frame
 uses them. An absolute child fills the box inside its parent's border, so
@@ -569,7 +633,7 @@ add the border back for the parent's own size.
 To size a window to content that scrolls, measure the content, not the
 scroll area: put the canvas in a `relative` column inside the scrolling
 one. The scroll area is as tall as the window gives it; the column inside
-is as tall as its content. `crates/concierge-app/src/ui/quick_panel.rs`
+is as tall as its content. `apps/concierge/crates/concierge-app/src/ui/quick_panel.rs`
 fits the Quick panel to Claude's Questions this way.
 
 ## Images
@@ -577,7 +641,7 @@ fits the Quick panel to Claude's Questions this way.
 `img(path)` loads through the app's asset cache, keyed by the path, and
 keeps the decoded picture until the app ends. A file that changes keeps
 showing its first picture, and every picture is held at full size.
-`crates/concierge-app/src/state/previews.rs` decodes pictures itself,
+`apps/concierge/crates/concierge-app/src/state/previews.rs` decodes pictures itself,
 scales them down, and passes an `Arc<RenderImage>` to `img`. A
 `RenderImage` holds BGRA frames: swap the red and blue bytes of an
 `image::RgbaImage` before wrapping it in an `image::Frame`.
@@ -595,7 +659,7 @@ and taffy lays a leaf out at least its width over that ratio tall, whatever
 its height says. So a picture taller than its box stretches the `img` past
 the box, and `ObjectFit::Cover` fills the stretched box, over whatever lies
 under it. `min_h_0` doesn't help, and neither would `max_h`: the leaf takes
-the larger height after clamping. `crates/concierge-app/src/ui/previews.rs`
+the larger height after clamping. `apps/concierge/crates/concierge-app/src/ui/previews.rs`
 gives each `img` its box's shape with `aspect_ratio`, so its width over the
 ratio never comes out taller than the box. Cover still crops by the
 picture's own size.
@@ -609,7 +673,7 @@ register `capture_action` for it on an element around the `Textarea` and
 call `cx.stop_propagation()`. Capture listeners run from the root down, so
 they get the key before the field does. When the popup is closed, leave the
 action alone and the field gets it as before.
-`crates/concierge-app/src/ui/composer.rs` does this for the "/" and "@"
+`apps/concierge/crates/concierge-app/src/ui/composer.rs` does this for the "/" and "@"
 popup and for a recording.
 
 A key goes to the actions its bindings name first, and only then to
@@ -617,7 +681,7 @@ A key goes to the actions its bindings name first, and only then to
 that action stopped it. Letters and digits typed into a field have no
 binding, so a parent's `on_key_down` sees them too: a view with
 single-key shortcuts and a field inside it, such as
-`crates/concierge-app/src/ui/question.rs`, ignores its shortcuts while the
+`apps/concierge/crates/concierge-app/src/ui/question.rs`, ignores its shortcuts while the
 field has the keyboard and takes Up, Down, Enter and Escape from the field
 with `capture_action`. A key handled by an action may also have moved the
 focus by the time the listeners run, so don't handle the same key in both.
@@ -669,6 +733,15 @@ unframed in the header and gets its frame back with the keyboard, without
 moving. Its text starts 11 px inside the box at the medium size: 10 px of
 padding and the border.
 
+`Textarea::token` and `Input::token` install their renderer into the
+field's state, not into the element of one frame, and the state keeps it.
+A renderer that holds the field's `Entity`, or an entity that owns the
+field, is a cycle that never drops. Ensemblr's composer leaked that way:
+each chat tab left behind kept its composer and its timeline, still
+subscribed and still parsing what streamed in. Hold them with
+`WeakEntity` in the renderer
+(`apps/ensemblr/crates/ensemblr-app/src/ui/chat/composer/parts.rs`).
+
 ## Tabs
 
 `TabBar::on_click` gets the index of the tab clicked and ignores the tabs'
@@ -683,7 +756,7 @@ A key press goes to the keystroke interceptors
 only then to `on_key_down` listeners. A listener on a focused element never
 sees a keystroke a binding took, so a recorder built on `on_key_down` would
 quit the app when the user records Ctrl+Q. The Hotkeys pane
-(`crates/concierge-app/src/ui/settings/hotkeys.rs`) intercepts instead and
+(`apps/concierge/crates/concierge-app/src/ui/settings/hotkeys.rs`) intercepts instead and
 calls `cx.stop_propagation()` on the keystrokes it takes, so GPUI dispatches
 nothing and types nothing. An interceptor sees the keys of every window;
 compare `window.window_handle()`.
@@ -699,7 +772,7 @@ at run time, bind `Unbind("namespace::Action")` on the old keys, then bind
 the action on the new ones. `Unbind` only takes that action off those keys
 and leaves other bindings on them alone. A binding added after an `Unbind`
 outranks it, so moving back to the old keys works. The keymap grows by two
-bindings per change. `crates/concierge-app/src/state/shortcuts.rs` does
+bindings per change. `apps/concierge/crates/concierge-app/src/state/shortcuts.rs` does
 this.
 
 A key goes up the path from the focused element. With nothing focused, or
@@ -718,6 +791,14 @@ element with that `key_context`. The Automation screen binds Ctrl+S and
 Ctrl+1 to Ctrl+4 in its own context and tracks a focus handle of its own:
 it takes the keyboard when it opens and when a tab is chosen, so the keys
 work while no field has it.
+
+On macOS, `gpui-pre-macos` 0.3.8's `handle_key_event` gives a key with a
+printable `key_char` and no Ctrl, Fn or Cmd to the keymap before the text
+field. The exceptions are text being composed and an IME input source
+(Japanese, Chinese, Korean) with a field that prefers it. So the composer's
+⌥⇧P and ⌥⇧A, bound in its key context, should win over the "∏" the field
+would type. This comes from reading the source; nobody has tried it on a
+Mac yet.
 
 `KeyBinding::new` panics on a keystroke it can't parse.
 `KeyBinding::load(keys, Box::new(action), None, false, None,
@@ -741,7 +822,7 @@ first.
 gpui-component's `RadioGroup` makes every radio a Tab stop and has no
 arrow keys. A `Radio` stops its mouse-down's default, so a click focuses
 neither the radio nor the element around it. Settings' radios
-(`crates/concierge-app/src/ui/settings/choices.rs`) don't use
+(`apps/concierge/crates/concierge-app/src/ui/settings/choices.rs`) don't use
 `RadioGroup`. Each radio has `tab_stop(false)`, the list around them is the
 one Tab stop. The arrow keys move a focus index (skipping disabled radios,
 wrapping) and the focused radio draws the ring with
@@ -756,7 +837,7 @@ On Linux `read_from_clipboard` gives text or a picture, never both and
 never files. Wayland reads the text when the clipboard has any and a
 picture otherwise. X11 reads a picture first. Neither reads `text/uri-list`,
 so `ClipboardEntry::ExternalPaths` stays empty and files a file manager
-copied arrive as their paths in plain text. `crates/concierge-app/src/clipboard.rs`
+copied arrive as their paths in plain text. `apps/concierge/crates/concierge-app/src/clipboard.rs`
 reads the file list itself (ADR 0035).
 
 `Textarea::on_paste` hands its hook the item GPUI read, and skips the hook
@@ -765,7 +846,7 @@ reads as. To decide about a paste yourself, `capture_action` `Paste` on an
 element around the field, as for the keys above. To let the field paste
 after all, from a later task, call `dispatch_action(&Paste, ...)` on its
 focus handle while your capture listener lets that one through:
-`crates/concierge-app/src/ui/paste.rs` does this. The field's own paste
+`apps/concierge/crates/concierge-app/src/ui/paste.rs` does this. The field's own paste
 does more than `insert` (one undo step, a line per cursor), so send it on
 rather than inserting the text yourself.
 
@@ -788,7 +869,7 @@ A headless window draws again only when a view in it notifies.
 `Theme::change(mode, None, cx)` and `cx.refresh_windows()` don't draw it on
 their own, so a scene that changes nothing after switching to dark keeps its
 first, light frame. Notify the window's root view after the switch, as
-`crates/concierge-app/src/ui/snapshots.rs` does. The automation scenes were
+`apps/concierge/crates/concierge-app/src/ui/snapshots.rs` does. The automation scenes were
 captured light in both modes until that was added.
 
 A headless window keeps laying out at the size it opened with after
@@ -796,7 +877,7 @@ A headless window keeps laying out at the size it opened with after
 black. Open a scene's window at the size the view grows to.
 
 Previews are made on the background executor. The timeline scenes in
-`crates/concierge-app/src/ui/snapshots/timeline.rs` draw once to ask for
+`apps/concierge/crates/concierge-app/src/ui/snapshots/timeline.rs` draw once to ask for
 them, wait, and save a later frame.
 
 ## macOS
@@ -805,11 +886,11 @@ The app runs on macOS with the same views (ADR 0063). What GPUI does there
 that Linux code doesn't expect:
 
 - `.SystemUIFont` is SF Pro: GPUI's macOS text system resolves it to
-  `.AppleSystemUIFont`. `crates/concierge-app/src/ui/theme.rs` sets it as
+  `.AppleSystemUIFont`. `crates/ensemblr-ui/src/theme.rs` sets it as
   the UI family on macOS and bundles only JetBrains Mono there.
 - `gpui::layer_shell` and `WindowKind::LayerShell` exist only on Linux with
   Wayland, so shared code can't name their types.
-  `crates/concierge-app/src/ui/overlay.rs` describes an overlay with its own
+  `apps/concierge/crates/concierge-app/src/ui/overlay.rs` describes an overlay with its own
   `Keyboard` and converts it on Linux.
 - `WindowBackgroundAppearance::Blurred` draws no blur on macOS 27: GPUI
   strips the tint from its `NSVisualEffectView` by hiding layers, and the
@@ -853,4 +934,4 @@ that Linux code doesn't expect:
   follows the system setting, rather than `zoom_window()`.
 - The Mac platform must be created on the main thread, and the test harness
   runs each test on a thread of its own, so the headless snapshots in
-  `crates/concierge-app/src/ui/snapshots.rs` can't run on macOS.
+  `apps/concierge/crates/concierge-app/src/ui/snapshots.rs` can't run on macOS.

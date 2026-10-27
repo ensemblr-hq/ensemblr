@@ -1,0 +1,9 @@
+{"step":"script","name":"e2e","version":1}
+// Literal only, so the daemon's end-to-end test can expect every entry.
+{"step":"thinking","literal":"The user wants the parser."}
+{"step":"text","literal":"I'll read the module first."}
+{"step":"tool","name":"Read","input":{"file_path":"src/lib.rs"},"result":"pub fn parse() {}","took_ms":20}
+{"step":"tasks","todos":[{"content":"Write the parser","status":"in_progress","active_form":"Writing the parser"}]}
+{"step":"subagent","description":"Find the callers","steps":[{"step":"text","literal":"One caller, in src/cli.rs."}],"summary":"One caller."}
+{"step":"text","literal":"Done."}
+{"step":"end"}

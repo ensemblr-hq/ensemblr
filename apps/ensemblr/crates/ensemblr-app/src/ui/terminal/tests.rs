@@ -1,0 +1,109 @@
+use ensemblr_client::TerminalOp;
+use ensemblr_core::terminal::{Input, Key, Mods, TerminalFont};
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+
+use super::TerminalView;
+use crate::model::dock::testing::terminal_id;
+use crate::model::terminal::fixtures;
+use crate::state::layout::Layout;
+use crate::state::terminal::TerminalModel;
+use crate::ui::snapshots::fixtures::crowded;
+
+/// A terminal view in a window of its own, offline, typing or not.
+fn shown(
+    takes_input: bool,
+    cx: &mut TestAppContext,
+) -> (
+    Entity<TerminalView>,
+    Entity<TerminalModel>,
+    &mut VisualTestContext,
+) {
+    cx.update(ensemblr_ui::theme::init);
+    let model =
+        cx.new(|_| TerminalModel::offline(terminal_id(3), takes_input, fixtures::fresh_shell()));
+    let app = cx.new(|_| crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    let (view, window) = cx.add_window_view(|window, cx| {
+        TerminalView::new(
+            model.clone(),
+            app.clone(),
+            layout.clone(),
+            &TerminalFont::default(),
+            window,
+            cx,
+        )
+    });
+    window.update(|window, _| window.activate_window());
+    window.run_until_parked();
+    (view, model, window)
+}
+
+fn key(key: Key, ctrl: bool) -> TerminalOp {
+    TerminalOp::Input {
+        input: Input::Key {
+            key,
+            mods: Mods {
+                ctrl,
+                ..Mods::default()
+            },
+        },
+    }
+}
+
+#[gpui::test]
+fn a_focused_shell_takes_every_key_but_the_apps(cx: &mut TestAppContext) {
+    let (view, model, window) = shown(true, cx);
+    window.update(|window, cx| TerminalView::give_focus(&view, window, cx));
+    window.run_until_parked();
+
+    // Text through the input handler; Ctrl+B and Ctrl+R to readline, not
+    // the sidebar's toggle or the run chord; Enter and Escape as keys.
+    window.simulate_keystrokes("l s ctrl-b ctrl-r enter escape");
+    let sent = window.update(|_, cx| model.read(cx).sent());
+    assert_eq!(
+        sent,
+        [
+            TerminalOp::Input {
+                input: Input::Text("l".into())
+            },
+            TerminalOp::Input {
+                input: Input::Text("s".into())
+            },
+            key(Key::Char('b'), true),
+            key(Key::Char('r'), true),
+            key(Key::Enter, false),
+            key(Key::Escape, false),
+        ]
+    );
+
+    // The app's own chords, and those that skip the terminal, pass by.
+    let before = sent.len();
+    let app_chord = if cfg!(target_os = "macos") {
+        "cmd-r"
+    } else {
+        "ctrl-shift-r"
+    };
+    window.simulate_keystrokes(&format!("{app_chord} ctrl-pagedown f6"));
+    assert_eq!(window.update(|_, cx| model.read(cx).sent().len()), before);
+}
+
+#[gpui::test]
+fn a_scripts_pane_takes_no_keys_and_no_focus(cx: &mut TestAppContext) {
+    let (view, model, window) = shown(false, cx);
+    window.update(|window, cx| TerminalView::give_focus(&view, window, cx));
+    window.run_until_parked();
+    let focused = window.update(|window, cx| view.read(cx).focus.is_focused(window));
+    assert!(!focused);
+
+    window.simulate_keystrokes("a ctrl-c enter");
+    assert!(window.update(|_, cx| model.read(cx).sent().is_empty()));
+}
+
+#[gpui::test]
+fn the_grid_fits_the_view_and_shows_the_output(cx: &mut TestAppContext) {
+    let (_, model, window) = shown(true, cx);
+    let screen = window.update(|_, cx| model.read(cx).screen().cloned());
+    let screen = screen.expect("the first paint fits it");
+    assert!(screen.size().cols >= 80, "{:?}", screen.size());
+    assert!(screen.lines()[0].text().contains("pricing-page-copy"));
+}

@@ -1,0 +1,153 @@
+//! Words for the one-time Release cutover review.
+
+use ensemblr_core::HarnessId;
+use ensemblr_core::cutover::{CutoverSkipReason, CutoverVerdict, NotMigratedKind};
+
+pub(crate) const TITLE: &str = "Move from Ensemblr 0.2";
+pub(crate) const CLOSE: &str = "Close";
+pub(crate) const COPY_REPORT: &str = "Copy report";
+pub(crate) const RUN: &str = "Run cutover";
+pub(crate) const SCANNING: &str = "Checking the existing installation…";
+pub(crate) const APPLYING: &str = "Moving the reviewed items…";
+pub(crate) const READY: &str = "Ready to move";
+pub(crate) const READY_DETAIL: &str = "Review every item below. Run cutover applies this exact plan. If the source changes, Ensemblr stops before writing.";
+pub(crate) const BLOCKED: &str = "Quit Ensemblr 0.2 before continuing.";
+pub(crate) const BLOCKED_DETAIL: &str =
+    "Ensemblr will check again after the older app and its daemon have stopped.";
+pub(crate) const EMPTY: &str = "Nothing to move";
+pub(crate) const EMPTY_DETAIL: &str =
+    "No projects, workspaces or resumable sessions were found in the Ensemblr 0.2 folders.";
+pub(crate) const FAILED: &str = "Ensemblr couldn't check the existing installation.";
+pub(crate) const APPLIED: &str = "Cutover complete";
+pub(crate) const REPEATED: &str = "Everything was already in place";
+pub(crate) const TRY_AGAIN: &str = "Check again";
+pub(crate) const ROLLBACK: &str = "Ensemblr 0.2's files are still where they were. To go back, quit this Ensemblr and reopen 0.2.";
+pub(crate) const SOURCE: &str = "Ensemblr 0.2";
+pub(crate) const DESTINATION: &str = "Release";
+pub(crate) const PROJECTS: &str = "Projects";
+pub(crate) const WORKSPACES: &str = "Workspaces";
+pub(crate) const SESSIONS: &str = "Resumable sessions";
+pub(crate) const SKIPPED: &str = "Left in Ensemblr 0.2";
+pub(crate) const NOT_MIGRATED: &str = "Not moved";
+pub(crate) const ADOPT: &str = "Will move";
+pub(crate) const ALREADY_PRESENT: &str = "Already present";
+
+pub(crate) const fn project_count(count: usize) -> &'static str {
+    if count == 1 { "project" } else { "projects" }
+}
+
+pub(crate) const fn workspace_count(count: usize) -> &'static str {
+    if count == 1 {
+        "workspace"
+    } else {
+        "workspaces"
+    }
+}
+
+pub(crate) const fn session_count(count: usize) -> &'static str {
+    if count == 1 {
+        "resumable session"
+    } else {
+        "resumable sessions"
+    }
+}
+
+pub(crate) fn applied(projects: u32, workspaces: u32, sessions: u32) -> String {
+    let project = if projects == 1 { "project" } else { "projects" };
+    let workspace = if workspaces == 1 {
+        "workspace"
+    } else {
+        "workspaces"
+    };
+    let session = if sessions == 1 {
+        "resumable session"
+    } else {
+        "resumable sessions"
+    };
+    format!("Moved {projects} {project}, {workspaces} {workspace} and {sessions} {session}.")
+}
+
+pub(crate) const fn not_migrated(kind: NotMigratedKind) -> &'static str {
+    match kind {
+        NotMigratedKind::Board => "Board columns and ordering",
+        NotMigratedKind::Pins => "Pinned workspaces",
+        NotMigratedKind::ChatTabs => "Open chat tabs and their order",
+        NotMigratedKind::UiPreferences => "Window and interface preferences",
+    }
+}
+
+pub(crate) const fn not_counted_label(categories: usize) -> &'static str {
+    if categories == 1 {
+        "category not counted"
+    } else {
+        "categories not counted"
+    }
+}
+
+pub(crate) fn observed_count(count: Option<u64>) -> String {
+    count.map_or_else(
+        || "Not counted in Ensemblr 0.2".to_owned(),
+        |count| format!("{count} found in Ensemblr 0.2"),
+    )
+}
+
+pub(crate) const fn skip(reason: &CutoverSkipReason) -> &'static str {
+    match reason {
+        CutoverSkipReason::UnsafePath { .. } => "Unsafe path",
+        CutoverSkipReason::Missing => "Path no longer exists",
+        CutoverSkipReason::NotDirectory => "Expected a folder",
+        CutoverSkipReason::NotRepository => "No supported Git repository",
+        CutoverSkipReason::BrokenWorktree => "Broken Git worktree",
+        CutoverSkipReason::BranchCollision => "Branch already used by another workspace",
+        CutoverSkipReason::SessionCollision => "Session already belongs to another workspace",
+        CutoverSkipReason::MalformedConfig => "Config could not be read safely",
+    }
+}
+
+pub(crate) const fn verdict(verdict: &CutoverVerdict) -> &'static str {
+    match verdict {
+        CutoverVerdict::Adopt => ADOPT,
+        CutoverVerdict::AlreadyPresent => ALREADY_PRESENT,
+        CutoverVerdict::Skip { reason } => skip(reason),
+    }
+}
+
+pub(crate) const fn harness(harness: HarnessId) -> &'static str {
+    match harness {
+        HarnessId::ClaudeCode => "Claude Code",
+        HarnessId::Codex => "Codex",
+        HarnessId::Pi => "Pi",
+        HarnessId::Fake => "Test agent",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn applied_counts_agree_with_their_nouns() {
+        assert_eq!(
+            super::applied(1, 1, 1),
+            "Moved 1 project, 1 workspace and 1 resumable session."
+        );
+        assert_eq!(
+            super::applied(2, 3, 4),
+            "Moved 2 projects, 3 workspaces and 4 resumable sessions."
+        );
+    }
+
+    #[test]
+    fn summary_counts_agree_with_their_nouns() {
+        assert_eq!(super::project_count(1), "project");
+        assert_eq!(super::project_count(2), "projects");
+        assert_eq!(super::workspace_count(1), "workspace");
+        assert_eq!(super::workspace_count(2), "workspaces");
+        assert_eq!(super::session_count(1), "resumable session");
+        assert_eq!(super::session_count(2), "resumable sessions");
+    }
+
+    #[test]
+    fn an_unknown_legacy_count_never_reads_as_zero() {
+        assert_eq!(super::observed_count(None), "Not counted in Ensemblr 0.2");
+        assert_eq!(super::observed_count(Some(0)), "0 found in Ensemblr 0.2");
+    }
+}

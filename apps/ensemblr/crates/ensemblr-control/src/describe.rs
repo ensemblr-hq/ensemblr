@@ -1,0 +1,111 @@
+//! What the model reads (phase 12's §6; Builder C): each tool's
+//! description and the MCP `instructions` (the role playbook), written
+//! fresh in `playbook/*.md` (ADR 0103) and rendered with the caller's
+//! spelling, so a note names the tool the caller holds.
+//!
+//! A description is its op's section of `playbook/tools.md`, its lines
+//! joined into one paragraph. A playbook is put together per audience: the
+//! Session's introduction, its role (Orchestrator, a root that delegates
+//! through its Harness, a review, Manager, Leaf, Terminal agent, the
+//! Concierge), the parts only the roots hold (reviews, Linear writes, and
+//! the experimental Terminal agents and diagram while their switches are
+//! on), and what every Workspace agent shares. Each part names only tools
+//! its audience holds; `tests/playbooks.rs` holds them to the table.
+
+use std::sync::OnceLock;
+
+use ensemblr_core::control::Delegation;
+use ensemblr_policy::Spelling;
+use ensemblr_policy::brief::render;
+
+use crate::audience::{Audience, AudienceKind};
+use crate::op::Op;
+
+const DESCRIPTIONS: &str = include_str!("playbook/tools.md");
+const INTRO: &str = include_str!("playbook/intro.md");
+const ORCHESTRATOR: &str = include_str!("playbook/orchestrator.md");
+const NATIVE_ROOT: &str = include_str!("playbook/native_root.md");
+const REVIEW: &str = include_str!("playbook/review.md");
+const REVIEW_TOOL: &str = include_str!("playbook/review_tool.md");
+const MANAGER: &str = include_str!("playbook/manager.md");
+const LEAF: &str = include_str!("playbook/leaf.md");
+const SUB_AGENT: &str = include_str!("playbook/sub_agent.md");
+const TERMINAL: &str = include_str!("playbook/terminal.md");
+const CONCIERGE: &str = include_str!("playbook/concierge.md");
+const HARNESS: &str = include_str!("playbook/harness.md");
+const DIAGRAM: &str = include_str!("playbook/diagram.md");
+const LINEAR_WRITES: &str = include_str!("playbook/linear_writes.md");
+const WORKSPACE: &str = include_str!("playbook/workspace.md");
+
+/// `op`'s description for a caller who spells the tools `spelling`.
+#[must_use]
+pub fn description(op: Op, spelling: Spelling) -> String {
+    let template = templates().get(op as usize).map_or("", String::as_str);
+    render(template, spelling)
+}
+
+/// The playbook `audience` gets at `initialize` and at open; empty for a
+/// retired origin and the Bridge.
+#[must_use]
+pub fn instructions(audience: &Audience, spelling: Spelling) -> String {
+    let text = parts(*audience)
+        .iter()
+        .map(|part| part.trim_end())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    render(&text, spelling)
+}
+
+/// Every op's description template, by `Op as usize`, read once.
+fn templates() -> &'static [String] {
+    static TEMPLATES: OnceLock<Vec<String>> = OnceLock::new();
+    TEMPLATES.get_or_init(|| Op::ALL.iter().map(|op| section(op.name())).collect())
+}
+
+/// The section of `playbook/tools.md` under `## <name>`, its lines joined:
+/// empty when there is none (the playbook test fails on that).
+fn section(name: &str) -> String {
+    let heading = format!("\n## {name}\n");
+    let body = DESCRIPTIONS
+        .split_once(heading.as_str())
+        .and_then(|(_, rest)| rest.split("\n## ").next())
+        .unwrap_or_default();
+    body.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The parts of `audience`'s playbook, in order.
+fn parts(audience: Audience) -> Vec<&'static str> {
+    if audience.retired {
+        return Vec::new();
+    }
+    let kind = audience.kind;
+    let root = kind == AudienceKind::Root;
+    let ensemblr = audience.delegation == Delegation::Ensemblr;
+    let reaches_roots = root || kind == AudienceKind::Terminal;
+    let role: &[&'static str] = match kind {
+        AudienceKind::Concierge => return vec![CONCIERGE],
+        // The Bridge token lists no tools and reads no playbook.
+        AudienceKind::Bridge => return Vec::new(),
+        AudienceKind::Terminal => &[TERMINAL],
+        AudienceKind::Root if ensemblr => &[INTRO, ORCHESTRATOR],
+        AudienceKind::Root => &[INTRO, NATIVE_ROOT],
+        AudienceKind::Manager => &[INTRO, MANAGER, SUB_AGENT],
+        AudienceKind::Leaf => &[INTRO, LEAF, SUB_AGENT],
+    };
+    let features = audience.features;
+    let extras = [
+        (root && audience.review, REVIEW),
+        (
+            (root && ensemblr && !audience.review) || kind == AudienceKind::Terminal,
+            REVIEW_TOOL,
+        ),
+        (reaches_roots && features.tui_harnesses, HARNESS),
+        (reaches_roots && features.architecture_diagram, DIAGRAM),
+        (reaches_roots, LINEAR_WRITES),
+        (true, WORKSPACE),
+    ];
+    role.iter()
+        .copied()
+        .chain(extras.iter().filter(|(on, _)| *on).map(|(_, part)| *part))
+        .collect()
+}

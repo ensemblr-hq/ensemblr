@@ -1,0 +1,239 @@
+//! The Checks tab (plan §1.7, §3.3): one virtualized list of section rows.
+//! Its one question is "can this be merged, and if not, what's in the
+//! way?", so it leads with the pull request, its pill and its one next
+//! action (Merge… is the needs-you move, DL §2.3), then the title and
+//! description, the checks failing first, the comments unresolved first,
+//! the todos, the branch with Push and Commit and push, the conflicts and
+//! the preview. A refresh that failed says so with its time; it never
+//! shows stale green. The feed follows only while this tab shows.
+
+mod rows;
+
+use gpui::{
+    AppContext as _, Context, Entity, IntoElement, ListAlignment, ListState, ParentElement as _,
+    Pixels, Point, Render, Styled as _, Subscription, Window, list, px,
+};
+use gpui_component::input::{InputEvent, InputState, TextareaState};
+use gpui_component::v_flex;
+
+use super::{menus, parts};
+use crate::model::review::checks::{self, ChecksRow};
+use crate::state::review::{ReviewState, ThreadRef};
+use crate::strings::review::checks as words;
+use crate::ui::sidebar::menu::OpenMenu;
+
+/// How far past the viewport the list lays rows out.
+const OVERDRAW: f32 = 300.;
+
+/// The fields the tab writes in.
+pub(crate) struct Fields {
+    title: Entity<InputState>,
+    body: Entity<TextareaState>,
+    todo: Entity<InputState>,
+    /// The pull request the title and description were seeded from.
+    seeded: Option<u64>,
+}
+
+/// The Checks tab.
+pub(crate) struct ChecksTab {
+    review: Entity<ReviewState>,
+    rows: Vec<ChecksRow>,
+    laid: Option<u64>,
+    list: ListState,
+    fields: Option<Fields>,
+    menu: Option<OpenMenu>,
+    subscriptions: Vec<Subscription>,
+}
+
+impl ChecksTab {
+    /// The tab for `review`.
+    pub(crate) fn new(review: Entity<ReviewState>, cx: &mut Context<'_, Self>) -> Self {
+        parts::tab(review, Self::relayout, cx, |review, subscriptions| Self {
+            review,
+            rows: Vec::new(),
+            laid: None,
+            list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
+            fields: None,
+            menu: None,
+            subscriptions,
+        })
+    }
+
+    /// Opens `thread`'s menu at `at`.
+    pub(crate) fn open_menu(
+        &mut self,
+        thread: ThreadRef,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let review = self.review.clone();
+        review.update(cx, |review, _| review.set_thread(thread.clone()));
+        self.menu = Some(OpenMenu::open(
+            at,
+            window,
+            cx,
+            move |menu, _, cx| menus::thread(menu, &review, thread, cx),
+            |this: &mut Self, cx| {
+                this.menu = None;
+                cx.notify();
+            },
+        ));
+        cx.notify();
+    }
+
+    /// Lays the rows out when the pull request or the review changed.
+    fn relayout(&mut self, cx: &gpui::App) {
+        let state = self.review.read(cx);
+        let revision = state.shown().revision;
+        if self.laid == Some(revision) {
+            return;
+        }
+        let rows = state.shown().checks.as_ref().map_or_else(
+            || vec![ChecksRow::Pull],
+            |view| checks::rows(view, &state.shown().review),
+        );
+        if rows == self.rows {
+            self.list.remeasure();
+        } else {
+            self.list.reset(rows.len());
+        }
+        self.rows = rows;
+        self.laid = Some(revision);
+    }
+
+    /// The fields, made the first time the tab draws, and seeded from the
+    /// pull request when it is a new one.
+    fn fields(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> (
+        Entity<InputState>,
+        Entity<TextareaState>,
+        Entity<InputState>,
+    ) {
+        if self.fields.is_none() {
+            let fields = self.make_fields(window, cx);
+            self.fields = Some(fields);
+        }
+        let draft = self.review.read(cx).draft();
+        let Some(fields) = self.fields.as_mut() else {
+            return self.make_fields(window, cx).inputs();
+        };
+        if draft.seeded != fields.seeded {
+            // `set_value` sends no Change, so seeding touches nothing.
+            fields.title.update(cx, |input, cx| {
+                input.set_value(draft.title.clone(), window, cx);
+            });
+            fields.body.update(cx, |input, cx| {
+                input.set_value(draft.body.clone(), window, cx);
+            });
+            fields.seeded = draft.seeded;
+        }
+        fields.inputs()
+    }
+
+    /// The fields, each keeping the draft as the user types.
+    fn make_fields(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> Fields {
+        let title = cx.new(|cx| InputState::new(window, cx).placeholder(words::TITLE_PLACEHOLDER));
+        let body = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .placeholder(words::BODY_PLACEHOLDER)
+                .submit_on_enter(false)
+        });
+        let todo = cx.new(|cx| InputState::new(window, cx).placeholder(words::TODO_PLACEHOLDER));
+        self.subscriptions
+            .push(cx.subscribe(&title, |this, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let text = input.read(cx).value().to_string();
+                    this.review.update(cx, |review, _| {
+                        review.set_draft(|draft| {
+                            draft.title = text;
+                            draft.title_touched = true;
+                        });
+                    });
+                }
+            }));
+        self.subscriptions
+            .push(cx.subscribe(&body, |this, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let text = input.read(cx).value().to_string();
+                    this.review.update(cx, |review, _| {
+                        review.set_draft(|draft| {
+                            draft.body = text;
+                            draft.body_touched = true;
+                        });
+                    });
+                }
+            }));
+        self.subscriptions.push(cx.subscribe_in(
+            &todo,
+            window,
+            |this, input, event: &InputEvent, window, cx| {
+                if !matches!(event, InputEvent::PressEnter { .. }) {
+                    return;
+                }
+                let text = input.read(cx).value().trim().to_owned();
+                if text.is_empty() {
+                    return;
+                }
+                input.update(cx, |input, cx| input.set_value("", window, cx));
+                let handle = Some(window.window_handle());
+                this.review
+                    .update(cx, |review, cx| review.add_todo(text, handle, cx));
+            },
+        ));
+        Fields {
+            title,
+            body,
+            todo,
+            seeded: None,
+        }
+    }
+}
+
+impl Fields {
+    /// The three fields.
+    fn inputs(
+        &self,
+    ) -> (
+        Entity<InputState>,
+        Entity<TextareaState>,
+        Entity<InputState>,
+    ) {
+        (self.title.clone(), self.body.clone(), self.todo.clone())
+    }
+}
+
+impl Render for ChecksTab {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        // A no-op unless the review moved since the rows were laid out.
+        self.relayout(cx);
+        let (title, body, todo) = self.fields(window, cx);
+        let tab = cx.entity().downgrade();
+        let rows = self.rows.clone();
+        v_flex()
+            .size_full()
+            .child(
+                list(self.list.clone(), move |index, window, cx| {
+                    let (Some(row), Some(tab)) = (rows.get(index), tab.upgrade()) else {
+                        return gpui::Empty.into_any_element();
+                    };
+                    let inputs = rows::Inputs {
+                        title: &title,
+                        body: &body,
+                        todo: &todo,
+                    };
+                    // A list lays a row out at its own width: rows span the tab.
+                    gpui::div()
+                        .w_full()
+                        .child(rows::row(&tab, row, &inputs, window, cx))
+                        .into_any_element()
+                })
+                .size_full()
+                .pb_3(),
+            )
+            .children(self.menu.as_ref().map(OpenMenu::render))
+    }
+}

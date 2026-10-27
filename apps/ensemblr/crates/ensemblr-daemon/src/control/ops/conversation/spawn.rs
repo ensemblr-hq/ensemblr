@@ -1,0 +1,492 @@
+//! Opening conversations for an agent: `spawn_chat_tab`'s empty tab,
+//! `start_conversation`'s sub-agent or peer, `start_review`'s reviewer.
+//! Each is a Session of the caller's Workspace opened through
+//! `sessions::open` with its lineage proven from the caller's own record
+//! (`Lineage::spawned`), its modes inherited (phase 11), on the caller's
+//! model unless it names one. The budgets, the confirmations and the
+//! co-tenancy cap are the dispatcher's (Builder B).
+
+use std::sync::Arc;
+
+use ensemblr_base::ThinkingLevel;
+use ensemblr_control::args::conversation::{SpawnChatTab, StartConversation, StartReview};
+use ensemblr_control::frontier::is_frontier;
+use ensemblr_control::{Envelope, Origin, OriginKind, Reply};
+use ensemblr_core::config::UserConfig;
+use ensemblr_core::config::spec::SettingId;
+use ensemblr_core::control::SpawnKind;
+use ensemblr_core::followup::SendHow;
+use ensemblr_core::message::Message;
+use ensemblr_core::modes::SessionModes;
+use ensemblr_core::review::prompts::PromptAction;
+use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_policy::Role;
+use ensemblr_protocol::{Request, ReviewRequest};
+use serde_json::{Value, json};
+
+use super::scope::{self, Caller, denied, failed, invalid, tool};
+use super::wait;
+use crate::sessions::{self, Opened};
+use crate::shared::Shared;
+
+/// A review tab's name when the caller gives none.
+const REVIEW: &str = "Review";
+
+/// `spawn_chat_tab`: an empty tab, a sub-agent of the caller's on its
+/// model, whose Harness starts with the first message
+/// `start_conversation` sends into it.
+pub(super) async fn chat_tab(shared: &Arc<Shared>, origin: &Origin, args: SpawnChatTab) -> Reply {
+    let caller = Caller::of(shared, origin)?;
+    let workspace = scope::home(origin, None)?;
+    let name = scope::title(args.title.as_deref());
+    let opened = Opened {
+        workspace,
+        model: inherited(shared, &caller),
+        thinking: caller.thinking,
+        modes: caller.modes,
+        linked: Vec::new(),
+        lineage: caller.spawns(workspace, SpawnKind::Child),
+        name: name.clone(),
+        prompt: None,
+        start: false,
+    };
+    let feed = sessions::open(shared, opened)
+        .await
+        .map_err(|failure| failed(origin, &failure))?;
+    if let Some(name) = &name {
+        super::named(shared, feed.id(), name);
+    }
+    Ok(json!({ "chatTabId": scope::id(feed.id()) }))
+}
+
+/// `start_conversation`: a sub-agent one level below the caller, or a peer
+/// orchestrator; with `wait`, its first report too.
+pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConversation) -> Reply {
+    let caller = Caller::of(shared, origin)?;
+    let workspace = scope::home(origin, args.workspace_id.as_deref())?;
+    let peer = args.peer == Some(true);
+    fresh_leaves_only(origin, &args, peer)?;
+    let picked = pick(
+        shared,
+        origin,
+        &caller,
+        args.model.as_deref(),
+        args.thinking_level.as_deref(),
+    )?;
+    let modes = modes(origin, &caller, &args)?;
+    let prompt = if peer {
+        format!("{}\n\n{}", peer_brief(origin, caller.session), args.prompt)
+    } else {
+        args.prompt
+    };
+    let title = scope::title(args.title.as_deref());
+    let session = if let Some(tab) = args.chat_tab_id.as_deref() {
+        let into = Tab {
+            caller: &caller,
+            workspace,
+            picked: &picked,
+            title: title.clone(),
+        };
+        into_tab(shared, origin, tab, into, prompt).await?
+    } else {
+        let kind = if peer {
+            SpawnKind::Peer
+        } else {
+            SpawnKind::Child
+        };
+        let opened = Opened {
+            workspace,
+            model: picked.model,
+            thinking: picked.thinking,
+            modes,
+            linked: Vec::new(),
+            lineage: caller.spawns(workspace, kind),
+            name: title.clone(),
+            prompt: Some(Message::text(prompt)),
+            start: true,
+        };
+        sessions::open(shared, opened)
+            .await
+            .map_err(|failure| failed(origin, &failure))?
+            .id()
+    };
+    if let Some(title) = &title {
+        super::named(shared, session, title);
+    }
+    let mut answer = json!({
+        "chatTabId": scope::id(session),
+        "agentSessionId": scope::id(session),
+    });
+    if args.wait == Some(true) {
+        let turn = shared.control.conversations.started(session).max(1);
+        wait::merge(
+            &mut answer,
+            wait::turn_report(shared, origin, session, turn).await,
+        );
+    }
+    Ok(answer)
+}
+
+/// `start_review`: the Workspace's Review conversation over the caller's
+/// change, a root of its own on the review model, sent the Review
+/// action's prompt (phase 10). One per caller: a second call hands back
+/// the first while it is open; a review may not open one (its spawn kind
+/// is in the log, so a restart doesn't forget it).
+pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartReview) -> Reply {
+    let session = scope::own(origin)?;
+    let caller = Caller::of(shared, origin)?;
+    if caller.lineage.spawn == Some(SpawnKind::Review) {
+        return Err(denied(
+            "You are a review, and a review may not open another. Report what you found instead.",
+        ));
+    }
+    let workspace = scope::home(origin, None)?;
+    if let Some(existing) = open_review(shared, session) {
+        let message = format!(
+            "This is the review you opened before; it's still open. Send it more to do with {}.",
+            tool(origin, "send_follow_up")
+        );
+        return Ok(reviewed(existing, true, &message));
+    }
+    let (model, thinking) = review_model(shared, &caller);
+    let name = scope::title(args.title.as_deref()).unwrap_or_else(|| REVIEW.to_owned());
+    let opened = Opened {
+        workspace,
+        model: model.clone(),
+        thinking,
+        modes: caller.modes,
+        linked: Vec::new(),
+        lineage: caller.spawns(workspace, SpawnKind::Review),
+        name: Some(name.clone()),
+        prompt: None,
+        start: true,
+    };
+    let feed = sessions::open(shared, opened)
+        .await
+        .map_err(|failure| failed(origin, &failure))?;
+    let review = feed.id();
+    super::named(shared, review, &name);
+    let send = Request::Review(ReviewRequest::SendAction {
+        workspace,
+        session: Some(review),
+        action: PromptAction::Review,
+    });
+    if let Err(failure) = crate::ops::answer(shared, send).await {
+        let close = Request::CloseSession { session: review };
+        if let Err(closing) = crate::ops::answer(shared, close).await {
+            tracing::warn!(%review, ?closing, "couldn't close a review whose prompt failed");
+        }
+        return Err(failed(origin, &failure));
+    }
+    let on = model.map_or_else(
+        || "the default model".to_owned(),
+        |model| format!("`{model}`"),
+    );
+    let message = format!(
+        "Opened a review conversation on {on}. It is an orchestrator of its own, not one of your \
+         sub-agents: name it in `targets` of {wait} to wait for it. It reads the same worktree, so \
+         hold off writing while it works. You stay the one who commits and owns the pull request; \
+         send what it should fix back to it with {follow_up}.",
+        wait = tool(origin, "wait_for_agents"),
+        follow_up = tool(origin, "send_follow_up"),
+    );
+    Ok(reviewed(review, false, &message))
+}
+
+fn reviewed(review: SessionId, reused: bool, message: &str) -> Value {
+    json!({
+        "chatTabId": scope::id(review),
+        "agentSessionId": scope::id(review),
+        "reused": reused,
+        "message": message,
+    })
+}
+
+/// The review `caller` opened that is still open, if any.
+fn open_review(shared: &Shared, caller: SessionId) -> Option<SessionId> {
+    shared
+        .state
+        .records()
+        .workspaces
+        .values()
+        .flat_map(|entry| entry.workspace.sessions.iter())
+        .find(|(_, record)| {
+            !record.closed
+                && record.lineage.parent == Some(caller)
+                && record.lineage.spawn == Some(SpawnKind::Review)
+        })
+        .map(|(id, _)| *id)
+}
+
+/// The review model and level: `app.models.reviewModel` while a Harness
+/// here runs it, else the caller's own.
+fn review_model(shared: &Shared, caller: &Caller) -> (Option<String>, Option<ThinkingLevel>) {
+    let config = shared.state.user_config();
+    let pinned = config.review_model.clone().filter(|model| {
+        shared
+            .sessions
+            .harnesses
+            .choose(Some(model), None, &config)
+            .is_ok()
+    });
+    match pinned {
+        Some(model) => (Some(model), config.review_thinking),
+        None => (inherited(shared, caller), caller.thinking),
+    }
+}
+
+/// A manager opens only fresh leaves: no tab of its own choosing, no
+/// peer, no modes but those it passes down.
+fn fresh_leaves_only(
+    origin: &Origin,
+    args: &StartConversation,
+    peer: bool,
+) -> Result<(), Envelope> {
+    let bent =
+        peer || args.chat_tab_id.is_some() || args.plan_mode.is_some() || args.afk_mode.is_some();
+    if origin.role() == Role::Manager && bent {
+        return Err(denied(
+            "As a sub-agent you open only fresh sub-agents of your own: leave out `chatTabId`, \
+             `peer`, `planMode` and `afkMode`.",
+        ));
+    }
+    Ok(())
+}
+
+/// The modes a spawn starts with: the caller's, which its sub-agents
+/// inherit (phase 11); the Concierge, which has none, states them.
+fn modes(
+    origin: &Origin,
+    caller: &Caller,
+    args: &StartConversation,
+) -> Result<SessionModes, Envelope> {
+    let stated = SessionModes {
+        plan: args.plan_mode == Some(true),
+        afk: args.afk_mode == Some(true),
+    };
+    let concierge = matches!(origin.kind, OriginKind::Concierge { .. });
+    if !concierge && (stated.plan || stated.afk) {
+        return Err(denied(
+            "`planMode` and `afkMode` are the Concierge's to pass: what you start inherits your own \
+             modes. Leave them out.",
+        ));
+    }
+    Ok(SessionModes {
+        plan: caller.modes.plan || stated.plan,
+        afk: caller.modes.afk || stated.afk,
+    }
+    .normalized())
+}
+
+/// What a peer is told before its brief.
+fn peer_brief(origin: &Origin, spawner: Option<SessionId>) -> String {
+    let by = spawner.map_or_else(
+        || "another agent of this Workspace".to_owned(),
+        |session| format!("another agent of this Workspace (conversation `{session}`)"),
+    );
+    format!(
+        "You were opened as a peer orchestrator by {by}. You share its worktree, and it is the one \
+         who commits and owns the pull request: stay inside the files your brief names, check {diff} \
+         before you take a file as free, and if your work collides with its own, say so with {follow} \
+         to it rather than settling it yourself.",
+        diff = tool(origin, "get_workspace_diff"),
+        follow = tool(origin, "send_follow_up"),
+    )
+}
+
+/// The model and level a spawn opens on.
+#[derive(Debug, Clone)]
+struct Picked {
+    model: Option<String>,
+    thinking: Option<ThinkingLevel>,
+}
+
+/// The model and level a spawn asked for, else the caller's (the
+/// Concierge's, which has none: the Workspace's default); a named model
+/// must run on the caller's Harness unless delegating across Harnesses is
+/// on, and a named level must be on the model's ladder.
+fn pick(
+    shared: &Shared,
+    origin: &Origin,
+    caller: &Caller,
+    model: Option<&str>,
+    level: Option<&str>,
+) -> Result<Picked, Envelope> {
+    let asked = model.map(str::trim).filter(|model| !model.is_empty());
+    let concierge = matches!(origin.kind, OriginKind::Concierge { .. });
+    if asked.is_none() && caller.session.is_none() && !concierge {
+        return Err(invalid(format!(
+            "Name a `model`: you have none of your own to pass on. {} lists them.",
+            tool(origin, "list_models")
+        )));
+    }
+    let model = asked
+        .map(str::to_owned)
+        .or_else(|| inherited(shared, caller));
+    let config = shared.state.user_config();
+    // The Concierge's spawn that names none opens on the Workspace's default
+    // model, never a frontier one (ADR 0124).
+    let config = if concierge && asked.is_none() {
+        standard(shared, config)
+    } else {
+        config
+    };
+    let harnesses = &shared.sessions.harnesses;
+    let choice = harnesses
+        .choose(model.as_deref(), None, &config)
+        .map_err(|failure| failed(origin, &failure))?;
+    if let (Some(own), Some(named)) = (caller.harness, asked)
+        && choice.harness != own
+        && !across(shared)
+    {
+        return Err(invalid(format!(
+            "`{named}` runs on {}, but you run on {}, and delegating across Harnesses is off. Pick \
+             one of your Harness's models from {}, or leave out `model` to pass on yours.",
+            choice.harness.word(),
+            own.word(),
+            tool(origin, "list_models")
+        )));
+    }
+    let thinking = match level.map(str::trim) {
+        Some(word) => Some(on_ladder(shared, origin, &choice, word)?),
+        None if asked.is_none() => caller.thinking,
+        None => None,
+    };
+    Ok(Picked {
+        model: choice.model.or(model),
+        thinking,
+    })
+}
+
+/// `config` without its default model when that is of the frontier tier,
+/// so a spawn that names none falls to the Harness's standard default.
+fn standard(shared: &Shared, config: UserConfig) -> UserConfig {
+    let frontier = config.default_model.as_deref().is_some_and(|model| {
+        is_frontier(model, shared.sessions.model_display_name(model).as_deref())
+    });
+    if frontier {
+        UserConfig {
+            default_model: None,
+            ..config
+        }
+    } else {
+        config
+    }
+}
+
+/// The level `word` names, if `choice`'s model offers it.
+fn on_ladder(
+    shared: &Shared,
+    origin: &Origin,
+    choice: &sessions::Choice,
+    word: &str,
+) -> Result<ThinkingLevel, Envelope> {
+    let ladder: Vec<ThinkingLevel> = shared
+        .sessions
+        .harnesses
+        .models(choice.harness)
+        .into_iter()
+        .find(|entry| {
+            Some(&entry.id) == choice.model.as_ref()
+                || Some(&entry.id) == choice.harness_model.as_ref()
+        })
+        .map(|entry| entry.levels)
+        .unwrap_or_default();
+    let words = || {
+        let words: Vec<&str> = ladder.iter().map(|level| level.word()).collect();
+        words.join(", ")
+    };
+    match ThinkingLevel::from_word(word) {
+        Some(level) if ladder.is_empty() || ladder.contains(&level) => Ok(level),
+        _ if ladder.is_empty() => Err(invalid(format!(
+            "`{word}` isn't a thinking level. {} gives each model's `thinkingLevels`.",
+            tool(origin, "list_models")
+        ))),
+        _ => Err(invalid(format!(
+            "The model doesn't take the thinking level `{word}`; it takes {}.",
+            words()
+        ))),
+    }
+}
+
+/// The model a caller passes on when it names none: its own, or, when it
+/// runs its Harness's default, that default, so the spawn stays on its
+/// Harness.
+fn inherited(shared: &Shared, caller: &Caller) -> Option<String> {
+    caller.model.clone().or_else(|| {
+        let harness = caller.harness?;
+        shared
+            .sessions
+            .harnesses
+            .models(harness)
+            .into_iter()
+            .find(|entry| entry.is_default)
+            .map(|entry| entry.id)
+    })
+}
+
+/// `app.models.allowCrossRuntimeDelegation`.
+pub(super) fn across(shared: &Shared) -> bool {
+    crate::user_config::resolved(shared)
+        .into_iter()
+        .find(|setting| setting.id == SettingId::AllowCrossRuntimeDelegation)
+        .is_some_and(|setting| setting.value.as_bool() == Some(true))
+}
+
+/// What a spawn into an existing tab needs besides the tab.
+struct Tab<'a> {
+    caller: &'a Caller,
+    workspace: WorkspaceId,
+    picked: &'a Picked,
+    title: Option<String>,
+}
+
+/// Starts a conversation in an empty tab the caller opened with
+/// `spawn_chat_tab`: on the model and level asked for, named as asked.
+async fn into_tab(
+    shared: &Arc<Shared>,
+    origin: &Origin,
+    tab: &str,
+    into: Tab<'_>,
+    prompt: String,
+) -> Result<SessionId, Envelope> {
+    let tab = scope::session_id(tab)?;
+    let (workspace, record) = scope::recorded(shared, origin, tab)?;
+    let ours = match into.caller.session {
+        Some(caller) => scope::own_child(&record, caller),
+        None => record.lineage.parent.is_none() && record.lineage.spawn == Some(SpawnKind::Peer),
+    };
+    let fresh =
+        shared.sessions.commands(tab).is_none() && sessions::timeline_end(shared, tab).seq == 0;
+    if workspace != into.workspace || record.closed || !ours || !fresh {
+        return Err(denied(format!(
+            "`{tab}` isn't an empty tab you opened with {}. Leave out `chatTabId` to open a new one.",
+            tool(origin, "spawn_chat_tab")
+        )));
+    }
+    let mut changes = Vec::new();
+    if into.picked.model.is_some() && into.picked.model != record.model {
+        changes.push(Request::SetSessionModel {
+            session: tab,
+            model: into.picked.model.clone(),
+        });
+    }
+    if into.picked.thinking.is_some() && into.picked.thinking != record.thinking {
+        changes.push(Request::SetSessionThinking {
+            session: tab,
+            thinking: into.picked.thinking,
+        });
+    }
+    if let Some(name) = into.title {
+        changes.push(Request::RenameSession { session: tab, name });
+    }
+    for change in changes {
+        sessions::handle(shared, change)
+            .await
+            .map_err(|failure| failed(origin, &failure))?;
+    }
+    sessions::send(shared, tab, Message::text(prompt), SendHow::Auto)
+        .await
+        .map_err(|failure| failed(origin, &failure))?;
+    Ok(tab)
+}

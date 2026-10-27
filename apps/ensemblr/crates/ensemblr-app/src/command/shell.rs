@@ -1,0 +1,101 @@
+//! Which of phase 7's own commands can run: the shell's half of
+//! [`super::availability`].
+
+use super::{Availability, CommandId, Ctx, DisabledReason, terminals};
+use crate::model::View;
+
+/// [`super::availability`] of phase 7's own commands, apart from the later
+/// tables' so neither grows past rust-doctor's complexity limit.
+pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
+    use Availability::{Disabled, Live};
+    let window = |live: Availability| {
+        if ctx.window_open {
+            live
+        } else {
+            Disabled(DisabledReason::NoWindow)
+        }
+    };
+    let selected = || ctx.selected.is_some();
+    let on_selection = |needs_daemon: bool| {
+        if !selected() {
+            Disabled(DisabledReason::NothingSelected)
+        } else if needs_daemon && !ctx.connected {
+            Disabled(DisabledReason::Disconnected)
+        } else {
+            Live
+        }
+    };
+    let on_board = |live: Availability| {
+        if ctx.view == View::Board {
+            live
+        } else {
+            Disabled(DisabledReason::NotOnBoard)
+        }
+    };
+    match id {
+        CommandId::NewWorkspace
+        | CommandId::OpenProject
+        | CommandId::OpenWorkspaceById(_)
+        | CommandId::ShowMainWindow
+        | CommandId::OpenAtLogin
+        | CommandId::About
+        | CommandId::HideApp
+        | CommandId::HideOthers
+        | CommandId::ShowAll
+        | CommandId::Quit
+        | CommandId::StopAllAndQuit => Live,
+        CommandId::ShowBoard
+        | CommandId::ShowHistory
+        | CommandId::ToggleRightPanel
+        | CommandId::NextWorkspace
+        | CommandId::PreviousWorkspace
+        | CommandId::ToggleSidebar
+        | CommandId::SearchWorkspaces
+        | CommandId::NextRegion
+        | CommandId::PreviousRegion
+        | CommandId::Dismiss
+        | CommandId::CloseWindow
+        | CommandId::Minimize
+        | CommandId::Zoom
+        | CommandId::ShowShortcuts => window(Live),
+        // The dock shows under a Workspace's view (phase 9).
+        CommandId::ToggleDock => window(terminals::dock_shown(ctx)),
+        CommandId::Retry => window(if ctx.connected {
+            Disabled(DisabledReason::Connected)
+        } else {
+            Live
+        }),
+        CommandId::JumpToNeedsYou => window(if ctx.needs_you > 0 {
+            Live
+        } else {
+            Disabled(DisabledReason::NothingWaits)
+        }),
+        CommandId::SelectLeft
+        | CommandId::SelectRight
+        | CommandId::SelectUp
+        | CommandId::SelectDown => window(on_board(Live)),
+        CommandId::MoveCardLeft
+        | CommandId::MoveCardRight
+        | CommandId::MoveCardUp
+        | CommandId::MoveCardDown => window(on_board(on_selection(true))),
+        CommandId::CardMenu => window(on_board(on_selection(false))),
+        CommandId::PinWorkspace
+        | CommandId::RenameWorkspace
+        | CommandId::ArchiveWorkspace
+        | CommandId::RestoreWorkspace
+        | CommandId::DeleteWorkspace
+        | CommandId::MoveToColumn(_) => window(on_selection(true)),
+        CommandId::CopyBranchName
+        | CommandId::OpenWorkspace
+        | CommandId::MoveWorkspaceUp
+        | CommandId::MoveWorkspaceDown => window(on_selection(false)),
+        CommandId::Terminal(_)
+        | CommandId::Review(_)
+        | CommandId::Settings(_)
+        | CommandId::ChatTab(_)
+        | CommandId::Agent(_)
+        | CommandId::Sync(_)
+        | CommandId::Integrations(_)
+        | CommandId::Cutover(_) => super::availability(id, ctx),
+    }
+}

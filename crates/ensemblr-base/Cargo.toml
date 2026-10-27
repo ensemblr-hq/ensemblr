@@ -1,0 +1,25 @@
+[package]
+name = "ensemblr-base"
+description = "The domain types Concierge and Ensemblr share: ids, Harness, Model, Thinking level, Access level, Grants, host patterns, Connector setting, email address, sign-in code"
+license = "Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[features]
+# Serde for the types an app writes to its log or its wire: Ensemblr's
+# Thinking level (phase 6), and Machine and Account ids and email addresses
+# (phase 16). Concierge spells its own.
+serde = ["dep:serde"]
+
+[dependencies]
+serde = { workspace = true, optional = true }
+uuid.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,211 @@
+//! The control layer in the window (phase 12, Builder B; design note
+//! `docs/plan/ensemblr/design/control-confirmations.md`): the confirmation
+//! card, which takes the composer's place in the Workspace an agent's call
+//! acts in while the user decides, and what an agent's focus request
+//! brings forward (`focus`).
+//!
+//! The card has the approval card's shape (DL §4.1): the Needs-you
+//! diamond, what the agent wants to do, why Ensemblr asks, what the call
+//! names in mono, and Decline then Approve. It answers only by its buttons:
+//! Escape never takes a decision (DL §4.3). It waits with no timeout, and
+//! goes once the daemon says nothing waits.
+
+mod focus;
+#[cfg(test)]
+mod tests;
+
+use ensemblr_client::{ConfirmationKind, PendingConfirmation};
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::activity::{Mark, NeedsYou};
+use gpui::{
+    AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex};
+
+use crate::model::chat::TabKey;
+use crate::model::control::{Shown, shown};
+use crate::state::app::AppState;
+use crate::state::control::{Confirmations, Focus};
+use crate::state::layout::Layout;
+use crate::strings::chat::tabs::label;
+use crate::strings::chat::timeline::position;
+use crate::strings::control::{self as words, Asker};
+use crate::ui::chat::timeline::row;
+use crate::ui::status_mark::status_mark;
+
+/// Opens the app's control subscription and brings forward what agents
+/// ask for, for as long as the app runs.
+pub(crate) fn start(app: &Entity<AppState>, layout: &Entity<Layout>, cx: &mut App) {
+    let confirmations = Confirmations::start(app, cx);
+    let (app, layout) = (app.clone(), layout.clone());
+    cx.subscribe(&confirmations, move |_, request: &Focus, cx| {
+        focus::bring(&app, &layout, request, cx);
+    })
+    .detach();
+}
+
+/// Whether a confirmation waits in `workspace`: the chat tabs keep the
+/// composer's room for the card instead.
+pub(crate) fn waits(workspace: WorkspaceId, cx: &App) -> bool {
+    Confirmations::get(cx).is_some_and(|confirmations| {
+        confirmations
+            .read(cx)
+            .pending()
+            .iter()
+            .any(|held| held.workspace == workspace)
+    })
+}
+
+/// The card `workspace` shows in its composer's place, if a confirmation
+/// waits there.
+pub(crate) fn card(app: &Entity<AppState>, workspace: WorkspaceId, cx: &App) -> Option<AnyElement> {
+    let confirmations = Confirmations::get(cx)?;
+    let state = app.read(cx);
+    let front = match state
+        .chat()
+        .workspaces
+        .get(&workspace)
+        .and_then(|tabs| tabs.active)
+    {
+        Some(TabKey::Session(session)) => Some(session),
+        _ => None,
+    };
+    let held = confirmations.read(cx);
+    let shown = shown(held.pending(), workspace, front)?;
+    let asker = match shown.confirmation.session {
+        Some(session) => state
+            .store()
+            .sessions
+            .get(&session)
+            .map_or(Asker::UnknownTab, |summary| Asker::Tab(summary.harness)),
+        None => Asker::Terminal,
+    };
+    let from = shown
+        .elsewhere
+        .then_some(shown.confirmation.session)
+        .flatten()
+        .map(|session| words::from_tab(label(state.store().sessions.get(&session))));
+    Some(draw(&confirmations, &shown, asker, from, cx))
+}
+
+/// The card for `shown`.
+fn draw(
+    confirmations: &Entity<Confirmations>,
+    shown: &Shown<'_>,
+    asker: Asker,
+    from: Option<String>,
+    cx: &App,
+) -> AnyElement {
+    let confirmation = shown.confirmation;
+    let held = confirmations.read(cx);
+    let (answering, failed) = (held.answering(), held.failed());
+    let title = words::title(asker, &confirmation.kind);
+    let theme = cx.theme();
+    ensemblr_ui::parts::attention_card(cx)
+        .id("confirmation")
+        .debug_selector(|| "confirmation".to_owned())
+        .role(gpui::Role::Dialog)
+        .aria_label(SharedString::from(title.clone()))
+        .w_full()
+        .child(
+            h_flex()
+                .gap_2()
+                .child(status_mark(
+                    Mark::NeedsYou {
+                        why: NeedsYou::Approval,
+                    },
+                    cx,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+                .children((shown.of > 1).then(|| {
+                    row::tabular(div())
+                        .flex_none()
+                        .text_size(px(12.))
+                        .text_color(theme.muted_foreground)
+                        .child(position(0, shown.of))
+                })),
+        )
+        .child(
+            div()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child(words::why(&confirmation.kind)),
+        )
+        .children(words::detail(&confirmation.kind).map(|detail| {
+            let step = div().px_2p5().py_2().rounded_lg().bg(theme.muted);
+            // Only an op Ensemblr has no words for is a code; the rest is prose.
+            if matches!(confirmation.kind, ConfirmationKind::ControlWrite { .. }) {
+                step.font_family(theme.mono_font_family.clone())
+                    .text_size(px(12.))
+                    .line_height(px(17.))
+                    .child(detail)
+            } else {
+                step.text_sm().child(detail)
+            }
+        }))
+        .children(failed.then(|| {
+            div()
+                .text_sm()
+                .text_color(theme.foreground)
+                .child(words::NOT_SENT)
+        }))
+        .child(
+            h_flex()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(theme.muted_foreground)
+                        .children(from),
+                )
+                .child(button(confirmations, confirmation, false, answering))
+                .child(button(confirmations, confirmation, true, answering)),
+        )
+        .into_any_element()
+}
+
+/// Approve (the primary) or Decline (outlined).
+fn button(
+    confirmations: &Entity<Confirmations>,
+    confirmation: &PendingConfirmation,
+    approve: bool,
+    answering: bool,
+) -> impl IntoElement {
+    let (label, name) = if approve {
+        (words::APPROVE, "approve")
+    } else {
+        (words::DECLINE, "decline")
+    };
+    let id = confirmation.id;
+    let button = Button::new(SharedString::from(format!("confirmation-{name}-{id}")))
+        .small()
+        .label(label);
+    let button = if approve {
+        button.primary().loading(answering)
+    } else {
+        button.outline()
+    };
+    let confirmations = confirmations.clone();
+    let button = button.disabled(answering).on_click(move |_, _, cx| {
+        confirmations.update(cx, |confirmations, cx| {
+            confirmations.answer(id, approve, cx);
+        });
+    });
+    div()
+        .flex_none()
+        .debug_selector(move || format!("confirmation-{name}"))
+        .child(button)
+}

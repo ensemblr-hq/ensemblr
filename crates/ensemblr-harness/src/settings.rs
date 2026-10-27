@@ -1,0 +1,379 @@
+//! What a `claude` process is started with.
+
+use std::ffi::OsString;
+use std::fmt;
+use std::path::PathBuf;
+
+use ensemblr_base::{ConnectorSetting, SessionId, ThinkingLevel};
+use uuid::Uuid;
+
+/// How a `claude` process starts, apart from which Claude Code session it
+/// holds.
+///
+/// All of it is fixed once the process runs, so a warm spare only fits a
+/// Task whose settings are equal to the ones it was started with
+/// (`ensemblr-claude`'s `WarmSpare` keys by them).
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct SpawnSettings {
+    /// The working directory: a Project's directory, a Scratch or the home
+    /// directory (ADR 0004, ADR 0006).
+    pub working_directory: PathBuf,
+    /// Text added after Claude Code's own system prompt, never in place of
+    /// it.
+    pub append_system_prompt: Option<String>,
+    /// A JSON object of extra Claude Code settings layered over the user's
+    /// own. Phase 6 fills it with the deny rules a Task's Access level needs.
+    pub settings: Option<String>,
+    /// Folders attached with `--add-dir`.
+    pub additional_directories: Vec<PathBuf>,
+    /// The permission mode to start in. `None` keeps the one the user's own
+    /// settings pick.
+    pub permission_mode: Option<PermissionMode>,
+    /// The model to use. `None` keeps the user's default.
+    pub model: Option<String>,
+    /// How long Claude thinks, passed as `--effort`. `None` keeps Claude
+    /// Code's default.
+    pub effort: Option<ThinkingLevel>,
+    /// What starts `claude`: the OS sandbox of a Task below Full access
+    /// (ADR 0004). `None` starts it directly.
+    pub wrapper: Option<Wrapper>,
+    /// Whether Claude in Chrome is on: Browser control (ADR 0008, ADR 0022).
+    /// `claude` gets `--chrome` when it is and `--no-chrome` when it isn't,
+    /// so a Chrome integration the user turned on by default never reaches
+    /// a Task without the Grant.
+    pub chrome: bool,
+    /// MCP server configurations, one `--mcp-config` each: the JSON itself,
+    /// or the path of a file that holds it, which keeps a token in it off
+    /// the command line. They add servers to the user's own and never
+    /// replace them: Computer use attaches its server this way while the
+    /// Task holds the Grant (ADR 0022).
+    pub mcp_configs: Vec<String>,
+    /// Where the harness keeps its own databases and logs for this Task
+    /// instead of the user's. `None` uses the user's. `claude` keeps none;
+    /// Codex below Full access gets a directory of the Task's own, so a
+    /// sandbox never writes the databases every other Codex reads
+    /// (ADR 0087).
+    pub state_directory: Option<PathBuf>,
+    /// A plugin directory of the caller's, which every Harness loads beside
+    /// its own (Concierge's Skills, ADR 0090; Ensemblr's staged plugin): a
+    /// Claude Code plugin directory whose `skills` holds one
+    /// `<name>/SKILL.md` per enabled Skill. Claude Code takes the plugin
+    /// with `--plugin-dir`, Codex the `skills` directory as an extra root,
+    /// and Pi with `--skill`. `None` gives none.
+    pub skills: Option<PathBuf>,
+    /// The setting each app of the user's Codex account gets, by the app's
+    /// id (ADR 0096). Only Codex reads it; an app it doesn't name keeps
+    /// what Codex gives it.
+    pub codex_apps: Vec<(String, ConnectorSetting)>,
+    /// Variables the process gets on top of everything else, applied last
+    /// by every driver ([`apply_environment`]): `Some` sets one, `None`
+    /// removes it. Empty changes nothing.
+    pub environment: Vec<(OsString, Option<OsString>)>,
+    /// Which of Claude Code's setting sources it loads (ADR 0104): `None`,
+    /// the default, passes no flag, so it loads what an interactive
+    /// `claude` loads. Only Claude Code reads it.
+    pub setting_sources: Option<Vec<SettingSource>>,
+    /// Ask the caller about every tool call before Claude Code's own
+    /// permission flow runs: a `PreToolUse` hook over stream-json, each
+    /// call arriving as [`Event::ToolGate`](crate::Event::ToolGate) (ADR
+    /// 0104's mechanism; Ensemblr's gate, phase 11). Only Claude Code reads
+    /// it: Codex and Pi already ask about every call they make. `false`,
+    /// the default, registers no hook.
+    pub gate_tool_calls: bool,
+    /// Whether the Harness keeps its own sub-agents: Claude Code's `Agent`
+    /// and `Task`, Codex's multi-agent feature. `true`, the default,
+    /// changes nothing; `false` takes them away, so a Session delegates
+    /// only through its caller's tools (Ensemblr's control layer, phase
+    /// 12). Pi has none.
+    pub native_subagents: bool,
+    /// Extensions loaded beside the driver's own, one `-e` each (Ensemblr's
+    /// control extension, phase 12). Only Pi reads it; empty, the default,
+    /// loads none.
+    pub extensions: Vec<PathBuf>,
+}
+
+impl fmt::Debug for SpawnSettings {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let append_system_prompt = self.append_system_prompt.as_ref().map(|_| "<redacted>");
+        let settings = self.settings.as_ref().map(|_| "<redacted>");
+        let wrapper = self.wrapper.as_ref().map(SafeWrapper);
+        let environment: Vec<&OsString> = self.environment.iter().map(|(name, _)| name).collect();
+        formatter
+            .debug_struct("SpawnSettings")
+            .field("working_directory", &self.working_directory)
+            .field("append_system_prompt", &append_system_prompt)
+            .field("settings", &settings)
+            .field("additional_directories", &self.additional_directories)
+            .field("permission_mode", &self.permission_mode)
+            .field("model", &self.model)
+            .field("effort", &self.effort)
+            .field("wrapper", &wrapper)
+            .field("chrome", &self.chrome)
+            .field("mcp_configs", &self.mcp_configs.len())
+            .field("state_directory", &self.state_directory)
+            .field("skills", &self.skills)
+            .field("codex_apps", &self.codex_apps)
+            .field("environment", &environment)
+            .field("setting_sources", &self.setting_sources)
+            .field("gate_tool_calls", &self.gate_tool_calls)
+            .field("native_subagents", &self.native_subagents)
+            .field("extensions", &self.extensions)
+            .finish()
+    }
+}
+
+/// The non-secret part of a process wrapper in [`SpawnSettings`]' Debug.
+struct SafeWrapper<'a>(&'a Wrapper);
+
+impl fmt::Debug for SafeWrapper<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let environment: Vec<&OsString> = self.0.environment.iter().map(|(name, _)| name).collect();
+        formatter
+            .debug_struct("Wrapper")
+            .field("program", &self.0.program)
+            .field("argument_count", &self.0.arguments.len())
+            .field("environment", &environment)
+            .finish()
+    }
+}
+
+/// One of the places Claude Code reads settings from, as
+/// `--setting-sources` names them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SettingSource {
+    /// The user's own, `~/.claude/settings.json`.
+    User,
+    /// The project's, `.claude/settings.json`.
+    Project,
+    /// The project's local ones, `.claude/settings.local.json`.
+    Local,
+}
+
+impl SettingSource {
+    /// The word `--setting-sources` takes.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Project => "project",
+            Self::Local => "local",
+        }
+    }
+}
+
+/// Applies `environment` to `command`, in order: `Some` sets a variable,
+/// `None` removes it. Every driver calls it last, after its own variables,
+/// so the caller's word stands.
+pub fn apply_environment(
+    command: &mut tokio::process::Command,
+    environment: &[(OsString, Option<OsString>)],
+) {
+    for (name, value) in environment {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+}
+
+impl SpawnSettings {
+    /// Settings that run `claude` in `working_directory` and change nothing
+    /// else about the user's setup.
+    #[must_use]
+    pub fn new(working_directory: impl Into<PathBuf>) -> Self {
+        Self {
+            working_directory: working_directory.into(),
+            append_system_prompt: None,
+            settings: None,
+            additional_directories: Vec::new(),
+            permission_mode: None,
+            model: None,
+            effort: None,
+            wrapper: None,
+            chrome: false,
+            mcp_configs: Vec::new(),
+            state_directory: None,
+            skills: None,
+            codex_apps: Vec::new(),
+            environment: Vec::new(),
+            setting_sources: None,
+            gate_tool_calls: false,
+            native_subagents: true,
+            extensions: Vec::new(),
+        }
+    }
+
+    /// The directory of [`SpawnSettings::skills`] that holds one
+    /// `<name>/SKILL.md` per Skill, the root Codex and Pi load them from.
+    #[must_use]
+    pub fn skill_root(&self) -> Option<PathBuf> {
+        self.skills
+            .as_ref()
+            .map(|plugin| plugin.join(SKILLS_DIRECTORY))
+    }
+}
+
+/// The directory of a Claude Code plugin that holds its skills, which
+/// [`SpawnSettings::skill_root`] names.
+pub const SKILLS_DIRECTORY: &str = "skills";
+
+/// A program that starts `claude` for the daemon, such as an OS sandbox.
+///
+/// The process runs `program` with `arguments`, then `claude`'s own path and
+/// command line. The wrapper decides where and how `claude` runs, never what
+/// it's told: the command line after it is the one every `claude` gets.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Wrapper {
+    /// The program that runs first.
+    pub program: PathBuf,
+    /// Its arguments, before `claude`'s path.
+    pub arguments: Vec<OsString>,
+    /// Variables set on top of everything else the process gets.
+    pub environment: Vec<(OsString, OsString)>,
+}
+
+/// Which Claude Code session a process holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SessionStart {
+    /// A new session under this id (`--session-id`), so the daemon knows the
+    /// id before Claude Code writes anything.
+    New(SessionId),
+    /// An existing session to continue (`--resume`).
+    Resume(SessionId),
+}
+
+impl SessionStart {
+    /// A new session under a freshly generated id.
+    #[must_use]
+    pub fn new_session() -> Self {
+        Self::New(SessionId::from_uuid(Uuid::new_v4()))
+    }
+
+    /// The id of the session, new or resumed.
+    #[must_use]
+    pub const fn session_id(self) -> SessionId {
+        match self {
+            Self::New(id) | Self::Resume(id) => id,
+        }
+    }
+}
+
+/// Claude Code's permission modes, which decide what a tool call may do
+/// without asking.
+///
+/// This is the CLI's own setting, not the Glossary's Approval mode; the
+/// daemon picks a permission mode for each Approval mode and Access level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PermissionMode {
+    /// Ask before anything the user's rules don't already allow.
+    Default,
+    /// Accept file edits without asking.
+    AcceptEdits,
+    /// Plan only; run no tools that change anything.
+    Plan,
+    /// Deny anything that isn't allowed up front instead of asking.
+    DontAsk,
+    /// Let Claude Code's classifier approve or deny instead of asking.
+    Auto,
+    /// Skip every permission check.
+    BypassPermissions,
+}
+
+impl PermissionMode {
+    /// The name the CLI uses on the command line and in the control
+    /// protocol. Checked against Claude Code 2.1.292, whose `--help` calls
+    /// `default` "manual" but whose stream still says `default`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::AcceptEdits => "acceptEdits",
+            Self::Plan => "plan",
+            Self::DontAsk => "dontAsk",
+            Self::Auto => "auto",
+            Self::BypassPermissions => "bypassPermissions",
+        }
+    }
+}
+
+impl fmt::Display for PermissionMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
+    use ensemblr_base::SessionId;
+    use uuid::Uuid;
+
+    use super::{SessionStart, SpawnSettings, Wrapper};
+
+    const SECRET: &str = "debug-must-never-show-this-secret";
+
+    #[test]
+    fn new_settings_change_nothing_but_the_working_directory() {
+        let settings = SpawnSettings::new("/home/user");
+
+        assert_eq!(settings.working_directory.to_str(), Some("/home/user"));
+        assert_eq!(settings.append_system_prompt, None);
+        assert_eq!(settings.settings, None);
+        assert_eq!(settings.additional_directories, Vec::<PathBuf>::new());
+        assert_eq!(settings.permission_mode, None);
+        assert_eq!(settings.model, None);
+        assert_eq!(settings.wrapper, None);
+        assert_eq!(settings.mcp_configs, Vec::<String>::new());
+        assert!(!settings.gate_tool_calls);
+    }
+
+    #[test]
+    fn debug_redacts_opaque_text_and_environment_values() {
+        let mut settings = SpawnSettings::new("/home/user/work");
+        settings.append_system_prompt = Some(SECRET.to_owned());
+        settings.settings = Some(SECRET.to_owned());
+        settings.model = Some("safe-model".to_owned());
+        settings.mcp_configs.push(SECRET.to_owned());
+        settings.environment.push((
+            OsString::from("SAFE_VARIABLE_NAME"),
+            Some(OsString::from(SECRET)),
+        ));
+        settings.wrapper = Some(Wrapper {
+            program: "/usr/bin/sandbox".into(),
+            arguments: vec![OsString::from(SECRET)],
+            environment: vec![(
+                OsString::from("SAFE_WRAPPER_VARIABLE_NAME"),
+                OsString::from(SECRET),
+            )],
+        });
+
+        let debug = format!("{settings:?}");
+
+        assert!(!debug.contains(SECRET), "{debug}");
+        assert!(debug.contains("append_system_prompt: Some(\"<redacted>\")"));
+        assert!(debug.contains("settings: Some(\"<redacted>\")"));
+        assert!(debug.contains("model: Some(\"safe-model\")"));
+        assert!(debug.contains("mcp_configs: 1"));
+        assert!(debug.contains("SAFE_VARIABLE_NAME"));
+        assert!(debug.contains("SAFE_WRAPPER_VARIABLE_NAME"));
+        assert!(debug.contains("argument_count: 1"));
+    }
+
+    #[test]
+    fn a_session_start_knows_its_session_id() {
+        let id = SessionId::from_uuid(Uuid::from_u128(9));
+
+        assert_eq!(SessionStart::New(id).session_id(), id);
+        assert_eq!(SessionStart::Resume(id).session_id(), id);
+    }
+
+    #[test]
+    fn every_new_session_gets_its_own_id() {
+        assert_ne!(
+            SessionStart::new_session().session_id(),
+            SessionStart::new_session().session_id()
+        );
+    }
+}

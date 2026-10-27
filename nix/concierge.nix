@@ -41,7 +41,7 @@ let
   # finds them there.
   cargoPackages = [
     "concierge-daemon"
-    "concierge-sandbox"
+    "ensemblr-sandbox"
     "concierge-computer-use"
     "concierge-cli"
     "concierge-app"
@@ -78,13 +78,16 @@ rustPlatform.buildRustPackage {
   version = (lib.importTOML ../Cargo.toml).workspace.package.version;
 
   # Only what the build reads, so a change to the docs or the Mac app does
-  # not rebuild it.
+  # not rebuild it. Ensemblr's crates are there because the workspace needs
+  # every member's manifest to resolve; nothing builds them.
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
       ../Cargo.toml
       ../Cargo.lock
       ../.cargo
+      ../apps/concierge/crates
+      ../apps/ensemblr/crates
       ../crates
       ../packaging/linux
     ];
@@ -144,7 +147,7 @@ rustPlatform.buildRustPackage {
   ++ gpuiRuntimeLibraries;
 
   postInstall = ''
-    install -Dm644 crates/concierge-daemon/systemd/concierge-daemon.service \
+    install -Dm644 apps/concierge/crates/concierge-daemon/systemd/concierge-daemon.service \
       $out/lib/systemd/user/concierge-daemon.service
     substituteInPlace $out/lib/systemd/user/concierge-daemon.service \
       --replace-fail @daemon@ $out/bin/concierge-daemon

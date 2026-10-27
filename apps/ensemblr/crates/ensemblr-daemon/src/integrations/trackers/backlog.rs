@@ -1,0 +1,450 @@
+//! The Backlog worked out from the cache (plan §2.6): GitHub's rows and
+//! Linear's unstarted issues, each with the Projects that take it, less
+//! this Machine's dismissals and the issues a live Workspace came from,
+//! and where each source stands. A delta against the last one is what the
+//! feed sends.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+use ensemblr_core::integrations::{IssueState, TeamRef, TrackerIssue, TrackerKey, takers};
+use ensemblr_core::{Lifecycle, ProjectId, Source, Tracker};
+use ensemblr_protocol::{IntegrationsNotice, SourceFreshness, TrackerSource};
+
+use super::github::{known_repo, repo_from_issue_url};
+use super::store::{self, GithubRow, SourceRow};
+use crate::integrations::{feed, linear};
+use crate::settings;
+use crate::shared::Shared;
+use crate::state::lock;
+
+/// The Backlog at one moment.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct Snapshot {
+    /// Every Tracker issue on it, by key.
+    pub(crate) issues: HashMap<TrackerKey, TrackerIssue>,
+    /// Every source.
+    pub(crate) freshness: Vec<SourceFreshness>,
+}
+
+impl Snapshot {
+    /// Its issues, newest updated first.
+    pub(crate) fn issues(&self) -> Vec<TrackerIssue> {
+        let mut issues: Vec<TrackerIssue> = self.issues.values().cloned().collect();
+        issues.sort_by(|a, b| {
+            b.updated_at
+                .cmp(&a.updated_at)
+                .then_with(|| a.identifier.cmp(&b.identifier))
+        });
+        issues
+    }
+}
+
+/// What changed between two snapshots.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct Delta {
+    /// Issues new or changed.
+    pub(crate) upserts: Vec<TrackerIssue>,
+    /// Issues gone.
+    pub(crate) removed: Vec<TrackerKey>,
+    /// The sources whose standing changed.
+    pub(crate) freshness: Vec<SourceFreshness>,
+}
+
+impl Delta {
+    /// Whether nothing changed.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.upserts.is_empty() && self.removed.is_empty() && self.freshness.is_empty()
+    }
+}
+
+/// What `old` to `new` changed.
+pub(crate) fn diff(old: &Snapshot, new: &Snapshot) -> Delta {
+    let upserts = new
+        .issues
+        .iter()
+        .filter(|(key, issue)| old.issues.get(*key) != Some(*issue))
+        .map(|(_, issue)| issue.clone())
+        .collect();
+    let removed = old
+        .issues
+        .keys()
+        .filter(|key| !new.issues.contains_key(*key))
+        .cloned()
+        .collect();
+    let freshness = new
+        .freshness
+        .iter()
+        .filter(|source| !old.freshness.contains(source))
+        .cloned()
+        .collect();
+    Delta {
+        upserts,
+        removed,
+        freshness,
+    }
+}
+
+/// One Project as the Backlog sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Taker {
+    /// It.
+    pub(crate) project: ProjectId,
+    /// Its root checkout's `[linear] teams`.
+    pub(crate) teams: Option<Vec<String>>,
+}
+
+/// The Backlog as the cache has it now.
+pub(crate) fn compute(shared: &Shared) -> Snapshot {
+    let scopes = projects(shared);
+    let (rows, sources, dismissed) = shared
+        .state
+        .store()
+        .read(|connection| {
+            Ok((
+                store::github_rows(connection)?,
+                store::sources(connection)?,
+                store::dismissals(connection)?,
+            ))
+        })
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "couldn't read the Backlog's cache");
+            Default::default()
+        });
+    let started = started(shared);
+    let mut issues = HashMap::new();
+    let github = rows.into_iter().map(github_issue);
+    let linear = linear::backlog(shared).into_iter().filter_map(|mut issue| {
+        let team = issue.team.clone()?;
+        issue.takers = taken_by(&scopes, &team);
+        (!issue.takers.is_empty()).then_some(issue)
+    });
+    for issue in github.chain(linear) {
+        if dismissed.contains(&store::dismissal(&issue.key)) || started.contains(&issue.key) {
+            continue;
+        }
+        merge(&mut issues, issue);
+    }
+    Snapshot {
+        issues,
+        freshness: freshness(shared, &sources),
+    }
+}
+
+/// Adds `issue`; one two Projects' repositories both have takes both.
+fn merge(issues: &mut HashMap<TrackerKey, TrackerIssue>, issue: TrackerIssue) {
+    match issues.get_mut(&issue.key) {
+        Some(held) => {
+            for taker in issue.takers {
+                if !held.takers.contains(&taker) {
+                    held.takers.push(taker);
+                }
+            }
+        }
+        None => {
+            issues.insert(issue.key.clone(), issue);
+        }
+    }
+}
+
+/// A cached GitHub issue as a Tracker issue: its Project takes it.
+fn github_issue(row: GithubRow) -> TrackerIssue {
+    let GithubRow {
+        project,
+        repo,
+        issue,
+    } = row;
+    TrackerIssue {
+        key: TrackerKey::Github {
+            repo,
+            number: issue.number,
+        },
+        identifier: format!("#{}", issue.number),
+        title: issue.title,
+        url: issue.url,
+        team: None,
+        project_name: None,
+        priority: 0,
+        state: IssueState::Open,
+        assignee: None,
+        organization_name: None,
+        account: None,
+        takers: vec![project],
+        updated_at: issue.updated_at,
+    }
+}
+
+/// Every Project with its `[linear] teams`, read from its checkout.
+pub(crate) fn projects(shared: &Shared) -> Vec<Taker> {
+    let roots: Vec<(ProjectId, std::path::PathBuf)> = shared
+        .state
+        .records()
+        .projects
+        .values()
+        .map(|entry| (entry.project.id, entry.place.path.clone()))
+        .collect();
+    roots
+        .into_iter()
+        .map(|(project, root)| Taker {
+            project,
+            teams: settings::read(&root).settings.linear_teams,
+        })
+        .collect()
+}
+
+/// The Projects that take an issue of `team`.
+pub(crate) fn taken_by(projects: &[Taker], team: &TeamRef) -> Vec<ProjectId> {
+    takers(
+        projects
+            .iter()
+            .map(|taker| (taker.project, taker.teams.as_deref())),
+        team,
+    )
+}
+
+/// The issues a live Workspace was created from.
+fn started(shared: &Shared) -> HashSet<TrackerKey> {
+    let sources: Vec<(ProjectId, String, Tracker)> = shared
+        .state
+        .records()
+        .workspaces
+        .values()
+        .filter(|entry| entry.workspace.lifecycle == Lifecycle::Live)
+        .filter_map(|entry| match &entry.workspace.source {
+            Source::Issue { url, tracker, .. } => {
+                Some((entry.workspace.project, url.clone(), tracker.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    sources
+        .into_iter()
+        .filter_map(|(project, url, tracker)| match tracker {
+            Tracker::Github { number } => Some(TrackerKey::Github {
+                repo: repo_from_issue_url(&url).or_else(|| known_repo(shared, project))?,
+                number,
+            }),
+            Tracker::Linear(issue) => Some(TrackerKey::Linear {
+                organization: issue.organization,
+                issue: issue.issue,
+            }),
+            Tracker::Other => None,
+        })
+        .collect()
+}
+
+/// Where every source stands: each Project's GitHub source that has
+/// answered or is being asked, then Linear's.
+fn freshness(shared: &Shared, sources: &HashMap<ProjectId, SourceRow>) -> Vec<SourceFreshness> {
+    let refreshing = lock(&shared.integrations.trackers.refreshing).clone();
+    let mut projects: BTreeSet<ProjectId> = sources.keys().copied().collect();
+    projects.extend(refreshing.iter().copied());
+    let mut all: Vec<SourceFreshness> = projects
+        .into_iter()
+        .map(|project| {
+            let row = sources.get(&project);
+            SourceFreshness {
+                source: TrackerSource::Github {
+                    project,
+                    repo: known_repo(shared, project),
+                },
+                fetched_at: row.and_then(|row| row.fetched_at),
+                refreshing: refreshing.contains(&project),
+                failure: row.and_then(|row| row.failure),
+                failure_since: row.and_then(|row| row.failure_since),
+            }
+        })
+        .collect();
+    all.extend(linear::freshness(shared));
+    all
+}
+
+/// The team keys in a Project's `[linear] teams` that match teams of more
+/// than one organization among `issues`: `(project, key, organizations)`.
+/// A key that is a team's id pins it, so is never ambiguous.
+pub(crate) fn ambiguous(
+    projects: &[Taker],
+    issues: &[TrackerIssue],
+) -> Vec<(ProjectId, String, Vec<String>)> {
+    let mut found = Vec::new();
+    for taker in projects {
+        for named in taker.teams.iter().flatten() {
+            let mut organizations: BTreeSet<String> = BTreeSet::new();
+            let mut pinned = false;
+            for issue in issues {
+                let Some(team) = &issue.team else { continue };
+                if team.id.as_str() == named {
+                    pinned = true;
+                } else if team.key.eq_ignore_ascii_case(named)
+                    && let Some(organization) = &issue.organization_name
+                {
+                    organizations.insert(organization.clone());
+                }
+            }
+            if !pinned && organizations.len() > 1 {
+                found.push((
+                    taker.project,
+                    named.clone(),
+                    organizations.into_iter().collect(),
+                ));
+            }
+        }
+    }
+    found
+}
+
+/// Says `linear_team_key_ambiguous` once per Project and key this run.
+pub(crate) fn say_ambiguous(shared: &Shared) {
+    let issues = linear::backlog(shared);
+    if issues.is_empty() {
+        return;
+    }
+    for (project, key, organizations) in ambiguous(&projects(shared), &issues) {
+        let first = lock(&shared.integrations.trackers.said).insert((project, key.clone()));
+        if first {
+            feed::notice(
+                shared,
+                None,
+                IntegrationsNotice::LinearTeamKeyAmbiguous {
+                    project,
+                    key,
+                    organizations,
+                },
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use ensemblr_core::ProjectId;
+    use ensemblr_core::integrations::{
+        IssueState, LinearIssueId, LinearOrganizationId, LinearTeamId, TeamRef, TrackerIssue,
+        TrackerKey,
+    };
+
+    use super::{Snapshot, Taker, ambiguous, diff, merge, taken_by};
+
+    fn project(n: u128) -> ProjectId {
+        ProjectId::from_uuid(uuid::Uuid::from_u128(n))
+    }
+
+    fn linear(organization: &str, id: &str, team: (&str, &str)) -> TrackerIssue {
+        TrackerIssue {
+            key: TrackerKey::Linear {
+                organization: LinearOrganizationId::new(organization),
+                issue: LinearIssueId::new(id),
+            },
+            identifier: format!("{}-1", team.1),
+            title: "An issue".to_owned(),
+            url: "https://linear.app/x/issue/ENG-1".to_owned(),
+            team: Some(TeamRef {
+                id: LinearTeamId::new(team.0),
+                key: team.1.to_owned(),
+            }),
+            project_name: None,
+            priority: 2,
+            state: IssueState::Unstarted,
+            assignee: None,
+            organization_name: Some(organization.to_owned()),
+            account: None,
+            takers: Vec::new(),
+            updated_at: "2026-10-20T10:00:00Z".to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_repo_naming_no_team_takes_every_issue_and_one_naming_teams_only_theirs() {
+        let team = TeamRef {
+            id: LinearTeamId::new("t-eng"),
+            key: "ENG".to_owned(),
+        };
+        let both = [
+            Taker {
+                project: project(1),
+                teams: Some(vec!["eng".to_owned()]),
+            },
+            Taker {
+                project: project(2),
+                teams: None,
+            },
+        ];
+        assert_eq!(taken_by(&both, &team), [project(1), project(2)]);
+        let scoped = [
+            both[0].clone(),
+            Taker {
+                project: project(2),
+                teams: Some(vec!["OPS".to_owned()]),
+            },
+        ];
+        assert_eq!(taken_by(&scoped, &team), [project(1)]);
+    }
+
+    #[test]
+    fn an_issue_two_repositories_have_is_taken_by_both_once() {
+        let mut issues = HashMap::new();
+        let mut first = linear("a", "1", ("t", "ENG"));
+        first.takers = vec![project(1)];
+        let mut second = first.clone();
+        second.takers = vec![project(2), project(1)];
+        merge(&mut issues, first);
+        merge(&mut issues, second);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(
+            issues.values().next().unwrap().takers,
+            [project(1), project(2)]
+        );
+    }
+
+    #[test]
+    fn a_key_two_organizations_use_is_ambiguous_unless_named_by_id() {
+        let issues = [
+            linear("Acme", "1", ("t-a", "ENG")),
+            linear("Globex", "2", ("t-b", "ENG")),
+        ];
+        let by_key = [Taker {
+            project: project(1),
+            teams: Some(vec!["ENG".to_owned()]),
+        }];
+        assert_eq!(
+            ambiguous(&by_key, &issues),
+            [(
+                project(1),
+                "ENG".to_owned(),
+                vec!["Acme".to_owned(), "Globex".to_owned()]
+            )]
+        );
+        let by_id = [Taker {
+            project: project(1),
+            teams: Some(vec!["t-a".to_owned()]),
+        }];
+        assert_eq!(ambiguous(&by_id, &issues), Vec::new());
+    }
+
+    #[test]
+    fn a_delta_holds_what_changed_and_what_went() {
+        let one = linear("a", "1", ("t", "ENG"));
+        let two = linear("a", "2", ("t", "ENG"));
+        let old = Snapshot {
+            issues: [
+                (one.key.clone(), one.clone()),
+                (two.key.clone(), two.clone()),
+            ]
+            .into(),
+            freshness: Vec::new(),
+        };
+        let mut renamed = one.clone();
+        renamed.title = "Renamed".to_owned();
+        let new = Snapshot {
+            issues: [(one.key.clone(), renamed.clone())].into(),
+            freshness: Vec::new(),
+        };
+
+        let delta = diff(&old, &new);
+
+        assert_eq!(delta.upserts, [renamed]);
+        assert_eq!(delta.removed, [two.key]);
+        assert!(diff(&new, &new).is_empty());
+    }
+}

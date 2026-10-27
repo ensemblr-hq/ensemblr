@@ -1,0 +1,50 @@
+//! The sentences refusals share and the daemon's own answers to the model
+//! (the plan's §1.1.3, §1.2, §1.1.2). Model-facing English (ADR 0115):
+//! the app never shows these; it words the [`crate::RefuseReason`] code.
+//! `{exit}` is the submit tool as the caller holds it: `ExitPlanMode` on
+//! Claude Code, the control tool `exit_plan_mode` in its spelling elsewhere.
+
+/// What every Plan Mode refusal of a root ends with.
+pub const ESCAPE_HATCH: &str = "Plan Mode is on, so nothing in this workspace changes until the \
+     user approves a plan. Keep reading and planning; when the plan is ready, submit the whole \
+     of it with {exit}.";
+
+/// What every Read only refusal ends with, outside Plan Mode.
+pub const READ_ONLY: &str = "The workspace is Read only, so Ensemblr refuses anything that \
+     writes, or runs what it can't vouch for as read-only. Keep to reading; if the work needs a \
+     change, say what it is and ask the user to change the workspace's Permission mode.";
+
+/// What a planning descendant is told instead.
+pub const DESCENDANT: &str = "You are a planning investigator. Report what you found to the \
+     agent that started you; you don't submit plans or ask the user.";
+
+/// The gate couldn't judge the call (the Session's record, the config or a
+/// lock wasn't there), so it was blocked.
+pub const UNREACHABLE: &str = "Ensemblr couldn't confirm whether this call is allowed, so it was \
+     blocked. Retry once; if it fails again, tell the user the app isn't answering.";
+
+/// The answer to a plan's submission, which ends the turn.
+pub const PLAN_SUBMITTED: &str = "Your plan was saved and is in front of the user. Stop here; \
+     their decision arrives as your next message.";
+
+/// A question while AFK is on, on every Harness.
+pub const AFK_QUESTION: &str = "The user is away (AFK is on), so Ensemblr won't put a question \
+     to them. Decide it yourself: take the most defensible reading, act on it, and list the \
+     assumption in your final message under a heading **Assumptions**. Don't ask again.";
+
+/// A write outside the Workspace, or another always-ask action, while AFK
+/// is on: refused rather than approved or left waiting (Q4).
+pub const AFK_OUTSIDE: &str = "The user is away (AFK is on), and this needs their confirmation: \
+     it writes outside the workspace or changes the app's settings. Ensemblr refused it. Leave \
+     it for the user and say so in your report.";
+
+/// AFK's history deny list.
+pub const AFK_HISTORY: &str = "AFK never merges, rewrites published history, or answers review \
+     threads; leave it for the user and say so in your report.";
+
+/// `ExitPlanMode` outside Plan Mode.
+pub const NOT_PLANNING: &str = "Plan Mode isn't on, so there is no plan to submit. Carry on.";
+
+/// `EnterPlanMode`: Plan Mode is the user's toggle.
+pub const PLAN_ENTER: &str = "Ensemblr's Plan Mode is the user's to turn on. Carry on in the \
+     mode you're in; if you think a plan should come first, say so.";

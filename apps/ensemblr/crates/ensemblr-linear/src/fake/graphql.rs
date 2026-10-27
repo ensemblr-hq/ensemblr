@@ -1,0 +1,409 @@
+//! The fake's GraphQL: each operation of [`crate::queries`] by name, over
+//! the organization whose token the request carries.
+
+use std::time::Duration;
+
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse as _, Response};
+use serde_json::{Value, json};
+
+use super::{Failure, Fake, Issue, Organization, Recorded, Team, lock, status};
+
+/// A team's states: name, workflow type, and the id's suffix.
+const STATES: [(&str, &str, &str); 6] = [
+    ("Backlog", "backlog", "backlog"),
+    ("Todo", "unstarted", "todo"),
+    ("In Progress", "started", "in-progress"),
+    ("In Review", "started", "in-review"),
+    ("Done", "completed", "done"),
+    ("Canceled", "canceled", "canceled"),
+];
+
+/// An organization as the fake keeps it.
+#[derive(Debug)]
+pub(super) struct Org {
+    pub(super) data: Organization,
+    pub(super) issues: Vec<Held>,
+}
+
+/// An issue with what only the fake's GraphQL changes.
+#[derive(Debug)]
+pub(super) struct Held {
+    pub(super) data: Issue,
+    pub(super) state_id: Option<String>,
+    pub(super) assignee: Option<String>,
+    pub(super) description: Option<String>,
+    pub(super) comments: Vec<(String, String)>,
+}
+
+impl Org {
+    pub(super) fn new(mut data: Organization) -> Self {
+        let issues = std::mem::take(&mut data.issues)
+            .into_iter()
+            .map(|data| Held {
+                data,
+                state_id: None,
+                assignee: None,
+                description: None,
+                comments: Vec::new(),
+            })
+            .collect();
+        Self { data, issues }
+    }
+
+    fn team(&self, id: &str) -> Option<&Team> {
+        self.data.teams.iter().find(|team| team.id == id)
+    }
+
+    fn state(held: &Held) -> Value {
+        let team = &held.data.team_id;
+        let named = |(name, kind, suffix): (&str, &str, &str)| json!({"id": format!("{team}-{suffix}"), "name": name, "type": kind});
+        held.state_id
+            .as_ref()
+            .and_then(|id| STATES.into_iter().find(|(_, _, suffix)| *id == format!("{team}-{suffix}")))
+            .or_else(|| STATES.into_iter().find(|(_, kind, _)| *kind == held.data.state_type))
+            .map_or_else(
+                || json!({"id": format!("{team}-{}", held.data.state_type), "name": held.data.state_type, "type": held.data.state_type}),
+                named,
+            )
+    }
+
+    fn row(&self, held: &Held) -> Value {
+        let issue = &held.data;
+        let key = self
+            .team(&issue.team_id)
+            .map_or("", |team| team.key.as_str());
+        let assignee = held.assignee.as_ref().map(|id| {
+            let name = if *id == self.data.viewer.0 {
+                self.data.viewer.1.clone()
+            } else {
+                id.clone()
+            };
+            json!({"id": id, "name": name})
+        });
+        json!({
+            "id": issue.id,
+            "identifier": issue.identifier,
+            "title": issue.title,
+            "priority": issue.priority,
+            "url": format!("https://linear.app/{}/issue/{}", self.data.url_key, issue.identifier),
+            "branchName": issue.identifier.to_lowercase(),
+            "updatedAt": issue.updated_at,
+            "state": Self::state(held),
+            "team": {"id": issue.team_id, "key": key},
+            "assignee": assignee,
+            "project": null,
+        })
+    }
+
+    fn detail(&self, held: &Held) -> Value {
+        let mut row = self.row(held);
+        let comments: Vec<Value> = held
+            .comments
+            .iter()
+            .map(|(id, body)| {
+                json!({"id": id, "body": body, "createdAt": "2026-10-01T00:00:00.000Z",
+                       "user": {"name": self.data.viewer.1}})
+            })
+            .collect();
+        if let Some(fields) = row.as_object_mut() {
+            fields.insert("description".to_owned(), json!(held.description));
+            fields.insert("cycle".to_owned(), Value::Null);
+            fields.insert("comments".to_owned(), json!({ "nodes": comments }));
+        }
+        row
+    }
+
+    fn find(&self, id: &str) -> Option<usize> {
+        self.issues
+            .iter()
+            .position(|held| held.data.id == id || held.data.identifier == id)
+    }
+}
+
+/// `POST /graphql`.
+pub(super) async fn answer(State(fake): State<Fake>, headers: HeaderMap, body: Bytes) -> Response {
+    let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let operation = request
+        .get("operationName")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let variables = request.get("variables").cloned().unwrap_or(Value::Null);
+    let (failure, answered) = {
+        let mut world = lock(&fake);
+        let org = world.bearer(&headers);
+        world.requests.push(Recorded {
+            path: "/graphql".to_owned(),
+            operation: Some(operation.clone()),
+            organization: org.clone(),
+            variables: variables.clone(),
+        });
+        let Some(org) = org else {
+            return error(StatusCode::UNAUTHORIZED, "AUTHENTICATION_ERROR");
+        };
+        let failure = world.failures.get(&org).copied();
+        let answered = world
+            .orgs
+            .iter_mut()
+            .find(|held| held.data.id == org)
+            .map(|held| dispatch(held, &operation, &variables));
+        (failure, answered)
+    };
+    match failure {
+        Some(Failure::Http500) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Some(Failure::Auth) => return error(StatusCode::UNAUTHORIZED, "AUTHENTICATION_ERROR"),
+        Some(Failure::RateLimited { reset_at_ms }) => {
+            let body = json!({"errors": [{"message": "Rate limit exceeded", "extensions": {"code": "RATELIMITED"}}]});
+            return (
+                StatusCode::BAD_REQUEST,
+                [("X-RateLimit-Requests-Reset", reset_at_ms.to_string())],
+                axum::Json(body),
+            )
+                .into_response();
+        }
+        Some(Failure::Stall) => {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            return StatusCode::GATEWAY_TIMEOUT.into_response();
+        }
+        None => {}
+    }
+    answered.unwrap_or_else(|| error(StatusCode::UNAUTHORIZED, "AUTHENTICATION_ERROR"))
+}
+
+fn error(code: StatusCode, extension: &str) -> Response {
+    status(
+        code,
+        json!({"errors": [{"message": "refused", "extensions": {"code": extension}}]}),
+    )
+}
+
+fn data(value: &Value) -> Response {
+    status(StatusCode::OK, json!({ "data": value }))
+}
+
+fn dispatch(org: &mut Org, operation: &str, variables: &Value) -> Response {
+    match operation {
+        "Viewer" => data(&json!({
+            "viewer": {"id": org.data.viewer.0, "name": org.data.viewer.1},
+            "organization": {"id": org.data.id, "name": org.data.name, "urlKey": org.data.url_key},
+        })),
+        "Metadata" => data(&metadata(org)),
+        "IssuesPage" => data(&page(org, variables)),
+        "SearchIssues" => {
+            let term = variables
+                .get("term")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_lowercase();
+            let first =
+                usize::try_from(variables.get("first").and_then(Value::as_u64).unwrap_or(50))
+                    .unwrap_or(50);
+            let hits: Vec<Value> = org
+                .issues
+                .iter()
+                .filter(|held| {
+                    held.data.title.to_lowercase().contains(&term)
+                        || held.data.identifier.to_lowercase().contains(&term)
+                })
+                .take(first)
+                .map(|held| org.row(held))
+                .collect();
+            data(&json!({"searchIssues": {"nodes": hits}}))
+        }
+        "IssueDetail" => match variables
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| org.find(id))
+            .and_then(|at| org.issues.get(at))
+        {
+            Some(held) => data(&json!({"issue": org.detail(held)})),
+            None => status(
+                StatusCode::OK,
+                json!({"data": {"issue": null},
+                       "errors": [{"message": "Entity not found", "extensions": {"code": "INVALID_INPUT"}}]}),
+            ),
+        },
+        "IssueUpdate" => update(org, variables),
+        "CommentCreate" => {
+            let input = variables.get("input").unwrap_or(&Value::Null);
+            let issue = input
+                .get("issueId")
+                .and_then(Value::as_str)
+                .and_then(|id| org.find(id))
+                .and_then(|at| org.issues.get_mut(at));
+            match issue {
+                Some(held) => {
+                    let id = format!("comment-{}", held.comments.len() + 1);
+                    let body = input
+                        .get("body")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    held.comments.push((id.clone(), body));
+                    data(&json!({"commentCreate": {"success": true, "comment": {"id": id}}}))
+                }
+                None => error(StatusCode::OK, "INVALID_INPUT"),
+            }
+        }
+        "IssueCreate" => create(org, variables),
+        _ => error(StatusCode::BAD_REQUEST, "GRAPHQL_VALIDATION_FAILED"),
+    }
+}
+
+fn metadata(org: &Org) -> Value {
+    let teams: Vec<Value> = org
+        .data
+        .teams
+        .iter()
+        .map(|team| {
+            let states: Vec<Value> = STATES
+                .iter()
+                .zip(0_u8..)
+                .map(|((name, kind, suffix), position)| {
+                    json!({"id": format!("{}-{suffix}", team.id), "name": name, "type": kind,
+                           "position": f64::from(position)})
+                })
+                .collect();
+            json!({"id": team.id, "key": team.key, "name": team.name, "states": {"nodes": states}})
+        })
+        .collect();
+    let viewer = json!({"id": org.data.viewer.0, "name": org.data.viewer.1});
+    json!({
+        "viewer": viewer,
+        "teams": {"nodes": teams},
+        "users": {"nodes": [viewer]},
+        "projects": {"nodes": []},
+        "issueLabels": {"nodes": []},
+    })
+}
+
+fn page(org: &Org, variables: &Value) -> Value {
+    let kinds: Option<Vec<&str>> = variables
+        .pointer("/filter/state/type/in")
+        .and_then(Value::as_array)
+        .map(|kinds| kinds.iter().filter_map(Value::as_str).collect());
+    let team = variables
+        .pointer("/filter/team/id/eq")
+        .and_then(Value::as_str);
+    let mut matching: Vec<&Held> = org
+        .issues
+        .iter()
+        .filter(|held| {
+            kinds
+                .as_ref()
+                .is_none_or(|kinds| kinds.contains(&held.data.state_type.as_str()))
+        })
+        .filter(|held| team.is_none_or(|team| held.data.team_id == team))
+        .collect();
+    matching.sort_by(|a, b| b.data.updated_at.cmp(&a.data.updated_at));
+    let after = variables
+        .get("after")
+        .and_then(Value::as_str)
+        .and_then(|cursor| cursor.parse::<usize>().ok())
+        .unwrap_or(0);
+    let first =
+        usize::try_from(variables.get("first").and_then(Value::as_u64).unwrap_or(50)).unwrap_or(50);
+    let end = (after + first).min(matching.len());
+    let nodes: Vec<Value> = matching
+        .get(after..end)
+        .unwrap_or_default()
+        .iter()
+        .map(|held| org.row(held))
+        .collect();
+    json!({"issues": {"nodes": nodes, "pageInfo": {
+        "hasNextPage": end < matching.len(),
+        "endCursor": end.to_string(),
+    }}})
+}
+
+fn update(org: &mut Org, variables: &Value) -> Response {
+    let Some(at) = variables
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| org.find(id))
+    else {
+        return error(StatusCode::OK, "INVALID_INPUT");
+    };
+    let input = variables.get("input").unwrap_or(&Value::Null);
+    {
+        let Some(held) = org.issues.get_mut(at) else {
+            return error(StatusCode::OK, "INVALID_INPUT");
+        };
+        let team = held.data.team_id.clone();
+        if let Some(state) = input.get("stateId").and_then(Value::as_str) {
+            let Some((_, kind, _)) = STATES
+                .into_iter()
+                .find(|(_, _, suffix)| state == format!("{team}-{suffix}"))
+            else {
+                return error(StatusCode::OK, "INVALID_INPUT");
+            };
+            held.state_id = Some(state.to_owned());
+            kind.clone_into(&mut held.data.state_type);
+        }
+        if let Some(title) = input.get("title").and_then(Value::as_str) {
+            title.clone_into(&mut held.data.title);
+        }
+        if let Some(description) = input.get("description").and_then(Value::as_str) {
+            held.description = Some(description.to_owned());
+        }
+        if let Some(priority) = input.get("priority").and_then(Value::as_u64) {
+            held.data.priority = u8::try_from(priority).unwrap_or(0);
+        }
+        if let Some(assignee) = input.get("assigneeId") {
+            held.assignee = assignee.as_str().map(str::to_owned);
+        }
+    }
+    let Some(held) = org.issues.get(at) else {
+        return error(StatusCode::OK, "INVALID_INPUT");
+    };
+    let issue = org.detail(held);
+    data(&json!({"issueUpdate": {"success": true, "issue": issue}}))
+}
+
+fn create(org: &mut Org, variables: &Value) -> Response {
+    let input = variables.get("input").unwrap_or(&Value::Null);
+    let team_id = input.get("teamId").and_then(Value::as_str).unwrap_or("");
+    let Some(team) = org.team(team_id).cloned() else {
+        return error(StatusCode::OK, "INVALID_INPUT");
+    };
+    let number = org
+        .issues
+        .iter()
+        .filter(|held| held.data.team_id == team.id)
+        .count()
+        + 1;
+    let held = Held {
+        data: Issue {
+            id: format!("{}-new-{number}", team.id),
+            identifier: format!("{}-{number}", team.key),
+            team_id: team.id.clone(),
+            title: input
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned(),
+            state_type: "unstarted".to_owned(),
+            priority: 0,
+            updated_at: "2026-10-26T12:00:00.000Z".to_owned(),
+        },
+        state_id: input
+            .get("stateId")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        assignee: input
+            .get("assigneeId")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        description: input
+            .get("description")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        comments: Vec::new(),
+    };
+    let row = org.row(&held);
+    org.issues.push(held);
+    data(&json!({"issueCreate": {"success": true, "issue": row}}))
+}

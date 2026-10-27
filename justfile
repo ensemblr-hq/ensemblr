@@ -21,12 +21,25 @@ setup:
 # CI runs only the gates that compile nothing (ADR 0019). This runs them all,
 # and `just signoff` reports it to the pull request.
 # Every gate.
-check: nix-fmt-check flake-check rust-check
+check: nix-fmt-check flake-check boundaries ensemblr-macos-packaging-test rust-check
 
 # CI runs this, and nothing else, on every push.
 # The gates that compile nothing: Nix and Rust formatting, the flake's
-# evaluation, cargo-deny.
-ci: nix-fmt-check flake-check rust-fmt-check deny
+# evaluation, the crate boundaries, cargo-deny.
+ci: nix-fmt-check flake-check boundaries ensemblr-macos-packaging-test rust-fmt-check deny
+
+# ADR 0102: nothing in crates/ or apps/ensemblr/ may depend on Concierge's
+# crates, nor anything in crates/ on Ensemblr's own, and each crate's license
+# says its side. Its test runs first, on fixtures.
+# Check the crate boundaries and the licenses.
+boundaries:
+    scripts/tests/check-crate-boundaries.sh
+    scripts/check-crate-boundaries.sh
+
+# Shell-only contract for all three Ensemblr macOS channels and both artifact
+# architectures. It runs on Linux too, so CI catches packaging drift.
+ensemblr-macos-packaging-test:
+    packaging/macos/tests/ensemblr.sh
 
 # Vouches for HEAD as GitHub has it, so it refuses uncommitted or unpushed
 # work. The escape tests must run a real sandbox, not skip.
@@ -77,6 +90,13 @@ flake-check:
 package:
     nix build .#concierge -L
 
+# Release-channel Ensemblr from the flake, including the daemon, CLI, app,
+# systemd unit, desktop entry and icon.
+# Build the Nix package into ./result, as Ensemblr's NixOS users get it.
+[linux]
+ensemblr-package:
+    nix build .#ensemblr -L
+
 # Build and start the app.
 app:
     cargo run -p concierge-app
@@ -122,14 +142,48 @@ dmg:
 notarize file:
     packaging/macos/notarize.sh "{{ file }}"
 
-# Needs a GPU, so `check` and CI never run it.
-# Render the Main window's states (Automation list, editor and Run history,
-# and Settings included), the Quick panel, the Access level and Grant menus,
-# and Computer use's consent prompt and overlay, light and dark, to
-# target/ui-snapshots/.
-[linux]
+# ENSEMBLR_BUILD_CHANNEL selects release, canary or dev. The default is
+# release. ARCH is native, arm64 or x64.
+# Build and sign one Ensemblr app bundle.
+[macos]
+ensemblr-bundle arch="native":
+    ENSEMBLR_MAC_ARCH="{{ arch }}" packaging/macos/ensemblr-bundle.sh
+    ENSEMBLR_MAC_ARCH="{{ arch }}" packaging/macos/ensemblr-sign.sh
+
+# Pack the signed Ensemblr app as its architecture-specific DMG.
+[macos]
+ensemblr-dmg arch="native":
+    ENSEMBLR_MAC_ARCH="{{ arch }}" packaging/macos/ensemblr-dmg.sh
+
+# Pack the signed, and for release already notarized, Ensemblr app as ZIP.
+[macos]
+ensemblr-zip arch="native":
+    ENSEMBLR_MAC_ARCH="{{ arch }}" packaging/macos/ensemblr-zip.sh
+
+# Uses the existing APPLE_API_KEY_* or CONCIERGE_NOTARY_PROFILE credential
+# interface. Notarize the app before making its ZIP, and notarize the DMG.
+[macos]
+ensemblr-notarize file:
+    packaging/macos/ensemblr-notarize.sh "{{ file }}"
+
+# Build the signed app, DMG and ZIP for one architecture. Developer ID builds
+# notarize and staple the app and DMG through the existing credential interface.
+[macos]
+ensemblr-macos-artifacts arch="native":
+    ENSEMBLR_MAC_ARCH="{{ arch }}" packaging/macos/ensemblr-artifacts.sh
+
+# Needs a GPU, so `check` and CI never run it. Linux renders Concierge and
+# Ensemblr; macOS renders Ensemblr through the main-thread runner AppKit needs.
+# Every scene is rendered twice and compared.
 ui-snapshots:
-    cargo nextest run -p concierge-app --locked --run-ignored ignored-only
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ "$(uname -s)" == "Darwin" ]]; then
+        cargo run -p ensemblr-app --locked --features ui-snapshots -- --ui-snapshots
+    else
+        cargo nextest run -p concierge-app -p ensemblr-app --locked --run-ignored ignored-only \
+            -E 'package(concierge-app) | test(render_the_ensemblr_app)'
+    fi
 
 # --- Rust -------------------------------------------------------------------
 
@@ -141,6 +195,8 @@ rust-fmt-check:
 
 clippy:
     cargo clippy --workspace --all-targets --locked -- -D warnings
+    cargo clippy -p ensemblr-app --all-targets --locked --features bench -- -D warnings
+    cargo clippy -p ensemblr-app --all-targets --locked --features ui-snapshots -- -D warnings
 
 # rust-doctor's scan of the whole workspace; any warning fails it.
 doctor *args:
@@ -153,7 +209,7 @@ test:
     cargo nextest run --workspace --locked --no-tests=pass
     cargo test --workspace --locked --doc
 
-coverage_crates := "concierge-core concierge-harness concierge-claude concierge-store concierge-sandbox"
+coverage_crates := "concierge-core ensemblr-base ensemblr-harness ensemblr-claude concierge-store ensemblr-sandbox ensemblr-event ensemblr-log"
 
 # The release gate (phase 12) holds these crates to 80% of their lines. Runs
 # their own tests once, instrumented, in target/llvm-cov-target, then reports
@@ -168,7 +224,7 @@ coverage *args:
         $(printf -- '-p %s ' {{ coverage_crates }})
     status=0
     for crate in {{ coverage_crates }}; do
-        others=$(ls crates | grep -vx "$crate" | paste -sd '|' -)
+        others=$(basename -a apps/concierge/crates/*/ crates/*/ | grep -vx "$crate" | paste -sd '|' -)
         echo "coverage: $crate"
         cargo llvm-cov report --ignore-filename-regex "crates/($others)/" \
             --fail-under-lines 80 {{ args }} || status=1
@@ -176,30 +232,30 @@ coverage *args:
     exit "$status"
 
 # Uses the real API on your account, so `check` and CI never run it.
-# Smoke-test concierge-claude against the installed, logged-in claude.
+# Smoke-test ensemblr-claude against the installed, logged-in claude.
 test-live-claude:
-    CONCIERGE_LIVE_CLAUDE=1 cargo nextest run -p concierge-claude --locked --test live --no-capture
+    CONCIERGE_LIVE_CLAUDE=1 cargo nextest run -p ensemblr-claude --locked --test live --no-capture
 
 # Uses the real API on your account, so `check` and CI never run it.
-# Smoke-test concierge-codex against the installed, signed-in codex.
+# Smoke-test ensemblr-codex against the installed, signed-in codex.
 test-live-codex:
-    CONCIERGE_LIVE_CODEX=1 cargo nextest run -p concierge-codex --locked --test live --no-capture
+    CONCIERGE_LIVE_CODEX=1 cargo nextest run -p ensemblr-codex --locked --test live --no-capture
 
 # Uses the real API on your account, so `check` and CI never run it.
-# Smoke-test concierge-pi against the installed pi and its providers, then a
+# Smoke-test ensemblr-pi against the installed pi and its providers, then a
 # real pi inside a Pi Task's sandbox, then a Sandboxed Pi Task through the
 # daemon. CONCIERGE_LIVE_PI_MODEL picks the model as <provider>/<id>.
 test-live-pi:
-    CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-pi --locked --test live --no-capture
-    CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-sandbox --locked --test live_pi --no-capture
-    cargo build -p concierge-sandbox --locked --bin concierge-sandbox-init
+    CONCIERGE_LIVE_PI=1 cargo nextest run -p ensemblr-pi --locked --test live --no-capture
+    CONCIERGE_LIVE_PI=1 cargo nextest run -p ensemblr-sandbox --locked --test live_pi --no-capture
+    cargo build -p ensemblr-sandbox --locked --bin concierge-sandbox-init
     CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-daemon --locked --test live_pi --no-capture
 
 # Needs a microphone and downloads the speech model, so `check` and CI never
 # run it. Record five seconds of speech and transcribe it with whisper.cpp.
 [linux]
 test-live-dictation:
-    CONCIERGE_LIVE_DICTATION=1 cargo nextest run -p concierge-dictation --locked --test live --no-capture
+    CONCIERGE_LIVE_DICTATION=1 cargo nextest run -p ensemblr-dictation --locked --test live --no-capture
 
 # Reads the desktop's clipboard, so `check` and CI never run it. Copy some
 # files in a file manager, then run it to see what Ctrl+V in the composer
@@ -227,12 +283,12 @@ concierge *args:
 # Build the daemon and (re)start it as a systemd user unit.
 [linux]
 daemon-start:
-    cargo build -p concierge-daemon -p concierge-sandbox -p concierge-computer-use -p concierge-cli --bins
+    cargo build -p concierge-daemon -p ensemblr-sandbox -p concierge-computer-use -p concierge-cli --bins
     mkdir -p "{{ config_directory() }}/systemd/user"
     sed -e "s|@daemon@|{{ justfile_directory() }}/target/debug/concierge-daemon|" \
         -e "s|^Description=.*|& (development build)|" \
         -e "/^\[Service\]/a Environment=CONCIERGE_LOG=info,concierge_daemon=debug" \
-        crates/concierge-daemon/systemd/concierge-daemon.service \
+        apps/concierge/crates/concierge-daemon/systemd/concierge-daemon.service \
         > "{{ config_directory() }}/systemd/user/concierge-daemon.service"
     systemctl --user daemon-reload
     systemctl --user restart concierge-daemon.service
@@ -255,10 +311,10 @@ daemon_log := home_directory() / "Library/Logs/Concierge/daemon.log"
 # Build the daemon and (re)start it as a launchd agent.
 [macos]
 daemon-start:
-    cargo build -p concierge-daemon -p concierge-sandbox -p concierge-computer-use -p concierge-cli --bins
+    cargo build -p concierge-daemon -p ensemblr-sandbox -p concierge-computer-use -p concierge-cli --bins
     mkdir -p "$(dirname "{{ launch_agent }}")"
     sed -e "s|@daemon@|{{ justfile_directory() }}/target/debug/concierge-daemon|" \
-        crates/concierge-daemon/launchd/{{ launchd_label }}.plist > "{{ launch_agent }}"
+        apps/concierge/crates/concierge-daemon/launchd/{{ launchd_label }}.plist > "{{ launch_agent }}"
     plutil -insert EnvironmentVariables.CONCIERGE_LOG -string "info,concierge_daemon=debug" "{{ launch_agent }}"
     plutil -lint -s "{{ launch_agent }}"
     if launchctl print "gui/$(id -u)/{{ launchd_label }}" >/dev/null 2>&1; then \
@@ -279,6 +335,117 @@ daemon-stop:
 [macos]
 daemon-logs:
     tail -F "{{ daemon_log }}"
+
+# --- Ensemblr's daemon and CLI (phase 4) ------------------------------------
+
+# Starts the daemon when no socket answers. ENSEMBLR_NEXT_DIRS moves every
+# place under one directory (ADR 0106).
+# Talk to Ensemblr's daemon: `just ensemblr project list`.
+[positional-arguments]
+ensemblr *args:
+    cargo run --quiet -p ensemblr-cli -- "$@"
+
+# Runs this checkout's debug build; `journalctl --user --unit
+# ensemblr-next-daemon.service` follows it. The macOS agent waits for phase 18.
+# Build Ensemblr's daemon and (re)start it as a systemd user unit.
+[linux]
+ensemblr-daemon-start:
+    cargo build -p ensemblr-daemon -p ensemblr-cli --bins
+    mkdir -p "{{ config_directory() }}/systemd/user"
+    sed -e "s|@daemon@|{{ justfile_directory() }}/target/debug/ensemblr-daemon|" \
+        -e "s|^Description=.*|& (development build)|" \
+        apps/ensemblr/crates/ensemblr-daemon/systemd/ensemblr-next-daemon.service \
+        > "{{ config_directory() }}/systemd/user/ensemblr-next-daemon.service"
+    systemctl --user daemon-reload
+    systemctl --user restart ensemblr-next-daemon.service
+
+# Stop Ensemblr's daemon's systemd user unit.
+[linux]
+ensemblr-daemon-stop:
+    systemctl --user stop ensemblr-next-daemon.service
+
+# --- Ensemblr's live Harness tests (phase 6) --------------------------------
+
+# Uses the real API on your account, so `check` and CI never run it. Its
+# places and Project are temporary; ENSEMBLR_LIVE_CLAUDE_MODEL picks the
+# model, haiku by default.
+# Smoke-test Ensemblr's daemon against the installed, logged-in claude.
+ensemblr-test-live-claude:
+    ENSEMBLR_LIVE_CLAUDE=1 cargo nextest run -p ensemblr-daemon --locked --test live_claude --test modes_live --run-ignored only --no-capture
+
+# Uses your ChatGPT account, so `check` and CI never run it.
+# ENSEMBLR_LIVE_CODEX_MODEL picks the model, Codex's default otherwise.
+# Smoke-test Ensemblr's daemon against the installed, signed-in codex.
+ensemblr-test-live-codex:
+    ENSEMBLR_LIVE_CODEX=1 cargo nextest run -p ensemblr-daemon --locked --test live_codex --test modes_live --run-ignored only --no-capture
+
+# Uses a Pi provider's account, so `check` and CI never run it.
+# ENSEMBLR_LIVE_PI_MODEL names the model as <provider>/<id>; it is required.
+# Smoke-test Ensemblr's daemon against the installed pi.
+ensemblr-test-live-pi:
+    ENSEMBLR_LIVE_PI=1 cargo nextest run -p ensemblr-daemon --locked --test live_pi --test modes_live --run-ignored only --no-capture
+
+# Pushes to and merges in a real GitHub repository, so `check` and CI never
+# run it. ENSEMBLR_LIVE_GH_REPO names a scratch repository you own
+# (owner/name); it is required, and the installed gh must be signed in.
+# Push, open, check and squash-merge a pull request with the real gh.
+ensemblr-test-live-gh:
+    cargo nextest run -p ensemblr-daemon --locked --test review_live_gh --run-ignored only --no-capture
+
+# --- Ensemblr's bench (phase 5, ADR 0108) -----------------------------------
+
+# ADR 0108's 50-agent scenario against a release build of the daemon, on the
+# fake Harness, in a temporary root under /var/tmp, and the app in a real
+# window on this desktop (keep it visible). Writes target/bench/report.json and
+# report.md. Needs a quiet machine and a graphical session, so `check` and CI
+# never run it. Arguments go to ensemblr-bench: `just bench --keep`.
+# Run the 50-agent benchmark; fails on a missed budget.
+[positional-arguments]
+bench *args:
+    cargo build --release --locked -p ensemblr-daemon -p ensemblr-bench --bins
+    cargo build --release --locked -p ensemblr-app --features bench
+    target/release/ensemblr-bench --daemon target/release/ensemblr-daemon \
+        --app target/release/ensemblr-app \
+        --scripts "{{ justfile_directory() }}/apps/ensemblr/bench/scripts" "$@"
+
+# A 30-minute load after a 5-minute warm-up, then the app plays a minute of use
+# again and again for about 36 minutes. Needs a quiet machine, so `check` and
+# CI never run it.
+# Run the benchmark for 30 minutes; fails if the daemon's or the app's RSS grows over 5%.
+[positional-arguments]
+bench-soak *args:
+    just bench --soak "$@"
+
+# The phase-16 release/claim budget through two real daemon processes and one
+# real Sync server on loopback. It does not need the GPUI app.
+# Move a Workspace with 1,000 changed files; fails over 10 seconds.
+[linux]
+[positional-arguments]
+bench-sync-move *args:
+    cargo build --release --locked -p ensemblr-daemon -p ensemblr-bench --bins
+    target/release/ensemblr-bench sync-move \
+        --daemon "{{ justfile_directory() }}/target/release/ensemblr-daemon" \
+        --scripts "{{ justfile_directory() }}/apps/ensemblr/bench/scripts" "$@"
+
+# perf records the daemon for 20 s of the load, cargo-flamegraph draws it; the
+# build is release with line tables (`[profile.profiling]`). Needs a quiet
+# machine, so `check` and CI never run it.
+# Run the benchmark and draw the daemon under load to target/bench/flamegraph.svg.
+[linux]
+[positional-arguments]
+bench-profile *args:
+    cargo build --profile profiling --locked -p ensemblr-daemon -p ensemblr-bench --bins
+    target/profiling/ensemblr-bench --daemon target/profiling/ensemblr-daemon \
+        --scripts "{{ justfile_directory() }}/apps/ensemblr/bench/scripts" \
+        --flamegraph target/bench/flamegraph.svg "$@"
+
+# Offscreen there is no vsync, present or compositor, so this is a regression
+# guard with no budget. Needs a GPU, so `check` and CI never run it.
+# Print the CPU cost of Window::draw for every Ensemblr scene, offscreen.
+[linux]
+bench-app-headless:
+    cargo nextest run -p ensemblr-app --release --locked --run-ignored ignored-only \
+        -E 'test(offscreen_draw_cost)' --no-capture
 
 # --- Sync server (ADR 0065) -------------------------------------------------
 
@@ -305,7 +472,7 @@ server:
     transport = "log"
     EOF
     fi
-    exec cargo run -p concierge-server -- serve --config "$dir/config.toml"
+    exec cargo run -p ensemblr-server --bin concierge-server -- serve --config "$dir/config.toml"
 
 # The image the `server-v<version>` release workflow publishes, built the same
 # way. Needs Docker; mount a config to run it (packaging/server/README.md).
@@ -342,6 +509,33 @@ mac-signoff: require-pushed
         -f state=success -f context="just check (macOS)" \
         -f description="Passed on {{ mac_host }} over SSH"
     @echo "mac-signoff: marked $(git rev-parse HEAD) as passing just check (macOS)"
+
+# Needs a logged-in GUI session on the Mac that lets SSH capture the screen;
+# without one `screencapture` fails, and that goes in ASSUMPTIONS.md.
+# Capture Ensemblr's menu bar and screen on the Mac into docs/plan/ensemblr/design/mac/.
+[linux]
+mac-ui-capture:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rsync -a --delete --filter=':- .gitignore' --exclude=.git ./ {{ mac_host }}:{{ mac_dir }}/
+    ssh {{ mac_host }} "bash -lc 'cd {{ mac_dir }} && (test -d .git || git init -q) && git add -A && /nix/var/nix/profiles/default/bin/nix develop -c cargo build --release --locked -p ensemblr-daemon -p ensemblr-app'"
+    ssh {{ mac_host }} bash -s <<'EOF'
+    set -euo pipefail
+    out={{ mac_dir }}/target/mac-ui-capture
+    rm -rf "$out" && mkdir -p "$out/root"
+    bin={{ mac_dir }}/target/release
+    clean="env -u ENSEMBLR_CONTROL_URL -u ENSEMBLR_CONTROL_TOKEN ENSEMBLR_NEXT_DIRS=$out/root"
+    launchctl asuser "$(id -u)" $clean "$bin/ensemblr-daemon" >"$out/daemon.log" 2>&1 &
+    sleep 2
+    launchctl asuser "$(id -u)" $clean "$bin/ensemblr-app" >"$out/app.log" 2>&1 &
+    sleep 6
+    screencapture -x "$out/screen.png"
+    screencapture -x -R 0,0,1728,40 "$out/menu-bar.png"
+    pkill -f "$bin/ensemblr-app" || true
+    pkill -f "$bin/ensemblr-daemon" || true
+    EOF
+    mkdir -p docs/plan/ensemblr/design/mac
+    scp "{{ mac_host }}:{{ mac_dir }}/target/mac-ui-capture/*.png" docs/plan/ensemblr/design/mac/
 
 # --- Releases (ADR 0068) ----------------------------------------------------
 

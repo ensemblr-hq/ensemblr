@@ -1,0 +1,266 @@
+//! A planning Session's plan (phase 11, Builder B): Claude Code's
+//! `ExitPlanMode` submits it, the daemon saves it under `.context/plans/`
+//! and puts it in front of the user, the composer locks, and Approve,
+//! Refine and Hand off decide it.
+//!
+//! The submission comes from part A's gate (`Gate::SubmitPlan`); step 0's
+//! stub refuses every call while planning, so these wait for part A.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
+
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of the support module"
+)]
+mod support;
+
+#[allow(dead_code, reason = "each test binary uses a different part of it")]
+mod modes_support;
+
+use std::fs;
+use std::path::PathBuf;
+
+use ensemblr_client::{AgentFailure, ClientError, Failure, PlanAnswer, SessionState};
+use ensemblr_core::SessionId;
+use ensemblr_core::modes::SessionModes;
+use ensemblr_core::plan::{PlanDecision, PlanState};
+use ensemblr_core::timeline::{EntryKind, SessionNotice};
+use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
+use modes_support::{PLAN, PLANNING, REVISED, fake_with, notices, open, submit, text};
+use support::sessions::{Follow, World};
+
+/// A turn that submits [`PLAN`], one that submits [`REVISED`], one that
+/// implements it.
+fn scripts() -> Vec<(&'static str, String)> {
+    let end = r#"{"step":"end"}"#;
+    vec![(
+        "planner",
+        [
+            text("Here is the plan."),
+            submit(PLAN),
+            text("Never said: the turn ends with the plan."),
+            end.to_owned(),
+            text("Revising."),
+            submit(REVISED),
+            end.to_owned(),
+            text("Implementing."),
+        ]
+        .join("\n"),
+    )]
+}
+
+/// A world on the planner scripts, with a journal.
+async fn world() -> (World, FakeJournal) {
+    let journal = FakeJournal::default();
+    let fake = FakeConfig {
+        journal: Some(journal.clone()),
+        ..fake_with(50.0, &scripts())
+    };
+    (World::new(fake, None).await, journal)
+}
+
+/// Opens a planner that submits its plan, followed until the plan waits.
+async fn submitted(world: &World) -> (SessionId, Follow) {
+    let session = open(world, "planner", "Plan the receipts", PLANNING)
+        .await
+        .id;
+    let mut follow = world.follow(session).await;
+    follow
+        .until(|view| view.summary.state == SessionState::AwaitingPlanReview)
+        .await;
+    (session, follow)
+}
+
+/// The text of each turn `session` was sent.
+fn sent(journal: &FakeJournal, session: SessionId) -> Vec<String> {
+    journal
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            FakeCall::Send { session: to, text } if to.to_string() == session.to_string() => {
+                Some(text)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The plan's file in `world`'s only Workspace.
+fn plan_file(world: &World, path: &str) -> PathBuf {
+    let folder = world.fixture.places.workspaces().join("demo");
+    fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join(path))
+        .find(|file| file.exists())
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn plan_submission_writes_the_file_and_locks_the_composer() {
+    let (world, _) = world().await;
+
+    let (session, follow) = submitted(&world).await;
+
+    let plan = follow.view.detail.plan.clone().unwrap();
+    assert_eq!(
+        (plan.title.as_str(), plan.revision),
+        ("Sort the receipts", 1)
+    );
+    assert_eq!(plan.state, PlanState::Pending);
+    assert!(
+        plan.path.starts_with(".context/plans/") && plan.path.ends_with("-sort-the-receipts.md")
+    );
+    let file = fs::read_to_string(plan_file(&world, &plan.path)).unwrap();
+    assert!(
+        file.starts_with("---\ntitle: \"Sort the receipts\"\n"),
+        "{file}"
+    );
+    assert!(
+        file.contains(&format!("agentSessionId: {session}\n"))
+            && file.ends_with(&format!("{PLAN}\n"))
+    );
+    let entries = &follow.view.entries;
+    assert!(entries.iter().any(|entry| entry.kind
+        == EntryKind::Plan {
+            title: "Sort the receipts".to_owned(),
+            path: plan.path.clone(),
+            revision: 1,
+            markdown: PLAN.to_owned(),
+        }));
+    assert_eq!(notices(entries), [SessionNotice::PlanSubmitted]);
+    assert!(
+        !entries
+            .iter()
+            .any(|entry| matches!(entry.kind, EntryKind::Failure { .. }))
+    );
+    let locked = world.client.send_message(session, "more").await;
+    assert!(
+        matches!(
+            locked,
+            Err(ClientError::Daemon(Failure::Agent(
+                AgentFailure::PlanReviewPending { .. }
+            )))
+        ),
+        "{locked:?}"
+    );
+    let (read, markdown) = world.client.read_plan(session).await.unwrap();
+    assert_eq!((read, markdown.as_str()), (plan, PLAN));
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn approve_refine_hand_off() {
+    let (world, journal) = world().await;
+    let client = &world.client;
+
+    let (refining, mut refine) = submitted(&world).await;
+    client
+        .answer_plan(refining, PlanAnswer::Refine)
+        .await
+        .unwrap();
+    refine
+        .until(|view| view.summary.state == SessionState::Idle)
+        .await;
+    assert_eq!(
+        refine.view.detail.plan.as_ref().unwrap().state,
+        PlanState::Refining
+    );
+    assert_eq!(
+        refine.view.summary.modes, PLANNING,
+        "refining keeps planning"
+    );
+
+    let (approved, mut approve) = submitted(&world).await;
+    let opened = client
+        .answer_plan(approved, PlanAnswer::Approve { message: None })
+        .await
+        .unwrap();
+    approve
+        .until(|view| {
+            sent(&journal, approved).len() == 2 && support::sessions::ended(view.summary.state)
+        })
+        .await;
+    assert!(opened.is_none());
+    assert_eq!(approve.view.summary.modes, SessionModes::OFF);
+    let decided = |follow: &Follow, decision: PlanDecision| {
+        follow
+            .view
+            .entries
+            .iter()
+            .any(|entry| entry.kind == EntryKind::PlanDecided { decision })
+    };
+    assert!(decided(&approve, PlanDecision::Approved));
+    assert_eq!(
+        support::sessions::prompts(&approve.view.entries).len(),
+        1,
+        "the turn Approve starts shows its decision, not an empty prompt"
+    );
+
+    let (handing, mut hand) = submitted(&world).await;
+    let to = client
+        .answer_plan(handing, PlanAnswer::HandOff { model: None })
+        .await
+        .unwrap()
+        .unwrap();
+    hand.until(|view| {
+        view.entries
+            .iter()
+            .any(|entry| matches!(entry.kind, EntryKind::PlanDecided { .. }))
+    })
+    .await;
+    assert_eq!(to.modes, SessionModes::OFF);
+    assert!(decided(&hand, PlanDecision::HandedOff { to: to.id }));
+    let path = hand.view.detail.plan.clone().unwrap().path;
+    let first = sent(&journal, to.id).remove(0);
+    assert!(
+        first.contains(&format!("<attached_file path=\"{path}\" kind=\"file\"")),
+        "{first}"
+    );
+    assert!(first.ends_with("Implement the attached plan"), "{first}");
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refinement_rewrites_the_same_file() {
+    let (world, _) = world().await;
+    let (session, mut follow) = submitted(&world).await;
+    let first = follow.view.detail.plan.clone().unwrap();
+
+    world
+        .client
+        .answer_plan(session, PlanAnswer::Refine)
+        .await
+        .unwrap();
+    world
+        .client
+        .send_message(session, "Group them by month")
+        .await
+        .unwrap();
+    follow
+        .until(|view| {
+            view.detail
+                .plan
+                .as_ref()
+                .is_some_and(|plan| plan.revision == 2 && plan.state == PlanState::Pending)
+        })
+        .await;
+
+    let second = follow.view.detail.plan.clone().unwrap();
+    assert_eq!(second.path, first.path);
+    let file = fs::read_to_string(plan_file(&world, &second.path)).unwrap();
+    assert!(
+        file.contains("revision: 2\n") && file.ends_with(&format!("{REVISED}\n")),
+        "{file}"
+    );
+    let plans = follow
+        .view
+        .entries
+        .iter()
+        .filter(|entry| matches!(entry.kind, EntryKind::Plan { .. }))
+        .count();
+    assert_eq!(plans, 2);
+    world.shutdown().await;
+}

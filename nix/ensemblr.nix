@@ -1,0 +1,175 @@
+# Ensemblr for Linux: the release-channel daemon, CLI and GPUI app, with the
+# daemon's systemd user unit, desktop entry and scalable icon.
+{
+  lib,
+  stdenv,
+  rustPlatform,
+  pkg-config,
+  desktop-file-utils,
+  fontconfig,
+  freetype,
+  libglvnd,
+  libx11,
+  libxcb,
+  libxkbcommon,
+  vulkan-loader,
+  wayland,
+  gitCommit ? null,
+  buildDate ? null,
+}:
+
+let
+  cargoPackages = [
+    "ensemblr-daemon"
+    "ensemblr-cli"
+    "ensemblr-app"
+  ];
+  programs = [
+    "ensemblr-daemon"
+    "ensemblr"
+  ];
+  gpuiRuntimeLibraries = [
+    libglvnd
+    libx11
+    libxcb
+    libxkbcommon
+    vulkan-loader
+    wayland
+  ];
+  appId = "dev.soldunov.ensemblr";
+
+  # Cargo loads every workspace member's manifest before it chooses the three
+  # packages above. Keep Concierge's manifests available for that resolution,
+  # but never put its proprietary source in Ensemblr's public build source.
+  conciergeManifests = lib.fileset.fileFilter (
+    file: file.type == "regular" && file.name == "Cargo.toml"
+  ) ../apps/concierge/crates;
+in
+rustPlatform.buildRustPackage {
+  pname = "ensemblr";
+  version = (lib.importTOML ../Cargo.toml).workspace.package.version;
+
+  src = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [
+      ../Cargo.toml
+      ../Cargo.lock
+      ../.cargo
+      conciergeManifests
+      ../apps/ensemblr/crates
+      ../apps/ensemblr/schemas
+      ../crates
+      ../apps/ensemblr/crates/ensemblr-daemon/systemd/ensemblr-daemon.service
+      ../packaging/linux/dev.soldunov.ensemblr.desktop
+      ../packaging/linux/dev.soldunov.ensemblr.svg
+      ../LICENSE-APACHE
+    ];
+  };
+
+  cargoLock.lockFile = ../Cargo.lock;
+
+  cargoBuildFlags = lib.concatMap (name: [
+    "-p"
+    name
+  ]) cargoPackages;
+
+  # `just check` runs the tests. The package build has no session bus or GPU.
+  doCheck = false;
+  strictDeps = true;
+
+  # The filtered source keeps Concierge's manifests but omits their targets.
+  # Empty targets let Cargo load those unselected workspace members without
+  # bringing proprietary code into the derivation.
+  postPatch = ''
+    while IFS= read -r manifest; do
+      crate=$(dirname "$manifest")
+      mkdir -p "$crate/src"
+      : > "$crate/src/lib.rs"
+      : > "$crate/src/main.rs"
+    done < <(find apps/concierge/crates -name Cargo.toml -type f -print)
+  '';
+
+  # Nothing installed may retain the compilers through an embedded path.
+  disallowedRequisites = [
+    rustPlatform.rust.rustc
+    rustPlatform.rust.cargo
+    stdenv.cc
+    stdenv.cc.cc
+  ];
+
+  env = {
+    ENSEMBLR_BUILD_CHANNEL = "release";
+    ENSEMBLR_BUILD_PACKAGE_MANAGER = "nix";
+  }
+  // lib.optionalAttrs (gitCommit != null) { ENSEMBLR_GIT_COMMIT = gitCommit; }
+  // lib.optionalAttrs (buildDate != null) { ENSEMBLR_BUILD_DATE = buildDate; };
+
+  nativeBuildInputs = [
+    pkg-config
+    desktop-file-utils
+  ];
+  buildInputs = [
+    fontconfig
+    freetype
+  ]
+  ++ gpuiRuntimeLibraries;
+
+  postInstall = ''
+    install -Dm644 apps/ensemblr/crates/ensemblr-daemon/systemd/ensemblr-daemon.service \
+      $out/lib/systemd/user/ensemblr-daemon.service
+    substituteInPlace $out/lib/systemd/user/ensemblr-daemon.service \
+      --replace-fail @daemon@ $out/bin/ensemblr-daemon
+
+    install -Dm644 packaging/linux/${appId}.desktop \
+      $out/share/applications/${appId}.desktop
+    substituteInPlace $out/share/applications/${appId}.desktop \
+      --replace-fail Exec=ensemblr-app Exec=$out/bin/ensemblr-app
+    install -Dm644 packaging/linux/${appId}.svg \
+      $out/share/icons/hicolor/scalable/apps/${appId}.svg
+  '';
+
+  postFixup = ''
+    patchelf --add-rpath ${lib.makeLibraryPath gpuiRuntimeLibraries} \
+      $out/bin/ensemblr-app
+  '';
+
+  doInstallCheck = true;
+  installCheckPhase = ''
+    runHook preInstallCheck
+
+    for program in ${lib.escapeShellArgs programs}; do
+      version=$($out/bin/$program --version)
+      normalized=$(printf '%s' "$version" | tr '[:upper:]' '[:lower:]')
+      case "$normalized" in
+        *release*nix*) ;;
+        *) echo "$program did not report Release channel and Nix ownership: $version" >&2; exit 1 ;;
+      esac
+    done
+    test -x $out/bin/ensemblr-app
+    desktop-file-validate $out/share/applications/${appId}.desktop
+    grep -qx "Exec=$out/bin/ensemblr-app" \
+      $out/share/applications/${appId}.desktop
+    grep -qx "ExecStart=$out/bin/ensemblr-daemon" \
+      $out/lib/systemd/user/ensemblr-daemon.service
+    test ! -e $out/share/applications/ensemblr.desktop
+
+    # Only manifests and the empty Cargo target stubs made in postPatch may
+    # exist on Concierge's private side of this public build.
+    unexpected=$(find apps/concierge/crates -type f \
+      ! -name Cargo.toml ! -empty -print -quit)
+    test -z "$unexpected"
+
+    runHook postInstallCheck
+  '';
+
+  meta = {
+    description = "Run coding agents in isolated workspaces";
+    homepage = "https://github.com/ensemblr-hq/ensemblr-next";
+    license = lib.licenses.asl20;
+    platforms = lib.platforms.linux;
+    mainProgram = "ensemblr-app";
+    # Ensemblr 0.2 keeps `bin/ensemblr` while both packages are installed.
+    # Its priority 5 binary wins the temporary collision during cutover.
+    priority = 6;
+  };
+}

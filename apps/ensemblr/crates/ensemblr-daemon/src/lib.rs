@@ -1,0 +1,97 @@
+//! Ensemblr's headless daemon, one per user (ADR 0105). It owns Projects
+//! and Workspaces; its clients only present what it tells them. It keeps
+//! its state in its own places (ADR 0106) and reads Ensemblr 0.2's files as
+//! they are (ADR 0107).
+//!
+//! [`Daemon::start`] opens the daemon's state and listens on its socket;
+//! `main.rs` wraps it. Its parts reach each other through one `Shared`:
+//!
+//! - the server: `daemon`, `socket`, `connection`, and `outbox`, through
+//!   which every frame reaches a client;
+//! - the lifecycle: `config`, `spawn`, `store`, `state`, `files`,
+//!   `user_config`, `settings`, `gh`, `git::cli`, `projects`, `workspaces`,
+//!   and `ops`, which answers requests;
+//! - what clients see change: `git::read`, `watch`, `stats`, `hub`, and
+//!   `live`, which serves subscriptions;
+//! - Sessions (phase 5, which phase 6 extends): `sessions`, which runs a
+//!   Harness per Session and turns its events into timeline entries and
+//!   live blocks, `fake`, which reads the fake Harness's switches, and
+//!   `metrics`, the counters `Request::Metrics` reads.
+//! - Terminals (phase 9): `terminals`, the one service that starts the
+//!   dock's Shells, setup and run scripts and Terminal agents.
+//! - Review, diff and pull requests (phase 10): `review`, with its own
+//!   subscriptions, records and GitHub monitor.
+//! - Phase 15: `settings_ops`, which routes `Request::Settings` to
+//!   `user_config` (the one writer of `config.json`), `root`,
+//!   `repo_settings`, `setup`, `diagnostics`, `palette`, `open_in` and
+//!   `quick_start`.
+//! - The chat tab (phase 8): `chat_tab`, which routes its requests, and
+//!   `attachments`, the store; the file index is `files::index`.
+//! - Phase 11: `agent`, which routes `Request::Agent` and keeps its parts'
+//!   state; `sessions::{modes, gate}`, `plans`, `compute_queue` and `power`
+//!   (Builder B); `checkpoints` and `links` (Builder C).
+//! - Phase 16: `sync`, which routes `Request::Sync` and keeps its parts'
+//!   state, with the engine, the Account and the feed (Builder A);
+//!   `handover` (Builder B); `lease` and `collaborators` (Builder C).
+//! - Phase 14: `integrations`, which routes `Request::Integrations` and
+//!   keeps its parts' state: the keyring, Secret rows and Infisical
+//!   (Builder A), Linear and the Integrations feed (Builder B), the
+//!   Backlog's Tracker issues (Builder C).
+
+mod agent;
+mod attachments;
+mod chat_tab;
+mod checkpoints;
+mod collaborators;
+mod compute_queue;
+mod config;
+mod connection;
+mod control;
+mod cutover;
+mod daemon;
+mod diagnostics;
+mod fake;
+mod files;
+mod gh;
+mod git;
+mod handover;
+mod hub;
+mod integrations;
+mod lease;
+mod links;
+mod live;
+mod metrics;
+mod open_in;
+mod ops;
+mod outbox;
+mod palette;
+mod plans;
+mod power;
+mod projects;
+mod quick_start;
+mod repo_settings;
+mod review;
+mod root;
+mod sessions;
+mod settings;
+mod settings_ops;
+mod setup;
+mod shared;
+mod socket;
+mod spawn;
+mod state;
+mod stats;
+mod store;
+mod sync;
+mod terminals;
+#[doc(hidden)]
+pub mod testing;
+mod user_config;
+mod watch;
+mod workspaces;
+
+pub use config::Config;
+pub use daemon::Daemon;
+pub use fake::{FakeEnvError, fake_from_env, fake_from_env_for};
+pub use integrations::{IntegrationsConfig, StoreChoice};
+pub use shared::StartError;

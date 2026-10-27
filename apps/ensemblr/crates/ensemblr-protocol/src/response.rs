@@ -1,0 +1,144 @@
+//! What the daemon answers.
+
+use serde::{Deserialize, Serialize};
+
+use ensemblr_core::catalogue::Catalogue;
+use ensemblr_core::followup::Disposition;
+
+use crate::agent::AgentResponse;
+use crate::chat_tab::ChatTabResponse;
+use crate::control::ControlResponse;
+use crate::cutover::CutoverResponse;
+use crate::harness::HarnessInfo;
+use crate::info::{DaemonStatus, ProjectInfo, WorkspaceDetail, WorkspaceSummary};
+use crate::integrations::IntegrationsResponse;
+use crate::notice::Notice;
+use crate::review::ReviewResponse;
+use crate::session::{DaemonMetrics, SessionSummary, SessionView, TimelinePage};
+use crate::settings::SettingsResponse;
+use crate::sync::SyncResponse;
+use crate::terminals::TerminalResponse;
+
+/// An answer. [`crate::Request`] says which request gets which.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Response {
+    /// It's done.
+    Done,
+    /// The daemon's status.
+    Status {
+        /// The status.
+        status: DaemonStatus,
+    },
+    /// A phase 17 cutover answer.
+    Cutover(CutoverResponse),
+    /// Every Project, by name.
+    Projects {
+        /// The Projects.
+        projects: Vec<ProjectInfo>,
+    },
+    /// One Project.
+    Project {
+        /// The Project.
+        project: ProjectInfo,
+    },
+    /// Workspaces, by Project and then name.
+    Workspaces {
+        /// The Workspaces.
+        workspaces: Vec<WorkspaceSummary>,
+    },
+    /// One Workspace, after a change, with what didn't go as asked.
+    Workspace {
+        /// The Workspace as it is now.
+        summary: WorkspaceSummary,
+        /// What went differently, in order.
+        notices: Vec<Notice>,
+    },
+    /// A Workspace was archived.
+    Archived {
+        /// The Workspace as it is now.
+        summary: WorkspaceSummary,
+        /// How many bytes removing its worktree freed.
+        bytes_reclaimed: u64,
+        /// What went differently, in order.
+        notices: Vec<Notice>,
+    },
+    /// A summaries subscription opened, with everything as it is now.
+    WorkspacesSubscribed {
+        /// Every Project.
+        projects: Vec<ProjectInfo>,
+        /// Every Workspace, live and archived.
+        workspaces: Vec<WorkspaceSummary>,
+        /// Every Session.
+        sessions: Vec<SessionSummary>,
+        /// Every Harness.
+        harnesses: Vec<HarnessInfo>,
+    },
+    /// A detail subscription opened, with the Workspace as it is now.
+    WorkspaceSubscribed {
+        /// The Workspace.
+        detail: Box<WorkspaceDetail>,
+    },
+    /// A Session was opened, or branched, and its first message sent.
+    SessionStarted {
+        /// The Session as it is now.
+        summary: SessionSummary,
+    },
+    /// A Session, after a change.
+    Session {
+        /// The Session as it is now.
+        summary: SessionSummary,
+    },
+    /// A message was taken.
+    Sent {
+        /// What the daemon did with it.
+        disposition: Disposition,
+    },
+    /// A Session was closed.
+    Closed {
+        /// How many queued messages went with it.
+        dropped: u32,
+    },
+    /// A page of a Session's timeline.
+    Timeline {
+        /// The page.
+        page: TimelinePage,
+    },
+    /// A chat tab's answer (phase 8).
+    ChatTab(ChatTabResponse),
+    /// Every Harness.
+    Harnesses {
+        /// The Harnesses, in the daemon's order.
+        harnesses: Vec<HarnessInfo>,
+    },
+    /// The model catalogue.
+    Models {
+        /// The catalogue.
+        catalogue: Catalogue,
+    },
+    /// A Session subscription opened, with the Session as it is now.
+    SessionSubscribed {
+        /// The Session.
+        view: Box<SessionView>,
+    },
+    /// The daemon's counters.
+    Metrics {
+        /// The counters.
+        metrics: DaemonMetrics,
+    },
+    /// An answer about terminals (phase 9).
+    Terminal(TerminalResponse),
+    /// An answer to a [`crate::Request::Review`] (phase 10).
+    Review(ReviewResponse),
+    /// An answer to a [`crate::Request::Agent`] (phase 11).
+    Agent(AgentResponse),
+    /// An answer to a [`crate::Request::Control`] (phase 12).
+    Control(ControlResponse),
+    /// An answer to a [`crate::Request::Sync`] (phase 16).
+    Sync(SyncResponse),
+    /// An answer to a [`crate::Request::Integrations`] (phase 14).
+    Integrations(IntegrationsResponse),
+    /// Phase 15's answers.
+    #[serde(untagged)]
+    Settings(SettingsResponse),
+}

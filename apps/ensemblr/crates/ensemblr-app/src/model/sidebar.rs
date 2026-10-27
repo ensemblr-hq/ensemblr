@@ -1,0 +1,394 @@
+//! The sidebar's rows from the summaries: the pinned group, the Projects in
+//! the user's order, their Workspaces, collapse, the filter and the Needs
+//! you count (phase 7, Builder B).
+//!
+//! Rows hold ids only, so a Workspace whose mark or last line changed keeps
+//! its row and the list re-lays out that one row ([`splice`]). They are
+//! worked out when the store's revision, the layout or the filter change,
+//! never while drawing (`docs/gpui.md` §Lists).
+
+use std::ops::Range;
+
+use ensemblr_client::WorkspaceSummary;
+use ensemblr_core::{ProjectId, WorkspaceId};
+
+use crate::model::workspaces::Store;
+use crate::state::layout::SavedLayout;
+
+/// A Project header's height.
+pub(crate) const HEADER_HEIGHT: f32 = 28.;
+
+/// A Workspace row's height: two lines.
+pub(crate) const ROW_HEIGHT: f32 = 44.;
+
+/// One row of the sidebar's list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Row {
+    /// The pinned group's header.
+    PinnedHeader,
+    /// A Project's header.
+    ProjectHeader {
+        /// The Project.
+        id: ProjectId,
+        /// How many of its Workspaces it lists, or would when unfolded.
+        count: u32,
+        /// Its Workspaces are folded away.
+        collapsed: bool,
+    },
+    /// A Workspace, under the pinned header or its Project's.
+    Workspace {
+        /// The Workspace.
+        id: WorkspaceId,
+        /// Whether it sits in the pinned group.
+        pinned: bool,
+    },
+}
+
+/// Whether `workspace` matches `filter`: its name, branch or Project's
+/// name holds the filter's text, any case. An empty filter matches all.
+pub(crate) fn matches(store: &Store, workspace: &WorkspaceSummary, filter: &str) -> bool {
+    let filter = filter.trim();
+    if filter.is_empty() {
+        return true;
+    }
+    let filter = filter.to_lowercase();
+    let project = store
+        .project(workspace.project)
+        .map(|project| project.name.as_str().to_lowercase());
+    workspace.name.as_str().to_lowercase().contains(&filter)
+        || workspace.branch.as_str().to_lowercase().contains(&filter)
+        || project.is_some_and(|project| project.contains(&filter))
+}
+
+/// The Projects in the user's order; one the order doesn't hold goes
+/// last, by creation.
+pub(crate) fn projects(store: &Store, layout: &SavedLayout) -> Vec<ProjectId> {
+    let mut ordered: Vec<ProjectId> = layout
+        .project_order
+        .iter()
+        .copied()
+        .filter(|project| store.project(*project).is_some())
+        .collect();
+    let rest: Vec<ProjectId> = store
+        .projects()
+        .map(|project| project.id)
+        .filter(|project| !ordered.contains(project))
+        .collect();
+    ordered.extend(rest);
+    ordered
+}
+
+/// `project`'s live, unpinned Workspaces in the user's order; one the
+/// order doesn't hold goes last, by creation.
+pub(crate) fn workspaces_of(
+    store: &Store,
+    layout: &SavedLayout,
+    project: ProjectId,
+) -> Vec<WorkspaceId> {
+    let listed = |workspace: &&WorkspaceSummary| workspace.project == project && !workspace.pinned;
+    let live: Vec<WorkspaceId> = store.live().filter(listed).map(|w| w.id).collect();
+    let mut ordered: Vec<WorkspaceId> = layout
+        .workspace_order
+        .get(&project)
+        .into_iter()
+        .flatten()
+        .copied()
+        .filter(|workspace| live.contains(workspace))
+        .collect();
+    let rest: Vec<WorkspaceId> = live
+        .into_iter()
+        .filter(|workspace| !ordered.contains(workspace))
+        .collect();
+    ordered.extend(rest);
+    ordered
+}
+
+/// The sidebar's rows: the pinned group, then each Project with its
+/// Workspaces unless folded. While filtering, folding is ignored, and only
+/// matching Workspaces and the Projects that hold one are listed.
+pub(crate) fn rows(store: &Store, layout: &SavedLayout, filter: &str) -> Vec<Row> {
+    let filtering = !filter.trim().is_empty();
+    let mut rows = Vec::new();
+    let pinned: Vec<WorkspaceId> = store
+        .live()
+        .filter(|workspace| workspace.pinned && matches(store, workspace, filter))
+        .map(|workspace| workspace.id)
+        .collect();
+    if !pinned.is_empty() {
+        rows.push(Row::PinnedHeader);
+        rows.extend(
+            pinned
+                .into_iter()
+                .map(|id| Row::Workspace { id, pinned: true }),
+        );
+    }
+    for project in projects(store, layout) {
+        let listed: Vec<WorkspaceId> = workspaces_of(store, layout, project)
+            .into_iter()
+            .filter(|id| {
+                store
+                    .workspace(*id)
+                    .is_some_and(|workspace| matches(store, workspace, filter))
+            })
+            .collect();
+        if filtering && listed.is_empty() {
+            continue;
+        }
+        let collapsed = !filtering && layout.collapsed.contains(&project);
+        rows.push(Row::ProjectHeader {
+            id: project,
+            count: u32::try_from(listed.len()).unwrap_or(u32::MAX),
+            collapsed,
+        });
+        if !collapsed {
+            rows.extend(
+                listed
+                    .into_iter()
+                    .map(|id| Row::Workspace { id, pinned: false }),
+            );
+        }
+    }
+    rows
+}
+
+/// The Workspaces in the order the sidebar lists them, folded ones
+/// included: what Next and Previous Workspace step through.
+pub(crate) fn order(store: &Store, layout: &SavedLayout) -> Vec<WorkspaceId> {
+    let pinned = store
+        .live()
+        .filter(|workspace| workspace.pinned)
+        .map(|workspace| workspace.id);
+    pinned
+        .chain(
+            projects(store, layout)
+                .into_iter()
+                .flat_map(|project| workspaces_of(store, layout, project)),
+        )
+        .collect()
+}
+
+pub(crate) use super::step;
+
+/// `project`'s order with `workspace` moved one place up or down; `None`
+/// when it can't go further, or isn't there.
+pub(crate) fn moved(
+    store: &Store,
+    layout: &SavedLayout,
+    workspace: WorkspaceId,
+    down: bool,
+) -> Option<(ProjectId, Vec<WorkspaceId>)> {
+    let project = store.workspace(workspace)?.project;
+    let mut order = workspaces_of(store, layout, project);
+    let at = order.iter().position(|id| *id == workspace)?;
+    let to = if down {
+        at.checked_add(1)?
+    } else {
+        at.checked_sub(1)?
+    };
+    if to >= order.len() {
+        return None;
+    }
+    order.swap(at, to);
+    Some((project, order))
+}
+
+/// The one range of `old` to replace, and how many rows of `new` take its
+/// place, so the list keeps every row outside it; `None` when nothing
+/// changed. `changed` is a Workspace whose row stays but whose inside
+/// changed: its row is re-laid out alone.
+pub(crate) fn splice(
+    old: &[Row],
+    new: &[Row],
+    changed: Option<WorkspaceId>,
+) -> Option<(Range<usize>, usize)> {
+    if old == new {
+        let at = changed.and_then(|changed| {
+            new.iter()
+                .position(|row| matches!(row, Row::Workspace { id, .. } if *id == changed))
+        })?;
+        return Some((at..at + 1, 1));
+    }
+    let prefix = old
+        .iter()
+        .zip(new)
+        .take_while(|(one, two)| one == two)
+        .count();
+    let (old_rest, new_rest) = (old.get(prefix..)?, new.get(prefix..)?);
+    let suffix = old_rest
+        .iter()
+        .rev()
+        .zip(new_rest.iter().rev())
+        .take_while(|(one, two)| one == two)
+        .count();
+    Some((prefix..old.len() - suffix, new.len() - prefix - suffix))
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::WorkspacesEvent;
+
+    use super::{Row, moved, order, rows, splice, step};
+    use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
+    use crate::model::workspaces::{Everything, Store};
+    use crate::state::layout::SavedLayout;
+
+    fn store() -> Store {
+        let mut pinned = workspace(4, 2, "Pinned one");
+        pinned.pinned = true;
+        let mut archived = workspace(5, 2, "Archived");
+        archived.lifecycle = ensemblr_core::Lifecycle::Archived;
+        let mut store = Store::default();
+        store.reset(Everything {
+            projects: vec![project(1, "ensemblr"), project(2, "concierge")],
+            workspaces: vec![
+                workspace(1, 1, "Sidebar rows"),
+                workspace(2, 1, "Board drag"),
+                workspace(3, 2, "Tray menu"),
+                pinned,
+                archived,
+            ],
+            ..Everything::default()
+        });
+        store
+    }
+
+    fn ws(n: u128) -> Row {
+        Row::Workspace {
+            id: workspace_id(n),
+            pinned: false,
+        }
+    }
+
+    fn header(n: u128, count: u32, collapsed: bool) -> Row {
+        Row::ProjectHeader {
+            id: project_id(n),
+            count,
+            collapsed,
+        }
+    }
+
+    #[test]
+    fn rows_flatten_pinned_then_projects_by_creation() {
+        let rows = rows(&store(), &SavedLayout::default(), "");
+        assert_eq!(
+            rows,
+            [
+                Row::PinnedHeader,
+                Row::Workspace {
+                    id: workspace_id(4),
+                    pinned: true
+                },
+                header(1, 2, false),
+                ws(1),
+                ws(2),
+                header(2, 1, false),
+                ws(3),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_users_order_and_folding_hold() {
+        let layout = SavedLayout {
+            project_order: vec![project_id(2)],
+            workspace_order: [(project_id(1), vec![workspace_id(2)])].into(),
+            collapsed: [project_id(2)].into(),
+            ..SavedLayout::default()
+        };
+
+        let rows = rows(&store(), &layout, "");
+
+        assert_eq!(
+            rows[2..],
+            [header(2, 1, true), header(1, 2, false), ws(2), ws(1)]
+        );
+    }
+
+    #[test]
+    fn the_filter_keeps_matches_and_their_projects_and_unfolds() {
+        let mut layout = SavedLayout::default();
+        layout.collapsed.insert(project_id(1));
+
+        assert_eq!(
+            rows(&store(), &layout, "drag"),
+            [header(1, 1, false), ws(2)]
+        );
+        assert_eq!(
+            rows(&store(), &layout, "CONCIERGE")[0..2],
+            [
+                Row::PinnedHeader,
+                Row::Workspace {
+                    id: workspace_id(4),
+                    pinned: true
+                }
+            ]
+        );
+        let none = rows(&store(), &layout, "nothing like it");
+        assert!(none.is_empty(), "{none:?}");
+    }
+
+    #[test]
+    fn one_changed_workspace_splices_its_row_alone() {
+        let layout = SavedLayout::default();
+        let mut store = store();
+        let before = rows(&store, &layout, "");
+        let mut changed = workspace(2, 1, "Board drag");
+        changed.activity.last_line = Some("Moving the card".to_owned());
+        let result = store.apply(WorkspacesEvent::WorkspaceChanged(changed));
+        let after = rows(&store, &layout, "");
+
+        let crate::model::workspaces::Changed::Workspace(id) = result else {
+            panic!("{result:?}");
+        };
+        assert_eq!(splice(&before, &after, Some(id)), Some((4..5, 1)));
+    }
+
+    #[test]
+    fn a_new_workspace_splices_only_where_it_goes() {
+        let layout = SavedLayout::default();
+        let mut store = store();
+        let before = rows(&store, &layout, "");
+        store.apply(WorkspacesEvent::WorkspaceChanged(workspace(
+            6, 1, "New one",
+        )));
+        let after = rows(&store, &layout, "");
+
+        assert_eq!(splice(&before, &after, None), Some((2..5, 4)));
+        assert_eq!(splice(&after, &after, None), None);
+    }
+
+    #[test]
+    fn next_and_previous_wrap_through_the_sidebar_order() {
+        let order = order(&store(), &SavedLayout::default());
+        assert_eq!(
+            order,
+            [
+                workspace_id(4),
+                workspace_id(1),
+                workspace_id(2),
+                workspace_id(3)
+            ]
+        );
+        assert_eq!(step(&order, None, true), Some(workspace_id(4)));
+        assert_eq!(
+            step(&order, Some(workspace_id(3)), true),
+            Some(workspace_id(4))
+        );
+        assert_eq!(
+            step(&order, Some(workspace_id(4)), false),
+            Some(workspace_id(3))
+        );
+        assert_eq!(step::<ensemblr_core::WorkspaceId>(&[], None, true), None);
+    }
+
+    #[test]
+    fn moving_a_workspace_swaps_it_within_its_project() {
+        let layout = SavedLayout::default();
+        assert_eq!(
+            moved(&store(), &layout, workspace_id(1), true),
+            Some((project_id(1), vec![workspace_id(2), workspace_id(1)]))
+        );
+        assert_eq!(moved(&store(), &layout, workspace_id(1), false), None);
+        assert_eq!(moved(&store(), &layout, workspace_id(3), true), None);
+    }
+}

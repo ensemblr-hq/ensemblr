@@ -1,0 +1,34 @@
+//! GPUI entities that keep the model current through `ensemblr-client`
+//! and send the user's requests to the daemon; they decide nothing. Each
+//! module is one part's (phase 7: B `app`, `workspace`, `board`,
+//! `fake_daemon` for tests; A `layout`; phase 9: C `terminal`, `dock`;
+//! phase 10's C `review`). Phase 15: the lead's `prefs`, the
+//! global holding C's `config`, `appearance` and `onboarding` and B's
+//! `setup`, `palette` and `open_in`; A `repo_settings`. Phase 8: `chat`,
+//! the chat tabs).
+
+pub(crate) mod agent;
+pub(crate) mod app;
+pub(crate) mod appearance;
+pub(crate) mod board;
+pub(crate) mod chat;
+pub(crate) mod config;
+pub(crate) mod control;
+pub(crate) mod cutover;
+pub(crate) mod dock;
+#[cfg(test)]
+pub(crate) mod fake_daemon;
+pub(crate) mod layout;
+pub(crate) mod linear;
+pub(crate) mod onboarding;
+pub(crate) mod open_in;
+pub(crate) mod palette;
+pub(crate) mod prefs;
+pub(crate) mod repo_settings;
+pub(crate) mod review;
+pub(crate) mod secrets;
+pub(crate) mod setup;
+pub(crate) mod sync;
+pub(crate) mod terminal;
+pub(crate) mod trackers;
+pub(crate) mod workspace;

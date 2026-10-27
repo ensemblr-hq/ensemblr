@@ -1,0 +1,30 @@
+Ok(
+    Some(
+        Task(
+            Created(
+                Task {
+                    id: TaskId(
+                        01a16aa8-41c4-716e-b05c-61c616d70a92,
+                    ),
+                    session: SessionId(
+                        d83fb061-af8d-4531-bea2-739d2c6ba56a,
+                    ),
+                    project: None,
+                    folders: [],
+                    read_only: [],
+                    access: Access {
+                        level: FullAccess,
+                        grants: Grants {
+                            browser_control: false,
+                            computer_use: false,
+                        },
+                    },
+                    approval_mode: Ask,
+                    model: None,
+                    thinking_level: None,
+                    harness: ClaudeCode,
+                },
+            ),
+        ),
+    ),
+)

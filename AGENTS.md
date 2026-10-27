@@ -1,20 +1,82 @@
 # AGENTS.md
 
-Concierge is a desktop app for macOS and Linux that gives Claude work outside
-code repositories. A headless Rust daemon owns all behaviour; one GPUI app, on
-macOS and on Linux, is a thin client of it (ADR 0005, 0063).
+This repository holds two desktop apps for macOS and Linux, siblings in one
+private Cargo workspace (ADR 0102):
+
+- **Concierge** gives Claude work outside code repositories. A headless Rust
+  daemon owns all behaviour; one GPUI app, on macOS and on Linux, is a thin
+  client of it (ADR 0005, 0063). It stays private.
+- **Ensemblr** runs coding agents in isolated git worktrees, many at once, and
+  lets the user review and ship their work. It is being rebuilt here in Rust
+  and GPUI (TSC-312), shaped the same way: its daemon owns all behaviour and
+  its GPUI app is a thin client (ADR 0105). Ensemblr and the crates both apps
+  share go public under Apache-2.0 at launch.
 
 Read before designing anything:
 
-- `GLOSSARY.md`: the domain language. Use its terms exactly, in prose and in
-  identifiers (`AccessLevel::FolderAccess`, not `ProjectAccess`), and never the
-  words it lists under _Avoid_.
-- `docs/adr/`: the decisions already made and why. Don't reopen one silently.
-  A new decision, or a change to an old one, gets a new numbered ADR.
-- `docs/plan/`: the implementation phases, one file per phase, each mirrored
-  by an issue in the Linear project Concierge. Linux ships first; macOS work
-  waits for phase 12. Work inside the phase you were given, and update its
-  file and its Linear issue together when the scope changes.
+- The glossaries: `GLOSSARY.md` for Concierge and the terms both apps share,
+  `apps/ensemblr/GLOSSARY.md` for Ensemblr's own. Use their terms exactly, in
+  prose and in identifiers (`AccessLevel::FolderAccess`, not
+  `ProjectAccess`), and never the words they list under _Avoid_. Where a
+  word means something else in each app (Project, say), the entry says so.
+- `docs/adr/`: the decisions already made and why, one numbered sequence for
+  both apps and the shared crates. Don't reopen one silently. A new
+  decision, or a change to an old one, gets the next number.
+- The plans, one file per phase, each file mirrored by a Linear issue. Work
+  inside the phase you were given, and update its file and its issue
+  together when the scope changes.
+  - Concierge: `docs/plan/`, in the Linear project Concierge. Linux ships
+    first; macOS work waits for phase 12.
+  - Ensemblr: `docs/plan/ensemblr/`, in the Linear project Ensemblr Next, a
+    sub-issue of TSC-312 per phase. Its `README.md` holds the rules every
+    phase follows; `PROGRESS.md` says where the work stands and
+    `ASSUMPTIONS.md` logs what was decided without the user.
+
+## Two apps, one workspace
+
+Each crate's place says which side it is on (ADR 0102):
+
+| Place | Holds | Names | `license` |
+| --- | --- | --- | --- |
+| `crates/` | what both apps share: Harness drivers, sandbox, event log, sync, the UI's look | `ensemblr-*` | `Apache-2.0` |
+| `apps/ensemblr/crates/` | Ensemblr's own | `ensemblr-*` | `Apache-2.0` |
+| `apps/concierge/crates/` | Concierge's own | `concierge-*` | `LicenseRef-Proprietary` |
+
+Each app has the same set of its own: `<app>-core` for the domain model, then
+`-protocol`, `-client`, `-daemon`, `-app` and `-cli`. Which of Concierge's
+crates become shared ones, and how, is in ADR 0102. The domain types both
+apps use, the Harness drivers, the sandbox, dictation and, since phase 16,
+the Sync server, its wire types and client, and the encryption already sit
+in `crates/`; the rest of Concierge's crates live in
+`apps/concierge/crates/`.
+There is one `Cargo.lock` and one GPUI Kit pin for both apps.
+
+The boundary rule: nothing in `crates/` or `apps/ensemblr/` depends on a
+`concierge-*` crate, not even as a dev or build dependency, nothing in
+`crates/` depends on one of Ensemblr's own, and nothing in
+`apps/concierge/` depends on one of Ensemblr's own. Concierge reaches
+Ensemblr over its control layer (ADR 0112). So the public side stays
+separable at every commit. `just boundaries`, part of `check` and `ci`,
+fails on a crossing edge or a crate whose `license` isn't its side's
+(`scripts/check-crate-boundaries.sh`). Concierge's crates may use the shared
+ones.
+
+Ensemblr is a clean-room build (ADR 0103):
+
+- Ensemblr 0.2, the Electron app in `ensemblr-hq/ensemblr`, describes what
+  to build, never how. Read only its `apps/desktop/docs/**` and
+  `apps/desktop/schemas/*.json`, never
+  `apps/desktop/src/**` or `apps/desktop/resources/**`, and don't port,
+  translate or paraphrase its code. A behaviour its docs leave unclear is
+  decided again, written into the phase file and logged as an assumption.
+- No GPL code enters Ensemblr or the shared crates in any form. Zed's GPL
+  crates (`git`, `git_ui`, `terminal`, `terminal_view`, `buffer_diff`,
+  `editor`, `multi_buffer`, `project`, `fs`, `worktree`, `ui`, `theme`) may be
+  read for ideas, never copied, vendored, ported or depended on. Its
+  Apache-2.0 crates (`gpui`, `sum_tree`, `util`, `collections`) may be
+  dependencies.
+- Check a new dependency's license before adding it: `deny.toml` lists the
+  accepted ones, and one outside that list needs an ADR.
 
 ## Environment
 
@@ -52,7 +114,8 @@ matter:
 | `just setup` | Prepares a fresh checkout: allows `.envrc`, fetches crates. |
 | `just check` | Every gate. Must pass before work is done. |
 | `just signoff` | Runs `just check` on a clean, pushed HEAD and posts it to GitHub as the commit status `just check (Linux)` (or `(macOS)`). Run it before asking for review. |
-| `just ci` | The gates that compile nothing: Nix and Rust formatting, the flake's evaluation, cargo-deny. The only recipe CI runs. |
+| `just ci` | The gates that compile nothing: Nix and Rust formatting, the flake's evaluation, the crate boundaries, cargo-deny. The only recipe CI runs. |
+| `just boundaries` | The boundary rule and each crate's license, from `cargo metadata`; its test on fixtures runs first. Part of `check` and `ci`. |
 | `just flake-check` | `nix flake check --no-build`: evaluates every flake output and checks the home-manager module. Part of `check` and `ci`. |
 | `just package` | Linux: `nix build .#concierge`, the release build Nix users get, into `./result`. |
 | `just appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/Concierge-<version>-x86_64.AppImage`. `just appimage-docker` runs it. |
@@ -62,23 +125,34 @@ matter:
 | `just notarize FILE` | macOS: notarizes the app or the DMG and staples the ticket. Needs Apple credentials; `packaging/macos/notarize.sh` says which. |
 | `just fmt` | Formats Nix and Rust. |
 | `just app` | Builds and runs this platform's UI in the foreground. |
-| `just ui-snapshots` | Linux: renders the Main window's states offscreen to `target/ui-snapshots/*.png`, light and dark. Needs a GPU; CI never runs it. |
+| `just ui-snapshots` | Linux: renders Concierge's Main window states to `target/ui-snapshots/*.png`, and every Ensemblr scene at five sizes, light and dark, Linux and Mac chrome, to `target/ui-snapshots/ensemblr/`, each twice and byte-compared. `ENSEMBLR_SCENES=settings-,palette-` renders only the Ensemblr scenes whose names start so. Needs a GPU; CI never runs it. |
 | `just test` | `cargo nextest` plus doctests. |
-| `just coverage` | Line coverage of `concierge-core`, `concierge-harness`, `concierge-claude`, `concierge-store` and `concierge-sandbox`, each from its own tests; under 80% fails (phase 12). `check` and CI never run it. |
-| `just test-live-claude` | `concierge-claude`'s smoke test against the installed, logged-in `claude`. Uses the real API on your account; CI never runs it. |
-| `just test-live-codex` | `concierge-codex`'s smoke test against the installed, signed-in `codex`. Uses your ChatGPT account; CI never runs it. |
-| `just test-live-pi` | `concierge-pi`'s smoke test against the installed `pi` with a provider set up, a real `pi` inside a Pi Task's sandbox, and a Sandboxed Pi Task through the daemon. Uses that provider's account; CI never runs it. |
-| `just test-live-dictation` | Linux: `concierge-dictation`'s smoke test. Downloads the speech model, records five seconds from the microphone and prints the transcript; CI never runs it. |
+| `just coverage` | Line coverage of `concierge-core`, `ensemblr-base`, `ensemblr-harness`, `ensemblr-claude`, `concierge-store` and `ensemblr-sandbox`, each from its own tests; under 80% fails (phase 12). `check` and CI never run it. |
+| `just test-live-claude` | `ensemblr-claude`'s smoke test against the installed, logged-in `claude`. Uses the real API on your account; CI never runs it. |
+| `just test-live-codex` | `ensemblr-codex`'s smoke test against the installed, signed-in `codex`. Uses your ChatGPT account; CI never runs it. |
+| `just test-live-pi` | `ensemblr-pi`'s smoke test against the installed `pi` with a provider set up, a real `pi` inside a Pi Task's sandbox, and a Sandboxed Pi Task through the daemon. Uses that provider's account; CI never runs it. |
+| `just test-live-dictation` | Linux: `ensemblr-dictation`'s smoke test. Downloads the speech model, records five seconds from the microphone and prints the transcript; CI never runs it. |
 | `just test-live-clipboard` | Linux: prints the files on the desktop's clipboard, read from the compositor and from the X server, as the composer's Ctrl+V reads them. Copy files in a file manager first; CI never runs it. |
-| `just clippy` | Clippy on all targets, warnings are errors. |
+| `just clippy` | Clippy on all targets, warnings are errors; again for `ensemblr-app` with its `bench` feature. |
 | `just doctor` | rust-doctor scan; any warning fails it. |
 | `just deny` | cargo-deny: advisories, licenses, bans, sources. |
 | `just mac-check` | From Linux: rsyncs the checkout to a Mac and runs `just check` there. |
 | `just mac-signoff` | From Linux: `just mac-check` on a clean, pushed HEAD, posted to GitHub as `just check (macOS)`. |
+| `just mac-ui-capture` | From Linux: builds Ensemblr on the Mac, opens it on an empty root and captures the menu bar and the screen into `docs/plan/ensemblr/design/mac/`. Needs a logged-in GUI session on the Mac that allows screen capture over SSH. |
 | `just release` | From Linux: builds the AppImage here and the signed, notarized DMG on the Mac, and publishes both as `v<version>` with `gh` (ADR 0068). Needs the Apple secrets from Infisical. |
 | `just release-check` | From Linux: checks that HEAD could be released, the Mac's signing and notarization included, and builds nothing. |
 | `just daemon-start` | Builds the daemon and `concierge-sandbox-init` and (re)starts this checkout's debug build as a systemd user unit on Linux, or a launchd agent on macOS. `daemon-stop` and `daemon-logs` go with it; on macOS `daemon-stop` also removes the agent, so it doesn't start at the next login. |
 | `just concierge …` | Runs the `concierge` CLI against the running daemon, e.g. `just concierge chat "hello"`. |
+| `just ensemblr …` | Runs the `ensemblr` CLI, which starts Ensemblr's daemon when no socket answers, e.g. `just ensemblr project list`. `ENSEMBLR_NEXT_DIRS` moves every place under one directory (ADR 0106). |
+| `just ensemblr-daemon-start` | Linux: builds Ensemblr's daemon and (re)starts this checkout's debug build as the systemd user unit `ensemblr-next-daemon.service`; `ensemblr-daemon-stop` stops it. |
+| `just ensemblr-test-live-claude` | Ensemblr's daemon against the installed, logged-in `claude`: a Session answers, resumes after a restart, asks in Approval required, is refused in Read only, and branches. Uses the real API on your account; CI never runs it. |
+| `just ensemblr-test-live-codex` | The same against the installed, signed-in `codex`. Uses your ChatGPT account; CI never runs it. |
+| `just ensemblr-test-live-pi` | The same against the installed `pi`, without the branch; `ENSEMBLR_LIVE_PI_MODEL` names the `<provider>/<id>`. Uses that provider's account; CI never runs it. |
+| `just ensemblr-test-live-gh` | Ensemblr's daemon against the real, signed-in `gh`: pushes a branch to `ENSEMBLR_LIVE_GH_REPO` (a scratch `owner/name` you own), opens a pull request, reads it and its checks, squash-merges it, fast-forwards the local base and deletes the branch. CI never runs it. |
+| `just bench` | Linux: ADR 0108's 50-agent scenario against a release build of Ensemblr's daemon, on the fake Harness, in a temporary root under `/var/tmp`, and `ensemblr-app` built with `--features bench` in a real window here: cold start, frame time, input latency, Workspace switch, and the app's CPU and RSS. Writes `target/bench/report.json` and `report.md`; exits 1 naming every missed budget. Needs a quiet machine and a visible window; CI never runs it. |
+| `just bench-soak` | Linux: `just bench` with a 30-minute load, then the app plays a minute of use (streaming, the dock, the composer, the long transcript, the big diffs, switches, the Board) over and over for about 36 minutes; also fails if the daemon's or the app's RSS grows more than 5% after warm-up. Needs a quiet machine; CI never runs it. |
+| `just bench-profile` | Linux: `just bench` on a release build with line tables, with a flamegraph of the daemon under load in `target/bench/flamegraph.svg`. Needs a quiet machine; CI never runs it. |
+| `just bench-app-headless` | Linux: the CPU cost of `Window::draw` for each Ensemblr scene, offscreen. A regression guard, not frame time, so it has no budget. Needs a GPU; CI never runs it. |
 | `just server` | Builds and runs the Sync server from this checkout on `127.0.0.1:8470`, with its config and database in `target/server/`. It logs sign-in codes instead of mailing them. |
 | `just server-image` | Builds the Sync server's Docker image, `concierge-server:dev`, the way the `server-v<version>` workflow does. |
 | `just server-test` | Linux: the NixOS module's VM test. Needs KVM; signs up over SMTP, signs a second Machine in, runs the admin commands. `check` and CI never run it. |
@@ -111,8 +185,9 @@ The Sync server is the exception (ADR 0070). Pushing a `server-v<version>`
 tag runs `.github/workflows/server-release.yml`, which builds
 `packaging/server/Dockerfile` and pushes the image to the GitHub Container
 Registry. The tag has to match `version` in
-`crates/concierge-server/Cargo.toml`, which the server keeps apart from the
-app's.
+`crates/ensemblr-server/Cargo.toml`, which the server keeps apart from the
+app's. The crate is `ensemblr-server`; its binary, image, NixOS module and
+paths are still `concierge-server` until the cutover.
 
 Nix flakes only see files git knows about. After creating a file, `git add`
 it (staging is enough) or `nix develop` won't see it.
@@ -124,34 +199,63 @@ Xcode installed.
 ## Layout
 
 ```
-Cargo.toml                 virtual workspace: shared package fields, deps, lints
-crates/
-  concierge-core/          domain model from GLOSSARY.md; no I/O, no platform code
-  concierge-harness/       what every Harness shares: the event model, the backend and session traits, the process plumbing (ADR 0087)
-  concierge-claude/        drives the user's `claude` CLI over stream-json (ADR 0001)
-  concierge-codex/         drives the user's `codex app-server`, as a Claude Code-shaped session (ADR 0087)
-  concierge-pi/            drives the user's `pi --mode rpc`, as a Claude Code-shaped session (ADR 0089)
-  concierge-event/         the log's events, their HLC and their JSON form (ADR 0011, 0070)
-  concierge-sandbox/       OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018, 0055)
+Cargo.toml                 virtual workspace for both apps: shared package fields, deps, lints
+crates/                    shared ensemblr-* crates, Apache-2.0:
+  ensemblr-base/           the domain types both apps share: ids, Harness, Model, Thinking level, Access level, Grants, host patterns (ADR 0102)
+  ensemblr-event/          a replicated log's mechanics: event ids, the HLC, Subjects, blob hashes, the envelope, the codec framework (ADR 0011, 0073, 0074, 0117)
+  ensemblr-log/            the log in SQLite: migrations, own and other Machines' events, Subject reads, late-event rebuilds, subscriptions (ADR 0073, 0117)
+  ensemblr-harness/        what every Harness shares: the event model, the backend and session traits, the process plumbing (ADR 0087)
+  ensemblr-claude/         drives the user's `claude` CLI over stream-json (ADR 0001)
+  ensemblr-codex/          drives the user's `codex app-server`, as a Claude Code-shaped session (ADR 0087)
+  ensemblr-pi/             drives the user's `pi --mode rpc`, as a Claude Code-shaped session (ADR 0089)
+  ensemblr-sandbox/        OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018, 0055)
+  ensemblr-dictation/      the Linux app's dictation: PipeWire capture, whisper.cpp (ADR 0027)
+  ensemblr-ui/             the look both apps share: theme and fonts, icons, window frame and blur, Claude's Markdown, small parts (ADR 0102, 0104)
+  ensemblr-fake-harness/   a Harness that plays scripts, for the bench and tests: no tokens spent (ADR 0108)
+  ensemblr-desktop/        what keeps an app in reach with no window open: the tray, open at login, the single instance (ADR 0105)
+  ensemblr-runtime/        the UIs' handle on the tokio runtime their client runs on, which GPUI awaits
+  ensemblr-bridge/         the Concierge Bridge's wire: Ensemblr's control file and the operations only its Bridge token calls (ADR 0112, 0124)
+  ensemblr-secrets/        where an app keeps its users' secrets: the OS keyring, a weaker file store, memory for tests (ADR 0125)
+  ensemblr-crypto/         end-to-end encryption of events, blobs and Published copies (ADR 0098)
+  ensemblr-sync/           daemon <-> Sync server wire types, and a daemon's client (ADR 0065, 0070)
+  ensemblr-server/         the Sync server both apps share: Accounts, Machines, the log, blobs, turn leases, its CLI `concierge-server` (ADR 0065, 0070, 0073-0078)
+apps/ensemblr/
+  GLOSSARY.md              Ensemblr's domain language
+  bench/scripts/           the fake Harness's scripts, written by hand (ADR 0108)
+  schemas/                 config.json's and settings.toml's JSON schemas, copied from Ensemblr 0.2 (ADR 0107)
+  crates/                  Ensemblr's own ensemblr-* crates, Apache-2.0:
+    ensemblr-core/         the domain from its GLOSSARY.md, settings.toml, config.json and the places; no I/O (ADR 0106, 0107)
+    ensemblr-protocol/     daemon <-> client wire types, internal (ADR 0105, 0115)
+    ensemblr-client/       the client the app and the CLI use (ADR 0105)
+    ensemblr-daemon/       the headless daemon: Projects, Workspaces, git, the watcher (ADR 0105, 0108, 0113)
+    ensemblr-terminal/     the daemon's terminals: a PTY and an alacritty_terminal grid each, and frames of the rows that changed (ADR 0114)
+    ensemblr-linear/       Linear's client: OAuth with PKCE, GraphQL and uploads (ADR 0103)
+    ensemblr-infisical/    Infisical's client: Universal Auth, projects and secrets over its REST API (ADR 0103)
+    ensemblr-policy/       the one gate on agent tool calls, the shell classifiers and the per-turn preamble, pure (ADR 0121)
+    ensemblr-cli/          `ensemblr`, the terminal client
+    ensemblr-app/          the GPUI app for Linux and macOS, a thin client of the daemon (ADR 0105, 0116, 0119)
+    ensemblr-bench/        `just bench`: ADR 0108's scenario against the daemon, measured against its budgets
+apps/concierge/crates/     Concierge's crates, LicenseRef-Proprietary:
+  concierge-core/          domain model from GLOSSARY.md, re-exporting ensemblr-base's types; no I/O, no platform code
+  concierge-event/         Concierge's events and their JSON form, on ensemblr-event (ADR 0011, 0070)
   concierge-computer-use/  Computer use's tools, MCP server and backends (ADR 0008, 0022, 0069)
-  concierge-dictation/    the Linux app's dictation: PipeWire capture, whisper.cpp (ADR 0027)
-  concierge-crypto/        end-to-end encryption of events, blobs and Published copies (ADR 0098)
-  concierge-store/         SQLite history + full-text search (ADR 0007)
-  concierge-sync/          daemon <-> Sync server wire types, and the daemon's client (ADR 0065, 0070)
-  concierge-server/        the Sync server: Accounts, Machines, the log, blobs, turn leases, its CLI (ADR 0065, 0070, 0073-0078)
+  concierge-store/         SQLite history + full-text search, its log on ensemblr-log (ADR 0007)
   concierge-protocol/      daemon <-> client wire types, internal (ADR 0003, 0012)
   concierge-published/     the page of a Published copy, rendered on the Machine (ADR 0095, 0098)
   concierge-client/        the client both UIs use (ADR 0003)
   concierge-daemon/        the headless daemon, its dev systemd unit and launchd agent (ADR 0003)
   concierge-cli/           `concierge`, the terminal client (ADR 0003)
   concierge-app/           the GPUI app for Linux and macOS (ADR 0005, 0063)
+scripts/                   the crate boundary check and its test fixtures (ADR 0102)
 nix/                       dev shell, rust-doctor, the Concierge package and its home-manager module
 packaging/linux/           desktop entries, icon and file manager menus the Linux packages install
 packaging/appimage/        the AppImage's AppRun and build scripts (ADR 0024)
 packaging/macos/           the Mac app's Info.plist and its bundle, sign, DMG and notarize scripts (ADR 0067)
 integrations/              KDE's Share menu plugin and the browser extension (ADR 0039)
-docs/adr/                  architecture decision records
-docs/plan/                 implementation phases, mirrored in Linear
+docs/adr/                  architecture decision records, one sequence for both apps
+docs/plan/                 Concierge's implementation phases, mirrored in Linear
+docs/plan/ensemblr/        Ensemblr's implementation phases, mirrored in Linear
+LICENSE-APACHE             the license of crates/ and apps/ensemblr/
 ```
 
 Most crates are still empty stubs whose doc comment states what they own. Put
@@ -160,20 +264,25 @@ instead of stretching one.
 
 ## Architecture rules
 
-These come from the ADRs and are easy to break by accident:
+These come from Concierge's ADRs and are easy to break by accident.
+Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
+`README.md`.
 
 - Behaviour belongs in the daemon. The UIs only present what it tells them.
   If both UIs would need the same logic, it goes in Rust (ADR 0002, 0003).
 - The app reaches the daemon only through `concierge-client`. Only
   `concierge-daemon` and `concierge-client` depend on `concierge-protocol`.
-- Only `concierge-claude` parses `claude` stream-json. Never pass `--bare` or
-  anything else that narrows where Claude Code reads settings (ADR 0001).
-- Only `concierge-codex` reads Codex's app-server messages; it turns them
-  into `concierge-harness`'s `Event`s, so the daemon has one event model
+- Only `ensemblr-claude` parses `claude` stream-json. Concierge never passes
+  `--bare` or anything else that narrows where Claude Code reads settings
+  (ADR 0001); Ensemblr may narrow them only through
+  `SpawnSettings::setting_sources`, and passes `None` until it decides to
+  (ADR 0104).
+- Only `ensemblr-codex` reads Codex's app-server messages; it turns them
+  into `ensemblr-harness`'s `Event`s, so the daemon has one event model
   (ADR 0087). A Task's Harness can change only until its first message
   (ADR 0088).
-- Only `concierge-pi` reads Pi's RPC messages; it turns them into
-  `concierge-harness`'s `Event`s (ADR 0089). Mistral, Gemini, local models and
+- Only `ensemblr-pi` reads Pi's RPC messages; it turns them into
+  `ensemblr-harness`'s `Event`s (ADR 0089). Mistral, Gemini, local models and
   every other provider come through Pi; never add a Harness for one.
 - Never read, store or proxy Claude, Codex or Pi credentials (ADR 0001, 0087,
   0089).
@@ -188,20 +297,35 @@ These come from the ADRs and are easy to break by accident:
 - Which MCP servers a Task gets is decided once, by its Connectors
   (`concierge-daemon`'s `connectors` module, ADR 0056). Off and Ask first
   come from them; don't add a second list of servers to allow or deny.
-- What a level reaches is described once, in `concierge-sandbox`'s `Reach`.
+- What a level reaches is described once, in `ensemblr-sandbox`'s `Reach`.
   Both the OS sandbox and Claude Code's deny rules come from it; don't build
   either from a list of its own.
+- Only `ensemblr-terminal` uses `portable-pty` and `alacritty_terminal`, and
+  every terminal, setup and run script and Terminal agent starts through the
+  daemon's `terminals` module, never through `spawn::command`, whose quieting
+  variables mustn't reach a terminal (ADR 0114).
+- Every agent tool call, on every Harness, goes through `ensemblr_policy::gate`
+  in the daemon (ADR 0121): Plan Mode, Read only, AFK and the compute queue
+  have no other enforcer. Never turn on a Harness's own plan mode, and never
+  answer a tool call without asking the gate.
 
 ## Rust conventions
 
 - Edition 2024, resolver 3. Every crate inherits `version`, `edition`,
-  `rust-version`, `authors` and `publish` from the workspace and sets
-  `[lints] workspace = true`. The one exception is `concierge-server`,
+  `rust-version`, `authors` and `publish` from the workspace, sets its
+  side's `license` (see the table above) and sets
+  `[lints] workspace = true`. The one exception is `ensemblr-server`,
   which sets its own `version` because it releases on `server-v<version>`
   tags (ADR 0070).
-- New crates go in `crates/concierge-<name>/`. Declare every dependency,
-  internal or third-party, once in `[workspace.dependencies]`; crates use
-  `name.workspace = true`.
+- New crates go on their side: Concierge's in
+  `apps/concierge/crates/concierge-<name>/`, Ensemblr's in
+  `apps/ensemblr/crates/ensemblr-<name>/`, shared ones in
+  `crates/ensemblr-<name>/`. The first crate in `apps/ensemblr/crates/`
+  adds its glob to the workspace's `members`, and its directory to the
+  sources of `nix/concierge.nix` and `nix/concierge-server.nix`, which need
+  every member's manifest, as `crates/` already is. Declare
+  every dependency, internal or third-party, once in
+  `[workspace.dependencies]`; crates use `name.workspace = true`.
 - Lints: Clippy `pedantic`, `unsafe_code` denied, `unwrap`/`expect` warned
   outside tests. Fix the code first. If a lint is wrong for one site, use
   `#[expect(lint, reason = "...")]`, never a bare `#[allow]`. rust-doctor
@@ -222,11 +346,29 @@ These come from the ADRs and are easy to break by accident:
 - `docs/gpui.md` lists the GPUI and gpui-component quirks found so far
   (window frame, shadows, blur on KWin, theme keys, sizes). Read it before
   changing how the app looks, and add to it when you find another.
+- `ensemblr-ui` holds the look both apps share: the theme and the bundled
+  fonts (`theme::init`, `theme::init_with` for Ensemblr's look), the icons
+  (`assets::Assets`), the window frame and the blur behind translucent
+  chrome, the title band (`title_bar`), the content panel and raised
+  controls (`chrome`), the clock views read (`clock`), Claude's Markdown and
+  small parts (ADR 0119). A
+  view that knows Tasks, Projects, Grants or the Quick panel stays in
+  `concierge-app`, which reaches the shared modules as
+  `crate::ui::{assets, markdown, theme, window_frame}` and
+  `crate::ui::parts`. Snapshot tests open their headless app with
+  `ensemblr_ui::snapshots::headless()` (feature `test-support`).
 - The app keeps behaviour out of its views: `model` holds plain data
   folded from the daemon's answers, `state` holds the GPUI entities that keep
   it current, `ui` renders them. View-model tests use `#[gpui::test]`.
+- Ensemblr's Main window embeds each region, and the chat tabs each of their
+  parts, as a `.cached` view (`main_window::region`): a view that shows
+  something must notify itself when it changes.
+- Ensemblr's command table is one table per phase, each in its own file and
+  one line in `command::TABLES`; read the commands through `command::all()`,
+  never one table alone.
 - Tests: unit tests in a `#[cfg(test)] mod tests` beside the code, integration
-  tests in `crates/<crate>/tests/`. Name tests after the behaviour they check.
+  tests in the crate's own `tests/`. Name tests after the behaviour they
+  check.
 - `Cargo.lock` is committed. Release builds keep `overflow-checks` on.
 - The macOS app ships with a Developer ID, the hardened runtime and no App
   Sandbox (ADR 0010); `just bundle` builds it (ADR 0067). Local builds sign

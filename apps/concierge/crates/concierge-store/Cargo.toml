@@ -1,0 +1,28 @@
+[package]
+name = "concierge-store"
+description = "The daemon's SQLite store: Task history with full-text search"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+license = "LicenseRef-Proprietary"
+
+[dependencies]
+concierge-core.workspace = true
+concierge-event.workspace = true
+ensemblr-event.workspace = true
+ensemblr-log.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+sha2.workspace = true
+# The store makes up the Machine id the first time it opens a database.
+uuid = { workspace = true, features = ["serde", "v4"] }
+
+[dev-dependencies]
+# Reads and writes what a database from `master` held (tests/main_database.rs).
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

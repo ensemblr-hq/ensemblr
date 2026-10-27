@@ -1,0 +1,178 @@
+# Installing and releasing Ensemblr
+
+The Nix package contains the release-channel daemon, CLI and app. Nix owns
+updates for this build, so the app does not check an update feed or replace
+itself. AppImage packaging is tracked separately in TSC-333 and starts after
+NixOS QA.
+
+## Install from the master flake
+
+Build the current `master` package without changing the profile:
+
+```sh
+nix build github:psoldunov/concierge/master#ensemblr
+./result/bin/ensemblr --version
+./result/bin/ensemblr-daemon --version
+```
+
+For Home Manager, add the repository as an input and import its named module:
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    home-manager.url = "github:nix-community/home-manager";
+    home-manager.inputs.nixpkgs.follows = "nixpkgs";
+    ensemblr.url = "github:psoldunov/concierge/master";
+    ensemblr.inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  outputs = { nixpkgs, home-manager, ensemblr, ... }: {
+    homeConfigurations.me = home-manager.lib.homeManagerConfiguration {
+      pkgs = nixpkgs.legacyPackages.x86_64-linux;
+      modules = [
+        ensemblr.homeManagerModules.ensemblr
+        {
+          programs.ensemblr = {
+            enable = true;
+            daemon.extraPath = [ ];
+            ui.autostart = true;
+          };
+        }
+      ];
+    };
+  };
+}
+```
+
+`programs.ensemblr.daemon.extraPath` adds command-line tools to the daemon's
+`PATH`. `logLevel`, `daemon.environment`, `daemon.shell` and `ui.autostart`
+cover the remaining service settings. A Home Manager switch leaves a running
+daemon and app on their current binaries. The new store path takes effect when
+each process next starts.
+
+Ensemblr 0.2 has package priority 5 and this package has priority 6. If both
+are present during cutover, the old profile command still wins. Run the new
+CLI by flake reference until cutover is complete:
+
+```sh
+nix run github:psoldunov/concierge/master#ensemblr-cli -- --version
+```
+
+## Cut over from Ensemblr 0.2
+
+Close Ensemblr 0.2 before either cutover command. The new CLI refuses to
+continue while the old app or its single-instance lock is active.
+
+1. Inspect the plan:
+
+   ```sh
+   nix run github:psoldunov/concierge/master#ensemblr-cli -- cutover --dry-run
+   ```
+
+2. Check every adoptable Workspace, skipped item and resumable Session in the
+   report. The report also lists Board layout, pins and tabs that cannot be
+   migrated from documented files.
+
+3. Apply a fresh plan:
+
+   ```sh
+   nix run github:psoldunov/concierge/master#ensemblr-cli -- cutover
+   ```
+
+4. Start the release app from the Nix package. Remove Ensemblr 0.2 from the
+   profile only after its Projects and Workspaces appear in the new app.
+
+The cutover reads `config.json`, git metadata, files and Harness session
+stores. It does not open Ensemblr 0.2's SQLite database, run repository
+scripts, or delete `~/Ensemblr-next`. Repeating the command adopts nothing a
+second time.
+
+## Roll back
+
+Stop the release app and `ensemblr-daemon.service`, then start Ensemblr 0.2
+again. Cutover leaves the old database, repositories, worktrees and config in
+place, so the old app can use them. Keep the new daemon's data until QA is
+finished; deleting it is unnecessary for rollback.
+
+If Home Manager installed the release build, disable
+`programs.ensemblr.enable` and switch the profile. A switch does not terminate
+the running release processes, so stop them before reopening Ensemblr 0.2.
+
+## Build the macOS artifacts
+
+The Mac build produces one architecture per run. Use `arm64` on Apple silicon
+and `x64` on an Intel Mac or from a dev shell whose pinned Rust toolchain has
+the `x86_64-apple-darwin` standard library:
+
+```sh
+just ensemblr-bundle arm64
+just ensemblr-dmg arm64
+just ensemblr-zip arm64
+```
+
+The release outputs are `target/macos/Ensemblr.app`,
+`Ensemblr-<version>-arm64.dmg` and `Ensemblr-<version>-arm64.zip`. Replace
+`arm64` with `x64` for the Intel artifacts. Set
+`ENSEMBLR_BUILD_CHANNEL=canary` for `Ensemblr Canary.app`, or `dev` for
+`Ensemblr Next.app`; each channel has its own bundle id, launch agent and
+state directories.
+
+Without `APPLE_SIGNING_IDENTITY`, `just ensemblr-bundle` signs ad hoc for a
+local test. A release uses the existing Apple credential variables and runs
+the steps in this order:
+
+```sh
+just ensemblr-bundle arm64
+just ensemblr-notarize target/macos/Ensemblr.app
+just ensemblr-dmg arm64
+just ensemblr-notarize target/macos/Ensemblr-<version>-arm64.dmg
+just ensemblr-zip arm64
+```
+
+The ZIP contains the already notarized and stapled app, so it is created
+after the app notarization. `APPLE_API_KEY_PATH`, `APPLE_API_KEY_ID` and
+`APPLE_API_ISSUER` authenticate with the notary service. A local Mac can use
+`CONCIERGE_NOTARY_PROFILE` instead. `APPLE_TEAM_ID` makes the signing check
+reject a certificate from another team.
+
+These builds do not use Ensemblr 0.2's `update-darwin-arm64.json`. The new app
+has no self-update feed. Nix and Homebrew replace the builds they install;
+direct DMG and ZIP installations are replaced by another signed download.
+
+## Transfer the repository
+
+Repository transfer is a manual owner action:
+
+1. Transfer `psoldunov/concierge` to `ensemblr-hq/ensemblr-next` and keep it
+   private.
+2. Update the remote URL on each Machine.
+3. Decide later what happens to the public `ensemblr-hq/ensemblr` repository.
+
+Do not automate these steps in a release script. The transfer must preserve
+the repository history, pull requests and access controls.
+
+## Release gate
+
+Run the gate from the exact pushed commit that will receive the
+`ensemblr-v<version>` tag:
+
+1. `just signoff` and `just mac-signoff` pass on that commit. `just check`
+   covers both applications; CI still compiles nothing.
+2. `nix build .#ensemblr -L` passes its install check. Inspect the closure for
+   rustc, Cargo and the C compiler, evaluate the Home Manager module, and
+   smoke-test the daemon, CLI and app with HOME, XDG directories, runtime
+   directory and Ensemblr places redirected under one temporary directory.
+3. `just bench` passes every ADR 0108 budget on a release build. Record the
+   report in `docs/plan/ensemblr/bench/phase-17.md`.
+4. `just ui-snapshots` passes twice, byte for byte, at every required size,
+   theme and window chrome. Run each live Harness test and the live GitHub
+   test with the intended release binaries.
+5. Copy a real 0.2 root into a temporary directory with `rsync`, then run the
+   dry run and apply against the copy. Confirm a second apply is empty and
+   that the original root has not changed.
+
+Concierge releases use `concierge-v<version>` tags. Ensemblr releases use
+`ensemblr-v<version>` tags. The developer machines build and publish the
+release artifacts after the two signoffs; GitHub Actions does not compile the
+desktop applications.

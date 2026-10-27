@@ -2,7 +2,7 @@
 # module configures it, with Mailpit as the SMTP server so the code really
 # travels over SMTP, signed in to with a user and a password that reach the
 # server through `smtpPasswordFile` and systemd's LoadCredential. It signs two
-# Machines in through the HTTP API (crates/concierge-sync/src/wire.rs), then
+# Machines in through the HTTP API (crates/ensemblr-sync/src/wire.rs), then
 # switches to a configuration with sign-ups closed, and runs the admin wrapper
 # on the host.
 #
@@ -150,8 +150,8 @@ testers.runNixOSTest {
         assert [m["id"] for m in state["machines"]] == [LAPTOP, DESKTOP], state
 
     with subtest("one Machine signs the other out"):
-        status, _ = api("DELETE", f"/v1/machines/{DESKTOP}", token=laptop_token)
-        assert status == 204, status
+        status, signed_out = api("DELETE", f"/v1/machines/{DESKTOP}", token=laptop_token)
+        assert status == 200 and signed_out == {"account_deleted": False}, (status, signed_out)
         status, error = api("GET", "/v1/account", token=desktop_token)
         assert status == 401, (status, error)
         status, state = api("GET", "/v1/account", token=laptop_token)

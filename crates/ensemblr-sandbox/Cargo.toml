@@ -1,0 +1,48 @@
+[package]
+name = "ensemblr-sandbox"
+description = "Runs claude inside an OS sandbox scoped to a Task's Access level"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+
+[dependencies]
+ensemblr-base.workspace = true
+# Tokens for the Connectors' programs the daemon runs on the host.
+getrandom.workspace = true
+# Kills a Connector's program with everything it started.
+rustix.workspace = true
+serde.workspace = true
+# `preserve_order`: Settings rewrites sandbox.json with its keys in the
+# order the user wrote them (ADR 0048).
+serde_json = { workspace = true, features = ["preserve_order"] }
+subtle.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
+tracing.workspace = true
+
+# Only `concierge-sandbox-init` uses these: the seccomp filter, and keeping
+# the bridge from being traced by the program it runs.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+seccompiler.workspace = true
+
+# The datagram socket pair test makes one with flags `std` doesn't take.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { workspace = true, features = ["net"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+
+# Runs inside the sandbox: bridges 127.0.0.1:<port> in the sandbox's empty
+# network namespace to the daemon's proxy, then runs claude with Unix
+# sockets blocked.
+[[bin]]
+name = "concierge-sandbox-init"
+path = "src/bin/concierge-sandbox-init/main.rs"
+
+[lints]
+workspace = true

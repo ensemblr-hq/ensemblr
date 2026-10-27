@@ -1,0 +1,22 @@
+[package]
+name = "concierge-core"
+description = "Concierge's domain model: Tasks, Projects, Access levels, Grants and Automations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+license = "LicenseRef-Proprietary"
+
+[dependencies]
+chrono.workspace = true
+croner.workspace = true
+ensemblr-base.workspace = true
+form_urlencoded.workspace = true
+percent-encoding.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,228 @@
+//! Review, diff and pull requests (phase 10): change lists and diffs from
+//! the same computation as phase 4's change stats, texts and the file tree,
+//! discard and conflicts; Review comments, Viewed marks and todos as
+//! events; the pull request, its checks and the GitHub monitor that keeps
+//! them fresh; push, merge and the close-out after a merge; and the prompts
+//! the review actions send an agent.
+//!
+//! Every request comes through [`handle`], every subscription through
+//! [`subscribe`]; the daemon tells it what happens through the hooks
+//! below. The phase 10 contracts say which Builder owns each file:
+//!
+//! - this file, `feeds` (the three subscriptions, latest value per frame),
+//!   `records` (each Workspace's [`ReviewState`], folded from the log) and
+//!   `run` (starting `git` and `gh`): step 0's;
+//! - `changes` and anything it declares: Builder A (change lists, diffs,
+//!   texts, words, the file tree, discard, conflicts, the patch text phase
+//!   12 reads);
+//! - `comments`, `github`, `merge` and anything they declare: Builder B.
+//!
+//! [`ReviewState`]: ensemblr_core::review::ReviewState
+
+// Phase 12's control ops read and write through these three directly.
+pub(crate) mod changes;
+pub(crate) mod comments;
+mod feeds;
+mod github;
+pub(crate) mod merge;
+mod records;
+mod run;
+
+use std::sync::Arc;
+
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::timeline::EntryKind;
+use ensemblr_protocol::{Failure, RequestId, Response, ReviewRequest};
+
+use crate::config::Config;
+use crate::outbox::{ConnectionId, Subscriber};
+use crate::shared::Shared;
+use crate::stats::Stats;
+use crate::watch::Batch;
+
+/// Phase 10's local tables, never synced (ADR 0113): where each comment
+/// sits on this Machine, the last pull request snapshot and GitHub's
+/// threads per Workspace, and each Project's GitHub repository facts.
+/// Values are JSON; `fetched_at` and the like are milliseconds since the
+/// Unix epoch.
+pub(crate) const LOCAL: &str = r"
+CREATE TABLE comment_positions (
+    comment TEXT PRIMARY KEY,
+    workspace TEXT NOT NULL,
+    content TEXT NOT NULL,
+    line INTEGER,
+    placement TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE pr_snapshots (
+    workspace TEXT PRIMARY KEY,
+    snapshot TEXT NOT NULL,
+    fetched_at INTEGER NOT NULL,
+    checks_seen_at INTEGER,
+    failure TEXT
+) STRICT;
+
+CREATE TABLE github_threads (
+    workspace TEXT PRIMARY KEY,
+    threads TEXT NOT NULL,
+    fetched_at INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE repo_github (
+    project TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    name TEXT NOT NULL,
+    url TEXT NOT NULL,
+    merge_methods TEXT NOT NULL,
+    fetched_at INTEGER NOT NULL
+) STRICT;
+";
+
+/// What review keeps while the daemon runs.
+#[derive(Debug)]
+pub(crate) struct Review {
+    /// The three subscriptions.
+    pub(crate) feeds: feeds::Feeds,
+    /// Each Workspace's review, folded from the log.
+    pub(crate) records: records::Records,
+    /// Builder A's: caches, the engine, each open Workspace's sources.
+    pub(crate) changes: changes::Changes,
+    /// Builder B's: where comments sit.
+    pub(crate) comments: comments::Comments,
+    /// Builder B's: the PR monitor, its snapshots and its one timer.
+    pub(crate) github: github::Monitor,
+    /// Builder B's: merges and close-outs in flight, and the issue ports.
+    pub(crate) merge: merge::Merges,
+}
+
+impl Review {
+    /// Nothing followed, nothing folded yet. Call it inside a tokio
+    /// runtime.
+    pub(crate) fn new(config: &Config) -> Self {
+        Self {
+            feeds: feeds::Feeds::new(),
+            records: records::Records::default(),
+            changes: changes::Changes::new(config),
+            comments: comments::Comments::default(),
+            github: github::Monitor::new(config),
+            merge: merge::Merges::new(),
+        }
+    }
+}
+
+/// The answer to a review request that isn't a subscription.
+pub(crate) async fn handle(
+    shared: &Arc<Shared>,
+    request: ReviewRequest,
+) -> Result<Response, Failure> {
+    match request {
+        // The connection sends these to `subscribe`.
+        ReviewRequest::SubscribeChanges { .. }
+        | ReviewRequest::SubscribeReview { .. }
+        | ReviewRequest::SubscribeChecks { .. } => Err(Failure::Unsupported),
+        request @ (ReviewRequest::ListCommits { .. }
+        | ReviewRequest::ReadFileDiff { .. }
+        | ReviewRequest::ReadWords { .. }
+        | ReviewRequest::ReadText { .. }
+        | ReviewRequest::SetViewed { .. }
+        | ReviewRequest::PreviewDiscard { .. }
+        | ReviewRequest::Discard { .. }
+        | ReviewRequest::ListDirectory { .. }
+        | ReviewRequest::ListConflicts { .. }
+        | ReviewRequest::ReadConflict { .. }) => changes::handle(shared, request).await,
+        request @ (ReviewRequest::AddComments { .. }
+        | ReviewRequest::ReplyToComment { .. }
+        | ReviewRequest::SetResolved { .. }
+        | ReviewRequest::DeleteComment { .. }
+        | ReviewRequest::RenderDocuments { .. }
+        | ReviewRequest::AddTodo { .. }
+        | ReviewRequest::SetTodoDone { .. }
+        | ReviewRequest::RemoveTodo { .. }) => comments::handle(shared, request).await,
+        request @ (ReviewRequest::RefreshPullRequest { .. }
+        | ReviewRequest::AppFocused { .. }
+        | ReviewRequest::Push { .. }
+        | ReviewRequest::SendAction { .. }
+        | ReviewRequest::CompareUrl { .. }
+        | ReviewRequest::MarkReady { .. }
+        | ReviewRequest::PreviewMerge { .. }
+        | ReviewRequest::MergePullRequest { .. }) => github::handle(shared, request).await,
+    }
+}
+
+/// Opens one of the three subscriptions: the value as it is now, and the
+/// latest per frame after it through `feeds::Feeds`.
+pub(crate) async fn subscribe(
+    shared: &Arc<Shared>,
+    request: ReviewRequest,
+    subscriber: Subscriber,
+) -> Result<Response, Failure> {
+    let opened = match request {
+        ReviewRequest::SubscribeChanges { workspace, source } => {
+            changes::subscribe(shared, workspace, source, subscriber).await?
+        }
+        ReviewRequest::SubscribeReview { workspace } => {
+            comments::subscribe(shared, workspace, subscriber).await?
+        }
+        ReviewRequest::SubscribeChecks { workspace } => {
+            github::subscribe(shared, workspace, subscriber).await?
+        }
+        _ => return Err(Failure::Unsupported),
+    };
+    Ok(Response::Review(opened))
+}
+
+/// Ends `subscription` on `connection` if it is one of review's. Whether
+/// it was.
+pub(crate) fn unsubscribe(
+    shared: &Shared,
+    connection: ConnectionId,
+    subscription: RequestId,
+) -> bool {
+    shared.review.feeds.unsubscribe(connection, subscription)
+}
+
+/// Ends every review subscription of `connection`, which has gone.
+pub(crate) fn disconnected(shared: &Shared, connection: ConnectionId) {
+    shared.review.feeds.disconnected(connection);
+}
+
+/// The daemon's state is open: fold every Workspace's review from the log,
+/// and start the GitHub monitor.
+pub(crate) fn started(shared: &Arc<Shared>) {
+    shared.review.records.load(&shared.state.store());
+    github::started(shared);
+}
+
+/// The daemon is stopping.
+pub(crate) fn stopping(shared: &Shared) {
+    github::stopping(shared);
+}
+
+/// `workspace`'s worker saw `batch` and worked its changes out (`stats`,
+/// while it is watched): Changes subscribers, relocation and the PR
+/// monitor's push trigger hear of it.
+pub(crate) fn worktree_changed(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    stats: Option<&Stats>,
+    batch: &Batch,
+) {
+    changes::observe(shared, workspace, stats, batch);
+    comments::observe(shared, workspace, batch);
+    github::observe(shared, workspace, batch);
+}
+
+/// A Session of `workspace` recorded `entry`. A tool call that runs one
+/// of the pull request commands refreshes the pull request. It runs for
+/// every entry, so it allocates nothing for anything but a tool call.
+pub(crate) fn entry_seen(shared: &Arc<Shared>, workspace: WorkspaceId, entry: &EntryKind) {
+    if matches!(entry, EntryKind::ToolCall { .. }) {
+        github::tool_call_seen(shared, workspace, entry);
+    }
+}
+
+/// A terminal of `workspace` sent a line (phase 9 calls this from its PTY
+/// input, on `\r`): the same trigger as a tool call.
+pub(crate) fn terminal_line(shared: &Arc<Shared>, workspace: WorkspaceId, line: &str) {
+    github::command_seen(shared, workspace, line);
+}

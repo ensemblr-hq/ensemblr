@@ -1,0 +1,377 @@
+//! `config.json`'s service and the one writer of the file in the daemon
+//! (phase 15, Builder A; phase 4 read it only).
+//!
+//! The service keeps the last good copy, the file's state, a revision and
+//! the subscribers. The watcher's ticks for `config.json`'s directory are
+//! debounced here once more ([`DEBOUNCE`]); then the file is read, hashed
+//! and, if the hash moved, parsed and published as `config_changed`. The
+//! daemon's own write sets the hash first, so its echo is dropped and each
+//! write is published once. A file that doesn't parse keeps the last good
+//! values and is never written (ADR 0107).
+//!
+//! [`patch`] applies changes a key at a time, under one lock, atomically
+//! (`write`). Phase 12's `update_app_settings` goes through
+//! [`patch_as_agent`], never a writer of its own.
+
+pub(crate) mod write;
+
+use std::hash::{BuildHasher as _, BuildHasherDefault, DefaultHasher};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
+
+use ensemblr_core::config::patch::ConfigChange;
+use ensemblr_core::config::resolve::{Resolved, resolve, setting_at, value_at};
+use ensemblr_core::config::spec::{AgentAccess, SettingId};
+use ensemblr_core::config::{self, Loaded, UserConfig};
+use ensemblr_core::root::RootInfo;
+use ensemblr_protocol::settings::{
+    ConfigDiagnostic, ConfigSnapshot, FileState, SettingsFailure, SettingsResponse, SettingsUpdate,
+};
+use ensemblr_protocol::{Failure, RequestId, Response, Update};
+use serde_json::Value;
+
+use crate::config::Config;
+use crate::outbox::{ConnectionId, Delivery, Subscriber};
+use crate::shared::Shared;
+use crate::state::lock;
+
+/// How long the file must be quiet after a tick before it is read: an
+/// editor's save is several events.
+const DEBOUNCE: Duration = Duration::from_millis(150);
+
+/// The config service's state: the last good config with its raw value,
+/// the file's state and hash, the revision, the root, the subscribers, and
+/// the lock every write holds.
+#[derive(Debug)]
+pub(crate) struct Service {
+    path: PathBuf,
+    now: Mutex<Now>,
+    /// Held across a whole patch: read, check, apply, write, publish.
+    writing: tokio::sync::Mutex<()>,
+}
+
+/// What the service knows now.
+#[derive(Debug)]
+struct Now {
+    /// The last copy that parsed; the defaults while there was none.
+    good: Loaded,
+    file: FileState,
+    /// The bytes last seen: `None` before the first read.
+    seen: Option<Seen>,
+    revision: u64,
+    last_good_at_ms: Option<u64>,
+    root: RootInfo,
+    subscribers: Vec<Subscriber>,
+}
+
+/// The file's bytes, as far as noticing a change goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Seen {
+    Missing,
+    Bytes(u64),
+}
+
+impl Service {
+    /// The service for a daemon run with `config`; it reads nothing until
+    /// [`follow`] runs. The root is the configured one until then.
+    pub(crate) fn new(config: &Config) -> Self {
+        Self {
+            path: config.places.config_file(),
+            now: Mutex::new(Now {
+                good: defaults(),
+                file: FileState::Missing,
+                seen: None,
+                revision: 0,
+                last_good_at_ms: None,
+                root: RootInfo {
+                    path: config.places.root.clone(),
+                    source: ensemblr_core::root::RootSource::Default,
+                },
+                subscribers: Vec::new(),
+            }),
+            writing: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    /// The root in use.
+    pub(crate) fn root(&self) -> RootInfo {
+        lock(&self.now).root.clone()
+    }
+}
+
+/// Every setting as the last good copy resolves it.
+pub(crate) fn resolved(shared: &Shared) -> Vec<Resolved> {
+    resolve(&lock(&shared.settings.config.now).good)
+}
+
+/// An empty file's config: every built-in value.
+fn defaults() -> Loaded {
+    Loaded {
+        config: UserConfig::default(),
+        raw: Value::Object(serde_json::Map::new()),
+        diagnostics: Vec::new(),
+    }
+}
+
+/// Opens a config subscription → `ConfigSubscribed`, then `config_changed`
+/// updates.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "settings_ops answers every subscription with a Result"
+)]
+pub(crate) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Result<Response, Failure> {
+    let service = &shared.settings.config;
+    let mut now = lock(&service.now);
+    now.subscribers.push(subscriber);
+    Ok(Response::Settings(SettingsResponse::ConfigSubscribed {
+        snapshot: Box::new(snapshot(&service.path, &now)),
+    }))
+}
+
+/// Ends `subscription` on `connection`, if it is a config subscription.
+/// Whether it was.
+pub(crate) fn unsubscribe(
+    shared: &Arc<Shared>,
+    connection: ConnectionId,
+    subscription: RequestId,
+) -> bool {
+    let mut now = lock(&shared.settings.config.now);
+    let before = now.subscribers.len();
+    now.subscribers
+        .retain(|subscriber| !subscriber.is(connection, subscription));
+    now.subscribers.len() != before
+}
+
+/// Ends every config subscription of `connection`, which has gone.
+pub(crate) fn disconnected(shared: &Arc<Shared>, connection: ConnectionId) {
+    lock(&shared.settings.config.now)
+        .subscribers
+        .retain(|subscriber| subscriber.connection() != connection);
+}
+
+/// Applies `changes` from the user, all or none: the new revision.
+///
+/// # Errors
+///
+/// `settings_unparseable` for a file that doesn't parse, whose bytes stay
+/// as they were; `setting_locked`, `invalid_setting`,
+/// `config_changed_on_disk`, `write_failed`.
+pub(crate) async fn patch(
+    shared: &Arc<Shared>,
+    changes: Vec<ConfigChange>,
+) -> Result<u64, Failure> {
+    let service = &shared.settings.config;
+    let _writing = service.writing.lock().await;
+    let path = service.path.clone();
+    let written = tokio::task::spawn_blocking(move || write::patch(&path, &changes))
+        .await
+        .map_err(|_| Failure::Internal)??;
+    match written {
+        Some(bytes) => Ok(take(shared, Some(&bytes))),
+        None => Ok(lock(&service.now).revision),
+    }
+}
+
+/// [`patch`] for an agent, through phase 12's `update_app_settings`: a
+/// change to a setting whose `AgentAccess` isn't `ReadWrite` is refused
+/// with `setting_not_writable`, and nothing is written.
+///
+/// # Errors
+///
+/// As [`patch`], and `setting_not_writable`.
+pub(crate) async fn patch_as_agent(
+    shared: &Arc<Shared>,
+    changes: Vec<ConfigChange>,
+) -> Result<u64, Failure> {
+    if let Some(refused) = changes.iter().find(|change| !agent_may_write(change.id)) {
+        return Err(Failure::Settings(SettingsFailure::SettingNotWritable {
+            id: refused.id,
+        }));
+    }
+    patch(shared, changes).await
+}
+
+/// Whether an agent may change `id` (phase 12 row 52): never the compute
+/// queue, the read-only tool lists, the environment or the executables.
+fn agent_may_write(id: SettingId) -> bool {
+    id.spec()
+        .is_some_and(|spec| spec.agent == AgentAccess::ReadWrite)
+}
+
+/// The wizard is done: `app.onboarding.completedAt` becomes now, by the
+/// daemon's clock, through [`patch`].
+///
+/// # Errors
+///
+/// As [`patch`].
+pub(crate) async fn finish_onboarding(shared: &Arc<Shared>) -> Result<(), Failure> {
+    let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    patch(
+        shared,
+        vec![ConfigChange {
+            id: SettingId::OnboardingCompletedAt,
+            value: Some(Value::String(now)),
+        }],
+    )
+    .await
+    .map(drop)
+}
+
+/// The config at `path`: the defaults when there is no file, `None` when it
+/// can't be read or doesn't parse, so the caller keeps what it had.
+pub(crate) fn read(path: &Path) -> Option<UserConfig> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(UserConfig::default()),
+        Err(error) => {
+            tracing::warn!(%error, path = %path.display(), "couldn't read config.json; keeping the last good copy");
+            return None;
+        }
+    };
+    match config::parse(&text) {
+        Ok(loaded) => Some(loaded.config),
+        Err(error) => {
+            tracing::warn!(%error, path = %path.display(), "keeping the last good config.json");
+            None
+        }
+    }
+}
+
+/// Reads `config.json` now, then again after every quiet spell of the
+/// watcher's ticks, until the daemon stops; and settles the root.
+pub(crate) fn follow(shared: &Arc<Shared>) {
+    crate::root::started(shared);
+    reload(shared);
+    let weak: Weak<Shared> = Arc::downgrade(shared);
+    let mut changes = shared.live.config_changes();
+    let task = tokio::spawn(async move {
+        while changes.changed().await.is_ok() {
+            // Debounce: wait until the ticks stop for a while.
+            loop {
+                tokio::select! {
+                    ticked = changes.changed() => if ticked.is_err() { return },
+                    () = tokio::time::sleep(DEBOUNCE) => break,
+                }
+            }
+            let Some(shared) = weak.upgrade() else {
+                return;
+            };
+            let reading = Arc::clone(&shared);
+            let _done = tokio::task::spawn_blocking(move || reload(&reading)).await;
+        }
+    });
+    shared.state.keep_task(task.abort_handle());
+}
+
+/// Reads the file and takes it in, if it changed.
+fn reload(shared: &Arc<Shared>) {
+    let path = &shared.settings.config.path;
+    match std::fs::read(path) {
+        Ok(bytes) => {
+            take(shared, Some(&bytes));
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            take(shared, None);
+        }
+        Err(error) => {
+            tracing::warn!(%error, path = %path.display(), "couldn't read config.json; keeping what it was");
+        }
+    }
+}
+
+/// Takes in the file's `bytes` (`None`: there is none): a change is
+/// parsed, kept, handed to the daemon's readers and published; the same
+/// bytes again, such as the echo of the daemon's own write, are dropped.
+/// The revision now.
+fn take(shared: &Arc<Shared>, bytes: Option<&[u8]>) -> u64 {
+    let service = &shared.settings.config;
+    let seen = bytes.map_or(Seen::Missing, |bytes| Seen::Bytes(hash(bytes)));
+    let mut now = lock(&service.now);
+    if now.seen == Some(seen) {
+        return now.revision;
+    }
+    now.seen = Some(seen);
+    match bytes.map(|bytes| config::parse(&String::from_utf8_lossy(bytes))) {
+        None => {
+            now.good = defaults();
+            now.file = FileState::Missing;
+        }
+        Some(Ok(loaded)) => {
+            for diagnostic in &loaded.diagnostics {
+                tracing::warn!(%diagnostic, path = %service.path.display(), "config.json");
+            }
+            now.good = loaded;
+            now.file = FileState::Parsed;
+            now.last_good_at_ms = Some(now_ms());
+        }
+        Some(Err(unparseable)) => {
+            tracing::warn!(error = %unparseable, path = %service.path.display(), "keeping the last good config.json");
+            now.file = FileState::Unparseable {
+                line: unparseable.line,
+                column: unparseable.column,
+            };
+        }
+    }
+    shared.state.set_user_config(now.good.config.clone());
+    crate::terminals::config_changed(shared);
+    publish(&service.path, &mut now)
+}
+
+/// The root changed: subscribers hear of it with the config.
+pub(crate) fn set_root(shared: &Arc<Shared>, root: RootInfo) {
+    let service = &shared.settings.config;
+    let mut now = lock(&service.now);
+    if now.root != root {
+        now.root = root;
+        publish(&service.path, &mut now);
+    }
+}
+
+/// A new revision, sent to every subscriber. A client whose queue is full
+/// misses this one and gets a later one: each carries everything.
+fn publish(path: &Path, now: &mut Now) -> u64 {
+    now.revision += 1;
+    let update = Update::Settings(SettingsUpdate::ConfigChanged {
+        snapshot: Box::new(snapshot(path, now)),
+    });
+    now.subscribers
+        .retain(|subscriber| subscriber.send(update.clone()) != Delivery::Closed);
+    now.revision
+}
+
+/// What a subscriber gets.
+fn snapshot(path: &Path, now: &Now) -> ConfigSnapshot {
+    let raw = &now.good.raw;
+    ConfigSnapshot {
+        revision: now.revision,
+        path: path.to_owned(),
+        file: now.file,
+        last_good_at_ms: now.last_good_at_ms,
+        values: resolve(&now.good),
+        diagnostics: now
+            .good
+            .diagnostics
+            .iter()
+            .map(|diagnostic| ConfigDiagnostic {
+                setting: setting_at(&diagnostic.path),
+                found: value_at(raw, &diagnostic.path).cloned(),
+                diagnostic: diagnostic.clone(),
+            })
+            .collect(),
+        root: now.root.clone(),
+    }
+}
+
+fn hash(bytes: &[u8]) -> u64 {
+    BuildHasherDefault::<DefaultHasher>::default().hash_one(bytes)
+}
+
+/// Now, in ms since the epoch.
+fn now_ms() -> u64 {
+    u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests;

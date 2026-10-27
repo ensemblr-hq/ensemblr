@@ -5,3 +5,4 @@
 channel = "1.99.0"
 components = ["clippy", "rustfmt", "rust-analyzer", "rust-src"]
 profile = "minimal"
+targets = ["x86_64-apple-darwin"]

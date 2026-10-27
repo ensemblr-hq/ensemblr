@@ -73,17 +73,24 @@
               gitCommit = self.shortRev or self.dirtyShortRev or "unknown";
               buildDate = buildDate self;
             };
-            slice = pkgs.callPackage ./nix/slice.nix { inherit concierge; };
+            ensemblr = pkgs.callPackage ./nix/ensemblr.nix {
+              inherit rustPlatform;
+              gitCommit = self.shortRev or self.dirtyShortRev or "unknown";
+              buildDate = buildDate self;
+            };
+            conciergeSlice = pkgs.callPackage ./nix/slice.nix { inherit concierge; };
+            ensemblrSlice = pkgs.callPackage ./nix/slice.nix { concierge = ensemblr; };
             appId = "dev.soldunov.concierge";
+            ensemblrAppId = "dev.soldunov.ensemblr";
           in
           {
-            inherit concierge;
+            inherit concierge ensemblr;
             default = concierge;
             # The Sync server (phase 18), apart from the app's package and
             # its slices.
             concierge-server = pkgs.callPackage ./nix/concierge-server.nix { inherit rustPlatform; };
             concierge-browser = pkgs.callPackage ./nix/concierge-browser.nix { };
-            concierge-daemon = slice "concierge-daemon" {
+            concierge-daemon = conciergeSlice "concierge-daemon" {
               mainProgram = "concierge-daemon";
               paths = [
                 "bin/concierge-daemon"
@@ -93,14 +100,14 @@
                 "share/applications/${appId}.daemon.desktop"
               ];
             };
-            concierge-cli = slice "concierge-cli" {
+            concierge-cli = conciergeSlice "concierge-cli" {
               mainProgram = "concierge";
               paths = [
                 "bin/concierge"
                 "libexec/concierge/browser-host"
               ];
             };
-            concierge-app = slice "concierge-app" {
+            concierge-app = conciergeSlice "concierge-app" {
               mainProgram = "concierge-app";
               paths = [
                 "bin/concierge-app"
@@ -113,15 +120,38 @@
                 "share/concierge/nautilus/Send to Concierge"
               ];
             };
+            ensemblr-daemon = ensemblrSlice "ensemblr-daemon" {
+              mainProgram = "ensemblr-daemon";
+              paths = [
+                "bin/ensemblr-daemon"
+                "lib/systemd/user/ensemblr-daemon.service"
+              ];
+            };
+            ensemblr-cli = ensemblrSlice "ensemblr-cli" {
+              mainProgram = "ensemblr";
+              paths = [ "bin/ensemblr" ];
+            };
+            ensemblr-app = ensemblrSlice "ensemblr-app" {
+              mainProgram = "ensemblr-app";
+              paths = [
+                "bin/ensemblr-app"
+                "share/applications/${ensemblrAppId}.desktop"
+                "share/icons/hicolor/scalable/apps/${ensemblrAppId}.svg"
+              ];
+            };
             # KDE's Share menu; built on its own against KF6 (THE-260).
             concierge-purpose = pkgs.callPackage ./nix/concierge-purpose.nix { };
           }
         )
       );
 
-      # `programs.concierge`; nix/home-manager.nix has the options.
+      # Home Manager modules keep their application-specific option trees.
       homeManagerModules.default = import ./nix/home-manager.nix self;
+      homeManagerModules.concierge = self.homeManagerModules.default;
+      homeManagerModules.ensemblr = import ./nix/ensemblr-home-manager.nix self;
       homeModules.default = self.homeManagerModules.default;
+      homeModules.concierge = self.homeManagerModules.concierge;
+      homeModules.ensemblr = self.homeManagerModules.ensemblr;
 
       # `services.concierge-server`; nix/nixos-module.nix has the options.
       nixosModules.default = import ./nix/nixos-module.nix self;
@@ -133,6 +163,10 @@
           home-manager-module = pkgs.callPackage ./nix/home-manager-check.nix {
             module = self.homeManagerModules.default;
             package = self.packages.${pkgs.stdenv.hostPlatform.system}.concierge;
+          };
+          ensemblr-home-manager-module = pkgs.callPackage ./nix/ensemblr-home-manager-check.nix {
+            module = self.homeManagerModules.ensemblr;
+            package = self.packages.${pkgs.stdenv.hostPlatform.system}.ensemblr;
           };
           # Evaluated by `just flake-check`; builds nothing.
           nixos-module = pkgs.callPackage ./nix/nixos-module-check.nix {

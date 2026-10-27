@@ -1,0 +1,129 @@
+{
+  "editor.background": "#fdf6e3",
+  "editor.foreground": "#657b83",
+  "editor.active_line.background": "#eee8d5",
+  "editor.line_number": "#93a1a1",
+  "editor.active_line_number": "#586e75",
+  "editor.invisible": "#eee8d5",
+  "syntax": {
+    "attribute": {
+      "color": "#b58900"
+    },
+    "boolean": {
+      "color": "#cb4b16"
+    },
+    "comment": {
+      "color": "#93a1a1",
+      "font_style": "italic"
+    },
+    "comment_doc": {
+      "color": "#93a1a1",
+      "font_style": "italic"
+    },
+    "constant": {
+      "color": "#cb4b16"
+    },
+    "constructor": {
+      "color": "#b58900"
+    },
+    "embedded": {
+      "color": "#657b83"
+    },
+    "emphasis": {
+      "font_style": "italic"
+    },
+    "emphasis.strong": {
+      "font_weight": 700
+    },
+    "enum": {
+      "color": "#b58900"
+    },
+    "function": {
+      "color": "#268bd2"
+    },
+    "keyword": {
+      "color": "#859900"
+    },
+    "label": {
+      "color": "#268bd2"
+    },
+    "link_text": {
+      "color": "#268bd2",
+      "font_style": "normal"
+    },
+    "link_uri": {
+      "color": "#2aa198",
+      "font_style": "underline"
+    },
+    "number": {
+      "color": "#d33682"
+    },
+    "operator": {
+      "color": "#859900"
+    },
+    "preproc": {
+      "color": "#859900"
+    },
+    "property": {
+      "color": "#268bd2"
+    },
+    "punctuation": {
+      "color": "#657b83"
+    },
+    "punctuation.bracket": {
+      "color": "#657b83"
+    },
+    "punctuation.delimiter": {
+      "color": "#657b83"
+    },
+    "punctuation.list_marker": {
+      "color": "#859900"
+    },
+    "punctuation.special": {
+      "color": "#859900"
+    },
+    "string": {
+      "color": "#2aa198"
+    },
+    "string.escape": {
+      "color": "#dc322f"
+    },
+    "string.regex": {
+      "color": "#dc322f"
+    },
+    "string.special": {
+      "color": "#dc322f"
+    },
+    "string.special.symbol": {
+      "color": "#cb4b16"
+    },
+    "tag": {
+      "color": "#268bd2"
+    },
+    "tag.doctype": {
+      "color": "#859900"
+    },
+    "text.code.span": {
+      "color": "#2aa198"
+    },
+    "text.literal": {
+      "color": "#2aa198"
+    },
+    "title": {
+      "color": "#cb4b16",
+      "font_weight": 700
+    },
+    "type": {
+      "color": "#b58900"
+    },
+    "variable": {
+      "color": "#657b83"
+    },
+    "variable.special": {
+      "color": "#6c71c4"
+    },
+    "variant": {
+      "color": "#cb4b16"
+    }
+  }
+}

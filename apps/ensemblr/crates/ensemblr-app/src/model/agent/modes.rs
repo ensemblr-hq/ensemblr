@@ -1,0 +1,332 @@
+//! Plan Mode, AFK, the plan's review and the compute queue as plain data
+//! (phase 11, Builder A): what the toggles, the review bar, the Plan card
+//! and the queue's panel show, folded from the summaries, the open tab's
+//! detail and the queue's feed.
+
+use std::collections::HashMap;
+
+use ensemblr_client::{JobState, JobView, SessionDetail, SessionState};
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::modes::SessionModes;
+use ensemblr_core::plan::PlanState;
+use ensemblr_core::queue::JobId;
+
+use crate::model::chat::TabKey;
+use crate::model::chat::draft::Draft;
+use crate::model::workspaces::Store;
+
+/// The lines a Plan card shows before Show more.
+pub(crate) const CARD_LINES: usize = 12;
+
+/// Where the open tab's plan stands, as the composer's header shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Review {
+    /// It waits for the user's decision: the composer is locked.
+    Pending {
+        /// Its title; empty until the detail has it.
+        title: String,
+    },
+    /// The user asked for changes.
+    Refining,
+}
+
+/// What the composer shows of the modes and the plan.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ComposerModes {
+    /// The tab's modes: its Session's, or a draft tab's.
+    pub(crate) modes: SessionModes,
+    /// The plan's review, while there is one.
+    pub(crate) review: Option<Review>,
+}
+
+impl ComposerModes {
+    /// The facts of `tab`: a Session's from its summary in `store` and its
+    /// `detail`, a draft tab's from its draft. A plan waits while the
+    /// Session says so (`AwaitingPlanReview`, what the commands go by);
+    /// the detail names it.
+    pub(crate) fn of(
+        tab: TabKey,
+        store: &Store,
+        drafts: &HashMap<TabKey, Draft>,
+        detail: Option<&SessionDetail>,
+    ) -> Self {
+        let TabKey::Session(session) = tab else {
+            return Self {
+                modes: drafts
+                    .get(&tab)
+                    .map(|draft| draft.modes)
+                    .unwrap_or_default(),
+                review: None,
+            };
+        };
+        let summary = store.sessions.get(&session);
+        let plan = detail.and_then(|detail| detail.plan.as_ref());
+        let review =
+            if summary.is_some_and(|summary| summary.state == SessionState::AwaitingPlanReview) {
+                Some(Review::Pending {
+                    title: plan.map(|plan| plan.title.clone()).unwrap_or_default(),
+                })
+            } else {
+                plan.filter(|plan| plan.state == PlanState::Refining)
+                    .map(|_| Review::Refining)
+            };
+        Self {
+            modes: summary.map(|summary| summary.modes).unwrap_or_default(),
+            review,
+        }
+    }
+}
+
+/// `markdown` without its first heading when that heading is the plan's
+/// `title`: the card names it already.
+pub(crate) fn body<'a>(markdown: &'a str, title: &str) -> &'a str {
+    let text = markdown.trim_start();
+    let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
+    let heading = first.trim_start_matches('#');
+    if heading.len() < first.len() && heading.trim() == title.trim() {
+        rest.trim_start()
+    } else {
+        text
+    }
+}
+
+/// `markdown`'s first [`CARD_LINES`] lines, when it has more: what a
+/// collapsed Plan card shows.
+pub(crate) fn clamped(markdown: &str) -> Option<&str> {
+    let end = markdown
+        .match_indices('\n')
+        .nth(CARD_LINES - 1)
+        .map(|(at, _)| at)?;
+    let (head, rest) = markdown.split_at_checked(end)?;
+    if rest.trim().is_empty() {
+        return None;
+    }
+    let head = head.trim_end();
+    // A cut that ends on a heading would show it with nothing under it.
+    Some(
+        head.rsplit_once('\n')
+            .filter(|(_, last)| last.trim_start().starts_with('#'))
+            .map_or(head, |(before, _)| before.trim_end()),
+    )
+}
+
+/// Where a job of the queue stands, as its row says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Waiting {
+    /// It waits for a slot, at this place.
+    Queued(u32),
+    /// It runs, since this instant (ms since the Unix epoch).
+    Running(i64),
+}
+
+/// One row of the queue's panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct QueueRow {
+    /// The job.
+    pub(crate) id: JobId,
+    /// Its Workspace.
+    pub(crate) workspace: WorkspaceId,
+    /// What it is called.
+    pub(crate) label: String,
+    /// Its Workspace's name, or nothing when the store doesn't know it.
+    pub(crate) place: String,
+    /// Where it stands.
+    pub(crate) waiting: Waiting,
+    /// Its log, relative to the worktree.
+    pub(crate) log: String,
+}
+
+/// The panel's rows: the running jobs first, by when they started, then
+/// the queued ones by their place. Jobs that ended have left the queue.
+pub(crate) fn rows(jobs: &[JobView], store: &Store) -> Vec<QueueRow> {
+    let mut rows: Vec<QueueRow> = jobs
+        .iter()
+        .filter_map(|job| {
+            let waiting = match job.state {
+                JobState::Queued { position } => Waiting::Queued(position),
+                JobState::Running { started_at } => Waiting::Running(started_at),
+                JobState::Exited { .. } | JobState::Cancelled => return None,
+            };
+            Some(QueueRow {
+                id: job.id,
+                workspace: job.workspace,
+                label: job.label.clone(),
+                place: store
+                    .workspaces
+                    .get(&job.workspace)
+                    .map(|workspace| workspace.name.to_string())
+                    .unwrap_or_default(),
+                waiting,
+                log: job.log.clone(),
+            })
+        })
+        .collect();
+    rows.sort_by_key(|row| match row.waiting {
+        Waiting::Running(started_at) => (0, started_at),
+        Waiting::Queued(position) => (1, i64::from(position)),
+    });
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use ensemblr_client::{JobState, JobView, SessionDetail, SessionState, SessionSummary};
+    use ensemblr_core::modes::SessionModes;
+    use ensemblr_core::plan::{PlanRecord, PlanState};
+    use ensemblr_core::queue::JobId;
+    use ensemblr_core::{HarnessId, SessionId};
+
+    use super::{CARD_LINES, ComposerModes, Review, Waiting, body, clamped, rows};
+    use crate::model::chat::TabKey;
+    use crate::model::chat::draft::Draft;
+    use crate::model::workspaces::Store;
+    use crate::model::workspaces::testing::workspace_id;
+
+    fn job(n: u128, state: JobState) -> JobView {
+        JobView {
+            id: JobId::from_uuid(uuid::Uuid::from_u128(n)),
+            workspace: workspace_id(1),
+            session: None,
+            label: format!("job {n}"),
+            command: "cargo test".to_owned(),
+            state,
+            queued_at: 0,
+            log: format!(".context/compute-queue/{n}.log"),
+        }
+    }
+
+    #[test]
+    fn running_jobs_come_first_and_ended_ones_leave() {
+        let jobs = [
+            job(1, JobState::Queued { position: 2 }),
+            job(2, JobState::Exited { code: Some(0) }),
+            job(3, JobState::Running { started_at: 50 }),
+            job(4, JobState::Queued { position: 1 }),
+            job(5, JobState::Cancelled),
+        ];
+
+        let shown: Vec<Waiting> = rows(&jobs, &Store::default())
+            .into_iter()
+            .map(|row| row.waiting)
+            .collect();
+
+        assert_eq!(
+            shown,
+            [Waiting::Running(50), Waiting::Queued(1), Waiting::Queued(2)]
+        );
+    }
+
+    #[test]
+    fn a_plan_waits_while_its_session_says_so() {
+        let session = SessionId::from_uuid(uuid::Uuid::from_u128(9));
+        let mut store = Store::default();
+        let summary = SessionSummary {
+            modes: SessionModes {
+                plan: true,
+                afk: false,
+            },
+            ..SessionSummary::new(
+                session,
+                workspace_id(1),
+                HarnessId::ClaudeCode,
+                None,
+                SessionState::AwaitingPlanReview,
+            )
+        };
+        store.sessions.insert(session, summary.clone());
+        let plan = |state| SessionDetail {
+            plan: Some(PlanRecord {
+                path: ".context/plans/p.md".to_owned(),
+                title: "Parser".to_owned(),
+                revision: 1,
+                state,
+            }),
+            ..SessionDetail::default()
+        };
+        let tab = TabKey::Session(session);
+
+        let pending = ComposerModes::of(
+            tab,
+            &store,
+            &HashMap::new(),
+            Some(&plan(PlanState::Pending)),
+        );
+        assert!(pending.modes.plan);
+        assert_eq!(
+            pending.review,
+            Some(Review::Pending {
+                title: "Parser".to_owned(),
+            })
+        );
+
+        store.sessions.insert(
+            session,
+            SessionSummary {
+                state: SessionState::Idle,
+                ..summary
+            },
+        );
+        let refining = ComposerModes::of(
+            tab,
+            &store,
+            &HashMap::new(),
+            Some(&plan(PlanState::Refining)),
+        );
+        assert_eq!(refining.review, Some(Review::Refining));
+        let approved = ComposerModes::of(
+            tab,
+            &store,
+            &HashMap::new(),
+            Some(&plan(PlanState::Approved)),
+        );
+        assert_eq!(approved.review, None);
+    }
+
+    #[test]
+    fn a_draft_tabs_modes_are_its_drafts() {
+        let tab = TabKey::Draft(3);
+        let draft = Draft {
+            modes: SessionModes {
+                plan: false,
+                afk: true,
+            },
+            ..Draft::default()
+        };
+        let drafts = HashMap::from([(tab, draft)]);
+
+        let facts = ComposerModes::of(tab, &Store::default(), &drafts, None);
+
+        assert!(facts.modes.afk);
+        assert_eq!(facts.review, None);
+    }
+
+    #[test]
+    fn the_card_drops_a_heading_that_repeats_its_title() {
+        assert_eq!(body("# Parser\n\nSteps", "Parser"), "Steps");
+        assert_eq!(body("## Parser\nSteps", " Parser "), "Steps");
+        assert_eq!(body("# Lexer\nSteps", "Parser"), "# Lexer\nSteps");
+        assert_eq!(body("Parser\nSteps", "Parser"), "Parser\nSteps");
+    }
+
+    #[test]
+    fn a_long_plan_is_cut_at_its_twelfth_line() {
+        let lines = |count: usize| {
+            (1..=count)
+                .map(|n| format!("line {n}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let (long, short) = (lines(20), lines(CARD_LINES));
+
+        assert_eq!(
+            clamped(&long).map(|text| text.lines().count()),
+            Some(CARD_LINES)
+        );
+        assert_eq!(clamped(&short), None);
+        assert_eq!(clamped("# Plan"), None);
+        let heading_last = format!("{}\n## Risks\nmore\nmore", lines(11));
+        assert_eq!(clamped(&heading_last), Some(lines(11).as_str()));
+    }
+}

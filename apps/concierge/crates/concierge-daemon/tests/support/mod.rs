@@ -1,0 +1,881 @@
+//! A daemon on a temporary socket and database, running the fake `claude`
+//! from phase 2 (`crates/ensemblr-claude/tests/support/fake-claude`), and
+//! helpers to drive it through `concierge-client`.
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
+
+use std::fmt::Write as _;
+use std::fs;
+use std::net::SocketAddr;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use chrono::{DateTime, TimeDelta, Utc};
+use concierge_client::{Client, TaskEvent, TaskSubscription, Update};
+use concierge_core::{ApprovalMode, ProjectId, TaskId};
+use concierge_daemon::{
+    Clock, ComputerUseSetup, Config, Daemon, LoginSource, Notice, Notifier, PowerEvent,
+    PowerSource, Triggers, WarmSpareSetup,
+};
+use ensemblr_claude::Cli;
+use ensemblr_codex::Codex;
+use ensemblr_pi::Pi;
+use ensemblr_sandbox::Sandbox;
+use serde_json::Value;
+use tempfile::TempDir;
+use tokio::sync::broadcast;
+use tokio::time::timeout;
+
+pub(crate) mod ensemblr;
+pub(crate) mod server;
+
+const FAKE_CLAUDE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../../crates/ensemblr-claude/tests/support/fake-claude"
+);
+
+/// Just enough of `codex app-server` for a Codex Task's turns; the file
+/// says what it answers.
+const FAKE_CODEX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/fake-codex");
+
+/// Just enough of `pi --mode rpc` for a Pi Task's turns; the file says
+/// what it answers.
+const FAKE_PI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/fake-pi");
+
+/// Long enough for a slow machine, short enough that a hang fails the test.
+pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
+
+/// The command Tasks at Full access are told runs the terminal client.
+pub(crate) const TERMINAL_CLIENT: &str = "concierge";
+
+/// Every session starts with the `initialize` handshake.
+pub(crate) const HANDSHAKE: &str = r#"<
+> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
+"#;
+
+/// Reads the user's message, then streams "Hello" in two pieces and ends
+/// the turn.
+pub(crate) const REPLY: &str = r#"<
+> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+> {"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","content":[]}},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"lo"}},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"Hello"}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"result","subtype":"success","is_error":false,"result":"Hello","session_id":"{{session_id}}"}
+"#;
+
+/// A file the fake `claude` waits for before its turn goes on, so a test
+/// decides when the turn ends instead of guessing how long it takes.
+pub(crate) struct Gate {
+    directory: TempDir,
+}
+
+impl Gate {
+    pub(crate) fn new() -> Self {
+        Self {
+            directory: tempfile::tempdir().unwrap(),
+        }
+    }
+
+    fn path(&self) -> PathBuf {
+        self.directory.path().join("open")
+    }
+
+    /// The scenario step that waits until the gate is [open](Gate::open).
+    pub(crate) fn wait(&self) -> String {
+        format!(
+            "run while [ ! -e '{}' ]; do sleep 0.05; done\n",
+            self.path().display()
+        )
+    }
+
+    /// Lets the turns that wait at the gate go on, and every later one
+    /// through.
+    pub(crate) fn open(&self) {
+        fs::write(self.path(), "").unwrap();
+    }
+}
+
+/// A notifier that remembers what it was asked to raise.
+#[derive(Debug, Default)]
+pub(crate) struct Recorder {
+    notices: Mutex<Vec<Notice>>,
+}
+
+impl Recorder {
+    pub(crate) fn notices(&self) -> Vec<Notice> {
+        self.notices.lock().unwrap().clone()
+    }
+}
+
+impl Notifier for Recorder {
+    fn user_needed(&self, notice: Notice) {
+        self.notices.lock().unwrap().push(notice);
+    }
+}
+
+/// When every harness's clock starts: 30 seconds into a minute, so a
+/// schedule of every minute is due 30 seconds later.
+pub(crate) const START: &str = "2026-01-05T08:00:30Z";
+
+/// How often a harness's trigger engine checks its schedules.
+pub(crate) const TICK: Duration = Duration::from_millis(50);
+
+/// A wall clock that moves only when a test moves it.
+#[derive(Debug)]
+pub(crate) struct ManualClock {
+    now: Mutex<DateTime<Utc>>,
+}
+
+impl ManualClock {
+    fn new() -> Self {
+        Self {
+            now: Mutex::new(DateTime::parse_from_rfc3339(START).unwrap().to_utc()),
+        }
+    }
+
+    /// Moves the clock by `delta`, back when it is negative.
+    pub(crate) fn advance(&self, delta: TimeDelta) {
+        let mut now = self.now.lock().unwrap();
+        *now += delta;
+    }
+}
+
+impl Clock for ManualClock {
+    fn now(&self) -> DateTime<Utc> {
+        *self.now.lock().unwrap()
+    }
+}
+
+/// How the fake `claude` behaves.
+#[derive(Debug, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each switch is one way the fake differs from the default, set by name"
+)]
+pub(crate) struct Fake<'a> {
+    /// What it plays every time it starts.
+    pub(crate) scenario: &'a str,
+    /// It knows no session to resume: `--resume` exits 1 the way Claude
+    /// Code does.
+    pub(crate) no_sessions: bool,
+    /// Tasks below Full access get a stand-in for bubblewrap that writes
+    /// down its arguments and runs `claude` without a sandbox. Without it
+    /// they have no sandbox and fail to start.
+    pub(crate) sandbox: bool,
+    /// The webhook server listens, on a free port.
+    pub(crate) webhook: bool,
+    /// How often the trigger engine checks schedules, when not [`TICK`].
+    pub(crate) tick: Option<Duration>,
+    /// What Computer use runs with, when not the platform's.
+    pub(crate) computer_use: Option<ComputerUseSetup>,
+    /// The daemon keeps a warm spare as this says, when not off.
+    pub(crate) warm_spare: Option<WarmSpareSetup>,
+    /// The title it makes for a session when asked, without single
+    /// quotes. Without one it turns the request down, like a `claude` that
+    /// can't make titles.
+    pub(crate) title: Option<&'a str>,
+    /// Its answer to `mcp_status`, a JSON object on one line without
+    /// single quotes. Without one it turns the request down, like a
+    /// `claude` that can't report its MCP servers.
+    pub(crate) mcp_status: Option<&'a str>,
+    /// The daemon probes Claude Code's MCP servers for the catalog of
+    /// Connectors: once it starts, and after a launch with hosted Programs.
+    pub(crate) probe: bool,
+    /// The daemon lists the fake `codex`'s and `pi`'s models once it
+    /// starts.
+    pub(crate) model_probe: bool,
+    /// It starts signed out: `auth status` says so until
+    /// [`Harness::sign_in`].
+    pub(crate) logged_out: bool,
+    /// How often a turn renews its lease on the Sync server, when not as
+    /// often as the server expects.
+    pub(crate) turn_renewal: Option<Duration>,
+    /// How often a message held for another Machine's turn asks the server
+    /// again, when not every 30 seconds.
+    pub(crate) held_retry: Option<Duration>,
+    /// The daemon has a fake `codex` too, so Codex Tasks run.
+    pub(crate) codex: bool,
+    /// The fake `codex` lists GitHub and Linear as apps of its account.
+    pub(crate) codex_apps: bool,
+    /// The daemon has a fake `pi` too, so Pi Tasks run.
+    pub(crate) pi: bool,
+    /// The daemon reads Ensemblr's control file here, as a fake Ensemblr
+    /// writes it ([`ensemblr::FakeEnsemblr::file`]).
+    pub(crate) ensemblr: Option<&'a Path>,
+    /// How often a live Ensemblr Task token is renewed. Production uses 30
+    /// seconds; Bridge tests use a shorter interval.
+    pub(crate) ensemblr_renewal: Option<Duration>,
+}
+
+/// The stand-in for bubblewrap: writes its arguments to the file that
+/// replaces `{{arguments}}`, one per line, then skips them, the `--`, and
+/// the init program with its two arguments where there is one, and runs the
+/// rest. Full access has no init: `claude` comes right after the `--`
+/// (ADR 0093). On macOS it stands in for `sandbox-exec`, whose `--` comes
+/// right before `claude`.
+#[cfg(target_os = "linux")]
+const FAKE_BWRAP: &str = r#"#!/bin/sh
+printf '%s\n' "$@" > '{{arguments}}'
+while [ "$1" != -- ]; do shift; done
+shift
+if [ "$1" = /run/concierge/init ]; then shift 3; fi
+exec "$@"
+"#;
+#[cfg(target_os = "macos")]
+const FAKE_BWRAP: &str = r#"#!/bin/sh
+printf '%s\n' "$@" > '{{arguments}}'
+while [ "$1" != -- ]; do shift; done
+shift 1
+exec "$@"
+"#;
+
+/// Writes `codex-program` in `directory`: the fake `codex` with its files
+/// there. Not `codex`, which is where a Task's Codex state goes in the data
+/// directory.
+fn write_fake_codex(directory: &Path, apps: bool) {
+    let path = |name: &str| directory.join(name).display().to_string();
+    let mut wrapper = String::from("#!/bin/sh\n");
+    for (name, value) in [
+        ("FAKE_CODEX_STDIN", path("codex-stdin")),
+        ("FAKE_CODEX_THREADS", path("codex-threads")),
+        ("FAKE_CODEX_LOGGED_OUT", path("codex-logged-out")),
+        ("FAKE_CODEX_DIES", path("codex-dies")),
+        ("FAKE_CODEX_APPS", path("codex-apps")),
+        ("HOME", path("home")),
+    ] {
+        writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
+    }
+    writeln!(
+        wrapper,
+        "case \"$1\" in app-server) printf '%s\\n' \"${{CONCIERGE_ENSEMBLR_TOKEN-unset}}\" >> '{}' ;; esac",
+        path("codex-ensemblr-tokens")
+    )
+    .unwrap();
+    if apps {
+        fs::write(path("codex-apps"), "").unwrap();
+    }
+    writeln!(wrapper, "exec /bin/sh '{FAKE_CODEX}' \"$@\"").unwrap();
+    fs::write(path("codex-program"), wrapper).unwrap();
+    fs::set_permissions(path("codex-program"), fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Writes the fake `codex` and `pi` in `directory`, each when `fake` asks
+/// for it.
+fn write_other_harnesses(directory: &Path, fake: &Fake<'_>) {
+    if fake.codex {
+        write_fake_codex(directory, fake.codex_apps);
+    }
+    if fake.pi {
+        write_fake_pi(directory);
+    }
+}
+
+/// Writes `pi-program` in `directory`: the fake `pi` with its files there.
+/// Not `pi`, which is where the daemon writes Concierge's Pi extension in
+/// the data directory.
+fn write_fake_pi(directory: &Path) {
+    let path = |name: &str| directory.join(name).display().to_string();
+    let mut wrapper = String::from("#!/bin/sh\n");
+    for (name, value) in [
+        ("FAKE_PI_ARGS", path("pi-args")),
+        ("FAKE_PI_STDIN", path("pi-stdin")),
+        ("FAKE_PI_ASK", path("pi-ask")),
+        ("FAKE_PI_DECISIONS", path("pi-decisions")),
+        ("FAKE_PI_NO_MODELS", path("pi-no-models")),
+        ("HOME", path("home")),
+    ] {
+        writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
+    }
+    writeln!(
+        wrapper,
+        "case \"$1\" in --mode) printf '%s\\n' \"${{CONCIERGE_PI_MCP_SERVERS-unset}}\" >> '{}' ;; esac",
+        path("pi-mcp-servers")
+    )
+    .unwrap();
+    writeln!(wrapper, "exec /bin/sh '{FAKE_PI}' \"$@\"").unwrap();
+    fs::write(path("pi-program"), wrapper).unwrap();
+    fs::set_permissions(path("pi-program"), fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A fake `claude` with its own scenario, a home directory, and a daemon
+/// that runs it.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each switch is one way the fake differs from the default, set by name"
+)]
+pub(crate) struct Harness {
+    pub(crate) directory: TempDir,
+    pub(crate) notices: Arc<Recorder>,
+    /// The trigger engine's wall clock.
+    pub(crate) clock: Arc<ManualClock>,
+    /// The login the daemon thinks it runs in; change it before
+    /// [`Harness::restart`] for a new login.
+    pub(crate) login: String,
+    /// Sends the trigger engine suspend and wake.
+    pub(crate) power: broadcast::Sender<PowerEvent>,
+    /// Whether Tasks below Full access get the stand-in for bubblewrap;
+    /// change it before [`Harness::restart`] for a machine with or without
+    /// a sandbox.
+    pub(crate) sandbox: bool,
+    webhook: bool,
+    tick: Duration,
+    computer_use: Option<ComputerUseSetup>,
+    warm_spare: Option<WarmSpareSetup>,
+    probe: bool,
+    model_probe: bool,
+    turn_renewal: Option<Duration>,
+    held_retry: Option<Duration>,
+    /// Whether the daemon has the fake `codex`; change it before
+    /// [`Harness::restart`] for a Machine with or without Codex.
+    pub(crate) codex: bool,
+    /// Whether the daemon has the fake `pi`; change it before
+    /// [`Harness::restart`] for a Machine with or without Pi.
+    pub(crate) pi: bool,
+    ensemblr: Option<PathBuf>,
+    ensemblr_renewal: Option<Duration>,
+    daemon: Option<Daemon>,
+}
+
+/// Adds the per-session values the fixture records for assertions.
+fn trace_sessions(wrapper: &mut String, root: &Path) {
+    let path = |name: &str| root.join(name).display().to_string();
+    // One line per session: the Ensemblr token it got, or `unset`.
+    writeln!(
+        wrapper,
+        "case \"$*\" in *--session-id=*|*--resume=*) \
+         printf '%s\\n' \"${{CONCIERGE_ENSEMBLR_TOKEN-unset}}\" >> '{}' ;; esac",
+        path("ensemblr-tokens")
+    )
+    .unwrap();
+    // One line per session, its process id: `exec` keeps it. The probe for
+    // the version isn't one. The command line goes on one line too, though
+    // the system prompt in it has several. It is written first, so a test
+    // that sees the start doesn't wait on it.
+    writeln!(
+        wrapper,
+        "case \"$*\" in *--session-id=*|*--resume=*) \
+         printf '%s' \"$*\" | tr '\\n' ' ' >> '{}'; echo >> '{}'; echo $$ >> '{}' ;; esac",
+        path("invocations"),
+        path("invocations"),
+        path("starts")
+    )
+    .unwrap();
+}
+
+/// Writes the stand-in sandbox program when this fixture has one.
+fn write_sandbox(root: &Path, enabled: bool) {
+    if enabled {
+        let path = |name: &str| root.join(name).display().to_string();
+        let script = FAKE_BWRAP.replace("{{arguments}}", &path("bwrap-arguments"));
+        fs::write(path("bwrap"), script).unwrap();
+        fs::set_permissions(path("bwrap"), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+impl Harness {
+    /// A daemon whose `claude` plays `scenario` every time it starts.
+    pub(crate) fn start(scenario: &str) -> Self {
+        Self::with(&Fake {
+            scenario,
+            ..Fake::default()
+        })
+    }
+
+    /// A daemon whose `claude` behaves as `fake` says.
+    pub(crate) fn with(fake: &Fake<'_>) -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let path = |name: &str| directory.path().join(name).display().to_string();
+        fs::write(path("scenario"), fake.scenario).unwrap();
+        fs::create_dir(path("home")).unwrap();
+        let mut wrapper = String::from("#!/bin/sh\n");
+        for (name, value) in [
+            ("FAKE_CLAUDE_SCENARIO", path("scenario")),
+            ("FAKE_CLAUDE_ARGS", path("arguments")),
+            ("FAKE_CLAUDE_STDIN", path("stdin")),
+            ("FAKE_CLAUDE_CWD", path("cwd")),
+            // The daemon passes `--replay-user-messages` and counts on it.
+            ("FAKE_CLAUDE_REPLAY", "1".to_owned()),
+            // The user's home, where a real `claude` keeps its sessions.
+            ("HOME", path("home")),
+        ] {
+            writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
+        }
+        if let Some(title) = fake.title {
+            writeln!(
+                wrapper,
+                "FAKE_CLAUDE_TITLE='{title}'; export FAKE_CLAUDE_TITLE"
+            )
+            .unwrap();
+        }
+        if let Some(status) = fake.mcp_status {
+            writeln!(
+                wrapper,
+                "FAKE_CLAUDE_MCP_STATUS='{status}'; export FAKE_CLAUDE_MCP_STATUS"
+            )
+            .unwrap();
+        }
+        writeln!(
+            wrapper,
+            "if [ -e '{}' ]; then FAKE_CLAUDE_LOGGED_IN=0; export FAKE_CLAUDE_LOGGED_IN; fi",
+            path("logged-out")
+        )
+        .unwrap();
+        if fake.logged_out {
+            fs::write(path("logged-out"), "").unwrap();
+        }
+        // One line per `auth status`, written once the line above has
+        // settled its answer: a test that counts it can sign in after it.
+        writeln!(
+            wrapper,
+            "case \"$*\" in 'auth status'*) echo >> '{}' ;; esac",
+            path("auth-checks")
+        )
+        .unwrap();
+        if fake.no_sessions {
+            wrapper.push_str(
+                "for argument in \"$@\"; do\n\
+                 \tcase \"$argument\" in --resume=*)\n\
+                 \t\techo 'No conversation found with session ID' >&2; exit 1 ;;\n\
+                 \tesac\n\
+                 done\n",
+            );
+        }
+        // A probe's working directory goes to a file of its own: a Task's
+        // `claude`, which has Concierge's system prompt, may start beside a
+        // probe and write `cwd` after it. It is written before the probe's
+        // line below, so a test that counts the probe finds it.
+        writeln!(
+            wrapper,
+            "case \"$*\" in *--append-system-prompt*) ;; \
+             *--session-id=*|*--resume=*) pwd -P > '{}' ;; esac",
+            path("probe-cwd")
+        )
+        .unwrap();
+        trace_sessions(&mut wrapper, directory.path());
+        writeln!(wrapper, "exec /bin/sh '{FAKE_CLAUDE}' \"$@\"").unwrap();
+        fs::write(path("claude"), wrapper).unwrap();
+        fs::set_permissions(path("claude"), fs::Permissions::from_mode(0o755)).unwrap();
+
+        write_other_harnesses(directory.path(), fake);
+        write_sandbox(directory.path(), fake.sandbox);
+        let mut harness = Self {
+            directory,
+            notices: Arc::default(),
+            clock: Arc::new(ManualClock::new()),
+            login: "boot-1/1".to_owned(),
+            power: broadcast::channel(8).0,
+            sandbox: fake.sandbox,
+            webhook: fake.webhook,
+            tick: fake.tick.unwrap_or(TICK),
+            computer_use: fake.computer_use.clone(),
+            warm_spare: fake.warm_spare,
+            probe: fake.probe,
+            model_probe: fake.model_probe,
+            turn_renewal: fake.turn_renewal,
+            held_retry: fake.held_retry,
+            codex: fake.codex,
+            pi: fake.pi,
+            ensemblr: fake.ensemblr.map(Path::to_owned),
+            ensemblr_renewal: fake.ensemblr_renewal,
+            daemon: None,
+        };
+        harness.restart();
+        harness
+    }
+
+    /// Starts the daemon, or starts it again after [`Harness::stop`].
+    pub(crate) fn restart(&mut self) {
+        assert!(self.daemon.is_none(), "the daemon is already running");
+        let config = Config::new(
+            self.socket(),
+            self.directory.path(),
+            self.directory.path().join("home"),
+            Some(Cli::at(self.directory.path().join("claude"))),
+        )
+        .with_notifier(Arc::clone(&self.notices) as Arc<dyn Notifier>)
+        .with_triggers(Triggers {
+            clock: Arc::clone(&self.clock) as Arc<dyn Clock>,
+            login: LoginSource::Fixed(self.login.clone()),
+            power: PowerSource::Events(self.power.clone()),
+            webhook: self.webhook,
+            tick: self.tick,
+        })
+        .with_terminal_client(TERMINAL_CLIENT)
+        .with_catalog_probe(self.probe)
+        .with_model_probe(self.model_probe);
+        let config = match self.turn_renewal {
+            Some(every) => config.with_turn_renewal(every),
+            None => config,
+        };
+        let config = match self.held_retry {
+            Some(every) => config.with_held_retry(every),
+            None => config,
+        };
+        let config = match self.ensemblr_renewal {
+            Some(every) => config.with_ensemblr_renewal(every),
+            None => config,
+        };
+        let config = if self.webhook {
+            config.with_webhook_port(0)
+        } else {
+            config
+        };
+        let config = match &self.computer_use {
+            Some(setup) => config.with_computer_use(setup.clone()),
+            None => config,
+        };
+        let config = match self.warm_spare {
+            Some(setup) => config.with_warm_spare(setup),
+            None => config,
+        };
+        let config = if self.codex {
+            config.with_codex(Codex::at(self.directory.path().join("codex-program")))
+        } else {
+            config
+        };
+        let config = if self.pi {
+            config.with_pi(Pi::at(self.directory.path().join("pi-program")))
+        } else {
+            config
+        };
+        let config = match &self.ensemblr {
+            Some(file) => config.with_ensemblr(file),
+            None => config,
+        };
+        let config = if self.sandbox {
+            let bwrap = self.directory.path().join("bwrap");
+            config
+                .with_sandbox(Ok(Sandbox::new(bwrap, "/nowhere/init".into())))
+                .with_sandbox_settings(self.directory.path().join("sandbox.json"))
+        } else {
+            config
+        };
+        self.daemon = Some(Daemon::start(config).unwrap());
+    }
+
+    /// Stops the daemon the way SIGTERM does.
+    pub(crate) async fn stop(&mut self) {
+        let daemon = self.daemon.take().expect("a running daemon");
+        timeout(PATIENCE, daemon.shutdown())
+            .await
+            .expect("the daemon to stop in time");
+    }
+
+    /// The running daemon.
+    pub(crate) fn daemon(&self) -> &Daemon {
+        self.daemon.as_ref().expect("a running daemon")
+    }
+
+    /// Where the webhook server listens.
+    pub(crate) fn webhook_address(&self) -> SocketAddr {
+        self.daemon
+            .as_ref()
+            .and_then(Daemon::webhook_address)
+            .expect("a daemon with a webhook server")
+    }
+
+    /// Tells the trigger engine the machine woke.
+    pub(crate) fn wake(&self) {
+        self.power.send(PowerEvent::Woke).unwrap();
+    }
+
+    pub(crate) fn socket(&self) -> PathBuf {
+        self.directory
+            .path()
+            .join("run")
+            .join("concierge")
+            .join("daemon.sock")
+    }
+
+    pub(crate) async fn client(&self) -> Client {
+        Client::connect(self.socket(), "concierge-daemon tests")
+            .await
+            .unwrap()
+    }
+
+    /// Makes every `claude` from now on play `scenario`. One already
+    /// playing the old scenario keeps it to the end.
+    pub(crate) fn play(&self, scenario: &str) {
+        let next = self.directory.path().join("scenario.next");
+        fs::write(&next, scenario).unwrap();
+        fs::rename(next, self.directory.path().join("scenario")).unwrap();
+    }
+
+    /// The arguments the last `claude` started with.
+    pub(crate) fn arguments(&self) -> Vec<String> {
+        let arguments = fs::read_to_string(self.directory.path().join("arguments")).unwrap();
+        arguments.lines().map(str::to_owned).collect()
+    }
+
+    /// The system prompt the last `claude` was given after Claude Code's
+    /// own, which spans several of the lines [`Harness::arguments`] splits.
+    pub(crate) fn system_prompt(&self) -> String {
+        self.try_system_prompt().expect("a system prompt")
+    }
+
+    /// [`Harness::system_prompt`], or `None` while no `claude` has written
+    /// one down.
+    pub(crate) fn try_system_prompt(&self) -> Option<String> {
+        let arguments = fs::read_to_string(self.directory.path().join("arguments")).ok()?;
+        let (_, prompt) = arguments.split_once("--append-system-prompt=")?;
+        // Every argument after it starts a line with `--`; the prompt's
+        // own lines never do. The last argument ends with a line break.
+        let prompt = prompt
+            .split_once("\n--")
+            .map_or(prompt, |(prompt, _)| prompt);
+        Some(prompt.strip_suffix('\n').unwrap_or(prompt).to_owned())
+    }
+
+    /// The process id of every `claude` that has started, in order.
+    pub(crate) fn started(&self) -> Vec<u32> {
+        fs::read_to_string(self.directory.path().join("starts"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| line.parse().unwrap())
+            .collect()
+    }
+
+    /// The command line of every `claude` that has started, in order.
+    pub(crate) fn invocations(&self) -> Vec<String> {
+        fs::read_to_string(self.directory.path().join("invocations"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The name of every directory in the daemon's Scratch directory.
+    pub(crate) fn scratches(&self) -> Vec<String> {
+        fs::read_dir(self.data().join("scratch")).map_or_else(
+            |_| Vec::new(),
+            |entries| {
+                entries
+                    .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect()
+            },
+        )
+    }
+
+    /// The arguments the stand-in for bubblewrap last got, or `None` if it
+    /// never ran.
+    pub(crate) fn sandbox_arguments(&self) -> Option<Vec<String>> {
+        let arguments = fs::read_to_string(self.directory.path().join("bwrap-arguments")).ok()?;
+        Some(arguments.lines().map(str::to_owned).collect())
+    }
+
+    /// The working directory the last `claude` started in.
+    pub(crate) fn working_directory(&self) -> PathBuf {
+        let cwd = fs::read_to_string(self.directory.path().join("cwd")).unwrap();
+        PathBuf::from(cwd.trim_end())
+    }
+
+    /// The working directory the last catalog probe started in: the last
+    /// `claude` session without Concierge's system prompt, whatever Task
+    /// started after it.
+    pub(crate) fn probe_directory(&self) -> PathBuf {
+        let cwd = fs::read_to_string(self.directory.path().join("probe-cwd")).unwrap();
+        PathBuf::from(cwd.trim_end())
+    }
+
+    /// The daemon's data directory, as the daemon resolves it.
+    pub(crate) fn data(&self) -> PathBuf {
+        fs::canonicalize(self.directory.path()).unwrap()
+    }
+
+    /// How many times `claude auth status` has run. Each one's answer is
+    /// settled: [`Harness::sign_in`] after it doesn't change it.
+    pub(crate) fn auth_checks(&self) -> usize {
+        fs::read_to_string(self.directory.path().join("auth-checks"))
+            .unwrap_or_default()
+            .lines()
+            .count()
+    }
+
+    /// Signs the fake `claude` in, when it started signed out.
+    pub(crate) fn sign_in(&self) {
+        fs::remove_file(self.directory.path().join("logged-out")).unwrap();
+    }
+
+    /// The user's home directory, as `claude` sees it.
+    pub(crate) fn home(&self) -> PathBuf {
+        fs::canonicalize(self.directory.path().join("home")).unwrap()
+    }
+
+    /// Where `task`'s Scratch is.
+    pub(crate) fn scratch(&self, task: TaskId) -> PathBuf {
+        self.data().join("scratch").join(task.to_string())
+    }
+
+    /// Where `project`'s directory is.
+    pub(crate) fn project_directory(&self, project: ProjectId) -> PathBuf {
+        self.data().join("projects").join(project.to_string())
+    }
+
+    /// A new directory for a Folder, resolved the way the daemon resolves
+    /// one.
+    pub(crate) fn folder(&self, name: &str) -> PathBuf {
+        let folder = self.directory.path().join("folders").join(name);
+        fs::create_dir_all(&folder).unwrap();
+        fs::canonicalize(folder).unwrap()
+    }
+
+    /// Every line the daemon wrote to every fake `codex`, as JSON.
+    pub(crate) fn codex_stdin(&self) -> Vec<Value> {
+        fs::read_to_string(self.directory.path().join("codex-stdin"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    /// The arguments of every `pi --mode rpc` the daemon started, one start
+    /// a line, oldest first.
+    pub(crate) fn pi_starts(&self) -> Vec<String> {
+        fs::read_to_string(self.directory.path().join("pi-args"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Every line the daemon wrote to every fake `pi`, as JSON.
+    pub(crate) fn pi_stdin(&self) -> Vec<Value> {
+        fs::read_to_string(self.directory.path().join("pi-stdin"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    /// How the fake `pi` was told to go on with each command it asked
+    /// about: `allow` or `deny`, oldest first.
+    pub(crate) fn pi_decisions(&self) -> Vec<String> {
+        fs::read_to_string(self.directory.path().join("pi-decisions"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Every thread the fake `codex` started, oldest first.
+    pub(crate) fn codex_threads(&self) -> Vec<String> {
+        fs::read_to_string(self.directory.path().join("codex-threads"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The Ensemblr token each `claude` session got in its environment,
+    /// `unset` for none, oldest first.
+    pub(crate) fn ensemblr_tokens(&self) -> Vec<String> {
+        self.lines("ensemblr-tokens")
+    }
+
+    /// The same for each `codex app-server`.
+    pub(crate) fn codex_ensemblr_tokens(&self) -> Vec<String> {
+        self.lines("codex-ensemblr-tokens")
+    }
+
+    /// What each `pi --mode rpc` got in `CONCIERGE_PI_MCP_SERVERS`, `unset`
+    /// for nothing, oldest first.
+    pub(crate) fn pi_mcp_servers(&self) -> Vec<String> {
+        self.lines("pi-mcp-servers")
+    }
+
+    fn lines(&self, name: &str) -> Vec<String> {
+        fs::read_to_string(self.directory.path().join(name))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Every line the daemon wrote to every `claude`, as JSON.
+    pub(crate) fn stdin(&self) -> Vec<Value> {
+        fs::read_to_string(self.directory.path().join("stdin"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+}
+
+/// The next event, failing the test if none comes in time.
+pub(crate) async fn next(subscription: &mut TaskSubscription) -> TaskEvent {
+    timeout(PATIENCE, subscription.next())
+        .await
+        .expect("an event in time")
+        .expect("a working subscription")
+}
+
+/// Every update up to and including the one `stop` picks out.
+pub(crate) async fn updates_until(
+    subscription: &mut TaskSubscription,
+    stop: impl Fn(&Update) -> bool,
+) -> Vec<Update> {
+    let mut updates = Vec::new();
+    loop {
+        match next(subscription).await {
+            TaskEvent::Update(update) => {
+                let done = stop(&update);
+                updates.push(update);
+                if done {
+                    return updates;
+                }
+            }
+            other => panic!("expected an update, got {other:?}"),
+        }
+    }
+}
+
+/// Waits until `done` holds, failing the test if it doesn't in time.
+pub(crate) async fn eventually(done: impl Fn() -> bool) {
+    timeout(PATIENCE, async {
+        while !done() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the condition to hold in time");
+}
+
+/// Runs `scenario` in a new Auto Task and returns the updates of its
+/// first message, up to the one `stop` picks out.
+pub(crate) async fn in_auto_mode(
+    scenario: &str,
+    stop: impl Fn(&Update) -> bool,
+) -> (Harness, Vec<Update>) {
+    let harness = Harness::start(&format!("{HANDSHAKE}{scenario}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "go ahead", Vec::new())
+        .await
+        .unwrap();
+    let updates = updates_until(&mut subscription, stop).await;
+    (harness, updates)
+}
+
+/// Whether `update` ends a turn.
+pub(crate) fn turn_finished(update: &Update) -> bool {
+    matches!(update, Update::TurnFinished { .. })
+}
+
+/// The text deltas among `updates`, joined.
+pub(crate) fn streamed_text(updates: &[Update]) -> String {
+    updates
+        .iter()
+        .filter_map(|update| match update {
+            Update::Text { delta } => Some(delta.as_str()),
+            _ => None,
+        })
+        .collect()
+}

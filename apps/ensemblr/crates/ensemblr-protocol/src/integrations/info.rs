@@ -1,0 +1,422 @@
+//! What phase 14's answers carry. No type here holds a secret's value.
+
+use ensemblr_core::ProjectId;
+use ensemblr_core::integrations::{
+    InfisicalAccountId, IssueState, LinearAccountId, LinearOrganizationId, LinearTeamId, Person,
+    TrackerIssue,
+};
+use ensemblr_core::settings::Infisical;
+use serde::{Deserialize, Serialize};
+
+/// The keyring, the Linear accounts and the Machine Identities on this
+/// Machine: what the Integrations pane shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IntegrationsInfo {
+    /// Which store secrets go to.
+    pub keyring: KeyringState,
+    /// Whether a Linear OAuth client id is set, built in or by
+    /// `app.linear.clientId`; without one Connect is off.
+    pub linear_client_id: bool,
+    /// The Linear accounts, one per organization.
+    pub linear: Vec<LinearAccountInfo>,
+    /// The Machine Identities.
+    pub infisical: Vec<InfisicalAccountInfo>,
+}
+
+/// Which store secrets go to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "keyring", rename_all = "snake_case")]
+pub enum KeyringState {
+    /// The Secret Service.
+    SecretService,
+    /// The macOS login Keychain.
+    Keychain,
+    /// The weaker file store, as the user accepted.
+    WeakFile,
+    /// Memory only: tests and the bench.
+    Memory,
+    /// None: storing a secret is refused until the user accepts the weaker
+    /// file store.
+    Unavailable {
+        /// Why.
+        problem: KeyringProblem,
+    },
+}
+
+/// Why the keyring doesn't answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyringProblem {
+    /// No keyring: no session bus or no Secret Service, or macOS before
+    /// phase 18.
+    NoKeyring,
+    /// It is locked.
+    Locked,
+    /// It refused.
+    Denied,
+}
+
+/// A Linear account on this Machine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinearAccountInfo {
+    /// This Machine's id of it.
+    pub id: LinearAccountId,
+    /// Its organization.
+    pub organization: LinearOrganizationId,
+    /// The organization's name.
+    pub organization_name: String,
+    /// The organization's `urlKey`.
+    pub url_key: String,
+    /// Who it is signed in as.
+    pub viewer_name: String,
+    /// Whether it works.
+    pub state: LinearAccountState,
+}
+
+/// Whether a Linear account works.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinearAccountState {
+    /// It does.
+    Connected,
+    /// Its refresh token was refused: Reconnect. Its cached issues stay,
+    /// left out of every list.
+    ReconnectRequired,
+}
+
+/// A Linear account a merged read left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountFailure {
+    /// The account.
+    pub account: LinearAccountId,
+    /// Its organization's name.
+    pub organization_name: String,
+    /// Why.
+    pub problem: LinearProblem,
+}
+
+/// Why a Linear account couldn't answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "problem", rename_all = "snake_case")]
+pub enum LinearProblem {
+    /// It must be connected again.
+    ReconnectRequired,
+    /// Linear limits its requests until then, if it said (ms since the
+    /// epoch).
+    RateLimited {
+        /// When the limit resets.
+        reset_at_ms: Option<i64>,
+    },
+    /// Linear refused it.
+    PermissionDenied,
+    /// Linear couldn't be reached, or didn't answer in time.
+    Unreachable,
+}
+
+/// Which Linear issues the Linear view lists, from the cache.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinearFilter {
+    /// One account's, or every account's.
+    pub account: Option<LinearAccountId>,
+    /// One team's.
+    pub team: Option<LinearTeamId>,
+    /// Which synced set.
+    pub scope: LinearScope,
+}
+
+/// A synced set of Linear issues.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinearScope {
+    /// Backlog and unstarted: the Board's Backlog and the picker.
+    Unstarted,
+    /// Started.
+    Started,
+    /// The most recently updated, in every state: the Linear view.
+    #[default]
+    Window,
+}
+
+/// One Linear issue in full, as the Linear view's detail shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinearIssueDetail {
+    /// Its row.
+    pub issue: TrackerIssue,
+    /// Its state's id, for the editor.
+    pub state_id: String,
+    /// Its state's name.
+    pub state_name: String,
+    /// Its description, Markdown, every image address without its
+    /// signature.
+    pub description: Option<String>,
+    /// Its comments, oldest first.
+    pub comments: Vec<LinearComment>,
+    /// Its cycle's name.
+    pub cycle: Option<String>,
+    /// The branch name Linear suggests.
+    pub branch_name: Option<String>,
+}
+
+/// A comment on a Linear issue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinearComment {
+    /// Its id.
+    pub id: String,
+    /// Who wrote it.
+    pub author: Option<String>,
+    /// Markdown, image addresses without their signature.
+    pub body: String,
+    /// RFC 3339.
+    pub created_at: String,
+}
+
+/// One account's tables, for the editor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinearMetadata {
+    /// The account.
+    pub account: LinearAccountId,
+    /// Who it is signed in as.
+    pub viewer: Person,
+    /// Its teams.
+    pub teams: Vec<LinearTeam>,
+    /// Its users.
+    pub users: Vec<Person>,
+    /// Its projects, at most 250.
+    pub projects: Vec<LinearNamed>,
+    /// Its labels, at most 250.
+    pub labels: Vec<LinearNamed>,
+}
+
+/// A team and its workflow states, in the team's order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinearTeam {
+    /// Its id.
+    pub id: LinearTeamId,
+    /// Its key.
+    pub key: String,
+    /// Its name.
+    pub name: String,
+    /// Its states, by position.
+    pub states: Vec<LinearState>,
+}
+
+/// A workflow state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinearState {
+    /// Its id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// What it means; `None` for a type Ensemblr doesn't know.
+    pub state: Option<IssueState>,
+}
+
+/// A project or a label.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinearNamed {
+    /// Its id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+}
+
+/// The user's edit of a Linear issue: each field set changes.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssuePatch {
+    /// The title.
+    pub title: Option<String>,
+    /// The description, Markdown.
+    pub description: Option<String>,
+    /// The state's id.
+    pub state: Option<String>,
+    /// Who has it.
+    pub assignee: Option<Assignee>,
+    /// 0 (none) to 4 (low).
+    pub priority: Option<u8>,
+}
+
+/// Who an edit gives an issue to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "assignee", rename_all = "snake_case")]
+pub enum Assignee {
+    /// Nobody.
+    Nobody,
+    /// A user.
+    User {
+        /// Linear's id of them.
+        id: String,
+    },
+}
+
+/// A Machine Identity on this Machine. Its client secret never crosses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfisicalAccountInfo {
+    /// This Machine's id of it.
+    pub id: InfisicalAccountId,
+    /// What the user calls it.
+    pub label: String,
+    /// The instance, normalized.
+    pub site_url: String,
+    /// The Machine Identity's client id.
+    pub client_id: String,
+    /// When it last logged in or tried to, ms since the epoch.
+    pub checked_at: Option<i64>,
+    /// Why the last try failed, if it did.
+    pub problem: Option<InfisicalProblem>,
+}
+
+/// Why a Machine Identity couldn't answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InfisicalProblem {
+    /// Infisical refused its client id and secret.
+    AuthFailed,
+    /// The instance couldn't be reached, or didn't answer in time.
+    Unreachable,
+}
+
+/// An Infisical project a Machine Identity reaches.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfisicalProject {
+    /// The Machine Identity.
+    pub account: InfisicalAccountId,
+    /// Infisical's id of it.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Its environments.
+    pub environments: Vec<InfisicalEnvironment>,
+}
+
+/// An Infisical environment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfisicalEnvironment {
+    /// Its slug: `dev`.
+    pub slug: String,
+    /// Its name.
+    pub name: String,
+}
+
+/// A Machine Identity that couldn't list its projects.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfisicalNarrowed {
+    /// It.
+    pub account: InfisicalAccountId,
+    /// Its label.
+    pub label: String,
+    /// Why.
+    pub problem: InfisicalProblem,
+}
+
+/// A Workspace's Secrets link and what resolves it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfisicalLinkStatus {
+    /// The link, `[infisical]`'s shape; `None` when there is none.
+    pub link: Option<Infisical>,
+    /// Where it comes from.
+    pub origin: Option<LinkOrigin>,
+    /// Which Machine Identity resolves it.
+    pub account: AccountMatch,
+    /// The variables' names the last resolution gave, masked in the panes;
+    /// never a value.
+    pub names: Vec<String>,
+}
+
+/// Where a Secrets link comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkOrigin {
+    /// The committed `[infisical]` in `.ensemblr/settings.toml`.
+    Committed,
+    /// The worktree's `.infisical.json`, never written; saving it writes
+    /// the committed block.
+    Detected,
+}
+
+/// Which Machine Identity resolves a link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "match", rename_all = "snake_case")]
+pub enum AccountMatch {
+    /// None matches its instance.
+    None,
+    /// The one whose instance matches.
+    Matched {
+        /// It.
+        account: InfisicalAccountId,
+    },
+    /// The one the user chose on this Machine.
+    Chosen {
+        /// It.
+        account: InfisicalAccountId,
+    },
+    /// Several match: the user chooses, as guessing would spend one
+    /// organization's credentials on another's project.
+    Ambiguous {
+        /// They.
+        accounts: Vec<InfisicalAccountId>,
+    },
+}
+
+/// A Secret row: its value is in the keyring and never crosses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecretRow {
+    /// The variable's name.
+    pub name: String,
+    /// How many bytes its value has.
+    pub length: u32,
+    /// When it was set, RFC 3339.
+    pub updated_at: String,
+}
+
+/// A source of Tracker issues.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "source", rename_all = "snake_case")]
+pub enum TrackerSource {
+    /// A Linear account's unstarted issues.
+    Linear {
+        /// The account.
+        account: LinearAccountId,
+    },
+    /// A Project's repository's unassigned open issues.
+    Github {
+        /// The Project.
+        project: ProjectId,
+        /// The repository asked, `owner/name`, once known.
+        repo: Option<String>,
+    },
+}
+
+/// Where a source stands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceFreshness {
+    /// The source.
+    pub source: TrackerSource,
+    /// When it last answered, ms since the epoch.
+    pub fetched_at: Option<i64>,
+    /// Whether a refresh runs now.
+    pub refreshing: bool,
+    /// Why its last refresh failed, if it did: its rows are the cache's.
+    pub failure: Option<SourceProblem>,
+    /// Since when it fails, ms since the epoch.
+    pub failure_since: Option<i64>,
+}
+
+/// Why a source couldn't be read. Sources that fail alike fold into one
+/// banner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "problem", rename_all = "snake_case")]
+pub enum SourceProblem {
+    /// `gh` isn't installed.
+    GhMissing,
+    /// `gh` isn't signed in.
+    GhNotAuthenticated,
+    /// GitHub limits the requests.
+    GhRateLimited,
+    /// `gh` failed otherwise.
+    GhFailed,
+    /// A Linear account's problem.
+    Linear {
+        /// It.
+        linear: LinearProblem,
+    },
+}

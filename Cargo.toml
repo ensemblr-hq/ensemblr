@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["apps/concierge/crates/*", "apps/ensemblr/crates/*", "crates/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,23 +10,42 @@ authors = ["Philipp Soldunov"]
 publish = false
 
 [workspace.dependencies]
-concierge-claude = { path = "crates/concierge-claude" }
-concierge-client = { path = "crates/concierge-client" }
-concierge-codex = { path = "crates/concierge-codex" }
-concierge-computer-use = { path = "crates/concierge-computer-use" }
-concierge-core = { path = "crates/concierge-core" }
-concierge-crypto = { path = "crates/concierge-crypto" }
-concierge-daemon = { path = "crates/concierge-daemon" }
-concierge-dictation = { path = "crates/concierge-dictation" }
-concierge-event = { path = "crates/concierge-event" }
-concierge-harness = { path = "crates/concierge-harness" }
-concierge-pi = { path = "crates/concierge-pi" }
-concierge-protocol = { path = "crates/concierge-protocol" }
-concierge-published = { path = "crates/concierge-published" }
-concierge-sandbox = { path = "crates/concierge-sandbox" }
-concierge-server = { path = "crates/concierge-server" }
-concierge-store = { path = "crates/concierge-store" }
-concierge-sync = { path = "crates/concierge-sync" }
+concierge-client = { path = "apps/concierge/crates/concierge-client" }
+concierge-computer-use = { path = "apps/concierge/crates/concierge-computer-use" }
+concierge-core = { path = "apps/concierge/crates/concierge-core" }
+concierge-daemon = { path = "apps/concierge/crates/concierge-daemon" }
+concierge-event = { path = "apps/concierge/crates/concierge-event" }
+concierge-protocol = { path = "apps/concierge/crates/concierge-protocol" }
+concierge-published = { path = "apps/concierge/crates/concierge-published" }
+concierge-store = { path = "apps/concierge/crates/concierge-store" }
+ensemblr-base = { path = "crates/ensemblr-base" }
+ensemblr-bench = { path = "apps/ensemblr/crates/ensemblr-bench" }
+ensemblr-bridge = { path = "crates/ensemblr-bridge" }
+ensemblr-claude = { path = "crates/ensemblr-claude" }
+ensemblr-client = { path = "apps/ensemblr/crates/ensemblr-client" }
+ensemblr-codex = { path = "crates/ensemblr-codex" }
+ensemblr-control = { path = "apps/ensemblr/crates/ensemblr-control" }
+ensemblr-core = { path = "apps/ensemblr/crates/ensemblr-core" }
+ensemblr-crypto = { path = "crates/ensemblr-crypto" }
+ensemblr-daemon = { path = "apps/ensemblr/crates/ensemblr-daemon" }
+ensemblr-desktop = { path = "crates/ensemblr-desktop" }
+ensemblr-dictation = { path = "crates/ensemblr-dictation" }
+ensemblr-event = { path = "crates/ensemblr-event" }
+ensemblr-fake-harness = { path = "crates/ensemblr-fake-harness" }
+ensemblr-harness = { path = "crates/ensemblr-harness" }
+ensemblr-infisical = { path = "apps/ensemblr/crates/ensemblr-infisical" }
+ensemblr-linear = { path = "apps/ensemblr/crates/ensemblr-linear" }
+ensemblr-log = { path = "crates/ensemblr-log" }
+ensemblr-pi = { path = "crates/ensemblr-pi" }
+ensemblr-policy = { path = "apps/ensemblr/crates/ensemblr-policy" }
+ensemblr-protocol = { path = "apps/ensemblr/crates/ensemblr-protocol" }
+ensemblr-runtime = { path = "crates/ensemblr-runtime" }
+ensemblr-sandbox = { path = "crates/ensemblr-sandbox" }
+ensemblr-secrets = { path = "crates/ensemblr-secrets" }
+ensemblr-server = { path = "crates/ensemblr-server" }
+ensemblr-sync = { path = "crates/ensemblr-sync" }
+ensemblr-terminal = { path = "apps/ensemblr/crates/ensemblr-terminal" }
+ensemblr-ui = { path = "crates/ensemblr-ui" }
 # The Sync server's HTTP API and its WebSocket (ADR 0065, 0070), on the
 # hyper, hyper-util and tower already in the tree. `ws` brings the same
 # tokio-tungstenite the daemon's side uses.
@@ -59,6 +78,41 @@ tokio-tungstenite = { version = "0.29.0", default-features = false, features = [
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 # The Sync server's config file. Already in the tree.
 toml = { version = "1.1.7", default-features = false, features = ["parse", "serde", "std"] }
+# Reads `.ensemblr/settings.toml` and rewrites its `[scripts]` and
+# `[infisical]` keeping every other byte, comments included (ADR 0107).
+# Already in the tree, under `toml`.
+toml_edit = { version = "0.25.16", default-features = false, features = ["display", "parse"] }
+# The Ensemblr daemon's git reads: status, branches, merge bases, ahead and
+# behind, tree and blob diffs (phase 4). Writes go through the `git` CLI.
+# Pinned exactly: its API moves between releases. No network, no
+# credentials, no signal handlers; a crate turns on more of it if it needs to.
+gix = { version = "=0.90.0", default-features = false, features = [
+  "blob-diff",
+  "revision",
+  "sha1",
+  "status",
+] }
+# The Ensemblr daemon's and app's global allocator, so their RSS stays flat
+# over a long run where glibc's malloc keeps freed memory in its arenas (ADR
+# 0118, 0120). Builds its vendored jemalloc with `configure` and `make`; only
+# those two binaries set it.
+tikv-jemallocator = "0.7.0"
+# The Ensemblr app hands tree-sitter jemalloc's C functions, so its parses
+# don't fill glibc's arenas (ADR 0120). The versions gpui-component and
+# tikv-jemallocator already pull in.
+tikv-jemalloc-sys = "0.7.1"
+tree-sitter = "0.26.13"
+# The Ensemblr daemon's terminals (phase 9, ADR 0114): a PTY each, and the
+# grid it feeds. alacritty_terminal is pinned exactly, as its grid and damage
+# change between minors; no `serde`.
+alacritty_terminal = { version = "=0.26.0", default-features = false }
+portable-pty = "0.9.0"
+# The user's login shell from the passwd record, for the daemon's terminals,
+# through the nix portable-pty already pulls in.
+nix = { version = "0.28", default-features = false, features = ["user"] }
+# The command palette's fuzzy matching, in the Ensemblr daemon and app (phase
+# 15). MPL-2.0, allowed.
+nucleo-matcher = "0.3.1"
 # Screenshots in Computer use's tool results and on its socket.
 base64 = "0.22.1"
 # Only what `concierge`'s subcommands and their help need.
@@ -93,6 +147,9 @@ httparse = "1.10.1"
 # Reads `.gitignore` files while the composer's "@" walks the places a Task
 # reaches (ADR 0026). Already in the tree through GPUI.
 ignore = "0.4.33"
+# Ensemblr's code surface: how many columns a character takes when it wraps
+# long lines (phase 10). Already in the tree through GPUI.
+unicode-width = "0.2.2"
 # Watches the Folder of an Automation with a watched-Folder Trigger: inotify on
 # Linux. Default features, so macOS gets FSEvents; GPUI Component turns them on
 # anyway.
@@ -177,6 +234,18 @@ objc2-service-management = { version = "0.3.2", default-features = false, featur
   "objc2",
   "objc2-foundation",
 ] }
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "UNNotificationContent",
+  "UNNotification",
+  "UNNotificationRequest",
+  "UNNotificationResponse",
+  "UNNotificationSound",
+  "UNNotificationTrigger",
+  "UNUserNotificationCenter",
+  "bitflags",
+  "block2",
+] }
 # Computer use on macOS (ADR 0069): ScreenCaptureKit for screenshots,
 # CoreGraphics for input, the kill switch's event tap and the Screen
 # Recording permission, ApplicationServices for the Accessibility one. GPUI
@@ -186,6 +255,9 @@ objc2-application-services = { version = "0.3.2", default-features = false, feat
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std"] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std"] }
 objc2-screen-capture-kit = { version = "0.3.2", default-features = false, features = ["std"] }
+# Ensemblr's macOS daemon: a safe RAII wrapper over IOPMAssertion, released
+# when its guard drops.
+keepawake = { version = "0.6.1", default-features = false }
 # The menu-bar icon on macOS, an NSStatusItem with a template image. No
 # default features: they are Linux's libappindicator.
 tray-icon = { version = "0.26.1", default-features = false }
@@ -202,9 +274,15 @@ libc = "0.2.190"
 # Builds and installs the seccomp filter that keeps Unix sockets out of a
 # sandbox, with a safe API. No `json`: the filter is built in code.
 seccompiler = { version = "0.5.0", default-features = false }
+# The control layer's tool argument schemas (phase 12): MCP's `inputSchema`
+# from the same structs `/invoke` parses with.
+schemars = { version = "1.2.2", default-features = false, features = ["derive", "std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 tempfile = "3.27.0"
+# ensemblr-log's benchmark (ADR 0108). No plotters or rayon; `cargo bench`
+# needs `cargo_bench_support`.
+criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 thiserror = "2.0.21"
 # No default features: each crate turns on the parts of tokio it uses.
 tokio = { version = "1.53.2", default-features = false }
@@ -226,7 +304,7 @@ whisper-rs = "0.16.0"
 # OpenSSL.
 ureq = { version = "3.4.2", default-features = false, features = ["rustls"] }
 # Checks the speech model's SHA-256. 0.10: 0.11 dropped `io::Write`. Also the
-# hash behind `concierge-crypto`'s key derivation, nonces and fingerprints.
+# hash behind `ensemblr-crypto`'s key derivation, nonces and fingerprints.
 sha2 = "0.10.9"
 # End-to-end encryption (ADR 0098), all RustCrypto on `aead` 0.5 and `aes`
 # 0.8, which `hpke` shares, so the tree holds one copy of each. HKDF derives
@@ -245,14 +323,41 @@ x25519-dalek = { version = "2.0.1", features = ["static_secrets"] }
 hpke = { version = "0.13.0", default-features = false, features = ["alloc", "x25519"] }
 # Wipes secret keys when they drop.
 zeroize = "1.9.1"
+# Phase 14: the Linux keyring (Secret Service over D-Bus) and the weaker
+# file store, through `ensemblr-secrets`. These features exactly, as GPUI
+# turns them on: oo7 refuses to build with both `async-std` and `tokio`,
+# and features unify across the workspace, so its default `tokio` would
+# break every build. zbus's `tokio` (above) runs its calls on tokio anyway.
+oo7 = { version = "0.6.0", default-features = false, features = ["async-std", "native_crypto"] }
+# Phase 18: generic passwords in the macOS login Keychain. The safe wrapper
+# keeps Security.framework's raw calls out of the shared secret-store crate.
+core-foundation = "0.10.1"
+security-framework = "3.7.0"
+# Phase 14: Linear's and Infisical's addresses, and the uploads Linear's
+# images come from.
+url = "2.5.8"
 
 [profile.release]
 # Integer overflow panics in shipped binaries instead of wrapping silently.
 overflow-checks = true
 
+# `just bench-profile`: a release build with line tables, so a flamegraph of
+# the daemon names its functions and lines (ADR 0108). Its own target
+# directory keeps the release build's cache warm.
+[profile.profiling]
+inherits = "release"
+debug = "line-tables-only"
+
 # The bundled SQLite is C compiled by a build script. Optimise it in debug
 # builds too, or tests and a dev daemon search at a fraction of real speed.
 [profile.dev.package.libsqlite3-sys]
+opt-level = 3
+
+# jemalloc's `configure` probes with -Werror, and at -O0 the Nix shell's
+# _FORTIFY_SOURCE warns, so a debug build fails "cannot determine return type
+# of strerror_r". Optimised, its probes pass and debug daemons allocate at
+# real speed (ADR 0118).
+[profile.dev.package.tikv-jemalloc-sys]
 opt-level = 3
 
 [workspace.lints.rust]

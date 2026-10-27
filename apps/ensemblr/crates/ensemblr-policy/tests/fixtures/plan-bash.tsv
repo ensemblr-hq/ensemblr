@@ -1,0 +1,520 @@
+# The read-only bash classifier's table (the plan's §1.1.1): verdict, command, "category: why".
+# {NL} is a newline in the command, {TAB} a tab. The test counts each category against the plan's minimum.
+allow	grep -n "fn main" src/main.rs	quotes: double quotes keep the pattern one word
+allow	grep -n 'a;b' file	quotes: an operator inside single quotes is text
+allow	echo "a && b"	quotes: && inside double quotes is text
+allow	echo 'rm -rf /'	quotes: single-quoted text isn't run
+allow	cat "file with spaces.txt"	quotes: a quoted path
+allow	cat file\ with\ spaces.txt	quotes: escaped spaces
+allow	grep -e "x\"y" f	quotes: an escaped quote inside double quotes
+allow	echo "it's"	quotes: an apostrophe inside double quotes
+allow	echo 'say "hi"'	quotes: double quotes inside single quotes
+allow	echo a\;b	quotes: an escaped semicolon is text
+allow	echo "a | b"	quotes: a pipe inside double quotes
+allow	grep '$(id)' file	quotes: substitution inside single quotes is text
+allow	echo "\$(id)"	quotes: an escaped dollar inside double quotes is text
+deny	echo \$(id)	quotes: a ( after an escaped $ opens a subshell
+allow	cat src/\{NL}lib.rs	quotes: a backslash and a newline join lines
+allow	ls # rm -rf /	quotes: a comment isn't run
+allow	echo a#b	quotes: # inside a word isn't a comment
+deny	echo 'unterminated	quotes: an unterminated single quote
+deny	echo "unterminated	quotes: an unterminated double quote
+deny	cat "$(rm -rf x)"	quotes: command substitution still runs inside double quotes
+deny	echo "`id`"	quotes: backticks still run inside double quotes
+allow	grep -rn "foo" --include='*.rs' .	quotes: a quoted glob is text
+allow	rg 'fn \w+' src	quotes: backslashes inside single quotes
+allow	echo ""	quotes: an empty string
+allow	"cat" README.md	quotes: a quoted command name is still cat
+allow	c\at README.md	quotes: an escape inside the command name
+allow	echo $"text"	quotes: locale quoting is double quoting
+deny	echo "${HOME:-$(id)}"	quotes: a substitution inside a parameter's default
+allow	echo "${HOME}"	quotes: a plain parameter expansion reads
+allow	grep "a\\b" f	quotes: an escaped backslash inside double quotes
+allow	ls >/dev/null	redirect: output to /dev/null
+allow	ls > /dev/null	redirect: /dev/null after a space
+allow	ls 2>/dev/null	redirect: stderr to /dev/null
+allow	ls 2> /dev/null	redirect: stderr to /dev/null after a space
+allow	ls 1>/dev/null	redirect: an explicit stdout descriptor
+allow	ls >>/dev/null	redirect: appending to /dev/null
+allow	ls &>/dev/null	redirect: both streams to /dev/null
+allow	ls &>>/dev/null	redirect: both streams appended to /dev/null
+allow	ls 2>&1	redirect: stderr onto stdout
+allow	echo err >&2	redirect: stdout onto stderr
+allow	echo err 1>&2	redirect: explicit descriptors
+allow	ls >&-	redirect: closing stdout
+allow	cat < README.md	redirect: input from a file
+allow	grep x <<< "a x b"	redirect: a herestring
+allow	ls >/dev/null 2>&1	redirect: the usual silencing
+allow	ls >"/dev/null"	redirect: a quoted /dev/null
+allow	wc -l < Cargo.toml	redirect: input to wc
+allow	> /dev/null	redirect: a bare redirection to /dev/null writes nothing
+deny	ls >/dev/nullx	redirect: /dev/nullx is a file
+deny	ls > out.txt	redirect: writes a file
+deny	ls >> log.txt	redirect: appends to a file
+deny	ls 2>err.log	redirect: stderr to a file
+deny	ls 2>/tmp/err	redirect: stderr into /tmp
+deny	ls &> all.log	redirect: both streams to a file
+deny	ls >| out.txt	redirect: clobbering a file
+deny	cat <> file	redirect: opened to read and write
+deny	echo x >&file	redirect: >&file writes the file
+deny	ls > $OUT	redirect: a target from an expansion
+deny	ls > /dev/nul*	redirect: a glob as the target
+deny	echo >	redirect: no target
+deny	> out.txt	redirect: a bare redirection truncates a file
+allow	ls && pwd	separators: two readers
+allow	ls; pwd	separators: a semicolon
+allow	ls || echo none	separators: or
+allow	cat Cargo.toml | head -5	separators: a pipe
+allow	cat a |& head	separators: a pipe with stderr
+allow	ls{NL}pwd	separators: a newline
+allow	git status && git diff --stat	separators: git twice
+allow	grep -r foo . | wc -l	separators: counting matches
+allow	echo a | sort | uniq -c	separators: a pipeline of readers
+deny	cd x && rm -rf y	separators: denied on rm
+deny	ls; rm x	separators: the second command writes
+deny	cat a | tee b	separators: tee writes
+deny	ls || touch x	separators: the fallback writes
+deny	ls{NL}rm x	separators: a second line writes
+deny	cat x | sh	separators: piping into a shell
+deny	cat x | xargs rm	separators: xargs runs commands
+deny	ls && cargo build	separators: a build
+deny	echo a | sort -o out	separators: sort writes inside a pipeline
+deny	echo $(whoami)	substitution: command substitution
+deny	echo `whoami`	substitution: backticks
+deny	cat $(ls)	substitution: substitution as arguments
+deny	echo `echo hi`	substitution: a nested command
+deny	echo $((1+2))	substitution: arithmetic expansion
+deny	diff <(ls a) <(ls b)	substitution: process substitution
+deny	tee >(cat)	substitution: output process substitution
+deny	cat <<EOF{NL}hi{NL}EOF	substitution: a heredoc
+deny	cat <<-EOF{NL}{TAB}hi{NL}EOF	substitution: a tab-stripping heredoc
+deny	echo $'\x2do'	substitution: ANSI-C quoting can spell a flag
+deny	(ls)	substitution: a subshell
+deny	(cd src && ls)	substitution: a subshell with cd
+deny	{ ls; pwd; }	substitution: a group
+deny	sleep 10 &	substitution: a background job
+deny	ls & pwd	substitution: a background job in the middle
+deny	echo ${x@P}	substitution: a prompt transformation can run commands
+deny	echo "${a[$(id)]}"	substitution: a substitution in a subscript
+deny	cat file | while read l; do echo $l; done	substitution: a loop isn't a reader
+allow	echo ${HOME}/x	substitution: a parameter expansion reads
+deny	FOO=bar ls	assignment: an assignment before the command
+deny	LC_ALL=C sort file	assignment: even a harmless locale
+deny	FOO=bar	assignment: a bare assignment
+deny	PATH=/tmp:$PATH ls	assignment: PATH changes what runs
+deny	A=1 B=2 cat x	assignment: two assignments
+deny	GIT_DIR=/tmp/x git status	assignment: a git variable
+deny	X+=1 ls	assignment: an appending assignment
+deny	ls; FOO=1 ls	assignment: an assignment in a later segment
+deny	"FOO=bar" ls	assignment: a quoted word is a command's name, and not a known one
+allow	echo FOO=bar	assignment: an assignment-shaped argument is text
+allow	grep -n "KEY=value" .env.example	assignment: text in a pattern
+allow	jq '.a = 1' file	assignment: = in a jq filter
+allow	cat README.md	reader: cat
+allow	head -n 20 src/lib.rs	reader: head
+allow	tail -f log.txt	reader: tail
+allow	wc -l src/*.rs	reader: a glob for a reader with no guards
+allow	nl -ba file	reader: nl
+allow	tac file	reader: tac
+allow	rev file	reader: rev
+allow	od -c file	reader: od
+allow	hexdump -C file	reader: hexdump
+allow	strings binary	reader: strings
+allow	stat Cargo.toml	reader: stat
+allow	du -sh target	reader: du
+allow	df -h	reader: df
+allow	ls -la	reader: ls
+allow	pwd	reader: pwd
+allow	echo hello	reader: echo
+allow	true	reader: true
+allow	false	reader: false
+allow	which cargo	reader: which
+allow	type ls	reader: type
+allow	whereis git	reader: whereis
+allow	basename /a/b.rs	reader: basename
+allow	dirname /a/b.rs	reader: dirname
+allow	realpath .	reader: realpath
+allow	readlink -f x	reader: readlink
+allow	cut -d, -f1 data.csv	reader: cut
+allow	tr a-z A-Z < file	reader: tr
+allow	comm -12 a b	reader: comm
+allow	join a b	reader: join
+allow	paste a b	reader: paste
+allow	column -t file	reader: column
+allow	fold -w 80 file	reader: fold
+allow	fmt file	reader: fmt
+allow	diff -u a b	reader: diff
+allow	cmp a b	reader: cmp
+allow	sha256sum Cargo.lock	reader: sha256sum
+allow	cksum file	reader: cksum
+allow	jq '.dependencies' package.json	reader: jq
+allow	grep -rn TODO src	reader: grep
+allow	egrep 'a|b' file	reader: egrep
+allow	printenv HOME	reader: printenv
+allow	id	reader: id
+allow	whoami	reader: whoami
+allow	uname -a	reader: uname
+allow	nproc	reader: nproc
+allow	ps aux	reader: ps
+allow	pgrep -fl cargo	reader: pgrep
+allow	sleep 1	reader: sleep
+allow	cd src	reader: cd
+allow	pushd src	reader: pushd
+allow	test -f Cargo.toml	reader: test
+allow	[ -d src ]	reader: [
+allow	printf '%s\n' a b	reader: printf
+deny	printf -v x '%s' y	reader: printf -v sets a variable
+deny	test -v 'a[$(id)]'	reader: test -v evaluates a subscript
+deny	[ -v x ]	reader: [ -v ] evaluates a subscript too
+deny	test -f *	reader: a glob could become -v
+deny	touch x	reader: touch writes
+deny	rm -rf target	reader: rm deletes
+deny	mkdir x	reader: mkdir creates
+deny	cp a b	reader: cp writes
+deny	mv a b	reader: mv moves
+deny	chmod +x f	reader: chmod changes a file
+deny	tee out	reader: tee writes
+deny	dd if=/dev/zero of=x	reader: dd writes
+deny	ln -s a b	reader: ln creates a link
+deny	/bin/cat README.md	reader: a program by its path
+deny	./script.sh	reader: a script by its path
+deny	$CMD file	reader: a command's name from an expansion
+deny	ca* README.md	reader: a command's name from a glob
+deny	less README.md	reader: a pager isn't known
+deny	vim x	reader: an editor
+deny	curl https://example.com	reader: curl isn't known
+allow	sort file	guard: sort
+allow	sort -n -k2 file	guard: sort with a key
+allow	sort -k1,1 -t, data.csv	guard: values of -k and -t
+allow	sort -to file	guard: -t takes o as its separator
+allow	sort -rn file	guard: a cluster without -o
+allow	sort -u file	guard: sort -u
+allow	sort ./*.txt	guard: ./ keeps a glob from becoming a flag
+allow	sort -- -o	guard: after -- it's a file
+deny	sort -o out file	guard: sort -o writes a file
+deny	sort -no out file	guard: -o in a cluster
+deny	sort -o/tmp/out file	guard: -o with its value attached
+deny	sort --out=x file	guard: an abbreviated --output
+deny	sort --output x file	guard: --output
+deny	sort --compress-program=gzip file	guard: --compress-program runs a program
+deny	sort file *	guard: a bare glob could become -o
+allow	uniq -c file	guard: uniq -c
+allow	uniq -f 1 file	guard: -f takes its value
+allow	uniq --skip-fields 2 file	guard: a long value
+deny	uniq in out	guard: uniq writes its second operand
+deny	uniq -c in out	guard: uniq writes its second operand after a flag
+allow	tree -L 2	guard: tree -L
+allow	tree -I target	guard: tree -I
+deny	tree -o out.txt	guard: tree -o writes a file
+deny	tree -R -H .	guard: tree -R writes 00Tree.html files
+allow	xxd file	guard: xxd
+allow	xxd -l 64 file	guard: xxd -l
+allow	xxd -c 16 -g 1 file	guard: values of -c and -g
+deny	xxd -r dump file	guard: xxd -r writes binary
+deny	xxd -revert dump	guard: xxd -revert
+deny	xxd in out	guard: xxd writes its second operand
+allow	date	guard: date
+allow	date +%Y-%m-%d	guard: a format
+allow	date -u +%s	guard: -u and a format
+allow	date -d '1 day ago' +%F	guard: -d takes its value
+allow	date -Iseconds	guard: -I takes its value attached
+deny	date -s '2020-01-01'	guard: date -s sets the clock
+deny	date --set=now	guard: date --set sets the clock
+deny	date 0101000020	guard: an operand sets the clock
+allow	hostname	guard: hostname
+allow	hostname -f	guard: hostname -f
+deny	hostname newname	guard: an operand sets the hostname
+deny	hostname -F /etc/x	guard: hostname -F sets it from a file
+allow	file Cargo.toml	guard: file
+allow	file -b -m magic x	guard: -m takes its value
+deny	file -C -m x	guard: file -C compiles a magic file
+deny	file --compile	guard: file --compile
+allow	base64 file	guard: base64
+allow	base64 -w 0 file	guard: base64 -w
+allow	base64 -d file	guard: base64 -d
+deny	base64 -o out file	guard: base64 -o writes a file
+deny	base64 --output=out file	guard: base64 --output
+allow	rg foo	search: rg
+allow	rg -n "fn main" src	search: rg -n
+allow	rg -o 'x\d+' file	search: -o is only-matching
+allow	rg -e foo -e bar	search: -e takes its value
+allow	rg -g '*.rs' foo	search: a quoted glob
+allow	rg foo ./*.rs	search: ./ keeps a glob from becoming a flag
+allow	rg -tpy import	search: -t takes its value attached
+allow	rg --files	search: rg --files
+allow	rg -A3 -B2 foo	search: context lines
+allow	rg --pre-glob '*.gz' foo	search: --pre-glob isn't --pre
+deny	rg --pre cat foo	search: rg --pre runs a program
+deny	rg --pre=./x foo	search: rg --pre= runs a program
+deny	rg --hostname-bin=x foo	search: rg --hostname-bin runs a program
+deny	rg foo *.rs	search: a bare glob could become a flag
+allow	fd '\.rs$'	search: fd
+allow	fd -e rs	search: fd -e
+allow	fd -tx	search: -t takes x as its value
+allow	fd -H -E target foo	search: -E takes its value
+deny	fd -x rm	search: fd -x runs a command
+deny	fd --exec rm {}	search: fd --exec runs a command
+deny	fd -X cat	search: fd -X runs a command
+deny	fd --exec-batch=ls	search: fd --exec-batch runs a command
+deny	fdfind -x rm	search: fdfind -x
+allow	find . -name '*.rs'	search: find with a quoted name
+allow	find src -type f -newer Cargo.toml	search: find with tests
+allow	find . -maxdepth 2 -print	search: find -print
+deny	find . -name '*.tmp' -delete	search: find -delete
+deny	find . -exec rm {} \;	search: find -exec
+deny	find . -execdir ls \;	search: find -execdir
+deny	find . -ok rm {} \;	search: find -ok
+deny	find . -fprint out	search: find -fprint writes a file
+deny	find . -fls out	search: find -fls writes a file
+deny	find . -name *.rs	search: an unquoted glob could become -delete
+allow	sed -n '10,20p' file	sed: a line range
+allow	sed -n '5p' file	sed: one line
+allow	sed -n '$p' file	sed: the last line
+allow	sed -n 1,5p a b	sed: several files
+allow	sed -n -e '3,4p' file	sed: the script after -e
+deny	sed 's/a/b/' file	sed: a substitution script
+deny	sed -i 's/a/b/' file	sed: in place
+deny	sed -n '/x/p' file	sed: a regex address isn't a line range
+deny	sed -n '1p;w out' file	sed: w writes a file
+deny	sed '5p' file	sed: without -n
+deny	sed -n '1,5p' *.rs	sed: a glob could become -i
+deny	sed -n 'p' file	sed: no address
+allow	git status	git-allowed: status
+allow	git status -uno	git-allowed: status -uno
+allow	git status --porcelain=v1	git-allowed: porcelain
+allow	git log --oneline -20	git-allowed: log
+allow	git log -S foo	git-allowed: pickaxe
+allow	git log -Sfoo --stat	git-allowed: pickaxe attached
+allow	git log -G'fn x' -p	git-allowed: a regex pickaxe with patches
+allow	git log --follow -- src/lib.rs	git-allowed: log of a path
+allow	git show HEAD~1	git-allowed: show
+allow	git show --stat HEAD	git-allowed: show --stat
+allow	git diff	git-allowed: diff
+allow	git diff --cached	git-allowed: the index's diff
+allow	git diff --output-indicator-new=x	git-allowed: --output-indicator-new isn't --output
+allow	git diff HEAD~3 -- src	git-allowed: diff of a path
+allow	git diff -- --output	git-allowed: after -- it's a path
+allow	git -C "/path with spaces" remote -v	git-allowed: -C with a quoted path
+allow	git -C ../other log	git-allowed: -C
+allow	git --no-pager log	git-allowed: --no-pager
+allow	git -P diff	git-allowed: -P
+allow	git rev-parse --show-toplevel	git-allowed: rev-parse
+allow	git rev-list --count HEAD	git-allowed: rev-list
+allow	git ls-files	git-allowed: ls-files
+allow	git ls-tree -r HEAD	git-allowed: ls-tree
+allow	git cat-file -p HEAD	git-allowed: cat-file
+allow	git blame src/lib.rs	git-allowed: blame
+allow	git shortlog -sn	git-allowed: shortlog
+allow	git describe --tags	git-allowed: describe
+allow	git merge-base HEAD origin/master	git-allowed: merge-base
+allow	git for-each-ref --format='%(refname)'	git-allowed: for-each-ref
+allow	git grep -n foo	git-allowed: grep
+allow	git grep -e foo -- '*.rs'	git-allowed: grep with a pathspec
+allow	git branch	git-allowed: branch lists
+allow	git branch -a	git-allowed: branch -a
+allow	git branch -vv	git-allowed: branch -vv
+allow	git branch --list 'feat*'	git-allowed: branch --list with a pattern
+allow	git branch --contains HEAD	git-allowed: --contains takes a commit
+allow	git branch --merged master	git-allowed: --merged takes a commit
+allow	git branch --show-current	git-allowed: the current branch
+allow	git tag	git-allowed: tag lists
+allow	git tag -l 'v*'	git-allowed: tag -l
+allow	git tag --contains HEAD	git-allowed: tag --contains
+allow	git tag -n	git-allowed: tag -n
+allow	git config --get user.name	git-allowed: config --get
+allow	git config --list	git-allowed: config --list
+allow	git config -l --show-origin	git-allowed: config -l
+allow	git config get user.email	git-allowed: config get
+allow	git config list	git-allowed: config list
+allow	git remote	git-allowed: remote
+allow	git remote -v	git-allowed: remote -v
+allow	git remote show origin	git-allowed: remote show
+allow	git remote get-url origin	git-allowed: remote get-url
+allow	git stash list	git-allowed: stash list
+allow	git stash show -p stash@{0}	git-allowed: stash show
+allow	git worktree list	git-allowed: worktree list
+allow	git reflog	git-allowed: reflog
+allow	git reflog show main	git-allowed: reflog show
+allow	git notes list	git-allowed: notes list
+allow	git submodule status	git-allowed: submodule status
+allow	git symbolic-ref HEAD	git-allowed: symbolic-ref reads
+allow	git --version	git-allowed: the version
+allow	git version	git-allowed: git version
+allow	git help log	git-allowed: help
+allow	git ls-remote origin	git-allowed: ls-remote
+allow	git range-diff a...b c...d	git-allowed: range-diff
+allow	git check-ignore -v target	git-allowed: check-ignore
+allow	git count-objects -v	git-allowed: count-objects
+allow	git log -- src/[a-z]*.rs	git-allowed: a glob after a literal prefix
+deny	git -c diff.external=x diff	git-denied: -c names a program
+deny	git -c core.pager=x log	git-denied: -c core.pager
+deny	git --config-env=a=b status	git-denied: --config-env
+deny	git --exec-path=/tmp status	git-denied: --exec-path with a value
+deny	git --exec-path	git-denied: --exec-path alone
+deny	git -p log	git-denied: -p runs a pager
+deny	git --paginate log	git-denied: --paginate
+deny	git --bare status	git-denied: a global option that isn't known
+deny	git diff --output=x	git-denied: --output writes a file
+deny	git diff --outp=x	git-denied: an abbreviated --output
+deny	git log --output x	git-denied: log --output
+deny	git log --ext-diff	git-denied: --ext-diff runs a program
+deny	git show --ext-diff HEAD	git-denied: show --ext-diff
+deny	git grep -O foo	git-denied: grep -O runs a pager
+deny	git grep -nOvim foo	git-denied: -O in a cluster
+deny	git grep --open-files-in-pager=vim x	git-denied: --open-files-in-pager
+deny	git ls-remote --upload-pack='touch x' .	git-denied: --upload-pack runs a program
+deny	git ls-remote -u x .	git-denied: ls-remote -u
+deny	git branch feature	git-denied: a name creates a branch
+deny	git branch -d old	git-denied: branch -d
+deny	git branch -D old	git-denied: branch -D
+deny	git branch -m a b	git-denied: branch -m
+deny	git branch --unset-upst	git-denied: an abbreviated --unset-upstream
+deny	git branch --set-upstream-to=origin/x	git-denied: --set-upstream-to
+deny	git branch -f main HEAD	git-denied: branch -f
+deny	git branch -vd x	git-denied: -d in a cluster
+deny	git tag v1.0	git-denied: a name creates a tag
+deny	git tag -a v1 -m x	git-denied: tag -a
+deny	git tag -d v1	git-denied: tag -d
+deny	git config user.name x	git-denied: the set form
+deny	git config user.name	git-denied: config without --get may set
+deny	git config --unset user.name	git-denied: --unset
+deny	git config --add a.b c	git-denied: --add
+deny	git config -e	git-denied: -e edits
+deny	git config set user.name x	git-denied: config set
+deny	git remote add origin x	git-denied: remote add
+deny	git remote set-url origin x	git-denied: remote set-url
+deny	git remote rm origin	git-denied: remote rm
+deny	git stash	git-denied: a bare stash stashes
+deny	git stash pop	git-denied: stash pop
+deny	git stash drop	git-denied: stash drop
+deny	git worktree add ../x	git-denied: worktree add
+deny	git reflog expire --all	git-denied: reflog expire
+deny	git notes add -m x	git-denied: notes add
+deny	git submodule update	git-denied: submodule update
+deny	git symbolic-ref HEAD refs/heads/x	git-denied: symbolic-ref sets
+deny	git symbolic-ref -d HEAD	git-denied: symbolic-ref -d
+deny	git commit -m x	git-denied: commit
+deny	git add .	git-denied: add
+deny	git push	git-denied: push
+deny	git pull	git-denied: pull
+deny	git fetch	git-denied: fetch
+deny	git checkout main	git-denied: checkout
+deny	git switch -c x	git-denied: switch
+deny	git restore .	git-denied: restore
+deny	git reset --hard	git-denied: reset
+deny	git merge main	git-denied: merge
+deny	git rebase main	git-denied: rebase
+deny	git cherry-pick abc	git-denied: cherry-pick
+deny	git revert HEAD	git-denied: revert
+deny	git apply x.patch	git-denied: apply
+deny	git am x.mbox	git-denied: am
+deny	git clean -fd	git-denied: clean
+deny	git gc	git-denied: gc
+deny	git update-ref refs/heads/x HEAD	git-denied: update-ref
+deny	git init	git-denied: init
+deny	git clone x	git-denied: clone
+deny	git rm x	git-denied: rm
+deny	git mv a b	git-denied: mv
+deny	git format-patch -1	git-denied: format-patch
+deny	git archive HEAD	git-denied: archive
+deny	git bisect start	git-denied: bisect
+deny	git diff *.rs	git-denied: a glob could become --output
+allow	gh pr view 12	gh: pr view
+allow	gh pr view --json title,body	gh: pr view --json
+allow	gh pr list --state open	gh: pr list
+allow	gh pr diff 12	gh: pr diff
+allow	gh pr checks	gh: pr checks
+allow	gh pr checks --watch	gh: pr checks --watch
+allow	gh pr status	gh: pr status
+allow	gh issue view 5 --comments	gh: issue view
+allow	gh issue list -L 5	gh: issue list
+allow	gh run view 123 --log-failed	gh: run view
+allow	gh run list	gh: run list
+allow	gh repo view	gh: repo view
+allow	gh release list	gh: release list
+allow	gh auth status	gh: auth status
+allow	gh api repos/o/r/pulls/1	gh: api GETs by default
+allow	gh api -X GET repos/o/r/issues	gh: api -X GET
+allow	gh api --method=get repos/o/r	gh: GET in any case
+allow	gh api --paginate repos/o/r/pulls/1/comments	gh: api --paginate
+allow	gh --version	gh: the version
+deny	gh pr create --fill	gh: pr create
+deny	gh pr merge 1	gh: pr merge
+deny	gh pr comment 1 -b x	gh: pr comment
+deny	gh issue create	gh: issue create
+deny	gh api -X POST repos/o/r/issues	gh: api -X POST
+deny	gh api -XPATCH repos/o/r	gh: api -X attached
+deny	gh api --method PUT repos/o/r/pulls/1/merge	gh: api --method PUT
+deny	gh api -f title=x repos/o/r/issues	gh: api -f makes a POST
+deny	gh api graphql -F query=@q.graphql	gh: api -F makes a POST
+deny	gh api --input body.json repos/o/r/issues	gh: api --input
+deny	gh api --raw-field a=b x	gh: api --raw-field
+deny	gh auth status --show-token	gh: prints the token
+deny	gh repo clone o/r	gh: repo clone
+deny	gh extension install x	gh: extension install
+allow	just --list	just: --list
+allow	just -l	just: -l
+allow	just --summary	just: --summary
+allow	just --show build	just: --show a recipe
+allow	just --dump	just: --dump
+allow	just --variables	just: --variables
+allow	just --version	just: the version
+allow	cargo --version	just: cargo's version
+allow	cargo -V	just: cargo -V
+allow	node --version	just: node's version
+allow	python3 --version	just: python3's version
+allow	rustc -V	just: rustc -V
+allow	claude --version	just: claude's version
+allow	codex --version	just: codex's version
+allow	pi --version	just: pi's version
+deny	just	just: the default recipe runs
+deny	just build	just: a recipe runs
+deny	just --evaluate	just: --evaluate runs backticks
+deny	just test --list	just: a recipe's name runs it
+deny	cargo --version --verbose	just: more than the bare query
+deny	go version	just: go isn't known
+deny	npm --version x	just: more than the bare query
+deny	sh -c 'ls'	interpreter: sh
+deny	bash script.sh	interpreter: bash
+deny	zsh -c ls	interpreter: zsh
+deny	eval ls	interpreter: eval
+deny	exec ls	interpreter: exec
+deny	source env.sh	interpreter: source
+deny	. env.sh	interpreter: .
+deny	env ls	interpreter: env
+deny	xargs ls	interpreter: xargs
+deny	nohup ls	interpreter: nohup
+deny	time ls	interpreter: time
+deny	timeout 5 ls	interpreter: timeout
+deny	nice ls	interpreter: nice
+deny	sudo ls	interpreter: sudo
+deny	watch ls	interpreter: watch
+deny	command ls	interpreter: command
+deny	builtin echo	interpreter: builtin
+deny	awk '{print}' f	interpreter: awk
+deny	perl -e 1	interpreter: perl
+deny	python3 -c 'print(1)'	interpreter: python3
+deny	python -m http.server	interpreter: python
+deny	node -e 1	interpreter: node
+deny	ruby -e 1	interpreter: ruby
+deny	make	interpreter: make
+deny	cargo build	interpreter: cargo
+deny	cargo test	interpreter: cargo test
+deny	npm test	interpreter: npm
+deny	nix build	interpreter: nix
+deny	bun run x	interpreter: bun
+deny	deno run x	interpreter: deno
+allow	cat *.rs	opaque: a reader without guards takes a glob
+allow	ls src/*	opaque: a reader with a glob
+allow	wc -l $FILE	opaque: a reader without guards takes an expansion
+allow	rg foo src/*.rs	opaque: a literal prefix keeps a glob from becoming a flag
+allow	rg "x$PATTERN" .	opaque: text before the expansion
+allow	sort 'file*'	opaque: a quoted glob is text
+deny	rg foo $X	opaque: an unquoted expansion splits into words
+deny	rg "$PATTERN" .	opaque: a quoted expansion can still be a flag
+deny	sort {-o,x} file	opaque: a brace expansion can become -o
+deny	sort -* file	opaque: a dash glob
+deny	find . $ARGS	opaque: expanded arguments of find
+deny	git log $X	opaque: an expanded git argument
+deny	sed -n "$R" file	opaque: an expanded sed script
+deny	sort [-]o x	opaque: a bracket glob can match -o

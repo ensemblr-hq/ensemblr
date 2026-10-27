@@ -1,0 +1,262 @@
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ensemblr_base::ThinkingLevel;
+use ensemblr_codex::{Codex, CodexBackend};
+use ensemblr_core::HarnessId;
+use ensemblr_core::catalogue::ModelEntry;
+use ensemblr_core::config::UserConfig;
+use ensemblr_core::paths::Places;
+use ensemblr_fake_harness::{FakeConfig, Script};
+use ensemblr_protocol::{Failure, Readiness};
+
+use super::{Choice, Found, HarnessBackend, Harnesses, PROBE_PATIENCE};
+use crate::config::Config;
+
+fn config(fake: bool) -> Config {
+    let script = |name: &str| {
+        let script =
+            Script::parse(Path::new(name), "{\"step\":\"text\",\"literal\":\"ok\"}").unwrap();
+        (name.trim_end_matches(".jsonl").to_owned(), script)
+    };
+    Config {
+        fake: fake.then(|| FakeConfig::new(BTreeMap::from([script("b.jsonl"), script("a.jsonl")]))),
+        ..Config::new(Places::under(Path::new("/nowhere")))
+    }
+}
+
+fn entry(id: &str, harness: HarnessId, levels: &[ThinkingLevel]) -> ModelEntry {
+    ModelEntry {
+        id: id.to_owned(),
+        harness,
+        provider: "openai".to_owned(),
+        display_name: id.to_owned(),
+        levels: levels.to_vec(),
+        default_level: None,
+        is_default: false,
+        context_window: None,
+    }
+}
+
+/// A daemon's Harnesses with Codex found Ready, offering `gpt-6`, and
+/// Claude Code not signed in.
+fn with_codex() -> Harnesses {
+    let harnesses = Harnesses::new(&config(false));
+    let ready = Found {
+        readiness: Readiness::Ready {
+            version: "0.163.0".to_owned(),
+            untested: false,
+        },
+        program: Some("/bin/codex".into()),
+    };
+    let codex = HarnessBackend::Codex(CodexBackend::new(Codex::at("/bin/codex")));
+    harnesses.put(HarnessId::Codex, ready, Some(codex));
+    let signed_out = Found {
+        readiness: Readiness::NotSignedIn,
+        program: Some("/bin/claude".into()),
+    };
+    harnesses.put(HarnessId::ClaudeCode, signed_out, None);
+    let mut models = super::lock(&harnesses.models);
+    models.insert(
+        HarnessId::Codex,
+        vec![entry(
+            "gpt-6",
+            HarnessId::Codex,
+            &[ThinkingLevel::Low, ThinkingLevel::High],
+        )],
+    );
+    models.insert(
+        HarnessId::ClaudeCode,
+        vec![entry("opus", HarnessId::ClaudeCode, &[])],
+    );
+    drop(models);
+    harnesses
+}
+
+#[test]
+fn the_model_picks_the_harness_and_an_unknown_one_is_refused() {
+    let harnesses = with_codex();
+    let none = UserConfig::default();
+
+    let codex = harnesses.choose(Some("gpt-6"), None, &none);
+    let prefixed = harnesses.choose(Some("codex/gpt-6"), None, &none);
+    let unknown = harnesses.choose(Some("gpt-unknown"), None, &none);
+    let claude = harnesses.choose(Some("claude-code/opus"), None, &none);
+
+    assert_eq!(
+        codex,
+        Ok(Choice {
+            harness: HarnessId::Codex,
+            model: Some("gpt-6".to_owned()),
+            harness_model: Some("gpt-6".to_owned()),
+            thinking: None,
+        })
+    );
+    assert_eq!(
+        prefixed.map(|choice| choice.harness_model),
+        Ok(Some("gpt-6".to_owned()))
+    );
+    assert_eq!(
+        unknown,
+        Err(Failure::UnknownModel {
+            model: "gpt-unknown".to_owned()
+        })
+    );
+    assert_eq!(
+        claude,
+        Err(Failure::HarnessUnavailable {
+            harness: HarnessId::ClaudeCode
+        })
+    );
+}
+
+#[test]
+fn with_no_model_named_the_config_default_or_the_first_ready_harness_runs() {
+    let harnesses = with_codex();
+    let defaults = UserConfig {
+        default_model: Some("gpt-6".to_owned()),
+        default_thinking: Some(ThinkingLevel::Max),
+        ..UserConfig::default()
+    };
+
+    let configured = harnesses.choose(None, None, &defaults).unwrap();
+    let first = harnesses
+        .choose(None, None, &UserConfig::default())
+        .unwrap();
+
+    assert_eq!(configured.harness, HarnessId::Codex);
+    assert_eq!(configured.model.as_deref(), Some("gpt-6"));
+    assert_eq!(
+        configured.thinking,
+        Some(ThinkingLevel::High),
+        "the closest gpt-6 offers"
+    );
+    assert_eq!(
+        first,
+        Choice {
+            harness: HarnessId::Codex,
+            model: None,
+            harness_model: None,
+            thinking: None,
+        }
+    );
+    let nothing = Harnesses::new(&config(false)).choose(None, None, &UserConfig::default());
+    assert_eq!(
+        nothing,
+        Err(Failure::HarnessUnavailable {
+            harness: HarnessId::ClaudeCode
+        })
+    );
+}
+
+#[test]
+fn the_catalogue_leaves_out_a_harness_that_doesnt_run() {
+    let harnesses = with_codex();
+
+    let catalogue = harnesses.catalogue();
+
+    let ids: Vec<&str> = catalogue
+        .groups
+        .iter()
+        .flat_map(|group| &group.models)
+        .map(|entry| entry.id.as_str())
+        .collect();
+    assert_eq!(ids, ["gpt-6"]);
+    let infos = harnesses.infos();
+    let seen: Vec<(HarnessId, bool, bool)> = infos
+        .iter()
+        .map(|info| (info.harness, info.readiness.is_ready(), info.can_branch))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (HarnessId::ClaudeCode, false, false),
+            (HarnessId::Codex, true, true),
+            (HarnessId::Pi, false, false),
+        ]
+    );
+    assert_eq!(infos[2].readiness, Readiness::Unprobed);
+}
+
+#[test]
+fn a_daemon_that_runs_the_fake_offers_only_the_fake_on_its_first_script() {
+    let harnesses = Harnesses::new(&config(true));
+
+    let infos = harnesses.infos();
+    let chosen = harnesses
+        .choose(None, None, &UserConfig::default())
+        .unwrap();
+    let catalogue = harnesses.catalogue();
+
+    assert_eq!(infos.len(), 1);
+    assert_eq!(infos[0].harness, HarnessId::Fake);
+    assert!(infos[0].readiness.is_ready());
+    assert_eq!(chosen.model.as_deref(), Some("fake/a"));
+    assert_eq!(chosen.harness_model.as_deref(), Some("a"));
+    assert_eq!(catalogue.groups.len(), 1);
+    assert_eq!(catalogue.groups[0].provider, "fake");
+    assert_eq!(catalogue.groups[0].models.len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_request_waits_for_the_probe_to_find_its_harness_but_not_past_its_patience() {
+    let harnesses = Arc::new(Harnesses::new(&config(false)));
+    let probing = Arc::clone(&harnesses);
+    let started = tokio::time::Instant::now();
+    let found = Duration::from_secs(2);
+    tokio::spawn(async move {
+        tokio::time::sleep(found).await;
+        let missing = Found {
+            readiness: Readiness::NotInstalled,
+            program: None,
+        };
+        probing.put(HarnessId::ClaudeCode, missing, None);
+    });
+
+    harnesses.probed(Some(HarnessId::ClaudeCode)).await;
+    let claude = started.elapsed();
+    harnesses.probed(Some(HarnessId::Codex)).await;
+    let codex = started.elapsed();
+    harnesses.probed(Some(HarnessId::ClaudeCode)).await;
+    let again = started.elapsed();
+    let fake = Harnesses::new(&config(true));
+    fake.probed(None).await;
+
+    assert_eq!(claude, found);
+    assert_eq!(codex, found + PROBE_PATIENCE);
+    assert_eq!(again, codex);
+    assert_eq!(started.elapsed(), codex);
+}
+
+#[test]
+fn a_default_never_picks_a_frontier_model() {
+    let harnesses = with_codex();
+    let mut models = super::lock(&harnesses.models);
+    let pro = ModelEntry {
+        is_default: true,
+        display_name: "GPT-6 Pro".to_owned(),
+        ..entry("gpt-6-pro", HarnessId::Codex, &[])
+    };
+    let codex = models.entry(HarnessId::Codex).or_default();
+    codex.insert(0, pro);
+    drop(models);
+
+    let first = harnesses
+        .choose(None, None, &UserConfig::default())
+        .unwrap();
+
+    assert_eq!(
+        first.model.as_deref(),
+        Some("gpt-6"),
+        "the first standard one"
+    );
+    assert_eq!(first.harness_model.as_deref(), Some("gpt-6"));
+    let named = harnesses.choose(Some("gpt-6-pro"), None, &UserConfig::default());
+    assert_eq!(
+        named.map(|choice| choice.model),
+        Ok(Some("gpt-6-pro".to_owned())),
+        "a caller that names the tier gets it"
+    );
+}

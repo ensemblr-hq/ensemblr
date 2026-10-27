@@ -1,0 +1,239 @@
+//! Repository → Git: the branch, prefix, remote, archive, merge and push
+//! keys and the files to copy, Personal over the user's defaults and under
+//! the committed file (phase 15 §1.10, Builder A). A field saves on Enter
+//! or when it loses the keyboard; a switch the user may leave to the
+//! layers below is a picker of three.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ensemblr_client::settings::{RepoKey, RepoSettingsView};
+use ensemblr_core::layers::PersonalSetting;
+use ensemblr_ui::settings_parts::{group, section};
+use gpui::{
+    AnyElement, AppContext as _, Context, ElementId, Entity, Focusable as _, IntoElement, Render,
+    Subscription, Window,
+};
+use gpui_component::Sizable as _;
+use gpui_component::input::{Input, InputEvent, InputState};
+
+use super::{
+    below, column, follow, key_row, last_failure, layers_button, loaded, row_state, source,
+    switch_picker, workspace_branch,
+};
+use crate::model::settings::repo::{KeyRow, patterns, row, text_value};
+use crate::state::repo_settings::RepoSettings;
+use crate::strings::repo_settings as words;
+
+/// The keys a text field edits.
+const TEXT_KEYS: [RepoKey; 4] = [
+    RepoKey::BranchFrom,
+    RepoKey::BranchPrefix,
+    RepoKey::RemoteOrigin,
+    RepoKey::FilesToCopy,
+];
+
+/// The pane's sections, each with its keys.
+const SECTIONS: [(&str, &[RepoKey]); 4] = [
+    (
+        words::BRANCHES,
+        &[
+            RepoKey::BranchFrom,
+            RepoKey::BranchPrefix,
+            RepoKey::RemoteOrigin,
+        ],
+    ),
+    (
+        words::ARCHIVE_AND_MERGE,
+        &[
+            RepoKey::DeleteLocalBranchOnArchive,
+            RepoKey::ArchiveAfterMerge,
+            RepoKey::UpdateBaseAfterMerge,
+        ],
+    ),
+    (
+        words::UPSTREAM,
+        &[RepoKey::SetUpstreamOnPush, RepoKey::ShowUpstreamIssues],
+    ),
+    (words::NEW_WORKSPACES, &[RepoKey::FilesToCopy]),
+];
+
+/// The pane.
+pub(in super::super) struct GitPane {
+    state: Entity<RepoSettings>,
+    fields: BTreeMap<RepoKey, Entity<InputState>>,
+    /// The rows whose layers are open.
+    open: BTreeSet<RepoKey>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl GitPane {
+    pub(in super::super) fn new(
+        state: Entity<RepoSettings>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let mut subscriptions = vec![follow(&state, cx)];
+        subscriptions.push(cx.observe_in(&state, window, |this, _, window, cx| {
+            this.sync(window, cx);
+        }));
+        let mut fields = BTreeMap::new();
+        for key in TEXT_KEYS {
+            let field = cx.new(|cx| InputState::new(window, cx));
+            subscriptions.push(cx.subscribe_in(
+                &field,
+                window,
+                move |this, _, event: &InputEvent, _, cx| {
+                    if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                        this.commit(key, cx);
+                    }
+                },
+            ));
+            fields.insert(key, field);
+        }
+        let pane = Self {
+            state,
+            fields,
+            open: BTreeSet::new(),
+            _subscriptions: subscriptions,
+        };
+        pane.sync(window, cx);
+        pane
+    }
+
+    /// Puts the user's own values in the fields the user isn't typing in,
+    /// and what each falls back to as its empty text.
+    fn sync(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(view) = self.state.read(cx).view().cloned() else {
+            return;
+        };
+        for (key, field) in &self.fields {
+            let shown = row(&view, *key);
+            let fallback = shown
+                .fallback
+                .as_ref()
+                .map(|layer| words::value(*key, &layer.value));
+            let typing = field.read(cx).focus_handle(cx).is_focused(window);
+            field.update(cx, |field, cx| {
+                field.set_placeholder(words::falls_back_to(fallback.as_deref()), window, cx);
+                if !typing && field.value() != shown.personal_text().as_str() {
+                    field.set_value(shown.personal_text(), window, cx);
+                }
+            });
+        }
+    }
+
+    /// Keeps what `key`'s field holds as the user's own value, unless it
+    /// is what's kept already.
+    fn commit(&self, key: RepoKey, cx: &mut Context<'_, Self>) {
+        let Some(field) = self.fields.get(&key) else {
+            return;
+        };
+        let text = field.read(cx).value().to_string();
+        let kept = self
+            .state
+            .read(cx)
+            .view()
+            .map(|view| row(view, key).personal_text());
+        if kept.as_deref() == Some(text.trim()) {
+            return;
+        }
+        let setting = match key {
+            RepoKey::BranchFrom => PersonalSetting::BranchFrom(text_value(&text)),
+            RepoKey::BranchPrefix => PersonalSetting::BranchPrefix(text_value(&text)),
+            RepoKey::RemoteOrigin => PersonalSetting::RemoteOrigin(text_value(&text)),
+            _ => PersonalSetting::FileIncludeGlobs(patterns(&text)),
+        };
+        self.state
+            .update(cx, |state, cx| state.set_personal(setting, cx));
+    }
+
+    /// The control of `key`'s row.
+    fn control(&self, shown: &KeyRow, pending: bool) -> AnyElement {
+        if let Some(field) = self.fields.get(&shown.key) {
+            return super::field(Input::new(field).small().disabled(pending), FIELD_WIDTH);
+        }
+        let state = self.state.clone();
+        let key = shown.key;
+        switch_picker(
+            switch_id(key),
+            shown.fallback_flag(),
+            shown.personal.as_ref().and_then(serde_json::Value::as_bool),
+            false,
+            pending,
+            move |chosen, _, cx| {
+                let setting = switch_setting(key, chosen);
+                state.update(cx, |state, cx| state.set_personal(setting, cx));
+            },
+        )
+    }
+
+    fn key(&self, view: &RepoSettingsView, key: RepoKey, cx: &Context<'_, Self>) -> AnyElement {
+        let pending = self.state.read(cx).pending();
+        let shown = row(view, key);
+        let open = self.open.contains(&key);
+        let toggle = layers_button(
+            ElementId::Name(format!("git-layers-{key:?}").into()),
+            &shown,
+            open,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if !this.open.remove(&key) {
+                this.open.insert(key);
+            }
+            cx.notify();
+        }))
+        .into_any_element();
+        let (label, description) = words::git_key(key);
+        key_row(
+            label,
+            description,
+            self.control(&shown, pending),
+            &row_state(&shown, pending),
+            below(&shown, open, toggle, cx),
+            cx,
+        )
+    }
+}
+
+/// How wide a text field is.
+const FIELD_WIDTH: f32 = 240.;
+
+/// A switch picker's element id.
+const fn switch_id(key: RepoKey) -> &'static str {
+    match key {
+        RepoKey::DeleteLocalBranchOnArchive => "git-delete-on-archive",
+        RepoKey::ArchiveAfterMerge => "git-archive-after-merge",
+        RepoKey::UpdateBaseAfterMerge => "git-update-base",
+        RepoKey::SetUpstreamOnPush => "git-set-upstream",
+        _ => "git-upstream-issues",
+    }
+}
+
+/// The personal setting a switch picker writes.
+const fn switch_setting(key: RepoKey, chosen: Option<bool>) -> PersonalSetting {
+    match key {
+        RepoKey::DeleteLocalBranchOnArchive => PersonalSetting::DeleteLocalBranchOnArchive(chosen),
+        RepoKey::ArchiveAfterMerge => PersonalSetting::ArchiveAfterMerge(chosen),
+        RepoKey::UpdateBaseAfterMerge => PersonalSetting::UpdateBaseAfterMerge(chosen),
+        RepoKey::SetUpstreamOnPush => PersonalSetting::SetUpstreamOnPush(chosen),
+        _ => PersonalSetting::ShowUpstreamIssues(chosen),
+    }
+}
+
+impl Render for GitPane {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let state = self.state.read(cx);
+        let view = match loaded(state, cx) {
+            Ok(view) => view.clone(),
+            Err(empty) => return column(vec![empty]),
+        };
+        let workspace = workspace_branch(state, view.workspace, cx);
+        let mut sections = vec![source(&view, workspace.as_deref(), cx)];
+        sections.extend(last_failure(state, cx));
+        sections.extend(SECTIONS.iter().map(|(title, keys)| {
+            let rows = keys.iter().map(|key| self.key(&view, *key, cx)).collect();
+            section(title, None, group(rows, cx), cx).into_any_element()
+        }));
+        column(sections)
+    }
+}

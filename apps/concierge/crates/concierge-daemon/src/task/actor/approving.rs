@@ -1,0 +1,371 @@
+//! Deciding about a permission request: it goes ahead, it is refused, or it
+//! asks the user and says why. History keeps each prompt once it ends
+//! (ADR 0084).
+
+use concierge_core::{ApprovalMode, AskReason, Decision};
+use concierge_event::TaskActivity;
+use concierge_protocol::{Failure, FailureKind, Resolution, Update};
+use ensemblr_harness::{PermissionDecision, PermissionRequest, PermissionRequestId, Session};
+use serde_json::Value;
+
+use super::{Actor, Slot, Waiting, describe};
+use crate::connectors::{ENSEMBLR_SETTINGS_TOOL, pi::named_server};
+use crate::task::approval::{self, Context};
+use crate::task::record;
+
+/// What Claude is told when Never ask refuses a call that reaches outside
+/// the Task's Access level.
+pub(super) const REFUSED_IN_NEVER_ASK: &str = "This call reaches outside the Task's Access \
+     level, and the Task is in Never ask, so it was refused without asking the user.";
+
+/// What a Harness is told if Ensemblr could not bind an approved settings
+/// change to this Task token and its exact input.
+const SETTINGS_NOT_APPROVED: &str =
+    "Ensemblr couldn't authorize this settings change, so Concierge refused it.";
+
+/// What approval rules about a tool call.
+enum Ruling {
+    GoAhead,
+    /// Never ask refuses it without asking.
+    Refuse,
+    Ask(Asked),
+}
+
+/// Why a call asks, and what its prompt says.
+struct Asked {
+    why: AskReason,
+    /// The part of the call to quote under the reason.
+    trigger: Option<String>,
+    /// For a permanent delete, what deletes.
+    deleter: Option<String>,
+    /// The deleter, when the prompt offers "Allow for the rest of this
+    /// Task": only a permanent delete in Auto does.
+    allow_for_task: Option<String>,
+}
+
+impl Actor {
+    /// Decides about `request` as the Task's Approval mode, Access level
+    /// and Connectors say: it goes ahead, it is refused, or it asks.
+    pub(super) async fn decide_permission(&mut self, request: PermissionRequest) {
+        // A Pi call that reads the resources of a Connector that is Off for
+        // the Task names it in an argument, so `on_permission` can't tell
+        // by the tool's name (ADR 0056, 0089).
+        if let Some(name) = self
+            .connectors
+            .turned_off_for_resources(&request.tool_name, &request.input)
+        {
+            let hint = if named_server(&request.input).is_none() {
+                " A call that names no server reaches every one: name the server you want."
+            } else {
+                ""
+            };
+            let message = format!(
+                "The Connector \"{}\" is off for this Task, so its resources can't be used here.{hint}",
+                name.title()
+            );
+            self.refuse_unasked(&request.id, request.tool_use_id, &message)
+                .await;
+            return;
+        }
+        match self.rule(&request.tool_name, &request.input) {
+            Ruling::GoAhead => {
+                if let Err(failure) = approve_ensemblr_settings(
+                    self.ensemblr.as_deref(),
+                    &request.tool_name,
+                    &request.input,
+                )
+                .await
+                {
+                    tracing::warn!(task = %self.task.id(), %failure, "couldn't authorize Ensemblr's settings change");
+                    self.refuse_unasked(&request.id, request.tool_use_id, SETTINGS_NOT_APPROVED)
+                        .await;
+                    return;
+                }
+                if let Slot::Running(session) = &mut self.session
+                    && let Err(error) = session
+                        .answer_permission(&request.id, PermissionDecision::allow())
+                        .await
+                {
+                    tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't allow a tool call");
+                }
+            }
+            Ruling::Refuse => {
+                self.refuse_unasked(&request.id, request.tool_use_id, REFUSED_IN_NEVER_ASK)
+                    .await;
+            }
+            Ruling::Ask(asked) => self.ask(request, asked),
+        }
+    }
+
+    /// Refuses `request` without asking anyone, and tells Claude
+    /// `message`. Its call records as refused.
+    pub(super) async fn refuse_unasked(
+        &mut self,
+        request: &PermissionRequestId,
+        call: Option<String>,
+        message: &str,
+    ) {
+        let Slot::Running(session) = &mut self.session else {
+            return;
+        };
+        match session
+            .answer_permission(request, PermissionDecision::deny(message))
+            .await
+        {
+            Ok(()) => self.refused.extend(call),
+            Err(error) => {
+                tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't refuse a tool call");
+            }
+        }
+    }
+
+    /// Raises `request` for a client to answer.
+    fn ask(&mut self, request: PermissionRequest, asked: Asked) {
+        let watched = self.has_subscribers();
+        let prompt = record::permissions::prompt(
+            &request,
+            asked.why,
+            asked.trigger.as_deref(),
+            asked.allow_for_task,
+        );
+        let subagent = request
+            .agent_id
+            .as_deref()
+            .and_then(|agent| self.subagents.call_of(agent));
+        self.prompts.push(Waiting {
+            id: request.id,
+            input: request.input,
+            prompt: prompt.clone(),
+            call: request.tool_use_id,
+            agent: request.agent_id,
+            subagent,
+            deleter: asked.deleter,
+        });
+        self.broadcast(&Update::PermissionRequested {
+            prompt: prompt.clone(),
+        });
+        self.settle_status();
+        if !watched {
+            self.notify(&prompt);
+        }
+    }
+
+    /// What approval rules about a call of `tool` with `input` now.
+    fn rule(&self, tool: &str, input: &Value) -> Ruling {
+        let scratch = self.shared.layout.scratch(self.task.id());
+        let home = self.shared.layout.home();
+        let context = Context {
+            scratch: &scratch,
+            working_directory: self.working_directory.as_deref().unwrap_or(home),
+            home,
+            allowed: &self.allowed_for_task,
+        };
+        let sorted = approval::sort(tool, input, &context);
+        // A Connector set to Ask first asks whatever the Approval mode,
+        // Never ask included (ADR 0056).
+        if let Some(name) = self
+            .connectors
+            .asks_first(tool)
+            .or_else(|| self.connectors.asks_first_for_resources(tool, input))
+        {
+            return Ruling::Ask(Asked {
+                why: AskReason::ConnectorAsksFirst,
+                trigger: Some(name.title().to_owned()),
+                deleter: sorted.deleter,
+                allow_for_task: None,
+            });
+        }
+        let mode = self.task.approval_mode();
+        match mode.decide(approval::action(
+            tool,
+            sorted.kind,
+            self.task.access().level(),
+        )) {
+            Decision::GoAhead => Ruling::GoAhead,
+            Decision::Refuse => Ruling::Refuse,
+            Decision::Ask(why) => {
+                let offered = why == AskReason::PermanentDelete && mode == ApprovalMode::Auto;
+                Ruling::Ask(Asked {
+                    why,
+                    trigger: sorted.trigger,
+                    allow_for_task: sorted
+                        .deleter
+                        .clone()
+                        .filter(|deleter| offered && approval::allows_for_task(deleter)),
+                    deleter: sorted.deleter,
+                })
+            }
+        }
+    }
+
+    /// Decides again about every request that waits, now that the Approval
+    /// mode changed or the user allowed a delete for the rest of the Task:
+    /// what goes ahead now is allowed, what Never ask refuses is refused,
+    /// and the rest keeps waiting.
+    pub(super) async fn decide_waiting_again(&mut self) {
+        let rulings: Vec<(String, Ruling)> = self
+            .prompts
+            .iter()
+            .map(|waiting| {
+                let ruling = self.rule(&waiting.prompt.tool, &waiting.input);
+                (waiting.prompt.request.clone(), ruling)
+            })
+            .collect();
+        for (request, ruling) in rulings {
+            let (decision, resolution) = match ruling {
+                Ruling::GoAhead => (PermissionDecision::allow(), Resolution::Allowed),
+                Ruling::Refuse => (
+                    PermissionDecision::deny(REFUSED_IN_NEVER_ASK),
+                    Resolution::Denied,
+                ),
+                Ruling::Ask(_) => continue,
+            };
+            if let Err(failure) = self.conclude(&request, decision, resolution).await {
+                tracing::warn!(task = %self.task.id(), %failure, "couldn't settle a waiting request again");
+            }
+        }
+    }
+
+    /// Passes `decision` on `request` to Claude, and ends its prompt as
+    /// `resolution`: clients hear it, and history keeps it.
+    pub(super) async fn conclude(
+        &mut self,
+        request: &str,
+        decision: PermissionDecision,
+        resolution: Resolution,
+    ) -> Result<(), Failure> {
+        let unknown = || {
+            Failure::new(
+                FailureKind::UnknownPermissionRequest,
+                format!(
+                    "No permission request {request} is waiting; it was answered or withdrawn."
+                ),
+            )
+        };
+        let index = self
+            .prompts
+            .iter()
+            .position(|waiting| waiting.prompt.request == request)
+            .ok_or_else(unknown)?;
+        if !matches!(self.session, Slot::Running(_)) {
+            return Err(unknown());
+        }
+        if matches!(&decision, PermissionDecision::Allow { .. }) {
+            let waiting = self.prompts.get(index).ok_or_else(unknown)?;
+            let tool = waiting.prompt.tool.clone();
+            let input = waiting.input.clone();
+            approve_ensemblr_settings(self.ensemblr.as_deref(), &tool, &input).await?;
+        }
+        let Slot::Running(session) = &mut self.session else {
+            return Err(unknown());
+        };
+        let waiting = self.prompts.remove(index);
+        if let Err(error) = session.answer_permission(&waiting.id, decision).await {
+            self.prompt_ended(waiting, Resolution::Withdrawn).await;
+            return Err(match error {
+                ensemblr_harness::SessionError::UnknownPermissionRequest(_) => unknown(),
+                other => Failure::new(
+                    FailureKind::Internal,
+                    format!(
+                        "Couldn't pass the answer to {}: {}",
+                        self.task.harness().agent(),
+                        describe(&other)
+                    ),
+                ),
+            });
+        }
+        if resolution == Resolution::Denied {
+            self.refused.extend(waiting.call.clone());
+        }
+        if resolution == Resolution::AllowedForTask
+            && let Some(deleter) = waiting.prompt.allow_for_task.clone()
+        {
+            self.allowed_for_task.insert(deleter);
+        }
+        self.prompt_ended(waiting, resolution).await;
+        Ok(())
+    }
+
+    /// `waiting` ended as `resolution`: clients hear it, and history keeps
+    /// it.
+    pub(super) async fn prompt_ended(&mut self, waiting: Waiting, resolution: Resolution) {
+        let activity = self.permission_asked(&waiting, resolution);
+        self.resolved(waiting.prompt.request, resolution);
+        self.record_activities(vec![activity]).await;
+    }
+
+    /// What history keeps of `waiting`, which ended as `resolution`.
+    pub(super) fn permission_asked(
+        &self,
+        waiting: &Waiting,
+        resolution: Resolution,
+    ) -> TaskActivity {
+        TaskActivity::PermissionAsked {
+            task: self.task.id(),
+            call: waiting.call.clone(),
+            tool: waiting.prompt.tool.clone(),
+            reason: waiting.prompt.why,
+            trigger: waiting.prompt.trigger.clone(),
+            deleter: waiting.deleter.clone(),
+            outcome: record::permissions::outcome(resolution),
+            subagent: waiting.subagent.clone(),
+        }
+    }
+}
+
+/// For Ensemblr's settings tool alone, creates the one-use permit for the
+/// exact original input. It runs immediately before the Harness is told
+/// Allow; `updated_input` is deliberately irrelevant because Codex and Pi
+/// do not honor it for MCP calls. It borrows only the attachment across the
+/// call, so the Task actor itself need not be `Sync`.
+async fn approve_ensemblr_settings(
+    attached: Option<&crate::ensemblr::Attached>,
+    tool: &str,
+    input: &Value,
+) -> Result<(), Failure> {
+    if tool != ENSEMBLR_SETTINGS_TOOL {
+        return Ok(());
+    }
+    let attached = attached.ok_or_else(|| {
+        Failure::new(
+            FailureKind::Internal,
+            "Ensemblr's Task token is no longer attached, so the settings change wasn't allowed.",
+        )
+    })?;
+    match attached.approve_settings(input).await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(Failure::new(
+            FailureKind::Internal,
+            "Ensemblr did not create a permit for the settings change, so it wasn't allowed.",
+        )),
+        Err(error) => Err(Failure::new(
+            FailureKind::Internal,
+            format!(
+                "Ensemblr couldn't create a permit for the settings change, so it wasn't allowed: {error}."
+            ),
+        )),
+    }
+}
+
+/// Whether switching from `current` to `mode` asks less than before.
+pub(super) fn asks_less(mode: ApprovalMode, current: ApprovalMode) -> bool {
+    let rank = |mode| ApprovalMode::ALL.iter().position(|each| *each == mode);
+    rank(mode) > rank(current)
+}
+
+#[cfg(test)]
+mod tests {
+    use concierge_core::ApprovalMode;
+
+    use super::asks_less;
+
+    #[test]
+    fn only_a_mode_further_along_asks_less() {
+        assert!(asks_less(ApprovalMode::Auto, ApprovalMode::Ask));
+        assert!(asks_less(ApprovalMode::NeverAsk, ApprovalMode::Auto));
+        assert!(asks_less(ApprovalMode::NeverAsk, ApprovalMode::Ask));
+        assert!(!asks_less(ApprovalMode::Auto, ApprovalMode::NeverAsk));
+        assert!(!asks_less(ApprovalMode::Ask, ApprovalMode::Auto));
+        assert!(!asks_less(ApprovalMode::Auto, ApprovalMode::Auto));
+    }
+}

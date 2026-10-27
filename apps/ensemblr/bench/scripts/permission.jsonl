@@ -1,0 +1,6 @@
+{"step":"script","name":"permission","version":1}
+// Nobody answers in phase 5: the fake withdraws the request after wait_ms.
+{"step":"text","tokens":20}
+{"step":"tool","name":"Bash","input":{"command":"cargo clean","description":"Clean the build"},"result":"","permission":{"wait_ms":3000,"on_timeout":"allow"}}
+{"step":"text","tokens":10}
+{"step":"end"}

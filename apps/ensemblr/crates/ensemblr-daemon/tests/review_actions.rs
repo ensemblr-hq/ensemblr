@@ -1,0 +1,170 @@
+//! The review actions an agent does (plan §2.7): the prompt goes to the
+//! chat the app picked, composed with the co-author trailer when it is on;
+//! with no chat, a new Session opens, the Review action's on the review
+//! model and named "Review"; another Workspace's Session is refused. On the
+//! fake Harness.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
+
+#[allow(
+    dead_code,
+    reason = "each test binary uses the review helpers it needs"
+)]
+#[path = "support/review.rs"]
+mod review_support;
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of the support module"
+)]
+mod support;
+
+use std::time::{Duration, Instant};
+
+use ensemblr_core::followup::Disposition;
+use ensemblr_core::review::prompts::{CO_AUTHOR_TRAILER, PromptAction};
+use ensemblr_core::timeline::EntryKind;
+use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_daemon::Config;
+use ensemblr_daemon::testing::InProcess;
+use ensemblr_protocol::{
+    Failure, NewSession, Request, Response, ReviewRequest, ReviewResponse, SourceRequest,
+};
+use review_support::{config_json, events, install, review, workspace};
+use support::Fixture;
+
+fn open(fixture: &Fixture) -> InProcess {
+    InProcess::open(Config {
+        fake: Some(support::sessions::fake(1000.0)),
+        ..fixture.config()
+    })
+    .unwrap()
+}
+
+async fn session(daemon: &InProcess, workspace: WorkspaceId) -> SessionId {
+    let new = NewSession {
+        workspace,
+        model: Some("fake/hello".to_owned()),
+        thinking: None,
+        prompt: None,
+        modes: None,
+        linked: Vec::new(),
+    };
+    match daemon.request(Request::StartSession(new)).await {
+        Ok(Response::SessionStarted { summary }) => summary.id,
+        other => panic!("StartSession answered {other:?}"),
+    }
+}
+
+/// The first prompt `session` was sent, once it is in its timeline.
+async fn prompt(daemon: &InProcess, session: SessionId) -> String {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let read = Request::ReadTimeline {
+            session,
+            before: None,
+            after: None,
+            limit: 100,
+        };
+        if let Ok(Response::Timeline { page }) = daemon.request(read).await
+            && let Some(text) = page.entries.iter().find_map(|entry| match &entry.kind {
+                EntryKind::UserPrompt { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+        {
+            return text;
+        }
+        assert!(Instant::now() < deadline, "no prompt reached the Session");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test]
+async fn an_action_goes_to_the_chat_asked_for_with_the_co_author_trailer() {
+    let fixture = Fixture::new();
+    let daemon = open(&fixture);
+    install(&fixture);
+    let (summary, _) = workspace(&daemon, &fixture, SourceRequest::DefaultBranch).await;
+    let chat = session(&daemon, summary.id).await;
+
+    let sent = review(
+        &daemon,
+        ReviewRequest::SendAction {
+            workspace: summary.id,
+            session: Some(chat),
+            action: PromptAction::CommitAndPush,
+        },
+    )
+    .await;
+
+    assert_eq!(
+        sent,
+        Ok(ReviewResponse::ActionSent {
+            session: chat,
+            disposition: Disposition::Start
+        })
+    );
+    let text = prompt(&daemon, chat).await;
+    let branch = summary.branch.as_str();
+    assert!(
+        text.contains(&format!("git push --set-upstream origin HEAD:{branch}")),
+        "{text}"
+    );
+    assert!(text.ends_with(CO_AUTHOR_TRAILER), "{text}");
+}
+
+#[tokio::test]
+async fn with_no_chat_the_review_opens_its_own_session_named_review() {
+    let fixture = Fixture::new();
+    config_json(
+        &fixture,
+        r#"{"app":{"models":{"defaultModel":"fake/hello","reviewModel":"fake/hello"},"git":{"coAuthorEnsemblr":false}}}"#,
+    );
+    let daemon = open(&fixture);
+    install(&fixture);
+    let (summary, _) = workspace(&daemon, &fixture, SourceRequest::DefaultBranch).await;
+
+    let sent = review(
+        &daemon,
+        ReviewRequest::SendAction {
+            workspace: summary.id,
+            session: None,
+            action: PromptAction::Review,
+        },
+    )
+    .await;
+
+    let Ok(ReviewResponse::ActionSent { session, .. }) = sent else {
+        panic!("SendAction answered {sent:?}");
+    };
+    let text = prompt(&daemon, session).await;
+    assert!(text.contains("its own review skill"), "{text}");
+    assert!(!text.contains("Co-authored-by"), "{text}");
+    assert_eq!(events(&fixture, r#""name":"Review""#), 1);
+}
+
+#[tokio::test]
+async fn a_session_of_another_workspace_is_refused() {
+    let fixture = Fixture::new();
+    let daemon = open(&fixture);
+    install(&fixture);
+    let (one, _) = workspace(&daemon, &fixture, SourceRequest::DefaultBranch).await;
+    let (two, _) = workspace(&daemon, &fixture, SourceRequest::DefaultBranch).await;
+    let theirs = session(&daemon, two.id).await;
+
+    let sent = review(
+        &daemon,
+        ReviewRequest::SendAction {
+            workspace: one.id,
+            session: Some(theirs),
+            action: PromptAction::FixErrors {
+                failing: Vec::new(),
+            },
+        },
+    )
+    .await;
+
+    assert_eq!(sent, Err(Failure::UnknownSession { session: theirs }));
+}

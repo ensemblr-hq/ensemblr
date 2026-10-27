@@ -1,0 +1,352 @@
+//! The Checks tab's rows (plan §1.7): the pull request and what to do
+//! next, the title and description, its checks failing first, the
+//! comments unresolved first, the todos, the branch against its upstream
+//! and base, the conflicts and the preview. Its one question is "can this
+//! be merged, and if not, what is in the way?", so the pull request's
+//! state and its next action lead.
+
+use ensemblr_client::{ChecksView, ReviewView};
+use ensemblr_core::review::pr::{Check, CheckState, PrPill, PrState};
+
+/// A section of the tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Section {
+    /// The checks.
+    Checks,
+    /// The comments, Ensemblr's and GitHub's.
+    Comments,
+    /// The user's todos.
+    Todos,
+    /// The branch.
+    Branch,
+    /// The files that conflict.
+    Conflicts,
+}
+
+/// The next thing to do with the pull request: the header's one primary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Next {
+    /// The repository isn't on GitHub: nothing.
+    NotGithub,
+    /// No pull request yet, or the last was merged or closed.
+    Create,
+    /// A draft: take it out of draft first.
+    MarkReady,
+    /// Its checks still run: wait, or merge anyway from the dialog.
+    Wait,
+    /// A check failed: ask the agent to fix it.
+    Fix,
+    /// It conflicts with its base: resolve that first.
+    Resolve,
+    /// Ready to merge: the one blue (DL §2.3).
+    Merge,
+}
+
+/// One row of the tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ChecksRow {
+    /// The pull request, its pill and next action; or why there is none.
+    Pull,
+    /// The title and description editor.
+    Editor,
+    /// A section's heading.
+    Heading(Section),
+    /// A check, by its index in the snapshot's checks.
+    Check(usize),
+    /// One of Ensemblr's comments, by its index in the review.
+    Comment(usize),
+    /// One of GitHub's threads, by its index in the review.
+    Github(usize),
+    /// A todo, by its index.
+    Todo(usize),
+    /// Where a new todo is written.
+    NewTodo,
+    /// The branch: uncommitted, unpushed, upstream, ahead and behind.
+    Branch,
+    /// A conflicted file, by its index in the in-progress list then the
+    /// against-base list.
+    Conflict(usize),
+    /// The deployment preview's link.
+    Preview,
+    /// A section with nothing in it, with its one sentence.
+    Empty(Section),
+}
+
+/// How a pull request's checks stand.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Tally {
+    /// Failed or cancelled.
+    pub(crate) failing: u32,
+    /// Queued or running.
+    pub(crate) running: u32,
+    /// Passed.
+    pub(crate) passed: u32,
+    /// Skipped.
+    pub(crate) skipped: u32,
+}
+
+/// `checks`, tallied.
+pub(crate) fn tally(checks: &[Check]) -> Tally {
+    checks.iter().fold(Tally::default(), |mut tally, check| {
+        match check.state {
+            CheckState::Fail | CheckState::Cancelled => tally.failing += 1,
+            CheckState::Pending => tally.running += 1,
+            CheckState::Pass => tally.passed += 1,
+            CheckState::Skipped => tally.skipped += 1,
+        }
+        tally
+    })
+}
+
+/// The order checks show in: failing first, then running, passed,
+/// skipped; by name within each.
+pub(crate) fn ordered(checks: &[Check]) -> Vec<usize> {
+    let rank = |state: CheckState| match state {
+        CheckState::Fail | CheckState::Cancelled => 0,
+        CheckState::Pending => 1,
+        CheckState::Pass => 2,
+        CheckState::Skipped => 3,
+    };
+    let mut order: Vec<(usize, &Check)> = checks.iter().enumerate().collect();
+    order.sort_by(|(_, a), (_, b)| {
+        rank(a.state)
+            .cmp(&rank(b.state))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    order.into_iter().map(|(index, _)| index).collect()
+}
+
+/// What to do next with `checks`' pull request.
+pub(crate) fn next(checks: &ChecksView) -> Next {
+    if !checks.github {
+        return Next::NotGithub;
+    }
+    let conflicting =
+        !checks.conflicts.in_progress.is_empty() || !checks.conflicts.against_base.is_empty();
+    match (&checks.pr, checks.pill) {
+        (None, _) | (_, Some(PrPill::Merged | PrPill::Closed)) => Next::Create,
+        (Some(pr), _) if matches!(pr.state, PrState::Merged { .. } | PrState::Closed) => {
+            Next::Create
+        }
+        (_, Some(PrPill::Draft)) => Next::MarkReady,
+        _ if conflicting => Next::Resolve,
+        (_, Some(PrPill::Failing)) => Next::Fix,
+        (_, Some(PrPill::Checking)) => Next::Wait,
+        _ => Next::Merge,
+    }
+}
+
+/// The tab's rows, for `checks` and `review`.
+pub(crate) fn rows(checks: &ChecksView, review: &ReviewView) -> Vec<ChecksRow> {
+    let mut rows = vec![ChecksRow::Pull];
+    if checks.github && editable(checks) {
+        rows.push(ChecksRow::Editor);
+    }
+    if checks.pr.is_some() {
+        rows.push(ChecksRow::Heading(Section::Checks));
+        let listed = checks.pr.as_ref().map_or(&[][..], |pr| &pr.checks[..]);
+        if listed.is_empty() {
+            rows.push(ChecksRow::Empty(Section::Checks));
+        }
+        rows.extend(ordered(listed).into_iter().map(ChecksRow::Check));
+    }
+    comments(review, &mut rows);
+    rows.push(ChecksRow::Heading(Section::Todos));
+    rows.extend((0..review.todos.len()).map(ChecksRow::Todo));
+    rows.push(ChecksRow::NewTodo);
+    rows.push(ChecksRow::Heading(Section::Branch));
+    rows.push(ChecksRow::Branch);
+    let conflicts = checks.conflicts.in_progress.len() + checks.conflicts.against_base.len();
+    if conflicts > 0 {
+        rows.push(ChecksRow::Heading(Section::Conflicts));
+        rows.extend((0..conflicts).map(ChecksRow::Conflict));
+    }
+    if checks.deployment.is_some() {
+        rows.push(ChecksRow::Preview);
+    }
+    rows
+}
+
+/// Whether the title and description can be written: no pull request
+/// yet, or an open one to update.
+fn editable(checks: &ChecksView) -> bool {
+    checks
+        .pr
+        .as_ref()
+        .is_none_or(|pr| matches!(pr.state, PrState::Draft | PrState::Open))
+}
+
+/// The comments: unresolved Ensemblr's, unresolved GitHub's, then the
+/// resolved of each, struck through.
+fn comments(review: &ReviewView, rows: &mut Vec<ChecksRow>) {
+    rows.push(ChecksRow::Heading(Section::Comments));
+    let local = |resolved: bool| {
+        review
+            .comments
+            .iter()
+            .enumerate()
+            .filter(move |(_, view)| view.comment.resolved.is_some() == resolved)
+            .map(|(index, _)| ChecksRow::Comment(index))
+    };
+    let github = |resolved: bool| {
+        review
+            .github
+            .threads
+            .iter()
+            .enumerate()
+            .filter(move |(_, thread)| thread.resolved == resolved)
+            .map(|(index, _)| ChecksRow::Github(index))
+    };
+    let before = rows.len();
+    rows.extend(local(false));
+    rows.extend(github(false));
+    rows.extend(local(true));
+    rows.extend(github(true));
+    if rows.len() == before {
+        rows.push(ChecksRow::Empty(Section::Comments));
+    }
+}
+
+/// How many threads are unresolved: Add all to chat takes ten of them.
+pub(crate) fn unresolved(review: &ReviewView) -> usize {
+    review
+        .comments
+        .iter()
+        .filter(|view| view.comment.resolved.is_none())
+        .count()
+        + review
+            .github
+            .threads
+            .iter()
+            .filter(|thread| !thread.resolved)
+            .count()
+}
+
+#[cfg(any(test, feature = "ui-snapshots"))]
+#[cfg_attr(
+    any(test, feature = "ui-snapshots"),
+    expect(clippy::unwrap_used, reason = "literal snapshot fixtures are valid")
+)]
+pub(crate) mod testing {
+    use ensemblr_client::ChecksView;
+    use ensemblr_core::BranchName;
+    use ensemblr_core::review::CommitId;
+    use ensemblr_core::review::pr::{
+        Check, CheckState, MergeStateStatus, Mergeable, PrPill, PrRef, PrSnapshot, PrState,
+    };
+
+    /// A check called `name` in `state`.
+    pub(crate) fn check(name: &str, state: CheckState) -> Check {
+        Check {
+            name: name.to_owned(),
+            state,
+            required: None,
+            link: Some(format!(
+                "https://github.com/ensemblr/ensemblr/actions/runs/1849{}",
+                name.len()
+            )),
+            workflow: Some("CI".to_owned()),
+        }
+    }
+
+    /// A pull request in `state` with `checks`, its pill `pill`.
+    pub(crate) fn view(state: PrState, pill: PrPill, checks: Vec<Check>) -> ChecksView {
+        ChecksView {
+            github: true,
+            pr: Some(PrSnapshot {
+                pr: PrRef {
+                    number: 482,
+                    url: "https://github.com/ensemblr/ensemblr/pull/482".to_owned(),
+                    head: BranchName::new("phil/review-diff").unwrap(),
+                    base: BranchName::new("main").unwrap(),
+                },
+                state,
+                title: "Diff view: split, wrap and inline comments".to_owned(),
+                body: "Adds the code surface.".to_owned(),
+                head: CommitId::from_bytes([7; 20]),
+                mergeable: Mergeable::Mergeable,
+                merge_state: MergeStateStatus::Clean,
+                review_decision: None,
+                checks,
+                comments: 3,
+                updated_at: 1_792_000_000_000,
+            }),
+            pill: Some(pill),
+            checking: pill == PrPill::Checking,
+            ..ChecksView::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::{ChecksView, ReviewView};
+    use ensemblr_core::RepoPath;
+    use ensemblr_core::review::pr::{CheckState, PrPill, PrState};
+
+    use super::testing::{check, view};
+    use super::{ChecksRow, Next, Section, next, ordered, rows, tally};
+
+    #[test]
+    fn failing_checks_lead_and_are_tallied() {
+        let checks = vec![
+            check("lint", CheckState::Pass),
+            check("test (linux)", CheckState::Fail),
+            check("build", CheckState::Pending),
+            check("docs", CheckState::Skipped),
+            check("bench", CheckState::Cancelled),
+        ];
+        assert_eq!(ordered(&checks), [4, 1, 2, 0, 3]);
+        let tally = tally(&checks);
+        assert_eq!(
+            (tally.failing, tally.running, tally.passed, tally.skipped),
+            (2, 1, 1, 1)
+        );
+    }
+
+    #[test]
+    fn the_next_action_follows_the_pill() {
+        let at = |state, pill| next(&view(state, pill, Vec::new()));
+        assert_eq!(at(PrState::Open, PrPill::Ready), Next::Merge);
+        assert_eq!(at(PrState::Draft, PrPill::Draft), Next::MarkReady);
+        assert_eq!(at(PrState::Open, PrPill::Failing), Next::Fix);
+        assert_eq!(at(PrState::Open, PrPill::Checking), Next::Wait);
+        assert_eq!(at(PrState::Merged { at: 1 }, PrPill::Merged), Next::Create);
+        assert_eq!(next(&ChecksView::default()), Next::NotGithub);
+        let none = ChecksView {
+            github: true,
+            ..ChecksView::default()
+        };
+        assert_eq!(next(&none), Next::Create);
+        let mut conflicting = view(PrState::Open, PrPill::Ready, Vec::new());
+        conflicting.conflicts.against_base = vec![RepoPath::parse("a.rs").unwrap()];
+        assert_eq!(next(&conflicting), Next::Resolve);
+    }
+
+    #[test]
+    fn sections_show_in_order_and_an_empty_one_says_so() {
+        let checks = view(PrState::Open, PrPill::Ready, Vec::new());
+        let rows = rows(&checks, &ReviewView::default());
+        assert_eq!(
+            rows,
+            [
+                ChecksRow::Pull,
+                ChecksRow::Editor,
+                ChecksRow::Heading(Section::Checks),
+                ChecksRow::Empty(Section::Checks),
+                ChecksRow::Heading(Section::Comments),
+                ChecksRow::Empty(Section::Comments),
+                ChecksRow::Heading(Section::Todos),
+                ChecksRow::NewTodo,
+                ChecksRow::Heading(Section::Branch),
+                ChecksRow::Branch,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_merged_pull_request_has_no_editor() {
+        let checks = view(PrState::Merged { at: 1 }, PrPill::Merged, Vec::new());
+        assert!(!rows(&checks, &ReviewView::default()).contains(&ChecksRow::Editor));
+    }
+}

@@ -1,0 +1,22 @@
+{"step":"script","name":"mix-c","version":1}
+// Two turns, reading and planning then fixing and testing: about 2,000
+// tokens and eight tool calls between them. A session plays them in turn,
+// then starts again from the first.
+{"step":"text","tokens":180}
+{"step":"tool","name":"Glob","input":{"pattern":"src/**/*.rs"},"result":{"lines":30},"took_ms":200}
+{"step":"thinking","tokens":130}
+{"step":"tool","name":"Read","input":{"file_path":"src/store.rs"},"result":{"lines":120},"took_ms":150}
+{"step":"text","tokens":320}
+{"step":"tasks","todos":[{"content":"Find where rows are written","status":"in_progress","active_form":"Finding where rows are written"},{"content":"Batch the writes","status":"pending","active_form":"Batching the writes"},{"content":"Run the store's tests","status":"pending","active_form":"Running the store's tests"}]}
+{"step":"thinking","tokens":80}
+{"step":"text","tokens":260}
+{"step":"subagent","description":"Find where rows are written","steps":[{"step":"tool","name":"Grep","input":{"pattern":"INSERT INTO","path":"src"},"result":{"lines":6}},{"step":"text","tokens":50}],"summary":"One writer, in src/store.rs."}
+{"step":"text","tokens":240}
+{"step":"end"}
+{"step":"thinking","tokens":90}
+{"step":"tool","name":"Edit","input":{"file_path":"src/store.rs","old_string":"for row in rows {\n    insert(row)?;\n}","new_string":"insert_all(&rows)?;"},"result":"The file src/store.rs has been updated."}
+{"step":"text","tokens":260}
+{"step":"tool","name":"Bash","input":{"command":"cargo test -p store","description":"Run the store's tests"},"result":{"lines":30},"took_ms":3000}
+{"step":"text","tokens":220}
+{"step":"tasks","todos":[{"content":"Find where rows are written","status":"completed","active_form":"Finding where rows are written"},{"content":"Batch the writes","status":"completed","active_form":"Batching the writes"},{"content":"Run the store's tests","status":"completed","active_form":"Running the store's tests"}]}
+{"step":"text","tokens":150}
