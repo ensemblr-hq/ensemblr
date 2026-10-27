@@ -233,22 +233,32 @@ pub(crate) const SHOW_IN_FOLDER: &str = "Show in folder";
 // The wizard's project dialogs (phase 15 §1.6).
 
 /// Open GitHub project's title.
-pub(crate) const GITHUB_TITLE: &str = "Open a GitHub project";
+pub(crate) const GITHUB_TITLE: &str = "Clone GitHub repo";
+
+/// The label above its filter.
+pub(crate) const REPOSITORY_URL: &str = "Repository URL";
 
 /// Its filter.
-pub(crate) const GITHUB_FILTER: &str = "Filter, or paste owner/name or a URL";
+pub(crate) const GITHUB_FILTER: &str = "Search repos or paste URL";
+
+/// The label above its list.
+pub(crate) const RECENT: &str = "Recent repos";
 
 /// Its Location row.
 pub(crate) const LOCATION: &str = "Location";
 
-/// Where a clone or a new project goes when no folder was chosen.
+/// Where a clone or a new project goes when no folder was chosen and the
+/// root isn't known yet.
 pub(crate) const DEFAULT_FOLDER: &str = "Ensemblr's repos folder";
 
-/// Changes the Location.
-pub(crate) const CHANGE: &str = "Change…";
+/// Picks another folder.
+pub(crate) const BROWSE: &str = "Browse";
 
 /// Its confirm button.
-pub(crate) const CLONE: &str = "Clone";
+pub(crate) const CLONE: &str = "Clone repo";
+
+/// Its confirm button while the clone runs.
+pub(crate) const CLONING: &str = "Cloning…";
 
 /// While the list loads.
 pub(crate) const LOADING: &str = "Asking GitHub for your repositories…";
@@ -265,23 +275,18 @@ pub(crate) fn clone_typed(repository: &str) -> String {
 /// The pill of a private repository.
 pub(crate) const PRIVATE: &str = "Private";
 
-/// When it was last updated, from GitHub's `2026-10-01T…`.
-pub(crate) fn updated(at: &str) -> String {
-    format!("Updated {}", at.get(..10).unwrap_or(at))
-}
-
 /// Quick start's title.
-pub(crate) const QUICK_START_TITLE: &str = "Start a new project";
+pub(crate) const QUICK_START_TITLE: &str = "Create project";
 
 /// Quick start's one line.
 pub(crate) const QUICK_START_NOTE: &str =
-    "A new repository with one empty commit, published privately to GitHub when it can be.";
+    "Create a local folder and initialize a new git repository.";
 
 /// Its name field.
-pub(crate) const NAME: &str = "Name";
+pub(crate) const NAME: &str = "Project name";
 
 /// The name's placeholder.
-pub(crate) const NAME_PLACEHOLDER: &str = "my-new-app";
+pub(crate) const NAME_PLACEHOLDER: &str = "my-new-project";
 
 /// Its parent folder row.
 pub(crate) const PARENT: &str = "Parent folder";
@@ -293,10 +298,7 @@ pub(crate) const OWNER: &str = "GitHub owner";
 pub(crate) const LOCAL_ONLY: &str = "Stays on this computer: GitHub isn't signed in.";
 
 /// Its confirm button.
-pub(crate) const CREATE: &str = "Create project";
-
-/// Cancels a dialog.
-pub(crate) const CANCEL: &str = "Cancel";
+pub(crate) const CREATE: &str = "Create";
 
 /// Why an organization can't take a new repository.
 pub(crate) const fn blocked(block: OwnerBlock) -> &'static str {

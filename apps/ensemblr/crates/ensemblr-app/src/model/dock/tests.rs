@@ -5,8 +5,8 @@ use ensemblr_core::timeline::TurnFailure;
 
 use super::testing::{exited, facts, script, terminal, terminal_id};
 use super::{
-    DockTab, Label, RunActions, SetupAction, Shown, mark, run_actions, setup_action, shown, step,
-    tabs,
+    DockTab, Label, RunActions, RunButton, SetupAction, Shown, TabIcon, mark, run_actions,
+    run_button, setup_action, shown, step, tabs,
 };
 use crate::model::workspaces::testing::workspace_id;
 
@@ -25,7 +25,7 @@ fn a_fresh_dock_has_setup_run_and_a_terminal_yet_to_start() {
     let shown: Vec<Shown> = tabs(&dock).iter().map(|tab| tab.shown).collect();
     assert_eq!(shown, [Shown::Setup, Shown::Run, Shown::NewShell]);
     // The Run tab wears the default script's icon.
-    assert_eq!(tabs(&dock)[1].icon, Some(RunIcon::Globe));
+    assert_eq!(tabs(&dock)[1].icon, TabIcon::Run(RunIcon::Globe));
     assert_eq!(super::shown(&dock, None), Shown::NewShell);
 }
 
@@ -78,10 +78,22 @@ fn shells_and_agents_follow_setup_and_run_and_close() {
     );
     let closes: Vec<bool> = all.iter().map(|tab| tab.closes).collect();
     assert_eq!(closes, [false, false, true, true, true]);
-    // Setup that runs works; a run script or a shell that runs is idle.
+    let icons: Vec<TabIcon> = all.iter().map(|tab| tab.icon).collect();
+    assert_eq!(
+        icons,
+        [
+            TabIcon::Setup,
+            TabIcon::Run(RunIcon::Globe),
+            TabIcon::Shell,
+            TabIcon::Shell,
+            TabIcon::Agent(TuiHarness::Codex),
+        ]
+    );
+    // Setup or a run script that runs works; a shell that runs is idle.
     assert_eq!(all[0].mark, Mark::Working);
-    assert_eq!(all[1].mark, Mark::Idle);
+    assert_eq!(all[1].mark, Mark::Working);
     assert_eq!(all[2].mark, Mark::Idle);
+    assert_eq!(all[4].mark, Mark::Idle);
 }
 
 #[test]
@@ -112,6 +124,36 @@ fn a_mark_says_how_a_terminal_stands() {
             why: NeedsYou::Password
         }
     );
+}
+
+#[test]
+fn the_bars_run_button_runs_the_default_stops_the_one_running_or_sets_up() {
+    let none = super::DockFacts {
+        scripts: Scripts::default(),
+        ..facts(workspace_id(1), Vec::new())
+    };
+    assert_eq!(run_button(&none), RunButton::SetUp);
+    assert_eq!(
+        run_button(&facts(workspace_id(1), Vec::new())),
+        RunButton::Run {
+            script: script("dev-server", RunIcon::Globe, true),
+            offered: true,
+        }
+    );
+    let running = facts(workspace_id(1), vec![run(2, "storybook")]);
+    assert_eq!(
+        run_button(&running),
+        RunButton::Stop {
+            script: "storybook".to_owned()
+        }
+    );
+    // Only a cloud script, and no default: shown, but off on this Machine.
+    let mut cloud = facts(workspace_id(1), Vec::new());
+    cloud.scripts.run.retain(|script| script.name == "e2e");
+    assert!(matches!(
+        run_button(&cloud),
+        RunButton::Run { offered: false, ref script } if script.name == "e2e"
+    ));
 }
 
 #[test]
@@ -201,5 +243,8 @@ fn the_run_pane_runs_the_default_and_stops_the_one_running() {
     );
     // The Run tab follows the script that ran last, with its icon.
     let ended = facts(workspace_id(1), vec![exited(run(2, "storybook"), 0)]);
-    assert_eq!(tabs(&ended)[1].icon, Some(RunIcon::BookOpen));
+    assert_eq!(tabs(&ended)[1].icon, TabIcon::Run(RunIcon::BookOpen));
+    assert_eq!(tabs(&ended)[1].mark, Mark::Finished);
+    // With no run scripts the Run tab wears play.
+    assert_eq!(tabs(&none)[1].icon, TabIcon::Run(RunIcon::Play));
 }

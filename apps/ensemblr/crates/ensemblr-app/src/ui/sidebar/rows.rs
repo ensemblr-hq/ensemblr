@@ -20,6 +20,7 @@ use crate::model::status::{self, Weight};
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
 use crate::strings::sidebar as words;
+use crate::ui::avatar::owner_avatar;
 use crate::ui::status_mark::status_mark;
 
 /// Below this width the change stats leave the rows (the design language,
@@ -216,16 +217,71 @@ fn preview(name: SharedString, cx: &App) -> impl IntoElement {
         .child(name)
 }
 
-/// A Project's header: the chevron, its name and count, and +, which
-/// makes a Workspace in this Project and says so. A click folds it;
-/// dragging it orders the Projects.
+/// A Project header's slot: its GitHub owner's avatar, or a folder for a
+/// Project with no GitHub remote, which the fold chevron replaces while
+/// the header (`group`) is hovered.
+fn project_mark(
+    sidebar: &Sidebar,
+    id: ProjectId,
+    collapsed: bool,
+    group: SharedString,
+    cx: &mut Context<'_, Sidebar>,
+) -> AnyElement {
+    let owner = sidebar
+        .app
+        .read(cx)
+        .store()
+        .project(id)
+        .and_then(|project| project.remote.as_deref()?.split_once('/'))
+        .map(|(owner, _)| owner.to_owned());
+    let avatar = match owner {
+        Some(owner) => owner_avatar(&sidebar.app, &owner, px(SLOT), cx),
+        None => Icon::new(IconName::Folder)
+            .size(px(SLOT))
+            .text_color(cx.theme().muted_foreground)
+            .into_any_element(),
+    };
+    let chevron = if collapsed {
+        IconName::ChevronRight
+    } else {
+        IconName::ChevronDown
+    };
+    div()
+        .relative()
+        .flex_none()
+        .size(px(SLOT))
+        .child(
+            div()
+                .group_hover(group.clone(), gpui::Styled::invisible)
+                .child(avatar),
+        )
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .invisible()
+                .group_hover(group, gpui::Styled::visible)
+                .child(
+                    Icon::new(chevron)
+                        .size(px(14.))
+                        .text_color(cx.theme().muted_foreground),
+                ),
+        )
+        .into_any_element()
+}
+
+/// A Project's header: its mark ([`project_mark`]), its name and count,
+/// and +, which makes a Workspace in this Project and says so. A click
+/// folds it; dragging it orders the Projects.
 fn project_header(
     sidebar: &Sidebar,
     id: ProjectId,
     count: u32,
     collapsed: bool,
-    cx: &Context<'_, Sidebar>,
+    cx: &mut Context<'_, Sidebar>,
 ) -> AnyElement {
+    let group = SharedString::from(format!("project-{id}"));
+    let mark = project_mark(sidebar, id, collapsed, group.clone(), cx);
     let app = sidebar.app.read(cx);
     let name: SharedString = app
         .store()
@@ -233,77 +289,66 @@ fn project_header(
         .map(|project| project.name.as_str().to_owned())
         .unwrap_or_default()
         .into();
-    let chevron = if collapsed {
-        IconName::ChevronRight
-    } else {
-        IconName::ChevronDown
-    };
+    let creating = app.is_creating(id);
     let layout = sidebar.layout.clone();
     let (fold, reorder) = (layout.clone(), layout);
     let creator = sidebar.app.clone();
-    header(
-        ElementId::from(SharedString::from(format!("project-{id}"))),
-        cx,
-    )
-    .cursor_pointer()
-    .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
-    .child(
-        div().flex_none().w(px(SLOT)).flex().justify_center().child(
-            Icon::new(chevron)
-                .size(px(14.))
-                .text_color(cx.theme().muted_foreground),
-        ),
-    )
-    .child(div().flex_1().min_w_0().truncate().child(name.clone()))
-    .child(
-        div()
-            .flex_none()
-            .text_size(px(12.))
-            .font_weight(FontWeight::NORMAL)
-            .text_color(cx.theme().muted_foreground)
-            .child(count.to_string()),
-    )
-    .child(
-        div()
-            .id(ElementId::from(SharedString::from(format!(
-                "project-new-{id}"
-            ))))
-            .flex_none()
-            .on_click(|_, _, cx| cx.stop_propagation())
-            .child(
-                Button::new(ElementId::from(SharedString::from(format!(
-                    "project-add-{id}"
+    header(ElementId::from(group.clone()), cx)
+        .group(group)
+        .cursor_pointer()
+        .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
+        .child(mark)
+        .child(div().flex_1().min_w_0().truncate().child(name.clone()))
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(12.))
+                .font_weight(FontWeight::NORMAL)
+                .text_color(cx.theme().muted_foreground)
+                .child(count.to_string()),
+        )
+        .child(
+            div()
+                .id(ElementId::from(SharedString::from(format!(
+                    "project-new-{id}"
                 ))))
-                .ghost()
-                .xsmall()
-                .icon(IconName::Plus)
-                .tooltip(words::new_in(&name))
-                .on_click(move |_, window, cx| {
-                    let handle = Some(window.window_handle());
-                    creator.update(cx, |app, cx| app.create_workspace(id, handle, cx).detach());
-                }),
-            ),
-    )
-    .on_click(move |_, _, cx| {
-        fold.update(cx, |layout, cx| {
-            layout.update(
-                |saved| {
-                    if !saved.collapsed.remove(&id) {
-                        saved.collapsed.insert(id);
-                    }
-                },
-                cx,
-            );
-        });
-    })
-    .on_drag(DraggedProject { id, name }, |dragged, _, _, cx| {
-        cx.new(|_| dragged.clone())
-    })
-    .drag_over::<DraggedProject>(|style, _, _, cx| style.bg(cx.theme().sidebar_accent))
-    .on_drop(move |dragged: &DraggedProject, _, cx| {
-        reorder_projects(&reorder, dragged.id, id, cx);
-    })
-    .into_any_element()
+                .flex_none()
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(
+                    Button::new(ElementId::from(SharedString::from(format!(
+                        "project-add-{id}"
+                    ))))
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Plus)
+                    .loading(creating)
+                    .tooltip(words::new_in(&name))
+                    .on_click(move |_, window, cx| {
+                        let handle = Some(window.window_handle());
+                        creator.update(cx, |app, cx| app.create_workspace(id, handle, cx).detach());
+                    }),
+                ),
+        )
+        .on_click(move |_, _, cx| {
+            fold.update(cx, |layout, cx| {
+                layout.update(
+                    |saved| {
+                        if !saved.collapsed.remove(&id) {
+                            saved.collapsed.insert(id);
+                        }
+                    },
+                    cx,
+                );
+            });
+        })
+        .on_drag(DraggedProject { id, name }, |dragged, _, _, cx| {
+            cx.new(|_| dragged.clone())
+        })
+        .drag_over::<DraggedProject>(|style, _, _, cx| style.bg(cx.theme().sidebar_accent))
+        .on_drop(move |dragged: &DraggedProject, _, cx| {
+            reorder_projects(&reorder, dragged.id, id, cx);
+        })
+        .into_any_element()
 }
 
 /// Puts Project `moved` where `onto` is in the user's order.

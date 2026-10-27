@@ -1,8 +1,10 @@
 //! The two dialogs behind the wizard's Welcome and Ready, and File's Open
 //! GitHub Project… and Quick Start… (phase 15 §1.6, Builder B): a filtered,
-//! virtualized list of `gh` repositories with a Location, and a new private
-//! repository with its Parent folder and GitHub owner. Each ends with the
-//! Project's first Workspace open. Their bodies go in `projects/`,
+//! virtualized list of `gh` repositories with a Location and the clone's
+//! log, and a new private repository with its GitHub owner and Parent
+//! folder. Each ends with the Project's first Workspace open. Labels sit
+//! above their controls, every control is one height, and a rule crosses
+//! the dialog above the confirm button. Their bodies go in `projects/`,
 //! declared here.
 
 mod github;
@@ -11,27 +13,33 @@ mod quick_start;
 
 use std::path::Path;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, AppContext as _, ClickEvent, Context, Entity, IntoElement, ParentElement as _,
-    Styled as _, Window, div, px,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight, IntoElement,
+    ParentElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
 
 pub(crate) use github::GithubDialog;
 pub(crate) use quick_start::QuickStartDialog;
 
 use crate::state::app::AppState;
+use crate::state::prefs::Prefs;
+use crate::strings::commands::chord;
 use crate::strings::setup as words;
 
-/// The GitHub dialog's width (the design language, §4.1).
-const WIDE: f32 = 720.;
-
-/// Quick start's width.
-const NARROW: f32 = 560.;
+/// Both dialogs' width.
+const WIDTH: f32 = 560.;
 
 /// Between a dialog and the window's sides at the least.
 const SIDES: f32 = 48.;
+
+/// The dialog's padding, which the rule above the foot crosses.
+const PADDING: f32 = 20.;
+
+/// Every control's height: inputs, the path field, the select, buttons.
+const CONTROL: f32 = 32.;
 
 /// The owners Quick start's scenes and tests pick from.
 #[cfg(any(test, feature = "ui-snapshots"))]
@@ -63,9 +71,8 @@ pub(crate) fn show_github(
 ) -> Entity<GithubDialog> {
     show(
         app,
-        GithubDialog::new,
+        (GithubDialog::new, GithubDialog::foot),
         words::GITHUB_TITLE,
-        WIDE,
         window,
         cx,
     )
@@ -84,87 +91,128 @@ pub(crate) fn show_quick_start(
 ) -> Entity<QuickStartDialog> {
     show(
         app,
-        QuickStartDialog::new,
+        (QuickStartDialog::new, QuickStartDialog::foot),
         words::QUICK_START_TITLE,
-        NARROW,
         window,
         cx,
     )
 }
 
-/// Opens the dialog `new` builds, titled `title` and `width` wide, and
-/// answers its view.
+/// What builds a dialog's view, and its foot from the view.
+type Parts<V> = (
+    fn(Entity<AppState>, &mut Window, &mut Context<'_, V>) -> V,
+    fn(&Entity<V>, &App) -> AnyElement,
+);
+
+/// Opens the dialog `parts` build, titled `title`, and answers its view.
+/// The foot sits outside the body, so it stays in sight when a short
+/// window scrolls the body.
 fn show<V: gpui::Render>(
     app: &Entity<AppState>,
-    new: fn(Entity<AppState>, &mut Window, &mut Context<'_, V>) -> V,
+    (new, foot): Parts<V>,
     title: &'static str,
-    width: f32,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<V> {
     let view = cx.new(|cx| new(app.clone(), window, cx));
     let shown = view.clone();
-    let width = px(width).min(window.viewport_size().width - px(SIDES));
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog.title(title).w(width).p(px(20.)).child(shown.clone())
+    let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
+    window.open_dialog(cx, move |dialog, _, cx| {
+        dialog
+            .title(title)
+            .w(width)
+            .p(px(PADDING))
+            .child(shown.clone())
+            .footer(foot(&shown, cx))
     });
     view
 }
 
-/// The dialog's foot: Cancel, then `confirm`, at the right.
-fn footer(confirm: Button) -> impl IntoElement {
-    h_flex()
+/// A label above its control.
+fn field(label: &'static str, control: impl IntoElement) -> impl IntoElement {
+    v_flex()
         .w_full()
-        .pt_1()
         .gap_2()
-        .justify_end()
-        .child(
-            Button::new("cancel")
-                .ghost()
-                .small()
-                .label(words::CANCEL)
-                .on_click(|_, window, cx| window.close_dialog(cx)),
-        )
-        .child(confirm)
+        .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(label))
+        .child(control)
 }
 
-/// A folder row: `label`, the folder in `mono.small`, and Change….
-fn location_row(
-    label: &'static str,
-    folder: Option<&Path>,
-    change: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    cx: &App,
-) -> impl IntoElement {
-    let shown = folder.map(|path| path.display().to_string());
-    let path = div().flex_1().min_w_0().truncate();
-    let path = match shown {
-        Some(shown) => path
-            .font_family(cx.theme().mono_font_family.clone())
-            .text_size(px(12.))
-            .child(shown),
-        // Words, not a path: the daemon picks `<root>/repos/`.
-        None => path
-            .text_sm()
-            .text_color(cx.theme().muted_foreground)
-            .child(words::DEFAULT_FOLDER),
-    };
-    h_flex()
+/// The dialog's foot: a rule across it, then `confirm` at the right.
+fn footer(confirm: Button, cx: &App) -> AnyElement {
+    v_flex()
         .w_full()
-        .gap_3()
+        .gap_4()
+        .child(div().h(px(1.)).mx(px(-PADDING)).bg(cx.theme().border))
+        .child(h_flex().w_full().justify_end().child(confirm))
+        .into_any_element()
+}
+
+/// The confirm button: `label`, or `busy` while it works, and its chord,
+/// muted, inside it.
+fn confirm(id: &'static str, label: &'static str, busy: Option<&'static str>) -> Button {
+    Button::new(id)
+        .primary()
+        .h(px(CONTROL))
+        .px_3()
+        .label(busy.unwrap_or(label))
+        .loading(busy.is_some())
         .child(
             div()
-                .flex_none()
-                .w(px(96.))
+                .ml_2()
+                .text_xs()
+                .opacity(0.6)
+                .child(chord("secondary-enter")),
+        )
+}
+
+/// A folder in a field that reads like an input, and Browse beside it.
+fn location_row(
+    folder: Option<&Path>,
+    disabled: bool,
+    browse: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> impl IntoElement {
+    let theme = cx.theme();
+    let shown = folder.map(|path| path.display().to_string()).or_else(|| {
+        Prefs::get(cx)
+            .and_then(|prefs| prefs.config.read(cx).snapshot())
+            .map(|snapshot| snapshot.root.path.join("repos").display().to_string())
+    });
+    let path = h_flex()
+        .flex_1()
+        .min_w_0()
+        .h(px(CONTROL))
+        .px_3()
+        .border_1()
+        .border_color(theme.input)
+        .rounded(theme.radius)
+        .when(disabled, |path| path.opacity(0.5));
+    let path = match shown {
+        Some(shown) => path.child(
+            div()
+                .min_w_0()
+                .truncate()
+                .font_family(theme.mono_font_family.clone())
                 .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(label),
-        )
-        .child(path)
-        .child(
-            Button::new("change-location")
-                .outline()
-                .small()
-                .label(words::CHANGE)
-                .on_click(change),
-        )
+                .child(shown),
+        ),
+        // Words, not a path: the root isn't known yet.
+        None => path.child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child(words::DEFAULT_FOLDER),
+        ),
+    };
+    h_flex().w_full().gap_2().child(path).child(
+        Button::new("browse")
+            .outline()
+            .h(px(CONTROL))
+            .px_3()
+            .label(words::BROWSE)
+            .disabled(disabled)
+            .on_click(browse),
+    )
 }

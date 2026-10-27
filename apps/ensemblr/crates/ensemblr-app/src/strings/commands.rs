@@ -87,6 +87,29 @@ pub(crate) const fn pin(pinned: bool) -> &'static str {
 /// The submenu the five `MoveToColumn` items sit in.
 pub(crate) const MOVE_TO: &str = "Move to";
 
+/// A Workspace menu's submenu of what it copies.
+pub(crate) const COPY_SUBMENU: &str = "Copy";
+
+/// A Workspace menu's submenu of its Project's repository.
+pub(crate) const REPOSITORY_SUBMENU: &str = "Repository";
+
+/// A Workspace menu's submenu of its lease and Collaborators (phase 16).
+pub(crate) const SYNC_SUBMENU: &str = "Sync";
+
+/// What `id` is called inside a Workspace menu's submenu, which already
+/// says the rest: Copy ▸ Branch Name, Repository ▸ Settings….
+pub(crate) const fn in_workspace_submenu(id: CommandId) -> Option<&'static str> {
+    use crate::command::integrations::IntegrationsCommand;
+    use crate::command::settings::SettingsCommand;
+    match id {
+        CommandId::CopyBranchName => Some("Branch Name"),
+        CommandId::Settings(SettingsCommand::CopyWorkspacePath) => Some("Path"),
+        CommandId::Settings(SettingsCommand::OpenRepoSettings) => Some("Settings…"),
+        CommandId::Integrations(IntegrationsCommand::ShowRepoSecrets) => Some("Secrets…"),
+        _ => None,
+    }
+}
+
 /// The menu bar's menus, and the Linux title-band menu's submenus.
 pub(crate) const MENU_FILE: &str = "File";
 /// Edit.
@@ -133,7 +156,6 @@ pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
         DisabledReason::NothingSelected => "Select a workspace first.",
         DisabledReason::NoWindow => "Open the Ensemblr window first.",
         DisabledReason::NotOnBoard => "Works on the Board.",
-        DisabledReason::NotYet => "Arrives in a later version.",
         DisabledReason::WrongChannel => "Only a Release build can move Ensemblr 0.2.",
         DisabledReason::NothingWaits => "No agent is waiting for you.",
         DisabledReason::Connected => "Ensemblr is connected to its daemon.",

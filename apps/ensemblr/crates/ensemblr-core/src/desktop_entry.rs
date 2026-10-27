@@ -109,9 +109,11 @@ fn unescape(value: &str) -> String {
     out
 }
 
-/// What `entry` is, by its categories: `TextEditor`, `IDE` or
-/// `Development` an editor, `TerminalEmulator` a terminal, `FileManager` a
-/// file manager; anything else none.
+/// What `entry` is, by its categories: `TextEditor`, `IDE` or a git client's
+/// `RevisionControl` an editor, `TerminalEmulator` a terminal,
+/// `FileManager` a file manager; anything else none. `Development` alone
+/// isn't an editor: Linear, Figma, Bruno and keyboard configurators carry
+/// it and can't open a folder.
 #[must_use]
 pub fn classify(entry: &DesktopEntry) -> Option<TargetKind> {
     let has = |wanted: &str| entry.categories.iter().any(|category| category == wanted);
@@ -119,7 +121,7 @@ pub fn classify(entry: &DesktopEntry) -> Option<TargetKind> {
         Some(TargetKind::Terminal)
     } else if has("FileManager") {
         Some(TargetKind::FileManager)
-    } else if has("TextEditor") || has("IDE") || has("Development") {
+    } else if has("TextEditor") || has("IDE") || has("RevisionControl") {
         Some(TargetKind::Editor)
     } else {
         None
@@ -302,7 +304,13 @@ Exec=/usr/share/code/code --new-window %F
             of("GNOME;GTK;Utility;TextEditor;"),
             Some(TargetKind::Editor)
         );
-        assert_eq!(of("Development;"), Some(TargetKind::Editor));
+        assert_eq!(of("Development;IDE;"), Some(TargetKind::Editor));
+        // Sublime Merge: a git client opens the repository too.
+        assert_eq!(of("Development;RevisionControl;"), Some(TargetKind::Editor));
+        // Apps that only say Development can't open a repository.
+        assert_eq!(of("Development;"), None);
+        assert_eq!(of("Development;Office;"), None);
+        assert_eq!(of("Graphics;Development;"), None);
         assert_eq!(of("AudioVideo;Player;"), None);
     }
 

@@ -46,7 +46,8 @@ where
 
 #[test]
 fn protocol_v8_round_trips_cutover_and_product_status() {
-    assert_eq!(PROTOCOL_VERSION, 8);
+    // The cutover came in version 8; later versions keep it.
+    const { assert!(PROTOCOL_VERSION >= 8) };
     let plan = plan();
     round_trip(&Request::Cutover(CutoverRequest::Apply {
         fingerprint: plan.fingerprint,

@@ -39,6 +39,8 @@ const DOT_SIZE: f32 = 6.;
 /// scrollbar. The box can't be `overflow_y_scrollbar`: that wraps the
 /// scrolled area in a `size_full` one, which an auto-height parent
 /// doesn't bound, so the list was clipped at `most` and never scrolled.
+/// The box draws the border, so its edges stay put while the rows move
+/// under them; the list inside draws only the rules between its rows.
 /// `id` keeps the scroll position across frames.
 pub(super) fn scrolling_list(
     id: &'static str,
@@ -51,6 +53,10 @@ pub(super) fn scrolling_list(
     let scroll = scroll.read(cx).clone();
     div()
         .relative()
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().border)
+        .overflow_hidden()
         .child(
             div()
                 .id(id)

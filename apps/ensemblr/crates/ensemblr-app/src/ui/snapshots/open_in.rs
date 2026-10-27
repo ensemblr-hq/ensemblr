@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ensemblr_client::settings::{GhRepo, OpenTargets};
+use ensemblr_client::settings::{CloneLine, GhRepo, OpenTargets};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
@@ -28,7 +28,9 @@ pub(super) fn scenes() -> Vec<Scene> {
     };
     vec![
         scene("projects-github-dialog", github_dialog),
+        scene("projects-github-cloning", github_cloning),
         scene("projects-quick-start", quick_start),
+        scene("projects-quick-start-owners", quick_start_owners),
         scene("open-in-menu", open_in_menu),
         scene("footer-setup-popover", footer_setup_popover),
     ]
@@ -139,6 +141,50 @@ fn github_dialog(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     main.into()
 }
 
+/// The dialog cloning its third row: the command, then git's progress,
+/// whose 12% the 45% replaced.
+fn github_cloning(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let (app, main) = window_with_targets(chrome, window, cx);
+    window.defer(cx, move |window, cx| {
+        let dialog = projects::show_github(&app, window, cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.receive(repositories(), cx);
+            dialog.set_location(PathBuf::from("/home/you/code"), cx);
+            dialog.show_cloning(2, clone_log(), cx);
+        });
+    });
+    main.into()
+}
+
+/// A clone's log so far, as the daemon sends it.
+fn clone_log() -> Vec<CloneLine> {
+    let line = |text: &str, open, problem| CloneLine {
+        text: text.to_owned(),
+        open,
+        problem,
+    };
+    vec![
+        line(
+            "gh repo clone ensemblr-hq/website /home/you/code/website -- --progress",
+            false,
+            false,
+        ),
+        line("Cloning into '/home/you/code/website'...", false, false),
+        line("remote: Enumerating objects: 4211, done.", false, false),
+        line(
+            "remote: Counting objects: 100% (4211/4211), done.",
+            false,
+            false,
+        ),
+        line("Receiving objects:  12% (506/4211)", true, false),
+        line(
+            "Receiving objects:  45% (1895/4211), 12.40 MiB | 8.10 MiB/s",
+            true,
+            false,
+        ),
+    ]
+}
+
 /// 120 repositories: some private, some with no description.
 fn repositories() -> Vec<GhRepo> {
     let names = [
@@ -192,15 +238,30 @@ fn updated(n: usize) -> String {
     format!("2026-{month:02}-{day:02}T09:00:00Z")
 }
 
-/// Quick start with a name typed and the owner picker open: the user, two
-/// organizations, one of them Owners only.
+/// Quick start with a name typed, the owner chosen and a Parent folder.
 fn quick_start(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    quick_start_with(false, chrome, window, cx)
+}
+
+/// The same with the owner menu open: the user, two organizations, one of
+/// them Owners only.
+fn quick_start_owners(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    quick_start_with(true, chrome, window, cx)
+}
+
+fn quick_start_with(menu: bool, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let (app, main) = window_with_targets(chrome, window, cx);
     window.defer(cx, move |window, cx| {
         let dialog = projects::show_quick_start(&app, window, cx);
         dialog.update(cx, |dialog, cx| {
             dialog.receive(projects::testing_owners(), cx);
-            dialog.fill("billing-dashboard", window, cx);
+            dialog.fill(
+                "billing-dashboard",
+                PathBuf::from("/home/you/code"),
+                menu,
+                window,
+                cx,
+            );
         });
     });
     main.into()

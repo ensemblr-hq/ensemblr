@@ -60,6 +60,31 @@ pub(crate) enum MarkName {
     Finished,
 }
 
+/// What a tab's icon shows (the dock's and the chat strip's): its own
+/// icon at rest, a spinner while it works, and a glyph of its own in the
+/// needs or failed hue when it waits for the user or failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TabGlyph {
+    /// The tab's own icon, in its ink: idle or finished.
+    Identity,
+    /// The spinner.
+    Spinner,
+    /// It waits for the user, and why.
+    Needs(NeedsYou),
+    /// It failed.
+    Failed,
+}
+
+/// A tab's glyph for its mark.
+pub(crate) const fn tab_glyph(mark: &Mark) -> TabGlyph {
+    match mark {
+        Mark::Idle | Mark::Finished => TabGlyph::Identity,
+        Mark::Working => TabGlyph::Spinner,
+        Mark::NeedsYou { why } => TabGlyph::Needs(*why),
+        Mark::Failed { .. } => TabGlyph::Failed,
+    }
+}
+
 /// How a name is set: unread rows and tabs are bolder, never a second
 /// mark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,6 +191,26 @@ mod tests {
         for other in [Mark::Idle, Mark::Working, Mark::Finished] {
             assert_ne!(tone(&other), Tone::Needs);
         }
+    }
+
+    #[test]
+    fn a_tab_wears_its_own_icon_unless_it_works_waits_or_failed() {
+        use super::{TabGlyph, tab_glyph};
+        assert_eq!(tab_glyph(&Mark::Idle), TabGlyph::Identity);
+        assert_eq!(tab_glyph(&Mark::Finished), TabGlyph::Identity);
+        assert_eq!(tab_glyph(&Mark::Working), TabGlyph::Spinner);
+        assert_eq!(
+            tab_glyph(&Mark::NeedsYou {
+                why: NeedsYou::Password
+            }),
+            TabGlyph::Needs(NeedsYou::Password)
+        );
+        assert_eq!(
+            tab_glyph(&Mark::Failed {
+                failure: TurnFailure::Refusal
+            }),
+            TabGlyph::Failed
+        );
     }
 
     #[test]

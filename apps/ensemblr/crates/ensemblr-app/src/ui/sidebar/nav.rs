@@ -48,9 +48,21 @@ pub(super) fn top(
             .icon(IconName::Plus)
             .label(words::NEW_PROJECT)
             .dropdown_menu(|menu, _, _| {
-                menu.menu(words::OPEN_PROJECT, OpenProject.boxed_clone())
-                    .menu(words::OPEN_GITHUB_PROJECT, OpenGithubProject.boxed_clone())
-                    .menu(words::QUICK_START, QuickStartProject.boxed_clone())
+                menu.menu_with_icon(
+                    words::OPEN_PROJECT,
+                    IconName::FolderOpen,
+                    OpenProject.boxed_clone(),
+                )
+                .menu_with_icon(
+                    words::OPEN_GITHUB_PROJECT,
+                    IconName::Github,
+                    OpenGithubProject.boxed_clone(),
+                )
+                .menu_with_icon(
+                    words::QUICK_START,
+                    Icon::default().path("icons/folder-plus.svg"),
+                    QuickStartProject.boxed_clone(),
+                )
             }),
     );
     let search = ensemblr_ui::chrome::raised(Button::new("search-workspaces"), cx)

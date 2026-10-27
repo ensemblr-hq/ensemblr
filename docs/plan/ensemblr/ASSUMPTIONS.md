@@ -19,6 +19,54 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-10-27 22:45 · QA pass 2 (TSC-312)
+- **Decision:** The dialogs, dock and tabs were matched to Ensemblr 0.2 from its screenshots alone: the user's attachments and `apps/desktop/docs/guide/images/`. Its React code wasn't read, although the user offered it.
+- **Why:** ADR 0103's clean room forbids reading `apps/desktop/src/**`, and the screenshots answered every layout question this pass raised.
+- **How to undo:** nothing to undo.
+- **ADR:** none.
+
+### 2026-10-27 22:45 · QA pass 2 (TSC-312)
+- **Decision:** A running Run script's tab shows a spinner, as 0.2's does, which reverses phase 9's rule that it stays idle. The spinner shares the marks' synced 8 fps, and the dock's terminal is now a cached view, so each frame redraws the dock's bar and leaves the terminal grid alone.
+- **Why:** the user asked for 0.2's spinner by screenshot. The old rule kept an idle window still; a running dev server now costs one small redraw 8 times a second.
+- **How to undo:** make `model::dock::mark()` return `Mark::Idle` for a running run script again; one line.
+- **ADR:** none.
+
+### 2026-10-27 22:45 · QA pass 2 (TSC-312)
+- **Decision:** The dock stays under the centre and the right panel. Only its bar copies 0.2: the collapse chevron at the left, icon tabs, +, and the run split button listing every script and Configure. It can now be dragged to any height. In 0.2 the dock sits in the right column, under the panel.
+- **Why:** the user asked to replicate the layout of the bar in their screenshot. Moving the dock into the right column would change the design language's §3.1 and raise what happens when the right panel is hidden, which nobody asked for.
+- **How to undo:** move `DockView` into the right panel's column in `ui/main_window.rs`; an afternoon with the layout model.
+- **ADR:** none.
+
+### 2026-10-27 22:45 · QA pass 2 (TSC-312)
+- **Decision:** Open in offers an app as an editor only when its categories include `TextEditor`, `IDE` or `RevisionControl`. `Development` alone no longer counts.
+- **Why:** Linear, Figma, Bruno, VIA and Ensemblr itself carry only `Development` and can't open a folder. Git clients such as Sublime Merge stay through `RevisionControl`; GitKraken and GitHub Desktop, which carry only `Development`, drop out.
+- **How to undo:** `ensemblr_core::desktop_entry::classify`; one line.
+- **ADR:** none.
+
+### 2026-10-27 22:45 · QA pass 2 (TSC-312)
+- **Decision:** A Workspace's menu keeps Open, Open in Editor, Open In…, Pin, Rename… and Archive… at its top level with icons. The rest moves into Copy ▸, Move to ▸, Repository ▸ and Sync ▸, and a submenu with no item that can run is left out, so a Machine without Sync shows no Sync ▸.
+- **Why:** the user found the 15-item menu too long, and it scrolled. Each submenu holds the items that act on the same thing.
+- **How to undo:** `command::menus::submenu()` and Repository Settings…'s group in `command/settings.rs`.
+- **ADR:** none.
+
+### 2026-10-27 22:45 · QA pass 2 (TSC-312)
+- **Decision:** While a new Workspace is being made in a Project, and for 800 ms after it was asked for, no other is made there, whether from `+`, the chord, the palette or Settings. The `+` shows a spinner meanwhile.
+- **Why:** the user asked for a debounce so a double click doesn't make two. A guard in `AppState` covers every path that makes one.
+- **How to undo:** `state/app/create.rs`.
+- **ADR:** none.
+
+### 2026-10-27 22:45 · QA pass 2 (TSC-312)
+- **Decision:** GitHub owners' avatars, on repository rows, the owner select and every Project header, come from the daemon. It downloads `github.com/<owner>.png?size=64` into `<data>/cache/avatars/` and answers with the file, never refreshes a cached one, and retries a failed owner after 10 minutes. Protocol version 9 adds `GhAvatar` and the clone's `CloneProgress` lines.
+- **Why:** the app fetches nothing itself (ADR 0105), and avatars rarely change.
+- **How to undo:** `ensemblr-daemon/src/avatars.rs`, `ui/avatar.rs` and the two protocol variants.
+- **ADR:** none.
+
+### 2026-10-27 22:45 · QA pass 2 (TSC-312)
+- **Decision:** The clone dialog has no "Branch new workspaces from" select, and neither dialog has a Cancel button; the close button stays. The clone log shows each of git's lines on one row, without wrapping.
+- **Why:** nothing lists a repository's branches before it is cloned, so the select would have no choices. 0.2's dialogs have no Cancel. A wrapped line scrolled to the end showed cut in half.
+- **How to undo:** `ui/projects/github.rs`; an hour for the select once branches can be listed.
+- **ADR:** none.
+
 ### 2026-10-27 18:00 · QA pass (TSC-312)
 - **Decision:** On macOS, when launchd has the daemon agent loaded for a program other than this bundle's daemon (a scratch build run from `/tmp`, a moved copy), the app boots the agent out and registers it again instead of kickstarting it.
 - **Why:** BigMac's agent pointed at a deleted `/tmp` build and exited 78 on every kickstart, so the installed app never reached a daemon. The check reads the `"Executable"` path from `launchctl print`, whose format is undocumented; if it ever changes, the agent is registered again on each start that finds no daemon, which is slower but still works.

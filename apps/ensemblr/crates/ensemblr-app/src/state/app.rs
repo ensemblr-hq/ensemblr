@@ -12,14 +12,14 @@
 //! (`model::switch`), so switching back builds nothing, and follows the
 //! detail of the one Workspace on screen only (ADR 0108).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use ensemblr_client::{
-    Client, ClientError, NewWorkspace, Notice, SourceRequest, WorkspaceSummary, WorkspacesEvent,
-    connect_or_start, daemon_program,
+    Client, ClientError, Notice, WorkspaceSummary, WorkspacesEvent, connect_or_start,
+    daemon_program,
 };
 use ensemblr_core::paths::Places;
 use ensemblr_core::{BoardColumn, ProjectId, WorkspaceId};
@@ -135,6 +135,10 @@ pub(crate) struct AppState {
     pub(crate) trackers: crate::state::trackers::Trackers,
     /// The one-time Release cutover review (phase 17).
     pub(super) cutover: CutoverModel,
+    /// The Projects a new Workspace is being made in, each until its
+    /// request is answered and [`create::CREATE_SPACING`] has passed: a double
+    /// click on `+` makes one Workspace.
+    creating: BTreeSet<ProjectId>,
 }
 
 impl fmt::Debug for AppState {
@@ -593,46 +597,6 @@ impl AppState {
         )
     }
 
-    /// Creates a Workspace in `project` from its default branch (phase 7
-    /// Q4) and selects it.
-    pub(crate) fn create_workspace(
-        &self,
-        project: ProjectId,
-        window: Option<AnyWindowHandle>,
-        cx: &mut Context<'_, Self>,
-    ) -> Task<bool> {
-        let new = NewWorkspace {
-            project,
-            source: SourceRequest::DefaultBranch,
-            base: None,
-            name: None,
-            prompt: None,
-        };
-        let created = self.request(
-            move |client| async move { client.create_workspace(new).await.map(changed) },
-            window,
-            cx,
-        );
-        cx.spawn(async move |this, cx| {
-            if !created.await {
-                return false;
-            }
-            // The newest live Workspace of the Project is the one made.
-            this.update(cx, |app, cx| {
-                let newest = app
-                    .store
-                    .live()
-                    .filter(|workspace| workspace.project == project)
-                    .map(|workspace| workspace.id)
-                    .max();
-                if let Some(newest) = newest {
-                    app.select(newest, cx);
-                }
-            })
-            .is_ok()
-        })
-    }
-
     /// Opens the checkout at `path` as a Project.
     pub(crate) fn add_project(
         &self,
@@ -729,6 +693,7 @@ async fn subscribe(
 }
 
 mod chat;
+mod create;
 mod dock;
 #[cfg(test)]
 mod tests;

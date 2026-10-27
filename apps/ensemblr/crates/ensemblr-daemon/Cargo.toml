@@ -101,6 +101,8 @@ ensemblr-secrets.workspace = true
 ensemblr-infisical.workspace = true
 # B: exact GitHub host parsing for Project remotes.
 url.workspace = true
+# GitHub owners' avatars for the app's dialogs and sidebar.
+ureq.workspace = true
 
 # Phase 13, A: the Concierge Bridge's wire, the control file it writes and
 # the three ops it serves (ADR 0124).

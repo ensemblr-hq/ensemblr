@@ -1,4 +1,6 @@
-//! One chat tab: its mark and label (600 while unread), the close button
+//! One chat tab: its icon, a chat bubble that turns into a spinner while
+//! the agent works and a glyph in the needs or failed hue when it waits or
+//! failed, and its label (600 while unread), the close button
 //! on hover and on the open tab, the 2 px ink line under the open one; a
 //! click opens it, a double click or its menu renames it, a drag moves it
 //! (`MoveSession`, a 2 px ink bar where it would land). And the menus: "N
@@ -15,13 +17,13 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input, InputState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::{PreviewFacts, STRIP_HEIGHT, TabFacts, TabStrip};
 use crate::model::chat::TabKey;
 use crate::state::chat::tabs::TabsModel;
 use crate::strings::chat::tabs as words;
-use crate::ui::status_mark::status_mark;
+use crate::ui::status_mark::tab_icon;
 
 /// The widest a name in "N more" gets before it is cut short.
 const MORE_LABEL: f32 = 256.;
@@ -97,7 +99,7 @@ pub(super) fn tab(
         .hover(|style| style.bg(cx.theme().list_hover))
         .child(
             crate::ui::agent::modes::afk_mark(facts.mark, facts.modes, cx)
-                .unwrap_or_else(|| status_mark(facts.mark, cx).into_any_element()),
+                .unwrap_or_else(|| tab_icon(chat_icon(), facts.mark, ink(active, cx), cx)),
         )
         .child(label)
         .child(close_button(("chat-tab-close", index), active, &group, {
@@ -214,6 +216,20 @@ pub(super) fn preview_tab(
         .into_any_element()
 }
 
+/// A chat tab's icon at rest.
+fn chat_icon() -> Icon {
+    Icon::default().path("icons/message-square.svg")
+}
+
+/// A tab's ink: the open tab's, else secondary.
+fn ink(active: bool, cx: &App) -> gpui::Hsla {
+    if active {
+        cx.theme().foreground
+    } else {
+        cx.theme().muted_foreground
+    }
+}
+
 /// The 2 px ink line under the tab in front, on the strip's hairline.
 fn underline(cx: &App) -> impl IntoElement {
     div()
@@ -228,11 +244,7 @@ fn underline(cx: &App) -> impl IntoElement {
 /// The label: 13 px, ink on the open tab and secondary on the others, 600
 /// while unread.
 fn label(facts: &TabFacts, active: bool, cx: &App) -> AnyElement {
-    let color = if active {
-        cx.theme().foreground
-    } else {
-        cx.theme().muted_foreground
-    };
+    let color = ink(active, cx);
     div()
         .flex_1()
         .min_w_0()
@@ -290,7 +302,7 @@ fn close_button(
         )
 }
 
-/// "N more"'s menu: the tabs that didn't fit, each with its mark.
+/// "N more"'s menu: the tabs that didn't fit, each with its icon.
 pub(super) fn more_menu(menu: PopupMenu, more: &[TabFacts], tabs: &Entity<TabsModel>) -> PopupMenu {
     more.iter().fold(
         menu.min_w(px(200.)).max_w(px(320.)).scrollable(true),
@@ -302,7 +314,12 @@ pub(super) fn more_menu(menu: PopupMenu, more: &[TabFacts], tabs: &Entity<TabsMo
                     h_flex()
                         .w_full()
                         .gap_2()
-                        .child(status_mark(facts.mark, cx))
+                        .child(tab_icon(
+                            chat_icon(),
+                            facts.mark,
+                            cx.theme().muted_foreground,
+                            cx,
+                        ))
                         .child(
                             div()
                                 .flex_1()

@@ -1,31 +1,28 @@
 //! What the open tab shows (plan §5.5): a script's header (its state, its
-//! command and what its state offers: Run setup script, Run, Restart,
-//! Stop, Open :PORT), its output on the terminal's sunken ground or its
+//! command and what its state offers: Run setup script or Stop for setup,
+//! Open :PORT and Restart for a run script, whose Run and Stop are the
+//! bar's), its output on the terminal's sunken ground or its
 //! empty state; a Shell's notices (restored from the last session, ended)
 //! over the terminal.
 
 use ensemblr_client::{StartTerminal, TerminalInfo};
 use ensemblr_core::WorkspaceId;
-use ensemblr_core::settings::RunScript;
-use ensemblr_core::terminal::{TerminalKind, offered_locally, script_label};
+use ensemblr_core::setup::SettingsPane;
+use ensemblr_core::terminal::{TerminalKind, script_label};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Div, Entity, FontWeight, Hsla, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::{DockView, EDGE, prompt, run_icon};
-use crate::command::DisabledReason;
+use crate::command::settings::open_repo;
 use crate::model::dock::{self, DockFacts, RunActions, SetupAction, Shown};
 use crate::state::app::AppState;
 use crate::state::dock::{After, start, stop};
 use crate::state::layout::Layout;
-use crate::strings::commands::reason;
 use crate::strings::terminals as words;
 use crate::ui::terminal::palette::{ColourSet, hsla, palette};
 
@@ -57,8 +54,13 @@ pub(super) fn pane(
     };
     let info = dock::terminal_of(facts, *shown);
     let output = |body: Div| match (info, &view.terminal) {
+        // Cached: the terminal notifies itself when its screen changes, so a
+        // spinner turning in the bar doesn't lay its grid out again.
         (Some(_), Some(terminal)) => body
-            .child(terminal.clone())
+            .child(
+                gpui::AnyView::from(terminal.clone())
+                    .cached(gpui::StyleRefinement::default().size_full()),
+            )
             .when_some(view.prompt.as_ref(), |body, field| {
                 body.child(prompt::field(field, cx))
             }),
@@ -66,7 +68,7 @@ pub(super) fn pane(
     };
     let column = match shown {
         Shown::Setup if facts.scripts.setup.is_none() => {
-            column.child(empty(body, words::NO_SETUP_SCRIPT, cx))
+            column.child(empty(&ctx, body, words::NO_SETUP_SCRIPT, cx))
         }
         Shown::Setup => column
             .child(setup_header(&ctx, facts, info, cx))
@@ -75,7 +77,7 @@ pub(super) fn pane(
                 None => sentence(body, words::SETUP_NOT_RUN_BODY, cx),
             }),
         Shown::Run => match dock::run_actions(facts) {
-            RunActions::SetUp => column.child(empty(body, words::NO_RUN_SCRIPTS, cx)),
+            RunActions::SetUp => column.child(empty(&ctx, body, words::NO_RUN_SCRIPTS, cx)),
             actions => column
                 .child(run_header(&ctx, facts, info, &actions, cx))
                 .child(match (info, &actions) {
@@ -211,8 +213,8 @@ fn setup_header(ctx: &Pane<'_>, facts: &DockFacts, info: Option<&TerminalInfo>, 
         .child(action)
 }
 
-/// The run header: the script and its picker, its state and command, and
-/// Open :PORT, Restart and Stop while it runs, Run while it doesn't.
+/// The run header: the script, its state and command, and Open :PORT and
+/// Restart while it runs. Run, Stop and the other scripts are the bar's.
 fn run_header(
     ctx: &Pane<'_>,
     facts: &DockFacts,
@@ -226,80 +228,26 @@ fn run_header(
     let said = info.map_or_else(String::new, words::state);
     let header = ctx
         .header(HEADER, cx)
-        .child(picker(ctx, facts, script, info.is_some_and(dock::runs)))
+        .child(
+            h_flex()
+                .flex_none()
+                .gap_1p5()
+                .text_sm()
+                .child(Icon::default().path(run_icon(script.icon)).size(px(14.)))
+                .child(script_label(&script.name)),
+        )
         .when(!said.is_empty(), |header| header.child(state(said)))
         .child(command(&script.command, cx));
-    if let (RunActions::Running { port, .. }, Some(info)) = (actions, info) {
-        let restart = StartTerminal::Run {
-            script: Some(script.name.clone()),
-            restart: true,
-        };
-        return header
-            .when_some(*port, |header, port| header.child(open_port(port)))
-            .child(ctx.starts("run-restart", words::RESTART, IconName::RotateCw, restart))
-            .child(ctx.stops("run-stop", words::STOP, IconName::Square, info, false));
-    }
-    let offered = offered_locally(script);
-    let run = StartTerminal::Run {
-        script: Some(script.name.clone()),
-        restart: false,
+    let RunActions::Running { port, .. } = actions else {
+        return header;
     };
-    header.child(
-        ctx.starts("run-run", words::RUN, IconName::Play, run)
-            .disabled(!offered)
-            .when(!offered, |button| button.tooltip(words::NOT_AVAILABLE_HERE)),
-    )
-}
-
-/// The script the Run tab is about, its icon and name; with more than one
-/// script, a menu of them that starts the one picked, in place of the one
-/// running.
-fn picker(ctx: &Pane<'_>, facts: &DockFacts, script: &RunScript, running: bool) -> AnyElement {
-    let icon = Icon::default().path(run_icon(script.icon));
-    let label = script_label(&script.name);
-    if facts.scripts.run.len() < 2 {
-        return h_flex()
-            .flex_none()
-            .gap_1p5()
-            .text_sm()
-            .child(icon.size(px(14.)))
-            .child(label)
-            .into_any_element();
-    }
-    let scripts = facts.scripts.run.clone();
-    let (app, layout, workspace) = (ctx.app.clone(), ctx.layout.clone(), ctx.workspace);
-    Button::new("run-picker")
-        .ghost()
-        .small()
-        .icon(icon)
-        .label(label)
-        .dropdown_caret(true)
-        .dropdown_menu(move |menu, _, _| {
-            scripts.iter().fold(menu.scrollable(true), |menu, script| {
-                let (app, layout) = (app.clone(), layout.clone());
-                let name = script.name.clone();
-                menu.item(
-                    PopupMenuItem::new(script_label(&script.name))
-                        .disabled(!offered_locally(script))
-                        .on_click(move |_, window, cx| {
-                            let run = StartTerminal::Run {
-                                script: Some(name.clone()),
-                                restart: running,
-                            };
-                            start(
-                                &app,
-                                &layout,
-                                workspace,
-                                run,
-                                After::Select,
-                                window.window_handle(),
-                                cx,
-                            );
-                        }),
-                )
-            })
-        })
-        .into_any_element()
+    let restart = StartTerminal::Run {
+        script: Some(script.name.clone()),
+        restart: true,
+    };
+    header
+        .when_some(*port, |header, port| header.child(open_port(port)))
+        .child(ctx.starts("run-restart", words::RESTART, IconName::RotateCw, restart))
 }
 
 /// Opens the address a run script listens on.
@@ -312,9 +260,10 @@ fn open_port(port: u16) -> Button {
         .on_click(move |_, _, cx| cx.open_url(&format!("http://localhost:{port}")))
 }
 
-/// An empty pane: one sentence, and the action that would fill it, which
-/// Settings brings (phase 15).
-fn empty(body: Div, said: &'static str, cx: &App) -> Div {
+/// An empty pane: one sentence, and the action that would fill it: the
+/// Repository's Scripts pane (phase 15).
+fn empty(ctx: &Pane<'_>, body: Div, said: &'static str, cx: &App) -> Div {
+    let (app, workspace) = (ctx.app.clone(), ctx.workspace);
     body.child(
         v_flex()
             .items_start()
@@ -332,8 +281,12 @@ fn empty(body: Div, said: &'static str, cx: &App) -> Div {
                     .link()
                     .small()
                     .label(words::SET_UP_SCRIPTS)
-                    .disabled(true)
-                    .tooltip(reason(DisabledReason::NotYet)),
+                    .on_click(move |_, window, cx| {
+                        let app = app.clone();
+                        window.defer(cx, move |_, cx| {
+                            open_repo(&app, workspace, SettingsPane::RepoScripts, cx);
+                        });
+                    }),
             ),
     )
 }

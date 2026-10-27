@@ -10,7 +10,7 @@
 use concierge_core::Harness;
 pub(crate) use ensemblr_ui::settings_parts::{
     alert, alert_of, caps_of_trigger, chips, code, dimmable_row, fact, group, key_caps, note,
-    note_with_code, one_line_row, row, section, with_code,
+    note_with_code, one_line_row, row, rules, section, with_code,
 };
 use gpui::{
     AnyElement, App, Div, Entity, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px,

@@ -45,3 +45,15 @@ pub struct GhRepo {
     /// When it was last updated, as GitHub writes it.
     pub updated_at: Option<String>,
 }
+
+/// One line of a clone's log: what `gh` and git print, as they print it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloneLine {
+    /// The line, without its ending.
+    pub text: String,
+    /// It ended in a carriage return: git's progress, which the next line
+    /// replaces.
+    pub open: bool,
+    /// git or `gh` said something failed.
+    pub problem: bool,
+}

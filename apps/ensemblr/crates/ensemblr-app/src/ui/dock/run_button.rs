@@ -1,0 +1,200 @@
+//! The bar's run button (Ensemblr 0.2's dock): the default script's icon,
+//! name and chord, which runs it, or Stop while a script runs, both through
+//! `RunOrStopDefaultScript`; beside it a menu of every run script, which
+//! runs the one picked (`RunScript`, as the Run menu does), and Configure,
+//! the Repository's Scripts pane. With no run scripts it is Set up scripts.
+
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::setup::SettingsPane;
+use ensemblr_core::terminal::{offered_locally, script_label};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Anchor, AnyElement, App, Context, DismissEvent, Entity, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Subscription, Window,
+    anchored, deferred, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
+
+use super::{DockView, run_icon};
+use crate::command::settings::open_repo;
+use crate::command::terminals::{RunOrStopDefaultScript, RunScript, TerminalCommand};
+use crate::command::{CommandId, find};
+use crate::model::dock::{self, DockFacts, RunButton};
+use crate::state::app::AppState;
+use crate::strings::commands::chord;
+use crate::strings::terminals as words;
+use crate::ui::open_in::POPUP;
+
+/// The menu's least width.
+const MENU_WIDTH: f32 = 200.;
+
+/// The run scripts' menu, while it is open.
+pub(super) struct RunMenu {
+    menu: Entity<PopupMenu>,
+    _dismissed: Subscription,
+}
+
+/// The run button of the dock on screen, `open` or collapsed.
+pub(super) fn run_button(
+    view: &DockView,
+    facts: &DockFacts,
+    open: bool,
+    cx: &Context<'_, DockView>,
+) -> AnyElement {
+    let workspace = facts.workspace;
+    let main = match dock::run_button(facts) {
+        RunButton::SetUp => {
+            let app = view.app.clone();
+            return Button::new("dock-set-up-scripts")
+                .ghost()
+                .small()
+                .icon(IconName::Settings)
+                .label(words::SET_UP_SCRIPTS)
+                .on_click(move |_, window, cx| configure(&app, workspace, window, cx))
+                .into_any_element();
+        }
+        RunButton::Stop { script } => Button::new("dock-run")
+            .icon(IconName::Square)
+            .label(words::STOP)
+            .tooltip(words::stop_script(&script)),
+        RunButton::Run { script, offered } => Button::new("dock-run")
+            .icon(Icon::default().path(run_icon(script.icon)))
+            .label(script_label(&script.name))
+            .disabled(!offered)
+            .when(!offered, |button| button.tooltip(words::NOT_AVAILABLE_HERE)),
+    };
+    let keys = find(CommandId::Terminal(TerminalCommand::RunOrStopDefaultScript))
+        .and_then(|command| command.keys.global())
+        .map(chord);
+    let muted = cx.theme().muted_foreground;
+    let main = main
+        .outline()
+        .small()
+        .rounded_r_none()
+        .when_some(keys, |button, keys| {
+            button.child(div().text_color(muted).child(keys))
+        })
+        .on_click(|_, window, cx| window.dispatch_action(Box::new(RunOrStopDefaultScript), cx));
+    let more = Button::new("dock-run-more")
+        .outline()
+        .small()
+        .rounded_l_none()
+        .border_l_0()
+        .icon(IconName::ChevronDown)
+        .tooltip(words::RUN_SCRIPTS)
+        .on_click(cx.listener(|this, _, window, cx| {
+            if std::mem::take(&mut this.run_menu_was_open) {
+                this.run_menu = None;
+                cx.notify();
+            } else {
+                this.toggle_run_menu(window, cx);
+            }
+        }));
+    // The open menu closes itself on this press, before the click lands:
+    // note that it was open, so the click closes it rather than reopening.
+    let more = div()
+        .debug_selector(|| "dock-run-more".to_owned())
+        .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+            this.run_menu_was_open = this.run_menu.is_some();
+        }))
+        .child(more);
+    div()
+        .relative()
+        .flex_none()
+        .child(h_flex().child(main).child(more))
+        .when_some(view.run_menu.as_ref(), |button, menu| {
+            button.child(menu_at(menu, open))
+        })
+        .into_any_element()
+}
+
+/// The menu, drawn over everything from the button's right edge: under it
+/// when the dock is open, over it when the bar sits at the window's foot.
+fn menu_at(menu: &RunMenu, open: bool) -> impl IntoElement {
+    let (place, anchor) = if open {
+        (div().absolute().top_full().right_0(), Anchor::TopRight)
+    } else {
+        (div().absolute().top_0().right_0(), Anchor::BottomRight)
+    };
+    place.child(
+        deferred(
+            anchored()
+                .anchor(anchor)
+                .snap_to_window_with_margin(px(8.))
+                .child(div().my_1().child(menu.menu.clone())),
+        )
+        .with_priority(POPUP),
+    )
+}
+
+impl DockView {
+    /// Opens the run scripts' menu with the keyboard in it, or closes it.
+    pub(crate) fn toggle_run_menu(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.run_menu.take().is_some() {
+            cx.notify();
+            return;
+        }
+        let Some((facts, _)) = self.shown(cx) else {
+            return;
+        };
+        let app = self.app.clone();
+        let back = window.focused(cx);
+        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+            items(menu.min_w(px(MENU_WIDTH)), &facts, &app)
+        });
+        let dismissed = cx.subscribe_in(
+            &menu,
+            window,
+            move |this, _, _: &DismissEvent, window, cx| {
+                if let Some(back) = &back {
+                    window.focus(back, cx);
+                }
+                this.run_menu = None;
+                cx.notify();
+            },
+        );
+        menu.focus_handle(cx).focus(window, cx);
+        self.run_menu = Some(RunMenu {
+            menu,
+            _dismissed: dismissed,
+        });
+        cx.notify();
+    }
+}
+
+/// Every run script with its icon, then Configure.
+fn items(menu: PopupMenu, facts: &DockFacts, app: &Entity<AppState>) -> PopupMenu {
+    let menu = facts.scripts.run.iter().fold(menu, |menu, script| {
+        let name = script.name.clone();
+        menu.item(
+            PopupMenuItem::new(script_label(&script.name))
+                .icon(Icon::default().path(run_icon(script.icon)))
+                .disabled(!offered_locally(script))
+                .on_click(move |_, window, cx| {
+                    let run = RunScript {
+                        script: name.clone(),
+                    };
+                    // Once the menu has closed and given the keyboard back.
+                    window.defer(cx, move |window, cx| {
+                        window.dispatch_action(Box::new(run), cx);
+                    });
+                }),
+        )
+    });
+    let (app, workspace) = (app.clone(), facts.workspace);
+    menu.separator().item(
+        PopupMenuItem::new(words::CONFIGURE)
+            .icon(IconName::Settings)
+            .on_click(move |_, window, cx| configure(&app, workspace, window, cx)),
+    )
+}
+
+/// Shows the Repository's Scripts pane for `workspace`'s Project.
+fn configure(app: &Entity<AppState>, workspace: WorkspaceId, window: &mut Window, cx: &mut App) {
+    let app = app.clone();
+    window.defer(cx, move |_, cx| {
+        open_repo(&app, workspace, SettingsPane::RepoScripts, cx);
+    });
+}

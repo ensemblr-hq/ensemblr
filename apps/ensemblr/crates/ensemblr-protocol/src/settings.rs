@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 pub use config::{AppFacts, ConfigDiagnostic, ConfigSnapshot, FileState};
 pub use open_in::{LaunchEnv, OpenTarget};
 pub use palette::{FilesIndex, Hit, MatchedOn, PaletteResults};
-pub use projects::{GhOwner, GhRepo, OwnerBlock, OwnerKind};
+pub use projects::{CloneLine, GhOwner, GhRepo, OwnerBlock, OwnerKind};
 pub use repo::{
     DiffLine, DiffLineKind, LayerValue, MergePreview, MergeToken, RepoFile, RepoKey, RepoKeyView,
     RepoSettingsView,
@@ -127,6 +127,12 @@ pub enum SettingsRequest {
         parent: Option<PathBuf>,
         /// The GitHub owner; `None` publishes nowhere.
         owner: Option<String>,
+    },
+    /// A GitHub user's or organization's avatar, fetched once and kept in
+    /// the daemon's cache → `GhAvatar`.
+    GhAvatar {
+        /// The login.
+        owner: String,
     },
     /// A Project's settings, each key's value in every layer →
     /// `RepoSettings`.
@@ -229,6 +235,11 @@ pub enum SettingsResponse {
         /// The repositories, most recently updated first.
         repositories: Vec<GhRepo>,
     },
+    /// An owner's avatar.
+    GhAvatar {
+        /// The image on this computer; `None` when it couldn't be had.
+        path: Option<PathBuf>,
+    },
     /// A Project was created.
     ProjectCreated {
         /// The Project.
@@ -271,6 +282,12 @@ pub enum SettingsUpdate {
     SetupChanged {
         /// Every check as it is now.
         report: SetupReport,
+    },
+    /// A line of a running `CloneProject`'s log, under that request's own
+    /// id, before its answer.
+    CloneProgress {
+        /// The line.
+        line: CloneLine,
     },
 }
 

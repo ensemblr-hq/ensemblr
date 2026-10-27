@@ -20,7 +20,9 @@ use ensemblr_protocol::{Failure, RequestId, Response};
 use crate::config::Config;
 use crate::outbox::{ConnectionId, Subscriber};
 use crate::shared::Shared;
-use crate::{diagnostics, open_in, palette, quick_start, repo_settings, root, setup, user_config};
+use crate::{
+    avatars, diagnostics, open_in, palette, quick_start, repo_settings, root, setup, user_config,
+};
 
 /// Phase 15's services' state, one per owner.
 #[derive(Debug)]
@@ -33,6 +35,8 @@ pub(crate) struct Services {
     pub(crate) palette: palette::Service,
     /// Open in's targets (B).
     pub(crate) open_in: open_in::Service,
+    /// GitHub owners' avatars.
+    pub(crate) avatars: avatars::Service,
 }
 
 impl Services {
@@ -43,6 +47,7 @@ impl Services {
             setup: setup::Service::new(config),
             palette: palette::Service::new(config),
             open_in: open_in::Service::new(config),
+            avatars: avatars::Service::new(),
         }
     }
 }
@@ -173,6 +178,7 @@ async fn tool_requests(
             parent,
             owner,
         } => quick_start::create(shared, name, parent, owner).await,
+        SettingsRequest::GhAvatar { owner } => avatars::avatar(shared, owner).await,
         _ => Err(Failure::Unsupported),
     }
 }

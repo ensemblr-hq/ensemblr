@@ -40,6 +40,7 @@
 
 mod agent;
 mod attachments;
+mod avatars;
 mod chat_tab;
 mod checkpoints;
 mod collaborators;

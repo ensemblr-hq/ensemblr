@@ -20,7 +20,7 @@ use crate::model::connectors::{ConnectorRow, EMPTY, OTHERS, SETTINGS, followed, 
 use crate::model::diagnostics::status::Tone;
 use crate::model::grants::HELD_BACK;
 use crate::state::connectors::ConnectorsModel;
-use crate::ui::settings::parts::{alert, group, note};
+use crate::ui::settings::parts::{alert, group, note, rules};
 
 /// Where the list shows, which names its element ids.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +37,12 @@ impl Place {
             Self::Automation => "automation",
             Self::Task => "task",
         }
+    }
+
+    /// The list sits in `scrolling_list`'s box: the Project's dialog and
+    /// the Task's panel.
+    const fn scrolls(self) -> bool {
+        matches!(self, Self::Project | Self::Task)
     }
 }
 
@@ -229,7 +235,14 @@ impl Render for ConnectorList {
             )
         });
         let Some(report) = model.shown() else {
-            return v_flex().w_full().child(not_shown(&self.model, cx));
+            let list = v_flex().w_full();
+            // Inside the scrolling box, off its border.
+            let list = if self.place.scrolls() {
+                list.p_2()
+            } else {
+                list
+            };
+            return list.child(not_shown(&self.model, cx));
         };
         let locked = model.is_locked(cx);
         let held_back = model
@@ -244,6 +257,16 @@ impl Render for ConnectorList {
             rows.push(empty(EMPTY, cx));
         }
         rows.push(self.others_row(&report, locked, cx));
+        if self.place.scrolls() {
+            // The scrolling box draws the border; the alerts lead its rows.
+            let alerts = refusal
+                .into_iter()
+                .chain(held_back)
+                .map(|alert| div().p_2().child(alert).into_any_element());
+            return v_flex()
+                .w_full()
+                .child(rules(alerts.chain(rows).collect(), cx));
+        }
         v_flex()
             .w_full()
             .gap_3()

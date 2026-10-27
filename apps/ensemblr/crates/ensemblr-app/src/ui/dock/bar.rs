@@ -1,9 +1,13 @@
-//! The dock's tab bar (the design language, §3.1 and §4.1): 28 px, each
-//! tab a 24 px pill with its 12 px mark, the Run tab with its script's
-//! icon, a Shell's close on hover; the open tab's label in ink over a 2 px
-//! ink underline; New Terminal and the dock's toggle at its end.
+//! The dock's tab bar (the design language, §3.1 and §4.1; Ensemblr 0.2's
+//! dock): 28 px, the dock's toggle at its start, then each tab, a 24 px
+//! pill with its 14 px icon (Setup's wrench, the run script's own, a
+//! terminal), which turns into a spinner while it works and a glyph in the
+//! needs or failed hue when it waits or failed, and a Shell's close on
+//! hover; the open tab's label in ink over a 2 px ink underline. New
+//! Terminal and the run button at its end.
 
 use ensemblr_core::WorkspaceId;
+use ensemblr_core::terminal::TuiHarness;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
@@ -12,20 +16,20 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 
-use super::{BAR, DockView, EDGE, run_icon};
+use super::{BAR, DockView, run_button, run_icon};
 use crate::command::terminals::TerminalCommand;
 use crate::command::{CommandId, find};
-use crate::model::dock::{self, DockFacts, Shown, Tab};
+use crate::model::dock::{self, DockFacts, Shown, Tab, TabIcon};
 use crate::state::dock::{select, stop};
 use crate::state::layout::Region;
 use crate::strings::commands::chord;
 use crate::strings::terminals as words;
-use crate::ui::status_mark::status_mark;
+use crate::ui::status_mark::tab_icon;
 
 /// A tab's pill.
 const TAB: f32 = 24.;
 
-/// A tab's padding, so its mark sits on the dock's left edge.
+/// A tab's padding.
 const TAB_PAD: f32 = 8.;
 
 /// The widest a tab's label runs before it is cut short.
@@ -58,34 +62,12 @@ pub(super) fn bar(
         .h(px(BAR))
         .flex_none()
         .w_full()
-        .pl(px(EDGE - TAB_PAD))
-        .pr_1()
+        .px_1()
         .gap_0p5()
-        .children(tabs.into_iter().enumerate().map(|(at, tab)| {
-            let current = Some(tab.shown) == selected;
-            tab_pill(view, workspace, at, &tab, current, open, cx)
-        }))
-        .child(div().flex_1())
-        .when_some(workspace, |row, workspace| {
-            row.child(
-                Button::new("dock-new-terminal")
-                    .debug_selector(|| "dock-new-terminal".to_owned())
-                    .ghost()
-                    .xsmall()
-                    .icon(IconName::Plus)
-                    .tooltip(with_chord(
-                        words::label(TerminalCommand::NewTerminal),
-                        CommandId::Terminal(TerminalCommand::NewTerminal),
-                    ))
-                    // The listener holds the view already: reading it again
-                    // through its entity panics.
-                    .on_click(cx.listener(move |this, _, _, cx| this.new_shell(workspace, cx))),
-            )
-        })
         .child(
             Button::new("dock-toggle")
                 .ghost()
-                .xsmall()
+                .small()
                 .icon(if open {
                     IconName::ChevronDown
                 } else {
@@ -98,7 +80,43 @@ pub(super) fn bar(
                         .update(cx, |layout, cx| layout.toggle(Region::Dock, width, cx));
                 })),
         )
+        .children(tabs.into_iter().enumerate().map(|(at, tab)| {
+            let current = Some(tab.shown) == selected;
+            tab_pill(view, workspace, at, &tab, current, open, cx)
+        }))
+        .child(div().flex_1())
+        .when_some(workspace, |row, workspace| {
+            row.child(
+                Button::new("dock-new-terminal")
+                    .debug_selector(|| "dock-new-terminal".to_owned())
+                    .ghost()
+                    .small()
+                    .icon(IconName::Plus)
+                    .tooltip(with_chord(
+                        words::label(TerminalCommand::NewTerminal),
+                        CommandId::Terminal(TerminalCommand::NewTerminal),
+                    ))
+                    // The listener holds the view already: reading it again
+                    // through its entity panics.
+                    .on_click(cx.listener(move |this, _, _, cx| this.new_shell(workspace, cx))),
+            )
+        })
+        .when_some(shown, |row, (facts, _)| {
+            row.child(run_button::run_button(view, facts, open, cx))
+        })
         .text_color(theme.muted_foreground)
+}
+
+/// What a tab's icon shows at rest.
+fn identity(icon: TabIcon) -> Icon {
+    let path: SharedString = match icon {
+        TabIcon::Setup => "icons/wrench.svg".into(),
+        TabIcon::Run(icon) => run_icon(icon),
+        TabIcon::Agent(TuiHarness::Claude) => "icons/claude.svg".into(),
+        TabIcon::Agent(TuiHarness::Codex) => "icons/codex.svg".into(),
+        TabIcon::Shell | TabIcon::Agent(_) => "icons/terminal.svg".into(),
+    };
+    Icon::default().path(path)
 }
 
 /// One tab.
@@ -144,15 +162,7 @@ fn tab_pill(
                 .gap_1p5()
                 .rounded_md()
                 .group_hover(group.clone(), |pill| pill.bg(theme.list_hover))
-                .child(status_mark(tab.mark, cx))
-                .when_some(tab.icon, |pill, icon| {
-                    pill.child(
-                        Icon::default()
-                            .path(run_icon(icon))
-                            .size(px(14.))
-                            .text_color(ink),
-                    )
-                })
+                .child(tab_icon(identity(tab.icon), tab.mark, ink, cx))
                 .child(
                     div()
                         .max_w(px(LABEL_MAX))

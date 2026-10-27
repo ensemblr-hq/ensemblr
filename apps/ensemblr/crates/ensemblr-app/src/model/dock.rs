@@ -1,6 +1,6 @@
 //! The dock as plain data (phase 9, Builder C): its tabs from a
 //! Workspace's `Dock` (Setup, Run with the running or default script's
-//! icon, then each Shell and Terminal agent), each tab's mark (running,
+//! icon, then each Shell and Terminal agent), each tab's icon and mark (running,
 //! finished, failed, needs you, idle) and label, and the actions each
 //! state offers: Set up scripts, Run setup script, Run, Open :PORT and
 //! Stop (Ensemblr 0.2's UX conventions).
@@ -9,7 +9,9 @@ use ensemblr_client::{Dock, TerminalInfo};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::settings::{RunIcon, RunScript, Scripts};
-use ensemblr_core::terminal::{TerminalId, TerminalKind, TerminalState, offered_locally};
+use ensemblr_core::terminal::{
+    TerminalId, TerminalKind, TerminalState, TuiHarness, offered_locally,
+};
 use ensemblr_core::timeline::TurnFailure;
 use serde::{Deserialize, Serialize};
 
@@ -77,7 +79,7 @@ pub(crate) enum Label {
     /// "Terminal", or "Terminal 2" and on.
     Shell(u16),
     /// A Terminal agent, by its program.
-    Agent(ensemblr_core::terminal::TuiHarness),
+    Agent(TuiHarness),
     /// The title its program set.
     Title(String),
 }
@@ -91,10 +93,23 @@ pub(crate) struct Tab {
     pub(crate) label: Label,
     /// Its mark.
     pub(crate) mark: Mark,
-    /// The run script's icon, on the Run tab.
-    pub(crate) icon: Option<RunIcon>,
+    /// Its icon.
+    pub(crate) icon: TabIcon,
     /// It has a close button: a Shell's or a Terminal agent's.
     pub(crate) closes: bool,
+}
+
+/// What a tab's icon shows at rest: what the tab is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TabIcon {
+    /// Setup's wrench.
+    Setup,
+    /// The run script's own icon, `play` before one is set.
+    Run(RunIcon),
+    /// A Shell's terminal.
+    Shell,
+    /// A Terminal agent's program's mark.
+    Agent(TuiHarness),
 }
 
 /// The Workspace's setup terminal.
@@ -147,11 +162,12 @@ pub(crate) fn runs(info: &TerminalInfo) -> bool {
     info.state == TerminalState::Running
 }
 
-/// A terminal's mark: setup running works, waiting at a prompt needs you,
-/// ended well is finished, ended badly failed; a run script, a Shell or a
-/// Terminal agent that runs is idle, as nothing on it is the user's to read
-/// (a dev server's arc would turn for hours, redrawing the window eight
-/// times a second); never run is idle.
+/// A terminal's mark: setup or a run script running works, waiting at a
+/// prompt needs you, ended well is finished, ended badly failed; a Shell or
+/// a Terminal agent that runs is idle, as it always does; never run is
+/// idle. A dev server's spinner turns for hours, as the user asked: it
+/// shares the marks' synced 8 frames a second and redraws the dock but
+/// not the terminal in it, a cached view (ADR 0108).
 pub(crate) fn mark(info: Option<&TerminalInfo>) -> Mark {
     let Some(info) = info else {
         return Mark::Idle;
@@ -162,7 +178,11 @@ pub(crate) fn mark(info: Option<&TerminalInfo>) -> Mark {
         };
     }
     match info.state {
-        TerminalState::Running if info.kind == TerminalKind::Setup => Mark::Working,
+        TerminalState::Running
+            if matches!(info.kind, TerminalKind::Setup | TerminalKind::Run { .. }) =>
+        {
+            Mark::Working
+        }
         TerminalState::Running => Mark::Idle,
         TerminalState::Exited {
             code: Some(0),
@@ -180,17 +200,17 @@ pub(crate) fn mark(info: Option<&TerminalInfo>) -> Mark {
 /// The tabs of a dock whose detail hasn't come yet: Setup, Run and
 /// Terminal, idle.
 pub(crate) fn idle_tabs() -> Vec<Tab> {
-    let tab = |shown, label| Tab {
+    let tab = |shown, label, icon| Tab {
         shown,
         label,
         mark: Mark::Idle,
-        icon: None,
+        icon,
         closes: false,
     };
     vec![
-        tab(Shown::Setup, Label::Setup),
-        tab(Shown::Run, Label::Run),
-        tab(Shown::NewShell, Label::Shell(1)),
+        tab(Shown::Setup, Label::Setup, TabIcon::Setup),
+        tab(Shown::Run, Label::Run, TabIcon::Run(RunIcon::Play)),
+        tab(Shown::NewShell, Label::Shell(1), TabIcon::Shell),
     ]
 }
 
@@ -204,18 +224,22 @@ pub(crate) fn tabs(facts: &DockFacts) -> Vec<Tab> {
             shown: Shown::Setup,
             label: Label::Setup,
             mark: mark(setup_terminal(dock)),
-            icon: None,
+            icon: TabIcon::Setup,
             closes: false,
         },
         Tab {
             shown: Shown::Run,
             label: Label::Run,
             mark: mark(run_terminal(dock)),
-            icon: current_script(facts).map(|script| script.icon),
+            icon: TabIcon::Run(current_script(facts).map_or(RunIcon::Play, |script| script.icon)),
             closes: false,
         },
     ];
     tabs.extend(dock.terminals.iter().filter_map(|info| {
+        let icon = match info.kind {
+            TerminalKind::Agent { harness } => TabIcon::Agent(harness),
+            _ => TabIcon::Shell,
+        };
         let label = match (&info.title, &info.kind) {
             (Some(title), TerminalKind::Shell { .. } | TerminalKind::Agent { .. })
                 if !title.trim().is_empty() =>
@@ -230,7 +254,7 @@ pub(crate) fn tabs(facts: &DockFacts) -> Vec<Tab> {
             shown: Shown::Terminal(info.id),
             label,
             mark: mark(Some(info)),
-            icon: None,
+            icon,
             closes: true,
         })
     }));
@@ -239,7 +263,7 @@ pub(crate) fn tabs(facts: &DockFacts) -> Vec<Tab> {
             shown: Shown::NewShell,
             label: Label::Shell(1),
             mark: Mark::Idle,
-            icon: None,
+            icon: TabIcon::Shell,
             closes: false,
         });
     }
@@ -345,6 +369,42 @@ pub(crate) fn run_actions(facts: &DockFacts) -> RunActions {
     }
     current_script(facts).map_or(RunActions::SetUp, |script| RunActions::Run {
         script: script.clone(),
+    })
+}
+
+/// What the bar's run button does: Run or Stop the default script
+/// (`RunOrStopDefaultScript`), or set scripts up when there are none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RunButton {
+    /// No run scripts: set some up.
+    SetUp,
+    /// Run the default script, else the first; `offered` is false when
+    /// this Machine isn't offered the default, and the button is off.
+    Run {
+        /// The script.
+        script: RunScript,
+        /// This Machine may run it.
+        offered: bool,
+    },
+    /// A script runs: stop it.
+    Stop {
+        /// Its name.
+        script: String,
+    },
+}
+
+/// The bar's run button.
+pub(crate) fn run_button(facts: &DockFacts) -> RunButton {
+    if let Some(info) = run_terminal(&facts.dock).filter(|info| runs(info)) {
+        return RunButton::Stop {
+            script: script_of(info).unwrap_or_default().to_owned(),
+        };
+    }
+    let scripts = &facts.scripts;
+    let script = scripts.default_script().or_else(|| scripts.run.first());
+    script.map_or(RunButton::SetUp, |script| RunButton::Run {
+        script: script.clone(),
+        offered: default_offered(scripts).is_some(),
     })
 }
 

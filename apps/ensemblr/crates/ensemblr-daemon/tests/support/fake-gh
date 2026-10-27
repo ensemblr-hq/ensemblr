@@ -16,6 +16,8 @@ env > "$state/env"
 case "$1 $2" in
 "repo clone")
     repository=${3##*/}
+    # git's progress, as `-- --progress` makes it print without a terminal.
+    printf 'Receiving objects:  50%% (1/2)\rReceiving objects: 100%% (2/2), done.\n' >&2
     GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
         exec git clone --quiet "$state/remotes/${repository%.git}.git" "$4"
     ;;

@@ -64,6 +64,10 @@ async fn every_settings_request_is_answered() {
             parent: Some(path),
             owner: None,
         },
+        // Refused before it could reach the network.
+        SettingsRequest::GhAvatar {
+            owner: "../not-a-login".to_owned(),
+        },
         SettingsRequest::ReadRepoSettings {
             project,
             workspace: None,
