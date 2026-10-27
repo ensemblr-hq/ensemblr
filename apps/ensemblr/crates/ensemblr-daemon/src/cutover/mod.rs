@@ -69,3 +69,40 @@ pub(crate) fn handle(
     };
     std::future::ready(Err(Failure::Cutover(failure)))
 }
+
+#[cfg(all(test, not(target_os = "linux")))]
+mod tests {
+    use ensemblr_core::paths::Places;
+    use ensemblr_core::product::{Channel, Product, UpdatePolicy};
+
+    use super::*;
+    use crate::config::Config;
+
+    #[tokio::test]
+    async fn release_is_unsupported_and_development_still_names_its_channel() {
+        for (channel, expected) in [
+            (Channel::Release, CutoverFailure::UnsupportedPlatform),
+            (
+                Channel::Dev,
+                CutoverFailure::WrongChannel {
+                    channel: Channel::Dev,
+                },
+            ),
+        ] {
+            let temp = tempfile::tempdir().unwrap();
+            let mut config = Config::new(Places::under(temp.path()));
+            config.product = Product {
+                channel,
+                update_policy: UpdatePolicy::Developer,
+            };
+            let shared = Shared::open(config).unwrap();
+
+            assert_eq!(
+                handle(&shared, CutoverRequest::DryRun).await,
+                Err(Failure::Cutover(expected))
+            );
+
+            shared.close();
+        }
+    }
+}

@@ -58,17 +58,20 @@ fn the_fixture_is_complete_read_only_and_isolated_from_the_process_environment()
         Some(&WorkspaceShape::DuplicateBranch)
     );
     assert_eq!(shapes.get("escape"), Some(&WorkspaceShape::UnsafeSymlink));
-    assert_eq!(shapes.get("non_utf8"), Some(&WorkspaceShape::NonUtf8Path));
-    assert!(
-        fixture
-            .workspaces
-            .iter()
-            .find(|fact| fact.label == "non_utf8")
-            .unwrap()
-            .path
-            .to_str()
-            .is_none()
-    );
+    #[cfg(target_os = "linux")]
+    {
+        assert_eq!(shapes.get("non_utf8"), Some(&WorkspaceShape::NonUtf8Path));
+        assert!(
+            fixture
+                .workspaces
+                .iter()
+                .find(|fact| fact.label == "non_utf8")
+                .unwrap()
+                .path
+                .to_str()
+                .is_none()
+        );
+    }
     assert_eq!(
         fixture
             .workspaces

@@ -1,3 +1,4 @@
+#![cfg(target_os = "linux")]
 #![expect(
     clippy::unwrap_used,
     reason = "a broken synthetic cutover fixture should fail at the exact assertion"
@@ -107,7 +108,12 @@ async fn dry_run_is_pure_deterministic_and_explicit() {
             && skip.item.as_deref() == Some("repos/notes")
     }));
     assert!(first.facts.skips.iter().any(|skip| {
-        matches!(skip.reason, CutoverSkipReason::UnsafePath { .. }) && skip.item.is_none()
+        matches!(
+            skip.reason,
+            CutoverSkipReason::UnsafePath {
+                problem: CutoverPathProblem::NonUtf8
+            }
+        ) && skip.item.is_none()
     }));
     assert_eq!(first.facts.not_migrated.len(), 4);
 

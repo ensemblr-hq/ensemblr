@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
+#[cfg(target_os = "linux")]
 use std::os::unix::ffi::OsStringExt as _;
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
@@ -34,6 +35,7 @@ pub(crate) enum WorkspaceShape {
     Broken,
     DuplicateBranch,
     UnsafeSymlink,
+    #[cfg(target_os = "linux")]
     NonUtf8Path,
 }
 
@@ -437,14 +439,17 @@ fn add_unusual_workspaces(
         branch: None,
         shape: WorkspaceShape::UnsafeSymlink,
     });
-    let non_utf8 = workspace_root.join(OsString::from_vec(b"non-utf8-\xff".to_vec()));
-    fs::create_dir(&non_utf8)?;
-    facts.push(WorkspaceFact {
-        label: "non_utf8",
-        path: non_utf8,
-        branch: None,
-        shape: WorkspaceShape::NonUtf8Path,
-    });
+    #[cfg(target_os = "linux")]
+    {
+        let non_utf8 = workspace_root.join(OsString::from_vec(b"non-utf8-\xff".to_vec()));
+        fs::create_dir(&non_utf8)?;
+        facts.push(WorkspaceFact {
+            label: "non_utf8",
+            path: non_utf8,
+            branch: None,
+            shape: WorkspaceShape::NonUtf8Path,
+        });
+    }
     Ok(())
 }
 

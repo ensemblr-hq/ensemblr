@@ -73,6 +73,7 @@ async fn linked_fixture() -> LinkedFixture {
 async fn a_committed_links_values_reach_a_run_script() {
     let LinkedFixture {
         logs,
+        fake: _fake,
         _fixture,
         out,
         daemon,
