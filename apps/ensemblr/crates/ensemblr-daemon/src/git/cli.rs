@@ -323,6 +323,30 @@ pub(crate) enum FetchFailed {
     Failed,
 }
 
+/// What a fetch runs with on top of the daemon's quiet environment: no
+/// askpass helper, git's or ssh's, so a key the agent doesn't hold fails
+/// the fetch instead of opening a passphrase dialog. Every fetch runs in
+/// the background, for a base refresh or a handover, never because the
+/// user asked for one. Not in `spawn::QUIET`: terminals strip those, and a
+/// terminal keeps the user's own `GIT_ASKPASS`.
+const NO_ASKPASS: [(&str, &str); 2] = [("GIT_ASKPASS", ""), ("SSH_ASKPASS_REQUIRE", "never")];
+
+/// The `git fetch` of `branch` from `remote` into its remote-tracking ref.
+fn fetch_command(config: &Config, repo: &Path, remote: &str, branch: &str) -> Command {
+    let refspec = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
+    let mut command = git(config, repo, &[]);
+    command.envs(NO_ASKPASS).args([
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "--no-write-fetch-head",
+        "--",
+        remote,
+        &refspec,
+    ]);
+    command
+}
+
 /// Fetches `branch` from `remote` into `refs/remotes/<remote>/<branch>`,
 /// giving up after `timeout`.
 pub(crate) async fn fetch(
@@ -332,17 +356,7 @@ pub(crate) async fn fetch(
     branch: &str,
     timeout: Duration,
 ) -> Result<(), FetchFailed> {
-    let refspec = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
-    let mut command = git(config, repo, &[]);
-    command.args([
-        "fetch",
-        "--quiet",
-        "--no-tags",
-        "--no-write-fetch-head",
-        "--",
-        remote,
-        &refspec,
-    ]);
+    let command = fetch_command(config, repo, remote, branch);
     match tokio::time::timeout(timeout, output(command, GitCommand::Fetch)).await {
         Err(_) => Err(FetchFailed::TimedOut),
         Ok(Err(_)) => Err(FetchFailed::Failed),
@@ -586,9 +600,24 @@ pub(crate) async fn restore_snapshot(
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::ffi::OsStr;
+    use std::path::{Path, PathBuf};
 
-    use super::parse_worktrees;
+    use ensemblr_core::paths::Places;
+
+    use super::{fetch_command, parse_worktrees};
+    use crate::config::Config;
+
+    #[test]
+    fn a_background_fetch_never_opens_a_passphrase_dialog() {
+        let config = Config::new(Places::under(&PathBuf::from("/nowhere")));
+        let command = fetch_command(&config, Path::new("/nowhere/repo"), "origin", "main");
+        let envs: Vec<_> = command.as_std().get_envs().collect();
+
+        assert!(envs.contains(&(OsStr::new("GIT_ASKPASS"), Some(OsStr::new("")))));
+        assert!(envs.contains(&(OsStr::new("SSH_ASKPASS_REQUIRE"), Some(OsStr::new("never")))));
+        assert!(envs.contains(&(OsStr::new("GIT_TERMINAL_PROMPT"), Some(OsStr::new("0")))));
+    }
 
     #[test]
     fn worktrees_are_read_with_their_branches() {

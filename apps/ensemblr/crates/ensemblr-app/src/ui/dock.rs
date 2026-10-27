@@ -187,8 +187,8 @@ impl DockView {
         cx.notify();
     }
 
-    /// The default Terminal tab, clicked: its Shell starts now, even where
-    /// one started and closed before.
+    /// The default Terminal tab or the bar's New Terminal, clicked: a Shell
+    /// starts now, even where one started and closed before.
     fn new_shell(&self, workspace: WorkspaceId, cx: &mut App) {
         self.state.update(cx, |state, cx| {
             state.open(workspace, StartTerminal::Shell, cx);

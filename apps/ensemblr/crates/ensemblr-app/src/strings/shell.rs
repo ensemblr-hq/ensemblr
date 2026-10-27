@@ -35,16 +35,13 @@ pub(crate) const MAIN_MENU: &str = "Menu";
 pub(crate) const RIGHT_PANEL_TABS: [&str; 3] = ["All files", "Changes", "Checks"];
 pub(crate) const DOCK_TABS: [&str; 3] = ["Setup", "Run", "Terminal"];
 
-/// The centre with no Projects.
-pub(crate) const NO_PROJECTS: &str = "No projects yet.";
-/// Its one action.
-pub(crate) const OPEN_PROJECT: &str = "Open project…";
+/// The welcome screen's line under the wordmark, with no Project yet.
+pub(crate) const WELCOME_FIRST: &str = "Run coding agents side by side, each in its own worktree.";
+/// The line with Projects but no Workspace shown.
+pub(crate) const WELCOME_AGAIN: &str = "Pick a workspace in the sidebar, or add another project.";
 
 /// The failure's action: connect again now.
 pub(crate) const RETRY: &str = "Retry";
-
-/// The centre with Projects but nothing selected.
-pub(crate) const NOTHING_SELECTED: &str = "Choose a workspace in the sidebar.";
 
 /// The centre when the daemon can't be reached; the app keeps trying.
 pub(crate) const UNREACHABLE: &str = "Can't reach the Ensemblr daemon.";

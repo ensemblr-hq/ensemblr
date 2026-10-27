@@ -94,9 +94,8 @@ async fn a_base_the_root_clone_has_checked_out_is_not_moved() {
     .await
     .unwrap();
 
-    assert!(notices.contains(&Notice::BaseRefreshSkipped {
-        reason: RefreshSkip::CheckedOut
-    }));
+    // Forked from the fresh upstream, so nothing to report.
+    assert!(notices.is_empty(), "{notices:?}");
     assert_eq!(git_out(&fixture.root, &["rev-parse", "main"]), local_tip);
     assert_eq!(
         git_out(&fixture.worktree(&summary), &["rev-parse", "HEAD"]),

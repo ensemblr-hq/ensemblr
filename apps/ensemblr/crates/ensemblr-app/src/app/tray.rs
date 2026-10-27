@@ -1,5 +1,5 @@
-//! Ensemblr's tray icon (phase 7 §2.8): its glyph, the Ensemblr mark drawn
-//! from a worktree's branching (the design language, §6 Q8), blue while a
+//! Ensemblr's tray icon (phase 7 §2.8): its glyph, the wordmark's
+//! dot-matrix E (ADR 0128), blue while a
 //! Workspace needs the user (ADR 0119: blue only for needs you), and the
 //! menu `model::tray` lays out, in the commands' own words.
 
@@ -14,25 +14,18 @@ use crate::model::tray::{self as tray_model, Entry, Tray};
 use crate::model::workspaces::Store;
 use crate::runtime::Io;
 use crate::strings;
+use crate::ui::wordmark;
 
 /// The glyph's colour while a Workspace needs the user: the needs-you blue
 /// that reads on light and dark panels alike.
 const ATTENTION_RGB: [u8; 3] = [0x46, 0x93, 0xf1];
 
-/// The nodes of the glyph, in a unit square: the trunk's two ends and the
-/// branch's tip.
-const ROOT: (f64, f64) = (0.30, 0.82);
-const TOP: (f64, f64) = (0.30, 0.18);
-const TIP: (f64, f64) = (0.72, 0.30);
 /// The longest Workspace name the menu shows whole: a native menu grows to
 /// its widest item, so a longer one ends in an ellipsis.
 const NAME_CHARS: usize = 32;
 
-/// Where the branch leaves the trunk.
-const FORK: (f64, f64) = (0.30, 0.64);
-/// A node's radius, and half a line's width.
-const NODE: f64 = 0.13;
-const HALF_LINE: f64 = 0.055;
+/// How round a cell of the glyph is, as a share of its side.
+const CELL_ROUND: f64 = 0.2;
 
 /// What the icon is: the panel knows it by the app id.
 fn spec() -> TraySpec {
@@ -163,40 +156,55 @@ pub(super) fn refresh(cx: &mut App) {
 }
 
 /// The glyph's coverage in a `size` square with `margin` of it clear on
-/// every side: a trunk with a node at each end and a branch leaving it for
-/// a third node, antialiased over one pixel.
+/// every side: the wordmark's dot-matrix E (ADR 0128), its rounded cells
+/// antialiased over one pixel.
 fn glyph(size: u32, margin: f64) -> Vec<u8> {
     let full = f64::from(size);
     let inner = full * (1. - 2. * margin);
+    let cells = e_cells();
     (0..size * size)
         .map(|pixel| {
             let x = (f64::from(pixel % size) + 0.5 - full * margin) / inner;
             let y = (f64::from(pixel / size) + 0.5 - full * margin) / inner;
-            let distance = [
-                circle((x, y), ROOT),
-                circle((x, y), TOP),
-                circle((x, y), TIP),
-                segment((x, y), ROOT, TOP) - HALF_LINE,
-                segment((x, y), FORK, TIP) - HALF_LINE,
-            ]
-            .into_iter()
-            .fold(f64::INFINITY, f64::min);
+            let distance = cells
+                .iter()
+                .map(|cell| cell_distance((x, y), *cell))
+                .fold(f64::INFINITY, f64::min);
             coverage(distance * inner)
         })
         .collect()
 }
 
-/// How far `point` is outside the node at `centre`.
-fn circle(point: (f64, f64), centre: (f64, f64)) -> f64 {
-    (point.0 - centre.0).hypot(point.1 - centre.1) - NODE
+/// The E's lit cells in the unit square, as (centre, half side): seven rows
+/// tall, five columns wide and centred across.
+fn e_cells() -> Vec<((f64, f64), f64)> {
+    #[expect(clippy::cast_precision_loss, reason = "the matrix is seven rows tall")]
+    let rows = wordmark::ROWS as f64;
+    let fill = f64::from(wordmark::FILL);
+    let pitch = 1. / (rows - 1. + fill);
+    let half = pitch * fill / 2.;
+    let left = (1. - (4. * pitch + pitch * fill)) / 2.;
+    (0..wordmark::ROWS)
+        .flat_map(|row| (0..5).map(move |column| (column, row)))
+        .filter(|&(column, row)| wordmark::lit(wordmark::E, column, row))
+        .map(|(column, row)| {
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "a cell's column and row are under eight"
+            )]
+            let (column, row) = (column as f64, row as f64);
+            ((left + column * pitch + half, row * pitch + half), half)
+        })
+        .collect()
 }
 
-/// How far `point` is from the segment `from`–`to`.
-fn segment(point: (f64, f64), from: (f64, f64), to: (f64, f64)) -> f64 {
-    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
-    let along = (((point.0 - from.0) * dx + (point.1 - from.1) * dy) / dx.mul_add(dx, dy * dy))
-        .clamp(0., 1.);
-    (point.0 - along.mul_add(dx, from.0)).hypot(point.1 - along.mul_add(dy, from.1))
+/// How far `point` is outside the rounded square centred at `centre` with
+/// sides `2 × half`.
+fn cell_distance(point: (f64, f64), (centre, half): ((f64, f64), f64)) -> f64 {
+    let round = half * 2. * CELL_ROUND;
+    let qx = (point.0 - centre.0).abs() - (half - round);
+    let qy = (point.1 - centre.1).abs() - (half - round);
+    qx.max(0.).hypot(qy.max(0.)) + qx.max(qy).min(0.) - round
 }
 
 /// A pixel's alpha `pixels` outside the shape's edge (inside when
@@ -241,10 +249,16 @@ mod tests {
         };
 
         assert_eq!(alpha.len(), 64 * 64);
-        assert_eq!(at(ROOT.0, ROOT.1), u8::MAX);
-        assert_eq!(at(TIP.0, TIP.1), u8::MAX);
+        // The E's top-left and bottom-right cells, and the gap right of
+        // its middle bar.
+        let cells = e_cells();
+        let first = cells.first().map(|cell| cell.0).unwrap();
+        let last = cells.last().map(|cell| cell.0).unwrap();
+        assert_eq!(at(first.0, first.1), u8::MAX);
+        assert_eq!(at(last.0, last.1), u8::MAX);
+        assert_eq!(at(last.0, 0.5), 0);
         assert_eq!(at(0.02, 0.02), 0);
-        assert_eq!(at(0.97, 0.97), 0);
+        assert_eq!(at(0.97, 0.5), 0);
         assert!(
             alpha.iter().any(|&pixel| pixel > 0 && pixel < u8::MAX),
             "antialiased"

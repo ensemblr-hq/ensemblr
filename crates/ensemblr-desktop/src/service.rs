@@ -51,6 +51,15 @@ impl std::error::Error for CommandError {
 /// [`CommandError`] says whether the program did not start, exited silently,
 /// or explained its failure on standard error.
 pub fn run(program: &str, arguments: &[&str]) -> Result<(), CommandError> {
+    output(program, arguments).map(drop)
+}
+
+/// Runs `program` like [`run`] and answers its standard output.
+///
+/// # Errors
+///
+/// The same as [`run`].
+pub fn output(program: &str, arguments: &[&str]) -> Result<String, CommandError> {
     let output = Command::new(program)
         .args(arguments)
         .output()
@@ -59,7 +68,7 @@ pub fn run(program: &str, arguments: &[&str]) -> Result<(), CommandError> {
             source,
         })?;
     if output.status.success() {
-        return Ok(());
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
     let said = String::from_utf8_lossy(&output.stderr);
     let said = said.trim();
@@ -75,7 +84,12 @@ pub fn run(program: &str, arguments: &[&str]) -> Result<(), CommandError> {
 
 #[cfg(test)]
 mod tests {
-    use super::run;
+    use super::{output, run};
+
+    #[test]
+    fn a_successful_command_answers_its_standard_output() {
+        assert_eq!(output("sh", &["-c", "echo loaded"]).unwrap(), "loaded\n");
+    }
 
     #[test]
     fn a_failed_command_preserves_stderr_or_its_status() {

@@ -1,19 +1,20 @@
-<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <circle cx="12" cy="20" r="2" />
-  <path d="M12 18V7" />
-  <path d="M12 14c0-4-6-3.5-6-7" />
-  <path d="M12 14c0-4 6-3.5 6-7" />
-  <circle cx="6" cy="5" r="2" />
-  <circle cx="12" cy="5" r="2" />
-  <circle cx="18" cy="5" r="2" />
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+  <rect x="4.32" y="1.12" width="2.56" height="2.56" rx="0.45" />
+  <rect x="7.52" y="1.12" width="2.56" height="2.56" rx="0.45" />
+  <rect x="10.72" y="1.12" width="2.56" height="2.56" rx="0.45" />
+  <rect x="13.92" y="1.12" width="2.56" height="2.56" rx="0.45" />
+  <rect x="17.12" y="1.12" width="2.56" height="2.56" rx="0.45" />
+  <rect x="4.32" y="4.32" width="2.56" height="2.56" rx="0.45" />
+  <rect x="4.32" y="7.52" width="2.56" height="2.56" rx="0.45" />
+  <rect x="4.32" y="10.72" width="2.56" height="2.56" rx="0.45" />
+  <rect x="7.52" y="10.72" width="2.56" height="2.56" rx="0.45" />
+  <rect x="10.72" y="10.72" width="2.56" height="2.56" rx="0.45" />
+  <rect x="13.92" y="10.72" width="2.56" height="2.56" rx="0.45" />
+  <rect x="4.32" y="13.92" width="2.56" height="2.56" rx="0.45" />
+  <rect x="4.32" y="17.12" width="2.56" height="2.56" rx="0.45" />
+  <rect x="4.32" y="20.32" width="2.56" height="2.56" rx="0.45" />
+  <rect x="7.52" y="20.32" width="2.56" height="2.56" rx="0.45" />
+  <rect x="10.72" y="20.32" width="2.56" height="2.56" rx="0.45" />
+  <rect x="13.92" y="20.32" width="2.56" height="2.56" rx="0.45" />
+  <rect x="17.12" y="20.32" width="2.56" height="2.56" rx="0.45" />
 </svg>

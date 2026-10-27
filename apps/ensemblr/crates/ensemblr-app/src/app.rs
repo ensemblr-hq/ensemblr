@@ -34,7 +34,7 @@ use ensemblr_desktop::single_instance::{self, Claim};
 use ensemblr_desktop::tray::TrayState;
 use ensemblr_ui::theme::{self, Look};
 use gpui::base::Root;
-use gpui::{App, AppContext as _, Entity, Global, QuitMode, WindowHandle};
+use gpui::{AnyWindowHandle, App, AppContext as _, Entity, Global, QuitMode, WindowHandle};
 use gpui_component::WindowExt as _;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::{mpsc, watch};
@@ -393,8 +393,14 @@ fn about(cx: &mut App) {
     let Some(main) = show_main(cx) else {
         return;
     };
+    say_about(main, cx);
+}
+
+/// Opens About's dialog in `main`, through its untyped handle: the typed
+/// one holds the window's `Root`, which the dialog reads, and panics.
+fn say_about(main: WindowHandle<Root>, cx: &mut App) {
     let (title, version) = strings::tray::about();
-    let shown = main.update(cx, |_, window, cx| {
+    let shown = AnyWindowHandle::from(main).update(cx, |_, window, cx| {
         window.open_alert_dialog(cx, move |alert, _, _| {
             alert.title(title).description(version.clone())
         });
@@ -447,6 +453,32 @@ mod tests {
             ])
             .is_err()
         );
+    }
+
+    struct Blank;
+
+    impl gpui::Render for Blank {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut gpui::Context<'_, Self>,
+        ) -> impl gpui::IntoElement {
+            gpui::Empty
+        }
+    }
+
+    #[gpui::test]
+    fn about_opens_its_dialog_in_the_main_window(cx: &mut gpui::TestAppContext) {
+        cx.update(theme::init);
+        let main = cx.add_window(|window, cx| Root::new(cx.new(|_| Blank), window, cx));
+
+        cx.update(|cx| say_about(main, cx));
+        cx.run_until_parked();
+
+        let open = cx.update(|cx| {
+            AnyWindowHandle::from(main).update(cx, |_, window, cx| window.has_active_dialog(cx))
+        });
+        assert_eq!(open.ok(), Some(true), "About shows its dialog");
     }
 
     #[test]

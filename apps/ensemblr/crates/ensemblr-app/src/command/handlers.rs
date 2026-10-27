@@ -474,11 +474,12 @@ pub(crate) fn app_actions(app: &Entity<AppState>, cx: &mut App) {
 }
 
 /// A new Workspace in the selected Workspace's Project, or the first; with
-/// no Project yet, the user opens one first.
+/// no Project yet, the welcome screen, which offers the ways to add one.
 fn new_workspace(app: &Entity<AppState>, cx: &mut App) {
     let project = app.read(cx).project_for_new(&SavedLayout::default());
     let Some(project) = project else {
-        open_project(app, cx);
+        app.update(cx, |app, cx| app.show(View::Workspace, cx));
+        cx.dispatch_action(&ShowMainWindow);
         return;
     };
     let window = cx.active_window();

@@ -4,15 +4,14 @@
 
 use concierge_core::Harness;
 use gpui::{
-    Anchor, App, Entity, FontWeight, InteractiveElement as _, ParentElement as _, Styled as _,
-    Window, div, px,
+    Anchor, App, Entity, FontWeight, IntoElement as _, ParentElement as _, Styled as _, Window,
+    div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
-use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
-use super::{CONNECTORS_GLYPH, ConnectorList};
+use super::{CONNECTORS_GLYPH, ConnectorList, scrolling_list};
 use crate::model::connectors::{allowed_count, count_label, task_note};
 use crate::model::harness::connectors_tooltip;
 use crate::model::selection::SettingsSection;
@@ -24,6 +23,10 @@ const PANEL_WIDTH: f32 = 560.;
 
 /// How tall the list gets before it scrolls.
 const LIST_HEIGHT: f32 = 420.;
+
+/// What the panel leaves free of the window besides the list: the header,
+/// the panel's padding and the title band the button stands in.
+const WINDOW_ROOM: f32 = 240.;
 
 /// The button and its panel, once the daemon has said which Connectors
 /// the Task gets. `open` is whether the panel shows; `on_open_change`
@@ -54,7 +57,10 @@ pub(crate) fn connectors_popover(
                     .label(count.to_string())
                     .tooltip(connectors_tooltip(&count_label(count), harness)),
             )
-            .content(move |_, _, cx| {
+            .content(move |_, window, cx| {
+                let most = px(LIST_HEIGHT)
+                    .min(window.viewport_size().height - px(WINDOW_ROOM))
+                    .max(px(120.));
                 let app = app.clone();
                 v_flex()
                     .w(px(PANEL_WIDTH))
@@ -91,13 +97,13 @@ pub(crate) fn connectors_popover(
                                     }),
                             ),
                     )
-                    .child(
-                        div()
-                            .id("task-connectors-list")
-                            .max_h(px(LIST_HEIGHT))
-                            .overflow_y_scrollbar()
-                            .child(list.clone()),
-                    )
+                    .child(scrolling_list(
+                        "task-connectors-list",
+                        most,
+                        list.clone().into_any_element(),
+                        window,
+                        cx,
+                    ))
             }),
     )
 }

@@ -126,9 +126,10 @@ impl Started {
 async fn start(places: &Places, daemon: &Path) -> Result<Started, ClientError> {
     if launchd_compatible(places, daemon) {
         let app_id = Product::built().channel.spec().app_id;
+        let daemon = daemon.to_owned();
         let started = tokio::task::spawn_blocking(move || {
-            let agent =
-                ensemblr_desktop::launchd::Agent::for_main_bundle(app_id).ok_or_else(|| {
+            let agent = ensemblr_desktop::launchd::Agent::for_main_bundle(app_id, &daemon)
+                .ok_or_else(|| {
                     "the process left its app bundle before launchd started".to_owned()
                 })?;
             agent.start()

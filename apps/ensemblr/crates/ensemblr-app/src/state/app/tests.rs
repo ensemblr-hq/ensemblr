@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use ensemblr_client::{ClientError, WorkspacesEvent};
+use ensemblr_core::Lifecycle;
 use ensemblr_core::paths::Places;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
@@ -104,6 +105,22 @@ fn a_deleted_workspace_leaves_the_selection(cx: &mut TestAppContext) {
     app.read_with(cx, |app, _| {
         assert_eq!(app.selected(), None);
         assert!(app.model(workspace_id(3)).is_none());
+    });
+}
+
+#[gpui::test]
+fn archiving_the_selected_workspace_leaves_the_selection(cx: &mut TestAppContext) {
+    let app = offline(cx);
+    let mut archived = workspace(3, 1, "Workspace 3");
+    archived.lifecycle = Lifecycle::Archived;
+    app.update(cx, |app, cx| {
+        app.select(workspace_id(3), cx);
+        app.receive(Feed::Event(WorkspacesEvent::WorkspaceChanged(archived)), cx);
+    });
+
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.selected(), None, "the welcome screen shows again");
+        assert_eq!(app.view(), View::Workspace);
     });
 }
 

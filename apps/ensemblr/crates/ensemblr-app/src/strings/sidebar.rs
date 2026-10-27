@@ -7,8 +7,11 @@ use ensemblr_core::timeline::TurnFailure;
 use crate::model::health::{Line, Phrase, Problem};
 use crate::model::status::MarkName;
 
-/// The raised button at the top.
-pub(crate) const NEW_WORKSPACE: &str = "New workspace";
+/// The raised button at the top, and its menu's other two ways to add a
+/// Project (Open project… is [`OPEN_PROJECT`]).
+pub(crate) const NEW_PROJECT: &str = "New project";
+pub(crate) const OPEN_GITHUB_PROJECT: &str = "Open GitHub project…";
+pub(crate) const QUICK_START: &str = "Quick start…";
 /// The search button's tooltip.
 pub(crate) const SEARCH: &str = "Search workspaces";
 /// The filter field's placeholder.
@@ -21,8 +24,10 @@ pub(crate) const HISTORY: &str = "History";
 pub(crate) const NEEDS_YOU: &str = "Needs you";
 /// The pinned group's header.
 pub(crate) const PINNED: &str = "Pinned";
-/// A Project header's + button.
-pub(crate) const NEW_IN_PROJECT: &str = "New workspace in this project";
+/// A Project header's + button's tooltip, naming the Project it adds to.
+pub(crate) fn new_in(project: &str) -> String {
+    format!("New workspace in {project}")
+}
 /// A row's menu button.
 pub(crate) const ROW_MENU: &str = "More";
 /// The empty sidebar.

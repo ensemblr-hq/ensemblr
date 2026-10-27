@@ -30,6 +30,7 @@ pub(super) fn scenes() -> Vec<Scene> {
             workspace_sidebar_hidden,
         ),
         scene("empty", Chromes::Both, empty),
+        scene("welcome", Chromes::Both, welcome),
         scene("connecting", Chromes::Both, connecting),
         scene("no-daemon", Chromes::Both, no_daemon),
         scene("history", Chromes::Both, history),
@@ -68,6 +69,10 @@ fn workspace_sidebar_hidden(chrome: Chrome, window: &mut Window, cx: &mut App) -
 
 fn empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     main_window(fixtures::empty(), chrome, window, cx, as_it_is).into()
+}
+
+fn welcome(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    main_window(fixtures::welcome(), chrome, window, cx, as_it_is).into()
 }
 
 fn connecting(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {

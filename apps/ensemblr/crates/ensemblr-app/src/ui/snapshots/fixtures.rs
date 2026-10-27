@@ -278,6 +278,12 @@ pub(super) const SELECTED: u128 = 1;
 /// 10 Projects and 50 live Workspaces, one selected, every mark, two that
 /// need the user, unread rows, long names; their Sessions; and 6 archived.
 pub(crate) fn crowded() -> AppState {
+    welcome().selecting(workspace_id(SELECTED))
+}
+
+/// [`crowded`] with nothing selected: the welcome screen beside the full
+/// sidebar.
+pub(crate) fn welcome() -> AppState {
     let mut app = AppState::offline();
     let workspaces = workspaces();
     app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
@@ -290,7 +296,7 @@ pub(crate) fn crowded() -> AppState {
         workspaces,
         harnesses: harnesses(),
     }));
-    app.selecting(workspace_id(SELECTED))
+    app
 }
 
 /// Connected, no Projects.

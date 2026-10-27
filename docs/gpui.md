@@ -548,7 +548,26 @@ it. The box a new Project is named in closes on Blur, so the line under it
 that moves the Project to another Account is a plain `div` that stops the
 press (`naming_row` in `apps/concierge/crates/concierge-app/src/ui/main_window/projects.rs`).
 
+A `cx.listener` closure runs while GPUI holds its view, so the view it is
+handed is the only way in. Reading or updating the same entity again inside
+it, as `cx.entity().read(cx)` or a helper that takes the `Entity`, panics
+with "cannot read … while it is already being updated". Ensemblr's dock +
+did that and crashed on every click (`ui/dock/bar.rs`). A typed
+`WindowHandle<Root>::update` holds the window's `Root` the same way, so a
+dialog or a notification opened inside it panics too; go through
+`AnyWindowHandle::from(handle).update` instead (`say_about` in
+`apps/ensemblr/crates/ensemblr-app/src/app.rs`).
+
 ## Lists
+
+A list that must scroll inside a box of capped height can't use
+gpui-component's `overflow_y_scrollbar()`: it wraps the scrolled area in a
+`size_full` box, which an auto-height parent such as a popover doesn't
+bound, so the list grows to its full height and the cap only clips it.
+Give a plain `div` an id, `max_h`, `overflow_y_scroll()` and
+`track_scroll` with a `ScrollHandle`, and lay `Scrollbar::vertical` over it
+in a `relative` parent (`scrolling_list` in
+`apps/concierge/crates/concierge-app/src/ui/connectors.rs`).
 
 `MessageScrollerState` keeps no data, only row heights. `splice` replaces
 a range of rows and keeps the scroll anchor, so the Task view compares the
