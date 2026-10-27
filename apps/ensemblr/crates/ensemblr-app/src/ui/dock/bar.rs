@@ -66,9 +66,10 @@ pub(super) fn bar(
             tab_pill(view, workspace, at, &tab, current, open, cx)
         }))
         .child(div().flex_1())
-        .when_some(workspace, |row, _| {
+        .when_some(workspace, |row, workspace| {
             row.child(
                 Button::new("dock-new-terminal")
+                    .debug_selector(|| "dock-new-terminal".to_owned())
                     .ghost()
                     .xsmall()
                     .icon(IconName::Plus)
@@ -76,9 +77,9 @@ pub(super) fn bar(
                         words::label(TerminalCommand::NewTerminal),
                         CommandId::Terminal(TerminalCommand::NewTerminal),
                     ))
-                    .on_click(cx.listener(|_, _, _, cx| {
-                        super::open(&cx.entity(), ensemblr_client::StartTerminal::Shell, cx);
-                    })),
+                    // The listener holds the view already: reading it again
+                    // through its entity panics.
+                    .on_click(cx.listener(move |this, _, _, cx| this.new_shell(workspace, cx))),
             )
         })
         .child(

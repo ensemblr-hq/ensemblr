@@ -1,6 +1,6 @@
 use ensemblr_core::settings::{RunIcon, parse};
 use ensemblr_core::terminal::TerminalKind;
-use gpui::{AppContext as _, AssetSource as _, Focusable as _, TestAppContext};
+use gpui::{AppContext as _, AssetSource as _, Focusable as _, Modifiers, TestAppContext};
 
 use super::{DockView, run_icon};
 use crate::model::dock::DockTab;
@@ -27,6 +27,40 @@ fn every_run_icon_name_resolves() {
         .map(|script| script.icon);
     assert_eq!(icon, Some(RunIcon::Play));
     assert_eq!(run_icon(RunIcon::Play), "icons/play.svg");
+}
+
+#[gpui::test]
+fn the_bars_new_terminal_opens_a_second_shell_without_a_panic(cx: &mut TestAppContext) {
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|_| crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    layout.update(cx, |layout, cx| {
+        layout.update(|saved| saved.open.dock = true, cx);
+    });
+    let (dock, window) =
+        cx.add_window_view(|window, cx| DockView::new(app.clone(), layout.clone(), window, cx));
+    let state = window.update(|_, cx| dock.read(cx).state().clone());
+    // The first Shell runs already: the user asks for another.
+    state.update(window, |state, cx| {
+        state.show_offline(
+            facts(
+                workspace_id(1),
+                vec![terminal(3, TerminalKind::Shell { ordinal: 1 })],
+            ),
+            vec![(terminal_id(3), fixtures::fresh_shell())],
+            cx,
+        );
+    });
+    window.run_until_parked();
+
+    let new = window
+        .debug_bounds("dock-new-terminal")
+        .expect("the bar shows New Terminal");
+    window.simulate_click(new.center(), Modifiers::none());
+    window.run_until_parked();
+
+    let asked = state.update(window, |state, _| state.take_focus_request());
+    assert!(asked, "New Terminal started a Shell for the keyboard");
 }
 
 #[gpui::test]
