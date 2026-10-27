@@ -96,7 +96,7 @@ mod weak {
     use super::super::file::{KEY_FILE, KEYRING};
     use super::{Key, Secret, Store, StoreError, StoreKind};
 
-    fn mode(path: &std::path::Path) -> u32 {
+    fn mode(path: &Path) -> u32 {
         std::fs::metadata(path).unwrap().permissions().mode() & 0o777
     }
 
@@ -147,7 +147,7 @@ mod weak {
     async fn the_weak_files_are_the_users_alone() {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path().join("secrets");
-        let store = store_with_value(&dir).await;
+        let _store = store_with_value(&dir).await;
 
         assert_eq!(mode(&dir), 0o700);
         assert_eq!(mode(&dir.join(KEY_FILE)), 0o600);
