@@ -30,6 +30,20 @@ use crate::{
 #[cfg(target_os = "macos")]
 type Recording = ();
 
+/// The checkout whose binaries a run measures.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Source {
+    commit: String,
+    dirty: bool,
+}
+
+impl Source {
+    fn capture() -> Self {
+        let (commit, dirty) = machine::commit();
+        Self { commit, dirty }
+    }
+}
+
 /// How far back the soak's medians reach.
 const SOAK_MEDIAN: Duration = Duration::from_mins(1);
 
@@ -62,6 +76,7 @@ async fn measure_and_report(
     scenario: &Scenario,
     root: &Root,
 ) -> Result<Report, BenchError> {
+    let source = Source::capture();
     let started_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let machine = machine::gather(options.refresh_hz);
     let refresh_hz = app_refresh_hz(options, &machine)?;
@@ -73,9 +88,21 @@ async fn measure_and_report(
         debug_assert!(load.recording.take().is_none());
         None
     };
-    let mut report = report(options, scenario, &daemon, &load, machine, started_at)?;
+    let source = source_is_stable(source, &Source::capture())?;
+    let mut report = report(
+        options, scenario, &daemon, &load, machine, source, started_at,
+    )?;
     report.flamegraph = flamegraph;
     Ok(report)
+}
+
+fn source_is_stable(start: Source, finish: &Source) -> Result<Source, BenchError> {
+    if &start == finish {
+        return Ok(start);
+    }
+    Err(BenchError::Run(format!(
+        "checkout changed while measuring: {start:?} -> {finish:?}"
+    )))
 }
 
 #[cfg(target_os = "linux")]
@@ -476,14 +503,13 @@ fn report(
     daemon: &DaemonSide,
     loaded: &Loaded,
     machine: Machine,
+    source: Source,
     started_at: String,
 ) -> Result<Report, BenchError> {
-    // Read once the measuring is over, so these commands cost it nothing.
-    let (commit, dirty) = machine::commit();
     Ok(Report {
         schema: REPORT_SCHEMA,
-        commit,
-        dirty,
+        commit: source.commit,
+        dirty: source.dirty,
         started_at,
         profile: profile_of(&options.daemon),
         machine,
@@ -811,7 +837,10 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    use super::{ControlTiming, app_refresh_hz, control_timing, profile_of, scenario};
+    use super::{
+        ControlTiming, Source, app_refresh_hz, control_timing, profile_of, scenario,
+        source_is_stable,
+    };
     use crate::{Machine, Options, Scenario, Screen};
 
     fn options() -> Options {
@@ -935,5 +964,33 @@ mod tests {
             "release"
         );
         assert_eq!(profile_of(Path::new("ensemblr-daemon")), "unknown");
+    }
+
+    #[test]
+    fn a_run_refuses_a_checkout_that_changes_while_measured() {
+        let clean = Source {
+            commit: "before".to_owned(),
+            dirty: false,
+        };
+        assert_eq!(source_is_stable(clean.clone(), &clean).unwrap(), clean);
+
+        for changed in [
+            Source {
+                commit: "after".to_owned(),
+                dirty: false,
+            },
+            Source {
+                commit: "before".to_owned(),
+                dirty: true,
+            },
+        ] {
+            let error = source_is_stable(clean.clone(), &changed).unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("checkout changed while measuring"),
+                "{error}"
+            );
+        }
     }
 }
