@@ -8,9 +8,10 @@ use std::sync::Arc;
 use ensemblr_core::integrations::SecretScope;
 use ensemblr_core::paths::Places;
 use ensemblr_protocol::{
-    Failure, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse, KeyringProblem,
-    KeyringState, Response, SecretValue,
+    Failure, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse, Response, SecretValue,
 };
+#[cfg(target_os = "linux")]
+use ensemblr_protocol::{KeyringProblem, KeyringState};
 use ensemblr_secrets::{Store, StoreError};
 
 use crate::config::Config;
@@ -27,6 +28,7 @@ fn set(value: &str) -> IntegrationsRequest {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[cfg(target_os = "linux")]
 async fn a_secret_row_waits_for_a_store_and_the_weaker_one_is_kept() {
     let temp = tempfile::tempdir().unwrap();
     let places = Places::under(temp.path());

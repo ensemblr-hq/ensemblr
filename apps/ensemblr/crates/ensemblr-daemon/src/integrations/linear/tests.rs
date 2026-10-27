@@ -21,6 +21,7 @@ use ensemblr_protocol::{
     IntegrationsResponse, IntegrationsUpdate, KeyringProblem, LinearScope, RequestId, Response,
     ServerFrame, Update,
 };
+use ensemblr_secrets::{Store, StoreError};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -147,10 +148,13 @@ async fn a_keyring_refusal_keeps_the_account_addressing_its_tokens() {
     let endpoints = fake.endpoints();
     let fixture = Fixture::with_config(|config| {
         config.integrations.linear = Some(endpoints);
-        config.integrations.secret_store = crate::integrations::StoreChoice::Os;
     })
     .await;
     let shared = &fixture.shared;
+    shared
+        .integrations
+        .keyring
+        .replace_for_tests(Store::memory_failing(StoreError::NoKeyring));
     let account: LinearAccountId = "00000000-0000-0000-0000-000000000001".parse().unwrap();
     accounts::upsert(
         shared,

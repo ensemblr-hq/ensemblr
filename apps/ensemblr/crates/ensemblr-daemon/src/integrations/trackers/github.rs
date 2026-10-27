@@ -411,6 +411,7 @@ mod tests {
         let subscriber = tracing_subscriber::fmt()
             .without_time()
             .with_target(false)
+            .with_ansi(false)
             .with_writer(move || writer.clone())
             .finish();
         let stderr = "request failed: https://secret-token@github.example/api\n";
