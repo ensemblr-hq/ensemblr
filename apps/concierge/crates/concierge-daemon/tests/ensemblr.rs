@@ -79,7 +79,7 @@ async fn send_and_finish(client: &Client, task: concierge_core::TaskId) {
 }
 
 async fn bridge_state(client: &Client, wanted: EnsemblrState) {
-    timeout(PATIENCE, async {
+    let result = timeout(PATIENCE, async {
         loop {
             let state = client
                 .connectors(ConnectorScope::Defaults)
@@ -94,8 +94,17 @@ async fn bridge_state(client: &Client, wanted: EnsemblrState) {
             sleep(Duration::from_millis(20)).await;
         }
     })
-    .await
-    .unwrap();
+    .await;
+    if result.is_err() {
+        let actual = client
+            .connectors(ConnectorScope::Defaults)
+            .await
+            .unwrap()
+            .ensemblr
+            .unwrap()
+            .state;
+        panic!("Ensemblr did not reach {wanted:?}; its last state was {actual:?}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

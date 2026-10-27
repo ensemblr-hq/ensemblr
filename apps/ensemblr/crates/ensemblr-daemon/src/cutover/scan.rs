@@ -803,7 +803,14 @@ fn read_capped(mut pipe: impl io::Read, signals: &mpsc::Sender<PipeSignal>) -> i
             return Ok(output);
         }
         let available = GIT_OUTPUT_BYTES_MAX.saturating_sub(output.len());
-        output.extend_from_slice(&buffer[..read.min(available)]);
+        let Some(chunk) = buffer.get(..read.min(available)) else {
+            let _sent = signals.send(PipeSignal::ReadError);
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "a Git command returned an invalid pipe read length",
+            ));
+        };
+        output.extend_from_slice(chunk);
         if read > available && !overflowed {
             overflowed = true;
             let _sent = signals.send(PipeSignal::OutputOverflow);

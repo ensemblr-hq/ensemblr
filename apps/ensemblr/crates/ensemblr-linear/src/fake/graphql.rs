@@ -126,8 +126,12 @@ impl Org {
 /// `POST /graphql`.
 pub(super) async fn answer(State(fake): State<Fake>, headers: HeaderMap, body: Bytes) -> Response {
     let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-    let operation = request["operationName"].as_str().unwrap_or("").to_owned();
-    let variables = request["variables"].clone();
+    let operation = request
+        .get("operationName")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let variables = request.get("variables").cloned().unwrap_or(Value::Null);
     let (failure, answered) = {
         let mut world = lock(&fake);
         let org = world.bearer(&headers);
@@ -189,8 +193,14 @@ fn dispatch(org: &mut Org, operation: &str, variables: &Value) -> Response {
         "Metadata" => data(&metadata(org)),
         "IssuesPage" => data(&page(org, variables)),
         "SearchIssues" => {
-            let term = variables["term"].as_str().unwrap_or("").to_lowercase();
-            let first = usize::try_from(variables["first"].as_u64().unwrap_or(50)).unwrap_or(50);
+            let term = variables
+                .get("term")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_lowercase();
+            let first =
+                usize::try_from(variables.get("first").and_then(Value::as_u64).unwrap_or(50))
+                    .unwrap_or(50);
             let hits: Vec<Value> = org
                 .issues
                 .iter()
@@ -203,8 +213,13 @@ fn dispatch(org: &mut Org, operation: &str, variables: &Value) -> Response {
                 .collect();
             data(&json!({"searchIssues": {"nodes": hits}}))
         }
-        "IssueDetail" => match org.find(variables["id"].as_str().unwrap_or("")) {
-            Some(at) => data(&json!({"issue": org.detail(&org.issues[at])})),
+        "IssueDetail" => match variables
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| org.find(id))
+            .and_then(|at| org.issues.get(at))
+        {
+            Some(held) => data(&json!({"issue": org.detail(held)})),
             None => status(
                 StatusCode::OK,
                 json!({"data": {"issue": null},
@@ -213,12 +228,21 @@ fn dispatch(org: &mut Org, operation: &str, variables: &Value) -> Response {
         },
         "IssueUpdate" => update(org, variables),
         "CommentCreate" => {
-            let input = &variables["input"];
-            match org.find(input["issueId"].as_str().unwrap_or("")) {
-                Some(at) => {
-                    let id = format!("comment-{}", org.issues[at].comments.len() + 1);
-                    let body = input["body"].as_str().unwrap_or("").to_owned();
-                    org.issues[at].comments.push((id.clone(), body));
+            let input = variables.get("input").unwrap_or(&Value::Null);
+            let issue = input
+                .get("issueId")
+                .and_then(Value::as_str)
+                .and_then(|id| org.find(id))
+                .and_then(|at| org.issues.get_mut(at));
+            match issue {
+                Some(held) => {
+                    let id = format!("comment-{}", held.comments.len() + 1);
+                    let body = input
+                        .get("body")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    held.comments.push((id.clone(), body));
                     data(&json!({"commentCreate": {"success": true, "comment": {"id": id}}}))
                 }
                 None => error(StatusCode::OK, "INVALID_INPUT"),
@@ -275,11 +299,13 @@ fn page(org: &Org, variables: &Value) -> Value {
         .filter(|held| team.is_none_or(|team| held.data.team_id == team))
         .collect();
     matching.sort_by(|a, b| b.data.updated_at.cmp(&a.data.updated_at));
-    let after = variables["after"]
-        .as_str()
+    let after = variables
+        .get("after")
+        .and_then(Value::as_str)
         .and_then(|cursor| cursor.parse::<usize>().ok())
         .unwrap_or(0);
-    let first = usize::try_from(variables["first"].as_u64().unwrap_or(50)).unwrap_or(50);
+    let first =
+        usize::try_from(variables.get("first").and_then(Value::as_u64).unwrap_or(50)).unwrap_or(50);
     let end = (after + first).min(matching.len());
     let nodes: Vec<Value> = matching
         .get(after..end)
@@ -294,41 +320,52 @@ fn page(org: &Org, variables: &Value) -> Value {
 }
 
 fn update(org: &mut Org, variables: &Value) -> Response {
-    let Some(at) = org.find(variables["id"].as_str().unwrap_or("")) else {
+    let Some(at) = variables
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| org.find(id))
+    else {
         return error(StatusCode::OK, "INVALID_INPUT");
     };
-    let input = &variables["input"];
-    let team = org.issues[at].data.team_id.clone();
-    if let Some(state) = input["stateId"].as_str() {
-        let Some((_, kind, _)) = STATES
-            .into_iter()
-            .find(|(_, _, suffix)| state == format!("{team}-{suffix}"))
-        else {
+    let input = variables.get("input").unwrap_or(&Value::Null);
+    {
+        let Some(held) = org.issues.get_mut(at) else {
             return error(StatusCode::OK, "INVALID_INPUT");
         };
-        org.issues[at].state_id = Some(state.to_owned());
-        kind.clone_into(&mut org.issues[at].data.state_type);
+        let team = held.data.team_id.clone();
+        if let Some(state) = input.get("stateId").and_then(Value::as_str) {
+            let Some((_, kind, _)) = STATES
+                .into_iter()
+                .find(|(_, _, suffix)| state == format!("{team}-{suffix}"))
+            else {
+                return error(StatusCode::OK, "INVALID_INPUT");
+            };
+            held.state_id = Some(state.to_owned());
+            kind.clone_into(&mut held.data.state_type);
+        }
+        if let Some(title) = input.get("title").and_then(Value::as_str) {
+            title.clone_into(&mut held.data.title);
+        }
+        if let Some(description) = input.get("description").and_then(Value::as_str) {
+            held.description = Some(description.to_owned());
+        }
+        if let Some(priority) = input.get("priority").and_then(Value::as_u64) {
+            held.data.priority = u8::try_from(priority).unwrap_or(0);
+        }
+        if let Some(assignee) = input.get("assigneeId") {
+            held.assignee = assignee.as_str().map(str::to_owned);
+        }
     }
-    let held = &mut org.issues[at];
-    if let Some(title) = input["title"].as_str() {
-        title.clone_into(&mut held.data.title);
-    }
-    if let Some(description) = input["description"].as_str() {
-        held.description = Some(description.to_owned());
-    }
-    if let Some(priority) = input["priority"].as_u64() {
-        held.data.priority = u8::try_from(priority).unwrap_or(0);
-    }
-    if input.get("assigneeId").is_some() {
-        held.assignee = input["assigneeId"].as_str().map(str::to_owned);
-    }
-    let issue = org.detail(&org.issues[at]);
+    let Some(held) = org.issues.get(at) else {
+        return error(StatusCode::OK, "INVALID_INPUT");
+    };
+    let issue = org.detail(held);
     data(&json!({"issueUpdate": {"success": true, "issue": issue}}))
 }
 
 fn create(org: &mut Org, variables: &Value) -> Response {
-    let input = &variables["input"];
-    let team_id = input["teamId"].as_str().unwrap_or("");
+    let input = variables.get("input").unwrap_or(&Value::Null);
+    let team_id = input.get("teamId").and_then(Value::as_str).unwrap_or("");
     let Some(team) = org.team(team_id).cloned() else {
         return error(StatusCode::OK, "INVALID_INPUT");
     };
@@ -343,14 +380,27 @@ fn create(org: &mut Org, variables: &Value) -> Response {
             id: format!("{}-new-{number}", team.id),
             identifier: format!("{}-{number}", team.key),
             team_id: team.id.clone(),
-            title: input["title"].as_str().unwrap_or("").to_owned(),
+            title: input
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned(),
             state_type: "unstarted".to_owned(),
             priority: 0,
             updated_at: "2026-10-26T12:00:00.000Z".to_owned(),
         },
-        state_id: input["stateId"].as_str().map(str::to_owned),
-        assignee: input["assigneeId"].as_str().map(str::to_owned),
-        description: input["description"].as_str().map(str::to_owned),
+        state_id: input
+            .get("stateId")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        assignee: input
+            .get("assigneeId")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        description: input
+            .get("description")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
         comments: Vec::new(),
     };
     let row = org.row(&held);

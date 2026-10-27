@@ -148,7 +148,7 @@ async fn tools_list(file: &ControlFile) -> Result<Option<f64>, BenchError> {
         let answer = post(file, &token, "/mcp", &list).await?;
         took.push(asked.elapsed());
         let tools: Value = serde_json::from_slice(&answer).unwrap_or_default();
-        if !tools["result"]["tools"].is_array() {
+        if !tools.pointer("/result/tools").is_some_and(Value::is_array) {
             return Err(BenchError::Run("tools/list gave no tools".to_owned()));
         }
     }

@@ -23,7 +23,8 @@ const SETTLE: Duration = Duration::from_millis(100);
 pub(super) async fn run(shared: Arc<Shared>, file: PathBuf, mut stopping: watch::Receiver<bool>) {
     // One wake is enough: each wake rereads the final file after the burst.
     let (sender, mut changes) = mpsc::channel(1);
-    let toward = file.clone();
+    let watched_file = watch_path(&file);
+    let toward = watched_file.clone();
     let watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
         // The engine may have stopped; then nothing needs telling.
         if event.is_ok_and(|event| event.paths.iter().any(|path| concerns(path, &toward))) {
@@ -42,7 +43,7 @@ pub(super) async fn run(shared: Arc<Shared>, file: PathBuf, mut stopping: watch:
     };
     loop {
         if let Some(watching) = &mut watching {
-            watching.aim(&file);
+            watching.aim(&watched_file);
         }
         super::refresh(&shared).await;
         tokio::select! {
@@ -56,6 +57,23 @@ pub(super) async fn run(shared: Arc<Shared>, file: PathBuf, mut stopping: watch:
             }
         }
     }
+}
+
+/// `file` through the canonical spelling of its nearest existing parent.
+/// macOS reports `/private/var/...` for a watch registered as `/var/...`;
+/// comparing both in the same spelling keeps those events from being lost.
+/// The final component is never canonicalized, because the control file may
+/// not exist yet and a link there must remain visible to the trust check.
+fn watch_path(file: &Path) -> PathBuf {
+    let directory = file.parent().unwrap_or(file);
+    directory
+        .ancestors()
+        .find_map(|ancestor| {
+            let canonical = ancestor.canonicalize().ok()?;
+            let suffix = file.strip_prefix(ancestor).ok()?;
+            Some(canonical.join(suffix))
+        })
+        .unwrap_or_else(|| file.to_owned())
 }
 
 /// The watcher and the directory it watches.
@@ -102,7 +120,7 @@ fn concerns(path: &Path, file: &Path) -> bool {
 mod tests {
     use std::path::Path;
 
-    use super::concerns;
+    use super::{concerns, watch_path};
 
     #[test]
     fn only_the_files_directory_and_the_way_to_it_concern_the_watch() {
@@ -114,5 +132,18 @@ mod tests {
         ));
         assert!(concerns(Path::new("/run/user/1000/ensemblr-next"), file));
         assert!(!concerns(Path::new("/run/user/1000/pulse/native"), file));
+    }
+
+    #[test]
+    fn the_watch_path_canonicalizes_an_existing_parent_not_the_control_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("not-here-yet").join("control.json");
+        let watched = watch_path(&file);
+
+        assert_eq!(
+            watched.parent().and_then(Path::parent),
+            directory.path().canonicalize().ok().as_deref()
+        );
+        assert!(watched.ends_with("not-here-yet/control.json"));
     }
 }
