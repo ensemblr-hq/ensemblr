@@ -71,18 +71,13 @@ fn a_tab_is_as_wide_as_its_label_within_bounds() {
 }
 
 #[test]
-fn go_to_9_is_the_last() {
+fn direct_and_relative_tab_navigation_stop_or_wrap_at_the_edges() {
     let tabs = [key(1), key(2), key(3)];
     assert_eq!(go_to(&tabs, 1), Some(key(1)));
     assert_eq!(go_to(&tabs, 3), Some(key(3)));
     assert_eq!(go_to(&tabs, 4), None);
     assert_eq!(go_to(&tabs, 9), Some(key(3)));
     assert_eq!(go_to(&[], 9), None);
-}
-
-#[test]
-fn next_and_previous_wrap_and_a_closed_tab_gives_way_to_its_neighbour() {
-    let tabs = [key(1), key(2), key(3)];
     assert_eq!(step(&tabs, Some(key(3)), true), Some(key(1)));
     assert_eq!(step(&tabs, Some(key(1)), false), Some(key(3)));
     assert_eq!(step(&tabs, None, false), Some(key(3)));

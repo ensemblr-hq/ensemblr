@@ -1,0 +1,250 @@
+use super::*;
+
+tag_fn! {
+    request_tag(request: Request) {
+        Request::Status => "status",
+        Request::Cutover(_) => "cutover",
+        Request::Stop => "stop",
+        Request::ListProjects => "list_projects",
+        Request::AddProject { .. } => "add_project",
+        Request::CloneProject { .. } => "clone_project",
+        Request::RemoveProject { .. } => "remove_project",
+        Request::ListWorkspaces { .. } => "list_workspaces",
+        Request::CreateWorkspace(_) => "create_workspace",
+        Request::RenameWorkspace { .. } => "rename_workspace",
+        Request::ProposeName { .. } => "propose_name",
+        Request::SetColumn { .. } => "set_column",
+        Request::SetPinned { .. } => "set_pinned",
+        Request::ArchiveWorkspace { .. } => "archive_workspace",
+        Request::RestoreWorkspace { .. } => "restore_workspace",
+        Request::DeleteWorkspace { .. } => "delete_workspace",
+        Request::WriteScripts { .. } => "write_scripts",
+        Request::WriteInfisical { .. } => "write_infisical",
+        Request::SetPersonalSetting { .. } => "set_personal_setting",
+        Request::SubscribeWorkspaces => "subscribe_workspaces",
+        Request::SubscribeWorkspace { .. } => "subscribe_workspace",
+        Request::Unsubscribe { .. } => "unsubscribe",
+        Request::Review(_) => "review",
+        Request::StartSession(_) => "start_session",
+        Request::SendMessage { .. } => "send_message",
+        Request::InterruptSession { .. } => "interrupt_session",
+        Request::CloseSession { .. } => "close_session",
+        Request::BranchSession { .. } => "branch_session",
+        Request::SetSessionModel { .. } => "set_session_model",
+        Request::SetSessionThinking { .. } => "set_session_thinking",
+        Request::RenameSession { .. } => "rename_session",
+        Request::MarkRead { .. } => "mark_read",
+        Request::AnswerApproval { .. } => "answer_approval",
+        Request::AnswerQuestion { .. } => "answer_question",
+        Request::EditQueue { .. } => "edit_queue",
+        Request::ResumeQueue { .. } => "resume_queue",
+        Request::ReadTimeline { .. } => "read_timeline",
+        Request::ListHarnesses => "list_harnesses",
+        Request::ProbeHarnesses => "probe_harnesses",
+        Request::ListModels => "list_models",
+        Request::SetPermissionMode { .. } => "set_permission_mode",
+        Request::SetBranchName { .. } => "set_branch_name",
+        Request::Metrics => "metrics",
+        // Phase 9's, round-tripped in `tests/terminals.rs`.
+        Request::Terminal(_) => "terminal",
+        Request::SubscribeSession { .. } => "subscribe_session",
+        // Phase 15's own tags: `settings_round_trip.rs` checks them.
+        Request::Settings(_) => "settings",
+        Request::ChatTab(_) => "chat_tab",
+        // Phase 11's, round-tripped in `tests/agent.rs`.
+        Request::Agent(_) => "agent",
+        Request::Control(_) => "control",
+        Request::Sync(_) => "sync",
+        Request::Integrations(_) => "integrations",
+    }
+}
+#[test]
+fn every_request_reads_back_as_it_was_written() {
+    let new = |source| {
+        Request::CreateWorkspace(NewWorkspace {
+            project: project(),
+            source,
+            base: Some("develop".to_owned()),
+            name: Some("Bach".to_owned()),
+            prompt: Some("fix the thing".to_owned()),
+        })
+    };
+    check_all(
+        &[
+            Request::Status,
+            Request::Cutover(CutoverRequest::DryRun),
+            Request::Stop,
+            Request::ListProjects,
+            Request::AddProject { path: path() },
+            Request::CloneProject {
+                repository: "psoldunov/concierge".to_owned(),
+                destination: Some(path()),
+            },
+            Request::RemoveProject { project: project() },
+            Request::ListWorkspaces {
+                project: Some(project()),
+                archived: true,
+            },
+            new(SourceRequest::PullRequest { number: 7 }),
+            Request::RenameWorkspace {
+                workspace: workspace(),
+                name: Some("Brahms".to_owned()),
+                branch: None,
+            },
+            Request::ProposeName {
+                workspace: workspace(),
+                prompt: "make it fast".to_owned(),
+            },
+            Request::SetColumn {
+                workspace: workspace(),
+                column: BoardColumn::InReview,
+                before: Some(workspace()),
+            },
+            Request::SetPinned {
+                workspace: workspace(),
+                pinned: true,
+            },
+            Request::ArchiveWorkspace {
+                workspace: workspace(),
+            },
+            Request::RestoreWorkspace {
+                workspace: workspace(),
+            },
+            Request::DeleteWorkspace {
+                workspace: workspace(),
+            },
+            Request::WriteScripts {
+                workspace: workspace(),
+                scripts: Scripts {
+                    setup: Some("just setup".to_owned()),
+                    ..Scripts::default()
+                },
+            },
+            Request::WriteInfisical {
+                workspace: workspace(),
+                infisical: Some(Infisical {
+                    project_id: "p".to_owned(),
+                    environment: "dev".to_owned(),
+                    path: None,
+                    recursive: Some(true),
+                    site_url: None,
+                    project_name: None,
+                }),
+            },
+            Request::SetPersonalSetting {
+                project: project(),
+                setting: PersonalSetting::BranchPrefix(Some("me/".to_owned())),
+            },
+            Request::SubscribeWorkspaces,
+            Request::SubscribeWorkspace {
+                workspace: workspace(),
+            },
+            Request::Unsubscribe {
+                subscription: RequestId(3),
+            },
+            Request::Review(ReviewRequest::AppFocused { workspace: None }),
+            Request::StartSession(new_session(Some(ThinkingLevel::Low))),
+            Request::SendMessage {
+                session: session(),
+                message: message(),
+                how: SendHow::Steer,
+            },
+            Request::InterruptSession { session: session() },
+            Request::Metrics,
+            Request::SubscribeSession { session: session() },
+        ],
+        "type",
+        request_tag,
+    );
+}
+
+#[test]
+fn every_phase_6_request_reads_back_as_it_was_written() {
+    check_all(
+        &[
+            Request::CloseSession { session: session() },
+            Request::BranchSession {
+                session: session(),
+                at: TimelineSeq(4),
+            },
+            Request::SetSessionModel {
+                session: session(),
+                model: None,
+            },
+            Request::SetSessionThinking {
+                session: session(),
+                thinking: Some(ThinkingLevel::Max),
+            },
+            Request::RenameSession {
+                session: session(),
+                name: "Parser".to_owned(),
+            },
+            Request::MarkRead { session: session() },
+            Request::AnswerApproval {
+                session: session(),
+                request: "perm-1".to_owned(),
+                answer: ApprovalAnswer::AllowForSession,
+            },
+            Request::AnswerQuestion {
+                session: session(),
+                request: "perm-2".to_owned(),
+                answer: QuestionAnswer::Replies {
+                    replies: vec![QuestionReply {
+                        picked: vec!["parser".to_owned()],
+                        ..QuestionReply::default()
+                    }],
+                },
+            },
+            Request::EditQueue {
+                session: session(),
+                queue: vec![message(), Message::text("and the docs")],
+            },
+            Request::ResumeQueue { session: session() },
+            Request::ReadTimeline {
+                session: session(),
+                before: Some(TimelineSeq(101)),
+                after: None,
+                limit: 100,
+            },
+            Request::ListHarnesses,
+            Request::ProbeHarnesses,
+            Request::ListModels,
+            Request::SetPermissionMode {
+                workspace: workspace(),
+                mode: Some(PermissionMode::ReadOnly),
+            },
+            Request::SetBranchName {
+                workspace: workspace(),
+                name: "me/parser".to_owned(),
+            },
+        ],
+        "type",
+        request_tag,
+    );
+}
+
+#[test]
+fn every_source_of_a_new_workspace_reads_back() {
+    for source in [
+        SourceRequest::DefaultBranch,
+        SourceRequest::Branch {
+            name: "feature".to_owned(),
+            duplicate: false,
+        },
+        SourceRequest::PullRequest { number: 7 },
+        SourceRequest::Issue {
+            repo: Some("octocat/demo".to_owned()),
+            number: 12,
+        },
+        SourceRequest::IssueLink {
+            title: "Crash".to_owned(),
+            url: "https://linear.app/x".to_owned(),
+        },
+    ] {
+        let json = serde_json::to_value(&source).unwrap();
+        assert_eq!(
+            serde_json::from_value::<SourceRequest>(json).unwrap(),
+            source
+        );
+    }
+}

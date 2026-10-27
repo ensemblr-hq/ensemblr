@@ -334,16 +334,10 @@ mod validation_tests {
         value.as_object().cloned().unwrap()
     }
 
-    #[test]
-    fn validation_rejects_an_unknown_nested_setting() {
-        let args = UpdateAppSettings {
-            git: Some(object(&json!({"glow": true}))),
-            ..empty()
-        };
-
-        let refused = validate_update_app_settings(&args).unwrap_err();
+    fn assert_refused(args: &UpdateAppSettings, reason: &str) {
+        let refused = validate_update_app_settings(args).unwrap_err();
         assert_eq!(refused.code, Code::InvalidArgs);
-        assert!(refused.error.contains("app.git.glow"), "{refused:?}");
+        assert!(refused.error.contains(reason), "{refused:?}");
     }
 
     #[test]
@@ -364,14 +358,25 @@ mod validation_tests {
     }
 
     #[test]
-    fn validation_rejects_a_setting_the_user_owns() {
-        let args = UpdateAppSettings {
-            providers: Some(object(&json!({"piReadOnlyTools": []}))),
-            ..empty()
-        };
-
-        let refused = validate_update_app_settings(&args).unwrap_err();
-        assert_eq!(refused.code, Code::InvalidArgs);
-        assert!(refused.error.contains("user's to change"), "{refused:?}");
+    fn validation_rejects_unknown_and_user_owned_settings() {
+        let cases = [
+            (
+                UpdateAppSettings {
+                    git: Some(object(&json!({"glow": true}))),
+                    ..empty()
+                },
+                "app.git.glow",
+            ),
+            (
+                UpdateAppSettings {
+                    providers: Some(object(&json!({"piReadOnlyTools": []}))),
+                    ..empty()
+                },
+                "user's to change",
+            ),
+        ];
+        for (args, reason) in cases {
+            assert_refused(&args, reason);
+        }
     }
 }

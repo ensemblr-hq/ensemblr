@@ -108,6 +108,16 @@ fn loaded(
     target: Target,
     cx: &mut TestAppContext,
 ) -> (Entity<AppState>, Entity<ConnectorsModel>, Runtime) {
+    let (app, runtime) = connected(fake, cx);
+    let model = cx.new(|cx| ConnectorsModel::new(app.clone(), target, cx));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.shown().is_some())
+    });
+    (app, model, runtime)
+}
+
+/// The app connected to `fake`, before a particular model reads it.
+fn connected(fake: &FakeDaemon, cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
     let runtime = runtime::start().unwrap();
     let client = fake.client(&runtime, cx);
     let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
@@ -120,11 +130,7 @@ fn loaded(
             cx,
         );
     });
-    let model = cx.new(|cx| ConnectorsModel::new(app.clone(), target, cx));
-    wait_until(cx, |cx| {
-        model.read_with(cx, |model, _| model.shown().is_some())
-    });
-    (app, model, runtime)
+    (app, runtime)
 }
 
 fn effective(model: &Entity<ConnectorsModel>, name: &str, cx: &TestAppContext) -> ConnectorSetting {
@@ -212,18 +218,7 @@ fn a_refused_change_goes_back_and_says_why(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_daemon_that_doesnt_know_connectors_is_said_calmly(cx: &mut TestAppContext) {
     let fake = FakeDaemon::start(|_| refused("unsupported", "Connectors aren't supported yet"));
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    let (app, _runtime) = connected(&fake, cx);
     let model =
         cx.new(|cx| ConnectorsModel::new(app.clone(), Target::Scope(ConnectorScope::Defaults), cx));
     wait_until(cx, |cx| {

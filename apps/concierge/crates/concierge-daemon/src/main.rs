@@ -613,15 +613,16 @@ mod tests {
     fn the_log_file_is_absolute_or_under_the_home_folder() {
         let home = Some(Path::new("/Users/me"));
         let path = |value: &str| log_file_path(value.as_ref(), home);
-
-        assert_eq!(
-            path("~/Library/Logs/Concierge/daemon.log"),
-            Some(PathBuf::from("/Users/me/Library/Logs/Concierge/daemon.log"))
-        );
-        assert_eq!(
-            path("/var/log/concierge.log"),
-            Some(PathBuf::from("/var/log/concierge.log"))
-        );
+        let accepted = [
+            (
+                "~/Library/Logs/Concierge/daemon.log",
+                "/Users/me/Library/Logs/Concierge/daemon.log",
+            ),
+            ("/var/log/concierge.log", "/var/log/concierge.log"),
+        ];
+        for (given, expected) in accepted {
+            assert_eq!(path(given), Some(PathBuf::from(expected)), "{given:?}");
+        }
         for refused in ["", "~", "~/", "daemon.log", "~other/daemon.log"] {
             assert_eq!(path(refused), None, "{refused:?}");
         }

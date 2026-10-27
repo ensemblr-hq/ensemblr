@@ -201,26 +201,35 @@ mod tests {
     }
 
     #[test]
-    fn a_secret_that_prefixes_another_is_redacted_at_eof() {
-        let mut redactor = prefixes();
-        let mut out = Vec::new();
-
-        redactor.apply(b"abc", &mut out);
-        assert_eq!(out.as_slice(), b"");
-        redactor.flush(&mut out);
-
-        assert_eq!(out, b"[redacted:SHORT]");
-    }
-
-    #[test]
-    fn a_longer_secret_split_across_chunks_uses_its_own_name() {
-        let mut redactor = prefixes();
-        let mut out = Vec::new();
-
-        redactor.apply(b"before abc", &mut out);
-        redactor.apply(b"def after", &mut out);
-        redactor.flush(&mut out);
-
-        assert_eq!(out, b"before [redacted:LONG] after");
+    fn prefixed_secrets_use_the_longest_complete_value_or_flush_at_eof() {
+        struct Case {
+            chunks: &'static [&'static [u8]],
+            before_flush: Option<&'static [u8]>,
+            expected: &'static [u8],
+        }
+        let cases = [
+            Case {
+                chunks: &[b"abc"],
+                before_flush: Some(b""),
+                expected: b"[redacted:SHORT]",
+            },
+            Case {
+                chunks: &[b"before abc", b"def after"],
+                before_flush: None,
+                expected: b"before [redacted:LONG] after",
+            },
+        ];
+        for case in cases {
+            let mut redactor = prefixes();
+            let mut out = Vec::new();
+            for chunk in case.chunks {
+                redactor.apply(chunk, &mut out);
+            }
+            if let Some(before_flush) = case.before_flush {
+                assert_eq!(out, before_flush);
+            }
+            redactor.flush(&mut out);
+            assert_eq!(out, case.expected);
+        }
     }
 }

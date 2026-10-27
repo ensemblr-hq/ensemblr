@@ -28,21 +28,16 @@ fn a_piece_fits_in_the_largest_request_the_server_takes() {
 }
 
 #[test]
-fn a_picture_is_sent_in_pieces_and_ends_with_an_empty_one() {
-    let mut transfer = transfer(10);
-
-    let pieces: Vec<_> = std::iter::from_fn(|| transfer.next_piece(4)).collect();
-
-    assert_eq!(pieces, [0..4, 4..8, 8..10, 10..10]);
-}
-
-#[test]
-fn a_picture_the_size_of_a_piece_still_ends_with_an_empty_one() {
-    let mut transfer = transfer(8);
-
-    let pieces: Vec<_> = std::iter::from_fn(|| transfer.next_piece(4)).collect();
-
-    assert_eq!(pieces, [0..4, 4..8, 8..8]);
+fn pictures_end_with_an_empty_piece_at_and_between_boundaries() {
+    let cases = [
+        (10, vec![0..4, 4..8, 8..10, 10..10]),
+        (8, vec![0..4, 4..8, 8..8]),
+    ];
+    for (length, expected) in cases {
+        let mut transfer = transfer(length);
+        let pieces: Vec<_> = std::iter::from_fn(|| transfer.next_piece(4)).collect();
+        assert_eq!(pieces, expected);
+    }
 }
 
 #[test]

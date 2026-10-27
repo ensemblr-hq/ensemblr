@@ -146,16 +146,25 @@ mod tests {
 
     #[test]
     fn each_channel_has_its_own_desktop_identity() {
-        let product = |channel| Product {
-            channel,
+        let release = Product {
+            channel: Channel::Release,
             update_policy: UpdatePolicy::Developer,
         };
-        assert_eq!(app_id(product(Channel::Release)), "dev.soldunov.ensemblr");
+        assert_eq!(app_id(release), "dev.soldunov.ensemblr");
         assert_eq!(
-            app_id(product(Channel::Canary)),
+            app_id(Product {
+                channel: Channel::Canary,
+                ..release
+            }),
             "dev.soldunov.ensemblr-canary"
         );
-        assert_eq!(app_id(product(Channel::Dev)), "dev.soldunov.ensemblr-next");
+        assert_eq!(
+            app_id(Product {
+                channel: Channel::Dev,
+                ..release
+            }),
+            "dev.soldunov.ensemblr-next"
+        );
     }
 
     #[gpui::test]

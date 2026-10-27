@@ -77,24 +77,29 @@ fn connectors_section<'a>(
     (cx, runtime)
 }
 
+/// Checks the three Ensemblr-specific bounds for one daemon state.
+fn assert_ensemblr_row(
+    cx: &mut TestAppContext,
+    state: &Value,
+    default: &str,
+    off: bool,
+    warning: bool,
+) {
+    let fake = daemon(state, default);
+    let (cx, _runtime) = connectors_section(&fake, cx);
+    assert_eq!(cx.debug_bounds("ensemblr-off").is_some(), off);
+    assert_eq!(cx.debug_bounds("ensemblr-warning").is_some(), warning);
+    assert!(cx.debug_bounds("ensemblr-bridge").is_some());
+}
+
 #[gpui::test]
 fn the_ensemblr_row_is_listed_when_ensemblr_isnt_running(cx: &mut TestAppContext) {
-    let fake = daemon(&json!({"kind": "not_running"}), "off");
-    let (cx, _runtime) = connectors_section(&fake, cx);
-
     // Its row, Off until the user turns it on, and where agents' messages
     // go, though nothing can send one now.
-    assert!(cx.debug_bounds("ensemblr-off").is_some());
-    assert!(cx.debug_bounds("ensemblr-bridge").is_some());
-    assert!(cx.debug_bounds("ensemblr-warning").is_none());
+    assert_ensemblr_row(cx, &json!({"kind": "not_running"}), "off", true, false);
 }
 
 #[gpui::test]
 fn the_ensemblr_row_warns_once_it_isnt_off(cx: &mut TestAppContext) {
-    let fake = daemon(&json!({"kind": "running"}), "ask");
-    let (cx, _runtime) = connectors_section(&fake, cx);
-
-    assert!(cx.debug_bounds("ensemblr-warning").is_some());
-    assert!(cx.debug_bounds("ensemblr-off").is_none());
-    assert!(cx.debug_bounds("ensemblr-bridge").is_some());
+    assert_ensemblr_row(cx, &json!({"kind": "running"}), "ask", false, true);
 }

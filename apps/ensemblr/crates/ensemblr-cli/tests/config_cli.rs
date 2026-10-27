@@ -22,10 +22,12 @@ const PATIENCE: Duration = Duration::from_secs(20);
 /// variables this process inherited.
 async fn ensemblr(socket: &Path, arguments: &[&str]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ensemblr"));
-    for (name, _) in std::env::vars_os() {
-        if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
-            command.env_remove(name);
-        }
+    let inherited: Vec<_> = std::env::vars_os()
+        .map(|(name, _)| name)
+        .filter(|name| name.as_encoded_bytes().starts_with(b"ENSEMBLR_"))
+        .collect();
+    for name in inherited {
+        command.env_remove(name);
     }
     command
         .arg("--socket")

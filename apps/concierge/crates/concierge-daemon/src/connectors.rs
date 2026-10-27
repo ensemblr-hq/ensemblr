@@ -728,16 +728,17 @@ mod tests {
             ..Plan::default()
         };
         let launched = Launched::new(&plan, "/work".into(), Vec::new());
-
-        assert_eq!(
-            launched.asks_first("mcp__plugin_hm_mailspring__send_draft"),
-            Some(&name("plugin:hm:mailspring"))
-        );
-        assert_eq!(
-            launched.asks_first("mcp__plugin_hm_mailspring_two__send"),
-            None
-        );
-        assert_eq!(launched.asks_first("Bash"), None);
+        let cases = [
+            (
+                "mcp__plugin_hm_mailspring__send_draft",
+                Some(name("plugin:hm:mailspring")),
+            ),
+            ("mcp__plugin_hm_mailspring_two__send", None),
+            ("Bash", None),
+        ];
+        for (tool, expected) in cases {
+            assert_eq!(launched.asks_first(tool).cloned(), expected, "{tool}");
+        }
     }
 
     #[test]

@@ -65,11 +65,12 @@ fn git(dir: &Path, args: &[&str]) {
 
 async fn ensemblr(socket: &Path, arguments: &[&str]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ensemblr"));
-    for (name, _) in std::env::vars_os() {
-        if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
+    std::env::vars_os()
+        .map(|(name, _)| name)
+        .filter(|name| name.as_encoded_bytes().starts_with(b"ENSEMBLR_"))
+        .for_each(|name| {
             command.env_remove(name);
-        }
-    }
+        });
     command
         .arg("--socket")
         .arg(socket)

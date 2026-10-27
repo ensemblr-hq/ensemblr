@@ -96,15 +96,19 @@ mod tests {
             protocol: 8,
             reason: "upgrade".to_owned(),
         };
-
-        assert_eq!(
-            serde_json::to_value(&welcome).unwrap(),
-            json!({"outcome": "welcome", "protocol": 7, "daemon": "0.1.0"})
-        );
-        assert_eq!(
-            serde_json::to_value(&rejected).unwrap(),
-            json!({"outcome": "rejected", "protocol": 8, "reason": "upgrade"})
-        );
+        let cases = [
+            (
+                welcome,
+                json!({"outcome": "welcome", "protocol": 7, "daemon": "0.1.0"}),
+            ),
+            (
+                rejected,
+                json!({"outcome": "rejected", "protocol": 8, "reason": "upgrade"}),
+            ),
+        ];
+        for (reply, expected) in cases {
+            assert_eq!(serde_json::to_value(reply).unwrap(), expected);
+        }
     }
 
     #[test]

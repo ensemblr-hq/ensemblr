@@ -209,18 +209,35 @@ impl Drop for LegacyProcess {
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one declarative fixture transaction keeps every interdependent git shape visible"
-)]
 fn build_git(
     top: &Path,
     places: &FixturePlaces,
     environment: &BTreeMap<OsString, OsString>,
 ) -> io::Result<(Vec<PathBuf>, Vec<WorkspaceFact>)> {
+    let alpha = build_alpha_repository(top, places, environment)?;
+    let mut workspaces = build_alpha_workspaces(top, places, &alpha, environment)?;
+    let repositories = finish_repositories(top, places, &alpha, &mut workspaces, environment)?;
+    Ok((repositories, workspaces))
+}
+
+/// Creates the Alpha remote and its local repository with every fixture
+/// branch checked out locally.
+fn build_alpha_repository(
+    top: &Path,
+    places: &FixturePlaces,
+    environment: &BTreeMap<OsString, OsString>,
+) -> io::Result<PathBuf> {
+    let origin = build_alpha_remote(top, environment)?;
+    clone_alpha_repository(top, places, &origin, environment)
+}
+
+/// Creates and seeds Alpha's bare remote.
+fn build_alpha_remote(
+    top: &Path,
+    environment: &BTreeMap<OsString, OsString>,
+) -> io::Result<PathBuf> {
     let origin = top.join("remotes/alpha.git");
     let seed = top.join("build/alpha-seed");
-    let alpha = places.root.join("repos/alpha");
     fs::create_dir_all(parent(&origin)?)?;
     git_paths(
         top,
@@ -263,11 +280,22 @@ fn build_git(
         git_text(&seed, &["commit", "--quiet", "-m", branch], environment)?;
         git_text(&seed, &["push", "--quiet", "origin", branch], environment)?;
     }
+    Ok(origin)
+}
+
+/// Clones Alpha's remote and makes each remote fixture branch local.
+fn clone_alpha_repository(
+    top: &Path,
+    places: &FixturePlaces,
+    origin: &Path,
+    environment: &BTreeMap<OsString, OsString>,
+) -> io::Result<PathBuf> {
+    let alpha = places.root.join("repos/alpha");
     fs::create_dir_all(parent(&alpha)?)?;
     git_paths(
         top,
         &["clone", "--quiet"],
-        &[&origin, &alpha],
+        &[origin, &alpha],
         &[],
         environment,
     )?;
@@ -284,9 +312,30 @@ fn build_git(
             environment,
         )?;
     }
+    Ok(alpha)
+}
 
+/// Adds Alpha's ordinary and deliberately unsafe legacy worktrees.
+fn build_alpha_workspaces(
+    top: &Path,
+    places: &FixturePlaces,
+    alpha: &Path,
+    environment: &BTreeMap<OsString, OsString>,
+) -> io::Result<Vec<WorkspaceFact>> {
     let workspace_root = places.root.join("workspaces/alpha");
     fs::create_dir_all(&workspace_root)?;
+    let mut facts = add_linked_workspaces(&workspace_root, alpha, environment)?;
+    populate_alpha_workspaces(alpha, &facts, environment)?;
+    add_unusual_workspaces(top, &workspace_root, alpha, &mut facts, environment)?;
+    Ok(facts)
+}
+
+/// Adds the ordinary worktrees that a legacy root may contain.
+fn add_linked_workspaces(
+    workspace_root: &Path,
+    alpha: &Path,
+    environment: &BTreeMap<OsString, OsString>,
+) -> io::Result<Vec<WorkspaceFact>> {
     let mut facts = Vec::new();
     for (label, branch) in [
         ("schubert", "psoldunov/the-new-thing"),
@@ -297,7 +346,7 @@ fn build_git(
     ] {
         let path = workspace_root.join(label);
         git_paths(
-            &alpha,
+            alpha,
             &["worktree", "add", "--quiet"],
             &[&path],
             &[branch],
@@ -315,7 +364,16 @@ fn build_git(
             shape,
         });
     }
-    let schubert = fact(&facts, "schubert")?;
+    Ok(facts)
+}
+
+/// Gives Alpha's worktrees their modified, locked, archived and broken state.
+fn populate_alpha_workspaces(
+    alpha: &Path,
+    facts: &[WorkspaceFact],
+    environment: &BTreeMap<OsString, OsString>,
+) -> io::Result<()> {
+    let schubert = fact(facts, "schubert")?;
     write(
         &schubert.join("README.md"),
         b"alpha, modified in the worktree\n",
@@ -331,18 +389,27 @@ fn build_git(
         write(&schubert.join(relative), bytes)?;
     }
     git_paths(
-        &alpha,
+        alpha,
         &["worktree", "lock"],
-        &[fact(&facts, "locked")?],
+        &[fact(facts, "locked")?],
         &[],
         environment,
     )?;
-    write(&fact(&facts, "liszt")?.join(".ensemblr-archived"), b"\n")?;
-    break_worktree(fact(&facts, "broken")?)?;
+    write(&fact(facts, "liszt")?.join(".ensemblr-archived"), b"\n")?;
+    break_worktree(fact(facts, "broken")?)
+}
 
+/// Adds duplicate, escaping and non-UTF-8 legacy worktree entries.
+fn add_unusual_workspaces(
+    top: &Path,
+    workspace_root: &Path,
+    alpha: &Path,
+    facts: &mut Vec<WorkspaceFact>,
+    environment: &BTreeMap<OsString, OsString>,
+) -> io::Result<()> {
     let duplicate = workspace_root.join("duplicate");
     git_paths(
-        &alpha,
+        alpha,
         &["worktree", "add", "--quiet", "--detach"],
         &[&duplicate],
         &["main"],
@@ -378,14 +445,24 @@ fn build_git(
         branch: None,
         shape: WorkspaceShape::NonUtf8Path,
     });
+    Ok(())
+}
 
+/// Adds the remaining repositories, refs, worktrees and archived context.
+fn finish_repositories(
+    top: &Path,
+    places: &FixturePlaces,
+    alpha: &Path,
+    facts: &mut Vec<WorkspaceFact>,
+    environment: &BTreeMap<OsString, OsString>,
+) -> io::Result<Vec<PathBuf>> {
     git_text(
-        &alpha,
+        alpha,
         &["update-ref", "refs/ensemblr/checkpoints/fixture/1", "HEAD"],
         environment,
     )?;
     git_text(
-        &alpha,
+        alpha,
         &["update-ref", "refs/ensemblr/archived/fixture", "HEAD"],
         environment,
     )?;
@@ -415,7 +492,7 @@ fn build_git(
         .join("archived-contexts/alpha/mozart-20260901T120000Z");
     write(&archive.join(".context/plans/x.md"), b"archived plan\n")?;
     write(&archive.join("archive-metadata.json"), b"{}\n")?;
-    Ok((vec![alpha, beta, gamma], facts))
+    Ok(vec![alpha.to_path_buf(), beta, gamma])
 }
 
 fn build_configs(

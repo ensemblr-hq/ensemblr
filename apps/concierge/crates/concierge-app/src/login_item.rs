@@ -233,6 +233,15 @@ mod tests {
         fn calls(&self) -> Vec<&'static str> {
             self.calls.borrow().clone()
         }
+
+        fn change(&self, call: &'static str, status: Status) -> Result<(), String> {
+            self.calls.borrow_mut().push(call);
+            if self.refuse {
+                return Err("Operation not permitted".to_owned());
+            }
+            self.status.set(status);
+            Ok(())
+        }
     }
 
     impl Registration for Fake {
@@ -241,21 +250,11 @@ mod tests {
         }
 
         fn register(&self) -> Result<(), String> {
-            self.calls.borrow_mut().push("register");
-            if self.refuse {
-                return Err("Operation not permitted".to_owned());
-            }
-            self.status.set(Status::Enabled);
-            Ok(())
+            self.change("register", Status::Enabled)
         }
 
         fn unregister(&self) -> Result<(), String> {
-            self.calls.borrow_mut().push("unregister");
-            if self.refuse {
-                return Err("Operation not permitted".to_owned());
-            }
-            self.status.set(Status::NotRegistered);
-            Ok(())
+            self.change("unregister", Status::NotRegistered)
         }
     }
 

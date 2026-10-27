@@ -91,12 +91,22 @@ async fn a_failing_memory_store_refuses_every_call() {
 #[cfg(target_os = "linux")]
 mod weak {
     use std::os::unix::fs::PermissionsExt as _;
+    use std::path::Path;
 
     use super::super::file::{KEY_FILE, KEYRING};
     use super::{Key, Secret, Store, StoreError, StoreKind};
 
     fn mode(path: &std::path::Path) -> u32 {
         std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    async fn store_with_value(dir: &Path) -> Store {
+        let store = Store::open_weak(dir).await.unwrap();
+        store
+            .set(&Key::new("k"), "k", &Secret::from("value".to_owned()))
+            .await
+            .unwrap();
+        store
     }
 
     #[tokio::test]
@@ -137,11 +147,7 @@ mod weak {
     async fn the_weak_files_are_the_users_alone() {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path().join("secrets");
-        let store = Store::open_weak(&dir).await.unwrap();
-        store
-            .set(&Key::new("k"), "k", &Secret::from("value".to_owned()))
-            .await
-            .unwrap();
+        let store = store_with_value(&dir).await;
 
         assert_eq!(mode(&dir), 0o700);
         assert_eq!(mode(&dir.join(KEY_FILE)), 0o600);
@@ -154,11 +160,7 @@ mod weak {
     async fn reopening_the_weak_store_repairs_file_permissions() {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path().join("secrets");
-        let store = Store::open_weak(&dir).await.unwrap();
-        store
-            .set(&Key::new("k"), "k", &Secret::from("value".to_owned()))
-            .await
-            .unwrap();
+        let store = store_with_value(&dir).await;
         drop(store);
         for path in [&dir, &dir.join(KEY_FILE), &dir.join(KEYRING)] {
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o777)).unwrap();
@@ -254,11 +256,7 @@ mod weak {
     async fn a_truncated_weak_file_is_corrupt() {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path().join("secrets");
-        let store = Store::open_weak(&dir).await.unwrap();
-        store
-            .set(&Key::new("k"), "k", &Secret::from("value".to_owned()))
-            .await
-            .unwrap();
+        let store = store_with_value(&dir).await;
         drop(store);
         let keyring = dir.join(KEYRING);
         let bytes = std::fs::read(&keyring).unwrap();

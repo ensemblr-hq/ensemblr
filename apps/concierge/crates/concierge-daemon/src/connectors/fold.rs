@@ -601,7 +601,7 @@ mod tests {
     }
 
     #[test]
-    fn a_directorys_server_its_claude_now_reports_from_the_users_settings_is_forgotten() {
+    fn directory_and_user_servers_move_to_the_scope_claude_reports() {
         let existing = catalog(
             &[server("files", "project", http("https://old/"))],
             &reporter("/work"),
@@ -616,10 +616,7 @@ mod tests {
 
         assert_eq!(folded.remove, vec![key("files", Some("/work"))]);
         assert_eq!(folded.save[0].key(), key("files", None));
-    }
 
-    #[test]
-    fn the_users_server_a_directorys_own_hides_there_is_kept() {
         let existing = catalog(
             &[server("files", "user", http("https://users/"))],
             &reporter("/home/ada"),

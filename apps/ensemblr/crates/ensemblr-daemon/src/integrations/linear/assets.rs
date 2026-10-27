@@ -5,7 +5,6 @@
 //! past 200 MB. The app draws the file.
 
 use std::fs::{self, File};
-use std::io::Write as _;
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
@@ -16,6 +15,7 @@ use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_linear::assets::{on_uploads_host, strip_signature};
 use ensemblr_protocol::{Failure, IntegrationsFailure, IntegrationsResponse, Response};
 use rustix::fs::{AtFlags, Mode, OFlags};
+use rustix::io::Errno;
 use sha2::{Digest as _, Sha256};
 
 use super::{accounts, call, reads};
@@ -121,9 +121,20 @@ fn keep(folder: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 fn fill(directory: &OwnedFd, name: &str, bytes: &[u8]) -> std::io::Result<()> {
     let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     let fd = rustix::fs::openat(directory, name, flags, Mode::RUSR | Mode::WUSR)?;
-    let mut file = File::from(fd);
-    file.write_all(bytes)?;
-    file.sync_all()
+    let mut remaining = bytes;
+    while !remaining.is_empty() {
+        match rustix::io::write(&fd, remaining) {
+            Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
+            Ok(written) => {
+                remaining = remaining.get(written..).ok_or_else(|| {
+                    std::io::Error::other("asset write exceeded its input buffer")
+                })?;
+            }
+            Err(Errno::INTR) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    rustix::fs::fsync(fd).map_err(std::io::Error::from)
 }
 
 /// Removes the least recently used images past [`BUDGET`], never `kept`.

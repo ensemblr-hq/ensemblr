@@ -111,12 +111,19 @@ mod tests {
 
     #[test]
     fn each_channel_presents_its_own_name() {
-        let product = |channel| Product {
-            channel,
-            update_policy: UpdatePolicy::Developer,
+        let name = |channel| {
+            app_name(Product {
+                channel,
+                update_policy: UpdatePolicy::Developer,
+            })
         };
-        assert_eq!(app_name(product(Channel::Release)), "Ensemblr");
-        assert_eq!(app_name(product(Channel::Canary)), "Ensemblr Canary");
-        assert_eq!(app_name(product(Channel::Dev)), "Ensemblr Next");
+        assert_eq!(
+            [
+                name(Channel::Release),
+                name(Channel::Canary),
+                name(Channel::Dev),
+            ],
+            ["Ensemblr", "Ensemblr Canary", "Ensemblr Next"]
+        );
     }
 }

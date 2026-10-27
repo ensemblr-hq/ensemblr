@@ -351,23 +351,17 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_disabled_in_system_settings_stays_off() {
-        let (agent, registrations) = agent("dev.soldunov.ensemblr", Status::RequiresApproval);
+    fn an_agent_that_cannot_be_registered_explains_why() {
+        for (status, reason) in [
+            (Status::RequiresApproval, "Login Items"),
+            (Status::NotFound, "doesn't carry"),
+        ] {
+            let (agent, registrations) = agent("dev.soldunov.ensemblr", status);
+            let (outcome, _) = asked(&agent, false);
 
-        let (outcome, _) = asked(&agent, false);
-
-        assert!(outcome.unwrap_err().contains("Login Items"));
-        assert_eq!(*registrations.borrow(), NONE);
-    }
-
-    #[test]
-    fn a_bundle_without_the_agent_says_so() {
-        let (agent, registrations) = agent("dev.soldunov.ensemblr", Status::NotFound);
-
-        let (outcome, _) = asked(&agent, false);
-
-        assert!(outcome.unwrap_err().contains("doesn't carry"));
-        assert_eq!(*registrations.borrow(), NONE);
+            assert!(outcome.unwrap_err().contains(reason));
+            assert_eq!(*registrations.borrow(), NONE);
+        }
     }
 
     #[test]

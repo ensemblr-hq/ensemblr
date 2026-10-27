@@ -22,23 +22,35 @@ mod support;
 mod terminal_support;
 
 use std::fs;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use ensemblr_daemon::testing::InProcess;
 use ensemblr_infisical::fake::FakeInfisical;
 use ensemblr_protocol::{
     AccountMatch, IntegrationsRequest, IntegrationsResponse, LinkOrigin, SecretValue,
+    WorkspaceSummary,
 };
 use integrations_support::{
-    API_KEY, CLIENT_ID, CLIENT_SECRET, PROJECT, add_account, capture, dumped, infisical,
+    API_KEY, CLIENT_ID, CLIENT_SECRET, Logs, PROJECT, add_account, capture, dumped, infisical,
     integrations, link, settings,
 };
+use support::Fixture;
 use terminal_support::{fixture, workspace};
 
 const SECOND_ID: &str = "machine-two";
 const SECOND_SECRET: &str = "client-secret-two-81aa";
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_committed_links_values_reach_a_run_script() {
+struct LinkedFixture {
+    logs: Logs,
+    fake: FakeInfisical,
+    _fixture: Fixture,
+    out: PathBuf,
+    daemon: InProcess,
+    summary: WorkspaceSummary,
+}
+
+async fn linked_fixture() -> LinkedFixture {
     let logs = capture();
     let fake = infisical().await;
     let (fixture, _) = fixture("");
@@ -47,6 +59,26 @@ async fn a_committed_links_values_reach_a_run_script() {
     let daemon = fixture.open();
     add_account(&daemon, &fake.url(), CLIENT_ID, CLIENT_SECRET, "Web").await;
     let summary = workspace(&daemon, &fixture).await;
+    LinkedFixture {
+        logs,
+        fake,
+        _fixture: fixture,
+        out,
+        daemon,
+        summary,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_committed_links_values_reach_a_run_script() {
+    let LinkedFixture {
+        logs,
+        _fixture,
+        out,
+        daemon,
+        summary,
+        ..
+    } = linked_fixture().await;
 
     assert_eq!(
         dumped(&daemon, summary.id, &out).await,
@@ -79,14 +111,14 @@ async fn a_committed_links_values_reach_a_run_script() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_last_values_stand_in_while_infisical_is_down_or_stalls() {
-    let logs = capture();
-    let fake = infisical().await;
-    let (fixture, _) = fixture("");
-    let out = fixture.temp.path().join("out");
-    settings(&fixture, &link(&fake.url()), &out);
-    let daemon = fixture.open();
-    add_account(&daemon, &fake.url(), CLIENT_ID, CLIENT_SECRET, "Web").await;
-    let summary = workspace(&daemon, &fixture).await;
+    let LinkedFixture {
+        logs,
+        fake,
+        _fixture,
+        out,
+        daemon,
+        summary,
+    } = linked_fixture().await;
     assert_eq!(
         dumped(&daemon, summary.id, &out).await,
         format!("key={API_KEY}")
@@ -130,14 +162,14 @@ async fn with_infisical_down_and_nothing_kept_a_script_still_runs_without_it() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rotated_value_reaches_the_next_launch() {
-    let logs = capture();
-    let fake = infisical().await;
-    let (fixture, _) = fixture("");
-    let out = fixture.temp.path().join("out");
-    settings(&fixture, &link(&fake.url()), &out);
-    let daemon = fixture.open();
-    add_account(&daemon, &fake.url(), CLIENT_ID, CLIENT_SECRET, "Web").await;
-    let summary = workspace(&daemon, &fixture).await;
+    let LinkedFixture {
+        logs,
+        fake,
+        _fixture,
+        out,
+        daemon,
+        summary,
+    } = linked_fixture().await;
     assert_eq!(
         dumped(&daemon, summary.id, &out).await,
         format!("key={API_KEY}")
@@ -321,10 +353,7 @@ async fn a_detected_cli_config_links_until_it_is_dismissed() {
 }
 
 /// Which Machine Identity resolves `workspace`'s link.
-async fn link_status(
-    daemon: &ensemblr_daemon::testing::InProcess,
-    workspace: ensemblr_core::WorkspaceId,
-) -> AccountMatch {
+async fn link_status(daemon: &InProcess, workspace: ensemblr_core::WorkspaceId) -> AccountMatch {
     match integrations(
         daemon,
         IntegrationsRequest::InfisicalLinkStatus { workspace },

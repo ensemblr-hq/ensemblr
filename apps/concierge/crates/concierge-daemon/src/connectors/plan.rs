@@ -461,19 +461,17 @@ mod tests {
         );
 
         assert_eq!(
-            plan.hosts,
-            [("mcp.linear.app".parse().unwrap(), 443)],
-            "{plan:?}"
-        );
-        assert_eq!(plan.ports, [2587]);
-        assert_eq!(
-            plan.programs,
-            [Program {
-                name: name("plugin:hm:rea"),
-                command: "rea".to_owned(),
-                args: vec!["mcp".to_owned()],
-                env: Vec::new(),
-            }]
+            (plan.hosts, plan.ports, plan.programs,),
+            (
+                vec![("mcp.linear.app".parse().unwrap(), 443)],
+                vec![2587],
+                vec![Program {
+                    name: name("plugin:hm:rea"),
+                    command: "rea".to_owned(),
+                    args: vec!["mcp".to_owned()],
+                    env: Vec::new(),
+                }],
+            ),
         );
     }
 

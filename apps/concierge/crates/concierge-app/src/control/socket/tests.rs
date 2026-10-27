@@ -36,7 +36,7 @@ async fn own(directory: &Path) -> (Listening, mpsc::UnboundedReceiver<Received>)
 /// Sends `bytes` to the owner in `directory` as a client would, and reads
 /// its answer.
 async fn send_raw(directory: &Path, bytes: &[u8]) -> String {
-    let mut stream = UnixStream::connect(directory.join(SOCKET)).await.unwrap();
+    let mut stream = connect(directory).await;
     stream.write_all(bytes).await.unwrap();
     let mut answer = String::new();
     timeout(QUICK, stream.read_to_string(&mut answer))
@@ -44,6 +44,11 @@ async fn send_raw(directory: &Path, bytes: &[u8]) -> String {
         .expect("the owner answers")
         .unwrap();
     answer
+}
+
+/// Opens a raw client connection to the owner in `directory`.
+async fn connect(directory: &Path) -> UnixStream {
+    UnixStream::connect(directory.join(SOCKET)).await.unwrap()
 }
 
 #[test]

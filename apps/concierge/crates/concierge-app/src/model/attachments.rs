@@ -198,17 +198,19 @@ mod tests {
 
     #[test]
     fn only_paths_and_file_uris_or_nothing_may_be_copied_files() {
-        assert!(may_hold_files(None));
-        assert!(may_hold_files(Some("/home/me/report.pdf")));
-        assert!(may_hold_files(Some(
-            "/home/me/report.pdf\r\n/home/me/notes.md\n"
-        )));
-        assert!(may_hold_files(Some("file:///home/me/My%20Notes.md")));
-
-        assert!(!may_hold_files(Some("")));
-        assert!(!may_hold_files(Some("  \n")));
-        assert!(!may_hold_files(Some("see /home/me/report.pdf")));
-        assert!(!may_hold_files(Some("/home/me/report.pdf\nand this")));
-        assert!(!may_hold_files(Some("https://example.com/a.pdf")));
+        let cases = [
+            (None, true),
+            (Some("/home/me/report.pdf"), true),
+            (Some("/home/me/report.pdf\r\n/home/me/notes.md\n"), true),
+            (Some("file:///home/me/My%20Notes.md"), true),
+            (Some(""), false),
+            (Some("  \n"), false),
+            (Some("see /home/me/report.pdf"), false),
+            (Some("/home/me/report.pdf\nand this"), false),
+            (Some("https://example.com/a.pdf"), false),
+        ];
+        for (contents, expected) in cases {
+            assert_eq!(may_hold_files(contents), expected, "{contents:?}");
+        }
     }
 }

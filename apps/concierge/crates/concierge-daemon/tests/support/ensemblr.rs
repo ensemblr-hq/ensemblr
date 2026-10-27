@@ -245,77 +245,91 @@ async fn invoke(
     };
     let args = body.get("args").cloned().unwrap_or(Value::Null);
     match op {
-        MINT => match serde_json::from_value::<MintConciergeToken>(args) {
-            Ok(args) => {
-                inner.recorded.lock().unwrap().mints.push(args);
-                let token = format!(
-                    "{:032x}",
-                    inner.next_token.fetch_add(1, Ordering::AcqRel) + 1
-                );
-                inner.live_tokens.lock().unwrap().insert(token.clone());
-                ok(success(&Minted { token }))
-            }
-            Err(_) => ok(refused("invalid-args", "The mint arguments are invalid.")),
-        },
-        RELEASE => match serde_json::from_value::<ReleaseConciergeToken>(args) {
-            Ok(args) => {
-                let released = inner.live_tokens.lock().unwrap().remove(&args.token);
-                inner.recorded.lock().unwrap().releases.push(args);
-                ok(success(&Released { released }))
-            }
-            Err(_) => ok(refused(
-                "invalid-args",
-                "The release arguments are invalid.",
-            )),
-        },
-        RENEW => match serde_json::from_value::<RenewConciergeToken>(args) {
-            Ok(args) => {
-                let transient = inner
-                    .renew_failures
-                    .try_update(Ordering::AcqRel, Ordering::Acquire, |remaining| {
-                        remaining.checked_sub(1)
-                    })
-                    .is_ok();
-                let renewed = inner.live_tokens.lock().unwrap().contains(&args.token);
-                inner.recorded.lock().unwrap().renewals.push(args);
-                if transient {
-                    ok(refused("internal", "The renewal failed transiently."))
-                } else if renewed {
-                    ok(success(&Renewed { renewed: true }))
-                } else {
-                    ok(refused(
-                        "denied-permission",
-                        "The Concierge Task token is unknown or expired.",
-                    ))
-                }
-            }
-            Err(_) => ok(refused(
-                "invalid-args",
-                "The renewal arguments are invalid.",
-            )),
-        },
-        APPROVE_SETTINGS => match serde_json::from_value::<ApproveConciergeSettings>(args) {
-            Ok(args) if inner.live_tokens.lock().unwrap().contains(&args.token) => {
-                inner.recorded.lock().unwrap().approvals.push(args);
-                ok(success(&Approved { approved: true }))
-            }
-            Ok(_) => ok(refused(
-                "denied-permission",
-                "The Concierge Task token is unknown or expired.",
-            )),
-            Err(_) => ok(refused(
-                "invalid-args",
-                "The approval arguments are invalid.",
-            )),
-        },
-        TAKE => match serde_json::from_value::<TakeConciergeMessages>(args) {
-            Ok(args) => ok(success(&take(&inner, args).await)),
-            Err(_) => ok(refused("invalid-args", "The take arguments are invalid.")),
-        },
+        MINT => mint(&inner, args),
+        RELEASE => release(&inner, args),
+        RENEW => renew(&inner, args),
+        APPROVE_SETTINGS => approve_settings(&inner, args),
+        TAKE => take_messages(&inner, args).await,
         _ => ok(refused(
             "denied-scope",
             "The Bridge token cannot call that op.",
         )),
+    }
+}
+
+fn mint(inner: &Inner, args: Value) -> (StatusCode, Json<Value>) {
+    let Ok(args) = serde_json::from_value::<MintConciergeToken>(args) else {
+        return ok(refused("invalid-args", "The mint arguments are invalid."));
+    };
+    inner.recorded.lock().unwrap().mints.push(args);
+    let token = format!(
+        "{:032x}",
+        inner.next_token.fetch_add(1, Ordering::AcqRel) + 1
+    );
+    inner.live_tokens.lock().unwrap().insert(token.clone());
+    ok(success(&Minted { token }))
+}
+
+fn release(inner: &Inner, args: Value) -> (StatusCode, Json<Value>) {
+    let Ok(args) = serde_json::from_value::<ReleaseConciergeToken>(args) else {
+        return ok(refused(
+            "invalid-args",
+            "The release arguments are invalid.",
+        ));
+    };
+    let released = inner.live_tokens.lock().unwrap().remove(&args.token);
+    inner.recorded.lock().unwrap().releases.push(args);
+    ok(success(&Released { released }))
+}
+
+fn renew(inner: &Inner, args: Value) -> (StatusCode, Json<Value>) {
+    let Ok(args) = serde_json::from_value::<RenewConciergeToken>(args) else {
+        return ok(refused(
+            "invalid-args",
+            "The renewal arguments are invalid.",
+        ));
+    };
+    let transient = inner
+        .renew_failures
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |remaining| {
+            remaining.checked_sub(1)
+        })
+        .is_ok();
+    let renewed = inner.live_tokens.lock().unwrap().contains(&args.token);
+    inner.recorded.lock().unwrap().renewals.push(args);
+    if transient {
+        ok(refused("internal", "The renewal failed transiently."))
+    } else if renewed {
+        ok(success(&Renewed { renewed: true }))
+    } else {
+        ok(refused(
+            "denied-permission",
+            "The Concierge Task token is unknown or expired.",
+        ))
+    }
+}
+
+fn approve_settings(inner: &Inner, args: Value) -> (StatusCode, Json<Value>) {
+    let Ok(args) = serde_json::from_value::<ApproveConciergeSettings>(args) else {
+        return ok(refused(
+            "invalid-args",
+            "The approval arguments are invalid.",
+        ));
+    };
+    if !inner.live_tokens.lock().unwrap().contains(&args.token) {
+        return ok(refused(
+            "denied-permission",
+            "The Concierge Task token is unknown or expired.",
+        ));
+    }
+    inner.recorded.lock().unwrap().approvals.push(args);
+    ok(success(&Approved { approved: true }))
+}
+
+async fn take_messages(inner: &Inner, args: Value) -> (StatusCode, Json<Value>) {
+    match serde_json::from_value::<TakeConciergeMessages>(args) {
+        Ok(args) => ok(success(&take(inner, args).await)),
+        Err(_) => ok(refused("invalid-args", "The take arguments are invalid.")),
     }
 }
 

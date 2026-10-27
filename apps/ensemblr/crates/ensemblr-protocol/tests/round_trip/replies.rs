@@ -1,0 +1,366 @@
+use super::*;
+
+tag_fn! {
+    response_tag(response: Response) {
+        Response::Done => "done",
+        Response::Status { .. } => "status",
+        Response::Cutover(_) => "cutover",
+        Response::Projects { .. } => "projects",
+        Response::Project { .. } => "project",
+        Response::Workspaces { .. } => "workspaces",
+        Response::Workspace { .. } => "workspace",
+        Response::Archived { .. } => "archived",
+        Response::WorkspacesSubscribed { .. } => "workspaces_subscribed",
+        Response::WorkspaceSubscribed { .. } => "workspace_subscribed",
+        Response::SessionStarted { .. } => "session_started",
+        Response::Session { .. } => "session",
+        Response::Sent { .. } => "sent",
+        Response::Closed { .. } => "closed",
+        Response::Timeline { .. } => "timeline",
+        Response::Harnesses { .. } => "harnesses",
+        Response::Models { .. } => "models",
+        Response::SessionSubscribed { .. } => "session_subscribed",
+        Response::Metrics { .. } => "metrics",
+        Response::Terminal(_) => "terminal",
+        Response::Review(_) => "review",
+        // Phase 15's own tags: `settings_round_trip.rs` checks them.
+        Response::Settings(_) => "settings",
+        Response::ChatTab(_) => "chat_tab",
+        Response::Agent(_) => "agent",
+        Response::Control(_) => "control",
+        Response::Sync(_) => "sync",
+        Response::Integrations(_) => "integrations",
+    }
+}
+#[test]
+fn every_response_reads_back_as_it_was_written() {
+    check_all(
+        &[
+            Response::Done,
+            Response::Status {
+                status: DaemonStatus {
+                    product: Product::development(),
+                    version: "0.1.0".to_owned(),
+                    pid: 42,
+                    places: Places::under(Path::new("/tmp/next")),
+                },
+            },
+            Response::Cutover(CutoverResponse::Plan {
+                plan: cutover_plan(),
+            }),
+            Response::Projects {
+                projects: vec![project_info()],
+            },
+            Response::Project {
+                project: project_info(),
+            },
+            Response::Workspaces {
+                workspaces: vec![summary()],
+            },
+            Response::Workspace {
+                summary: summary(),
+                notices: vec![Notice::SetupSkipped],
+            },
+            Response::Archived {
+                summary: summary(),
+                bytes_reclaimed: 1_200_000_000,
+                notices: vec![Notice::BranchKept {
+                    reason: KeptBecause::Adopted,
+                }],
+            },
+            Response::WorkspacesSubscribed {
+                projects: vec![project_info()],
+                workspaces: vec![summary()],
+                sessions: vec![session_summary(SessionState::Idle)],
+                harnesses: vec![harness()],
+            },
+            Response::WorkspaceSubscribed {
+                detail: Box::new(detail()),
+            },
+            Response::SessionStarted {
+                summary: session_summary(SessionState::Starting),
+            },
+            Response::Session {
+                summary: session_summary(SessionState::AwaitingAnswer),
+            },
+            Response::Sent {
+                disposition: Disposition::Queue,
+            },
+            Response::Closed { dropped: 2 },
+            Response::Timeline {
+                page: TimelinePage {
+                    entries: vec![entry(
+                        1,
+                        EntryKind::Notice {
+                            notice: SessionNotice::Compacted,
+                        },
+                    )],
+                    more: true,
+                    more_after: true,
+                },
+            },
+            Response::ChatTab(ChatTabResponse::Attached {
+                attachment: attachment(AttachmentKind::Image, "shot.png"),
+            }),
+            Response::Harnesses {
+                harnesses: vec![harness()],
+            },
+            Response::Models {
+                catalogue: Catalogue {
+                    groups: vec![ProviderGroup {
+                        provider: "fake".to_owned(),
+                        models: vec![model()],
+                    }],
+                },
+            },
+            Response::SessionSubscribed {
+                view: Box::new(session_view()),
+            },
+            Response::Metrics {
+                metrics: DaemonMetrics {
+                    events_in: 9,
+                    deltas_in: 7,
+                    entries_stored: 2,
+                    store_commits: 1,
+                    store_failures: 0,
+                    frames_out: 3,
+                    bytes_out: 900,
+                    resyncs: 1,
+                    sessions: 1,
+                },
+            },
+            Response::Review(ReviewResponse::Pushed { set_upstream: true }),
+        ],
+        "type",
+        response_tag,
+    );
+}
+
+const fn update_tag(update: &Update) -> &'static str {
+    match update {
+        Update::ProjectChanged { .. } => "project_changed",
+        Update::ProjectRemoved { .. } => "project_removed",
+        Update::WorkspaceChanged { .. } => "workspace_changed",
+        Update::WorkspaceRemoved { .. } => "workspace_removed",
+        Update::Detail { .. } => "detail",
+        Update::HarnessesChanged { .. } => "harnesses_changed",
+        Update::SessionsChanged { .. } => "sessions_changed",
+        Update::SessionChanges { .. } => "session_changes",
+        Update::SessionResync { .. } => "session_resync",
+        Update::TerminalFrame { .. } => "terminal_frame",
+        Update::Review(_) => "review",
+        Update::Agent(_) => "agent",
+        Update::Control(_) => "control",
+        Update::Sync(_) => "sync",
+        Update::Integrations(_) => "integrations",
+        // Phase 15's own tags: `settings_round_trip.rs` checks them.
+        Update::Settings(_) => "settings",
+    }
+}
+
+#[test]
+fn every_update_reads_back_as_it_was_written() {
+    check_all(
+        &[
+            Update::ProjectChanged {
+                project: project_info(),
+            },
+            Update::ProjectRemoved { project: project() },
+            Update::WorkspaceChanged { summary: summary() },
+            Update::WorkspaceRemoved {
+                workspace: workspace(),
+            },
+            Update::Detail {
+                detail: Box::new(detail()),
+            },
+            Update::HarnessesChanged {
+                harnesses: vec![harness()],
+            },
+            Update::SessionsChanged {
+                sessions: vec![session_summary(SessionState::AwaitingApproval)],
+            },
+            Update::SessionChanges {
+                changes: vec![SessionChange::Append {
+                    block: 2,
+                    text: "th\"e".to_owned(),
+                }],
+            },
+            Update::SessionResync {
+                view: Box::new(session_view()),
+            },
+            Update::Review(ReviewUpdate::Review {
+                view: Box::default(),
+            }),
+        ],
+        "type",
+        update_tag,
+    );
+}
+
+tag_fn! {
+    failure_tag(failure: Failure) {
+        Failure::InvalidRequest { .. } => "invalid_request",
+        Failure::Unsupported => "unsupported",
+        Failure::Internal => "internal",
+        Failure::Cutover(_) => "cutover",
+        Failure::UnknownProject { .. } => "unknown_project",
+        Failure::UnknownWorkspace { .. } => "unknown_workspace",
+        Failure::UnknownSubscription => "unknown_subscription",
+        Failure::WorkspaceBusy { .. } => "workspace_busy",
+        Failure::NotARepository { .. } => "not_a_repository",
+        Failure::NotRepositoryRoot { .. } => "not_repository_root",
+        Failure::ProjectHasWorkspaces { .. } => "project_has_workspaces",
+        Failure::CloneDestinationExists { .. } => "clone_destination_exists",
+        Failure::GhUnavailable => "gh_unavailable",
+        Failure::GhFailed { .. } => "gh_failed",
+        Failure::GitFailed { .. } => "git_failed",
+        Failure::BranchNotFound { .. } => "branch_not_found",
+        Failure::BranchCheckedOut { .. } => "branch_checked_out",
+        Failure::BranchExists { .. } => "branch_exists",
+        Failure::BranchPinned { .. } => "branch_pinned",
+        Failure::InvalidBranchName { .. } => "invalid_branch_name",
+        Failure::InvalidName { .. } => "invalid_name",
+        Failure::BaseBranchMissing => "base_branch_missing",
+        Failure::PullRequestNotFound { .. } => "pull_request_not_found",
+        Failure::PullRequestFromFork { .. } => "pull_request_from_fork",
+        Failure::IssueNotFound { .. } => "issue_not_found",
+        Failure::DestinationExists { .. } => "destination_exists",
+        Failure::AlreadyArchived => "already_archived",
+        Failure::NotArchived => "not_archived",
+        Failure::CaptureFailed { .. } => "capture_failed",
+        Failure::NoLiveWorkspace => "no_live_workspace",
+        Failure::SettingsUnparseable { .. } => "settings_unparseable",
+        Failure::ForbiddenPlace { .. } => "forbidden_place",
+        Failure::UnknownSession { .. } => "unknown_session",
+        Failure::UnknownModel { .. } => "unknown_model",
+        Failure::HarnessUnavailable { .. } => "harness_unavailable",
+        Failure::SessionNotRunning { .. } => "session_not_running",
+        Failure::HarnessStartFailed { .. } => "harness_start_failed",
+        Failure::SessionClosed { .. } => "session_closed",
+        Failure::ModelOnOtherHarness { .. } => "model_on_other_harness",
+        Failure::BranchUnsupported { .. } => "branch_unsupported",
+        Failure::BranchPointMissing { .. } => "branch_point_missing",
+        Failure::ResumeFailed { .. } => "resume_failed",
+        Failure::TurnRunning => "turn_running",
+        Failure::UnknownPrompt { .. } => "unknown_prompt",
+        Failure::InvalidReply { .. } => "invalid_reply",
+        Failure::Attachment { .. } => "attachment",
+        Failure::NotNameable => "not_nameable",
+        Failure::Terminal(_) => "terminal",
+        Failure::Review(_) => "review",
+        Failure::Agent(_) => "agent",
+        Failure::Control(_) => "control",
+        Failure::Sync(_) => "sync",
+        Failure::Integrations(_) => "integrations",
+        // Phase 15's own tags: `settings_round_trip.rs` checks them.
+        Failure::Settings(_) => "settings",
+    }
+}
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the exhaustive fixture is clearest as one list of every protocol failure"
+)]
+fn every_failure_reads_back_as_it_was_written() {
+    check_all(
+        &[
+            Failure::InvalidRequest {
+                field: "name".to_owned(),
+            },
+            Failure::Unsupported,
+            Failure::Internal,
+            Failure::Cutover(CutoverFailure::WrongChannel {
+                channel: ensemblr_core::product::Channel::Dev,
+            }),
+            Failure::UnknownProject { project: project() },
+            Failure::UnknownWorkspace {
+                workspace: workspace(),
+            },
+            Failure::UnknownSubscription,
+            Failure::WorkspaceBusy {
+                workspace: workspace(),
+            },
+            Failure::NotARepository { path: path() },
+            Failure::NotRepositoryRoot {
+                path: path().join("src"),
+                root: path(),
+            },
+            Failure::ProjectHasWorkspaces { count: 2 },
+            Failure::CloneDestinationExists { path: path() },
+            Failure::GhUnavailable,
+            Failure::GhFailed {
+                command: GhCommand::PrView,
+                status: Some(1),
+            },
+            Failure::GitFailed {
+                command: GitCommand::WorktreeAdd,
+                status: None,
+            },
+            Failure::BranchNotFound { branch: branch() },
+            Failure::BranchCheckedOut {
+                branch: branch(),
+                holder: Holder::Workspace {
+                    workspace: workspace(),
+                },
+            },
+            Failure::BranchExists { branch: branch() },
+            Failure::BranchPinned { branch: branch() },
+            Failure::InvalidBranchName {
+                branch: "a..b".to_owned(),
+            },
+            Failure::InvalidName {
+                problem: NameProblem::LeadingDot,
+            },
+            Failure::BaseBranchMissing,
+            Failure::PullRequestNotFound { number: 7 },
+            Failure::PullRequestFromFork { number: 8 },
+            Failure::IssueNotFound { number: 9 },
+            Failure::DestinationExists { path: path() },
+            Failure::AlreadyArchived,
+            Failure::NotArchived,
+            Failure::CaptureFailed {
+                what: Capture::Snapshot,
+            },
+            Failure::NoLiveWorkspace,
+            Failure::SettingsUnparseable { path: path() },
+            Failure::ForbiddenPlace { path: path() },
+            Failure::UnknownSession { session: session() },
+            Failure::UnknownModel {
+                model: "vibe/x".to_owned(),
+            },
+            Failure::HarnessUnavailable {
+                harness: HarnessId::Fake,
+            },
+            Failure::SessionNotRunning { session: session() },
+            Failure::HarnessStartFailed {
+                harness: HarnessId::ClaudeCode,
+            },
+            Failure::SessionClosed { session: session() },
+            Failure::ModelOnOtherHarness {
+                model: "gpt-5".to_owned(),
+                harness: HarnessId::Codex,
+            },
+            Failure::BranchUnsupported {
+                harness: HarnessId::Pi,
+            },
+            Failure::BranchPointMissing {
+                seq: TimelineSeq(3),
+            },
+            Failure::ResumeFailed {
+                harness: HarnessId::ClaudeCode,
+                reason: ResumeProblem::NotFound,
+            },
+            Failure::TurnRunning,
+            Failure::UnknownPrompt {
+                request: "perm-9".to_owned(),
+            },
+            Failure::InvalidReply {
+                problem: ReplyProblem::OneAnswer,
+            },
+            Failure::NotNameable,
+            Failure::Review(ReviewFailure::DiscardStale),
+        ],
+        "code",
+        failure_tag,
+    );
+}

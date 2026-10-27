@@ -335,7 +335,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hostile_temporary_link_is_never_followed_and_is_cleaned_up() {
+    fn hostile_cache_links_are_never_followed() {
         let temp = tempfile::tempdir().unwrap();
         let cache = icon_cache_dir(temp.path(), Channel::Dev);
         fs::create_dir_all(&cache).unwrap();
@@ -356,15 +356,7 @@ mod tests {
         );
         assert_eq!(fs::read(&victim).unwrap(), b"keep");
         assert!(fs::symlink_metadata(hostile).is_err());
-    }
 
-    #[test]
-    fn a_hostile_destination_link_is_replaced_without_following_it() {
-        let temp = tempfile::tempdir().unwrap();
-        let cache = icon_cache_dir(temp.path(), Channel::Dev);
-        fs::create_dir_all(&cache).unwrap();
-        let victim = temp.path().join("victim");
-        fs::write(&victim, b"keep").unwrap();
         let destination = cache.join("com.example.Editor.tiff");
         symlink(&victim, &destination).unwrap();
 

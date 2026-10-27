@@ -353,10 +353,9 @@ mod tests {
 
     #[test]
     fn a_drop_lands_at_the_nearest_gap() {
-        assert_eq!(drop_index(-10., 4), 0);
-        assert_eq!(drop_index(40., 4), 0);
-        assert_eq!(drop_index(50., 4), 1);
-        assert_eq!(drop_index(10_000., 4), 4);
+        for (position, expected) in [(-10., 0), (40., 0), (50., 1), (10_000., 4)] {
+            assert_eq!(drop_index(position, 4), expected, "{position}");
+        }
         let cards = [workspace_id(1), workspace_id(2)];
         assert_eq!(before(&cards, 1), Some(workspace_id(2)));
         assert_eq!(before(&cards, 2), None);

@@ -40,6 +40,7 @@ fn settings(cx: &mut TestAppContext) -> (Entity<AppState>, &mut VisualTestContex
     let shown = app.clone();
     let (_, cx) =
         cx.add_window_view(|window, cx| MainWindow::new(shown, layout, chrome, window, cx));
+    cx.update(|window, _| window.activate_window());
     app.update(cx, |app, cx| {
         app.show(View::Settings(Route::to(Pane::General)), cx);
     });
@@ -56,6 +57,16 @@ fn the_title_band_stays_over_settings(cx: &mut TestAppContext) {
         cx.debug_bounds("settings-unparseable").is_none(),
         "a file that parses has no block error"
     );
+}
+
+#[gpui::test]
+fn escape_leaves_settings_when_nothing_inside_is_open(cx: &mut TestAppContext) {
+    let (app, cx) = settings(cx);
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    assert_eq!(app.read_with(cx, |app, _| app.view()), View::Workspace);
 }
 
 #[gpui::test]

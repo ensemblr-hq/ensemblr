@@ -53,7 +53,7 @@ fn task(n: u8, title: &str, project: bool, hours_ago: u64) -> TaskInfo {
 
 fn projects() -> ProjectList {
     let mut list = ProjectList::default();
-    list.reset(vec![ProjectInfo {
+    let project = ProjectInfo {
         id: project_id(),
         name: "api".to_owned(),
         folders: Vec::new(),
@@ -61,20 +61,22 @@ fn projects() -> ProjectList {
         conflicts: Vec::new(),
         places: Vec::new(),
         account: concierge_core::AccountChoice::ThisMachineOnly,
-    }]);
+    };
+    list.reset(vec![project]);
     list
 }
 
 fn tasks() -> TaskList {
     let mut list = TaskList::default();
-    list.reset(vec![
+    let rows = [
         task(1, "Watch the agents", true, 2),
         task(2, "Plan the release", false, 1),
         TaskInfo {
             archived: true,
             ..task(3, "Last week's supervisor", false, 3)
         },
-    ]);
+    ];
+    list.reset(rows.into());
     list
 }
 

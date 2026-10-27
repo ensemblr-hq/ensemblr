@@ -78,11 +78,21 @@ fn filled() -> AutomationDraft {
 fn a_new_draft_starts_with_the_safest_settings_that_reach_folders() {
     let draft = AutomationDraft::default();
 
-    assert_eq!(draft.access, NEW_AUTOMATION_ACCESS_LEVEL);
-    assert_eq!(draft.access, AccessLevel::FolderAccess);
-    assert_eq!(draft.approval_mode, ApprovalMode::Ask);
-    assert_eq!(draft.trigger, TriggerKind::Schedule);
-    assert_eq!(draft.grants, Vec::<Grant>::new());
+    assert_eq!(NEW_AUTOMATION_ACCESS_LEVEL, AccessLevel::FolderAccess);
+    assert_eq!(
+        (
+            draft.access,
+            draft.approval_mode,
+            draft.trigger,
+            draft.grants
+        ),
+        (
+            AccessLevel::FolderAccess,
+            ApprovalMode::Ask,
+            TriggerKind::Schedule,
+            Vec::<Grant>::new(),
+        )
+    );
 }
 
 #[test]

@@ -904,30 +904,18 @@ mod tests {
     }
 
     #[test]
-    fn a_replay_that_matches_no_message_takes_them_all() {
-        let mut turn = Turn {
-            unread: unread(&["first", "second"]),
-            resent: true,
-            ..Turn::default()
-        };
-
-        turn.replayed("something else");
-
-        assert_eq!(turn.unread, Vec::<String>::new());
-        assert!(!turn.resent);
-    }
-
-    #[test]
-    fn messages_a_replay_did_not_take_stay_unread_and_keep_being_resent() {
-        let mut turn = Turn {
-            unread: unread(&["first", "second"]),
-            resent: true,
-            ..Turn::default()
-        };
-
-        turn.replayed("first");
-
-        assert_eq!(turn.unread, ["second"]);
-        assert!(turn.resent);
+    fn a_replay_keeps_only_messages_after_its_match() {
+        let cases: [(&str, &[&str], bool); 2] =
+            [("something else", &[], false), ("first", &["second"], true)];
+        for (replay, expected, resent) in cases {
+            let mut turn = Turn {
+                unread: unread(&["first", "second"]),
+                resent: true,
+                ..Turn::default()
+            };
+            turn.replayed(replay);
+            assert_eq!(turn.unread, unread(expected), "{replay}");
+            assert_eq!(turn.resent, resent, "{replay}");
+        }
     }
 }

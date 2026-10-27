@@ -197,27 +197,27 @@ mod tests {
     }
 
     #[test]
-    fn dropping_a_card_where_it_was_asks_nothing() {
+    fn drops_within_a_column_only_move_to_a_different_gap() {
         let board = board();
-        let mut state = BoardState::default();
-        state.drag_over(workspace_id(2), BoardColumn::InProgress, 1);
-        assert_eq!(state.drop(&board), None);
-        assert_eq!(state.pending, None);
-    }
-
-    #[test]
-    fn a_move_within_its_column_goes_before_the_next_card() {
-        let board = board();
-        let mut state = BoardState::default();
-        state.drag_over(workspace_id(2), BoardColumn::InProgress, 0);
-        assert_eq!(
-            state.drop(&board),
-            Some((
-                workspace_id(2),
-                BoardColumn::InProgress,
-                Some(workspace_id(1))
-            ))
-        );
+        let cases = [
+            (1, None),
+            (
+                0,
+                Some((
+                    workspace_id(2),
+                    BoardColumn::InProgress,
+                    Some(workspace_id(1)),
+                )),
+            ),
+        ];
+        for (gap, expected) in cases {
+            let mut state = BoardState::default();
+            state.drag_over(workspace_id(2), BoardColumn::InProgress, gap);
+            assert_eq!(state.drop(&board), expected, "gap {gap}");
+            if expected.is_none() {
+                assert_eq!(state.pending, None);
+            }
+        }
     }
 
     #[test]

@@ -466,77 +466,75 @@ mod tests {
     }
 
     #[test]
-    fn xdg_homes_move_config_and_data() {
-        let vars = [
-            ("HOME", "/h"),
-            ("XDG_RUNTIME_DIR", "/run/user/1000"),
-            ("XDG_CONFIG_HOME", "/xdg/config"),
-            ("XDG_DATA_HOME", "/xdg/data"),
+    fn linux_path_overrides_are_absolute_and_independent() {
+        let cases = [
+            (
+                vec![
+                    ("HOME", "/h"),
+                    ("XDG_RUNTIME_DIR", "/run/user/1000"),
+                    ("XDG_CONFIG_HOME", "/xdg/config"),
+                    ("XDG_DATA_HOME", "/xdg/data"),
+                ],
+                Places {
+                    root: "/h/Ensemblr-next".into(),
+                    config_dir: "/xdg/config/ensemblr-next".into(),
+                    data_dir: "/xdg/data/ensemblr-next".into(),
+                    socket: "/run/user/1000/ensemblr-next/daemon.sock".into(),
+                },
+            ),
+            (
+                vec![
+                    ("HOME", "/h"),
+                    ("XDG_RUNTIME_DIR", "/run/user/1000"),
+                    ("XDG_CONFIG_HOME", "config"),
+                ],
+                Places {
+                    root: "/h/Ensemblr-next".into(),
+                    config_dir: "/h/.config/ensemblr-next".into(),
+                    data_dir: "/h/.local/share/ensemblr-next".into(),
+                    socket: "/run/user/1000/ensemblr-next/daemon.sock".into(),
+                },
+            ),
+            (
+                vec![("HOME", "/h"), ("ENSEMBLR_NEXT_DIRS", "/tmp/e")],
+                Places::under(Path::new("/tmp/e")),
+            ),
+            (
+                vec![
+                    ("ENSEMBLR_NEXT_DIRS", "/tmp/e"),
+                    ("ENSEMBLR_NEXT_ROOT", "/r"),
+                    ("ENSEMBLR_NEXT_CONFIG_DIR", "/c"),
+                    ("ENSEMBLR_NEXT_DATA_DIR", "/d"),
+                    ("ENSEMBLR_NEXT_SOCKET", "/s.sock"),
+                ],
+                Places {
+                    root: "/r".into(),
+                    config_dir: "/c".into(),
+                    data_dir: "/d".into(),
+                    socket: "/s.sock".into(),
+                },
+            ),
+            (
+                vec![
+                    ("ENSEMBLR_NEXT_DIRS", "/tmp/e"),
+                    ("ENSEMBLR_NEXT_ROOT", "/r"),
+                ],
+                Places {
+                    root: "/r".into(),
+                    config_dir: "/tmp/e/config".into(),
+                    data_dir: "/tmp/e/data".into(),
+                    socket: "/tmp/e/run/daemon.sock".into(),
+                },
+            ),
         ];
 
-        let places = resolve(&env(&vars), Platform::Linux, Channel::Dev).unwrap();
-
-        assert_eq!(places.config_dir, Path::new("/xdg/config/ensemblr-next"));
-        assert_eq!(places.data_dir, Path::new("/xdg/data/ensemblr-next"));
-    }
-
-    #[test]
-    fn a_relative_xdg_home_is_ignored() {
-        let vars = [
-            ("HOME", "/h"),
-            ("XDG_RUNTIME_DIR", "/run/user/1000"),
-            ("XDG_CONFIG_HOME", "config"),
-        ];
-
-        let places = resolve(&env(&vars), Platform::Linux, Channel::Dev).unwrap();
-
-        assert_eq!(places.config_dir, Path::new("/h/.config/ensemblr-next"));
-    }
-
-    #[test]
-    fn dirs_moves_all_four_places() {
-        let vars = [("HOME", "/h"), ("ENSEMBLR_NEXT_DIRS", "/tmp/e")];
-
-        let places = resolve(&env(&vars), Platform::Linux, Channel::Dev).unwrap();
-
-        assert_eq!(places, Places::under(Path::new("/tmp/e")));
-        assert_eq!(places.socket, Path::new("/tmp/e/run/daemon.sock"));
-    }
-
-    #[test]
-    fn each_variable_wins_over_dirs() {
-        let vars = [
-            ("ENSEMBLR_NEXT_DIRS", "/tmp/e"),
-            ("ENSEMBLR_NEXT_ROOT", "/r"),
-            ("ENSEMBLR_NEXT_CONFIG_DIR", "/c"),
-            ("ENSEMBLR_NEXT_DATA_DIR", "/d"),
-            ("ENSEMBLR_NEXT_SOCKET", "/s.sock"),
-        ];
-
-        let places = resolve(&env(&vars), Platform::Linux, Channel::Dev).unwrap();
-
-        assert_eq!(
-            places,
-            Places {
-                root: "/r".into(),
-                config_dir: "/c".into(),
-                data_dir: "/d".into(),
-                socket: "/s.sock".into(),
-            }
-        );
-    }
-
-    #[test]
-    fn one_variable_moves_only_its_place() {
-        let vars = [
-            ("ENSEMBLR_NEXT_DIRS", "/tmp/e"),
-            ("ENSEMBLR_NEXT_ROOT", "/r"),
-        ];
-
-        let places = resolve(&env(&vars), Platform::Linux, Channel::Dev).unwrap();
-
-        assert_eq!(places.root, Path::new("/r"));
-        assert_eq!(places.data_dir, Path::new("/tmp/e/data"));
+        for (vars, expected) in cases {
+            assert_eq!(
+                resolve(&env(&vars), Platform::Linux, Channel::Dev).unwrap(),
+                expected,
+                "{vars:?}"
+            );
+        }
     }
 
     #[test]

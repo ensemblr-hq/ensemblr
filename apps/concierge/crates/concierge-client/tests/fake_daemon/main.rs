@@ -46,6 +46,10 @@ struct FakeDaemon {
 impl FakeDaemon {
     fn bind() -> Self {
         let directory = tempfile::tempdir().unwrap();
+        Self::bind_in(directory)
+    }
+
+    fn bind_in(directory: TempDir) -> Self {
         let socket = directory.path().join("daemon.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         Self {
@@ -58,14 +62,19 @@ impl FakeDaemon {
     /// The next client, after its handshake.
     async fn accept(&self) -> Peer {
         let (mut stream, _) = self.listener.accept().await.unwrap();
-        let _hello: Hello = read_message(&mut stream).await.unwrap().unwrap();
-        let welcome = HelloReply::Welcome {
-            protocol: concierge_client::PROTOCOL_VERSION,
-            daemon: "fake".to_owned(),
-        };
-        write_message(&mut stream, &welcome).await.unwrap();
+        welcome(&mut stream).await;
         Peer { stream }
     }
+}
+
+/// Completes the fake daemon's side of the client handshake.
+async fn welcome(stream: &mut UnixStream) {
+    let _hello: Hello = read_message(&mut *stream).await.unwrap().unwrap();
+    let welcome = HelloReply::Welcome {
+        protocol: concierge_client::PROTOCOL_VERSION,
+        daemon: "fake".to_owned(),
+    };
+    write_message(stream, &welcome).await.unwrap();
 }
 
 /// One connected client, seen from the daemon's side.

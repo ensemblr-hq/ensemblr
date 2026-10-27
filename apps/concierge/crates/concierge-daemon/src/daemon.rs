@@ -399,6 +399,8 @@ mod tests {
 
         sweep_sandbox_sessions(run.path());
 
-        assert_eq!(fs::read_dir(run.path()).unwrap().count(), 0);
+        let mut entries = fs::read_dir(run.path()).unwrap();
+        let empty = entries.next().is_none();
+        assert!(empty);
     }
 }
