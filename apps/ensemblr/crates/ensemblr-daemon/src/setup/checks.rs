@@ -99,18 +99,20 @@ pub(super) enum Group {
     Git,
     Gh,
     Harnesses,
+    Linear,
 }
 
 impl Group {
     /// Every group that runs something: the shell, the keyring and Linear
     /// wait for their phases.
-    pub(super) const ALL: [Self; 6] = [
+    pub(super) const ALL: [Self; 7] = [
         Self::Config,
         Self::Store,
         Self::Root,
         Self::Git,
         Self::Gh,
         Self::Harnesses,
+        Self::Linear,
     ];
 
     /// Whether `id` is one of this group's.
@@ -118,11 +120,12 @@ impl Group {
         matches!(
             (self, id),
             (Self::Config, CheckId::Config)
-                | (Self::Store, CheckId::Store)
+                | (Self::Store, CheckId::Store | CheckId::Keyring)
                 | (Self::Root, CheckId::Root)
                 | (Self::Git, CheckId::Git)
                 | (Self::Gh, CheckId::GhInstalled | CheckId::GhSignedIn)
                 | (Self::Harnesses, CheckId::Harness(_))
+                | (Self::Linear, CheckId::Linear)
         )
     }
 
@@ -136,12 +139,39 @@ impl Group {
         let config = &shared.config;
         match self {
             Self::Config => vec![(CheckId::Config, config_file(&config.places.config_file()))],
-            Self::Store => vec![(CheckId::Store, store(&config.places.database()))],
+            Self::Store => {
+                let mut found = vec![(CheckId::Store, store(&config.places.database()))];
+                if ids.contains(&CheckId::Keyring) {
+                    found.push((
+                        CheckId::Keyring,
+                        crate::integrations::keyring::check(shared).await,
+                    ));
+                }
+                found
+            }
             Self::Root => vec![(CheckId::Root, root(shared).await)],
             Self::Git => vec![(CheckId::Git, git(config).await)],
             Self::Gh => gh(config).await,
             Self::Harnesses => harnesses(shared, ids, probe).await,
+            Self::Linear => vec![(CheckId::Linear, linear(shared))],
         }
+    }
+}
+
+/// A Linear account is connected (phase 14): a warning, never a block.
+fn linear(shared: &Shared) -> Outcome {
+    let state = crate::integrations::linear::check(shared);
+    let fixes = match state {
+        CheckState::Passed => Vec::new(),
+        _ => vec![Fix::OpenPane {
+            pane: ensemblr_core::setup::SettingsPane::Integrations,
+        }],
+    };
+    Outcome {
+        state,
+        fixes,
+        facts: Vec::new(),
+        output: None,
     }
 }
 

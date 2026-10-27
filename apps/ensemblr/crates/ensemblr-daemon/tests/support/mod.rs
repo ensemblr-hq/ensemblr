@@ -220,13 +220,25 @@ impl Fixture {
 
     /// Writes the fake `gh`'s issue `number`.
     pub(crate) fn issue(&self, number: u64, title: &str) {
+        self.issue_in("octocat/demo", number, title, "");
+        fs::copy(
+            self.gh.join(format!("issue-octocat-demo-{number}.json")),
+            self.gh.join(format!("issue-{number}.json")),
+        )
+        .unwrap();
+    }
+
+    /// Writes one repository-specific issue for the fake `gh`.
+    pub(crate) fn issue_in(&self, repo: &str, number: u64, title: &str, body: &str) {
         let json = serde_json::json!({
             "number": number,
             "title": title,
-            "url": format!("https://github.com/octocat/demo/issues/{number}"),
+            "url": format!("https://github.com/{repo}/issues/{number}"),
+            "body": body,
         });
         fs::write(
-            self.gh.join(format!("issue-{number}.json")),
+            self.gh
+                .join(format!("issue-{}-{number}.json", repo.replace('/', "-"))),
             json.to_string(),
         )
         .unwrap();

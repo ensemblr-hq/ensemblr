@@ -45,7 +45,7 @@ pub fn description(op: Op, spelling: Spelling) -> String {
 }
 
 /// The playbook `audience` gets at `initialize` and at open; empty for a
-/// retired origin.
+/// retired origin and the Bridge.
 #[must_use]
 pub fn instructions(audience: &Audience, spelling: Spelling) -> String {
     let text = parts(*audience)
@@ -84,6 +84,8 @@ fn parts(audience: Audience) -> Vec<&'static str> {
     let reaches_roots = root || kind == AudienceKind::Terminal;
     let role: &[&'static str] = match kind {
         AudienceKind::Concierge => return vec![CONCIERGE],
+        // The Bridge token lists no tools and reads no playbook.
+        AudienceKind::Bridge => return Vec::new(),
         AudienceKind::Terminal => &[TERMINAL],
         AudienceKind::Root if ensemblr => &[INTRO, ORCHESTRATOR],
         AudienceKind::Root => &[INTRO, NATIVE_ROOT],

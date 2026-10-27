@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use super::{ManagedDir, RootListing, RootProblem, RootSource, RootVerdict, places, verdict};
 use crate::paths::{Env, Platform};
+use crate::product::Channel;
 
 const HOME: &str = "/home/u";
 
@@ -19,7 +20,7 @@ fn empty(path: &str) -> RootListing {
 }
 
 fn judged(listing: &RootListing) -> RootVerdict {
-    verdict(listing, Path::new(HOME))
+    verdict(listing, Path::new(HOME), Channel::Dev)
 }
 
 fn refused(problem: RootProblem) -> RootVerdict {
@@ -55,6 +56,15 @@ fn root_under_ensemblr_is_forbidden_until_cutover() {
         );
     }
     assert_eq!(judged(&empty("/home/u/Ensemblr-next")), RootVerdict::Usable);
+    assert_eq!(
+        verdict(
+            &empty("/home/u/Ensemblr"),
+            Path::new(HOME),
+            Channel::Release,
+        ),
+        RootVerdict::Usable,
+        "Release owns the legacy-compatible root after cutover"
+    );
 }
 
 #[test]
@@ -115,7 +125,7 @@ fn env(root: Option<&str>, dirs: Option<&str>) -> Env {
 fn the_environment_beats_the_stored_root_which_beats_the_default() {
     let stored = Path::new("/home/u/Work/root");
     let root_of = |env: &Env, stored| {
-        let (places, source) = places(env, Platform::Linux, stored).unwrap();
+        let (places, source) = places(env, Platform::Linux, Channel::Dev, stored).unwrap();
         (places.root, source)
     };
 

@@ -21,12 +21,12 @@ setup:
 # CI runs only the gates that compile nothing (ADR 0019). This runs them all,
 # and `just signoff` reports it to the pull request.
 # Every gate.
-check: nix-fmt-check flake-check boundaries rust-check
+check: nix-fmt-check flake-check boundaries ensemblr-macos-packaging-test rust-check
 
 # CI runs this, and nothing else, on every push.
 # The gates that compile nothing: Nix and Rust formatting, the flake's
 # evaluation, the crate boundaries, cargo-deny.
-ci: nix-fmt-check flake-check boundaries rust-fmt-check deny
+ci: nix-fmt-check flake-check boundaries ensemblr-macos-packaging-test rust-fmt-check deny
 
 # ADR 0102: nothing in crates/ or apps/ensemblr/ may depend on Concierge's
 # crates, nor anything in crates/ on Ensemblr's own, and each crate's license
@@ -35,6 +35,11 @@ ci: nix-fmt-check flake-check boundaries rust-fmt-check deny
 boundaries:
     scripts/tests/check-crate-boundaries.sh
     scripts/check-crate-boundaries.sh
+
+# Shell-only contract for all three Ensemblr macOS channels and both artifact
+# architectures. It runs on Linux too, so CI catches packaging drift.
+ensemblr-macos-packaging-test:
+    packaging/macos/tests/ensemblr.sh
 
 # Vouches for HEAD as GitHub has it, so it refuses uncommitted or unpushed
 # work. The escape tests must run a real sandbox, not skip.
@@ -85,6 +90,13 @@ flake-check:
 package:
     nix build .#concierge -L
 
+# Release-channel Ensemblr from the flake, including the daemon, CLI, app,
+# systemd unit, desktop entry and icon.
+# Build the Nix package into ./result, as Ensemblr's NixOS users get it.
+[linux]
+ensemblr-package:
+    nix build .#ensemblr -L
+
 # Build and start the app.
 app:
     cargo run -p concierge-app
@@ -129,6 +141,36 @@ dmg:
 [macos]
 notarize file:
     packaging/macos/notarize.sh "{{ file }}"
+
+# ENSEMBLR_BUILD_CHANNEL selects release, canary or dev. The default is
+# release. ARCH is native, arm64 or x64.
+# Build and sign one Ensemblr app bundle.
+[macos]
+ensemblr-bundle arch="native":
+    ENSEMBLR_MAC_ARCH="{{ arch }}" packaging/macos/ensemblr-bundle.sh
+    ENSEMBLR_MAC_ARCH="{{ arch }}" packaging/macos/ensemblr-sign.sh
+
+# Pack the signed Ensemblr app as its architecture-specific DMG.
+[macos]
+ensemblr-dmg arch="native":
+    ENSEMBLR_MAC_ARCH="{{ arch }}" packaging/macos/ensemblr-dmg.sh
+
+# Pack the signed, and for release already notarized, Ensemblr app as ZIP.
+[macos]
+ensemblr-zip arch="native":
+    ENSEMBLR_MAC_ARCH="{{ arch }}" packaging/macos/ensemblr-zip.sh
+
+# Uses the existing APPLE_API_KEY_* or CONCIERGE_NOTARY_PROFILE credential
+# interface. Notarize the app before making its ZIP, and notarize the DMG.
+[macos]
+ensemblr-notarize file:
+    packaging/macos/ensemblr-notarize.sh "{{ file }}"
+
+# Build the signed app, DMG and ZIP for one architecture. Developer ID builds
+# notarize and staple the app and DMG through the existing credential interface.
+[macos]
+ensemblr-macos-artifacts arch="native":
+    ENSEMBLR_MAC_ARCH="{{ arch }}" packaging/macos/ensemblr-artifacts.sh
 
 # Needs a GPU, so `check` and CI never run it.
 # Render Concierge's Main window states to target/ui-snapshots/, and every

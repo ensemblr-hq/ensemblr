@@ -11,6 +11,8 @@ use concierge_core::{ConnectorKind, ConnectorName, ConnectorOrigin, ConnectorSet
 
 use crate::model::diagnostics::status::{Status, Tone, sentence};
 
+pub(crate) mod ensemblr;
+
 /// Every setting, in the order the switches show them.
 pub(crate) const SETTINGS: [ConnectorSetting; 3] = [
     ConnectorSetting::Allowed,
@@ -110,6 +112,9 @@ impl ConnectorRow {
 /// `name` without where it comes from: `mailspring` for
 /// `plugin:hm:mailspring`.
 pub(crate) fn title(name: &str) -> &str {
+    if ensemblr::is_ensemblr(name) {
+        return ensemblr::TITLE;
+    }
     let Ok(parsed) = ConnectorName::new(name) else {
         return name;
     };
@@ -132,6 +137,9 @@ pub(crate) fn origin(name: &str) -> Option<String> {
 /// Whether it worked the last time a `claude` loaded it, as a dot's tone,
 /// a word and the reason.
 pub(crate) fn status(info: &ConnectorInfo) -> Status {
+    if ensemblr::is_ensemblr(&info.name) {
+        return ensemblr::info_status(info);
+    }
     let codex = ConnectorName::new(info.name.as_str())
         .is_ok_and(|name| name.origin() == ConnectorOrigin::Codex);
     let (tone, word, reason) = match info.status {
@@ -211,6 +219,15 @@ pub(crate) fn warns(kind: ConnectorKind, setting: ConnectorSetting) -> bool {
     kind.runs_here() && setting != ConnectorSetting::Off
 }
 
+/// The warning `info` carries while set to `setting`: a Program on this
+/// computer's, or the Ensemblr Connector's, unless it is Off.
+pub(crate) fn warning(info: &ConnectorInfo, setting: ConnectorSetting) -> Option<&'static str> {
+    if ensemblr::is_ensemblr(&info.name) {
+        return (setting != ConnectorSetting::Off).then_some(ensemblr::WARNING);
+    }
+    warns(info.kind, setting).then_some(PROGRAM_WARNING)
+}
+
 /// What the scope `report` came from says about the Connector called
 /// `name` itself, or `None` when it follows the default.
 pub(crate) fn own(report: &ConnectorsReport, name: &str) -> Option<ConnectorSetting> {
@@ -223,8 +240,12 @@ pub(crate) fn own(report: &ConnectorsReport, name: &str) -> Option<ConnectorSett
 
 /// What "Default" comes to for `info` in the scope `report` came from: the
 /// scope's setting for Other Connectors, else what the layers below it
-/// give.
+/// give. Other Connectors never reaches the Ensemblr Connector, which only
+/// a layer that names it decides (ADR 0124).
 pub(crate) fn followed(report: &ConnectorsReport, info: &ConnectorInfo) -> ConnectorSetting {
+    if ensemblr::is_ensemblr(&info.name) {
+        return info.inherited;
+    }
     report.others.unwrap_or(info.inherited)
 }
 
@@ -278,6 +299,7 @@ pub(crate) fn unsaid(report: ConnectorsReport) -> ConnectorsReport {
             .collect(),
         named: Vec::new(),
         others: None,
+        ensemblr: None,
     }
 }
 
@@ -311,14 +333,13 @@ pub(crate) fn with_change(
         connectors: Vec::new(),
         named,
         others,
+        ensemblr: report.ensemblr.clone(),
     };
     let connectors = report
         .connectors
         .iter()
         .map(|info| {
-            let effective = own(&said, &info.name)
-                .or(said.others)
-                .unwrap_or(info.inherited);
+            let effective = own(&said, &info.name).unwrap_or_else(|| followed(&said, info));
             ConnectorInfo {
                 effective,
                 default: if defaults { effective } else { info.default },

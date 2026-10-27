@@ -1,7 +1,6 @@
-//! Builder C's scenes: the wizard's steps (plan §3.6 #27–32). Linear's
-//! connected org waits for phase 14, so `wizard-linear` shows the step as
-//! this tree has it: not connected, Connect Linear off with its reason.
+//! Builder C's scenes: the wizard's steps (plan §3.6 #27–32).
 
+use ensemblr_client::integrations::{IntegrationsInfo, KeyringState};
 use ensemblr_core::setup::SetupReport;
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
@@ -9,6 +8,7 @@ use gpui::{AnyView, App, AppContext as _, Context, Window};
 
 use super::fixtures::empty;
 use super::{Chromes, Scene};
+use crate::model::linear::LinearModel;
 use crate::model::onboarding::Start;
 use crate::model::onboarding::testing::{all_but_linear, codex_only, none_ready, snapshot};
 use crate::state::layout::Layout;
@@ -112,6 +112,20 @@ fn linear(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     wizard(
         all_but_linear(),
         |onboarding, cx| {
+            onboarding.app().update(cx, |app, cx| {
+                app.set_linear_fixture(
+                    LinearModel {
+                        info: Some(IntegrationsInfo {
+                            keyring: KeyringState::Memory,
+                            linear_client_id: true,
+                            linear: Vec::new(),
+                            infisical: Vec::new(),
+                        }),
+                        ..LinearModel::default()
+                    },
+                    cx,
+                );
+            });
             onboarding.pick(Some(Start::New), cx);
             onboarding.proceed(cx);
             onboarding.proceed(cx);

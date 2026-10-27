@@ -75,6 +75,9 @@ pub struct Daemon {
     triggers: JoinHandle<()>,
     /// The sync engine, which replicates the log through the Sync server.
     sync: JoinHandle<()>,
+    /// Follows Ensemblr and takes its agents' messages, when the daemon
+    /// has a control file to read (ADR 0124).
+    ensemblr: Option<JoinHandle<()>>,
     webhook: Option<SocketAddr>,
     store: thread::JoinHandle<()>,
 }
@@ -157,6 +160,7 @@ impl Daemon {
         .with_catalog_probes(config.catalog_probe)
         .with_turn_renewal(config.turn_renewal)
         .with_held_retry(config.held_retry)
+        .with_ensemblr(config.ensemblr, config.ensemblr_renewal)
         .with_process(Process::begun(config.socket.clone(), config.log));
         let registry = Arc::new(Registry::new(shared).with_warm_spare(config.warm_spare));
         connectors::probe_after_start(&registry.shared);
@@ -179,6 +183,7 @@ impl Daemon {
             stopping.clone(),
         );
         let sync = crate::sync::spawn_engine(Arc::clone(&registry));
+        let ensemblr = crate::ensemblr::spawn(&registry, &stopping);
         // Finishes on the servers what moved to another Account (ADR 0097);
         // it stops with the sync engines.
         drop(crate::sync::spawn_moves(Arc::clone(&registry)));
@@ -198,6 +203,7 @@ impl Daemon {
             acceptor,
             triggers,
             sync,
+            ensemblr,
             webhook: webhook_address,
             store: store_thread,
         })
@@ -249,6 +255,12 @@ impl Daemon {
         // dropped before the store's thread can end.
         if let Err(error) = self.sync.await {
             tracing::warn!(%error, "the sync engine failed");
+        }
+        // It holds the registry too, and its poll hangs up as it stops.
+        if let Some(ensemblr) = self.ensemblr
+            && let Err(error) = ensemblr.await
+        {
+            tracing::warn!(%error, "following Ensemblr failed");
         }
         self.registry.stop().await;
         // A `claude auth login` would outlive the daemon, waiting for a

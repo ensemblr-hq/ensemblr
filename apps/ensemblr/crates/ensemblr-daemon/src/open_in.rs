@@ -5,8 +5,10 @@
 //! in memory until a rescan; launched detached under `setsid` with the
 //! app's `LaunchEnv`, `Terminal=true` ones through the primary terminal.
 //! The primary is the target used last, in the local table under
-//! `open_in.primary`. macOS lists none until phase 18. Platform code goes in
-//! `open_in/linux.rs` and `open_in/macos.rs`, declared here.
+//! `open_in.primary`. macOS asks Launch Services for a curated set of app
+//! bundles and caches their real icons under the Product's data directory.
+//! Platform code goes in `open_in/linux.rs` and `open_in/macos.rs`, declared
+//! here.
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -59,10 +61,6 @@ const DISPLAY_VARIABLES: [&str; 6] = [
 
 /// One target, as found.
 #[derive(Debug, Clone)]
-#[cfg_attr(
-    target_os = "macos",
-    expect(dead_code, reason = "phase 18 finds macOS's targets")
-)]
 pub(crate) struct Found {
     /// As clients see it.
     pub(crate) target: OpenTarget,
@@ -79,10 +77,8 @@ pub(crate) struct Service {
 }
 
 impl Service {
-    /// The service for a daemon run with `config`; it looks for nothing
-    /// yet.
-    pub(crate) fn new(config: &Config) -> Self {
-        let _ = config;
+    /// The service for a daemon run with `config`.
+    pub(crate) fn new(_config: &Config) -> Self {
         Self {
             found: Mutex::new(None),
         }
@@ -116,9 +112,12 @@ async fn targets(shared: &Arc<Shared>, rescan: bool) -> Arc<[Found]> {
     if !rescan && let Some(found) = shared.settings.open_in.lock().clone() {
         return found;
     }
-    let path = shared.config.path.clone();
+    let config = shared.config.clone();
     let found = tokio::task::spawn_blocking(move || {
-        let mut found = platform::discover(&path);
+        #[cfg(target_os = "linux")]
+        let mut found = platform::discover(&config.path);
+        #[cfg(target_os = "macos")]
+        let mut found = platform::discover(&config);
         sort(&mut found);
         found
     })

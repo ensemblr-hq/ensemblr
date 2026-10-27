@@ -31,8 +31,16 @@ zbus.workspace = true
 objc2.workspace = true
 # Accessibility's Reduce motion and Increase contrast, for `a11y`.
 objc2-app-kit = { workspace = true, features = ["NSAccessibility", "NSWorkspace"] }
-objc2-foundation = { workspace = true, features = ["NSBundle", "NSError", "NSString"] }
+objc2-foundation = { workspace = true, features = [
+  "NSAppleEventDescriptor",
+  "NSAppleEventManager",
+  "NSBundle",
+  "NSError",
+  "NSString",
+  "objc2-core-services",
+] }
 objc2-service-management.workspace = true
+rustix = { workspace = true, features = ["process"] }
 tray-icon.workspace = true
 
 [dev-dependencies]

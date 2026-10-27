@@ -15,9 +15,11 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::BoardView;
-use super::card;
+use super::issue::DraggedIssue;
+use super::{card, issue};
 use crate::model::board::{
-    COLLAPSED, COLUMNS, Column, GAP, PADDING, drop_index, expanded, expanded_width, is_expanded,
+    COLLAPSED, COLUMNS, CardRef, Column, GAP, PADDING, drop_index, expanded, expanded_width,
+    is_expanded,
 };
 use crate::state::board::DraggedCard;
 use crate::strings::board as words;
@@ -97,6 +99,7 @@ fn well(
         .rounded(cx.theme().radius_lg)
         .bg(cx.theme().muted)
         .drag_over::<DraggedCard>(move |style, _, _, _| style.bg(drop_target))
+        .drag_over::<DraggedIssue>(move |style, _, _, _| style.bg(drop_target))
         .on_drag_move(
             cx.listener(move |this, event: &DragMoveEvent<DraggedCard>, _, cx| {
                 if !event.bounds.contains(&event.event.position) {
@@ -111,7 +114,7 @@ fn well(
                     .state
                     .shown(&this.columns, kind)
                     .iter()
-                    .filter(|card| card.is_some_and(|id| id != dragged))
+                    .filter(|card| card.is_some_and(|card| card != CardRef::Workspace(dragged)))
                     .count();
                 let index = if collapsed {
                     others
@@ -122,6 +125,9 @@ fn well(
             }),
         )
         .on_drop(cx.listener(|this, _: &DraggedCard, window, cx| this.dropped(window, cx)))
+        .on_drop(cx.listener(move |this, issue: &DraggedIssue, window, cx| {
+            this.drop_issue(issue.key.clone(), kind, window, cx);
+        }))
         .child(header(
             kind,
             count,
@@ -138,6 +144,10 @@ fn well(
                 let filtered = !view.filter_text.trim().is_empty() || view.facet.is_some();
                 let says = if filtered {
                     words::NO_MATCHES
+                } else if kind == BoardColumn::Backlog
+                    && view.app.read(cx).trackers.backlog.freshness().is_empty()
+                {
+                    crate::strings::integrations::trackers::NO_TRACKERS
                 } else {
                     words::empty(kind)
                 };
@@ -153,7 +163,8 @@ fn well(
                         range
                             .filter_map(|index| shown.get(index).copied())
                             .map(|card| match card {
-                                Some(id) => card::card(this, id, cx),
+                                Some(CardRef::Workspace(id)) => card::card(this, id, cx),
+                                Some(CardRef::Issue(index)) => issue::card(this, index, cx),
                                 None => card::placeholder(cx),
                             })
                             .collect::<Vec<_>>()
@@ -184,7 +195,8 @@ fn compact_list(
                 range
                     .filter_map(|index| shown.get(index).copied())
                     .map(|card| match card {
-                        Some(id) => card::compact(this, id, cx),
+                        Some(CardRef::Workspace(id)) => card::compact(this, id, cx),
+                        Some(CardRef::Issue(index)) => issue::compact(this, index, cx),
                         None => card::compact_placeholder(cx),
                     })
                     .collect::<Vec<_>>()

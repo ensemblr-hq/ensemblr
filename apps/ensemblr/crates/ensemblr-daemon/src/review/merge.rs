@@ -18,7 +18,7 @@ mod tests;
 
 use std::collections::HashMap;
 use std::fmt;
-use std::future::{Future, ready};
+use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -60,7 +60,7 @@ pub(crate) type Closing<'a> = Pin<Box<dyn Future<Output = IssueCloseOut> + Send 
 pub(crate) trait LinkedIssueCloser: Send + Sync + fmt::Debug {
     /// Completes `issue`: `Closed`, `AlreadyDone` for one done or canceled
     /// already (left alone), `Deferred`, or `Failed`.
-    fn complete<'a>(&'a self, config: &'a Config, issue: &'a LinkedIssue) -> Closing<'a>;
+    fn complete<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Closing<'a>;
 }
 
 /// `gh issue close <url> --reason completed`, unless `gh issue view` says
@@ -69,8 +69,8 @@ pub(crate) trait LinkedIssueCloser: Send + Sync + fmt::Debug {
 pub(crate) struct GithubIssueCloser;
 
 impl LinkedIssueCloser for GithubIssueCloser {
-    fn complete<'a>(&'a self, config: &'a Config, issue: &'a LinkedIssue) -> Closing<'a> {
-        Box::pin(close_github_issue(config, issue))
+    fn complete<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Closing<'a> {
+        Box::pin(close_github_issue(&shared.config, issue))
     }
 }
 
@@ -82,6 +82,7 @@ fn issue_of(issue: &LinkedIssue) -> Option<(String, u64)> {
     let number = match issue.tracker {
         Tracker::Github { number } => number,
         Tracker::Other => number.parse().ok()?,
+        Tracker::Linear(_) => return None,
     };
     (kind == "issues").then(|| (format!("{owner}/{name}"), number))
 }
@@ -123,16 +124,6 @@ async fn close_github_issue(config: &Config, issue: &LinkedIssue) -> IssueCloseO
     }
 }
 
-/// Linear's, until phase 14 brings it: `Deferred`.
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct DeferredLinear;
-
-impl LinkedIssueCloser for DeferredLinear {
-    fn complete<'a>(&'a self, _config: &'a Config, _issue: &'a LinkedIssue) -> Closing<'a> {
-        Box::pin(ready(IssueCloseOut::Deferred))
-    }
-}
-
 /// Merges and close-outs in flight, and the ports.
 #[derive(Debug)]
 pub(crate) struct Merges {
@@ -156,7 +147,7 @@ impl Merges {
     pub(crate) fn new() -> Self {
         Self {
             github: Arc::new(GithubIssueCloser),
-            linear: Arc::new(DeferredLinear),
+            linear: Arc::new(crate::integrations::linear::Closer),
             closing: Mutex::default(),
             merging: Mutex::default(),
             #[cfg(test)]

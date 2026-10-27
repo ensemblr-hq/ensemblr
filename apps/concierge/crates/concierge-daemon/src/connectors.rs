@@ -37,7 +37,7 @@ use serde_json::Value;
 pub(crate) use fold::Reporter;
 pub(crate) use hosting::host;
 pub(crate) use notice::{Failed, servers_failed};
-pub(crate) use plan::Plan;
+pub(crate) use plan::{ENSEMBLR_SETTINGS_TOOL, Plan};
 pub(crate) use probe::{CatalogProbes, probe_after_launch, probe_after_sign_in, probe_after_start};
 
 use crate::automation::unknown_automation;
@@ -70,6 +70,12 @@ pub(crate) struct Launched {
     /// Whether it is a Pi: its tools carry the names Pi gives them, and its
     /// resource tools name their server in an argument (ADR 0089).
     pub(crate) pi_names: bool,
+    /// The tools every call to which asks, by their whole name, each with
+    /// its Connector.
+    pub(crate) always_ask: Vec<(String, ConnectorName)>,
+    /// With the Ensemblr Connector on, the count of Ensemblr's link it
+    /// started at: another one makes it out of date (ADR 0124).
+    pub(crate) ensemblr: Option<u64>,
 }
 
 impl Launched {
@@ -94,6 +100,8 @@ impl Launched {
             turned_off: Vec::new(),
             probe: None,
             pi_names: false,
+            always_ask: plan.always_ask(),
+            ensemblr: None,
         }
     }
 
@@ -130,7 +138,12 @@ impl Launched {
     /// The Connector `tool` belongs to, when it is one set to Ask first:
     /// every call to it asks the user, whatever the Approval mode.
     pub(crate) fn asks_first(&self, tool: &str) -> Option<&ConnectorName> {
-        self.owner(&self.ask_first, tool)
+        self.owner(&self.ask_first, tool).or_else(|| {
+            self.always_ask
+                .iter()
+                .find(|(always, _)| always == tool)
+                .map(|(_, name)| name)
+        })
     }
 
     /// The Connector `tool` belongs to, when it is one that turned out to
@@ -441,11 +454,11 @@ pub(crate) async fn report(
         .pick(&catalog)
         .into_iter()
         .filter(|entry| codex_apps || !is_codex_app(entry))
-        .map(|entry| (entry, info::info(entry, &refs, &defaults)))
+        .map(|entry| (entry.name.clone(), info::info(entry, &refs, &defaults)))
+        .chain(info::ensemblr(&shared.ensemblr, &refs, &defaults))
         .collect();
     connectors.sort_by(|(left, _), (right, _)| {
-        (left.name.title().to_lowercase(), &left.name)
-            .cmp(&(right.name.title().to_lowercase(), &right.name))
+        (left.title().to_lowercase(), left).cmp(&(right.title().to_lowercase(), right))
     });
     let own = layers.first().cloned().unwrap_or_default();
     Ok(ConnectorsReport {
@@ -458,6 +471,9 @@ pub(crate) async fn report(
             })
             .collect(),
         others: own.others(),
+        ensemblr: (scope == ConnectorScope::Defaults)
+            .then(|| shared.ensemblr.report())
+            .flatten(),
     })
 }
 
@@ -583,6 +599,7 @@ pub(crate) async fn set(
 /// and tells the Task list's subscribers when that changed it. A store that
 /// fails is logged: the next `claude` reports again.
 pub(crate) async fn refresh(shared: &Shared, report: &[McpServerStatus], reporter: &Reporter) {
+    crate::ensemblr::reported(shared, report);
     let _writing = shared.connectors.lock().await;
     let existing = match shared.store.read(Reader::catalog).await {
         Ok(existing) => existing,

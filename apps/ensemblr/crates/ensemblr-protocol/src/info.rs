@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use ensemblr_core::activity::Activity;
 use ensemblr_core::paths::Places;
 use ensemblr_core::permission::PermissionMode;
+use ensemblr_core::product::Product;
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{
@@ -18,6 +19,8 @@ use crate::terminals::Dock;
 /// The daemon, as `Status` reports it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DaemonStatus {
+    /// The build identity and external update owner.
+    pub product: Product,
     /// Its version, the workspace's `version`.
     pub version: String,
     /// Its process id.

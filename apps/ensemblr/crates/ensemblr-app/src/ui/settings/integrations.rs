@@ -1,28 +1,31 @@
 //! Integrations: dictation, and phase 14's Linear and Infisical accounts,
 //! whose body phase 14 brings here (phase 15 §1.2, Builder C hosts it).
 
-use ensemblr_ui::settings_parts::{group, section};
-use gpui::{
-    AnyView, App, Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div,
-};
-use gpui_component::ActiveTheme as _;
+use gpui::{AnyView, App, Context, Entity, IntoElement, Render, Subscription, Window};
 
 use super::pane::PaneContext;
 use super::row::form::{Form, pane_view, stack};
 use crate::model::settings::Pane;
-use crate::strings::settings_rows as words;
+use crate::state::app::AppState;
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
-    let _ = context;
-    pane_view(window, cx, |config, window, cx| IntegrationsPane {
-        form: Form::new(Pane::Integrations, config, window, cx),
+    let app = context.app.clone();
+    pane_view(window, cx, |config, window, cx| {
+        let subscription = cx.observe(&app, |_, _, cx| cx.notify());
+        IntegrationsPane {
+            form: Form::new(Pane::Integrations, config, window, cx),
+            app,
+            _app: subscription,
+        }
     })
 }
 
 /// Integrations, while it shows.
 struct IntegrationsPane {
     form: Form,
+    app: Entity<AppState>,
+    _app: Subscription,
 }
 
 impl std::fmt::Debug for IntegrationsPane {
@@ -34,22 +37,12 @@ impl std::fmt::Debug for IntegrationsPane {
 impl Render for IntegrationsPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let mut sections = self.form.groups(&[], window, cx);
-        // Phase 14's Linear and Infisical bodies go in this slot.
-        let accounts = div()
-            .px_3()
-            .py_2p5()
-            .text_sm()
-            .text_color(cx.theme().muted_foreground)
-            .child(words::ACCOUNTS_LATER);
-        sections.push(
-            section(
-                words::ACCOUNTS,
-                None,
-                group(vec![accounts.into_any_element()], cx),
-                cx,
-            )
-            .into_any_element(),
-        );
+        sections.extend(crate::ui::integrations::secrets::sections(
+            &self.app, window, cx,
+        ));
+        sections.push(crate::ui::integrations::linear::settings::section(
+            &self.app, None, cx,
+        ));
         stack(sections)
     }
 }

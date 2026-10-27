@@ -21,8 +21,12 @@ pub enum AudienceKind {
     Leaf,
     /// A Workspace terminal's origin: a shell or a Terminal agent.
     Terminal,
-    /// The Concierge (phase 13).
+    /// A Concierge Task (phase 13): no Workspace of its own, the five
+    /// Concierge-only ops, none of the 20 withheld from it.
     Concierge,
+    /// The Concierge daemon's Bridge token (ADR 0124): no tools listed, no
+    /// playbook, and only the Bridge's five ops answer it.
+    Bridge,
 }
 
 /// The experimental switches the table's `flag:` rows follow, read live.
@@ -39,8 +43,8 @@ pub struct Features {
 pub struct Audience {
     /// Role and depth, or the kind of origin.
     pub kind: AudienceKind,
-    /// It has a chat tab: every Session does; a terminal and the Concierge
-    /// don't.
+    /// It has a chat tab: every Session does; a terminal, the Concierge and
+    /// the Bridge don't.
     pub has_chat_tab: bool,
     /// How a root delegates, pinned at open; every descendant's is
     /// [`Delegation::Ensemblr`].

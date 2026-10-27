@@ -5,9 +5,13 @@
 //! 1. every inherited `ENSEMBLR_*` goes, and so do the variables phase 4's
 //!    `spawn::command` adds for the daemon's own git and gh, which would
 //!    stop a script's `git` asking for a password;
-//! 2. `config.json`'s `environment`, its repository rules' or defaults'
-//!    `environmentVariables`, then the Project's personal ones (phase 14
-//!    puts env files and Infisical below, secrets above);
+//! 2. Infisical's values for the Workspace's Secrets link, resolved live
+//!    as the process launches (phase 14); then `config.json`'s
+//!    `environment`, its repository rules' or defaults'
+//!    `environmentVariables`, then the Project's personal ones; then the
+//!    Secret rows, the app's, the repository's and the Workspace's (phase
+//!    15's env files will go below Infisical). Every secret value goes into
+//!    the redaction set its output is scrubbed with;
 //! 3. `PATH`: a layer's, even an empty one, else the worktree's login-shell
 //!    `PATH`, else the daemon's;
 //! 4. `TERM`, `COLORTERM`, and a UTF-8 `LANG` when no locale is set;
@@ -22,6 +26,7 @@ use ensemblr_core::WorkspaceId;
 use ensemblr_core::env::{DEFAULT_BRANCH, is_inherited_ensemblr};
 
 use super::login_path;
+use crate::integrations::secrets::{self, Layers};
 use crate::settings::{self, LayerData};
 use crate::shared::Shared;
 use crate::{spawn, workspaces};
@@ -46,7 +51,8 @@ pub(crate) async fn environment(
 ) -> Option<(PathBuf, Vec<Var>)> {
     let (worktree, reserved) = workspaces::environment(shared, workspace)?;
     let layers = settings::workspace_layers(shared, workspace).ok()?;
-    let variables = variables(&layers);
+    let secrets = secrets::for_process(shared, workspace).await;
+    let variables = layered(secrets, variables(&layers));
     let login = unless_set(&variables, || login_path::get(shared, &worktree)).await;
     let env = build(&variables, login, &shared.config.path, reserved);
     Some((worktree, env))
@@ -86,6 +92,19 @@ fn variables(layers: &LayerData) -> BTreeMap<String, String> {
                 .map(|(name, value)| (name.clone(), value.clone())),
         );
     }
+    variables
+}
+
+/// `plain` between the secret layers: Infisical's below, the Secret rows
+/// above (G11's order).
+fn layered(secrets: Layers, plain: BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let text = |(name, value): (String, ensemblr_secrets::Secret)| {
+        Some((name, value.as_str()?.to_owned()))
+    };
+    let mut variables: BTreeMap<String, String> =
+        secrets.infisical.into_iter().filter_map(text).collect();
+    variables.extend(plain);
+    variables.extend(secrets.rows.into_iter().filter_map(text));
     variables
 }
 
@@ -131,4 +150,33 @@ pub(super) fn build(
             .map(|(name, value)| (name.into(), Some(value))),
     );
     env
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use ensemblr_secrets::Secret;
+
+    use super::layered;
+    use crate::integrations::secrets::Layers;
+
+    #[test]
+    fn infisical_is_below_the_plain_rows_and_the_secret_rows_above() {
+        let secret = |name: &str, value: &str| (name.to_owned(), Secret::from(value.to_owned()));
+        let secrets = Layers {
+            infisical: vec![secret("SHARED", "infisical"), secret("ONLY_INFISICAL", "i")],
+            rows: vec![secret("SHARED_ROW", "row")],
+        };
+        let plain = BTreeMap::from([
+            ("SHARED".to_owned(), "plain".to_owned()),
+            ("SHARED_ROW".to_owned(), "plain".to_owned()),
+        ]);
+
+        let variables = layered(secrets, plain);
+
+        assert_eq!(variables["SHARED"], "plain");
+        assert_eq!(variables["SHARED_ROW"], "row");
+        assert_eq!(variables["ONLY_INFISICAL"], "i");
+    }
 }

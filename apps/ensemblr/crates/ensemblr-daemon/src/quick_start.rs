@@ -260,7 +260,7 @@ pub(crate) async fn create(
         });
     }
     let destination = parent.join(name);
-    if let Some(path) = projects::forbidden(&destination) {
+    if let Some(path) = projects::forbidden(&destination, shared.config.product.channel) {
         return Err(Failure::ForbiddenPlace { path });
     }
     if destination.symlink_metadata().is_ok() {

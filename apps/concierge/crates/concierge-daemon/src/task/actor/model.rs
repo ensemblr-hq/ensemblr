@@ -90,11 +90,12 @@ impl Actor {
         {
             return;
         }
-        tracing::info!(task = %self.task.id(), model = self.stale.model, widened = self.stale.widened.len(), "the turn ended; claude starts again with the Task's model and what it can do now");
+        tracing::info!(task = %self.task.id(), ensemblr = self.stale.ensemblr, model = self.stale.model, widened = self.stale.widened.len(), "the turn ended; claude starts again with the Task's model and what it can do now");
         self.stop_running().await;
         self.working_directory = None;
         self.sandbox = None;
         self.computer_use = None;
+        self.ensemblr = None;
         self.start_session().await;
     }
 

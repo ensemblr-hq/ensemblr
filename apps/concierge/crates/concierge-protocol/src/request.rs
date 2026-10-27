@@ -897,25 +897,19 @@ pub enum Request {
         /// Whose say to read.
         scope: ConnectorScope,
     },
-    /// Changes what `scope` says about Connectors (ADR 0056). With
-    /// `replace`, everything it said before goes first, so `changes` is all
-    /// it says afterwards. A change for a Task stops its `claude`, winding
-    /// down a turn in progress, and the next message starts it again with
-    /// the new Connectors, as a Grant change does; a change to the
-    /// defaults, a Project or an Automation applies from the next time a
-    /// Task's `claude` starts. A name that can't be a Connector's fails
-    /// with [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest),
-    /// and a Project, Automation or Task the daemon doesn't know with
-    /// `UnknownProject`, `UnknownAutomation` or `UnknownTask`.
-    /// Answered with [`Response::Done`](crate::Response::Done).
-    SetConnectors {
-        /// Whose say to change.
-        scope: ConnectorScope,
-        /// Whether to forget what it said before.
-        #[serde(default)]
-        replace: bool,
-        /// The changes, made in order.
-        changes: Vec<ConnectorChangeSpec>,
+    /// Changes what a scope says about Connectors:
+    /// [`ConnectorChanges`](crate::ConnectorChanges).
+    SetConnectors(crate::ConnectorChanges),
+    /// Makes `task` the Bridge Task, which receives the messages
+    /// Ensemblr's agents send Concierge (ADR 0124), or sets none. This
+    /// Machine's alone. A Task the daemon doesn't know fails with
+    /// [`FailureKind::UnknownTask`](crate::FailureKind::UnknownTask), an
+    /// archived one with `Archived`. Answered with
+    /// [`Response::Done`](crate::Response::Done).
+    SetEnsemblrTask {
+        /// The Task, or `None` for no Bridge Task.
+        #[serde(default, with = "wire::optional_id")]
+        task: Option<TaskId>,
     },
     /// Everything Concierge and its Tasks keep on disk, deleted Tasks
     /// included, measured now (ADR 0051). Answered with

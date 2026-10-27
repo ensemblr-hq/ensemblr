@@ -1,5 +1,5 @@
 //! The policy matrix (phase 12's §8 test 2): every op × the plan's ten
-//! audiences × seven moments, as `decide` answers it, held in the golden
+//! audiences and phase 13's Bridge × seven moments, as `decide` answers it, held in the golden
 //! `fixtures/policy-matrix.tsv`. `GOLDEN_UPDATE=1` rewrites it for review.
 //! The sets the plan counts (§2.4) are asserted from the same answers, and
 //! `tools/list` per audience is the matrix's listed cells.
@@ -11,7 +11,8 @@ use ensemblr_control::audience::OpFacts;
 use ensemblr_control::policy::{audience, decide, listed};
 use ensemblr_control::table::Withheld;
 use ensemblr_control::{
-    Audience, AudienceKind, ConfirmKind, Features, Moment, Op, Origin, OriginKind, Verdict,
+    Audience, AudienceKind, Code, ConfirmKind, Features, LeaseId, Moment, Op, Origin, OriginKind,
+    Verdict,
 };
 use ensemblr_core::control::{Delegation, Lineage, SpawnKind};
 use ensemblr_core::{HarnessId, PermissionMode, SessionId};
@@ -36,7 +37,7 @@ fn session(lineage: Lineage) -> Origin {
     }
 }
 
-/// The plan's ten audiences, with `features`.
+/// The plan's ten audiences and phase 13's Bridge, with `features`.
 fn audiences_with(features: Features) -> Vec<(&'static str, Audience)> {
     let root = Lineage::ROOT;
     let manager = Lineage::spawned(id(1), Some(&root), true, SpawnKind::Child);
@@ -56,8 +57,20 @@ fn audiences_with(features: Features) -> Vec<(&'static str, Audience)> {
         ..session(root)
     };
     let concierge = Origin {
-        kind: OriginKind::Concierge,
+        kind: OriginKind::Concierge {
+            task: "task-1".to_owned(),
+            title: "Plan the week".to_owned(),
+            lease: LeaseId::from_bytes([1; 16]),
+        },
+        workspace: None,
         has_chat_tab: false,
+        ..session(root)
+    };
+    let bridge = Origin {
+        kind: OriginKind::Bridge,
+        workspace: None,
+        has_chat_tab: false,
+        spelling: Spelling::Bare,
         ..session(root)
     };
     let retired = Audience {
@@ -75,10 +88,11 @@ fn audiences_with(features: Features) -> Vec<(&'static str, Audience)> {
         ("terminal", audience(&terminal, features)),
         ("concierge", audience(&concierge, features)),
         ("retired-concierge", retired),
+        ("bridge", audience(&bridge, features)),
     ]
 }
 
-/// The ten audiences with the flags off, as the matrix holds them.
+/// The eleven audiences with the flags off, as the matrix holds them.
 fn audiences() -> Vec<(&'static str, Audience)> {
     audiences_with(Features::default())
 }
@@ -199,7 +213,16 @@ fn the_sets_hold_their_counts() {
         refused_beyond(by("terminal"), root),
         ["setName", "setSummary", "askUserQuestion", "exitPlanMode"]
     );
-    assert_eq!(refused_beyond(root, by("concierge")).len(), 5);
+    assert_eq!(
+        refused_beyond(root, by("concierge")),
+        [
+            "focusWorkspace",
+            "createWorkspace",
+            "listProjects",
+            "getAppSettings",
+            "updateAppSettings"
+        ]
+    );
     assert_eq!(refused_beyond(by("review"), root), ["startReview"]);
     assert_eq!(refused_beyond(by("peer"), root), Vec::<&str>::new());
     let concierge_withheld: Vec<_> = refused_beyond(by("concierge"), by("terminal"));
@@ -223,6 +246,160 @@ fn the_sets_hold_their_counts() {
             "{who}"
         );
     }
+}
+
+/// The Concierge's 32 tools (phase 13's §2.5): 54, less the 20 withheld
+/// from it, `askUserQuestion` (no chat tab) and the retired
+/// `recallMemory`.
+const CONCIERGE_TOOLS: [&str; 32] = [
+    "ensemblr_start_conversation",
+    "ensemblr_send_follow_up",
+    "ensemblr_wait_for_agents",
+    "ensemblr_list_models",
+    "ensemblr_close_tab",
+    "ensemblr_read_terminal_output",
+    "ensemblr_focus_tab",
+    "ensemblr_focus_dock_tab",
+    "ensemblr_focus_panel",
+    "ensemblr_focus_workspace",
+    "ensemblr_create_workspace",
+    "ensemblr_set_workspace_status",
+    "ensemblr_get_workspace_status",
+    "ensemblr_list_projects",
+    "ensemblr_list_workspaces",
+    "ensemblr_list_tabs",
+    "ensemblr_list_terminals",
+    "ensemblr_get_conversation_status",
+    "ensemblr_get_last_message",
+    "ensemblr_read_conversation",
+    "ensemblr_get_workspace_diff",
+    "ensemblr_get_diff_comments",
+    "ensemblr_add_diff_comments",
+    "ensemblr_resolve_diff_comments",
+    "ensemblr_linear_list_issues",
+    "ensemblr_linear_get_issue",
+    "ensemblr_linear_get_metadata",
+    "ensemblr_linear_create_comment",
+    "ensemblr_linear_create_issue",
+    "ensemblr_linear_update_issue",
+    "ensemblr_get_app_settings",
+    "ensemblr_update_app_settings",
+];
+
+fn by(name: &str) -> Audience {
+    audiences()
+        .into_iter()
+        .find(|(who, _)| *who == name)
+        .map_or_else(|| panic!("{name}"), |(_, audience)| audience)
+}
+
+#[test]
+fn the_concierge_holds_its_32_tools_and_none_of_the_20() {
+    let concierge = by("concierge");
+    let listed: Vec<_> = Op::ALL
+        .into_iter()
+        .filter(|op| listed(&concierge, *op))
+        .filter_map(Op::tool)
+        .collect();
+    assert_eq!(listed, CONCIERGE_TOOLS);
+    let withheld: Vec<_> = ensemblr_control::table::withheld_by(Withheld::CONCIERGE).collect();
+    assert_eq!(withheld.len(), 20);
+    for op in withheld {
+        let verdict = decide(&concierge, None, op, &OpFacts::default());
+        assert!(
+            matches!(&verdict, Verdict::Refuse(envelope) if envelope.code == Code::DeniedScope),
+            "{op:?}: {verdict:?}"
+        );
+    }
+    let concierge_only = [
+        Op::FocusWorkspace,
+        Op::CreateWorkspace,
+        Op::ListProjects,
+        Op::GetAppSettings,
+        Op::UpdateAppSettings,
+    ];
+    for (who, audience) in audiences() {
+        for op in concierge_only {
+            let allowed = decide(&audience, None, op, &OpFacts::default()) == Verdict::Allow;
+            assert_eq!(allowed, who == "concierge", "{who} {op:?}");
+        }
+    }
+}
+
+#[test]
+fn a_concierge_settings_change_requires_the_daemons_permit_confirmation() {
+    let concierge = by("concierge");
+    for (_, moment) in moments() {
+        let Some(moment) = moment else { continue };
+        assert_eq!(
+            decide(
+                &concierge,
+                Some(&moment),
+                Op::UpdateAppSettings,
+                &OpFacts::default()
+            ),
+            Verdict::Confirm(ConfirmKind::AppSettings),
+            "{moment:?}"
+        );
+    }
+}
+
+#[test]
+fn the_concierge_may_not_start_a_peer_in_any_mode() {
+    let concierge = by("concierge");
+    let peer = OpFacts {
+        peer: true,
+        ..OpFacts::default()
+    };
+    for (name, moment) in moments() {
+        let Some(moment) = moment else { continue };
+        let verdict = decide(&concierge, Some(&moment), Op::StartConversation, &peer);
+        assert!(
+            matches!(&verdict, Verdict::Refuse(envelope) if envelope.code == Code::DeniedScope),
+            "{name}: {verdict:?}"
+        );
+    }
+}
+
+#[test]
+fn the_bridge_holds_its_five_ops_and_nothing_else() {
+    let bridge_ops = [
+        Op::MintConciergeToken,
+        Op::ReleaseConciergeToken,
+        Op::TakeConciergeMessages,
+        Op::ApproveConciergeSettings,
+        Op::RenewConciergeToken,
+    ];
+    let bridge = by("bridge");
+    let mut refused = 0;
+    for op in Op::ALL {
+        let verdict = decide(&bridge, None, op, &OpFacts::default());
+        if bridge_ops.contains(&op) {
+            assert_eq!(verdict, Verdict::Allow, "{op:?}");
+        } else {
+            assert!(
+                matches!(&verdict, Verdict::Refuse(envelope) if envelope.code == Code::DeniedScope),
+                "{op:?}: {verdict:?}"
+            );
+            refused += 1;
+        }
+        assert!(!listed(&bridge, op), "the Bridge lists no tools");
+    }
+    assert_eq!(refused, 59);
+    for (who, audience) in audiences().into_iter().filter(|(who, _)| *who != "bridge") {
+        for op in bridge_ops {
+            let verdict = decide(&audience, None, op, &OpFacts::default());
+            assert!(
+                matches!(&verdict, Verdict::Refuse(envelope) if envelope.code == Code::DeniedScope),
+                "{who} {op:?}: {verdict:?}"
+            );
+        }
+    }
+    assert_eq!(
+        ensemblr_control::describe::instructions(&bridge, Spelling::Bare),
+        "",
+        "the Bridge reads no playbook"
+    );
 }
 
 #[test]

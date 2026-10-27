@@ -42,7 +42,7 @@ pub(super) async fn run(
     let issue = match linked_issue(&facts.source) {
         Some(issue) => {
             let closer = shared.review.merge.closer(&issue);
-            closer.complete(&shared.config, &issue).await
+            closer.complete(shared, &issue).await
         }
         None => IssueCloseOut::NoLinkedIssue,
     };

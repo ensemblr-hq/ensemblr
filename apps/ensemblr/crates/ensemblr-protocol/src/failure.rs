@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use crate::agent::AgentFailure;
 use crate::chat_tab::AttachmentProblem;
 use crate::control::ControlFailure;
+use crate::cutover::CutoverFailure;
+use crate::integrations::IntegrationsFailure;
 use crate::review::ReviewFailure;
 use crate::settings::SettingsFailure;
 use crate::sync::SyncFailure;
@@ -114,6 +116,9 @@ pub enum Failure {
     /// Something went wrong inside the daemon; its log says what.
     #[error("internal error")]
     Internal,
+    /// A phase 17 cutover code.
+    #[error(transparent)]
+    Cutover(CutoverFailure),
     /// No such Project.
     #[error("no Project {project}")]
     UnknownProject {
@@ -383,6 +388,9 @@ pub enum Failure {
     /// An Account, sync, lease, Project or Collaborator code (phase 16).
     #[error(transparent)]
     Sync(SyncFailure),
+    /// A keyring, Linear, Infisical, Secret row or Tracker code (phase 14).
+    #[error(transparent)]
+    Integrations(IntegrationsFailure),
     /// Phase 15's.
     #[serde(untagged)]
     #[error(transparent)]

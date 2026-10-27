@@ -27,6 +27,7 @@ use concierge_core::{AccountChoice, ProjectId, TaskId};
 use ensemblr_ui::chrome::{
     PANEL_INSET, PANEL_RADIUS, panel, raised, raised_edge, raised_fill_color,
 };
+use ensemblr_ui::title_bar::Chrome;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle,
@@ -120,6 +121,9 @@ enum Search {
 /// The Main window's root view.
 pub(crate) struct MainWindow {
     app: Entity<AppState>,
+    /// The platform title band a snapshot asks to draw. Real windows read
+    /// theirs from the window itself.
+    snapshot_chrome: Option<Chrome>,
     task: Option<Entity<TaskView>>,
     /// The Project whose screen is open in the window.
     project: Option<Entity<ProjectView>>,
@@ -150,8 +154,29 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
+        Self::with_chrome(app, None, window, cx)
+    }
+
+    /// A Main window whose title band draws `chrome`, regardless of the
+    /// platform running a snapshot.
+    #[cfg(test)]
+    pub(crate) fn new_for_snapshot(
+        app: Entity<AppState>,
+        chrome: Chrome,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        Self::with_chrome(app, Some(chrome), window, cx)
+    }
+
+    fn with_chrome(
+        app: Entity<AppState>,
+        snapshot_chrome: Option<Chrome>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search every Task"));
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.observe_in(&app, window, |this, _, window, cx| {
                 // The edits the user saved before closing the window are
                 // saved: it closes now, as Discard would have closed it.
@@ -185,12 +210,14 @@ impl MainWindow {
                     }
                 }
             }),
-            // Light or dark follows the desktop, and changes with it.
-            window.observe_window_appearance(|window, cx| {
-                Theme::sync_system_appearance(Some(window), cx);
-            }),
         ];
-        Theme::sync_system_appearance(Some(window), cx);
+        if snapshot_chrome.is_none() {
+            // Light or dark follows the desktop, and changes with it.
+            subscriptions.push(window.observe_window_appearance(|window, cx| {
+                Theme::sync_system_appearance(Some(window), cx);
+            }));
+            Theme::sync_system_appearance(Some(window), cx);
+        }
         window_frame::round(window, cx);
         // Closing the window from the desktop asks first while the editor
         // holds unsaved edits; the title bar's own button does the same.
@@ -205,6 +232,7 @@ impl MainWindow {
         .detach();
         let mut this = Self {
             app,
+            snapshot_chrome,
             task: None,
             project: None,
             automation: None,
@@ -412,7 +440,9 @@ impl MainWindow {
         });
         cx.notify();
     }
+}
 
+impl MainWindow {
     fn search(&mut self, cx: &mut Context<'_, Self>) {
         let query = self.search.read(cx).value().trim().to_owned();
         let app = self.app.read(cx);

@@ -31,6 +31,7 @@ use tempfile::TempDir;
 use tokio::sync::broadcast;
 use tokio::time::timeout;
 
+pub(crate) mod ensemblr;
 pub(crate) mod server;
 
 const FAKE_CLAUDE: &str = concat!(
@@ -204,6 +205,12 @@ pub(crate) struct Fake<'a> {
     pub(crate) codex_apps: bool,
     /// The daemon has a fake `pi` too, so Pi Tasks run.
     pub(crate) pi: bool,
+    /// The daemon reads Ensemblr's control file here, as a fake Ensemblr
+    /// writes it ([`ensemblr::FakeEnsemblr::file`]).
+    pub(crate) ensemblr: Option<&'a Path>,
+    /// How often a live Ensemblr Task token is renewed. Production uses 30
+    /// seconds; Bridge tests use a shorter interval.
+    pub(crate) ensemblr_renewal: Option<Duration>,
 }
 
 /// The stand-in for bubblewrap: writes its arguments to the file that
@@ -244,6 +251,12 @@ fn write_fake_codex(directory: &Path, apps: bool) {
     ] {
         writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
     }
+    writeln!(
+        wrapper,
+        "case \"$1\" in app-server) printf '%s\\n' \"${{CONCIERGE_ENSEMBLR_TOKEN-unset}}\" >> '{}' ;; esac",
+        path("codex-ensemblr-tokens")
+    )
+    .unwrap();
     if apps {
         fs::write(path("codex-apps"), "").unwrap();
     }
@@ -279,6 +292,12 @@ fn write_fake_pi(directory: &Path) {
     ] {
         writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
     }
+    writeln!(
+        wrapper,
+        "case \"$1\" in --mode) printf '%s\\n' \"${{CONCIERGE_PI_MCP_SERVERS-unset}}\" >> '{}' ;; esac",
+        path("pi-mcp-servers")
+    )
+    .unwrap();
     writeln!(wrapper, "exec /bin/sh '{FAKE_PI}' \"$@\"").unwrap();
     fs::write(path("pi-program"), wrapper).unwrap();
     fs::set_permissions(path("pi-program"), fs::Permissions::from_mode(0o755)).unwrap();
@@ -318,7 +337,45 @@ pub(crate) struct Harness {
     /// Whether the daemon has the fake `pi`; change it before
     /// [`Harness::restart`] for a Machine with or without Pi.
     pub(crate) pi: bool,
+    ensemblr: Option<PathBuf>,
+    ensemblr_renewal: Option<Duration>,
     daemon: Option<Daemon>,
+}
+
+/// Adds the per-session values the fixture records for assertions.
+fn trace_sessions(wrapper: &mut String, root: &Path) {
+    let path = |name: &str| root.join(name).display().to_string();
+    // One line per session: the Ensemblr token it got, or `unset`.
+    writeln!(
+        wrapper,
+        "case \"$*\" in *--session-id=*|*--resume=*) \
+         printf '%s\\n' \"${{CONCIERGE_ENSEMBLR_TOKEN-unset}}\" >> '{}' ;; esac",
+        path("ensemblr-tokens")
+    )
+    .unwrap();
+    // One line per session, its process id: `exec` keeps it. The probe for
+    // the version isn't one. The command line goes on one line too, though
+    // the system prompt in it has several. It is written first, so a test
+    // that sees the start doesn't wait on it.
+    writeln!(
+        wrapper,
+        "case \"$*\" in *--session-id=*|*--resume=*) \
+         printf '%s' \"$*\" | tr '\\n' ' ' >> '{}'; echo >> '{}'; echo $$ >> '{}' ;; esac",
+        path("invocations"),
+        path("invocations"),
+        path("starts")
+    )
+    .unwrap();
+}
+
+/// Writes the stand-in sandbox program when this fixture has one.
+fn write_sandbox(root: &Path, enabled: bool) {
+    if enabled {
+        let path = |name: &str| root.join(name).display().to_string();
+        let script = FAKE_BWRAP.replace("{{arguments}}", &path("bwrap-arguments"));
+        fs::write(path("bwrap"), script).unwrap();
+        fs::set_permissions(path("bwrap"), fs::Permissions::from_mode(0o755)).unwrap();
+    }
 }
 
 impl Harness {
@@ -400,29 +457,13 @@ impl Harness {
             path("probe-cwd")
         )
         .unwrap();
-        // One line per session, its process id: `exec` keeps it. The
-        // probe for the version isn't one. The command line goes on one
-        // line too, though the system prompt in it has several. It is
-        // written first, so a test that sees the start doesn't wait on it.
-        writeln!(
-            wrapper,
-            "case \"$*\" in *--session-id=*|*--resume=*) \
-             printf '%s' \"$*\" | tr '\\n' ' ' >> '{}'; echo >> '{}'; echo $$ >> '{}' ;; esac",
-            path("invocations"),
-            path("invocations"),
-            path("starts")
-        )
-        .unwrap();
+        trace_sessions(&mut wrapper, directory.path());
         writeln!(wrapper, "exec /bin/sh '{FAKE_CLAUDE}' \"$@\"").unwrap();
         fs::write(path("claude"), wrapper).unwrap();
         fs::set_permissions(path("claude"), fs::Permissions::from_mode(0o755)).unwrap();
 
         write_other_harnesses(directory.path(), fake);
-        if fake.sandbox {
-            let script = FAKE_BWRAP.replace("{{arguments}}", &path("bwrap-arguments"));
-            fs::write(path("bwrap"), script).unwrap();
-            fs::set_permissions(path("bwrap"), fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        write_sandbox(directory.path(), fake.sandbox);
         let mut harness = Self {
             directory,
             notices: Arc::default(),
@@ -440,6 +481,8 @@ impl Harness {
             held_retry: fake.held_retry,
             codex: fake.codex,
             pi: fake.pi,
+            ensemblr: fake.ensemblr.map(Path::to_owned),
+            ensemblr_renewal: fake.ensemblr_renewal,
             daemon: None,
         };
         harness.restart();
@@ -474,6 +517,10 @@ impl Harness {
             Some(every) => config.with_held_retry(every),
             None => config,
         };
+        let config = match self.ensemblr_renewal {
+            Some(every) => config.with_ensemblr_renewal(every),
+            None => config,
+        };
         let config = if self.webhook {
             config.with_webhook_port(0)
         } else {
@@ -496,6 +543,10 @@ impl Harness {
             config.with_pi(Pi::at(self.directory.path().join("pi-program")))
         } else {
             config
+        };
+        let config = match &self.ensemblr {
+            Some(file) => config.with_ensemblr(file),
+            None => config,
         };
         let config = if self.sandbox {
             let bwrap = self.directory.path().join("bwrap");
@@ -715,6 +766,31 @@ impl Harness {
     /// Every thread the fake `codex` started, oldest first.
     pub(crate) fn codex_threads(&self) -> Vec<String> {
         fs::read_to_string(self.directory.path().join("codex-threads"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The Ensemblr token each `claude` session got in its environment,
+    /// `unset` for none, oldest first.
+    pub(crate) fn ensemblr_tokens(&self) -> Vec<String> {
+        self.lines("ensemblr-tokens")
+    }
+
+    /// The same for each `codex app-server`.
+    pub(crate) fn codex_ensemblr_tokens(&self) -> Vec<String> {
+        self.lines("codex-ensemblr-tokens")
+    }
+
+    /// What each `pi --mode rpc` got in `CONCIERGE_PI_MCP_SERVERS`, `unset`
+    /// for nothing, oldest first.
+    pub(crate) fn pi_mcp_servers(&self) -> Vec<String> {
+        self.lines("pi-mcp-servers")
+    }
+
+    fn lines(&self, name: &str) -> Vec<String> {
+        fs::read_to_string(self.directory.path().join(name))
             .unwrap_or_default()
             .lines()
             .map(str::to_owned)

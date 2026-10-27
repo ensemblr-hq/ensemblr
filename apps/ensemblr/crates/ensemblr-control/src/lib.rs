@@ -3,9 +3,9 @@
 //! decides who may call which. The daemon starts the server and implements
 //! [`Dispatch`]; nothing here reaches the daemon's state.
 //!
-//! - [`op`] and [`table`]: the 54 MCP tools and the five `/invoke`-only
-//!   ops, each with its gate, who it is withheld from and whether it
-//!   blocks. Data, frozen.
+//! - [`op`] and [`table`]: the 54 MCP tools and the ten `/invoke`-only
+//!   ops (the last five the Concierge Bridge's), each with its gate, who
+//!   it is withheld from and whether it blocks. Data, frozen.
 //! - [`args`]: every op's arguments, strict, with their schemas and the
 //!   alias rewrite; the conformance test holds their names against
 //!   Ensemblr 0.2's reference (`tests/fixtures/tools-0.2.json`).
@@ -18,6 +18,9 @@
 //!   tokens, and the seam the daemon answers through.
 //! - [`describe`], [`plugin`] and [`fit`]: what the model reads, the
 //!   `ensemblr` skill, and the 32 000-character fit.
+//! - [`bridge`]: the Concierge Bridge's mailbox, where `message_concierge`
+//!   waits for the Concierge daemon's long poll (phase 13, ADRs 0124 and
+//!   0126).
 //!
 //! Ownership (phase 12's contracts): the table, the arguments' frame, the
 //! envelope, the audience and origin types, the dispatch seam and the fit
@@ -27,6 +30,7 @@
 
 pub mod args;
 pub mod audience;
+pub mod bridge;
 pub mod describe;
 pub mod dispatch;
 pub mod envelope;
@@ -46,4 +50,4 @@ pub use audience::{Audience, AudienceKind, ConfirmKind, Features, Moment, Verdic
 pub use dispatch::{Dispatch, Pending};
 pub use envelope::{Code, Envelope, Reply};
 pub use op::Op;
-pub use origin::{Origin, OriginKind, Token, Tree};
+pub use origin::{LeaseId, Origin, OriginKind, Token, Tree};

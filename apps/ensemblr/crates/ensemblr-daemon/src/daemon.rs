@@ -7,7 +7,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ensemblr_core::paths;
+use ensemblr_core::paths::{self, Places};
+use ensemblr_core::product::Channel;
 use ensemblr_protocol::places;
 use tokio::net::UnixListener;
 use tokio::sync::watch;
@@ -24,6 +25,31 @@ use crate::socket;
 /// timeline entries. A disk that holds them up longer doesn't keep it
 /// running: what the store hasn't taken by then is lost, as in a crash.
 const STORE_GRACE: Duration = Duration::from_secs(5);
+
+/// Resolves every existing ancestor, then puts a not-yet-created suffix
+/// back. This catches a symlinked parent before the daemon creates files
+/// through it without requiring the final path to exist already.
+pub(crate) fn physical(path: &Path) -> std::path::PathBuf {
+    let Some(existing) = path.ancestors().find(|ancestor| ancestor.exists()) else {
+        return path.to_owned();
+    };
+    let Ok(real) = fs::canonicalize(existing) else {
+        return path.to_owned();
+    };
+    path.strip_prefix(existing)
+        .map_or_else(|_| path.to_owned(), |suffix| real.join(suffix))
+}
+
+/// A forbidden place by its written name or by the existing filesystem
+/// objects that name resolves through.
+pub(crate) fn forbidden_places(
+    places: &Places,
+    home: &Path,
+    channel: Channel,
+) -> Option<std::path::PathBuf> {
+    paths::forbidden(places, home, channel)
+        .or_else(|| paths::forbidden_resolved(places, home, channel, physical))
+}
 
 /// A running daemon.
 #[derive(Debug)]
@@ -49,7 +75,7 @@ impl Daemon {
     /// socket.
     pub async fn start(config: Config) -> Result<Self, StartError> {
         if let Some(home) = places::home()
-            && let Some(path) = paths::forbidden(&config.places, &home)
+            && let Some(path) = forbidden_places(&config.places, &home, config.product.channel)
         {
             return Err(StartError::Forbidden { path });
         }

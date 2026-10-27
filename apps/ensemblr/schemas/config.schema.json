@@ -487,6 +487,18 @@
 						}
 					}
 				},
+				"linear": {
+					"type": "object",
+					"description": "How Ensemblr signs in to Linear.",
+					"additionalProperties": false,
+					"properties": {
+						"clientId": {
+							"type": "string",
+							"minLength": 1,
+							"description": "The client id of the Linear OAuth app to sign in through, instead of the one Ensemblr ships with."
+						}
+					}
+				},
 				"agentControl": {
 					"type": "object",
 					"description": "Guardrails on what agents may do through Ensemblr\u2019s control tools: how deep delegation goes and how many conversations, terminals, queued jobs and Concierge messages they may spend. Agent settings tools cannot change this section.",

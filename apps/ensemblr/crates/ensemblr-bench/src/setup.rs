@@ -18,8 +18,9 @@ use std::time::{Duration, Instant};
 
 use ensemblr_client::{Client, NewWorkspace, SourceRequest, WorkspacesEvent, places};
 use ensemblr_core::SessionId;
-use ensemblr_core::env::{self, is_inherited_ensemblr};
+use ensemblr_core::env::is_inherited_ensemblr;
 use ensemblr_core::paths::{self, Places};
+use ensemblr_core::product::Product;
 use tempfile::TempDir;
 
 use crate::{BenchError, Options, terminals};
@@ -85,7 +86,14 @@ const LONG_PATIENCE: Duration = Duration::from_secs(300);
 /// touches in `home`: `~/Ensemblr` (this checkout among it), or
 /// Ensemblr's and Concierge's config and data.
 pub(crate) fn guard(parent: &Path, home: &Path) -> Result<(), BenchError> {
-    match paths::forbidden(&Places::under(parent), home) {
+    let places = Places::under(parent);
+    let channel = Product::built().channel;
+    let forbidden = paths::forbidden(&places, home, channel).or_else(|| {
+        paths::forbidden_resolved(&places, home, channel, |path| {
+            fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
+        })
+    });
+    match forbidden {
         Some(place) => Err(BenchError::Setup(format!(
             "the temporary root can't go in {}: {} is a place Ensemblr Next never touches",
             parent.display(),
@@ -249,6 +257,7 @@ pub(crate) fn daemon_command(
     root: &Path,
     inherited: &[(OsString, OsString)],
 ) -> Command {
+    let environment = Product::built().channel.spec().environment;
     let mut command = Command::new(&options.daemon);
     scrub(&mut command, inherited);
     let mut path = root.join("bin").into_os_string();
@@ -257,17 +266,17 @@ pub(crate) fn daemon_command(
         path.push(inherited);
     }
     command
-        .env(paths::DIRS, root)
+        .env(environment.dirs, root)
         .env("PATH", path)
         .envs(GIT_ENV)
-        .env(env::FAKE_HARNESS, "1")
-        .env(env::FAKE_SCRIPTS, &options.scripts)
-        .env(env::FAKE_RATE, options.rate.to_string())
-        .env(env::FAKE_SEED, options.seed.to_string())
-        .env(env::FAKE_STAMP_EVERY, STAMP_EVERY)
+        .env(environment.fake_harness, "1")
+        .env(environment.fake_scripts, &options.scripts)
+        .env(environment.fake_rate, options.rate.to_string())
+        .env(environment.fake_seed, options.seed.to_string())
+        .env(environment.fake_stamp_every, STAMP_EVERY)
         .stdin(Stdio::null());
     if options.slow {
-        command.env(env::FAKE_STALL_MS, STALL_MS);
+        command.env(environment.fake_stall_ms, STALL_MS);
     }
     command
 }
@@ -289,6 +298,16 @@ impl Daemon {
     /// Its output goes to `root/daemon.out`; it logs to
     /// `root/data/daemon.log`.
     pub(crate) async fn start(options: &Options, root: &Path) -> Result<Self, BenchError> {
+        Self::start_with(options, root, &[]).await
+    }
+
+    /// Starts the daemon with `extra` variables, after preparing the long
+    /// transcript as [`Self::start`] does.
+    pub(crate) async fn start_with(
+        options: &Options,
+        root: &Path,
+        extra: &[(&str, &str)],
+    ) -> Result<Self, BenchError> {
         if options.app.is_some() && long_session(root).is_none() {
             tokio::time::timeout(LONG_PATIENCE, seed_long(options, root))
                 .await
@@ -296,7 +315,7 @@ impl Daemon {
                     BenchError::Setup("seeding the long transcript took over 5 minutes".to_owned())
                 })??;
         }
-        Self::spawn(options, root, &[]).await
+        Self::spawn(options, root, extra).await
     }
 
     /// Starts the daemon on `root` with `extra` variables, and waits until
@@ -363,7 +382,8 @@ pub(crate) fn long_session(root: &Path) -> Option<SessionId> {
 /// [`LONG_MODEL`], a turn and `continue` at a time, until the Session
 /// holds [`LONG_ENTRIES`], and stops.
 async fn seed_long(options: &Options, root: &Path) -> Result<(), BenchError> {
-    let daemon = Daemon::spawn(options, root, &[(env::FAKE_RATE, LONG_RATE)]).await?;
+    let fake_rate = Product::built().channel.spec().environment.fake_rate;
+    let daemon = Daemon::spawn(options, root, &[(fake_rate, LONG_RATE)]).await?;
     let client = &daemon.client;
     let seeding = |what: &'static str| {
         move |error: ensemblr_client::ClientError| {

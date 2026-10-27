@@ -196,7 +196,7 @@ impl Sidebar {
         else {
             return;
         };
-        let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true);
+        let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true, cx);
         let app = self.app.clone();
         self.menu = Some(OpenMenu::open(
             at,

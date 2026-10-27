@@ -13,6 +13,8 @@ ensemblr-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+# Phase 14: a secret's value is wiped once the daemon has it.
+zeroize.workspace = true
 tokio = { workspace = true, features = ["io-util"] }
 
 [dev-dependencies]

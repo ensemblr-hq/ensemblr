@@ -36,6 +36,7 @@ impl MainWindow {
             Connection::Ready => match app.view() {
                 View::Board => region(self.board.clone()),
                 View::History => region(self.history.clone()),
+                View::Linear => region(self.linear.clone()),
                 View::Workspace if app.store().projects().next().is_none() => {
                     no_projects(ctx, cx).into_any_element()
                 }
@@ -48,8 +49,10 @@ impl MainWindow {
                     )
                     .into_any_element(),
                 View::Workspace => region(self.chat.clone()),
-                // Settings and the wizard cover the body, centre and all.
-                View::Settings(_) | View::Onboarding => gpui::Empty.into_any_element(),
+                // Full-window views cover the body, centre and all.
+                View::Cutover | View::Settings(_) | View::Onboarding => {
+                    gpui::Empty.into_any_element()
+                }
             },
         }
     }

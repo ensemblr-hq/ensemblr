@@ -8,6 +8,8 @@
 //! - [`login`]: whether the app opens at login, read from and written to
 //!   the system's own list: an XDG autostart entry on Linux, the main app's
 //!   `SMAppService` on macOS.
+//! - [`launchd`]: a bundled macOS daemon agent registered and started with
+//!   the app's channel-specific identity.
 //! - [`single_instance`]: one app per user. The owner holds a lock and
 //!   listens on a private socket; a second launch hands it one line and
 //!   exits.
@@ -20,6 +22,8 @@
 //! for and who decides open-at-login are each app's.
 
 pub mod a11y;
+pub mod launchd;
 pub mod login;
+pub mod service;
 pub mod single_instance;
 pub mod tray;

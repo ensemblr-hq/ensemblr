@@ -33,6 +33,10 @@
 //! - Phase 16: `sync`, which routes `Request::Sync` and keeps its parts'
 //!   state, with the engine, the Account and the feed (Builder A);
 //!   `handover` (Builder B); `lease` and `collaborators` (Builder C).
+//! - Phase 14: `integrations`, which routes `Request::Integrations` and
+//!   keeps its parts' state: the keyring, Secret rows and Infisical
+//!   (Builder A), Linear and the Integrations feed (Builder B), the
+//!   Backlog's Tracker issues (Builder C).
 
 mod agent;
 mod attachments;
@@ -43,6 +47,7 @@ mod compute_queue;
 mod config;
 mod connection;
 mod control;
+mod cutover;
 mod daemon;
 mod diagnostics;
 mod fake;
@@ -51,6 +56,7 @@ mod gh;
 mod git;
 mod handover;
 mod hub;
+mod integrations;
 mod lease;
 mod links;
 mod live;
@@ -86,5 +92,6 @@ mod workspaces;
 
 pub use config::Config;
 pub use daemon::Daemon;
-pub use fake::{FakeEnvError, fake_from_env};
+pub use fake::{FakeEnvError, fake_from_env, fake_from_env_for};
+pub use integrations::{IntegrationsConfig, StoreChoice};
 pub use shared::StartError;

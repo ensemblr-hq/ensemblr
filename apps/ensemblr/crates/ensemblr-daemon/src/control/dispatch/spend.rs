@@ -10,6 +10,7 @@ use ensemblr_control::{Envelope, Op, Origin, Tree};
 
 use crate::control::ledger::{self, Ask, Reservation};
 use crate::control::ops::terminal::{open_terminals, unfinished_jobs};
+use crate::control::server::run_id;
 use crate::shared::Shared;
 
 /// A reservation the call holds, if its op spends one.
@@ -69,7 +70,7 @@ pub(super) fn reserve<'a>(
     let tree = origin.tree();
     let key = match (spend, origin.session()) {
         (Spend::ConciergeMessage, Some(session)) => session.to_string(),
-        _ => key(&tree),
+        _ => key(shared, &tree),
     };
     let observed = match spend {
         Spend::Terminal => open_terminals(shared, &tree),
@@ -92,12 +93,14 @@ pub(super) fn reserve<'a>(
     })
 }
 
-/// A tree's ledger key.
-fn key(tree: &Tree) -> String {
+/// A tree's ledger key: a Concierge Task's counts per daemon run, as a
+/// Workspace's terminals' do (ADR 0124).
+fn key(shared: &Shared, tree: &Tree) -> String {
     match tree {
         Tree::Session(root) => root.to_string(),
         Tree::Workspace(run) => run.clone(),
-        Tree::Concierge => "concierge".to_owned(),
+        Tree::Concierge(task) => format!("concierge:{}:{task}", run_id(shared)),
+        Tree::Bridge => "bridge".to_owned(),
     }
 }
 

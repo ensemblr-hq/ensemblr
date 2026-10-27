@@ -50,8 +50,15 @@ futures-util.workspace = true
 tokio = { workspace = true, features = ["macros", "time"] }
 zbus.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+block2.workspace = true
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSError", "NSObject", "NSString"] }
+objc2-user-notifications.workspace = true
+
 [dev-dependencies]
 # `snapshots`, the deterministic headless runner `just ui-snapshots` uses.
+chrono.workspace = true
 ensemblr-ui = { workspace = true, features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 # B: fixed ids for the fixtures.

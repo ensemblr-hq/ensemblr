@@ -64,6 +64,30 @@ impl fmt::Debug for Token {
     }
 }
 
+/// The opaque identity of one Concierge Task token lease. It never goes
+/// on the wire, and its `Debug` never shows it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LeaseId([u8; 16]);
+
+impl LeaseId {
+    /// An identity from random bytes. The registry uses the token's bytes,
+    /// so replacing a token always replaces its lease identity too.
+    #[must_use]
+    pub const fn from_bytes(bytes: [u8; 16]) -> Self {
+        Self(bytes)
+    }
+
+    pub(crate) const fn for_token(token: Token) -> Self {
+        Self(token.0)
+    }
+}
+
+impl fmt::Debug for LeaseId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("LeaseId(…)")
+    }
+}
+
 /// What kind of caller a token stands for.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum OriginKind {
@@ -81,8 +105,24 @@ pub enum OriginKind {
         /// `ws:<workspaceId>:<daemonRunId>`, its root tree.
         tree: String,
     },
-    /// The Concierge (phase 13 mints it).
-    Concierge,
+    /// A Concierge Task's Harness process, driving Ensemblr as the
+    /// Concierge: minted by the Bridge token for one process, released when
+    /// it stops, gone with this daemon run (ADR 0124).
+    Concierge {
+        /// Concierge's Task id, as text: opaque, 1 to 64 letters, digits
+        /// or hyphens.
+        task: String,
+        /// The Task's title as Concierge gave it, fitted: what Ensemblr
+        /// shows of who asked.
+        title: String,
+        /// This token lease's identity, binding short-lived approvals to
+        /// this process rather than only to its reusable Task id.
+        lease: LeaseId,
+    },
+    /// The Concierge daemon, by the token `control.json` holds: one per
+    /// daemon run, which may call only the Bridge's five ops (ADR 0124 and
+    /// ADR 0126).
+    Bridge,
 }
 
 /// Who a token stands for, fixed when it is minted.
@@ -90,7 +130,8 @@ pub enum OriginKind {
 pub struct Origin {
     /// The kind of caller.
     pub kind: OriginKind,
-    /// Its Workspace; `None` for the Concierge, which names one per call.
+    /// Its Workspace; `None` for the Concierge, which names one per call,
+    /// and for the Bridge.
     pub workspace: Option<WorkspaceId>,
     /// A Session's lineage, as its `SessionOpened` recorded it; a root's
     /// for a terminal and the Concierge.
@@ -108,8 +149,11 @@ pub enum Tree {
     Session(SessionId),
     /// A Workspace's terminals in this daemon run.
     Workspace(String),
-    /// The Concierge.
-    Concierge,
+    /// A Concierge Task, by its id: its budgets count per Ensemblr run
+    /// (`concierge:<runId>:<task>` in the ledger).
+    Concierge(String),
+    /// The Bridge, which spends no budget.
+    Bridge,
 }
 
 impl Origin {
@@ -118,7 +162,7 @@ impl Origin {
     pub const fn session(&self) -> Option<SessionId> {
         match self.kind {
             OriginKind::Session { session, .. } => Some(session),
-            OriginKind::Terminal { .. } | OriginKind::Concierge => None,
+            OriginKind::Terminal { .. } | OriginKind::Concierge { .. } | OriginKind::Bridge => None,
         }
     }
 
@@ -129,18 +173,22 @@ impl Origin {
         match &self.kind {
             OriginKind::Session { session, .. } => Tree::Session(self.lineage.tree_root(*session)),
             OriginKind::Terminal { tree } => Tree::Workspace(tree.clone()),
-            OriginKind::Concierge => Tree::Concierge,
+            OriginKind::Concierge { task, .. } => Tree::Concierge(task.clone()),
+            OriginKind::Bridge => Tree::Bridge,
         }
     }
 
-    /// Its role for phase 11's Plan Mode denials: a terminal and the
-    /// Concierge act as roots; a sub-agent whose lineage isn't proven is a
-    /// leaf.
+    /// Its role for phase 11's Plan Mode denials: a terminal, the
+    /// Concierge and the Bridge act as roots; a sub-agent whose lineage
+    /// isn't proven is a leaf.
     #[must_use]
     pub const fn role(&self) -> Role {
         match (&self.kind, self.lineage.depth, self.lineage.root) {
             (OriginKind::Session { .. }, 0, _)
-            | (OriginKind::Terminal { .. } | OriginKind::Concierge, ..) => Role::Root,
+            | (
+                OriginKind::Terminal { .. } | OriginKind::Concierge { .. } | OriginKind::Bridge,
+                ..,
+            ) => Role::Root,
             (OriginKind::Session { .. }, 1, Some(_)) => Role::Manager,
             (OriginKind::Session { .. }, ..) => Role::Leaf,
         }
@@ -153,7 +201,7 @@ mod tests {
     use ensemblr_core::{HarnessId, SessionId};
     use ensemblr_policy::{Role, Spelling};
 
-    use super::{Origin, OriginKind, Token, Tree};
+    use super::{LeaseId, Origin, OriginKind, Token, Tree};
 
     #[test]
     fn a_token_is_32_hex_digits_and_never_debug_printed() {
@@ -161,6 +209,10 @@ mod tests {
         assert_eq!(token.hex(), "ab".repeat(16));
         assert_eq!(Token::parse(&token.hex()), Some(token));
         assert_eq!(format!("{token:?}"), "Token(…)");
+        assert_eq!(
+            format!("{:?}", LeaseId::from_bytes([0xab; 16])),
+            "LeaseId(…)"
+        );
         for bad in ["", "AB".repeat(16).as_str(), "zz".repeat(16).as_str(), "ab"] {
             assert_eq!(Token::parse(bad), None, "{bad}");
         }

@@ -62,6 +62,12 @@ impl Monitor {
             inner: Arc::new(monitor::Inner::new()),
         }
     }
+
+    /// One of the `gh` that may run at once, which the Backlog's `issue
+    /// list` takes too (phase 14).
+    pub(crate) async fn gh_permit(&self) -> Option<tokio::sync::SemaphorePermit<'_>> {
+        self.inner.permits.acquire().await.ok()
+    }
 }
 
 /// Answers `RefreshPullRequest`, `AppFocused`, `Push`, `SendAction`,

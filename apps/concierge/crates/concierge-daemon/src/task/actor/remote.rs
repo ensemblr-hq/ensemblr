@@ -111,6 +111,7 @@ impl Actor {
         self.broadcast(&Update::TaskDeleted { task });
         self.subscribers.clear();
         self.shared.publish_deleted(task);
+        crate::ensemblr::task_left(&self.shared, task).await;
         tracing::info!(%task, "another Machine deleted a Task");
     }
 
@@ -153,6 +154,9 @@ impl Actor {
             || fresh.archived != self.archived
             || fresh.pinned != self.pinned
             || fresh.place != self.place;
+        if fresh.archived && !self.archived {
+            crate::ensemblr::task_left(&self.shared, task).await;
+        }
         self.task = fresh.task;
         self.title = fresh.title;
         self.archived = fresh.archived;

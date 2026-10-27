@@ -36,8 +36,9 @@ pub const PLAN_DESCENDANT_BLOCKED: &[&str] = &["exitPlanMode", "askUserQuestion"
 /// which spawns a planning child.
 pub const PLAN_CONDITIONAL: &[&str] = &["sendFollowUp", "startConversation"];
 
-/// Every other op of phase 12's catalogue (§2.2, §2.3): allowed while
-/// planning, by the Permission mode's own rules.
+/// Every other op of phase 12's catalogue (§2.2, §2.3) and the Concierge
+/// Bridge's five (phase 13): allowed while planning, by the Permission
+/// mode's own rules.
 pub const PLAN_ALLOWED: &[&str] = &[
     "spawnChatTab",
     "waitForAgents",
@@ -84,6 +85,11 @@ pub const PLAN_ALLOWED: &[&str] = &[
     "reportToolInventory",
     "redactText",
     "getLinkedIssue",
+    "mintConciergeToken",
+    "releaseConciergeToken",
+    "takeConciergeMessages",
+    "approveConciergeSettings",
+    "renewConciergeToken",
 ];
 
 /// What an op's arguments say, as far as the denials care.

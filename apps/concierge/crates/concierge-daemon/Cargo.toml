@@ -12,6 +12,9 @@ license = "LicenseRef-Proprietary"
 # The payload of an event on the wire (ADR 0098).
 base64.workspace = true
 chrono.workspace = true
+# The Concierge Bridge's wire: Ensemblr's control file and the ops its
+# Bridge token calls (ADR 0124).
+ensemblr-bridge.workspace = true
 ensemblr-claude.workspace = true
 # Runs Codex Tasks through the user's `codex app-server` (ADR 0087).
 ensemblr-codex.workspace = true
@@ -59,6 +62,9 @@ tokio = { workspace = true, features = [
 tracing.workspace = true
 tracing-journald.workspace = true
 tracing-subscriber.workspace = true
+# The Concierge Bridge's short loopback calls use a blocking worker. Its
+# cancellable message poll uses tokio's socket directly (ADR 0124).
+ureq.workspace = true
 # v4 for Claude Code session ids, v7 for Task ids that sort by creation.
 uuid = { workspace = true, features = ["v4", "v7"] }
 
@@ -75,6 +81,8 @@ zbus.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
+# A fake Ensemblr control server on loopback for the Bridge's tests.
+axum.workspace = true
 concierge-client.workspace = true
 # A Sync server on loopback for the Account tests.
 ensemblr-server = { workspace = true, features = ["testing"] }

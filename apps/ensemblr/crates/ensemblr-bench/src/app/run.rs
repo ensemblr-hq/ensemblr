@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use ensemblr_core::paths;
+use ensemblr_core::product::Product;
 use ensemblr_core::{SessionId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 use tokio::process::Child;
@@ -626,7 +626,7 @@ fn launch(
         .map_err(|error| setup::setup_failed("the app's log", &error))?;
     let mut command = setup::command(binary);
     command
-        .env(paths::DIRS, root)
+        .env(Product::built().channel.spec().environment.dirs, root)
         .arg("--bench")
         .arg(&scenario_file)
         .arg("--bench-report")

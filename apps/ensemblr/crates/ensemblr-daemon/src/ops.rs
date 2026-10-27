@@ -28,6 +28,8 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::Agent(_)
         | Request::Control(_)
         | Request::Sync(_)
+        | Request::Integrations(_)
+        | Request::Cutover(_)
         | Request::Settings(_) => Err(Failure::Unsupported),
         Request::ListProjects => Ok(projects::list(shared)),
         Request::AddProject { path } => projects::add(shared, path).await,
@@ -42,7 +44,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         Request::ListWorkspaces { project, archived } => {
             Ok(workspaces::list(shared, project, archived))
         }
-        Request::CreateWorkspace(new) => workspaces::create(shared, new).await,
+        Request::CreateWorkspace(new) => Box::pin(workspaces::create(shared, new)).await,
         Request::RenameWorkspace {
             workspace,
             name,
@@ -113,6 +115,10 @@ pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Res
         Request::Agent(request) => agent::handle(shared, request).await,
         Request::Control(request) => crate::control::handle(shared, &request),
         Request::Sync(request) => crate::sync::handle(shared, request).await,
+        Request::Integrations(request) => {
+            Box::pin(crate::integrations::handle(shared, request)).await
+        }
+        Request::Cutover(request) => crate::cutover::handle(shared, request).await,
         Request::Settings(request) => settings_ops::handle(shared, request).await,
         request => handle(shared, request).await,
     }

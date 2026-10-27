@@ -1,0 +1,340 @@
+//! The Backlog's Tracker issues as plain data (phase 14, Builder C): what
+//! the Trackers feed folded in, the Board's and the picker's filters over
+//! the rows loaded (source facet, Assignee, sort, the repositories that
+//! take an issue), the failure banners with their sources folded, the
+//! freshness stamp, and the draft a Workspace from an issue starts with.
+//! Pure, so every rule here is a unit test.
+
+use std::collections::BTreeMap;
+
+use ensemblr_client::integrations::{SourceFreshness, SourceProblem, TrackerSource};
+use ensemblr_core::ProjectId;
+use ensemblr_core::attachment::Attachment;
+use ensemblr_core::integrations::{IssueSource, Person, TrackerIssue, TrackerKey};
+use ensemblr_core::message::Message;
+
+use crate::model::chat::composer::{message, token_text};
+
+/// The Backlog as the app has it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Backlog {
+    issues: Vec<TrackerIssue>,
+    freshness: Vec<SourceFreshness>,
+    revision: u64,
+    /// The feed answered at least once.
+    pub(crate) loaded: bool,
+    /// The Tracker issue selected on the Board.
+    pub(crate) selected: Option<TrackerKey>,
+    /// A Refresh from the toolbar waits for every source.
+    pub(crate) refreshing: bool,
+    /// The issue a drag is making a Workspace of, until the daemon answers.
+    pub(crate) pending: Option<TrackerKey>,
+    /// The Board's filters.
+    pub(crate) board: Filters,
+    /// The picker's Assignee filter, its own (plan §1.2).
+    pub(crate) picker_assignee: AssigneeFilter,
+}
+
+impl Backlog {
+    /// Every issue, as the daemon ordered them.
+    pub(crate) fn issues(&self) -> &[TrackerIssue] {
+        &self.issues
+    }
+
+    /// Every source.
+    pub(crate) fn freshness(&self) -> &[SourceFreshness] {
+        &self.freshness
+    }
+
+    /// Goes up whenever an issue or a source changes.
+    pub(crate) const fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// `key`'s issue.
+    pub(crate) fn issue(&self, key: &TrackerKey) -> Option<&TrackerIssue> {
+        self.issues.iter().find(|issue| issue.key == *key)
+    }
+
+    /// The selected issue, while it is still on the Backlog.
+    pub(crate) fn selected_issue(&self) -> Option<&TrackerIssue> {
+        self.selected.as_ref().and_then(|key| self.issue(key))
+    }
+
+    /// The whole Backlog, as a subscription opened.
+    pub(crate) fn reset(&mut self, issues: Vec<TrackerIssue>, freshness: Vec<SourceFreshness>) {
+        self.issues = issues;
+        self.freshness = freshness;
+        self.loaded = true;
+        self.forget_the_gone();
+        self.revision += 1;
+    }
+
+    /// A delta: issues new or changed, issues gone, sources' standing.
+    pub(crate) fn apply(
+        &mut self,
+        upserts: Vec<TrackerIssue>,
+        removed: &[TrackerKey],
+        freshness: Vec<SourceFreshness>,
+    ) {
+        self.issues.retain(|issue| !removed.contains(&issue.key));
+        for issue in upserts {
+            match self.issues.iter_mut().find(|held| held.key == issue.key) {
+                Some(held) => *held = issue,
+                None => self.issues.push(issue),
+            }
+        }
+        for source in freshness {
+            match self
+                .freshness
+                .iter_mut()
+                .find(|held| held.source == source.source)
+            {
+                Some(held) => *held = source,
+                None => self.freshness.push(source),
+            }
+        }
+        self.forget_the_gone();
+        self.revision += 1;
+    }
+
+    /// The connection dropped: what was loaded stays, as the cache does.
+    pub(crate) fn disconnected(&mut self) {
+        self.refreshing = false;
+        self.pending = None;
+    }
+
+    fn forget_the_gone(&mut self) {
+        if self.selected_issue().is_none() {
+            self.selected = None;
+        }
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|key| self.issue(key).is_none())
+        {
+            self.pending = None;
+        }
+    }
+}
+
+/// Which trackers the Board shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum SourceFacet {
+    /// Both.
+    #[default]
+    All,
+    /// Linear's.
+    Linear,
+    /// GitHub's.
+    Github,
+}
+
+/// Whose issues show.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) enum AssigneeFilter {
+    /// Everyone's, and nobody's.
+    #[default]
+    Anyone,
+    /// The signed-in user's, on any account.
+    Me,
+    /// Nobody's.
+    Unassigned,
+    /// One person's, by the tracker's id.
+    Person(String),
+}
+
+/// How issue cards are ordered.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Sort {
+    /// Urgent first, no priority last, then the last updated.
+    #[default]
+    Priority,
+    /// The last updated first.
+    Updated,
+}
+
+/// The Board's filters over the Backlog.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Filters {
+    /// Which trackers.
+    pub(crate) source: SourceFacet,
+    /// Whose.
+    pub(crate) assignee: AssigneeFilter,
+    /// In what order.
+    pub(crate) sort: Sort,
+}
+
+/// Whether `issue` is someone's `filter` keeps; `me` are the people the
+/// user is signed in as.
+fn assigned(issue: &TrackerIssue, filter: &AssigneeFilter, me: &[Person]) -> bool {
+    match filter {
+        AssigneeFilter::Anyone => true,
+        AssigneeFilter::Unassigned => issue.assignee.is_none(),
+        AssigneeFilter::Me => issue
+            .assignee
+            .as_ref()
+            .is_some_and(|who| me.iter().any(|me| me.id == who.id)),
+        AssigneeFilter::Person(id) => issue.assignee.as_ref().is_some_and(|who| who.id == *id),
+    }
+}
+
+/// Whether `issue` matches `text`, its identifier or its title.
+fn matches(issue: &TrackerIssue, text: &str) -> bool {
+    let text = text.trim();
+    if text.is_empty() {
+        return true;
+    }
+    let lower = text.to_lowercase();
+    issue.identifier.to_lowercase().contains(&lower) || issue.title.to_lowercase().contains(&lower)
+}
+
+/// Where Linear's priority puts an issue: urgent (1) first, no priority (0)
+/// last.
+const fn rank(priority: u8) -> u8 {
+    if priority == 0 { u8::MAX } else { priority }
+}
+
+/// `indexes` into `issues` in `sort`'s order.
+fn ordered(issues: &[TrackerIssue], mut indexes: Vec<usize>, sort: Sort) -> Vec<usize> {
+    indexes.sort_by(|a, b| {
+        let (Some(a), Some(b)) = (issues.get(*a), issues.get(*b)) else {
+            return a.cmp(b);
+        };
+        let by_priority = match sort {
+            Sort::Priority => rank(a.priority).cmp(&rank(b.priority)),
+            Sort::Updated => std::cmp::Ordering::Equal,
+        };
+        by_priority
+            .then_with(|| b.updated_at.cmp(&a.updated_at))
+            .then_with(|| a.identifier.cmp(&b.identifier))
+    });
+    indexes
+}
+
+/// The Board's issue cards: indexes into `issues` the filters, the Project
+/// `facet` (the repositories that take an issue) and the filter `text`
+/// keep, in the filters' order.
+pub(crate) fn shown(
+    issues: &[TrackerIssue],
+    filters: &Filters,
+    facet: Option<ProjectId>,
+    text: &str,
+    me: &[Person],
+) -> Vec<usize> {
+    let kept = issues
+        .iter()
+        .enumerate()
+        .filter(|(_, issue)| match filters.source {
+            SourceFacet::All => true,
+            SourceFacet::Linear => issue.key.source() == IssueSource::Linear,
+            SourceFacet::Github => issue.key.source() == IssueSource::Github,
+        })
+        .filter(|(_, issue)| assigned(issue, &filters.assignee, me))
+        .filter(|(_, issue)| facet.is_none_or(|facet| issue.takers.contains(&facet)))
+        .filter(|(_, issue)| matches(issue, text))
+        .map(|(index, _)| index)
+        .collect();
+    ordered(issues, kept, filters.sort)
+}
+
+/// The picker's rows for `project`: the issues its repository takes (its
+/// GitHub issues and the Linear issues of the teams it claims) that match
+/// `search`, priority then last update.
+pub(crate) fn picker(
+    issues: &[TrackerIssue],
+    project: ProjectId,
+    search: &str,
+    assignee: &AssigneeFilter,
+    me: &[Person],
+) -> Vec<usize> {
+    let kept = issues
+        .iter()
+        .enumerate()
+        .filter(|(_, issue)| issue.takers.contains(&project))
+        .filter(|(_, issue)| assigned(issue, assignee, me))
+        .filter(|(_, issue)| matches(issue, search))
+        .map(|(index, _)| index)
+        .collect();
+    ordered(issues, kept, Sort::Priority)
+}
+
+/// Everyone assigned an issue among `issues`, by name, once each.
+pub(crate) fn assignees(issues: &[TrackerIssue]) -> Vec<Person> {
+    let mut by_id: BTreeMap<&str, &Person> = BTreeMap::new();
+    for person in issues.iter().filter_map(|issue| issue.assignee.as_ref()) {
+        by_id.entry(person.id.as_str()).or_insert(person);
+    }
+    let mut people: Vec<Person> = by_id.into_values().cloned().collect();
+    people.sort_by(|a, b| a.name.cmp(&b.name));
+    people
+}
+
+/// One banner: a failure, and every source that failed so.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Banner {
+    /// How.
+    pub(crate) problem: SourceProblem,
+    /// What failed so, by name.
+    pub(crate) sources: Vec<String>,
+}
+
+/// One banner per distinct failure, its sources folded, in the order the
+/// failures first appear; `name` says what a source is called.
+pub(crate) fn banners(
+    freshness: &[SourceFreshness],
+    name: impl Fn(&TrackerSource) -> String,
+) -> Vec<Banner> {
+    let mut banners: Vec<Banner> = Vec::new();
+    for source in freshness {
+        let Some(problem) = source.failure else {
+            continue;
+        };
+        let named = name(&source.source);
+        match banners.iter_mut().find(|banner| banner.problem == problem) {
+            Some(banner) => banner.sources.push(named),
+            None => banners.push(Banner {
+                problem,
+                sources: vec![named],
+            }),
+        }
+    }
+    banners
+}
+
+/// When the Backlog was last read whole: the oldest of the sources' last
+/// answers, `None` before every source answered once.
+pub(crate) fn stamp(freshness: &[SourceFreshness]) -> Option<i64> {
+    if freshness.is_empty() {
+        return None;
+    }
+    freshness
+        .iter()
+        .map(|source| source.fetched_at)
+        .collect::<Option<Vec<i64>>>()?
+        .into_iter()
+        .min()
+}
+
+/// Whether a source's rows are older than they should be: its last
+/// refresh failed.
+pub(crate) fn stale(freshness: &[SourceFreshness]) -> bool {
+    freshness.iter().any(|source| source.failure.is_some())
+}
+
+/// The draft a Workspace from an issue starts with: the prompt, then a
+/// token for each Attachment, on a line of their own.
+pub(crate) fn seed_message(prompt: &str, attachments: &[Attachment]) -> Message {
+    let mut text = prompt.trim_end().to_owned();
+    let mut spans = Vec::new();
+    for (at, attachment) in attachments.iter().enumerate() {
+        text.push_str(if at == 0 { "\n\n" } else { " " });
+        let start = text.len();
+        text.push_str(&token_text(&attachment.name));
+        spans.push((start..text.len(), Some(attachment)));
+    }
+    message(&text, spans, Vec::new())
+}
+
+#[cfg(test)]
+mod tests;

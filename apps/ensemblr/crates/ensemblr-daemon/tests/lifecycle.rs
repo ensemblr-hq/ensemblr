@@ -381,13 +381,25 @@ async fn an_issue_names_its_workspace_from_its_title() {
 
     let (summary, _) = create(
         &daemon,
-        new_workspace(project.id, SourceRequest::Issue { number: 12 }),
+        new_workspace(
+            project.id,
+            SourceRequest::Issue {
+                repo: None,
+                number: 12,
+            },
+        ),
     )
     .await
     .unwrap();
     let missing = create(
         &daemon,
-        new_workspace(project.id, SourceRequest::Issue { number: 13 }),
+        new_workspace(
+            project.id,
+            SourceRequest::Issue {
+                repo: None,
+                number: 13,
+            },
+        ),
     )
     .await;
 

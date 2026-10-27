@@ -21,6 +21,8 @@ pub(crate) enum Tone {
     Good,
     /// It doesn't, and something is missing for it.
     Warning,
+    /// It mustn't be trusted, as a control file anyone else can read.
+    Danger,
     /// A fact, or not known yet.
     Muted,
 }

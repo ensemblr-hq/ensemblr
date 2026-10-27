@@ -8,6 +8,8 @@
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
+use crate::product::Channel;
+
 /// The Workspace's name.
 pub const WORKSPACE_NAME: &str = "ENSEMBLR_WORKSPACE_NAME";
 /// The Workspace's worktree.
@@ -56,8 +58,13 @@ pub fn is_inherited_ensemblr(name: &OsStr) -> bool {
 /// variables. Only a client starting the daemon passes these on, so the
 /// daemon finds the same places it does.
 #[must_use]
-pub fn is_ours(name: &OsStr) -> bool {
-    name.as_encoded_bytes().starts_with(b"ENSEMBLR_NEXT_")
+pub fn is_ours(name: &OsStr, channel: Channel) -> bool {
+    channel
+        .spec()
+        .environment
+        .variables()
+        .iter()
+        .any(|variable| name == OsStr::new(variable))
 }
 
 /// What a Workspace's processes are told about it.
@@ -89,4 +96,42 @@ pub fn workspace_env(vars: &WorkspaceVars<'_>) -> Vec<(&'static str, OsString)> 
     }
     env.push((PORT, OsString::from(vars.port.to_string())));
     env
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+
+    use super::{is_inherited_ensemblr, is_ours};
+    use crate::product::Channel;
+
+    #[test]
+    fn the_client_allowlist_is_exact_and_channel_specific() {
+        assert!(is_ours(OsStr::new("ENSEMBLR_ROOT"), Channel::Release));
+        assert!(is_ours(
+            OsStr::new("ENSEMBLR_CANARY_FAKE_RATE"),
+            Channel::Canary
+        ));
+        assert!(is_ours(OsStr::new("ENSEMBLR_NEXT_HARNESSES"), Channel::Dev));
+        for denied in [
+            "ENSEMBLR_ROOT_PATH",
+            "ENSEMBLR_CONTROL_TOKEN",
+            "ENSEMBLR_UPDATE_POLICY",
+            "ENSEMBLR_CHANNEL",
+            "ENSEMBLR_NEXT_ROOT_EXTRA",
+            "ENSEMBLR_ROOT_OLD",
+        ] {
+            assert!(!is_ours(OsStr::new(denied), Channel::Release), "{denied}");
+            assert!(is_inherited_ensemblr(OsStr::new(denied)), "{denied}");
+        }
+        assert!(!is_ours(OsStr::new("ENSEMBLR_NEXT_ROOT"), Channel::Release));
+    }
+
+    #[test]
+    fn every_ensemblr_variable_is_scrubbed_from_daemon_children() {
+        assert!(is_inherited_ensemblr(OsStr::new(
+            "ENSEMBLR_ANY_FUTURE_VALUE"
+        )));
+        assert!(!is_inherited_ensemblr(OsStr::new("NOT_ENSEMBLR_ROOT")));
+    }
 }

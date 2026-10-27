@@ -357,7 +357,8 @@ pub struct UpdateAppSettings {
     pub git: Option<Map<String, Value>>,
     /// `app.appearance`.
     pub appearance: Option<Map<String, Value>>,
-    /// `app.concierge`.
+    /// `app.concierge`: refused, since Ensemblr has no built-in Concierge
+    /// any more; kept so a patch that names it is told so.
     pub concierge: Option<Map<String, Value>>,
     /// `app.experimental`.
     pub experimental: Option<Map<String, Value>>,
@@ -617,7 +618,8 @@ fn priority(priority: Option<u8>) -> Result<(), Envelope> {
 }
 
 /// A patch that changes something, and nothing agents may not change: the
-/// read-only tool lists stay the user's.
+/// read-only tool lists stay the user's, and the `concierge` section is
+/// refused (phase 13).
 fn app_settings(args: &UpdateAppSettings) -> Result<(), Envelope> {
     let sections = [
         &args.general,
@@ -631,6 +633,12 @@ fn app_settings(args: &UpdateAppSettings) -> Result<(), Envelope> {
     if sections.iter().all(|section| section.is_none()) {
         return Err(invalid(
             "The patch changes nothing: name at least one section.",
+        ));
+    }
+    if args.concierge.is_some() {
+        return Err(invalid(
+            "Ensemblr has no built-in Concierge any more (ADR 0112): the Concierge app's own \
+             settings decide. Leave `concierge` out of the patch.",
         ));
     }
     let refused = args
@@ -706,6 +714,14 @@ mod tests {
         }
         let args = json!({"projectId": "p", "name": "fix-login"});
         assert!(!refused(Op::CreateWorkspace, args));
+    }
+
+    #[test]
+    fn the_concierge_section_is_refused() {
+        let args = json!({"concierge": {"model": "x"}});
+        assert!(refused(Op::UpdateAppSettings, args));
+        let args = json!({"general": {"language": "en"}});
+        assert!(!refused(Op::UpdateAppSettings, args));
     }
 
     #[test]

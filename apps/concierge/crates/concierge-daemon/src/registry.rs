@@ -134,6 +134,9 @@ pub(crate) struct Shared {
     /// What wakes the worker that finishes moves to another Account on
     /// the servers (ADR 0097).
     pub(crate) moves: crate::sync::Moves,
+    /// The Ensemblr Connector's link to Ensemblr, and the Bridge Task
+    /// (ADR 0124).
+    pub(crate) ensemblr: crate::ensemblr::Bridge,
 }
 
 impl Shared {
@@ -183,7 +186,15 @@ impl Shared {
             files: FileSync::default(),
             skills: crate::skills::Written::default(),
             moves: crate::sync::Moves::default(),
+            ensemblr: crate::ensemblr::Bridge::default(),
         }
+    }
+
+    /// This reading Ensemblr's control file at `file`, if it is given.
+    #[must_use]
+    pub(crate) fn with_ensemblr(self, file: Option<PathBuf>, renewal: Option<Duration>) -> Self {
+        let ensemblr = crate::ensemblr::Bridge::load(file, &self.store, renewal);
+        Self { ensemblr, ..self }
     }
 
     /// This probing Claude Code's MCP servers for the catalog when

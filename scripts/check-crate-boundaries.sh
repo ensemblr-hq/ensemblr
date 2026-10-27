@@ -7,6 +7,9 @@
 # - a crate in crates/ or apps/ensemblr/ depends on a concierge-* crate, as a
 #   normal, dev or build dependency;
 # - a crate in crates/ depends on one of Ensemblr's own, in apps/ensemblr/;
+# - a crate in apps/concierge/ depends on one of Ensemblr's own: Concierge
+#   reaches Ensemblr only over its control layer (ADR 0112), and uses the
+#   shared crates alone;
 # - a crate's `license` isn't its side's: Apache-2.0 for the public side,
 #   LicenseRef-Proprietary for Concierge's.
 #
@@ -53,7 +56,11 @@ read -r -d '' program <<'JQ' || true
         "\($edge): a public crate can't depend on one of Concierge's"
       elif $from.side == "shared" and $to == "ensemblr" then
         "\($edge): a shared crate can't depend on one of Ensemblr's own"
-      else empty end )
+      else empty end ),
+  ( select(.side == "concierge")
+    | .dependencies[]
+    | select(.source == null and $sides[.name] == "ensemblr")
+    | "\($who) -> \(.name)\(if .kind then " [\(.kind)]" else "" end): a Concierge crate can't depend on one of Ensemblr's own" )
 JQ
 
 problems=$(jq -r "$program" <<<"$metadata")

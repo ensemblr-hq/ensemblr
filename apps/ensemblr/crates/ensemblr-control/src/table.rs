@@ -100,6 +100,9 @@ impl Withheld {
     pub const DIAGRAM: Self = Self(1 << 8);
     /// Everyone: a retired op (`recallMemory`, ADR 0112).
     pub const EVERYONE: Self = Self(1 << 9);
+    /// `bridge`: everyone but the Concierge Bridge's token, which holds
+    /// these ops and nothing else (ADR 0124).
+    pub const BRIDGE: Self = Self(1 << 10);
 
     /// Both sets.
     #[must_use]
@@ -121,7 +124,7 @@ pub struct ToolDef {
     pub op: Op,
     /// Its name as `/invoke` takes it, camelCase.
     pub name: &'static str,
-    /// Its MCP tool; `None` for the five ops served only over `/invoke`.
+    /// Its MCP tool; `None` for the ten ops served only over `/invoke`.
     pub tool: Option<&'static str>,
     /// Its gate.
     pub gate: Gate,
@@ -167,6 +170,15 @@ const fn invoke(op: Op, name: &'static str) -> ToolDef {
     }
 }
 
+/// One of the Concierge Bridge's five ops (ADR 0124 and ADR 0126): `/invoke` only, a
+/// read whose wait stays under the deadline, the Bridge token's alone.
+const fn bridge(op: Op, name: &'static str) -> ToolDef {
+    ToolDef {
+        withheld: Withheld::BRIDGE,
+        ..invoke(op, name)
+    }
+}
+
 const SUB: Withheld = Withheld::SUB;
 const LEAF: Withheld = Withheld::LEAF;
 const NO_TAB: Withheld = Withheld::NO_TAB;
@@ -176,7 +188,7 @@ const NAT: Withheld = Withheld::NATIVE;
 const NONE: Withheld = Withheld::NONE;
 
 /// Every op's row, indexed by `Op as usize`.
-pub static TOOLS: [ToolDef; 59] = [
+pub static TOOLS: [ToolDef; 64] = [
     row(
         Op::SpawnChatTab,
         "spawnChatTab",
@@ -560,6 +572,14 @@ pub static TOOLS: [ToolDef; 59] = [
     invoke(Op::ReportToolInventory, "reportToolInventory"),
     invoke(Op::RedactText, "redactText"),
     invoke(Op::GetLinkedIssue, "getLinkedIssue"),
+    bridge(Op::MintConciergeToken, ensemblr_bridge::ops::MINT),
+    bridge(Op::ReleaseConciergeToken, ensemblr_bridge::ops::RELEASE),
+    bridge(Op::TakeConciergeMessages, ensemblr_bridge::ops::TAKE),
+    bridge(
+        Op::ApproveConciergeSettings,
+        ensemblr_bridge::ops::APPROVE_SETTINGS,
+    ),
+    bridge(Op::RenewConciergeToken, ensemblr_bridge::ops::RENEW),
 ];
 
 /// The ops a set's flag marks, in table order.
@@ -657,6 +677,16 @@ mod tests {
             ]
         );
         assert_eq!(names(Withheld::EVERYONE), ["recallMemory"]);
+        assert_eq!(
+            names(Withheld::BRIDGE),
+            [
+                "mintConciergeToken",
+                "releaseConciergeToken",
+                "takeConciergeMessages",
+                "approveConciergeSettings",
+                "renewConciergeToken"
+            ]
+        );
         let spawns: Vec<_> = TOOLS
             .iter()
             .filter(|def| def.gate.spawn)
@@ -691,5 +721,28 @@ mod tests {
         );
         assert_eq!(Op::StartTerminal.def().gate, Gate::WT);
         assert_eq!(Op::RunQueued.def().gate, Gate::WQ);
+    }
+
+    #[test]
+    fn the_bridge_ops_are_named_as_the_wire_names_them() {
+        let wire = [
+            (Op::MintConciergeToken, ensemblr_bridge::ops::MINT),
+            (Op::ReleaseConciergeToken, ensemblr_bridge::ops::RELEASE),
+            (Op::TakeConciergeMessages, ensemblr_bridge::ops::TAKE),
+            (
+                Op::ApproveConciergeSettings,
+                ensemblr_bridge::ops::APPROVE_SETTINGS,
+            ),
+            (Op::RenewConciergeToken, ensemblr_bridge::ops::RENEW),
+        ];
+        for (op, name) in wire {
+            let def = op.def();
+            assert_eq!(def.name, name);
+            assert_eq!(Op::from_name(name), Some(op));
+            assert_eq!(def.tool, None, "{name} is served only over /invoke");
+            assert_eq!(def.gate, Gate::R);
+            assert!(!def.blocking, "{name}'s wait stays under the deadline");
+            assert_eq!(def.withheld, Withheld::BRIDGE);
+        }
     }
 }

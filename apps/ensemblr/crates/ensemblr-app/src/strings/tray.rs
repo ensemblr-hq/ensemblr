@@ -4,9 +4,16 @@
 //! own labels (`strings::commands::label`).
 
 use ensemblr_core::activity::NeedsYou;
+use ensemblr_core::product::Product;
 
 /// The app's name: the tray's title, and what notifications are from.
-pub(crate) const APP_NAME: &str = "Ensemblr";
+pub(crate) const APP_NAME: &str = app_name(Product::built());
+
+/// The name the compiled channel presents to the desktop. These are also
+/// its Application Support directory names, by Product identity.
+const fn app_name(product: Product) -> &'static str {
+    product.channel.spec().mac_support_dir
+}
 
 /// What the tooltip adds while `waiting` Workspaces wait for the user.
 pub(crate) fn waiting(waiting: u32) -> Option<String> {
@@ -34,13 +41,13 @@ pub(crate) fn still_running(sessions: u32) -> (String, String) {
             agents_keep_working(sessions)
         ),
     };
-    ("Ensemblr is still running".to_owned(), body)
+    (format!("{APP_NAME} is still running"), body)
 }
 
 /// The notice Quit posts while `sessions` Sessions run.
 pub(crate) fn quit_with_agents(sessions: u32) -> (String, String) {
     (
-        "Ensemblr quit".to_owned(),
+        format!("{APP_NAME} quit"),
         format!(
             "{} The daemon keeps them running.",
             agents_keep_working(sessions)
@@ -81,6 +88,8 @@ pub(crate) fn about() -> (&'static str, String) {
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_core::product::{Channel, Product, UpdatePolicy};
+
     use super::*;
 
     #[test]
@@ -98,5 +107,16 @@ mod tests {
             quit_with_agents(4).1,
             "4 agents keep working. The daemon keeps them running."
         );
+    }
+
+    #[test]
+    fn each_channel_presents_its_own_name() {
+        let product = |channel| Product {
+            channel,
+            update_policy: UpdatePolicy::Developer,
+        };
+        assert_eq!(app_name(product(Channel::Release)), "Ensemblr");
+        assert_eq!(app_name(product(Channel::Canary)), "Ensemblr Canary");
+        assert_eq!(app_name(product(Channel::Dev)), "Ensemblr Next");
     }
 }

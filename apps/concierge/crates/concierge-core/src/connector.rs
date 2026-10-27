@@ -29,6 +29,14 @@ const CLAUDE_AI_PREFIX: &str = "claude.ai ";
 /// what every Task got before Connectors existed.
 pub const DEFAULT_CONNECTOR_SETTING: ConnectorSetting = ConnectorSetting::Allowed;
 
+/// The Ensemblr Connector's name (ADR 0124): Concierge's own, as Computer
+/// use's is, so the catalog never learns it, and Claude Code knows its
+/// server by it, so its tools are `mcp__ensemblr__ensemblr_*`. It reaches
+/// Ensemblr's agents, which run without a sandbox, so only a layer that
+/// names it decides it: a layer's setting for every Connector it doesn't
+/// name never reaches it, and with no name anywhere it is Off.
+pub const ENSEMBLR_CONNECTOR: &str = "ensemblr";
+
 /// The name Claude Code knows an MCP server by, which is also the name of
 /// its Connector: `plugin:hm:mailspring`, `claude.ai Slack`, `linear`.
 ///
@@ -367,10 +375,15 @@ impl ConnectorChoices {
     }
 
     /// What these choices say about `name`: its own setting, or the one
-    /// for every Connector not named, or nothing.
+    /// for every Connector not named, or nothing. The Ensemblr Connector
+    /// takes only its own.
     #[must_use]
     pub fn opinion(&self, name: &ConnectorName) -> Option<ConnectorSetting> {
-        self.get(name).or(self.others)
+        if name.as_str() == ENSEMBLR_CONNECTOR {
+            self.get(name)
+        } else {
+            self.get(name).or(self.others)
+        }
     }
 
     /// These choices with `change` made.
@@ -393,13 +406,17 @@ impl ConnectorChoices {
     /// Project's, then the defaults. The first layer with an opinion
     /// decides, so an Automation that turns every other Connector off wins
     /// over a Project that allows one. With no opinion anywhere it is
-    /// [`DEFAULT_CONNECTOR_SETTING`].
+    /// [`DEFAULT_CONNECTOR_SETTING`], or Off for the Ensemblr Connector.
     #[must_use]
     pub fn effective(layers: &[&Self], name: &ConnectorName) -> ConnectorSetting {
         layers
             .iter()
             .find_map(|layer| layer.opinion(name))
-            .unwrap_or(DEFAULT_CONNECTOR_SETTING)
+            .unwrap_or(if name.as_str() == ENSEMBLR_CONNECTOR {
+                ConnectorSetting::Off
+            } else {
+                DEFAULT_CONNECTOR_SETTING
+            })
     }
 
     /// Whether `after`, put in place of `before` above the layers `below`,
@@ -437,7 +454,7 @@ impl ConnectorChoices {
 mod tests {
     use super::{
         ConnectorAddress, ConnectorChange, ConnectorChoices, ConnectorKind, ConnectorName,
-        ConnectorOrigin, ConnectorSetting, MAX_CONNECTOR_NAME,
+        ConnectorOrigin, ConnectorSetting, ENSEMBLR_CONNECTOR, MAX_CONNECTOR_NAME,
     };
 
     fn name(text: &str) -> ConnectorName {
@@ -627,6 +644,56 @@ mod tests {
             ConnectorChoices::effective(&[&task, &project, &defaults], &name("figma")),
             ConnectorSetting::Allowed
         );
+    }
+
+    #[test]
+    fn only_a_layer_that_names_the_ensemblr_connector_decides_it() {
+        let ensemblr = name(ENSEMBLR_CONNECTOR);
+        let allowed = ConnectorChoices::new().changed(&set(None, Some(ConnectorSetting::Allowed)));
+        assert_eq!(
+            ConnectorChoices::effective(&[], &ensemblr),
+            ConnectorSetting::Off
+        );
+        assert_eq!(
+            ConnectorChoices::effective(&[&allowed], &ensemblr),
+            ConnectorSetting::Off
+        );
+        assert_eq!(allowed.opinion(&ensemblr), None);
+        let task = ConnectorChoices::new().changed(&set(
+            Some(ENSEMBLR_CONNECTOR),
+            Some(ConnectorSetting::AskFirst),
+        ));
+        assert_eq!(
+            ConnectorChoices::effective(&[&task, &allowed], &ensemblr),
+            ConnectorSetting::AskFirst
+        );
+        let project = ConnectorChoices::new().changed(&set(
+            Some(ENSEMBLR_CONNECTOR),
+            Some(ConnectorSetting::Allowed),
+        ));
+        let off = ConnectorChoices::new()
+            .changed(&set(Some(ENSEMBLR_CONNECTOR), Some(ConnectorSetting::Off)));
+        assert_eq!(
+            ConnectorChoices::effective(&[&off, &project], &ensemblr),
+            ConnectorSetting::Off
+        );
+        // Turning every other Connector off above a layer that names it
+        // doesn't move it.
+        let none = ConnectorChoices::new().changed(&set(None, Some(ConnectorSetting::Off)));
+        assert_eq!(
+            ConnectorChoices::effective(&[&none, &project], &ensemblr),
+            ConnectorSetting::Allowed
+        );
+        assert!(ConnectorChoices::widens(
+            &ConnectorChoices::new(),
+            &project,
+            &[]
+        ));
+        assert!(!ConnectorChoices::widens(
+            &project,
+            &ConnectorChoices::new(),
+            &[]
+        ));
     }
 
     #[test]

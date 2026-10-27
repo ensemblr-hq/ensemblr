@@ -8,10 +8,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use ensemblr_control::{Code, Op, OpArgs, Origin, Reply};
+use ensemblr_control::{Code, LeaseId, Op, OpArgs, Origin, OriginKind, Reply};
 use ensemblr_core::control::{Lineage, SpawnKind};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::{BoardColumn, PermissionMode};
+use ensemblr_policy::Spelling;
 use ensemblr_protocol::{ConfirmationKind, ControlUpdate, PendingConfirmation};
 use serde_json::{Value, json};
 
@@ -60,6 +61,50 @@ fn column(fixture: &Fixture) -> BoardColumn {
 
 fn code(reply: &Reply) -> Option<Code> {
     reply.as_ref().err().map(|envelope| envelope.code)
+}
+
+#[tokio::test]
+async fn concierge_create_workspace_fails_closed_when_the_app_default_requires_approval() {
+    let fixture = Fixture::new().await;
+    let mut config = fixture.shared.state.user_config();
+    config.permission_mode = Some(PermissionMode::ApprovalRequired);
+    fixture.shared.state.set_user_config(config);
+    let project = *fixture
+        .shared
+        .state
+        .records()
+        .projects
+        .keys()
+        .next()
+        .unwrap();
+    let origin = Origin {
+        kind: OriginKind::Concierge {
+            task: "task-1".to_owned(),
+            title: "Concierge task".to_owned(),
+            lease: LeaseId::from_bytes([1; 16]),
+        },
+        workspace: None,
+        lineage: Lineage::ROOT,
+        has_chat_tab: false,
+        spelling: Spelling::Mcp,
+    };
+
+    let before = fixture.shared.state.records().workspaces.len();
+    let reply = dispatch(
+        &fixture.shared,
+        &origin,
+        parsed(
+            Op::CreateWorkspace,
+            json!({"projectId": project, "name": "from-concierge"}),
+        ),
+    )
+    .await;
+    assert_eq!(code(&reply), Some(Code::DeniedPermission));
+    assert!(
+        feed::pending(&fixture.shared).is_empty(),
+        "a Concierge has no Workspace in which the app could ask"
+    );
+    assert_eq!(fixture.shared.state.records().workspaces.len(), before);
 }
 
 #[tokio::test]

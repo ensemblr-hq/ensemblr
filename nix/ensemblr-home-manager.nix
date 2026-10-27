@@ -1,0 +1,140 @@
+# Home Manager module for the Nix-managed Ensemblr release channel. It keeps
+# a running daemon and app in place across a switch; the new build takes over
+# after their next restart, so agents and open windows are not interrupted.
+self:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+
+let
+  cfg = config.programs.ensemblr;
+  inherit (lib)
+    literalExpression
+    mkEnableOption
+    mkIf
+    mkOption
+    types
+    ;
+
+  template = import ./unit-template.nix {
+    inherit lib;
+    path = ../apps/ensemblr/crates/ensemblr-daemon/systemd/ensemblr-daemon.service;
+  };
+  daemon = "${cfg.package}/bin/ensemblr-daemon";
+  daemonWithPath = pkgs.writeShellScript "ensemblr-daemon-path" ''
+    export PATH="''${PATH:+$PATH:}${lib.makeBinPath cfg.daemon.extraPath}"
+    exec ${daemon} "$@"
+  '';
+  environment =
+    cfg.daemon.environment
+    // lib.optionalAttrs (cfg.daemon.shell != null) { SHELL = cfg.daemon.shell; }
+    // {
+      ENSEMBLR_LOG = cfg.logLevel;
+    };
+  ownedEnvironment = [
+    "ENSEMBLR_BUILD_CHANNEL"
+    "ENSEMBLR_BUILD_PACKAGE_MANAGER"
+    "ENSEMBLR_LOG"
+  ];
+  environmentIsUnowned = lib.all (name: !(cfg.daemon.environment ? ${name})) ownedEnvironment;
+  quote = value: ''"${lib.replaceStrings [ "\\" "\"" ] [ "\\\\" "\\\"" ] value}"'';
+in
+{
+  options.programs.ensemblr = {
+    enable = mkEnableOption "Ensemblr: its daemon, CLI and Linux app";
+
+    package = mkOption {
+      type = types.package;
+      default = self.packages.${pkgs.stdenv.hostPlatform.system}.ensemblr;
+      defaultText = literalExpression "ensemblr.packages.\${pkgs.stdenv.hostPlatform.system}.ensemblr";
+      description = "The Ensemblr package built from the flake's revision.";
+    };
+
+    logLevel = mkOption {
+      type = types.str;
+      default = "info";
+      example = "info,ensemblr_daemon=debug";
+      description = "The tracing filter the daemon writes to the journal.";
+    };
+
+    daemon = {
+      extraPath = mkOption {
+        type = types.listOf types.package;
+        default = [ ];
+        example = literalExpression "[ pkgs.git pkgs.gh pkgs.ripgrep ]";
+        description = "Packages whose bin directories are appended to the daemon's PATH.";
+      };
+      environment = mkOption {
+        type = types.attrsOf types.str;
+        default = { };
+        description = "Additional non-ownership environment variables for the daemon's user service.";
+      };
+      shell = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = literalExpression ''"''${pkgs.fish}/bin/fish"'';
+        description = "The login shell from which the daemon discovers Harnesses and tools.";
+      };
+    };
+
+    ui.autostart = mkOption {
+      type = types.bool;
+      default = true;
+      description = "Whether to start the app hidden with the graphical session.";
+    };
+  };
+
+  config = mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = pkgs.stdenv.hostPlatform.isLinux;
+        message = "programs.ensemblr is for Linux; use the Mac bundle on macOS.";
+      }
+      {
+        assertion = environmentIsUnowned;
+        message = "programs.ensemblr owns its build identity and ENSEMBLR_LOG; use logLevel for logging.";
+      }
+    ];
+    home.packages = [ cfg.package ];
+
+    systemd.user.services.ensemblr-daemon = {
+      Unit = {
+        inherit (template.Unit) Description;
+        X-SwitchMethod = "keep-old";
+      };
+      Service = {
+        inherit (template.Service)
+          Type
+          KillMode
+          TimeoutStopSec
+          Restart
+          RestartSec
+          ;
+        ExecStart = if cfg.daemon.extraPath == [ ] then daemon else "${daemonWithPath}";
+        Environment = lib.mapAttrsToList (name: value: quote "${name}=${value}") environment;
+      };
+      Install.WantedBy = [ template.Install.WantedBy ];
+    };
+
+    systemd.user.services.ensemblr-ui = mkIf cfg.ui.autostart {
+      Unit = {
+        Description = "Ensemblr app";
+        After = [
+          "graphical-session.target"
+          "ensemblr-daemon.service"
+        ];
+        PartOf = [ "graphical-session.target" ];
+        X-SwitchMethod = "keep-old";
+      };
+      Service = {
+        ExecStart = "${cfg.package}/bin/ensemblr-app --hidden";
+        Restart = "on-failure";
+        RestartSec = 2;
+      };
+      Install.WantedBy = [ "graphical-session.target" ];
+    };
+  };
+}

@@ -10,7 +10,7 @@ use std::sync::{Arc, Weak};
 use ensemblr_control::args::{conversation, workspace};
 use ensemblr_control::audience::OpFacts;
 use ensemblr_control::envelope::Code;
-use ensemblr_control::{ConfirmKind, Envelope, Moment, OpArgs, Origin};
+use ensemblr_control::{ConfirmKind, Envelope, Moment, OpArgs, Origin, OriginKind};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::control::ConfirmationId;
 use ensemblr_protocol::{ConfirmationKind, PendingConfirmation};
@@ -44,6 +44,23 @@ pub(super) async fn confirm(
     kind: ConfirmKind,
     args: &OpArgs,
 ) -> Result<(), Envelope> {
+    if kind == ConfirmKind::AppSettings && matches!(&origin.kind, OriginKind::Concierge { .. }) {
+        let OpArgs::Workspace(workspace::Args::UpdateAppSettings(input)) = args else {
+            return Err(Envelope::new(
+                Code::DeniedPermission,
+                "Concierge's settings approval didn't match this call. Leave the settings as \
+                 they are.",
+            ));
+        };
+        if crate::control::server::registry(shared).consume_concierge_settings(origin, input) {
+            return Ok(());
+        }
+        return Err(Envelope::new(
+            Code::DeniedPermission,
+            "Concierge didn't approve this exact settings change, or its approval expired. Leave \
+             the settings as they are.",
+        ));
+    }
     if moment.afk && matches!(kind, ConfirmKind::ControlWrite | ConfirmKind::AppSettings) {
         return Ok(());
     }

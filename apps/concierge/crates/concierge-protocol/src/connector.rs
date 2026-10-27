@@ -5,6 +5,7 @@
 use concierge_core::{AutomationId, ConnectorKind, ConnectorSetting, ProjectId, TaskId};
 use serde::{Deserialize, Serialize};
 
+use crate::ensemblr::EnsemblrBridge;
 use crate::wire;
 
 /// Whose say about Connectors a request reads or changes.
@@ -48,6 +49,11 @@ pub struct ConnectorsReport {
     /// `None` when it leaves them to the layer below.
     #[serde(default, with = "wire::optional_connector_setting")]
     pub others: Option<ConnectorSetting>,
+    /// The Ensemblr Connector's link to Ensemblr and its Bridge Task
+    /// (ADR 0124), in a report for [`ConnectorScope::Defaults`]; `None` in
+    /// every other.
+    #[serde(default)]
+    pub ensemblr: Option<EnsemblrBridge>,
 }
 
 /// One Connector, as the last `claude` that loaded it reported it.
@@ -144,6 +150,28 @@ pub struct ConnectorChangeSpec {
     /// Its setting from now on, or `None` to follow the layer below.
     #[serde(default, with = "wire::optional_connector_setting")]
     pub setting: Option<ConnectorSetting>,
+}
+
+/// Changes what `scope` says about Connectors (ADR 0056). With
+/// `replace`, everything it said before goes first, so `changes` is all
+/// it says afterwards. A change for a Task stops its `claude`, winding
+/// down a turn in progress, and the next message starts it again with
+/// the new Connectors, as a Grant change does; a change to the
+/// defaults, a Project or an Automation applies from the next time a
+/// Task's `claude` starts. A name that can't be a Connector's fails
+/// with [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest),
+/// and a Project, Automation or Task the daemon doesn't know with
+/// `UnknownProject`, `UnknownAutomation` or `UnknownTask`.
+/// Answered with [`Response::Done`](crate::Response::Done).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectorChanges {
+    /// Whose say to change.
+    pub scope: ConnectorScope,
+    /// Whether to forget what it said before.
+    #[serde(default)]
+    pub replace: bool,
+    /// The changes, made in order.
+    pub changes: Vec<ConnectorChangeSpec>,
 }
 
 #[cfg(test)]

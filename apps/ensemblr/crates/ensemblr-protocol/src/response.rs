@@ -8,8 +8,10 @@ use ensemblr_core::followup::Disposition;
 use crate::agent::AgentResponse;
 use crate::chat_tab::ChatTabResponse;
 use crate::control::ControlResponse;
+use crate::cutover::CutoverResponse;
 use crate::harness::HarnessInfo;
 use crate::info::{DaemonStatus, ProjectInfo, WorkspaceDetail, WorkspaceSummary};
+use crate::integrations::IntegrationsResponse;
 use crate::notice::Notice;
 use crate::review::ReviewResponse;
 use crate::session::{DaemonMetrics, SessionSummary, SessionView, TimelinePage};
@@ -28,6 +30,8 @@ pub enum Response {
         /// The status.
         status: DaemonStatus,
     },
+    /// A phase 17 cutover answer.
+    Cutover(CutoverResponse),
     /// Every Project, by name.
     Projects {
         /// The Projects.
@@ -132,6 +136,8 @@ pub enum Response {
     Control(ControlResponse),
     /// An answer to a [`crate::Request::Sync`] (phase 16).
     Sync(SyncResponse),
+    /// An answer to a [`crate::Request::Integrations`] (phase 14).
+    Integrations(IntegrationsResponse),
     /// Phase 15's answers.
     #[serde(untagged)]
     Settings(SettingsResponse),

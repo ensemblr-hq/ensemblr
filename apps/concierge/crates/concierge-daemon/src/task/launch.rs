@@ -19,6 +19,7 @@ use serde_json::{Map, Value};
 
 use crate::computer_use::launch::{self as computer_use, Attachment, Registration};
 use crate::connectors::{self, Launched, Plan};
+use crate::ensemblr::{Attached, Attachment as EnsemblrAttachment};
 use crate::registry::Shared;
 use crate::remembered::model::fit_level;
 use crate::sync::files::{self, FolderMap};
@@ -40,6 +41,10 @@ pub(crate) struct Launch {
     pub(crate) notices: Vec<String>,
     /// What it starts with for its Connectors.
     pub(crate) connectors: Launched,
+    /// The token of its Ensemblr server, while the Ensemblr Connector is on
+    /// and Ensemblr runs (ADR 0124). It has to live as long as the process
+    /// it was given to: dropping it releases it.
+    pub(crate) ensemblr: Option<Box<Attached>>,
 }
 
 /// Reads what the Task needs from the store, makes its Scratch and its
@@ -79,17 +84,19 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     let read_only = read_only_here(task, project.as_ref(), &folders)?;
     let level = task.access().level();
     let sandboxed = runs_sandboxed(level, &read_only, shared.sandboxing.sandbox.as_ref().err())?;
-    let plan = connectors::for_launch(shared, task, &settings.working_directory).await?;
+    let mut plan = connectors::for_launch(shared, task, &settings.working_directory).await?;
     // Only Codex reads it, and only a Codex Task's plan has any (ADR 0096).
-    let settings = SpawnSettings {
+    let mut settings = SpawnSettings {
         codex_apps: plan.codex_apps.clone(),
         ..settings
     };
+    let ensemblr = crate::ensemblr::attach(shared, task, &mut plan, &mut settings).await;
     if task.harness() == Harness::Pi {
         prepare_pi(shared, task, sandboxed).await?;
     }
     if !sandboxed {
-        return unsandboxed(shared, task, settings, &plan, memory.as_deref());
+        let launch = unsandboxed(shared, task, settings, &plan, memory.as_deref());
+        return with_ensemblr(launch, ensemblr);
     }
     let reachable = reachable(
         shared,
@@ -101,9 +108,28 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         read_only,
     );
     if level == AccessLevel::FullAccess {
-        return guarded(shared, task, settings, &plan, reachable).await;
+        return with_ensemblr(
+            guarded(shared, task, settings, &plan, reachable).await,
+            ensemblr,
+        );
     }
-    contained(shared, task, settings, plan, reachable).await
+    with_ensemblr(
+        contained(shared, task, settings, plan, reachable).await,
+        ensemblr,
+    )
+}
+
+/// `launch` holding what it got of the Ensemblr Connector, when it was on.
+fn with_ensemblr(
+    launch: Result<Launch, String>,
+    attachment: Option<EnsemblrAttachment>,
+) -> Result<Launch, String> {
+    let mut launch = launch?;
+    if let Some(attachment) = attachment {
+        launch.connectors.ensemblr = Some(attachment.generation);
+        launch.ensemblr = attachment.token.map(Box::new);
+    }
+    Ok(launch)
 }
 
 /// What `task` below Full access starts with: the `claude` that
@@ -161,6 +187,7 @@ async fn contained(
         computer_use: None,
         notices: Vec::new(),
         connectors,
+        ensemblr: None,
     })
 }
 
@@ -297,6 +324,7 @@ fn unsandboxed(
         computer_use,
         notices,
         connectors,
+        ensemblr: None,
     })
 }
 
@@ -339,6 +367,7 @@ async fn guarded(
         computer_use,
         notices,
         connectors,
+        ensemblr: None,
     })
 }
 
@@ -498,10 +527,14 @@ fn reachable(
             .cloned()
             .collect(),
         read_only,
-        private: vec![
+        // Ensemblr's control file holds the token that mints Task tokens.
+        private: [
             shared.layout.data().to_owned(),
             shared.sandboxing.socket_directory.clone(),
-        ],
+        ]
+        .into_iter()
+        .chain(shared.ensemblr.private_directory())
+        .collect(),
         programs: sandbox::programs(shared),
         working_directory: settings.working_directory.clone(),
         session: Some(task.session().to_string()),

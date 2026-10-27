@@ -30,6 +30,8 @@ use rusqlite::Transaction;
 
 pub(crate) use archive::{archive, delete};
 pub(crate) use board::set_column;
+#[cfg(target_os = "linux")]
+pub(crate) use create::adopt;
 pub(crate) use create::create;
 pub(crate) use names::{propose_name, rename, set_branch_name, set_pinned};
 pub(crate) use restore::restore;

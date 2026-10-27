@@ -111,7 +111,7 @@ async fn each_terminal_request_says_what_it_asks_and_reads_its_answer() {
     };
 
     let (asked, (started, listed, copied, answered, text)) =
-        within(async { tokio::join!(server, client) }).await;
+        Box::pin(within(async { tokio::join!(server, client) })).await;
 
     let terminal = |request| Request::Terminal(request);
     assert_eq!(

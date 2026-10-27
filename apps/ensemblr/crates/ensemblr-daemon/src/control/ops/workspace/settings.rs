@@ -11,7 +11,7 @@ use ensemblr_control::args::workspace::{Args, CheckPlanModeTool, UpdateAppSettin
 use ensemblr_control::envelope::Code;
 use ensemblr_control::{Envelope, Origin, OriginKind, Reply};
 use ensemblr_core::HarnessId;
-use ensemblr_core::config::patch::ConfigChange;
+use ensemblr_core::config::patch::{ConfigChange, validate};
 use ensemblr_core::config::spec::{AgentAccess, SettingId};
 use ensemblr_policy::{Call, Gate, Moment, Refusal, reason};
 use ensemblr_protocol::Failure;
@@ -39,14 +39,14 @@ pub(super) async fn route(shared: &Arc<Shared>, origin: &Origin, args: &Args) ->
     }
 }
 
-/// The sections of `app` an agent reads and patches.
-const SECTIONS: [&str; 7] = [
+/// The sections of `app` an agent reads and patches: not `concierge`,
+/// since Ensemblr has no built-in Concierge any more (ADR 0112).
+const SECTIONS: [&str; 6] = [
     "general",
     "models",
     "providers",
     "git",
     "appearance",
-    "concierge",
     "experimental",
 ];
 
@@ -103,13 +103,38 @@ fn sections(shared: &Shared, sections: &[&str]) -> Value {
 /// of the editable sections, all or nothing → the sections it touched, as
 /// saved.
 pub(super) async fn update_app_settings(shared: &Arc<Shared>, args: &UpdateAppSettings) -> Reply {
+    let validated = validated_update_app_settings(args)?;
+    crate::user_config::patch_as_agent(shared, validated.changes)
+        .await
+        .map_err(|failure| settings_failed(&failure))?;
+    Ok(sections(shared, &validated.touched))
+}
+
+/// A settings patch checked without reading or writing daemon state.
+struct ValidatedAppSettings {
+    changes: Vec<ConfigChange>,
+    touched: Vec<&'static str>,
+}
+
+/// Checks every nested key, its agent access and each non-null value.
+/// Both the Bridge's permit and the eventual write use this exact check.
+///
+/// # Errors
+///
+/// `invalid-args` for an unknown, non-agent-writable or invalid setting.
+pub(crate) fn validate_update_app_settings(args: &UpdateAppSettings) -> Result<(), Envelope> {
+    validated_update_app_settings(args).map(drop)
+}
+
+fn validated_update_app_settings(
+    args: &UpdateAppSettings,
+) -> Result<ValidatedAppSettings, Envelope> {
     let patched = [
         ("general", &args.general),
         ("models", &args.models),
         ("providers", &args.providers),
         ("git", &args.git),
         ("appearance", &args.appearance),
-        ("concierge", &args.concierge),
         ("experimental", &args.experimental),
     ];
     let mut changes = Vec::new();
@@ -118,7 +143,6 @@ pub(super) async fn update_app_settings(shared: &Arc<Shared>, args: &UpdateAppSe
         let Some(patch) = patch else { continue };
         touched.push(section);
         for (leaf, value) in patch {
-            let value = value.clone();
             let key = format!("app.{section}.{leaf}");
             let Some(id) = SettingId::from_key(&key) else {
                 return Err(Envelope::new(
@@ -129,16 +153,27 @@ pub(super) async fn update_app_settings(shared: &Arc<Shared>, args: &UpdateAppSe
                     ),
                 ));
             };
-            changes.push(ConfigChange {
-                id,
-                value: (!value.is_null()).then_some(value),
-            });
+            let writable = id
+                .spec()
+                .is_some_and(|spec| spec.agent == AgentAccess::ReadWrite);
+            if !writable {
+                return Err(settings_failed(&Failure::Settings(
+                    SettingsFailure::SettingNotWritable { id },
+                )));
+            }
+            let value = (!value.is_null()).then(|| value.clone());
+            if let Some(value) = &value {
+                validate(id, value).map_err(|problem| {
+                    settings_failed(&Failure::Settings(SettingsFailure::InvalidSetting {
+                        id,
+                        problem: Box::new(problem),
+                    }))
+                })?;
+            }
+            changes.push(ConfigChange { id, value });
         }
     }
-    crate::user_config::patch_as_agent(shared, changes)
-        .await
-        .map_err(|failure| settings_failed(&failure))?;
-    Ok(sections(shared, &touched))
+    Ok(ValidatedAppSettings { changes, touched })
 }
 
 fn settings_failed(failure: &Failure) -> Envelope {
@@ -226,7 +261,7 @@ pub(super) fn check_plan_mode_tool(
                 ensemblr_policy::gate(&moment, &call)
             },
         ),
-        OriginKind::Terminal { .. } | OriginKind::Concierge => {
+        OriginKind::Terminal { .. } | OriginKind::Concierge { .. } | OriginKind::Bridge => {
             unattended(shared, origin, &call, &worktree)
         }
     };
@@ -273,4 +308,70 @@ fn unattended(shared: &Shared, origin: &Origin, call: &Call<'_>, worktree: &Path
         worktree,
     };
     ensemblr_policy::gate(&moment, call)
+}
+
+#[cfg(test)]
+mod validation_tests {
+    use ensemblr_control::Code;
+    use ensemblr_control::args::workspace::UpdateAppSettings;
+    use serde_json::{Map, Value, json};
+
+    use super::validate_update_app_settings;
+
+    fn empty() -> UpdateAppSettings {
+        UpdateAppSettings {
+            general: None,
+            models: None,
+            providers: None,
+            git: None,
+            appearance: None,
+            concierge: None,
+            experimental: None,
+        }
+    }
+
+    fn object(value: &Value) -> Map<String, Value> {
+        value.as_object().cloned().unwrap()
+    }
+
+    #[test]
+    fn validation_rejects_an_unknown_nested_setting() {
+        let args = UpdateAppSettings {
+            git: Some(object(&json!({"glow": true}))),
+            ..empty()
+        };
+
+        let refused = validate_update_app_settings(&args).unwrap_err();
+        assert_eq!(refused.code, Code::InvalidArgs);
+        assert!(refused.error.contains("app.git.glow"), "{refused:?}");
+    }
+
+    #[test]
+    fn validation_rejects_wrong_types_and_values() {
+        for args in [
+            UpdateAppSettings {
+                general: Some(object(&json!({"desktopNotifications": "yes"}))),
+                ..empty()
+            },
+            UpdateAppSettings {
+                appearance: Some(object(&json!({"theme": "ultraviolet"}))),
+                ..empty()
+            },
+        ] {
+            let refused = validate_update_app_settings(&args).unwrap_err();
+            assert_eq!(refused.code, Code::InvalidArgs);
+        }
+    }
+
+    #[test]
+    fn validation_rejects_a_setting_the_user_owns() {
+        let args = UpdateAppSettings {
+            providers: Some(object(&json!({"piReadOnlyTools": []}))),
+            ..empty()
+        };
+
+        let refused = validate_update_app_settings(&args).unwrap_err();
+        assert_eq!(refused.code, Code::InvalidArgs);
+        assert!(refused.error.contains("user's to change"), "{refused:?}");
+    }
 }

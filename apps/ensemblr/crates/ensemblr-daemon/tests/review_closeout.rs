@@ -95,8 +95,15 @@ async fn a_merge_closes_out_the_card_the_issue_and_the_base_once() {
     let fixture = Fixture::new();
     fixture.issue(5, "Fix the login");
     let daemon = fixture.open();
-    let (workspace, head) =
-        merged_on_github(&fixture, &daemon, SourceRequest::Issue { number: 5 }).await;
+    let (workspace, head) = merged_on_github(
+        &fixture,
+        &daemon,
+        SourceRequest::Issue {
+            repo: None,
+            number: 5,
+        },
+    )
+    .await;
 
     let (one, two, seen) = tokio::join!(
         review(&daemon, merge(workspace, head)),
@@ -138,8 +145,15 @@ async fn an_issue_done_already_is_left_alone() {
     let fixture = Fixture::new();
     fixture.issue(5, "Fix the login");
     let daemon = fixture.open();
-    let (workspace, head) =
-        merged_on_github(&fixture, &daemon, SourceRequest::Issue { number: 5 }).await;
+    let (workspace, head) = merged_on_github(
+        &fixture,
+        &daemon,
+        SourceRequest::Issue {
+            repo: None,
+            number: 5,
+        },
+    )
+    .await;
     write(
         &fixture,
         "issue-5.json",

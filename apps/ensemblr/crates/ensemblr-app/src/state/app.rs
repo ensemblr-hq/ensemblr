@@ -23,13 +23,15 @@ use ensemblr_client::{
 };
 use ensemblr_core::paths::Places;
 use ensemblr_core::{BoardColumn, ProjectId, WorkspaceId};
-use gpui::{AnyWindowHandle, AppContext as _, Context, Entity, EventEmitter, Task};
+use gpui::{AnyWindowHandle, AppContext as _, Context, Entity, EventEmitter, Subscription, Task};
 use gpui_component::WindowExt as _;
 use gpui_component::notification::Notification;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::board::Direction;
 use crate::model::chat::ChatTabs;
+use crate::model::cutover::CutoverModel;
+use crate::model::linear::LinearModel;
 use crate::model::sidebar;
 use crate::model::switch::Recent;
 use crate::model::workspaces::{Changed, Everything, Store};
@@ -98,23 +100,25 @@ pub(crate) enum Ask {
 /// The app's state.
 #[derive(Default)]
 pub(crate) struct AppState {
-    client: Option<Client>,
+    pub(super) client: Option<Client>,
     connection: Connection,
     store: Store,
     view: View,
     /// The view Settings or the wizard covers, which leaving them shows
     /// again (phase 15).
     under: View,
-    selected: Option<WorkspaceId>,
+    pub(super) selected: Option<WorkspaceId>,
     /// The Board's keyboard selection: on the Board, what commands act on.
     cursor: Option<WorkspaceId>,
     /// What the last change did, for the views that splice their rows.
     changed: Option<Changed>,
-    io: Option<Io>,
+    pub(super) io: Option<Io>,
     places: Option<Places>,
     pump: Option<Task<()>>,
     recent: Recent,
-    models: BTreeMap<WorkspaceId, Entity<WorkspaceModel>>,
+    pub(super) models: BTreeMap<WorkspaceId, Entity<WorkspaceModel>>,
+    /// Redraws the shell when the selected Workspace's detail changes.
+    selected_model: Option<Subscription>,
     /// Every Workspace's chat tabs and drafts (phase 8).
     chat: ChatTabs,
     /// The dock of the Workspace on screen (phase 9, `app/dock.rs`).
@@ -123,6 +127,14 @@ pub(crate) struct AppState {
     terminal_agents: bool,
     /// The sync overview (phase 16, `model::sync`), which C's feed keeps.
     sync: crate::model::sync::SyncModel,
+    /// Linear's accounts, rows and detail (phase 14).
+    pub(super) linear: LinearModel,
+    /// The Integrations feed, once connected.
+    pub(super) integrations_pump: Option<Task<()>>,
+    /// The Backlog's Tracker issues (phase 14, `state::trackers`).
+    pub(crate) trackers: crate::state::trackers::Trackers,
+    /// The one-time Release cutover review (phase 17).
+    pub(super) cutover: CutoverModel,
 }
 
 impl fmt::Debug for AppState {
@@ -218,7 +230,7 @@ impl AppState {
             View::Board => self.cursor,
             View::Workspace | View::History => self.selected,
             // Nothing under Settings or the wizard is acted on.
-            View::Settings(_) | View::Onboarding => None,
+            View::Linear | View::Cutover | View::Settings(_) | View::Onboarding => None,
         };
         target.filter(|id| self.store.live().any(|workspace| workspace.id == *id))
     }
@@ -244,6 +256,14 @@ impl AppState {
         self.models
             .entry(workspace)
             .or_insert_with(|| cx.new(|_| WorkspaceModel::new(workspace)));
+        let model = self.models.get(&workspace).cloned();
+        self.selected_model = model.map(|model| {
+            cx.observe(&model, move |app, _, cx| {
+                if app.selected == Some(workspace) {
+                    cx.notify();
+                }
+            })
+        });
         self.open(workspace, cx);
         cx.notify();
     }
@@ -308,7 +328,11 @@ impl AppState {
 
     /// Applies one feed: the one entry point every change goes through.
     pub(crate) fn receive(&mut self, feed: Feed, cx: &mut Context<'_, Self>) {
+        let connected = matches!(&feed, Feed::Connected { .. });
         let changed = self.fold(feed);
+        if connected {
+            self.follow_integrations(cx);
+        }
         if let Some(selected) = self.selected
             && self.connection == Connection::Ready
         {
@@ -318,6 +342,7 @@ impl AppState {
         if changed != Changed::Nothing || self.changed.is_none() {
             self.changed = Some(changed);
         }
+        crate::state::trackers::follow(self, cx);
         cx.notify();
     }
 
@@ -369,6 +394,7 @@ impl AppState {
         let gone = |id: &WorkspaceId| store.workspace(*id).is_none();
         if self.selected.as_ref().is_some_and(gone) {
             self.selected = None;
+            self.selected_model = None;
         }
         if self.cursor.as_ref().is_some_and(gone) {
             self.cursor = None;

@@ -24,7 +24,7 @@ The user connects several Linear accounts and several Infisical Machine Identiti
   - With no keyring, storing a secret is refused. The user can accept a weaker fallback explicitly: a file readable only by the user, holding values encrypted with a key kept beside it. Say plainly in the UI that this is weaker.
   - Secrets are never written to config files, events or logs.
 - **Linear (Ensemblr 0.2 ADRs 0024, 0052).**
-  - **Sign-in.** OAuth with PKCE, through a loopback callback server on an ephemeral port. The daemon serves the callback page.
+  - **Sign-in.** OAuth with PKCE, through a loopback callback server on the first free one of five fixed ports. Linear matches a redirect URI exactly, so the five are registered with the OAuth app, whose client id `app.linear.clientId` can override. The daemon serves the callback page.
   - **Accounts.** Tokens go into `ensemblr-secrets`, one per account; identities go into the daemon's store. Accounts are local to each Machine and never travel (ADR 0113).
   - **Several accounts at once.** Their lists are merged. The account is worked out from the entity (issue to organization), and an ambiguous case is refused. If one account fails, results come back narrowed, with a notice.
   - **Team scoping.** `[linear] teams` in `.ensemblr/settings.toml` scopes which issues a repo shows, and a team id pins one organization when two use the same key.

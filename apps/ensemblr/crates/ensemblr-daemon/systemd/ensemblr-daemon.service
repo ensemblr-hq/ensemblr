@@ -1,0 +1,16 @@
+# The packaged release-channel daemon. The Nix package substitutes @daemon@
+# with its immutable store path; Home Manager reads the same lifecycle keys.
+
+[Unit]
+Description=Ensemblr daemon
+
+[Service]
+Type=simple
+ExecStart=@daemon@
+KillMode=mixed
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

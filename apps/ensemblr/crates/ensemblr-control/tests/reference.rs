@@ -21,8 +21,8 @@ table, an argument's doc comment or a tool's description, then run
 `GOLDEN_UPDATE=1 cargo nextest run -p ensemblr-control --test reference`.
 
 Agents drive Ensemblr with these tools. Pi holds each tool as it is named here, and Claude Code
-and Codex hold it with the prefix `mcp__ensemblr__`. The five ops at the end have no tool: only
-`POST /invoke` serves them.
+and Codex hold it with the prefix `mcp__ensemblr__`. The ten ops at the end have no tool: only
+`POST /invoke` serves them, and only the Concierge Bridge's token may call the last five.
 
 Each tool lists:
 
@@ -259,6 +259,17 @@ fn every_tool_and_argument_is_on_the_page() {
         }
     }
     assert!(!page.contains("|  |"), "an argument without a type");
-    // Only the diagram takes any JSON at all; every other type is named.
-    assert_eq!(page.matches("| JSON |").count(), 1);
+    // Only these two deliberate pass-through values take arbitrary JSON; every
+    // other argument has a named type.
+    let json_arguments = page
+        .lines()
+        .filter(|line| line.contains("| JSON |"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        json_arguments,
+        [
+            "| `diagram` | JSON | yes | The whole diagram, as an object or its JSON text. |",
+            "| `input` | JSON | yes | The exact `updateAppSettings` arguments the user approved. Ensemblr parses them through that operation's normal strict parser. |",
+        ]
+    );
 }

@@ -4,8 +4,8 @@
 //! `org.freedesktop.login1.Manager.Inhibit("sleep:idle", "Ensemblr", "An
 //! agent is working", "block")` over the system bus with zbus, keeping its
 //! file descriptor until it lets go (Concierge's `automation/power.rs`
-//! pattern). A missing bus logs once and degrades; macOS answers
-//! unsupported until phase 18.
+//! pattern). On macOS it holds one `PreventUserIdleSystemSleep`
+//! `IOPMAssertion`. A missing service logs once and degrades.
 //!
 //! What runs is the gate's snapshot (`sessions::modes::Modes`): a turn's
 //! start, its end, an actor's end and a mode change each call [`update`],
@@ -78,7 +78,7 @@ fn platform_bus() -> Arc<dyn Bus> {
 
 #[cfg(target_os = "macos")]
 fn platform_bus() -> Arc<dyn Bus> {
-    Arc::new(macos::Unsupported)
+    Arc::new(macos::IoPm)
 }
 
 /// Holds an inhibitor from `bus` while `want` says so, until the daemon
@@ -183,5 +183,10 @@ mod tests {
         );
         drop(want);
         task.await.unwrap();
+        assert_eq!(
+            bus.held.load(Ordering::SeqCst),
+            0,
+            "dropping the owner releases the inhibitor"
+        );
     }
 }

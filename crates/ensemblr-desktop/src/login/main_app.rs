@@ -16,6 +16,26 @@ pub fn from_bundle(app_id: &str) -> bool {
         .is_some_and(|id| id.to_string() == app_id)
 }
 
+/// Whether macOS started this process as a main-app login item. The launch
+/// event exists only during the application's finish-launching callback, so
+/// callers read it before the GPUI run loop advances.
+#[must_use]
+pub fn launched_at_login() -> bool {
+    use objc2_foundation::NSAppleEventManager;
+
+    const OPEN_APPLICATION: u32 = u32::from_be_bytes(*b"oapp");
+    const PROPERTY_DATA: u32 = u32::from_be_bytes(*b"prdt");
+    const LOGIN_ITEM: u32 = u32::from_be_bytes(*b"lgit");
+
+    let Some(event) = NSAppleEventManager::sharedAppleEventManager().currentAppleEvent() else {
+        return false;
+    };
+    event.eventID() == OPEN_APPLICATION
+        && event
+            .paramDescriptorForKeyword(PROPERTY_DATA)
+            .is_some_and(|property| property.enumCodeValue() == LOGIN_ITEM)
+}
+
 /// What the system says about the login item.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {

@@ -8,21 +8,15 @@ use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
 
-use ensemblr_core::env::{
-    FAKE_HARNESS, FAKE_RATE, FAKE_SCRIPTS, FAKE_SEED, FAKE_STALL_MS, FAKE_STAMP_EVERY,
-};
+use ensemblr_core::product::Channel;
 use ensemblr_fake_harness::{FakeConfig, ScriptError, load_dir};
-
-/// `1` makes the fake run each allowed `Bash` call's command, `sh -c` in
-/// the Session's worktree, as its result (phase 11's AFK-to-pull-request
-/// test; `FakeConfig::exec_bash`). Off unless set.
-pub(crate) const FAKE_EXEC_BASH: &str = "ENSEMBLR_NEXT_FAKE_EXEC_BASH";
 
 /// The fake sends each scripted `mcp__ensemblr__ensemblr_<op>` call to the
 /// control server its Session's environment names, the answer being the
 /// call's result (phase 12; `FakeConfig::control_calls`), as a real
 /// Harness would: the bench's control load runs on it. `0` plays the
 /// scripts' results instead.
+#[cfg(test)]
 pub(crate) const FAKE_CONTROL: &str = "ENSEMBLR_NEXT_FAKE_CONTROL";
 
 /// Why the fake's variables can't be used. The daemon doesn't start on
@@ -31,8 +25,11 @@ pub(crate) const FAKE_CONTROL: &str = "ENSEMBLR_NEXT_FAKE_CONTROL";
 #[derive(Debug, thiserror::Error)]
 pub enum FakeEnvError {
     /// `ENSEMBLR_NEXT_FAKE_SCRIPTS` is unset, or not an absolute path.
-    #[error("ENSEMBLR_NEXT_FAKE_SCRIPTS must name the scripts' directory, absolute")]
-    Scripts,
+    #[error("{variable} must name the scripts' directory, absolute")]
+    Scripts {
+        /// The active channel's scripts variable.
+        variable: &'static str,
+    },
     /// A script doesn't read.
     #[error(transparent)]
     Script(#[from] ScriptError),
@@ -56,26 +53,42 @@ pub enum FakeEnvError {
 pub fn fake_from_env(
     var: impl Fn(&str) -> Option<OsString>,
 ) -> Result<Option<FakeConfig>, FakeEnvError> {
-    if var(FAKE_HARNESS).as_deref() != Some(OsStr::new("1")) {
+    fake_from_env_for(Channel::Dev, var)
+}
+
+/// The fake's config using only `channel`'s exact variables.
+///
+/// # Errors
+///
+/// A [`FakeEnvError`] when the switch is on and the rest doesn't read.
+pub fn fake_from_env_for(
+    channel: Channel,
+    var: impl Fn(&str) -> Option<OsString>,
+) -> Result<Option<FakeConfig>, FakeEnvError> {
+    let environment = channel.spec().environment;
+    if var(environment.fake_harness).as_deref() != Some(OsStr::new("1")) {
         return Ok(None);
     }
-    let scripts = var(FAKE_SCRIPTS)
+    let scripts = var(environment.fake_scripts)
         .map(PathBuf::from)
         .filter(|scripts| scripts.is_absolute())
-        .ok_or(FakeEnvError::Scripts)?;
+        .ok_or(FakeEnvError::Scripts {
+            variable: environment.fake_scripts,
+        })?;
     let mut config = FakeConfig::new(load_dir(&scripts)?);
-    if let Some(rate) = read(&var, FAKE_RATE, |rate: &f64| {
+    if let Some(rate) = read(&var, environment.fake_rate, |rate: &f64| {
         rate.is_finite() && *rate > 0.0
     })? {
         config.rate = rate;
     }
-    if let Some(seed) = read(&var, FAKE_SEED, |_: &u64| true)? {
+    if let Some(seed) = read(&var, environment.fake_seed, |_: &u64| true)? {
         config.seed = seed;
     }
-    config.stamp_every = read(&var, FAKE_STAMP_EVERY, |_: &NonZeroU32| true)?;
-    config.stall = read(&var, FAKE_STALL_MS, |_: &u64| true)?.map(Duration::from_millis);
-    config.exec_bash = var(FAKE_EXEC_BASH).as_deref() == Some(OsStr::new("1"));
-    config.control_calls = var(FAKE_CONTROL).as_deref() != Some(OsStr::new("0"));
+    config.stamp_every = read(&var, environment.fake_stamp_every, |_: &NonZeroU32| true)?;
+    config.stall =
+        read(&var, environment.fake_stall_ms, |_: &u64| true)?.map(Duration::from_millis);
+    config.exec_bash = var(environment.fake_exec_bash).as_deref() == Some(OsStr::new("1"));
+    config.control_calls = var(environment.fake_control).as_deref() != Some(OsStr::new("0"));
     Ok(Some(config))
 }
 

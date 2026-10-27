@@ -41,6 +41,8 @@ use gpui_component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use crate::app::window::place_known;
 use crate::command::agent::handlers as agent_handlers;
 use crate::command::chat::handlers as chat_handlers;
+use crate::command::cutover::handlers as cutover_handlers;
+use crate::command::integrations::handlers as integrations_handlers;
 use crate::command::sync::handlers as sync_handlers;
 use crate::command::{
     CommandId, Ctx, Dismiss, NextRegion, PreviousRegion, WINDOW_CONTEXT, handlers, menus,
@@ -54,6 +56,7 @@ use crate::ui::board::BoardView;
 use crate::ui::chat::view::ChatTabsView;
 use crate::ui::dock::{self, DockView};
 use crate::ui::history::HistoryView;
+use crate::ui::integrations::linear::LinearView;
 use crate::ui::review::RightPanel;
 use crate::ui::sidebar::Sidebar;
 use panels::Side;
@@ -115,6 +118,7 @@ pub(crate) struct MainWindow {
     board: Entity<BoardView>,
     chat: Entity<ChatTabsView>,
     history: Entity<HistoryView>,
+    linear: Entity<LinearView>,
     /// The dock, under the centre and the right panel (phase 9).
     dock: Entity<DockView>,
     /// The review side: the shown Workspace's changes, comments and pull
@@ -149,6 +153,7 @@ impl MainWindow {
         let board = cx.new(|cx| BoardView::new(app.clone(), cx));
         let chat = cx.new(|cx| ChatTabsView::new(app.clone(), &layout, cx));
         let history = cx.new(|cx| HistoryView::new(app.clone(), cx));
+        let linear = cx.new(|cx| LinearView::new(app.clone(), layout.clone(), cx));
         let dock = cx.new(|cx| DockView::new(app.clone(), layout.clone(), window, cx));
         let review = cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout.clone(), cx));
         let right_panel = cx.new(|cx| RightPanel::new(review.clone(), cx));
@@ -178,6 +183,7 @@ impl MainWindow {
             board,
             chat,
             history,
+            linear,
             dock,
             review,
             right_panel,
@@ -313,7 +319,7 @@ impl MainWindow {
 
     /// Opens the Linux title band's menu, built from the command table.
     pub(crate) fn open_main_menu(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true);
+        let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true, cx);
         let focus = self.focus.clone();
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
             menus::main_menu(menu.action_context(focus), &ctx, window, cx)
@@ -398,7 +404,7 @@ impl Render for MainWindow {
             self.chrome = Chrome::of(window);
         }
         let (regions, workspace) = self.regions(window, cx);
-        let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true);
+        let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true, cx);
         // Escape and the other window chords are bound in this context, so a
         // field's, a menu's and a dialog's own keys win inside them.
         let root = v_flex()
@@ -412,6 +418,8 @@ impl Render for MainWindow {
         let root = dock::attach(root, &ctx, &self.dock, &self.chat);
         let root = agent_handlers::attach(root, &ctx, &self.app, &self.chat);
         let root = sync_handlers::attach(root, &ctx, &self.app);
+        let root = integrations_handlers::attach(root, &ctx, &self.app);
+        let root = cutover_handlers::attach(root, &ctx, &self.app);
         let root = handlers::on(
             root,
             CommandId::NextRegion,

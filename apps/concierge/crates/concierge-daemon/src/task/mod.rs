@@ -47,8 +47,9 @@ type Reply<T> = oneshot::Sender<Result<T, Failure>>;
 pub(crate) enum Sent {
     /// It is in the Task's history and on its way to Claude.
     Done,
-    /// Another Machine runs a turn in the Task, so it waits here, unrecorded,
-    /// until that turn ends (ADR 0077).
+    /// Another Machine runs a turn in the Task, or, for a message from
+    /// Ensemblr, the Task is busy, so it waits here, unrecorded, until that
+    /// turn ends (ADR 0077, ADR 0124).
     Held,
 }
 
@@ -67,6 +68,14 @@ enum Command {
     Interrupt {
         reply: Reply<()>,
     },
+    /// A message from an Ensemblr agent for the Bridge Task (ADR 0124):
+    /// sent now, or held until the Task is free.
+    Deliver {
+        text: String,
+        reply: Reply<Sent>,
+    },
+    /// The Task is free: the oldest message from Ensemblr it holds goes.
+    ReleaseBridge,
     Answer {
         request: String,
         answer: PermissionAnswer,
@@ -290,6 +299,13 @@ impl TaskHandle {
             without_unmapped,
             reply,
         })
+    }
+
+    /// Hands the Task a message from an Ensemblr agent, `text` with its
+    /// header (ADR 0124). It goes now when the Task is free, and is held
+    /// otherwise, then goes one per turn.
+    pub(crate) fn deliver(&self, text: String) -> Pending<Sent> {
+        self.enqueue(|reply| Command::Deliver { text, reply })
     }
 
     /// Stops the turn in progress.

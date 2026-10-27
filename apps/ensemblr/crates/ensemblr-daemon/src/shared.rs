@@ -49,6 +49,13 @@ pub(crate) struct Shared {
     /// Phase 16's parts' state: the sync engine, its feed, the leases, the
     /// hand-over.
     pub(crate) sync: crate::sync::SyncState,
+    /// Phase 14's parts' state: the keyring, Linear, Infisical, the
+    /// Secret rows and the Backlog.
+    pub(crate) integrations: crate::integrations::Integrations,
+    /// Serializes each cutover scan and the writes made from its exact
+    /// fingerprint, so two clients cannot apply one reviewed plan twice.
+    #[cfg(target_os = "linux")]
+    pub(crate) cutover: tokio::sync::Mutex<()>,
 }
 
 impl Shared {
@@ -62,6 +69,7 @@ impl Shared {
         let review = Review::new(&config);
         let settings = Services::new(&config);
         let sync = crate::sync::SyncState::new(&config);
+        let integrations = crate::integrations::Integrations::new(&config);
         let shared = Arc::new(Self {
             config,
             state,
@@ -75,6 +83,9 @@ impl Shared {
             agent: crate::agent::Agent::default(),
             control: crate::control::Control::default(),
             sync,
+            integrations,
+            #[cfg(target_os = "linux")]
+            cutover: tokio::sync::Mutex::new(()),
         });
         ops::started(&shared);
         Ok(shared)

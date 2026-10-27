@@ -108,7 +108,7 @@ fn refusal(request: &Request, running: TaskId) -> Option<&'static str> {
         } => NO_WIDENING,
         Request::SetNewTaskDefaults { .. } => NO_NEW_DEFAULTS,
         Request::SetNetworkSettings { .. } => NO_NEW_HOSTS,
-        Request::SetConnectors { .. } => NO_NEW_CONNECTORS,
+        Request::SetConnectors(_) | Request::SetEnsemblrTask { .. } => NO_NEW_CONNECTORS,
         Request::SaveSkill { .. }
         | Request::SetSkillEnabled { enabled: true, .. }
         | Request::WriteMemoryFile { .. } => NO_NEW_KNOWLEDGE,

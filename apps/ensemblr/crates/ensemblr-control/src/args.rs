@@ -4,13 +4,14 @@
 //! required flags are a contract (ADR 0107), held against Ensemblr 0.2's
 //! reference by `tests/conformance.rs`.
 //!
-//! The structs live in three files, one per Builder: [`conversation`] (C),
-//! [`workspace`] (B) and [`terminal`] (A), each with its group's `Args`
-//! enum and the cross-field rules its `check` applies after the schema
-//! (exactly one of, not both, a peer needs a title, a workspace-relative
-//! path). A field's doc comment is what the model reads about it. This file
+//! The structs live in a file per Builder: [`conversation`] (C),
+//! [`workspace`] (B), [`terminal`] (A) and phase 13's [`bridge`], each
+//! with its group's `Args` enum and the cross-field rules its `check`
+//! applies after the schema (exactly one of, not both, a peer needs a
+//! title, a workspace-relative path). A field's doc comment is what the model reads about it. This file
 //! is the lead's: the alias rewrite, the parse and the schemas.
 
+pub mod bridge;
 pub mod conversation;
 pub mod terminal;
 pub mod workspace;
@@ -33,6 +34,8 @@ pub enum OpArgs {
     Workspace(workspace::Args),
     /// Terminals, Terminal agents, the compute queue and redaction (A).
     Terminal(terminal::Args),
+    /// The Concierge Bridge's five ops (phase 13, ADR 0124 and ADR 0126).
+    Bridge(bridge::Args),
 }
 
 /// Spellings an op's own name invites, rewritten to the canonical key
@@ -206,6 +209,11 @@ ops! {
     ReportToolInventory: conversation => Conversation,
     RedactText: terminal => Terminal,
     GetLinkedIssue: workspace => Workspace,
+    MintConciergeToken: bridge => Bridge,
+    ReleaseConciergeToken: bridge => Bridge,
+    TakeConciergeMessages: bridge => Bridge,
+    ApproveConciergeSettings: bridge => Bridge,
+    RenewConciergeToken: bridge => Bridge,
 }
 
 impl OpArgs {
@@ -219,6 +227,7 @@ impl OpArgs {
             Self::Conversation(args) => args.check(),
             Self::Workspace(args) => args.check(),
             Self::Terminal(args) => args.check(),
+            Self::Bridge(args) => args.check(),
         }
     }
 }

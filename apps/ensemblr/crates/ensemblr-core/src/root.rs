@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::paths::{Env, Places, PlacesError, Platform};
+use crate::product::Channel;
 
 /// A folder the daemon keeps under the root.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -127,12 +128,12 @@ const ALSO_ALLOWED: &str = ".DS_Store";
 /// path, a forbidden place, something that isn't a folder, a folder the
 /// daemon can't write, content it doesn't manage.
 #[must_use]
-pub fn verdict(listing: &RootListing, home: &Path) -> RootVerdict {
+pub fn verdict(listing: &RootListing, home: &Path, channel: Channel) -> RootVerdict {
     let refused = |problem| RootVerdict::Refused { problem };
     if !listing.path.is_absolute() {
         return refused(RootProblem::Relative);
     }
-    if is_forbidden(&listing.path, home) {
+    if is_forbidden(&listing.path, home, channel) {
         return refused(RootProblem::Forbidden);
     }
     if listing.exists && !listing.is_dir {
@@ -168,14 +169,14 @@ pub fn verdict(listing: &RootListing, home: &Path) -> RootVerdict {
 
 /// Whether `path` is, or is under, a place Ensemblr Next never touches
 /// until cutover: [`crate::paths::forbidden`] is the one list of them.
-fn is_forbidden(path: &Path, home: &Path) -> bool {
+fn is_forbidden(path: &Path, home: &Path, channel: Channel) -> bool {
     let only = Places {
         root: path.to_owned(),
         config_dir: path.to_owned(),
         data_dir: path.to_owned(),
         socket: path.to_owned(),
     };
-    crate::paths::forbidden(&only, home).is_some()
+    crate::paths::forbidden(&only, home, channel).is_some()
 }
 
 /// The places, with the root the local table keeps (`stored`) unless the
@@ -188,25 +189,29 @@ fn is_forbidden(path: &Path, home: &Path) -> bool {
 pub fn places(
     env: &Env,
     platform: Platform,
+    channel: Channel,
     stored: Option<&Path>,
 ) -> Result<(Places, RootSource), PlacesError> {
     let set =
         |value: &Option<std::ffi::OsString>| value.as_ref().is_some_and(|value| !value.is_empty());
     if set(&env.root) || set(&env.dirs) {
         return Ok((
-            crate::paths::resolve(env, platform)?,
+            crate::paths::resolve(env, platform, channel)?,
             RootSource::Environment,
         ));
     }
     let Some(stored) = stored else {
-        return Ok((crate::paths::resolve(env, platform)?, RootSource::Default));
+        return Ok((
+            crate::paths::resolve(env, platform, channel)?,
+            RootSource::Default,
+        ));
     };
     let with_root = Env {
         root: Some(stored.as_os_str().to_owned()),
         ..env.clone()
     };
     Ok((
-        crate::paths::resolve(&with_root, platform)?,
+        crate::paths::resolve(&with_root, platform, channel)?,
         RootSource::Stored,
     ))
 }

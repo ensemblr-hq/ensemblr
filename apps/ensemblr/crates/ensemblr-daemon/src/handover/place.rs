@@ -158,7 +158,7 @@ pub(super) async fn map(
     }
     let real =
         std::fs::canonicalize(&path).map_err(|_| Failure::NotARepository { path: path.clone() })?;
-    if let Some(path) = projects::forbidden(&real) {
+    if let Some(path) = projects::forbidden(&real, shared.config.product.channel) {
         return Err(Failure::ForbiddenPlace { path });
     }
     let found = cli::discover(&shared.config, &real)

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::branch::{BaseBranch, BranchName};
 use crate::id::{ProjectId, SessionId, WorkspaceId};
+use crate::integrations::LinearIssueRef;
 use crate::name::NameProblem;
 use crate::permission::PermissionMode;
 use crate::session::SessionRecord;
@@ -113,6 +114,10 @@ pub enum Tracker {
         /// Its number.
         number: u64,
     },
+    /// A Linear issue (phase 14). It names the organization, never a
+    /// Machine's account: each Machine finds its own (ADR 0113). Boxed, so
+    /// every `Source` stays small.
+    Linear(Box<LinearIssueRef>),
     /// A link to an issue elsewhere.
     Other,
 }

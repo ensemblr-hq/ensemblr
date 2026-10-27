@@ -1,4 +1,6 @@
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use ensemblr_client::{ClientError, WorkspacesEvent};
 use ensemblr_core::paths::Places;
@@ -55,6 +57,22 @@ fn switching_back_keeps_the_cached_workspace_model(cx: &mut TestAppContext) {
 
     assert_eq!(first, again);
     assert_eq!(app.read_with(cx, |app, _| app.view()), View::Workspace);
+}
+
+#[gpui::test]
+fn selected_workspace_detail_changes_notify_the_app(cx: &mut TestAppContext) {
+    let app = offline(cx);
+    app.update(cx, |app, cx| app.select(workspace_id(1), cx));
+    cx.run_until_parked();
+    let model = app.read_with(cx, |app, _| app.model(workspace_id(1)).unwrap().clone());
+    let notifications = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&notifications);
+    let _watch = cx.update(|cx| cx.observe(&app, move |_, _| counted.set(counted.get() + 1)));
+
+    model.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+
+    assert_eq!(notifications.get(), 1);
 }
 
 #[gpui::test]

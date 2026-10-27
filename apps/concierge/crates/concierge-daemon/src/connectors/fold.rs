@@ -16,7 +16,7 @@
 use std::path::PathBuf;
 
 use concierge_computer_use::SERVER_NAME;
-use concierge_core::{ConnectorName, Harness};
+use concierge_core::{ConnectorName, ENSEMBLR_CONNECTOR, Harness};
 use concierge_store::{CatalogEntry, CatalogKey, CatalogStatus, CatalogTool, CatalogTransport};
 use ensemblr_harness::{McpServerConfig, McpServerState, McpServerStatus, McpTool};
 
@@ -80,6 +80,10 @@ pub(crate) fn fold(
         let Ok(name) = ConnectorName::new(server.name.as_str()) else {
             continue;
         };
+        // Concierge's own, whatever defined it: never learned (ADR 0124).
+        if name.as_str() == ENSEMBLR_CONNECTOR {
+            continue;
+        }
         listed.names.push(name.clone());
         if reporter.overridden.contains(&name) {
             // A server Concierge defined reports none of its own scope, so
@@ -783,5 +787,17 @@ mod tests {
         };
 
         assert!(fold(&existing, &[unlisted], &from, 2).is_empty());
+    }
+
+    #[test]
+    fn the_ensemblr_server_is_never_learned_whoever_defined_it() {
+        let report = [
+            server("ensemblr", "dynamic", http("http://127.0.0.1:43127/mcp")),
+            server("linear", "user", http("https://mcp.linear.app/mcp")),
+        ];
+        let saved = catalog(&report, &reporter("/work"));
+
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].name, name("linear"));
     }
 }

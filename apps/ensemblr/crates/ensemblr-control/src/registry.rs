@@ -3,24 +3,63 @@
 //! bearer token to its [`crate::origin::Origin`], and releases them when
 //! the process exits or the Workspace is archived. In memory only.
 //!
+//! Phase 13 (ADRs 0124 and 0126) adds the Concierge Bridge's: one Bridge token per
+//! daemon run, for `control.json`, and a Concierge Task token per Concierge
+//! Task, minted, renewed and released through the Bridge, at most
+//! [`LIVE_TOKENS_MAX`] live. Task tokens and their exact one-use settings
+//! permits expire after 120 seconds.
+//!
 //! A token is 128 bits from the operating system's generator. Resolving
 //! compares the presented token with every live one in constant time and
 //! never stops early, so how long it takes says nothing about how close a
 //! guess came.
 
-use std::sync::{Arc, PoisonError, RwLock};
+use std::fmt;
+use std::sync::{Arc, PoisonError, RwLock, RwLockWriteGuard};
+use std::time::Duration;
 
+use ensemblr_bridge::ops::{CONCIERGE_LEASE_MS, LIVE_TOKENS_MAX, SETTINGS_PERMIT_MS};
 use ensemblr_core::control::Lineage;
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_policy::Spelling;
 use subtle::{Choice, ConstantTimeEq};
+use tokio::time::Instant;
 
-use crate::origin::{Origin, OriginKind, Token};
+use crate::args::workspace::UpdateAppSettings;
+use crate::origin::{LeaseId, Origin, OriginKind, Token};
 
 /// Every live token and whom it stands for.
 #[derive(Debug, Default)]
 pub struct Registry {
-    live: RwLock<Vec<(Token, Arc<Origin>)>>,
+    inner: RwLock<Inner>,
+}
+
+#[derive(Debug, Default)]
+struct Inner {
+    live: Vec<Entry>,
+    /// At most one settings permit per live Concierge lease.
+    permits: Vec<Permit>,
+}
+
+#[derive(Debug)]
+struct Entry {
+    token: Token,
+    origin: Arc<Origin>,
+    /// Concierge Task tokens expire; every other origin lives until its
+    /// existing lifecycle hook releases it.
+    expires: Option<Instant>,
+}
+
+struct Permit {
+    lease: LeaseId,
+    input: UpdateAppSettings,
+    expires: Instant,
+}
+
+impl fmt::Debug for Permit {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Permit { lease: …, input: …, expires: … }")
+    }
 }
 
 impl Registry {
@@ -29,11 +68,18 @@ impl Registry {
     pub fn mint(&self, origin: Origin) -> Option<Token> {
         let token = fresh()?;
         let session = origin.session();
-        let mut live = self.live.write().unwrap_or_else(PoisonError::into_inner);
+        let mut inner = self.lock();
+        prune(&mut inner, Instant::now());
         if let Some(session) = session {
-            live.retain(|(_, known)| known.session() != Some(session));
+            inner
+                .live
+                .retain(|entry| entry.origin.session() != Some(session));
         }
-        live.push((token, Arc::new(origin)));
+        inner.live.push(Entry {
+            token,
+            origin: Arc::new(origin),
+            expires: None,
+        });
         Some(token)
     }
 
@@ -42,16 +88,10 @@ impl Registry {
     /// it is asked for.
     pub fn terminal(&self, workspace: WorkspaceId, tree: &str) -> Option<Token> {
         let known = |origin: &Origin| matches!(&origin.kind, OriginKind::Terminal { tree: held } if held == tree);
-        {
-            let live = self.live.read().unwrap_or_else(PoisonError::into_inner);
-            if let Some((token, _)) = live.iter().find(|(_, origin)| known(origin)) {
-                return Some(*token);
-            }
-        }
-        let mut live = self.live.write().unwrap_or_else(PoisonError::into_inner);
-        // Another start may have minted it while this one waited.
-        if let Some((token, _)) = live.iter().find(|(_, origin)| known(origin)) {
-            return Some(*token);
+        let mut inner = self.lock();
+        prune(&mut inner, Instant::now());
+        if let Some(entry) = inner.live.iter().find(|entry| known(&entry.origin)) {
+            return Some(entry.token);
         }
         let token = fresh()?;
         let origin = Origin {
@@ -63,20 +103,206 @@ impl Registry {
             has_chat_tab: false,
             spelling: Spelling::Bare,
         };
-        live.push((token, Arc::new(origin)));
+        inner.live.push(Entry {
+            token,
+            origin: Arc::new(origin),
+            expires: None,
+        });
         Some(token)
+    }
+
+    /// The Bridge token of this daemon run, minted the first time it is
+    /// asked for: the one `control.json` holds.
+    pub fn bridge(&self) -> Option<Token> {
+        let known = |origin: &Origin| origin.kind == OriginKind::Bridge;
+        let mut inner = self.lock();
+        prune(&mut inner, Instant::now());
+        if let Some(entry) = inner.live.iter().find(|entry| known(&entry.origin)) {
+            return Some(entry.token);
+        }
+        let token = fresh()?;
+        let origin = Origin {
+            kind: OriginKind::Bridge,
+            workspace: None,
+            lineage: Lineage::ROOT,
+            has_chat_tab: false,
+            spelling: Spelling::Bare,
+        };
+        inner.live.push(Entry {
+            token,
+            origin: Arc::new(origin),
+            expires: None,
+        });
+        Some(token)
+    }
+
+    /// A Concierge Task token for `task`'s Harness process, which drives
+    /// Ensemblr as the Concierge for 120 seconds; the Task's earlier token
+    /// and permit go, so it holds one lease.
+    ///
+    /// # Errors
+    ///
+    /// [`Refused::Full`] when [`LIVE_TOKENS_MAX`] other Tasks hold one, or
+    /// [`Refused::NoRandomness`].
+    pub fn mint_concierge(&self, task: &str, title: &str) -> Result<Token, Refused> {
+        let held = |origin: &Origin| matches!(&origin.kind, OriginKind::Concierge { task: own, .. } if own == task);
+        let token = fresh().ok_or(Refused::NoRandomness)?;
+        let lease = LeaseId::for_token(token);
+        let now = Instant::now();
+        let mut inner = self.lock();
+        prune(&mut inner, now);
+        let mut replaced = None;
+        inner.live.retain(|entry| {
+            if held(&entry.origin) {
+                replaced = concierge_lease(&entry.origin);
+                false
+            } else {
+                true
+            }
+        });
+        if let Some(replaced) = replaced {
+            inner.permits.retain(|permit| permit.lease != replaced);
+        }
+        let concierges = inner
+            .live
+            .iter()
+            .filter(|entry| matches!(entry.origin.kind, OriginKind::Concierge { .. }))
+            .count();
+        if concierges >= LIVE_TOKENS_MAX {
+            return Err(Refused::Full);
+        }
+        let origin = Origin {
+            kind: OriginKind::Concierge {
+                task: task.to_owned(),
+                title: title.to_owned(),
+                lease,
+            },
+            workspace: None,
+            lineage: Lineage::ROOT,
+            has_chat_tab: false,
+            spelling: Spelling::Mcp,
+        };
+        inner.live.push(Entry {
+            token,
+            origin: Arc::new(origin),
+            expires: Some(now + Duration::from_millis(CONCIERGE_LEASE_MS)),
+        });
+        Ok(token)
+    }
+
+    /// The Concierge Task token `presented` goes, if it is a live one.
+    /// Whether it was.
+    pub fn release_concierge(&self, presented: &str) -> bool {
+        let Some(presented) = Token::parse(presented) else {
+            return false;
+        };
+        let mut inner = self.lock();
+        prune(&mut inner, Instant::now());
+        let mut released = None;
+        inner.live.retain(|entry| {
+            let same: Choice = entry.token.bytes().ct_eq(presented.bytes());
+            if bool::from(same)
+                && let Some(lease) = concierge_lease(&entry.origin)
+            {
+                released = Some(lease);
+                false
+            } else {
+                true
+            }
+        });
+        if let Some(released) = released {
+            inner.permits.retain(|permit| permit.lease != released);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Starts a live Concierge Task token's 120-second lease again.
+    /// Whether it was live and was renewed.
+    pub fn renew_concierge(&self, presented: &str) -> bool {
+        let Some(presented) = Token::parse(presented) else {
+            return false;
+        };
+        let now = Instant::now();
+        let mut inner = self.lock();
+        prune(&mut inner, now);
+        let mut renewed = false;
+        for entry in &mut inner.live {
+            let same: Choice = entry.token.bytes().ct_eq(presented.bytes());
+            if bool::from(same) && concierge_lease(&entry.origin).is_some() {
+                entry.expires = Some(now + Duration::from_millis(CONCIERGE_LEASE_MS));
+                renewed = true;
+            }
+        }
+        renewed
+    }
+
+    /// Adds one 120-second, one-use permit for the exact parsed settings
+    /// `input`, bound to the live Concierge Task token `presented`.
+    pub fn permit_concierge_settings(&self, presented: &str, input: UpdateAppSettings) -> bool {
+        let Some(presented) = Token::parse(presented) else {
+            return false;
+        };
+        let now = Instant::now();
+        let mut inner = self.lock();
+        prune(&mut inner, now);
+        let mut lease = None;
+        for entry in &inner.live {
+            let same: Choice = entry.token.bytes().ct_eq(presented.bytes());
+            if bool::from(same) {
+                lease = concierge_lease(&entry.origin);
+            }
+        }
+        let Some(lease) = lease else { return false };
+        // One pending permit per lease keeps the set bounded by the live
+        // Concierge token cap and makes a later approval supersede stale
+        // intent from the same Task process.
+        inner.permits.retain(|permit| permit.lease != lease);
+        inner.permits.push(Permit {
+            lease,
+            input,
+            expires: now + Duration::from_millis(SETTINGS_PERMIT_MS),
+        });
+        true
+    }
+
+    /// Consumes the exact parsed settings permit for `origin` once. A
+    /// released, replaced or expired lease cannot consume one.
+    pub fn consume_concierge_settings(&self, origin: &Origin, input: &UpdateAppSettings) -> bool {
+        let Some(lease) = concierge_lease(origin) else {
+            return false;
+        };
+        let mut inner = self.lock();
+        prune(&mut inner, Instant::now());
+        let live = inner
+            .live
+            .iter()
+            .any(|entry| concierge_lease(&entry.origin) == Some(lease));
+        if !live {
+            return false;
+        }
+        let at = inner
+            .permits
+            .iter()
+            .position(|permit| permit.lease == lease && permit.input == *input);
+        at.is_some_and(|at| {
+            inner.permits.remove(at);
+            true
+        })
     }
 
     /// Whom `presented`, as `Authorization: Bearer` carries it, stands for.
     #[must_use]
     pub fn resolve(&self, presented: &str) -> Option<Arc<Origin>> {
         let presented = Token::parse(presented)?;
-        let live = self.live.read().unwrap_or_else(PoisonError::into_inner);
+        let mut inner = self.lock();
+        prune(&mut inner, Instant::now());
         let mut found = None;
-        for (token, origin) in live.iter() {
-            let same: Choice = token.bytes().ct_eq(presented.bytes());
+        for entry in &inner.live {
+            let same: Choice = entry.token.bytes().ct_eq(presented.bytes());
             if bool::from(same) {
-                found = Some(Arc::clone(origin));
+                found = Some(Arc::clone(&entry.origin));
             }
         }
         found
@@ -98,19 +324,19 @@ impl Registry {
     }
 
     fn release(&self, gone: impl Fn(&Origin) -> bool) -> bool {
-        let mut live = self.live.write().unwrap_or_else(PoisonError::into_inner);
-        let before = live.len();
-        live.retain(|(_, origin)| !gone(origin));
-        live.len() != before
+        let mut inner = self.lock();
+        prune(&mut inner, Instant::now());
+        let before = inner.live.len();
+        inner.live.retain(|entry| !gone(&entry.origin));
+        inner.live.len() != before
     }
 
     /// How many tokens are live.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.live
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .len()
+        let mut inner = self.lock();
+        prune(&mut inner, Instant::now());
+        inner.live.len()
     }
 
     /// Whether none is.
@@ -123,14 +349,46 @@ impl Registry {
     /// `redactText` takes out.
     #[must_use]
     pub fn tokens(&self, workspace: Option<WorkspaceId>) -> Vec<Token> {
-        self.live
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
+        let mut inner = self.lock();
+        prune(&mut inner, Instant::now());
+        inner
+            .live
             .iter()
-            .filter(|(_, origin)| workspace.is_none() || origin.workspace == workspace)
-            .map(|(token, _)| *token)
+            .filter(|entry| workspace.is_none() || entry.origin.workspace == workspace)
+            .map(|entry| entry.token)
             .collect()
     }
+
+    fn lock(&self) -> RwLockWriteGuard<'_, Inner> {
+        self.inner.write().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn concierge_lease(origin: &Origin) -> Option<LeaseId> {
+    match origin.kind {
+        OriginKind::Concierge { lease, .. } => Some(lease),
+        OriginKind::Session { .. } | OriginKind::Terminal { .. } | OriginKind::Bridge => None,
+    }
+}
+
+fn prune(inner: &mut Inner, now: Instant) {
+    let Inner { live, permits } = inner;
+    live.retain(|entry| entry.expires.is_none_or(|expires| expires > now));
+    permits.retain(|permit| {
+        permit.expires > now
+            && live
+                .iter()
+                .any(|entry| concierge_lease(&entry.origin) == Some(permit.lease))
+    });
+}
+
+/// Why a Concierge Task token wasn't minted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// [`LIVE_TOKENS_MAX`] Concierge Task tokens are live: `denied-quota`.
+    Full,
+    /// The system gave no randomness: `internal`.
+    NoRandomness,
 }
 
 /// A token from the system's generator.
@@ -147,11 +405,20 @@ fn fresh() -> Option<Token> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use serde_json::json;
+
     use ensemblr_core::control::Lineage;
     use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
     use ensemblr_policy::Spelling;
 
-    use super::Registry;
+    use ensemblr_bridge::ops::LIVE_TOKENS_MAX;
+
+    use super::{Refused, Registry};
+    use crate::Op;
+    use crate::args::workspace::{Args as WorkspaceArgs, UpdateAppSettings};
+    use crate::args::{OpArgs, parse};
     use crate::origin::{Origin, OriginKind};
 
     fn session(text: &str) -> SessionId {
@@ -173,6 +440,15 @@ mod tests {
             has_chat_tab: true,
             spelling: Spelling::Mcp,
         }
+    }
+
+    fn settings(value: serde_json::Value) -> UpdateAppSettings {
+        let OpArgs::Workspace(WorkspaceArgs::UpdateAppSettings(settings)) =
+            parse(Op::UpdateAppSettings, value).unwrap()
+        else {
+            panic!("settings arguments");
+        };
+        *settings
     }
 
     #[test]
@@ -204,6 +480,131 @@ mod tests {
         assert!(registry.resolve(&first.hex()).is_none());
         assert!(registry.resolve(&second.hex()).is_some());
         assert_eq!(registry.len(), 1);
+    }
+
+    #[test]
+    fn the_bridge_has_one_token_a_run_and_mints_one_per_concierge_task() {
+        let registry = Registry::default();
+        let bridge = registry.bridge().unwrap();
+        assert_eq!(registry.bridge(), Some(bridge));
+        assert_eq!(
+            registry
+                .resolve(&bridge.hex())
+                .map(|found| found.kind.clone()),
+            Some(OriginKind::Bridge)
+        );
+
+        let first = registry.mint_concierge("task-1", "Plan").unwrap();
+        let second = registry.mint_concierge("task-1", "Plan").unwrap();
+        assert!(registry.resolve(&first.hex()).is_none(), "replaced");
+        let found = registry.resolve(&second.hex()).unwrap();
+        assert!(matches!(
+            found.kind,
+            OriginKind::Concierge {
+                ref task,
+                ref title,
+                ..
+            } if task == "task-1" && title == "Plan"
+        ));
+        assert_eq!(found.workspace, None);
+
+        assert!(!registry.release_concierge(&bridge.hex()), "not a Task's");
+        assert!(registry.release_concierge(&second.hex()));
+        assert!(!registry.release_concierge(&second.hex()));
+        assert!(!registry.release_concierge("not a token"));
+        assert!(registry.resolve(&second.hex()).is_none());
+        assert!(registry.resolve(&bridge.hex()).is_some());
+    }
+
+    #[test]
+    fn the_sixty_fifth_live_concierge_task_token_is_refused() {
+        let registry = Registry::default();
+        for task in 0..LIVE_TOKENS_MAX {
+            assert!(registry.mint_concierge(&format!("t{task}"), "x").is_ok());
+        }
+        assert_eq!(registry.mint_concierge("one-more", "x"), Err(Refused::Full));
+        assert!(
+            registry.mint_concierge("t0", "again").is_ok(),
+            "replaces its own"
+        );
+        assert!(registry.terminal(workspace(), "ws:run").is_some());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_concierge_task_token_expires_unless_the_bridge_renews_it() {
+        let registry = Registry::default();
+        let token = registry.mint_concierge("task-1", "Plan").unwrap();
+
+        tokio::time::advance(Duration::from_secs(119)).await;
+        assert!(registry.resolve(&token.hex()).is_some());
+        assert!(registry.renew_concierge(&token.hex()));
+        tokio::time::advance(Duration::from_secs(119)).await;
+        assert!(registry.resolve(&token.hex()).is_some());
+        tokio::time::advance(Duration::from_secs(2)).await;
+        assert!(registry.resolve(&token.hex()).is_none());
+        assert!(!registry.renew_concierge(&token.hex()));
+        assert_eq!(registry.len(), 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn expired_concierge_tokens_do_not_hold_the_live_quota() {
+        let registry = Registry::default();
+        for task in 0..LIVE_TOKENS_MAX {
+            registry.mint_concierge(&format!("t{task}"), "x").unwrap();
+        }
+        tokio::time::advance(Duration::from_secs(121)).await;
+        assert_eq!(registry.len(), 0);
+        assert!(registry.mint_concierge("next", "x").is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_settings_permit_matches_once_and_expires() {
+        let registry = Registry::default();
+        let token = registry.mint_concierge("task-1", "Plan").unwrap();
+        let origin = registry.resolve(&token.hex()).unwrap();
+        let approved = settings(json!({"general": {"desktopNotifications": false}}));
+        let other = settings(json!({"general": {"desktopNotifications": true}}));
+
+        assert!(registry.permit_concierge_settings(&token.hex(), approved.clone()));
+        assert!(!registry.consume_concierge_settings(&origin, &other));
+        assert!(registry.consume_concierge_settings(&origin, &approved));
+        assert!(!registry.consume_concierge_settings(&origin, &approved));
+
+        assert!(registry.permit_concierge_settings(&token.hex(), approved.clone()));
+        tokio::time::advance(Duration::from_secs(60)).await;
+        assert!(registry.renew_concierge(&token.hex()));
+        tokio::time::advance(Duration::from_secs(61)).await;
+        assert!(!registry.consume_concierge_settings(&origin, &approved));
+    }
+
+    #[test]
+    fn a_settings_permit_never_debug_prints_its_approved_input() {
+        let registry = Registry::default();
+        let token = registry.mint_concierge("task-1", "Plan").unwrap();
+        let marker = "TOP-SECRET-APPROVED-VALUE";
+        let approved = settings(json!({"git": {"branchPrefixCustom": marker}}));
+
+        assert!(registry.permit_concierge_settings(&token.hex(), approved));
+        let debug = format!("{registry:?}");
+        assert!(!debug.contains(marker), "approved input leaked: {debug}");
+        assert!(debug.contains("input: …"), "permit redaction is visible");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn replacement_and_release_drop_a_task_tokens_settings_permit() {
+        let registry = Registry::default();
+        let input = settings(json!({"general": {"desktopNotifications": false}}));
+        let first = registry.mint_concierge("task-1", "Plan").unwrap();
+        let old_origin = registry.resolve(&first.hex()).unwrap();
+        assert!(registry.permit_concierge_settings(&first.hex(), input.clone()));
+
+        let second = registry.mint_concierge("task-1", "Again").unwrap();
+        let new_origin = registry.resolve(&second.hex()).unwrap();
+        assert!(!registry.consume_concierge_settings(&old_origin, &input));
+        assert!(!registry.consume_concierge_settings(&new_origin, &input));
+        assert!(registry.permit_concierge_settings(&second.hex(), input.clone()));
+        assert!(registry.release_concierge(&second.hex()));
+        assert!(!registry.consume_concierge_settings(&new_origin, &input));
     }
 
     #[test]

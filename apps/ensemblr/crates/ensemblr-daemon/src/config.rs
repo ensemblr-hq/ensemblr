@@ -7,11 +7,14 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use ensemblr_core::paths::Places;
+use ensemblr_core::product::Product;
 use ensemblr_fake_harness::FakeConfig;
 
 /// The daemon's configuration.
 #[derive(Debug, Clone)]
 pub struct Config {
+    /// The identity injected by the production entry point or a test.
+    pub product: Product,
     /// Where it keeps everything (ADR 0106).
     pub places: Places,
     /// The `PATH` every child gets. Phase 9 replaces it with the login
@@ -35,6 +38,10 @@ pub struct Config {
     /// agents, their hooks or their MCP servers. A daemon that runs the
     /// fake runs only the fake either way.
     pub harnesses: bool,
+    /// Where Linear is and which store secrets go to (phase 14). The
+    /// default reaches nothing and keeps secrets in memory; `main.rs` sets
+    /// [`crate::IntegrationsConfig::production`].
+    pub integrations: crate::IntegrationsConfig,
 }
 
 impl Config {
@@ -42,6 +49,7 @@ impl Config {
     #[must_use]
     pub fn new(places: Places) -> Self {
         Self {
+            product: Product::development(),
             places,
             path: std::env::var_os("PATH").unwrap_or_default(),
             git: PathBuf::from("git"),
@@ -49,6 +57,7 @@ impl Config {
             git_env: Vec::new(),
             fake: None,
             harnesses: true,
+            integrations: crate::IntegrationsConfig::default(),
         }
     }
 }

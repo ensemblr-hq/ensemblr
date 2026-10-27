@@ -165,7 +165,7 @@ async fn create(client: &Client, arguments: Create) -> Result<(), CliError> {
     let source = match (branch, pr, issue) {
         (Some(name), _, _) => SourceRequest::Branch { name, duplicate },
         (None, Some(number), _) => SourceRequest::PullRequest { number },
-        (None, None, Some(number)) => SourceRequest::Issue { number },
+        (None, None, Some(number)) => SourceRequest::Issue { repo: None, number },
         (None, None, None) => SourceRequest::DefaultBranch,
     };
     let new = NewWorkspace {

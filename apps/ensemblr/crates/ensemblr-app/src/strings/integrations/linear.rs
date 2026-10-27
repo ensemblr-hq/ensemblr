@@ -1,0 +1,65 @@
+//! Linear's view, account and failure words.
+
+use ensemblr_client::integrations::{IntegrationsFailure, IntegrationsNotice};
+
+/// What `failure` says.
+pub(super) fn failure(failure: &IntegrationsFailure) -> String {
+    use IntegrationsFailure as F;
+    match failure {
+        F::LinearClientIdMissing => "This build has no Linear app configured.".to_owned(),
+        F::LinearNotConnected => "Connect Linear to see its issues.".to_owned(),
+        F::LinearReconnectRequired { .. } => "Sign in to this Linear account again.".to_owned(),
+        F::LinearAmbiguousAccount { .. } => {
+            "More than one organization has that issue. Choose an organization.".to_owned()
+        }
+        F::LinearNotFound { issue } => format!("Linear has no issue {issue}."),
+        F::LinearRateLimited { .. } => "Linear is limiting requests. Try again shortly.".to_owned(),
+        F::LinearPermissionDenied => "Linear did not allow that change.".to_owned(),
+        F::LinearUnreachable => "Linear could not be reached.".to_owned(),
+        F::LinearSignInTimedOut => "Linear sign-in timed out.".to_owned(),
+        F::LinearSignInDenied => "Linear sign-in was denied.".to_owned(),
+        F::LinearSignInCanceled => "Linear sign-in was canceled.".to_owned(),
+        F::LinearSignInPortsBusy => "No local callback port is free for Linear sign-in.".to_owned(),
+        F::LinearAssetHostRefused => {
+            "That image did not come from Linear's upload host.".to_owned()
+        }
+        _ => failure.to_string(),
+    }
+}
+
+/// What `notice` says.
+pub(crate) fn notice(notice: &IntegrationsNotice) -> String {
+    use IntegrationsNotice as N;
+    match notice {
+        N::LinearNarrowed { .. } => {
+            "Some organizations could not be read. Cached issues remain available.".to_owned()
+        }
+        N::LinearRevokeFailed => {
+            "The account was removed here, but Linear did not confirm revocation.".to_owned()
+        }
+        N::LinearCloseOutSkipped { .. } => {
+            "The linked issue was not moved because its organization is not connected here."
+                .to_owned()
+        }
+        _ => notice.to_string(),
+    }
+}
+
+pub(crate) const ISSUES: &str = "Issues";
+pub(crate) const RESET_FILTERS: &str = "Reset filters";
+pub(crate) const CONNECT: &str = "Connect Linear…";
+pub(crate) const DISCONNECT: &str = "Disconnect";
+pub(crate) const CONFIRM_DISCONNECT: &str = "Confirm disconnect";
+pub(crate) const RECONNECT: &str = "Reconnect";
+pub(crate) const EDIT: &str = "Edit";
+pub(crate) const CLOSE_EDITOR: &str = "Close editor";
+pub(crate) const LOADING: &str = "Loading Linear issues…";
+pub(crate) const EMPTY: &str = "No Linear issues match these filters.";
+pub(crate) const PICK: &str = "Choose an issue to read its details.";
+pub(crate) const COMMENTS: &str = "Comments";
+pub(crate) const DESCRIPTION: &str = "Description";
+pub(crate) const IMAGE: &str = "Linear image";
+pub(crate) const PRIORITY: &str = "Priority";
+pub(crate) const ACCOUNTS: &str = "Linear";
+pub(crate) const ACCOUNTS_LINE: &str = "Organizations connected on this machine.";
+pub(crate) const NOT_CONNECTED: &str = "No Linear account is connected.";

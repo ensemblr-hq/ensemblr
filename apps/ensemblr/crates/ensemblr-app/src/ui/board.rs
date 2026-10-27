@@ -9,11 +9,13 @@
 
 mod card;
 mod column;
+mod issue;
 mod toolbar;
 
 use std::cell::Cell;
 use std::rc::Rc;
 
+use ensemblr_core::integrations::TrackerKey;
 use ensemblr_core::{BoardColumn, ProjectId, WorkspaceId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -26,6 +28,7 @@ use gpui_component::v_flex;
 
 use crate::command::{BOARD_CONTEXT, Ctx, Dismiss};
 use crate::model::board::{self, COLUMNS, Column, Direction};
+use crate::model::trackers::Filters;
 use crate::state::app::{AppState, Ask};
 use crate::state::board::BoardState;
 use crate::state::layout::SavedLayout;
@@ -35,7 +38,8 @@ use crate::ui::sidebar::menu::{OpenMenu, runner};
 pub(crate) struct BoardView {
     app: Entity<AppState>,
     columns: [Column; 5],
-    revision: Option<u64>,
+    /// The store's and the Backlog's revisions the columns were made at.
+    revision: Option<(u64, u64)>,
     state: BoardState,
     filter: Option<Entity<InputState>>,
     filter_text: String,
@@ -97,11 +101,21 @@ impl BoardView {
     /// Works the columns out again when the store, or with `force` the
     /// filter or facet, changed.
     fn refresh(&mut self, force: bool, cx: &mut Context<'_, Self>) {
-        let revision = self.app.read(cx).store().revision();
+        let app = self.app.read(cx);
+        let backlog = &app.trackers.backlog;
+        let revision = (app.store().revision(), backlog.revision());
         if !force && self.revision == Some(revision) {
             return;
         }
-        self.columns = board::columns(self.app.read(cx).store(), &self.filter_text, self.facet);
+        let columns = board::columns(app.store(), &self.filter_text, self.facet);
+        let issues = crate::model::trackers::shown(
+            backlog.issues(),
+            &backlog.board,
+            self.facet,
+            &self.filter_text,
+            &[],
+        );
+        self.columns = board::with_issues(columns, &issues);
         self.revision = Some(revision);
     }
 
@@ -187,6 +201,58 @@ impl BoardView {
         cx.notify();
     }
 
+    /// Applies the Backlog's source, Assignee and ordering controls.
+    pub(crate) fn set_issue_filters(&mut self, filters: Filters, cx: &mut Context<'_, Self>) {
+        self.app.update(cx, |app, cx| {
+            app.trackers.backlog.board = filters;
+            cx.notify();
+        });
+        self.refresh(true, cx);
+        cx.notify();
+    }
+
+    /// Selects one Tracker issue for the command table.
+    fn select_issue(&mut self, key: TrackerKey, cx: &mut Context<'_, Self>) {
+        self.app.update(cx, |app, cx| {
+            app.trackers.backlog.selected = Some(key);
+            app.set_cursor(None, cx);
+        });
+        cx.notify();
+    }
+
+    /// Applies the meaning of an issue dropped on a Board well.
+    fn drop_issue(
+        &mut self,
+        key: TrackerKey,
+        column: BoardColumn,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let issue = self.app.read(cx).trackers.backlog.issue(&key).cloned();
+        let Some(issue) = issue else {
+            return;
+        };
+        match column {
+            BoardColumn::Backlog => {}
+            BoardColumn::Canceled => {
+                crate::state::trackers::dismiss(&self.app, key, Some(window.window_handle()), cx);
+            }
+            BoardColumn::InProgress | BoardColumn::InReview | BoardColumn::Done => {
+                if let [project] = issue.takers.as_slice() {
+                    crate::state::trackers::create(
+                        &self.app,
+                        &issue,
+                        *project,
+                        Some(window.window_handle()),
+                        cx,
+                    );
+                } else {
+                    crate::ui::integrations::trackers::choose(&self.app, Some(key), window, cx);
+                }
+            }
+        }
+    }
+
     /// Opens or closes a collapsed column.
     fn toggle_opened(&mut self, column: BoardColumn, cx: &mut Context<'_, Self>) {
         self.opened = (self.opened != Some(column)).then_some(column);
@@ -213,7 +279,7 @@ impl BoardView {
         self.app
             .update(cx, |app, cx| app.set_cursor(Some(workspace), cx));
         let ctx =
-            Ctx::of(self.app.read(cx), &SavedLayout::default(), true).for_workspace(workspace);
+            Ctx::of(self.app.read(cx), &SavedLayout::default(), true, cx).for_workspace(workspace);
         let app = self.app.clone();
         self.menu = Some(OpenMenu::open(
             at,
@@ -336,6 +402,9 @@ impl Render for BoardView {
             })
             .child(measure)
             .child(toolbar::toolbar(self, &filter, cx))
+            .when_some(toolbar::failures(self, cx), |board, failures| {
+                board.child(failures)
+            })
             .child(column::columns(self, cx))
             .when(self.lifted, |board| board.child(card::lifted(self, cx)))
             .when_some(self.menu.as_ref(), |board, menu| board.child(menu.render()))

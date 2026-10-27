@@ -23,8 +23,8 @@ use std::path::Path;
 
 use concierge_computer_use::SERVER_NAME;
 use concierge_core::{
-    AccessLevel, ConnectorAddress, ConnectorChoices, ConnectorName, ConnectorSetting, Harness,
-    HostPattern,
+    AccessLevel, ConnectorAddress, ConnectorChoices, ConnectorName, ConnectorSetting,
+    ENSEMBLR_CONNECTOR, Harness, HostPattern,
 };
 use concierge_store::{CatalogEntry, CatalogStatus, CatalogTransport};
 use ensemblr_harness::mcp_tool_prefix;
@@ -39,6 +39,10 @@ const AWAITING_APPROVAL: &str = "APPROVAL_REQUIRED";
 /// Claude Code's code for a server a managed policy blocks, which holds on
 /// the whole machine.
 const POLICY_BLOCKED: &str = "POLICY_BLOCKED";
+
+/// The Ensemblr tool that changes Ensemblr's app settings: every call to it
+/// asks the user, at every Approval mode (ADR 0124).
+pub(crate) const ENSEMBLR_SETTINGS_TOOL: &str = "mcp__ensemblr__ensemblr_update_app_settings";
 
 /// What a Task's `claude` starts with for its Connectors.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -67,6 +71,9 @@ pub(crate) struct Plan {
     /// For a Codex Task, the prefixes of the calls to each Codex app's
     /// tools, with the app's Connector: one Connector may have several.
     pub(crate) app_prefixes: Vec<(String, ConnectorName)>,
+    /// Whether the layers turn the Ensemblr Connector on: the Harness gets
+    /// Ensemblr's server while Ensemblr runs (ADR 0124).
+    pub(crate) ensemblr: bool,
 }
 
 /// A Program on this computer, as the catalog has it.
@@ -141,6 +148,8 @@ impl Plan {
                 plan.let_through(entry, setting);
             }
         }
+        plan.ensemblr = ConnectorName::new(ENSEMBLR_CONNECTOR)
+            .is_ok_and(|name| ConnectorChoices::effective(layers, &name) != ConnectorSetting::Off);
         plan
     }
 
@@ -196,7 +205,7 @@ impl Plan {
     /// ask before every call to the Ask first ones, or `None` when there
     /// are none of either.
     pub(crate) fn settings(&self) -> Option<Value> {
-        if self.denied.is_empty() && self.ask_first.is_empty() {
+        if self.denied.is_empty() && self.ask_first.is_empty() && !self.ensemblr {
             return None;
         }
         let mut settings = Map::new();
@@ -208,15 +217,29 @@ impl Plan {
                 .collect();
             settings.insert("deniedMcpServers".to_owned(), Value::Array(denied));
         }
-        if !self.ask_first.is_empty() {
-            let ask: Vec<Value> = self
-                .ask_first
-                .iter()
-                .map(|name| Value::String(rule(name)))
-                .collect();
+        let ask: Vec<Value> = self
+            .ask_first
+            .iter()
+            .map(rule)
+            .chain(self.ensemblr.then(|| ENSEMBLR_SETTINGS_TOOL.to_owned()))
+            .map(Value::String)
+            .collect();
+        if !ask.is_empty() {
             settings.insert("permissions".to_owned(), json!({"ask": ask}));
         }
         Some(Value::Object(settings))
+    }
+
+    /// The tools every call to which asks, whatever the Connector's
+    /// setting, each with its Connector: Ensemblr's settings tool while the
+    /// Ensemblr Connector is on.
+    pub(crate) fn always_ask(&self) -> Vec<(String, ConnectorName)> {
+        let ensemblr = ConnectorName::new(ENSEMBLR_CONNECTOR).ok();
+        ensemblr
+            .filter(|_| self.ensemblr)
+            .map(|name| (ENSEMBLR_SETTINGS_TOOL.to_owned(), name))
+            .into_iter()
+            .collect()
     }
 
     /// The prefixes of the tools of the Ask first Connectors, each with its
@@ -736,5 +759,48 @@ mod tests {
             assert!(!plan.decided.contains(&name("Codex GitHub")));
             assert!(plan.codex_apps.is_empty() && plan.app_prefixes.is_empty());
         }
+    }
+
+    #[test]
+    fn only_a_layer_naming_ensemblr_turns_it_on_and_then_its_settings_tool_always_asks() {
+        let everything = ConnectorChoices::new().changed(&ConnectorChange {
+            connector: None,
+            setting: Some(ConnectorSetting::Allowed),
+        });
+        let plain = Plan::new(
+            &catalog(),
+            &[&everything],
+            AccessLevel::FullAccess,
+            Path::new("/work"),
+            Harness::ClaudeCode,
+        );
+        assert!(!plain.ensemblr);
+        assert_eq!(plain.settings(), None);
+        assert_eq!(plain.always_ask(), Vec::new());
+
+        let task = set(
+            ConnectorChoices::new(),
+            "ensemblr",
+            ConnectorSetting::Allowed,
+        );
+        let on = Plan::new(
+            &catalog(),
+            &[&task, &everything],
+            AccessLevel::FullAccess,
+            Path::new("/work"),
+            Harness::ClaudeCode,
+        );
+        assert!(on.ensemblr);
+        assert_eq!(
+            on.settings(),
+            Some(json!({"permissions": {"ask": ["mcp__ensemblr__ensemblr_update_app_settings"]}}))
+        );
+        assert_eq!(
+            on.always_ask(),
+            [(
+                "mcp__ensemblr__ensemblr_update_app_settings".to_owned(),
+                name("ensemblr")
+            )]
+        );
     }
 }

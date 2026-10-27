@@ -1,0 +1,38 @@
+[package]
+name = "ensemblr-linear"
+description = "Ensemblr's Linear client: OAuth with PKCE, the loopback callback, GraphQL, uploads"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+
+[features]
+# The fake Linear server the daemon's tests and the bench run (Builder B).
+fake = []
+
+# Phase 14, Builder B adds the client's dependencies (ureq, serde, sha2,
+# base64, getrandom, subtle, url; axum for the callback and the fake) under
+# this heading.
+[dependencies]
+axum.workspace = true
+base64.workspace = true
+form_urlencoded.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net", "rt", "sync", "time"] }
+tracing.workspace = true
+ureq.workspace = true
+url.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+
+[lints]
+workspace = true

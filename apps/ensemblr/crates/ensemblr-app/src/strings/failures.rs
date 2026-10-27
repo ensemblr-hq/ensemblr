@@ -3,7 +3,7 @@
 //! words. The daemon's own `Display` is for logs only. [`refused`] sorts
 //! the codes by what they are about, and each group words its own.
 
-use ensemblr_client::{ClientError, Failure};
+use ensemblr_client::{ClientError, CutoverFailure, Failure};
 use ensemblr_core::NameProblem;
 
 use crate::strings::sidebar::harness;
@@ -27,6 +27,7 @@ pub(crate) fn of(error: &ClientError) -> String {
                                              starts."
             .to_owned(),
         ClientError::Spawn { .. }
+        | ClientError::Launchd { .. }
         | ClientError::DaemonFailed { .. }
         | ClientError::NotReady { .. } => {
             "Ensemblr couldn't start its daemon. Its log says why.".to_owned()
@@ -90,6 +91,33 @@ fn refused(failure: &Failure) -> String {
         Failure::Agent(failure) => super::agent::failure(failure),
         Failure::Control(failure) => super::control::failure(failure),
         Failure::Sync(failure) => super::sync::failure(failure),
+        Failure::Integrations(failure) => super::integrations::failure(failure),
+        Failure::Cutover(failure) => cutover(failure).to_owned(),
+    }
+}
+
+/// Why the one-time Release cutover was refused.
+const fn cutover(failure: &CutoverFailure) -> &'static str {
+    match failure {
+        CutoverFailure::WrongChannel { .. } => {
+            "Only a Release build can move an Ensemblr 0.2 installation."
+        }
+        CutoverFailure::UnsupportedPlatform => {
+            "This operating system can't move an Ensemblr 0.2 installation."
+        }
+        CutoverFailure::LegacyRunning => "Quit Ensemblr 0.2 and stop its daemon, then check again.",
+        CutoverFailure::StalePlan { .. } => {
+            "The Ensemblr 0.2 files changed after review. Check them again before running cutover."
+        }
+        CutoverFailure::UnsafeSource { .. } => {
+            "The Ensemblr 0.2 folder has an unsafe path, so nothing was moved."
+        }
+        CutoverFailure::Scan { .. } => {
+            "Ensemblr couldn't check the 0.2 installation. Its daemon log says why."
+        }
+        CutoverFailure::Apply { .. } => {
+            "Ensemblr couldn't finish cutover. The 0.2 files remain in place, and the daemon log says why."
+        }
     }
 }
 

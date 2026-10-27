@@ -201,6 +201,7 @@ impl WorkspacesSubscription {
                     | Update::Agent(_)
                     | Update::Control(_)
                     | Update::Sync(_)
+                    | Update::Integrations(_)
                     | Update::Review(_)
                     | Update::Settings(_) => {}
                 }

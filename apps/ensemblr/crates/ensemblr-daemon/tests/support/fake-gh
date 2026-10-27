@@ -4,6 +4,11 @@
 # and `env` the last call's environment; `repo clone <owner/repo> <dest>`
 # clones `remotes/<repo>.git`, `pr view <n>` and `issue view <n>` print
 # `pr-<n>.json` and `issue-<n>.json`, and `api user` prints `login`.
+# Phase 14: `issue list --repo <o/n>` prints `issues-<o>-<n>.json` (`[]`
+# without one) and refuses a search without `no:assignee`; a repository
+# named in `disabled` has its Issues off, with gh's own words; and
+# `issues-<o>-<n>.fail` is printed as its error. `repo set-default --view`
+# prints `default-repo`, if there is one.
 # Anything else goes to `more` in the same folder, if a test put one there.
 state="$(cd "$(dirname "$0")/.." && pwd)/gh"
 printf '%s\n' "$*" >> "$state/log"
@@ -20,12 +25,48 @@ case "$1 $2" in
     exit 1
     ;;
 "issue view")
+    repo="" previous=""
+    for argument in "$@"; do
+        case "$previous" in --repo) repo="$argument" ;; esac
+        previous="$argument"
+    done
+    name=$(printf '%s' "$repo" | tr '/' '-')
+    if [ -n "$name" ] && [ -f "$state/issue-$name-$3.json" ]; then
+        exec cat "$state/issue-$name-$3.json"
+    fi
     if [ -f "$state/issue-$3.json" ]; then exec cat "$state/issue-$3.json"; fi
     echo "GraphQL: Could not resolve to an issue or pull request with the number of $3." >&2
     exit 1
     ;;
 "api user")
     exec cat "$state/login"
+    ;;
+"issue list")
+    repo="" search="" previous=""
+    for argument in "$@"; do
+        case "$previous" in
+        --repo) repo="$argument" ;;
+        --search) search="$argument" ;;
+        esac
+        previous="$argument"
+    done
+    case "$search" in
+    *no:assignee*) ;;
+    *) echo "fake gh: issue list without no:assignee: $*" >&2; exit 3 ;;
+    esac
+    name=$(printf '%s' "$repo" | tr '/' '-')
+    if [ -f "$state/disabled" ] && grep -qxF "$repo" "$state/disabled"; then
+        echo "the '$repo' repository has disabled issues" >&2
+        exit 1
+    fi
+    if [ -f "$state/issues-$name.fail" ]; then cat "$state/issues-$name.fail" >&2; exit 1; fi
+    if [ -f "$state/issues-$name.json" ]; then exec cat "$state/issues-$name.json"; fi
+    echo '[]'
+    exit 0
+    ;;
+"repo set-default")
+    if [ -f "$state/default-repo" ]; then exec cat "$state/default-repo"; fi
+    exit 0
     ;;
 esac
 # A later phase's commands: phase 10's tests put its pull request fake here.

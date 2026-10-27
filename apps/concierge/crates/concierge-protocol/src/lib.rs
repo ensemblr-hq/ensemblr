@@ -30,6 +30,7 @@ mod computer_use;
 mod connector;
 mod defaults;
 mod diagnostics;
+mod ensemblr;
 mod failure;
 pub mod frame;
 mod grant;
@@ -64,13 +65,14 @@ pub use claude::{
 pub use composer::{ClaudeOptions, CommandOption, FileMatch, ModelOption, Place};
 pub use computer_use::{ComputerUseState, ConsentRequest, OverlayInfo};
 pub use connector::{
-    ConnectorChangeSpec, ConnectorInfo, ConnectorScope, ConnectorStatus, ConnectorTool,
-    ConnectorsReport, NamedConnectorSetting,
+    ConnectorChangeSpec, ConnectorChanges, ConnectorInfo, ConnectorScope, ConnectorStatus,
+    ConnectorTool, ConnectorsReport, NamedConnectorSetting,
 };
 pub use defaults::NewTaskDefaults;
 pub use diagnostics::{
     Diagnostics, HarnessCheck, HarnessStatus, LogSink, StorageKind, StorageUsage, Support,
 };
+pub use ensemblr::{EnsemblrBridge, EnsemblrState};
 pub use grant::{GrantAvailability, GrantStatus};
 pub use handshake::PROTOCOL_VERSION;
 pub use message::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame, Update};

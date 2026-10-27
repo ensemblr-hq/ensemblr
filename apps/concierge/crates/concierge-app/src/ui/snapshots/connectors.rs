@@ -23,6 +23,8 @@ use crate::state::connectors::{ConnectorsModel, Target};
 use crate::ui::connectors::show_project_connectors;
 use crate::ui::main_window::MainWindow;
 
+mod ensemblr;
+
 /// A tool: its name, what it does, whether it only reads and whether it
 /// can delete.
 fn tool(name: &str, description: &str, read_only: bool, destructive: bool) -> ConnectorTool {
@@ -162,6 +164,7 @@ pub(super) fn report() -> ConnectorsReport {
         ],
         named: Vec::new(),
         others: None,
+        ensemblr: None,
     }
 }
 
@@ -195,6 +198,7 @@ pub(super) fn scoped(
         connectors,
         named,
         others,
+        ensemblr: None,
     }
 }
 

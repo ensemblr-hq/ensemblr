@@ -19,7 +19,7 @@ Blocks until Sessions you started settle, without polling. `targets` defaults to
 Tells the Session that started you something, with `reason` and `message`. `need_decision` and `blocked` end its wait at once, so use them only when you can't produce your deliverable until someone answers; `progress` and `done` only inform. The signal is kept until its next wait reports it, and the answer is `{notified: true}`. Decisions you could take yourself belong in the `Open questions` of your final message instead. A Session nobody started gets `not-found`.
 
 ## messageConcierge
-Writes to the user's Concierge, with `reason` and `message` (at most 4000 characters); the sender is you, from your token. No Concierge is connected in this build, so this answers `not-found`: put what you meant to say in your final message instead.
+Writes to the user's Concierge, with `reason` and `message` (at most 4000 characters); the sender is you, from your token. It answers once Concierge has it: `{status: "delivered"}`, or `{status: "failed", reason}`. With no Concierge listening it answers `not-found` and nothing is kept: put what you meant to say in your final message instead. A conversation may send 10, and 3 a minute.
 
 ## listModels
 Lists the models you may start a Session on: `{allowedRuntimes, callerRuntime, crossRuntimeDelegationEnabled, defaultModelId, models}`, each model `{id, runtime, vendor, displayName, roles, tier, thinkingLevels, thinkingAxis}`. `runtime` is the Harness (`claude`, `codex` or `pi`), not the company behind the model (`vendor`). The list holds only your Harness's models unless the user allowed delegating across Harnesses. `roles` are the advisory roles the user tagged the model for, `thinkingLevels` its ladder for `thinkingLevel`, and a `frontier` `tier` asks the user before a Session starts on it. Pass a model's `id` as `{tool:start_conversation}`'s `model`.
@@ -154,10 +154,10 @@ Changes a Linear issue (`issueId`): its `stateId`, `assigneeId`, `priority` (0 t
 Retired: Project Memory belongs to the Concierge app now, and Ensemblr refuses this for everyone with `denied-scope`.
 
 ## getAppSettings
-Reads the editable sections of the app's settings: general, models, providers, git, appearance, concierge and experimental. Change them with `{tool:update_app_settings}`.
+Reads the editable sections of the app's settings: general, models, providers, git, appearance and experimental. Change them with `{tool:update_app_settings}`.
 
 ## updateAppSettings
-Changes the app's settings with a patch of the sections `{tool:get_app_settings}` reads: only the keys you pass change. Every change asks the user first. The compute queue's settings, the control layer's limits and the read-only tool lists can't be changed here. Answers the saved sections.
+Changes the app's settings with a patch of the sections `{tool:get_app_settings}` reads: only the keys you pass change. Every change asks the user first. The compute queue's settings, the control layer's limits and the read-only tool lists can't be changed here, and the `concierge` section is refused: Ensemblr has no built-in Concierge any more. Answers the saved sections.
 
 ## askUserQuestion
 Puts one to four questions to the user in your chat tab, in place of the composer, and blocks until they answer, with no time limit. Each question has two to six options with distinct labels (at most 80 characters; `other`, `next` and `type something` are reserved), an optional `header` (cut at 64 characters) and `multiSelect`; the user may also type an answer of their own. Answers `{answers, cancelled, summary}`, each answer `{question, picked, other}`. One questionnaire at a time: a second call while one is open comes back unanswered, and a turn that ends withdraws it; in both cases `summary` says it wasn't a decline, so you may ask again. Refused under AFK: decide, and record the assumption.
@@ -179,3 +179,18 @@ Submits your plan for the user's review while Plan Mode is on: a `title` (at mos
 
 ## getLinkedIssue
 `/invoke` only. The Linear issue the Workspace was created from, its description cut at 8000 characters: `{issue}`, null when there is none or Linear can't be read.
+
+## mintConciergeToken
+`/invoke` only, for the Concierge Bridge's token. A 120-second Concierge Task token for one Harness process of the Concierge Task `task` (1 to 64 letters, digits or hyphens), whose `title` is one trimmed line of at most 120 characters: `{token}`. It stands for the Concierge and replaces the Task's earlier one. Renew it with `renewConciergeToken` while the process lives. Refused with `denied-quota` while 64 are live.
+
+## releaseConciergeToken
+`/invoke` only, for the Concierge Bridge's token. The Concierge Task token `token` goes, as its process stops: `{released}`, false when it had gone already.
+
+## takeConciergeMessages
+`/invoke` only, for the Concierge Bridge's token. The long poll for agents' `message_concierge` messages: it acknowledges the last answer's messages (`acks`, at most 32, each `{id, delivered, reason?}`), redelivers any unacknowledged messages, then waits up to `waitMs` (1000 to 60000, 25000 by default) for a new batch and answers `{messages}`, at most 8, oldest first. A newer poll makes an open one answer no messages at once.
+
+## approveConciergeSettings
+`/invoke` only, for the Concierge Bridge's token. Grants the live Concierge Task `token` one 120-second permit for the exact strictly parsed `updateAppSettings` `input`: `{approved: true}`. The matching settings call consumes it once; another input, a replay, an expired permit or a replaced token is refused with `denied-permission`.
+
+## renewConciergeToken
+`/invoke` only, for the Concierge Bridge's token. Starts the live Concierge Task `token`'s 120-second lease again: `{renewed: true}`. An expired, released or replaced token is refused with `denied-permission` and must be minted again.

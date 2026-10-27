@@ -1,0 +1,35 @@
+[package]
+name = "ensemblr-infisical"
+description = "Ensemblr's Infisical client: Universal Auth, projects, secrets, .infisical.json"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+
+[features]
+# The fake Infisical server the daemon's tests and the bench run (Builder A).
+fake = ["dep:axum", "dep:futures-util", "dep:tokio"]
+
+# Phase 14, Builder A: the REST client over ureq (blocking, run on the
+# daemon's blocking pool), its JSON, the instance's URL, the values as
+# ensemblr-secrets' Secrets; axum, futures-util and tokio for the fake.
+[dependencies]
+axum = { workspace = true, optional = true }
+ensemblr-secrets.workspace = true
+futures-util = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, optional = true, features = ["net", "rt", "sync", "time"] }
+ureq.workspace = true
+url.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
+
+[lints]
+workspace = true

@@ -136,7 +136,12 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
     // macOS's Trash is `~/.Trash`, which the daemon finds itself.
     let trash = cfg!(target_os = "linux").then(|| data_home(&home).join("Trash"));
     let others = OtherHarnesses::find().await;
+    let ensemblr = ensemblr_control_file(&home);
     let config = others.configure(Config::new(socket, data, home, cli.clone()));
+    let config = match ensemblr {
+        Some(file) => config.with_ensemblr(file),
+        None => config,
+    };
     let config = match trash {
         Some(trash) => config.with_trash(trash),
         None => config,
@@ -441,6 +446,29 @@ fn parse_switch(value: &str) -> Option<bool> {
 
 fn parse_port(value: &str) -> Option<u16> {
     value.trim().parse().ok().filter(|port| *port != 0)
+}
+
+/// Ensemblr's control file (ADR 0124): `CONCIERGE_ENSEMBLR_CONTROL_FILE`
+/// when it names an absolute path, else beside Ensemblr's socket:
+/// `$XDG_RUNTIME_DIR/ensemblr-next/control.json` on Linux, and
+/// `~/Library/Application Support/Ensemblr Next/control.json` on macOS
+/// until Ensemblr gives macOS its own place.
+fn ensemblr_control_file(home: &Path) -> Option<PathBuf> {
+    const FILE_NAME: &str = ensemblr_bridge::file::FILE_NAME;
+    let absolute = |value: OsString| Some(PathBuf::from(value)).filter(|path| path.is_absolute());
+    if let Some(file) = env::var_os("CONCIERGE_ENSEMBLR_CONTROL_FILE").and_then(absolute) {
+        return Some(file);
+    }
+    if cfg!(target_os = "macos") {
+        return Some(
+            home.join("Library")
+                .join("Application Support")
+                .join("Ensemblr Next")
+                .join(FILE_NAME),
+        );
+    }
+    let runtime = env::var_os("XDG_RUNTIME_DIR").and_then(absolute)?;
+    Some(runtime.join("ensemblr-next").join(FILE_NAME))
 }
 
 /// The directory of the user's settings: the data directory on macOS,

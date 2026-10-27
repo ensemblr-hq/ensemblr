@@ -26,12 +26,12 @@ use crate::state::app::AppState;
 use crate::state::task::{Refused, TaskModel};
 use crate::ui::file_menu::{FileTarget, MenuHost, with_menu};
 use crate::ui::markdown;
-use crate::ui::parts::{brand, heading, no_text_selection, now_ms, tool_icon};
+use crate::ui::parts::{brand, heading, no_text_selection, tool_icon};
 use crate::ui::previews::{ToggleLines, outputs_block};
 use crate::ui::task_view::answered::answered_questions;
 use crate::ui::task_view::menu::message_row;
 use crate::ui::task_view::message::{
-    Files, command_output, held_message, message, pending_message,
+    Files, HELD_HERE, command_output, held_label, held_message, message, pending_message,
 };
 use crate::ui::task_view::permission::permission_line;
 use crate::ui::task_view::subagents::{Card, subagent_card, subagent_end};
@@ -136,7 +136,7 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
             &view,
             index,
             (&text, &attachments),
-            &machine_at_work(&view, cx),
+            held_wait(&view, cx),
             cx,
         ),
         Row::Working => working_row(&view, cx),
@@ -322,9 +322,10 @@ fn working_row(view: &Entity<TaskView>, cx: &App) -> AnyElement {
         .text_sm()
         .child(marker)
         .child(h_flex().gap_1().child(label).children(began.map(|began| {
-            div()
-                .text_color(cx.theme().muted_foreground)
-                .child(format!("· {}", elapsed(now_ms().saturating_sub(began))))
+            div().text_color(cx.theme().muted_foreground).child(format!(
+                "· {}",
+                elapsed(ensemblr_ui::clock::now_ms(cx).saturating_sub(began))
+            ))
         })))
         .into_any_element()
 }
@@ -348,15 +349,19 @@ fn elsewhere_row(machine: &str, by: Option<&str>, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The Machine that runs a turn in the Task, while one does, for the held
-/// messages to wait for; the Machine, when the daemon hasn't said.
-fn machine_at_work(view: &Entity<TaskView>, cx: &App) -> String {
-    view.read(cx)
-        .model
-        .read(cx)
-        .timeline()
-        .elsewhere()
-        .map_or_else(|| "the other Machine".to_owned(), str::to_owned)
+/// What the held messages wait for: the Machine that runs a turn in the
+/// Task, while one does; this Task's own turn, which an Ensemblr agent's
+/// message waits for (ADR 0124); else the Machine, when the daemon hasn't
+/// said.
+fn held_wait(view: &Entity<TaskView>, cx: &App) -> String {
+    let model = view.read(cx).model.read(cx);
+    if let Some(machine) = model.timeline().elsewhere() {
+        return held_label(machine);
+    }
+    if model.info().is_some_and(|task| task.status.is_busy()) {
+        return HELD_HERE.to_owned();
+    }
+    held_label("the other Machine")
 }
 
 /// How visible the working row's words are, `delta` of the way through a

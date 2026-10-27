@@ -5,9 +5,11 @@
 //! password; that the app stays in the tray, and how many agents keep
 //! working after Quit. config.json's `desktopNotifications` turns the
 //! Sessions' off and `notificationSound` asks the server for its sound.
-//! Linux raises them over `org.freedesktop.Notifications`, and a click on
-//! one opens its Workspace and tab; macOS only logs them until phase 18
-//! bundles the app, as Concierge does (Concierge ADR 0063; phase 7 Q8).
+//! Linux raises them over `org.freedesktop.Notifications`, where a click
+//! opens its Workspace and tab. macOS uses the app bundle's system
+//! notification center; activating one reopens the app. macOS agent notices
+//! keep names and transcript-derived text out of the lock screen (Concierge
+//! ADR 0063; phase 7 Q8).
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -26,6 +28,8 @@ use ensemblr_core::{SessionId, WorkspaceId};
 use gpui::{App, Global};
 
 use super::Ensemblr;
+#[cfg(target_os = "macos")]
+use super::show_main;
 use crate::command::OpenWorkspaceById;
 use crate::model::View;
 use crate::model::chat::TabKey;
@@ -65,11 +69,27 @@ impl Global for Sessions {}
 
 /// Starts the notifier, and opens what a click on one names.
 pub(super) fn start(io: &Io, cx: &mut App) {
+    #[cfg(target_os = "linux")]
     let (notifier, mut clicks) = Notifier::start(io);
+    #[cfg(target_os = "macos")]
+    let (notifier, mut clicks) = Notifier::start(io, cx);
     cx.global_mut::<Ensemblr>().notifier = Some(notifier);
+    #[cfg(target_os = "linux")]
     cx.spawn(async move |cx| {
         while let Some(opens) = clicks.recv().await {
             cx.update(|cx| open(opens, cx));
+        }
+    })
+    .detach();
+    #[cfg(target_os = "macos")]
+    cx.spawn(async move |cx| {
+        while let Some(opens) = clicks.recv().await {
+            cx.update(|cx| match opens {
+                Some(opens) => open(opens, cx),
+                None => {
+                    show_main(cx);
+                }
+            });
         }
     })
     .detach();
@@ -214,4 +234,83 @@ fn main_in_front(cx: &mut App) -> bool {
         main.update(cx, |_, window, _| window.is_window_active())
             .unwrap_or(false)
     })
+}
+
+/// Text safe to put on macOS's lock screen. A Workspace or Session name may
+/// have come from a repository or prompt, so an agent notice says only that
+/// an update exists. App-lifecycle notices contain only Ensemblr's own copy.
+#[cfg(any(target_os = "macos", test))]
+fn private_text(notice: &Notice) -> (&str, &str) {
+    if notice.opens.is_some() {
+        (strings::tray::APP_NAME, "An agent has an update.")
+    } else {
+        (&notice.summary, &notice.body)
+    }
+}
+
+/// The opaque notification tag for a Workspace and optional Session. It
+/// carries identifiers only, never notification text.
+#[cfg(any(target_os = "macos", test))]
+fn opens_tag(opens: Opens) -> String {
+    let session = opens
+        .session
+        .map_or_else(|| "-".to_owned(), |session| session.to_string());
+    format!("ensemblr:{}:{session}", opens.workspace)
+}
+
+/// Reads the opaque Workspace and Session identifiers back from a native
+/// notification response. Invalid or unrelated tags open nothing.
+#[cfg(any(target_os = "macos", test))]
+fn opens_from_tag(tag: &str) -> Option<Opens> {
+    let tagged = tag.strip_prefix("ensemblr:")?;
+    let (workspace, session) = tagged.split_once(':')?;
+    Some(Opens {
+        workspace: workspace.parse().ok()?,
+        session: match session {
+            "-" => None,
+            session => Some(session.parse().ok()?),
+        },
+    })
+}
+
+#[cfg(test)]
+mod privacy_tests {
+    use ensemblr_core::{SessionId, WorkspaceId};
+
+    use super::{Notice, Opens, opens_from_tag, opens_tag, private_text};
+
+    #[test]
+    fn an_agent_notification_doesnt_expose_workspace_or_session_text() {
+        let notice = Notice {
+            summary: "secret session title".to_owned(),
+            body: "Finished in confidential-client".to_owned(),
+            opens: Some(Opens {
+                workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(1)),
+                session: Some(SessionId::from_uuid(uuid::Uuid::from_u128(2))),
+            }),
+        };
+
+        let (title, body) = private_text(&notice);
+
+        assert_eq!(title, crate::strings::tray::APP_NAME);
+        assert_eq!(body, "An agent has an update.");
+        assert!(!format!("{title}{body}").contains("secret"));
+        assert!(!format!("{title}{body}").contains("confidential"));
+    }
+
+    #[test]
+    fn a_native_tag_contains_ids_and_nothing_else() {
+        let opens = Opens {
+            workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(3)),
+            session: Some(SessionId::from_uuid(uuid::Uuid::from_u128(4))),
+        };
+
+        let tag = opens_tag(opens);
+
+        assert!(tag.contains(&opens.workspace.to_string()));
+        assert!(tag.contains(&opens.session.unwrap().to_string()));
+        assert!(!tag.contains("secret"));
+        assert_eq!(opens_from_tag(&tag), Some(opens));
+        assert_eq!(opens_from_tag("gpui-component/notification/other"), None);
+    }
 }

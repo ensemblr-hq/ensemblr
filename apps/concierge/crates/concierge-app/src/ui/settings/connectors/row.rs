@@ -2,8 +2,11 @@
 //! its tools on a click, with its icon, its title and where it comes from,
 //! its kind, its status and its tools, and the switch for its default. A
 //! Program on this computer that isn't Off carries the warning under it.
+//! The Ensemblr Connector's row says how Ensemblr is, and where its agents'
+//! messages go.
 
-use concierge_client::{ConnectorInfo, ConnectorTool};
+use concierge_client::{ConnectorInfo, ConnectorTool, EnsemblrBridge};
+use concierge_core::ConnectorSetting;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -12,11 +15,13 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::super::parts::{code, note, note_with_code};
-use crate::model::connectors::{ConnectorRow, SETTINGS, tool_hints, warns};
+use super::ensemblr::{bridge_task, marked_warning, off_line};
+use crate::model::connectors::ensemblr::state_status;
+use crate::model::connectors::{ConnectorRow, SETTINGS, tool_hints, warning};
 use crate::model::diagnostics::status::Tone;
 use crate::state::connectors::ConnectorsModel;
 use crate::ui::connectors::{
-    kind_icon, program_warning, setting_index, setting_options, status_dot, switch,
+    kind_icon, setting_index, setting_options, status_dot, switch, warning_line,
 };
 use crate::ui::parts::no_text_selection;
 
@@ -35,12 +40,18 @@ pub(super) struct RowState<'a> {
     pub(super) locked: bool,
     /// Whether a Task's notice pointed it out.
     pub(super) pointed: bool,
+    /// Ensemblr's state and the Bridge Task, for the Ensemblr Connector's
+    /// row.
+    pub(super) bridge: Option<&'a EnsemblrBridge>,
 }
 
 /// `info`'s row, and its tools under it while they show.
 pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App) -> AnyElement {
     let theme = cx.theme();
-    let row = ConnectorRow::of(info);
+    let mut row = ConnectorRow::of(info);
+    if let Some(bridge) = state.bridge {
+        row.status = state_status(&bridge.state);
+    }
     let expanded = state.model.read(cx).is_expanded(&info.name);
     let toggled = state.model.downgrade();
     let name = info.name.clone();
@@ -115,7 +126,7 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
     v_flex()
         .when(state.pointed, |row| row.bg(theme.warning.opacity(0.08)))
         .child(header)
-        .children(details(&row, info, expanded, cx))
+        .children(details(&row, info, (expanded, state.bridge), state, cx))
         .into_any_element()
 }
 
@@ -148,23 +159,32 @@ fn default_switch(info: &ConnectorInfo, state: &RowState<'_>, cx: &App) -> AnyEl
 }
 
 /// What shows under the row's title: why it didn't start, the warning,
-/// and, while expanded, where it is and its tools.
+/// for the Ensemblr Connector that it is Off and where its agents' messages
+/// go, and, while expanded, where it is and its tools.
 fn details(
     row: &ConnectorRow,
     info: &ConnectorInfo,
-    expanded: bool,
+    (expanded, bridge): (bool, Option<&EnsemblrBridge>),
+    state: &RowState<'_>,
     cx: &App,
 ) -> Option<AnyElement> {
     let reason = row.status.reason.as_deref().map(|reason| {
         let color = match row.status.tone {
             Tone::Warning => cx.theme().warning,
+            Tone::Danger => cx.theme().danger,
             Tone::Good | Tone::Muted => cx.theme().muted_foreground,
         };
         note_with_code(reason, cx).text_color(color)
     });
-    let warning = warns(row.kind, info.default).then(|| program_warning(cx));
+    let warning = match warning(info, info.default) {
+        Some(text) if bridge.is_some() => Some(marked_warning(text, cx)),
+        Some(text) => Some(warning_line(text, cx)),
+        None if bridge.is_some() && info.default == ConnectorSetting::Off => Some(off_line(cx)),
+        None => None,
+    };
+    let bridge = bridge.map(|bridge| bridge_task(bridge, state, cx));
     let tools = expanded.then(|| tools(row, info, cx));
-    if reason.is_none() && warning.is_none() && tools.is_none() {
+    if reason.is_none() && warning.is_none() && bridge.is_none() && tools.is_none() {
         return None;
     }
     Some(
@@ -175,6 +195,7 @@ fn details(
             .pb_2p5()
             .children(reason)
             .children(warning)
+            .children(bridge)
             .children(tools)
             .into_any_element(),
     )

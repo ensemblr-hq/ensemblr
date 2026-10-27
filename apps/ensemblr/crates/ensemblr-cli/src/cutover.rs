@@ -1,0 +1,280 @@
+//! Review and apply the one-time Release cutover.
+
+use std::fmt::Write as _;
+use std::io::{self, Write as _};
+
+use clap::Args;
+use ensemblr_client::{Client, CutoverResponse};
+use ensemblr_core::cutover::{
+    CutoverNotMigrated, CutoverPlan, CutoverSkipReason, CutoverVerdict, NotMigratedKind,
+};
+
+use crate::{CliError, out};
+
+/// Scan the legacy Release installation and optionally adopt it.
+#[derive(Debug, Args)]
+pub(crate) struct CutoverCommand {
+    /// Print the plan without changing anything.
+    #[arg(long)]
+    dry_run: bool,
+}
+
+pub(crate) async fn run(client: &Client, command: CutoverCommand) -> Result<(), CliError> {
+    let plan = client.cutover_dry_run().await?;
+    out(&report(&plan))?;
+    if command.dry_run {
+        return Ok(());
+    }
+    eprint!("Apply this plan? Type yes to continue: ");
+    io::stderr().flush().map_err(CliError::Input)?;
+    let mut answer = String::new();
+    io::stdin()
+        .read_line(&mut answer)
+        .map_err(CliError::Input)?;
+    if answer.trim() != "yes" {
+        return out("Cutover canceled.\n");
+    }
+    match client.apply_cutover(plan.fingerprint).await? {
+        CutoverResponse::Applied {
+            adopted_projects,
+            adopted_workspaces,
+            adopted_sessions,
+            ..
+        } => out(&format!(
+            "Adopted {adopted_projects} Projects, {adopted_workspaces} Workspaces and {adopted_sessions} Sessions.\n"
+        )),
+        CutoverResponse::Plan { .. } => Err(CliError::UnexpectedCutoverAnswer),
+    }
+}
+
+fn report(plan: &CutoverPlan) -> String {
+    let mut report = format!("Cutover plan {}\n", plan.fingerprint);
+    let _ = writeln!(
+        report,
+        "Places: source_root={}; source_config={}; destination_root={}; destination_config={}; destination_data={}",
+        plan.facts.places.source_root.as_str(),
+        plan.facts.places.source_config.as_str(),
+        plan.facts.places.destination_root.as_str(),
+        plan.facts.places.destination_config.as_str(),
+        plan.facts.places.destination_data.as_str(),
+    );
+    let _ = writeln!(report, "Config digest: {}", plan.facts.config_digest);
+    counts(
+        &mut report,
+        "Projects",
+        plan.facts.projects.iter().map(|item| &item.verdict),
+    );
+    report.push_str("Project ledger:\n");
+    for project in &plan.facts.projects {
+        let _ = writeln!(
+            report,
+            "  {}: {}; source={}; destination={}; remote={}; branch={}; head={}; common_dir={}",
+            project.name,
+            verdict(&project.verdict),
+            project.source.as_str(),
+            project.destination.as_str(),
+            project.remote.as_deref().unwrap_or("<none>"),
+            project.branch.as_deref().unwrap_or("<detached>"),
+            project.head.as_deref().unwrap_or("<unborn>"),
+            project.common_dir.as_str(),
+        );
+    }
+    report.push_str("Workspace ledger:\n");
+    for workspace in &plan.facts.workspaces {
+        let _ = writeln!(
+            report,
+            "  {}/{}: {}; source={}; destination={}; branch={}; head={}; common_dir={}",
+            workspace.project,
+            workspace.name,
+            verdict(&workspace.verdict),
+            workspace.source.as_str(),
+            workspace.destination.as_str(),
+            workspace.branch,
+            workspace.head,
+            workspace.common_dir.as_str(),
+        );
+    }
+    report.push_str("Session ledger:\n");
+    for session in &plan.facts.sessions {
+        let _ = writeln!(
+            report,
+            "  {}/{}: {}; harness={}; harness_session={}",
+            session.project,
+            session.workspace,
+            verdict(&session.verdict),
+            session.harness.word(),
+            session.harness_session,
+        );
+    }
+    counts(
+        &mut report,
+        "Workspaces",
+        plan.facts.workspaces.iter().map(|item| &item.verdict),
+    );
+    counts(
+        &mut report,
+        "Sessions",
+        plan.facts.sessions.iter().map(|item| &item.verdict),
+    );
+    if !plan.facts.skips.is_empty() {
+        report.push_str("Skipped:\n");
+        for skip in &plan.facts.skips {
+            let item = skip.item.as_deref().unwrap_or("<unsafe path>");
+            let _ = writeln!(report, "  {item}: {}", reason(&skip.reason));
+        }
+    }
+    report.push_str("Not migrated:\n");
+    for item in &plan.facts.not_migrated {
+        report.push_str(&not_migrated(item));
+    }
+    report
+}
+
+fn verdict(verdict: &CutoverVerdict) -> String {
+    match verdict {
+        CutoverVerdict::Adopt => "adopt".to_owned(),
+        CutoverVerdict::AlreadyPresent => "already present".to_owned(),
+        CutoverVerdict::Skip { reason: why } => format!("skip: {}", reason(why)),
+    }
+}
+
+fn counts<'a>(
+    report: &mut String,
+    label: &str,
+    verdicts: impl Iterator<Item = &'a CutoverVerdict>,
+) {
+    let (mut adopt, mut present, mut skip) = (0_u64, 0_u64, 0_u64);
+    for verdict in verdicts {
+        match verdict {
+            CutoverVerdict::Adopt => adopt = adopt.saturating_add(1),
+            CutoverVerdict::AlreadyPresent => present = present.saturating_add(1),
+            CutoverVerdict::Skip { .. } => skip = skip.saturating_add(1),
+        }
+    }
+    let _ = writeln!(
+        report,
+        "{label}: {adopt} adopt, {present} already present, {skip} skip"
+    );
+}
+
+fn reason(reason: &CutoverSkipReason) -> &'static str {
+    match reason {
+        CutoverSkipReason::UnsafePath { .. } => "unsafe path",
+        CutoverSkipReason::Missing => "missing",
+        CutoverSkipReason::NotDirectory => "not a directory",
+        CutoverSkipReason::NotRepository => "not a Git repository",
+        CutoverSkipReason::BrokenWorktree => "broken worktree",
+        CutoverSkipReason::BranchCollision => "branch collision",
+        CutoverSkipReason::SessionCollision => "Session collision",
+        CutoverSkipReason::MalformedConfig => "malformed config",
+    }
+}
+
+fn not_migrated(item: &CutoverNotMigrated) -> String {
+    let name = match item.kind {
+        NotMigratedKind::Board => "Board state",
+        NotMigratedKind::Pins => "pins",
+        NotMigratedKind::ChatTabs => "chat tabs",
+        NotMigratedKind::UiPreferences => "UI preferences",
+    };
+    item.count.map_or_else(
+        || format!("  {name}: not counted\n"),
+        |count| format!("  {name}: {count}\n"),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use ensemblr_core::HarnessId;
+    use ensemblr_core::cutover::{
+        ConfigDigest, CutoverFacts, CutoverNotMigrated, CutoverPath, CutoverPlaces, CutoverPlan,
+        CutoverProject, CutoverSession, CutoverSkipReason, CutoverVerdict, CutoverWorkspace,
+        NotMigratedKind,
+    };
+
+    #[test]
+    fn report_names_the_reviewed_fingerprint_and_every_unsupported_category() {
+        let path = |value: &str| CutoverPath::from_path(Path::new(value)).unwrap();
+        let plan = CutoverPlan::from_facts(CutoverFacts {
+            places: CutoverPlaces {
+                source_root: path("/source"),
+                source_config: path("/source-config"),
+                destination_root: path("/destination"),
+                destination_config: path("/destination-config"),
+                destination_data: path("/destination-data"),
+            },
+            config_digest: ConfigDigest::of(b"{}"),
+            projects: vec![CutoverProject {
+                name: "alpha".to_owned(),
+                source: path("/source/repos/alpha"),
+                destination: path("/source/repos/alpha"),
+                remote: Some("owner/alpha".to_owned()),
+                branch: Some("main".to_owned()),
+                head: Some("0123456789abcdef".to_owned()),
+                common_dir: path("/source/repos/alpha/.git"),
+                verdict: CutoverVerdict::Adopt,
+            }],
+            workspaces: vec![CutoverWorkspace {
+                project: "alpha".to_owned(),
+                name: "mozart".to_owned(),
+                source: path("/source/workspaces/alpha/mozart"),
+                destination: path("/source/workspaces/alpha/mozart"),
+                branch: "feature".to_owned(),
+                head: "fedcba9876543210".to_owned(),
+                common_dir: path("/source/repos/alpha/.git"),
+                verdict: CutoverVerdict::Skip {
+                    reason: CutoverSkipReason::BranchCollision,
+                },
+            }],
+            sessions: vec![CutoverSession {
+                project: "alpha".to_owned(),
+                workspace: "mozart".to_owned(),
+                harness: HarnessId::ClaudeCode,
+                harness_session: "session-123".to_owned(),
+                verdict: CutoverVerdict::Skip {
+                    reason: CutoverSkipReason::SessionCollision,
+                },
+            }],
+            skips: Vec::new(),
+            not_migrated: [
+                NotMigratedKind::Board,
+                NotMigratedKind::Pins,
+                NotMigratedKind::ChatTabs,
+                NotMigratedKind::UiPreferences,
+            ]
+            .into_iter()
+            .map(|kind| CutoverNotMigrated { kind, count: None })
+            .collect(),
+        })
+        .unwrap();
+
+        let report = super::report(&plan);
+
+        assert!(report.contains(&plan.fingerprint.to_string()));
+        for category in ["Board state", "pins", "chat tabs", "UI preferences"] {
+            assert!(report.contains(category));
+        }
+        let digest = plan.facts.config_digest.to_string();
+        for fact in [
+            "/source-config",
+            "/destination-config",
+            "/destination-data",
+            digest.as_str(),
+            "/source/repos/alpha",
+            "owner/alpha",
+            "main",
+            "0123456789abcdef",
+            "/source/workspaces/alpha/mozart",
+            "feature",
+            "fedcba9876543210",
+            "branch collision",
+            "claude-code",
+            "session-123",
+            "Session collision",
+        ] {
+            assert!(report.contains(fact), "missing ledger fact {fact}");
+        }
+    }
+}

@@ -12,13 +12,17 @@ pub(crate) mod appearance;
 pub(crate) mod board;
 pub(crate) mod chat;
 pub(crate) mod control;
+pub(crate) mod cutover;
 pub(crate) mod dock;
 pub(crate) mod health;
+pub(crate) mod integrations;
 pub(crate) mod layout;
+pub(crate) mod linear;
 pub(crate) mod onboarding;
 pub(crate) mod open_in;
 pub(crate) mod palette;
 pub(crate) mod review;
+pub(crate) mod secrets;
 pub(crate) mod settings;
 pub(crate) mod setup;
 pub(crate) mod shortcuts;
@@ -27,6 +31,7 @@ pub(crate) mod status;
 pub(crate) mod switch;
 pub(crate) mod sync;
 pub(crate) mod terminal;
+pub(crate) mod trackers;
 pub(crate) mod tray;
 pub(crate) mod workspaces;
 
@@ -58,11 +63,15 @@ pub(crate) enum View {
     Board,
     /// Archived Workspaces.
     History,
+    /// Linear's issues across every connected organization.
+    Linear,
     /// Settings, over the whole window: the sidebar's place holds its nav
     /// (phase 15).
     Settings(settings::Route),
     /// The first-run wizard, over the whole window (phase 15).
     Onboarding,
+    /// The one-time Release cutover review, over the whole window.
+    Cutover,
 }
 
 impl View {
@@ -70,7 +79,7 @@ impl View {
     /// Settings and the wizard. Leaving one goes back to the view under
     /// it.
     pub(crate) const fn covers_window(self) -> bool {
-        matches!(self, Self::Settings(_) | Self::Onboarding)
+        matches!(self, Self::Settings(_) | Self::Onboarding | Self::Cutover)
     }
 }
 

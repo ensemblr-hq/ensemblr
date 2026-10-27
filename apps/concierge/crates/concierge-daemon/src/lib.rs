@@ -86,6 +86,7 @@ mod connectors;
 mod daemon;
 mod describe;
 mod diagnostics;
+mod ensemblr;
 mod files;
 mod folder;
 mod grants;

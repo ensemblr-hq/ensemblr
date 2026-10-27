@@ -30,6 +30,7 @@ mod auth;
 mod cli;
 mod command;
 mod control;
+mod discovery;
 mod incoming;
 mod mcp_status;
 mod outgoing;
@@ -41,6 +42,7 @@ mod version;
 
 pub use auth::{Account, AuthMethod, AuthStatus};
 pub use cli::{Build, Cli};
+pub use discovery::{Transcript, transcripts_by_cwd, transcripts_for_cwd};
 pub use session::{CliBackend, CliSession, session_not_found};
 pub use sign_in::{SignIn, SignInEnd, SignInMethod};
 pub use spare::WarmSpare;

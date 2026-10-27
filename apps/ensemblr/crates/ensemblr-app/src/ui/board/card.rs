@@ -314,7 +314,7 @@ pub(super) fn lifted(view: &BoardView, cx: &App) -> AnyElement {
         - 2. * INSET;
     let index = f32::from(u16::try_from(spot.index).unwrap_or(u16::MAX));
     let left = super::column::left_of(view, spot.column) + INSET + LIFT.x;
-    let top = super::toolbar::HEIGHT + HEADER + index * PITCH + LIFT.y;
+    let top = super::toolbar::height(view, cx) + HEADER + index * PITCH + LIFT.y;
     div()
         .absolute()
         .left(px(left))

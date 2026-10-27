@@ -166,7 +166,10 @@ impl World {
             &shared,
             Request::CreateWorkspace(NewWorkspace {
                 project: project.id,
-                source: SourceRequest::Issue { number: 5 },
+                source: SourceRequest::Issue {
+                    repo: None,
+                    number: 5,
+                },
                 base: None,
                 name: None,
                 prompt: None,

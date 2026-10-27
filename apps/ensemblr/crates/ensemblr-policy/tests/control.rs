@@ -8,8 +8,9 @@ use ensemblr_policy::control::{
 };
 use ensemblr_policy::{Role, Spelling};
 
-/// Phase 12's 54 MCP ops and its 5 served only over `/invoke`.
-const CATALOGUE: [&str; 59] = [
+/// Phase 12's 54 MCP ops and its 5 served only over `/invoke`, and the
+/// Concierge Bridge's 5 (phase 13).
+const CATALOGUE: [&str; 64] = [
     "spawnChatTab",
     "startConversation",
     "sendFollowUp",
@@ -69,6 +70,11 @@ const CATALOGUE: [&str; 59] = [
     "reportToolInventory",
     "redactText",
     "getLinkedIssue",
+    "mintConciergeToken",
+    "releaseConciergeToken",
+    "takeConciergeMessages",
+    "approveConciergeSettings",
+    "renewConciergeToken",
 ];
 
 fn sorted(list: &[&'static str]) -> Vec<&'static str> {

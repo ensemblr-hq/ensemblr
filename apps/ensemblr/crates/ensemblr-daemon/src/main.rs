@@ -18,7 +18,9 @@
 //! It offers the fake Harness only under `ENSEMBLR_NEXT_FAKE_HARNESS=1`
 //! (`fake_from_env`), and refuses to start when the fake's other variables
 //! don't read. `ENSEMBLR_NEXT_HARNESSES=0` keeps it from looking for
-//! Claude Code, Codex and Pi, for the tests that start this binary.
+//! Claude Code, Codex and Pi, for the tests that start this binary. Under
+//! the fake it keeps secrets in memory and reaches no Linear but the one
+//! `ENSEMBLR_NEXT_FAKE_LINEAR` names, the bench's fake (phase 14).
 
 use std::env;
 use std::ffi::OsStr;
@@ -29,9 +31,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use ensemblr_core::env::HARNESSES;
 use ensemblr_core::paths::{Places, PlacesError};
-use ensemblr_daemon::{Config, Daemon, FakeEnvError, StartError, fake_from_env};
+use ensemblr_core::product::Product;
+use ensemblr_daemon::{
+    Config, Daemon, FakeEnvError, IntegrationsConfig, StartError, StoreChoice, fake_from_env_for,
+};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::filter::Targets;
@@ -54,15 +58,6 @@ static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 #[unsafe(export_name = "_rjem_malloc_conf")]
 static MALLOC_CONF: &[u8; 10] = b"narenas:1\0";
 
-/// The syslog identifier of the daemon's journal entries.
-const JOURNAL_IDENTIFIER: &str = "ensemblr-next-daemon";
-
-/// The variable that picks what gets logged.
-const LOG: &str = "ENSEMBLR_NEXT_LOG";
-
-/// The variable that names the file the daemon logs to.
-const LOG_FILE: &str = "ENSEMBLR_NEXT_LOG_FILE";
-
 /// How long work still running once the daemon has shut down may keep it
 /// from exiting.
 const EXIT_GRACE: Duration = Duration::from_secs(1);
@@ -81,6 +76,7 @@ enum MainError {
 }
 
 fn main() -> ExitCode {
+    let product = Product::built();
     if env::args_os()
         .nth(1)
         .is_some_and(|argument| argument == "--version")
@@ -96,8 +92,8 @@ fn main() -> ExitCode {
         Ok(places) => places,
         Err(error) => return places_failed(&error),
     };
-    init_logging(&places);
-    match run(places, detached) {
+    init_logging(&places, product);
+    match run(places, detached, product) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(error = %describe(&error), "the daemon stopped");
@@ -106,19 +102,19 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(places: Places, detached: bool) -> Result<(), MainError> {
+fn run(places: Places, detached: bool, product: Product) -> Result<(), MainError> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(MainError::Runtime)?;
-    let served = runtime.block_on(serve(places, detached));
+    let served = runtime.block_on(serve(places, detached, product));
     // Dropping the runtime would wait for its blocking work however long it
     // takes, a store write the disk holds up included.
     runtime.shutdown_timeout(EXIT_GRACE);
     served
 }
 
-async fn serve(places: Places, detached: bool) -> Result<(), MainError> {
+async fn serve(places: Places, detached: bool, product: Product) -> Result<(), MainError> {
     // Signals are set up before the socket, so no client can start
     // anything that a signal would then leave running.
     let mut terminate = signal(SignalKind::terminate()).map_err(MainError::Signals)?;
@@ -128,13 +124,17 @@ async fn serve(places: Places, detached: bool) -> Result<(), MainError> {
         // process, so a hangup no longer ends the daemon.
         drop(signal(SignalKind::hangup()).map_err(MainError::Signals)?);
     }
-    let fake = fake_from_env(|name| env::var_os(name))?;
+    let fake = fake_from_env_for(product.channel, |name| env::var_os(name))?;
     if fake.is_some() {
         tracing::info!("the fake Harness is on");
     }
+    let integrations = integrations(fake.is_some(), product);
+    let environment = product.channel.spec().environment;
     let config = Config {
+        product,
         fake,
-        harnesses: env::var_os(HARNESSES).is_none_or(|value| value != "0"),
+        harnesses: env::var_os(environment.harnesses).is_none_or(|value| value != "0"),
+        integrations,
         ..Config::new(places)
     };
     let daemon = match Daemon::start(config).await {
@@ -156,10 +156,33 @@ async fn serve(places: Places, detached: bool) -> Result<(), MainError> {
     Ok(())
 }
 
+/// Where phase 14's services are: the real ones, but under the fake switch,
+/// where secrets stay in memory and Linear is the bench's fake or none.
+fn integrations(fake: bool, product: Product) -> IntegrationsConfig {
+    if !fake {
+        return IntegrationsConfig::production();
+    }
+    let environment = product.channel.spec().environment;
+    let linear = env::var(environment.fake_linear).ok().map(|base| {
+        let client = env::var(environment.fake_linear_client).unwrap_or_default();
+        ensemblr_linear::Endpoints::local(&base, &client)
+    });
+    IntegrationsConfig {
+        linear,
+        secret_store: StoreChoice::Memory,
+    }
+}
+
 /// `ensemblr-daemon --version`, the one argument it takes.
 fn print_version() -> ExitCode {
-    let version = concat!("ensemblr-daemon ", env!("CARGO_PKG_VERSION"));
-    match writeln!(io::stdout().lock(), "{version}") {
+    let product = Product::built();
+    let version = env!("CARGO_PKG_VERSION");
+    match writeln!(
+        io::stdout().lock(),
+        "ensemblr-daemon {version} ({:?}, {:?})",
+        product.channel,
+        product.update_policy
+    ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("couldn't print the version: {error}");
@@ -177,15 +200,19 @@ fn places_failed(error: &PlacesError) -> ExitCode {
 /// Sets up logging: to the file [`LOG_FILE`] names, else the journal under
 /// systemd, else `places.log_file()`, with stderr when a file can't be
 /// opened.
-fn init_logging(places: &Places) {
-    let filter = env::var(LOG)
+fn init_logging(places: &Places, product: Product) {
+    let environment = product.channel.spec().environment;
+    let filter = env::var(environment.log)
         .ok()
         .and_then(|targets| targets.parse::<Targets>().ok())
         .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO));
-    let named = env::var_os(LOG_FILE).and_then(|value| {
+    let named = env::var_os(environment.log_file).and_then(|value| {
         let path = log_file_path(&value, env::var_os("HOME").as_deref().map(Path::new));
         if path.is_none() {
-            eprintln!("{LOG_FILE} isn't an absolute path or one under ~/; ignoring it");
+            eprintln!(
+                "{} isn't an absolute path or one under ~/; ignoring it",
+                environment.log_file
+            );
         }
         path
     });
@@ -197,7 +224,10 @@ fn init_logging(places: &Places) {
                 tracing_subscriber::registry()
                     .with(
                         journald
-                            .with_syslog_identifier(JOURNAL_IDENTIFIER.to_owned())
+                            .with_syslog_identifier(format!(
+                                "{}-daemon",
+                                product.channel.spec().service_name
+                            ))
                             .with_filter(filter),
                     )
                     .init();

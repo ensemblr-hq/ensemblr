@@ -2,11 +2,14 @@
 //! the table's row, the [`Audience`] and, at dispatch, the [`Moment`] into
 //! one [`Verdict`], and `listed` cuts `tools/list` from the same answer, so
 //! the list and the refusal can't disagree. The order is the plan's: a
-//! retired origin, the retired op, the Concierge-only and withheld sets,
-//! role and depth, the chat tab, delegation, the flags, a review's review;
-//! then Plan Mode (`ensemblr_policy::control::plan_denial`), AFK
-//! (`afk_denial`), the Permission mode by the gate, and the always-confirm
-//! overlays: a peer, a named frontier model.
+//! retired origin, the Bridge token's five ops (ADR 0124 and ADR 0126), the retired
+//! op, the Concierge-only and withheld sets, role and depth, the chat tab,
+//! delegation, the flags, a review's review, the Concierge's peer refusal;
+//! then Plan Mode
+//! (`ensemblr_policy::control::plan_denial`), AFK (`afk_denial`), the
+//! Permission mode by the gate, and the always-confirm overlays: a peer, a
+//! named frontier model. A Concierge Task's settings change confirms here
+//! by consuming the Bridge's one-use approval permit.
 //!
 //! Every refusal is an envelope whose sentence ends with what to do
 //! instead; [`decide_spelled`] names tools as the caller holds them,
@@ -45,6 +48,16 @@ pub fn decide_spelled(
     if let Some(refusal) = withheld(*audience, op, spelling) {
         return Verdict::Refuse(refusal);
     }
+    if audience.kind == AudienceKind::Concierge && facts.peer {
+        return Verdict::Refuse(Envelope::new(
+            Code::DeniedScope,
+            format!(
+                "{} can't start a peer from the Concierge. Call it without `peer` to start a root \
+                 conversation instead.",
+                named(op, spelling)
+            ),
+        ));
+    }
     let Some(moment) = moment else {
         return Verdict::Allow;
     };
@@ -74,6 +87,8 @@ pub fn decide_spelled(
                 ),
             ));
         }
+        // The daemon confirms Concierge's settings calls by consuming the
+        // Bridge's exact one-use permit (ADR 0126), without an app prompt.
         (Access::Settings, _) => Verdict::Confirm(ConfirmKind::AppSettings),
     };
     if facts.peer {
@@ -107,7 +122,8 @@ pub fn audience(origin: &Origin, features: Features) -> Audience {
             Role::Leaf => AudienceKind::Leaf,
         },
         OriginKind::Terminal { .. } => AudienceKind::Terminal,
-        OriginKind::Concierge => AudienceKind::Concierge,
+        OriginKind::Concierge { .. } => AudienceKind::Concierge,
+        OriginKind::Bridge => AudienceKind::Bridge,
     };
     let session = matches!(origin.kind, OriginKind::Session { .. });
     Audience {
@@ -124,11 +140,14 @@ pub fn audience(origin: &Origin, features: Features) -> Audience {
     }
 }
 
-/// The role phase 11's Plan Mode denials read: a terminal and the
-/// Concierge act as roots.
+/// The role phase 11's Plan Mode denials read: a terminal, the Concierge
+/// and the Bridge act as roots.
 const fn role(kind: AudienceKind) -> Role {
     match kind {
-        AudienceKind::Root | AudienceKind::Terminal | AudienceKind::Concierge => Role::Root,
+        AudienceKind::Root
+        | AudienceKind::Terminal
+        | AudienceKind::Concierge
+        | AudienceKind::Bridge => Role::Root,
         AudienceKind::Manager => Role::Manager,
         AudienceKind::Leaf => Role::Leaf,
     }
@@ -156,7 +175,13 @@ type Rule = (Withheld, fn(&Audience) -> bool, &'static str);
 /// Who each withheld set holds an op back from, and what they are told
 /// (`{tool}` is the op as the caller holds it), in the order they are
 /// checked.
-const WITHHELD: [Rule; 9] = [
+const WITHHELD: [Rule; 10] = [
+    (
+        Withheld::BRIDGE,
+        |audience| audience.kind != AudienceKind::Bridge,
+        "{tool} is the Concierge Bridge's alone: only the token in Ensemblr's control file may \
+         call it. Use the tools you were given instead.",
+    ),
     (
         Withheld::EVERYONE,
         |_| true,
@@ -219,6 +244,12 @@ fn withheld(audience: Audience, op: Op, spelling: Spelling) -> Option<Envelope> 
         "This caller was retired, so only the session brief and the plan gate still answer it. \
          Stop here; the conversation that took over carries on."
             .to_owned()
+    } else if audience.kind == AudienceKind::Bridge && !op.def().withheld.has(Withheld::BRIDGE) {
+        format!(
+            "{} isn't open to the Concierge Bridge's token, which takes only the Bridge's five \
+             ops. Mint a Concierge Task token and call it with that.",
+            named(op, spelling)
+        )
     } else if let Some((_, _, refusal)) = WITHHELD
         .iter()
         .find(|(set, holds, _)| op.def().withheld.has(*set) && holds(&audience))

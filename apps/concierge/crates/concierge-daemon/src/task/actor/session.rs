@@ -54,6 +54,7 @@ impl Actor {
                     computer_use,
                     notices,
                     connectors,
+                    ensemblr,
                 }) => backend
                     .start(&settings, start, fallback)
                     .await
@@ -62,6 +63,7 @@ impl Actor {
                         working_directory: settings.working_directory,
                         sandbox,
                         computer_use,
+                        ensemblr,
                         notices,
                         connectors,
                         model: settings.model,
@@ -97,11 +99,19 @@ impl Actor {
                 working_directory,
                 sandbox,
                 computer_use,
+                ensemblr,
                 notices,
                 connectors,
                 model,
                 effort,
             }) => {
+                // Ensemblr's link changed while it started (ADR 0124).
+                if connectors
+                    .ensemblr
+                    .is_some_and(|started| started != self.ensemblr_link.borrow().generation)
+                {
+                    self.stale.ensemblr = true;
+                }
                 // Back to the default while it started on another model:
                 // `set_model` can't promise the real default to a `claude`
                 // started with `--model`, so a fresh one starts instead.
@@ -111,6 +121,7 @@ impl Actor {
                     drop(session);
                     drop(sandbox);
                     drop(computer_use);
+                    drop(ensemblr);
                     self.start_session().await;
                     return;
                 }
@@ -134,6 +145,7 @@ impl Actor {
                 if self.stale.any() {
                     tracing::info!(
                         task = %self.task.id(),
+                        ensemblr = self.stale.ensemblr,
                         settings = self.stale.settings,
                         effort = self.stale.effort,
                         model = self.stale.model,
@@ -142,12 +154,14 @@ impl Actor {
                     self.stop_running().await;
                     drop(sandbox);
                     drop(computer_use);
+                    drop(ensemblr);
                     self.start_session().await;
                     return;
                 }
                 self.working_directory = Some(working_directory);
                 self.sandbox = sandbox;
                 self.computer_use = computer_use;
+                self.ensemblr = ensemblr;
                 self.failed_servers.clear();
                 self.connectors = match self.task.harness() {
                     Harness::ClaudeCode => connectors,
@@ -266,6 +280,7 @@ impl Actor {
         };
         self.sandbox = None;
         self.computer_use = None;
+        self.ensemblr = None;
         self.refused.clear();
         // What waited for it to finish has nothing left to wait for.
         self.stale.widened.clear();
@@ -435,6 +450,7 @@ impl Actor {
         self.unused_until = None;
         self.sandbox = None;
         self.computer_use = None;
+        self.ensemblr = None;
         self.stale.widened.clear();
         self.settle_status();
     }

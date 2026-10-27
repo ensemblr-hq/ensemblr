@@ -39,6 +39,7 @@ tokio = { workspace = true, features = [
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+zeroize.workspace = true
 
 # B: the server (main, daemon, socket, connection).
 tracing-journald.workspace = true
@@ -92,9 +93,26 @@ tempfile.workspace = true
 # Phase 16, B: the Claude Code entry a transcript goes in.
 ensemblr-sandbox.workspace = true
 
+# Phase 14, step 0: the secret store and Linear's endpoints. Each Builder
+# adds its own below this heading's siblings.
+ensemblr-linear.workspace = true
+ensemblr-secrets.workspace = true
+# A: Infisical's client.
+ensemblr-infisical.workspace = true
+
+# Phase 13, A: the Concierge Bridge's wire, the control file it writes and
+# the three ops it serves (ADR 0124).
+ensemblr-bridge.workspace = true
+
 # Phase 11, B: logind's sleep inhibitor over the system bus.
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus.workspace = true
+
+# Phase 18: Launch Services discovery and an IOPMAssertion while agents run.
+[target.'cfg(target_os = "macos")'.dependencies]
+keepawake.workspace = true
+objc2-app-kit = { workspace = true, features = ["NSImage", "NSWorkspace"] }
+objc2-foundation = { workspace = true, features = ["NSData", "NSString", "NSURL"] }
 
 [dev-dependencies]
 tempfile.workspace = true
@@ -113,6 +131,10 @@ criterion.workspace = true
 # Phase 16: a Sync server in a temporary directory (A's and C's tests).
 ensemblr-server = { workspace = true, features = ["testing"] }
 
+# Phase 14, A: the fake Infisical the secrets' tests run.
+ensemblr-infisical = { workspace = true, features = ["fake"] }
+# Phase 14, B: the fake Linear, for the Linear tests.
+ensemblr-linear = { workspace = true, features = ["fake"] }
 [[bench]]
 name = "diff_engine"
 harness = false

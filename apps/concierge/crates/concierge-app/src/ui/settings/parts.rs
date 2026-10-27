@@ -61,6 +61,7 @@ pub(super) fn status(status: &Status, cx: &App) -> AnyElement {
     let color = match status.tone {
         Tone::Good => cx.theme().success,
         Tone::Warning => cx.theme().warning,
+        Tone::Danger => cx.theme().danger,
         Tone::Muted => cx.theme().muted_foreground,
     };
     v_flex()

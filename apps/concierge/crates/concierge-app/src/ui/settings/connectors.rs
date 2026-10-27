@@ -1,8 +1,10 @@
 //! The Connectors pane of Settings (ADR 0056): every MCP server Claude Code
 //! loads, one row each, with its kind, its status, its tools and the
 //! default every Task starts from. A change goes out at once. The rows a
-//! Task's notice named are tinted, and their tools show.
+//! Task's notice named are tinted, and their tools show. The Ensemblr
+//! Connector's row also picks the Bridge Task (ADR 0124).
 
+mod ensemblr;
 mod row;
 
 use gpui::{
@@ -13,6 +15,7 @@ use gpui_component::{ActiveTheme as _, IconName, v_flex};
 
 use self::row::{RowState, connector_row};
 use super::parts::{alert, group, note_with_code, section};
+use crate::model::connectors::ensemblr::is_ensemblr;
 use crate::model::connectors::{DEFAULTS_LINE, EMPTY, INTRO};
 use crate::model::grants::HELD_BACK;
 use crate::state::connectors::ConnectorsModel;
@@ -81,6 +84,7 @@ impl ConnectorsPane {
                     model: &self.model,
                     locked,
                     pointed: pointed.contains(&info.name),
+                    bridge: report.ensemblr.as_ref().filter(|_| is_ensemblr(&info.name)),
                 };
                 connector_row(info, &state, cx)
             })
@@ -126,3 +130,6 @@ impl Render for ConnectorsPane {
             .child(body)
     }
 }
+
+#[cfg(test)]
+mod tests;

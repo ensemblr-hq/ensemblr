@@ -17,6 +17,7 @@
 mod account;
 mod approving;
 mod begin;
+mod bridge;
 mod commands;
 mod connectors;
 mod context_window;
@@ -38,7 +39,7 @@ mod subagents;
 mod thinking;
 mod widening;
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::future::pending;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
@@ -65,6 +66,7 @@ use crate::computer_use::launch::Registration;
 use crate::connection::Subscriber;
 use crate::connectors::Launched;
 use crate::describe::describe;
+use crate::ensemblr::{Attached, Link};
 use crate::harness::HarnessSession;
 use crate::options;
 use crate::registry::{Shared, unknown_task};
@@ -191,6 +193,10 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         claiming: None,
         preparing: None,
         held_remote: Vec::new(),
+        held_bridge: VecDeque::new(),
+        bridge_release_due: false,
+        ensemblr_link: shared.ensemblr.subscribe(),
+        ensemblr: None,
         held_retry: None,
         reload_due: None,
         finishing: Vec::new(),
@@ -273,8 +279,8 @@ impl Drop for Starting {
 
 /// What the session has to say next.
 enum Signal {
-    Started(Result<Started, String>),
-    Event(Option<ClaudeEvent>),
+    Started(Box<Result<Started, String>>),
+    Event(Box<Option<ClaudeEvent>>),
 }
 
 /// A `claude` that started, where it runs, and the sandbox it runs in
@@ -286,6 +292,7 @@ struct Started {
     working_directory: PathBuf,
     sandbox: Option<Sandboxed>,
     computer_use: Option<Registration>,
+    ensemblr: Option<Box<Attached>>,
     notices: Vec<String>,
     /// What it was started with for its Connectors.
     connectors: Launched,
@@ -372,7 +379,15 @@ fn taken_by(unread: &[String], replayed: &str) -> Option<usize> {
 /// Why the Task's `claude` is out of date and starts again before the next
 /// message.
 #[derive(Debug, Default, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the independent stale causes can coexist and are cleared independently"
+)]
 struct Stale {
+    /// Ensemblr's endpoint changed or its Task token expired. Messages for
+    /// another turn wait for the fresh Harness, even while this one's
+    /// current turn finishes.
+    ensemblr: bool,
     /// What it starts with changed since it started: its Folders, or what
     /// its system prompt says, such as the Approval mode or its Project's
     /// name. A turn still running keeps what it has, and so does a message
@@ -400,13 +415,13 @@ struct Stale {
 impl Stale {
     /// Whether it is out of date at all.
     fn any(&self) -> bool {
-        self.settings || self.effort || self.model || !self.widened.is_empty()
+        self.ensemblr || self.settings || self.effort || self.model || !self.widened.is_empty()
     }
 
     /// Whether a message sent while a turn runs waits for the next
     /// `claude` instead of going to this one.
     fn holds_messages(&self) -> bool {
-        self.model || !self.widened.is_empty()
+        self.ensemblr || self.model || !self.widened.is_empty()
     }
 
     /// Notes `change`. One of the same kind replaces an earlier one, as
@@ -467,6 +482,16 @@ struct Actor {
     preparing: Option<Preparing>,
     /// The messages written while another Machine ran a turn, oldest first.
     held_remote: Vec<Held>,
+    /// The messages from Ensemblr's agents that wait for the Task to be
+    /// free, oldest first, each with its header (ADR 0124).
+    held_bridge: VecDeque<String>,
+    /// Whether the actor told itself to send the oldest of them.
+    bridge_release_due: bool,
+    /// Ensemblr's link: a change may leave the running Harness out of date.
+    ensemblr_link: watch::Receiver<Link>,
+    /// The token of the running Harness's Ensemblr server. Dropped once
+    /// that Harness has stopped, which releases it.
+    ensemblr: Option<Box<Attached>>,
     /// When the held messages ask the server again whether the turn they
     /// wait for is over.
     held_retry: Option<Instant>,
@@ -592,10 +617,13 @@ impl Actor {
                     self.mcp_status_answered(status).await;
                 }
                 Ok(()) = self.offered.changed() => self.offered_changed(),
+                Ok(()) = self.ensemblr_link.changed() => self.ensemblr_changed(),
                 signal = next_signal(&mut self.session) => match signal {
-                    Signal::Started(started) => self.started(started).await,
-                    Signal::Event(Some(event)) => self.on_session_event(event).await,
-                    Signal::Event(None) => self.exited().await,
+                    Signal::Started(started) => self.started(*started).await,
+                    Signal::Event(event) => match *event {
+                        Some(event) => self.on_session_event(event).await,
+                        None => self.exited().await,
+                    },
                 },
             }
             self.mark_work().await;
@@ -622,6 +650,18 @@ impl Actor {
     /// Carries out `command`. Breaks when the actor ends: its Task was
     /// deleted.
     async fn handle(&mut self, command: Command) -> ControlFlow<()> {
+        match command {
+            Command::Remote { recorded, rebuilt } => self.remote(recorded, rebuilt).await,
+            ending @ (Command::Delete { .. } | Command::Stop { .. }) => self.end(ending).await,
+            continuing => {
+                self.handle_continuing(continuing).await;
+                ControlFlow::Continue(())
+            }
+        }
+    }
+
+    /// Carries out a command that cannot end the actor.
+    async fn handle_continuing(&mut self, command: Command) {
         // A client that hung up before its answer doesn't need it.
         match command {
             Command::Send {
@@ -638,6 +678,8 @@ impl Actor {
             Command::Interrupt { reply } => {
                 let _gone = reply.send(self.interrupt().await);
             }
+            Command::Deliver { text, reply } => self.deliver_from_ensemblr(text, reply).await,
+            Command::ReleaseBridge => self.release_bridge().await,
             Command::Answer {
                 request,
                 answer,
@@ -679,7 +721,6 @@ impl Actor {
             } => {
                 let _gone = reply.send(self.map_folder(&candidates, path).await);
             }
-            Command::Remote { recorded, rebuilt } => return self.remote(recorded, rebuilt).await,
             Command::TurnsChanged => self.turns_changed().await,
             Command::LeaseLost { holder, epoch } => self.lease_lost(holder, epoch).await,
             Command::Leased { epoch, claim } => self.leased(epoch, claim),
@@ -688,6 +729,17 @@ impl Actor {
             | Command::RemoveCollaborator { .. }
             | Command::SetTyping { .. }
             | Command::Typing { .. }) => self.handle_sharing(sharing).await,
+            subscription @ (Command::Subscribe { .. } | Command::Unsubscribe { .. }) => {
+                self.handle_subscription(subscription);
+            }
+            Command::Remote { .. } | Command::Delete { .. } | Command::Stop { .. } => {
+                tracing::error!("an ending Task command reached the continuing dispatcher");
+            }
+        }
+    }
+
+    fn handle_subscription(&mut self, command: Command) {
+        match command {
             Command::Subscribe { subscriber, reply } => {
                 self.subscribers.push(subscriber);
                 let _gone = reply.send(Ok(self.state()));
@@ -696,11 +748,10 @@ impl Actor {
                 connection,
                 subscription,
             } => self.unsubscribe(connection, subscription),
-            ending @ (Command::Delete { .. } | Command::Stop { .. }) => {
-                return self.end(ending).await;
-            }
+            _ => tracing::error!(
+                "a non-subscription Task command reached the subscription dispatcher"
+            ),
         }
-        ControlFlow::Continue(())
     }
 
     /// Answers a command that changes what the Task's `claude` runs with:
@@ -814,12 +865,12 @@ async fn alarm(deadline: Option<Instant>) {
 async fn next_signal(slot: &mut Slot) -> Signal {
     match slot {
         Slot::Stopped => pending().await,
-        Slot::Starting(starting) => Signal::Started(
+        Slot::Starting(starting) => Signal::Started(Box::new(
             (&mut starting.receiver)
                 .await
                 .unwrap_or_else(|_| Err("Claude's start was abandoned.".to_owned())),
-        ),
-        Slot::Running(session) => Signal::Event(session.next_event().await),
+        )),
+        Slot::Running(session) => Signal::Event(Box::new(session.next_event().await)),
     }
 }
 

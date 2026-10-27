@@ -19,6 +19,66 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-10-27 08:20 · Phase 18 (TSC-330)
+- **Decision:** The packaged app uses launchd only for the Release channel's default Places. Tests, cutover previews and any other custom Places start the daemon directly, so launchd can never redirect them into the user's Release data. A first start may take up to 10 seconds on a cold disk or under Rosetta.
+- **Why:** A launch agent has fixed arguments and cannot safely represent caller-supplied Places. The longer first-start allowance covers Rosetta translation without weakening the normal reconnect path.
+- **How to undo:** Change `ensemblr-client`'s start policy, `ensemblr-desktop`'s launchd service and the lifecycle tests; about half a day.
+- **ADR:** 0127 fixes the channel and Places ownership; the launchd policy is macOS-only.
+
+### 2026-10-27 08:20 · Phase 14 (TSC-326)
+- **Decision:** Linear OAuth tokens, Infisical Machine Identity credentials and user Secret values live in the OS keyring. Accounts belong to one Machine and never sync; without a keyring, writes are refused until the user explicitly accepts the weaker file store.
+- **Why:** A local account identifier is meaningless on another Machine, and a silent file fallback would make unavailable keyring protection look safe.
+- **How to undo:** Replace `ensemblr-secrets`, the daemon's local integration tables and the Integrations UI; about two days, plus a replacement ADR and migration work.
+- **ADR:** 0125.
+
+### 2026-10-27 04:00 · Phase 17 (TSC-329)
+- **Decision:** Product identity and update ownership are compile-time facts; Release, Canary and Dev own separate namespaces. Release cutover uses only documented config, filesystem, Git and Harness inputs, and apply requires an unchanged dry-run fingerprint.
+- **Why:** Runtime inference could redirect state or updates after packaging, and the legacy SQLite schema is not a migration contract. A fresh fingerprint prevents reviewed facts from changing before writes begin.
+- **How to undo:** Replace `ensemblr-core`'s product, path and cutover types, protocol v8, the package build variables and every platform identity; about two days, plus a replacement ADR and migration compatibility work.
+- **ADR:** 0127.
+
+### 2026-10-27 02:31 · Phase 13 (TSC-325)
+- **Decision:** The Concierge Bridge uses renewable 120-second Task-token leases, exact one-use settings permits and acknowledgement-retained mailbox batches, as ADR 0126 specifies.
+- **Why:** ADR 0124 left stale tokens, settings approval binding and lost long-poll responses insufficiently constrained.
+- **How to undo:** `ensemblr-bridge`, `ensemblr-control`, both daemons' Bridge implementations and the phase 13 tests; about a day, plus a replacement ADR.
+- **ADR:** 0126. It amends ADR 0124.
+
+### 2026-10-26 17:40 · Phase 13 (TSC-325)
+- **Decision:** Each Concierge Task's Harness gets its own Bridge token. The shared `ensemblr-bridge` crate defines the control file and the five Bridge operations used by both daemons.
+- **Why:** Per-Task identity gives every Task a separate quota and revocation point. One shared wire crate keeps the trust boundary and JSON shapes in step.
+- **How to undo:** Split the wire types between both apps and replace the per-Task registry with one shared token; about two days and new compatibility fixtures.
+- **ADR:** 0124.
+
+### 2026-10-26 17:40 · Phase 13 (TSC-325)
+- **Decision:** The Ensemblr Connector is Off until a layer names it. Once enabled, it is available at every Access level through the Connector plan's existing forwarded-port rules.
+- **Why:** Ensemblr's agents run outside Concierge's sandbox, so the user must opt in by name. Connector reachability remains defined in one place.
+- **How to undo:** Change `ConnectorChoices::{opinion, effective}` and the Connector plan; about half a day.
+- **ADR:** 0124.
+
+### 2026-10-26 17:40 · Phase 13 (TSC-325)
+- **Decision:** Concierge asks before every `ensemblr_update_app_settings` call, regardless of Approval mode, and approves the exact input before Ensemblr accepts one write. The `concierge` settings section is never writable through the Bridge.
+- **Why:** Ensemblr might have no open window in which to ask, while Concierge already has the user and the original tool input in front of it.
+- **How to undo:** Replace the approval and permit path in Concierge's connector plan and Ensemblr's control gate; about a day.
+- **ADR:** 0124 and 0126.
+
+### 2026-10-26 17:40 · Phase 13 (TSC-325)
+- **Decision:** Bridge messages enter one Machine-local, non-archived Bridge Task as ordinary user messages. A busy Task holds them; an interrupt drops held messages with a notice. The Bridge Task defaults to None and never syncs.
+- **Why:** A chat tab is already a Session, and the Bridge needs one explicit local destination without creating another conversation model.
+- **How to undo:** Replace `concierge-daemon`'s Bridge actor and local meta key with a separate queue and UI; about two days.
+- **ADR:** 0124.
+
+### 2026-10-26 17:40 · Phase 13 (TSC-325)
+- **Decision:** A normal poll waits 25 seconds, at most 60; a Concierge remains connected for 5 seconds after a poll; acknowledgement is due within 30 seconds; at most 16 messages, 8 per poll, and 64 Task tokens may be live. The control file sits beside Ensemblr's socket unless `CONCIERGE_ENSEMBLR_CONTROL_FILE` points elsewhere.
+- **Why:** These bounded values cover cancellation, back-pressure and local discovery without a second service registry.
+- **How to undo:** Change `ensemblr_bridge::ops` and both daemons' discovery code; about half a day, with wire tests updated at the same time.
+- **ADR:** 0124.
+
+### 2026-10-26 17:40 · Phase 13 (TSC-325)
+- **Decision:** A Bridge sender is identified by its Workspace, Project and Session. Ensemblr has no Bridge Task CLI command and leaves ⌘⇧C unassigned.
+- **Why:** The sender fields are enough to understand and resume the work. The Bridge Task belongs to Concierge Settings, so a second command surface would split ownership.
+- **How to undo:** Extend `ensemblr-bridge::Sender`, then add CLI or command-table entries; about half a day.
+- **ADR:** none.
+
 ### 2026-10-26 14:00 · Wave 5 (TSC-312)
 - **Decision:** The daemon doesn't list `ensemblr-sync` or `ensemblr-crypto` yet. Phase 16's Builder who first imports one adds it under `[dependencies]`. The dev-dependency `ensemblr-server` (feature `testing`) stays.
 - **Why:** rust-doctor fails a dependency no code uses, as at wave 3's merge. Step 0 had also put them under the Linux-only `[target]` table.

@@ -15,7 +15,7 @@ use ensemblr_control::args::conversation::{
     NotifyOrchestrator, Reports, SendFollowUp, WaitForAgents, WaitMode,
 };
 use ensemblr_control::fit::{self, BRIEF_REPORT_CHARS, MAX_AGENT_PAYLOAD_CHARS};
-use ensemblr_control::{Origin, Reply};
+use ensemblr_control::{Origin, OriginKind, Reply};
 use ensemblr_core::SessionId;
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::Message;
@@ -46,6 +46,13 @@ enum Outcome {
 pub(super) async fn wait(shared: &Arc<Shared>, origin: &Origin, args: WaitForAgents) -> Reply {
     let targets = match &args.targets {
         Some(ids) => checked(shared, origin, ids)?,
+        // The Concierge has no lineage of its own to find its spawns by.
+        None if matches!(origin.kind, OriginKind::Concierge { .. }) => {
+            return Err(scope::invalid(
+                "Name the `agentSessionId`s you started in `targets`: the Concierge has no \
+                 sub-agents of its own to wait on.",
+            ));
+        }
         None => own_children(shared, origin),
     };
     if targets.is_empty() {

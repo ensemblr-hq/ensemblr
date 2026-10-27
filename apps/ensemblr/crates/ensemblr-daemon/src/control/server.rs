@@ -84,8 +84,10 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     let dispatch = super::dispatch::dispatcher(shared);
     match control::start(config, Arc::clone(&server.registry), Arc::clone(&dispatch)) {
         Ok(running) => {
-            tracing::info!(port = running.port(), "the control server listens");
+            let port = running.port();
+            tracing::info!(port, "the control server listens");
             *lock(&server.live) = Some(Live { running, dispatch });
+            super::bridge::listening_on(shared, port);
         }
         Err(error) => {
             tracing::error!(%error, "the control server didn't start: agents get no control tools");

@@ -28,6 +28,7 @@ use std::time::Duration;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::NeedsYou;
 use ensemblr_core::paths::Places;
+use ensemblr_core::product::Product;
 use ensemblr_desktop::login::{LoginItems, OpenAtLogin};
 use ensemblr_desktop::single_instance::{self, Claim};
 use ensemblr_desktop::tray::TrayState;
@@ -144,7 +145,7 @@ impl Global for Ensemblr {}
 /// Runs the app until the user quits, or hands this launch to the app
 /// already running.
 pub(crate) fn run() -> ExitCode {
-    init_logging();
+    init_logging(Product::built());
     let launch = match Launch::parse(std::env::args().skip(1)) {
         Ok(launch) => launch,
         Err(refusal) => {
@@ -221,14 +222,18 @@ fn activation(line: &str, activate: &mpsc::UnboundedSender<()>) -> Result<(), St
     }
 }
 
-fn init_logging() {
-    let filter = std::env::var("ENSEMBLR_NEXT_LOG")
+fn init_logging(product: Product) {
+    let filter = std::env::var(log_variable(product))
         .ok()
         .and_then(|targets| targets.parse::<Targets>().ok())
         .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO));
     tracing_subscriber::registry()
         .with(fmt::layer().with_writer(io::stderr).with_filter(filter))
         .init();
+}
+
+const fn log_variable(product: Product) -> &'static str {
+    product.channel.spec().environment.log
 }
 
 fn start(
@@ -238,6 +243,11 @@ fn start(
     mut activations: UnboundedReceiver<()>,
     cx: &mut App,
 ) {
+    #[cfg(target_os = "macos")]
+    let hidden = launch.hidden || ensemblr_desktop::login::main_app::launched_at_login();
+    #[cfg(not(target_os = "macos"))]
+    let hidden = launch.hidden;
+    cx.set_app_identity(window::APP_ID, strings::tray::APP_NAME);
     theme::init_with(Look::Ensemblr, cx);
     command::keys::bind(cx);
     command::menus::set_menu_bar(false, cx);
@@ -296,7 +306,7 @@ fn start(
     tray::start(io, cx);
     notify::start(io, cx);
     login::read(cx);
-    if launch.hidden {
+    if hidden {
         tracing::info!("started hidden; the tray opens the window");
     } else {
         show_main(cx);
@@ -376,6 +386,7 @@ fn about(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ensemblr_core::product::{Channel, UpdatePolicy};
 
     fn launch(arguments: &[&str]) -> Result<Launch, String> {
         Launch::parse(arguments.iter().map(ToString::to_string))
@@ -396,5 +407,19 @@ mod tests {
         assert!(activation(r#"{"activate":"quick-panel"}"#, &activate).is_err());
         assert!(activation("not json", &activate).is_err());
         assert!(activations.try_recv().is_err());
+    }
+
+    #[test]
+    fn each_channel_reads_only_its_log_filter() {
+        let product = |channel| Product {
+            channel,
+            update_policy: UpdatePolicy::Developer,
+        };
+        assert_eq!(log_variable(product(Channel::Release)), "ENSEMBLR_LOG");
+        assert_eq!(
+            log_variable(product(Channel::Canary)),
+            "ENSEMBLR_CANARY_LOG"
+        );
+        assert_eq!(log_variable(product(Channel::Dev)), "ENSEMBLR_NEXT_LOG");
     }
 }

@@ -11,6 +11,7 @@ use crate::control::ControlUpdate;
 use crate::failure::Failure;
 use crate::harness::HarnessInfo;
 use crate::info::{ProjectInfo, WorkspaceDetail, WorkspaceSummary};
+use crate::integrations::IntegrationsUpdate;
 use crate::request::Request;
 use crate::response::Response;
 use crate::review::ReviewUpdate;
@@ -146,6 +147,9 @@ pub enum Update {
     /// A phase 16 subscription's value changed: sync's state or the
     /// Workspaces' leases.
     Sync(SyncUpdate),
+    /// A phase 14 subscription's change: the accounts, a notice, or the
+    /// Backlog's Tracker issues.
+    Integrations(IntegrationsUpdate),
     /// Phase 15's: the config and the setup checks changed.
     #[serde(untagged)]
     Settings(SettingsUpdate),

@@ -32,6 +32,12 @@ use crate::strings::failures;
 /// Numbers draft tabs, once for the app's run.
 static NEXT_DRAFT: AtomicU32 = AtomicU32::new(1);
 
+/// A new draft tab's number: phase 14 seeds a Workspace's first draft
+/// before its tabs open.
+pub(crate) fn next_draft() -> u32 {
+    NEXT_DRAFT.fetch_add(1, Ordering::Relaxed)
+}
+
 /// What the tabs tell the window they show in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TabsEvent {
@@ -180,7 +186,7 @@ impl TabsModel {
 
     /// Opens a new draft tab: it has no Session until its first message.
     pub(crate) fn new_tab(&mut self, cx: &mut Context<'_, Self>) {
-        let number = NEXT_DRAFT.fetch_add(1, Ordering::Relaxed);
+        let number = next_draft();
         let workspace = self.workspace;
         self.app.update(cx, |app, _| {
             let tabs = app.chat_mut().workspaces.entry(workspace).or_default();

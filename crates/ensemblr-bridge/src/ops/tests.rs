@@ -1,0 +1,235 @@
+//! The wire, pinned: each op's arguments and result as JSON, byte for byte
+//! the names both daemons send and read.
+
+use serde_json::{Value, json};
+
+use super::{
+    ACK_TIMEOUT_MS, APPROVE_SETTINGS, Ack, AnswerError, ApproveConciergeSettings, Approved,
+    CONCIERGE_LEASE_MS, ConciergeMessage, MINT, MintConciergeToken, Minted, RELEASE, RENEW,
+    ReleaseConciergeToken, Released, RenewConciergeToken, Renewed, SETTINGS_PERMIT_MS, Sender,
+    TAKE, TITLE_MAX, TakeConciergeMessages, Taken, answer, fit_title, invoke_body,
+};
+
+const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+fn round_trip<T>(value: &T, wire: &Value)
+where
+    T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+{
+    assert_eq!(serde_json::to_value(value).ok().as_ref(), Some(wire));
+    assert_eq!(
+        serde_json::from_value::<T>(wire.clone()).ok().as_ref(),
+        Some(value)
+    );
+}
+
+#[test]
+fn mint_carries_the_task_and_its_title_and_answers_a_token() {
+    let mint = MintConciergeToken::new("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70", " Weekly\ntriage ");
+    round_trip(
+        &mint,
+        &json!({"task": "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70", "title": "Weekly triage"}),
+    );
+    assert_eq!(mint.check(), Ok(()));
+    assert_eq!(
+        invoke_body(MINT, &mint),
+        json!({"op": "mintConciergeToken", "args": {"task": "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70", "title": "Weekly triage"}})
+    );
+    let minted = Minted {
+        token: TOKEN.to_owned(),
+    };
+    round_trip(&minted, &json!({"token": TOKEN}));
+    assert!(!format!("{minted:?}").contains(TOKEN));
+}
+
+#[test]
+fn a_mint_outside_the_limits_is_refused() {
+    let mint = |task: &str, title: &str| MintConciergeToken {
+        task: task.to_owned(),
+        title: title.to_owned(),
+    };
+    assert!(mint("a", "").check().is_ok());
+    assert!(mint(&"a".repeat(64), "").check().is_ok());
+    for task in ["", "a b", "a/b", "ä", &"a".repeat(65)] {
+        assert!(mint(task, "x").check().is_err(), "{task}");
+    }
+    for title in [" x", "x\ny", &"x".repeat(TITLE_MAX + 1)] {
+        assert!(mint("a", title).check().is_err(), "{title}");
+    }
+    let refused = serde_json::from_value::<MintConciergeToken>(
+        json!({"task": "a", "title": "", "model": "x"}),
+    );
+    assert!(refused.is_err());
+}
+
+#[test]
+fn release_carries_the_token_and_answers_whether_it_was_live() {
+    let release = ReleaseConciergeToken {
+        token: TOKEN.to_owned(),
+    };
+    round_trip(&release, &json!({"token": TOKEN}));
+    assert_eq!(release.check(), Ok(()));
+    assert!(!format!("{release:?}").contains(TOKEN));
+    let short = ReleaseConciergeToken {
+        token: "abc".to_owned(),
+    };
+    assert!(short.check().is_err());
+    assert_eq!(RELEASE, "releaseConciergeToken");
+    round_trip(&Released { released: false }, &json!({"released": false}));
+}
+
+#[test]
+fn approval_and_renewal_carry_a_redacted_task_token() {
+    let input = json!({"general": {"desktopNotifications": false}});
+    let approve = ApproveConciergeSettings {
+        token: TOKEN.to_owned(),
+        input: input.clone(),
+    };
+    round_trip(&approve, &json!({"token": TOKEN, "input": input}));
+    assert_eq!(approve.check(), Ok(()));
+    assert_eq!(
+        invoke_body(APPROVE_SETTINGS, &approve),
+        json!({"op": "approveConciergeSettings", "args": {"token": TOKEN, "input": {"general": {"desktopNotifications": false}}}})
+    );
+    assert!(!format!("{approve:?}").contains(TOKEN));
+    assert!(
+        ApproveConciergeSettings {
+            token: TOKEN.to_owned(),
+            input: json!(null),
+        }
+        .check()
+        .is_err()
+    );
+    round_trip(&Approved { approved: true }, &json!({"approved": true}));
+
+    let renew = RenewConciergeToken {
+        token: TOKEN.to_owned(),
+    };
+    round_trip(&renew, &json!({"token": TOKEN}));
+    assert_eq!(renew.check(), Ok(()));
+    assert_eq!(
+        invoke_body(RENEW, &renew),
+        json!({"op": "renewConciergeToken", "args": {"token": TOKEN}})
+    );
+    assert!(!format!("{renew:?}").contains(TOKEN));
+    round_trip(&Renewed { renewed: true }, &json!({"renewed": true}));
+    assert_eq!(CONCIERGE_LEASE_MS, 120_000);
+    assert_eq!(SETTINGS_PERMIT_MS, 120_000);
+    const { assert!(SETTINGS_PERMIT_MS >= ACK_TIMEOUT_MS) };
+}
+
+#[test]
+fn take_waits_acknowledges_and_answers_messages_with_their_sender() {
+    let take = TakeConciergeMessages {
+        wait_ms: Some(25_000),
+        acks: vec![
+            Ack {
+                id: "m1".to_owned(),
+                delivered: true,
+                reason: None,
+            },
+            Ack {
+                id: "m2".to_owned(),
+                delivered: false,
+                reason: Some("The Task is archived.".to_owned()),
+            },
+        ],
+    };
+    round_trip(
+        &take,
+        &json!({"waitMs": 25000, "acks": [
+            {"id": "m1", "delivered": true},
+            {"id": "m2", "delivered": false, "reason": "The Task is archived."}
+        ]}),
+    );
+    assert_eq!(take.check(), Ok(()));
+    assert_eq!(TAKE, "takeConciergeMessages");
+    round_trip(&TakeConciergeMessages::default(), &json!({}));
+    assert_eq!(TakeConciergeMessages::default().wait_ms(), 25_000);
+
+    let taken = Taken {
+        messages: vec![ConciergeMessage {
+            id: "m3".to_owned(),
+            reason: "blocked".to_owned(),
+            message: "The rate limiter needs a decision.".to_owned(),
+            sender: Sender {
+                workspace_id: "w".to_owned(),
+                workspace_name: "Rate limit headers".to_owned(),
+                project_id: "p".to_owned(),
+                project_name: "api".to_owned(),
+                session_id: Some("s".to_owned()),
+                session_title: Some("Retry budget".to_owned()),
+            },
+        }],
+    };
+    round_trip(
+        &taken,
+        &json!({"messages": [{
+            "id": "m3",
+            "reason": "blocked",
+            "message": "The rate limiter needs a decision.",
+            "sender": {
+                "workspaceId": "w",
+                "workspaceName": "Rate limit headers",
+                "projectId": "p",
+                "projectName": "api",
+                "sessionId": "s",
+                "sessionTitle": "Retry budget"
+            }
+        }]}),
+    );
+}
+
+#[test]
+fn a_take_outside_the_limits_is_refused() {
+    let take = |wait_ms, acks: usize, reason: usize| TakeConciergeMessages {
+        wait_ms: Some(wait_ms),
+        acks: (0..acks)
+            .map(|index| Ack {
+                id: index.to_string(),
+                delivered: false,
+                reason: Some("r".repeat(reason)),
+            })
+            .collect(),
+    };
+    assert!(take(1_000, 32, 500).check().is_ok());
+    assert!(take(60_000, 0, 0).check().is_ok());
+    assert!(take(999, 0, 0).check().is_err());
+    assert!(take(60_001, 0, 0).check().is_err());
+    assert!(take(1_000, 33, 0).check().is_err());
+    assert!(take(1_000, 1, 501).check().is_err());
+}
+
+#[test]
+fn results_are_read_tolerantly() {
+    let later = json!({"messages": [], "more": 1});
+    assert_eq!(
+        serde_json::from_value::<Taken>(later).ok(),
+        Some(Taken::default())
+    );
+}
+
+#[test]
+fn a_title_is_fitted_to_one_trimmed_line() {
+    assert_eq!(fit_title("  Weekly\r\n\ttriage  "), "Weekly   triage");
+    assert_eq!(fit_title(""), "");
+    let long = format!("{} tail", "é".repeat(TITLE_MAX));
+    assert_eq!(fit_title(&long).chars().count(), TITLE_MAX);
+}
+
+#[test]
+fn an_answer_is_its_result_or_its_refusal() {
+    let ok = br#"{"ok": true, "result": {"released": true}}"#;
+    assert_eq!(answer::<Released>(ok), Ok(Released { released: true }));
+    let refused = br#"{"ok": false, "code": "denied-quota", "error": "64 live."}"#;
+    assert_eq!(
+        answer::<Released>(refused),
+        Err(AnswerError::Refused {
+            code: "denied-quota".to_owned(),
+            error: "64 live.".to_owned()
+        })
+    );
+    assert_eq!(answer::<Released>(b"<html>"), Err(AnswerError::Malformed));
+    let wrong = br#"{"ok": true, "result": {"token": 1}}"#;
+    assert_eq!(answer::<Released>(wrong), Err(AnswerError::Malformed));
+}

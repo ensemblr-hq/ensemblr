@@ -143,6 +143,25 @@ pub struct Info {
     pub terminal_frames_out_per_s: f64,
     /// Their bytes as JSON.
     pub terminal_bytes_out_per_s: f64,
+    /// The Concierge load's, with `--concierge` (phase 13).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub concierge: Option<ConciergeInfo>,
+}
+
+/// What the Concierge load measured (phase 13, ADR 0124).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ConciergeInfo {
+    /// A `message_concierge` call to its answer, p50, ms.
+    pub delivery_p50_ms: Option<f64>,
+    /// The same, p99, ms.
+    pub delivery_p99_ms: Option<f64>,
+    /// The calls answered.
+    pub deliveries: u64,
+    /// `tools/list` for a Concierge Task token, round trip, p99, ms.
+    pub tools_list_p99_ms: Option<f64>,
+    /// Polls with nothing to hand over that answered before their wait
+    /// ran out: none, if nothing wakes an idle poll.
+    pub idle_poll_wakeups: u64,
 }
 
 /// What `report.md` ends with: the fake's cost is the daemon's.
@@ -256,7 +275,7 @@ impl Report {
 fn info_rows(info: &Info) -> Vec<(&'static str, String)> {
     let count = |value: u64| value.to_string();
     let rate = |value: f64| format!("{value:.1}");
-    vec![
+    let mut rows = vec![
         ("Latency p50", optional(info.latency_p50_ms, "ms")),
         ("Latency p95", optional(info.latency_p95_ms, "ms")),
         ("Latency max", optional(info.latency_max_ms, "ms")),
@@ -320,7 +339,29 @@ fn info_rows(info: &Info) -> Vec<(&'static str, String)> {
             "Visible terminal bytes out/s",
             rate(info.terminal_bytes_out_per_s),
         ),
-    ]
+    ];
+    if let Some(concierge) = &info.concierge {
+        rows.extend([
+            (
+                "Concierge delivery p50",
+                optional(concierge.delivery_p50_ms, "ms"),
+            ),
+            (
+                "Concierge delivery p99",
+                optional(concierge.delivery_p99_ms, "ms"),
+            ),
+            ("Concierge deliveries", count(concierge.deliveries)),
+            (
+                "Concierge tools/list p99",
+                optional(concierge.tools_list_p99_ms, "ms"),
+            ),
+            (
+                "Concierge idle poll wakeups",
+                count(concierge.idle_poll_wakeups),
+            ),
+        ]);
+    }
+    rows
 }
 
 /// `3.1 ms`, or `–` when it wasn't measured.

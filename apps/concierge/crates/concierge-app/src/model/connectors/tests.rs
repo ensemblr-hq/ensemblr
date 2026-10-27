@@ -5,9 +5,11 @@ use concierge_client::{
 use concierge_core::{ConnectorKind, ConnectorSetting, Harness};
 
 use super::{
-    CODEX_SIGN_IN, ConnectorRow, all_said, allowed_count, change_subject, count_label, followed,
-    is_unsupported, origin, own, task_note, title, tool_hints, unsaid, warns, with_change,
+    CODEX_SIGN_IN, ConnectorRow, PROGRAM_WARNING, all_said, allowed_count, change_subject,
+    count_label, followed, is_unsupported, origin, own, task_note, title, tool_hints, unsaid,
+    warning, warns, with_change,
 };
+use crate::model::connectors::ensemblr::WARNING as ENSEMBLR_WARNING;
 use crate::model::diagnostics::status::Tone;
 
 fn info(name: &str, kind: ConnectorKind, effective: ConnectorSetting) -> ConnectorInfo {
@@ -62,6 +64,7 @@ fn task_report() -> ConnectorsReport {
             setting: ConnectorSetting::Off,
         }],
         others: None,
+        ensemblr: None,
     }
 }
 
@@ -290,6 +293,7 @@ fn a_change_to_the_defaults_is_every_tasks_default() {
         )],
         named: Vec::new(),
         others: None,
+        ensemblr: None,
     };
 
     let off = with_change(
@@ -352,4 +356,72 @@ fn a_daemon_that_doesnt_know_connectors_is_told_apart() {
     });
     assert!(is_unsupported(&unsupported));
     assert!(!is_unsupported(&ClientError::Disconnected));
+}
+
+/// A Task's report with the Ensemblr Connector, which the Project allows,
+/// beside a Connector that follows the default.
+fn ensemblr_report() -> ConnectorsReport {
+    ConnectorsReport {
+        connectors: vec![
+            info(
+                "ensemblr",
+                ConnectorKind::AppOnThisComputer,
+                ConnectorSetting::Allowed,
+            ),
+            info(
+                "claude.ai Slack",
+                ConnectorKind::OnlineService,
+                ConnectorSetting::Allowed,
+            ),
+        ],
+        named: Vec::new(),
+        others: None,
+        ensemblr: None,
+    }
+}
+
+#[test]
+fn a_scopes_others_never_reaches_the_ensemblr_connector() {
+    let report = ensemblr_report();
+
+    let limited = with_change(&report, &change(None, Some(ConnectorSetting::Off)), false);
+
+    assert_eq!(limited.connectors[0].effective, ConnectorSetting::Allowed);
+    assert_eq!(limited.connectors[1].effective, ConnectorSetting::Off);
+    assert_eq!(
+        followed(&limited, &limited.connectors[0]),
+        ConnectorSetting::Allowed
+    );
+    // Its own name still decides it.
+    let named = with_change(
+        &limited,
+        &change(Some("ensemblr"), Some(ConnectorSetting::AskFirst)),
+        false,
+    );
+    assert_eq!(named.connectors[0].effective, ConnectorSetting::AskFirst);
+}
+
+#[test]
+fn the_ensemblr_connector_is_named_ensemblr_and_warns_unless_off() {
+    let ensemblr = info(
+        "ensemblr",
+        ConnectorKind::AppOnThisComputer,
+        ConnectorSetting::Off,
+    );
+    assert_eq!(title("ensemblr"), "Ensemblr");
+    assert_eq!(ConnectorRow::of(&ensemblr).title, "Ensemblr");
+    assert_eq!(
+        warning(&ensemblr, ConnectorSetting::AskFirst),
+        Some(ENSEMBLR_WARNING)
+    );
+    assert_eq!(warning(&ensemblr, ConnectorSetting::Off), None);
+    let program = info(
+        "filesystem",
+        ConnectorKind::ProgramOnThisComputer,
+        ConnectorSetting::Allowed,
+    );
+    assert_eq!(
+        warning(&program, ConnectorSetting::Allowed),
+        Some(PROGRAM_WARNING)
+    );
 }

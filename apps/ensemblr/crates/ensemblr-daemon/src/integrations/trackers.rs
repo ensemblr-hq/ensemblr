@@ -1,0 +1,332 @@
+//! Builder C: the Board's Backlog (plan §1.1, §2.6). Its Tracker issues
+//! are each live Project's repository's unassigned open GitHub issues
+//! (`gh issue list`, through phase 10's gh semaphore; issues turned off is
+//! no issues and no failure; `origin`'s repository, or with
+//! `show_upstream_issues` the default or `upstream` one) and every
+//! connected Linear account's unstarted issues (`linear::backlog`), each
+//! with its takers from the Projects' `[linear] teams`, less this
+//! Machine's dismissals and the issues a live Workspace was created from.
+//!
+//! `SubscribeTrackers` sends every issue once, then deltas through a
+//! coalescer of its own (`feed`, a frame's worth at a time, ADR 0108); a
+//! source older than five minutes refreshes as it opens. A refresh runs
+//! every source at once and answers when each has finished; a failed
+//! source keeps its cached rows and says how it failed. Nothing polls.
+//! A Workspace created from a Linear issue (`SourceRequest::LinearIssue`
+//! in `workspaces::create`) takes [`linear_source`]; `IssueSeed` writes
+//! the issue as an Attachment through phase 8's store.
+//!
+//! The frozen surface the other parts use: [`changed`] (B, when the Linear
+//! cache changes).
+
+mod backlog;
+mod feed;
+mod github;
+mod seed;
+mod store;
+
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use ensemblr_core::ProjectId;
+use ensemblr_protocol::{
+    Failure, IntegrationsRequest, IntegrationsResponse, RequestId, Response, SourceFreshness,
+    TrackerSource,
+};
+use tokio::sync::Mutex as AsyncMutex;
+use tokio::task::JoinSet;
+
+pub(crate) use seed::linear_source;
+
+use crate::hub::FRAME;
+use crate::outbox::{ConnectionId, Subscriber};
+use crate::shared::Shared;
+use crate::state::lock;
+
+/// Whether the Project's cache supplied this exact GitHub issue.
+pub(crate) fn has_github_issue(
+    shared: &Shared,
+    project: ProjectId,
+    repo: &str,
+    number: u64,
+) -> bool {
+    store::has_github_issue(shared, project, repo, number)
+}
+
+/// How old a source may be, in ms, before a subscription asks it again.
+const STALE_MS: i64 = 5 * 60 * 1000;
+
+/// The Backlog's refreshes in flight and its subscribers.
+#[derive(Debug, Default)]
+pub(crate) struct Trackers {
+    /// The subscribers and what each hasn't been sent yet.
+    feed: feed::Feed,
+    /// The Backlog as last computed, which deltas are taken against.
+    current: Mutex<backlog::Snapshot>,
+    /// One GitHub refresh per Project at a time; a second joins it.
+    flights: Mutex<HashMap<ProjectId, Arc<Flight>>>,
+    /// The GitHub sources refreshing now.
+    refreshing: Mutex<HashSet<ProjectId>>,
+    /// The repository each Project's GitHub source asked last; `None`
+    /// when it has none.
+    repos: Mutex<HashMap<ProjectId, Option<String>>>,
+    /// The ambiguous team keys already said this run, per Project.
+    said: Mutex<HashSet<(ProjectId, String)>>,
+}
+
+/// One source's refresh: a run holds `lock`; `runs` counts the finished.
+#[derive(Debug, Default)]
+struct Flight {
+    lock: AsyncMutex<()>,
+    runs: AtomicU64,
+}
+
+/// The answer to one of the trackers' requests.
+pub(super) async fn handle(
+    shared: &Arc<Shared>,
+    request: IntegrationsRequest,
+) -> Result<Response, Failure> {
+    match request {
+        IntegrationsRequest::RefreshTrackers { force } => {
+            let freshness = refresh(shared, force).await;
+            Ok(Response::Integrations(IntegrationsResponse::Freshness {
+                freshness,
+            }))
+        }
+        IntegrationsRequest::DismissTrackerIssue { key } => {
+            store::dismiss(shared, &key, true)?;
+            changed(shared);
+            Ok(Response::Done)
+        }
+        IntegrationsRequest::RestoreTrackerIssue { key } => {
+            store::dismiss(shared, &key, false)?;
+            changed(shared);
+            Ok(Response::Done)
+        }
+        IntegrationsRequest::IssueSeed { workspace } => seed::seed(shared, workspace).await,
+        _ => Err(Failure::Unsupported),
+    }
+}
+
+/// Opens a subscription for `subscriber`: every Tracker issue now, then
+/// deltas; the stale sources refresh meanwhile.
+pub(super) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Response {
+    let (issues, freshness) = swap(shared, Some(subscriber));
+    let now = now_ms();
+    let linear_stale = freshness.iter().any(|source| {
+        matches!(source.source, TrackerSource::Linear { .. }) && is_stale(source, now)
+    });
+    let fetched = store::fetched_at(shared);
+    let github_due = github_projects(shared)
+        .iter()
+        .any(|(project, _)| due(shared, &fetched, *project, now));
+    if linear_stale || github_due {
+        let shared = Arc::clone(shared);
+        tokio::spawn(async move {
+            refresh(&shared, false).await;
+        });
+    }
+    Response::Integrations(IntegrationsResponse::Trackers { issues, freshness })
+}
+
+/// Ends `subscription` on `connection`, if it is this feed's.
+pub(super) fn unsubscribe(
+    shared: &Shared,
+    connection: ConnectionId,
+    subscription: RequestId,
+) -> bool {
+    shared
+        .integrations
+        .trackers
+        .feed
+        .unsubscribe(connection, subscription)
+}
+
+/// Ends `connection`'s subscriptions.
+pub(super) fn disconnected(shared: &Shared, connection: ConnectionId) {
+    shared.integrations.trackers.feed.disconnected(connection);
+}
+
+/// Recomputes the Backlog and tells every subscriber what changed, within
+/// a frame. B calls it after a sync, a write, a sign-in or a sign-out
+/// changed the cache; C after a refresh, a dismissal or a Workspace made
+/// from an issue.
+pub(crate) fn changed(shared: &Arc<Shared>) {
+    swap(shared, None);
+    backlog::say_ambiguous(shared);
+}
+
+/// Recomputes the Backlog, hands the followers its delta, then follows
+/// `joining`, which gets the Backlog as it is now from its answer: under
+/// one lock, so no change falls between the two.
+fn swap(
+    shared: &Arc<Shared>,
+    joining: Option<Subscriber>,
+) -> (
+    Vec<ensemblr_core::integrations::TrackerIssue>,
+    Vec<SourceFreshness>,
+) {
+    let trackers = &shared.integrations.trackers;
+    let (now, plan) = {
+        let mut current = lock(&trackers.current);
+        let next = backlog::compute(shared);
+        let delta = backlog::diff(&current, &next);
+        *current = next;
+        let plan = !delta.is_empty() && trackers.feed.put(&delta);
+        if let Some(joining) = joining {
+            trackers.feed.follow(joining);
+        }
+        ((current.issues(), current.freshness.clone()), plan)
+    };
+    if plan {
+        plan_flush(shared);
+    }
+    now
+}
+
+/// Flushes the feed a frame from now.
+fn plan_flush(shared: &Arc<Shared>) {
+    let shared = Arc::clone(shared);
+    tokio::spawn(async move {
+        tokio::time::sleep(FRAME).await;
+        if shared.integrations.trackers.feed.flush() {
+            plan_flush(&shared);
+        }
+    });
+}
+
+/// Refreshes the sources: every one with `force`, else the stale ones,
+/// GitHub's and Linear's at once. Once each has finished: where every one
+/// stands.
+pub(crate) async fn refresh(shared: &Arc<Shared>, force: bool) -> Vec<SourceFreshness> {
+    let now = now_ms();
+    let fetched = store::fetched_at(shared);
+    let mut runs = JoinSet::new();
+    for (project, root) in github_projects(shared) {
+        if force || due(shared, &fetched, project, now) {
+            runs.spawn(github::refresh(Arc::clone(shared), project, root));
+        }
+    }
+    let github = async { while runs.join_next().await.is_some() {} };
+    let ((), _linear) = tokio::join!(github, super::linear::refresh(shared, force));
+    changed(shared);
+    lock(&shared.integrations.trackers.current)
+        .freshness
+        .clone()
+}
+
+/// Whether `project`'s GitHub source is due a refresh that isn't forced:
+/// never asked, or asked more than five minutes ago. One found to have no
+/// GitHub repository this run waits for a forced refresh.
+fn due(
+    shared: &Shared,
+    fetched: &HashMap<ProjectId, Option<i64>>,
+    project: ProjectId,
+    now: i64,
+) -> bool {
+    if lock(&shared.integrations.trackers.repos).get(&project) == Some(&None) {
+        return false;
+    }
+    fetched
+        .get(&project)
+        .copied()
+        .flatten()
+        .is_none_or(|at| now - at > STALE_MS)
+}
+
+/// Every Project and its checkout.
+fn github_projects(shared: &Shared) -> Vec<(ProjectId, std::path::PathBuf)> {
+    shared
+        .state
+        .records()
+        .projects
+        .values()
+        .map(|entry| (entry.project.id, entry.place.path.clone()))
+        .collect()
+}
+
+/// Whether `source` should be asked again as a subscription opens.
+fn is_stale(source: &SourceFreshness, now: i64) -> bool {
+    !source.refreshing
+        && source
+            .fetched_at
+            .is_none_or(|fetched| now - fetched > STALE_MS)
+}
+
+/// Now, in ms since the epoch.
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+impl Trackers {
+    /// `project`'s flight, made the first time.
+    fn flight(&self, project: ProjectId) -> Arc<Flight> {
+        Arc::clone(lock(&self.flights).entry(project).or_default())
+    }
+}
+
+/// Runs `work` as `flight`'s run, unless a run finished while this waited
+/// for the one before: that one is joined instead.
+async fn single_flight<F: Future<Output = ()>>(flight: &Flight, work: F) {
+    let seen = flight.runs.load(Ordering::Acquire);
+    let _held = flight.lock.lock().await;
+    if flight.runs.load(Ordering::Acquire) != seen {
+        return;
+    }
+    work.await;
+    flight.runs.fetch_add(1, Ordering::Release);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::Duration;
+
+    use ensemblr_core::ProjectId;
+    use ensemblr_protocol::{SourceFreshness, TrackerSource};
+
+    use super::{Flight, STALE_MS, is_stale, single_flight};
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refresh_asked_during_a_run_joins_it() {
+        let flight = Arc::new(Flight::default());
+        let ran = Arc::new(AtomicU32::new(0));
+        let run = |flight: Arc<Flight>, ran: Arc<AtomicU32>| async move {
+            single_flight(&flight, async {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                ran.fetch_add(1, Ordering::SeqCst);
+            })
+            .await;
+        };
+        let first = tokio::spawn(run(Arc::clone(&flight), Arc::clone(&ran)));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        let second = tokio::spawn(run(Arc::clone(&flight), Arc::clone(&ran)));
+        first.await.unwrap();
+        second.await.unwrap();
+        assert_eq!(ran.load(Ordering::SeqCst), 1);
+
+        run(Arc::clone(&flight), Arc::clone(&ran)).await;
+        assert_eq!(ran.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn a_source_is_stale_after_five_minutes_unless_it_refreshes() {
+        let source = |fetched_at, refreshing| SourceFreshness {
+            source: TrackerSource::Github {
+                project: ProjectId::from_uuid(uuid::Uuid::from_u128(1)),
+                repo: None,
+            },
+            fetched_at,
+            refreshing,
+            failure: None,
+            failure_since: None,
+        };
+        let now = 10 * STALE_MS;
+        assert!(is_stale(&source(None, false), now));
+        assert!(!is_stale(&source(None, true), now));
+        assert!(!is_stale(&source(Some(now - STALE_MS), false), now));
+        assert!(is_stale(&source(Some(now - STALE_MS - 1), false), now));
+    }
+}

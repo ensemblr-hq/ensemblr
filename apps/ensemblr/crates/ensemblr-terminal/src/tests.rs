@@ -1,6 +1,7 @@
 //! The emulator fed bytes, no PTY: frames, damage, colours, the saved
 //! scrollback, synchronized updates and the answers to the program.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
@@ -12,6 +13,7 @@ use ensemblr_core::terminal::{
 };
 
 use crate::emulator::{Emulator, FALLBACK};
+use crate::{Program, SpawnSpec};
 
 fn emulator(cols: u16, rows: u16) -> Emulator {
     Emulator::new(
@@ -21,6 +23,27 @@ fn emulator(cols: u16, rows: u16) -> Emulator {
         false,
         false,
     )
+}
+
+#[test]
+fn a_spawn_specs_debug_form_omits_environment_values_and_history() {
+    let secret = "spawn-debug-secret-sentinel";
+    let spec = SpawnSpec {
+        id: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e".parse().unwrap(),
+        program: Program::Argv(vec!["true".into()]),
+        cwd: PathBuf::from("/tmp"),
+        env: vec![("API_KEY".into(), Some(secret.into()))],
+        size: GridSize::DEFAULT,
+        scrollback_bytes: 1_000_000,
+        read_only: false,
+        detect_port: false,
+        history: Some(secret.as_bytes().to_vec()),
+        redactor: Redactor::none(),
+    };
+
+    let debug = format!("{spec:?}");
+    assert!(debug.contains("env_entries: 1"));
+    assert!(!debug.contains(secret));
 }
 
 /// A watcher on `emu` that counts how often it is told to ask, its first

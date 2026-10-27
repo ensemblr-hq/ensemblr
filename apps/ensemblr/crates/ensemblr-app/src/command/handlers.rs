@@ -338,6 +338,9 @@ pub(crate) fn run(
                 app.set_column(workspace, column, None, handle, cx).detach();
             });
         }
+        CommandId::Integrations(super::integrations::IntegrationsCommand::ShowRepoSecrets) => {
+            crate::ui::integrations::secrets::show_repo_secrets(app, Some(summary.project), cx);
+        }
         CommandId::Settings(command) => super::settings::run(command, app, workspace, window, cx),
         _ => tracing::debug!(?id, "not a Workspace command"),
     }

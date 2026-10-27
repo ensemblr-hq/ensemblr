@@ -1,12 +1,14 @@
 //! The contract with Ensemblr 0.2 (ADR 0107, 0111): every tool's name, and
 //! every argument's name and whether it is required, as the reference in
 //! 0.2's `agent-control.md` lists them, transcribed by hand into
-//! `fixtures/tools-0.2.json`. Any difference fails, either way round.
+//! `fixtures/tools-0.2.json`. Any difference fails, either way round, but
+//! for the Concierge Bridge's five ops, which are phase 13's (ADRs 0124 and 0126).
 
 use std::collections::BTreeMap;
 
 use ensemblr_control::Op;
 use ensemblr_control::args::schema;
+use ensemblr_control::table::Withheld;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -78,11 +80,13 @@ fn every_tool_and_argument_matches_ensemblr_0_2() {
     }
     seen.sort();
     seen.dedup();
-    assert_eq!(
-        seen,
-        Op::ALL.to_vec(),
-        "the table has ops the fixture lacks"
-    );
+    // The Concierge Bridge's five ops are phase 13's, not 0.2's.
+    let ours: Vec<Op> = Op::ALL
+        .into_iter()
+        .filter(|op| !op.def().withheld.has(Withheld::BRIDGE))
+        .collect();
+    assert_eq!(seen, ours, "the table has ops the fixture lacks");
+    assert_eq!(Op::ALL.len() - ours.len(), 5);
     assert_eq!(fixture.tools.len(), 54);
     assert_eq!(fixture.invoke.len(), 5);
 }

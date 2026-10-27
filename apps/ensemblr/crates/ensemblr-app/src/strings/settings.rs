@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use ensemblr_client::settings::{IoKind, PublishProblem, SettingsFailure, SettingsNotice};
+use ensemblr_core::product::Product;
 use ensemblr_core::root::RootProblem;
 use ensemblr_core::setup::SettingsPane;
 
@@ -88,7 +89,8 @@ pub(crate) fn failure(failure: &SettingsFailure) -> String {
         SettingsFailure::WriteFailed { path, kind } => write_failed(path, *kind),
         SettingsFailure::RootRefused { problem } => root_problem(*problem),
         SettingsFailure::RootFromEnvironment => {
-            "ENSEMBLR_NEXT_ROOT sets the root folder, so it can't be changed here.".to_owned()
+            let variable = Product::built().channel.spec().environment.root;
+            format!("{variable} sets the root folder, so it can't be changed here.")
         }
         SettingsFailure::UnknownOpenTarget { .. } => {
             "That app isn't there anymore. Refresh the list and pick another.".to_owned()

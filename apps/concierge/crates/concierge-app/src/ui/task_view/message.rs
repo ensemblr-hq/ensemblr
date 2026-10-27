@@ -241,14 +241,15 @@ pub(super) fn pending_message(view: &Entity<TaskView>, id: u64, cx: &mut App) ->
         .into_any_element()
 }
 
-/// A message of the user's that waits for the Machine at work to finish
-/// (ADR 0077), drawn like a sent one but faded, with the wait under it. The
-/// daemon runs it here once the turn ends, and the history takes its place.
+/// A message that waits for the Machine at work to finish (ADR 0077), or
+/// one of Ensemblr's agents' that waits for this Task's own turn
+/// (ADR 0124), drawn like a sent one but faded, with `wait` under it. The
+/// daemon runs it once the turn ends, and the history takes its place.
 pub(super) fn held_message(
     view: &Entity<TaskView>,
     row: usize,
     (text, attachments): (&str, &[PathBuf]),
-    machine: &str,
+    wait: String,
     cx: &mut App,
 ) -> AnyElement {
     // Its own key space, away from the items' and the pending messages'.
@@ -269,7 +270,7 @@ pub(super) fn held_message(
                 .text_xs()
                 .text_color(cx.theme().muted_foreground)
                 .child(Icon::new(gpui::assets::IconName::Clock).xsmall())
-                .child(held_label(machine)),
+                .child(wait),
         )
         .into_any_element()
 }
@@ -278,6 +279,9 @@ pub(super) fn held_message(
 pub(crate) fn held_label(machine: &str) -> String {
     format!("Waits for {machine} to finish")
 }
+
+/// What a message held for this Task's own turn says.
+pub(crate) const HELD_HERE: &str = "Waits until this Task is free";
 
 /// The least width the reason a message wasn't sent keeps before its buttons
 /// drop to a second line.

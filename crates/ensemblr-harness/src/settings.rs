@@ -13,7 +13,7 @@ use uuid::Uuid;
 /// All of it is fixed once the process runs, so a warm spare only fits a
 /// Task whose settings are equal to the ones it was started with
 /// (`ensemblr-claude`'s `WarmSpare` keys by them).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct SpawnSettings {
     /// The working directory: a Project's directory, a Scratch or the home
     /// directory (ADR 0004, ADR 0006).
@@ -90,6 +90,51 @@ pub struct SpawnSettings {
     /// control extension, phase 12). Only Pi reads it; empty, the default,
     /// loads none.
     pub extensions: Vec<PathBuf>,
+}
+
+impl fmt::Debug for SpawnSettings {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let append_system_prompt = self.append_system_prompt.as_ref().map(|_| "<redacted>");
+        let settings = self.settings.as_ref().map(|_| "<redacted>");
+        let wrapper = self.wrapper.as_ref().map(SafeWrapper);
+        let environment: Vec<&OsString> = self.environment.iter().map(|(name, _)| name).collect();
+        formatter
+            .debug_struct("SpawnSettings")
+            .field("working_directory", &self.working_directory)
+            .field("append_system_prompt", &append_system_prompt)
+            .field("settings", &settings)
+            .field("additional_directories", &self.additional_directories)
+            .field("permission_mode", &self.permission_mode)
+            .field("model", &self.model)
+            .field("effort", &self.effort)
+            .field("wrapper", &wrapper)
+            .field("chrome", &self.chrome)
+            .field("mcp_configs", &self.mcp_configs.len())
+            .field("state_directory", &self.state_directory)
+            .field("skills", &self.skills)
+            .field("codex_apps", &self.codex_apps)
+            .field("environment", &environment)
+            .field("setting_sources", &self.setting_sources)
+            .field("gate_tool_calls", &self.gate_tool_calls)
+            .field("native_subagents", &self.native_subagents)
+            .field("extensions", &self.extensions)
+            .finish()
+    }
+}
+
+/// The non-secret part of a process wrapper in [`SpawnSettings`]' Debug.
+struct SafeWrapper<'a>(&'a Wrapper);
+
+impl fmt::Debug for SafeWrapper<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let environment: Vec<&OsString> = self.0.environment.iter().map(|(name, _)| name).collect();
+        formatter
+            .debug_struct("Wrapper")
+            .field("program", &self.0.program)
+            .field("argument_count", &self.0.arguments.len())
+            .field("environment", &environment)
+            .finish()
+    }
 }
 
 /// One of the places Claude Code reads settings from, as
@@ -259,12 +304,15 @@ impl fmt::Display for PermissionMode {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
     use std::path::PathBuf;
 
     use ensemblr_base::SessionId;
     use uuid::Uuid;
 
-    use super::{SessionStart, SpawnSettings};
+    use super::{SessionStart, SpawnSettings, Wrapper};
+
+    const SECRET: &str = "debug-must-never-show-this-secret";
 
     #[test]
     fn new_settings_change_nothing_but_the_working_directory() {
@@ -279,6 +327,38 @@ mod tests {
         assert_eq!(settings.wrapper, None);
         assert_eq!(settings.mcp_configs, Vec::<String>::new());
         assert!(!settings.gate_tool_calls);
+    }
+
+    #[test]
+    fn debug_redacts_opaque_text_and_environment_values() {
+        let mut settings = SpawnSettings::new("/home/user/work");
+        settings.append_system_prompt = Some(SECRET.to_owned());
+        settings.settings = Some(SECRET.to_owned());
+        settings.model = Some("safe-model".to_owned());
+        settings.mcp_configs.push(SECRET.to_owned());
+        settings.environment.push((
+            OsString::from("SAFE_VARIABLE_NAME"),
+            Some(OsString::from(SECRET)),
+        ));
+        settings.wrapper = Some(Wrapper {
+            program: "/usr/bin/sandbox".into(),
+            arguments: vec![OsString::from(SECRET)],
+            environment: vec![(
+                OsString::from("SAFE_WRAPPER_VARIABLE_NAME"),
+                OsString::from(SECRET),
+            )],
+        });
+
+        let debug = format!("{settings:?}");
+
+        assert!(!debug.contains(SECRET), "{debug}");
+        assert!(debug.contains("append_system_prompt: Some(\"<redacted>\")"));
+        assert!(debug.contains("settings: Some(\"<redacted>\")"));
+        assert!(debug.contains("model: Some(\"safe-model\")"));
+        assert!(debug.contains("mcp_configs: 1"));
+        assert!(debug.contains("SAFE_VARIABLE_NAME"));
+        assert!(debug.contains("SAFE_WRAPPER_VARIABLE_NAME"));
+        assert!(debug.contains("argument_count: 1"));
     }
 
     #[test]

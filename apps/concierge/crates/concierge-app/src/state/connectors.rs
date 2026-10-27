@@ -7,13 +7,16 @@
 //! so the daemon, which runs requests side by side, makes them in the order
 //! they were made; the ones made while a request is out go together in the
 //! next. A new Automation keeps its choices until it is saved with them.
+//! The defaults' model also picks the Bridge Task (ADR 0124), the same
+//! way: the pick shows at once and goes out one request at a time.
 
 use std::collections::HashSet;
 
 use concierge_client::{ConnectorChangeSpec, ConnectorScope, ConnectorsReport};
-use concierge_core::{AutomationId, ConnectorSetting, ProjectId};
+use concierge_core::{AutomationId, ConnectorSetting, ProjectId, TaskId};
 use gpui::{App, Context, Entity, Subscription, Task};
 
+use crate::model::connectors::ensemblr::BRIDGE_REFUSED;
 use crate::model::connectors::{all_said, change_subject, is_unsupported, unsaid, with_change};
 use crate::model::grants::HELD_BACK;
 use crate::model::status::Connection;
@@ -59,6 +62,15 @@ pub(crate) struct ConnectorsModel {
     answered: u64,
     /// Every change up to this one went out, or was dropped.
     sent: u64,
+    /// The Bridge Task last picked, with its number among the changes,
+    /// until a report shows it.
+    bridge_pick: Option<(u64, Option<TaskId>)>,
+    /// Every pick up to this one was answered.
+    bridge_answered: u64,
+    /// Every pick up to this one went out.
+    bridge_sent: u64,
+    /// The request out with a pick, until the daemon answers it.
+    bridge_sending: Option<Task<()>>,
     /// Why the Connectors couldn't be read.
     load_failed: Option<String>,
     /// The daemon doesn't know Connectors yet.
@@ -95,6 +107,10 @@ impl ConnectorsModel {
             next_change: 1,
             answered: 0,
             sent: 0,
+            bridge_pick: None,
+            bridge_answered: 0,
+            bridge_sent: 0,
+            bridge_sending: None,
             load_failed: None,
             unsupported: false,
             refusal: None,
@@ -119,7 +135,7 @@ impl ConnectorsModel {
             return;
         };
         let scope = self.target.read_from();
-        let covers = self.answered;
+        let covers = (self.answered, self.bridge_answered);
         let read = app.io().run(async move { client.connectors(scope).await });
         self.loading = Some(cx.spawn(async move |this, cx| {
             let Some(read) = read.await else {
@@ -140,15 +156,19 @@ impl ConnectorsModel {
         }));
     }
 
-    /// Takes in a report read once the changes up to `covers` were
-    /// answered: those it shows now, the later ones it may not.
-    fn loaded(&mut self, report: ConnectorsReport, covers: u64) {
+    /// Takes in a report read once the changes and the Bridge Task picks up
+    /// to `covers` were answered: those it shows now, the later ones it may
+    /// not.
+    fn loaded(&mut self, report: ConnectorsReport, (covers, picks): (u64, u64)) {
         self.report = Some(match self.target {
             Target::Scope(_) => report,
             Target::Unsaved { .. } => unsaid(report),
         });
         if matches!(self.target, Target::Scope(_)) {
             self.asked.retain(|(number, _)| *number > covers);
+        }
+        if self.bridge_pick.is_some_and(|(number, _)| number <= picks) {
+            self.bridge_pick = None;
         }
         self.load_failed = None;
         self.unsupported = false;
@@ -159,13 +179,86 @@ impl ConnectorsModel {
     pub(crate) fn shown(&self) -> Option<ConnectorsReport> {
         let defaults = self.target == Target::Scope(ConnectorScope::Defaults);
         let report = self.report.as_ref()?;
-        Some(
-            self.asked
-                .iter()
-                .fold(report.clone(), |report, (_, change)| {
-                    with_change(&report, change, defaults)
-                }),
-        )
+        let mut shown = self
+            .asked
+            .iter()
+            .fold(report.clone(), |report, (_, change)| {
+                with_change(&report, change, defaults)
+            });
+        if let (Some((_, task)), Some(bridge)) = (self.bridge_pick, shown.ensemblr.as_mut()) {
+            bridge.task = task;
+        }
+        Some(shown)
+    }
+
+    /// Makes `task` the Bridge Task, or sets none for `None`.
+    pub(crate) fn set_bridge_task(&mut self, task: Option<TaskId>, cx: &mut Context<'_, Self>) {
+        if self.is_held_back(cx) {
+            self.refusal = Some(HELD_BACK.to_owned());
+            cx.notify();
+            return;
+        }
+        let number = self.next_change;
+        self.next_change += 1;
+        self.bridge_pick = Some((number, task));
+        self.refusal = None;
+        self.send_pick(cx);
+        cx.notify();
+    }
+
+    /// Sends the last pick, unless it went out already or another is out:
+    /// that one's answer sends it.
+    fn send_pick(&mut self, cx: &mut Context<'_, Self>) {
+        let Some((number, task)) = self.bridge_pick else {
+            return;
+        };
+        if self.bridge_sending.is_some() || number <= self.bridge_sent {
+            return;
+        }
+        self.bridge_sent = number;
+        let app = self.app.read(cx);
+        let Some(client) = app.client().cloned() else {
+            self.bridge_pick = None;
+            self.refusal = Some(NOT_CONNECTED.to_owned());
+            return;
+        };
+        let sent = app
+            .io()
+            .run(async move { client.set_ensemblr_task(task).await });
+        self.bridge_sending = Some(cx.spawn(async move |this, cx| {
+            let sent = sent.await;
+            let _gone = this.update(cx, |this, cx| {
+                this.bridge_sending = None;
+                match sent {
+                    Some(Ok(())) => {
+                        this.bridge_answered = number;
+                        this.load(cx);
+                    }
+                    Some(Err(error)) => {
+                        tracing::warn!(%error, "couldn't change the Bridge Task");
+                        if this.drop_pick(number) {
+                            this.refusal = Some(format!("{BRIDGE_REFUSED}: {error}"));
+                        }
+                    }
+                    // The runtime stopped, as it does when the app quits.
+                    None => {
+                        this.drop_pick(number);
+                    }
+                }
+                this.send_pick(cx);
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Drops the pick numbered `number`, which didn't take, unless a later
+    /// one replaced it.
+    fn drop_pick(&mut self, number: u64) -> bool {
+        let dropped = self.bridge_pick.is_some_and(|(pick, _)| pick == number);
+        if dropped {
+            self.bridge_pick = None;
+        }
+        dropped
     }
 
     /// Sets the Connector called `connector`, or every one the scope doesn't
@@ -325,7 +418,7 @@ impl ConnectorsModel {
     /// Takes in a report read elsewhere, as the snapshots do.
     #[cfg(test)]
     pub(crate) fn loaded_report(&mut self, report: ConnectorsReport, cx: &mut Context<'_, Self>) {
-        self.loaded(report, 0);
+        self.loaded(report, (0, 0));
         cx.notify();
     }
 

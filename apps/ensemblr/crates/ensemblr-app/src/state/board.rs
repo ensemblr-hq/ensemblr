@@ -6,7 +6,7 @@
 use ensemblr_core::{BoardColumn, WorkspaceId};
 use gpui::SharedString;
 
-use crate::model::board::{Column, before};
+use crate::model::board::{CardRef, Column, before};
 
 /// A card being dragged, and what its preview shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,7 +71,7 @@ impl BoardState {
         columns: &[Column; 5],
     ) -> Option<(WorkspaceId, BoardColumn, Option<WorkspaceId>)> {
         let spot = self.over.take()?;
-        let others = others(columns, spot.column, spot.workspace);
+        let others = other_workspaces(columns, spot.column, spot.workspace);
         let from = columns.iter().find_map(|column| {
             column
                 .workspaces()
@@ -94,20 +94,16 @@ impl BoardState {
     /// `column`'s cards as the Board draws them now: the daemon's order,
     /// with the dragged or pending card taken out and its spot, if it is
     /// in this column, marked by `None`.
-    pub(crate) fn shown(
-        &self,
-        columns: &[Column; 5],
-        column: BoardColumn,
-    ) -> Vec<Option<WorkspaceId>> {
+    pub(crate) fn shown(&self, columns: &[Column; 5], column: BoardColumn) -> Vec<Option<CardRef>> {
         let spot = self.over.or(self.pending);
         let Some(spot) = spot else {
             return columns
                 .iter()
                 .find(|kind| kind.kind == column)
-                .map(|column| column.workspaces().map(Some).collect())
+                .map(|column| column.cards.iter().copied().map(Some).collect())
                 .unwrap_or_default();
         };
-        let mut shown: Vec<Option<WorkspaceId>> = others(columns, column, spot.workspace)
+        let mut shown: Vec<Option<CardRef>> = other_cards(columns, column, spot.workspace)
             .into_iter()
             .map(Some)
             .collect();
@@ -118,12 +114,32 @@ impl BoardState {
     }
 }
 
-/// `column`'s cards but `workspace`, in order.
-fn others(columns: &[Column; 5], column: BoardColumn, workspace: WorkspaceId) -> Vec<WorkspaceId> {
+/// `column`'s Workspaces but `workspace`, in order.
+fn other_workspaces(
+    columns: &[Column; 5],
+    column: BoardColumn,
+    workspace: WorkspaceId,
+) -> Vec<WorkspaceId> {
     columns
         .iter()
         .find(|kind| kind.kind == column)
         .map(|column| column.workspaces().filter(|id| *id != workspace).collect())
+        .unwrap_or_default()
+}
+
+/// `column`'s cards but `workspace`, in order.
+fn other_cards(columns: &[Column; 5], column: BoardColumn, workspace: WorkspaceId) -> Vec<CardRef> {
+    columns
+        .iter()
+        .find(|kind| kind.kind == column)
+        .map(|column| {
+            column
+                .cards
+                .iter()
+                .copied()
+                .filter(|card| *card != CardRef::Workspace(workspace))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -167,16 +183,16 @@ mod tests {
         );
         assert_eq!(
             state.shown(&board, BoardColumn::InReview),
-            [None, Some(workspace_id(3))]
+            [None, Some(CardRef::Workspace(workspace_id(3)))]
         );
         assert_eq!(
             state.shown(&board, BoardColumn::InProgress),
-            [Some(workspace_id(2))]
+            [Some(CardRef::Workspace(workspace_id(2)))]
         );
         assert!(state.settled());
         assert_eq!(
             state.shown(&board, BoardColumn::InReview),
-            [Some(workspace_id(3))]
+            [Some(CardRef::Workspace(workspace_id(3)))]
         );
     }
 
@@ -212,7 +228,23 @@ mod tests {
         assert!(state.cancel());
         assert_eq!(
             state.shown(&board, BoardColumn::InProgress),
-            [Some(workspace_id(1)), Some(workspace_id(2))]
+            [
+                Some(CardRef::Workspace(workspace_id(1))),
+                Some(CardRef::Workspace(workspace_id(2)))
+            ]
+        );
+    }
+
+    #[test]
+    fn tracker_issues_stay_in_the_backlog_during_a_workspace_drag() {
+        let mut board = board();
+        board[0].cards.push(CardRef::Issue(7));
+        let mut state = BoardState::default();
+        state.drag_over(workspace_id(1), BoardColumn::InReview, 0);
+
+        assert_eq!(
+            state.shown(&board, BoardColumn::Backlog),
+            [Some(CardRef::Issue(7))]
         );
     }
 }

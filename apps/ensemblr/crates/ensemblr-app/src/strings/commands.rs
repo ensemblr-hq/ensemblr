@@ -69,6 +69,8 @@ pub(crate) fn label(id: CommandId) -> &'static str {
         CommandId::ChatTab(id) => super::chat::label(id),
         CommandId::Agent(id) => super::agent::label(id),
         CommandId::Sync(id) => super::sync::label(id),
+        CommandId::Integrations(id) => super::integrations::label(id),
+        CommandId::Cutover(id) => crate::command::cutover::label(id),
         id => LABELS
             .iter()
             .find(|(listed, _)| *listed == id)
@@ -96,7 +98,7 @@ pub(crate) const MENU_WINDOW: &str = "Window";
 /// Help.
 pub(crate) const MENU_HELP: &str = "Help";
 /// The app menu: the app's name.
-pub(crate) const MENU_APP: &str = "Ensemblr";
+pub(crate) const MENU_APP: &str = super::tray::APP_NAME;
 /// macOS's Services submenu.
 pub(crate) const MENU_SERVICES: &str = "Services";
 
@@ -132,6 +134,7 @@ pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
         DisabledReason::NoWindow => "Open the Ensemblr window first.",
         DisabledReason::NotOnBoard => "Works on the Board.",
         DisabledReason::NotYet => "Arrives in a later version.",
+        DisabledReason::WrongChannel => "Only a Release build can move Ensemblr 0.2.",
         DisabledReason::NothingWaits => "No agent is waiting for you.",
         DisabledReason::Connected => "Ensemblr is connected to its daemon.",
         DisabledReason::NoChatTabs => "Works in a workspace's chat tabs.",
@@ -139,6 +142,7 @@ pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
         DisabledReason::Terminal(reason) => super::terminals::reason(reason),
         DisabledReason::Review(reason) => super::review::reason(reason),
         DisabledReason::Sync(why) => super::sync::reason(why),
+        DisabledReason::Integrations(why) => super::integrations::reason(why),
         DisabledReason::NoPlan => "No plan is waiting for review in this tab.",
         DisabledReason::TurnsRunning => "Wait for this workspace's agents to finish.",
     }

@@ -37,10 +37,15 @@ tracing.workspace = true
 
 # C: the descriptions, the playbooks and the skill.
 
+# Phase 13, A: the Concierge Bridge's wire (ADR 0124): the three ops'
+# names and arguments, and the mailbox's limits.
+ensemblr-bridge.workspace = true
+
 [dev-dependencies]
 # A: the transport and MCP tests run a real server on a multi-threaded
-# runtime and talk raw HTTP/1.1 to it.
-tokio = { workspace = true, features = ["io-util", "rt-multi-thread"] }
+# runtime and talk raw HTTP/1.1 to it; phase 13's mailbox tests run on
+# paused time.
+tokio = { workspace = true, features = ["io-util", "rt-multi-thread", "test-util"] }
 
 [lints]
 workspace = true

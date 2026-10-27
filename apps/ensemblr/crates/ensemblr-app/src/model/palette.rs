@@ -594,7 +594,7 @@ mod tests {
     use crate::state::layout::SavedLayout;
 
     fn ctx() -> Ctx {
-        Ctx::of(&AppState::offline(), &SavedLayout::default(), true)
+        Ctx::for_model_test(&AppState::offline(), &SavedLayout::default(), true)
     }
 
     fn store() -> Store {

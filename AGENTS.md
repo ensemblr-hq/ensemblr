@@ -52,8 +52,10 @@ in `crates/`; the rest of Concierge's crates live in
 There is one `Cargo.lock` and one GPUI Kit pin for both apps.
 
 The boundary rule: nothing in `crates/` or `apps/ensemblr/` depends on a
-`concierge-*` crate, not even as a dev or build dependency, and nothing in
-`crates/` depends on one of Ensemblr's own. So the public side stays
+`concierge-*` crate, not even as a dev or build dependency, nothing in
+`crates/` depends on one of Ensemblr's own, and nothing in
+`apps/concierge/` depends on one of Ensemblr's own. Concierge reaches
+Ensemblr over its control layer (ADR 0112). So the public side stays
 separable at every commit. `just boundaries`, part of `check` and `ci`,
 fails on a crossing edge or a crate whose `license` isn't its side's
 (`scripts/check-crate-boundaries.sh`). Concierge's crates may use the shared
@@ -212,6 +214,8 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-fake-harness/   a Harness that plays scripts, for the bench and tests: no tokens spent (ADR 0108)
   ensemblr-desktop/        what keeps an app in reach with no window open: the tray, open at login, the single instance (ADR 0105)
   ensemblr-runtime/        the UIs' handle on the tokio runtime their client runs on, which GPUI awaits
+  ensemblr-bridge/         the Concierge Bridge's wire: Ensemblr's control file and the operations only its Bridge token calls (ADR 0112, 0124)
+  ensemblr-secrets/        where an app keeps its users' secrets: the OS keyring, a weaker file store, memory for tests (ADR 0125)
   ensemblr-crypto/         end-to-end encryption of events, blobs and Published copies (ADR 0098)
   ensemblr-sync/           daemon <-> Sync server wire types, and a daemon's client (ADR 0065, 0070)
   ensemblr-server/         the Sync server both apps share: Accounts, Machines, the log, blobs, turn leases, its CLI `concierge-server` (ADR 0065, 0070, 0073-0078)
@@ -225,6 +229,8 @@ apps/ensemblr/
     ensemblr-client/       the client the app and the CLI use (ADR 0105)
     ensemblr-daemon/       the headless daemon: Projects, Workspaces, git, the watcher (ADR 0105, 0108, 0113)
     ensemblr-terminal/     the daemon's terminals: a PTY and an alacritty_terminal grid each, and frames of the rows that changed (ADR 0114)
+    ensemblr-linear/       Linear's client: OAuth with PKCE, GraphQL and uploads (ADR 0103)
+    ensemblr-infisical/    Infisical's client: Universal Auth, projects and secrets over its REST API (ADR 0103)
     ensemblr-policy/       the one gate on agent tool calls, the shell classifiers and the per-turn preamble, pure (ADR 0121)
     ensemblr-cli/          `ensemblr`, the terminal client
     ensemblr-app/          the GPUI app for Linux and macOS, a thin client of the daemon (ADR 0105, 0116, 0119)

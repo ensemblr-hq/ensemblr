@@ -71,7 +71,7 @@ fn stop_all_dialog(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView
 /// The crowded fixture's tray menu, with the Main window open.
 fn tray_menu(_: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let app = fixtures::crowded();
-    let ctx = Ctx::of(&app, &SavedLayout::default(), true);
+    let ctx = Ctx::of(&app, &SavedLayout::default(), true, cx);
     let shown = state(&tray(COMMANDS, app.store()), app.store(), |id| {
         availability(id, &ctx).is_live()
     });

@@ -145,7 +145,7 @@ pub(crate) async fn run(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Re
     match args {
         Args::SpawnChatTab(args) => spawn::chat_tab(shared, origin, args).await,
         Args::StartConversation(args) => spawn::start(shared, origin, args).await,
-        Args::StartReview(args) => spawn::review(shared, origin, args).await,
+        Args::StartReview(args) => Box::pin(spawn::review(shared, origin, args)).await,
         Args::SendFollowUp(args) => wait::follow_up(shared, origin, args).await,
         Args::WaitForAgents(args) => wait::wait(shared, origin, args).await,
         Args::NotifyOrchestrator(args) => wait::notify(shared, origin, &args),
@@ -172,7 +172,9 @@ async fn asks(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
         Args::SetSummary(args) => record::set_summary(shared, origin, args).await,
         Args::AskUserQuestion(args) => ask::questions(shared, origin, args).await,
         Args::ExitPlanMode(args) => ask::exit_plan_mode(shared, origin, args).await,
-        Args::MessageConcierge(_) => ask::message_concierge(origin),
+        Args::MessageConcierge(args) => {
+            crate::control::bridge::message_concierge(shared, origin, args).await
+        }
         Args::GetSessionBrief(_) => ask::session_brief(shared, origin),
         Args::ReportToolInventory(args) => ask::tool_inventory(shared, origin, args),
         // `run` and `records` took every other op.

@@ -15,16 +15,16 @@ use ensemblr_core::review::merge::{
 use ensemblr_core::{BoardColumn, Lifecycle};
 
 use super::{Closing, LinkedIssueCloser, merge};
-use crate::config::Config;
 use crate::review::github::fixture::{NUMBER, World, git};
 use crate::review::github::refresh;
+use crate::shared::Shared;
 
 /// Counts its calls, and takes a while, so concurrent callers overlap.
 #[derive(Debug, Default)]
 struct Counting(AtomicUsize);
 
 impl LinkedIssueCloser for Counting {
-    fn complete<'a>(&'a self, _config: &'a Config, _issue: &'a LinkedIssue) -> Closing<'a> {
+    fn complete<'a>(&'a self, _shared: &'a Arc<Shared>, _issue: &'a LinkedIssue) -> Closing<'a> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Box::pin(async {
             tokio::time::sleep(Duration::from_millis(100)).await;

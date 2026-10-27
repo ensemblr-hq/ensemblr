@@ -17,7 +17,9 @@
 
 mod agent;
 mod config;
+mod cutover;
 mod daemon;
+mod integrations;
 mod project;
 mod refs;
 mod render;
@@ -36,7 +38,9 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use ensemblr_client::{Client, ClientError, connect_or_start, daemon_program, places};
 use ensemblr_core::paths::PlacesError;
+use ensemblr_core::product::Product;
 
+use crate::cutover::CutoverCommand;
 use crate::daemon::DaemonCommand;
 use crate::project::ProjectCommand;
 use crate::review::ReviewCommand;
@@ -52,9 +56,9 @@ const CLIENT_NAME: &str = concat!("ensemblr-cli ", env!("CARGO_PKG_VERSION"));
 #[derive(Debug, Parser)]
 #[command(name = "ensemblr", version)]
 struct Arguments {
-    /// The daemon's socket, instead of `$ENSEMBLR_NEXT_SOCKET` or
-    /// `$XDG_RUNTIME_DIR/ensemblr-next/daemon.sock`. A daemon there isn't
-    /// started; without it, one starts when none answers.
+    /// The daemon's socket, instead of this build channel's socket
+    /// variable or default runtime socket. A daemon there isn't started;
+    /// without it, one starts when none answers.
     #[arg(long, global = true, value_name = "PATH")]
     socket: Option<PathBuf>,
     #[command(subcommand)]
@@ -63,6 +67,8 @@ struct Arguments {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Adopt the legacy Release installation after reviewing a fresh plan.
+    Cutover(CutoverCommand),
     /// Projects: the git checkouts Ensemblr tracks.
     Project {
         #[command(subcommand)]
@@ -111,6 +117,9 @@ enum Command {
     /// Phase 16's: sync, move-here, keep-it-there.
     #[command(flatten)]
     Sync(sync::SyncCommand),
+    /// Phase 14's: linear, infisical, secrets, issues.
+    #[command(flatten)]
+    Integrations(integrations::IntegrationsCommand),
 }
 
 /// A listing.
@@ -171,9 +180,21 @@ pub(crate) enum CliError {
     Output(#[source] io::Error),
     #[error("couldn't write the answer as JSON")]
     Json(#[source] serde_json::Error),
+    #[error("couldn't read the cutover confirmation")]
+    Input(#[source] io::Error),
+    #[error("the daemon returned an unexpected cutover answer")]
+    UnexpectedCutoverAnswer,
 }
 
 fn main() -> ExitCode {
+    let mut raw = std::env::args_os().skip(1);
+    if raw
+        .next()
+        .is_some_and(|argument| argument == "--version" || argument == "-V")
+        && raw.next().is_none()
+    {
+        return print_version();
+    }
     let arguments = Arguments::parse();
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -201,6 +222,27 @@ fn main() -> ExitCode {
     };
     runtime.shutdown_background();
     code
+}
+
+/// Prints the package version with the build's fixed channel and update
+/// owner.
+fn print_version() -> ExitCode {
+    if let Err(error) = write_version(&mut io::stdout().lock()) {
+        eprintln!("ensemblr: couldn't print its version: {error}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
+fn write_version(output: &mut dyn io::Write) -> io::Result<()> {
+    let product = Product::built();
+    writeln!(
+        output,
+        "ensemblr {} ({:?}, {:?})",
+        env!("CARGO_PKG_VERSION"),
+        product.channel,
+        product.update_policy
+    )
 }
 
 async fn run(target: &Target, command: Command) -> Result<ExitCode, CliError> {
@@ -231,6 +273,8 @@ async fn answer(client: &Client, command: Command) -> Result<(), CliError> {
         Command::Settings(command) => settings::run(client, command).await,
         Command::Agent(command) => agent::run(client, command).await,
         Command::Sync(command) => sync::run(client, command).await,
+        Command::Integrations(command) => integrations::run(client, command).await,
+        Command::Cutover(command) => cutover::run(client, command).await,
         // `run` answers these itself.
         Command::Review(_) | Command::Daemon { .. } => Ok(()),
     }

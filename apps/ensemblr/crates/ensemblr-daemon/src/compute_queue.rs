@@ -19,11 +19,13 @@ mod runner;
 mod slots;
 
 use std::ffi::OsString;
+use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
 
 use ensemblr_control::Tree;
 use ensemblr_core::queue::JobId;
+use ensemblr_core::terminal::Redactor;
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{
     AgentFailure, AgentResponse, AgentUpdate, Failure, JobState, JobView, RequestId, Response,
@@ -60,7 +62,6 @@ struct Inner {
     planned: bool,
 }
 
-#[derive(Debug)]
 struct Job {
     view: JobView,
     /// Where it runs.
@@ -70,6 +71,9 @@ struct Job {
     /// The environment the Workspace's terminals get (phase 9), as it was
     /// when the job was queued.
     env: Vec<(OsString, Option<OsString>)>,
+    /// What its log loses: the secrets in that environment and the live
+    /// tokens (phase 14).
+    redactor: Redactor,
     /// The process group it leads while it runs.
     leader: Option<u32>,
     /// Its state once it ended, for `wait`.
@@ -79,6 +83,23 @@ struct Job {
     /// When it started and ended, in milliseconds since the Unix epoch.
     started_at: Option<i64>,
     ended_at: Option<i64>,
+}
+
+impl fmt::Debug for Job {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Job")
+            .field("view", &self.view)
+            .field("cwd", &self.cwd)
+            .field("worktree", &self.worktree)
+            .field("env_entries", &self.env.len())
+            .field("redactor", &self.redactor)
+            .field("leader", &self.leader)
+            .field("ended", &self.ended)
+            .field("tree", &self.tree)
+            .field("started_at", &self.started_at)
+            .field("ended_at", &self.ended_at)
+            .finish()
+    }
 }
 
 impl Slotted for Job {
@@ -151,6 +172,7 @@ pub(crate) async fn submit(shared: &Arc<Shared>, submit: Submit) -> Result<JobVi
         .ok_or(Failure::UnknownWorkspace {
             workspace: submit.workspace,
         })?;
+    let redactor = crate::integrations::secrets::redactor(shared, submit.workspace);
     let id = JobId::from_uuid(uuid::Uuid::now_v7());
     let view = JobView {
         id,
@@ -167,6 +189,7 @@ pub(crate) async fn submit(shared: &Arc<Shared>, submit: Submit) -> Result<JobVi
         cwd: submit.cwd.unwrap_or_else(|| worktree.clone()),
         worktree,
         env,
+        redactor,
         leader: None,
         ended: watch::channel(None).0,
         tree: submit.tree,
@@ -287,11 +310,13 @@ pub(crate) fn unsubscribe(
     subscription: RequestId,
 ) -> bool {
     let mut inner = lock(&shared.agent.queue.inner);
-    let before = inner.followers.len();
-    inner
-        .followers
-        .retain(|follower| !follower.subscriber.is(connection, subscription));
-    inner.followers.len() != before
+    let mut ended = false;
+    inner.followers.retain(|follower| {
+        let keep = !follower.subscriber.is(connection, subscription);
+        ended |= !keep;
+        keep
+    });
+    ended
 }
 
 /// Ends every queue subscription of `connection`.
@@ -424,11 +449,12 @@ fn launch(shared: &Arc<Shared>, at: usize) -> bool {
         cwd: &job.cwd,
         worktree: &job.worktree,
         env: &job.env,
+        redactor: &job.redactor,
         niceness,
     };
     let workspace = job.view.workspace;
     match runner::start(&shared.config, &run) {
-        Ok(child) => {
+        Ok(runner::Started { child, copied }) => {
             let now = chrono::Utc::now().timestamp_millis();
             job.leader = child.id();
             job.started_at = Some(now);
@@ -436,7 +462,7 @@ fn launch(shared: &Arc<Shared>, at: usize) -> bool {
             let id = job.view.id;
             inner.last = Some(workspace);
             drop(inner);
-            watch_exit(shared, id, child);
+            watch_exit(shared, id, child, copied);
         }
         Err(error) => {
             tracing::warn!(job = %job.view.id, %error, "a queued job couldn't start");
@@ -448,11 +474,20 @@ fn launch(shared: &Arc<Shared>, at: usize) -> bool {
     true
 }
 
-/// Waits for `child`, the running `job`, to exit: its slot frees.
-fn watch_exit(shared: &Arc<Shared>, job: JobId, mut child: tokio::process::Child) {
+/// Waits for `child`, the running `job`, to exit, and for its log to be
+/// written (`copied`, a moment at most): its slot frees.
+fn watch_exit(
+    shared: &Arc<Shared>,
+    job: JobId,
+    mut child: tokio::process::Child,
+    copied: Option<tokio::sync::oneshot::Receiver<()>>,
+) {
     let shared = Arc::downgrade(shared);
     tokio::spawn(async move {
         let code = child.wait().await.ok().and_then(|status| status.code());
+        if let Some(copied) = copied {
+            drop(tokio::time::timeout(runner::LOG_PATIENCE, copied).await);
+        }
         let Some(shared) = shared.upgrade() else {
             return;
         };

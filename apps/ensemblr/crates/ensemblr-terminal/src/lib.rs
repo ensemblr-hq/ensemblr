@@ -59,7 +59,6 @@ pub const FRAME_BUDGET: usize = 2 * 1024 * 1024;
 pub const STOP_GRACE: Duration = Duration::from_secs(3);
 
 /// What to start, and how.
-#[derive(Debug)]
 pub struct SpawnSpec {
     /// Its id, kept across restarts for a Shell or a Terminal agent.
     pub id: TerminalId,
@@ -85,6 +84,23 @@ pub struct SpawnSpec {
     pub history: Option<Vec<u8>>,
     /// What to take out of the output: [`Redactor::none`] until phase 14.
     pub redactor: Redactor,
+}
+
+impl fmt::Debug for SpawnSpec {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SpawnSpec")
+            .field("id", &self.id)
+            .field("program", &self.program)
+            .field("cwd", &self.cwd)
+            .field("env_entries", &self.env.len())
+            .field("size", &self.size)
+            .field("scrollback_bytes", &self.scrollback_bytes)
+            .field("read_only", &self.read_only)
+            .field("detect_port", &self.detect_port)
+            .field("history_bytes", &self.history.as_ref().map(Vec::len))
+            .field("redactor", &self.redactor)
+            .finish()
+    }
 }
 
 /// The program a terminal runs.

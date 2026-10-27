@@ -393,7 +393,7 @@ impl Inner {
             self.forget().await;
         }
         match self.prepare(start).await {
-            Ok(()) => self.setup.check_every,
+            Ok(()) | Err(PrepareError::Ensemblr) => self.setup.check_every,
             Err(error) => {
                 tracing::warn!(error = %describe(&error), "couldn't start a warm spare; trying again later");
                 RETRY_AFTER
@@ -409,6 +409,10 @@ impl Inner {
         let connectors = connectors::for_plain_chat(&self.shared)
             .await
             .ok_or(PrepareError::Connectors)?;
+        // Its token would belong to no Task (ADR 0124).
+        if connectors.ensemblr {
+            return Err(PrepareError::Ensemblr);
+        }
         let task = TaskId::from_uuid(Uuid::now_v7());
         let scratch = self
             .shared
@@ -617,6 +621,8 @@ enum PrepareError {
     NotPlain,
     #[error("couldn't read the Connectors a new Chat starts with")]
     Connectors,
+    #[error("new Chats start with the Ensemblr Connector, whose token no spare can hold")]
+    Ensemblr,
     #[error("claude didn't start")]
     Start(#[source] ensemblr_harness::StartError),
 }

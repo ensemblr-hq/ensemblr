@@ -57,6 +57,7 @@ fn queue(
         cwd: worktree.to_owned(),
         worktree: worktree.to_owned(),
         env: Vec::new(),
+        redactor: ensemblr_core::terminal::Redactor::none(),
         leader: None,
         ended: watch::channel(None).0,
         tree: session.map(Tree::Session),
@@ -75,6 +76,20 @@ fn state(shared: &Shared, job: JobId) -> JobState {
         .unwrap()
         .view
         .state
+}
+
+#[tokio::test]
+async fn the_queues_debug_form_omits_environment_values() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    queue(&shared, top.path(), 1, None, "true");
+    lock(&shared.agent.queue.inner).jobs[0].env =
+        vec![("API_KEY".into(), Some("queue-debug-secret-sentinel".into()))];
+
+    let debug = format!("{:?}", shared.agent.queue);
+    assert!(debug.contains("env_entries: 1"));
+    assert!(!debug.contains("queue-debug-secret-sentinel"));
+    shared.close();
 }
 
 #[tokio::test]

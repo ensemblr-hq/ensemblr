@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use ensemblr_base::ThinkingLevel;
 use ensemblr_control::args::conversation::{SpawnChatTab, StartConversation, StartReview};
+use ensemblr_control::frontier::is_frontier;
 use ensemblr_control::{Envelope, Origin, OriginKind, Reply};
+use ensemblr_core::config::UserConfig;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::control::SpawnKind;
 use ensemblr_core::followup::SendHow;
@@ -262,7 +264,7 @@ fn modes(
         plan: args.plan_mode == Some(true),
         afk: args.afk_mode == Some(true),
     };
-    let concierge = matches!(origin.kind, OriginKind::Concierge);
+    let concierge = matches!(origin.kind, OriginKind::Concierge { .. });
     if !concierge && (stated.plan || stated.afk) {
         return Err(denied(
             "`planMode` and `afkMode` are the Concierge's to pass: what you start inherits your own \
@@ -299,9 +301,10 @@ struct Picked {
     thinking: Option<ThinkingLevel>,
 }
 
-/// The model and level a spawn asked for, else the caller's; a named
-/// model must run on the caller's Harness unless delegating across
-/// Harnesses is on, and a named level must be on the model's ladder.
+/// The model and level a spawn asked for, else the caller's (the
+/// Concierge's, which has none: the Workspace's default); a named model
+/// must run on the caller's Harness unless delegating across Harnesses is
+/// on, and a named level must be on the model's ladder.
 fn pick(
     shared: &Shared,
     origin: &Origin,
@@ -310,7 +313,8 @@ fn pick(
     level: Option<&str>,
 ) -> Result<Picked, Envelope> {
     let asked = model.map(str::trim).filter(|model| !model.is_empty());
-    if asked.is_none() && caller.session.is_none() {
+    let concierge = matches!(origin.kind, OriginKind::Concierge { .. });
+    if asked.is_none() && caller.session.is_none() && !concierge {
         return Err(invalid(format!(
             "Name a `model`: you have none of your own to pass on. {} lists them.",
             tool(origin, "list_models")
@@ -320,6 +324,13 @@ fn pick(
         .map(str::to_owned)
         .or_else(|| inherited(shared, caller));
     let config = shared.state.user_config();
+    // The Concierge's spawn that names none opens on the Workspace's default
+    // model, never a frontier one (ADR 0124).
+    let config = if concierge && asked.is_none() {
+        standard(shared, config)
+    } else {
+        config
+    };
     let harnesses = &shared.sessions.harnesses;
     let choice = harnesses
         .choose(model.as_deref(), None, &config)
@@ -345,6 +356,22 @@ fn pick(
         model: choice.model.or(model),
         thinking,
     })
+}
+
+/// `config` without its default model when that is of the frontier tier,
+/// so a spawn that names none falls to the Harness's standard default.
+fn standard(shared: &Shared, config: UserConfig) -> UserConfig {
+    let frontier = config.default_model.as_deref().is_some_and(|model| {
+        is_frontier(model, shared.sessions.model_display_name(model).as_deref())
+    });
+    if frontier {
+        UserConfig {
+            default_model: None,
+            ..config
+        }
+    } else {
+        config
+    }
 }
 
 /// The level `word` names, if `choice`'s model offers it.

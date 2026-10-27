@@ -37,5 +37,8 @@ mod translate;
 mod wire;
 
 pub use codex::{Codex, OLDEST_SUPPORTED, TESTED_VERSIONS};
-pub use rollouts::{find_rollout, restored_rollout, rollout_path, sessions_directory};
+pub use rollouts::{
+    Rollout, find_rollout, restored_rollout, rollout_path, rollouts_by_cwd, rollouts_for_cwd,
+    sessions_directory,
+};
 pub use session::{CodexBackend, CodexSession, thread_not_found};

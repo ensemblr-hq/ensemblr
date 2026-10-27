@@ -11,6 +11,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use ensemblr_core::paths::Places;
+use ensemblr_core::product::{Channel, PackageManager, Product, UpdatePolicy};
 use ensemblr_daemon::{Config, Daemon, StartError};
 use ensemblr_protocol::frame::{read_message, write_frame, write_message};
 use ensemblr_protocol::handshake::{
@@ -130,7 +131,7 @@ fn a_daemon_whose_places_are_ensemblr_0_2s_refuses_to_start_and_touches_nothing(
     let theirs = home.join("Ensemblr");
 
     let status = daemon_process(
-        &directory.path().join("next"),
+        &directory.path().join("next-alias"),
         &[("HOME", &home), ("ENSEMBLR_NEXT_ROOT", &theirs)],
     )
     .status()
@@ -139,6 +140,54 @@ fn a_daemon_whose_places_are_ensemblr_0_2s_refuses_to_start_and_touches_nothing(
     assert!(!status.success());
     assert!(!theirs.exists());
     assert!(!directory.path().join("next/run/daemon.sock").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_daemon_refuses_a_not_yet_created_place_through_another_channels_symlink() {
+    use std::os::unix::fs::symlink;
+
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path().join("home-alias");
+    let release = home.join("Ensemblr");
+    fs::create_dir_all(&release).unwrap();
+    let alias = directory.path().join("alias");
+    symlink(&release, &alias).unwrap();
+    let through_alias = alias.join("not-created-yet");
+
+    let status = daemon_process(
+        &directory.path().join("next"),
+        &[("HOME", &home), ("ENSEMBLR_NEXT_ROOT", &through_alias)],
+    )
+    .status()
+    .unwrap();
+
+    assert!(!status.success());
+    assert!(!through_alias.exists());
+    assert!(!directory.path().join("next-alias/run/daemon.sock").exists());
+
+    let home = directory.path().join("home-protected");
+    fs::create_dir(&home).unwrap();
+    let physical_release = directory.path().join("physical-release");
+    fs::create_dir(&physical_release).unwrap();
+    symlink(&physical_release, home.join("Ensemblr")).unwrap();
+    let direct_target = physical_release.join("not-created-yet");
+
+    let status = daemon_process(
+        &directory.path().join("next-protected"),
+        &[("HOME", &home), ("ENSEMBLR_NEXT_ROOT", &direct_target)],
+    )
+    .status()
+    .unwrap();
+
+    assert!(!status.success());
+    assert!(!direct_target.exists());
+    assert!(
+        !directory
+            .path()
+            .join("next-protected/run/daemon.sock")
+            .exists()
+    );
 }
 
 #[tokio::test]
@@ -186,7 +235,18 @@ async fn something_that_isnt_a_hello_is_rejected_as_not_a_client() {
 
 #[tokio::test]
 async fn status_says_which_daemon_this_is_and_where_it_keeps_things() {
-    let (directory, daemon) = daemon().await;
+    let directory = tempfile::tempdir().unwrap();
+    let product = Product {
+        channel: Channel::Release,
+        update_policy: UpdatePolicy::ManagedExternally(PackageManager::Nix),
+    };
+    let daemon = Daemon::start(Config {
+        product,
+        harnesses: false,
+        ..Config::new(Places::under(directory.path()))
+    })
+    .await
+    .unwrap();
     let mut stream = connect(daemon.socket()).await;
 
     let outcome = ask(&mut stream, 1, Request::Status).await;
@@ -195,6 +255,7 @@ async fn status_says_which_daemon_this_is_and_where_it_keeps_things() {
         panic!("expected a status, got {outcome:?}");
     };
     assert_eq!(status.version, env!("CARGO_PKG_VERSION"));
+    assert_eq!(status.product, product);
     assert_eq!(status.pid, std::process::id());
     assert_eq!(status.places, Places::under(directory.path()));
     daemon.shutdown().await;

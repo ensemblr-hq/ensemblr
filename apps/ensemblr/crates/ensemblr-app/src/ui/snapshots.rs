@@ -9,7 +9,11 @@ mod appearance;
 mod board;
 pub(crate) mod chat;
 mod control;
+mod cutover;
 pub(crate) mod fixtures;
+mod integrations_linear;
+mod integrations_secrets;
+mod integrations_trackers;
 mod onboarding;
 mod open_in;
 mod palette;
@@ -78,6 +82,10 @@ fn scenes() -> Vec<Scene> {
         chat::scenes(),
         agent::scenes(),
         control::scenes(),
+        cutover::scenes(),
+        integrations_linear::scenes(),
+        integrations_secrets::scenes(),
+        integrations_trackers::scenes(),
         sync::scenes(),
         questions::scenes(),
     ]

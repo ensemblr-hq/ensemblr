@@ -100,7 +100,7 @@ async fn modes_and_plans_send_their_requests_and_read_the_answers() {
     };
 
     let (asked, (modes, handed, read, refused)) =
-        within(async { tokio::join!(server, client) }).await;
+        Box::pin(within(async { tokio::join!(server, client) })).await;
 
     let agent = |request| Request::Agent(request);
     assert_eq!(

@@ -58,7 +58,7 @@ pub(crate) fn ctx(review: &Entity<ReviewState>, cx: &App) -> Ctx {
     let saved = state
         .layout()
         .map_or(&fallback, |layout| layout.read(cx).saved());
-    Ctx::of(state.app().read(cx), saved, true)
+    Ctx::of(state.app().read(cx), saved, true, cx)
 }
 
 /// A Changes row's menu, for `path`.

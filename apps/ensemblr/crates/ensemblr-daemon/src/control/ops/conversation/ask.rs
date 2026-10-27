@@ -7,7 +7,7 @@ use std::sync::Arc;
 use ensemblr_control::args::conversation::{
     AskUserQuestion, ExitPlanMode, HEADER_MAX, Question, ReportToolInventory,
 };
-use ensemblr_control::{Code, Envelope, Origin, Reply};
+use ensemblr_control::{Envelope, Origin, Reply};
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_harness::{PermissionRequestId, QuestionRequest};
 use ensemblr_policy::reason;
@@ -159,17 +159,6 @@ pub(super) async fn exit_plan_mode(
     };
     sessions::modes::note(shared, session, vec![entry]).await;
     Ok(json!({ "planPath": record.path, "summary": reason::PLAN_SUBMITTED }))
-}
-
-/// `message_concierge`: no Concierge connects to Ensemblr in this build
-/// (phase 13 brings it), so there is nothing to deliver to.
-pub(super) fn message_concierge(origin: &Origin) -> Reply {
-    let _ = origin;
-    Err(Envelope::new(
-        Code::NotFound,
-        "No Concierge is connected to Ensemblr, so the message can't be delivered. Put it in your \
-         final message instead.",
-    ))
 }
 
 /// `getSessionBrief`: the per-turn blocks the daemon puts in the caller's

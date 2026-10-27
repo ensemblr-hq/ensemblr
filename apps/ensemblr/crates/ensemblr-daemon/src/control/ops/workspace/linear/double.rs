@@ -1,9 +1,11 @@
 //! An in-memory Linear for the tests: accounts, each with its teams,
 //! states and issues, and every write it was asked for.
 
-use std::sync::Mutex;
+use std::future::ready;
+use std::sync::{Arc, Mutex};
 
-use super::{Backend, Change, Issue, Metadata, Named, NewIssue, Trouble, WorkflowState};
+use super::{Answer, Backend, Change, Issue, Metadata, Named, NewIssue, Trouble, WorkflowState};
+use crate::shared::Shared;
 use crate::state::lock;
 
 /// One account's Linear.
@@ -80,15 +82,8 @@ impl Double {
     }
 }
 
-impl Backend for Double {
-    fn accounts(&self) -> Vec<String> {
-        self.accounts
-            .iter()
-            .map(|account| account.id.clone())
-            .collect()
-    }
-
-    fn issues(
+impl Double {
+    fn issues_of(
         &self,
         account: &str,
         query: Option<&str>,
@@ -104,7 +99,7 @@ impl Backend for Double {
             .collect())
     }
 
-    fn issue(&self, account: &str, issue: &str) -> Result<Option<Issue>, Trouble> {
+    fn issue_of(&self, account: &str, issue: &str) -> Result<Option<Issue>, Trouble> {
         Ok(self
             .of(account)?
             .issues
@@ -113,33 +108,83 @@ impl Backend for Double {
             .cloned())
     }
 
-    fn metadata(&self, account: &str) -> Result<Metadata, Trouble> {
-        Ok(self.of(account)?.metadata.clone())
+    fn updated(&self, account: &str, issue: &str, change: &Change) -> Result<Issue, Trouble> {
+        self.wrote("update", account, issue);
+        let mut updated = self.issue_of(account, issue)?.ok_or(Trouble::NotFound)?;
+        if let Some(state) = &change.state_id {
+            updated.state_id.clone_from(state);
+        }
+        Ok(updated)
+    }
+}
+
+impl Backend for Double {
+    fn accounts(&self, _shared: &Shared) -> Vec<String> {
+        self.accounts
+            .iter()
+            .map(|account| account.id.clone())
+            .collect()
     }
 
-    fn comment(&self, account: &str, issue: &str, _body: &str) -> Result<String, Trouble> {
+    fn issues<'a>(
+        &'a self,
+        _shared: &'a Arc<Shared>,
+        account: &'a str,
+        query: Option<&'a str>,
+        team: Option<&'a str>,
+        _refresh: bool,
+    ) -> Answer<'a, Vec<Issue>> {
+        Box::pin(ready(self.issues_of(account, query, team)))
+    }
+
+    fn issue<'a>(
+        &'a self,
+        _shared: &'a Arc<Shared>,
+        account: &'a str,
+        issue: &'a str,
+    ) -> Answer<'a, Option<Issue>> {
+        Box::pin(ready(self.issue_of(account, issue)))
+    }
+
+    fn metadata<'a>(&'a self, _shared: &'a Arc<Shared>, account: &'a str) -> Answer<'a, Metadata> {
+        Box::pin(ready(self.of(account).map(|held| held.metadata.clone())))
+    }
+
+    fn comment<'a>(
+        &'a self,
+        _shared: &'a Arc<Shared>,
+        account: &'a str,
+        issue: &'a str,
+        _body: &'a str,
+    ) -> Answer<'a, String> {
         self.wrote("comment", account, issue);
-        Ok(format!("comment-on-{issue}"))
+        Box::pin(ready(Ok(format!("comment-on-{issue}"))))
     }
 
-    fn create(&self, account: &str, new: &NewIssue) -> Result<Issue, Trouble> {
+    fn create<'a>(
+        &'a self,
+        _shared: &'a Arc<Shared>,
+        account: &'a str,
+        new: &'a NewIssue,
+    ) -> Answer<'a, Issue> {
         self.wrote("create", account, &new.team_id);
-        Ok(Issue {
+        Box::pin(ready(Ok(Issue {
             id: "new".to_owned(),
             identifier: "NEW-1".to_owned(),
             title: new.title.clone(),
             team_id: new.team_id.clone(),
             account_id: account.to_owned(),
             ..Issue::default()
-        })
+        })))
     }
 
-    fn update(&self, account: &str, issue: &str, change: &Change) -> Result<Issue, Trouble> {
-        self.wrote("update", account, issue);
-        let mut updated = self.issue(account, issue)?.ok_or(Trouble::NotFound)?;
-        if let Some(state) = &change.state_id {
-            updated.state_id.clone_from(state);
-        }
-        Ok(updated)
+    fn update<'a>(
+        &'a self,
+        _shared: &'a Arc<Shared>,
+        account: &'a str,
+        issue: &'a str,
+        change: &'a Change,
+    ) -> Answer<'a, Issue> {
+        Box::pin(ready(self.updated(account, issue, change)))
     }
 }

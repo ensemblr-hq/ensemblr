@@ -6,8 +6,8 @@ table, an argument's doc comment or a tool's description, then run
 `GOLDEN_UPDATE=1 cargo nextest run -p ensemblr-control --test reference`.
 
 Agents drive Ensemblr with these tools. Pi holds each tool as it is named here, and Claude Code
-and Codex hold it with the prefix `mcp__ensemblr__`. The five ops at the end have no tool: only
-`POST /invoke` serves them.
+and Codex hold it with the prefix `mcp__ensemblr__`. The ten ops at the end have no tool: only
+`POST /invoke` serves them, and only the Concierge Bridge's token may call the last five.
 
 Each tool lists:
 
@@ -91,7 +91,7 @@ Tells the Session that started you something, with `reason` and `message`. `need
 
 Op `messageConcierge`. Gate: write. Withheld from sub-agents; the Concierge.
 
-Writes to the user's Concierge, with `reason` and `message` (at most 4000 characters); the sender is you, from your token. No Concierge is connected in this build, so this answers `not-found`: put what you meant to say in your final message instead.
+Writes to the user's Concierge, with `reason` and `message` (at most 4000 characters); the sender is you, from your token. It answers once Concierge has it: `{status: "delivered"}`, or `{status: "failed", reason}`. With no Concierge listening it answers `not-found` and nothing is kept: put what you meant to say in your final message instead. A conversation may send 10, and 3 a minute.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -587,7 +587,7 @@ Retired: Project Memory belongs to the Concierge app now, and Ensemblr refuses t
 
 Op `getAppSettings`. Gate: read. Withheld from every Workspace agent.
 
-Reads the editable sections of the app's settings: general, models, providers, git, appearance, concierge and experimental. Change them with `ensemblr_update_app_settings`.
+Reads the editable sections of the app's settings: general, models, providers, git, appearance and experimental. Change them with `ensemblr_update_app_settings`.
 
 No arguments.
 
@@ -595,12 +595,12 @@ No arguments.
 
 Op `updateAppSettings`. Gate: settings change. Withheld from every Workspace agent.
 
-Changes the app's settings with a patch of the sections `ensemblr_get_app_settings` reads: only the keys you pass change. Every change asks the user first. The compute queue's settings, the control layer's limits and the read-only tool lists can't be changed here. Answers the saved sections.
+Changes the app's settings with a patch of the sections `ensemblr_get_app_settings` reads: only the keys you pass change. Every change asks the user first. The compute queue's settings, the control layer's limits and the read-only tool lists can't be changed here, and the `concierge` section is refused: Ensemblr has no built-in Concierge any more. Answers the saved sections.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `appearance` | object | no | `app.appearance`. |
-| `concierge` | object | no | `app.concierge`. |
+| `concierge` | object | no | `app.concierge`: refused, since Ensemblr has no built-in Concierge any more; kept so a patch that names it is told so. |
 | `experimental` | object | no | `app.experimental`. |
 | `general` | object | no | `app.general`. |
 | `git` | object | no | `app.git`. |
@@ -666,3 +666,46 @@ No arguments.
 `/invoke` only. The Linear issue the Workspace was created from, its description cut at 8000 characters: `{issue}`, null when there is none or Linear can't be read.
 
 No arguments.
+
+### `mintConciergeToken`
+
+`/invoke` only, for the Concierge Bridge's token. A 120-second Concierge Task token for one Harness process of the Concierge Task `task` (1 to 64 letters, digits or hyphens), whose `title` is one trimmed line of at most 120 characters: `{token}`. It stands for the Concierge and replaces the Task's earlier one. Renew it with `renewConciergeToken` while the process lives. Refused with `denied-quota` while 64 are live.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `task` | string | yes | The Concierge Task's id, as text: 1 to 64 letters, digits or hyphens. Opaque to Ensemblr. |
+| `title` | string | yes | The Task's title as `fit_title` leaves it: one line, trimmed, at most 120 characters. What Ensemblr shows of who asked. |
+
+### `releaseConciergeToken`
+
+`/invoke` only, for the Concierge Bridge's token. The Concierge Task token `token` goes, as its process stops: `{released}`, false when it had gone already.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `token` | string | yes | A Concierge Task token `mintConciergeToken` gave. |
+
+### `takeConciergeMessages`
+
+`/invoke` only, for the Concierge Bridge's token. The long poll for agents' `message_concierge` messages: it acknowledges the last answer's messages (`acks`, at most 32, each `{id, delivered, reason?}`), redelivers any unacknowledged messages, then waits up to `waitMs` (1000 to 60000, 25000 by default) for a new batch and answers `{messages}`, at most 8, oldest first. A newer poll makes an open one answer no messages at once.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `acks` | object[] | no | What became of the messages the last answer handed over, at most 32. |
+| `waitMs` | number | no | How long to wait when no message is pending, in milliseconds: 1000 to 60000, 25000 when left out. |
+
+### `approveConciergeSettings`
+
+`/invoke` only, for the Concierge Bridge's token. Grants the live Concierge Task `token` one 120-second permit for the exact strictly parsed `updateAppSettings` `input`: `{approved: true}`. The matching settings call consumes it once; another input, a replay, an expired permit or a replaced token is refused with `denied-permission`.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `input` | JSON | yes | The exact `updateAppSettings` arguments the user approved. Ensemblr parses them through that operation's normal strict parser. |
+| `token` | string | yes | The live Concierge Task token whose next matching settings call is approved once. |
+
+### `renewConciergeToken`
+
+`/invoke` only, for the Concierge Bridge's token. Starts the live Concierge Task `token`'s 120-second lease again: `{renewed: true}`. An expired, released or replaced token is refused with `denied-permission` and must be minted again.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `token` | string | yes | The live Concierge Task token whose lease starts again. |

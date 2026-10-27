@@ -1,0 +1,520 @@
+//! The Linear view's requests (plan §1.2): merged reads that narrow (an
+//! account that fails drops out by name, its rows left out, with a
+//! notice), the issue by id or identifier refusing ambiguity, an account's
+//! tables, and the user's edit, which may set any state.
+
+use std::fmt::Write as _;
+use std::sync::Arc;
+
+use ensemblr_core::integrations::{
+    IssueState, LinearAccountId, LinearIssueId, LinearTeamId, Person, TeamRef, TrackerIssue,
+    TrackerKey,
+};
+use ensemblr_linear::assets::strip_signatures_in;
+use ensemblr_linear::model::{Issue, IssueDetail, IssueUpdate, Metadata, SearchIssues};
+use ensemblr_linear::queries;
+use ensemblr_protocol::{
+    AccountFailure, Assignee, Failure, IntegrationsFailure, IntegrationsNotice,
+    IntegrationsResponse, IssuePatch, LinearComment, LinearFilter, LinearIssueDetail,
+    LinearMetadata, LinearNamed, LinearProblem, LinearScope, LinearState, LinearTeam, Response,
+};
+use serde_json::{Map, Value, json};
+
+use super::accounts::{self, Row};
+use super::problem::Problem;
+use super::{cache, call, sync};
+use crate::integrations::feed;
+use crate::shared::Shared;
+
+/// How many hits one account's search gives.
+const SEARCH_FIRST: u64 = 50;
+
+/// A narrowed read's entry for `row`.
+fn narrowed(row: &Row, problem: LinearProblem) -> AccountFailure {
+    AccountFailure {
+        account: row.id,
+        organization_name: row.organization_name.clone(),
+        problem,
+    }
+}
+
+/// Tells the feed about the accounts a read left out.
+fn notice_narrowed(shared: &Shared, failures: &[AccountFailure]) {
+    if !failures.is_empty() {
+        feed::notice(
+            shared,
+            None,
+            IntegrationsNotice::LinearNarrowed {
+                failures: failures.to_vec(),
+            },
+        );
+    }
+}
+
+/// `LinearIssues`: the scope synced where it is stale, then the cache.
+pub(super) async fn issues(
+    shared: &Arc<Shared>,
+    filter: &LinearFilter,
+) -> Result<Response, Failure> {
+    let (live, gone) = super::reach(shared, filter.account)?;
+    let ids: Vec<LinearAccountId> = live.iter().map(|row| row.id).collect();
+    let outcomes = sync::each(shared, &ids, filter.scope, false).await;
+    let mut failures: Vec<AccountFailure> = gone
+        .iter()
+        .map(|row| narrowed(row, LinearProblem::ReconnectRequired))
+        .collect();
+    let mut answering = Vec::new();
+    for row in live {
+        match outcomes.iter().find(|(account, _)| *account == row.id) {
+            Some((_, Err(problem))) => failures.push(narrowed(&row, problem.linear())),
+            _ => answering.push(row),
+        }
+    }
+    if outcomes.iter().any(|(_, outcome)| *outcome == Ok(true))
+        && filter.scope == LinearScope::Unstarted
+    {
+        crate::integrations::trackers::changed(shared);
+    }
+    let bit = scope_bit(filter.scope);
+    let issues = cache::rows(shared, &answering, bit, filter.team.as_ref());
+    notice_narrowed(shared, &failures);
+    Ok(Response::Integrations(IntegrationsResponse::LinearIssues {
+        issues,
+        narrowed: failures,
+    }))
+}
+
+/// A scope's bit in the cache.
+const fn scope_bit(scope: LinearScope) -> i64 {
+    use crate::integrations::local::{SCOPE_STARTED, SCOPE_UNSTARTED, SCOPE_WINDOW};
+    match scope {
+        LinearScope::Unstarted => SCOPE_UNSTARTED,
+        LinearScope::Started => SCOPE_STARTED,
+        LinearScope::Window => SCOPE_WINDOW,
+    }
+}
+
+/// `LinearSearch`: Linear's search on every account (or one), its hits
+/// into the cache; `started` syncs the started scope too.
+pub(super) async fn search(
+    shared: &Arc<Shared>,
+    phrase: &str,
+    account: Option<LinearAccountId>,
+    team: Option<&LinearTeamId>,
+    started: bool,
+) -> Result<Response, Failure> {
+    let (live, gone) = super::reach(shared, account)?;
+    let mut failures: Vec<AccountFailure> = gone
+        .iter()
+        .map(|row| narrowed(row, LinearProblem::ReconnectRequired))
+        .collect();
+    if started {
+        let ids: Vec<LinearAccountId> = live.iter().map(|row| row.id).collect();
+        sync::each(shared, &ids, LinearScope::Started, false).await;
+    }
+    let mut running = tokio::task::JoinSet::new();
+    for row in &live {
+        let (shared, account, phrase) = (Arc::clone(shared), row.id, phrase.to_owned());
+        running.spawn(async move {
+            let found: Result<SearchIssues, Problem> = call::run(
+                &shared,
+                account,
+                queries::SEARCH_ISSUES,
+                json!({"term": phrase, "first": SEARCH_FIRST}),
+            )
+            .await;
+            (account, found)
+        });
+    }
+    let mut issues = Vec::new();
+    while let Some(Ok((account, found))) = running.join_next().await {
+        let Some(row) = live.iter().find(|row| row.id == account) else {
+            continue;
+        };
+        match found {
+            Ok(found) => {
+                let hits = found.search_issues.nodes;
+                if let Err(error) = cache::replace_search(shared, account, &hits) {
+                    tracing::warn!(%error, "couldn't keep Linear's search hits");
+                }
+                issues.extend(
+                    hits.iter()
+                        .filter(|hit| team.is_none_or(|team| hit.team.id == team.as_str()))
+                        .map(|hit| tracker_issue(row, hit)),
+                );
+            }
+            Err(problem) => failures.push(narrowed(row, problem.linear())),
+        }
+    }
+    issues.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    notice_narrowed(shared, &failures);
+    Ok(Response::Integrations(IntegrationsResponse::LinearIssues {
+        issues,
+        narrowed: failures,
+    }))
+}
+
+/// `issue` of `row` as a row lists it.
+pub(super) fn tracker_issue(row: &Row, issue: &Issue) -> TrackerIssue {
+    TrackerIssue {
+        key: TrackerKey::Linear {
+            organization: row.organization.clone(),
+            issue: LinearIssueId::new(issue.id.clone()),
+        },
+        identifier: issue.identifier.clone(),
+        title: issue.title.clone(),
+        url: issue.url.clone(),
+        team: Some(TeamRef {
+            id: LinearTeamId::new(issue.team.id.clone()),
+            key: issue.team.key.clone(),
+        }),
+        project_name: issue
+            .project
+            .as_ref()
+            .and_then(|project| project.name.clone()),
+        priority: cache::priority(issue.priority),
+        state: IssueState::of_linear(&issue.state.kind).unwrap_or(IssueState::Backlog),
+        assignee: issue.assignee.as_ref().map(|user| Person {
+            id: user.id.clone(),
+            name: user.name.clone(),
+        }),
+        organization_name: Some(row.organization_name.clone()),
+        account: Some(row.id),
+        takers: Vec::new(),
+        updated_at: issue.updated_at.clone(),
+    }
+}
+
+/// One issue of `account` by id or identifier, from Linear, with its
+/// description and comments; kept in the cache.
+pub(super) async fn fetch_detail(
+    shared: &Arc<Shared>,
+    account: LinearAccountId,
+    issue: &str,
+) -> Result<Issue, Problem> {
+    let found: IssueDetail =
+        call::run(shared, account, queries::ISSUE_DETAIL, json!({"id": issue})).await?;
+    let found = found.issue.ok_or(Problem::NotFound)?;
+    if let Err(error) = cache::upsert(shared, account, std::slice::from_ref(&found), 0, false) {
+        tracing::debug!(%error, "couldn't keep a Linear issue's detail");
+    }
+    Ok(found)
+}
+
+/// The one account `issue` (an id or an identifier) is in, and it: the
+/// account named, else the cache's rows, else every account asked; more
+/// than one is refused.
+async fn resolve(
+    shared: &Arc<Shared>,
+    named: Option<LinearAccountId>,
+    issue: &str,
+) -> Result<(Row, Issue), Failure> {
+    let (live, gone) = super::reach(shared, named)?;
+    if let (Some(account), Some(_)) = (named, gone.first()) {
+        return Err(Problem::ReconnectRequired.failure(account, issue));
+    }
+    if live.is_empty() {
+        return Err(Failure::Integrations(
+            IntegrationsFailure::LinearNotConnected,
+        ));
+    }
+    let held = cache::holders(shared, &live, issue);
+    if held.len() > 1 {
+        return Err(Failure::Integrations(
+            IntegrationsFailure::LinearAmbiguousAccount {
+                accounts: held.iter().map(|(account, _)| *account).collect(),
+            },
+        ));
+    }
+    // One cache hit is not proof of uniqueness: another account may not
+    // have synced the issue's scope. Ask every reachable account unless
+    // the caller named one, then reject a second hit below.
+    let candidates: Vec<LinearAccountId> = live.iter().map(|row| row.id).collect();
+    let mut running = tokio::task::JoinSet::new();
+    for account in candidates {
+        let (shared, issue) = (Arc::clone(shared), issue.to_owned());
+        running.spawn(async move { (account, fetch_detail(&shared, account, &issue).await) });
+    }
+    let mut hits = Vec::new();
+    let mut problem = None;
+    while let Some(Ok((account, found))) = running.join_next().await {
+        match found {
+            Ok(found) => hits.push((account, found)),
+            Err(Problem::NotFound | Problem::Invalid) => {}
+            Err(other) => problem = Some((account, other)),
+        }
+    }
+    if hits.len() == 1
+        && named.is_none()
+        && let Some((account, problem)) = problem
+    {
+        return Err(problem.failure(account, issue));
+    }
+    match hits.len() {
+        1 => {
+            let (account, found) = hits.remove(0);
+            let row = live
+                .into_iter()
+                .find(|row| row.id == account)
+                .ok_or(Failure::Internal)?;
+            Ok((row, found))
+        }
+        0 => Err(problem.map_or_else(
+            || {
+                Failure::Integrations(IntegrationsFailure::LinearNotFound {
+                    issue: issue.to_owned(),
+                })
+            },
+            |(account, problem)| problem.failure(account, issue),
+        )),
+        _ => {
+            let mut accounts: Vec<LinearAccountId> =
+                hits.iter().map(|(account, _)| *account).collect();
+            accounts.sort_by_key(|account| live.iter().position(|row| row.id == *account));
+            Err(Failure::Integrations(
+                IntegrationsFailure::LinearAmbiguousAccount { accounts },
+            ))
+        }
+    }
+}
+
+/// `LinearIssue`.
+pub(super) async fn issue(
+    shared: &Arc<Shared>,
+    account: Option<LinearAccountId>,
+    issue: &str,
+) -> Result<LinearIssueDetail, Failure> {
+    let (row, found) = resolve(shared, account, issue).await?;
+    Ok(detail(shared, &row, &found))
+}
+
+/// `found` as the Linear view's detail shows it: every image address
+/// without its signature, comments oldest first.
+pub(super) fn detail(shared: &Shared, row: &Row, found: &Issue) -> LinearIssueDetail {
+    let host = uploads_host(shared);
+    let mut comments: Vec<LinearComment> = found
+        .comments
+        .as_ref()
+        .map(|comments| comments.nodes.clone())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|comment| LinearComment {
+            id: comment.id,
+            author: comment.user.and_then(|user| user.name),
+            body: strip_signatures_in(&comment.body, &host),
+            created_at: comment.created_at,
+        })
+        .collect();
+    comments.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    LinearIssueDetail {
+        issue: tracker_issue(row, found),
+        state_id: found.state.id.clone(),
+        state_name: found.state.name.clone(),
+        description: found
+            .description
+            .as_deref()
+            .map(|text| strip_signatures_in(text, &host)),
+        comments,
+        cycle: found.cycle.as_ref().and_then(|cycle| {
+            cycle
+                .name
+                .clone()
+                .or_else(|| cycle.number.map(|number| format!("Cycle {number}")))
+        }),
+        branch_name: found.branch_name.clone(),
+    }
+}
+
+/// The uploads host this daemon's Linear serves images from.
+pub(super) fn uploads_host(shared: &Shared) -> String {
+    shared
+        .config
+        .integrations
+        .linear
+        .as_ref()
+        .map(|endpoints| endpoints.uploads_host.clone())
+        .unwrap_or_default()
+}
+
+/// The issue as Markdown, for the first message's Attachment: its
+/// identifier and title, where it is, its state, and its description.
+pub(super) fn markdown(shared: &Shared, row: &Row, found: &Issue) -> String {
+    let mut text = format!(
+        "# {} {}\n\n- Linear: {} ({})\n- Team: {}\n- State: {}\n",
+        found.identifier,
+        found.title,
+        row.organization_name,
+        found.url,
+        found.team.key,
+        found.state.name
+    );
+    if let Some(assignee) = &found.assignee {
+        let _ = writeln!(text, "- Assignee: {}", assignee.name);
+    }
+    if let Some(description) = found
+        .description
+        .as_deref()
+        .filter(|text| !text.trim().is_empty())
+    {
+        text.push('\n');
+        text.push_str(&strip_signatures_in(description, &uploads_host(shared)));
+        text.push('\n');
+    }
+    text
+}
+
+/// Fetches `account`'s tables and keeps them.
+pub(super) async fn load_metadata(
+    shared: &Arc<Shared>,
+    account: LinearAccountId,
+) -> Result<Metadata, Problem> {
+    let metadata: Metadata = call::run(shared, account, queries::METADATA, json!({})).await?;
+    if let Err(error) = cache::put_metadata(shared, account, &metadata) {
+        tracing::debug!(%error, "couldn't keep a Linear account's tables");
+    }
+    Ok(metadata)
+}
+
+/// `account`'s tables: kept ones younger than five minutes, else fetched.
+pub(super) async fn tables(
+    shared: &Arc<Shared>,
+    account: LinearAccountId,
+) -> Result<Metadata, Problem> {
+    if let Some((metadata, at)) = cache::metadata(shared, account)
+        && super::now_ms().saturating_sub(at) < 5 * 60 * 1000
+    {
+        return Ok(metadata);
+    }
+    load_metadata(shared, account).await
+}
+
+/// `LinearMetadata`.
+pub(super) async fn metadata(
+    shared: &Arc<Shared>,
+    account: LinearAccountId,
+) -> Result<Response, Failure> {
+    let row = accounts::get(shared, account).ok_or(Failure::Integrations(
+        IntegrationsFailure::UnknownLinearAccount { account },
+    ))?;
+    let metadata = tables(shared, row.id)
+        .await
+        .map_err(|problem| problem.failure(account, ""))?;
+    let named = |items: &[ensemblr_linear::model::Named]| {
+        items
+            .iter()
+            .map(|item| LinearNamed {
+                id: item.id.clone(),
+                name: item.name.clone(),
+            })
+            .collect::<Vec<_>>()
+    };
+    let teams = metadata
+        .teams
+        .nodes
+        .iter()
+        .map(|team| {
+            let mut states = team.states.nodes.clone();
+            states.sort_by(|a, b| a.position.total_cmp(&b.position));
+            LinearTeam {
+                id: LinearTeamId::new(team.id.clone()),
+                key: team.key.clone(),
+                name: team.name.clone(),
+                states: states
+                    .into_iter()
+                    .map(|state| LinearState {
+                        state: IssueState::of_linear(&state.kind),
+                        id: state.id,
+                        name: state.name,
+                    })
+                    .collect(),
+            }
+        })
+        .collect();
+    let person = |user: &ensemblr_linear::model::User| Person {
+        id: user.id.clone(),
+        name: user.name.clone(),
+    };
+    Ok(Response::Integrations(
+        IntegrationsResponse::LinearMetadata {
+            metadata: LinearMetadata {
+                account,
+                viewer: person(&metadata.viewer),
+                teams,
+                users: metadata.users.nodes.iter().map(person).collect(),
+                projects: named(&metadata.projects.nodes),
+                labels: named(&metadata.issue_labels.nodes),
+            },
+        },
+    ))
+}
+
+/// `patch` as Linear's `IssueUpdateInput`.
+fn input(patch: &IssuePatch) -> Value {
+    let mut input = Map::new();
+    if let Some(title) = &patch.title {
+        input.insert("title".to_owned(), json!(title));
+    }
+    if let Some(description) = &patch.description {
+        input.insert("description".to_owned(), json!(description));
+    }
+    if let Some(state) = &patch.state {
+        input.insert("stateId".to_owned(), json!(state));
+    }
+    match &patch.assignee {
+        Some(Assignee::Nobody) => {
+            input.insert("assigneeId".to_owned(), Value::Null);
+        }
+        Some(Assignee::User { id }) => {
+            input.insert("assigneeId".to_owned(), json!(id));
+        }
+        None => {}
+    }
+    if let Some(priority) = patch.priority {
+        input.insert("priority".to_owned(), json!(priority.min(4)));
+    }
+    Value::Object(input)
+}
+
+/// Writes `input` onto `issue` as `account`: the issue as it is now, kept
+/// in the cache; the Backlog hears of it.
+pub(super) async fn write(
+    shared: &Arc<Shared>,
+    account: LinearAccountId,
+    issue: &str,
+    input: Value,
+) -> Result<Issue, Problem> {
+    let updated: IssueUpdate = call::run(
+        shared,
+        account,
+        queries::ISSUE_UPDATE,
+        json!({"id": issue, "input": input}),
+    )
+    .await?;
+    let updated = updated
+        .issue_update
+        .issue
+        .filter(|_| updated.issue_update.success)
+        .ok_or(Problem::Invalid)?;
+    if cache::upsert(shared, account, std::slice::from_ref(&updated), 0, true).unwrap_or(true) {
+        crate::integrations::trackers::changed(shared);
+    }
+    Ok(updated)
+}
+
+/// `LinearUpdateIssue`: the user's edit; any state.
+pub(super) async fn update(
+    shared: &Arc<Shared>,
+    account: LinearAccountId,
+    issue: &LinearIssueId,
+    patch: &IssuePatch,
+) -> Result<Response, Failure> {
+    let row = accounts::get(shared, account).ok_or(Failure::Integrations(
+        IntegrationsFailure::UnknownLinearAccount { account },
+    ))?;
+    let updated = write(shared, account, issue.as_str(), input(patch))
+        .await
+        .map_err(|problem| problem.failure(account, issue.as_str()))?;
+    Ok(Response::Integrations(IntegrationsResponse::LinearIssue {
+        detail: Box::new(detail(shared, &row, &updated)),
+    }))
+}

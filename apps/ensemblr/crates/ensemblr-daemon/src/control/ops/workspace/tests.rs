@@ -325,16 +325,18 @@ async fn a_settings_patch_saves_what_it_may_and_refuses_the_users_keys() {
     .await
     .unwrap();
     assert_eq!(saved["git"]["setUpstreamOnPush"], false);
-    let unknown = run(
-        shared,
-        &origin,
-        Op::UpdateAppSettings,
+    for invalid in [
         json!({"git": {"glow": true}}),
-    )
-    .await;
-    assert!(
-        matches!(unknown, Err(envelope) if envelope.code == ensemblr_control::Code::InvalidArgs)
-    );
+        json!({"general": {"desktopNotifications": "yes"}}),
+        json!({"appearance": {"theme": "ultraviolet"}}),
+        json!({"providers": {"piReadOnlyTools": []}}),
+    ] {
+        let refused = run(shared, &origin, Op::UpdateAppSettings, invalid.clone()).await;
+        assert!(
+            matches!(&refused, Err(envelope) if envelope.code == ensemblr_control::Code::InvalidArgs),
+            "{invalid}: {refused:?}"
+        );
+    }
 }
 
 #[tokio::test]

@@ -1,7 +1,9 @@
 //! What the server counts for `ControlStatus` and the bench's budget
 //! (ADR 0108): every call it answered, and a histogram of the non-blocking
 //! ones from the request read to the answer written. A wait is as long as
-//! its caller asks, so the blocking ops count but aren't timed.
+//! its caller asks, so the blocking ops count but aren't timed, nor are the
+//! Concierge Bridge's long poll and `message_concierge`, which wait on
+//! Concierge's daemon.
 //!
 //! The histogram is lock-free: 16 buckets for each power of two of
 //! microseconds, so a percentile is within about 6 % of the truth, read as
@@ -18,6 +20,13 @@ const SUB: u32 = 16;
 /// The buckets: 16 exact ones below 16 µs, then 16 for each power of two
 /// up to `u64::MAX`.
 const BUCKETS: usize = 976;
+
+/// Whether `op`'s calls are timed: not a blocking op's, and not the two
+/// that wait on Concierge's daemon (ADR 0124), the long poll and a message
+/// waiting for its acknowledgement.
+fn timed(op: Op) -> bool {
+    !op.def().blocking && !matches!(op, Op::TakeConciergeMessages | Op::MessageConcierge)
+}
 
 /// The counters.
 pub(super) struct Stats {
@@ -48,7 +57,7 @@ impl Stats {
     /// A call to `op` answered `took` after its request was read.
     pub(super) fn answered(&self, op: Op, took: Duration) {
         self.dispatched.fetch_add(1, Ordering::Relaxed);
-        if !op.def().blocking {
+        if timed(op) {
             let micros = u64::try_from(took.as_micros()).unwrap_or(u64::MAX);
             if let Some(bucket) = self.buckets.get(index(micros)) {
                 bucket.fetch_add(1, Ordering::Relaxed);
@@ -151,8 +160,10 @@ mod tests {
         stats.answered(Op::GetWorkspaceStatus, Duration::from_micros(3_000));
         stats.answered(Op::GetWorkspaceStatus, Duration::from_micros(9_000));
         stats.answered(Op::WaitForAgents, Duration::from_secs(60));
+        stats.answered(Op::TakeConciergeMessages, Duration::from_secs(25));
+        stats.answered(Op::MessageConcierge, Duration::from_secs(30));
 
-        assert_eq!(stats.dispatched(), 101);
+        assert_eq!(stats.dispatched(), 103);
         let p99 = stats.p99_us();
         assert!((3_000..3_200).contains(&p99), "{p99}");
     }

@@ -30,11 +30,15 @@ mod app;
 mod bench;
 // Phase 12, A: the control layer's budget, its agents beside the load.
 #[cfg(target_os = "linux")]
+mod concierge;
+#[cfg(target_os = "linux")]
 mod control;
 #[cfg(target_os = "linux")]
 mod diff;
 #[cfg(target_os = "linux")]
 mod gate;
+#[cfg(target_os = "linux")]
+mod integrations;
 #[cfg(target_os = "linux")]
 mod latency;
 #[cfg(target_os = "linux")]
@@ -68,12 +72,16 @@ use serde::Serialize;
 pub use app::{AppInfo, AppPhase, AppReport, AppStats, AppWindow};
 #[cfg(target_os = "linux")]
 pub use printer::print_lines;
-pub use report::{Info, Machine, ScenarioInfo, Screen};
+pub use report::{ConciergeInfo, Info, Machine, ScenarioInfo, Screen};
 #[cfg(target_os = "linux")]
 pub use sync_move_bench::{SYNC_MOVE_BUDGET, SyncMoveOptions, SyncMoveReport, run_sync_move};
 
 /// What to run, and where.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is one independent switch of the command line"
+)]
 pub struct Options {
     /// The `ensemblr-daemon` binary.
     pub daemon: PathBuf,
@@ -114,6 +122,9 @@ pub struct Options {
     /// starts no terminals, as the daemon's gate test, which has no such
     /// binary, runs it.
     pub printer: Option<PathBuf>,
+    /// Phase 13's Concierge load beside the load window: a poller on the
+    /// Bridge token and 50 agents messaging it once a minute.
+    pub concierge: bool,
 }
 
 impl Default for Options {
@@ -138,6 +149,7 @@ impl Default for Options {
             refresh_hz: None,
             app: None,
             printer: None,
+            concierge: false,
         }
     }
 }

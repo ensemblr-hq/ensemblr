@@ -18,7 +18,7 @@ pub(crate) fn named(args: &OpArgs) -> Option<&str> {
         OpArgs::Conversation(conversation::Args::ListTabs(args)) => &args.workspace_id,
         OpArgs::Terminal(terminal::Args::ListTerminals(args)) => &args.workspace_id,
         OpArgs::Workspace(args) => return workspace_named(args),
-        OpArgs::Conversation(_) | OpArgs::Terminal(_) => return None,
+        OpArgs::Conversation(_) | OpArgs::Terminal(_) | OpArgs::Bridge(_) => return None,
     };
     named.as_deref()
 }
@@ -44,8 +44,10 @@ fn workspace_named(args: &workspace::Args) -> Option<&str> {
 /// own, or the one the Concierge names.
 pub(super) fn workspace_of(origin: &Origin, args: &OpArgs) -> Option<WorkspaceId> {
     match origin.kind {
-        OriginKind::Concierge => named(args).and_then(|named| named.parse().ok()),
-        OriginKind::Session { .. } | OriginKind::Terminal { .. } => origin.workspace,
+        OriginKind::Concierge { .. } => named(args).and_then(|named| named.parse().ok()),
+        OriginKind::Session { .. } | OriginKind::Terminal { .. } | OriginKind::Bridge => {
+            origin.workspace
+        }
     }
 }
 
@@ -61,7 +63,7 @@ pub(crate) fn writes(op: Op) -> bool {
 /// `denied-scope`, naming the way out.
 pub(super) fn check(origin: &Origin, args: &OpArgs) -> Result<(), Envelope> {
     let op = args.op();
-    if !writes(op) || matches!(origin.kind, OriginKind::Concierge) {
+    if !writes(op) || matches!(origin.kind, OriginKind::Concierge { .. }) {
         return Ok(());
     }
     match (named(args), origin.workspace) {

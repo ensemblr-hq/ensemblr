@@ -11,7 +11,11 @@ use std::process::{Output, Stdio};
 use std::time::Duration;
 
 use ensemblr_core::paths::Places;
+#[cfg(target_os = "linux")]
+use ensemblr_core::product::{Channel, Product, UpdatePolicy};
 use ensemblr_daemon::{Config, Daemon};
+#[cfg(target_os = "linux")]
+use tokio::io::AsyncWriteExt as _;
 use tokio::net::UnixListener;
 use tokio::process::Command;
 use tokio::time::timeout;
@@ -35,6 +39,25 @@ async fn ensemblr(socket: &Path, arguments: &[&str]) -> Output {
         .stdin(Stdio::null())
         .kill_on_drop(true);
     timeout(PATIENCE, command.output()).await.unwrap().unwrap()
+}
+
+#[cfg(target_os = "linux")]
+async fn ensemblr_with_input(socket: &Path, arguments: &[&str], input: &[u8]) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ensemblr"));
+    command
+        .arg("--socket")
+        .arg(socket)
+        .args(arguments)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    let mut child = command.spawn().unwrap();
+    child.stdin.take().unwrap().write_all(input).await.unwrap();
+    timeout(PATIENCE, child.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap()
 }
 
 fn stderr(output: &Output) -> String {
@@ -121,4 +144,53 @@ async fn daemon_start_names_the_running_daemon_and_daemon_stop_stops_it() {
         stderr(&stopped)
     );
     assert!(!socket.exists());
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn cutover_dry_run_then_interactive_apply_the_reviewed_plan() {
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path().join("home");
+    let places = Places {
+        root: home.join("Ensemblr"),
+        config_dir: home.join(".config/ensemblr"),
+        data_dir: directory.path().join("data"),
+        socket: directory.path().join("run/daemon.sock"),
+    };
+    std::fs::create_dir_all(places.repos()).unwrap();
+    std::fs::create_dir_all(places.workspaces()).unwrap();
+    std::fs::create_dir_all(&places.config_dir).unwrap();
+    std::fs::write(places.config_file(), "{\"schemaVersion\":1}\n").unwrap();
+    let daemon = Daemon::start(Config {
+        product: Product {
+            channel: Channel::Release,
+            update_policy: UpdatePolicy::Developer,
+        },
+        harnesses: false,
+        ..Config::new(places)
+    })
+    .await
+    .unwrap();
+    let socket = daemon.socket().to_owned();
+
+    let preview = ensemblr(&socket, &["cutover", "--dry-run"]).await;
+    assert!(preview.status.success(), "{}", stderr(&preview));
+    let preview_text = String::from_utf8(preview.stdout).unwrap();
+    assert!(preview_text.starts_with("Cutover plan "), "{preview_text}");
+    assert!(preview_text.contains("Projects: 0 adopt"), "{preview_text}");
+    assert!(
+        preview_text.contains("Board state: not counted"),
+        "{preview_text}"
+    );
+
+    let applied = ensemblr_with_input(&socket, &["cutover"], b"yes\n").await;
+    assert!(applied.status.success(), "{}", stderr(&applied));
+    let applied_text = String::from_utf8(applied.stdout).unwrap();
+    assert!(applied_text.contains("Cutover plan "), "{applied_text}");
+    assert!(
+        applied_text.contains("Adopted 0 Projects, 0 Workspaces and 0 Sessions."),
+        "{applied_text}"
+    );
+
+    daemon.shutdown().await;
 }

@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::dock::DockTab;
 use crate::model::layout;
+use crate::model::linear::LinearSaved;
 use crate::model::palette::Pick;
 
 /// The default sidebar width (the design language, §3.1).
@@ -50,6 +51,8 @@ pub(crate) struct SavedLayout {
     /// The command palette's last picks, newest first (phase 15, Builder
     /// B).
     pub(crate) palette_recent: Vec<Pick>,
+    /// The Linear surface's filters (phase 14).
+    pub(crate) linear: LinearSaved,
 }
 
 impl Default for SavedLayout {
@@ -68,6 +71,7 @@ impl Default for SavedLayout {
             window: None,
             dock_tabs: BTreeMap::new(),
             palette_recent: Vec::new(),
+            linear: LinearSaved::default(),
         }
     }
 }
@@ -268,6 +272,7 @@ mod tests {
     use gpui::{AppContext as _, Bounds, Entity, TestAppContext, WindowBounds, point, px, size};
 
     use super::{Layout, Region, SAVE_PAUSE, SavedLayout, SavedWindow};
+    use crate::model::linear::AssigneeFilter;
 
     /// A layout kept in a fresh temporary directory (ADR 0106).
     fn kept(cx: &mut TestAppContext) -> (Entity<Layout>, tempfile::TempDir) {
@@ -294,6 +299,7 @@ mod tests {
                 |saved| {
                     saved.sidebar_width = 300.;
                     saved.told_about_tray = true;
+                    saved.linear.assignee = AssigneeFilter::Unassigned;
                     saved.window = Some(SavedWindow {
                         width: 1500.,
                         height: 900.,

@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use ensemblr_core::followup::SendHow;
+use ensemblr_core::integrations::{LinearAccountId, LinearIssueId};
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::message::Message;
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
@@ -14,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use crate::agent::AgentRequest;
 use crate::chat_tab::ChatTabRequest;
 use crate::control::ControlRequest;
+use crate::cutover::CutoverRequest;
+use crate::integrations::IntegrationsRequest;
 use crate::message::RequestId;
 use crate::review::ReviewRequest;
 use crate::session::{NewSession, QuestionAnswer};
@@ -27,6 +30,8 @@ use crate::terminals::TerminalRequest;
 pub enum Request {
     /// The daemon's version, process and places → `Status`.
     Status,
+    /// Scan or apply the one-time Release cutover (phase 17).
+    Cutover(CutoverRequest),
     /// Stop the daemon → `Done`, then it shuts down.
     Stop,
     /// Every Project → `Projects`.
@@ -322,6 +327,11 @@ pub enum Request {
     /// Collaborators (phase 16): `SyncRequest` says which answer each gets;
     /// its `subscribe` opens a subscription.
     Sync(SyncRequest),
+    /// The keyring, Linear, Infisical, Secret rows and the Backlog's
+    /// Tracker issues (phase 14): `IntegrationsRequest` says which answer
+    /// each gets; its `subscribe` and `subscribe_trackers` open
+    /// subscriptions.
+    Integrations(IntegrationsRequest),
     /// Phase 15's: settings, setup, diagnostics, the palette, Open in, new
     /// Projects.
     #[serde(untagged)]
@@ -363,8 +373,21 @@ pub enum SourceRequest {
     },
     /// Cut a branch for this GitHub issue.
     Issue {
+        /// Its `owner/name`, when the issue came from the Backlog. `None`
+        /// asks the Project's repository, as the CLI did before phase 14.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repo: Option<String>,
         /// Its number.
         number: u64,
+    },
+    /// Cut a branch for a Linear issue, from the cache or Linear
+    /// (phase 14); refused with `issue_not_taken` for a Project whose
+    /// `[linear] teams` don't take it.
+    LinearIssue {
+        /// The account it came through.
+        account: LinearAccountId,
+        /// Its id.
+        issue: LinearIssueId,
     },
     /// Cut a branch for an issue elsewhere.
     IssueLink {

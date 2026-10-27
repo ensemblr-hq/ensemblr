@@ -1,0 +1,446 @@
+//! Linear against the fake, inside the daemon: the tokens' place, a sync's
+//! pruning (plan §4 test 6), phase 12's rules over the real backend (test
+//! 10), the close-out (test 9), the directive and `getLinkedIssue`.
+
+use std::sync::Arc;
+
+use ensemblr_control::args;
+use ensemblr_control::{Envelope, Op, OpArgs, Origin};
+use ensemblr_core::Tracker;
+use ensemblr_core::integrations::{
+    LinearAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId, LinearTeamId,
+};
+use ensemblr_core::modes::SessionModes;
+use ensemblr_core::review::merge::{IssueCloseOut, LinkedIssue};
+use ensemblr_core::workspace::Source;
+use ensemblr_linear::fake::{FakeLinear, Issue, Organization, Team};
+use ensemblr_policy::brief::{BriefFacts, Mechanism};
+use ensemblr_policy::{Role, Spelling};
+use ensemblr_protocol::{
+    Failure, IntegrationsFailure, IntegrationsNotice, IntegrationsRequest as R,
+    IntegrationsResponse, IntegrationsUpdate, KeyringProblem, LinearScope, RequestId, Response,
+    ServerFrame, Update,
+};
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+
+use super::{Closer, accounts, backlog, directive, handle, sync, tokens};
+use crate::control::ops::workspace::tests::fixture::Fixture;
+use crate::integrations::local::keys;
+use crate::outbox::{ConnectionId, Outbox, Subscriber};
+use crate::review::merge::LinkedIssueCloser as _;
+use crate::shared::Shared;
+
+/// An issue of `team`, unstarted unless `state` says.
+fn issue(id: &str, identifier: &str, team: &str, state: &str, updated: u32) -> Issue {
+    Issue {
+        id: id.to_owned(),
+        identifier: identifier.to_owned(),
+        team_id: team.to_owned(),
+        title: format!("Work on {identifier}"),
+        state_type: state.to_owned(),
+        priority: 2,
+        updated_at: format!("2026-10-{:02}T00:00:00.000Z", updated % 28 + 1),
+    }
+}
+
+/// An organization `id` whose one team `team` has key `ENG`.
+fn org(id: &str, name: &str, team: &str, issues: Vec<Issue>) -> Organization {
+    Organization {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        url_key: name.to_lowercase(),
+        viewer: (format!("{id}-viewer"), format!("{name} viewer")),
+        teams: vec![Team {
+            id: team.to_owned(),
+            key: "ENG".to_owned(),
+            name: "Engineering".to_owned(),
+        }],
+        issues,
+    }
+}
+
+/// The fake with Acme (`org-a`, team `team-a`) and Bolt (`org-b`,
+/// `team-b`), both with an `ENG-1`, and a daemon reaching it.
+async fn world() -> (FakeLinear, Fixture) {
+    let fake = FakeLinear::start().await.unwrap();
+    fake.seed(org(
+        "org-a",
+        "Acme",
+        "team-a",
+        vec![
+            issue("a-1", "ENG-1", "team-a", "unstarted", 1),
+            issue("a-2", "ENG-2", "team-a", "backlog", 2),
+        ],
+    ));
+    fake.seed(org(
+        "org-b",
+        "Bolt",
+        "team-b",
+        vec![issue("b-1", "ENG-1", "team-b", "unstarted", 3)],
+    ));
+    let endpoints = fake.endpoints();
+    let fixture = Fixture::with_config(|config| config.integrations.linear = Some(endpoints)).await;
+    (fake, fixture)
+}
+
+/// Signs in to `organization` as the browser would.
+async fn sign_in(shared: &Arc<Shared>, fake: &FakeLinear, organization: &str) -> LinearAccountId {
+    fake.sign_in_to(organization);
+    let Ok(Response::Integrations(IntegrationsResponse::SignInStarted { attempt, url })) =
+        handle(shared, R::LinearSignIn).await
+    else {
+        panic!("no sign-in");
+    };
+    let (signed, browsed) = tokio::join!(
+        handle(shared, R::AwaitLinearSignIn { attempt }),
+        fake.browse(&url)
+    );
+    assert_eq!(browsed, Ok(200));
+    let Ok(Response::Integrations(IntegrationsResponse::LinearSignedIn { account })) = signed
+    else {
+        panic!("{signed:?}");
+    };
+    account.id
+}
+
+/// Follows the Integrations feed as an app would.
+fn follow(shared: &Arc<Shared>) -> mpsc::Receiver<ServerFrame> {
+    let (frames, received) = mpsc::channel(64);
+    let outbox = Outbox::new(ConnectionId(7), frames);
+    super::super::feed::subscribe(shared, Subscriber::new(RequestId(3), outbox));
+    received
+}
+
+fn notices(received: &mut mpsc::Receiver<ServerFrame>) -> Vec<IntegrationsNotice> {
+    let mut found = Vec::new();
+    while let Ok(frame) = received.try_recv() {
+        if let ServerFrame::Update {
+            update: Update::Integrations(IntegrationsUpdate::Notice { notice, .. }),
+            ..
+        } = frame
+        {
+            found.push(notice);
+        }
+    }
+    found
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_keeps_both_tokens_in_the_keyring() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    let keyring = &shared.integrations.keyring;
+    for key in [keys::linear_access(account), keys::linear_refresh(account)] {
+        let token = keyring.get(&key).await.unwrap().unwrap();
+        assert!(token.as_str().unwrap().starts_with("lin_oauth_"));
+    }
+    let again = sign_in(shared, &fake, "org-a").await;
+    assert_eq!(again, account, "one account per organization");
+    assert_eq!(accounts(shared).len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_keyring_refusal_keeps_the_account_addressing_its_tokens() {
+    let fake = FakeLinear::start().await.unwrap();
+    let endpoints = fake.endpoints();
+    let fixture = Fixture::with_config(|config| {
+        config.integrations.linear = Some(endpoints);
+        config.integrations.secret_store = crate::integrations::StoreChoice::Os;
+    })
+    .await;
+    let shared = &fixture.shared;
+    let account: LinearAccountId = "00000000-0000-0000-0000-000000000001".parse().unwrap();
+    accounts::upsert(
+        shared,
+        &accounts::Row {
+            id: account,
+            organization: LinearOrganizationId::new("org-a"),
+            organization_name: "Acme".to_owned(),
+            url_key: "acme".to_owned(),
+            viewer_id: "viewer-a".to_owned(),
+            viewer_name: "Ada".to_owned(),
+            access_expires_at: 0,
+            reconnect: false,
+        },
+    )
+    .unwrap();
+
+    let answer = handle(shared, R::LinearSignOut { account }).await;
+
+    assert_eq!(
+        answer,
+        Err(Failure::Integrations(
+            IntegrationsFailure::KeyringUnavailable {
+                keyring: KeyringProblem::NoKeyring,
+            },
+        ))
+    );
+    assert!(accounts::get(shared, account).is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_complete_sync_prunes_what_it_didnt_see_and_a_capped_one_doesnt() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    sync::sync(shared, account, LinearScope::Unstarted)
+        .await
+        .unwrap();
+    let held = |shared: &Shared| {
+        backlog(shared)
+            .into_iter()
+            .map(|issue| issue.identifier)
+            .collect::<Vec<_>>()
+    };
+    assert!(held(shared).contains(&"ENG-2".to_owned()));
+
+    let many = (10..610)
+        .map(|n| {
+            issue(
+                &format!("a-{n}"),
+                &format!("ENG-{n}"),
+                "team-a",
+                "unstarted",
+                20,
+            )
+        })
+        .collect();
+    fake.seed(org("org-a", "Acme", "team-a", many));
+    sync::sync(shared, account, LinearScope::Unstarted)
+        .await
+        .unwrap();
+    let after_capped = held(shared);
+    assert!(
+        after_capped.contains(&"ENG-2".to_owned()),
+        "a capped sync prunes nothing"
+    );
+    assert_eq!(after_capped.len(), 502);
+
+    fake.seed(org(
+        "org-a",
+        "Acme",
+        "team-a",
+        vec![issue("a-1", "ENG-1", "team-a", "unstarted", 1)],
+    ));
+    sync::sync(shared, account, LinearScope::Unstarted)
+        .await
+        .unwrap();
+    assert_eq!(held(shared), ["ENG-1"]);
+}
+
+/// Runs `op` with `arguments` for `origin`, past the dispatcher.
+async fn run(shared: &Arc<Shared>, origin: &Origin, op: Op, arguments: Value) -> Value {
+    let parsed = args::parse(op, arguments)
+        .map_err(|envelope: Envelope| envelope)
+        .unwrap();
+    let OpArgs::Workspace(parsed) = parsed else {
+        panic!("{op:?} isn't a Workspace op");
+    };
+    crate::control::ops::workspace::run(shared, origin, parsed)
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn phase_12s_rules_hold_over_the_real_backend() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let acme = sign_in(shared, &fake, "org-a").await;
+    let bolt = sign_in(shared, &fake, "org-b").await;
+    let origin = fixture.root(SessionModes::OFF);
+    let new = json!({"teamId": "team-a", "title": "A new thing", "stateId": "team-a-backlog"});
+
+    let first = run(shared, &origin, Op::LinearCreateIssue, new.clone()).await;
+    assert_eq!(first["status"], "refused", "{first}");
+
+    let ambiguous = run(
+        shared,
+        &origin,
+        Op::LinearGetIssue,
+        json!({"issueId": "ENG-1"}),
+    )
+    .await;
+    assert_eq!(ambiguous["status"], "refused");
+    assert_eq!(
+        ambiguous["accounts"],
+        json!([acme.to_string(), bolt.to_string()])
+    );
+
+    let listed = run(shared, &origin, Op::LinearListIssues, json!({})).await;
+    assert_eq!(listed["status"], "ok", "{listed}");
+    assert_eq!(listed["issues"].as_array().unwrap().len(), 3);
+    run(shared, &origin, Op::LinearGetMetadata, json!({})).await;
+
+    let named = acme.to_string();
+    let done = json!({"issueId": "ENG-1", "accountId": named, "stateId": "team-a-done"});
+    let refused = run(shared, &origin, Op::LinearUpdateIssue, done).await;
+    assert_eq!(refused["status"], "refused", "{refused}");
+    let mutated = |fake: &FakeLinear| {
+        fake.requests()
+            .iter()
+            .filter(|request| {
+                matches!(
+                    request.operation.as_deref(),
+                    Some("IssueUpdate" | "IssueCreate")
+                )
+            })
+            .count()
+    };
+    assert_eq!(mutated(&fake), 0, "nothing in a refused call is applied");
+
+    let review = json!({"issueId": "ENG-1", "accountId": named, "stateId": "team-a-in-review"});
+    let moved = run(shared, &origin, Op::LinearUpdateIssue, review).await;
+    assert_eq!(moved["status"], "ok", "{moved}");
+    assert_eq!(fake.state_of("a-1").as_deref(), Some("started"));
+
+    let filed = run(shared, &origin, Op::LinearCreateIssue, new).await;
+    assert_eq!(filed["status"], "ok", "{filed}");
+    assert_eq!(mutated(&fake), 2);
+    for request in fake.requests() {
+        if request.operation.as_deref() == Some("IssueCreate") {
+            assert_eq!(request.organization.as_deref(), Some("org-a"));
+        }
+    }
+}
+
+fn linked(organization: &str, issue: &str, identifier: &str, team: &str) -> LinkedIssue {
+    LinkedIssue {
+        url: format!("https://linear.app/x/issue/{identifier}"),
+        tracker: Tracker::Linear(Box::new(LinearIssueRef {
+            organization: LinearOrganizationId::new(organization),
+            issue: LinearIssueId::new(issue),
+            identifier: identifier.to_owned(),
+            team: LinearTeamId::new(team),
+        })),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_close_out_completes_leaves_done_and_skips_unavailable_organizations() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    sign_in(shared, &fake, "org-a").await;
+    let mut feed = follow(shared);
+    let issue = linked("org-a", "a-1", "ENG-1", "team-a");
+
+    assert_eq!(Closer.complete(shared, &issue).await, IssueCloseOut::Closed);
+    assert_eq!(fake.state_of("a-1").as_deref(), Some("completed"));
+    let updates: Vec<Value> = fake
+        .requests()
+        .into_iter()
+        .filter(|request| request.operation.as_deref() == Some("IssueUpdate"))
+        .map(|request| request.variables)
+        .collect();
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0]["input"]["stateId"], "team-a-done");
+
+    assert_eq!(
+        Closer.complete(shared, &issue).await,
+        IssueCloseOut::AlreadyDone
+    );
+    let mutations = fake
+        .requests()
+        .iter()
+        .filter(|request| request.operation.as_deref() == Some("IssueUpdate"))
+        .count();
+    assert_eq!(mutations, 1, "a done issue is left alone");
+
+    let elsewhere = linked("org-b", "b-1", "ENG-1", "team-b");
+    assert_eq!(
+        Closer.complete(shared, &elsewhere).await,
+        IssueCloseOut::Failed
+    );
+    assert!(
+        notices(&mut feed).contains(&IntegrationsNotice::LinearCloseOutSkipped {
+            organization: LinearOrganizationId::new("org-b"),
+        })
+    );
+
+    let bolt = sign_in(shared, &fake, "org-b").await;
+    tokens::reconnect(shared, bolt);
+    assert_eq!(
+        Closer.complete(shared, &elsewhere).await,
+        IssueCloseOut::Failed
+    );
+    assert!(
+        notices(&mut feed).contains(&IntegrationsNotice::LinearCloseOutSkipped {
+            organization: LinearOrganizationId::new("org-b"),
+        })
+    );
+}
+
+fn facts(role: Role, plan: bool) -> BriefFacts<'static> {
+    BriefFacts {
+        modes: SessionModes {
+            plan,
+            ..SessionModes::OFF
+        },
+        role,
+        spelling: Spelling::Mcp,
+        mechanism: Mechanism::Native,
+        plan: None,
+        approved: None,
+        linked: &[],
+        restored: None,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_linear_workspace_gets_the_directive_by_role_and_its_linked_issue() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    sync::sync(shared, account, LinearScope::Unstarted)
+        .await
+        .unwrap();
+    let origin = fixture.root(SessionModes::OFF);
+    let session = origin.session().unwrap();
+    assert_eq!(
+        directive(shared, session, &facts(Role::Root, false), None),
+        None
+    );
+
+    let set = |tracker: Tracker| {
+        let mut records = shared.state.records();
+        let entry = records.workspaces.get_mut(&fixture.workspace).unwrap();
+        entry.workspace.source = Source::Issue {
+            title: "Work on ENG-1".to_owned(),
+            url: "https://linear.app/acme/issue/ENG-1".to_owned(),
+            tracker,
+        };
+    };
+    let LinkedIssue { tracker, .. } = linked("org-a", "a-1", "ENG-1", "team-a");
+    set(tracker);
+    let root = directive(
+        shared,
+        session,
+        &facts(Role::Root, false),
+        Some("before".to_owned()),
+    )
+    .unwrap();
+    assert!(root.starts_with("before\n\n"), "{root}");
+    assert!(root.contains("ENG-1") && root.contains("Acme") && root.contains("unstarted"));
+    assert!(
+        root.contains("mcp__ensemblr__ensemblr_linear_update_issue"),
+        "{root}"
+    );
+    let planning = directive(shared, session, &facts(Role::Root, true), None).unwrap();
+    assert!(planning.contains("plan"));
+    let sub_agent = directive(shared, session, &facts(Role::Leaf, false), None).unwrap();
+    assert!(sub_agent.contains("report") && !sub_agent.contains("In Review"));
+
+    let linked_issue = run(shared, &origin, Op::GetLinkedIssue, json!({})).await;
+    assert_eq!(
+        linked_issue["issue"]["identifier"], "ENG-1",
+        "{linked_issue}"
+    );
+    assert_eq!(linked_issue["issue"]["accountId"], account.to_string());
+
+    set(Tracker::Github { number: 4 });
+    assert_eq!(
+        directive(shared, session, &facts(Role::Root, false), None),
+        None
+    );
+}

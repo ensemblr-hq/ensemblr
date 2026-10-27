@@ -13,10 +13,10 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
 use super::{
-    Choice, empty, kind_icon, not_shown, program_warning, setting_index, setting_options,
-    status_dot, switch,
+    Choice, empty, kind_icon, not_shown, setting_index, setting_options, status_dot, switch,
+    warning_line,
 };
-use crate::model::connectors::{ConnectorRow, EMPTY, OTHERS, SETTINGS, followed, own, warns};
+use crate::model::connectors::{ConnectorRow, EMPTY, OTHERS, SETTINGS, followed, own, warning};
 use crate::model::diagnostics::status::Tone;
 use crate::model::grants::HELD_BACK;
 use crate::state::connectors::ConnectorsModel;
@@ -138,8 +138,8 @@ impl ConnectorList {
             )
             // Under the title, past the icon.
             .children(
-                warns(row.kind, info.effective)
-                    .then(|| div().pl(px(WARNING_INDENT)).child(program_warning(cx))),
+                warning(info, info.effective)
+                    .map(|text| div().pl(px(WARNING_INDENT)).child(warning_line(text, cx))),
             )
             .into_any_element()
     }

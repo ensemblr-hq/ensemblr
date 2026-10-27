@@ -88,6 +88,50 @@ struct Made {
     cut: bool,
 }
 
+/// Records a pre-existing worktree without changing its Git checkout.
+#[cfg(target_os = "linux")]
+pub(crate) fn adopt(
+    shared: &Shared,
+    project: ProjectId,
+    path: &Path,
+    name: &str,
+    branch: &str,
+) -> Result<WorkspaceId, Failure> {
+    let id = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
+    let name =
+        WorkspaceName::new(name.to_owned()).map_err(|problem| Failure::InvalidName { problem })?;
+    let branch = BranchName::new(branch.to_owned()).map_err(|_| Failure::InvalidBranchName {
+        branch: branch.to_owned(),
+    })?;
+    let slug = path
+        .file_name()
+        .and_then(|part| part.to_str())
+        .ok_or(Failure::Internal)?
+        .to_owned();
+    let event = WorkspaceEvent::Created {
+        project,
+        name,
+        naming: NameState::default(),
+        branch: branch.clone(),
+        ownership: Ownership::Adopted,
+        base: None,
+        source: Source::Branch {
+            name: branch.clone(),
+            duplicate: false,
+        },
+        column: BoardColumn::InProgress,
+    };
+    let made = Made {
+        path: path.to_owned(),
+        slug,
+        branch,
+        cut: false,
+    };
+    insert(shared, id, &event, &made, settings::read(path))?;
+    workspaces::publish(shared, id);
+    Ok(id)
+}
+
 /// `CreateWorkspace`.
 pub(crate) async fn create(shared: &Arc<Shared>, new: NewWorkspace) -> Result<Response, Failure> {
     let project = new.project;
@@ -99,13 +143,19 @@ pub(crate) async fn create(shared: &Arc<Shared>, new: NewWorkspace) -> Result<Re
         let _held = git_lock.lock().await;
         make(shared, (id, project), &root, &slug, &mut plan).await?
     };
-    finish(shared, (id, project), &root, plan, made).await
+    let from_issue = matches!(plan.resolved.source, Source::Issue { .. });
+    let answer = finish(shared, (id, project), &root, plan, made).await;
+    if from_issue {
+        // Phase 14: the issue leaves the Backlog.
+        crate::integrations::trackers::changed(shared);
+    }
+    answer
 }
 
 /// Works out what creating from `new` does: the source, adopt or cut, the
 /// Base branch.
 async fn plan(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     root: &Path,
     repository: Option<&str>,
     new: NewWorkspace,
@@ -117,7 +167,8 @@ async fn plan(
         .map_err(|problem| Failure::InvalidName { problem })?;
     let layers = settings::layer_data(shared, new.project, settings::read(root).settings)?;
     let remote = layers::remote(&layers.layers());
-    let resolved = resolve(shared, root, repository, new.source).await?;
+    let teams = layers.committed.linear_teams.clone();
+    let resolved = resolve(shared, (root, repository), (new.project, teams), new.source).await?;
     let default = base::default_branch(&shared.config, root, &remote).await?;
     let branch_plan = branch::plan_for(&resolved.source, default.as_deref());
     let adopted = match &branch_plan {
@@ -286,11 +337,13 @@ fn base_for(
     (base, fork_source)
 }
 
-/// Looks the source up through `gh` where it is a pull request or an issue.
+/// Looks the source up through `gh` where it is a pull request or an issue,
+/// and through Linear's cache for a Linear issue the Project's `[linear]
+/// teams` take.
 async fn resolve(
-    shared: &Shared,
-    root: &Path,
-    repository: Option<&str>,
+    shared: &Arc<Shared>,
+    (root, repository): (&Path, Option<&str>),
+    (project, teams): (ProjectId, Option<Vec<String>>),
     request: SourceRequest,
 ) -> Result<Resolved, Failure> {
     let resolved = |source| Resolved {
@@ -333,8 +386,23 @@ async fn resolve(
                 })
             }
         }
-        SourceRequest::Issue { number } => {
-            let issue = gh::issue_view(&shared.config, root, repository, number).await?;
+        SourceRequest::Issue { repo, number } => {
+            let selected = match repo.as_deref() {
+                Some(asked)
+                    if crate::integrations::trackers::has_github_issue(
+                        shared, project, asked, number,
+                    ) =>
+                {
+                    Some(asked)
+                }
+                Some(_) => {
+                    return Err(Failure::InvalidRequest {
+                        field: "source.repo".to_owned(),
+                    });
+                }
+                None => repository,
+            };
+            let issue = gh::issue_view(&shared.config, root, selected, number).await?;
             Resolved {
                 prompt: Some(issue.title.clone()),
                 ..resolved(Source::Issue {
@@ -344,6 +412,20 @@ async fn resolve(
                         number: issue.number,
                     },
                 })
+            }
+        }
+        SourceRequest::LinearIssue { account, issue } => {
+            let linked = crate::integrations::trackers::linear_source(
+                shared,
+                project,
+                teams.as_deref(),
+                account,
+                &issue,
+            )
+            .await?;
+            Resolved {
+                prompt: Some(linked.prompt),
+                ..resolved(linked.source)
             }
         }
         SourceRequest::IssueLink { title, url } => Resolved {

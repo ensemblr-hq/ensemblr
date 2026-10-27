@@ -2,6 +2,7 @@
 //! badges' words (phase 15, Builder C).
 
 use ensemblr_core::config::spec::{Kind, SettingId as S};
+use ensemblr_core::product::Product;
 use ensemblr_core::setup::SettingsPane;
 use ensemblr_core::{DiagnosticCode, Format, ValueKind};
 
@@ -675,8 +676,12 @@ pub(crate) const ROOT_LINE: &str = "Where new projects and workspaces are kept."
 /// The root row's button.
 pub(crate) const CHANGE: &str = "Change…";
 
-/// Why the root row is locked: an environment variable sets it.
-pub(crate) const ROOT_FROM_ENVIRONMENT: &str = "Set by ENSEMBLR_NEXT_ROOT.";
+/// Why the root row is locked: this channel's environment variable sets
+/// it.
+pub(crate) fn root_from_environment() -> String {
+    let variable = Product::built().channel.spec().environment.root;
+    format!("Set by {variable}.")
+}
 
 /// The Startup row.
 pub(crate) const OPEN_AT_LOGIN: &str = "Open at login";
@@ -946,13 +951,6 @@ pub(crate) mod environment {
         }
     }
 }
-
-/// Integrations' accounts section.
-pub(crate) const ACCOUNTS: &str = "Accounts";
-
-/// Until phase 14 brings Linear and Infisical.
-pub(crate) const ACCOUNTS_LATER: &str =
-    "Linear and Infisical accounts can't be connected in this version yet.";
 
 /// The Shortcuts pane's filter.
 pub(crate) const FILTER_SHORTCUTS: &str = "Filter shortcuts";

@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use clap::Subcommand;
 use ensemblr_client::{Client, ClientError, places};
+use ensemblr_core::product::Product;
 use tokio::time::{Instant, sleep, timeout_at};
 
 use crate::render::visible;
@@ -98,10 +99,15 @@ pub(crate) fn logs(follow: bool) -> Result<ExitCode, CliError> {
     let mut file = match File::open(&log) {
         Ok(file) => file,
         Err(error) if error.kind() == ErrorKind::NotFound => {
+            let unit = format!(
+                "{}-daemon.service",
+                Product::built().channel.spec().service_name
+            );
             eprintln!(
                 "There is no log at {} yet. Under systemd the daemon logs to the journal: \
-                 `journalctl --user --unit ensemblr-next-daemon.service`.",
-                visible(&log.display().to_string())
+                 `journalctl --user --unit {}`.",
+                visible(&log.display().to_string()),
+                visible(&unit)
             );
             return Ok(ExitCode::SUCCESS);
         }

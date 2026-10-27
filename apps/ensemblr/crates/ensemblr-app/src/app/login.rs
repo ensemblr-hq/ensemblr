@@ -1,7 +1,7 @@
 //! Opening at login (phase 7 §2.8; Concierge ADR 0081): off by default,
 //! an XDG autostart entry that starts the app hidden on Linux, and the
-//! main app's login item on macOS, which opens nothing until phase 18
-//! bundles the app. The `OpenAtLogin` command toggles it until phase 15's
+//! main app's login item on macOS, whose login launch stays resident with
+//! no window. The `OpenAtLogin` command toggles it until phase 15's
 //! Settings, and the menu bar's check mark follows what the system says.
 
 use std::sync::Arc;
@@ -17,8 +17,7 @@ use crate::command;
 use crate::strings;
 
 /// This build's login item: an XDG autostart entry that starts it hidden on
-/// Linux, the main app's login item on macOS (which opens nothing until
-/// the app has a bundle, phase 18).
+/// Linux, the main app's login item on macOS.
 #[cfg_attr(
     target_os = "macos",
     expect(

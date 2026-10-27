@@ -427,6 +427,15 @@ fn edit_items(menu: PopupMenu) -> PopupMenu {
 /// What a Workspace's menu does when an item is picked.
 pub(crate) type Run = std::rc::Rc<dyn Fn(CommandId, WorkspaceId, &mut Window, &mut App)>;
 
+/// Whether a Workspace-menu command can act on a row whose detail is not
+/// the one the Main window follows.
+const fn runs_on_workspace_row(id: CommandId) -> bool {
+    !matches!(
+        id,
+        CommandId::Integrations(super::integrations::IntegrationsCommand::OpenLinkedIssue)
+    )
+}
+
 /// `menu` with `workspace`'s row and card menu: Open, Pin or Unpin,
 /// Rename, Copy Branch Name, Move to ▸ the five columns, Archive. Each
 /// item runs on `workspace` through `run`; one that can't is disabled.
@@ -453,7 +462,8 @@ pub(crate) fn workspace_items(
     let mut menu = menu.scrollable(true);
     for entry in entries(MenuPlace::Workspace) {
         menu = match entry {
-            Entry::Command(id) => menu.item(item(id)),
+            Entry::Command(id) if runs_on_workspace_row(id) => menu.item(item(id)),
+            Entry::Command(_) | Entry::Services | Entry::RunScripts => menu,
             Entry::Separator => menu.separator(),
             Entry::Submenu(name, ids) => {
                 let items: Vec<PopupMenuItem> = ids.into_iter().map(item).collect();
@@ -467,7 +477,6 @@ pub(crate) fn workspace_items(
                         .fold(menu, PopupMenu::item)
                 })
             }
-            Entry::Services | Entry::RunScripts => menu,
         };
     }
     menu
@@ -477,9 +486,11 @@ pub(crate) fn workspace_items(
 mod tests {
     use gpui::MenuItem;
 
-    use super::{BAR, Entry, bar, entries};
+    use super::{BAR, Entry, bar, entries, runs_on_workspace_row};
+    use crate::command::integrations::IntegrationsCommand;
     use crate::command::review::ReviewPlace;
     use crate::command::{CommandId, Keys, MenuPlace, find};
+    use crate::strings::tray::APP_NAME;
 
     #[test]
     fn the_menu_bar_has_the_menus_every_mac_app_has() {
@@ -487,10 +498,7 @@ mod tests {
             .iter()
             .map(|menu| menu.name.to_string())
             .collect();
-        assert_eq!(
-            names,
-            ["Ensemblr", "File", "Edit", "View", "Window", "Help"]
-        );
+        assert_eq!(names, [APP_NAME, "File", "Edit", "View", "Window", "Help"]);
     }
 
     #[test]
@@ -551,17 +559,37 @@ mod tests {
     }
 
     #[test]
-    fn context_chords_are_not_shown_as_accelerators() {
-        for (_, place) in BAR {
-            let Some(place) = place else { continue };
-            for entry in entries(place) {
-                if let Entry::Command(id) = entry {
-                    let keys = find(id).map(|command| command.keys);
-                    assert!(
-                        !matches!(keys, Some(Keys::Context(..))),
-                        "{id:?} has a context chord the menu bar would show and claim"
-                    );
-                }
+    fn linked_issue_acts_only_on_the_workspace_shown_in_the_window() {
+        assert!(!runs_on_workspace_row(CommandId::Integrations(
+            IntegrationsCommand::OpenLinkedIssue,
+        )));
+        assert!(runs_on_workspace_row(CommandId::OpenWorkspace));
+    }
+
+    #[test]
+    fn every_context_chord_including_edits_and_submenus_uses_no_menu_accelerator() {
+        let ids = BAR
+            .into_iter()
+            .flat_map(|(_, place)| entries(place.unwrap_or(MenuPlace::Edit)))
+            .flat_map(|entry| match entry {
+                Entry::Command(id) => vec![id],
+                Entry::Submenu(_, ids) => ids,
+                Entry::Separator | Entry::Services | Entry::RunScripts => Vec::new(),
+            });
+        for id in ids {
+            if matches!(
+                find(id).map(|command| command.keys),
+                Some(Keys::Context(..))
+            ) {
+                let command = find(id).expect("a menu command is in the table");
+                let binding =
+                    super::super::keys::binding(command).expect("a context command has a binding");
+                assert!(
+                    !binding
+                        .action()
+                        .partial_eq(super::super::action(id).as_ref()),
+                    "{id:?}'s menu action still owns its context chord"
+                );
             }
         }
     }
@@ -751,7 +779,8 @@ mod tests {
         for view in [View::Settings(Route::default()), View::Onboarding] {
             app.update(window, |app, cx| app.show(view, cx));
             window.run_until_parked();
-            let ctx = window.update(|_, cx| Ctx::of(app.read(cx), layout.read(cx).saved(), true));
+            let ctx =
+                window.update(|_, cx| Ctx::of(app.read(cx), layout.read(cx).saved(), true, cx));
             for command in all() {
                 let offered = window
                     .cx

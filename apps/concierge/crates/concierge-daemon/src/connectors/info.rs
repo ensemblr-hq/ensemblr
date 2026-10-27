@@ -2,9 +2,11 @@
 //! is, and whether it works.
 
 use concierge_computer_use::SERVER_NAME;
-use concierge_core::{ConnectorChoices, ConnectorKind};
+use concierge_core::{ConnectorChoices, ConnectorKind, ConnectorName, ENSEMBLR_CONNECTOR};
 use concierge_protocol::{ConnectorInfo, ConnectorStatus, ConnectorTool};
 use concierge_store::{CatalogEntry, CatalogStatus, CatalogTransport};
+
+use crate::ensemblr::Bridge;
 
 /// `entry` for a scope whose layers, the most specific first, are
 /// `layers`, with `defaults` the last of them.
@@ -34,6 +36,39 @@ pub(crate) fn info(
         effective: ConnectorChoices::effective(layers, &entry.name),
         seen: entry.seen,
     }
+}
+
+/// The Ensemblr Connector, which Concierge defines and the catalog never
+/// holds (ADR 0124), for a scope whose layers are `layers`: listed once the
+/// daemon has a control file to read, Connected while Ensemblr runs and
+/// Failed with the reason otherwise.
+pub(crate) fn ensemblr(
+    bridge: &Bridge,
+    layers: &[&ConnectorChoices],
+    defaults: &ConnectorChoices,
+) -> Option<(ConnectorName, ConnectorInfo)> {
+    if !bridge.is_configured() {
+        return None;
+    }
+    let name = ConnectorName::new(ENSEMBLR_CONNECTOR).ok()?;
+    let error = bridge.problem();
+    let info = ConnectorInfo {
+        name: ENSEMBLR_CONNECTOR.to_owned(),
+        kind: ConnectorKind::AppOnThisComputer,
+        status: if error.is_none() {
+            ConnectorStatus::Connected
+        } else {
+            ConnectorStatus::Failed
+        },
+        error,
+        location: bridge.mcp_url(),
+        tools: bridge.tools(),
+        default: ConnectorChoices::effective(&[defaults], &name),
+        inherited: ConnectorChoices::effective(layers.get(1..).unwrap_or_default(), &name),
+        effective: ConnectorChoices::effective(layers, &name),
+        seen: 0,
+    };
+    Some((name, info))
 }
 
 /// What `entry` is. A Codex app is an Online service, and so is a

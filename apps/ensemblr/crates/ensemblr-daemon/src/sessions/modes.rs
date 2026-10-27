@@ -306,7 +306,12 @@ pub(crate) fn preamble(shared: &Shared, session: SessionId) -> Option<String> {
         linked: &facts.linked,
         restored: crate::checkpoints::take_restored(shared, session),
     };
-    ensemblr_policy::brief::preamble(&brief)
+    crate::integrations::linear::directive(
+        shared,
+        session,
+        &brief,
+        ensemblr_policy::brief::preamble(&brief),
+    )
 }
 
 /// Sends `session` `message` as the user would (`SendMessage`): Approve's

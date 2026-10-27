@@ -10,7 +10,6 @@ mod linux;
 mod macos;
 
 use std::fmt;
-use std::process::Command;
 use std::sync::Arc;
 
 /// Asks the service manager for something, from a blocking thread: `Err`
@@ -29,16 +28,18 @@ impl Supervisor {
     pub(crate) fn system() -> Self {
         #[cfg(target_os = "linux")]
         let (start, restart): (Request, Request) = (
-            Arc::new(|| linux::start(&mut |arguments| run("systemctl", arguments))),
-            Arc::new(|| linux::restart(&mut |arguments| run("systemctl", arguments))),
+            Arc::new(|| linux::start(&mut |arguments| service_command("systemctl", arguments))),
+            Arc::new(|| linux::restart(&mut |arguments| service_command("systemctl", arguments))),
         );
         #[cfg(target_os = "macos")]
         let (start, restart): (Request, Request) = (
             Arc::new(|| {
-                macos::Agent::of_user()?.start(&mut |arguments| run("launchctl", arguments))
+                macos::Agent::of_user()?
+                    .start(&mut |arguments| service_command("launchctl", arguments))
             }),
             Arc::new(|| {
-                macos::Agent::of_user()?.restart(&mut |arguments| run("launchctl", arguments))
+                macos::Agent::of_user()?
+                    .restart(&mut |arguments| service_command("launchctl", arguments))
             }),
         );
         Self { start, restart }
@@ -77,44 +78,32 @@ impl fmt::Debug for Supervisor {
 
 /// Runs `program` with `arguments`: `Err` with what it printed on stderr
 /// when it fails, or its exit status when it printed nothing.
-fn run(program: &str, arguments: &[&str]) -> Result<(), String> {
-    let output = Command::new(program)
-        .args(arguments)
-        .output()
-        .map_err(|error| format!("{program} didn't run: {error}"))?;
-    if output.status.success() {
-        return Ok(());
-    }
-    let said = String::from_utf8_lossy(&output.stderr);
-    let said = said.trim();
-    Err(if said.is_empty() {
-        format!("{program} failed: {}", output.status)
-    } else {
-        said.to_owned()
-    })
+fn service_command(program: &str, arguments: &[&str]) -> Result<(), String> {
+    ensemblr_desktop::service::run(program, arguments).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::run;
+    use super::service_command;
 
     #[test]
     fn a_failing_command_says_what_it_printed() {
-        let said = run("sh", &["-c", "echo 'Unit not found.' >&2; exit 5"]).unwrap_err();
+        let said =
+            service_command("sh", &["-c", "echo 'Unit not found.' >&2; exit 5"]).unwrap_err();
 
         assert_eq!(said, "Unit not found.");
     }
 
     #[test]
     fn a_silent_failure_gives_its_exit_status() {
-        let said = run("sh", &["-c", "exit 3"]).unwrap_err();
+        let said = service_command("sh", &["-c", "exit 3"]).unwrap_err();
 
         assert!(said.starts_with("sh failed:"), "{said}");
     }
 
     #[test]
     fn a_missing_program_says_it_didnt_run() {
-        let said = run("concierge-no-such-program", &[]).unwrap_err();
+        let said = service_command("concierge-no-such-program", &[]).unwrap_err();
 
         assert!(
             said.starts_with("concierge-no-such-program didn't run"),

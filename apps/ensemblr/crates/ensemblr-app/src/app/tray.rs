@@ -145,7 +145,7 @@ pub(super) fn refresh(cx: &mut App) {
     if ensemblr.tray_key == Some(key) {
         return;
     }
-    let ctx = Ctx::of(app, ensemblr.layout.read(cx).saved(), window_open);
+    let ctx = Ctx::of(app, ensemblr.layout.read(cx).saved(), window_open, cx);
     let tray = tray_model::tray(command::COMMANDS, app.store());
     let next = state(&tray, app.store(), |id| {
         command::availability(id, &ctx).is_live()

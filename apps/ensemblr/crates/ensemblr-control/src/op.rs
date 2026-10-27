@@ -1,6 +1,7 @@
 //! Every operation of the control layer (phase 12's §2.2 and §2.3): the 54
 //! MCP tools, in the order Ensemblr 0.2's reference lists them, then the
-//! five served only over `/invoke`. An op is named in camelCase, as `/invoke`
+//! ten served only over `/invoke`, the last five the Concierge Bridge's
+//! (ADR 0124, amended by ADR 0126). An op is named in camelCase, as `/invoke`
 //! takes it; its tool is `ensemblr_<op in snake_case>` ([`Op::tool`]).
 
 use serde::{Deserialize, Serialize};
@@ -129,11 +130,22 @@ pub enum Op {
     RedactText,
     /// `/invoke` only: the Workspace's Linear issue.
     GetLinkedIssue,
+    /// `/invoke` only, the Bridge token's: a Concierge Task token.
+    MintConciergeToken,
+    /// `/invoke` only, the Bridge token's: a Concierge Task token goes.
+    ReleaseConciergeToken,
+    /// `/invoke` only, the Bridge token's: the long poll for agents'
+    /// messages.
+    TakeConciergeMessages,
+    /// `/invoke` only, the Bridge token's: approve one exact settings patch.
+    ApproveConciergeSettings,
+    /// `/invoke` only, the Bridge token's: renew a Concierge Task token.
+    RenewConciergeToken,
 }
 
 impl Op {
     /// Every op, in table order.
-    pub const ALL: [Self; 59] = [
+    pub const ALL: [Self; 64] = [
         Self::SpawnChatTab,
         Self::StartConversation,
         Self::SendFollowUp,
@@ -193,6 +205,11 @@ impl Op {
         Self::ReportToolInventory,
         Self::RedactText,
         Self::GetLinkedIssue,
+        Self::MintConciergeToken,
+        Self::ReleaseConciergeToken,
+        Self::TakeConciergeMessages,
+        Self::ApproveConciergeSettings,
+        Self::RenewConciergeToken,
     ];
 
     /// Its row of the table.
@@ -210,7 +227,7 @@ impl Op {
         self.def().name
     }
 
-    /// Its MCP tool, `ensemblr_send_follow_up`; `None` for the five ops
+    /// Its MCP tool, `ensemblr_send_follow_up`; `None` for the ten ops
     /// served only over `/invoke`.
     #[must_use]
     pub fn tool(self) -> Option<&'static str> {
@@ -224,7 +241,7 @@ impl Op {
     }
 
     /// The op of the MCP tool `tool` (`ensemblr_send_follow_up`); never one
-    /// of the `/invoke`-only five.
+    /// of the `/invoke`-only ten.
     #[must_use]
     pub fn from_tool(tool: &str) -> Option<Self> {
         TOOLS

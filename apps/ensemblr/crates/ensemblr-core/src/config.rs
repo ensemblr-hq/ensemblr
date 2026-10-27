@@ -26,6 +26,7 @@ use spec::SettingId;
 
 mod agents;
 pub mod control;
+pub mod linear;
 mod managed;
 pub mod patch;
 pub mod policy;
@@ -71,6 +72,8 @@ pub struct UserConfig {
     /// The control layer's guardrails, `app.agentControl` (phase 12), from
     /// the raw file.
     pub control: control::ControlConfig,
+    /// `app.linear` (phase 14), from the raw file.
+    pub linear: linear::LinearConfig,
 }
 
 /// `app.git`.
@@ -256,6 +259,7 @@ pub fn parse(text: &str) -> Result<Loaded, Unparseable> {
         terminal: TerminalConfig::from_raw(&raw),
         policy: policy::PolicyConfig::from_raw(&raw),
         control: control::ControlConfig::from_raw(&raw),
+        linear: linear::LinearConfig::from_raw(&raw),
         ..typed::with_app(read, &resolve::resolve_raw(&raw))
     };
     Ok(Loaded {
@@ -349,6 +353,10 @@ impl Reader {
             let path = child(path, group);
             if group == "agentControl" {
                 control::read(&mut self.notes, &path, value);
+                continue;
+            }
+            if group == "linear" {
+                linear::read(&mut self.notes, &path, value);
                 continue;
             }
             if !is_app_group(group) {

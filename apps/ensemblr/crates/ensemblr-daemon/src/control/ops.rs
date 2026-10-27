@@ -17,9 +17,10 @@ use crate::shared::Shared;
 /// Runs `args`' op for `origin`.
 pub(crate) async fn run(shared: &Arc<Shared>, origin: &Origin, args: OpArgs) -> Reply {
     match args {
-        OpArgs::Conversation(args) => conversation::run(shared, origin, args).await,
+        OpArgs::Conversation(args) => Box::pin(conversation::run(shared, origin, args)).await,
         OpArgs::Workspace(args) => workspace::run(shared, origin, args).await,
         OpArgs::Terminal(args) => terminal::run(shared, origin, args).await,
+        OpArgs::Bridge(args) => super::bridge::run(shared, args).await,
     }
 }
 

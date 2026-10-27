@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use ensemblr_core::paths::{self, Env, Places, PlacesError, Platform};
+use ensemblr_core::product::Product;
 
 /// The platform this was built for.
 #[must_use]
@@ -22,7 +23,12 @@ pub const fn platform() -> Platform {
 ///
 /// As [`paths::resolve`].
 pub fn places() -> Result<Places, PlacesError> {
-    paths::resolve(&Env::from_vars(|name| std::env::var_os(name)), platform())
+    let product = Product::built();
+    paths::resolve(
+        &Env::from_vars(product.channel, |name| std::env::var_os(name)),
+        platform(),
+        product.channel,
+    )
 }
 
 /// This user's home, which [`paths::forbidden`] measures from.

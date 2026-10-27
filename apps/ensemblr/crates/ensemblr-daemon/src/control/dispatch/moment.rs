@@ -9,7 +9,7 @@ use ensemblr_control::frontier::is_frontier;
 use ensemblr_control::{Features, Moment, OpArgs, Origin, OriginKind};
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::modes::SessionModes;
-use ensemblr_core::{PermissionMode, SessionId, WorkspaceId};
+use ensemblr_core::{SessionId, WorkspaceId};
 use serde_json::Value;
 
 use crate::shared::Shared;
@@ -57,13 +57,19 @@ pub(super) fn moment(
             (live.unwrap_or(recorded), mode(entry.workspace.id)?)
         }
         OriginKind::Terminal { .. } => (SessionModes::OFF, mode(origin.workspace?)?),
-        // The Concierge has no modes of its own (phase 13 states them per
-        // call); it acts in the Workspace it names, or none.
-        OriginKind::Concierge => (
+        // The Concierge has no modes of its own (it states them per spawn);
+        // it acts in the Workspace it names. A write with no Workspace yet,
+        // such as create_workspace, uses the app default. The Bridge acts in
+        // none and calls no writes.
+        OriginKind::Concierge { .. } | OriginKind::Bridge => (
             SessionModes::OFF,
-            workspace
-                .and_then(mode)
-                .unwrap_or(PermissionMode::WorkspaceTrusted),
+            workspace.and_then(mode).unwrap_or_else(|| {
+                shared
+                    .state
+                    .user_config()
+                    .permission_mode
+                    .unwrap_or_default()
+            }),
         ),
     };
     Some(Moment {

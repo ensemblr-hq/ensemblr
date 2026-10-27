@@ -10,7 +10,9 @@ impl Actor {
         if self.mark_archived(true).await? {
             // What Claude says while it stops lands after the archive.
             self.stop_session().await;
+            self.drop_held_bridge().await;
             self.set_status(TaskStatus::Idle);
+            crate::ensemblr::task_left(&self.shared, self.task.id()).await;
         }
         Ok(())
     }
@@ -43,6 +45,7 @@ impl Actor {
         self.broadcast(&Update::TaskDeleted { task });
         self.subscribers.clear();
         self.shared.publish_deleted(task);
+        crate::ensemblr::task_left(&self.shared, task).await;
         tracing::info!(task = %task, "deleted a task");
         Ok(())
     }

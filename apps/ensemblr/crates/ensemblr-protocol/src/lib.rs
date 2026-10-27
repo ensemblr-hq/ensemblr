@@ -25,7 +25,9 @@
 //! control layer's confirmations, focus requests and status) in `control`,
 //! behind [`Request::Control`]; phase 16's (the Account, sync, the
 //! Workspace lease, Collaborators) in `sync`, behind [`Request::Sync`] and
-//! its siblings.
+//! its siblings; phase 14's (the keyring, Linear, Infisical, Secret rows,
+//! the Backlog's Tracker issues) in `integrations`, behind
+//! [`Request::Integrations`] and its siblings.
 //!
 //! Whatever a person reads is a code with arguments, never a sentence
 //! ([`Failure`], [`Notice`], ADR 0115). Each code's `Display` is the
@@ -34,11 +36,13 @@
 mod agent;
 mod chat_tab;
 mod control;
+mod cutover;
 mod failure;
 pub mod frame;
 pub mod handshake;
 mod harness;
 mod info;
+mod integrations;
 mod message;
 mod notice;
 pub mod places;
@@ -62,12 +66,25 @@ pub use control::{
     ConfirmationKind, ControlFailure, ControlRequest, ControlResponse, ControlStatus,
     ControlUpdate, FocusPanel, FocusTarget, OpenView, PendingConfirmation,
 };
+pub use cutover::{
+    CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,
+    CutoverScanProblem,
+};
 pub use failure::{Capture, Failure, GhCommand, GitCommand, ReplyProblem, ResumeProblem};
 pub use handshake::PROTOCOL_VERSION;
 pub use harness::{HarnessInfo, Readiness};
 pub use info::{
     ChangeTotals, DaemonStatus, FileChange, FileStatus, LineCounts, ProjectInfo, SetupState,
     WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
+};
+pub use integrations::{
+    AccountFailure, AccountMatch, Assignee, InfisicalAccountInfo, InfisicalEnvironment,
+    InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem, InfisicalProject,
+    IntegrationsFailure, IntegrationsInfo, IntegrationsNotice, IntegrationsRequest,
+    IntegrationsResponse, IntegrationsUpdate, IssuePatch, KeyringProblem, KeyringState,
+    LinearAccountInfo, LinearAccountState, LinearComment, LinearFilter, LinearIssueDetail,
+    LinearMetadata, LinearNamed, LinearProblem, LinearScope, LinearState, LinearTeam, LinkOrigin,
+    SecretRow, SecretValue, SourceFreshness, SourceProblem, TrackerSource,
 };
 pub use message::{ClientFrame, Outcome, RequestId, ServerFrame, Update};
 pub use notice::{KeptBecause, Notice, RefreshSkip};

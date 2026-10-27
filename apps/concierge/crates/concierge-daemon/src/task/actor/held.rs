@@ -61,14 +61,20 @@ impl Held {
 }
 
 impl Actor {
-    /// The messages that wait for another Machine's turn, as written.
+    /// The messages that wait for another Machine's turn, as written, then
+    /// those from Ensemblr that wait for the Task to be free (ADR 0124).
     pub(super) fn held_messages(&self) -> Vec<HeldMessage> {
+        let from_ensemblr = self.held_bridge.iter().map(|text| HeldMessage {
+            text: text.clone(),
+            attachments: Vec::new(),
+        });
         self.held_remote
             .iter()
             .map(|held| HeldMessage {
                 text: held.text.clone(),
                 attachments: held.attachments.clone(),
             })
+            .chain(from_ensemblr)
             .collect()
     }
 
@@ -144,6 +150,7 @@ impl Actor {
     /// stopped the Task, or the daemon stops. The Task's history says which
     /// messages were dropped, before subscribers hear the list is empty.
     pub(super) async fn drop_held(&mut self) {
+        self.drop_held_bridge().await;
         let held = mem::take(&mut self.held_remote);
         if held.is_empty() {
             return;
@@ -160,9 +167,10 @@ impl Actor {
     /// and so is the history that would say it.
     pub(super) async fn discard_held(&mut self) {
         let held = mem::take(&mut self.held_remote);
-        if held.is_empty() {
+        if held.is_empty() && self.held_bridge.is_empty() {
             return;
         }
+        self.held_bridge.clear();
         for message in &held {
             task_attachments::remove(&message.attachments).await;
         }
@@ -207,7 +215,7 @@ pub(super) fn unsent_notice(text: &str, attachments: usize, reason: &str) -> Str
 }
 
 /// The start of a message, for a notice about it.
-fn quoted(text: &str, attachments: usize) -> String {
+pub(super) fn quoted(text: &str, attachments: usize) -> String {
     let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if words.is_empty() {
         let plural = if attachments == 1 { "" } else { "s" };

@@ -34,6 +34,8 @@ pub(super) struct Outgoing {
     /// Keeps a restart that waits for idle Tasks from stopping between the
     /// message coming in and its Task working (ADR 0025).
     admitted: Option<Admitted>,
+    /// An Ensemblr agent wrote it to the Bridge Task (ADR 0124).
+    from_ensemblr: bool,
 }
 
 impl Outgoing {
@@ -50,6 +52,7 @@ impl Outgoing {
             without_unmapped,
             reply: Some(reply),
             admitted: None,
+            from_ensemblr: false,
         }
     }
 
@@ -65,6 +68,20 @@ impl Outgoing {
             without_unmapped,
             reply: None,
             admitted: None,
+            from_ensemblr: false,
+        }
+    }
+
+    /// A message from an Ensemblr agent, `text` with its header. One that
+    /// waited has no `reply`: Ensemblr was answered when it was held.
+    pub(super) fn from_ensemblr(text: String, reply: Option<Reply<Sent>>) -> Self {
+        Self {
+            text,
+            attachments: Vec::new(),
+            without_unmapped: false,
+            reply,
+            admitted: None,
+            from_ensemblr: true,
         }
     }
 }
@@ -118,7 +135,7 @@ impl Actor {
 
     /// Checks the message and lets it in: the Task isn't archived, it says
     /// something, and the daemon still takes work.
-    fn admit(&self, message: &mut Outgoing) -> Result<(), Failure> {
+    pub(super) fn admit(&self, message: &mut Outgoing) -> Result<(), Failure> {
         if self.archived {
             return Err(Failure::new(
                 FailureKind::Archived,
@@ -145,6 +162,7 @@ impl Actor {
     pub(super) async fn start_message(&mut self, message: &Outgoing) -> Result<(), Failure> {
         let text = message.text.clone();
         let attachments = message.attachments.as_slice();
+        self.ensemblr_lease_expired();
         // What this `claude` starts with changed since it started, or it
         // may be on another model than the Task's; the next one starts
         // right. For the former, a turn still running keeps the one it has.
@@ -179,6 +197,12 @@ impl Actor {
             self.titling = Titling::Wanted(description);
         }
 
+        // Renewal can have answered while the message was recorded. Do not
+        // hand a new turn to a Harness whose Task token Ensemblr rejected.
+        self.ensemblr_lease_expired();
+        if self.stale.any() && !self.is_working() {
+            self.stop_session().await;
+        }
         self.outputs.begin().await;
         let text = task_attachments::message_for_claude(&text, attachments);
         // Written now, it would end with the interrupted turn, or with the
@@ -206,13 +230,18 @@ impl Actor {
             text,
             attachments,
             reply,
+            from_ensemblr,
             ..
         } = message;
         if let Err(failure) = &result {
             task_attachments::remove(&attachments).await;
             if reply.is_none() {
-                self.notice(unsent_notice(&text, attachments.len(), &failure.message))
-                    .await;
+                let notice = if from_ensemblr {
+                    super::bridge::unsent_notice(&text, &failure.message)
+                } else {
+                    unsent_notice(&text, attachments.len(), &failure.message)
+                };
+                self.notice(notice).await;
             }
         }
         if let Some(reply) = reply {

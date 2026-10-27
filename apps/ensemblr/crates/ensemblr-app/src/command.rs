@@ -24,19 +24,23 @@
 
 pub(crate) mod agent;
 pub(crate) mod chat;
+pub(crate) mod cutover;
 pub(crate) mod handlers;
+pub(crate) mod integrations;
 pub(crate) mod keys;
 pub(crate) mod menus;
 pub(crate) mod review;
 pub(crate) mod settings;
+mod shell;
 pub(crate) mod sync;
 pub(crate) mod terminals;
 
 use ensemblr_core::{BoardColumn, WorkspaceId};
-use gpui::{Action, actions};
+use gpui::{Action, App, actions};
 
 use crate::model::agent::AgentCtx;
 use crate::model::chat::ChatCtx;
+use crate::model::integrations::IntegrationsCtx;
 use crate::model::sync::SyncCtx;
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
@@ -223,6 +227,11 @@ pub(crate) enum CommandId {
     /// Phase 16's: Move here, Collaborators, the Account and sync
     /// (`command::sync`).
     Sync(sync::SyncCommand),
+    /// Phase 14's: Linear, Infisical, Secrets and the Backlog's Tracker
+    /// issues (`command::integrations`).
+    Integrations(integrations::IntegrationsCommand),
+    /// Phase 17's legacy Release cutover (`command::cutover`).
+    Cutover(cutover::CutoverCommand),
 }
 
 /// Where a command shows in a menu.
@@ -678,6 +687,8 @@ const TABLES: &[&[Command]] = &[
     chat::COMMANDS,
     agent::COMMANDS,
     sync::COMMANDS,
+    integrations::COMMANDS,
+    cutover::COMMANDS,
 ];
 
 /// Every command of every table, in table order. Menus, keys, the palette
@@ -718,12 +729,29 @@ pub(crate) struct Ctx {
     pub(crate) agent: AgentCtx,
     /// The Account and the selected Workspace's lease (phase 16).
     pub(crate) sync: SyncCtx,
+    /// What phase 14's commands depend on.
+    pub(crate) integrations: IntegrationsCtx,
 }
 
 impl Ctx {
     /// The context `app` and `layout` make, with the Main window open or
     /// not.
-    pub(crate) fn of(app: &AppState, layout: &SavedLayout, window_open: bool) -> Self {
+    pub(crate) fn of(app: &AppState, layout: &SavedLayout, window_open: bool, cx: &App) -> Self {
+        Self::with_integrations(app, layout, window_open, IntegrationsCtx::of(app, cx))
+    }
+
+    /// A context for pure model tests that have no GPUI entity graph.
+    #[cfg(test)]
+    pub(crate) fn for_model_test(app: &AppState, layout: &SavedLayout, window_open: bool) -> Self {
+        Self::with_integrations(app, layout, window_open, IntegrationsCtx::default())
+    }
+
+    fn with_integrations(
+        app: &AppState,
+        layout: &SavedLayout,
+        window_open: bool,
+        integrations: IntegrationsCtx,
+    ) -> Self {
         let store = app.store();
         let chat = ChatCtx::of(store, app.chat(), app.selected());
         Self {
@@ -738,6 +766,7 @@ impl Ctx {
             review: review::Facts::of(app),
             agent: AgentCtx::of(store, &chat, app.selected()),
             sync: SyncCtx::of(app),
+            integrations,
             chat,
         }
     }
@@ -782,6 +811,8 @@ pub(crate) enum DisabledReason {
     /// It arrives with a later phase (the right panel in 10, the dock in
     /// 9).
     NotYet,
+    /// The legacy cutover belongs to the Release Channel only.
+    WrongChannel,
     /// No Workspace waits for the user.
     NothingWaits,
     /// The daemon is connected already.
@@ -800,6 +831,8 @@ pub(crate) enum DisabledReason {
     TurnsRunning,
     /// Why a sync command can't run (phase 16).
     Sync(sync::SyncReason),
+    /// Why a phase 14 command can't run.
+    Integrations(integrations::IntegrationsReason),
 }
 
 /// Whether `id` can run in `ctx`: one arm per command.
@@ -815,101 +848,9 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         CommandId::ChatTab(id) => chat::availability(id, ctx),
         CommandId::Agent(id) => agent::availability(id, ctx),
         CommandId::Sync(id) => sync::availability(id, ctx),
-        id => shell_availability(id, ctx),
-    }
-}
-
-/// [`availability`] of phase 7's own commands, apart from the later
-/// tables' so neither grows past rust-doctor's complexity limit.
-fn shell_availability(id: CommandId, ctx: &Ctx) -> Availability {
-    use Availability::{Disabled, Live};
-    let window = |live: Availability| {
-        if ctx.window_open {
-            live
-        } else {
-            Disabled(DisabledReason::NoWindow)
-        }
-    };
-    let selected = || ctx.selected.is_some();
-    let on_selection = |needs_daemon: bool| {
-        if !selected() {
-            Disabled(DisabledReason::NothingSelected)
-        } else if needs_daemon && !ctx.connected {
-            Disabled(DisabledReason::Disconnected)
-        } else {
-            Live
-        }
-    };
-    let on_board = |live: Availability| {
-        if ctx.view == View::Board {
-            live
-        } else {
-            Disabled(DisabledReason::NotOnBoard)
-        }
-    };
-    match id {
-        CommandId::NewWorkspace
-        | CommandId::OpenProject
-        | CommandId::OpenWorkspaceById(_)
-        | CommandId::ShowMainWindow
-        | CommandId::OpenAtLogin
-        | CommandId::About
-        | CommandId::HideApp
-        | CommandId::HideOthers
-        | CommandId::ShowAll
-        | CommandId::Quit
-        | CommandId::StopAllAndQuit => Live,
-        CommandId::ShowBoard
-        | CommandId::ShowHistory
-        | CommandId::ToggleRightPanel
-        | CommandId::NextWorkspace
-        | CommandId::PreviousWorkspace
-        | CommandId::ToggleSidebar
-        | CommandId::SearchWorkspaces
-        | CommandId::NextRegion
-        | CommandId::PreviousRegion
-        | CommandId::Dismiss
-        | CommandId::CloseWindow
-        | CommandId::Minimize
-        | CommandId::Zoom
-        | CommandId::ShowShortcuts => window(Live),
-        // The dock shows under a Workspace's view (phase 9).
-        CommandId::ToggleDock => window(terminals::dock_shown(ctx)),
-        CommandId::Retry => window(if ctx.connected {
-            Disabled(DisabledReason::Connected)
-        } else {
-            Live
-        }),
-        CommandId::JumpToNeedsYou => window(if ctx.needs_you > 0 {
-            Live
-        } else {
-            Disabled(DisabledReason::NothingWaits)
-        }),
-        CommandId::SelectLeft
-        | CommandId::SelectRight
-        | CommandId::SelectUp
-        | CommandId::SelectDown => window(on_board(Live)),
-        CommandId::MoveCardLeft
-        | CommandId::MoveCardRight
-        | CommandId::MoveCardUp
-        | CommandId::MoveCardDown => window(on_board(on_selection(true))),
-        CommandId::CardMenu => window(on_board(on_selection(false))),
-        CommandId::PinWorkspace
-        | CommandId::RenameWorkspace
-        | CommandId::ArchiveWorkspace
-        | CommandId::RestoreWorkspace
-        | CommandId::DeleteWorkspace
-        | CommandId::MoveToColumn(_) => window(on_selection(true)),
-        CommandId::CopyBranchName
-        | CommandId::OpenWorkspace
-        | CommandId::MoveWorkspaceUp
-        | CommandId::MoveWorkspaceDown => window(on_selection(false)),
-        CommandId::Terminal(_)
-        | CommandId::Review(_)
-        | CommandId::Settings(_)
-        | CommandId::ChatTab(_)
-        | CommandId::Agent(_)
-        | CommandId::Sync(_) => availability(id, ctx),
+        CommandId::Integrations(id) => integrations::availability(id, ctx),
+        CommandId::Cutover(id) => cutover::availability(id, ctx),
+        id => shell::availability(id, ctx),
     }
 }
 
@@ -980,6 +921,8 @@ pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
         CommandId::ChatTab(id) => chat::action(id),
         CommandId::Agent(id) => agent::action(id),
         CommandId::Sync(id) => sync::action(id),
+        CommandId::Integrations(id) => integrations::action(id),
+        CommandId::Cutover(id) => cutover::action(id),
         id => UNIT_ACTIONS
             .iter()
             .find(|(listed, _)| *listed == id)

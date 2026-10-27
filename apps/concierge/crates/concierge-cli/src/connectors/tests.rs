@@ -57,6 +57,7 @@ fn catalog() -> ConnectorsReport {
         ],
         named: Vec::new(),
         others: None,
+        ensemblr: None,
     }
 }
 

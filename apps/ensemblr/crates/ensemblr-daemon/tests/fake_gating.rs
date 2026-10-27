@@ -110,9 +110,12 @@ fn the_switch_without_an_absolute_scripts_directory_is_refused() {
     let unset = fake_from_env(vars(std::slice::from_ref(&on)));
     let relative = fake_from_env(vars(&[on, (FAKE_SCRIPTS, "bench/scripts".to_owned())]));
 
-    assert!(matches!(unset, Err(FakeEnvError::Scripts)), "{unset:?}");
     assert!(
-        matches!(relative, Err(FakeEnvError::Scripts)),
+        matches!(unset, Err(FakeEnvError::Scripts { .. })),
+        "{unset:?}"
+    );
+    assert!(
+        matches!(relative, Err(FakeEnvError::Scripts { .. })),
         "{relative:?}"
     );
 }

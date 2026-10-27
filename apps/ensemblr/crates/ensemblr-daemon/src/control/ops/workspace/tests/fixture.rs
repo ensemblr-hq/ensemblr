@@ -58,12 +58,19 @@ impl Fixture {
     /// A repository with one commit, added as a Project, and a Workspace
     /// cut from it.
     pub(crate) async fn new() -> Self {
+        Self::with_config(|_| {}).await
+    }
+
+    /// The same, the daemon's config first changed by `change` (phase 14:
+    /// Linear at the fake).
+    pub(crate) async fn with_config(change: impl FnOnce(&mut Config)) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let top = temp.path();
         let repo = top.join("repo");
         std::fs::create_dir_all(&repo).unwrap();
         std::fs::write(repo.join("README.md"), "# repo\n").unwrap();
-        let config = config(top);
+        let mut config = config(top);
+        change(&mut config);
         let status = spawn::script(
             &config,
             "git init --quiet --initial-branch main && git add . && git commit --quiet --message first",

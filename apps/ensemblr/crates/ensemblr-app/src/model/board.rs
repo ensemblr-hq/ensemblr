@@ -34,12 +34,14 @@ pub(crate) const CARD_HEIGHT: f32 = 80.;
 /// From one card's top to the next's: the card and the gap under it.
 pub(crate) const PITCH: f32 = 88.;
 
-/// What a card shows. Phase 14 adds tracker issues, which need no other
-/// change here.
+/// What a card shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CardRef {
     /// A Workspace.
     Workspace(WorkspaceId),
+    /// A Tracker issue on the Backlog (phase 14): its index among the
+    /// Backlog's issues as `model::trackers::Backlog` holds them.
+    Issue(u32),
 }
 
 /// One column and its cards, in the Board's order.
@@ -54,10 +56,36 @@ pub(crate) struct Column {
 impl Column {
     /// The Workspaces it holds, in order.
     pub(crate) fn workspaces(&self) -> impl Iterator<Item = WorkspaceId> + '_ {
-        self.cards.iter().map(|card| match card {
-            CardRef::Workspace(id) => *id,
+        self.cards.iter().filter_map(|card| match card {
+            CardRef::Workspace(id) => Some(*id),
+            CardRef::Issue(_) => None,
         })
     }
+
+    #[cfg(test)]
+    fn issues(&self) -> impl Iterator<Item = usize> + '_ {
+        self.cards.iter().filter_map(|card| match card {
+            CardRef::Issue(index) => usize::try_from(*index).ok(),
+            CardRef::Workspace(_) => None,
+        })
+    }
+}
+
+/// `columns` with the Backlog's Tracker issues `issues` (indexes among
+/// the Backlog's, in the toolbar's order) after its Workspaces' cards.
+pub(crate) fn with_issues(mut columns: [Column; 5], issues: &[usize]) -> [Column; 5] {
+    if let Some(backlog) = columns
+        .iter_mut()
+        .find(|column| column.kind == BoardColumn::Backlog)
+    {
+        backlog.cards.extend(
+            issues
+                .iter()
+                .filter_map(|index| u32::try_from(*index).ok())
+                .map(CardRef::Issue),
+        );
+    }
+    columns
 }
 
 /// The live Workspaces in each column, by `(rank, id)`, that match
@@ -289,6 +317,38 @@ mod tests {
         assert_eq!(faceted[1].cards, [CardRef::Workspace(workspace_id(3))]);
         store.apply(WorkspacesEvent::WorkspaceRemoved(workspace_id(3)));
         assert_eq!(super::columns(&store, "", None)[1].cards.len(), 2);
+    }
+
+    #[test]
+    fn issue_cards_come_after_the_backlogs_workspaces_and_only_there() {
+        let mut store = Store::default();
+        store.reset(Everything {
+            projects: vec![project(1, "ensemblr")],
+            workspaces: vec![{
+                let mut waiting = workspace(1, 1, "A");
+                waiting.column = BoardColumn::Backlog;
+                waiting
+            }],
+            ..Everything::default()
+        });
+
+        let board = super::with_issues(columns(&store, "", None), &[2, 0]);
+
+        assert_eq!(
+            board[0].cards,
+            [
+                CardRef::Workspace(workspace_id(1)),
+                CardRef::Issue(2),
+                CardRef::Issue(0)
+            ]
+        );
+        assert_eq!(board[0].workspaces().collect::<Vec<_>>(), [workspace_id(1)]);
+        assert_eq!(board[0].issues().collect::<Vec<_>>(), [2, 0]);
+        assert!(
+            board[1..]
+                .iter()
+                .all(|column| column.issues().next().is_none())
+        );
     }
 
     #[test]

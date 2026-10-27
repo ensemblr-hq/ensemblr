@@ -76,7 +76,7 @@ impl PaletteView {
     ) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(words::PLACEHOLDER));
         input.update(cx, |input, cx| input.focus(window, cx));
-        let ctx = Ctx::of(app.read(cx), layout.read(cx).saved(), true);
+        let ctx = Ctx::of(app.read(cx), layout.read(cx).saved(), true, cx);
         let recent = layout.read(cx).saved().palette_recent.clone();
         palette.update(cx, |palette, cx| palette.begin(recent, &ctx, cx));
         let subscriptions = vec![
@@ -105,7 +105,7 @@ impl PaletteView {
 
     /// Matches `query`, the first row selected.
     fn set_query(&mut self, query: String, cx: &mut Context<'_, Self>) {
-        let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true);
+        let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true, cx);
         self.selected = 0;
         self.palette
             .update(cx, |palette, cx| palette.set_query(query, &ctx, cx));

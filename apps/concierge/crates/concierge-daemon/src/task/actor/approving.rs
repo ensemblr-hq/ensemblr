@@ -9,7 +9,7 @@ use ensemblr_harness::{PermissionDecision, PermissionRequest, PermissionRequestI
 use serde_json::Value;
 
 use super::{Actor, Slot, Waiting, describe};
-use crate::connectors::pi::named_server;
+use crate::connectors::{ENSEMBLR_SETTINGS_TOOL, pi::named_server};
 use crate::task::approval::{self, Context};
 use crate::task::record;
 
@@ -17,6 +17,11 @@ use crate::task::record;
 /// the Task's Access level.
 pub(super) const REFUSED_IN_NEVER_ASK: &str = "This call reaches outside the Task's Access \
      level, and the Task is in Never ask, so it was refused without asking the user.";
+
+/// What a Harness is told if Ensemblr could not bind an approved settings
+/// change to this Task token and its exact input.
+const SETTINGS_NOT_APPROVED: &str =
+    "Ensemblr couldn't authorize this settings change, so Concierge refused it.";
 
 /// What approval rules about a tool call.
 enum Ruling {
@@ -64,6 +69,18 @@ impl Actor {
         }
         match self.rule(&request.tool_name, &request.input) {
             Ruling::GoAhead => {
+                if let Err(failure) = approve_ensemblr_settings(
+                    self.ensemblr.as_deref(),
+                    &request.tool_name,
+                    &request.input,
+                )
+                .await
+                {
+                    tracing::warn!(task = %self.task.id(), %failure, "couldn't authorize Ensemblr's settings change");
+                    self.refuse_unasked(&request.id, request.tool_use_id, SETTINGS_NOT_APPROVED)
+                        .await;
+                    return;
+                }
                 if let Slot::Running(session) = &mut self.session
                     && let Err(error) = session
                         .answer_permission(&request.id, PermissionDecision::allow())
@@ -230,6 +247,15 @@ impl Actor {
             .iter()
             .position(|waiting| waiting.prompt.request == request)
             .ok_or_else(unknown)?;
+        if !matches!(self.session, Slot::Running(_)) {
+            return Err(unknown());
+        }
+        if matches!(&decision, PermissionDecision::Allow { .. }) {
+            let waiting = self.prompts.get(index).ok_or_else(unknown)?;
+            let tool = waiting.prompt.tool.clone();
+            let input = waiting.input.clone();
+            approve_ensemblr_settings(self.ensemblr.as_deref(), &tool, &input).await?;
+        }
         let Slot::Running(session) = &mut self.session else {
             return Err(unknown());
         };
@@ -284,6 +310,40 @@ impl Actor {
             outcome: record::permissions::outcome(resolution),
             subagent: waiting.subagent.clone(),
         }
+    }
+}
+
+/// For Ensemblr's settings tool alone, creates the one-use permit for the
+/// exact original input. It runs immediately before the Harness is told
+/// Allow; `updated_input` is deliberately irrelevant because Codex and Pi
+/// do not honor it for MCP calls. It borrows only the attachment across the
+/// call, so the Task actor itself need not be `Sync`.
+async fn approve_ensemblr_settings(
+    attached: Option<&crate::ensemblr::Attached>,
+    tool: &str,
+    input: &Value,
+) -> Result<(), Failure> {
+    if tool != ENSEMBLR_SETTINGS_TOOL {
+        return Ok(());
+    }
+    let attached = attached.ok_or_else(|| {
+        Failure::new(
+            FailureKind::Internal,
+            "Ensemblr's Task token is no longer attached, so the settings change wasn't allowed.",
+        )
+    })?;
+    match attached.approve_settings(input).await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(Failure::new(
+            FailureKind::Internal,
+            "Ensemblr did not create a permit for the settings change, so it wasn't allowed.",
+        )),
+        Err(error) => Err(Failure::new(
+            FailureKind::Internal,
+            format!(
+                "Ensemblr couldn't create a permit for the settings change, so it wasn't allowed: {error}."
+            ),
+        )),
     }
 }
 

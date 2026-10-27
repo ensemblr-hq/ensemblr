@@ -117,7 +117,7 @@ impl Render for HistoryView {
         let rows = Rc::clone(&self.rows);
         // Restore and Delete don't depend on the layout, only on the
         // connection and the row's Workspace.
-        let ctx = Ctx::of(self.app.read(cx), &SavedLayout::default(), true);
+        let ctx = Ctx::of(self.app.read(cx), &SavedLayout::default(), true, cx);
         let app = self.app.clone();
         let count = rows.len();
         let muted = cx.theme().muted_foreground;

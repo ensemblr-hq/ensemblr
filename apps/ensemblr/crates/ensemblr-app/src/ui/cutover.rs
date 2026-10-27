@@ -1,0 +1,536 @@
+//! The Release cutover review: one ledger over the whole Main window.
+
+#[cfg(test)]
+mod tests;
+
+use ensemblr_core::cutover::{CutoverPlan, CutoverVerdict};
+use ensemblr_core::product::Product;
+use ensemblr_ui::chrome;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, ClipboardItem, Context, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
+};
+
+use crate::model::Connection;
+use crate::model::cutover::{CutoverCounts, CutoverModel, CutoverStage};
+use crate::state::app::AppState;
+use crate::strings::cutover as words;
+
+const COLUMN: f32 = 920.;
+const PADDING: f32 = 24.;
+
+/// The full-window review. It is cached for one visit so the scroll offset
+/// survives streamed app notifications.
+pub(crate) struct CutoverView {
+    app: Entity<AppState>,
+    scroll: ScrollHandle,
+    _subscription: Subscription,
+}
+
+impl CutoverView {
+    pub(crate) fn new(app: Entity<AppState>, _: &mut Window, cx: &mut Context<'_, Self>) -> Self {
+        let subscription = cx.observe(&app, |_, _, cx| cx.notify());
+        Self {
+            app,
+            scroll: ScrollHandle::new(),
+            _subscription: subscription,
+        }
+    }
+
+    fn header(&self) -> AnyElement {
+        let app = self.app.clone();
+        h_flex()
+            .w_full()
+            .justify_between()
+            .items_center()
+            .gap_4()
+            .child(
+                div()
+                    .text_xl()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(words::TITLE),
+            )
+            .child(
+                Button::new("cutover-close")
+                    .ghost()
+                    .small()
+                    .label(words::CLOSE)
+                    .on_click(move |_, _, cx| {
+                        app.update(cx, AppState::back);
+                    }),
+            )
+            .into_any_element()
+    }
+
+    fn verdict(model: &CutoverModel, cx: &App) -> AnyElement {
+        let hues = ensemblr_ui::theme::hues(cx);
+        let (icon, title, detail, color) = match model.stage() {
+            CutoverStage::Idle | CutoverStage::Scanning => (
+                IconName::RefreshCw,
+                words::SCANNING,
+                None,
+                cx.theme().muted_foreground,
+            ),
+            CutoverStage::Applying => (
+                IconName::RefreshCw,
+                words::APPLYING,
+                Some(words::READY_DETAIL.to_owned()),
+                cx.theme().muted_foreground,
+            ),
+            CutoverStage::BlockedRunning => (
+                IconName::TriangleAlert,
+                words::BLOCKED,
+                Some(words::BLOCKED_DETAIL.to_owned()),
+                hues.failed,
+            ),
+            CutoverStage::Failed => (
+                IconName::TriangleAlert,
+                words::FAILED,
+                model.failure().map(str::to_owned),
+                hues.failed,
+            ),
+            CutoverStage::Applied => {
+                let detail = model.applied().map_or_else(
+                    || words::ROLLBACK.to_owned(),
+                    |(projects, workspaces, sessions)| {
+                        format!(
+                            "{} {}",
+                            words::applied(projects, workspaces, sessions),
+                            words::ROLLBACK
+                        )
+                    },
+                );
+                (IconName::Check, words::APPLIED, Some(detail), hues.finished)
+            }
+            CutoverStage::Repeated => (
+                IconName::Check,
+                words::REPEATED,
+                Some(words::ROLLBACK.to_owned()),
+                hues.finished,
+            ),
+            CutoverStage::Ready if model.empty() => (
+                IconName::Check,
+                words::EMPTY,
+                Some(words::EMPTY_DETAIL.to_owned()),
+                cx.theme().muted_foreground,
+            ),
+            CutoverStage::Ready => (
+                IconName::Check,
+                words::READY,
+                Some(words::READY_DETAIL.to_owned()),
+                hues.finished,
+            ),
+        };
+        h_flex()
+            .items_start()
+            .gap_3()
+            .child(
+                div()
+                    .pt(px(2.))
+                    .child(Icon::new(icon).small().text_color(color)),
+            )
+            .child(
+                v_flex()
+                    .min_w_0()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
+                    .children(detail.map(|detail| {
+                        div()
+                            .text_sm()
+                            .line_height(px(20.))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(detail)
+                    })),
+            )
+            .into_any_element()
+    }
+
+    fn places(plan: &CutoverPlan, cx: &App) -> AnyElement {
+        let places = &plan.facts.places;
+        h_flex()
+            .w_full()
+            .items_center()
+            .gap_4()
+            .child(place(words::SOURCE, places.source_root.as_str(), cx))
+            .child(
+                Icon::new(IconName::ArrowRight)
+                    .small()
+                    .flex_none()
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .child(place(
+                words::DESTINATION,
+                places.destination_root.as_str(),
+                cx,
+            ))
+            .into_any_element()
+    }
+
+    fn counts(counts: CutoverCounts, cx: &App) -> AnyElement {
+        h_flex()
+            .w_full()
+            .flex_wrap()
+            .gap_x_5()
+            .gap_y_2()
+            .children([
+                count(words::PROJECTS, counts.projects.to_string(), cx),
+                count(words::WORKSPACES, counts.workspaces.to_string(), cx),
+                count(words::SESSIONS, counts.sessions.to_string(), cx),
+                count(words::ADOPT, counts.adopt.to_string(), cx),
+                count(
+                    words::ALREADY_PRESENT,
+                    counts.already_present.to_string(),
+                    cx,
+                ),
+                count(words::SKIPPED, counts.skipped.to_string(), cx),
+                count(
+                    words::NOT_MIGRATED,
+                    counts.not_migrated_known.to_string(),
+                    cx,
+                ),
+            ])
+            .when(counts.not_migrated_uncounted > 0, |row| {
+                row.child(count(
+                    words::not_counted_label(counts.not_migrated_uncounted),
+                    counts.not_migrated_uncounted.to_string(),
+                    cx,
+                ))
+            })
+            .into_any_element()
+    }
+
+    fn ledger(plan: &CutoverPlan, cx: &App) -> AnyElement {
+        let projects = plan.facts.projects.iter().enumerate().map(|(index, item)| {
+            path_row(
+                format!("cutover-project-{index}"),
+                &item.name,
+                item.source.as_str(),
+                Some(item.destination.as_str()),
+                words::verdict(&item.verdict),
+                matches!(item.verdict, CutoverVerdict::Skip { .. }),
+                cx,
+            )
+        });
+        let workspaces = plan
+            .facts
+            .workspaces
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                path_row(
+                    format!("cutover-workspace-{index}"),
+                    &format!("{} / {}", item.project, item.name),
+                    item.source.as_str(),
+                    Some(item.destination.as_str()),
+                    words::verdict(&item.verdict),
+                    matches!(item.verdict, CutoverVerdict::Skip { .. }),
+                    cx,
+                )
+            });
+        let sessions = plan.facts.sessions.iter().enumerate().map(|(index, item)| {
+            path_row(
+                format!("cutover-session-{index}"),
+                &format!("{} / {}", item.project, item.workspace),
+                &format!(
+                    "{} · {}",
+                    words::harness(item.harness),
+                    item.harness_session
+                ),
+                None,
+                words::verdict(&item.verdict),
+                matches!(item.verdict, CutoverVerdict::Skip { .. }),
+                cx,
+            )
+        });
+        let skipped = plan.facts.skips.iter().enumerate().map(|(index, item)| {
+            path_row(
+                format!("cutover-skip-{index}"),
+                item.item.as_deref().unwrap_or("Unreadable item"),
+                words::skip(&item.reason),
+                None,
+                words::SKIPPED,
+                true,
+                cx,
+            )
+        });
+        let omitted = plan
+            .facts
+            .not_migrated
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                path_row(
+                    format!("cutover-not-migrated-{index}"),
+                    words::not_migrated(item.kind),
+                    &words::observed_count(item.count),
+                    None,
+                    words::NOT_MIGRATED,
+                    false,
+                    cx,
+                )
+            });
+        v_flex()
+            .w_full()
+            .gap_5()
+            .children(section(words::PROJECTS, projects.collect(), cx))
+            .children(section(words::WORKSPACES, workspaces.collect(), cx))
+            .children(section(words::SESSIONS, sessions.collect(), cx))
+            .children(section(words::SKIPPED, skipped.collect(), cx))
+            .children(section(words::NOT_MIGRATED, omitted.collect(), cx))
+            .into_any_element()
+    }
+
+    fn body(model: &CutoverModel, cx: &App) -> AnyElement {
+        v_flex()
+            .w_full()
+            .gap_6()
+            .child(Self::verdict(model, cx))
+            .when_some(model.plan(), |body, plan| {
+                body.child(Self::places(plan, cx))
+                    .child(Self::counts(model.counts(), cx))
+                    .when(
+                        !model.empty() || !plan.facts.not_migrated.is_empty(),
+                        |body| body.child(Self::ledger(plan, cx)),
+                    )
+            })
+            .into_any_element()
+    }
+
+    fn footer(&self, model: &CutoverModel, cx: &App) -> AnyElement {
+        let app = self.app.clone();
+        let retry = self.app.clone();
+        let report = model.report();
+        let can_apply = model.can_apply(
+            Product::built(),
+            self.app.read(cx).connection() == Connection::Ready,
+        );
+        let busy = matches!(
+            model.stage(),
+            CutoverStage::Scanning | CutoverStage::Applying
+        );
+        let retryable = matches!(
+            model.stage(),
+            CutoverStage::BlockedRunning | CutoverStage::Failed
+        );
+        h_flex()
+            .w_full()
+            .justify_between()
+            .items_center()
+            .gap_3()
+            .child(
+                Button::new("cutover-copy")
+                    .outline()
+                    .small()
+                    .icon(IconName::Copy)
+                    .label(words::COPY_REPORT)
+                    .disabled(report.is_none())
+                    .on_click(move |_, _, cx| {
+                        if let Some(report) = report.clone() {
+                            cx.write_to_clipboard(ClipboardItem::new_string(report));
+                        }
+                    }),
+            )
+            .child(
+                h_flex()
+                    .debug_selector(|| "cutover-actions".to_owned())
+                    .gap_2()
+                    .when(retryable, |row| {
+                        row.child(
+                            Button::new("cutover-retry")
+                                .outline()
+                                .label(words::TRY_AGAIN)
+                                .on_click(move |_, _, cx| {
+                                    crate::state::cutover::open(&retry, cx);
+                                }),
+                        )
+                    })
+                    .child(
+                        Button::new("cutover-run")
+                            .primary()
+                            .label(words::RUN)
+                            .loading(model.stage() == CutoverStage::Applying)
+                            .disabled(!can_apply || busy)
+                            .on_click(move |_, _, cx| {
+                                crate::state::cutover::apply(&app, cx);
+                            }),
+                    ),
+            )
+            .into_any_element()
+    }
+}
+
+impl Render for CutoverView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let shown = self.app.read(cx);
+        let model = shown.cutover();
+        let content = v_flex()
+            .size_full()
+            .min_h_0()
+            .child(
+                div()
+                    .id("cutover-ledger-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(
+                        h_flex().w_full().justify_center().child(
+                            v_flex()
+                                .w_full()
+                                .max_w(px(COLUMN + 2. * PADDING))
+                                .px(px(PADDING))
+                                .pt(px(28.))
+                                .pb(px(32.))
+                                .gap(px(28.))
+                                .child(self.header())
+                                .child(Self::body(model, cx)),
+                        ),
+                    ),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "cutover-footer".to_owned())
+                    .w_full()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .child(
+                        h_flex().w_full().justify_center().child(
+                            div()
+                                .w_full()
+                                .max_w(px(COLUMN + 2. * PADDING))
+                                .px(px(PADDING))
+                                .py_3()
+                                .child(self.footer(model, cx)),
+                        ),
+                    ),
+            );
+        h_flex()
+            .debug_selector(|| "cutover-root".to_owned())
+            .flex_1()
+            .min_h_0()
+            .size_full()
+            .child(chrome::panel(true, content.into_any_element(), cx))
+            .into_any_element()
+    }
+}
+
+fn place(label: &'static str, path: &str, cx: &App) -> AnyElement {
+    v_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_1()
+        .child(
+            div()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(label),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_lg()
+                .font_family(cx.theme().mono_font_family.clone())
+                .font_weight(FontWeight::MEDIUM)
+                .child(path.to_owned()),
+        )
+        .into_any_element()
+}
+
+fn count(label: &'static str, value: String, cx: &App) -> AnyElement {
+    h_flex()
+        .gap_1p5()
+        .text_sm()
+        .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
+        .child(div().text_color(cx.theme().muted_foreground).child(label))
+        .into_any_element()
+}
+
+fn section(label: &'static str, rows: Vec<AnyElement>, cx: &App) -> Option<AnyElement> {
+    (!rows.is_empty()).then(|| {
+        v_flex()
+            .w_full()
+            .gap_2()
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(cx.theme().muted_foreground)
+                    .child(label),
+            )
+            .child(
+                v_flex()
+                    .w_full()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .children(rows),
+            )
+            .into_any_element()
+    })
+}
+
+fn path_row(
+    id: String,
+    name: &str,
+    source: &str,
+    destination: Option<&str>,
+    verdict: &'static str,
+    failed: bool,
+    cx: &App,
+) -> AnyElement {
+    let verdict_color = if failed {
+        ensemblr_ui::theme::hues(cx).failed_text
+    } else {
+        cx.theme().muted_foreground
+    };
+    h_flex()
+        .id(id)
+        .w_full()
+        .items_center()
+        .gap_3()
+        .py_2p5()
+        .border_b_1()
+        .border_color(cx.theme().border)
+        .child(
+            v_flex().w_1_4().min_w_0().child(
+                div()
+                    .truncate()
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(name.to_owned()),
+            ),
+        )
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_size(px(12.))
+                .text_color(cx.theme().muted_foreground)
+                .child(div().truncate().child(source.to_owned()))
+                .children(
+                    destination.map(|destination| div().truncate().child(destination.to_owned())),
+                ),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(verdict_color)
+                .child(verdict),
+        )
+        .into_any_element()
+}

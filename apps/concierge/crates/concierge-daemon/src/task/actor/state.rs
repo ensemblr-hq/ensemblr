@@ -307,12 +307,13 @@ impl Actor {
     pub(super) fn set_status(&mut self, status: TaskStatus) {
         // Whether the Task works decides whether changes wait for its turn.
         self.tell_waiting();
-        if self.status == status {
-            return;
+        if self.status != status {
+            self.status = status.clone();
+            self.broadcast(&Update::Status { status });
+            self.shared.publish(&self.info());
         }
-        self.status = status.clone();
-        self.broadcast(&Update::Status { status });
-        self.shared.publish(&self.info());
+        // A free Task takes the next message from Ensemblr (ADR 0124).
+        self.ensemblr_free();
     }
 
     /// The title, Approval mode or archive state changed.

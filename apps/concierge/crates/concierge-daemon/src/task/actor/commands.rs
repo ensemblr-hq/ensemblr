@@ -77,6 +77,9 @@ impl Actor {
     }
 
     pub(super) async fn interrupt(&mut self) -> Result<(), Failure> {
+        // A stop doesn't start the next turn with a message from Ensemblr
+        // (ADR 0124).
+        self.drop_held_bridge().await;
         // A turn that is still being prepared never starts, and its
         // messages aren't sent.
         if self.preparing.is_some() {

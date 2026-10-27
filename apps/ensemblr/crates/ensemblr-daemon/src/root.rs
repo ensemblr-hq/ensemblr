@@ -15,7 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_core::Lifecycle;
-use ensemblr_core::paths::{self, Places};
+use ensemblr_core::paths::Places;
+use ensemblr_core::product::Channel;
 use ensemblr_core::root::{ManagedDir, RootInfo, RootListing, RootSource, RootVerdict, verdict};
 use ensemblr_protocol::settings::{SettingsFailure, SettingsNotice, SettingsResponse};
 use ensemblr_protocol::{Failure, Notice, Response, WorkState};
@@ -43,7 +44,7 @@ pub(crate) fn places(shared: &Shared) -> Places {
 /// the user chose, else the configured default.
 pub(crate) fn started(shared: &Arc<Shared>) {
     let configured = shared.config.places.root.clone();
-    let root = if environment_sets_root() {
+    let root = if environment_sets_root(shared.config.product.channel) {
         RootInfo {
             path: configured,
             source: RootSource::Environment,
@@ -65,8 +66,9 @@ pub(crate) fn started(shared: &Arc<Shared>) {
 
 /// Whether `ENSEMBLR_NEXT_ROOT` or `ENSEMBLR_NEXT_DIRS` sets the root, so
 /// it can't be changed from the app.
-fn environment_sets_root() -> bool {
-    [paths::ROOT, paths::DIRS]
+fn environment_sets_root(channel: Channel) -> bool {
+    let environment = channel.spec().environment;
+    [environment.root, environment.dirs]
         .iter()
         .any(|variable| std::env::var_os(variable).is_some_and(|value| !value.is_empty()))
 }
@@ -93,9 +95,8 @@ fn stored(shared: &Shared) -> Option<PathBuf> {
     reason = "settings_ops answers every request with a Result"
 )]
 pub(crate) fn check(shared: &Arc<Shared>, path: &Path) -> Result<Response, Failure> {
-    let _ = shared;
     Ok(Response::Settings(SettingsResponse::RootVerdict {
-        verdict: verdict(&listing(path), &home()),
+        verdict: disk_verdict(path, shared.config.product.channel),
     }))
 }
 
@@ -107,7 +108,7 @@ pub(crate) fn check(shared: &Arc<Shared>, path: &Path) -> Result<Response, Failu
 /// `root_refused` with the verdict's problem, `root_from_environment`,
 /// `write_failed` when a managed folder can't be made.
 pub(crate) async fn set(shared: &Arc<Shared>, path: PathBuf) -> Result<Response, Failure> {
-    if environment_sets_root() {
+    if environment_sets_root(shared.config.product.channel) {
         return Err(Failure::Settings(SettingsFailure::RootFromEnvironment));
     }
     let known: Vec<PathBuf> = shared
@@ -118,7 +119,8 @@ pub(crate) async fn set(shared: &Arc<Shared>, path: PathBuf) -> Result<Response,
         .map(|entry| entry.place.path.clone())
         .collect();
     let prepared = path.clone();
-    let unregistered = tokio::task::spawn_blocking(move || prepare(&prepared, &known))
+    let channel = shared.config.product.channel;
+    let unregistered = tokio::task::spawn_blocking(move || prepare(&prepared, &known, channel))
         .await
         .map_err(|_| Failure::Internal)??;
     let text = store::text(&path).map_err(|error| workspaces::internal(&error))?;
@@ -149,8 +151,8 @@ pub(crate) async fn set(shared: &Arc<Shared>, path: PathBuf) -> Result<Response,
 
 /// Judges `path`, makes its managed folders, and counts the clones in its
 /// `repos/` that aren't one of `known`.
-fn prepare(path: &Path, known: &[PathBuf]) -> Result<u32, Failure> {
-    if let RootVerdict::Refused { problem } = verdict(&listing(path), &home()) {
+fn prepare(path: &Path, known: &[PathBuf], channel: Channel) -> Result<u32, Failure> {
+    if let RootVerdict::Refused { problem } = disk_verdict(path, channel) {
         return Err(Failure::Settings(SettingsFailure::RootRefused { problem }));
     }
     for dir in ManagedDir::ALL {
@@ -176,6 +178,25 @@ fn prepare(path: &Path, known: &[PathBuf]) -> Result<u32, Failure> {
         })
         .count();
     Ok(u32::try_from(clones).unwrap_or(u32::MAX))
+}
+
+/// Judges both the path as written and the filesystem location reached
+/// through existing symlinked ancestors.
+fn disk_verdict(path: &Path, channel: Channel) -> RootVerdict {
+    let listing = listing(path);
+    let home = home();
+    let only = Places {
+        root: path.to_owned(),
+        config_dir: path.to_owned(),
+        data_dir: path.to_owned(),
+        socket: path.to_owned(),
+    };
+    if crate::daemon::forbidden_places(&only, &home, channel).is_some() {
+        return RootVerdict::Refused {
+            problem: ensemblr_core::root::RootProblem::Forbidden,
+        };
+    }
+    verdict(&listing, &home, channel)
 }
 
 /// What is at `path`, for its verdict.

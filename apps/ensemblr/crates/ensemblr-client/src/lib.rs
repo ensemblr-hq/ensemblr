@@ -8,9 +8,10 @@
 //! connection drops fails with [`ClientError::Disconnected`] and isn't
 //! retried, because the daemon may have acted on it.
 //!
-//! When there is no socket, [`connect_or_start`] starts the daemon itself,
-//! detached, with this process's `ENSEMBLR_NEXT_*` variables and no other
-//! `ENSEMBLR_*` one, and connects once it answers.
+//! When there is no socket, [`connect_or_start`] starts the daemon through
+//! its channel's launchd agent in a macOS app bundle, or as a detached child
+//! elsewhere, and connects once it answers. The child gets this process's
+//! channel-specific variables and no other channel's `ENSEMBLR_*` ones.
 //!
 //! Phase 10's review requests are in `review`: three more subscriptions
 //! ([`Client::subscribe_changes`], [`Client::subscribe_review`],
@@ -47,7 +48,9 @@ mod chat_tab;
 mod client;
 mod connection;
 mod control;
+mod cutover;
 mod error;
+pub mod integrations;
 mod review;
 mod session;
 pub mod settings;
@@ -87,6 +90,10 @@ pub use ensemblr_protocol::{
 pub use ensemblr_protocol::{
     ConfirmationKind, ControlFailure, ControlStatus, ControlUpdate, FocusPanel, FocusTarget,
     OpenView, PendingConfirmation,
+};
+pub use ensemblr_protocol::{
+    CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,
+    CutoverScanProblem,
 };
 pub use ensemblr_protocol::{Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp};
 pub use error::ClientError;

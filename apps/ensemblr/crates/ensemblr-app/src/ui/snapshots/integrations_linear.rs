@@ -1,0 +1,245 @@
+//! Linear's deterministic scenes: list/detail, editor, accounts confirmation
+//! and a Workspace header with a linked issue (phase 14 §3.4 #4–6, #8).
+
+use ensemblr_client::integrations::{
+    AccountFailure, IntegrationsInfo, KeyringProblem, KeyringState, LinearAccountInfo,
+    LinearAccountState, LinearComment, LinearIssueDetail, LinearMetadata, LinearNamed,
+    LinearProblem, LinearState, LinearTeam,
+};
+use ensemblr_core::integrations::{
+    IssueState, LinearIssueId, LinearOrganizationId, Person, TeamRef, TrackerIssue, TrackerKey,
+};
+use ensemblr_ui::snapshots::SIZES;
+use ensemblr_ui::title_bar::Chrome;
+use gpui::{AnyView, App, AppContext as _, Window};
+
+use super::fixtures::crowded;
+use super::{Chromes, Scene};
+use crate::model::View;
+use crate::model::linear::{LinearModel, LinkedIssue};
+use crate::model::settings::{Pane, Route};
+use crate::state::app::AppState;
+use crate::state::layout::Layout;
+use crate::state::prefs::Prefs;
+use crate::ui::main_window::MainWindow;
+
+pub(super) fn scenes() -> Vec<Scene> {
+    let scene = |name, build| Scene {
+        name,
+        sizes: &SIZES,
+        chromes: Chromes::Both,
+        build,
+    };
+    vec![
+        scene("linear-view", linear_view),
+        scene("linear-editor", linear_editor),
+        scene("integrations-linear-confirm", integrations_confirm),
+        scene("workspace-linked-issue", linked_issue),
+    ]
+}
+
+fn account(n: u8, state: LinearAccountState) -> LinearAccountInfo {
+    let organization_name = if n == 1 { "Acme" } else { "Northstar" };
+    LinearAccountInfo {
+        id: format!("00000000-0000-0000-0000-{n:012}").parse().unwrap(),
+        organization: LinearOrganizationId::new(format!("org-{n}")),
+        organization_name: organization_name.to_owned(),
+        url_key: organization_name.to_ascii_lowercase(),
+        viewer_name: if n == 1 { "Priya Shah" } else { "Alex Chen" }.to_owned(),
+        state,
+    }
+}
+
+fn issue(n: u8, account: &LinearAccountInfo) -> TrackerIssue {
+    TrackerIssue {
+        key: TrackerKey::Linear {
+            organization: account.organization.clone(),
+            issue: LinearIssueId::new(format!("issue-{n}")),
+        },
+        identifier: format!("TSC-{}", 311_u16 + u16::from(n)),
+        title: [
+            "Install Ensemblr through the master flake",
+            "Keep OAuth refreshes single-flight",
+            "Render uploaded diagrams in issue details",
+            "Move linked issues to Done after merge",
+        ]
+        .get(usize::from(n.saturating_sub(1)) % 4)
+        .unwrap_or(&"Linear integration work")
+        .to_string(),
+        url: format!(
+            "https://linear.app/{}/issue/TSC-{}",
+            account.url_key,
+            311_u16 + u16::from(n)
+        ),
+        team: Some(TeamRef {
+            id: ensemblr_core::integrations::LinearTeamId::new("team-tsc"),
+            key: "TSC".to_owned(),
+        }),
+        project_name: Some(
+            if n.is_multiple_of(2) {
+                "Desktop"
+            } else {
+                "Ensemblr Next"
+            }
+            .to_owned(),
+        ),
+        priority: n % 5,
+        state: if n.is_multiple_of(3) {
+            IssueState::Unstarted
+        } else {
+            IssueState::Started
+        },
+        assignee: Some(Person {
+            id: "person-1".to_owned(),
+            name: "Priya Shah".to_owned(),
+        }),
+        organization_name: Some(account.organization_name.clone()),
+        account: Some(account.id),
+        takers: Vec::new(),
+        updated_at: format!("2026-10-{n:02}T10:00:00Z"),
+    }
+}
+
+fn fixture(editing: bool) -> LinearModel {
+    let acme = account(1, LinearAccountState::Connected);
+    let acme_id = acme.id;
+    let northstar = account(2, LinearAccountState::ReconnectRequired);
+    let northstar_id = northstar.id;
+    let issues: Vec<_> = (1..=16)
+        .map(|n| issue(n, if n % 2 == 0 { &northstar } else { &acme }))
+        .collect();
+    let detail = LinearIssueDetail {
+        issue: issues[0].clone(),
+        state_id: "started".to_owned(),
+        state_name: "In Progress".to_owned(),
+        description: Some(
+            "## Goal\n\nShip the NixOS package without a separate installer.\n\n![Package graph](https://uploads.linear.app/example/graph.png)"
+                .to_owned(),
+        ),
+        comments: vec![LinearComment {
+            id: "comment-1".to_owned(),
+            author: Some("Alex Chen".to_owned()),
+            body: "The module should expose both the package and service options.".to_owned(),
+            created_at: "2026-10-21T09:30:00Z".to_owned(),
+        }],
+        cycle: Some("October".to_owned()),
+        branch_name: Some("ps/tsc-312-master-flake".to_owned()),
+    };
+    let metadata = LinearMetadata {
+        account: acme_id,
+        viewer: Person {
+            id: "person-1".to_owned(),
+            name: "Priya Shah".to_owned(),
+        },
+        teams: vec![LinearTeam {
+            id: ensemblr_core::integrations::LinearTeamId::new("team-tsc"),
+            key: "TSC".to_owned(),
+            name: "Desktop".to_owned(),
+            states: vec![
+                LinearState {
+                    id: "started".to_owned(),
+                    name: "In Progress".to_owned(),
+                    state: Some(IssueState::Started),
+                },
+                LinearState {
+                    id: "completed".to_owned(),
+                    name: "Done".to_owned(),
+                    state: Some(IssueState::Completed),
+                },
+            ],
+        }],
+        users: vec![
+            Person {
+                id: "person-1".to_owned(),
+                name: "Priya Shah".to_owned(),
+            },
+            Person {
+                id: "person-2".to_owned(),
+                name: "Alex Chen".to_owned(),
+            },
+        ],
+        projects: vec![LinearNamed {
+            id: "project".to_owned(),
+            name: "Ensemblr Next".to_owned(),
+        }],
+        labels: Vec::new(),
+    };
+    LinearModel {
+        info: Some(IntegrationsInfo {
+            keyring: KeyringState::Unavailable {
+                problem: KeyringProblem::NoKeyring,
+            },
+            linear_client_id: true,
+            linear: vec![acme, northstar],
+            infisical: Vec::new(),
+        }),
+        issues,
+        narrowed: vec![AccountFailure {
+            account: northstar_id,
+            organization_name: "Northstar".to_owned(),
+            problem: LinearProblem::ReconnectRequired,
+        }],
+        detail: Some(detail),
+        metadata: [(acme_id, metadata)].into(),
+        editing,
+        ..LinearModel::default()
+    }
+}
+
+fn main_with(
+    model: LinearModel,
+    view: View,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> (AnyView, gpui::Entity<AppState>) {
+    let app = cx.new(|_| crowded());
+    app.update(cx, |app, cx| {
+        app.set_linear_fixture(model, cx);
+        app.show(view, cx);
+    });
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+    (main.into(), app)
+}
+
+fn linear_view(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    main_with(fixture(false), View::Linear, chrome, window, cx).0
+}
+
+fn linear_editor(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    main_with(fixture(true), View::Linear, chrome, window, cx).0
+}
+
+fn integrations_confirm(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let model = fixture(false);
+    let account = model.info.as_ref().unwrap().linear[0].id;
+    let app = cx.new(|_| crowded());
+    Prefs::offline(&app, cx);
+    app.update(cx, |app, cx| {
+        app.set_linear_fixture(model, cx);
+        app.show(View::Settings(Route::to(Pane::Integrations)), cx);
+    });
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+    window.defer(cx, move |window, cx| {
+        crate::ui::integrations::linear::settings::disconnect_confirm(app, account, window, cx);
+    });
+    main.into()
+}
+
+fn linked_issue(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut model = fixture(false);
+    model.linked_fixture = Some(LinkedIssue::Linear {
+        account: model
+            .info
+            .as_ref()
+            .unwrap()
+            .linear
+            .first()
+            .map(|account| account.id),
+        identifier: "TSC-312".to_owned(),
+        title: "Install Ensemblr through the master flake".to_owned(),
+    });
+    main_with(model, View::Workspace, chrome, window, cx).0
+}

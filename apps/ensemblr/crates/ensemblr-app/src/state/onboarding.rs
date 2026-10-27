@@ -31,6 +31,11 @@ pub(crate) struct Onboarding {
 }
 
 impl Onboarding {
+    /// The app, for optional integration steps' actions.
+    pub(crate) const fn app(&self) -> &Entity<AppState> {
+        &self.app
+    }
+
     /// Follows `config` and `setup`, and shows the wizard through `app`.
     pub(crate) fn new(
         app: Entity<AppState>,
@@ -39,6 +44,7 @@ impl Onboarding {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let subscriptions = vec![
+            cx.observe(&app, |_, _, cx| cx.notify()),
             cx.observe(&config, |this, _, cx| this.look(cx)),
             cx.observe(&setup, |this, setup, cx| {
                 if let Some(report) = setup.read(cx).report().cloned() {

@@ -81,9 +81,9 @@ fn storage(config: &Entity<ConfigModel>, cx: &App) -> AnyElement {
         .child(change)
         .into_any_element();
     let description = if row.badge.is_some() {
-        words::ROOT_FROM_ENVIRONMENT
+        words::root_from_environment()
     } else {
-        words::ROOT_LINE
+        words::ROOT_LINE.to_owned()
     };
     let rows = vec![
         setting_row(

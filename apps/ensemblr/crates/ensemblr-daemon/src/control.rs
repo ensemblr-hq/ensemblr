@@ -15,7 +15,10 @@
 //! - Builder C: `ops::conversation` (delegation, waits, the questionnaire,
 //!   plans, naming, the record of a conversation; the interjections every
 //!   blocking op ends on).
+//! - Phase 13: `bridge` (the Concierge Bridge's control file, its token's
+//!   five ops, the mailbox `message_concierge` posts to; ADRs 0124 and 0126).
 
+mod bridge;
 mod dispatch;
 mod feed;
 pub(crate) mod launch;
@@ -41,6 +44,8 @@ pub(crate) struct Control {
     pub(crate) policy: dispatch::Policy,
     /// The waits, the interjections, the questionnaires (C).
     pub(crate) conversations: ops::conversation::Conversations,
+    /// The Concierge Bridge's control file and mailbox (phase 13).
+    pub(crate) bridge: bridge::Bridge,
 }
 
 /// Whether a confirmation waits for one of `session`'s calls: it needs the
@@ -103,8 +108,10 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     server::started(shared);
 }
 
-/// Runs as the daemon stops.
+/// Runs as the daemon stops: the Concierge Bridge's control file goes
+/// first, then the server.
 pub(crate) fn stopping(shared: &Shared) {
+    bridge::stopping(shared);
     server::stopping(shared);
 }
 

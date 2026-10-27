@@ -6,12 +6,14 @@ use gpui::{AnyElement, AppContext as _, Context, Entity, IntoElement as _, Windo
 
 use super::MainWindow;
 use crate::model::View;
+use crate::ui::cutover::CutoverView;
 use crate::ui::onboarding::OnboardingView;
 use crate::ui::settings::SettingsView;
 
 /// The views that cover the body while they show.
 #[derive(Debug, Default)]
 pub(super) struct Overlays {
+    cutover: Option<Entity<CutoverView>>,
     settings: Option<Entity<SettingsView>>,
     onboarding: Option<Entity<OnboardingView>>,
 }
@@ -28,11 +30,21 @@ impl MainWindow {
         if !matches!(view, View::Settings(_)) {
             self.overlays.settings = None;
         }
+        if view != View::Cutover {
+            self.overlays.cutover = None;
+        }
         if view != View::Onboarding {
             self.overlays.onboarding = None;
         }
         let (app, layout) = (self.app.clone(), self.layout.clone());
         match view {
+            View::Cutover => {
+                let cutover = self
+                    .overlays
+                    .cutover
+                    .get_or_insert_with(|| cx.new(|cx| CutoverView::new(app, window, cx)));
+                Some(cutover.clone().into_any_element())
+            }
             View::Settings(_) => {
                 let settings = self
                     .overlays
@@ -46,7 +58,7 @@ impl MainWindow {
                 });
                 Some(onboarding.clone().into_any_element())
             }
-            View::Workspace | View::Board | View::History => None,
+            View::Workspace | View::Board | View::History | View::Linear => None,
         }
     }
 }

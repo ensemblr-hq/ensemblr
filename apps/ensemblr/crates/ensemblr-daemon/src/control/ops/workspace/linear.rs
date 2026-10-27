@@ -1,7 +1,8 @@
 //! Linear (rows 44–49 and 59), behind a port whose rules are Ensemblr's
-//! whatever answers behind it (Ensemblr 0.2's "Talking to Linear"; phase
-//! 14 brings the real backend, and until then the daemon's is one that
-//! has no account, so every op says Linear isn't connected).
+//! whatever answers behind it (Ensemblr 0.2's "Talking to Linear"). The
+//! daemon's backend is phase 14's (`integrations::linear::port`), the
+//! tests' a double; with no account connected every op says Linear isn't
+//! connected.
 //!
 //! Every op answers `ok: true` with a `status` (`ok`, `not-connected`,
 //! `not-found`, `refused`, `failed`) and a `message` naming what to do, so
@@ -19,6 +20,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use ensemblr_control::args::workspace::{
@@ -36,15 +38,15 @@ use crate::shared::Shared;
 use crate::state::lock;
 
 /// Routes the Linear ops; `None` for any other.
-pub(super) fn route(shared: &Shared, origin: &Origin, args: &Args) -> Option<Value> {
+pub(super) async fn route(shared: &Arc<Shared>, origin: &Origin, args: &Args) -> Option<Value> {
     Some(match args {
-        Args::LinearListIssues(args) => list_issues(shared, origin, args),
-        Args::LinearGetIssue(args) => get_issue(shared, origin, args),
-        Args::LinearGetMetadata(args) => get_metadata(shared, origin, args),
-        Args::LinearCreateComment(args) => create_comment(shared, origin, args),
-        Args::LinearCreateIssue(args) => create_issue(shared, origin, args),
-        Args::LinearUpdateIssue(args) => update_issue(shared, origin, args),
-        Args::GetLinkedIssue(_) => linked_issue(shared, origin),
+        Args::LinearListIssues(args) => list_issues(shared, origin, args).await,
+        Args::LinearGetIssue(args) => get_issue(shared, origin, args).await,
+        Args::LinearGetMetadata(args) => get_metadata(shared, origin, args).await,
+        Args::LinearCreateComment(args) => create_comment(shared, origin, args).await,
+        Args::LinearCreateIssue(args) => create_issue(shared, origin, args).await,
+        Args::LinearUpdateIssue(args) => update_issue(shared, origin, args).await,
+        Args::GetLinkedIssue(_) => linked_issue(shared, origin).await,
         _ => return None,
     })
 }
@@ -148,10 +150,6 @@ pub(crate) struct Change {
 
 /// Why the backend couldn't answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[expect(
-    dead_code,
-    reason = "the stand-in backend is never connected; phase 14's reports the rest"
-)]
 pub(crate) enum Trouble {
     /// The account isn't connected, or must be authorized again.
     NotConnected,
@@ -167,58 +165,63 @@ pub(crate) enum Trouble {
     InvalidRequest,
 }
 
-/// What answers behind the port. Synchronous.
-// shortcut: synchronous and in memory until phase 14's real backend, which
-// will want these async.
+/// What the backend's answer becomes.
+pub(crate) type Answer<'a, T> = Pin<Box<dyn Future<Output = Result<T, Trouble>> + Send + 'a>>;
+
+/// What answers behind the port: phase 14's in the daemon
+/// (`integrations::linear::port`), a double in the tests.
 pub(crate) trait Backend: Send + Sync + fmt::Debug {
     /// The accounts connected, by id; none when Linear isn't.
-    fn accounts(&self) -> Vec<String>;
-    /// `account`'s issues matching `query` in `team`, without descriptions.
-    fn issues(
-        &self,
-        account: &str,
-        query: Option<&str>,
-        team: Option<&str>,
-    ) -> Result<Vec<Issue>, Trouble>;
+    fn accounts(&self, shared: &Shared) -> Vec<String>;
+    /// The account connected for Linear organization `organization`, when
+    /// the backend can tell; `None` asks every account.
+    fn account_for(&self, shared: &Shared, organization: &str) -> Option<String> {
+        let _ = (shared, organization);
+        None
+    }
+    /// `account`'s issues matching `query` in `team`, without
+    /// descriptions; `refresh` reads Linear again rather than the cache.
+    fn issues<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        account: &'a str,
+        query: Option<&'a str>,
+        team: Option<&'a str>,
+        refresh: bool,
+    ) -> Answer<'a, Vec<Issue>>;
     /// One of `account`'s issues by id or key, with its description and
     /// comments; `None` when it has none such.
-    fn issue(&self, account: &str, issue: &str) -> Result<Option<Issue>, Trouble>;
+    fn issue<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        account: &'a str,
+        issue: &'a str,
+    ) -> Answer<'a, Option<Issue>>;
     /// `account`'s tables.
-    fn metadata(&self, account: &str) -> Result<Metadata, Trouble>;
+    fn metadata<'a>(&'a self, shared: &'a Arc<Shared>, account: &'a str) -> Answer<'a, Metadata>;
     /// Comments on `issue`: the comment's id.
-    fn comment(&self, account: &str, issue: &str, body: &str) -> Result<String, Trouble>;
+    fn comment<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        account: &'a str,
+        issue: &'a str,
+        body: &'a str,
+    ) -> Answer<'a, String>;
     /// Files `new`.
-    fn create(&self, account: &str, new: &NewIssue) -> Result<Issue, Trouble>;
+    fn create<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        account: &'a str,
+        new: &'a NewIssue,
+    ) -> Answer<'a, Issue>;
     /// Changes `issue`.
-    fn update(&self, account: &str, issue: &str, change: &Change) -> Result<Issue, Trouble>;
-}
-
-/// The backend of a build with no Linear: nothing is connected.
-#[derive(Debug, Default)]
-struct Disconnected;
-
-impl Backend for Disconnected {
-    fn accounts(&self) -> Vec<String> {
-        Vec::new()
-    }
-    fn issues(&self, _: &str, _: Option<&str>, _: Option<&str>) -> Result<Vec<Issue>, Trouble> {
-        Err(Trouble::NotConnected)
-    }
-    fn issue(&self, _: &str, _: &str) -> Result<Option<Issue>, Trouble> {
-        Err(Trouble::NotConnected)
-    }
-    fn metadata(&self, _: &str) -> Result<Metadata, Trouble> {
-        Err(Trouble::NotConnected)
-    }
-    fn comment(&self, _: &str, _: &str, _: &str) -> Result<String, Trouble> {
-        Err(Trouble::NotConnected)
-    }
-    fn create(&self, _: &str, _: &NewIssue) -> Result<Issue, Trouble> {
-        Err(Trouble::NotConnected)
-    }
-    fn update(&self, _: &str, _: &str, _: &Change) -> Result<Issue, Trouble> {
-        Err(Trouble::NotConnected)
-    }
+    fn update<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        account: &'a str,
+        issue: &'a str,
+        change: &'a Change,
+    ) -> Answer<'a, Issue>;
 }
 
 /// The port: the backend and what the rules remember.
@@ -231,7 +234,7 @@ pub(crate) struct Port {
 impl Default for Port {
     fn default() -> Self {
         Self {
-            backend: Mutex::new(Arc::new(Disconnected)),
+            backend: Mutex::new(Arc::new(crate::integrations::linear::port::Daemon)),
             cache: Mutex::default(),
         }
     }
@@ -335,15 +338,20 @@ fn caller(origin: &Origin) -> String {
         || match origin.tree() {
             Tree::Session(root) => root.to_string(),
             Tree::Workspace(run) => run,
-            Tree::Concierge => "concierge".to_owned(),
+            Tree::Concierge(task) => format!("concierge:{task}"),
+            Tree::Bridge => "bridge".to_owned(),
         },
         |session| session.to_string(),
     )
 }
 
 /// The accounts a call reaches: the one it names, or all of them.
-fn accounts(backend: &dyn Backend, named: Option<&str>) -> Result<Vec<String>, Value> {
-    let connected = backend.accounts();
+fn accounts(
+    shared: &Shared,
+    backend: &dyn Backend,
+    named: Option<&str>,
+) -> Result<Vec<String>, Value> {
+    let connected = backend.accounts(shared);
     if connected.is_empty() {
         return Err(not_connected());
     }
@@ -361,15 +369,16 @@ fn accounts(backend: &dyn Backend, named: Option<&str>) -> Result<Vec<String>, V
 }
 
 /// The one account `issue` is in, with it.
-fn find_issue(
+async fn find_issue(
+    shared: &Arc<Shared>,
     backend: &dyn Backend,
     named: Option<&str>,
     issue: &str,
     origin: &Origin,
 ) -> Result<(String, Issue), Value> {
     let mut found = Vec::new();
-    for account in accounts(backend, named)? {
-        match backend.issue(&account, issue) {
+    for account in accounts(shared, backend, named)? {
+        match backend.issue(shared, &account, issue).await {
             Ok(Some(issue)) => found.push((account, issue)),
             Ok(None) | Err(Trouble::NotFound) => {}
             Err(problem) => return Err(trouble(problem, origin)),
@@ -395,16 +404,30 @@ fn find_issue(
 }
 
 /// `linear_list_issues`: every account's, or one's; no descriptions.
-pub(super) fn list_issues(shared: &Shared, origin: &Origin, args: &LinearListIssues) -> Value {
+pub(super) async fn list_issues(
+    shared: &Arc<Shared>,
+    origin: &Origin,
+    args: &LinearListIssues,
+) -> Value {
     let port = port(shared);
     let backend = port.backend();
-    let accounts = match accounts(&*backend, args.account_id.as_deref()) {
+    let accounts = match accounts(shared, &*backend, args.account_id.as_deref()) {
         Ok(accounts) => accounts,
         Err(answer) => return answer,
     };
     let mut issues = Vec::new();
     for account in &accounts {
-        match backend.issues(account, args.query.as_deref(), args.team_id.as_deref()) {
+        let refresh = args.refresh.unwrap_or(false);
+        match backend
+            .issues(
+                shared,
+                account,
+                args.query.as_deref(),
+                args.team_id.as_deref(),
+                refresh,
+            )
+            .await
+        {
             Ok(found) => {
                 port.seen_teams(account, found.iter().map(|issue| issue.team_id.clone()));
                 issues.extend(found);
@@ -438,15 +461,22 @@ pub(super) fn list_issues(shared: &Shared, origin: &Origin, args: &LinearListIss
 
 /// `linear_get_issue`: one issue, its description clamped and its newest
 /// comments.
-pub(super) fn get_issue(shared: &Shared, origin: &Origin, args: &LinearGetIssue) -> Value {
+pub(super) async fn get_issue(
+    shared: &Arc<Shared>,
+    origin: &Origin,
+    args: &LinearGetIssue,
+) -> Value {
     let port = port(shared);
     let backend = port.backend();
     let (account, mut issue) = match find_issue(
+        shared,
         &*backend,
         args.account_id.as_deref(),
         &args.issue_id,
         origin,
-    ) {
+    )
+    .await
+    {
         Ok(found) => found,
         Err(answer) => return answer,
     };
@@ -482,17 +512,21 @@ fn clamp(text: &str, limit: usize) -> String {
 
 /// `linear_get_metadata`: the states, teams, users, projects and labels,
 /// in that order of priority, and who each account is.
-pub(super) fn get_metadata(shared: &Shared, origin: &Origin, args: &LinearGetMetadata) -> Value {
+pub(super) async fn get_metadata(
+    shared: &Arc<Shared>,
+    origin: &Origin,
+    args: &LinearGetMetadata,
+) -> Value {
     let port = port(shared);
     let backend = port.backend();
-    let accounts = match accounts(&*backend, args.account_id.as_deref()) {
+    let accounts = match accounts(shared, &*backend, args.account_id.as_deref()) {
         Ok(accounts) => accounts,
         Err(answer) => return answer,
     };
     let mut all = Metadata::default();
     let mut viewer = Vec::new();
     for account in &accounts {
-        match backend.metadata(account) {
+        match backend.metadata(shared, account).await {
             Ok(metadata) => {
                 port.seen_metadata(account, &metadata);
                 if let Some(user) = &metadata.viewer {
@@ -539,22 +573,28 @@ pub(super) fn get_metadata(shared: &Shared, origin: &Origin, args: &LinearGetMet
 }
 
 /// `linear_create_comment`.
-pub(super) fn create_comment(
-    shared: &Shared,
+pub(super) async fn create_comment(
+    shared: &Arc<Shared>,
     origin: &Origin,
     args: &LinearCreateComment,
 ) -> Value {
     let backend = port(shared).backend();
     let (account, issue) = match find_issue(
+        shared,
         &*backend,
         args.account_id.as_deref(),
         &args.issue_id,
         origin,
-    ) {
+    )
+    .await
+    {
         Ok(found) => found,
         Err(answer) => return answer,
     };
-    match backend.comment(&account, &issue.id, &args.comment_body) {
+    match backend
+        .comment(shared, &account, &issue.id, &args.comment_body)
+        .await
+    {
         Ok(id) => json!({
             "status": "ok",
             "message": format!("Commented on {}.", issue.identifier),
@@ -565,10 +605,14 @@ pub(super) fn create_comment(
 }
 
 /// `linear_create_issue`, after the rules.
-pub(super) fn create_issue(shared: &Shared, origin: &Origin, args: &LinearCreateIssue) -> Value {
+pub(super) async fn create_issue(
+    shared: &Arc<Shared>,
+    origin: &Origin,
+    args: &LinearCreateIssue,
+) -> Value {
     let port = port(shared);
     let backend = port.backend();
-    if backend.accounts().is_empty() {
+    if backend.accounts(shared).is_empty() {
         return not_connected();
     }
     let refused = |message: String| answer("refused", format!("{message} Nothing was filed."));
@@ -633,7 +677,7 @@ pub(super) fn create_issue(shared: &Shared, origin: &Origin, args: &LinearCreate
         label_ids: args.label_ids.clone().unwrap_or_default(),
         project_id: args.project_id.clone(),
     };
-    match backend.create(&account, &new) {
+    match backend.create(shared, &account, &new).await {
         Ok(issue) => json!({
             "status": "ok",
             "message": format!("Filed {}.", issue.identifier),
@@ -645,20 +689,28 @@ pub(super) fn create_issue(shared: &Shared, origin: &Origin, args: &LinearCreate
 
 /// `linear_update_issue`, after the rules: never to a completed or
 /// canceled state, nor one the cache can't classify.
-pub(super) fn update_issue(shared: &Shared, origin: &Origin, args: &LinearUpdateIssue) -> Value {
+pub(super) async fn update_issue(
+    shared: &Arc<Shared>,
+    origin: &Origin,
+    args: &LinearUpdateIssue,
+) -> Value {
     let port = port(shared);
     let backend = port.backend();
     let (account, issue) = match find_issue(
+        shared,
         &*backend,
         args.account_id.as_deref(),
         &args.issue_id,
         origin,
-    ) {
+    )
+    .await
+    {
         Ok(found) => found,
         Err(answer) => return answer,
     };
     if let Some(state) = &args.state_id
-        && let Some(refusal) = state_refusal(port, &*backend, &account, &issue, state, origin)
+        && let Some(refusal) =
+            state_refusal(shared, port, &*backend, &account, &issue, state, origin).await
     {
         return refusal;
     }
@@ -669,7 +721,7 @@ pub(super) fn update_issue(shared: &Shared, origin: &Origin, args: &LinearUpdate
         title: args.title.clone(),
         description: args.description.clone(),
     };
-    match backend.update(&account, &issue.id, &change) {
+    match backend.update(shared, &account, &issue.id, &change).await {
         Ok(issue) => json!({
             "status": "ok",
             "message": format!("Updated {}.", issue.identifier),
@@ -680,7 +732,8 @@ pub(super) fn update_issue(shared: &Shared, origin: &Origin, args: &LinearUpdate
 }
 
 /// Why `state` may not be `issue`'s next one, if it may not.
-fn state_refusal(
+async fn state_refusal(
+    shared: &Arc<Shared>,
     port: &Port,
     backend: &dyn Backend,
     account: &str,
@@ -689,12 +742,14 @@ fn state_refusal(
     origin: &Origin,
 ) -> Option<Value> {
     let cached = || lock(&port.cache).states.get(state).cloned();
-    let known = cached().or_else(|| {
+    let mut known = cached();
+    if known.is_none() {
         // Not seen yet: read the account's states once.
-        let metadata = backend.metadata(account).ok()?;
-        port.seen_metadata(account, &metadata);
-        cached()
-    });
+        if let Ok(metadata) = backend.metadata(shared, account).await {
+            port.seen_metadata(account, &metadata);
+        }
+        known = cached();
+    }
     let metadata = origin.spelling.tool("linear_get_metadata");
     let Some(known) = known.filter(|known| known.kind.is_some()) else {
         return Some(answer(
@@ -738,12 +793,13 @@ fn state_refusal(
 
 /// `getLinkedIssue` (`/invoke` only): the Linear issue the caller's
 /// Workspace was created from, or `null` when there is none or Linear
-/// can't be read.
-pub(super) fn linked_issue(shared: &Shared, origin: &Origin) -> Value {
+/// can't be read. The Workspace names the organization; this Machine's
+/// account for it reads the issue.
+pub(super) async fn linked_issue(shared: &Arc<Shared>, origin: &Origin) -> Value {
     let Some(workspace) = origin.workspace else {
         return json!({ "issue": null });
     };
-    let url = shared
+    let linked = shared
         .state
         .records()
         .workspaces
@@ -751,46 +807,35 @@ pub(super) fn linked_issue(shared: &Shared, origin: &Origin) -> Value {
         .and_then(|entry| match &entry.workspace.source {
             Source::Issue {
                 url,
-                tracker: Tracker::Other,
+                tracker: Tracker::Linear(reference),
                 ..
-            } => Some(url.clone()),
+            } => Some((url.clone(), reference.clone())),
             _ => None,
         });
-    let Some(identifier) = url.as_deref().and_then(linear_identifier) else {
+    let Some((url, reference)) = linked else {
         return json!({ "issue": null });
     };
     let backend = port(shared).backend();
-    let found = backend.accounts().into_iter().find_map(|account| {
-        backend
-            .issue(&account, &identifier)
-            .ok()
-            .flatten()
-            .map(|issue| (account, issue))
-    });
-    match found {
-        Some((account, issue)) => json!({
-            "issue": {
-                "identifier": issue.identifier,
-                "title": issue.title,
-                "description": issue.description.map(|text| clamp(&text, DESCRIPTION_MAX)),
-                "url": issue.url.or(url),
-                "accountId": account,
-            }
-        }),
-        None => json!({ "issue": null }),
+    let accounts = backend
+        .account_for(shared, reference.organization.as_str())
+        .map_or_else(|| backend.accounts(shared), |account| vec![account]);
+    for account in accounts {
+        if let Ok(Some(issue)) = backend
+            .issue(shared, &account, reference.issue.as_str())
+            .await
+        {
+            return json!({
+                "issue": {
+                    "identifier": issue.identifier,
+                    "title": issue.title,
+                    "description": issue.description.map(|text| clamp(&text, DESCRIPTION_MAX)),
+                    "url": issue.url.unwrap_or(url),
+                    "accountId": account,
+                }
+            });
+        }
     }
-}
-
-/// The key in a Linear issue's link: `ENG-123` in
-/// `https://linear.app/acme/issue/ENG-123/fix-the-thing`.
-fn linear_identifier(url: &str) -> Option<String> {
-    let rest = url.split_once("linear.app/")?.1;
-    let mut segments = rest.split('/');
-    segments.find(|segment| *segment == "issue")?;
-    segments
-        .next()
-        .filter(|key| key.contains('-'))
-        .map(str::to_owned)
+    json!({ "issue": null })
 }
 
 /// The in-memory double the tests put behind the port.

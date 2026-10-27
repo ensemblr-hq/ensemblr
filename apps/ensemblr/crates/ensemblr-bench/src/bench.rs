@@ -21,8 +21,8 @@ use crate::stats::{self, float, percentile};
 use crate::sync_rounds::Synced;
 use crate::terminals::{self, Printers};
 use crate::{
-    AppInfo, AppPhase, BenchError, Budget, Info, Measure, Miss, Options, Report, Scenario,
-    ScenarioInfo, control, gate, machine,
+    AppInfo, AppPhase, BenchError, Budget, ConciergeInfo, Info, Measure, Miss, Options, Report,
+    Scenario, ScenarioInfo, concierge, control, gate, machine,
 };
 
 /// How far back the soak's medians reach.
@@ -144,7 +144,22 @@ async fn measure(
         options.app.is_some(),
     )
     .await?;
-    let daemon = Daemon::start(options, root.path()).await?;
+    let integrations = if options.app.is_some() {
+        Some(crate::integrations::Fixture::start().await?)
+    } else {
+        None
+    };
+    let variables = integrations
+        .as_ref()
+        .map_or_else(Vec::new, crate::integrations::Fixture::variables);
+    let borrowed: Vec<(&str, &str)> = variables
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    let daemon = Daemon::start_with(options, root.path(), &borrowed).await?;
+    if let Some(integrations) = &integrations {
+        integrations.sign_in(&daemon.client).await?;
+    }
     // Phase 16: everything it does goes through a Sync server to a second
     // daemon while it is measured.
     let synced = Synced::start(options, root.path(), &daemon.client).await?;
@@ -155,7 +170,7 @@ async fn measure(
     let loaded = loaded?;
     let ready = daemon.ready;
     daemon.stop().await?;
-    let again = Daemon::start(options, root.path()).await?;
+    let again = Daemon::start_with(options, root.path(), &borrowed).await?;
     let ready_loaded = again.ready;
     again.stop().await?;
     let sync = synced.stop().await?;
@@ -195,6 +210,8 @@ struct Loaded {
     pty_ticks: (u64, u64),
     /// The control agents' calls, as the daemon timed them (phase 12).
     control: Measure,
+    /// The Concierge load's, with `--concierge` (phase 13).
+    concierge: Option<ConciergeInfo>,
 }
 
 async fn metrics(client: &Client) -> Result<DaemonMetrics, BenchError> {
@@ -232,7 +249,20 @@ async fn drive(
     load.measure(true);
     printers.measure(true);
     let started = Instant::now();
-    let control = control::alongside(client, &workspaces, scenario, control_agents).await?;
+    let concierge = async {
+        if options.concierge {
+            concierge::alongside(client, &workspaces, scenario, root)
+                .await
+                .map(Some)
+        } else {
+            Ok(None)
+        }
+    };
+    let (control, concierge) = tokio::join!(
+        control::alongside(client, &workspaces, scenario, control_agents),
+        concierge
+    );
+    let (control, concierge) = (control?, concierge?);
     load.measure(false);
     printers.measure(false);
     let ended = Instant::now();
@@ -271,6 +301,7 @@ async fn drive(
         printers_started,
         pty_ticks: (pty_before, pty_after),
         control,
+        concierge,
     })
 }
 
@@ -310,6 +341,7 @@ async fn start(
     repos: &[PathBuf],
     root: &Path,
 ) -> Result<Underway, BenchError> {
+    crate::integrations::seed_if_app(options.app.is_some(), client, repos, root).await?;
     let workspaces = load::workspaces(client, repos, scenario.workspaces_per_project).await?;
     let visible = *workspaces
         .first()
@@ -668,6 +700,7 @@ fn info(scenario: &Scenario, daemon: &DaemonSide, loaded: &Loaded) -> Info {
         tool_calls_per_min_per_session: per_second(seen.latency.tool_calls) * 60.0 / visible,
         daemon_cpu_load_p95_1s: stats::daemon_cpu_p95_of_seconds(load, ticks),
         bench_cpu_load: stats::mean_cpu(load, |sample| sample.bench_ticks, ticks),
+        concierge: loaded.concierge.clone(),
         ..terminal_info(daemon, loaded, seconds, ticks)
     }
 }

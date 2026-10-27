@@ -53,6 +53,12 @@ pub enum ClientError {
         #[source]
         source: io::Error,
     },
+    /// macOS refused to start the app bundle's daemon agent.
+    #[error("couldn't start the Ensemblr daemon through launchd: {reason}")]
+    Launchd {
+        /// What launchctl or Service Management said.
+        reason: String,
+    },
     /// The daemon this client started stopped before it answered.
     #[error(
         "the Ensemblr daemon stopped as it started{}; its log is {}",

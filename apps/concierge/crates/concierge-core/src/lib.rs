@@ -66,7 +66,8 @@ pub use automation::{
 };
 pub use connector::{
     ConnectorAddress, ConnectorChange, ConnectorChoices, ConnectorKind, ConnectorName,
-    ConnectorOrigin, DEFAULT_CONNECTOR_SETTING, InvalidConnectorName, MAX_CONNECTOR_NAME,
+    ConnectorOrigin, DEFAULT_CONNECTOR_SETTING, ENSEMBLR_CONNECTOR, InvalidConnectorName,
+    MAX_CONNECTOR_NAME,
 };
 pub use ensemblr_base::{
     Access, AccessLevel, AccountId, CODEX_APP_PREFIX, ConnectorSetting, EmailAddress, Grant,

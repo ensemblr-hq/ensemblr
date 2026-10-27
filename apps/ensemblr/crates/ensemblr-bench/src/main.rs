@@ -44,6 +44,10 @@ mod linux {
     /// against its budgets.
     #[derive(Debug, Parser)]
     #[command(version)]
+    #[expect(
+        clippy::struct_excessive_bools,
+        reason = "each is one independent switch of the command line"
+    )]
     struct Cli {
         /// The `ensemblr-daemon` binary.
         #[arg(long)]
@@ -94,6 +98,10 @@ mod linux {
         /// measures, in a window on this desktop (phase 7).
         #[arg(long)]
         app: Option<PathBuf>,
+        /// Adds the Concierge load: a poller on the Bridge token and 50
+        /// agents messaging it once a minute (phase 13).
+        #[arg(long)]
+        concierge: bool,
     }
 
     /// The bench's terminals' run script: stamped, coloured lines on a
@@ -197,6 +205,7 @@ mod linux {
             refresh_hz: cli.refresh_hz,
             app: cli.app.map(std::path::absolute).transpose()?,
             printer: Some(std::env::current_exe()?),
+            concierge: cli.concierge,
         })
     }
 

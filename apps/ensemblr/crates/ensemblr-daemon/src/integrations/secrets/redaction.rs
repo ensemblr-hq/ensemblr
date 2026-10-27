@@ -1,0 +1,135 @@
+//! The redaction set (plan §2.8): every value put into a process's
+//! environment this run, Infisical's and the Secret rows', by Workspace and
+//! name, in memory only, plus phase 12's live control tokens. It feeds the
+//! streaming [`Redactor`] every terminal and run script starts with, the
+//! compute queue's logs, `redactText` and the diagnostics bundle. A value
+//! under four bytes is skipped: too common a run to replace (Ensemblr 0.2's
+//! floor). Best effort: a value split by an escape sequence, or transformed
+//! (base64, JSON escapes), gets through.
+
+use std::sync::Mutex;
+
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::terminal::Redactor;
+use ensemblr_secrets::Secret;
+
+use crate::shared::Shared;
+use crate::state::lock;
+
+/// The shortest value replaced.
+pub(crate) const SHORTEST: usize = 4;
+
+/// The values remembered, oldest first.
+#[derive(Debug, Default)]
+pub(crate) struct Set {
+    held: Mutex<Vec<Held>>,
+}
+
+#[derive(Debug)]
+struct Held {
+    workspace: WorkspaceId,
+    name: String,
+    value: Secret,
+}
+
+/// Phase 12's live control tokens, which only the control layer knows:
+/// `ENSEMBLR_CONTROL_TOKEN` and its value, `workspace`'s or every one's.
+pub(crate) trait LiveTokens {
+    /// The tokens of `workspace`, or of every Workspace and the Concierge
+    /// for `None`.
+    fn live_tokens(&self, workspace: Option<WorkspaceId>) -> Vec<(String, Vec<u8>)>;
+}
+
+impl Set {
+    /// Remembers `values`, put into a process of `workspace`.
+    pub(crate) fn remember(&self, workspace: WorkspaceId, values: &[(String, Secret)]) {
+        let mut held = lock(&self.held);
+        for (name, value) in values {
+            if value.len() < SHORTEST {
+                continue;
+            }
+            let known = held
+                .iter()
+                .any(|known| known.workspace == workspace && known.value == *value);
+            if !known {
+                held.push(Held {
+                    workspace,
+                    name: name.clone(),
+                    value: value.clone(),
+                });
+            }
+        }
+    }
+
+    /// The values of `workspace`, or every one for `None`, by name.
+    fn values(&self, workspace: Option<WorkspaceId>) -> Vec<(String, Vec<u8>)> {
+        lock(&self.held)
+            .iter()
+            .filter(|held| workspace.is_none_or(|workspace| held.workspace == workspace))
+            .map(|held| (held.name.clone(), held.value.as_bytes().to_vec()))
+            .collect()
+    }
+}
+
+/// What `workspace`'s output loses (every Workspace's for `None`): its
+/// secrets and its live tokens, each by name, longest first.
+pub(crate) fn pairs(shared: &Shared, workspace: Option<WorkspaceId>) -> Vec<(String, Vec<u8>)> {
+    let mut pairs = shared.live_tokens(workspace);
+    pairs.extend(shared.integrations.secrets.redaction.values(workspace));
+    pairs.retain(|(_, value)| value.len() >= SHORTEST);
+    pairs.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(&b.0)));
+    pairs.dedup_by(|a, b| a.1 == b.1);
+    pairs
+}
+
+/// The streaming redactor a process of `workspace` starts with.
+pub(crate) fn redactor(shared: &Shared, workspace: WorkspaceId) -> Redactor {
+    Redactor::with(pairs(shared, Some(workspace)))
+}
+
+/// `text` with every value of `workspace` (every Workspace's for `None`)
+/// replaced by `[redacted:NAME]`, and whether anything was.
+pub(crate) fn redact_text(
+    shared: &Shared,
+    workspace: Option<WorkspaceId>,
+    text: &str,
+) -> (String, bool) {
+    let mut redactor = Redactor::with(pairs(shared, workspace));
+    if redactor.is_empty() {
+        return (text.to_owned(), false);
+    }
+    let mut out = Vec::with_capacity(text.len());
+    redactor.apply(text.as_bytes(), &mut out);
+    redactor.flush(&mut out);
+    let redacted = String::from_utf8_lossy(&out).into_owned();
+    let changed = redacted != text;
+    (redacted, changed)
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::WorkspaceId;
+    use ensemblr_secrets::Secret;
+
+    use super::Set;
+
+    #[test]
+    fn the_set_keeps_a_workspaces_values_once_and_skips_short_ones() {
+        let set = Set::default();
+        let one = WorkspaceId::from_uuid(uuid::Uuid::from_u128(1));
+        let two = WorkspaceId::from_uuid(uuid::Uuid::from_u128(2));
+        let values = [
+            ("API_KEY".to_owned(), Secret::from("sk-live-1".to_owned())),
+            ("PIN".to_owned(), Secret::from("123".to_owned())),
+        ];
+        set.remember(one, &values);
+        set.remember(one, &values);
+        set.remember(two, &values[..1]);
+
+        assert_eq!(
+            set.values(Some(one)),
+            [("API_KEY".to_owned(), b"sk-live-1".to_vec())]
+        );
+        assert_eq!(set.values(None).len(), 2);
+    }
+}

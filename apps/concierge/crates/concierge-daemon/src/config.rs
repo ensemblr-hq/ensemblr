@@ -96,6 +96,15 @@ pub struct Config {
     /// files to (ADR 0051). `None` means `.local/share/Trash` in `home` on
     /// Linux and Finder's `.Trash` in `home` on macOS.
     pub trash: Option<PathBuf>,
+    /// Ensemblr's control file, which the Ensemblr Connector reads and
+    /// watches (ADR 0112, ADR 0124). `None`, as [`Config::new`] leaves it,
+    /// turns the Connector's link off: no Task gets Ensemblr's server and
+    /// no message from Ensemblr is taken, so a daemon in a test never
+    /// reaches the Ensemblr of the machine it runs on.
+    pub ensemblr: Option<PathBuf>,
+    /// How often an attached Harness renews its Ensemblr Task token.
+    /// `None` is 30 seconds; tests use a shorter interval.
+    pub ensemblr_renewal: Option<Duration>,
 }
 
 /// How a daemon that started without `claude` looks for it again, each
@@ -301,6 +310,8 @@ impl Config {
             log: LogSink::Stderr,
             terminal_client: None,
             trash: None,
+            ensemblr: None,
+            ensemblr_renewal: None,
         }
     }
 
@@ -328,6 +339,25 @@ impl Config {
     pub fn with_trash(self, trash: impl Into<PathBuf>) -> Self {
         Self {
             trash: Some(trash.into()),
+            ..self
+        }
+    }
+
+    /// This configuration reading Ensemblr's control file at `file`.
+    #[must_use]
+    pub fn with_ensemblr(self, file: impl Into<PathBuf>) -> Self {
+        Self {
+            ensemblr: Some(file.into()),
+            ..self
+        }
+    }
+
+    /// This configuration renewing an Ensemblr Task token every `every`,
+    /// not every 30 seconds.
+    #[must_use]
+    pub fn with_ensemblr_renewal(self, every: Duration) -> Self {
+        Self {
+            ensemblr_renewal: Some(every),
             ..self
         }
     }
@@ -473,6 +503,7 @@ impl fmt::Debug for Config {
             .field("model_probe", &self.model_probe)
             .field("turn_renewal", &self.turn_renewal)
             .field("held_retry", &self.held_retry)
+            .field("ensemblr_renewal", &self.ensemblr_renewal)
             .field("log", &self.log)
             .field("trash", &self.trash)
             .finish_non_exhaustive()

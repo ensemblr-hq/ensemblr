@@ -37,6 +37,7 @@
 mod backend;
 pub mod build;
 mod context_window;
+mod discovery;
 mod error;
 mod event;
 mod ledger;
@@ -53,6 +54,10 @@ mod version;
 
 pub use backend::{Backend, BranchPoint, Exit, PendingMcpStatus, PendingTitle, Session};
 pub use context_window::{Compaction, context_window};
+pub use discovery::{
+    DiscoveryBudget, DiscoveryError, DiscoveryItem, DiscoveryLimits, DiscoveryOverflow,
+    bounded_directories, directory_entries, discover_for_cwd, first_json_record, sort_newest_first,
+};
 pub use error::{CliError, LocateError, SessionError, StartError};
 pub use event::{
     AssistantError, AssistantMessage, BRANCH_POINT, Background, BackgroundEnded, BackgroundOutcome,

@@ -1,25 +1,53 @@
-//! The Board's toolbar: the filter, the Project facet, and the one primary
-//! button, New workspace. The freshness stamp and Refresh come with
-//! tracker issues (phase 14).
+//! The Board's toolbar: the filter, the Project facet, the Backlog's
+//! issue view (source facet, Assignee, sort, phase 14), its freshness
+//! stamp and Refresh, and the one primary button, New workspace. Under it,
+//! one banner per distinct source failure, its sources folded. Below
+//! [`WIDE`] the stamp goes into Refresh's tooltip, so the toolbar fits the
+//! narrowest window.
 
+use ensemblr_client::integrations::TrackerSource;
 use ensemblr_core::ProjectId;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action as _, Context, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, px,
+    Action as _, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_component::{Icon, IconName, Sizable as _, h_flex};
+use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::BoardView;
 use crate::command::NewWorkspace;
+use crate::command::integrations::RefreshIssues;
+use crate::model::trackers::{self, AssigneeFilter, Banner, Filters, Sort, SourceFacet};
 use crate::strings::board as words;
+use crate::strings::integrations::trackers as said;
 
 /// The filter's width.
 const FILTER_WIDTH: f32 = 240.;
 
+/// The filter's width below [`WIDE`].
+const FILTER_NARROW: f32 = 180.;
+
+/// The Board's width from which the stamp shows beside Refresh.
+const WIDE: f32 = 1000.;
+
 /// The toolbar's height.
 pub(super) const HEIGHT: f32 = 52.;
+
+/// A banner's height.
+const BANNER: f32 = 30.;
+
+/// Between banners, and under the last.
+const BANNER_GAP: f32 = 6.;
+
+/// From the Board's top to its wells: the toolbar and the banners.
+pub(super) fn height(view: &BoardView, cx: &App) -> f32 {
+    let count = banners(view, cx).len();
+    let count = f32::from(u16::try_from(count).unwrap_or(u16::MAX));
+    HEIGHT + count * (BANNER + BANNER_GAP)
+}
 
 /// The toolbar.
 pub(super) fn toolbar(
@@ -27,6 +55,38 @@ pub(super) fn toolbar(
     filter: &Entity<InputState>,
     cx: &Context<'_, BoardView>,
 ) -> impl IntoElement {
+    let wide = view.width.get() >= WIDE;
+    h_flex()
+        .flex_none()
+        .h(px(HEIGHT))
+        .gap_2()
+        .px_4()
+        .child(
+            Input::new(filter)
+                .small()
+                .w(px(if wide { FILTER_WIDTH } else { FILTER_NARROW }))
+                .cleanable(true)
+                .prefix(Icon::new(IconName::Search).small()),
+        )
+        .child(facet_button(view, cx))
+        .when(has_issues(view, cx), |bar| {
+            bar.child(issue_view_button(view, cx))
+        })
+        .child(h_flex().flex_1())
+        .children(stamp(view, wide, cx))
+        .child(refresh_button(view, wide, cx))
+        .child(
+            Button::new("board-new-workspace")
+                .primary()
+                .small()
+                .icon(IconName::Plus)
+                .label(words::NEW_WORKSPACE)
+                .on_click(|_, window, cx| window.dispatch_action(NewWorkspace.boxed_clone(), cx)),
+        )
+}
+
+/// The Project facet.
+fn facet_button(view: &BoardView, cx: &Context<'_, BoardView>) -> impl IntoElement {
     let store = view.app.read(cx).store();
     let projects: Vec<(ProjectId, SharedString)> = store
         .projects()
@@ -37,7 +97,7 @@ pub(super) fn toolbar(
         .and_then(|facet| projects.iter().find(|(id, _)| *id == facet))
         .map_or_else(|| words::ALL_PROJECTS.into(), |(_, name)| name.clone());
     let board = cx.entity().downgrade();
-    let facet_button = Button::new("board-facet")
+    Button::new("board-facet")
         .outline()
         .small()
         .label(chosen)
@@ -65,27 +125,197 @@ pub(super) fn toolbar(
                     )
                 },
             )
-        });
-    h_flex()
-        .flex_none()
-        .h(px(HEIGHT))
-        .gap_2()
-        .px_4()
-        .child(
-            Input::new(filter)
-                .small()
-                .w(px(FILTER_WIDTH))
-                .cleanable(true)
-                .prefix(Icon::new(IconName::Search).small()),
-        )
-        .child(facet_button)
-        .child(h_flex().flex_1())
-        .child(
-            Button::new("board-new-workspace")
-                .primary()
-                .small()
-                .icon(IconName::Plus)
-                .label(words::NEW_WORKSPACE)
-                .on_click(|_, window, cx| window.dispatch_action(NewWorkspace.boxed_clone(), cx)),
-        )
+        })
+}
+
+/// Whether the Backlog has a tracker to show: an issue or a source.
+fn has_issues(view: &BoardView, cx: &App) -> bool {
+    let backlog = &view.app.read(cx).trackers.backlog;
+    !backlog.issues().is_empty() || !backlog.freshness().is_empty()
+}
+
+/// The issue view: which trackers, whose issues, in what order, in one
+/// menu labelled by the source shown.
+fn issue_view_button(view: &BoardView, cx: &Context<'_, BoardView>) -> impl IntoElement {
+    let backlog = &view.app.read(cx).trackers.backlog;
+    let filters = backlog.board.clone();
+    let people = trackers::assignees(backlog.issues());
+    let board = cx.entity().downgrade();
+    Button::new("board-issue-view")
+        .outline()
+        .small()
+        .label(said::source(filters.source))
+        .dropdown_caret(true)
+        .dropdown_menu(move |menu, _, _| issue_view_menu(menu, &filters, &people, &board))
+}
+
+/// The issue view's menu: a section each for source, Assignee and sort.
+fn issue_view_menu(
+    menu: PopupMenu,
+    filters: &Filters,
+    people: &[ensemblr_core::integrations::Person],
+    board: &gpui::WeakEntity<BoardView>,
+) -> PopupMenu {
+    let item = |label: SharedString, checked: bool, change: Filters| {
+        let board = board.clone();
+        PopupMenuItem::new(label)
+            .checked(checked)
+            .on_click(move |_, _, cx| {
+                let change = change.clone();
+                let _gone = board.update(cx, |board, cx| board.set_issue_filters(change, cx));
+            })
+    };
+    let with = |change: &dyn Fn(&mut Filters)| {
+        let mut next = filters.clone();
+        change(&mut next);
+        next
+    };
+    let mut menu = menu.scrollable(true);
+    for facet in [SourceFacet::All, SourceFacet::Linear, SourceFacet::Github] {
+        menu = menu.item(item(
+            said::source(facet).into(),
+            filters.source == facet,
+            with(&|next| next.source = facet),
+        ));
+    }
+    menu = menu.separator().label(said::ASSIGNEE);
+    let fixed = [
+        (said::ANYONE, AssigneeFilter::Anyone),
+        (said::ME, AssigneeFilter::Me),
+        (said::UNASSIGNED, AssigneeFilter::Unassigned),
+    ];
+    for (label, assignee) in fixed {
+        let checked = filters.assignee == assignee;
+        menu = menu.item(item(
+            label.into(),
+            checked,
+            with(&|next| next.assignee = assignee.clone()),
+        ));
+    }
+    for person in people {
+        let assignee = AssigneeFilter::Person(person.id.clone());
+        let checked = filters.assignee == assignee;
+        menu = menu.item(item(
+            person.name.clone().into(),
+            checked,
+            with(&|next| next.assignee = assignee.clone()),
+        ));
+    }
+    menu = menu.separator();
+    for sort in [Sort::Priority, Sort::Updated] {
+        menu = menu.item(item(
+            said::sort(sort).into(),
+            filters.sort == sort,
+            with(&|next| next.sort = sort),
+        ));
+    }
+    menu
+}
+
+/// "Updated 4 min ago", tinted when a source's rows are stale: on a wide
+/// Board only.
+fn stamp(view: &BoardView, wide: bool, cx: &App) -> Option<AnyElement> {
+    let backlog = &view.app.read(cx).trackers.backlog;
+    if !wide || backlog.freshness().is_empty() {
+        return None;
+    }
+    let stale = trackers::stale(backlog.freshness());
+    Some(
+        div()
+            .flex_none()
+            .text_size(px(12.))
+            .text_color(if stale {
+                cx.theme().warning
+            } else {
+                cx.theme().muted_foreground
+            })
+            .child(stamp_text(view, cx))
+            .into_any_element(),
+    )
+}
+
+/// The stamp's words.
+fn stamp_text(view: &BoardView, cx: &App) -> String {
+    let backlog = &view.app.read(cx).trackers.backlog;
+    trackers::stamp(backlog.freshness()).map_or_else(
+        || said::NEVER_UPDATED.to_owned(),
+        |at| {
+            let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
+            said::updated(&crate::strings::review::ago(at, now))
+        },
+    )
+}
+
+/// Refresh: it spins until every source has answered.
+fn refresh_button(view: &BoardView, wide: bool, cx: &Context<'_, BoardView>) -> impl IntoElement {
+    let backlog = &view.app.read(cx).trackers.backlog;
+    let tooltip: SharedString = if wide || backlog.freshness().is_empty() {
+        said::REFRESH.into()
+    } else {
+        format!("{} · {}", said::REFRESH, stamp_text(view, cx)).into()
+    };
+    Button::new("board-refresh")
+        .ghost()
+        .small()
+        .icon(IconName::RefreshCw)
+        .loading(backlog.refreshing)
+        .tooltip(tooltip)
+        .on_click(|_, window, cx| window.dispatch_action(RefreshIssues.boxed_clone(), cx))
+}
+
+/// The banners: one per distinct failure.
+fn banners(view: &BoardView, cx: &App) -> Vec<Banner> {
+    let app = view.app.read(cx);
+    let store = app.store();
+    trackers::banners(app.trackers.backlog.freshness(), |source| match source {
+        TrackerSource::Github { repo, project } => repo.clone().unwrap_or_else(|| {
+            store
+                .project(*project)
+                .map(|project| project.name.as_str().to_owned())
+                .unwrap_or_default()
+        }),
+        TrackerSource::Linear { account } => account.to_string(),
+    })
+}
+
+/// The banners under the toolbar, if any source failed.
+pub(super) fn failures(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<AnyElement> {
+    let banners = banners(view, cx);
+    if banners.is_empty() {
+        return None;
+    }
+    let warning = cx.theme().warning;
+    Some(
+        v_flex()
+            .flex_none()
+            .px_4()
+            .pb(px(BANNER_GAP))
+            .gap(px(BANNER_GAP))
+            .children(banners.iter().enumerate().map(|(at, banner)| {
+                h_flex()
+                    .id(("board-banner", at))
+                    .h(px(BANNER))
+                    .gap_2()
+                    .px_3()
+                    .rounded(cx.theme().radius)
+                    .border_1()
+                    .border_color(warning.opacity(0.45))
+                    .bg(warning.opacity(0.08))
+                    .text_size(px(12.))
+                    .text_color(cx.theme().foreground)
+                    .tooltip({
+                        let names: SharedString = said::banner_sources(banner).into();
+                        move |window, cx| {
+                            gpui_component::tooltip::Tooltip::new(names.clone()).build(window, cx)
+                        }
+                    })
+                    .child(
+                        Icon::new(IconName::TriangleAlert)
+                            .small()
+                            .text_color(warning),
+                    )
+                    .child(div().min_w_0().truncate().child(said::banner(banner)))
+            }))
+            .into_any_element(),
+    )
 }

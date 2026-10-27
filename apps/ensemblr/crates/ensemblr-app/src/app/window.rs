@@ -6,6 +6,7 @@
 //! lights at `ensemblr_ui::title_bar::TRAFFIC_LIGHTS` (Concierge ADR
 //! 0063).
 
+use ensemblr_core::product::Product;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::base::Root;
 use gpui::{
@@ -17,9 +18,13 @@ use crate::state::app::AppState;
 use crate::state::layout::{Layout, SavedWindow};
 use crate::ui::main_window::MainWindow;
 
-/// The Wayland app id and the macOS bundle id's stand-in until cutover
-/// (phase 7 Q15).
-pub(crate) const APP_ID: &str = "dev.soldunov.ensemblr-next";
+/// The Wayland app id and the macOS bundle id's stand-in (phase 7 Q15),
+/// fixed by this build's channel.
+pub(crate) const APP_ID: &str = app_id(Product::built());
+
+const fn app_id(product: Product) -> &'static str {
+    product.channel.spec().app_id
+}
 
 /// The window's title, which the desktop shows in its task switcher.
 const TITLE: &str = "Ensemblr";
@@ -131,11 +136,26 @@ fn platform_options() -> WindowOptions {
 mod tests {
     use gpui::{TestAppContext, WindowBounds, px};
 
-    use super::{MIN_SIZE, options};
+    use super::{MIN_SIZE, app_id, options};
     use crate::state::layout::SavedWindow;
+    use ensemblr_core::product::{Channel, Product, UpdatePolicy};
 
     fn bounds(saved: Option<&SavedWindow>, cx: &mut TestAppContext) -> WindowBounds {
         cx.update(|cx| options(saved, cx)).window_bounds.unwrap()
+    }
+
+    #[test]
+    fn each_channel_has_its_own_desktop_identity() {
+        let product = |channel| Product {
+            channel,
+            update_policy: UpdatePolicy::Developer,
+        };
+        assert_eq!(app_id(product(Channel::Release)), "dev.soldunov.ensemblr");
+        assert_eq!(
+            app_id(product(Channel::Canary)),
+            "dev.soldunov.ensemblr-canary"
+        );
+        assert_eq!(app_id(product(Channel::Dev)), "dev.soldunov.ensemblr-next");
     }
 
     #[gpui::test]

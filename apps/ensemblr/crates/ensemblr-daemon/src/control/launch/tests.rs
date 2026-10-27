@@ -9,6 +9,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ensemblr_control::OriginKind;
 use ensemblr_core::control::{Delegation, Lineage};
 use ensemblr_core::paths::Places;
 use ensemblr_core::terminal::{TerminalKind, TuiHarness};
@@ -82,6 +83,18 @@ fn argv_fields(settings: &SpawnSettings) -> Vec<String> {
             .map(|path| path.display().to_string()),
     );
     fields
+}
+
+fn only_bridge_lives(shared: &Shared) -> bool {
+    let registry = server::registry(shared);
+    let tokens = registry.tokens(None);
+    matches!(
+        tokens.as_slice(),
+        [token]
+            if registry
+                .resolve(&token.hex())
+                .is_some_and(|origin| origin.kind == OriginKind::Bridge)
+    )
 }
 
 #[tokio::test]
@@ -184,7 +197,7 @@ async fn each_harness_is_told_the_server_by_the_variables_name() {
 
     released(&shared, caller(HarnessId::Pi, Lineage::ROOT).session);
     assert!(!tools.exists());
-    assert!(server::registry(&shared).is_empty());
+    assert!(only_bridge_lives(&shared));
     shared.close();
 }
 
@@ -249,7 +262,7 @@ async fn a_shell_gets_the_workspaces_terminal_origin_and_a_script_none() {
     assert!(arguments.contains(&"mcp_servers.ensemblr.tool_timeout_sec=86400".to_owned()));
 
     workspace_closed(&shared, workspace());
-    assert!(server::registry(&shared).is_empty());
+    assert!(only_bridge_lives(&shared));
     shared.close();
 }
 

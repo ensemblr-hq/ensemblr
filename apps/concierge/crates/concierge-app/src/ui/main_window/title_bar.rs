@@ -18,10 +18,12 @@ use ensemblr_ui::title_bar::HEIGHT;
 use ensemblr_ui::title_bar::LEADING_RESERVE;
 #[cfg(target_os = "macos")]
 pub(crate) use ensemblr_ui::title_bar::TRAFFIC_LIGHTS;
+use ensemblr_ui::title_bar::TitleBar as SnapshotTitleBar;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, Context, Decorations, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled, Window, div, px,
+    AnyElement, App, Context, Decorations, Div, FontWeight, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled, Window,
+    div, px,
 };
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
@@ -51,7 +53,13 @@ impl MainWindow {
     /// The title bar: the sidebar's button, the brand, then the open
     /// Automation or the open Task's Project and title, then the window's
     /// controls.
-    pub(super) fn title_bar(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
+    pub(super) fn title_bar(&self, window: &Window, cx: &Context<'_, Self>) -> AnyElement {
+        if let Some(chrome) = self.snapshot_chrome {
+            return SnapshotTitleBar::new(chrome)
+                .leading(self.sidebar_toggle(cx))
+                .center(self.breadcrumb(cx))
+                .into_any_element();
+        }
         let decorated = matches!(window.window_decorations(), Decorations::Client { .. });
         // A move hands the press's release to the compositor, so a text
         // selection the press started would never end.
@@ -88,6 +96,7 @@ impl MainWindow {
             .child(self.sidebar_toggle(cx))
             .child(self.breadcrumb(cx))
             .when(decorated, |bar| bar.child(self.window_controls(window, cx)))
+            .into_any_element()
     }
 
     /// The button that shows the sidebar, or hides it.

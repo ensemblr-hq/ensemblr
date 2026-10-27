@@ -1,11 +1,601 @@
-//! Repository → Secrets: phase 14's body, hosted here (phase 15 §1.10).
+//! Repository → Secrets: the Infisical link and write-only Secret rows.
 
-use gpui::{AnyView, App, Window};
+use ensemblr_client::integrations::{AccountMatch, LinkOrigin};
+use ensemblr_core::integrations::InfisicalAccountId;
+use ensemblr_core::settings::Infisical;
+use ensemblr_ui::settings_parts::choices::{Pick, picker};
+use ensemblr_ui::settings_parts::{alert, chips, group, note, row, section};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, AnyView, App, AppContext as _, Context, Entity, Focusable as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::input::{Input, InputState};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 
-use super::super::pane::{Blank, PaneContext};
+use super::super::pane::PaneContext;
+use crate::model::secrets::{RemoveSecretRow, RowScope, masked};
+use crate::state::secrets::RepoSecrets;
+use crate::strings::integrations::secrets as words;
+
+const FIELD: f32 = 260.;
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
-    let _ = (context, window);
-    Blank::view(cx)
+    cx.new(|cx| SecretsPane::new(context, window, cx)).into()
+}
+
+struct SecretsPane {
+    state: Entity<RepoSecrets>,
+    project: Option<usize>,
+    environment: Option<usize>,
+    delete: RemoveSecretRow,
+    path: Entity<InputState>,
+    name: Entity<InputState>,
+    value: Entity<InputState>,
+    _state: Subscription,
+}
+
+impl SecretsPane {
+    fn new(context: &PaneContext, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
+        let state = cx.new(|cx| RepoSecrets::new(context.app.clone(), context.project, cx));
+        let path = cx.new(|cx| InputState::new(window, cx).placeholder("/"));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(words::NAME));
+        let value = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(words::VALUE)
+                .masked(true)
+        });
+        let followed = cx.observe_in(&state, window, |this, _, window, cx| {
+            this.sync_path(window, cx);
+            cx.notify();
+        });
+        let mut pane = Self {
+            state,
+            project: None,
+            environment: None,
+            delete: RemoveSecretRow::default(),
+            path,
+            name,
+            value,
+            _state: followed,
+        };
+        pane.sync_path(window, cx);
+        pane
+    }
+
+    fn sync_path(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.path.read(cx).focus_handle(cx).is_focused(window)
+            || !self.path.read(cx).value().is_empty()
+        {
+            return;
+        }
+        let path = self
+            .state
+            .read(cx)
+            .link
+            .as_ref()
+            .and_then(|status| status.link.as_ref())
+            .and_then(|link| link.path.as_deref())
+            .unwrap_or("/")
+            .to_owned();
+        self.path
+            .update(cx, |field, cx| field.set_value(&path, window, cx));
+    }
+
+    fn project_index(&self, state: &RepoSecrets) -> Option<usize> {
+        self.project.or_else(|| {
+            let link = state.link.as_ref()?.link.as_ref()?;
+            state
+                .projects
+                .iter()
+                .position(|project| project.id == link.project_id)
+        })
+    }
+
+    fn environment_index(&self, state: &RepoSecrets, project: usize) -> Option<usize> {
+        self.environment.or_else(|| {
+            let link = state.link.as_ref()?.link.as_ref()?;
+            state
+                .projects
+                .get(project)?
+                .environments
+                .iter()
+                .position(|env| env.slug == link.environment)
+        })
+    }
+
+    fn save(&mut self, cx: &mut Context<'_, Self>) {
+        let state = self.state.read(cx);
+        let Some(project_index) = self.project_index(state) else {
+            return;
+        };
+        let Some(project) = state.projects.get(project_index) else {
+            return;
+        };
+        let Some(environment_index) = self.environment_index(state, project_index) else {
+            return;
+        };
+        let Some(environment) = project.environments.get(environment_index) else {
+            return;
+        };
+        let Some(account) = state
+            .accounts
+            .iter()
+            .find(|account| account.id == project.account)
+        else {
+            return;
+        };
+        let raw_path = self.path.read(cx).value().trim().to_owned();
+        let path = (!raw_path.is_empty() && raw_path != "/").then_some(raw_path);
+        let recursive = state
+            .link
+            .as_ref()
+            .and_then(|status| status.link.as_ref())
+            .and_then(|link| link.recursive);
+        let link = Infisical {
+            project_id: project.id.clone(),
+            environment: environment.slug.clone(),
+            path,
+            recursive,
+            site_url: Some(account.site_url.clone()),
+            project_name: Some(project.name.clone()),
+        };
+        self.state.update(cx, |state, cx| state.save_link(link, cx));
+    }
+
+    fn add_row(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let name = self.name.read(cx).value().trim().to_owned();
+        let value = self.value.read(cx).value().to_string();
+        if name.is_empty() || value.is_empty() {
+            return;
+        }
+        self.state
+            .update(cx, |state, cx| state.set_row(name, value, cx));
+        self.name
+            .update(cx, |field, cx| field.set_value("", window, cx));
+        self.value
+            .update(cx, |field, cx| field.set_value("", window, cx));
+    }
+
+    fn link_picker(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let state = self.state.read(cx);
+        let chosen = self.project_index(state);
+        let shown: SharedString = chosen
+            .and_then(|index| state.projects.get(index))
+            .map_or_else(
+                || words::LINK_PROJECT.into(),
+                |project| project.name.clone().into(),
+            );
+        let picks = state
+            .projects
+            .iter()
+            .enumerate()
+            .map(|(index, project)| Pick {
+                label: project.name.clone().into(),
+                detail: account_label(state, project.account).into(),
+                checked: chosen == Some(index),
+            })
+            .collect();
+        let pane = cx.entity().downgrade();
+        picker(
+            "secrets-link-project",
+            shown,
+            state.busy || state.projects.is_empty(),
+            picks,
+            move |index, _, cx| {
+                let _gone = pane.update(cx, |pane, cx| {
+                    pane.project = Some(index);
+                    pane.environment = None;
+                    cx.notify();
+                });
+            },
+        )
+        .into_any_element()
+    }
+
+    fn environment_picker(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let state = self.state.read(cx);
+        let project = self.project_index(state);
+        let chosen = project.and_then(|project| self.environment_index(state, project));
+        let environments: &[ensemblr_client::integrations::InfisicalEnvironment] = project
+            .and_then(|project| state.projects.get(project))
+            .map_or(&[], |project| project.environments.as_slice());
+        let shown: SharedString = chosen
+            .and_then(|index| environments.get(index))
+            .map_or_else(
+                || words::LINK_ENVIRONMENT.into(),
+                |env| env.name.clone().into(),
+            );
+        let picks = environments
+            .iter()
+            .enumerate()
+            .map(|(index, environment)| Pick {
+                label: environment.name.clone().into(),
+                detail: environment.slug.clone().into(),
+                checked: chosen == Some(index),
+            })
+            .collect();
+        let pane = cx.entity().downgrade();
+        picker(
+            "secrets-link-environment",
+            shown,
+            state.busy || environments.is_empty(),
+            picks,
+            move |index, _, cx| {
+                let _gone = pane.update(cx, |pane, cx| {
+                    pane.environment = Some(index);
+                    cx.notify();
+                });
+            },
+        )
+        .into_any_element()
+    }
+
+    fn workspace_picker(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let state = self.state.read(cx);
+        let targets: Vec<_> = state
+            .project
+            .into_iter()
+            .flat_map(|project| {
+                state
+                    .app()
+                    .read(cx)
+                    .store()
+                    .workspaces()
+                    .filter(move |workspace| workspace.project == project)
+            })
+            .map(|workspace| (workspace.id, workspace.name.as_str().to_owned()))
+            .collect();
+        let picks = targets
+            .iter()
+            .map(|(id, name)| Pick {
+                label: name.clone().into(),
+                detail: SharedString::default(),
+                checked: state.workspace == Some(*id),
+            })
+            .collect();
+        let shown: SharedString = targets
+            .iter()
+            .find(|(id, _)| state.workspace == Some(*id))
+            .map_or_else(|| words::WORKSPACE.into(), |(_, name)| name.clone().into());
+        let ids: Vec<_> = targets.iter().map(|(id, _)| *id).collect();
+        let state = self.state.clone();
+        picker(
+            "secrets-link-workspace",
+            shown,
+            ids.is_empty(),
+            picks,
+            move |index, _, cx| {
+                if let Some(workspace) = ids.get(index) {
+                    state.update(cx, |state, cx| state.set_workspace(*workspace, cx));
+                }
+            },
+        )
+        .into_any_element()
+    }
+
+    fn account_chooser(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+        let state = self.state.read(cx);
+        let AccountMatch::Ambiguous { accounts } = &state.link.as_ref()?.account else {
+            return None;
+        };
+        let choices: Vec<_> = accounts
+            .iter()
+            .filter_map(|id| {
+                state
+                    .accounts
+                    .iter()
+                    .find(|account| account.id == *id)
+                    .map(|account| (*id, account))
+            })
+            .collect();
+        let picks = choices
+            .iter()
+            .map(|(_, account)| Pick {
+                label: account.label.clone().into(),
+                detail: account.site_url.clone().into(),
+                checked: false,
+            })
+            .collect();
+        let ids: Vec<InfisicalAccountId> = choices.iter().map(|(id, _)| *id).collect();
+        let busy = state.busy;
+        let target = self.state.clone();
+        Some(row(
+            words::CHOOSE_IDENTITY,
+            Some("More than one identity matches this instance.".into()),
+            picker(
+                "secrets-link-account",
+                words::CHOOSE_IDENTITY,
+                busy,
+                picks,
+                move |index, _, cx| {
+                    if let Some(account) = ids.get(index) {
+                        target.update(cx, |state, cx| state.choose_account(*account, cx));
+                    }
+                },
+            )
+            .into_any_element(),
+            None,
+            cx,
+        ))
+    }
+
+    fn link_section(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let state = self.state.read(cx);
+        let origin =
+            state
+                .link
+                .as_ref()
+                .and_then(|status| status.origin)
+                .map(|origin| match origin {
+                    LinkOrigin::Committed => words::COMMITTED,
+                    LinkOrigin::Detected => words::DETECTED,
+                });
+        let detected = matches!(
+            state.link.as_ref().and_then(|status| status.origin),
+            Some(LinkOrigin::Detected)
+        );
+        let busy = state.busy;
+        let no_link = state
+            .link
+            .as_ref()
+            .is_some_and(|status| status.link.is_none());
+        let no_projects = state.projects.is_empty();
+        let narrowed = state.narrowed.clone();
+        let resolved_names: Vec<String> = state
+            .link
+            .as_ref()
+            .map(|status| status.names.iter().map(|name| masked(name)).collect())
+            .unwrap_or_default();
+        let dismiss = self.state.clone();
+        let save = Button::new("secrets-link-save")
+            .primary()
+            .small()
+            .label(words::SAVE_LINK)
+            .disabled(busy || no_projects)
+            .on_click(cx.listener(|this, _, _, cx| this.save(cx)));
+        let mut rows = vec![
+            row(words::WORKSPACE, None, self.workspace_picker(cx), None, cx),
+            row(
+                words::LINK_PROJECT,
+                origin.map(SharedString::from),
+                self.link_picker(cx),
+                None,
+                cx,
+            ),
+            row(
+                words::LINK_ENVIRONMENT,
+                None,
+                self.environment_picker(cx),
+                None,
+                cx,
+            ),
+            row(
+                words::LINK_PATH,
+                Some("/ reads the environment's root folder.".into()),
+                field(Input::new(&self.path).small()),
+                None,
+                cx,
+            ),
+        ];
+        rows.extend(self.account_chooser(cx));
+        if !resolved_names.is_empty() {
+            rows.push(row(
+                "Resolved names",
+                Some("Read-only. Values are never returned to the app.".into()),
+                chips(&resolved_names, cx).into_any_element(),
+                None,
+                cx,
+            ));
+        }
+        rows.push(row(
+            words::REPO_LINK,
+            if detected {
+                Some(words::SAVE_DETECTED_LINE.into())
+            } else {
+                no_link.then(|| SharedString::from(words::NO_LINK))
+            },
+            h_flex()
+                .flex_wrap()
+                .gap_2()
+                .gap_y_2()
+                .when(detected, |controls| {
+                    controls.child(
+                        Button::new("secrets-link-dismiss")
+                            .ghost()
+                            .small()
+                            .label(words::DISMISS)
+                            .disabled(busy)
+                            .on_click(move |_, _, cx| {
+                                dismiss.update(cx, RepoSecrets::dismiss_detected);
+                            }),
+                    )
+                })
+                .child(save)
+                .into_any_element(),
+            None,
+            cx,
+        ));
+        link_content(rows, &narrowed, cx)
+    }
+
+    fn rows_section(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let state = self.state.read(cx);
+        let selected = state.scope;
+        let busy = state.busy;
+        let secrets = state.shown_rows().to_vec();
+        let shown = scope_label(selected);
+        let picks = RowScope::ALL
+            .iter()
+            .map(|scope| Pick {
+                label: scope_label(*scope).into(),
+                detail: scope_line(*scope).into(),
+                checked: *scope == selected,
+            })
+            .collect();
+        let pane = cx.entity().downgrade();
+        let scope_picker = picker(
+            "secrets-row-scope",
+            shown,
+            busy,
+            picks,
+            move |index, _, cx| {
+                if let Some(scope) = RowScope::ALL.get(index) {
+                    let _gone = pane.update(cx, |pane, cx| {
+                        pane.delete.clear();
+                        pane.state
+                            .update(cx, |state, cx| state.set_scope(*scope, cx));
+                    });
+                }
+            },
+        )
+        .into_any_element();
+        let mut rows = vec![row(
+            "Scope",
+            Some(scope_line(selected).into()),
+            scope_picker,
+            None,
+            cx,
+        )];
+        rows.extend(secrets.iter().enumerate().map(|(index, secret)| {
+            let name = secret.name.clone();
+            let armed = self.delete.is_armed(selected, &name);
+            let pane = cx.entity().downgrade();
+            row(
+                masked(&secret.name),
+                Some("Stored on this computer. The value stays hidden.".into()),
+                Button::new(SharedString::from(format!("secret-delete-{index}")))
+                    .ghost()
+                    .small()
+                    .label(if armed {
+                        words::CONFIRM_DELETE
+                    } else {
+                        words::DELETE
+                    })
+                    .disabled(busy)
+                    .on_click(move |_, _, cx| {
+                        let _gone = pane.update(cx, |pane, cx| {
+                            if pane.delete.confirm(selected, name.clone()) {
+                                pane.state.update(cx, |state, cx| {
+                                    state.delete_row(name.clone(), cx);
+                                });
+                            } else {
+                                cx.notify();
+                            }
+                        });
+                    })
+                    .into_any_element(),
+                None,
+                cx,
+            )
+        }));
+        rows.push(row(
+            words::ADD,
+            Some("Using an existing name replaces its value.".into()),
+            h_flex()
+                .flex_wrap()
+                .gap_2()
+                .gap_y_2()
+                .child(field(Input::new(&self.name).small()))
+                .child(field(Input::new(&self.value).small()))
+                .child(
+                    Button::new("secret-row-add")
+                        .outline()
+                        .small()
+                        .label(words::ADD)
+                        .disabled(busy)
+                        .on_click(cx.listener(|this, _, window, cx| this.add_row(window, cx))),
+                )
+                .into_any_element(),
+            None,
+            cx,
+        ));
+        section(
+            words::SECRET_ROWS,
+            Some(words::SECRET_ROWS_LINE),
+            group(rows, cx),
+            cx,
+        )
+        .into_any_element()
+    }
+}
+
+fn link_content(
+    rows: Vec<AnyElement>,
+    narrowed: &[ensemblr_client::integrations::InfisicalNarrowed],
+    cx: &App,
+) -> AnyElement {
+    let failures = narrowed.iter().map(|narrowed| {
+        alert(
+            IconName::CircleX,
+            cx.theme().danger,
+            words::narrowed(narrowed),
+            cx,
+        )
+    });
+    section(
+        words::REPO_LINK,
+        Some(words::REPO_LINK_LINE),
+        v_flex().gap_2().children(failures).child(group(rows, cx)),
+        cx,
+    )
+    .into_any_element()
+}
+
+impl Render for SecretsPane {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let state = self.state.read(cx);
+        if state.project.is_none() {
+            return v_flex()
+                .child(note("Choose a Project to edit its secrets.", cx))
+                .into_any_element();
+        }
+        let failure = state
+            .failure
+            .as_ref()
+            .map(|failure| alert(IconName::CircleX, cx.theme().danger, failure.clone(), cx));
+        v_flex()
+            .gap_6()
+            .children(failure)
+            .child(self.link_section(cx))
+            .child(self.rows_section(cx))
+            .into_any_element()
+    }
+}
+
+fn field(input: impl IntoElement) -> AnyElement {
+    div()
+        .w(gpui::px(FIELD))
+        .max_w_full()
+        .child(input)
+        .into_any_element()
+}
+
+fn account_label(state: &RepoSecrets, id: InfisicalAccountId) -> String {
+    state
+        .accounts
+        .iter()
+        .find(|account| account.id == id)
+        .map_or_else(
+            || "Unknown identity".to_owned(),
+            |account| account.label.clone(),
+        )
+}
+
+const fn scope_label(scope: RowScope) -> &'static str {
+    match scope {
+        RowScope::App => words::APP_SCOPE,
+        RowScope::Repository => words::REPOSITORY_SCOPE,
+        RowScope::Workspace => words::WORKSPACE_SCOPE,
+    }
+}
+
+const fn scope_line(scope: RowScope) -> &'static str {
+    match scope {
+        RowScope::App => "Every Project and Workspace on this computer.",
+        RowScope::Repository => "Every Workspace in this Project.",
+        RowScope::Workspace => "Only the selected Workspace.",
+    }
 }

@@ -3,7 +3,7 @@ use ensemblr_core::BoardColumn;
 use gpui::{AppContext as _, TestAppContext};
 
 use super::BoardView;
-use crate::model::board::Direction;
+use crate::model::board::{CardRef, Direction};
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::state::app::{AppState, Ask, Feed};
 
@@ -73,7 +73,7 @@ fn a_collapsed_column_lists_its_cards(cx: &mut TestAppContext) {
         assert_eq!(done, Some(None), "Done is collapsed at 1280×800");
         assert_eq!(
             board.state.shown(&board.columns, BoardColumn::Done),
-            [Some(workspace_id(3))],
+            [Some(CardRef::Workspace(workspace_id(3)))],
             "and lists its card"
         );
     });

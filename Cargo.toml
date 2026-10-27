@@ -20,6 +20,7 @@ concierge-published = { path = "apps/concierge/crates/concierge-published" }
 concierge-store = { path = "apps/concierge/crates/concierge-store" }
 ensemblr-base = { path = "crates/ensemblr-base" }
 ensemblr-bench = { path = "apps/ensemblr/crates/ensemblr-bench" }
+ensemblr-bridge = { path = "crates/ensemblr-bridge" }
 ensemblr-claude = { path = "crates/ensemblr-claude" }
 ensemblr-client = { path = "apps/ensemblr/crates/ensemblr-client" }
 ensemblr-codex = { path = "crates/ensemblr-codex" }
@@ -32,12 +33,15 @@ ensemblr-dictation = { path = "crates/ensemblr-dictation" }
 ensemblr-event = { path = "crates/ensemblr-event" }
 ensemblr-fake-harness = { path = "crates/ensemblr-fake-harness" }
 ensemblr-harness = { path = "crates/ensemblr-harness" }
+ensemblr-infisical = { path = "apps/ensemblr/crates/ensemblr-infisical" }
+ensemblr-linear = { path = "apps/ensemblr/crates/ensemblr-linear" }
 ensemblr-log = { path = "crates/ensemblr-log" }
 ensemblr-pi = { path = "crates/ensemblr-pi" }
 ensemblr-policy = { path = "apps/ensemblr/crates/ensemblr-policy" }
 ensemblr-protocol = { path = "apps/ensemblr/crates/ensemblr-protocol" }
 ensemblr-runtime = { path = "crates/ensemblr-runtime" }
 ensemblr-sandbox = { path = "crates/ensemblr-sandbox" }
+ensemblr-secrets = { path = "crates/ensemblr-secrets" }
 ensemblr-server = { path = "crates/ensemblr-server" }
 ensemblr-sync = { path = "crates/ensemblr-sync" }
 ensemblr-terminal = { path = "apps/ensemblr/crates/ensemblr-terminal" }
@@ -230,6 +234,18 @@ objc2-service-management = { version = "0.3.2", default-features = false, featur
   "objc2",
   "objc2-foundation",
 ] }
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "UNNotificationContent",
+  "UNNotification",
+  "UNNotificationRequest",
+  "UNNotificationResponse",
+  "UNNotificationSound",
+  "UNNotificationTrigger",
+  "UNUserNotificationCenter",
+  "bitflags",
+  "block2",
+] }
 # Computer use on macOS (ADR 0069): ScreenCaptureKit for screenshots,
 # CoreGraphics for input, the kill switch's event tap and the Screen
 # Recording permission, ApplicationServices for the Accessibility one. GPUI
@@ -239,6 +255,9 @@ objc2-application-services = { version = "0.3.2", default-features = false, feat
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std"] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std"] }
 objc2-screen-capture-kit = { version = "0.3.2", default-features = false, features = ["std"] }
+# Ensemblr's macOS daemon: a safe RAII wrapper over IOPMAssertion, released
+# when its guard drops.
+keepawake = { version = "0.6.1", default-features = false }
 # The menu-bar icon on macOS, an NSStatusItem with a template image. No
 # default features: they are Linux's libappindicator.
 tray-icon = { version = "0.26.1", default-features = false }
@@ -304,6 +323,19 @@ x25519-dalek = { version = "2.0.1", features = ["static_secrets"] }
 hpke = { version = "0.13.0", default-features = false, features = ["alloc", "x25519"] }
 # Wipes secret keys when they drop.
 zeroize = "1.9.1"
+# Phase 14: the Linux keyring (Secret Service over D-Bus) and the weaker
+# file store, through `ensemblr-secrets`. These features exactly, as GPUI
+# turns them on: oo7 refuses to build with both `async-std` and `tokio`,
+# and features unify across the workspace, so its default `tokio` would
+# break every build. zbus's `tokio` (above) runs its calls on tokio anyway.
+oo7 = { version = "0.6.0", default-features = false, features = ["async-std", "native_crypto"] }
+# Phase 18: generic passwords in the macOS login Keychain. The safe wrapper
+# keeps Security.framework's raw calls out of the shared secret-store crate.
+core-foundation = "0.10.1"
+security-framework = "3.7.0"
+# Phase 14: Linear's and Infisical's addresses, and the uploads Linear's
+# images come from.
+url = "2.5.8"
 
 [profile.release]
 # Integer overflow panics in shipped binaries instead of wrapping silently.

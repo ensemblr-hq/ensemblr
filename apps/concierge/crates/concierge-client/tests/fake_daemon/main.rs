@@ -7,6 +7,7 @@
 
 mod automations;
 mod connection;
+mod connectors;
 mod folders;
 mod placement;
 mod queries;

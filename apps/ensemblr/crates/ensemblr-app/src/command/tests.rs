@@ -68,6 +68,8 @@ fn every_id() -> Vec<CommandId> {
     ids.extend(super::chat::COMMANDS.iter().map(|command| command.id));
     ids.extend(AgentCommand::ALL.map(CommandId::Agent));
     ids.extend(super::sync::SyncCommand::ALL.map(CommandId::Sync));
+    ids.extend(super::integrations::IntegrationsCommand::ALL.map(CommandId::Integrations));
+    ids.extend(super::cutover::CutoverCommand::ALL.map(CommandId::Cutover));
     ids.iter().copied().for_each(exhaustive);
     ids
 }
@@ -130,7 +132,9 @@ const fn exhaustive(id: CommandId) {
         | CommandId::Settings(_)
         | CommandId::ChatTab(_)
         | CommandId::Agent(_)
-        | CommandId::Sync(_) => {}
+        | CommandId::Sync(_)
+        | CommandId::Integrations(_)
+        | CommandId::Cutover(_) => {}
     }
 }
 
@@ -150,6 +154,7 @@ pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
         chat: crate::model::chat::ChatCtx::default(),
         agent: crate::model::agent::AgentCtx::default(),
         sync: crate::model::sync::SyncCtx::default(),
+        integrations: crate::model::integrations::IntegrationsCtx::default(),
     };
     vec![
         (
@@ -307,6 +312,9 @@ fn every_command_is_live_somewhere_or_says_why() {
                 // An Account or another Machine's lease, which
                 // `command::sync`'s own test sets up.
                 | CommandId::Sync(_)
+                // A client id, a linked issue or a selected Tracker issue,
+                // which `command::integrations`' own test sets up.
+                | CommandId::Integrations(_)
         );
         assert!(live || later, "{:?} is never live", command.id);
     }
@@ -392,7 +400,8 @@ fn live_means_a_handler_is_registered(cx: &mut gpui::TestAppContext) {
         for view in [View::Workspace, View::Board, View::History] {
             app.update(window, |app, cx| app.show(view, cx));
             window.run_until_parked();
-            let ctx = window.update(|_, cx| Ctx::of(app.read(cx), layout.read(cx).saved(), true));
+            let ctx =
+                window.update(|_, cx| Ctx::of(app.read(cx), layout.read(cx).saved(), true, cx));
             for command in all() {
                 let action = super::action(command.id);
                 let offered = window

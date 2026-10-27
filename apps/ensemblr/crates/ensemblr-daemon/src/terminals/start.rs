@@ -274,7 +274,7 @@ async fn spawn(
         read_only: kind.is_script(),
         detect_port: matches!(kind, TerminalKind::Run { .. }),
         history: plan.history,
-        redactor: Redactor::none(),
+        redactor: Redactor::with(crate::integrations::secrets::pairs(shared, Some(workspace))),
     };
     let terminal =
         Terminal::spawn(spec, registry::on_status(shared, workspace)).map_err(|error| {

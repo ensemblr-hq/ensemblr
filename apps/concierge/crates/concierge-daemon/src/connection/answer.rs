@@ -9,7 +9,7 @@ use crate::registry::Registry;
 use crate::remembered;
 use crate::restart::PendingRestart;
 use crate::{account, connectors, diagnostics, files, network, peer, published, storage, sync};
-use concierge_protocol::{Failure, Request, Response, SharedTask};
+use concierge_protocol::{ConnectorChanges, Failure, Request, Response, SharedTask};
 use std::sync::Arc;
 
 /// Answers a request the registry handles by itself, in no particular
@@ -48,7 +48,9 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
         | Request::MoveToAccount(_)
         | Request::AccountReach { .. }
         | Request::CollaboratorKeys(_)) => return answer_published(&registry, published).await,
-        connectors @ (Request::Connectors { .. } | Request::SetConnectors { .. }) => {
+        connectors @ (Request::Connectors { .. }
+        | Request::SetConnectors(_)
+        | Request::SetEnsemblrTask { .. }) => {
             return answer_connectors(&registry, connectors).await;
         }
         request if account::is_account(&request) => {
@@ -183,17 +185,22 @@ async fn answer_published(registry: &Registry, request: Request) -> Result<Respo
 /// it (ADR 0056).
 async fn answer_connectors(registry: &Registry, request: Request) -> Result<Response, Failure> {
     Ok(match request {
-        Request::SetConnectors {
+        Request::SetConnectors(ConnectorChanges {
             scope,
             replace,
             changes,
-        } => {
+        }) => {
             connectors::set(registry, scope, replace, changes).await?;
             Response::Done
         }
         Request::Connectors { scope } => Response::Connectors {
             report: Box::new(connectors::report(&registry.shared, scope).await?),
         },
+        // The Bridge Task (ADR 0124).
+        Request::SetEnsemblrTask { task } => {
+            crate::ensemblr::set_task(&registry.shared, task).await?;
+            Response::Done
+        }
         // `answer` sends only Connectors' requests here.
         other => return answer_automation(registry, other).await,
     })

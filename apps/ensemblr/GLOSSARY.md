@@ -8,6 +8,18 @@ Shared terms are defined in the root `GLOSSARY.md` and mean the same here: Machi
 
 ### Code and workspaces
 
+**Product**:
+The Channel and update ownership compiled into one Ensemblr build. The daemon reports it to clients; runtime environment variables cannot change it.
+_Avoid_: Edition, Distribution
+
+**Channel**:
+One independently installable Ensemblr identity: Release, Canary or Dev. Each has its own app id, paths, variables, service and keyring name.
+_Avoid_: Environment, Update track
+
+**Cutover plan**:
+The canonical dry-run facts for moving Ensemblr 0.2 projects, workspaces and Sessions into Release, together with their SHA-256 fingerprint. Apply rescans and proceeds only when the fingerprint is unchanged.
+_Avoid_: Migration script, Import batch
+
 **Project**:
 A codebase Ensemblr tracks, with one clone per Machine, which Workspaces are cut from. Concierge's Project is a different thing, a group of Tasks; the two never meet in one crate.
 _Avoid_: Repo entry, App folder
@@ -148,6 +160,32 @@ _Avoid_: Seen, Reviewed
 What follows a Workspace's merged pull request, once: its card moves to Done, its linked issue closes, the local Base branch fast-forwards, and the Workspace is archived if the setting says so.
 _Avoid_: Cleanup, Post-merge
 
+### Integrations
+
+**Tracker issue**:
+An issue in Linear or GitHub that the Board's Backlog shows until a Workspace is created from it or the user dismisses it.
+_Avoid_: Ticket, Task, Backlog item
+
+**Linked issue**:
+The Tracker issue a Workspace was created from. It names the issue's Linear organization or GitHub repository, never a Machine's account.
+_Avoid_: Source issue, Attached issue
+
+**Linear account**:
+One Linear organization connected on one Machine. Each Machine connects its own, and they never sync. It isn't an Account.
+_Avoid_: Linear workspace, Linear connection
+
+**Infisical account**:
+A Machine Identity, Infisical's name for a client id and secret, added on one Machine to read projects' secrets. It never syncs, and it isn't an Account.
+_Avoid_: Infisical login, Service token
+
+**Secrets link**:
+What ties a repository to one Infisical project, environment and path: the committed `[infisical]` block, or a detected `.infisical.json`.
+_Avoid_: Infisical binding, Infisical config
+
+**Secret row**:
+An environment variable whose value Ensemblr keeps in the keyring, set for the app, one Project or one Workspace. Only its name and length are shown again.
+_Avoid_: Env secret, Secret variable
+
 ### Control
 
 **Control layer**:
@@ -155,9 +193,13 @@ The daemon's loopback server through which agents drive Ensemblr, with the same 
 _Avoid_: API, Agent API
 
 **Origin**:
-Who is calling the Control layer, decided by the token alone. It is an agent's Session, a Workspace's terminals, or the Concierge.
+Who is calling the Control layer, decided by the token alone. It is an agent's Session, a Workspace's terminals, or the Concierge, which is a Concierge Task whose token the Bridge token minted.
 _Avoid_: Caller identity, Client
 
 **Concierge Bridge**:
-How the Concierge app takes the role of 0.2's built-in Concierge: its daemon holds the Concierge Origin and drives Ensemblr through the Control layer (ADR 0112).
+How the Concierge app takes the role of 0.2's built-in Concierge: its daemon reads Ensemblr's control file on the same Machine, and each Concierge Task with the Ensemblr Connector on drives Ensemblr through the Control layer as the Concierge Origin (ADR 0112).
 _Avoid_: Concierge integration, Built-in Concierge
+
+**Bridge token**:
+The token in Ensemblr's control file, which only the Concierge daemon reads. It can only mint and release Concierge Task tokens and take the messages agents send the Concierge (ADR 0124).
+_Avoid_: Concierge token, Control file token

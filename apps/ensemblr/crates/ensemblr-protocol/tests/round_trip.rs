@@ -16,12 +16,14 @@ use std::path::{Path, PathBuf};
 use ensemblr_core::activity::{Activity, Mark, NeedsYou};
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::catalogue::{Catalogue, ModelEntry, ProviderGroup};
+use ensemblr_core::cutover::{ConfigDigest, CutoverFacts, CutoverPath, CutoverPlaces, CutoverPlan};
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::message::{Message, Token};
 use ensemblr_core::paths::Places;
 use ensemblr_core::permission::{ApprovalAnswer, AskReason, PermissionMode, RefuseReason};
 use ensemblr_core::plan::PlanDecision;
+use ensemblr_core::product::Product;
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::settings::{Infisical, RepoSettings, Scripts};
 use ensemblr_core::timeline::{
@@ -35,15 +37,15 @@ use ensemblr_core::{
 };
 use ensemblr_protocol::{
     AttachmentProblem, AttachmentSource, Capture, ChangeTotals, ChatTabRequest, ChatTabResponse,
-    ClientFrame, ContextUsage, DaemonMetrics, DaemonStatus, Failure, FileChange, FileMatch,
-    FileStatus, GhCommand, GitCommand, HarnessInfo, IndexState, KeptBecause, LineCounts, LiveBlock,
-    LiveKind, McpServerInfo, NewSession, NewWorkspace, Notice, Outcome, PendingApproval,
-    PendingQuestion, PlanUsage, PlanWindow, ProjectInfo, QuestionAnswer, QuestionReply,
-    QueuedMessage, Readiness, RefreshSkip, ReplyProblem, Request, RequestId, Response,
-    ResumeProblem, ReviewFailure, ReviewRequest, ReviewResponse, ReviewUpdate, ServerFrame,
-    SessionChange, SessionDetail, SessionState, SessionSummary, SessionView, SetupState,
-    SlashCommandInfo, SourceRequest, TimelinePage, Update, WatchState, WorkState, WorkspaceDetail,
-    WorkspaceSummary,
+    ClientFrame, ContextUsage, CutoverFailure, CutoverRequest, CutoverResponse, DaemonMetrics,
+    DaemonStatus, Failure, FileChange, FileMatch, FileStatus, GhCommand, GitCommand, HarnessInfo,
+    IndexState, KeptBecause, LineCounts, LiveBlock, LiveKind, McpServerInfo, NewSession,
+    NewWorkspace, Notice, Outcome, PendingApproval, PendingQuestion, PlanUsage, PlanWindow,
+    ProjectInfo, QuestionAnswer, QuestionReply, QueuedMessage, Readiness, RefreshSkip,
+    ReplyProblem, Request, RequestId, Response, ResumeProblem, ReviewFailure, ReviewRequest,
+    ReviewResponse, ReviewUpdate, ServerFrame, SessionChange, SessionDetail, SessionState,
+    SessionSummary, SessionView, SetupState, SlashCommandInfo, SourceRequest, TimelinePage, Update,
+    WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -58,6 +60,26 @@ fn workspace() -> WorkspaceId {
 
 fn session() -> SessionId {
     "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70".parse().unwrap()
+}
+
+fn cutover_plan() -> CutoverPlan {
+    let path = |value: &str| CutoverPath::from_path(Path::new(value)).unwrap();
+    CutoverPlan::from_facts(CutoverFacts {
+        places: CutoverPlaces {
+            source_root: path("/home/u/Ensemblr"),
+            source_config: path("/home/u/.config/ensemblr"),
+            destination_root: path("/srv/ensemblr"),
+            destination_config: path("/etc/ensemblr"),
+            destination_data: path("/var/lib/ensemblr"),
+        },
+        config_digest: ConfigDigest::of(b"{}"),
+        projects: Vec::new(),
+        workspaces: Vec::new(),
+        sessions: Vec::new(),
+        skips: Vec::new(),
+        not_migrated: Vec::new(),
+    })
+    .unwrap()
 }
 
 fn session_summary(state: SessionState) -> SessionSummary {
@@ -360,6 +382,7 @@ where
 const fn request_tag(request: &Request) -> &'static str {
     match request {
         Request::Status => "status",
+        Request::Cutover(_) => "cutover",
         Request::Stop => "stop",
         Request::ListProjects => "list_projects",
         Request::AddProject { .. } => "add_project",
@@ -411,6 +434,7 @@ const fn request_tag(request: &Request) -> &'static str {
         Request::Agent(_) => "agent",
         Request::Control(_) => "control",
         Request::Sync(_) => "sync",
+        Request::Integrations(_) => "integrations",
     }
 }
 
@@ -428,6 +452,7 @@ fn every_request_reads_back_as_it_was_written() {
     check_all(
         &[
             Request::Status,
+            Request::Cutover(CutoverRequest::DryRun),
             Request::Stop,
             Request::ListProjects,
             Request::AddProject { path: path() },
@@ -587,7 +612,10 @@ fn every_source_of_a_new_workspace_reads_back() {
             duplicate: false,
         },
         SourceRequest::PullRequest { number: 7 },
-        SourceRequest::Issue { number: 12 },
+        SourceRequest::Issue {
+            repo: Some("octocat/demo".to_owned()),
+            number: 12,
+        },
         SourceRequest::IssueLink {
             title: "Crash".to_owned(),
             url: "https://linear.app/x".to_owned(),
@@ -605,6 +633,7 @@ const fn response_tag(response: &Response) -> &'static str {
     match response {
         Response::Done => "done",
         Response::Status { .. } => "status",
+        Response::Cutover(_) => "cutover",
         Response::Projects { .. } => "projects",
         Response::Project { .. } => "project",
         Response::Workspaces { .. } => "workspaces",
@@ -629,6 +658,7 @@ const fn response_tag(response: &Response) -> &'static str {
         Response::Agent(_) => "agent",
         Response::Control(_) => "control",
         Response::Sync(_) => "sync",
+        Response::Integrations(_) => "integrations",
     }
 }
 
@@ -639,11 +669,15 @@ fn every_response_reads_back_as_it_was_written() {
             Response::Done,
             Response::Status {
                 status: DaemonStatus {
+                    product: Product::development(),
                     version: "0.1.0".to_owned(),
                     pid: 42,
                     places: Places::under(Path::new("/tmp/next")),
                 },
             },
+            Response::Cutover(CutoverResponse::Plan {
+                plan: cutover_plan(),
+            }),
             Response::Projects {
                 projects: vec![project_info()],
             },
@@ -748,6 +782,7 @@ const fn update_tag(update: &Update) -> &'static str {
         Update::Agent(_) => "agent",
         Update::Control(_) => "control",
         Update::Sync(_) => "sync",
+        Update::Integrations(_) => "integrations",
         // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Update::Settings(_) => "settings",
     }
@@ -797,6 +832,7 @@ const fn failure_tag(failure: &Failure) -> &'static str {
         Failure::InvalidRequest { .. } => "invalid_request",
         Failure::Unsupported => "unsupported",
         Failure::Internal => "internal",
+        Failure::Cutover(_) => "cutover",
         Failure::UnknownProject { .. } => "unknown_project",
         Failure::UnknownWorkspace { .. } => "unknown_workspace",
         Failure::UnknownSubscription => "unknown_subscription",
@@ -845,12 +881,17 @@ const fn failure_tag(failure: &Failure) -> &'static str {
         Failure::Agent(_) => "agent",
         Failure::Control(_) => "control",
         Failure::Sync(_) => "sync",
+        Failure::Integrations(_) => "integrations",
         // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Failure::Settings(_) => "settings",
     }
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the exhaustive fixture is clearest as one list of every protocol failure"
+)]
 fn every_failure_reads_back_as_it_was_written() {
     check_all(
         &[
@@ -859,6 +900,9 @@ fn every_failure_reads_back_as_it_was_written() {
             },
             Failure::Unsupported,
             Failure::Internal,
+            Failure::Cutover(CutoverFailure::WrongChannel {
+                channel: ensemblr_core::product::Channel::Dev,
+            }),
             Failure::UnknownProject { project: project() },
             Failure::UnknownWorkspace {
                 workspace: workspace(),

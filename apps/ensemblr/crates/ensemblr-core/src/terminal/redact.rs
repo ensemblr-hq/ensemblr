@@ -60,15 +60,23 @@ impl Redactor {
         }
         let mut text = std::mem::take(&mut self.carry);
         text.extend_from_slice(input);
+        self.process(text, out, false);
+    }
+
+    /// Replaces the matches in `text`. A non-final chunk retains a suffix
+    /// that a later chunk could complete; a final one resolves every complete
+    /// match before emitting the remainder.
+    fn process(&mut self, mut text: Vec<u8>, out: &mut Vec<u8>, final_chunk: bool) {
         // The echo is masked only before the first newline.
         let newline = text.iter().position(|byte| *byte == b'\n');
         let mut at = 0;
         let mut keep = None;
         while let Some((start, length, mask)) = self.earliest(&text, at, newline) {
             // A longer value may start here and end in the next chunk.
-            if text
-                .get(start..)
-                .is_some_and(|rest| self.could_start(rest, length + 1))
+            if !final_chunk
+                && text
+                    .get(start..)
+                    .is_some_and(|rest| self.could_start(rest, length + 1))
             {
                 keep = Some(start);
                 break;
@@ -86,12 +94,16 @@ impl Redactor {
             at = start + length;
         }
         let keep = keep.unwrap_or_else(|| {
-            (at..text.len())
-                .find(|start| {
-                    text.get(*start..)
-                        .is_some_and(|rest| self.could_start(rest, 1))
-                })
-                .unwrap_or(text.len())
+            if final_chunk {
+                text.len()
+            } else {
+                (at..text.len())
+                    .find(|start| {
+                        text.get(*start..)
+                            .is_some_and(|rest| self.could_start(rest, 1))
+                    })
+                    .unwrap_or(text.len())
+            }
         });
         out.extend_from_slice(text.get(at..keep).unwrap_or_default());
         if newline.is_some_and(|newline| newline < keep) {
@@ -103,7 +115,9 @@ impl Redactor {
 
     /// Appends what it holds back, as the output ends.
     pub fn flush(&mut self, out: &mut Vec<u8>) {
-        out.append(&mut self.carry);
+        let text = std::mem::take(&mut self.carry);
+        self.process(text, out, true);
+        self.echo = None;
     }
 
     /// The first value in `text` from `at`, the longest of those that start
@@ -172,5 +186,41 @@ impl fmt::Debug for Redactor {
             .field("values", &names)
             .field("masking_echo", &self.echo.is_some())
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Redactor;
+
+    fn prefixes() -> Redactor {
+        Redactor::with(vec![
+            ("SHORT".to_owned(), b"abc".to_vec()),
+            ("LONG".to_owned(), b"abcdef".to_vec()),
+        ])
+    }
+
+    #[test]
+    fn a_secret_that_prefixes_another_is_redacted_at_eof() {
+        let mut redactor = prefixes();
+        let mut out = Vec::new();
+
+        redactor.apply(b"abc", &mut out);
+        assert_eq!(out.as_slice(), b"");
+        redactor.flush(&mut out);
+
+        assert_eq!(out, b"[redacted:SHORT]");
+    }
+
+    #[test]
+    fn a_longer_secret_split_across_chunks_uses_its_own_name() {
+        let mut redactor = prefixes();
+        let mut out = Vec::new();
+
+        redactor.apply(b"before abc", &mut out);
+        redactor.apply(b"def after", &mut out);
+        redactor.flush(&mut out);
+
+        assert_eq!(out, b"before [redacted:LONG] after");
     }
 }

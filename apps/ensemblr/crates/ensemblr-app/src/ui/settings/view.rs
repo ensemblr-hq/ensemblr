@@ -132,7 +132,12 @@ impl SettingsView {
         let app = self.app.read(cx);
         let route = match app.view() {
             View::Settings(route) => route,
-            View::Workspace | View::Board | View::History | View::Onboarding => Route::default(),
+            View::Workspace
+            | View::Board
+            | View::History
+            | View::Linear
+            | View::Cutover
+            | View::Onboarding => Route::default(),
         };
         let project = route
             .pane

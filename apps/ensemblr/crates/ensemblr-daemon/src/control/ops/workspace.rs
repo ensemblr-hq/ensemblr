@@ -16,7 +16,10 @@ pub(crate) mod linear;
 mod review;
 mod settings;
 
+pub(crate) use settings::validate_update_app_settings;
+
 use std::collections::HashMap;
+use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -40,20 +43,26 @@ pub(crate) struct State {
 }
 
 /// Runs a Workspace op: each area routes its own.
-pub(crate) async fn run(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
-    if let Some(reply) = focus::route(shared, origin, &args).await {
-        return reply;
-    }
-    if let Some(reply) = board::route(shared, origin, &args).await {
-        return reply;
-    }
-    if let Some(reply) = review::route(shared, origin, &args).await {
-        return reply;
-    }
-    if let Some(answer) = linear::route(shared, origin, &args) {
-        return Ok(answer);
-    }
-    settings::route(shared, origin, &args).await
+pub(crate) fn run<'a>(
+    shared: &'a Arc<Shared>,
+    origin: &'a Origin,
+    args: Args,
+) -> impl Future<Output = Reply> + Send + 'a {
+    Box::pin(async move {
+        if let Some(reply) = focus::route(shared, origin, &args).await {
+            return reply;
+        }
+        if let Some(reply) = board::route(shared, origin, &args).await {
+            return reply;
+        }
+        if let Some(reply) = review::route(shared, origin, &args).await {
+            return reply;
+        }
+        if let Some(answer) = linear::route(shared, origin, &args).await {
+            return Ok(answer);
+        }
+        settings::route(shared, origin, &args).await
+    })
 }
 
 /// `answer`, an object, with `key` set to `value`.

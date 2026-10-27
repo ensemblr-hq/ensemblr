@@ -1,7 +1,7 @@
 //! The pieces every list of Connectors is drawn from (ADR 0056): the icon
 //! for a Connector's kind, its status dot, the segmented switch that sets
-//! it, the warning a Program on this computer carries, and the list a
-//! Project, an Automation or a Task chooses from ([`ConnectorList`]).
+//! it, the warning a Program on this computer or Ensemblr carries, and the
+//! list a Project, an Automation or a Task chooses from ([`ConnectorList`]).
 
 mod list;
 mod popover;
@@ -23,7 +23,7 @@ pub(crate) use self::popover::connectors_popover;
 pub(crate) use self::project::open_project_connectors;
 #[cfg(test)]
 pub(crate) use self::project::show_project_connectors;
-use crate::model::connectors::{PROGRAM_WARNING, SETTINGS, UNSUPPORTED, setting_hint};
+use crate::model::connectors::{SETTINGS, UNSUPPORTED, setting_hint};
 use crate::model::diagnostics::status::Tone;
 use crate::state::connectors::ConnectorsModel;
 use crate::ui::parts::{brand, brand_text, muted};
@@ -58,6 +58,7 @@ pub(crate) fn status_dot(tone: Tone, cx: &App) -> Div {
     let color = match tone {
         Tone::Good => cx.theme().success,
         Tone::Warning => cx.theme().warning,
+        Tone::Danger => cx.theme().danger,
         Tone::Muted => cx.theme().muted_foreground,
     };
     div()
@@ -119,8 +120,9 @@ pub(crate) fn setting_index(setting: ConnectorSetting) -> Option<usize> {
     SETTINGS.iter().position(|known| *known == setting)
 }
 
-/// The line a Program on this computer that isn't Off carries.
-pub(crate) fn program_warning(cx: &App) -> AnyElement {
+/// The line a Program on this computer, or the Ensemblr Connector, that
+/// isn't Off carries: `text` after a warning sign.
+pub(crate) fn warning_line(text: &'static str, cx: &App) -> AnyElement {
     h_flex()
         .items_start()
         .gap_1p5()
@@ -133,7 +135,7 @@ pub(crate) fn program_warning(cx: &App) -> AnyElement {
                     .text_color(cx.theme().warning),
             ),
         )
-        .child(div().flex_1().min_w_0().child(PROGRAM_WARNING))
+        .child(div().flex_1().min_w_0().child(text))
         .into_any_element()
 }
 

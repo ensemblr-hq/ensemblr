@@ -4,14 +4,144 @@
 //! ends with, wherever it is under `sessions`, so a rollout another Machine
 //! wrote can be put back under the date its id was made (phase 16).
 
+use std::collections::BTreeMap;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use chrono::DateTime;
 use ensemblr_base::SessionId;
+use ensemblr_harness::{
+    DiscoveryBudget, DiscoveryError, DiscoveryItem, bounded_directories, directory_entries,
+    discover_for_cwd, first_json_record, sort_newest_first,
+};
 
 /// Where Codex keeps its rollouts, below its home directory.
 const SESSIONS: &str = "sessions";
+
+/// Enough for Codex's first rollout record, without trusting an unbounded
+/// line from a user-owned file.
+const FIRST_RECORD_LIMIT: u64 = 64 * 1024;
+
+/// One resumable Codex rollout for a working directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rollout {
+    /// Codex's thread id, recorded in the rollout's session metadata.
+    pub id: SessionId,
+    /// The rollout file. It is always a regular file, never a link.
+    pub path: PathBuf,
+    /// The file's modification time, for newest-first presentation.
+    pub modified: SystemTime,
+}
+
+impl DiscoveryItem for Rollout {
+    fn id(&self) -> SessionId {
+        self.id
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn modified(&self) -> SystemTime {
+        self.modified
+    }
+}
+
+/// Finds Codex rollouts whose session metadata records `cwd`.
+///
+/// `codex_home` is explicit (normally `$CODEX_HOME` or `~/.codex`); no
+/// environment variable or user default is read. The result is newest first
+/// and then stable by id.
+///
+/// # Errors
+///
+/// Returns an error when `cwd` cannot be resolved or a date directory exists
+/// but cannot be read. Missing stores yield an empty result.
+pub fn rollouts_for_cwd(codex_home: &Path, cwd: &Path) -> io::Result<Vec<Rollout>> {
+    discover_for_cwd(cwd, |budget| rollouts_by_cwd(codex_home, budget))
+}
+
+/// Indexes every Codex rollout by its canonical recorded CWD in one bounded
+/// store walk.
+///
+/// # Errors
+///
+/// [`DiscoveryError`] when a directory cannot be read or the aggregate
+/// limits are exceeded.
+pub fn rollouts_by_cwd(
+    codex_home: &Path,
+    budget: &mut DiscoveryBudget,
+) -> Result<BTreeMap<PathBuf, Vec<Rollout>>, DiscoveryError> {
+    let sessions = sessions_directory(codex_home);
+    let mut indexed = BTreeMap::<PathBuf, Vec<Rollout>>::new();
+    for year in bounded_directories(&sessions, budget)? {
+        for month in bounded_directories(&year, budget)? {
+            for day in bounded_directories(&month, budget)? {
+                for entry in directory_entries(&day)? {
+                    let Ok(kind) = entry.file_type() else {
+                        budget.visit(0)?;
+                        continue;
+                    };
+                    let metadata = entry.metadata().ok();
+                    budget.visit(
+                        metadata
+                            .as_ref()
+                            .filter(|_| kind.is_file())
+                            .map_or(0, fs::Metadata::len),
+                    )?;
+                    if !kind.is_file() {
+                        continue;
+                    }
+                    let path = entry.path();
+                    let Some((id, recorded)) = rollout_metadata(&path) else {
+                        continue;
+                    };
+                    let Some(modified) = metadata.and_then(|metadata| metadata.modified().ok())
+                    else {
+                        continue;
+                    };
+                    indexed
+                        .entry(recorded)
+                        .or_default()
+                        .push(Rollout { id, path, modified });
+                }
+            }
+        }
+    }
+    for found in indexed.values_mut() {
+        sort_newest_first(found);
+    }
+    Ok(indexed)
+}
+
+fn rollout_metadata(path: &Path) -> Option<(SessionId, PathBuf)> {
+    let name = path.file_name()?.to_str()?;
+    if !name.starts_with("rollout-")
+        || !path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("jsonl"))
+    {
+        return None;
+    }
+    let record = first_record(path)?;
+    if record.get("type")?.as_str()? != "session_meta" {
+        return None;
+    }
+    let payload = record.get("payload")?;
+    let id = payload.get("id")?.as_str()?.parse().ok()?;
+    let cwd = Path::new(payload.get("cwd")?.as_str()?);
+    if !cwd.is_absolute() {
+        return None;
+    }
+    let cwd = fs::canonicalize(cwd).ok()?;
+    Some((id, cwd))
+}
+
+fn first_record(path: &Path) -> Option<serde_json::Value> {
+    first_json_record(path, FIRST_RECORD_LIMIT)
+}
 
 /// The directory under `codex_home` where Codex keeps its rollouts.
 #[must_use]
@@ -84,11 +214,14 @@ pub fn restored_rollout(sessions: &Path, thread: SessionId) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::os::unix::fs::symlink;
     use std::path::Path;
 
     use ensemblr_base::SessionId;
 
-    use super::{find_rollout, restored_rollout, rollout_path, sessions_directory};
+    use super::{
+        find_rollout, restored_rollout, rollout_path, rollouts_for_cwd, sessions_directory,
+    };
 
     fn thread(text: &str) -> SessionId {
         text.parse().unwrap()
@@ -131,5 +264,52 @@ mod tests {
         );
         assert_eq!(rollout_path(&sessions, id), rollout);
         assert_eq!(find_rollout(&sessions, "nobody"), None);
+    }
+
+    #[test]
+    fn rollouts_match_their_bounded_session_metadata_and_never_follow_links() {
+        let fixture = tempfile::tempdir().unwrap();
+        let cwd = fixture.path().join("work");
+        let elsewhere = fixture.path().join("elsewhere");
+        fs::create_dir(&cwd).unwrap();
+        fs::create_dir(&elsewhere).unwrap();
+        let day = fixture.path().join("codex/sessions/2026/10/27");
+        fs::create_dir_all(&day).unwrap();
+        let here =
+            day.join("rollout-2026-10-27T01-00-00-0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e.jsonl");
+        fs::write(
+            &here,
+            metadata(&cwd, "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e"),
+        )
+        .unwrap();
+        fs::write(
+            day.join("rollout-2026-10-27T02-00-00-0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6f.jsonl"),
+            metadata(&elsewhere, "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6f"),
+        )
+        .unwrap();
+        fs::write(day.join("rollout-malformed.jsonl"), "not json\n").unwrap();
+        symlink(
+            &here,
+            day.join("rollout-2026-10-27T03-00-00-0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70.jsonl"),
+        )
+        .unwrap();
+
+        let found = rollouts_for_cwd(&fixture.path().join("codex"), &cwd).unwrap();
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            found[0].id.to_string(),
+            "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e"
+        );
+        assert_eq!(found[0].path, here);
+    }
+
+    fn metadata(cwd: &Path, id: &str) -> String {
+        serde_json::json!({
+            "type": "session_meta",
+            "payload": {"id": id, "cwd": cwd},
+        })
+        .to_string()
+            + "\n"
     }
 }
