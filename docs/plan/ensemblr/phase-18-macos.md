@@ -5,7 +5,7 @@
 - Depends on: [phase 17](phase-17-linux-packaging-and-cutover.md)
 - ADRs: 0102, 0106, 0108, 0109, 0116; Concierge ADRs 0002, 0063, 0067, 0068
 - Ensemblr 0.2 ADRs, read for behaviour only: 0028, 0074, 0076
-- Crates and files: `ensemblr-daemon`, `ensemblr-secrets`, `ensemblr-app`, `justfile`, `packaging/`
+- Crates and files: `ensemblr-daemon`, `ensemblr-secrets`, `ensemblr-app`, `ensemblr-bench`, `justfile`, `packaging/`
 
 macOS isn't designed here. Since phase 7 the app has had a native menu bar driven by the one command table, a title bar lined up with the native traffic lights (Concierge ADR 0063), and snapshots with both Linux and macOS chrome, and every phase since has run `just mac-check`. This phase ports what's platform-specific, ships it, and verifies on the real Mac that the menu bar and the traffic lights behave natively.
 
@@ -36,7 +36,7 @@ Ensemblr runs on macOS on Apple silicon and Intel, signed and notarized. Its sec
   - If the new app ships as an update to existing 0.2 Mac installs, the feed name `update-darwin-arm64.json` is frozen (Ensemblr 0.2 ADR 0074). Otherwise, record that it doesn't apply.
   - A copy installed by Homebrew never updates itself (Ensemblr 0.2 ADR 0076).
 - **Snapshots on macOS.** Run `just ui-snapshots` on the Mac as well, and compare the macOS chrome there with the macOS-chrome snapshots rendered on Linux.
-- **Benchmark on macOS.** Run `just bench` on the Mac over SSH, and record the Mac's hardware in the summary.
+- **Benchmark on macOS.** Run `just bench` and `just bench-soak` on the Mac over SSH, and record the Mac's hardware in the summary. The same scenario, units and budgets from ADR 0108 apply on both platforms. Per-terminal CPU is unavailable on macOS and remains an informational measure.
 
 ## Done when
 
@@ -46,7 +46,7 @@ Ensemblr runs on macOS on Apple silicon and Intel, signed and notarized. Its sec
 - **Secrets.** Keychain secrets survive a restart and never show up in logs.
 - **Open in….** It lists only installed apps.
 - **Sleep prevention.** `pmset -g assertions` shows the assertion while agents run and doesn't show it otherwise.
-- **Bench on the Mac.** `just bench` on the Mac is within every ADR 0108 budget, with the summary in `docs/plan/ensemblr/bench/phase-18.md`.
+- **Bench on the Mac.** `just bench` and `just bench-soak` on the Mac are within every ADR 0108 budget, with the summary in `docs/plan/ensemblr/bench/phase-18.md`.
 - **Shared gates.** `nix develop -c just check` is green for both apps on Linux.
 - **UI checks.**
   - Any macOS-only UI went through the `design-taste-frontend` skill.
