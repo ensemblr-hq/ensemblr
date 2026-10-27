@@ -62,6 +62,8 @@ trait Registration: fmt::Debug {
 pub struct Agent {
     domain: String,
     identity: Identity,
+    /// The absolute path of the daemon this bundle carries.
+    program: String,
     registration: Box<dyn Registration>,
 }
 
@@ -69,51 +71,79 @@ pub struct Agent {
 impl Agent {
     /// The daemon agent carried by the current main bundle, when that bundle
     /// has `app_id`. A cargo-built binary has no app bundle and answers
-    /// `None`, so development keeps its direct-spawn fallback.
+    /// `None`, so development keeps its direct-spawn fallback. `daemon` is
+    /// the program the bundle's plist names.
     #[cfg(target_os = "macos")]
     #[must_use]
-    pub fn for_main_bundle(app_id: &str) -> Option<Self> {
+    pub fn for_main_bundle(app_id: &str, daemon: &std::path::Path) -> Option<Self> {
         if !crate::login::main_app::from_bundle(app_id) {
             return None;
         }
         let identity = Identity::new(app_id);
         let registration = Box::new(SystemRegistration::new(identity.plist()));
+        // launchd prints the resolved path: `/private/tmp`, not `/tmp`.
+        let program = std::fs::canonicalize(daemon).unwrap_or_else(|_| daemon.to_owned());
         Some(Self::registered(
             rustix::process::getuid().as_raw(),
             identity,
+            program.display().to_string(),
             registration,
         ))
     }
 
-    fn registered(uid: u32, identity: Identity, registration: Box<dyn Registration>) -> Self {
+    fn registered(
+        uid: u32,
+        identity: Identity,
+        program: String,
+        registration: Box<dyn Registration>,
+    ) -> Self {
         Self {
             domain: format!("gui/{uid}"),
             identity,
+            program,
             registration,
         }
     }
 
     /// Starts the daemon unless it already runs, registering the bundle's
-    /// agent first when launchd has not loaded it.
+    /// agent first when launchd has not loaded it, or has loaded it for
+    /// another copy of the app.
     ///
     /// # Errors
     ///
     /// Why launchctl or macOS refused the agent.
     pub fn start(&self) -> Result<(), String> {
         self.start_with(&mut |arguments| {
-            crate::service::run("/bin/launchctl", arguments).map_err(|error| error.to_string())
+            crate::service::output("/bin/launchctl", arguments).map_err(|error| error.to_string())
         })
     }
 
     fn start_with(
         &self,
-        launchctl: &mut dyn FnMut(&[&str]) -> Result<(), String>,
+        launchctl: &mut dyn FnMut(&[&str]) -> Result<String, String>,
     ) -> Result<(), String> {
         let service = self.service();
-        if launchctl(&["print", &service]).is_ok() {
-            return launchctl(&["kickstart", &service]);
+        match launchctl(&["print", &service]) {
+            Ok(printed) if self.runs_this_program(&printed) => {
+                launchctl(&["kickstart", &service]).map(drop)
+            }
+            // Registered from a copy of the app that has since moved, been
+            // replaced or been deleted, such as a build run from a scratch
+            // folder: kickstarting it starts that copy's daemon, or nothing.
+            Ok(_) => {
+                launchctl(&["bootout", &service])?;
+                register(self.registration.as_ref())
+            }
+            Err(_) => register(self.registration.as_ref()),
         }
-        register(self.registration.as_ref())
+    }
+
+    /// Whether launchd's description of the loaded agent names this bundle's
+    /// daemon. An `SMAppService` agent's program appears only there, quoted,
+    /// as its helper event's `Executable`; a description without it is
+    /// treated as another copy's, so the agent is registered afresh.
+    fn runs_this_program(&self, printed: &str) -> bool {
+        printed.contains(&format!("\"{}\"", self.program))
     }
 
     fn service(&self) -> String {
@@ -243,6 +273,7 @@ mod tests {
     use super::{Agent, Identity, Registration, Status, unregister_result};
 
     const NONE: [&str; 0] = [];
+    const PROGRAM: &str = "/Applications/Ensemblr.app/Contents/MacOS/ensemblr-daemon";
 
     #[derive(Debug)]
     struct Fake {
@@ -273,19 +304,29 @@ mod tests {
             calls: Rc::clone(&calls),
         });
         (
-            Agent::registered(501, Identity::new(app_id), registration),
+            Agent::registered(501, Identity::new(app_id), PROGRAM.to_owned(), registration),
             calls,
         )
     }
 
-    fn asked(agent: &Agent, loaded: bool) -> (Result<(), String>, Vec<String>) {
+    /// What `launchctl print` says about an `SMAppService` agent for `program`.
+    fn printed(program: &str) -> String {
+        format!(
+            "program identifier = Contents/MacOS/ensemblr-daemon (mode: 2)\n\
+             descriptor = {{\n\"Executable\" => \"{program}\"\n}}\n"
+        )
+    }
+
+    /// Starts `agent` against a launchctl that has loaded nothing, or an
+    /// agent it describes as `loaded`.
+    fn asked(agent: &Agent, loaded: Option<&str>) -> (Result<(), String>, Vec<String>) {
         let mut calls = Vec::new();
         let outcome = agent.start_with(&mut |arguments| {
             calls.push(arguments.join(" "));
-            if arguments[0] == "print" && !loaded {
-                Err("not loaded".to_owned())
-            } else {
-                Ok(())
+            match (arguments[0], loaded) {
+                ("print", None) => Err("not loaded".to_owned()),
+                ("print", Some(program)) => Ok(printed(program)),
+                _ => Ok(String::new()),
             }
         });
         (outcome, calls)
@@ -321,7 +362,7 @@ mod tests {
     fn a_loaded_channel_agent_is_kickstarted() {
         let (agent, registrations) = agent("dev.soldunov.ensemblr-canary", Status::Enabled);
 
-        let (outcome, calls) = asked(&agent, true);
+        let (outcome, calls) = asked(&agent, Some(PROGRAM));
 
         outcome.unwrap();
         assert_eq!(
@@ -335,6 +376,29 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_loaded_for_another_copy_of_the_app_is_registered_again() {
+        for stale in [
+            "/private/tmp/scratch/target/macos/Ensemblr.app/Contents/MacOS/ensemblr-daemon",
+            "/Applications/Ensemblr.app.old/Contents/MacOS/ensemblr-daemon",
+            "",
+        ] {
+            let (agent, registrations) = agent("dev.soldunov.ensemblr", Status::Enabled);
+
+            let (outcome, calls) = asked(&agent, Some(stale));
+
+            outcome.unwrap();
+            assert_eq!(
+                calls,
+                [
+                    "print gui/501/dev.soldunov.ensemblr.daemon",
+                    "bootout gui/501/dev.soldunov.ensemblr.daemon",
+                ]
+            );
+            assert_eq!(*registrations.borrow(), ["unregister", "register"]);
+        }
+    }
+
+    #[test]
     fn an_unloaded_agent_is_registered_or_registered_again() {
         for (status, expected) in [
             (Status::NotRegistered, &["register"][..]),
@@ -342,7 +406,7 @@ mod tests {
         ] {
             let (agent, registrations) = agent("dev.soldunov.ensemblr", status);
 
-            let (outcome, launchctl) = asked(&agent, false);
+            let (outcome, launchctl) = asked(&agent, None);
 
             outcome.unwrap();
             assert_eq!(*registrations.borrow(), expected);
@@ -357,7 +421,7 @@ mod tests {
             (Status::NotFound, "doesn't carry"),
         ] {
             let (agent, registrations) = agent("dev.soldunov.ensemblr", status);
-            let (outcome, _) = asked(&agent, false);
+            let (outcome, _) = asked(&agent, None);
 
             assert!(outcome.unwrap_err().contains(reason));
             assert_eq!(*registrations.borrow(), NONE);
