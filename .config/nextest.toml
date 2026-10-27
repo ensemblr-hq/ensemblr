@@ -1,0 +1,7 @@
+# macOS restarts its recursive FSEvents stream when a Workspace watch opens or
+# closes. Run those tests alone so unrelated I/O-heavy tests cannot consume
+# their real-time delivery budgets.
+[[profile.default.overrides]]
+platform = 'cfg(target_os = "macos")'
+filter = 'package(ensemblr-daemon) & test(/^live::tests::/)'
+threads-required = "num-test-threads"
