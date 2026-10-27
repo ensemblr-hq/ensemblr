@@ -160,7 +160,14 @@ async fn choose(
             .iter()
             .any(|worktree| worktree.branch.as_deref() == Some(copies.branch));
         if held {
-            notices.push(skipped(RefreshSkip::CheckedOut));
+            // The Workspace still forks from the fetched upstream; only the
+            // local copy stays where its worktree has it, so there is
+            // nothing to tell the user (a Project opened in place always
+            // has its Base branch checked out).
+            tracing::debug!(
+                branch = copies.branch,
+                "the base branch is checked out elsewhere; forking from its upstream"
+            );
         } else {
             let (new, old) = (copies.upstream.to_string(), copies.local.to_string());
             let name = format!("refs/heads/{}", copies.branch);
