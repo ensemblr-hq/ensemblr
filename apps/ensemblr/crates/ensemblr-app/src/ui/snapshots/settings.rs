@@ -319,27 +319,54 @@ fn codex_signed_out(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVie
 
 /// Appearance with `theme: "blue"`, ignored, and its line under the row.
 fn field_diagnostic(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let mut snapshot = snapshot(&usual());
-    snapshot.diagnostics = vec![ConfigDiagnostic {
-        setting: Some(SettingId::Theme),
-        found: Some(json!("blue")),
-        diagnostic: Diagnostic {
-            severity: Severity::Warning,
-            path: "app.appearance.theme".to_owned(),
-            code: DiagnosticCode::InvalidValue,
+    let initial = snapshot(&usual());
+    settings_scene(
+        Pane::Appearance,
+        ConfigSnapshot {
+            diagnostics: vec![ConfigDiagnostic {
+                setting: Some(SettingId::Theme),
+                found: Some(json!("blue")),
+                diagnostic: Diagnostic {
+                    severity: Severity::Warning,
+                    path: "app.appearance.theme".to_owned(),
+                    code: DiagnosticCode::InvalidValue,
+                },
+            }],
+            ..initial
         },
-    }];
-    on_settings(Pane::Appearance, snapshot, |_, _| {}, chrome, window, cx)
+        chrome,
+        window,
+        cx,
+    )
 }
 
 /// `config.json` doesn't parse: the block error, every control off.
 fn unparseable(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let mut snapshot = snapshot(&usual());
-    snapshot.file = FileState::Unparseable {
-        line: 12,
-        column: 4,
-    };
-    on_settings(Pane::General, snapshot, |_, _| {}, chrome, window, cx)
+    let initial = snapshot(&usual());
+    settings_scene(
+        Pane::General,
+        ConfigSnapshot {
+            file: FileState::Unparseable {
+                line: 12,
+                column: 4,
+            },
+            ..initial
+        },
+        chrome,
+        window,
+        cx,
+    )
+}
+
+/// One Settings snapshot with no interaction after it opens.
+fn settings_scene(
+    pane: Pane,
+    snapshot: ConfigSnapshot,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    on_settings(pane, snapshot, |_, _| {}, chrome, window, cx)
 }
 
 /// General with the root's confirmation open over it.

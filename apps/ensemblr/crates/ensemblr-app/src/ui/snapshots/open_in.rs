@@ -8,6 +8,7 @@ use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
 
 use super::fixtures::{SELECTED, crowded};
+use super::sidebar::health_open;
 use super::{Chromes, Scene};
 use crate::model::open_in::testing::targets;
 use crate::model::setup::testing::report;
@@ -122,9 +123,7 @@ fn open_in_menu(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 /// the keyring's warning, and Open Diagnostics.
 fn footer_setup_popover(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let (_, main) = window_with_targets(chrome, window, cx);
-    let sidebar = main.read(cx).sidebar().clone();
-    sidebar.update(cx, |sidebar, cx| sidebar.set_health_open(true, cx));
-    main.into()
+    health_open(main, cx)
 }
 
 /// 120 repositories, newest first, a Location chosen.

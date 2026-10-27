@@ -281,11 +281,18 @@ fn shell_tasks() -> Vec<TaskItem> {
 }
 
 /// T1: a finished session with every kind of row.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one fixture, an entry of every kind, row by row"
-)]
 pub(crate) fn kinds() -> Vec<Row> {
+    inspection_rows()
+        .into_iter()
+        .chain(change_rows())
+        .chain(answer_rows())
+        .chain(approval_rows())
+        .chain(follow_up_rows())
+        .collect()
+}
+
+/// The opening prompt and the inspection tools it runs.
+fn inspection_rows() -> Vec<Row> {
     vec![
         lights_prompt(1),
         alone(entry_at(
@@ -319,6 +326,12 @@ pub(crate) fn kinds() -> Vec<Row> {
             json!({"file_path": "/home/you/code/ensemblr/apps/ensemblr/crates/ensemblr-app/src/ui/main_window/title_band.rs"}),
             (160, "", false),
         ),
+    ]
+}
+
+/// The failing test and the edit that fixes it.
+fn change_rows() -> Vec<Row> {
+    vec![
         timed_call(
             (9, 1),
             "Bash",
@@ -344,6 +357,12 @@ pub(crate) fn kinds() -> Vec<Row> {
                 false,
             ),
         ),
+    ]
+}
+
+/// The first answer, its reasoning and its task list.
+fn answer_rows() -> Vec<Row> {
+    vec![
         text(13, 1, ANSWER),
         alone(entry(
             14,
@@ -362,6 +381,12 @@ pub(crate) fn kinds() -> Vec<Row> {
                 items: shell_tasks(),
             },
         )),
+    ]
+}
+
+/// The approved Mac check and its result.
+fn approval_rows() -> Vec<Row> {
+    vec![
         completed(
             entry(
                 16,
@@ -389,6 +414,12 @@ pub(crate) fn kinds() -> Vec<Row> {
             json!({"command": "just mac-check"}),
             (41_000, "All gates passed on the Mac.", false),
         ),
+    ]
+}
+
+/// The answered question and the steered follow-up turn.
+fn follow_up_rows() -> Vec<Row> {
+    vec![
         completed(
             entry(
                 20,
