@@ -48,6 +48,9 @@ const EARLY: Duration = Duration::from_secs(1);
 /// How many `tools/list` calls are timed.
 const LISTS: usize = 200;
 
+/// The daemon's largest accepted timeline page.
+const TIMELINE_PAGE: u32 = 500;
+
 /// Runs the Concierge load beside the load window of `scenario`, with an
 /// agent for each of its Sessions, round-robin over `workspaces`.
 ///
@@ -177,7 +180,7 @@ async fn start(
 /// left out, from the call to its answer as the daemon recorded both, ms.
 async fn delivered(client: &Client, agent: SessionId) -> Result<Vec<u64>, BenchError> {
     let page = client
-        .read_timeline(agent, None, 1_000)
+        .read_timeline(agent, None, TIMELINE_PAGE)
         .await
         .map_err(|error| BenchError::Run(format!("reading an agent's timeline: {error}")))?;
     let mut calls = Vec::new();
