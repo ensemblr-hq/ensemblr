@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_core::control::Lineage;
-use ensemblr_core::cutover::{CutoverPlan, CutoverVerdict};
+use ensemblr_core::cutover::{CutoverPlan, CutoverSession, CutoverVerdict};
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::{HarnessSessionId, ProjectId, SessionId, WorkspaceId};
@@ -83,25 +83,7 @@ pub(super) async fn plan(
         if session.verdict != CutoverVerdict::Adopt {
             continue;
         }
-        let workspace = plan
-            .facts
-            .workspaces
-            .iter()
-            .find(|workspace| {
-                workspace.project == session.project && workspace.name == session.workspace
-            })
-            .and_then(|workspace| {
-                workspace_ids.get(&canonical(Path::new(workspace.source.as_str())))
-            })
-            .copied()
-            .ok_or_else(|| {
-                tracing::error!(
-                    project = session.project,
-                    workspace = session.workspace,
-                    "the Harness Session's Workspace was not adopted"
-                );
-                apply_failure(CutoverApplyProblem::HarnessSession)
-            })?;
+        let workspace = session_workspace(&plan, &workspace_ids, session)?;
         let harness_session = session
             .harness_session
             .parse::<ensemblr_base::SessionId>()
@@ -129,6 +111,29 @@ pub(super) async fn plan(
         adopted_workspaces,
         adopted_sessions,
     })
+}
+
+fn session_workspace(
+    plan: &CutoverPlan,
+    workspace_ids: &BTreeMap<PathBuf, WorkspaceId>,
+    session: &CutoverSession,
+) -> Result<WorkspaceId, Failure> {
+    plan.facts
+        .workspaces
+        .iter()
+        .find(|workspace| {
+            workspace.project == session.project && workspace.name == session.workspace
+        })
+        .and_then(|workspace| workspace_ids.get(&canonical(Path::new(workspace.source.as_str()))))
+        .copied()
+        .ok_or_else(|| {
+            tracing::error!(
+                project = session.project,
+                workspace = session.workspace,
+                "the Harness Session's Workspace was not adopted"
+            );
+            apply_failure(CutoverApplyProblem::HarnessSession)
+        })
 }
 
 async fn revalidate<T>(
