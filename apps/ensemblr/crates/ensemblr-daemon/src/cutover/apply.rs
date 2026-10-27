@@ -146,8 +146,8 @@ where
     let item = item.clone();
     let matches = tokio::task::spawn_blocking(move || check(&shared.config, &item))
         .await
-        .map_err(|error| apply_error(detail, &error))?
-        .map_err(|error| apply_error(detail, &error))?;
+        .map_err(|error| apply_error(detail.clone(), &error))?
+        .map_err(|error| apply_error(detail.clone(), &error))?;
     if matches {
         Ok(())
     } else {
