@@ -36,6 +36,23 @@ enum State {
     Ended(SubagentOutcome),
 }
 
+impl State {
+    /// The Subagent's state from its explicit end, or from whether its
+    /// owning turn still runs when no end arrived.
+    fn of(end: Option<SubagentOutcome>, turn: u32, running: Option<u32>) -> Self {
+        end.map_or_else(
+            || {
+                if running == Some(turn) {
+                    Self::Running
+                } else {
+                    Self::Ended(SubagentOutcome::Stopped)
+                }
+            },
+            Self::Ended,
+        )
+    }
+}
+
 /// The card of the Subagent the call `call` started.
 pub(super) fn card(
     entry: &EntryRow,
@@ -60,15 +77,18 @@ pub(super) fn card(
             } => Some((follower.at, *outcome, summary.as_str())),
             _ => None,
         });
-    let state = end.map_or(State::Running, |(_, outcome, _)| State::Ended(outcome));
+    let state = State::of(
+        end.map(|(_, outcome, _)| outcome),
+        entry.entry.turn,
+        frame::running_turn(read),
+    );
     let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
-    let took = end.map_or(now, |(at, ..)| at) - entry.entry.at;
     let calls = entry
         .steps
         .iter()
         .filter(|step| matches!(step.kind, EntryKind::ToolCall { .. }))
         .count();
-    let facts = format!("{} · {}", words::steps(calls), words::duration(took));
+    let facts = card_facts(calls, state, entry.entry.at, end.map(|(at, ..)| at), now);
     let theme = cx.theme();
     let header = h_flex()
         .id(("subagent", seq.0))
@@ -241,6 +261,26 @@ fn quiet(text: &'static str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// A card's step count and duration. Without a terminal event there is no
+/// honest duration to show once the owning turn has stopped.
+fn card_facts(
+    calls: usize,
+    state: State,
+    started_at: i64,
+    ended_at: Option<i64>,
+    now: i64,
+) -> String {
+    let steps = words::steps(calls);
+    let elapsed = match (ended_at, state) {
+        (Some(ended_at), _) => Some(ended_at - started_at),
+        (None, State::Running) => Some(now - started_at),
+        (None, State::Ended(_)) => None,
+    };
+    elapsed.map_or(steps.clone(), |elapsed| {
+        format!("{steps} · {}", words::duration(elapsed))
+    })
+}
+
 /// Whether the card of `seq` stacks under a card and over one: Subagents
 /// started together share a frame.
 fn stacked(rows: &[Row], seq: TimelineSeq) -> (bool, bool) {
@@ -288,4 +328,41 @@ fn launch<'a>(rows: &'a [Row], seq: TimelineSeq, call: &str) -> Option<&'a Value
             } if launched == call => Some(input),
             _ => None,
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unfinished_subagent_is_stopped_after_its_turn_ends() {
+        assert_eq!(State::of(None, 4, None), State::Ended(SubagentOutcome::Stopped));
+    }
+
+    #[test]
+    fn an_unfinished_subagent_runs_with_its_turn() {
+        assert_eq!(State::of(None, 4, Some(4)), State::Running);
+    }
+
+    #[test]
+    fn an_explicit_subagent_outcome_wins() {
+        assert_eq!(
+            State::of(Some(SubagentOutcome::Completed), 4, Some(4)),
+            State::Ended(SubagentOutcome::Completed)
+        );
+    }
+
+    #[test]
+    fn an_implicitly_stopped_subagent_has_no_made_up_duration() {
+        assert_eq!(
+            card_facts(
+                2,
+                State::Ended(SubagentOutcome::Stopped),
+                1_000,
+                None,
+                9_000
+            ),
+            words::steps(2)
+        );
+    }
 }
