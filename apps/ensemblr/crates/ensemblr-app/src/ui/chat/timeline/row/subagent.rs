@@ -336,7 +336,10 @@ mod tests {
 
     #[test]
     fn an_unfinished_subagent_is_stopped_after_its_turn_ends() {
-        assert_eq!(State::of(None, 4, None), State::Ended(SubagentOutcome::Stopped));
+        assert_eq!(
+            State::of(None, 4, None),
+            State::Ended(SubagentOutcome::Stopped)
+        );
     }
 
     #[test]
