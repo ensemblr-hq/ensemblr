@@ -164,12 +164,19 @@ async fn both_daemons_supervise_a_workspace_and_deliver_an_agent_message() {
         })
         .await;
     }
+    let mcp = format!("{}/mcp", control.url);
     let token = timeout(PATIENCE, async {
         loop {
             if let Some(token) = concierge
                 .ensemblr_tokens()
                 .last()
                 .filter(|token| token.as_str() != "unset")
+                .filter(|_| {
+                    concierge
+                        .invocations()
+                        .last()
+                        .is_some_and(|invocation| invocation.contains(&mcp))
+                })
             {
                 return token.clone();
             }
@@ -177,14 +184,7 @@ async fn both_daemons_supervise_a_workspace_and_deliver_an_agent_message() {
         }
     })
     .await
-    .expect("the Task's Ensemblr token");
-    let mcp = format!("{}/mcp", control.url);
-    assert!(
-        concierge
-            .invocations()
-            .last()
-            .is_some_and(|invocation| invocation.contains(&mcp))
-    );
+    .expect("the Task's Ensemblr token and MCP server");
 
     let workspace = create_workspace(&ensemblr, &mcp, &token);
     prove_agent_round_trip(&mcp, &token, &workspace).await;
@@ -192,6 +192,14 @@ async fn both_daemons_supervise_a_workspace_and_deliver_an_agent_message() {
     client.set_ensemblr_task(Some(task)).await.unwrap();
     let second = start_when_ready(&mcp, &token, &workspace, "bridge-message").await;
     let second_id = second["agentSessionId"].as_str().unwrap().to_owned();
+    updates_until(&mut task_updates, |update| {
+        matches!(update, Update::HeldChanged { held } if held.iter().any(|message| {
+            message.text.contains("Both daemons reached Concierge")
+        }))
+    })
+    .await;
+    wait_for_tool_result(&ensemblr, &second_id).await;
+
     let waiting_mcp = mcp.clone();
     let waiting_token = token.clone();
     let waiting_id = second_id.clone();
@@ -203,13 +211,6 @@ async fn both_daemons_supervise_a_workspace_and_deliver_an_agent_message() {
             &json!({"targets": [waiting_id], "mode": "all", "timeoutMs": 20_000}),
         )
     });
-    updates_until(&mut task_updates, |update| {
-        matches!(update, Update::HeldChanged { held } if held.iter().any(|message| {
-            message.text.contains("Both daemons reached Concierge")
-        }))
-    })
-    .await;
-
     concierge.stop().await;
     waiting.await.unwrap().unwrap();
     let log = ensemblr.cli(&[
@@ -223,6 +224,32 @@ async fn both_daemons_supervise_a_workspace_and_deliver_an_agent_message() {
     assert!(log.contains("not-found"), "{log}");
     assert!(log.contains("No Concierge"), "{log}");
     ensemblr.stop();
+}
+
+async fn wait_for_tool_result(ensemblr: &ProcessFixture, session: &str) {
+    timeout(PATIENCE, async {
+        loop {
+            let log = ensemblr.cli(&[
+                OsStr::new("session"),
+                OsStr::new("log"),
+                OsStr::new(session),
+                OsStr::new("--json"),
+            ]);
+            assert!(log.status.success(), "{}", output(&log));
+            let page: Value = serde_json::from_slice(&log.stdout).unwrap();
+            let acknowledged = page["entries"].as_array().is_some_and(|entries| {
+                entries
+                    .iter()
+                    .any(|entry| entry["kind"]["type"] == "tool_result")
+            });
+            if acknowledged {
+                return;
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("Concierge to acknowledge the agent's message");
 }
 
 fn create_workspace(ensemblr: &ProcessFixture, mcp: &str, token: &str) -> String {
