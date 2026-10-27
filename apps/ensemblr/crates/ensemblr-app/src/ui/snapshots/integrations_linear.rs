@@ -2,7 +2,7 @@
 //! and a Workspace header with a linked issue (phase 14 §3.4 #4–6, #8).
 
 #![cfg_attr(
-    feature = "ui-snapshots",
+    any(test, feature = "ui-snapshots"),
     expect(clippy::unwrap_used, reason = "literal snapshot fixtures are valid")
 )]
 

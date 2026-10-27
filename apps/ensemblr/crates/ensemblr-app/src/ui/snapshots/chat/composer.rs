@@ -7,7 +7,7 @@
 //! timeline above shows part B's rows of every kind.
 
 #![cfg_attr(
-    feature = "ui-snapshots",
+    any(test, feature = "ui-snapshots"),
     expect(clippy::unwrap_used, reason = "literal snapshot fixtures are valid")
 )]
 

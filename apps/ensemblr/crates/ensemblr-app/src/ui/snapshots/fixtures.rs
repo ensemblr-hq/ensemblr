@@ -3,7 +3,7 @@
 //! emoji or CJK (phase 7 §4.2 rule 4).
 
 #![cfg_attr(
-    feature = "ui-snapshots",
+    any(test, feature = "ui-snapshots"),
     expect(clippy::unwrap_used, reason = "literal snapshot fixtures are valid")
 )]
 
