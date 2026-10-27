@@ -41,10 +41,18 @@ credentials.
 
 ## Final integrated checks
 
-Record these after all Phase 18 platform code lands:
+The safe hardware and integration smokes pass on the final review-fixed tree:
+
+- Keychain persistence survives reopening and manages a credential family;
+- the IOPM assertion exists only while the daemon holds it, with `pmset`
+  confirming the live assertion;
+- all seven Open-in tests pass, including hostile-symlink cases;
+- the three native-menu coverage tests pass, including ambiguous chords.
+
+The remaining final checks are:
 
 - `just mac-check` and the arm64 live bundle smoke;
 - the Developer ID and notarization receipts for arm64 and x64;
 - `just bench` with every ADR 0108 budget and its report path;
 - the macOS snapshot comparison, menu model test and manual menu pass;
-- the traffic-light, full-screen, Stage Manager, Keychain and `pmset` checks.
+- the traffic-light, full-screen and Stage Manager checks.

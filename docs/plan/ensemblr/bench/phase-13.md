@@ -35,5 +35,7 @@ logs are in `.context/phase-13-14/`.
 The first targeted Bridge snapshot run stopped at
 `apps/concierge/crates/concierge-app/src/ui/snapshots/connectors/ensemblr.rs:398`
 because the fixture had no connectors model. The failing command and output are
-preserved in `.context/phase-13-14/bridge-snapshots.log`. A corrected rerun is
-in progress and must pass all 160 images before signoff.
+preserved in `.context/phase-13-14/bridge-snapshots.log`. The corrected fixture
+waits until the first frame has built the lazy Connectors pane. Its rerun
+rendered all 160 images twice and passed in 565.43 seconds; the green output is
+in `.context/phase-13-14/bridge-snapshots-fixed.log`.
