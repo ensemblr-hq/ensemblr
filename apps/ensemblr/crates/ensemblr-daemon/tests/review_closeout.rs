@@ -156,7 +156,7 @@ async fn an_issue_done_already_is_left_alone() {
     .await;
     write(
         &fixture,
-        "issue-5.json",
+        "issue-octocat-demo-5.json",
         r#"{"number":5,"title":"Fix the login","url":"https://github.com/octocat/demo/issues/5","state":"CLOSED"}"#,
     );
 
