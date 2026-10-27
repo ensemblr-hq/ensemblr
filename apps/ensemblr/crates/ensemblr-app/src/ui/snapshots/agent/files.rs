@@ -8,7 +8,9 @@
 //! Workspace's chat open, B's rows of every kind above its composer; the
 //! dialogs open over it once the window's root exists.
 
-use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::path::Path;
+use std::path::PathBuf;
 
 use ensemblr_client::{
     CheckpointInfo, CheckpointPreview, FileChange, FileStatus, SessionDetail, SessionState,

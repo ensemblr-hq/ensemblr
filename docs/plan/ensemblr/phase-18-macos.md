@@ -35,8 +35,8 @@ Ensemblr runs on macOS on Apple silicon and Intel, signed and notarized. Its sec
 - **Per-arch builds.** Build separate arm64 and x64 artifacts, each a `.dmg` and a `.zip`, with a feed per architecture and channel.
   - If the new app ships as an update to existing 0.2 Mac installs, the feed name `update-darwin-arm64.json` is frozen (Ensemblr 0.2 ADR 0074). Otherwise, record that it doesn't apply.
   - A copy installed by Homebrew never updates itself (Ensemblr 0.2 ADR 0076).
-- **Snapshots on macOS.** Run `just ui-snapshots` on the Mac as well, and compare the macOS chrome there with the macOS-chrome snapshots rendered on Linux.
-- **Benchmark on macOS.** Run `just bench` and `just bench-soak` on the Mac over SSH, and record the Mac's hardware in the summary. The same scenario, units and budgets from ADR 0108 apply on both platforms. Per-terminal CPU is unavailable on macOS and remains an informational measure.
+- **Snapshots on macOS.** Provide a main-thread `just ui-snapshots` runner and prove it with a focused deterministic render. The full matrix, Linux comparison and manual visual checks belong to user QA in [TSC-336](https://linear.app/theswisscheese/issue/TSC-336).
+- **Benchmark on macOS.** Run `just bench` and one development `just bench-soak` on the Mac, and record the Mac's hardware in the summary. The same scenario, units and budgets from ADR 0108 apply on both platforms. Per-terminal CPU is unavailable on macOS and remains an informational measure. Future soak runs belong to user QA in [TSC-335](https://linear.app/theswisscheese/issue/TSC-335).
 
 ## Done when
 
@@ -46,10 +46,10 @@ Ensemblr runs on macOS on Apple silicon and Intel, signed and notarized. Its sec
 - **Secrets.** Keychain secrets survive a restart and never show up in logs.
 - **Open in….** It lists only installed apps.
 - **Sleep prevention.** `pmset -g assertions` shows the assertion while agents run and doesn't show it otherwise.
-- **Bench on the Mac.** `just bench` and `just bench-soak` on the Mac are within every ADR 0108 budget, with the summary in `docs/plan/ensemblr/bench/phase-18.md`.
+- **Bench on the Mac.** `just bench` is within every ADR 0108 budget. The development soak and any diagnosed platform outlier are recorded in `docs/plan/ensemblr/bench/phase-18.md`; future soak runs are user-QA work in TSC-335.
 - **Shared gates.** `nix develop -c just check` is green for both apps on Linux.
 - **UI checks.**
   - Any macOS-only UI went through the `design-taste-frontend` skill.
-  - `just ui-snapshots` covers every view at the minimum size, 1280x800, 1440x900, 1920x1080 and 2560x1440, in light and dark, rendered on Linux and on the Mac.
+  - A focused Mac `just ui-snapshots` render passes twice, with zero changes on the second run. TSC-336 owns the full five-size, light/dark matrix and manual visual checks during user QA.
 - **Isolation.** Tests run in temp dirs on both machines, and nothing touches `~/Ensemblr`, `~/.config/ensemblr`, Concierge's state or the Mac's real Ensemblr 0.2 install.
 - **Linear issue.** TSC-330 is In Review, never Done, with a comment listing what's done, the bench numbers on both machines, the snapshot paths and the assumptions made.

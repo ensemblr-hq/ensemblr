@@ -348,7 +348,7 @@ pub(crate) fn run_actions(facts: &DockFacts) -> RunActions {
     })
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) mod testing;
 #[cfg(test)]
 mod tests;

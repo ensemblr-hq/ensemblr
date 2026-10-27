@@ -93,7 +93,7 @@ impl FileSearch {
     }
 
     /// The field, for the snapshots to type in.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn input(&self) -> &Entity<InputState> {
         &self.input
     }

@@ -93,7 +93,7 @@ impl Confirmations {
 
     /// The app's confirmations holding `pending` and following nothing: the
     /// snapshots' way to show them with no daemon.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn showing(pending: Vec<PendingConfirmation>, cx: &mut App) -> Entity<Self> {
         let confirmations = Self::of(cx);
         confirmations.update(cx, |this, cx| {

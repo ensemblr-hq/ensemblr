@@ -22,9 +22,9 @@ use gpui::{App, Entity, IntoElement, ParentElement as _, Styled as _, Window, di
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Icon, IconName, v_flex};
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use self::dialog::{show_picker, show_restore};
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use self::linked::open_menu;
 pub(crate) use self::linked::{attach_button, linked_row};
 use crate::command::agent::{AgentCommand, AttachFolder, RestoreCheckpoint};

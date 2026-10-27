@@ -9,7 +9,7 @@
 //! Q3). The requests the dock and its commands make go through
 //! [`request`], which says a refusal in the window.
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 use std::collections::HashMap;
 
 use ensemblr_client::{Client, ClientError, StartTerminal, TerminalInfo};
@@ -20,7 +20,7 @@ use gpui_component::WindowExt as _;
 use gpui_component::notification::Notification;
 
 use crate::model::dock::{self, DockFacts, DockTab, Shown};
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 use crate::model::terminal::fixtures::Output;
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
@@ -58,7 +58,7 @@ pub(crate) struct DockState {
     /// No daemon: snapshots and view tests feed it.
     offline: bool,
     /// What each terminal shows, offline.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     outputs: HashMap<TerminalId, Output>,
     _subscriptions: Vec<Subscription>,
 }
@@ -95,7 +95,7 @@ impl DockState {
             starting: None,
             focus_next: false,
             offline: window.is_none(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "ui-snapshots"))]
             outputs: HashMap::new(),
             _subscriptions: subscriptions,
         };
@@ -105,7 +105,7 @@ impl DockState {
 
     /// Shows `facts` as the dock on screen, each terminal's output from
     /// `outputs`: the snapshots' and view tests' way in.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn show_offline(
         &mut self,
         facts: DockFacts,
@@ -197,7 +197,7 @@ impl DockState {
         takes_input: bool,
         cx: &mut Context<'_, Self>,
     ) -> Option<Entity<TerminalModel>> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "ui-snapshots"))]
         if self.offline {
             let output = self.outputs.get(&terminal).cloned()?;
             return Some(cx.new(|_| TerminalModel::offline(terminal, takes_input, output)));

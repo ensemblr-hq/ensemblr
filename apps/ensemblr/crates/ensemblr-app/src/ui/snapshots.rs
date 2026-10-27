@@ -134,9 +134,7 @@ impl Render for Shown {
 /// same; then how many files changed since the last run.
 /// `ENSEMBLR_SCENES=settings-,palette-` renders only the scenes whose
 /// names start with one of its comma-separated prefixes.
-#[test]
-#[ignore = "renders on the GPU into target/ui-snapshots; run with just ui-snapshots"]
-fn render_the_ensemblr_app() {
+pub(crate) fn run() {
     let dir =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots/ensemblr");
     let before = read_manifest(&dir);
@@ -170,4 +168,10 @@ fn render_the_ensemblr_app() {
         "{taken} snapshots in {}; {changed} changed since the last run",
         dir.display()
     );
+}
+
+#[test]
+#[ignore = "renders on the GPU into target/ui-snapshots; run with just ui-snapshots"]
+fn render_the_ensemblr_app() {
+    run();
 }

@@ -208,7 +208,7 @@ fn join(parent: Option<&RepoPath>, name: &str) -> Option<RepoPath> {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) mod testing {
     use ensemblr_client::{ChangeList, ChangeTotals};
     use ensemblr_core::RepoPath;

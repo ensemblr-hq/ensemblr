@@ -195,7 +195,7 @@ pub(crate) fn neutral_fill(cx: &App) -> gpui::Hsla {
 
 /// What the scenes reach inside Settings: a pane's starting state and the
 /// root's confirmation.
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) mod scenes {
     pub(crate) use super::super::confirm_root::open as open_root_confirm;
     pub(crate) use super::super::harnesses::StartTab;

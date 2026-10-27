@@ -172,14 +172,18 @@ ensemblr-notarize file:
 ensemblr-macos-artifacts arch="native":
     ENSEMBLR_MAC_ARCH="{{ arch }}" packaging/macos/ensemblr-artifacts.sh
 
-# Needs a GPU, so `check` and CI never run it.
-# Render Concierge's Main window states to target/ui-snapshots/, and every
-# Ensemblr scene at five sizes, light and dark, in both chromes, to
-# target/ui-snapshots/ensemblr/ (each rendered twice and compared).
-[linux]
+# Needs a GPU, so `check` and CI never run it. Linux renders Concierge and
+# Ensemblr; macOS renders Ensemblr through the main-thread runner AppKit needs.
+# Every scene is rendered twice and compared.
 ui-snapshots:
-    cargo nextest run -p concierge-app -p ensemblr-app --locked --run-ignored ignored-only \
-        -E 'package(concierge-app) | test(render_the_ensemblr_app)'
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ "$(uname -s)" == "Darwin" ]]; then
+        cargo run -p ensemblr-app --locked --features ui-snapshots -- --ui-snapshots
+    else
+        cargo nextest run -p concierge-app -p ensemblr-app --locked --run-ignored ignored-only \
+            -E 'package(concierge-app) | test(render_the_ensemblr_app)'
+    fi
 
 # --- Rust -------------------------------------------------------------------
 
@@ -192,6 +196,7 @@ rust-fmt-check:
 clippy:
     cargo clippy --workspace --all-targets --locked -- -D warnings
     cargo clippy -p ensemblr-app --all-targets --locked --features bench -- -D warnings
+    cargo clippy -p ensemblr-app --all-targets --locked --features ui-snapshots -- -D warnings
 
 # rust-doctor's scan of the whole workspace; any warning fails it.
 doctor *args:

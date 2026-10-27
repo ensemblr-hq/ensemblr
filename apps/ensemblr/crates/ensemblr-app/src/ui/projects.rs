@@ -34,7 +34,7 @@ const NARROW: f32 = 560.;
 const SIDES: f32 = 48.;
 
 /// The owners Quick start's scenes and tests pick from.
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) fn testing_owners() -> ensemblr_client::settings::GhOwners {
     owners::testing::owners(Some("ensemblr-hq"))
 }

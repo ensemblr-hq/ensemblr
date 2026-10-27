@@ -451,6 +451,7 @@ pub(crate) fn restored() -> Output {
 }
 
 /// A fresh shell's prompt.
+#[cfg(test)]
 pub(crate) fn fresh_shell() -> Output {
     output(vec![prompt()], true, None, 0)
 }

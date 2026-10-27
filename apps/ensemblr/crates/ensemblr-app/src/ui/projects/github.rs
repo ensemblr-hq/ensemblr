@@ -108,7 +108,7 @@ impl GithubDialog {
     }
 
     /// Sets the Location, as the scenes do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn set_location(&mut self, location: PathBuf, cx: &mut Context<'_, Self>) {
         self.location = Some(location);
         cx.notify();

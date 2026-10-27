@@ -101,14 +101,14 @@ impl DockView {
     }
 
     /// Its state: the terminal on screen.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn state(&self) -> &Entity<DockState> {
         &self.state
     }
 
     /// Catches up with its state now, and types `value` into the password
     /// field, if one shows: the snapshots' way to show it masked.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn type_password(
         &mut self,
         value: &str,

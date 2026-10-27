@@ -226,7 +226,7 @@ impl Wizard {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) mod testing {
     //! Setup reports for the wizard's tests and scenes.
 

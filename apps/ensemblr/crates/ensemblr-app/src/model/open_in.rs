@@ -54,7 +54,7 @@ pub(crate) fn primary<'a>(
         .or_else(|| targets.first())
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) mod testing {
     use std::path::PathBuf;
 

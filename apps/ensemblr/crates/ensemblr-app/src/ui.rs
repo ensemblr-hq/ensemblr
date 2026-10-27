@@ -25,7 +25,7 @@ pub(crate) mod settings;
 pub(crate) mod setup;
 pub(crate) mod shortcuts;
 pub(crate) mod sidebar;
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) mod snapshots;
 pub(crate) mod status_mark;
 pub(crate) mod sync;

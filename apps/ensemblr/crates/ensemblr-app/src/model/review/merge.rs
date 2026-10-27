@@ -66,7 +66,11 @@ pub(crate) fn methods(preview: &MergePreview) -> Vec<MergeMethod> {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
+#[cfg_attr(
+    feature = "ui-snapshots",
+    expect(clippy::unwrap_used, reason = "literal snapshot fixtures are valid")
+)]
 pub(crate) mod testing {
     use ensemblr_core::review::CommitId;
     use ensemblr_core::review::merge::{

@@ -190,7 +190,7 @@ impl CodeDoc {
 
     /// The document with `content` already read: snapshots' and view
     /// tests' way in, its colours drawn at once.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn offline(
         review: Entity<ReviewState>,
         preview: Preview,

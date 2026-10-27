@@ -12,6 +12,15 @@ publish.workspace = true
 # Frame timing and input latency for `just bench` (phase 7 §3): GPUI's
 # profiler, compiled out of every build that doesn't ask for it (ADR 0108).
 bench = ["gpui/profiler", "dep:rustix"]
+# The main-thread runner behind `just ui-snapshots` on macOS. GPUI must
+# create AppKit's platform on the process main thread there, which a Rust
+# test worker cannot do. Normal builds leave all fixtures and test support out.
+ui-snapshots = [
+    "dep:chrono",
+    "dep:uuid",
+    "ensemblr-ui/test-support",
+    "gpui/test-support",
+]
 
 # Each Builder adds its dependencies under its own heading (phase 7):
 # A the shell, B the data, the sidebar, the Board and the commands, C the
@@ -26,6 +35,7 @@ ensemblr-runtime.workspace = true
 ensemblr-ui = { workspace = true, features = ["nerd-font", "code-grammars"] }
 gpui.workspace = true
 gpui-component.workspace = true
+chrono = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
@@ -35,6 +45,7 @@ tracing.workspace = true
 ensemblr-desktop.workspace = true
 rustix = { workspace = true, features = ["time"], optional = true }
 tracing-subscriber.workspace = true
+uuid = { workspace = true, optional = true }
 # Phase 10, C: the code surface's wrap columns (a wide character takes two).
 unicode-width.workspace = true
 # The binary's global allocator, and tree-sitter's (ADR 0120).

@@ -122,7 +122,7 @@ pub(crate) struct LinearModel {
     pub(crate) sign_in_starting: bool,
     /// A linked issue for a snapshot whose offline state has no detail
     /// subscription.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) linked_fixture: Option<LinkedIssue>,
 }
 

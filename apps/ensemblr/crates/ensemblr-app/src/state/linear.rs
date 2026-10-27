@@ -113,7 +113,7 @@ impl AppState {
     pub(crate) fn linked_issue(&self, cx: &App) -> Option<LinkedIssue> {
         use ensemblr_core::{Source, Tracker};
 
-        #[cfg(test)]
+        #[cfg(any(test, feature = "ui-snapshots"))]
         if let Some(linked) = &self.linear.linked_fixture {
             return Some(linked.clone());
         }
@@ -156,7 +156,7 @@ impl AppState {
     }
 
     /// The model, for deterministic scenes.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn set_linear_fixture(&mut self, model: LinearModel, cx: &mut Context<'_, Self>) {
         self.linear = model;
         cx.notify();

@@ -303,7 +303,7 @@ impl AttentionCard {
     /// Answers the open Questions part of the way for a snapshot: presses
     /// `numbers` in turn, writes `note` on the Question the card ends on,
     /// and gives the card the keyboard.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn scene(
         &mut self,
         numbers: &[usize],

@@ -16,7 +16,7 @@ use gpui_component::notification::Notification;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::model::terminal::Screen;
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 use crate::model::terminal::fixtures::Output;
 use crate::runtime::Io;
 use crate::strings::failures;
@@ -102,10 +102,10 @@ pub(crate) struct TerminalModel {
     fit: Option<Fit>,
     link: Option<Link>,
     /// What a snapshot or a test shows instead of the daemon's frames.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     output: Option<Output>,
     /// What it would have sent, offline.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     sent: std::cell::RefCell<Vec<TerminalOp>>,
 }
 
@@ -166,16 +166,16 @@ impl TerminalModel {
                 _lane: lane,
                 _receive: receive,
             }),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "ui-snapshots"))]
             output: None,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "ui-snapshots"))]
             sent: std::cell::RefCell::default(),
         }
     }
 
     /// `terminal` showing `output`, with no daemon: for snapshots and
     /// view tests.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn offline(terminal: TerminalId, takes_input: bool, output: Output) -> Self {
         Self {
             terminal,
@@ -222,7 +222,7 @@ impl TerminalModel {
             return;
         }
         let before = self.fit.replace(fit);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "ui-snapshots"))]
         if let Some(output) = &self.output {
             self.screen = Some(Screen::new(output.frame(fit.size)));
             return;
@@ -264,7 +264,7 @@ impl TerminalModel {
 
     /// Sends `op`, after every op before it.
     pub(crate) fn act(&self, op: TerminalOp) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "ui-snapshots"))]
         if self.link.is_none() {
             self.sent.borrow_mut().push(op);
             return;

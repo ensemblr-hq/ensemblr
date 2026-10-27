@@ -86,7 +86,7 @@ pub(crate) enum Ask {
     CardMenu,
     /// Draw a card lifted over a column, as a drag would: the snapshots'
     /// way to show one, as no pointer drags there.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     ShowDrag {
         /// The card.
         workspace: WorkspaceId,
@@ -164,14 +164,14 @@ impl AppState {
     }
 
     /// The state with no daemon: connecting, nothing known.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn offline() -> Self {
         Self::default()
     }
 
     /// The state with `workspace` selected, for fixtures, which have no
     /// GPUI context to select it with.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn selecting(mut self, workspace: WorkspaceId) -> Self {
         self.selected = Some(workspace);
         self.cursor = Some(workspace);

@@ -32,6 +32,26 @@ pub(crate) const NOT_MIGRATED: &str = "Not moved";
 pub(crate) const ADOPT: &str = "Will move";
 pub(crate) const ALREADY_PRESENT: &str = "Already present";
 
+pub(crate) const fn project_count(count: usize) -> &'static str {
+    if count == 1 { "project" } else { "projects" }
+}
+
+pub(crate) const fn workspace_count(count: usize) -> &'static str {
+    if count == 1 {
+        "workspace"
+    } else {
+        "workspaces"
+    }
+}
+
+pub(crate) const fn session_count(count: usize) -> &'static str {
+    if count == 1 {
+        "resumable session"
+    } else {
+        "resumable sessions"
+    }
+}
+
 pub(crate) fn applied(projects: u32, workspaces: u32, sessions: u32) -> String {
     let project = if projects == 1 { "project" } else { "projects" };
     let workspace = if workspaces == 1 {
@@ -113,6 +133,16 @@ mod tests {
             super::applied(2, 3, 4),
             "Moved 2 projects, 3 workspaces and 4 resumable sessions."
         );
+    }
+
+    #[test]
+    fn summary_counts_agree_with_their_nouns() {
+        assert_eq!(super::project_count(1), "project");
+        assert_eq!(super::project_count(2), "projects");
+        assert_eq!(super::workspace_count(1), "workspace");
+        assert_eq!(super::workspace_count(2), "workspaces");
+        assert_eq!(super::session_count(1), "resumable session");
+        assert_eq!(super::session_count(2), "resumable sessions");
     }
 
     #[test]

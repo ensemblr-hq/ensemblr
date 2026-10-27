@@ -47,7 +47,7 @@ impl Prefs {
 
     /// Sets a global whose entities follow nothing, for snapshots and view
     /// tests.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn offline(app: &Entity<AppState>, cx: &mut App) {
         let prefs = Self::make(app, None, cx);
         cx.set_global(prefs);

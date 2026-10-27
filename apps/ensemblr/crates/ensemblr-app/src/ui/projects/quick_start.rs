@@ -118,7 +118,7 @@ impl QuickStartDialog {
     }
 
     /// Types `name` and opens the owner picker, as the scenes do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn fill(&mut self, name: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.name
             .update(cx, |input, cx| input.set_value(name.to_owned(), window, cx));

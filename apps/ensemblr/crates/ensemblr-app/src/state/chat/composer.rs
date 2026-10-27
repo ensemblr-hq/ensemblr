@@ -340,7 +340,7 @@ impl ComposerState {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 impl ComposerState {
     /// Opens `popup` as it is, for the snapshots, which have no daemon to
     /// search.

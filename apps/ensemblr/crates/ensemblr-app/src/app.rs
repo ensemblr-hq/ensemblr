@@ -70,6 +70,9 @@ struct Launch {
     /// `--bench <scenario> --bench-report <file>`.
     #[cfg(feature = "bench")]
     bench: Option<bench::Args>,
+    /// `--ui-snapshots`: render the fixture-only scene matrix and exit.
+    #[cfg(feature = "ui-snapshots")]
+    ui_snapshots: bool,
 }
 
 impl Launch {
@@ -88,6 +91,15 @@ impl Launch {
         while let Some(argument) = arguments.next() {
             match argument.as_str() {
                 "--hidden" => launch.hidden = true,
+                #[cfg(feature = "ui-snapshots")]
+                "--ui-snapshots" => launch.ui_snapshots = true,
+                #[cfg(not(feature = "ui-snapshots"))]
+                "--ui-snapshots" => {
+                    return Err(
+                        "this build has no UI snapshot runner: build it with --features ui-snapshots"
+                            .to_owned(),
+                    );
+                }
                 #[cfg(feature = "bench")]
                 "--bench" | "--bench-report" => {
                     let value = arguments
@@ -110,6 +122,10 @@ impl Launch {
         #[cfg(feature = "bench")]
         {
             launch.bench = bench.finish()?;
+        }
+        #[cfg(all(feature = "bench", feature = "ui-snapshots"))]
+        if launch.ui_snapshots && launch.bench.is_some() {
+            return Err("--ui-snapshots and --bench cannot run together".to_owned());
         }
         Ok(launch)
     }
@@ -153,6 +169,11 @@ pub(crate) fn run() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    #[cfg(feature = "ui-snapshots")]
+    if launch.ui_snapshots {
+        crate::ui::snapshots::run();
+        return ExitCode::SUCCESS;
+    }
     let places = match ensemblr_client::places::places() {
         Ok(places) => places,
         Err(error) => {
@@ -396,6 +417,36 @@ mod tests {
     fn hidden_opens_no_window_and_nothing_else_changes_the_start() {
         assert!(launch(&["--hidden"]).unwrap().hidden);
         assert!(!launch(&["--frobnicate"]).unwrap().hidden);
+    }
+
+    #[cfg(feature = "ui-snapshots")]
+    #[test]
+    fn ui_snapshots_selects_the_fixture_only_runner() {
+        assert!(launch(&["--ui-snapshots"]).unwrap().ui_snapshots);
+    }
+
+    #[cfg(not(feature = "ui-snapshots"))]
+    #[test]
+    fn ui_snapshots_requires_the_runner_feature() {
+        assert_eq!(
+            launch(&["--ui-snapshots"]).unwrap_err(),
+            "this build has no UI snapshot runner: build it with --features ui-snapshots"
+        );
+    }
+
+    #[cfg(all(feature = "bench", feature = "ui-snapshots"))]
+    #[test]
+    fn ui_snapshots_and_the_live_bench_are_distinct_launches() {
+        assert!(
+            launch(&[
+                "--ui-snapshots",
+                "--bench",
+                "scenario.json",
+                "--bench-report",
+                "report.json",
+            ])
+            .is_err()
+        );
     }
 
     #[test]

@@ -203,21 +203,21 @@ impl MainWindow {
 
     /// The sidebar, for the bench to type into its filter and the scenes
     /// to open its menus.
-    #[cfg(any(test, feature = "bench"))]
+    #[cfg(any(test, feature = "bench", feature = "ui-snapshots"))]
     pub(crate) const fn sidebar(&self) -> &Entity<Sidebar> {
         &self.sidebar
     }
 
     /// The chat tabs, for the bench to open a transcript and type into the
     /// composer (phase 8).
-    #[cfg(any(test, feature = "bench"))]
+    #[cfg(any(test, feature = "bench", feature = "ui-snapshots"))]
     pub(crate) const fn chat(&self) -> &Entity<ChatTabsView> {
         &self.chat
     }
 
     /// The dock, for the snapshots to show terminals in and the tests to
     /// open.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn dock(&self) -> &Entity<DockView> {
         &self.dock
     }

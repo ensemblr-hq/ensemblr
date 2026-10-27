@@ -113,7 +113,7 @@ impl PaletteView {
     }
 
     /// Types `query`, as the scenes do.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn type_query(
         &mut self,
         query: &str,

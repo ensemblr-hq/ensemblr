@@ -24,13 +24,13 @@ use ensemblr_client::WorkspaceSyncView;
 use ensemblr_core::WorkspaceId;
 use gpui::{App, Entity, SharedString, Window};
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use self::account::show_account;
 pub(crate) use self::account::{nav_row, open_account};
 pub(crate) use self::collaborators::open_collaborators;
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use self::collaborators::show_collaborators;
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use self::dialogs::show_orphaned;
 pub(crate) use self::lease::{BannerView, banner, second_line, title_band};
 pub(crate) use self::status::footer;

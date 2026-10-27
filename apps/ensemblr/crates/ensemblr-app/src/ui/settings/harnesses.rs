@@ -45,7 +45,7 @@ pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> 
 
 /// The tab Harnesses opens on: a scene can pick it.
 fn first_tab(cx: &App) -> HarnessId {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     if let Some(tab) = cx.try_global::<StartTab>() {
         return tab.0;
     }
@@ -54,11 +54,11 @@ fn first_tab(cx: &App) -> HarnessId {
 }
 
 /// The tab a scene opens Harnesses on.
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct StartTab(pub(crate) HarnessId);
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 impl gpui::Global for StartTab {}
 
 /// Harnesses, while it shows.

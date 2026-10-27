@@ -117,6 +117,7 @@ pub(crate) fn text(seq: u64, turn: u32, text: &str) -> Row {
 }
 
 /// A result, recorded as entry `seq`; [`tool_call`] gives it its call.
+#[cfg(test)]
 pub(crate) fn result(seq: u64, output: &str) -> TimelineEntry {
     entry(
         seq,

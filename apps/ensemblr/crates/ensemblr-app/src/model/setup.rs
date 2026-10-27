@@ -69,7 +69,7 @@ pub(crate) fn summary(report: Option<&SetupReport>) -> Summary {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) mod testing {
     use ensemblr_core::HarnessId;
     use ensemblr_core::setup::{

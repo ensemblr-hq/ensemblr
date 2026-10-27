@@ -207,7 +207,7 @@ impl SessionTimeline {
 
     /// A timeline of `rows` as they are, following nothing: the snapshots'
     /// and view tests' way to show rows without the fold or a daemon.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn with_rows(
         session: SessionId,
         rows: Vec<Row>,

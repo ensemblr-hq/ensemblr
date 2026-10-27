@@ -58,7 +58,7 @@ pub(crate) fn choice(owners: Option<&GhOwners>) -> OwnerChoice {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) mod testing {
     use ensemblr_client::settings::{GhOwner, GhOwners, OwnerBlock, OwnerKind};
 

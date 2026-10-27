@@ -46,7 +46,7 @@ pub(crate) enum Merge {
 
 /// What every Repository pane shows in a snapshot or a view test, which
 /// run no daemon: the settings read, and where the merge stands.
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 #[derive(Debug, Clone)]
 pub(crate) struct Fixture {
     /// The settings.
@@ -55,7 +55,7 @@ pub(crate) struct Fixture {
     pub(crate) merge: Merge,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 impl gpui::Global for Fixture {}
 
 /// One Project's settings, while a Repository pane shows them.
@@ -83,7 +83,7 @@ impl RepoSettings {
         project: Option<ProjectId>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "ui-snapshots"))]
         if let Some(fixture) = cx.try_global::<Fixture>() {
             let mut shown = Self::shown(app, project, Some(fixture.view.clone()));
             shown.merge = fixture.merge.clone();

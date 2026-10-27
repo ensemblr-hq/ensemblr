@@ -427,14 +427,16 @@ impl Render for TabStrip {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 impl TabStrip {
     /// How many times it rendered.
+    #[cfg(test)]
     pub(crate) const fn renders(&self) -> u32 {
         self.renders
     }
 
     /// The preview tabs it draws, and the one in front.
+    #[cfg(test)]
     pub(crate) fn previews(&self) -> (&[PreviewFacts], Option<usize>) {
         (&self.previews, self.preview)
     }

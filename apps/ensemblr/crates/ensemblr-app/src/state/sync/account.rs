@@ -180,7 +180,7 @@ impl AccountSheet {
 
     /// The sheet at `step`, its fields holding `fields` (server, address,
     /// code): the snapshots' way to show each step.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn showing(
         &mut self,
         step: Step,

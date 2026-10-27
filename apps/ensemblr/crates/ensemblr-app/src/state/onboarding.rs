@@ -120,7 +120,7 @@ impl Onboarding {
 
     /// Shows the wizard as the start does, for the tests that have no
     /// daemon.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn first_run(&mut self, cx: &mut Context<'_, Self>) {
         self.show(false, cx);
     }

@@ -129,7 +129,7 @@ impl BoardView {
                 cx.notify();
             }
             Ask::SearchWorkspaces => {}
-            #[cfg(test)]
+            #[cfg(any(test, feature = "ui-snapshots"))]
             Ask::ShowDrag {
                 workspace,
                 column,

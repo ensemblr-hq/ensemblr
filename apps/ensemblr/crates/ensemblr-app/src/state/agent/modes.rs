@@ -362,7 +362,7 @@ impl Queue {
 
     /// The app's queue holding `jobs` and following nothing: the snapshots'
     /// and view tests' way to show one with no daemon.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn showing(jobs: Vec<JobView>, cx: &mut App) -> Entity<Self> {
         let queue = cx.new(|_| Self {
             jobs,

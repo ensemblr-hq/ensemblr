@@ -105,7 +105,7 @@ pub(crate) struct ComposerView {
     popup_scroll: ScrollHandle,
     /// Files are dragged over it (the snapshots set it, as no pointer
     /// drags there).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     dropping: bool,
     #[cfg(test)]
     renders: std::rc::Rc<std::cell::Cell<u32>>,
@@ -161,7 +161,7 @@ impl ComposerView {
             caret: 0,
             height: 0.,
             popup_scroll: ScrollHandle::new(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "ui-snapshots"))]
             dropping: false,
             #[cfg(test)]
             renders: std::rc::Rc::default(),
@@ -173,13 +173,13 @@ impl ComposerView {
     }
 
     /// Its state.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn state(&self) -> &Entity<ComposerState> {
         &self.state
     }
 
     /// Its field.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn input(&self) -> &Entity<TextareaState> {
         &self.input
     }
@@ -228,7 +228,7 @@ impl ComposerView {
 
     /// The field's text as it is now, the caret at its end: the bench and
     /// the snapshots fill it.
-    #[cfg(any(test, feature = "bench"))]
+    #[cfg(any(test, feature = "bench", feature = "ui-snapshots"))]
     pub(crate) fn fill(&mut self, text: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
         let (line, character) = position_of(text, text.len());
         self.input.update(cx, |input, cx| {
@@ -428,11 +428,11 @@ impl ComposerView {
                 .into_any_element(),
         };
         let lit = {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "ui-snapshots"))]
             {
                 self.dropping
             }
-            #[cfg(not(test))]
+            #[cfg(not(any(test, feature = "ui-snapshots")))]
             {
                 false
             }
@@ -542,9 +542,10 @@ impl Render for ComposerView {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 impl ComposerView {
     /// How many times it rendered.
+    #[cfg(test)]
     pub(crate) fn renders(&self) -> u32 {
         self.renders.get()
     }

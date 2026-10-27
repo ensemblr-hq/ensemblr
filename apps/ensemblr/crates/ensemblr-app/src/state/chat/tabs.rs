@@ -485,7 +485,7 @@ impl TabsModel {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 impl TabsModel {
     /// Shows `timeline` as the open tab's, with a composer of its own: the
     /// snapshots' and view tests' way to show rows without a daemon.

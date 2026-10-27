@@ -2,6 +2,11 @@
 //! daemon's answers are (phase 7, Builder B): fixed ids, literal paths, no
 //! emoji or CJK (phase 7 §4.2 rule 4).
 
+#![cfg_attr(
+    feature = "ui-snapshots",
+    expect(clippy::unwrap_used, reason = "literal snapshot fixtures are valid")
+)]
+
 use std::path::PathBuf;
 
 use ensemblr_client::{

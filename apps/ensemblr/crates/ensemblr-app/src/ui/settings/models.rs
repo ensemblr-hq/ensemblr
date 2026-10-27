@@ -127,21 +127,21 @@ impl std::fmt::Debug for ModelsPane {
 }
 
 /// The filter a scene opens the pane with.
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 #[derive(Debug, Clone, Default)]
 pub(crate) struct StartFilter(pub(crate) String);
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 impl gpui::Global for StartFilter {}
 
 impl ModelsPane {
     fn new(config: Entity<ConfigModel>, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "ui-snapshots"))]
         let start = cx
             .try_global::<StartFilter>()
             .map(|start| start.0.clone())
             .unwrap_or_default();
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "ui-snapshots")))]
         let start = String::new();
         let filter = cx.new(|cx| {
             InputState::new(window, cx)

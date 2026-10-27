@@ -6,6 +6,11 @@
 //! user's keys and the daemon's answers drive it, without a runtime. The
 //! timeline above shows part B's rows of every kind.
 
+#![cfg_attr(
+    feature = "ui-snapshots",
+    expect(clippy::unwrap_used, reason = "literal snapshot fixtures are valid")
+)]
+
 use std::path::PathBuf;
 
 use ensemblr_client::{

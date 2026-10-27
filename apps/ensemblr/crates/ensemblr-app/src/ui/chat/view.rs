@@ -131,7 +131,7 @@ impl ChatTabsView {
     }
 
     /// The shown tab's composer, once drawn: the bench types into it.
-    #[cfg(any(test, feature = "bench"))]
+    #[cfg(any(test, feature = "bench", feature = "ui-snapshots"))]
     pub(crate) fn composer(&self) -> Option<&Entity<ComposerView>> {
         self.shown
             .as_ref()
@@ -140,7 +140,7 @@ impl ChatTabsView {
     }
 
     /// Makes the open tab's views now, as its first draw would.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn build_views(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.make_views(window, cx);
         self.make_surface(cx);
@@ -148,7 +148,7 @@ impl ChatTabsView {
 
     /// Shows `surface` in a preview tab of `preview` in front: the
     /// snapshots' way to show a code surface without a daemon.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn show_surface(
         &mut self,
         preview: Preview,
@@ -176,13 +176,13 @@ impl ChatTabsView {
     }
 
     /// The tab strip, once a Workspace is shown.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn strip(&self) -> Option<&Entity<TabStrip>> {
         self.shown.as_ref().map(|shown| &shown.strip)
     }
 
     /// The card over the shown tab's composer, while it has a Session.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn card(&self) -> Option<&Entity<AttentionCard>> {
         self.shown
             .as_ref()

@@ -2,7 +2,7 @@
 
 use ensemblr_client::{ClientError, CutoverFailure, CutoverResponse, Failure};
 use ensemblr_core::product::Product;
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 use gpui::Context;
 use gpui::{App, Entity};
 
@@ -18,7 +18,7 @@ impl AppState {
     }
 
     /// A deterministic review for view tests and snapshot scenes.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn set_cutover_fixture(&mut self, model: CutoverModel, cx: &mut Context<'_, Self>) {
         self.cutover = model;
         self.show(View::Cutover, cx);

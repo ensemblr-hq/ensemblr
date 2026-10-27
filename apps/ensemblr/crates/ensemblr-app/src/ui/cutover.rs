@@ -184,9 +184,21 @@ impl CutoverView {
             .gap_x_5()
             .gap_y_2()
             .children([
-                count(words::PROJECTS, counts.projects.to_string(), cx),
-                count(words::WORKSPACES, counts.workspaces.to_string(), cx),
-                count(words::SESSIONS, counts.sessions.to_string(), cx),
+                count(
+                    words::project_count(counts.projects),
+                    counts.projects.to_string(),
+                    cx,
+                ),
+                count(
+                    words::workspace_count(counts.workspaces),
+                    counts.workspaces.to_string(),
+                    cx,
+                ),
+                count(
+                    words::session_count(counts.sessions),
+                    counts.sessions.to_string(),
+                    cx,
+                ),
                 count(words::ADOPT, counts.adopt.to_string(), cx),
                 count(
                     words::ALREADY_PRESENT,

@@ -5,7 +5,7 @@
 //! a GPUI keystroke as a key and modifiers; and which chords are the
 //! app's. A hidden terminal has none of it.
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) mod fixtures;
 mod keys;
 

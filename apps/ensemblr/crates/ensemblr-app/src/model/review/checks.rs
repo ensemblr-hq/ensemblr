@@ -222,7 +222,11 @@ pub(crate) fn unresolved(review: &ReviewView) -> usize {
             .count()
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
+#[cfg_attr(
+    feature = "ui-snapshots",
+    expect(clippy::unwrap_used, reason = "literal snapshot fixtures are valid")
+)]
 pub(crate) mod testing {
     use ensemblr_client::ChecksView;
     use ensemblr_core::BranchName;

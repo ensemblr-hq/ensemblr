@@ -17,7 +17,7 @@ use crate::state::app::AppState;
 use crate::state::sync::{ask, said};
 
 /// Snapshot-only answers, so scenes never start a daemon or touch a keyring.
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 #[derive(Debug, Clone)]
 pub(crate) struct Fixture {
     pub(crate) info: IntegrationsInfo,
@@ -27,7 +27,7 @@ pub(crate) struct Fixture {
     pub(crate) rows: BTreeMap<RowScope, Vec<SecretRow>>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
 impl gpui::Global for Fixture {}
 
 /// Settings → Integrations' keyring and Machine Identities.
@@ -53,7 +53,7 @@ impl SecretsAccounts {
             remove: RemoveIdentity::default(),
             weak_armed: false,
         };
-        #[cfg(test)]
+        #[cfg(any(test, feature = "ui-snapshots"))]
         if let Some(fixture) = cx.try_global::<Fixture>() {
             state.receive(fixture.info.clone());
             return state;
@@ -204,7 +204,7 @@ impl RepoSecrets {
             busy: false,
             failure: None,
         };
-        #[cfg(test)]
+        #[cfg(any(test, feature = "ui-snapshots"))]
         if let Some(fixture) = cx.try_global::<Fixture>() {
             state.projects = fixture.projects.clone();
             state.accounts = fixture.info.infisical.clone();

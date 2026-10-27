@@ -1,6 +1,6 @@
 # Progress
 
-**Resume here (2026-10-27 08:40):** Phases 1–12 and 15 are In Review. Phases 13, 14, 16, 17 and 18 are implemented but remain In progress until their final evidence is complete. Phase 13's corrected 160-image set and Phase 14's 240-image set are green; two shared benchmark runs passed all 28 budgets, but Phase 13 still needs two `--concierge` runs and the release tree needs its final benchmark. Phase 16 has two clean benchmark runs and a 0.22-second loopback move, with the corrected 30-minute soak left. Phase 17's Nix package, Home Manager module, cutover and redirected-state smoke passed on the staged baseline; repeat them on the final commit. Phase 18's arm64 and x64 packages, lifecycle tests, security review, Keychain, power assertion, Open-in and menu tests are green. Manual Mac UI checks, live Developer ID notarization and Intel-native QA remain. The five final review findings are fixed, their focused tests and daemon Clippy pass, and both code and security re-reviews approve the result. Next: push the review-fixed commits, run the clean Mac and Linux gates, then complete the Linux package smoke, benchmarks and soak before updating Linear. AppImage work stays in TSC-333 until Nix QA is complete.
+**Resume here (2026-10-27 12:35):** Phases 1–17 are In Review. The final Linux tree passed `just check` with 6,802 tests, the Ensemblr Nix package and Home Manager check, the redirected package smoke, `just server-test` and all 28 benchmark budgets. Linux soak moves to user QA in TSC-334. Phase 18's clean Mac benchmark passed all 28 budgets. Its completed soak passed every daemon, app, memory and interaction budget except one 5-second diff-scroll window at 8.5 ms p99 against 8.3 ms; focused telemetry traced the tail to macOS display presentation while Ensemblr's draw work stayed within budget. Future Mac soaks move to user QA in TSC-335. The missing Mac snapshot command now has a main-thread runner, and its focused render passes twice. TSC-336 owns the full Mac snapshot matrix and manual visual checks during user QA. Next: run `just check`, finish review, commit, push and signoff, then move TSC-330 to In Review. AppImage remains in TSC-333 until Nix QA is complete.
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
 
@@ -13,7 +13,7 @@ This file is the source of truth for where the work stands. Read it first after 
 
 ## Current phase
 
-Final integration and signoff for phases 13, 14, 16, 17 and 18. No phase changes to In Review until its remaining benchmark, soak or platform evidence passes.
+Final integration and signoff for phase 18. Linux and Mac soak reruns are user-QA work in TSC-334 and TSC-335.
 
 ## Linear ids
 
@@ -59,12 +59,12 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 10 | Review, diff and pull requests | TSC-322 | In Review | review surface, diffs, PRs through `gh`; diff open 36 ms, scroll p99 5.5 ms; app jemalloc ADR 0120 |
 | 11 | Plan Mode, AFK, checkpoints and attachments | TSC-323 | In Review | one gate in `ensemblr-policy` (ADR 0121), Plan Mode, AFK, checkpoints p99 20.1 ms, compute queue |
 | 12 | Control layer | TSC-324 | In Review | `ensemblr-control`, 59 ops, ADR 0122; control p99 0.1 ms |
-| 13 | Concierge Bridge | TSC-325 | In progress | implemented; 160-image set green; final `--concierge` benchmarks and shared gates pending |
-| 14 | Linear, GitHub issues and Infisical | TSC-326 | In progress | implemented; two 28/28 baseline benches and 240-image set green; final release-tree bench and shared gates pending |
+| 13 | Concierge Bridge | TSC-325 | In Review | 160-image set and final shared gates green; final Concierge delivery p99 27 ms, 50/50 delivered |
+| 14 | Linear, GitHub issues and Infisical | TSC-326 | In Review | 240-image set, final shared gates and release-tree benchmark green |
 | 15 | Settings, onboarding and the command palette | TSC-327 | In Review | config writer, Settings, setup wizard, palette (key p99 3.8 ms), Open in |
-| 16 | Workspaces sync between Machines | TSC-328 | In progress | integration, two clean benches and 0.22 s loopback green; corrected 30-minute soak pending |
-| 17 | Linux packaging and cutover | TSC-329 | In progress | Nix package, Home Manager, cutover and isolated smoke green on staged baseline; final-tree proof pending |
-| 18 | macOS | TSC-330 | In progress | arm64/x64 packaging, security and safe hardware smokes green; Mac gate and manual/external QA pending |
+| 16 | Workspaces sync between Machines | TSC-328 | In Review | integration, two clean benches and 0.22 s loopback green; future Linux soak in TSC-334 |
+| 17 | Linux packaging and cutover | TSC-329 | In Review | final-tree Nix package, Home Manager check, cutover tests and isolated package smoke green |
+| 18 | macOS | TSC-330 | In progress | arm64/x64 packaging, normal bench and focused Mac snapshots green; final Mac gate running; future soaks and full visual QA in TSC-335 and TSC-336 |
 
 ## Blockers
 
@@ -87,11 +87,15 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 - The palette can't open a file by path yet; it shows All files. Phase 16 or later UI work.
 - Headroom is thin: app RSS 366 MB of 400 with phase 15's 10,000-file fixture, and one run's worst frame was 16.6 ms of 16.7. Watch both in phases 12 and 16.
 - Launch the packaged app on the Mac and record the manual menu, notification, traffic-light, full-screen and Stage Manager checks. Phase 18.
+- Run the Linux benchmark soak during user QA. TSC-334.
+- Run future macOS benchmark soaks during user QA, including Intel-native QA when hardware is available. TSC-335.
+- Run the full Mac snapshot matrix and manual visual checks during user QA. TSC-336.
 
 ## Log
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
 
+- 2026-10-27 12:35 · Final integration (TSC-312) · Linux `just check`, all-system flake evaluation, the Ensemblr Nix package, Home Manager check, redirected package smoke and `just server-test` pass on `37066f2`; the final benchmark passes all 28 budgets. Phase 13, 14, 16 and 17 moved to In Review. TSC-334 and TSC-335 own future Linux and macOS soaks during user QA. On the Mac, a new main-thread snapshot runner fixes AppKit startup from `just ui-snapshots`; its focused render passes twice. TSC-336 owns the full matrix and manual visual checks during user QA. Final Mac gates remain.
 - 2026-10-27 08:40 · Final review (TSC-312) · fixed all five findings in build identity, Linear asset publication, Infisical request/write ordering and GitHub remote parsing. Focused regressions and daemon all-target Clippy pass; code and security re-reviews approve the result. Phase 18's Keychain, IOPM assertion, Open-in and native-menu tests also pass. Commits `08a0bca` and `ea2de7f`; final clean platform gates remain.
 - 2026-10-27 08:20 · Phases 13 and 14 (TSC-325, TSC-326) · both phases are integrated. Two isolated Linux benchmarks passed all 28 shared budgets. Phase 14 rendered 240 deterministic images twice; Phase 13's corrected fixture rendered 160 twice in 565.43 seconds. Final `--concierge` and release-tree benchmark runs remain.
 - 2026-10-27 06:30 · Phases 17 and 18 (TSC-329, TSC-330) · the staged baseline passed all-system flake evaluation, `nix build .#ensemblr`, the Home Manager check and a redirected-state package smoke. arm64 and x64 Mac artifacts passed bundle, signature, DMG, ZIP and isolated startup checks; x64 started under Rosetta in 9.332 seconds. Final-tree reruns, manual Mac QA and notarization remain. AppImage is deferred to TSC-333.

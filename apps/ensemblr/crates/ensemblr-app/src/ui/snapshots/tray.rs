@@ -9,17 +9,23 @@
 //! time: offscreen there is no vsync, no present and no compositor, so it
 //! has no budget.
 
+#[cfg(test)]
 use std::time::{Duration, Instant};
 
 use ensemblr_desktop::tray::{TrayItem, TrayState};
+#[cfg(test)]
 use ensemblr_ui::snapshots::FROZEN_AT;
+#[cfg(test)]
 use ensemblr_ui::theme::{self, Look};
 use ensemblr_ui::title_bar::Chrome;
+#[cfg(test)]
 use gpui::base::Root;
 use gpui::{
     AnyView, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    Styled as _, Window, WindowControls, div, px, size,
+    Styled as _, Window, div, px,
 };
+#[cfg(test)]
+use gpui::{WindowControls, size};
 use gpui_component::menu::PopupMenu;
 
 use super::{Chromes, Scene, fixtures};
@@ -105,6 +111,7 @@ impl Render for Preview {
 }
 
 /// How many draws each scene is timed over.
+#[cfg(test)]
 const DRAWS: usize = 100;
 
 #[test]

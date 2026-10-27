@@ -85,7 +85,7 @@ impl MergeDialog {
     }
 
     /// The dialog showing `preview`: snapshots' and tests' way in.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn showing(review: Entity<ReviewState>, preview: MergePreview) -> Self {
         let method = methods(&preview)[0];
         Self {
@@ -438,7 +438,7 @@ impl DiscardDialog {
     }
 
     /// The dialog showing `preview`: the snapshots' way in.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn showing(
         review: Entity<ReviewState>,
         scope: DiscardScope,

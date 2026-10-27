@@ -38,7 +38,7 @@ pub(super) struct Field {
 
 impl Field {
     /// Its text field, for tests.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(super) const fn input(&self) -> &Entity<InputState> {
         &self.input
     }

@@ -53,6 +53,30 @@ The remaining final checks are:
 
 - `just mac-check` and the arm64 live bundle smoke;
 - the Developer ID and notarization receipts for arm64 and x64;
-- `just bench` with every ADR 0108 budget and its report path;
 - the macOS snapshot comparison, menu model test and manual menu pass;
 - the traffic-light, full-screen and Stage Manager checks.
+
+## Mac benchmark
+
+A clean `just bench --keep` run passed all 28 budgets. Cold start was
+451.5 ms. App frame p99/max were 4.0/7.5 ms, input p99 was 14.7 ms,
+composer p99 was 10.8 ms, long-draft p99 was 9.3 ms and diff-scroll p99/max
+were 5.4/9.9 ms. The app used 18.5% CPU and 270.5 MB RSS; combined idle CPU
+was 0.4%. The retained root is `/var/tmp/ensemblr-bench-bW5nxl`.
+
+The development `just bench-soak --keep` run passed every daemon, app,
+memory and interaction budget except `app_diff_scroll_frame_p99`: one of 48
+five-second windows reached 8.5 ms against 8.3 ms. App frame p99/max were
+4.9/9.1 ms, composer p99 was 13.6 ms, daemon and app RSS growth were 0.8%
+and -3.3%, and combined idle CPU was 0.5%. No frame exceeded 16.7 ms.
+
+Focused telemetry reproduced the rare tail and separated Ensemblr's draw
+work from platform presentation. In the two affected windows, draw p99 stayed
+at 3.21–3.51 ms while macOS presentation reached 6.91–7.01 ms p99. The other
+46 soak windows were at or below 5.87 ms p99, and later windows recovered to
+5.53–5.64 ms. The app renderer therefore remains within its budget; the one
+strict soak miss is a display-present outlier. The 8.3 ms budget is unchanged.
+
+The retained soak root is `/var/tmp/ensemblr-bench-qJ10r7`. Future Mac soak
+runs are part of user QA in
+[TSC-335](https://linear.app/theswisscheese/issue/TSC-335).

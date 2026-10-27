@@ -6,6 +6,11 @@
 //! ref's notice, on the Board; the footer's popover; the Account sheet at
 //! each step; the Collaborators sheet; the Orphaned refs.
 
+#![cfg_attr(
+    feature = "ui-snapshots",
+    expect(clippy::unwrap_used, reason = "literal snapshot fixtures are valid")
+)]
+
 use ensemblr_client::{
     AccountView, Busy, CollaboratorView, LeaseView, MachineApp, MachineView, OrphanedRef,
     RemoteWorkspace, SessionState, SyncOverview, SyncStatus, WorkspaceSyncView,

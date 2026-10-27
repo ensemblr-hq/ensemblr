@@ -122,7 +122,7 @@ impl Palette {
     }
 
     /// The daemon's answer for the latest query, as fixtures give it.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn receive(&mut self, mut results: PaletteResults, cx: &mut Context<'_, Self>) {
         results.seq = self.requests.latest();
         self.results = Some(results);
