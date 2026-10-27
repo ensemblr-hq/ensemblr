@@ -11,7 +11,7 @@ use gpui::base::Root;
 use gpui::{App, AppContext as _, AsyncApp, Entity, Keystroke, WindowHandle};
 
 use super::report::{Phase, Stats, Step};
-use super::{KEYS, count, monotonic_ns, ns_ms};
+use super::{Frames, KEYS, count, monotonic_ns, ns_ms};
 use crate::ui::chat::composer::ComposerView;
 use crate::ui::main_window::MainWindow;
 
@@ -21,10 +21,15 @@ const PROSE: &str = "Read the failing test first, then the code it calls, and ch
 /// How long a line of the prefilled draft runs before it breaks.
 const LINE: usize = 80;
 
+/// Long prefill can resize the field over two frames. It is fixture setup,
+/// so it must be on screen before the first measured key is dispatched.
+const PREFILL_SETTLE: Duration = Duration::from_millis(50);
+
 /// Plays `step`, a `ComposerTyping`.
 pub(super) async fn play(
     step: &Step,
     main: WindowHandle<Root>,
+    frames: &mut Frames,
     cx: &mut AsyncApp,
 ) -> Result<Phase, String> {
     let Step::ComposerTyping {
@@ -46,12 +51,20 @@ pub(super) async fn play(
     };
     let composer = composer(main, cx)?;
     let draft = prefill(usize::try_from(*prefill_chars).unwrap_or(usize::MAX));
+    let filled = Instant::now();
     in_window(cx, &|window, cx| {
         composer.update(cx, |composer, cx| {
             composer.fill(&draft, window, cx);
             composer.focus(window, cx);
         });
     })?;
+    frames
+        .first_after(filled, Duration::from_secs(1), cx)
+        .await
+        .map_err(|_| "the composer's prefill drew no frame".to_owned())?;
+    cx.background_executor().timer(PREFILL_SETTLE).await;
+    frames.drain();
+    frames.take();
     let before = cx
         .update(|cx| main.update(cx, |_, window, _| window.input_latency_snapshot()))
         .map_err(|error| error.to_string())?;

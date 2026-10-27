@@ -231,7 +231,7 @@ async fn play_step(
         step @ (Step::OpenTranscript { .. } | Step::Fling { .. }) => {
             Some(transcript::play(step, app, main, frames, cx).await?)
         }
-        step @ Step::ComposerTyping { .. } => Some(typing::play(step, main, cx).await?),
+        step @ Step::ComposerTyping { .. } => Some(typing::play(step, main, frames, cx).await?),
         Step::Dock { open, tab } => {
             dock::show(scenario.visible_workspace, *open, *tab, cx);
             None
