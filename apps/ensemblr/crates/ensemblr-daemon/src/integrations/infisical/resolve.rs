@@ -8,14 +8,16 @@
 //! and value are read; one Infisical hides from the identity is skipped,
 //! with a debug line naming it.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::sync::Arc;
+use std::future::Future;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::integrations::InfisicalAccountId;
 use ensemblr_infisical::Scope;
 use ensemblr_protocol::{AccountMatch, IntegrationsNotice};
-use ensemblr_secrets::Secret;
+use ensemblr_secrets::{Key, Secret};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use tokio::sync::watch;
@@ -27,6 +29,13 @@ use crate::state::lock;
 
 /// What waits for a running resolution.
 pub(super) type Waiting = watch::Receiver<Option<Arc<Resolved>>>;
+
+/// Fallback writes queued behind the prior write of the same key. The map
+/// holds a receiver until the last queued write finishes, so enqueuing is
+/// ordered even when Tokio first polls the spawned tasks in another order.
+type FallbackWrites = HashMap<Key, watch::Receiver<bool>>;
+static FALLBACK_WRITES: LazyLock<Mutex<FallbackWrites>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// How a resolution went.
 #[derive(Debug)]
@@ -107,10 +116,27 @@ async fn shared_resolution(
 ) -> Arc<Resolved> {
     let key = (account, scope);
     loop {
-        let running = lock(&shared.integrations.infisical.running)
-            .get(&key)
-            .cloned();
-        let Some(mut running) = running else { break };
+        let (runner, mut running) = {
+            let mut map = lock(&shared.integrations.infisical.running);
+            if let Some(running) = map.get(&key) {
+                (None, running.clone())
+            } else {
+                let (sender, receiver) = watch::channel(None);
+                map.insert(key.clone(), receiver.clone());
+                (Some(sender), receiver)
+            }
+        };
+        if let Some(sender) = runner {
+            let guard = Running {
+                shared,
+                key: key.clone(),
+                receiver: running,
+            };
+            let resolved = Arc::new(run(shared, key.0, &key.1).await);
+            sender.send_replace(Some(Arc::clone(&resolved)));
+            drop(guard);
+            return resolved;
+        }
         if let Ok(done) = running.wait_for(Option::is_some).await
             && let Some(done) = done.as_ref()
         {
@@ -125,17 +151,6 @@ async fn shared_resolution(
             map.remove(&key);
         }
     }
-    let (sender, receiver) = watch::channel(None);
-    lock(&shared.integrations.infisical.running).insert(key.clone(), receiver.clone());
-    let guard = Running {
-        shared,
-        key: key.clone(),
-        receiver,
-    };
-    let resolved = Arc::new(run(shared, key.0, &key.1).await);
-    sender.send_replace(Some(Arc::clone(&resolved)));
-    drop(guard);
-    resolved
 }
 
 /// Takes a finished, or dropped, resolution out of the running ones.
@@ -217,7 +232,7 @@ async fn fetch(
 }
 
 /// The fallback's key for `scope` of `account`.
-fn fallback_key(account: InfisicalAccountId, scope: &Scope) -> ensemblr_secrets::Key {
+fn fallback_key(account: InfisicalAccountId, scope: &Scope) -> Key {
     let mut digest = Sha256::new();
     for part in [
         scope.project_id.as_str(),
@@ -254,12 +269,40 @@ fn keep(shared: &Shared, account: InfisicalAccountId, scope: &Scope, values: &[(
     drop(kept);
     let key = fallback_key(account, scope);
     let keyring = shared.integrations.keyring.clone();
-    tokio::spawn(async move {
+    let queued = enqueue_fallback_write(key.clone(), async move {
         let label = "Infisical fallback";
         if keyring.set(&key, label, &Secret::from(json)).await.is_err() {
             tracing::debug!("Infisical's fallback couldn't be kept");
         }
     });
+    drop(queued);
+}
+
+/// Runs `write` after the writes already queued for `key`, and answers a
+/// signal that settles once the write has. Enqueue order, rather than task
+/// polling order, decides which fallback is last.
+fn enqueue_fallback_write(
+    key: Key,
+    write: impl Future<Output = ()> + Send + 'static,
+) -> watch::Receiver<bool> {
+    let (finished, receiver) = watch::channel(false);
+    let previous = lock(&FALLBACK_WRITES).insert(key.clone(), receiver.clone());
+    let held = receiver.clone();
+    tokio::spawn(async move {
+        if let Some(mut previous) = previous {
+            let _closed = previous.wait_for(|done| *done).await;
+        }
+        write.await;
+        finished.send_replace(true);
+        let mut writes = lock(&FALLBACK_WRITES);
+        if writes
+            .get(&key)
+            .is_some_and(|current| current.same_channel(&held))
+        {
+            writes.remove(&key);
+        }
+    });
+    receiver
 }
 
 /// The fallback of `scope`, if one was kept.
@@ -282,5 +325,146 @@ async fn fallback(shared: &Shared, account: InfisicalAccountId, scope: &Scope) -
                 .collect(),
         },
         None => Resolved::Empty,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use ensemblr_core::integrations::InfisicalAccountId;
+    use ensemblr_core::paths::Places;
+    use ensemblr_infisical::Scope;
+    use ensemblr_infisical::fake::{FakeInfisical, Project};
+    use ensemblr_protocol::SecretValue;
+    use ensemblr_secrets::Key;
+    use tokio::sync::{Barrier, Notify};
+    use tokio::task::JoinSet;
+
+    use super::{Resolved, enqueue_fallback_write, shared_resolution};
+    use crate::config::Config;
+    use crate::integrations::infisical::account;
+    use crate::shared::Shared;
+    use crate::state::lock;
+
+    const CLIENT_ID: &str = "concurrent-machine";
+    const CLIENT_SECRET: &str = "concurrent-secret";
+    const CALLERS: usize = 64;
+
+    struct Opened {
+        _temp: tempfile::TempDir,
+        fake: FakeInfisical,
+        shared: Arc<Shared>,
+        account: InfisicalAccountId,
+        scope: Scope,
+    }
+
+    async fn opened() -> Opened {
+        let temp = tempfile::tempdir().unwrap();
+        let fake = FakeInfisical::start().await.unwrap();
+        fake.identity(CLIENT_ID, CLIENT_SECRET);
+        fake.seed(
+            Project {
+                id: "shared-project".to_owned(),
+                name: "Shared".to_owned(),
+                environments: vec!["dev".to_owned()],
+            },
+            "dev",
+            "/",
+            &[("API_KEY", "shared-value")],
+        );
+        let shared = Shared::open(Config::new(Places::under(temp.path()))).unwrap();
+        account::add(
+            &shared,
+            Some("Shared".to_owned()),
+            &fake.url(),
+            CLIENT_ID,
+            &SecretValue::new(CLIENT_SECRET.to_owned()),
+        )
+        .await
+        .unwrap();
+        let account = account::rows(&shared)[0].id;
+        let scope = Scope {
+            project_id: "shared-project".to_owned(),
+            environment: "dev".to_owned(),
+            path: "/".to_owned(),
+            recursive: false,
+        };
+        Opened {
+            _temp: temp,
+            fake,
+            shared,
+            account,
+            scope,
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+    async fn concurrent_first_resolutions_share_one_request() {
+        let Opened {
+            _temp,
+            fake,
+            shared,
+            account,
+            scope,
+        } = opened().await;
+        let barrier = Arc::new(Barrier::new(CALLERS + 1));
+        let mut calls = JoinSet::new();
+        for _ in 0..CALLERS {
+            let barrier = Arc::clone(&barrier);
+            let shared = Arc::clone(&shared);
+            let scope = scope.clone();
+            calls.spawn(async move {
+                barrier.wait().await;
+                shared_resolution(&shared, account, scope).await
+            });
+        }
+        barrier.wait().await;
+
+        while let Some(answer) = calls.join_next().await {
+            assert!(matches!(&*answer.unwrap(), Resolved::Live(_)));
+        }
+        let requests = fake.requests();
+        assert_eq!(
+            requests
+                .iter()
+                .filter(|request| request.as_str() == "GET /api/v4/secrets")
+                .count(),
+            1,
+            "{requests:?}"
+        );
+        shared.close();
+    }
+
+    #[tokio::test]
+    async fn fallback_writes_finish_in_fetch_order() {
+        let key = Key::new("test:ordered-fallback");
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let started = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+
+        let first_written = Arc::clone(&written);
+        let first_started = Arc::clone(&started);
+        let first_release = Arc::clone(&release);
+        let mut first = enqueue_fallback_write(key.clone(), async move {
+            first_started.notify_one();
+            first_release.notified().await;
+            lock(&first_written).push("older");
+        });
+        started.notified().await;
+        let second_written = Arc::clone(&written);
+        let mut second = enqueue_fallback_write(key, async move {
+            lock(&second_written).push("newer");
+        });
+
+        tokio::task::yield_now().await;
+        assert!(
+            lock(&written).is_empty(),
+            "the newer write passed the older one"
+        );
+        release.notify_one();
+        drop(first.wait_for(|done| *done).await.unwrap());
+        drop(second.wait_for(|done| *done).await.unwrap());
+        assert_eq!(*lock(&written), ["older", "newer"]);
     }
 }

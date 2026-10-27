@@ -196,6 +196,11 @@ const _: () = assert!(
     BUILT_PACKAGE_MANAGER.is_some(),
     "unknown ENSEMBLR_BUILD_PACKAGE_MANAGER"
 );
+const _: () = assert!(
+    option_env!("ENSEMBLR_BUILD_PACKAGE_MANAGER").is_none()
+        || option_env!("ENSEMBLR_BUILD_CHANNEL").is_some(),
+    "ENSEMBLR_BUILD_CHANNEL must be set for a packaged build"
+);
 
 const BUILT_PRODUCT: Product = Product {
     channel: match BUILT_CHANNEL {

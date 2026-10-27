@@ -4,9 +4,10 @@
 //! address without the signature, the least recently used going first
 //! past 200 MB. The app draws the file.
 
-use std::fs;
+use std::fs::{self, File};
 use std::io::Write as _;
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::os::fd::OwnedFd;
+use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -14,6 +15,7 @@ use std::time::SystemTime;
 use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_linear::assets::{on_uploads_host, strip_signature};
 use ensemblr_protocol::{Failure, IntegrationsFailure, IntegrationsResponse, Response};
+use rustix::fs::{AtFlags, Mode, OFlags};
 use sha2::{Digest as _, Sha256};
 
 use super::{accounts, call, reads};
@@ -46,7 +48,7 @@ pub(super) async fn fetch(
     }
     let folder = folder(shared);
     let path = folder.join(filename(account, &url));
-    if let Ok(file) = fs::File::options().write(true).open(&path) {
+    if let Ok(file) = File::options().write(true).open(&path) {
         // Used now: the last to go.
         let _touched = file.set_modified(SystemTime::now());
         return Ok(answer(path));
@@ -89,16 +91,39 @@ fn keep(folder: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         .recursive(true)
         .mode(0o700)
         .create(folder)?;
-    let partial = path.with_extension("partial");
-    let mut file = fs::File::options()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&partial)?;
+    let directory = rustix::fs::open(
+        folder,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    let destination = path.file_name().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "asset path has no file name",
+        )
+    })?;
+    let partial = format!(
+        ".{}-{}.partial",
+        destination.to_string_lossy(),
+        uuid::Uuid::now_v7().simple()
+    );
+    let written = fill(&directory, &partial, bytes).and_then(|()| {
+        rustix::fs::renameat(&directory, partial.as_str(), &directory, destination)
+            .map_err(std::io::Error::from)
+    });
+    if written.is_err() {
+        let _gone = rustix::fs::unlinkat(&directory, partial.as_str(), AtFlags::empty());
+    }
+    written
+}
+
+/// Creates one unique partial file relative to the verified cache directory.
+fn fill(directory: &OwnedFd, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+    let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let fd = rustix::fs::openat(directory, name, flags, Mode::RUSR | Mode::WUSR)?;
+    let mut file = File::from(fd);
     file.write_all(bytes)?;
-    file.sync_all()?;
-    fs::rename(&partial, path)
+    file.sync_all()
 }
 
 /// Removes the least recently used images past [`BUDGET`], never `kept`.
@@ -127,9 +152,13 @@ fn evict(folder: &Path, kept: &Path) {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+    use std::sync::{Arc, Barrier};
+
     use ensemblr_core::integrations::LinearAccountId;
 
-    use super::filename;
+    use super::{filename, keep};
 
     #[test]
     fn the_same_upload_in_two_accounts_has_two_cache_entries() {
@@ -138,5 +167,49 @@ mod tests {
         let url = "https://uploads.linear.app/o/image.png";
 
         assert_ne!(filename(first, url), filename(second, url));
+    }
+
+    #[test]
+    fn a_hostile_partial_link_is_never_followed() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().join("linear-assets");
+        fs::create_dir(&folder).unwrap();
+        let path = folder.join("digest");
+        let victim = temp.path().join("victim");
+        fs::write(&victim, b"keep").unwrap();
+        symlink(&victim, path.with_extension("partial")).unwrap();
+
+        keep(&folder, &path, b"image").unwrap();
+
+        assert_eq!(fs::read(victim).unwrap(), b"keep");
+        assert_eq!(fs::read(path).unwrap(), b"image");
+    }
+
+    #[test]
+    fn concurrent_writers_publish_only_complete_images() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = Arc::new(temp.path().join("linear-assets"));
+        let path = Arc::new(folder.join("digest"));
+        let barrier = Arc::new(Barrier::new(8));
+        let fixtures: Vec<Vec<u8>> = (0..8).map(|byte| vec![byte; 1024 * 1024]).collect();
+        let writers: Vec<_> = fixtures
+            .iter()
+            .cloned()
+            .map(|bytes| {
+                let folder = Arc::clone(&folder);
+                let path = Arc::clone(&path);
+                let barrier = Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    keep(&folder, &path, &bytes)
+                })
+            })
+            .collect();
+
+        for writer in writers {
+            writer.join().unwrap().unwrap();
+        }
+        let published = fs::read(&*path).unwrap();
+        assert!(fixtures.contains(&published));
     }
 }

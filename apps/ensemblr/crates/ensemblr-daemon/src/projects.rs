@@ -174,11 +174,25 @@ pub(crate) async fn clone(
 }
 
 /// `owner/repo` from a GitHub URL, either form.
-pub(crate) fn github_repository(url: &str) -> Option<String> {
-    let rest = url
-        .split_once("github.com")?
-        .1
-        .trim_start_matches([':', '/']);
+pub(crate) fn github_repository(remote: &str) -> Option<String> {
+    const SCP_PREFIX: &str = "git@github.com:";
+    if let Some(path) = remote.strip_prefix(SCP_PREFIX) {
+        return github_repository_path(path);
+    }
+    let remote = url::Url::parse(remote).ok()?;
+    if !matches!(remote.scheme(), "git" | "http" | "https" | "ssh")
+        || remote.host_str() != Some("github.com")
+        || remote.query().is_some()
+        || remote.fragment().is_some()
+    {
+        return None;
+    }
+    github_repository_path(remote.path())
+}
+
+/// `owner/repo` from the path part of a verified GitHub remote.
+fn github_repository_path(path: &str) -> Option<String> {
+    let rest = path.trim_start_matches('/');
     let rest = rest.trim_end_matches('/');
     let rest = rest.strip_suffix(".git").unwrap_or(rest);
     let mut parts = rest.split('/');
@@ -343,5 +357,19 @@ mod tests {
             );
         }
         assert_eq!(github_repository("/srv/git/hello.git"), None);
+    }
+
+    #[test]
+    fn a_host_that_only_contains_githubs_name_is_not_github() {
+        for url in [
+            "https://evilgithub.com/octocat/hello.git",
+            "https://github.com.evil.example/octocat/hello.git",
+            "git@evilgithub.com:octocat/hello.git",
+            "git@github.com.evil.example:octocat/hello.git",
+            "https://github.com/octocat/hello.git?token=secret",
+            "https://github.com/octocat/hello.git#fragment",
+        ] {
+            assert_eq!(github_repository(url), None, "{url}");
+        }
     }
 }

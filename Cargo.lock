@@ -2589,6 +2589,7 @@ dependencies = [
  "tracing",
  "tracing-journald",
  "tracing-subscriber",
+ "url",
  "uuid",
  "zbus",
  "zeroize",

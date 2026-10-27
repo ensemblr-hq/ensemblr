@@ -44,6 +44,35 @@ fn rejects(variable: &str, expected: &str) {
     let _cleanup = std::fs::remove_dir_all(target);
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "failure to start the compiler should fail this compile probe"
+)]
+fn rejects_unpaired_package_manager() {
+    let target = std::env::temp_dir().join(format!(
+        "ensemblr-build-identity-{}-unpaired-package-manager",
+        std::process::id()
+    ));
+    let output = Command::new(env!("CARGO"))
+        .args(["check", "--quiet", "-p", "ensemblr-core", "--lib"])
+        .current_dir(workspace())
+        .env("CARGO_TARGET_DIR", &target)
+        .env_remove("ENSEMBLR_BUILD_CHANNEL")
+        .env("ENSEMBLR_BUILD_PACKAGE_MANAGER", "nix")
+        .output()
+        .expect("cargo check starts");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success(),
+        "cargo unexpectedly accepted a package manager without a channel"
+    );
+    assert!(
+        stderr.contains("ENSEMBLR_BUILD_CHANNEL must be set for a packaged build"),
+        "{stderr}"
+    );
+    let _cleanup = std::fs::remove_dir_all(target);
+}
+
 #[test]
 fn unknown_channel_fails_the_build() {
     rejects("ENSEMBLR_BUILD_CHANNEL", "unknown ENSEMBLR_BUILD_CHANNEL");
@@ -55,4 +84,9 @@ fn unknown_package_manager_fails_the_build() {
         "ENSEMBLR_BUILD_PACKAGE_MANAGER",
         "unknown ENSEMBLR_BUILD_PACKAGE_MANAGER",
     );
+}
+
+#[test]
+fn a_package_manager_without_a_channel_fails_the_build() {
+    rejects_unpaired_package_manager();
 }
