@@ -23,6 +23,7 @@ use crate::command::integrations::RefreshIssues;
 use crate::model::trackers::{self, AssigneeFilter, Banner, Filters, Sort, SourceFacet};
 use crate::strings::board as words;
 use crate::strings::integrations::trackers as said;
+use crate::ui::avatar::project_avatar;
 
 /// The filter's width.
 const FILTER_WIDTH: f32 = 240.;
@@ -53,7 +54,7 @@ pub(super) fn height(view: &BoardView, cx: &App) -> f32 {
 pub(super) fn toolbar(
     view: &BoardView,
     filter: &Entity<InputState>,
-    cx: &Context<'_, BoardView>,
+    cx: &mut Context<'_, BoardView>,
 ) -> impl IntoElement {
     let wide = view.width.get() >= WIDE;
     h_flex()
@@ -85,48 +86,81 @@ pub(super) fn toolbar(
         )
 }
 
-/// The Project facet.
-fn facet_button(view: &BoardView, cx: &Context<'_, BoardView>) -> impl IntoElement {
+/// A Project in the facet: its id, name and GitHub remote, if it has one.
+type Faceted = (ProjectId, SharedString, Option<String>);
+
+/// The Project facet, each Project with its owner's avatar.
+fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoElement {
     let store = view.app.read(cx).store();
-    let projects: Vec<(ProjectId, SharedString)> = store
+    let projects: Vec<Faceted> = store
         .projects()
-        .map(|project| (project.id, project.name.as_str().to_owned().into()))
+        .map(|project| {
+            let name = project.name.as_str().to_owned().into();
+            (project.id, name, project.remote.clone())
+        })
         .collect();
     let facet = view.facet;
-    let chosen: SharedString = facet
-        .and_then(|facet| projects.iter().find(|(id, _)| *id == facet))
-        .map_or_else(|| words::ALL_PROJECTS.into(), |(_, name)| name.clone());
-    let board = cx.entity().downgrade();
+    let chosen = facet.and_then(|facet| projects.iter().find(|(id, ..)| *id == facet));
+    let label = match chosen {
+        Some((_, name, remote)) => h_flex()
+            .gap_1p5()
+            .child(project_avatar(
+                &view.app,
+                remote.as_deref(),
+                px(FACET_MARK),
+                cx,
+            ))
+            .child(name.clone()),
+        None => h_flex().child(words::ALL_PROJECTS),
+    };
+    let (board, app) = (cx.entity().downgrade(), view.app.clone());
     Button::new("board-facet")
         .outline()
         .small()
-        .label(chosen)
+        .child(label)
         .dropdown_caret(true)
         .dropdown_menu(move |menu, _, _| {
             let all = {
                 let board = board.clone();
-                PopupMenuItem::new(words::ALL_PROJECTS)
-                    .checked(facet.is_none())
-                    .on_click(move |_, _, cx| {
-                        let _gone = board.update(cx, |board, cx| board.set_facet(None, cx));
-                    })
+                PopupMenuItem::element(|_, cx| {
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            Icon::new(IconName::LayoutDashboard)
+                                .size(px(FACET_MARK))
+                                .text_color(cx.theme().muted_foreground),
+                        )
+                        .child(words::ALL_PROJECTS)
+                })
+                .checked(facet.is_none())
+                .on_click(move |_, _, cx| {
+                    let _gone = board.update(cx, |board, cx| board.set_facet(None, cx));
+                })
             };
             projects.iter().fold(
                 menu.scrollable(true).item(all).separator(),
-                |menu, (id, name)| {
+                |menu, (id, name, remote)| {
                     let (board, id) = (board.clone(), *id);
+                    let (app, name, remote) = (app.clone(), name.clone(), remote.clone());
                     menu.item(
-                        PopupMenuItem::new(name.clone())
-                            .checked(facet == Some(id))
-                            .on_click(move |_, _, cx| {
-                                let _gone =
-                                    board.update(cx, |board, cx| board.set_facet(Some(id), cx));
-                            }),
+                        PopupMenuItem::element(move |_, cx| {
+                            h_flex()
+                                .gap_2()
+                                .child(project_avatar(&app, remote.as_deref(), px(FACET_MARK), cx))
+                                .child(name.clone())
+                        })
+                        .checked(facet == Some(id))
+                        .on_click(move |_, _, cx| {
+                            let _gone = board.update(cx, |board, cx| board.set_facet(Some(id), cx));
+                        }),
                     )
                 },
             )
         })
 }
+
+/// A facet entry's mark's side.
+const FACET_MARK: f32 = 16.;
 
 /// Whether the Backlog has a tracker to show: an issue or a source.
 fn has_issues(view: &BoardView, cx: &App) -> bool {

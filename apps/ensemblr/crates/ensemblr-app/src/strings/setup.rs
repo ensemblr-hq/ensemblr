@@ -260,6 +260,14 @@ pub(crate) const CLONE: &str = "Clone repo";
 /// Its confirm button while the clone runs.
 pub(crate) const CLONING: &str = "Cloning…";
 
+/// The clone dialog closed while its clone runs.
+pub(crate) const CLONE_GOES_ON: &str =
+    "Still cloning. Its first Workspace opens when the clone is done.";
+
+/// Create project closed while the Project is made.
+pub(crate) const CREATE_GOES_ON: &str =
+    "Still creating the Project. Its first Workspace opens when it's ready.";
+
 /// While the list loads.
 pub(crate) const LOADING: &str = "Asking GitHub for your repositories…";
 

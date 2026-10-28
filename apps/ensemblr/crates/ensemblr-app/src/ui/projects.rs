@@ -10,6 +10,8 @@
 mod github;
 mod owners;
 mod quick_start;
+#[cfg(test)]
+mod tests;
 
 use std::path::Path;
 
@@ -71,7 +73,7 @@ pub(crate) fn show_github(
 ) -> Entity<GithubDialog> {
     show(
         app,
-        (GithubDialog::new, GithubDialog::foot),
+        (GithubDialog::new, GithubDialog::foot, GithubDialog::closed),
         words::GITHUB_TITLE,
         window,
         cx,
@@ -91,17 +93,24 @@ pub(crate) fn show_quick_start(
 ) -> Entity<QuickStartDialog> {
     show(
         app,
-        (QuickStartDialog::new, QuickStartDialog::foot),
+        (
+            QuickStartDialog::new,
+            QuickStartDialog::foot,
+            QuickStartDialog::closed,
+        ),
         words::QUICK_START_TITLE,
         window,
         cx,
     )
 }
 
-/// What builds a dialog's view, and its foot from the view.
+/// What builds a dialog's view, its foot from the view, and what the view
+/// says when the user closes it (the close button, Escape, a click
+/// outside), which a dialog closing itself doesn't call.
 type Parts<V> = (
     fn(Entity<AppState>, &mut Window, &mut Context<'_, V>) -> V,
     fn(&Entity<V>, &App) -> AnyElement,
+    fn(&Entity<V>, &mut Window, &mut App),
 );
 
 /// Opens the dialog `parts` build, titled `title`, and answers its view.
@@ -109,7 +118,7 @@ type Parts<V> = (
 /// window scrolls the body.
 fn show<V: gpui::Render>(
     app: &Entity<AppState>,
-    (new, foot): Parts<V>,
+    (new, foot, closed): Parts<V>,
     title: &'static str,
     window: &mut Window,
     cx: &mut App,
@@ -118,12 +127,14 @@ fn show<V: gpui::Render>(
     let shown = view.clone();
     let width = px(WIDTH).min(window.viewport_size().width - px(SIDES));
     window.open_dialog(cx, move |dialog, _, cx| {
+        let closing = shown.clone();
         dialog
             .title(title)
             .w(width)
             .p(px(PADDING))
             .child(shown.clone())
             .footer(foot(&shown, cx))
+            .on_close(move |_, window, cx| closed(&closing, window, cx))
     });
     view
 }

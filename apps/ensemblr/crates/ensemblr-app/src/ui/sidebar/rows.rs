@@ -20,7 +20,7 @@ use crate::model::status::{self, Weight};
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
 use crate::strings::sidebar as words;
-use crate::ui::avatar::owner_avatar;
+use crate::ui::avatar::project_avatar;
 use crate::ui::status_mark::status_mark;
 
 /// Below this width the change stats leave the rows (the design language,
@@ -227,20 +227,13 @@ fn project_mark(
     group: SharedString,
     cx: &mut Context<'_, Sidebar>,
 ) -> AnyElement {
-    let owner = sidebar
+    let remote = sidebar
         .app
         .read(cx)
         .store()
         .project(id)
-        .and_then(|project| project.remote.as_deref()?.split_once('/'))
-        .map(|(owner, _)| owner.to_owned());
-    let avatar = match owner {
-        Some(owner) => owner_avatar(&sidebar.app, &owner, px(SLOT), cx),
-        None => Icon::new(IconName::Folder)
-            .size(px(SLOT))
-            .text_color(cx.theme().muted_foreground)
-            .into_any_element(),
-    };
+        .and_then(|project| project.remote.clone());
+    let avatar = project_avatar(&sidebar.app, remote.as_deref(), px(SLOT), cx);
     let chevron = if collapsed {
         IconName::ChevronRight
     } else {

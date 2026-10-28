@@ -19,6 +19,18 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-10-28 · QA pass 2 (TSC-312)
+- **Decision:** Closing Clone GitHub repo or Create project while it works no longer abandons the work. The clone or the new Project carries on, a toast says so, and its first Workspace opens when it's done; a failure after the close comes as a toast. The dialog closes itself on success only if the user hadn't closed it already, so a dialog opened over it stays open.
+- **Why:** the user asked that a clone closed mid-way still end in a Workspace. Cancelling on close would need a cancel request in the protocol and deleting a half-cloned folder, and nobody asked to undo the clone.
+- **How to undo:** `opened()` in `ui/projects/github.rs` and the `dismissed` flags in both dialogs.
+- **ADR:** none.
+
+### 2026-10-28 · QA pass 2 (TSC-312)
+- **Decision:** Every picker of GitHub owners or Projects shows the owner's avatar: the Create project owner select and its menu, the clone dialog's repositories, the sidebar's Project headers, and the Board's Project filter with its button. A Project with no GitHub remote shows a folder.
+- **Why:** the user asked for avatars on every org picker, always.
+- **How to undo:** `project_avatar` and `owner_avatar` in `ui/avatar.rs` and their callers.
+- **ADR:** none.
+
 ### 2026-10-27 22:45 · QA pass 2 (TSC-312)
 - **Decision:** The dialogs, dock and tabs were matched to Ensemblr 0.2 from its screenshots alone: the user's attachments and `apps/desktop/docs/guide/images/`. Its React code wasn't read, although the user offered it.
 - **Why:** ADR 0103's clean room forbids reading `apps/desktop/src/**`, and the screenshots answered every layout question this pass raised.

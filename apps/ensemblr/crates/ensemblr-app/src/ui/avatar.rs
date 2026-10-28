@@ -11,7 +11,7 @@ use gpui::{
     AnyElement, App, Entity, FontWeight, Global, IntoElement, ObjectFit, ParentElement as _,
     Pixels, Styled as _, StyledImage as _, div, img,
 };
-use gpui_component::ActiveTheme as _;
+use gpui_component::{ActiveTheme as _, Icon, IconName};
 
 use crate::state::app::AppState;
 
@@ -69,6 +69,23 @@ pub(crate) fn owner_avatar(
         .text_color(theme.muted_foreground)
         .child(initial(owner))
         .into_any_element()
+}
+
+/// A Project's mark: the avatar of the owner its GitHub `remote`
+/// (`owner/repo`) names, or a folder for a Project with none.
+pub(crate) fn project_avatar(
+    app: &Entity<AppState>,
+    remote: Option<&str>,
+    size: Pixels,
+    cx: &mut App,
+) -> AnyElement {
+    match remote.and_then(|remote| remote.split_once('/')) {
+        Some((owner, _)) => owner_avatar(app, owner, size, cx),
+        None => Icon::new(IconName::Folder)
+            .size(size)
+            .text_color(cx.theme().muted_foreground)
+            .into_any_element(),
+    }
 }
 
 /// The owner's first letter, capitalized; `?` for none.

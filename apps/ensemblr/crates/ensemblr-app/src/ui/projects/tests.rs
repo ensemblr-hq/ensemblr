@@ -1,0 +1,266 @@
+//! The Open GitHub Project and Quick start dialogs closed by the user while
+//! their Project is still being made: the Project still gets its first
+//! Workspace, and the dialog that finished doesn't close one opened since.
+//!
+//! A fake daemon holds the clone's or the create's answer until the test
+//! has closed the dialog, so the order is the test's, not the machine's.
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
+use ensemblr_core::paths::Places;
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui_component::WindowExt as _;
+use serde_json::{Value, json};
+
+use super::{GithubDialog, QuickStartDialog, show_github, show_quick_start};
+use crate::runtime::{self, Io};
+use crate::state::app::AppState;
+use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+
+/// The Project the daemon answers with.
+const PROJECT: &str = "0196a000-0000-7000-8000-000000000001";
+
+/// How long the fake waits for the test to let an answer go, and the test
+/// for the request to arrive.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+fn project() -> Value {
+    json!({
+        "id": PROJECT,
+        "name": "hello-world",
+        "remote": "octocat/hello-world",
+        "path": "/tmp/ensemblr-app-test-hello-world",
+        "cloned": true,
+    })
+}
+
+/// A fake daemon whose `clone_project` and `create_project` wait for the
+/// test: each tells `started` it arrived, then waits on `release`.
+fn daemon(started: Sender<()>, release: Receiver<()>) -> FakeDaemon {
+    let started = Mutex::new(started);
+    let release = Mutex::new(release);
+    let hold = move || {
+        let _sent = started
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .send(());
+        let _released = release
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .recv_timeout(PATIENCE);
+    };
+    FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
+        Some("list_gh_repositories") => json!({"ok": {
+            "type": "gh_repositories",
+            "repositories": [{
+                "name_with_owner": "octocat/hello-world",
+                "description": null,
+                "private": false,
+                "updated_at": null,
+            }],
+        }}),
+        Some("clone_project") => {
+            hold();
+            json!({"ok": {"type": "project", "project": project()}})
+        }
+        Some("create_project") => {
+            hold();
+            json!({"ok": {"type": "project_created", "project": project(), "notices": []}})
+        }
+        _ => done(),
+    })
+}
+
+/// An app connected to `fake`, a window whose root can hold dialogs, and
+/// the runtime the app's client runs on, which the test keeps alive.
+fn connected<'a>(
+    fake: &FakeDaemon,
+    cx: &'a mut TestAppContext,
+) -> (
+    Entity<AppState>,
+    &'a mut VisualTestContext,
+    tokio::runtime::Runtime,
+) {
+    FakeDaemon::allow(cx);
+    let dir = std::env::temp_dir().join("ensemblr-app-test-projects");
+    let places = Places {
+        root: dir.join("root"),
+        config_dir: dir.join("config"),
+        data_dir: dir.join("data"),
+        socket: fake.socket().to_path_buf(),
+    };
+    let runtime = runtime::start().expect("the runtime starts");
+    let io = Io::new(runtime.handle().clone());
+    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    wait_until(cx, |cx| app.read_with(cx, |app, _| app.client().is_some()));
+    cx.update(ensemblr_ui::theme::init);
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let body = cx.new(|_| gpui::Empty);
+        gpui::base::Root::new(body, window, cx)
+    });
+    cx.run_until_parked();
+    (app, cx, runtime)
+}
+
+/// The dialog's close button or Escape: its hook, then the dialog going.
+/// (`close_dialog` alone is how a dialog closes itself and says nothing.)
+fn user_closes(cx: &mut VisualTestContext, close: impl FnOnce(&mut gpui::Window, &mut gpui::App)) {
+    cx.update(|window, cx| {
+        close(window, cx);
+        window.close_dialog(cx);
+    });
+}
+
+fn dialog_open(cx: &mut VisualTestContext) -> bool {
+    cx.update(gpui_component::WindowExt::has_active_dialog)
+}
+
+/// Waits for the fake to have the held request.
+fn held(started: &Receiver<()>) {
+    started
+        .recv_timeout(PATIENCE)
+        .expect("the daemon got the request");
+}
+
+/// Waits until the daemon got its one create-workspace request, and answers
+/// it.
+fn workspace_asked_for(fake: &FakeDaemon, cx: &mut VisualTestContext) -> Value {
+    wait_until_window(cx, |_| fake.requests("create_workspace").len() == 1);
+    fake.requests("create_workspace").remove(0)
+}
+
+/// [`wait_until`] for a window's context.
+fn wait_until_window(
+    cx: &mut VisualTestContext,
+    mut done: impl FnMut(&mut VisualTestContext) -> bool,
+) {
+    let started = std::time::Instant::now();
+    loop {
+        cx.run_until_parked();
+        if done(cx) {
+            return;
+        }
+        assert!(started.elapsed() < PATIENCE, "the app never got there");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Opens the GitHub dialog with its one repository selected and clones it.
+fn clone_it(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<GithubDialog> {
+    let view: Rc<RefCell<Option<Entity<GithubDialog>>>> = Rc::default();
+    let kept = Rc::clone(&view);
+    cx.update(|window, cx| {
+        let dialog = show_github(app, window, cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.receive(
+                vec![ensemblr_client::settings::GhRepo {
+                    name_with_owner: "octocat/hello-world".to_owned(),
+                    description: None,
+                    private: false,
+                    updated_at: None,
+                }],
+                cx,
+            );
+            dialog.clone_selected(window, cx);
+        });
+        *kept.borrow_mut() = Some(dialog);
+    });
+    view.borrow_mut().take().expect("the dialog opened")
+}
+
+/// Opens Quick start named and creates the Project.
+fn create_it(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<QuickStartDialog> {
+    let view: Rc<RefCell<Option<Entity<QuickStartDialog>>>> = Rc::default();
+    let kept = Rc::clone(&view);
+    cx.update(|window, cx| {
+        let dialog = show_quick_start(app, window, cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.fill("hello-world", PathBuf::from("/tmp"), false, window, cx);
+            dialog.create(window, cx);
+        });
+        *kept.borrow_mut() = Some(dialog);
+    });
+    view.borrow_mut().take().expect("the dialog opened")
+}
+
+#[gpui::test]
+fn a_clone_finishing_with_its_dialog_open_closes_it_and_opens_the_workspace(
+    cx: &mut TestAppContext,
+) {
+    let (started, seen) = channel();
+    let (release, wait) = channel();
+    let fake = daemon(started, wait);
+    let (app, cx, _runtime) = connected(&fake, cx);
+
+    let _dialog = clone_it(&app, cx);
+    held(&seen);
+    assert!(dialog_open(cx), "the dialog stays while it clones");
+    release.send(()).expect("the daemon waits");
+
+    let asked = workspace_asked_for(&fake, cx);
+    assert_eq!(asked["project"], PROJECT);
+    wait_until_window(cx, |cx| !dialog_open(cx));
+}
+
+#[gpui::test]
+fn a_clone_finishing_after_the_user_closed_its_dialog_still_opens_the_workspace(
+    cx: &mut TestAppContext,
+) {
+    let (started, seen) = channel();
+    let (release, wait) = channel();
+    let fake = daemon(started, wait);
+    let (app, cx, _runtime) = connected(&fake, cx);
+
+    let dialog = clone_it(&app, cx);
+    held(&seen);
+    user_closes(cx, |window, cx| GithubDialog::closed(&dialog, window, cx));
+    // Something else is on top by the time the clone ends.
+    cx.update(|window, cx| {
+        show_quick_start(&app, window, cx);
+    });
+    assert!(dialog_open(cx));
+    release.send(()).expect("the daemon waits");
+
+    let asked = workspace_asked_for(&fake, cx);
+    assert_eq!(asked["project"], PROJECT);
+    cx.run_until_parked();
+    assert!(
+        dialog_open(cx),
+        "the finished clone left the dialog opened since alone"
+    );
+}
+
+#[gpui::test]
+fn a_project_created_after_the_user_closed_its_dialog_still_opens_the_workspace(
+    cx: &mut TestAppContext,
+) {
+    let (started, seen) = channel();
+    let (release, wait) = channel();
+    let fake = daemon(started, wait);
+    let (app, cx, _runtime) = connected(&fake, cx);
+
+    let dialog = create_it(&app, cx);
+    held(&seen);
+    user_closes(cx, |window, cx| {
+        QuickStartDialog::closed(&dialog, window, cx);
+    });
+    cx.update(|window, cx| {
+        show_github(&app, window, cx);
+    });
+    assert!(dialog_open(cx));
+    release.send(()).expect("the daemon waits");
+
+    let asked = workspace_asked_for(&fake, cx);
+    assert_eq!(asked["project"], PROJECT);
+    cx.run_until_parked();
+    assert!(
+        dialog_open(cx),
+        "the finished create left the dialog opened since alone"
+    );
+}

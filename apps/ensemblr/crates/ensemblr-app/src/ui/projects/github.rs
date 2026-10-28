@@ -19,6 +19,7 @@ use gpui::{
     UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use gpui_component::input::{Enter, Input, InputEvent, InputState, MoveDown, MoveUp};
+use gpui_component::notification::Notification;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
 };
@@ -74,6 +75,8 @@ pub(crate) struct GithubDialog {
     cloning: bool,
     /// The clone's log, shown once a clone started.
     log: Vec<CloneLine>,
+    /// The user closed the dialog; a clone still running finishes without it.
+    dismissed: bool,
     log_scroll: ScrollHandle,
     _changed: Subscription,
 }
@@ -103,6 +106,7 @@ impl GithubDialog {
             scroll: UniformListScrollHandle::new(),
             cloning: false,
             log: Vec::new(),
+            dismissed: false,
             log_scroll: ScrollHandle::new(),
             _changed: changed,
         };
@@ -278,7 +282,7 @@ impl GithubDialog {
 
     /// Clones the selected repository, its log shown as it runs, then
     /// opens the Project's first Workspace and closes.
-    fn clone_selected(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    pub(super) fn clone_selected(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if self.cloning {
             return;
         }
@@ -301,46 +305,48 @@ impl GithubDialog {
                 .await;
             let _gone = sender.send(Cloned::Done(done));
         });
+        // The clone outlives the dialog: closed mid-clone, its Project still
+        // gets its first Workspace, and a failure becomes a toast.
+        let (app, handle) = (self.app.clone(), window.window_handle());
         cx.spawn_in(window, async move |this, cx| {
             while let Some(cloned) = feed.recv().await {
-                let going = this.update_in(cx, |this, window, cx| match cloned {
+                match cloned {
                     Cloned::Line(line) => {
-                        this.push(line, cx);
-                        true
+                        let _gone = this.update(cx, |this, cx| this.push(line, cx));
                     }
                     Cloned::Done(done) => {
-                        this.finish(done, window, cx);
-                        false
+                        let shown = this
+                            .update_in(cx, |this, window, cx| this.finish(&done, window, cx))
+                            .unwrap_or(false);
+                        let _closed = handle.update(cx, |_, window, cx| {
+                            opened(&app, done, shown, window, cx);
+                        });
+                        return;
                     }
-                });
-                if !matches!(going, Ok(true)) {
-                    return;
                 }
             }
         })
         .detach();
     }
 
-    /// Opens the cloned Project's first Workspace and closes, or leaves the
-    /// failure in the log and the form usable again.
+    /// The clone ended: with the dialog still open it closes on success,
+    /// or leaves the failure in the log and the form usable again. Answers
+    /// whether the dialog was still open.
     fn finish(
         &mut self,
-        done: Result<ProjectInfo, ClientError>,
+        done: &Result<ProjectInfo, ClientError>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
-    ) {
+    ) -> bool {
         self.cloning = false;
+        if self.dismissed {
+            return false;
+        }
         match done {
-            Ok(project) => {
-                window.close_dialog(cx);
-                let shown = Some(window.window_handle());
-                self.app.update(cx, |app, cx| {
-                    app.create_workspace(project.id, shown, cx).detach();
-                });
-            }
+            Ok(_) => window.close_dialog(cx),
             Err(error) => self.push(
                 CloneLine {
-                    text: failures::of(&error),
+                    text: failures::of(error),
                     open: false,
                     problem: true,
                 },
@@ -348,6 +354,18 @@ impl GithubDialog {
             ),
         }
         cx.notify();
+        true
+    }
+
+    /// The user closed the dialog: a clone still running says it goes on.
+    pub(super) fn closed(view: &Entity<Self>, window: &mut Window, cx: &mut App) {
+        let cloning = view.update(cx, |this, _| {
+            this.dismissed = true;
+            this.cloning
+        });
+        if cloning {
+            window.push_notification(Notification::info(words::CLONE_GOES_ON), cx);
+        }
     }
 
     /// The list's box: the rows, or one line saying why there are none.
@@ -455,6 +473,30 @@ impl GithubDialog {
                     })),
             )
             .into_any_element()
+    }
+}
+
+/// A finished clone, whether or not its dialog is still `shown`: the
+/// Project's first Workspace opens; a failure the closed dialog can't show
+/// becomes a toast.
+fn opened(
+    app: &Entity<AppState>,
+    done: Result<ProjectInfo, ClientError>,
+    shown: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    match done {
+        Ok(project) => {
+            let handle = Some(window.window_handle());
+            app.update(cx, |app, cx| {
+                app.create_workspace(project.id, handle, cx).detach();
+            });
+        }
+        Err(error) if !shown => {
+            window.push_notification(Notification::error(failures::of(&error)), cx);
+        }
+        Err(_) => {}
     }
 }
 
