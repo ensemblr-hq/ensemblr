@@ -199,20 +199,26 @@ async fn both_daemons_supervise_a_workspace_and_deliver_an_agent_message() {
     })
     .await;
     wait_for_tool_result(&ensemblr, &second_id).await;
+    call(
+        &mcp,
+        &token,
+        "ensemblr_wait_for_agents",
+        &json!({"targets": [second_id], "mode": "all", "timeoutMs": 20_000}),
+    )
+    .unwrap();
 
-    let waiting_mcp = mcp.clone();
-    let waiting_token = token.clone();
-    let waiting_id = second_id.clone();
-    let waiting = tokio::task::spawn_blocking(move || {
-        call(
-            &waiting_mcp,
-            &waiting_token,
-            "ensemblr_wait_for_agents",
-            &json!({"targets": [waiting_id], "mode": "all", "timeoutMs": 20_000}),
-        )
-    });
+    // The script's second turn starts only once Concierge has stopped and
+    // its last poll's grace has run out, however long the stop took.
     concierge.stop().await;
-    waiting.await.unwrap().unwrap();
+    sleep(Duration::from_millis(GRACE_MS + 1_000)).await;
+    let sent = ensemblr.cli(&[
+        OsStr::new("session"),
+        OsStr::new("send"),
+        OsStr::new(&second_id),
+        OsStr::new("Tell Concierge it stopped."),
+        OsStr::new("--wait"),
+    ]);
+    assert!(sent.status.success(), "{}", output(&sent));
     let log = ensemblr.cli(&[
         OsStr::new("session"),
         OsStr::new("log"),
@@ -409,25 +415,23 @@ fn write_scripts(scripts: &Path) {
         ),
     )
     .unwrap();
-    let pause = format!("{{\"step\":\"pause\",\"ms\":{}}}\n", GRACE_MS + 1_000);
-    let bridge_message = [
+    // Two turns: the first while Concierge runs, the second after it stopped.
+    fs::write(
+        scripts.join("bridge-message.jsonl"),
         concat!(
             "{\"step\":\"script\",\"name\":\"bridge-message\",\"version\":1}\n",
             "{\"step\":\"tool\",\"name\":\"mcp__ensemblr__ensemblr_message_concierge\",",
             "\"input\":{\"reason\":\"done\",\"message\":\"Both daemons reached Concierge\"},",
-            "\"result\":\"scripted\"}\n"
-        ),
-        pause.as_str(),
-        concat!(
+            "\"result\":\"scripted\"}\n",
+            "{\"step\":\"end\"}\n",
             "{\"step\":\"tool\",\"name\":\"mcp__ensemblr__ensemblr_message_concierge\",",
             "\"input\":{\"reason\":\"done\",\"message\":\"Concierge has stopped\"},",
             "\"result\":\"scripted\"}\n",
             "{\"step\":\"text\",\"literal\":\"Bridge script finished.\"}\n",
             "{\"step\":\"end\"}\n"
         ),
-    ]
-    .concat();
-    fs::write(scripts.join("bridge-message.jsonl"), bridge_message).unwrap();
+    )
+    .unwrap();
 }
 
 fn clean_command(program: impl AsRef<OsStr>, home: &Path) -> Command {

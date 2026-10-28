@@ -361,6 +361,13 @@ fn signed_out_inner(shared: &Shared, expected: Option<&Arc<Session>>, status: Sy
                 return None;
             }
         }
+        // The file goes before the status changes, under the same lock, so
+        // no reader sees a signed-out status with the token still on disk.
+        if let Err(error) = std::fs::remove_file(engine.account_file())
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(%error, "couldn't remove the Account file");
+        }
         inner.session = None;
         inner.machines.clear();
         inner.shares = false;
@@ -375,11 +382,6 @@ fn signed_out_inner(shared: &Shared, expected: Option<&Arc<Session>>, status: Sy
     };
     for task in tasks {
         task.abort();
-    }
-    if let Err(error) = std::fs::remove_file(engine.account_file())
-        && error.kind() != std::io::ErrorKind::NotFound
-    {
-        tracing::warn!(%error, "couldn't remove the Account file");
     }
     drop(transition);
     // The Account went from the overview even if the status didn't change.
