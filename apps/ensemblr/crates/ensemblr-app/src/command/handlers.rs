@@ -15,12 +15,13 @@ use gpui::{
 };
 
 use super::{
-    ArchiveWorkspace, CardMenu, CloseWindow, CommandId, CopyBranchName, Ctx, DeleteWorkspace,
-    JumpToNeedsYou, Minimize, MoveCardDown, MoveCardLeft, MoveCardRight, MoveCardUp, MoveToColumn,
-    MoveWorkspaceDown, MoveWorkspaceUp, NewWorkspace, NextWorkspace, OpenProject, OpenWorkspace,
-    OpenWorkspaceById, PinWorkspace, PreviousWorkspace, RenameWorkspace, RestoreWorkspace, Retry,
-    SearchWorkspaces, SelectDown, SelectLeft, SelectRight, SelectUp, ShowBoard, ShowHistory,
-    ShowMainWindow, ShowShortcuts, ToggleDock, ToggleRightPanel, ToggleSidebar, Zoom, availability,
+    ArchiveWorkspace, CardMenu, CloseWindow, CommandId, CopyBranchName, CreateWorkspaceFrom, Ctx,
+    DeleteWorkspace, JumpToNeedsYou, Minimize, MoveCardDown, MoveCardLeft, MoveCardRight,
+    MoveCardUp, MoveToColumn, MoveWorkspaceDown, MoveWorkspaceUp, NewWorkspace, NextWorkspace,
+    OpenProject, OpenWorkspace, OpenWorkspaceById, PinWorkspace, PreviousWorkspace,
+    RenameWorkspace, RestoreWorkspace, Retry, SearchWorkspaces, SelectDown, SelectLeft,
+    SelectRight, SelectUp, ShowBoard, ShowHistory, ShowMainWindow, ShowShortcuts, ToggleDock,
+    ToggleRightPanel, ToggleSidebar, Zoom, availability,
 };
 use crate::model::View;
 use crate::model::board::Direction;
@@ -82,7 +83,7 @@ fn views(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Entity<Layout>) 
         CommandId::ShowHistory,
         ctx,
         move |_: &ShowHistory, _, cx| {
-            b.update(cx, |app, cx| app.show(View::History, cx));
+            b.update(cx, |app, cx| app.show_history(None, cx));
         },
     );
     let root = on(
@@ -457,6 +458,11 @@ pub(crate) fn app_actions(app: &Entity<AppState>, cx: &mut App) {
         let app = new.clone();
         cx.defer(move |cx| new_workspace(&app, cx));
     });
+    let from = app.clone();
+    cx.on_action(move |_: &CreateWorkspaceFrom, cx| {
+        let app = from.clone();
+        cx.defer(move |cx| create_workspace_from(&app, cx));
+    });
     let open = app.clone();
     cx.on_action(move |_: &OpenProject, cx| {
         let app = open.clone();
@@ -485,6 +491,28 @@ fn new_workspace(app: &Entity<AppState>, cx: &mut App) {
     let window = cx.active_window();
     app.update(cx, |app, cx| {
         app.create_workspace(project, window, cx).detach();
+    });
+}
+
+/// Create from… on the selected Workspace's Project, or the first, in the
+/// Main window; with no Project yet, the welcome screen, as
+/// [`new_workspace`].
+fn create_workspace_from(app: &Entity<AppState>, cx: &mut App) {
+    cx.dispatch_action(&ShowMainWindow);
+    let project = app.read(cx).project_for_new(&SavedLayout::default());
+    let Some(project) = project else {
+        app.update(cx, |app, cx| app.show(View::Workspace, cx));
+        return;
+    };
+    let app = app.clone();
+    // `ShowMainWindow` opens the window in a deferred step, which runs first.
+    cx.defer(move |cx| {
+        let Some(window) = crate::app::main_window(cx) else {
+            return;
+        };
+        let _closed = window.update(cx, |_, window, cx| {
+            crate::ui::create_from::open(&app, project, window, cx);
+        });
     });
 }
 

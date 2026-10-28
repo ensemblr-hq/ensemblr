@@ -40,7 +40,7 @@ struct Resolved {
 
 /// The Project's checkout, its folder under `workspaces/` and its GitHub
 /// repository.
-fn project_place(
+pub(super) fn project_place(
     shared: &Shared,
     project: ProjectId,
 ) -> Result<(PathBuf, String, Option<String>), Failure> {

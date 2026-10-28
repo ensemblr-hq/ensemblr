@@ -12,7 +12,7 @@
 mod shell;
 mod tools;
 
-pub(crate) use shell::open_repo;
+pub(crate) use shell::{open_project_settings, open_repo};
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::setup::SettingsPane;

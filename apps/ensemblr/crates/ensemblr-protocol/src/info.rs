@@ -45,6 +45,54 @@ pub struct ProjectInfo {
     pub cloned: bool,
 }
 
+/// One of a Project's branches, as the Create from… dialog lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "four independent facts about one branch, read one by one; a wire type, not a state machine"
+)]
+pub struct BranchInfo {
+    /// Its short name: `feature/x`, never `origin/feature/x`.
+    pub name: String,
+    /// It exists as a local branch.
+    pub local: bool,
+    /// The Project's remote has it, as a remote-tracking ref.
+    pub remote: bool,
+    /// It is the branch `SourceRequest::DefaultBranch` cuts from
+    /// (`branch_from`, else the default branch).
+    pub default: bool,
+    /// A worktree has it checked out: the Project's own checkout, a
+    /// Workspace's or another. git allows a branch in one worktree at a
+    /// time, so a new Workspace can only cut a branch from it.
+    pub checked_out: bool,
+    /// Its tip's committer date, Unix seconds.
+    pub updated: i64,
+}
+
+/// One of a Project's open pull requests, from `gh pr list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestInfo {
+    /// Its number.
+    pub number: u64,
+    /// Its title.
+    pub title: String,
+    /// Its author's login.
+    pub author: String,
+    /// Its head branch.
+    pub head: String,
+    /// The branch it merges into.
+    pub base: String,
+    /// Its link.
+    pub url: String,
+    /// Whether it is a draft.
+    pub draft: bool,
+    /// Its head is in a fork, which a Workspace can't adopt
+    /// (`Failure::PullRequestFromFork`).
+    pub cross_repository: bool,
+    /// When it last changed, as GitHub gives it (RFC 3339).
+    pub updated_at: String,
+}
+
 /// What is happening to a Workspace right now.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

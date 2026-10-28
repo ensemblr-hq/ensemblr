@@ -11,6 +11,7 @@ pub(crate) mod dialogs;
 mod footer;
 pub(crate) mod menu;
 mod nav;
+mod project_menu;
 pub(crate) mod rows;
 
 use gpui::prelude::FluentBuilder as _;
@@ -52,6 +53,8 @@ pub(crate) struct Sidebar {
     menu: Option<OpenMenu>,
     /// The Workspace the open menu is for.
     menu_for: Option<ensemblr_core::WorkspaceId>,
+    /// The Project the open menu is for: its header's.
+    project_menu_for: Option<ensemblr_core::ProjectId>,
     /// Kept for as long as the view lives.
     subscriptions: Vec<Subscription>,
     /// The compute queue's panel above the footer (phase 11, Builder A).
@@ -98,6 +101,7 @@ impl Sidebar {
             health_open: false,
             menu: None,
             menu_for: None,
+            project_menu_for: None,
             subscriptions,
         };
         sidebar.refresh(true, cx);
@@ -214,7 +218,33 @@ impl Sidebar {
                 cx.notify();
             },
         ));
+        self.project_menu_for = None;
         self.menu_for = Some(workspace);
+        cx.notify();
+    }
+
+    /// Opens `project`'s header menu at `at`.
+    pub(crate) fn open_project_menu(
+        &mut self,
+        project: ensemblr_core::ProjectId,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let app = self.app.clone();
+        self.menu = Some(OpenMenu::open(
+            at,
+            window,
+            cx,
+            move |menu, _, cx| project_menu::items(menu, &app, project, cx),
+            |this: &mut Self, cx| {
+                this.menu = None;
+                this.project_menu_for = None;
+                cx.notify();
+            },
+        ));
+        self.menu_for = None;
+        self.project_menu_for = Some(project);
         cx.notify();
     }
 

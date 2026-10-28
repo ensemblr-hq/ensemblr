@@ -24,6 +24,19 @@ impl AppState {
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
+        self.create_from(project, SourceRequest::DefaultBranch, window, cx)
+    }
+
+    /// Creates a Workspace in `project` from `source` (Create from…'s
+    /// branch, pull request or default branch) and selects it, one at a
+    /// time per Project as [`Self::create_workspace`].
+    pub(crate) fn create_from(
+        &mut self,
+        project: ProjectId,
+        source: SourceRequest,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<bool> {
         if !self.creating.insert(project) {
             return Task::ready(false);
         }
@@ -31,7 +44,7 @@ impl AppState {
         let spacing = cx.background_executor().timer(CREATE_SPACING);
         let new = NewWorkspace {
             project,
-            source: SourceRequest::DefaultBranch,
+            source,
             base: None,
             name: None,
             prompt: None,
@@ -70,5 +83,25 @@ impl AppState {
     /// shows.
     pub(crate) fn is_creating(&self, project: ProjectId) -> bool {
         self.creating.contains(&project)
+    }
+
+    /// Forgets `project`; its files stay. The daemon refuses while it has
+    /// live Workspaces, which the dialog says before asking.
+    pub(crate) fn remove_project(
+        &self,
+        project: ProjectId,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<bool> {
+        self.request(
+            move |client| async move {
+                client
+                    .remove_project(project)
+                    .await
+                    .map(|()| (None, Vec::new()))
+            },
+            window,
+            cx,
+        )
     }
 }

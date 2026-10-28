@@ -9,6 +9,8 @@ tag_fn! {
         Request::AddProject { .. } => "add_project",
         Request::CloneProject { .. } => "clone_project",
         Request::RemoveProject { .. } => "remove_project",
+        Request::ListBranches { .. } => "list_branches",
+        Request::ListPullRequests { .. } => "list_pull_requests",
         Request::ListWorkspaces { .. } => "list_workspaces",
         Request::CreateWorkspace(_) => "create_workspace",
         Request::RenameWorkspace { .. } => "rename_workspace",
@@ -81,6 +83,8 @@ fn every_request_reads_back_as_it_was_written() {
                 destination: Some(path()),
             },
             Request::RemoveProject { project: project() },
+            Request::ListBranches { project: project() },
+            Request::ListPullRequests { project: project() },
             Request::ListWorkspaces {
                 project: Some(project()),
                 archived: true,

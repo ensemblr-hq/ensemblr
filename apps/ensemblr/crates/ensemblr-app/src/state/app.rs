@@ -139,6 +139,9 @@ pub(crate) struct AppState {
     /// request is answered and [`create::CREATE_SPACING`] has passed: a double
     /// click on `+` makes one Workspace.
     creating: BTreeSet<ProjectId>,
+    /// The Project History shows the archive of, from its header's menu;
+    /// `None` for every Project's.
+    history_project: Option<ProjectId>,
 }
 
 impl fmt::Debug for AppState {

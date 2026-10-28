@@ -265,7 +265,8 @@ fn project_mark(
 
 /// A Project's header: its mark ([`project_mark`]), its name and count,
 /// and +, which makes a Workspace in this Project and says so. A click
-/// folds it; dragging it orders the Projects.
+/// folds it, a right click opens its menu, dragging it orders the
+/// Projects.
 fn project_header(
     sidebar: &Sidebar,
     id: ProjectId,
@@ -283,12 +284,17 @@ fn project_header(
         .unwrap_or_default()
         .into();
     let creating = app.is_creating(id);
+    // The header a menu is open for keeps the pointer's fill meanwhile.
+    let targeted = sidebar.project_menu_for == Some(id);
     let layout = sidebar.layout.clone();
     let (fold, reorder) = (layout.clone(), layout);
     let creator = sidebar.app.clone();
     header(ElementId::from(group.clone()), cx)
         .group(group)
         .cursor_pointer()
+        .when(targeted, |header| {
+            header.bg(cx.theme().sidebar_accent.opacity(0.6))
+        })
         .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
         .child(mark)
         .child(div().flex_1().min_w_0().truncate().child(name.clone()))
@@ -334,6 +340,12 @@ fn project_header(
                 );
             });
         })
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                this.open_project_menu(id, event.position, window, cx);
+            }),
+        )
         .on_drag(DraggedProject { id, name }, |dragged, _, _, cx| {
             cx.new(|_| dragged.clone())
         })

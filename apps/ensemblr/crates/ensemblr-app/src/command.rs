@@ -52,6 +52,9 @@ actions!(
         /// Creates a Workspace from the selected Project's default branch
         /// (phase 7 Q4).
         NewWorkspace,
+        /// Opens Create from… on the selected Project: a Workspace from a
+        /// pull request, a branch or an issue.
+        CreateWorkspaceFrom,
         /// Opens a git checkout as a Project.
         OpenProject,
         /// Shows the Board.
@@ -167,6 +170,7 @@ pub(crate) struct OpenWorkspaceById {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum CommandId {
     NewWorkspace,
+    CreateWorkspaceFrom,
     OpenProject,
     ShowBoard,
     ShowHistory,
@@ -418,6 +422,12 @@ pub(crate) const COMMANDS: &[Command] = &[
         CommandId::NewWorkspace,
         &[(MenuPlace::File, 0)],
         Keys::Global("secondary-n"),
+        Scope::App,
+    ),
+    command(
+        CommandId::CreateWorkspaceFrom,
+        &[(MenuPlace::File, 0)],
+        Keys::Global("secondary-shift-n"),
         Scope::App,
     ),
     // ⌘O is Open in's (phase 15 Q3).
@@ -856,8 +866,11 @@ type Build = fn() -> Box<dyn Action>;
 
 /// Each command's unit action, built when asked for. A test holds that
 /// every command but the two data ones is here.
-const UNIT_ACTIONS: [(CommandId, Build); 45] = [
+const UNIT_ACTIONS: [(CommandId, Build); 46] = [
     (CommandId::NewWorkspace, || Box::new(NewWorkspace)),
+    (CommandId::CreateWorkspaceFrom, || {
+        Box::new(CreateWorkspaceFrom)
+    }),
     (CommandId::OpenProject, || Box::new(OpenProject)),
     (CommandId::ShowBoard, || Box::new(ShowBoard)),
     (CommandId::ShowHistory, || Box::new(ShowHistory)),

@@ -10,7 +10,9 @@ use crate::chat_tab::ChatTabResponse;
 use crate::control::ControlResponse;
 use crate::cutover::CutoverResponse;
 use crate::harness::HarnessInfo;
-use crate::info::{DaemonStatus, ProjectInfo, WorkspaceDetail, WorkspaceSummary};
+use crate::info::{
+    BranchInfo, DaemonStatus, ProjectInfo, PullRequestInfo, WorkspaceDetail, WorkspaceSummary,
+};
 use crate::integrations::IntegrationsResponse;
 use crate::notice::Notice;
 use crate::review::ReviewResponse;
@@ -41,6 +43,17 @@ pub enum Response {
     Project {
         /// The Project.
         project: ProjectInfo,
+    },
+    /// A Project's branches, its default branch first, then the newest tip
+    /// first.
+    Branches {
+        /// The branches.
+        branches: Vec<BranchInfo>,
+    },
+    /// A Project's open pull requests, the most recently updated first.
+    PullRequests {
+        /// The pull requests.
+        pull_requests: Vec<PullRequestInfo>,
     },
     /// Workspaces, by Project and then name.
     Workspaces {

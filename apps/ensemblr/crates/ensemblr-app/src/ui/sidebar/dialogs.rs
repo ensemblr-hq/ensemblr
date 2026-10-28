@@ -1,11 +1,11 @@
 //! The dialogs a Workspace's commands open: Rename… with its name ready to
 //! edit, Archive… naming what it removes and keeps, Delete… naming what
-//! goes for good, and the keyboard shortcuts. Cancel, Escape or a click
-//! outside does nothing; the frame dims the window behind them
-//! (`docs/gpui.md` §Dialogs).
+//! goes for good, a Project's Delete repository…, and the keyboard
+//! shortcuts. Cancel, Escape or a click outside does nothing; the frame
+//! dims the window behind them (`docs/gpui.md` §Dialogs).
 
 use ensemblr_client::WorkspaceSummary;
-use ensemblr_core::WorkspaceId;
+use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, ParentElement as _, Styled as _, Task,
     Window, div, px,
@@ -15,6 +15,7 @@ use gpui_component::input::{Input, InputState};
 use gpui_component::{ActiveTheme as _, WindowExt as _, v_flex};
 
 use crate::state::app::AppState;
+use crate::strings::create_from as from;
 use crate::strings::sidebar as words;
 
 /// A small dialog's width.
@@ -131,6 +132,62 @@ fn confirm(
             .on_ok(move |_, window, cx| {
                 let handle = Some(window.window_handle());
                 app.update(cx, |app, cx| request(app, id, handle, cx).detach());
+                true
+            })
+    });
+}
+
+/// Asks before Ensemblr forgets `project`, its folder kept on disk. While
+/// it has live Workspaces, which the daemon refuses, it says to archive
+/// them first and offers nothing else.
+pub(crate) fn delete_project(
+    app: Entity<AppState>,
+    project: ProjectId,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let state = app.read(cx);
+    let Some(info) = state.store().project(project) else {
+        return;
+    };
+    let title = from::delete_title(info.name.as_str());
+    let path = info.path.display().to_string();
+    let ours = state
+        .store()
+        .workspaces()
+        .filter(|workspace| workspace.project == project);
+    let (live, archived) = ours.fold((0, 0), |(live, archived), workspace| {
+        match workspace.lifecycle {
+            Lifecycle::Live => (live + 1, archived),
+            Lifecycle::Archived => (live, archived + 1),
+        }
+    });
+    if live > 0 {
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            alert
+                .width(px(WIDTH))
+                .title(title.clone())
+                .description(from::delete_blocked(live))
+                .ok_text(from::CLOSE)
+        });
+        return;
+    }
+    let body = from::delete_body(&path, archived);
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        let app = app.clone();
+        alert
+            .confirm()
+            .width(px(WIDTH))
+            .title(title.clone())
+            .description(body.clone())
+            .ok_text(from::DELETE)
+            .ok_variant(ButtonVariant::Danger)
+            .cancel_text(words::CANCEL)
+            .on_ok(move |_, window, cx| {
+                let handle = Some(window.window_handle());
+                app.update(cx, |app, cx| {
+                    app.remove_project(project, handle, cx).detach();
+                });
                 true
             })
     });

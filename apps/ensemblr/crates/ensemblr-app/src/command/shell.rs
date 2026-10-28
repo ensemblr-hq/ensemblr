@@ -34,6 +34,7 @@ pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
     };
     match id {
         CommandId::NewWorkspace
+        | CommandId::CreateWorkspaceFrom
         | CommandId::OpenProject
         | CommandId::OpenWorkspaceById(_)
         | CommandId::ShowMainWindow
