@@ -4,6 +4,10 @@
 //!
 //! A fake daemon holds the clone's or the create's answer until the test
 //! has closed the dialog, so the order is the test's, not the machine's.
+//!
+//! Most close the dialog the way a user does, through gpui-component's own
+//! Escape binding and a click on its backdrop, so its `on_close` wiring in
+//! `show` is what runs.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -13,7 +17,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use ensemblr_core::paths::Places;
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, point, px};
 use gpui_component::WindowExt as _;
 use serde_json::{Value, json};
 
@@ -42,6 +46,12 @@ fn project() -> Value {
 /// A fake daemon whose `clone_project` and `create_project` wait for the
 /// test: each tells `started` it arrived, then waits on `release`.
 fn daemon(started: Sender<()>, release: Receiver<()>) -> FakeDaemon {
+    daemon_answering(started, release, false)
+}
+
+/// [`daemon`], whose held `clone_project` and `create_project` end in a
+/// failure when `fails`.
+fn daemon_answering(started: Sender<()>, release: Receiver<()>, fails: bool) -> FakeDaemon {
     let started = Mutex::new(started);
     let release = Mutex::new(release);
     let hold = move || {
@@ -65,6 +75,10 @@ fn daemon(started: Sender<()>, release: Receiver<()>) -> FakeDaemon {
                 "updated_at": null,
             }],
         }}),
+        Some("clone_project" | "create_project") if fails => {
+            hold();
+            json!({"err": {"code": "unsupported"}})
+        }
         Some("clone_project") => {
             hold();
             json!({"ok": {"type": "project", "project": project()}})
@@ -263,4 +277,152 @@ fn a_project_created_after_the_user_closed_its_dialog_still_opens_the_workspace(
         dialog_open(cx),
         "the finished create left the dialog opened since alone"
     );
+}
+
+/// How a user closes a dialog without clicking its buttons.
+#[derive(Clone, Copy)]
+enum Close {
+    /// Escape, which the close button sends too.
+    Escape,
+    /// A press on the backdrop, outside the dialog.
+    Backdrop,
+}
+
+/// Closes the top dialog as the user does, through its own bindings.
+fn dismiss(cx: &mut VisualTestContext, how: Close) {
+    cx.run_until_parked();
+    match how {
+        Close::Escape => cx.simulate_keystrokes("escape"),
+        Close::Backdrop => cx.simulate_click(point(px(10.), px(700.)), Modifiers::none()),
+    }
+    cx.run_until_parked();
+}
+
+/// The notifications on screen.
+fn notices(cx: &mut VisualTestContext) -> usize {
+    cx.update(|window, cx| window.notifications(cx).len())
+}
+
+/// Closes a running clone's dialog as `how`, opens another dialog over the
+/// place, and lets the clone end in `fails`' way.
+fn closed_clone_ends(how: Close, fails: bool, cx: &mut TestAppContext) {
+    let (started, seen) = channel();
+    let (release, wait) = channel();
+    let fake = daemon_answering(started, wait, fails);
+    let (app, cx, _runtime) = connected(&fake, cx);
+
+    let _dialog = clone_it(&app, cx);
+    held(&seen);
+    cx.run_until_parked();
+    assert_eq!(notices(cx), 0);
+    dismiss(cx, how);
+    assert!(!dialog_open(cx), "the user's close closed the dialog");
+    assert_eq!(notices(cx), 1, "the user hears the clone goes on, once");
+    cx.update(|window, cx| {
+        show_quick_start(&app, window, cx);
+    });
+    release.send(()).expect("the daemon waits");
+
+    if fails {
+        wait_until_window(cx, |cx| notices(cx) == 2);
+        assert_eq!(fake.requests("create_workspace"), Vec::<Value>::new());
+    } else {
+        let asked = workspace_asked_for(&fake, cx);
+        assert_eq!(asked["project"], PROJECT);
+    }
+    cx.run_until_parked();
+    assert!(dialog_open(cx), "the dialog opened since stays");
+}
+
+/// [`closed_clone_ends`] for Quick start's create.
+fn closed_create_ends(how: Close, fails: bool, cx: &mut TestAppContext) {
+    let (started, seen) = channel();
+    let (release, wait) = channel();
+    let fake = daemon_answering(started, wait, fails);
+    let (app, cx, _runtime) = connected(&fake, cx);
+
+    let _dialog = create_it(&app, cx);
+    held(&seen);
+    cx.run_until_parked();
+    assert_eq!(notices(cx), 0);
+    dismiss(cx, how);
+    assert!(!dialog_open(cx), "the user's close closed the dialog");
+    assert_eq!(notices(cx), 1, "the user hears the create goes on, once");
+    cx.update(|window, cx| {
+        show_github(&app, window, cx);
+    });
+    release.send(()).expect("the daemon waits");
+
+    if fails {
+        wait_until_window(cx, |cx| notices(cx) == 2);
+        assert_eq!(fake.requests("create_workspace"), Vec::<Value>::new());
+    } else {
+        let asked = workspace_asked_for(&fake, cx);
+        assert_eq!(asked["project"], PROJECT);
+    }
+    cx.run_until_parked();
+    assert!(dialog_open(cx), "the dialog opened since stays");
+}
+
+#[gpui::test]
+fn escape_while_cloning_closes_the_dialog_and_the_clone_still_opens_the_workspace(
+    cx: &mut TestAppContext,
+) {
+    closed_clone_ends(Close::Escape, false, cx);
+}
+
+#[gpui::test]
+fn a_click_outside_while_cloning_closes_the_dialog_and_the_clone_still_opens_the_workspace(
+    cx: &mut TestAppContext,
+) {
+    closed_clone_ends(Close::Backdrop, false, cx);
+}
+
+#[gpui::test]
+fn a_clone_failing_after_escape_is_a_notification_and_no_workspace(cx: &mut TestAppContext) {
+    closed_clone_ends(Close::Escape, true, cx);
+}
+
+#[gpui::test]
+fn escape_while_creating_closes_the_dialog_and_the_project_still_opens_the_workspace(
+    cx: &mut TestAppContext,
+) {
+    closed_create_ends(Close::Escape, false, cx);
+}
+
+#[gpui::test]
+fn a_click_outside_while_creating_closes_the_dialog_and_the_project_still_opens_the_workspace(
+    cx: &mut TestAppContext,
+) {
+    closed_create_ends(Close::Backdrop, false, cx);
+}
+
+#[gpui::test]
+fn a_create_failing_after_escape_is_a_notification_and_no_workspace(cx: &mut TestAppContext) {
+    closed_create_ends(Close::Escape, true, cx);
+}
+
+#[gpui::test]
+fn escape_on_an_idle_dialog_closes_it_and_says_nothing(cx: &mut TestAppContext) {
+    let (started, _seen) = channel();
+    let (_release, wait) = channel();
+    let fake = daemon(started, wait);
+    let (app, cx, _runtime) = connected(&fake, cx);
+
+    for open in [
+        |app: &Entity<AppState>, window: &mut gpui::Window, cx: &mut gpui::App| {
+            show_github(app, window, cx);
+        },
+        |app: &Entity<AppState>, window: &mut gpui::Window, cx: &mut gpui::App| {
+            show_quick_start(app, window, cx);
+        },
+    ] {
+        cx.update(|window, cx| open(&app, window, cx));
+        cx.run_until_parked();
+        assert!(dialog_open(cx));
+        dismiss(cx, Close::Escape);
+        assert!(!dialog_open(cx));
+        assert_eq!(notices(cx), 0);
+    }
+    assert_eq!(fake.requests("create_workspace"), Vec::<Value>::new());
 }
