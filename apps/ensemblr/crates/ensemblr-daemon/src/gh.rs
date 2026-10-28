@@ -1,12 +1,18 @@
 //! `gh`, through `spawn::command`: `repo clone`, `pr view`, `issue view` and
 //! `api user`, whose login is cached for the daemon's run (phase 4,
-//! Builder C).
+//! Builder C). `repo clone` hands its log over line by line as it runs
+//! (`progress`).
+
+mod progress;
 
 use std::ffi::OsStr;
 use std::path::Path;
+use std::process::Stdio;
 
+use ensemblr_protocol::settings::CloneLine;
 use ensemblr_protocol::{Failure, GhCommand};
 use serde::Deserialize;
+use tokio::io::{AsyncRead, AsyncReadExt as _};
 
 use crate::config::Config;
 use crate::spawn;
@@ -86,24 +92,98 @@ fn succeeded(ran: Ran, command: GhCommand) -> Result<Vec<u8>, Failure> {
     }
 }
 
-/// `gh repo clone <repository> <destination>`.
+/// What a running clone's log lines go to.
+pub(crate) type CloneLog<'a> = &'a (dyn Fn(CloneLine) + Sync);
+
+/// `gh repo clone <repository> <destination> -- --progress`, each line it
+/// and git print handed to `log` as it comes: the command first, then
+/// git's progress, which it prints without a terminal only when asked.
 pub(crate) async fn repo_clone(
     config: &Config,
     repository: &str,
     destination: &Path,
+    log: CloneLog<'_>,
 ) -> Result<(), Failure> {
-    let ran = run(
-        config,
-        None,
-        [
+    log(progress::line(
+        &format!(
+            "gh repo clone {repository} {} -- --progress",
+            destination.display()
+        ),
+        false,
+    ));
+    let mut command = spawn::command(config, &config.gh);
+    command
+        .args([
             OsStr::new("repo"),
             OsStr::new("clone"),
             OsStr::new(repository),
             destination.as_os_str(),
-        ],
-    )
-    .await?;
-    succeeded(ran, GhCommand::RepoClone).map(|_| ())
+            OsStr::new("--"),
+            OsStr::new("--progress"),
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(|error| {
+        tracing::warn!(%error, gh = %config.gh.display(), "couldn't start gh");
+        Failure::GhUnavailable
+    })?;
+    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+    // The last line that said what failed, for the daemon's log.
+    let problem = std::sync::Mutex::new(None::<String>);
+    let noted = |line: CloneLine| {
+        if line.problem
+            && let Ok(mut last) = problem.lock()
+        {
+            *last = Some(line.text.clone());
+        }
+        log(line);
+    };
+    let (status, (), ()) = tokio::join!(child.wait(), pump(stdout, &noted), pump(stderr, &noted));
+    let status = status.map_err(|error| {
+        tracing::warn!(%error, "couldn't wait for gh");
+        Failure::Internal
+    })?;
+    if status.success() {
+        return Ok(());
+    }
+    let said = problem
+        .lock()
+        .ok()
+        .and_then(|last| last.clone())
+        .unwrap_or_default();
+    tracing::warn!(
+        command = ?GhCommand::RepoClone,
+        status = ?status.code(),
+        stderr = %said,
+        "gh failed"
+    );
+    Err(Failure::GhFailed {
+        command: GhCommand::RepoClone,
+        status: status.code(),
+    })
+}
+
+/// Reads `stream` to its end, handing each line to `log`.
+async fn pump(stream: Option<impl AsyncRead + Unpin>, log: CloneLog<'_>) {
+    let Some(mut stream) = stream else {
+        return;
+    };
+    let mut lines = progress::Lines::default();
+    let mut buffer = [0_u8; 4096];
+    loop {
+        match stream.read(&mut buffer).await {
+            Ok(0) => break,
+            Ok(read) => lines
+                .feed(buffer.get(..read).unwrap_or_default())
+                .into_iter()
+                .for_each(log),
+            Err(error) => {
+                tracing::debug!(%error, "a clone's output stopped");
+                break;
+            }
+        }
+    }
+    lines.finish().into_iter().for_each(log);
 }
 
 /// One `gh <noun> view` command: the noun, the fields it asks for, and how
@@ -195,8 +275,72 @@ pub(crate) async fn login(config: &Config) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{PullRequest, parse};
-    use ensemblr_protocol::GhCommand;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::Mutex;
+
+    use ensemblr_core::paths::Places;
+    use ensemblr_protocol::{Failure, GhCommand};
+
+    use super::{PullRequest, parse, repo_clone};
+    use crate::config::Config;
+
+    /// A `gh` that prints its arguments, then git's progress and a failure
+    /// on its error output, and fails.
+    const FAILING_GH: &str = r#"#!/bin/sh
+printf 'args: %s\n' "$*"
+printf "Cloning into '%s'...\nReceiving objects:  50%%\rReceiving objects: 100%%, done.\n" "$4" >&2
+printf 'fatal: early EOF\n' >&2
+exit 3
+"#;
+
+    #[tokio::test]
+    async fn a_clone_hands_over_its_log_line_by_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = dir.path().join("gh");
+        std::fs::write(&gh, FAILING_GH).unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = Config::new(Places::under(dir.path()));
+        config.gh = gh;
+        let destination = dir.path().join("demo");
+        let lines = Mutex::new(Vec::new());
+
+        let cloned = repo_clone(&config, "octocat/demo", &destination, &|line| {
+            lines.lock().unwrap().push(line);
+        })
+        .await;
+
+        assert_eq!(
+            cloned,
+            Err(Failure::GhFailed {
+                command: GhCommand::RepoClone,
+                status: Some(3)
+            })
+        );
+        let lines = lines.into_inner().unwrap();
+        let shown = destination.display();
+        assert_eq!(
+            lines[0].text,
+            format!("gh repo clone octocat/demo {shown} -- --progress")
+        );
+        let said = |text: &str| lines.iter().any(|line| line.text == text);
+        assert!(said(&format!(
+            "args: repo clone octocat/demo {shown} -- --progress"
+        )));
+        let errors: Vec<_> = lines
+            .iter()
+            .filter(|line| !line.open && !line.text.starts_with("args:"))
+            .skip(1)
+            .map(|line| (line.text.as_str(), line.problem))
+            .collect();
+        assert_eq!(
+            errors,
+            [
+                (format!("Cloning into '{shown}'...").as_str(), false),
+                ("Receiving objects: 100%, done.", false),
+                ("fatal: early EOF", true),
+            ]
+        );
+    }
 
     #[test]
     fn a_pull_request_reads_from_gh_json() {

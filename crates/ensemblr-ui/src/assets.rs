@@ -15,7 +15,7 @@ use gpui::{AssetSource, Result, SharedString};
 
 /// The icons beyond gpui-kit's default bundle, by the path an `Icon` asks
 /// for.
-const EXTRA: [(&str, &[u8]); 75] = [
+const EXTRA: &[(&str, &[u8])] = &[
     (
         "icons/ensemblr.svg",
         include_bytes!("../assets/icons/ensemblr.svg"),
@@ -285,6 +285,28 @@ const EXTRA: [(&str, &[u8]); 75] = [
         include_bytes!("../assets/icons/wrench.svg"),
     ),
     ("icons/zap.svg", include_bytes!("../assets/icons/zap.svg")),
+    // A Workspace's menu.
+    (
+        "icons/archive.svg",
+        include_bytes!("../assets/icons/archive.svg"),
+    ),
+    (
+        "icons/arrow-right-left.svg",
+        include_bytes!("../assets/icons/arrow-right-left.svg"),
+    ),
+    (
+        "icons/square-kanban.svg",
+        include_bytes!("../assets/icons/square-kanban.svg"),
+    ),
+    (
+        "icons/user-plus.svg",
+        include_bytes!("../assets/icons/user-plus.svg"),
+    ),
+    // The dock's and chat tabs'.
+    (
+        "icons/message-square.svg",
+        include_bytes!("../assets/icons/message-square.svg"),
+    ),
 ];
 
 /// gpui-kit's default assets, with the extra icons in front.

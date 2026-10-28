@@ -160,9 +160,6 @@ pub(crate) const SET_UP_SCRIPTS: &str = "Set up scripts";
 /// Runs the setup script.
 pub(crate) const RUN_SETUP: &str = "Run setup script";
 
-/// Runs a run script.
-pub(crate) const RUN: &str = "Run";
-
 /// Stops a script.
 pub(crate) const STOP: &str = "Stop";
 
@@ -198,6 +195,17 @@ pub(crate) const SEND: &str = "Send";
 
 /// The prompt was gone when the answer arrived: nothing was sent.
 pub(crate) const PROMPT_CLOSED: &str = "The prompt closed before the answer arrived.";
+
+/// The bar's run button while a script runs.
+pub(crate) fn stop_script(script: &str) -> String {
+    format!("Stop {}", script_label(script))
+}
+
+/// The bar's menu of run scripts.
+pub(crate) const RUN_SCRIPTS: &str = "Run scripts";
+
+/// The run scripts menu's last item: the Repository's Scripts pane.
+pub(crate) const CONFIGURE: &str = "Configure";
 
 /// The dock's toggle, by whether it's open.
 pub(crate) const fn toggle(open: bool) -> &'static str {

@@ -44,6 +44,9 @@ pub(crate) struct OpenIn {
     /// The targets were asked for since the last connection.
     asked: bool,
     menu: Option<OpenMenu>,
+    /// The menu was open when the chevron was pressed: it closes itself on
+    /// the press, so the click that follows leaves it closed.
+    open_at_press: bool,
     _connection: Option<Subscription>,
 }
 
@@ -77,8 +80,19 @@ impl OpenIn {
             primary: None,
             asked: false,
             menu: None,
+            open_at_press: false,
             _connection: connection,
         }
+    }
+
+    /// Notes, as the chevron is pressed, whether the menu is open.
+    pub(crate) fn note_press(&mut self) {
+        self.open_at_press = self.menu.is_some();
+    }
+
+    /// Whether the menu was open when the chevron was last pressed, once.
+    pub(crate) fn take_open_at_press(&mut self) -> bool {
+        std::mem::take(&mut self.open_at_press)
     }
 
     /// The targets, editors first.

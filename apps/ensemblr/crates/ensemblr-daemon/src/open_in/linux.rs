@@ -217,21 +217,83 @@ fn find_icon(icon: &str, dirs: &[PathBuf], theme: Option<&str>) -> Option<PathBu
     if as_path.is_absolute() {
         return as_path.is_file().then(|| as_path.to_owned());
     }
-    let themes = theme.into_iter().chain(std::iter::once("hicolor"));
-    for theme in themes {
-        for dir in dirs {
-            let base = dir.join("icons").join(theme);
-            for sub in ICON_DIRS {
-                if let Some(found) = with_extension(&base.join(sub), icon) {
-                    return Some(found);
-                }
+    let themes: Vec<&str> = theme
+        .into_iter()
+        .chain(std::iter::once("hicolor"))
+        .collect();
+    let bases = || {
+        themes
+            .iter()
+            .flat_map(|theme| dirs.iter().map(move |dir| dir.join("icons").join(theme)))
+    };
+    for base in bases() {
+        for sub in ICON_DIRS {
+            if let Some(found) = with_extension(&base.join(sub), icon) {
+                return Some(found);
             }
         }
+    }
+    // Any other size a theme keeps it at: Zed ships 512x512 alone.
+    if let Some(found) = bases().find_map(|base| any_size(&base, icon)) {
+        return Some(found);
     }
     dirs.iter()
         .map(|dir| dir.join("pixmaps"))
         .chain(std::iter::once(PathBuf::from("/usr/share/pixmaps")))
         .find_map(|dir| with_extension(&dir, icon))
+}
+
+/// `icon` in any `<size>/apps/` or `apps/<size>/` under a theme's `base`:
+/// the smallest size of 48 or more, else the largest below it, so a 16 px
+/// icon isn't drawn where a 512 px one exists.
+fn any_size(base: &Path, icon: &str) -> Option<PathBuf> {
+    let sub_dirs = |dir: &Path| -> Vec<PathBuf> {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.is_dir())
+            .collect()
+    };
+    let named = |dir: &Path| {
+        dir.file_name()
+            .map_or(0, |name| drawn_size(&name.to_string_lossy()))
+    };
+    let mut subs: Vec<(u32, PathBuf)> = sub_dirs(base)
+        .into_iter()
+        .map(|size| (named(&size), size.join("apps")))
+        .chain(
+            sub_dirs(&base.join("apps"))
+                .into_iter()
+                .map(|size| (named(&size), size)),
+        )
+        .collect();
+    subs.sort_by_key(|(size, dir)| {
+        let fits = *size >= ICON_LEAST;
+        (
+            !fits,
+            if fits { *size } else { u32::MAX - size },
+            dir.clone(),
+        )
+    });
+    subs.iter().find_map(|(_, sub)| with_extension(sub, icon))
+}
+
+/// The least an icon is drawn at before a smaller one is taken.
+const ICON_LEAST: u32 = 48;
+
+/// How big a theme's size directory draws: `512x512`, `512x512@2` and
+/// Breeze's `48` by their first number, `scalable` as large as any, a name
+/// with no number as none.
+fn drawn_size(name: &str) -> u32 {
+    if name == "scalable" {
+        return u32::MAX;
+    }
+    name.split(|c: char| !c.is_ascii_digit())
+        .next()
+        .and_then(|digits| digits.parse().ok())
+        .unwrap_or(0)
 }
 
 /// `dir/name.png` or `dir/name.svg`, whichever is there.
@@ -367,7 +429,7 @@ mod tests {
         );
         write(
             &apps(&home, "pix.desktop"),
-            &app("Pix", "Development;", "pixie", ""),
+            &app("Pix", "Development;IDE;", "pixie", ""),
         );
         write(&system.join("icons/hicolor/48x48/apps/vscode.png"), "png");
         write(
@@ -424,6 +486,39 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn an_app_that_cant_open_a_folder_is_left_out_and_any_icon_size_is_found() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let apps = |file: &str| dir.join("applications").join(file);
+        write(
+            &apps("linear.desktop"),
+            &app("Linear", "Development;Office;", "linear", ""),
+        );
+        write(
+            &apps("dev.zed.Zed.desktop"),
+            &app("Zed", "Utility;TextEditor;Development;IDE;", "zed", ""),
+        );
+        // Zed ships its icon at 512x512 alone; a 16 px one beside it would
+        // blur where 512 px is there to scale down.
+        let zed = dir.join("icons/hicolor/512x512/apps/zed.png");
+        write(&zed, "png");
+        write(&dir.join("icons/hicolor/16x16/apps/zed.png"), "png");
+        let path = std::env::var_os("PATH").unwrap_or_default();
+
+        let found = scan(&[dir.to_owned()], None, &path);
+
+        let listed: Vec<(&str, Option<&Path>)> = found
+            .iter()
+            .map(|found| (found.target.name.as_str(), found.target.icon.as_deref()))
+            .collect();
+        assert_eq!(listed, [("Zed", Some(zed.as_path()))]);
+        assert_eq!(super::drawn_size("512x512@2"), 512);
+        assert_eq!(super::drawn_size("48"), 48);
+        assert_eq!(super::drawn_size("scalable"), u32::MAX);
+        assert_eq!(super::drawn_size("symbolic"), 0);
     }
 
     #[test]

@@ -1,39 +1,63 @@
 //! Open GitHub project (phase 15 §1.6): a filter over the user's `gh`
-//! repositories in a virtualized list (name, a Private pill, the
-//! description, when it was updated), a Location that overrides the root's
-//! `repos/`, and Clone. Typing `owner/name` or a URL offers to clone that.
-//! It ends with the new Project's first Workspace open.
+//! repositories in a virtualized list (the owner's avatar, the name, a
+//! Private pill, the description), a Location that overrides the root's
+//! `repos/`, and Clone repo. Typing `owner/name` or a URL offers to clone
+//! that. While it clones the form is disabled and git's log runs under it;
+//! a failure stays in the log and the form comes back. It ends with the
+//! new Project's first Workspace open.
 
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use ensemblr_client::ClientError;
-use ensemblr_client::settings::GhRepo;
+use ensemblr_client::settings::{CloneLine, GhRepo};
+use ensemblr_client::{ClientError, ProjectInfo};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathPromptOptions, Render, ScrollStrategy, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
-    div, px, uniform_list,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, PathPromptOptions, Render, ScrollHandle, ScrollStrategy,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    UniformListScrollHandle, Window, div, px, uniform_list,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Enter, Input, InputEvent, InputState, MoveDown, MoveUp};
-use gpui_component::notification::Notification;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
 };
 
-use super::{Loaded, footer, location_row};
+use super::{CONTROL, Loaded, confirm, field, footer, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, setup as words};
+use crate::ui::avatar::owner_avatar;
 use crate::ui::setup::{PillTone, pill};
 
 /// A repository's row.
 const ROW: f32 = 48.;
 
-/// The list's tallest, in a window that has room.
-const LIST_MAX: f32 = 360.;
+/// The list's tallest: four rows, and a little of the fifth when the
+/// window has room.
+const LIST_MAX: f32 = ROW * 4.5;
+
+/// The avatar in a row.
+const AVATAR: f32 = 28.;
+
+/// A log line's height, in the mono font at 12 pixels.
+const LOG_LINE: f32 = 18.;
+
+/// The lines the log shows at once.
+const LOG_ROWS: f32 = 5.;
+
+/// The log's height: its lines, its padding and its border.
+const LOG_HEIGHT: f32 = LOG_LINE * LOG_ROWS + 18.;
+
+/// The most log lines kept; git's own are a few dozen.
+const LOG_MAX: usize = 500;
+
+/// What a clone hands back while it runs.
+enum Cloned {
+    /// A line of its log.
+    Line(CloneLine),
+    /// How it ended.
+    Done(Result<ProjectInfo, ClientError>),
+}
 
 /// What the dialog keeps.
 pub(crate) struct GithubDialog {
@@ -48,6 +72,9 @@ pub(crate) struct GithubDialog {
     location: Option<PathBuf>,
     scroll: UniformListScrollHandle,
     cloning: bool,
+    /// The clone's log, shown once a clone started.
+    log: Vec<CloneLine>,
+    log_scroll: ScrollHandle,
     _changed: Subscription,
 }
 
@@ -75,6 +102,8 @@ impl GithubDialog {
             location: None,
             scroll: UniformListScrollHandle::new(),
             cloning: false,
+            log: Vec::new(),
+            log_scroll: ScrollHandle::new(),
             _changed: changed,
         };
         dialog.load(cx);
@@ -112,6 +141,23 @@ impl GithubDialog {
     pub(crate) fn set_location(&mut self, location: PathBuf, cx: &mut Context<'_, Self>) {
         self.location = Some(location);
         cx.notify();
+    }
+
+    /// Shows a clone of row `selected` running with `log` so far, as the
+    /// scenes do.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn show_cloning(
+        &mut self,
+        selected: usize,
+        log: Vec<CloneLine>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.selected = selected;
+        self.cloning = true;
+        self.log.clear();
+        for line in log {
+            self.push(line, cx);
+        }
     }
 
     /// Works the shown rows out again.
@@ -171,6 +217,7 @@ impl GithubDialog {
         self.step(1, cx);
     }
 
+    /// Enter and Ctrl+Enter (⌘↩) both clone.
     fn on_enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<'_, Self>) {
         cx.stop_propagation();
         self.clone_selected(window, cx);
@@ -178,7 +225,7 @@ impl GithubDialog {
 
     fn step(&mut self, by: isize, cx: &mut Context<'_, Self>) {
         let count = self.shown.len();
-        if count == 0 {
+        if count == 0 || self.cloning {
             return;
         }
         self.selected = (self.selected.cast_signed() + by)
@@ -215,9 +262,26 @@ impl GithubDialog {
         .detach();
     }
 
-    /// Clones the selected repository, then opens the Project's first
-    /// Workspace and closes.
+    /// Adds `line` to the log, in place of an open one before it, and
+    /// shows the end.
+    fn push(&mut self, line: CloneLine, cx: &mut Context<'_, Self>) {
+        if self.log.last().is_some_and(|last| last.open) {
+            self.log.pop();
+        }
+        self.log.push(line);
+        if self.log.len() > LOG_MAX {
+            self.log.drain(..self.log.len() - LOG_MAX);
+        }
+        self.log_scroll.scroll_to_bottom();
+        cx.notify();
+    }
+
+    /// Clones the selected repository, its log shown as it runs, then
+    /// opens the Project's first Workspace and closes.
     fn clone_selected(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.cloning {
+            return;
+        }
         let Some(repository) = self.repository(self.selected) else {
             return;
         };
@@ -226,36 +290,171 @@ impl GithubDialog {
             return;
         };
         self.cloning = true;
+        self.log.clear();
         cx.notify();
         let location = self.location.clone();
-        let asked = io.run(async move {
-            match location {
-                Some(location) => client.clone_project_into(repository, location).await,
-                None => client.clone_project(repository).await,
-            }
+        let mut feed = io.forward(move |sender| async move {
+            let done = client
+                .clone_project_logged(repository, location, |line| {
+                    let _gone = sender.send(Cloned::Line(line));
+                })
+                .await;
+            let _gone = sender.send(Cloned::Done(done));
         });
-        let handle = window.window_handle();
-        let app = self.app.clone();
-        cx.spawn(async move |this, cx| {
-            let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
-            let _gone = this.update(cx, |this, cx| {
-                this.cloning = false;
-                cx.notify();
-            });
-            let _closed = handle.update(cx, |_, window, cx| match answer {
-                Ok(project) => {
-                    window.close_dialog(cx);
-                    let shown = Some(window.window_handle());
-                    app.update(cx, |app, cx| {
-                        app.create_workspace(project.id, shown, cx).detach();
-                    });
+        cx.spawn_in(window, async move |this, cx| {
+            while let Some(cloned) = feed.recv().await {
+                let going = this.update_in(cx, |this, window, cx| match cloned {
+                    Cloned::Line(line) => {
+                        this.push(line, cx);
+                        true
+                    }
+                    Cloned::Done(done) => {
+                        this.finish(done, window, cx);
+                        false
+                    }
+                });
+                if !matches!(going, Ok(true)) {
+                    return;
                 }
-                Err(error) => {
-                    window.push_notification(Notification::error(failures::of(&error)), cx);
-                }
-            });
+            }
         })
         .detach();
+    }
+
+    /// Opens the cloned Project's first Workspace and closes, or leaves the
+    /// failure in the log and the form usable again.
+    fn finish(
+        &mut self,
+        done: Result<ProjectInfo, ClientError>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.cloning = false;
+        match done {
+            Ok(project) => {
+                window.close_dialog(cx);
+                let shown = Some(window.window_handle());
+                self.app.update(cx, |app, cx| {
+                    app.create_workspace(project.id, shown, cx).detach();
+                });
+            }
+            Err(error) => self.push(
+                CloneLine {
+                    text: failures::of(&error),
+                    open: false,
+                    problem: true,
+                },
+                cx,
+            ),
+        }
+        cx.notify();
+    }
+
+    /// The list's box: the rows, or one line saying why there are none.
+    fn list(&self, window: &Window, cx: &mut Context<'_, Self>) -> AnyElement {
+        let shown = Rc::clone(&self.shown);
+        let count = shown.len();
+        let log = if self.log.is_empty() { 0. } else { LOG_HEIGHT };
+        let room = (window.viewport_size().height.as_f32() - 460. - log).clamp(ROW * 2., LIST_MAX);
+        let list_height = (ROW * f32::from(u16::try_from(count).unwrap_or(u16::MAX))).min(room);
+        let repositories: Rc<Vec<GhRepo>> = Rc::new(match &self.repositories {
+            Loaded::Ready(repositories) => repositories.clone(),
+            _ => Vec::new(),
+        });
+        let typed = self.text.clone();
+        let (selected, cloning) = (self.selected, self.cloning);
+        let app = self.app.clone();
+        let this = cx.entity().downgrade();
+        let body = match (&self.repositories, count) {
+            (Loaded::Loading, 0) => status(words::LOADING, cx),
+            (Loaded::Failed(why), 0) => status(why, cx),
+            (Loaded::Ready(_), 0) => status(words::NO_REPOSITORIES, cx),
+            _ => uniform_list("github-repositories", count, move |range, _, cx| {
+                range
+                    .filter_map(|at| Some((at, *shown.get(at)?)))
+                    .map(|(at, index)| {
+                        let this = this.clone();
+                        let row = match index {
+                            None => typed_row(&typed, cx),
+                            Some(index) => repositories.get(index).map_or_else(
+                                || div().into_any_element(),
+                                |repository| repository_row(&app, repository, cx),
+                            ),
+                        };
+                        div()
+                            .id(SharedString::from(format!("repository-{at}")))
+                            .h(px(ROW))
+                            .px_2()
+                            .rounded(cx.theme().radius)
+                            .when(at == selected, |row| row.bg(cx.theme().list_active))
+                            .when(at != selected && !cloning, |row| {
+                                row.hover(|row| row.bg(cx.theme().list_hover))
+                            })
+                            .when(!cloning, |row| {
+                                row.on_click(move |_, window, cx| {
+                                    let _gone = this.update(cx, |this, cx| {
+                                        this.selected = at;
+                                        this.clone_selected(window, cx);
+                                    });
+                                })
+                            })
+                            .child(row)
+                            .into_any_element()
+                    })
+                    .collect()
+            })
+            .h(px(list_height))
+            .track_scroll(&self.scroll)
+            .into_any_element(),
+        };
+        div()
+            .w_full()
+            .p_1()
+            .border_1()
+            .border_color(cx.theme().border)
+            .rounded(cx.theme().radius_lg)
+            .when(self.cloning, |list| list.opacity(0.5))
+            .child(body)
+            .into_any_element()
+    }
+
+    /// The clone's log: git's lines in the mono font, one row each, failures
+    /// in red, kept scrolled to the end. The padding sits outside the part
+    /// that scrolls, which is whole rows tall, so no row shows cut in half.
+    fn log_box(&self, cx: &App) -> AnyElement {
+        let theme = cx.theme();
+        div()
+            .w_full()
+            .h(px(LOG_HEIGHT))
+            .p_2()
+            .border_1()
+            .border_color(theme.border)
+            .rounded(theme.radius_lg)
+            .font_family(theme.mono_font_family.clone())
+            .text_size(px(12.))
+            .line_height(px(LOG_LINE))
+            .child(
+                v_flex()
+                    .id("clone-log")
+                    .w_full()
+                    .h(px(LOG_LINE * LOG_ROWS))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.log_scroll)
+                    .children(self.log.iter().map(|line| {
+                        div()
+                            .w_full()
+                            .h(px(LOG_LINE))
+                            .flex_none()
+                            .truncate()
+                            .text_color(if line.problem {
+                                theme.danger
+                            } else {
+                                theme.foreground
+                            })
+                            .child(line.text.clone())
+                    })),
+            )
+            .into_any_element()
     }
 }
 
@@ -279,90 +478,53 @@ fn typed_repository(text: &str) -> bool {
 
 impl Render for GithubDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
-        let shown = Rc::clone(&self.shown);
-        let count = shown.len();
-        let room = (window.viewport_size().height.as_f32() - 320.).clamp(ROW * 3., LIST_MAX);
-        let list_height = (ROW * f32::from(u16::try_from(count).unwrap_or(u16::MAX))).min(room);
-        let repositories: Rc<Vec<GhRepo>> = Rc::new(match &self.repositories {
-            Loaded::Ready(repositories) => repositories.clone(),
-            _ => Vec::new(),
-        });
-        let typed = self.text.clone();
-        let selected = self.selected;
-        let this = cx.entity().downgrade();
-        let body = match (&self.repositories, count) {
-            (Loaded::Loading, 0) => status(words::LOADING, cx),
-            (Loaded::Failed(why), 0) => status(why, cx),
-            (Loaded::Ready(_), 0) => status(words::NO_REPOSITORIES, cx),
-            _ => uniform_list("github-repositories", count, move |range, _, cx| {
-                range
-                    .filter_map(|at| Some((at, *shown.get(at)?)))
-                    .map(|(at, index)| {
-                        let this = this.clone();
-                        let row = match index {
-                            None => typed_row(&typed, cx),
-                            Some(index) => repositories.get(index).map_or_else(
-                                || div().into_any_element(),
-                                |repository| repository_row(repository, cx),
-                            ),
-                        };
-                        div()
-                            .id(SharedString::from(format!("repository-{at}")))
-                            .h(px(ROW))
-                            .px_2()
-                            .rounded_md()
-                            .when(at == selected, |row| row.bg(cx.theme().list_active))
-                            .when(at != selected, |row| {
-                                row.hover(|row| row.bg(cx.theme().list_hover))
-                            })
-                            .on_click(move |_, window, cx| {
-                                let _gone = this.update(cx, |this, cx| {
-                                    this.selected = at;
-                                    this.clone_selected(window, cx);
-                                });
-                            })
-                            .child(row)
-                            .into_any_element()
-                    })
-                    .collect()
-            })
-            .h(px(list_height))
-            .track_scroll(&self.scroll)
-            .into_any_element(),
-        };
-        let can_clone = self.repository(self.selected).is_some() && !self.cloning;
+        let list = self.list(window, cx);
         v_flex()
             .w_full()
-            .gap_3()
+            .gap_4()
             .capture_action(cx.listener(Self::on_up))
             .capture_action(cx.listener(Self::on_down))
             .capture_action(cx.listener(Self::on_enter))
-            .child(
+            .child(field(
+                words::REPOSITORY_URL,
                 Input::new(&self.filter)
-                    .prefix(Icon::new(IconName::Search).small().text_color(muted)),
-            )
-            .child(div().w_full().child(body))
-            .child(location_row(
+                    .h(px(CONTROL))
+                    .disabled(self.cloning),
+            ))
+            .child(field(words::RECENT, list))
+            .child(field(
                 words::LOCATION,
-                self.location.as_deref(),
-                cx.listener(|_, _, _, cx| Self::choose_location(cx)),
-                cx,
+                location_row(
+                    self.location.as_deref(),
+                    self.cloning,
+                    cx.listener(|_, _, _, cx| Self::choose_location(cx)),
+                    cx,
+                ),
             ))
-            .child(footer(
-                Button::new("clone")
-                    .primary()
-                    .small()
-                    .label(words::CLONE)
-                    .loading(self.cloning)
-                    .disabled(!can_clone)
-                    .on_click(cx.listener(|this, _, window, cx| this.clone_selected(window, cx))),
-            ))
+            .when(!self.log.is_empty(), |form| form.child(self.log_box(cx)))
+    }
+}
+
+impl GithubDialog {
+    /// The foot: Clone repo, or Cloning… while it runs.
+    pub(super) fn foot(view: &Entity<Self>, cx: &App) -> AnyElement {
+        let this = view.read(cx);
+        let can_clone = this.repository(this.selected).is_some();
+        let busy = this.cloning.then_some(words::CLONING);
+        let view = view.clone();
+        footer(
+            confirm("clone", words::CLONE, busy)
+                .disabled(!can_clone && !this.cloning)
+                .on_click(move |_, window, cx| {
+                    view.update(cx, |this, cx| this.clone_selected(window, cx));
+                }),
+            cx,
+        )
     }
 }
 
 /// One line where the list goes: loading, a failure, nothing.
-fn status(text: &str, cx: &App) -> gpui::AnyElement {
+fn status(text: &str, cx: &App) -> AnyElement {
     h_flex()
         .h(px(ROW))
         .px_2()
@@ -373,17 +535,25 @@ fn status(text: &str, cx: &App) -> gpui::AnyElement {
 }
 
 /// The row that clones what was typed.
-fn typed_row(typed: &str, cx: &App) -> gpui::AnyElement {
+fn typed_row(typed: &str, cx: &App) -> AnyElement {
     h_flex()
         .size_full()
-        .gap_2()
+        .gap_3()
         .child(
-            Icon::new(IconName::Github)
-                .small()
-                .text_color(cx.theme().muted_foreground),
+            h_flex()
+                .flex_none()
+                .size(px(AVATAR))
+                .justify_center()
+                .child(
+                    Icon::new(IconName::Github)
+                        .size(px(16.))
+                        .text_color(cx.theme().muted_foreground),
+                ),
         )
         .child(
             div()
+                .min_w_0()
+                .truncate()
                 .text_sm()
                 .font_weight(FontWeight::MEDIUM)
                 .child(words::clone_typed(typed)),
@@ -391,41 +561,51 @@ fn typed_row(typed: &str, cx: &App) -> gpui::AnyElement {
         .into_any_element()
 }
 
-/// A repository: its name and Private, then its description and when it
-/// was updated.
-fn repository_row(repository: &GhRepo, cx: &App) -> gpui::AnyElement {
+/// A repository: its owner's avatar, then its name and Private over its
+/// description.
+fn repository_row(app: &Entity<AppState>, repository: &GhRepo, cx: &mut App) -> AnyElement {
+    let owner = repository
+        .name_with_owner
+        .split('/')
+        .next()
+        .unwrap_or_default();
+    let avatar = owner_avatar(app, owner, px(AVATAR), cx);
     let muted = cx.theme().muted_foreground;
-    v_flex()
+    h_flex()
         .size_full()
-        .justify_center()
-        .gap_0p5()
+        .gap_3()
+        .child(avatar)
         .child(
-            h_flex()
-                .gap_2()
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(repository.name_with_owner.clone()),
-                )
-                .when(repository.private, |line| {
-                    line.child(pill(PillTone::Neutral, words::PRIVATE, cx))
-                }),
-        )
-        .child(
-            h_flex()
+            v_flex()
+                .flex_1()
                 .min_w_0()
-                .gap_1p5()
-                .text_size(px(12.))
-                .text_color(muted)
-                .when_some(repository.description.clone(), |line, description| {
-                    line.child(div().min_w_0().truncate().child(description))
-                        .child(div().flex_none().child("·"))
-                })
-                .when_some(repository.updated_at.as_deref(), |line, at| {
-                    line.child(div().flex_none().child(words::updated(at)))
+                .justify_center()
+                .gap_0p5()
+                .child(
+                    h_flex()
+                        .min_w_0()
+                        .gap_2()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(repository.name_with_owner.clone()),
+                        )
+                        .when(repository.private, |line| {
+                            line.child(pill(PillTone::Neutral, words::PRIVATE, cx))
+                        }),
+                )
+                .when_some(repository.description.clone(), |row, description| {
+                    row.child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(muted)
+                            .child(description),
+                    )
                 }),
         )
         .into_any_element()

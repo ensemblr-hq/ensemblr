@@ -1,7 +1,8 @@
 //! The dock's and the terminals' scenes (phase 9, Builder C): the dock
 //! collapsed, each tab, colour and wide glyphs, a run with Open :PORT, the
-//! masked password field, restored history and the empty states, from
-//! synthetic frames, never a PTY.
+//! run scripts' menu, a dock dragged taller, the masked password field,
+//! restored history and the empty states, from synthetic frames, never a
+//! PTY.
 //!
 //! The Workspace on screen is the website Project's "Pricing page copy",
 //! so the output reads as that repository's.
@@ -36,6 +37,8 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("dock-collapsed", collapsed),
         scene("dock-setup", setup),
         scene("dock-run", run),
+        scene("dock-run-menu", run_menu),
+        scene("dock-resized", resized),
         scene("dock-terminal", colours),
         scene("dock-password", password),
         scene("dock-restored", restored),
@@ -75,12 +78,26 @@ fn docked(
     outputs: Vec<(u128, Output)>,
     tab: Option<DockTab>,
 ) -> Entity<MainWindow> {
+    docked_sized(chrome, window, cx, facts, outputs, tab, None)
+}
+
+/// [`docked`], the dock dragged to `height` when there is one.
+fn docked_sized(
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+    facts: DockFacts,
+    outputs: Vec<(u128, Output)>,
+    tab: Option<DockTab>,
+    height: Option<f32>,
+) -> Entity<MainWindow> {
     let app = cx.new(|_| fixtures::crowded().selecting(workspace_id(WORKSPACE)));
     let layout = cx.new(|_| Layout::in_memory());
     layout.update(cx, |layout, cx| {
         layout.update(
             |saved| {
                 saved.open.dock = tab.is_some();
+                saved.dock_height = height;
                 if let Some(tab) = tab {
                     saved.dock_tabs.insert(workspace_id(WORKSPACE), tab);
                 }
@@ -120,6 +137,25 @@ fn setup(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 fn run(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let outputs = vec![(2, output::dev_server())];
     docked(chrome, window, cx, busy(), outputs, Some(DockTab::Run)).into()
+}
+
+fn run_menu(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let facts = facts(
+        workspace_id(WORKSPACE),
+        vec![exited(setup_terminal(), 0), shell(3, 1)],
+    );
+    let main = docked(chrome, window, cx, facts, Vec::new(), Some(DockTab::Run));
+    let dock = main.read(cx).dock().clone();
+    dock.update(cx, |dock, cx| dock.toggle_run_menu(window, cx));
+    main.into()
+}
+
+fn resized(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let tab = DockTab::Terminal {
+        terminal: terminal_id(3),
+    };
+    let outputs = vec![(3, output::colours())];
+    docked_sized(chrome, window, cx, busy(), outputs, Some(tab), Some(420.)).into()
 }
 
 fn colours(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {

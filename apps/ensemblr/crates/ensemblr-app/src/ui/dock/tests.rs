@@ -113,3 +113,47 @@ fn the_password_field_never_takes_the_keyboard_by_itself(cx: &mut TestAppContext
     window.run_until_parked();
     assert!(window.update(|_, cx| dock.read(cx).prompt.is_none()));
 }
+
+#[gpui::test]
+fn the_run_scripts_chevron_closes_its_open_menu(cx: &mut TestAppContext) {
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|_| crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    layout.update(cx, |layout, cx| {
+        layout.update(|saved| saved.open.dock = true, cx);
+    });
+    let (dock, window) =
+        cx.add_window_view(|window, cx| DockView::new(app.clone(), layout.clone(), window, cx));
+    let state = window.update(|_, cx| dock.read(cx).state().clone());
+    state.update(window, |state, cx| {
+        state.show_offline(facts(workspace_id(1), Vec::new()), Vec::new(), cx);
+    });
+    window.run_until_parked();
+    let open = |window: &mut gpui::VisualTestContext| {
+        window.update(|_, cx| dock.read(cx).run_menu.is_some())
+    };
+    let chevron = |window: &mut gpui::VisualTestContext| {
+        window
+            .debug_bounds("dock-run-more")
+            .expect("the bar shows the run scripts' chevron")
+            .center()
+    };
+
+    let at = chevron(window);
+    window.simulate_click(at, Modifiers::none());
+    window.run_until_parked();
+    assert!(open(window), "the chevron opens the menu");
+
+    let at = chevron(window);
+    window.simulate_click(at, Modifiers::none());
+    window.run_until_parked();
+    assert!(
+        !open(window),
+        "the chevron closed the menu, not reopened it"
+    );
+
+    let at = chevron(window);
+    window.simulate_click(at, Modifiers::none());
+    window.run_until_parked();
+    assert!(open(window), "and opens it again");
+}

@@ -183,6 +183,38 @@ impl Connection {
         }
     }
 
+    /// Sends `request`, hands each update the daemon pushes under its id
+    /// to `each` while it runs, and waits for its response: a clone's log.
+    pub(crate) async fn request_with_updates(
+        &self,
+        request: Request,
+        mut each: impl FnMut(Update),
+    ) -> Result<Response, ClientError> {
+        let id = self.outgoing.next_id();
+        let (updates, mut received) = mpsc::channel(UPDATE_BUFFER);
+        lock(&self.routes).updates.insert(id, updates);
+        // Stops routing its updates however this ends, cancelled included.
+        let _routed = Opening {
+            connection: self,
+            id,
+            sent: false,
+            kept: false,
+        };
+        let mut answer = std::pin::pin!(receive(self.dispatch(id, request)?));
+        let answered = loop {
+            tokio::select! {
+                biased;
+                Some(update) = received.recv() => each(update),
+                answered = &mut answer => break answered,
+            }
+        };
+        // The daemon sends every update before the answer.
+        while let Ok(update) = received.try_recv() {
+            each(update);
+        }
+        answered
+    }
+
     /// Stops routing a subscription's updates and asks the daemon to stop
     /// sending them, without waiting for it. Does nothing if the reader
     /// already dropped it.

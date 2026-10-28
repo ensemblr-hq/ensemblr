@@ -212,7 +212,7 @@ pub(super) async fn clone(shared: &Arc<Shared>, project: ProjectId) -> Result<Re
         tracing::warn!(%error, "couldn't make repos/");
         Failure::Internal
     })?;
-    if let Err(failure) = gh::repo_clone(&shared.config, &remote, &destination).await {
+    if let Err(failure) = gh::repo_clone(&shared.config, &remote, &destination, &|_| {}).await {
         tracing::warn!(%failure, %remote, "couldn't clone a Project from its remote");
         return Err(Failure::Sync(SyncFailure::ProjectNotReachable { remote }));
     }

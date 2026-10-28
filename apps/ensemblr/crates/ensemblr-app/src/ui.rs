@@ -8,6 +8,7 @@
 //! says), and a part's private views go in its own module's directory.
 
 pub(crate) mod agent;
+pub(crate) mod avatar;
 pub(crate) mod board;
 pub(crate) mod chat;
 pub(crate) mod control;

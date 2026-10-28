@@ -43,7 +43,9 @@ pub enum Request {
         path: PathBuf,
     },
     /// `gh repo clone` into `<root>/repos/<repo-slug>`, or into
-    /// `destination/<repo-slug>` → `Project`.
+    /// `destination/<repo-slug>` → `Project`. Over a connection, the
+    /// clone's log comes first as `clone_progress` updates under this
+    /// request's id.
     CloneProject {
         /// `owner/repo` or a URL.
         repository: String,

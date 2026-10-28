@@ -36,7 +36,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         Request::CloneProject {
             repository,
             destination,
-        } => projects::clone(shared, repository, destination).await,
+        } => projects::clone(shared, repository, destination, &|_| {}).await,
         Request::RemoveProject { project } => projects::remove(shared, project),
         Request::SetPersonalSetting { project, setting } => {
             projects::set_personal(shared, project, setting)

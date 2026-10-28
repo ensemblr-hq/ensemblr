@@ -808,9 +808,6 @@ pub(crate) enum DisabledReason {
     NoWindow,
     /// It works only on the Board.
     NotOnBoard,
-    /// It arrives with a later phase (the right panel in 10, the dock in
-    /// 9).
-    NotYet,
     /// The legacy cutover belongs to the Release Channel only.
     WrongChannel,
     /// No Workspace waits for the user.

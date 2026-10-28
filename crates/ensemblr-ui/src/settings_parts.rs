@@ -52,17 +52,23 @@ fn headed(title: Div, line: Option<&'static str>, body: impl IntoElement, cx: &A
 
 /// Rows in a rounded box, a hairline between each two.
 pub fn group(rows: Vec<AnyElement>, cx: &App) -> Div {
-    v_flex()
+    rules(rows, cx)
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
-        .children(rows.into_iter().enumerate().map(|(index, row)| {
-            div()
-                .when(index > 0, |row| {
-                    row.border_t_1().border_color(cx.theme().border)
-                })
-                .child(row)
-        }))
+}
+
+/// Rows with a hairline between each two and no box: a [`group`]'s rows
+/// for a box that scrolls, which draws the box itself so its edges stay
+/// put while the rows move.
+pub fn rules(rows: Vec<AnyElement>, cx: &App) -> Div {
+    v_flex().children(rows.into_iter().enumerate().map(|(index, row)| {
+        div()
+            .when(index > 0, |row| {
+                row.border_t_1().border_color(cx.theme().border)
+            })
+            .child(row)
+    }))
 }
 
 /// A row: its label and optional description on the left, `control` on

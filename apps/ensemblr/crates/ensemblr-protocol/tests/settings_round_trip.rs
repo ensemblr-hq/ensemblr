@@ -30,10 +30,10 @@ use ensemblr_core::{
     WorkspaceId,
 };
 use ensemblr_protocol::settings::{
-    AppFacts, ConfigDiagnostic, ConfigSnapshot, DiffLine, DiffLineKind, FileState, FilesIndex,
-    GhOwner, GhRepo, Hit, IoKind, LaunchEnv, LayerValue, MatchedOn, MergePreview, MergeToken,
-    OpenTarget, OwnerBlock, OwnerKind, PaletteResults, PublishProblem, RepoFile, RepoKey,
-    RepoKeyView, RepoSettingsView, SettingsFailure, SettingsNotice, SettingsRequest,
+    AppFacts, CloneLine, ConfigDiagnostic, ConfigSnapshot, DiffLine, DiffLineKind, FileState,
+    FilesIndex, GhOwner, GhRepo, Hit, IoKind, LaunchEnv, LayerValue, MatchedOn, MergePreview,
+    MergeToken, OpenTarget, OwnerBlock, OwnerKind, PaletteResults, PublishProblem, RepoFile,
+    RepoKey, RepoKeyView, RepoSettingsView, SettingsFailure, SettingsNotice, SettingsRequest,
     SettingsResponse, SettingsUpdate,
 };
 use ensemblr_protocol::{Failure, Notice, ProjectInfo, Request, Response, Update};
@@ -197,6 +197,7 @@ const fn request_tag(request: &SettingsRequest) -> &'static str {
         SettingsRequest::ListGhOwners => "list_gh_owners",
         SettingsRequest::ListGhRepositories { .. } => "list_gh_repositories",
         SettingsRequest::CreateProject { .. } => "create_project",
+        SettingsRequest::GhAvatar { .. } => "gh_avatar",
         SettingsRequest::ReadRepoSettings { .. } => "read_repo_settings",
         SettingsRequest::PreviewSettingsMerge { .. } => "preview_settings_merge",
         SettingsRequest::PublishSettingsMerge { .. } => "publish_settings_merge",
@@ -217,6 +218,7 @@ const fn response_tag(response: &SettingsResponse) -> &'static str {
         SettingsResponse::OpenTargets { .. } => "open_targets",
         SettingsResponse::GhOwners { .. } => "gh_owners",
         SettingsResponse::GhRepositories { .. } => "gh_repositories",
+        SettingsResponse::GhAvatar { .. } => "gh_avatar",
         SettingsResponse::ProjectCreated { .. } => "project_created",
         SettingsResponse::RepoSettings { .. } => "repo_settings",
         SettingsResponse::SettingsMergePreview { .. } => "settings_merge_preview",
@@ -229,6 +231,7 @@ const fn update_tag(update: &SettingsUpdate) -> &'static str {
     match update {
         SettingsUpdate::ConfigChanged { .. } => "config_changed",
         SettingsUpdate::SetupChanged { .. } => "setup_changed",
+        SettingsUpdate::CloneProgress { .. } => "clone_progress",
     }
 }
 
@@ -337,6 +340,9 @@ fn every_settings_request_reads_back_through_the_shared_enum() {
             parent: Some(path()),
             owner: None,
         },
+        SettingsRequest::GhAvatar {
+            owner: "theswisscheese".to_owned(),
+        },
         SettingsRequest::ReadRepoSettings {
             project: project(),
             workspace: Some(workspace()),
@@ -414,6 +420,7 @@ fn every_settings_response_reads_back_through_the_shared_enum() {
                 updated_at: Some("2026-10-24T12:00:00Z".to_owned()),
             }],
         },
+        SettingsResponse::GhAvatar { path: Some(path()) },
         SettingsResponse::ProjectCreated {
             project: info,
             notices: vec![Notice::Settings(SettingsNotice::PublishSkipped {
@@ -443,6 +450,13 @@ fn every_settings_update_reads_back_through_the_shared_enum() {
             snapshot: snapshot(),
         },
         SettingsUpdate::SetupChanged { report: report() },
+        SettingsUpdate::CloneProgress {
+            line: CloneLine {
+                text: "Receiving objects:  45% (450/1000)".to_owned(),
+                open: true,
+                problem: false,
+            },
+        },
     ];
     check_all(samples, "type", update_tag, Update::Settings);
 }

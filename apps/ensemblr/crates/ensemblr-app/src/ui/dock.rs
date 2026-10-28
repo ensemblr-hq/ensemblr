@@ -3,8 +3,9 @@
 //! script panes with the masked password field, which never takes focus by
 //! itself, and the terminal on screen.
 //!
-//! - `bar`: the 28 px tab bar, a mark on every tab, New Terminal and the
-//!   toggle at its end.
+//! - `bar`: the 28 px tab bar, the toggle at its start, an icon on every
+//!   tab that shows its state, New Terminal and the run button at its end.
+//! - `run_button`: the bar's run button and its menu of run scripts.
 //! - `pane`: what the open tab shows: a script's header, its output or
 //!   its empty state; a Shell's notices; the terminal.
 //! - `prompt`: the masked field over a script waiting at a password
@@ -16,6 +17,7 @@
 mod bar;
 mod pane;
 mod prompt;
+mod run_button;
 #[cfg(test)]
 mod tests;
 
@@ -61,6 +63,11 @@ pub(crate) struct DockView {
     terminal: Option<Entity<TerminalView>>,
     /// The masked field over a script waiting at a prompt.
     prompt: Option<prompt::Field>,
+    /// The run button's menu, while it is open.
+    run_menu: Option<run_button::RunMenu>,
+    /// The press on the menu's chevron found the menu open: its click
+    /// closes it.
+    run_menu_was_open: bool,
     /// The dock and tab it last drew: `AppState` notifies for every
     /// summary, and only a change of these redraws it.
     seen: Option<(DockFacts, Shown)>,
@@ -92,6 +99,8 @@ impl DockView {
             state,
             terminal: None,
             prompt: None,
+            run_menu: None,
+            run_menu_was_open: false,
             seen: None,
             warmed: None,
             _subscriptions: subscriptions,

@@ -37,6 +37,9 @@ pub(crate) struct SavedLayout {
     /// The right panel's width once the user dragged its edge; none takes
     /// its share of the window.
     pub(crate) right_panel_width: Option<f32>,
+    /// The open dock's height once the user dragged its edge; none takes
+    /// its share of the window.
+    pub(crate) dock_height: Option<f32>,
     /// The Projects in the sidebar, in the user's order; one missing goes
     /// last, by creation.
     pub(crate) project_order: Vec<ProjectId>,
@@ -68,6 +71,7 @@ impl Default for SavedLayout {
             },
             sidebar_width: SIDEBAR_WIDTH,
             right_panel_width: None,
+            dock_height: None,
             project_order: Vec::new(),
             workspace_order: BTreeMap::new(),
             collapsed: BTreeSet::new(),
@@ -303,6 +307,7 @@ mod tests {
                 |saved| {
                     saved.sidebar_width = 300.;
                     saved.right_panel_width = Some(480.);
+                    saved.dock_height = Some(360.);
                     saved.told_about_tray = true;
                     saved.linear.assignee = AssigneeFilter::Unassigned;
                     saved.window = Some(SavedWindow {
@@ -377,6 +382,20 @@ mod tests {
         let file = dir.path().join("layout.json");
         std::fs::write(&file, "{ not json").unwrap();
         assert_eq!(Layout::load(file).saved(), &SavedLayout::default());
+    }
+
+    #[test]
+    fn a_layout_file_from_before_the_dock_was_dragged_still_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("layout.json");
+        std::fs::write(
+            &file,
+            r#"{ "sidebar_width": 300.0, "right_panel_width": 480.0 }"#,
+        )
+        .unwrap();
+        let saved = Layout::load(file).saved().clone();
+        assert_eq!(saved.dock_height, None);
+        assert_eq!(saved.right_panel_width, Some(480.));
     }
 
     #[gpui::test]

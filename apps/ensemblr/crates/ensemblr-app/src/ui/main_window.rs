@@ -386,21 +386,23 @@ impl MainWindow {
                     }),
             )
             .when(workspace, |column| {
-                // Open, the dock takes its share of the panel, never so much
-                // that the timeline runs under its least (the design
-                // language, §3.1).
-                let open = self.layout.read(cx).saved().open.dock;
-                let height = if open {
-                    regions.dock_open.min(regions.dock_max).max(dock::BAR)
+                // Open, the dock takes the height it was dragged to, else its
+                // share of the panel, never so much that the timeline runs
+                // under its least (the design language, §3.1).
+                let saved = self.layout.read(cx).saved();
+                let height = if saved.open.dock {
+                    layout::dock_height(&regions, saved.dock_height).max(dock::BAR)
                 } else {
                     dock::BAR
                 };
                 column.child(
                     panels::hairline(div(), Side::Top, window, cx)
                         .track_focus(self.areas.of(Area::Dock))
+                        .relative()
                         .flex_none()
                         .h(px(height))
-                        .child(region(self.dock.clone())),
+                        .child(region(self.dock.clone()))
+                        .child(panels::dock_edge(self.layout.clone(), cx)),
                 )
             })
     }

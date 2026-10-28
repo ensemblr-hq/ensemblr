@@ -16,9 +16,10 @@ use ensemblr_protocol::frame::{FrameError, read_message, write_frame, write_mess
 use ensemblr_protocol::handshake::{
     HANDSHAKE_TIMEOUT, Hello, HelloReply, NOT_A_CLIENT, PROTOCOL_MISMATCH,
 };
+use ensemblr_protocol::settings::SettingsUpdate;
 use ensemblr_protocol::{
     ClientFrame, DaemonStatus, Failure, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
-    ServerFrame, TerminalRequest,
+    ServerFrame, TerminalRequest, Update,
 };
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
@@ -320,6 +321,19 @@ async fn answer(
             status: status(&shared),
         }),
         Request::Stop => Ok(Response::Done),
+        // Its log goes out under its own id before its answer; a line that
+        // finds the client's queue full is dropped, as the next replaces it.
+        Request::CloneProject {
+            repository,
+            destination,
+        } => {
+            let subscriber = Subscriber::new(id, outbox.clone());
+            let log = |line| {
+                let _delivered =
+                    subscriber.send(Update::Settings(SettingsUpdate::CloneProgress { line }));
+            };
+            crate::projects::clone(&shared, repository, destination, &log).await
+        }
         request => ops::answer(&shared, request).await,
     };
     outbox.respond(id, outcome(answered)).await;

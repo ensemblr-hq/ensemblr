@@ -12,6 +12,8 @@
 mod shell;
 mod tools;
 
+pub(crate) use shell::open_repo;
+
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::setup::SettingsPane;
 use gpui::{Action, App, Div, Entity, Window, actions};
@@ -244,9 +246,10 @@ pub(crate) const COMMANDS: &[Command] = &[
         Keys::None,
         Scope::Workspace,
     ),
+    // Beside Repository Secrets…, in the Workspace menu's Repository ▸.
     command(
         id(SettingsCommand::OpenRepoSettings),
-        &[(MenuPlace::Workspace, 1)],
+        &[(MenuPlace::Workspace, 2)],
         Keys::None,
         Scope::Workspace,
     ),

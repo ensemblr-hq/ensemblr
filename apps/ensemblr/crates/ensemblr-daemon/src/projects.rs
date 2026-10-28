@@ -116,11 +116,13 @@ pub(crate) async fn add(shared: &Arc<Shared>, path: PathBuf) -> Result<Response,
 
 /// `CloneProject`: `gh repo clone` into `<root>/repos/<repo>`, or into
 /// `destination/<repo>` (phase 15, Builder B: the wizard's Location), an
-/// absolute folder outside the places Ensemblr Next never touches.
+/// absolute folder outside the places Ensemblr Next never touches. The
+/// clone's log goes to `log` as it runs.
 pub(crate) async fn clone(
     shared: &Arc<Shared>,
     repository: String,
     destination: Option<PathBuf>,
+    log: gh::CloneLog<'_>,
 ) -> Result<Response, Failure> {
     if let Some(destination) = &destination {
         if !destination.is_absolute() {
@@ -162,7 +164,7 @@ pub(crate) async fn clone(
         tracing::warn!(%error, "couldn't make repos/");
         Failure::Internal
     })?;
-    gh::repo_clone(&shared.config, &repository, &destination).await?;
+    gh::repo_clone(&shared.config, &repository, &destination, log).await?;
     let real = std::fs::canonicalize(&destination).map_err(|_| Failure::NotARepository {
         path: destination.clone(),
     })?;

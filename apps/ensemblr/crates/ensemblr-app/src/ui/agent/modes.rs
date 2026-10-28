@@ -130,18 +130,18 @@ pub(crate) fn tab_tint(modes: SessionModes, cx: &App) -> Option<Hsla> {
     modes.afk.then(|| cx.theme().foreground.opacity(TINT))
 }
 
-/// The mark an AFK tab shows in place of `mark`, once it settles: a
-/// keyboard-off glyph instead of the idle ring; a working tab keeps its
-/// Working mark, and every other state its own.
+/// The icon an AFK tab shows in place of `mark`, once it settles: a
+/// keyboard-off glyph instead of the chat icon, as large as the tab icons;
+/// a working tab keeps its spinner, and every other state its own glyph.
 pub(crate) fn afk_mark(mark: Mark, modes: SessionModes, cx: &App) -> Option<AnyElement> {
     (modes.afk && mark == Mark::Idle).then(|| {
         gpui::div()
             .flex_none()
-            .size(px(status_mark::SIZE))
+            .size(px(status_mark::TAB_ICON))
             .child(
                 Icon::default()
                     .data(KEYBOARD_OFF)
-                    .size(px(status_mark::SIZE))
+                    .size(px(status_mark::TAB_ICON))
                     .text_color(status_mark::color(Tone::Idle, cx)),
             )
             .into_any_element()

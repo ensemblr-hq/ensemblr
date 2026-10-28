@@ -1,5 +1,6 @@
-//! Quick start (phase 15 §1.6): a name, a Parent folder (the root's
-//! `repos/` unless changed) and a GitHub owner picker, the user then the
+//! Quick start (phase 15 §1.6): a name, a GitHub owner select with the
+//! owner's avatar, and a Parent folder (the root's `repos/` unless
+//! changed). The owner menu lists the user then the
 //! organizations, one that can't take a repository disabled and saying
 //! why; the one used last is chosen. The picker hides itself when `gh`
 //! can't say or the user has no organization. Publishing is best effort:
@@ -12,26 +13,29 @@ use ensemblr_client::ClientError;
 use ensemblr_client::settings::{GhOwners, OwnerKind};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Anchor, AppContext as _, Context, DismissEvent, Entity, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
-    Styled as _, Subscription, Window, anchored, deferred, div, px,
+    Anchor, AnyElement, App, AppContext as _, Context, DismissEvent, Entity, FocusHandle,
+    Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
+    PathPromptOptions, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    anchored, deferred, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Enter, Input, InputEvent, InputState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::notification::Notification;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
 };
 
 use super::owners::{OwnerChoice, choice};
-use super::{Loaded, footer, location_row};
+use super::{CONTROL, Loaded, confirm, field, footer, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, notices, setup as words};
+use crate::ui::avatar::owner_avatar;
 
-/// The owner menu's width.
-const MENU_WIDTH: f32 = 240.;
+/// The owner menu's width: the select's.
+const MENU_WIDTH: f32 = super::WIDTH - 2. * super::PADDING;
+
+/// The avatar in the owner select.
+const OWNER_AVATAR: f32 = 20.;
 
 /// What the dialog keeps.
 pub(crate) struct QuickStartDialog {
@@ -42,6 +46,8 @@ pub(crate) struct QuickStartDialog {
     /// The owner chosen in the picker.
     owner: Option<String>,
     menu: Option<(Entity<PopupMenu>, Subscription)>,
+    /// The owner select's, so Tab reaches it and Space opens it.
+    owner_focus: FocusHandle,
     creating: bool,
     _changed: Subscription,
 }
@@ -66,6 +72,7 @@ impl QuickStartDialog {
             owners: Loaded::Loading,
             owner: None,
             menu: None,
+            owner_focus: cx.focus_handle(),
             creating: false,
             _changed: changed,
         };
@@ -117,12 +124,23 @@ impl QuickStartDialog {
         }
     }
 
-    /// Types `name` and opens the owner picker, as the scenes do.
+    /// Types `name`, sets the Parent folder and, with `menu`, opens the
+    /// owner menu, as the scenes do.
     #[cfg(any(test, feature = "ui-snapshots"))]
-    pub(crate) fn fill(&mut self, name: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
+    pub(crate) fn fill(
+        &mut self,
+        name: &str,
+        parent: PathBuf,
+        menu: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         self.name
             .update(cx, |input, cx| input.set_value(name.to_owned(), window, cx));
-        self.open_owners(window, cx);
+        self.parent = Some(parent);
+        if menu {
+            self.open_owners(window, cx);
+        }
     }
 
     /// Opens the owner picker, the blocked ones disabled with their reason.
@@ -238,95 +256,138 @@ impl QuickStartDialog {
     }
 }
 
+impl QuickStartDialog {
+    /// The owner select: the chosen owner's avatar and login, and a
+    /// chevron, with the menu under it while open.
+    fn owner_select(&self, selected: String, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let avatar = owner_avatar(&self.app, &selected, px(OWNER_AVATAR), cx);
+        let theme = cx.theme();
+        let (border, ring, radius, muted) = (
+            theme.input,
+            theme.ring,
+            theme.radius,
+            theme.muted_foreground,
+        );
+        let trigger = h_flex()
+            .id("owner")
+            .track_focus(&self.owner_focus)
+            .tab_index(0)
+            .tab_stop(!self.creating)
+            .focus(|style| style.border_color(ring))
+            .w_full()
+            .h(px(CONTROL))
+            .px_3()
+            .gap_2()
+            .border_1()
+            .border_color(border)
+            .rounded(radius)
+            .cursor_pointer()
+            .when(self.creating, |trigger| trigger.opacity(0.5))
+            .child(avatar)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .child(selected),
+            )
+            .child(
+                Icon::new(IconName::ChevronDown)
+                    .size(px(16.))
+                    .text_color(muted),
+            )
+            .when(!self.creating, |trigger| {
+                trigger
+                    .on_click(cx.listener(|this, _, window, cx| this.open_owners(window, cx)))
+                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                        if matches!(event.keystroke.key.as_str(), "space" | "down") {
+                            cx.stop_propagation();
+                            this.open_owners(window, cx);
+                        }
+                    }))
+            });
+        div().relative().w_full().child(trigger).when_some(
+            self.menu.as_ref(),
+            |select, (menu, _)| {
+                select.child(
+                    div().absolute().top_full().left_0().child(
+                        deferred(
+                            anchored()
+                                .anchor(Anchor::TopLeft)
+                                .snap_to_window_with_margin(px(8.))
+                                .child(div().mt_1().child(menu.clone())),
+                        )
+                        .with_priority(crate::ui::open_in::POPUP),
+                    ),
+                )
+            },
+        )
+    }
+}
+
 impl Render for QuickStartDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
-        let label = |text: &'static str| {
-            div()
-                .flex_none()
-                .w(px(96.))
-                .text_sm()
-                .text_color(muted)
-                .child(text)
-        };
         let owner = match self.choice() {
             OwnerChoice::Picker { selected, .. } => {
-                let picker = Button::new("owner")
-                    .outline()
-                    .small()
-                    .child(
-                        h_flex()
-                            .gap_1p5()
-                            .child(selected)
-                            .child(Icon::new(IconName::ChevronDown).size(px(14.))),
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| this.open_owners(window, cx)));
-                Some(
-                    h_flex()
-                        .w_full()
-                        .gap_3()
-                        .child(label(words::OWNER))
-                        .child(div().relative().child(picker).when_some(
-                            self.menu.as_ref(),
-                            |picker, (menu, _)| {
-                                picker.child(
-                                    div().absolute().top_full().left_0().child(
-                                        deferred(
-                                            anchored()
-                                                .anchor(Anchor::TopLeft)
-                                                .snap_to_window_with_margin(px(8.))
-                                                .child(div().mt_1().child(menu.clone())),
-                                        )
-                                        .with_priority(crate::ui::open_in::POPUP),
-                                    ),
-                                )
-                            },
-                        ))
-                        .into_any_element(),
-                )
+                Some(field(words::OWNER, self.owner_select(selected, cx)).into_any_element())
             }
             OwnerChoice::Hidden { owner: None } if !matches!(self.owners, Loaded::Loading) => Some(
                 div()
-                    .text_size(px(12.))
+                    .text_sm()
                     .text_color(muted)
                     .child(words::LOCAL_ONLY)
                     .into_any_element(),
             ),
             OwnerChoice::Hidden { .. } => None,
         };
-        let named = !self.name.read(cx).value().trim().is_empty();
         v_flex()
             .w_full()
-            .gap_3()
+            .gap_4()
             .capture_action(cx.listener(Self::on_enter))
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_sm()
                     .text_color(muted)
                     .child(words::QUICK_START_NOTE),
             )
-            .child(
-                h_flex()
-                    .w_full()
-                    .gap_3()
-                    .child(label(words::NAME))
-                    .child(div().flex_1().child(Input::new(&self.name))),
-            )
-            .child(location_row(
-                words::PARENT,
-                self.parent.as_deref(),
-                cx.listener(|_, _, _, cx| Self::choose_parent(cx)),
-                cx,
+            .child(field(
+                words::NAME,
+                Input::new(&self.name)
+                    .h(px(CONTROL))
+                    .disabled(self.creating),
             ))
             .children(owner)
-            .child(footer(
-                Button::new("create")
-                    .primary()
-                    .small()
-                    .label(words::CREATE)
-                    .loading(self.creating)
-                    .disabled(!named || self.creating)
-                    .on_click(cx.listener(|this, _, window, cx| this.create(window, cx))),
+            .child(field(
+                words::PARENT,
+                location_row(
+                    self.parent.as_deref(),
+                    self.creating,
+                    cx.listener(|_, _, _, cx| Self::choose_parent(cx)),
+                    cx,
+                ),
             ))
+    }
+}
+
+impl QuickStartDialog {
+    /// The foot: Create, busy while it works.
+    pub(super) fn foot(view: &Entity<Self>, cx: &App) -> AnyElement {
+        let this = view.read(cx);
+        let named = !this.name.read(cx).value().trim().is_empty();
+        let view = view.clone();
+        footer(
+            confirm(
+                "create",
+                words::CREATE,
+                this.creating.then_some(words::CREATE),
+            )
+            .disabled(!named && !this.creating)
+            .on_click(move |_, window, cx| {
+                view.update(cx, |this, cx| this.create(window, cx));
+            }),
+            cx,
+        )
     }
 }

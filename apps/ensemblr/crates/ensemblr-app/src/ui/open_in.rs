@@ -1,6 +1,6 @@
 //! Open in (phase 15 §1.12, Builder B): the split button with the primary
-//! target's own icon and name, and its menu of every target with keys 1 to
-//! 9 and Copy path.
+//! target's own icon, its name in the tooltip, and its menu of every target
+//! with keys 1 to 9 and Copy path.
 //!
 //! The button sits in the title band while a Workspace shows. ⌘O opens the
 //! primary; the chevron, a row's Open In… and the palette open the menu,
@@ -71,8 +71,8 @@ fn target_icon(target: &OpenTarget, cx: &App) -> AnyElement {
     }
 }
 
-/// The split button for `workspace`: the primary's icon and name, which
-/// open it, and the chevron, which opens the menu.
+/// The split button for `workspace`: the primary's icon, which opens it,
+/// and the chevron, which opens the menu.
 pub(crate) fn button(
     app: &Entity<AppState>,
     workspace: WorkspaceId,
@@ -85,23 +85,24 @@ pub(crate) fn button(
         .menu()
         .filter(|menu| menu.workspace == workspace)
         .map(|menu| menu.menu.clone());
-    let label: SharedString = primary
-        .as_ref()
-        .map_or(words::OPEN_IN.into(), |target| target.name.clone().into());
+    // The icon says which app; its name is in the tooltip.
+    let tooltip: SharedString = primary.as_ref().map_or(words::OPEN_IN.into(), |target| {
+        words::open_in(&target.name).into()
+    });
+    let icon = primary.as_ref().map_or_else(
+        || {
+            Icon::new(IconName::ExternalLink)
+                .size(px(ICON))
+                .text_color(cx.theme().muted_foreground)
+                .into_any_element()
+        },
+        |target| target_icon(target, cx),
+    );
     let main = ensemblr_ui::chrome::raised(Button::new("open-in-primary"), cx)
         .small()
         .rounded_r_none()
-        .child(
-            h_flex()
-                .gap_1p5()
-                .when_some(primary.as_ref(), |row, target| {
-                    row.child(target_icon(target, cx))
-                })
-                .child(div().max_w(px(140.)).truncate().child(label)),
-        )
-        .when_some(primary.as_ref(), |button, target| {
-            button.tooltip(words::open_in(&target.name))
-        })
+        .child(icon)
+        .tooltip(tooltip)
         .on_click({
             let open_in = open_in.clone();
             move |_, window, cx| launch(&open_in, workspace, None, window, cx)
@@ -113,8 +114,22 @@ pub(crate) fn button(
         .tooltip(words::MORE)
         .on_click({
             let (app, open_in) = (app.clone(), open_in.clone());
-            move |_, window, cx| show_menu(&app, &open_in, workspace, window, cx)
+            move |_, window, cx| {
+                if open_in.update(cx, |open_in, _| open_in.take_open_at_press()) {
+                    open_in.update(cx, OpenIn::close_menu);
+                } else {
+                    show_menu(&app, &open_in, workspace, window, cx);
+                }
+            }
         });
+    // The open menu closes itself on this press, before the click lands:
+    // note that it was open, so the click closes it rather than reopening.
+    let more = div()
+        .capture_any_mouse_down({
+            let open_in = open_in.clone();
+            move |_, _, cx| open_in.update(cx, |open_in, _| open_in.note_press())
+        })
+        .child(more);
     Some(
         div()
             .relative()

@@ -285,6 +285,49 @@ impl Client {
         }
     }
 
+    /// Clones `repository` into `destination`, or the root's `repos/`
+    /// when `None`, handing each line of its log to `log` as `gh` and git
+    /// print it, and opens it as a Project.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn clone_project_logged(
+        &self,
+        repository: String,
+        destination: Option<PathBuf>,
+        mut log: impl FnMut(CloneLine),
+    ) -> Result<ProjectInfo, ClientError> {
+        let request = Request::CloneProject {
+            repository,
+            destination,
+        };
+        let response = self
+            .connection()
+            .await?
+            .request_with_updates(request, |update| {
+                if let Update::Settings(SettingsUpdate::CloneProgress { line }) = update {
+                    log(line);
+                }
+            })
+            .await?;
+        match response {
+            Response::Project { project } => Ok(project),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// `owner`'s GitHub avatar as a file on this computer, which the daemon
+    /// fetches the first time; `None` when it couldn't.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn gh_avatar(&self, owner: String) -> Result<Option<PathBuf>, ClientError> {
+        let response = self.settings(SettingsRequest::GhAvatar { owner }).await?;
+        expect_settings!(response, SettingsResponse::GhAvatar { path } => path)
+    }
+
     /// `project`'s settings in every layer, from `workspace`'s file or the
     /// checkout's.
     ///

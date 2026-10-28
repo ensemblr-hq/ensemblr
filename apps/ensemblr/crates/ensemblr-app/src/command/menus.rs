@@ -27,8 +27,11 @@ use ensemblr_core::terminal::script_label;
 use gpui::{App, Context, Global, Menu, MenuItem, OsAction, SharedString, SystemMenuType, Window};
 use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use gpui_component::{Icon, IconName};
 
+use super::integrations::IntegrationsCommand;
 use super::settings::{SettingsCommand, ThemeChoice};
+use super::sync::SyncCommand;
 use super::terminals::{RunScript, TerminalCommand};
 use super::{CommandId, Ctx, MenuPlace, action, all, availability, review};
 use crate::strings::commands::{self as words, label};
@@ -77,7 +80,25 @@ pub(crate) const fn on_this_platform(id: CommandId) -> bool {
 }
 
 /// The submenu `id` sits in, if any.
-const fn submenu(id: CommandId) -> Option<&'static str> {
+const fn submenu(place: MenuPlace, id: CommandId) -> Option<&'static str> {
+    if matches!(place, MenuPlace::Workspace) {
+        match id {
+            CommandId::CopyBranchName | CommandId::Settings(SettingsCommand::CopyWorkspacePath) => {
+                return Some(words::COPY_SUBMENU);
+            }
+            CommandId::Settings(SettingsCommand::OpenRepoSettings)
+            | CommandId::Integrations(IntegrationsCommand::ShowRepoSecrets) => {
+                return Some(words::REPOSITORY_SUBMENU);
+            }
+            CommandId::Sync(
+                SyncCommand::MoveHere
+                | SyncCommand::StopAndMoveHere
+                | SyncCommand::KeepItThere
+                | SyncCommand::InviteCollaborator,
+            ) => return Some(words::SYNC_SUBMENU),
+            _ => {}
+        }
+    }
     match id {
         CommandId::MoveToColumn(_) => Some(words::MOVE_TO),
         CommandId::Review(command) => review::submenu(command),
@@ -142,10 +163,19 @@ pub(crate) fn entries(place: MenuPlace) -> Vec<Entry> {
             entries.push(Entry::Separator);
         }
         group = Some(at);
-        match submenu(command.id) {
-            Some(name) => match entries.last_mut() {
-                Some(Entry::Submenu(open, ids)) if *open == name => ids.push(command.id),
-                _ => entries.push(Entry::Submenu(name, vec![command.id])),
+        match submenu(place, command.id) {
+            // Into the group's submenu of that name, wherever it began:
+            // the commands of one submenu can come from several tables.
+            Some(name) => match entries
+                .iter_mut()
+                .rev()
+                .take_while(|entry| **entry != Entry::Separator)
+                .find_map(|entry| match entry {
+                    Entry::Submenu(open, ids) if *open == name => Some(ids),
+                    _ => None,
+                }) {
+                Some(ids) => ids.push(command.id),
+                None => entries.push(Entry::Submenu(name, vec![command.id])),
             },
             None => entries.push(Entry::Command(command.id)),
         }
@@ -432,13 +462,48 @@ pub(crate) type Run = std::rc::Rc<dyn Fn(CommandId, WorkspaceId, &mut Window, &m
 const fn runs_on_workspace_row(id: CommandId) -> bool {
     !matches!(
         id,
-        CommandId::Integrations(super::integrations::IntegrationsCommand::OpenLinkedIssue)
+        CommandId::Integrations(IntegrationsCommand::OpenLinkedIssue)
     )
 }
 
-/// `menu` with `workspace`'s row and card menu: Open, Pin or Unpin,
-/// Rename, Copy Branch Name, Move to ▸ the five columns, Archive. Each
-/// item runs on `workspace` through `run`; one that can't is disabled.
+/// The icon a Workspace menu's item `id` shows, `pinned` saying which way
+/// Pin goes; none for the Sync lease's moves, which read as words.
+fn workspace_icon(id: CommandId, pinned: bool) -> Option<Icon> {
+    let path = |path: &'static str| Some(Icon::default().path(path));
+    match id {
+        CommandId::OpenWorkspace => path("icons/app-window.svg"),
+        CommandId::Settings(SettingsCommand::OpenInPrimary) => path("icons/code.svg"),
+        CommandId::Settings(SettingsCommand::OpenInMenu) => Some(IconName::ExternalLink.into()),
+        CommandId::PinWorkspace if pinned => path("icons/pin-off.svg"),
+        CommandId::PinWorkspace => path("icons/pin.svg"),
+        CommandId::RenameWorkspace => path("icons/pencil.svg"),
+        CommandId::CopyBranchName => path("icons/git-branch.svg"),
+        CommandId::Settings(SettingsCommand::CopyWorkspacePath) => Some(IconName::Folder.into()),
+        CommandId::Settings(SettingsCommand::OpenRepoSettings) => Some(IconName::Settings.into()),
+        CommandId::Integrations(IntegrationsCommand::ShowRepoSecrets) => path("icons/key.svg"),
+        CommandId::Sync(SyncCommand::InviteCollaborator) => path("icons/user-plus.svg"),
+        CommandId::ArchiveWorkspace => path("icons/archive.svg"),
+        _ => None,
+    }
+}
+
+/// The icon a Workspace menu's submenu `name` shows.
+fn submenu_icon(name: &str) -> Option<Icon> {
+    let path = |path: &'static str| Some(Icon::default().path(path));
+    match name {
+        words::COPY_SUBMENU => Some(IconName::Copy.into()),
+        words::MOVE_TO => path("icons/square-kanban.svg"),
+        words::REPOSITORY_SUBMENU => Some(IconName::Settings2.into()),
+        words::SYNC_SUBMENU => path("icons/arrow-right-left.svg"),
+        _ => None,
+    }
+}
+
+/// `menu` with `workspace`'s row and card menu: Open and the two Open in
+/// items; Pin or Unpin, Rename and Copy ▸; Move to ▸ the five columns,
+/// Repository ▸ and Sync ▸; Archive. Each item runs on `workspace`
+/// through `run`; one that can't is disabled, and a submenu none of whose
+/// items can is left out, so a Machine without Sync shows no Sync ▸.
 pub(crate) fn workspace_items(
     menu: PopupMenu,
     ctx: &Ctx,
@@ -449,26 +514,37 @@ pub(crate) fn workspace_items(
     cx: &mut Context<'_, PopupMenu>,
 ) -> PopupMenu {
     let ctx = ctx.for_workspace(workspace);
-    let item = |id: CommandId| {
+    let item = |id: CommandId, inside: bool| {
         let run = std::rc::Rc::clone(run);
         let text: SharedString = match id {
             CommandId::PinWorkspace => words::pin(pinned).into(),
-            id => label(id).into(),
+            id => inside
+                .then(|| words::in_workspace_submenu(id))
+                .flatten()
+                .unwrap_or_else(|| label(id))
+                .into(),
         };
-        PopupMenuItem::new(text)
+        let item = PopupMenuItem::new(text)
             .disabled(!availability(id, &ctx).is_live())
-            .on_click(move |_, window, cx| run(id, workspace, window, cx))
+            .on_click(move |_, window, cx| run(id, workspace, window, cx));
+        match workspace_icon(id, pinned) {
+            Some(icon) => item.icon(icon),
+            None => item,
+        }
     };
-    let mut menu = menu.scrollable(true);
+    let mut menu = menu;
     for entry in entries(MenuPlace::Workspace) {
         menu = match entry {
-            Entry::Command(id) if runs_on_workspace_row(id) => menu.item(item(id)),
+            Entry::Command(id) if runs_on_workspace_row(id) => menu.item(item(id, false)),
             Entry::Command(_) | Entry::Services | Entry::RunScripts => menu,
             Entry::Separator => menu.separator(),
+            Entry::Submenu(_, ids) if !ids.iter().any(|id| availability(*id, &ctx).is_live()) => {
+                menu
+            }
             Entry::Submenu(name, ids) => {
-                let items: Vec<PopupMenuItem> = ids.into_iter().map(item).collect();
+                let items: Vec<PopupMenuItem> = ids.into_iter().map(|id| item(id, true)).collect();
                 let items = std::cell::RefCell::new(Some(items));
-                menu.submenu(name, window, cx, move |menu, _, _| {
+                menu.submenu_with_icon(submenu_icon(name), name, window, cx, move |menu, _, _| {
                     items
                         .borrow_mut()
                         .take()
@@ -490,6 +566,7 @@ mod tests {
     use crate::command::integrations::IntegrationsCommand;
     use crate::command::review::ReviewPlace;
     use crate::command::{CommandId, Keys, MenuPlace, find};
+    use crate::strings::commands as words;
     use crate::strings::tray::APP_NAME;
 
     #[test]
@@ -799,13 +876,62 @@ mod tests {
     fn the_workspace_menu_moves_to_every_column() {
         let workspace = entries(MenuPlace::Workspace);
         let columns = workspace.iter().find_map(|entry| match entry {
-            Entry::Submenu(_, ids) => Some(ids.len()),
+            Entry::Submenu(name, ids) if *name == words::MOVE_TO => Some(ids.len()),
             _ => None,
         });
         assert_eq!(columns, Some(5));
         assert_eq!(
             workspace.last(),
             Some(&Entry::Command(CommandId::ArchiveWorkspace))
+        );
+    }
+
+    #[test]
+    fn the_workspace_menu_keeps_its_less_used_items_in_four_submenus() {
+        use crate::command::integrations::IntegrationsCommand;
+        use crate::command::settings::SettingsCommand;
+        use crate::command::sync::SyncCommand;
+
+        let workspace = entries(MenuPlace::Workspace);
+        let submenu = |wanted: &str| {
+            workspace.iter().find_map(|entry| match entry {
+                Entry::Submenu(name, ids) if *name == wanted => Some(ids.clone()),
+                _ => None,
+            })
+        };
+        assert_eq!(
+            submenu(words::COPY_SUBMENU),
+            Some(vec![
+                CommandId::CopyBranchName,
+                CommandId::Settings(SettingsCommand::CopyWorkspacePath),
+            ])
+        );
+        // From two tables, one submenu.
+        assert_eq!(
+            submenu(words::REPOSITORY_SUBMENU),
+            Some(vec![
+                CommandId::Settings(SettingsCommand::OpenRepoSettings),
+                CommandId::Integrations(IntegrationsCommand::ShowRepoSecrets),
+            ])
+        );
+        assert_eq!(submenu(words::SYNC_SUBMENU).map(|ids| ids.len()), Some(4));
+        assert!(!workspace.contains(&Entry::Command(CommandId::Sync(SyncCommand::MoveHere))));
+        // Each name once: no submenu split in two.
+        let mut names: Vec<&str> = workspace
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Submenu(name, _) => Some(*name),
+                _ => None,
+            })
+            .collect();
+        let count = names.len();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), count);
+        // The File menu keeps the lease's moves as items of their own.
+        assert!(
+            entries(MenuPlace::File)
+                .contains(&Entry::Command(CommandId::Sync(SyncCommand::MoveHere)))
         );
     }
 }

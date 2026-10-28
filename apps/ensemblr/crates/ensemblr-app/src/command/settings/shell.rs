@@ -46,7 +46,7 @@ pub(super) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Enti
         ctx,
         move |_: &OpenRepoSettings, _, cx| {
             if let Some(workspace) = repo.read(cx).target() {
-                open_repo(&repo, workspace, cx);
+                open_repo(&repo, workspace, SettingsPane::RepoEnvironment, cx);
             }
         },
     );
@@ -104,7 +104,7 @@ pub(super) fn run(
 ) {
     let _ = window;
     if command == SettingsCommand::OpenRepoSettings {
-        open_repo(app, workspace, cx);
+        open_repo(app, workspace, SettingsPane::RepoEnvironment, cx);
     }
 }
 
@@ -122,17 +122,20 @@ fn leave(app: &Entity<AppState>, cx: &mut App) {
     }
 }
 
-/// Shows `workspace`'s Project's Repository panes.
-fn open_repo(app: &Entity<AppState>, workspace: WorkspaceId, cx: &mut App) {
+/// Shows `workspace`'s Project's Repository pane `pane`: Environment for
+/// Open Repository Settings, Scripts for the dock's Configure.
+pub(crate) fn open_repo(
+    app: &Entity<AppState>,
+    workspace: WorkspaceId,
+    pane: SettingsPane,
+    cx: &mut App,
+) {
     let project = app
         .read(cx)
         .store()
         .workspace(workspace)
         .map(|workspace| workspace.project);
-    let route = Route {
-        pane: SettingsPane::RepoEnvironment,
-        project,
-    };
+    let route = Route { pane, project };
     show(app, route, cx);
 }
 
